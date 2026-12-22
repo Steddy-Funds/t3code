@@ -11275,10 +11275,13 @@ describe("ClaudeAdapter sandbox threads", () => {
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
       runtimePolicy,
     };
-    const runtime = yield* adapter.openSession({
-      ...session,
-      providerSessionId: ProviderSessionId.make("provider-session-claude-sandbox"),
-    });
+    const sessionScope = yield* Scope.fork(yield* Effect.scope);
+    const runtime = yield* adapter
+      .openSession({
+        ...session,
+        providerSessionId: ProviderSessionId.make("provider-session-claude-sandbox"),
+      })
+      .pipe(Scope.provide(sessionScope));
     const providerThread = yield* runtime.ensureThread(session);
     const attemptId = RunAttemptId.make("attempt-claude-sandbox");
     const input: ProviderAdapter.ProviderAdapterTurnInput = {
@@ -11313,7 +11316,7 @@ describe("ClaudeAdapter sandbox threads", () => {
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
       runtimePolicy,
     };
-    return { runtime, input, session, opened, offered, closed: () => closed };
+    return { runtime, input, session, sessionScope, opened, offered, closed: () => closed };
   });
 
   it.effect("starts Claude with only the sandbox tools and none of this server's context", () =>
@@ -11365,6 +11368,21 @@ describe("ClaudeAdapter sandbox threads", () => {
         .pipe(Effect.flip);
       yield* TestClock.adjust("55 minutes");
       assert.isFalse(yield* runtime.continuesCompute!(session));
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("takes Claude and the login copy away with its session", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { runtime, input, sessionScope, opened, closed } = yield* startBound({
+        mcpServerStatus: Effect.succeed([sandboxServer]),
+        context: "mcp_tools",
+      });
+      yield* runtime.startTurn(input);
+      const profile = opened[0]!.env!.CLAUDE_CONFIG_DIR!;
+      assert.deepEqual([yield* fileSystem.exists(profile), closed()], [true, 0]);
+      yield* Scope.close(sessionScope, Exit.void);
+      assert.deepEqual([yield* fileSystem.exists(profile), closed()], [false, 1]);
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 

@@ -395,7 +395,12 @@ const make = Effect.gen(function* () {
       const disabled = yield* disabledSkills(threadId);
       const linked = yield* linkedSkills(yield* threadSkills(threadId));
       for (const [checkout, names] of linked) {
-        const identity = yield* identities.resolve(checkout);
+        const identity = yield* identities.resolve(checkout).pipe(
+          Effect.tapError((error) =>
+            Effect.logWarning("Skills not used in sandboxes", { checkout, error }),
+          ),
+          Effect.orElseSucceed(() => null),
+        );
         if (!identity) continue;
         const allowed = [...names].filter((name) => !isSkillDisabled(disabled, name));
         const approved = yield* Effect.tryPromise({

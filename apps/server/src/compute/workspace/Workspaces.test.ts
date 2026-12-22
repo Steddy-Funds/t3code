@@ -106,6 +106,17 @@ const codexProvider: ServerProvider = {
   skills: [],
 };
 
+/** Git never answers in a folder named `unread`. */
+const layerRepositories = Layer.effect(
+  RepositoryIdentityResolver.RepositoryIdentityResolver,
+  Effect.map(RepositoryIdentityResolver.RepositoryIdentityResolver, ({ resolve }) => ({
+    resolve: (cwd: string) =>
+      cwd.endsWith("/unread")
+        ? Effect.fail(new RepositoryIdentityResolver.RepositoryIdentityUnavailableError({ cwd }))
+        : resolve(cwd),
+  })),
+).pipe(Layer.provide(RepositoryIdentityResolver.layer));
+
 /** Main: real stores and content folder. */
 const layerMain = (dir: string, skills: ReadonlyArray<ServerProviderSkill> = []) =>
   layerWorkspaces.pipe(
@@ -128,7 +139,7 @@ const layerMain = (dir: string, skills: ReadonlyArray<ServerProviderSkill> = [])
         ComputeStore.layer,
         ProjectionStore.layer,
         ProjectStore.layer,
-        RepositoryIdentityResolver.layer,
+        layerRepositories,
         GitVcsDriver.layer,
         ServerSettingsService.layerTest(),
       ).pipe(
@@ -1219,9 +1230,13 @@ describe("ComputeWorkspaces context", () => {
         NodeFS.symlinkSync(NodePath.join(skills, "skills", name), NodePath.join(home, name));
         return { name, path: NodePath.join(home, name, "SKILL.md"), enabled };
       };
+      const unread = NodePath.join(dir, "unread/skills/unread");
+      write(unread, "SKILL.md", "---\nname: unread\n---\n");
+      NodeFS.symlinkSync(unread, NodePath.join(home, "unread"));
       write(home, "elsewhere/SKILL.md", "---\nname: elsewhere\n---\n");
       const elsewhere = { name: "elsewhere", path: `${home}/elsewhere/SKILL.md`, enabled: true };
       const scan = [
+        { name: "unread", path: `${home}/unread/SKILL.md`, enabled: true },
         elsewhere,
         ...["build", "off", "broken"].map((name) => loaded(name)),
         loaded("other", false),

@@ -115,6 +115,7 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
+import * as ComputeClaude from "./ComputeClaude.ts";
 import {
   claudeCompactionCutPoint,
   claudePreparedCompactionTail,
@@ -1621,6 +1622,8 @@ describe("ClaudeAdapterV2 sandbox threads", () => {
       assert.include(env?.CLAUDE_CONFIG_DIR, "t3-isolated-");
       // Neither the sign-in nor another host secret travels in the options.
       assert.notMatch(JSON.stringify(opened), /main-access|main-refresh|host-secret/);
+      const withChrome = { ...opened[0]!, env: { ...env, CLAUDE_CODE_ENABLE_CFC: "1" } };
+      assert.deepEqual(ComputeClaude.isolatedOptions(withChrome, { cwd: cwd! }, compute).env, env);
 
       const sent = JSON.stringify(offered[0]?.message.content);
       assert.match(sent, /<t3_compute>.*<\/t3_compute>.*\/init/);

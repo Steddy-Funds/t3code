@@ -8,7 +8,7 @@ import { parse as parseYaml } from "yaml";
 import { quoteColonPlainScalars } from "../../provider/Drivers/skillFrontmatter.ts";
 import { failure } from "../Core.ts";
 import type { Blobs } from "../workspace/Blobs.ts";
-import { gitBlobs, gitText, type GitOptions } from "../workspace/Git.ts";
+import { bytesOf, gitBlobs, gitText, type GitOptions } from "../workspace/Git.ts";
 import { namePolicy, validPath } from "../workspace/Policy.ts";
 import { headEntries } from "../workspace/Tree.ts";
 import { bundleBytes, skillsDirectory } from "./Install.ts";
@@ -163,11 +163,12 @@ export async function buildSkillBundle(
   }
   const files: Array<ComputeSkillBundle["files"][number]> = [];
   const skills: SkillEntry[] = [];
-  await gitBlobs([...objects.keys()], options, async (id, bytes) => {
+  await gitBlobs([...objects.keys()], options, async (id, sizeBytes, content) => {
+    const bytes = await bytesOf(content);
     const file = await blobs.put(bytes);
     for (const path of objects.get(id) ?? []) {
       const executable = tree.get(path)?.mode === "100755";
-      files.push({ path, digest: file, sizeBytes: bytes.length, executable });
+      files.push({ path, digest: file, sizeBytes, executable });
       if (!path.endsWith(".md")) continue;
       const markdown = bytes.toString("utf8");
       const name = /^skills\/([^/]+)\/SKILL\.md$/.exec(path)?.[1];

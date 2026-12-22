@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The standalone guest and the controller share one content store.
 import type { ComputeDigest } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -7,13 +8,15 @@ import * as NodePath from "node:path";
 
 import { digest, failure } from "../Core.ts";
 
-const sizeLimit = 2 * 1024 ** 3;
+export const sizeLimit = 2 * 1024 ** 3;
 /** Raw bytes per frame: base64 of this stays within COMPUTE_CHUNK_MAX_BASE64. */
 export const chunkBytes = 192 * 1024;
 
 export interface Blobs {
   readonly path: (id: ComputeDigest) => string;
   readonly size: (id: ComputeDigest) => Promise<number | null>;
+  /** Whether it is here. If so, it counts as new again for `retain`. */
+  readonly renew: (id: ComputeDigest) => Promise<boolean>;
   readonly put: (bytes: Uint8Array) => Promise<ComputeDigest>;
   /** Publishes what `write` produced. A different expected digest is a changed source. */
   readonly create: (
@@ -30,7 +33,8 @@ export interface Blobs {
     bytes: Uint8Array,
     final: boolean,
   ) => Promise<void>;
-  readonly retain: (ids: ReadonlySet<ComputeDigest>) => Promise<void>;
+  /** Removes everything else, or only what is older than `beforeMs`. */
+  readonly retain: (ids: ReadonlySet<ComputeDigest>, beforeMs?: number) => Promise<void>;
 }
 
 export const isMissing = (error: unknown) =>
@@ -41,6 +45,9 @@ export async function hashFile(path: string): Promise<ComputeDigest> {
   for await (const chunk of NodeFS.createReadStream(path)) hash.update(chunk as Buffer);
   return hash.digest("hex");
 }
+
+/** A caller that gave up leaves its write running, so a retry waits for it here. */
+const stages = new Map<string, Promise<void>>();
 
 /** Content-addressed files, visible only once complete and verified. */
 export async function openBlobs(directory: string): Promise<Blobs> {
@@ -63,6 +70,16 @@ export async function openBlobs(directory: string): Promise<Blobs> {
       throw error;
     }
   };
+  const renew = async (id: ComputeDigest) => {
+    try {
+      const now = DateTime.toDateUtc(DateTime.nowUnsafe());
+      await NodeFSP.utimes(path(id), now, now);
+      return true;
+    } catch (error) {
+      if (isMissing(error)) return false;
+      throw error;
+    }
+  };
   const verify = async (id: ComputeDigest) => {
     if ((await size(id)) === null || (await hashFile(path(id))) !== id)
       throw failure("snapshot_mismatch", "digest");
@@ -80,14 +97,32 @@ export async function openBlobs(directory: string): Promise<Blobs> {
       await NodeFSP.rm(temporary, { force: true });
     }
   };
+  const stage: Blobs["stage"] = async (id, offset, bytes, final) => {
+    if ((await size(id)) !== null) return;
+    const partial = `${path(id)}.part`;
+    if (offset === 0) await NodeFSP.writeFile(partial, "", { mode: 0o600 });
+    const { size: staged } = await NodeFSP.stat(partial).catch((error: unknown) => {
+      throw isMissing(error) ? failure("snapshot_mismatch", "protocol") : error;
+    });
+    if (staged !== offset) throw failure("snapshot_mismatch", "protocol");
+    if (offset + bytes.length > sizeLimit) throw failure("invalid_request", "quota");
+    await NodeFSP.appendFile(partial, bytes);
+    if (!final) return;
+    if ((await hashFile(partial)) !== id) {
+      await NodeFSP.rm(partial, { force: true });
+      throw failure("snapshot_mismatch", "digest");
+    }
+    await publish(partial, id);
+  };
   return {
     path,
     size,
+    renew,
     verify,
     create,
     put: async (bytes) => {
       const id = digest(bytes);
-      if ((await size(id)) === null)
+      if (!(await renew(id)))
         await create((temporary) => NodeFSP.writeFile(temporary, bytes, { mode: 0o600 }), id);
       return id;
     },
@@ -109,26 +144,24 @@ export async function openBlobs(directory: string): Promise<Blobs> {
       }
       return { bytes, final: offset + bytes.length === total };
     },
-    stage: async (id, offset, bytes, final) => {
-      if ((await size(id)) !== null) return;
-      const partial = `${path(id)}.part`;
-      if (offset === 0) await NodeFSP.writeFile(partial, "", { mode: 0o600 });
-      const { size: staged } = await NodeFSP.stat(partial).catch((error: unknown) => {
-        throw isMissing(error) ? failure("snapshot_mismatch", "protocol") : error;
-      });
-      if (staged !== offset) throw failure("snapshot_mismatch", "protocol");
-      if (offset + bytes.length > sizeLimit) throw failure("invalid_request", "quota");
-      await NodeFSP.appendFile(partial, bytes);
-      if (!final) return;
-      if ((await hashFile(partial)) !== id) {
-        await NodeFSP.rm(partial, { force: true });
-        throw failure("snapshot_mismatch", "digest");
-      }
-      await publish(partial, id);
+    stage: (id, ...chunk) => {
+      const key = path(id);
+      const next = (stages.get(key) ?? Promise.resolve()).then(() => stage(id, ...chunk));
+      const settled = next
+        .catch(() => undefined)
+        .then(() => {
+          if (stages.get(key) === settled) stages.delete(key);
+        });
+      stages.set(key, settled);
+      return next;
     },
-    retain: async (ids) => {
-      for (const name of await NodeFSP.readdir(directory))
-        if (!ids.has(name)) await NodeFSP.rm(NodePath.join(directory, name), { force: true });
+    retain: async (ids, beforeMs = Infinity) => {
+      for (const name of await NodeFSP.readdir(directory)) {
+        if (ids.has(name)) continue;
+        const file = NodePath.join(directory, name);
+        const stats = await NodeFSP.stat(file).catch(() => null);
+        if (stats && stats.mtimeMs < beforeMs) await NodeFSP.rm(file, { force: true });
+      }
     },
   };
 }

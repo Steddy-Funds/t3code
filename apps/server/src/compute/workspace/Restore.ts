@@ -9,7 +9,7 @@ import { failure } from "../Core.ts";
 import { resolvePath } from "../worker/Files.ts";
 import { importBase } from "./Base.ts";
 import { isMissing, type Blobs } from "./Blobs.ts";
-import { git, gitBlobs, runTo, type GitOptions, type JobUser } from "./Git.ts";
+import { bytesOf, git, gitBlobs, runTo, type GitOptions, type JobUser } from "./Git.ts";
 import { sortEntries, type WorkspaceBase } from "./Manifest.ts";
 import { namePolicy, safeLink } from "./Policy.ts";
 import { headEntries, indexEntries, readRoot } from "./Tree.ts";
@@ -75,9 +75,9 @@ async function skipWithheld(options: GitOptions, entries: readonly Entry[]) {
     if (namePolicy(path) === "withheld") skipped.push(path);
     else if (mode === "120000") links.set(object, [...(links.get(object) ?? []), path]);
   }
-  await gitBlobs([...links.keys()], options, async (id, bytes) => {
-    for (const path of links.get(id) ?? [])
-      if (!safeLink(path, bytes.toString("utf8"))) skipped.push(path);
+  await gitBlobs([...links.keys()], options, async (id, _size, content) => {
+    const destination = (await bytesOf(content)).toString("utf8");
+    for (const path of links.get(id) ?? []) if (!safeLink(path, destination)) skipped.push(path);
   });
   if (skipped.length)
     await git(["update-index", "-z", "--skip-worktree", "--stdin"], {

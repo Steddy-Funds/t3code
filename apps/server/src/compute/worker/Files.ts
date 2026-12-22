@@ -231,7 +231,8 @@ async function search(
 async function run(roots: readonly string[], op: ComputeFileOperation): Promise<ComputeFileResult> {
   switch (op.kind) {
     case "read": {
-      const absolute = resolvePath(roots, op.path);
+      // A link is read as the file it names, which has to pass the same rules.
+      const absolute = resolvePath(roots, await NodeFSP.realpath(resolvePath(roots, op.path)));
       const encoding = op.encoding ?? "utf8";
       const size = Math.min(op.length ?? limit, encoding === "base64" ? (limit * 3) / 4 : limit);
       const result = await withLeaf(absolute, (leaf) => readLeaf(leaf, op.offset, size));

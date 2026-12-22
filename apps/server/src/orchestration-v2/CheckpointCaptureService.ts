@@ -17,9 +17,11 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore } from "../compute/ComputeStore.ts";
 import { launchBinding } from "../compute/Launch.ts";
 import { setRunCheckpoint } from "../compute/records/RunRecords.ts";
+import { captureQuietly } from "../compute/workspace/AutoCapture.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -59,6 +61,7 @@ export const layer: Layer.Layer<
   CheckpointCaptureServiceV2,
   never,
   | CheckpointService.CheckpointServiceV2
+  | ComputeService
   | ComputeStore
   | EventSink.EventSinkV2
   | IdAllocator.IdAllocatorV2
@@ -74,6 +77,8 @@ export const layer: Layer.Layer<
     const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
     const currentBinding = yield* launchBinding;
     const compute = yield* ComputeStore;
+    const { capture: captureSandbox } = yield* ComputeService;
+    const layerScope = yield* Effect.scope;
 
     const execute = Effect.fn("orchestrationV2.checkpointCapture.execute")(function* (input: {
       readonly threadId: ThreadId;
@@ -121,8 +126,16 @@ export const layer: Layer.Layer<
         run.activeAttemptId === null ? null : yield* compute.runs.get(run.activeAttemptId);
       // A sandbox run's files are on its worker. Its checkpoint keeps its place in the history, but
       // the host checkout under the same thread is not what the run changed.
+      const binding = yield* currentBinding(input.threadId);
+      // A turn in which the thread moved to a sandbox has no record: its files are still the host's.
+      // Neither has a sandbox turn that never started, and that one changed nothing here.
       const withoutFiles =
-        sideChat || computeRun !== null || (yield* currentBinding(input.threadId)) !== null;
+        sideChat || computeRun !== null || (binding !== null && rootNode.startedAt === null);
+      // The thread's next turn waits for this effect, so the sandbox is saved beside it.
+      if (binding?.state === "bound")
+        yield* captureQuietly(captureSandbox, binding, `turn:${run.id}`).pipe(
+          Effect.forkIn(layerScope),
+        );
 
       const capturedAt = yield* DateTime.now;
       const baselineOrdinalWithinScope = Math.max(0, run.ordinal - 1);

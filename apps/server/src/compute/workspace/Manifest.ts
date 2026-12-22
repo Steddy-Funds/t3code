@@ -9,6 +9,7 @@ import {
 import * as Schema from "effect/Schema";
 
 import { failure, fingerprint } from "../Core.ts";
+import { sizeLimit } from "./Blobs.ts";
 import { namePolicy, safeLink, validPath } from "./Policy.ts";
 
 const { digest: _digest, verifiedAtMs: _verifiedAtMs, ...content } = ComputeSnapshotManifest.fields;
@@ -104,6 +105,19 @@ export function readManifest(source: Uint8Array): ManifestContent {
 /** Files a manifest needs besides its bases. */
 export const entryBlobs = ({ entries }: Pick<ManifestContent, "entries">) =>
   new Set(entries.flatMap(({ value }) => (value.kind === "file" ? [value.digest] : [])));
+
+/** Keeps one sandbox from filling this server's disk. */
+export function checkSize(
+  { entries }: Pick<ManifestContent, "entries">,
+  bases: readonly WorkspaceBase[],
+) {
+  const sizes = new Map(bases.flatMap(({ pack }) => (pack ? [[pack.digest, pack.sizeBytes]] : [])));
+  for (const { value } of entries)
+    if (value.kind === "file") sizes.set(value.digest, value.sizeBytes);
+  let total = 0;
+  for (const size of sizes.values()) total += size;
+  if (total > sizeLimit) throw failure("invalid_request", "quota");
+}
 
 /** Approval covers the exact content, so a later edit to an approved path asks again. */
 export function captureExceptions(

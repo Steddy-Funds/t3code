@@ -20,6 +20,7 @@ export interface GitOptions {
   readonly env?: NodeJS.ProcessEnv;
   /** Exit codes returned as null instead of failing. */
   readonly allow?: readonly number[];
+  readonly timeoutMs?: number;
 }
 
 const outputLimit = 1024 ** 3;
@@ -37,19 +38,21 @@ const environment = {
   GIT_TERMINAL_PROMPT: "0",
 };
 
-type RunOptions = Pick<GitOptions, "cwd" | "user" | "input" | "env" | "allow">;
+type RunOptions = Pick<GitOptions, "cwd" | "user" | "input" | "env" | "allow" | "timeoutMs">;
 
 export async function runTo(
   command: string,
   args: readonly string[],
-  { cwd, user, input, env = environment, allow = [] }: RunOptions,
+  { cwd, user, input, env = environment, allow = [], timeoutMs = 10 * 60_000 }: RunOptions,
   output: NodeStream.Writable,
 ): Promise<number> {
   const child = NodeChildProcess.spawn(command, args, {
     cwd,
     env,
     stdio: ["pipe", "pipe", "ignore"],
-    timeout: 10 * 60_000,
+    timeout: timeoutMs,
+    // A job can stop a child of its own user, and a stopped process never sees SIGTERM.
+    killSignal: "SIGKILL",
     ...(user ? { uid: user.uid, gid: user.gid } : {}),
   });
   const exit = new Promise<number>((resolve, reject) => {
@@ -125,24 +128,88 @@ export const gitLine = async (args: readonly string[], options: GitOptions) =>
 export const gitRecords = async (args: readonly string[], options: GitOptions) =>
   ((await gitText(args, options)) ?? "").split("\0").filter((record) => record !== "");
 
-/** Reads blobs by ID, in order. A missing object fails. */
+interface Frames {
+  readonly line: () => Promise<string>;
+  /** Must be read to its end before the next call. */
+  readonly content: (size: number) => AsyncGenerator<Buffer>;
+  readonly byte: () => Promise<number | undefined>;
+}
+
+const lineLimit = 64 * 1024;
+
+/** Reads a child's output as lines and counted bytes, holding only what has not been used yet. */
+export async function readFrames(
+  run: (output: NodeStream.Writable) => Promise<unknown>,
+  use: (frames: Frames) => Promise<void>,
+) {
+  const output = new NodeStream.PassThrough();
+  const source = output[Symbol.asyncIterator]();
+  let rest: Buffer = Buffer.alloc(0);
+  const more = async () => {
+    const next = await source.next();
+    if (next.done) throw failure("unavailable", "workspace");
+    return next.value as Buffer;
+  };
+  const frames: Frames = {
+    line: async () => {
+      let end = rest.indexOf(10);
+      while (end === -1) {
+        if (rest.length > lineLimit) throw failure("unavailable", "protocol");
+        rest = Buffer.concat([rest, await more()]);
+        end = rest.indexOf(10);
+      }
+      const line = rest.toString("utf8", 0, end);
+      rest = rest.subarray(end + 1);
+      return line;
+    },
+    content: async function* (size) {
+      for (let left = size; left > 0;) {
+        const bytes = rest.length ? rest : await more();
+        const part = bytes.subarray(0, left);
+        rest = bytes.subarray(part.length);
+        left -= part.length;
+        yield part;
+      }
+    },
+    byte: async () => {
+      if (!rest.length) rest = await more();
+      const [byte] = rest;
+      rest = rest.subarray(1);
+      return byte;
+    },
+  };
+  await Promise.all([
+    run(output),
+    use(frames).catch((error: unknown) => {
+      output.destroy();
+      throw error;
+    }),
+  ]);
+}
+
+export async function bytesOf(content: AsyncIterable<Buffer>) {
+  const chunks: Buffer[] = [];
+  for await (const bytes of content) chunks.push(bytes);
+  return Buffer.concat(chunks);
+}
+
+/** Streams blobs by ID, in order. `use` must consume `content`. A missing object fails. */
 export async function gitBlobs(
   ids: readonly string[],
   options: GitOptions,
-  use: (id: string, bytes: Buffer) => Promise<void>,
+  use: (id: string, size: number, content: AsyncIterable<Buffer>) => Promise<void>,
 ) {
-  for (let start = 0; start < ids.length; start += 256) {
-    const batch = ids.slice(start, start + 256);
-    const output = await git(["cat-file", "--batch"], { ...options, input: batch.join("\n") });
-    let at = 0;
-    for (const id of batch) {
-      const line = output?.indexOf(10, at) ?? -1;
-      const header = /^([0-9a-f]+) blob (\d+)$/.exec(output?.toString("latin1", at, line) ?? "");
-      if (!output || line < 0 || !header || header[1] !== id)
-        throw failure("snapshot_mismatch", "digest");
-      const size = Number(header[2]);
-      await use(id, output.subarray(line + 1, line + 1 + size));
-      at = line + 1 + size + 1;
-    }
-  }
+  if (!ids.length) return;
+  await readFrames(
+    (output) => gitTo(["cat-file", "--batch"], { ...options, input: ids.join("\n") }, output),
+    async ({ line, content, byte }) => {
+      for (const id of ids) {
+        const header = /^([0-9a-f]+) blob (\d+)$/.exec(await line());
+        if (header?.[1] !== id) throw failure("snapshot_mismatch", "digest");
+        const size = Number(header[2]);
+        await use(id, size, content(size));
+        await byte();
+      }
+    },
+  );
 }

@@ -6,9 +6,12 @@ import * as Exit from "effect/Exit";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+import * as NodeStream from "node:stream";
 
 import { digest } from "../Core.ts";
 import { bundleBytes } from "../skills/Install.ts";
+import { attempt } from "./Failure.ts";
+import { runTo } from "./Git.ts";
 import { baseBytes, manifestBytes, readBase, readManifest } from "./Manifest.ts";
 import {
   exists,
@@ -268,6 +271,9 @@ describe("GuestWorkspace", () => {
 
       // A crash can leave a private build behind. The next restore clears it.
       NodeFS.mkdirSync(NodePath.join(dir, ".t3-restore-crashed"));
+      // A sender that gave up can leave a write running while its retry starts.
+      const small = Buffer.from("sent twice\n");
+      yield* Effect.all([stageBlob(to, small), stageBlob(to, small)], { concurrency: 2 });
       yield* stageBlob(to, bytes);
       yield* to.send(restore);
       assert.deepStrictEqual(parent(), []);
@@ -283,6 +289,15 @@ describe("GuestWorkspace", () => {
       const kept = NodeFS.readdirSync(dir).find((name) => name.startsWith("work.t3-previous-"));
       assert.isTrue(exists(NodePath.join(dir, kept ?? "missing"), "after.md"));
     }).pipe(Effect.scoped),
+  );
+
+  it.live("gives up on a child that a job has stopped", () =>
+    Effect.gen(function* () {
+      const output = new NodeStream.PassThrough().resume();
+      const options = { cwd: "/", timeoutMs: 200 };
+      const run = () => runTo("sh", ["-c", "kill -STOP $$"], options, output);
+      assert.strictEqual((yield* Effect.flip(attempt(run))).code, "unavailable");
+    }),
   );
 
   it.effect("rejects a base whose content does not match its commit", () =>

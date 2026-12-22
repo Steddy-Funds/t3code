@@ -51,6 +51,7 @@ import { admitRun } from "./records/RunRecords.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { applySettlement } from "./Settlement.ts";
 import { makeSupervisor } from "./worker/Supervisor.ts";
+import { captureUnattended } from "./workspace/AutoCapture.ts";
 import { makeWorkers } from "./Workers.testkit.ts";
 
 const layer = ComputeStore.layer.pipe(Layer.provide(Sqlite.layerMemory));
@@ -1014,6 +1015,8 @@ it.effect("seals a failed prepare and publishes only an approved verified recove
     });
     if (result.kind !== "captured") return assert.fail("in-policy capture was not automatic");
     const digest = result.snapshot.digest;
+    const again = { threadId, bindingRevision: status.revision, clientRequestId: "unchanged" };
+    assert.deepEqual(yield* service.capture(owner, again), result);
     const page = yield* service.snapshot(owner, { threadId, digest, offset: 0, limit: 20 });
     assert.equal(page.entries[0]?.value.kind, "deleted");
     assert.equal(page.snapshot.withheldCount, 5000);
@@ -1041,6 +1044,33 @@ it.effect("seals a failed prepare and publishes only an approved verified recove
       "stale_binding",
     );
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect("saves a bound sandbox after a start and through its last minutes", () =>
+  Effect.gen(function* () {
+    const expiresAtMs = now + 60 * 60_000;
+    const { service, store } = yield* fixture([{ ...docker, expiresAtMs }]);
+    yield* service.bind(other, { ...bind, threadId: otherId });
+    yield* service.bind(owner, bind);
+    const captured: ThreadId[] = [];
+    yield* captureUnattended(store, (_, input) => {
+      if (input.threadId === otherId) return Effect.never;
+      captured.push(input.threadId);
+      return Effect.fail(failure("busy", "workspace"));
+    }).pipe(Effect.forkScoped);
+    const at = Effect.fnUntraced(function* (time: number) {
+      const row = yield* store.targets.get(docker.targetId);
+      if (!row) return assert.fail("expected the sandbox");
+      const seen = { ...sample, sampledAtMs: time, receivedAtMs: time };
+      yield* store.targets.replace({ ...row.value, lastPingAtMs: time, sample: seen }, row.version);
+      yield* TestClock.setTime(time);
+      return captured.length;
+    });
+    assert.equal(yield* at(now + 30_000), 1);
+    assert.equal(yield* at(now + 60_000), 1);
+    assert.equal(yield* at(expiresAtMs - 4 * 60_000), 2);
+    assert.equal(yield* at(expiresAtMs - 3 * 60_000), 3);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 const freePort = Effect.callback<number>((resume) => {

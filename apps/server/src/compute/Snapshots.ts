@@ -8,8 +8,10 @@ import type {
   ComputeSnapshotManifest,
   ComputeSnapshotSummary,
   ComputeWorkspaceId,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Semaphore from "effect/Semaphore";
 
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import {
@@ -27,6 +29,7 @@ import {
 } from "./Core.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import type { ControllerPorts } from "./Routing.ts";
+import { captureExceptions, sortEntries } from "./workspace/Manifest.ts";
 import { checkBound, matchesWorkspace, verifyAccess, workspaceAccess } from "./WorkspaceAccess.ts";
 
 function summary(manifest: ComputeSnapshotManifest): ComputeSnapshotSummary {
@@ -41,6 +44,10 @@ function summary(manifest: ComputeSnapshotManifest): ComputeSnapshotSummary {
     pathCount: manifest.entries.length,
   };
 }
+
+/** What was captured. The revision alone makes each manifest of an untouched workspace new. */
+const content = ({ bases, entries, withheld, withheldCount }: ComputeSnapshotManifest) =>
+  fingerprint([bases, sortEntries(entries), withheld, withheldCount]);
 
 export const restoreOffload = Effect.fn("ComputeController.restoreOffload")(function* (
   ports: ControllerPorts,
@@ -87,12 +94,20 @@ export const restoreOffload = Effect.fn("ComputeController.restoreOffload")(func
 
 export function snapshots(ports: ControllerPorts) {
   const { store, policy } = ports;
-  const capture = Effect.fn("ComputeService.capture")(function* (
+  // The worker keeps only its last capture's content, so a second one waits for the first download.
+  const locks = new Map<ThreadId, Semaphore.Semaphore>();
+  const capture = (actor: ComputeActor, input: ComputeCaptureInput) =>
+    Effect.suspend(() => {
+      const lock = locks.get(input.threadId) ?? Semaphore.makeUnsafe(1);
+      locks.set(input.threadId, lock);
+      return lock.withPermit(captureOnce(actor, input));
+    });
+  const captureOnce = Effect.fn("ComputeService.capture")(function* (
     actor: ComputeActor,
     input: ComputeCaptureInput,
   ): Effect.fn.Return<ComputeCaptureResult, ComputeStoreError | ComputeFailure> {
-    const { threadId, bindingRevision, exceptions } = input;
-    if (exceptions && actor.kind !== "client") return yield* failure("denied", "permission");
+    const { threadId, bindingRevision } = input;
+    if (input.exceptions && actor.kind !== "client") return yield* failure("denied", "permission");
     const authority = yield* policy.resolve(actor, threadId);
     const binding = yield* checkBound(ports, authority, bindingRevision);
     const scope = sandboxScope(authority, binding.target, "capture");
@@ -104,12 +119,22 @@ export function snapshots(ports: ControllerPorts) {
       const { value } = yield* required(yield* store.snapshots.get(old.snapshotDigest), "digest");
       return { kind: "captured", snapshot: summary(value) };
     }
+    const previous = binding.snapshotDigest
+      ? (yield* store.snapshots.get(binding.snapshotDigest))?.value
+      : undefined;
+    // What a person approved for the last snapshot stays approved while it is exactly the same.
+    const exceptions = input.exceptions ?? (previous && captureExceptions(previous.entries));
     const access = workspaceAccess(ports, actor, authority, binding, "capture");
-    const result = yield* ports.workspaces.capture(access, input);
+    const result = yield* ports.workspaces.capture(access, {
+      ...input,
+      ...(exceptions ? { exceptions } : {}),
+    });
     if ("paths" in result) {
       if (actor.kind !== "client") return yield* failure("approval_required", "workspace");
       return { kind: "approval", exceptions: result };
     }
+    if (actor.kind !== "client" && previous && content(previous) === content(result))
+      return { kind: "captured", snapshot: summary(previous) };
     if (
       result.workspaceId !== binding.workspaceId ||
       result.policyRevision !== authority.policyRevision ||

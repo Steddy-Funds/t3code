@@ -1,6 +1,8 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Large files are streamed from Git into the content store.
 import type { ComputeSnapshotEntry } from "@t3tools/contracts";
+import * as NodeFSP from "node:fs/promises";
 
-import { digest, failure } from "../Core.ts";
+import { failure } from "../Core.ts";
 import { exportBase } from "./Base.ts";
 import type { Blobs } from "./Blobs.ts";
 import { gitBlobs, gitLine, type GitOptions } from "./Git.ts";
@@ -72,20 +74,19 @@ export async function importCheckpoint(cwd: string, ref: string, blobs: Blobs) {
     if (now) changed.set(now.object, [...(changed.get(now.object) ?? []), path]);
     else add(path, { kind: "deleted" });
   }
-  await gitBlobs([...changed.keys()], options, async (id, bytes) => {
+  await gitBlobs([...changed.keys()], options, async (id, sizeBytes, content) => {
+    const { digest } = await blobs.create((temporary) =>
+      NodeFSP.writeFile(temporary, content, { mode: 0o600 }),
+    );
     for (const path of changed.get(id) ?? []) {
       const mode = after.get(path)?.mode;
       if (mode === "120000") {
-        add(path, { kind: "symlink", destination: bytes.toString("utf8") });
+        const destination = (await blobs.read(digest)).toString("utf8");
+        add(path, { kind: "symlink", destination });
         continue;
       }
       const executable = mode === "100755";
-      add(
-        path,
-        { kind: "file", digest: digest(bytes), sizeBytes: bytes.length, executable },
-        bytes.length,
-      );
-      await blobs.put(bytes);
+      add(path, { kind: "file", digest, sizeBytes, executable }, sizeBytes);
     }
   });
   return { base, entries, withheld: withheldPaths([...before.keys(), ...after.keys()]) };

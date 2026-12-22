@@ -32,6 +32,8 @@ import type { ComputeWorkspaceAccess } from "../ComputePorts.ts";
 import * as ComputeStore from "../ComputeStore.ts";
 import { failure } from "../Core.ts";
 import { files } from "../worker/Files.ts";
+import { openBlobs } from "./Blobs.ts";
+import { removeUnused } from "./Retention.ts";
 import { ComputeWorkspaces, layer as layerWorkspaces } from "./Workspaces.ts";
 import {
   bindingOf,
@@ -245,6 +247,31 @@ describe("ComputeWorkspaces", () => {
         const same = yield* workspaces.capture(first.access, { ...input, exceptions: asked });
         assert.strictEqual(snapshotOf(same).digest, snapshot.digest);
 
+        // Main keeps what the binding names. Newer content may belong to a move under way.
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const blobs = yield* Effect.promise(() =>
+          openBlobs(NodePath.join(stateDir, "compute", "blobs")),
+        );
+        write(first.root, "later.md", "superseded\n");
+        const later = snapshotOf(
+          yield* workspaces.capture(first.access, { ...input, exceptions: asked }),
+        );
+        NodeFS.rmSync(NodePath.join(first.root, "later.md"));
+        for (const row of [snapshot, later]) yield* store.snapshots.insert(row);
+        yield* store.bindings.insert({
+          threadId,
+          revision: 1,
+          binding: bindingOf(threadId, { snapshotDigest: snapshot.digest }),
+        });
+        yield* removeUnused(store, blobs, 0);
+        assert.isNotNull(yield* Effect.promise(() => blobs.size(later.digest)));
+        yield* removeUnused(store, blobs, Infinity);
+        assert.isNull(yield* Effect.promise(() => blobs.size(later.digest)));
+        assert.deepStrictEqual(
+          (yield* store.snapshots.all()).map(({ value }) => value.digest),
+          [snapshot.digest],
+        );
+
         // The worker and everything it kept are gone.
         NodeFS.rmSync(first.stateDir, { recursive: true });
         NodeFS.renameSync(first.root, `${first.root}-lost`);
@@ -266,6 +293,13 @@ describe("ComputeWorkspaces", () => {
         assert.isFalse(NodeFS.existsSync(second.root));
 
         second.state.fail = () => false;
+        const huge = snapshot.entries.map((entry) =>
+          entry.value.kind === "file"
+            ? { ...entry, value: { ...entry.value, sizeBytes: 2 ** 40 } }
+            : entry,
+        );
+        const refused = workspaces.restore(second.access, { ...snapshot, entries: huge });
+        assert.strictEqual((yield* Effect.flip(refused)).reason, "quota");
         const restored = yield* workspaces.restore(second.access, snapshot);
         assert.strictEqual(restored.snapshotDigest, snapshot.digest);
         assert.strictEqual(status(second.root), before);
@@ -278,7 +312,6 @@ describe("ComputeWorkspaces", () => {
         // A copy main cannot verify is never sent.
         const large = snapshot.entries.find(({ path }) => path === "large.bin")?.value;
         if (large?.kind !== "file") throw new Error("Expected the large file");
-        const { stateDir } = yield* ServerConfig.ServerConfig;
         const kept = NodeFS.readdirSync(NodePath.join(stateDir, "compute", "blobs"), {
           recursive: true,
           encoding: "utf8",
@@ -398,7 +431,11 @@ describe("ComputeWorkspaces context", () => {
       write(skills, "skills/build/references/guide.md", "unapproved guide\n");
       const source = { repository: remote, commit, selection: ["build", "off"] };
       const { access, root, stateDir } = sandbox(dir, "work-a", { skills: source });
-      write(root, "AGENTS.md", "Worker rules. See @docs/more.md and `@docs/code.md`.\n");
+      // A link is followed inside the root only. One that leads out does not block the thread.
+      NodeFS.mkdirSync(root, { recursive: true });
+      NodeFS.symlinkSync("docs/agents.md", NodePath.join(root, "AGENTS.md"));
+      NodeFS.symlinkSync("/etc/hostname", NodePath.join(root, "CLAUDE.md"));
+      write(root, "docs/agents.md", "Worker rules. See @docs/more.md and `@docs/code.md`.\n");
       write(root, "docs/more.md", "Imported rules.\n");
       write(root, "docs/code.md", "Not imported.\n");
       write(NodePath.join(dir, "project"), "AGENTS.md", "Host rules.\n");

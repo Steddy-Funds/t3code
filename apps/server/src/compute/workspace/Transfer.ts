@@ -24,7 +24,7 @@ export const makeTransfer = Effect.fn("ComputeTransfer.make")(function* (blobs: 
         lock.withLock(
           digest,
           Effect.gen(function* () {
-            if ((yield* attempt(() => blobs.size(digest))) !== null) return;
+            if (yield* attempt(() => blobs.renew(digest))) return;
             for (let offset = 0; ;) {
               const chunk = yield* access.request({ kind: "fetchBlob", digest, offset });
               if (chunk.kind !== "blob" || chunk.digest !== digest || chunk.offset !== offset)

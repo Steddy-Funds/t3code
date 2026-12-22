@@ -1308,7 +1308,8 @@ it.effect.each([
   "makes a sandbox for several threads, or a smaller one where the limits need it: %s",
   ([, limits, product]) =>
     Effect.gen(function* () {
-      const { service, start, store } = yield* roomy;
+      const { service, start, state, store } = yield* roomy;
+      state.sizedAsAsked = true;
       const { policy } = (yield* store.budget.get(1))!.value;
       const { adapterId } = boat;
       yield* service.setBudget(admin, {
@@ -1331,6 +1332,13 @@ it.effect.each([
       yield* start(threadId);
       const [made] = yield* store.operations.provisions(now);
       assert.equal(made?.value.product, product);
+      if (product === "small") return;
+      state.inTurn = true;
+      const names = yield* Effect.forEach(["second", "third", "fourth"], (id) =>
+        start(ThreadId.make(id)),
+      );
+      // Boat itself takes the room of the fourth.
+      assert.deepEqual(names, ["box 1", "box 1", "box 2"]);
     }).pipe(Effect.provide(layer)),
 );
 

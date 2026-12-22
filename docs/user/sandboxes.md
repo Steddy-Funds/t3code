@@ -87,7 +87,7 @@ If T3 Code or an agent made the sandbox, your next message starts a new one with
 2. Pick a running sandbox the thread has access to. One that is billed by the hour asks you to reserve it first and shows the price. One that T3 Code made for another thread needs no reservation, and this thread gets a folder of its own there.
 3. Choose the files to start from, then choose **Use this sandbox**. A thread's first sandbox starts from the project's current commit. Uncommitted changes don't come along, so commit what the agent needs first.
 
-A cube in the header shows that the thread is in a sandbox, and the thread details show its provider, machine, folders, the time left, when its files were last saved, and the threads that share it. Select the cube to change anything. Phones and tablets show the sandbox above the composer, where you can also cancel or retry a move. Change anything else on the web or desktop.
+A cube in the header shows that the thread is in a sandbox, and the thread details show its provider, machine, folders, the time left, when its files were last saved, and the threads that share it. Select the cube to change anything. Phones and tablets show the sandbox above the composer, where you can also cancel or retry a move and close a port. Change anything else on the web or desktop.
 
 After a restart or a dropped connection, T3 Code reconnects to a sandbox that still runs, and a message you send meanwhile waits a moment for it. A sandbox that stopped isn't started again: see [When a sandbox ends](#when-a-sandbox-ends).
 
@@ -111,7 +111,7 @@ If the move fails, the thread stays on your machine and the agent tells you why.
 
 T3 Code saves a snapshot of the sandbox's files after each turn that changed something, and again in the last minutes before a sandbox ends. A snapshot is what lets a thread go on in another sandbox after its own has ended. If one can't be saved, the thread keeps its last good one.
 
-Files that hold credentials, such as `.env`, never leave the sandbox, and T3 Code lists the ones that stay behind. Files Git ignores aren't saved either.
+Snapshots and commits leave out files that hold credentials, such as `.env`, and T3 Code lists them. Files Git ignores aren't saved either.
 
 Some files are left out, and everything else is saved without them. The thread details list them under the time of the last save:
 
@@ -143,6 +143,29 @@ All commits stay behind if one of them holds a file such as `.env`, a changed su
 
 If the sandbox has ended, you can still bring the commits from its last snapshot.
 
+## Put what an agent built on a machine
+
+Ask the agent, for example, "build the notes app and put it in `~/apps/notes` on my-mac". It builds in the sandbox, and T3 Code copies the result to that folder on the machine T3 Code runs on or a [linked one](./remote-access.md). Everything in the folder goes along, `.env`, keys and `.git` too, so have the agent send only the finished build. Nothing is started there. A thread with **Full access** needs no approval for this. A task it hands out can only use a machine you gave the thread access to.
+
+- The folder ends up with exactly what was sent, so an app should save its own data somewhere else. If anything in it changed since the last time, or it came from another project, the old folder stays beside it with `.before-` and the time in its name, and the agent tells you. T3 Code doesn't delete those.
+- T3 Code never replaces a folder that already has other files in it, and refuses common folders for logins and settings, such as `.ssh`, `.config` and `.local`, as well as `~/bin` and `~/Library/LaunchAgents`. It doesn't know every folder a program reads by itself, such as `~/.vim`. If the copy breaks off or the disk is full, the version you had stays. The machine needs room for both versions at once.
+- At most 2 GB go at once, and symbolic links may only lead to files inside the folder. Windows machines can't receive files yet.
+- Both machines need a version of T3 Code that can do this.
+
+## Reach something on a machine
+
+Ask the agent, for example, "run the migrations against the database on my-mac, port 5432". T3 Code connects that port of the machine to `localhost` in the sandbox, over the connection it already has. The machine can be the one T3 Code runs on or a [linked one](./remote-access.md). Only ports of that machine itself can be opened. A thread with **Full access** needs no approval for this. A task it hands out can only use a machine you gave the thread access to.
+
+The thread details list the open ports, on phones and tablets above the composer. Choose **Close** there to cut one off. It then stays closed until you write to the thread again. The agent is told so if it tries to open it. A port also closes when T3 Code restarts, when the thread leaves the sandbox, and when it may no longer use the machine. A thread can use up to 8 numbers on `localhost`. A closed port keeps its number until the thread leaves the sandbox, and the agent can use that number again for another port.
+
+- For the machine, these connections come from T3 Code on it. A program that lets anyone on that machine in without a login, as many databases do, lets this thread in too.
+- Other threads in the sandbox don't reach the port, except tasks that work in the same folder. If one of those may not use the machine, T3 Code closes the port.
+- With Docker, threads in a sandbox can't be kept apart. There a port opens only while no other thread works in the sandbox, tasks included, and closes within seconds when one joins. A container that a task left running can still reach it.
+- Logins stay as they are. For SSH, the sandbox needs a key of its own, and a certificate still names the real host instead of `localhost`.
+- It carries TCP only. T3 Code itself can't be reached this way, and neither can Windows machines yet.
+- Everything passes through the machine T3 Code runs on, so large files into a Boat sandbox can take long. The ports of a sandbox share a small part of that connection, so that commands and saves don't wait for them. With a linked machine, a connection that stays silent for 5 minutes is cut.
+- All machines involved need a version of T3 Code that can do this.
+
 ## Move or go back
 
 - **Move to another sandbox** takes the thread's work along while its sandbox still runs. Pick a running sandbox, or, as an administrator with **Create without asking** on, a new one. A running one billed by the hour asks you to reserve it first, and it needs as many folders as this one. T3 Code waits until no turn is running, saves the files, makes the new sandbox, and changes over. Commands, dev servers, and terminals that the thread and its subagents have in the old sandbox end. A fork that works in the same folder stays there, and what it runs goes on. If that keeps changing files, the move can fail until you stop it. The line above the message box shows how far the move is and lets you cancel it. If a step fails, the thread stays where it is, and you can try again.
@@ -150,7 +173,7 @@ If the sandbox has ended, you can still bring the commits from its last snapshot
 - **What stays behind:** files Git ignores, files that hold credentials, files a snapshot leaves out, which the dialog lists before you move, tags, and commits on no branch. The old sandbox stops after the move. If another thread works there, only this thread's home folder in it is emptied. Copy what you need first. The current branch comes along with its last 100 commits, and so do the stashes and local branches that have commits of their own, up to 50 in all, 200 commits, and 32 MB. If they don't fit, the thread isn't moved while its sandbox runs. Have the agent merge or delete some first.
 - **Return to** your machine continues with the files there. Files changed in the sandbox stay in the sandbox. Messages that other agents had queued for it end as **Message not run**. Send one yourself if the agent should do it on your machine. If the thread created a sandbox billed by the hour, that sandbox stays reserved for it. Any other reservation is given up, and what a sandbox billed by the hour cost isn't refunded. **Continue on another machine**, **Move to project** and **Turn into project** use the files on your machine, so they wait until the thread has returned.
 
-Bring over what you want to keep before you return. Commits can [go to a branch](#bring-commits-out). For anything else, copy the folder while the sandbox still runs, on the machine that runs it. This works with Docker Sandboxes, and **Manage** in the thread details shows the sandbox's full name and the thread's folder:
+Bring over what you want to keep before you return. Commits can [go to a branch](#bring-commits-out), and the agent can [put other files on a machine](#put-what-an-agent-built-on-a-machine). You can also copy the folder while the sandbox still runs, on the machine that runs it. This works with Docker Sandboxes, and **Manage** in the thread details shows the sandbox's full name and the thread's folder:
 
 ```bash
 sbx cp <name>:<folder> ./from-sandbox

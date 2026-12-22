@@ -25555,6 +25555,15 @@
   ],
   "aa0af369f138a1dc": ["Compartilhado com ", ["title"]],
   "e542a04199695cda": ["Compartilhado com ", ["title"], " e mais ", ["more"]],
+  "3a01b401d9814d24": [
+    "localhost:",
+    ["localPort"],
+    " leva à porta ",
+    ["port"],
+    " em ",
+    ["machine"]
+  ],
+  "787c23712d8c0f00": "Programas que confiam nessa máquina sem login também confiam neste thread.",
   "e953b05bfec4827f": "Nenhuma skill neste sandbox",
   "94eb25cf803e7007": "Não a partir de um sandbox",
   "14c421ee1606635d": "Isso usaria os arquivos da máquina da thread, não os do sandbox dela. Para continuar, primeiro devolva a thread a essa máquina. Os arquivos alterados no sandbox ficam no sandbox.",
@@ -25803,8 +25812,10 @@
   "519ec66932ac6e85": "Commit",
   "b3adaef0181ba1e9": "Gerenciar sandboxes",
   "c5d1815fceeb6de9": ["Sandbox: ", ["state"]],
+  "748b89edc1789a3e": ["Fechar localhost:", ["port"]],
   "1a92f659204eb689": ["Arquivos salvos: ", ["time"]],
   "b640ef8bf9d50222": "Escolher um sandbox…",
+  "f4bd25c694dabbbd": "Fechar",
   "c64ef5b624fb8d22": "Até parar",
   "78393691b472db8e": ["Em uso agora: ", ["resources"], "."],
   "e3444d767a4de36f": [

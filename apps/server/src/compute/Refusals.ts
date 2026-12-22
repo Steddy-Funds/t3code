@@ -170,6 +170,138 @@ function explain(failure: Refused) {
   }
 }
 
+/** Two places take part in a delivery, so these say which one it was. */
+function explainDeploy({ code, reason }: Refused) {
+  switch (`${code} ${reason}`) {
+    case "unsupported_surface protocol":
+      return forUser(
+        "T3 Code on that machine, or on the one that runs the sandbox, is too old for this. The user has to update it.",
+      );
+    case "unsupported_surface policy":
+      return forUser("T3 can't put files on a Windows machine yet.");
+    case "denied policy":
+      return forUser(
+        "This thread may not use that machine. A thread that does a task can only use the machines the user gave the thread above it.",
+      );
+    case "denied workspace":
+      return forAgent(
+        "Nothing was changed on the machine. A symbolic link in there leads out of the folder or to nothing, or there is something else than files, folders and links. Replace it with a copy, or leave it out, and call again.",
+      );
+    case "denied storage":
+      return forUser(
+        "The user that T3 Code runs as on that machine can't write there, so nothing was changed.",
+      );
+    case "busy roots":
+      return forAgent(
+        "Nothing was changed. That folder holds files that compute_deploy did not put there, and T3 does not replace them. Use a folder that does not exist yet. If it has to be this one, tell the user to move it away first.",
+      );
+    case "busy workspace":
+      return forAgent(
+        "Files changed while T3 packed them. Stop what still writes there and call again.",
+      );
+    case "invalid_request roots":
+      return forAgent(
+        "Name the folder on the machine by its full path or from ~/, without symbolic links in it. T3 fills no folder for logins or settings such as .ssh, .config or .local, not ~/bin or Library/LaunchAgents, and none of its own.",
+      );
+    case "invalid_request workspace":
+      return forAgent(
+        "Nothing was changed on the machine. Its disk takes upper and lower case for the same, and two names in there differ only in that. Rename one and call again.",
+      );
+    case "snapshot_mismatch workspace":
+      return forAgent(
+        "Another deploy to that folder came in between, so nothing of this one was put there. Call again if it still should be.",
+      );
+    case "outcome_unknown roots":
+      return forUser(
+        "The files are not there. Someone filled that folder while T3 replaced it, and what it held before is now beside it, with .before- and the time in its name.",
+      );
+    case "snapshot_mismatch digest":
+      return forAgent("The copy did not arrive whole, so nothing was changed. Call again.");
+    case "invalid_request quota":
+      return forAgent(
+        "That is over 2 GB or 200,000 files. Deploy only what the machine needs to run it.",
+      );
+    case "no_capacity quota":
+      return forUser("That machine's disk has no room for this, so nothing was changed there.");
+    case "not_found link":
+      return forAgent(
+        "No machine of that name is linked here with full access. get_compute_binding lists those there are.",
+      );
+    case "not_found workspace":
+      return forAgent("There is no such file or folder in the sandbox. Build it first.");
+    case "unavailable link":
+      return forUser(
+        "That machine did not answer, so nothing was changed there. Trying once more is fine.",
+      );
+    case "unavailable storage":
+      return forUser("The files could not be put there. Trying once more is fine.");
+    case "outcome_unknown link":
+      return forAgent(
+        "No answer came back, so the files may be there. Call again with the same arguments: that puts the same files there again.",
+      );
+    default:
+      return null;
+  }
+}
+
+function explainPort({ code, reason }: Refused) {
+  switch (`${code} ${reason}`) {
+    case "unsupported_surface protocol":
+      return forUser(
+        "T3 Code on that machine, or on the one that runs the sandbox, is too old for this. The user has to update it.",
+      );
+    case "unsupported_surface policy":
+      return forUser("T3 can't open ports of a Windows machine yet.");
+    case "unsupported_surface workspace":
+      return forUser(
+        "The threads in this sandbox don't have accounts of their own, so T3 can't keep the port to this thread.",
+      );
+    case "denied policy":
+      return forUser(
+        "This thread may not use that machine. A thread that does a task can only use the machines the user gave the thread above it.",
+      );
+    case "denied workspace":
+      return forUser(
+        "Another thread works in the same folder here, so it would reach the port too, and it may not use that machine.",
+      );
+    case "denied permission":
+      return forAgent(
+        "The user closed this port. It stays closed until they write to this thread again. Go on without it, and tell them if you still need it.",
+      );
+    case "busy workspace":
+      return forAgent(
+        "Threads can't be kept apart in this sandbox, because of Docker, and another one works here too. The port opens once this thread is the only one.",
+      );
+    case "busy quota":
+      return forAgent(
+        "This thread has used 8 numbers on `localhost`, the most it can have. A closed port keeps its number. Pass the `localPort` of one it closed, or close one it no longer needs with compute_close_port first.",
+      );
+    case "busy job":
+      return forAgent(
+        "Something in the sandbox already has that number, or it is open to another place. Pass another `localPort`, or close it first with compute_close_port.",
+      );
+    case "unavailable job":
+      return forAgent(
+        "Nothing answers at that port of the machine, or it is T3 Code itself, which stays closed. Check the number, and whether the program runs.",
+      );
+    case "invalid_request job":
+      return forAgent("Numbers below 1024 can't be used in the sandbox. Pass another `localPort`.");
+    case "not_found link":
+      return forAgent(
+        "No machine of that name is linked here with full access. get_compute_binding lists those there are.",
+      );
+    case "unavailable link":
+      return forUser("That machine did not answer. Trying once more is fine.");
+    default:
+      return null;
+  }
+}
+
+const explainFor: Readonly<Record<string, typeof explainPort>> = {
+  compute_deploy: explainDeploy,
+  compute_open_port: explainPort,
+};
+
 type Mode = Pick<ComputeAuthority, "runtimeMode" | "interactionMode" | "own">;
 
 const MODES: Record<Mode["runtimeMode"], string | null> = {
@@ -192,7 +324,8 @@ function narrowed({ runtimeMode, interactionMode, own }: Mode) {
 function message(tool: string, failure: Refused, mode?: Mode) {
   const byMode =
     mode && failure.code === "denied" && failure.reason === "grant" ? narrowed(mode) : null;
-  const { what, stop } = byMode ? forUser(byMode) : explain(failure);
+  const own = explainFor[tool]?.(failure) ?? null;
+  const { what, stop } = byMode ? forUser(byMode) : (own ?? explain(failure));
   if (!stop) return what;
   if (outside.has(tool))
     return `${what} Stop here and tell the user. Do not do the work on this machine instead, unless they say so: ${NOT_A_SANDBOX}.`;

@@ -11,11 +11,13 @@ import {
   type ComputeAdapter,
   type ComputeWorkerRequest,
 } from "@t3tools/contracts";
+import type * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -32,7 +34,10 @@ import { routes } from "./computeHttp.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
 
-const box = descriptorOf("adapter-box", "Box", { computeAdapterV1: true });
+const box = descriptorOf("adapter-box", "Box", {
+  computeAdapterV1: true,
+  computePortsV1: true,
+});
 const { environmentId } = box;
 const adapter: ComputeAdapter = {
   adapterId: ComputeAdapterId.make(`boat:${environmentId}`),
@@ -86,7 +91,7 @@ const pair = Effect.gen(function* () {
                   : Effect.fail(failure("unsupported_surface"));
               },
               events: () => Stream.fail(failure("unsupported_surface")),
-              tunnel: () => Stream.fail(failure("unsupported_surface")),
+              tunnel: (_, outgoing) => outgoing,
             }),
         };
       }),
@@ -159,65 +164,87 @@ it.effect(
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("runs a command on the peer itself until its grant ends, and never opens a tunnel", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const { peer, calls, links, relay } = yield* pair;
-      yield* linkTo(links, peer, "full-access");
-      const { url, token, incarnation } = yield* links.resolve(environmentId);
-      const target = rawTarget(environmentId, incarnation ?? "", "Box");
-      const threadId = ThreadId.make("thread");
-      const authority: ComputeAuthority = {
-        threadId,
-        namespace: fingerprint(["agent"]),
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        policyRevision: 1,
-        grants: [
-          {
-            grantId: ComputeGrantId.make("grant"),
-            threadId,
-            issuer: "person",
-            revision: 1,
-            scope: { kind: "raw", target, roots: ["/work"], operations: ["exec"] },
-            expiresAtMs: 1,
-            revokedAtMs: null,
-          },
-        ],
-      };
-      const jobId = ComputeJobId.make("job");
-      const request: ComputeWorkerRequest = {
-        version: 1,
-        operationId: operationId(),
-        target: { targetId: target.targetId, generation: target.generation },
-        context: {
+it.effect(
+  "runs a command on the peer itself until its grant ends, and carries only its ports",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { peer, calls, links, relay } = yield* pair;
+        yield* linkTo(links, peer, "full-access");
+        const { url, token, incarnation } = yield* links.resolve(environmentId);
+        const target = rawTarget(environmentId, incarnation ?? "", "Box");
+        const threadId = ThreadId.make("thread");
+        const authority: ComputeAuthority = {
           threadId,
-          bindingRevision: 0,
+          namespace: fingerprint(["agent"]),
+          runtimeMode: "full-access",
+          interactionMode: "default",
           policyRevision: 1,
-          workspaceId: ComputeWorkspaceId.make("workspace"),
-          roots: ["/work"],
-        },
-        command: { kind: "inspect", jobId },
-      };
-      const channel = yield* relay.raw(authority, target);
-      assert.deepEqual(yield* channel.request(request), {
-        kind: "job",
-        jobId,
-        status: { state: "unknown" },
-      });
-      const message = JSON.stringify(yield* Relay.rawEnvelope(authority, target, request));
-      const tunnel = yield* HttpClientRequest.post(url + Relay.PEER_COMPUTE_PATH).pipe(
-        HttpClientRequest.setHeader("authorization", `Bearer ${token}`),
-        HttpClientRequest.setHeader(Relay.TUNNEL_HEADER, Base64Url.encode(message)),
-        HttpClient.execute,
-        Effect.provide(FetchHttpClient.layer),
-      );
-      assert.equal(tunnel.status, 400);
-      yield* TestClock.adjust(1);
-      assert.equal((yield* channel.request(request).pipe(Effect.flip)).reason, "grant");
-      assert.deepEqual(calls, ["inspect"]);
-    }),
-  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+          grants: [
+            {
+              grantId: ComputeGrantId.make("grant"),
+              threadId,
+              issuer: "person",
+              revision: 1,
+              scope: { kind: "raw", target, roots: ["/work"], operations: ["exec"] },
+              expiresAtMs: 1,
+              revokedAtMs: null,
+            },
+          ],
+        };
+        const jobId = ComputeJobId.make("job");
+        const request: ComputeWorkerRequest = {
+          version: 1,
+          operationId: operationId(),
+          target: { targetId: target.targetId, generation: target.generation },
+          context: {
+            threadId,
+            bindingRevision: 0,
+            policyRevision: 1,
+            workspaceId: ComputeWorkspaceId.make("workspace"),
+            roots: ["/work"],
+          },
+          command: { kind: "inspect", jobId },
+        };
+        const channel = yield* relay.raw(authority, target);
+        assert.deepEqual(yield* channel.request(request), {
+          kind: "job",
+          jobId,
+          status: { state: "unknown" },
+        });
+        // This peer has not said that it takes files, as an older version doesn't.
+        const deliver = { kind: "deliver" as const, step: "check" as const, folder: "/work" };
+        const old = yield* channel.request({ ...request, command: deliver }).pipe(Effect.flip);
+        assert.equal(`${old.code} ${old.reason}`, "unsupported_surface protocol");
+        const connect = { kind: "machinePort" as const, port: 5432 };
+        const outgoing = yield* Queue.make<Uint8Array, Cause.Done>();
+        yield* Queue.offer(outgoing, Uint8Array.of(1));
+        // Each answer comes before the next is sent, so neither way waits for the other to end.
+        const answers = yield* channel
+          .tunnel({ ...request, command: connect }, Stream.fromQueue(outgoing))
+          .pipe(
+            Stream.tap(([byte = 0]) =>
+              byte < 3 ? Queue.offer(outgoing, Uint8Array.of(byte + 1)) : Queue.end(outgoing),
+            ),
+            Stream.runCollect,
+          );
+        assert.deepEqual(
+          answers.map((bytes) => [...bytes]),
+          [[1], [2], [3]],
+        );
+        const message = JSON.stringify(yield* Relay.rawEnvelope(authority, target, request));
+        const tunnel = yield* HttpClientRequest.post(url + Relay.PEER_COMPUTE_PATH).pipe(
+          HttpClientRequest.setHeader("authorization", `Bearer ${token}`),
+          HttpClientRequest.setHeader(Relay.TUNNEL_HEADER, Base64Url.encode(message)),
+          HttpClient.execute,
+          Effect.provide(FetchHttpClient.layer),
+        );
+        assert.equal(tunnel.status, 400);
+        yield* TestClock.adjust(1);
+        assert.equal((yield* channel.request(request).pipe(Effect.flip)).reason, "grant");
+        assert.deepEqual(calls, ["inspect"]);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
 it.effect("rejects an ordinary link before adapter discovery", () =>

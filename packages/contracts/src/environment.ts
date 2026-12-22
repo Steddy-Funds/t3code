@@ -251,6 +251,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** A controller accepts thread bindings. An adapter peer only hosts provider operations. */
   computeV1: Schema.optionalKey(Schema.Boolean),
   computeAdapterV1: Schema.optionalKey(Schema.Boolean),
+  /** Packs what a sandbox built, and takes such files for this machine. */
+  computeDeployV1: Schema.optionalKey(Schema.Boolean),
+  /** Holds a port in its sandboxes, and connects to one of this machine for a linked server. */
+  computePortsV1: Schema.optionalKey(Schema.Boolean),
   /** Serves `compute.subscribeSandboxes`; on older servers only administrators see all sandboxes. */
   computeSandboxRows: Schema.optionalKey(Schema.Boolean),
   /** Relays its linked machines' status to its clients (`peerLinks.subscribeMachine`). */

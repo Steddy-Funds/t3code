@@ -10,6 +10,7 @@ import {
   type ComputeHold,
   type ComputeInventory,
   type ComputeLeftOut,
+  type ComputeOpenPort,
   type ComputeProvider,
   type ComputeResources,
   type ComputeReuseCost,
@@ -168,10 +169,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     idleTtlMs: 0,
   });
 
-  const command = <
-    TTag extends EnvironmentUnaryRpcTag,
-    Input extends EnvironmentRpcInput<TTag> & { readonly clientRequestId: string },
-  >(
+  const command = <TTag extends EnvironmentUnaryRpcTag, Input extends EnvironmentRpcInput<TTag>>(
     tag: TTag,
   ) => {
     const base = createEnvironmentRpcCommand<R, E, TTag, Input>(runtime, {
@@ -247,6 +245,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     unbind: command(WS_METHODS.computeUnbind),
     replace: command(WS_METHODS.computeReplace),
     move: command(WS_METHODS.computeMove),
+    closePort: command(WS_METHODS.computeClosePort),
     capture: command(WS_METHODS.computeCapture),
     bringCommits: command(WS_METHODS.computeBringCommits),
     create: command(WS_METHODS.computeCreate),
@@ -598,6 +597,15 @@ export function computeSharedLabel(others: number, title: string | undefined, re
     ? resolve(msg`Shared with ${{ title }}`)
     : resolve(msg`Shared with ${{ title }} and ${{ more: others - 1 }} more`);
 }
+
+/** Where a port in the sandbox leads. */
+export const computePortLabel = (
+  { localPort, machine, port }: ComputeOpenPort,
+  resolve: M,
+): string => resolve(msg`localhost:${{ localPort }} leads to port ${{ port }} on ${{ machine }}`);
+export const COMPUTE_PORTS_NOTE = msg(
+  "Programs that trust that machine without a login trust this thread too.",
+);
 
 /** For a thread whose sandbox got none of the machine's skills. */
 export const NO_SANDBOX_SKILLS = msg("No skills in this sandbox");

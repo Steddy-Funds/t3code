@@ -25552,6 +25552,15 @@
   ],
   "aa0af369f138a1dc": ["Compartido con ", ["title"]],
   "e542a04199695cda": ["Compartido con ", ["title"], " y ", ["more"], " más"],
+  "3a01b401d9814d24": [
+    "localhost:",
+    ["localPort"],
+    " lleva al puerto ",
+    ["port"],
+    " de ",
+    ["machine"]
+  ],
+  "787c23712d8c0f00": "Los programas que confían en esa máquina sin pedir inicio de sesión también confían en este hilo.",
   "e953b05bfec4827f": "No hay skills en este sandbox",
   "94eb25cf803e7007": "No desde un sandbox",
   "14c421ee1606635d": "Esto usaría los archivos del equipo del hilo, no los de su sandbox. Para continuar, devuelve primero el hilo a ese equipo. Los archivos modificados en el sandbox se quedan en el sandbox.",
@@ -25800,8 +25809,10 @@
   "519ec66932ac6e85": "Commit",
   "b3adaef0181ba1e9": "Gestionar sandboxes",
   "c5d1815fceeb6de9": ["Sandbox: ", ["state"]],
+  "748b89edc1789a3e": ["Cerrar localhost:", ["port"]],
   "1a92f659204eb689": ["Archivos guardados: ", ["time"]],
   "b640ef8bf9d50222": "Elegir un sandbox…",
+  "f4bd25c694dabbbd": "Cerrar",
   "c64ef5b624fb8d22": "Hasta que se detenga",
   "78393691b472db8e": ["En uso ahora: ", ["resources"], "."],
   "e3444d767a4de36f": [

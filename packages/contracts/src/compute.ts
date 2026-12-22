@@ -6,6 +6,7 @@ import {
   EnvironmentId,
   NonBlankString,
   NonNegativeInt,
+  PortSchema,
   PositiveInt,
   ThreadId,
   TrimmedNonEmptyString,
@@ -329,6 +330,8 @@ export const ComputeSandboxTarget = Schema.Struct({
    * only children of the thread it was made for may join. It stays so until the sandbox ends.
    */
   unshared: Schema.optionalKey(Schema.Literal(true)),
+  /** Its jobs may use Docker, which gives them root there. It is never shared with other threads. */
+  docker: Schema.optionalKey(Schema.Literal(true)),
   name: Id,
   status: Schema.Literals([
     "starting",
@@ -621,6 +624,14 @@ export const ComputeMove = Schema.Struct({
 });
 export type ComputeMove = typeof ComputeMove.Type;
 
+/** A port of a machine that the thread's sandbox reaches at `localhost:<localPort>`. */
+export const ComputeOpenPort = Schema.Struct({
+  localPort: PortSchema,
+  machine: TrimmedNonEmptyString,
+  port: PortSchema,
+});
+export type ComputeOpenPort = typeof ComputeOpenPort.Type;
+
 // Retaining the last revision after unbind fences retries from earlier sessions.
 export const ComputeBindingStatus = Schema.Struct({
   threadId: ThreadId,
@@ -662,6 +673,8 @@ export const ComputeBindingStatus = Schema.Struct({
    * nothing was, or the snapshot had no room for some branches or stashes, or has `leftOut`.
    */
   changedSinceSave: Schema.optionalKey(Schema.Literal(true)),
+  /** Ports of machines that its sandbox reaches now. */
+  ports: Schema.optionalKey(Schema.Array(ComputeOpenPort)),
   /** The other threads in the same sandbox. */
   sharedWith: Schema.optionalKey(Schema.Array(ThreadId)),
 }).check(

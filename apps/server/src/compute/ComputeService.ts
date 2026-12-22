@@ -10,7 +10,10 @@ import type {
   ComputeCommits,
   ComputeCommitsInput,
   ComputeConfigureAdapterInput,
+  ComputeClosePortInput,
   ComputeCreateInput,
+  ComputeDeployInput,
+  ComputeDeployment,
   ComputeDispatchInput,
   ComputeDispatchResult,
   ComputeEligibility,
@@ -31,6 +34,8 @@ import type {
   ComputeMachine,
   ComputeMachineRequest,
   ComputeOffloadInput,
+  ComputeOpenPort,
+  ComputeOpenPortInput,
   ComputePlaceInput,
   ComputeReleaseInput,
   ComputeMoveInput,
@@ -92,6 +97,11 @@ export class ComputeService extends Context.Service<
     readonly machines: Call<ComputeThreadInput, ReadonlyArray<ComputeMachine>>;
     /** What a card would ask the user for. Records nothing and gives nothing. */
     readonly machineRequest: Call<ComputeAskMachineInput, ComputeMachineRequest>;
+    /** Fills a folder on a machine with what the thread's sandbox built. Asks nobody. */
+    readonly deploy: Call<ComputeDeployInput, ComputeDeployment>;
+    /** Lets the thread's sandbox reach a port of a machine at its own `localhost`. Asks nobody. */
+    readonly openPort: Call<ComputeOpenPortInput, ComputeOpenPort>;
+    readonly closePort: Call<ComputeClosePortInput, void>;
     readonly session: Call<
       ComputeThreadInput & {
         /** The user's own instructions for every project, from `readUserInstructions`. */

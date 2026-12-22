@@ -5,6 +5,7 @@ import {
   NonNegativeInt,
   PortSchema,
   PositiveInt,
+  ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
@@ -105,6 +106,8 @@ export const ComputeWorkspaceCommand = Schema.Union([
     digest: ComputeDigest,
     sizeBytes: NonNegativeInt,
   }),
+  /** Makes one archive of a folder or file within the roots. */
+  Schema.Struct({ kind: Schema.Literal("pack"), path: ComputePath }),
   Schema.Struct({
     kind: Schema.Literal("fetchBlob"),
     digest: ComputeDigest,
@@ -138,6 +141,43 @@ export const ComputeWorkerCommand = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("events"), jobId: ComputeJobId, after: NonNegativeInt }),
   Schema.Struct({ kind: Schema.Literal("tunnel"), serviceJobId: ComputeJobId, port: PortSchema }),
+  // A port of a machine on a sandbox's `localhost`. Each of the three answers with one byte first:
+  // 1 once it is open, 0 when it can't be. Before that, `accept` sends 2 while it waits.
+  /** Holds the port for the account of the roots, until the call ends. */
+  Schema.Struct({ kind: Schema.Literal("listen"), port: PortSchema }),
+  /** Carries the next connection to a port that `listen` holds. */
+  Schema.Struct({ kind: Schema.Literal("accept"), port: PortSchema }),
+  /** Only for a machine itself: carries a connection to a port on its own `localhost`. */
+  Schema.Struct({ kind: Schema.Literal("machinePort"), port: PortSchema }),
+  // Only for a machine itself: makes a staged archive the whole content of `folder`.
+  /** Whether `folder` can be filled, and where it is. Only here may it start with `~/`. */
+  Schema.Struct({
+    kind: Schema.Literal("deliver"),
+    step: Schema.Literal("check"),
+    folder: ComputePath,
+  }),
+  /** Unpacks beside `folder`, which stays as it is. */
+  Schema.Struct({
+    kind: Schema.Literal("deliver"),
+    step: Schema.Literal("unpack"),
+    folder: ComputePath,
+    digest: ComputeDigest,
+    /** Another project's delivery is kept when this one takes its place. */
+    projectId: ProjectId,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("deliver"),
+    step: Schema.Literal("swap"),
+    folder: ComputePath,
+  }),
+  /** Removes what was sent and not put in place. */
+  Schema.Struct({
+    kind: Schema.Literal("deliver"),
+    step: Schema.Literal("discard"),
+    folder: ComputePath,
+    /** Kept folders that the agent has heard of. Any other is named again next time. */
+    named: Schema.optionalKey(Schema.Array(ComputePath)),
+  }),
   ComputeWorkspaceCommand,
 ]);
 export type ComputeWorkerCommand = typeof ComputeWorkerCommand.Type;
@@ -192,6 +232,19 @@ export const ComputeWorkerResult = Schema.Union([
     status: ComputeWorkerJobStatus,
   }),
   Schema.Struct({ kind: Schema.Literal("manifest"), digest: ComputeDigest }),
+  Schema.Struct({
+    kind: Schema.Literal("packed"),
+    digest: ComputeDigest,
+    sizeBytes: NonNegativeInt,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("delivered"),
+    files: NonNegativeInt,
+    /** Where earlier content went that nobody else has: changed since, or another project's. */
+    kept: Schema.optionalKey(Schema.Array(ComputePath)),
+  }),
+  /** Where a folder is that can be filled. */
+  Schema.Struct({ kind: Schema.Literal("folder"), path: ComputePath }),
   Schema.Struct({ kind: Schema.Literal("approval"), exceptions: ComputeCaptureExceptions }),
   Schema.Struct({
     kind: Schema.Literal("commits"),
@@ -229,6 +282,13 @@ export const ComputeWorkerFrame = Schema.Union([
     ...Correlation,
     sequence: NonNegativeInt,
     base64: Chunk,
+    /** Asks for `received` once it is there, also when nobody reads it yet. */
+    awaited: Schema.optionalKey(Schema.Literal(true)),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("received"),
+    ...Correlation,
+    sequence: NonNegativeInt,
   }),
   Schema.Struct({ kind: Schema.Literal("end"), ...Correlation }),
   Schema.Struct({ kind: Schema.Literal("failure"), ...Correlation, failure: ComputeFailure }),
@@ -333,7 +393,18 @@ export const ComputeRawPeerRequest = Schema.Struct({
         case "terminal":
         case "cancel":
         case "inspect":
+        case "machinePort":
           return scope.operations.includes("exec");
+        // Files go to one folder, named from the first piece on.
+        case "fetchBlob":
+        case "stageBlob":
+          return scope.operations.includes("exec") && context.roots.length === 1;
+        case "deliver":
+          return (
+            scope.operations.includes("exec") &&
+            context.roots.length === 1 &&
+            context.roots[0] === command.folder
+          );
         default:
           return false;
       }

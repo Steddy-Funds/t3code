@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   COMPUTE_NOT_SAVED,
+  COMPUTE_PORTS_NOTE,
   computeActions,
   computeCanSaveToo,
   computeConnectionNote,
@@ -9,6 +10,7 @@ import {
   computeLeftOutLabel,
   computeMoving,
   computeNeedsAttention,
+  computePortLabel,
   computeProviderName,
   computeSaveProblemLabel,
   computeSharedLabel,
@@ -22,6 +24,7 @@ import type {
   ComputeBindingStatus,
   ComputeCaptureExceptions,
   ComputeMoveTo,
+  ComputeOpenPort,
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
@@ -335,8 +338,50 @@ export function ThreadDetailsSandbox({ threadRef }: { readonly threadRef: Scoped
   ) : null;
 }
 
+/** The machines' ports that the thread's sandbox reaches, each with a way to close it. */
+function OpenPorts({
+  threadRef: { environmentId, threadId },
+  ports,
+}: Pick<BoundProps, "threadRef"> & { readonly ports: ReadonlyArray<ComputeOpenPort> }) {
+  const gt = useGT();
+  const m = useMessages();
+  const allowed = useAtomValue(computeEnvironment.closePort.permissionAtom(environmentId));
+  const closePort = useAtomCommand(computeEnvironment.closePort, { reportFailure: false });
+  const { pending, error, send } = useSandboxRequest();
+  return (
+    <div className="flex flex-col gap-1">
+      {ports.map((port) => (
+        <span key={port.localPort} className="flex items-center justify-between gap-2">
+          <span className="min-w-0 wrap-anywhere">{computePortLabel(port, m)}</span>
+          {allowed ? (
+            <Button
+              size="xs"
+              variant="outline"
+              aria-label={gt`Close localhost:${{ port: port.localPort }}`}
+              disabled={pending}
+              onClick={() =>
+                void send(
+                  closePort({ environmentId, input: { threadId, localPort: port.localPort } }),
+                )
+              }
+            >
+              <T context="verb, close an open network port">Close</T>
+            </Button>
+          ) : null}
+        </span>
+      ))}
+      <span className="text-muted-foreground">{m(COMPUTE_PORTS_NOTE)}</span>
+      {error ? (
+        <span role="alert" className="text-destructive">
+          {error}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function SandboxSection({ threadRef, status, binding }: BoundProps) {
-  const { targetName: name, connection, savedAtMs, leftOut, sharedWith = [] } = status;
+  const { targetName: name, connection, savedAtMs, leftOut, ports, sharedWith = [] } = status;
   const gt = useGT();
   const m = useMessages();
   const formatTime = useSandboxTime();
@@ -397,6 +442,7 @@ function SandboxSection({ threadRef, status, binding }: BoundProps) {
             {computeSharedLabel(sharedWith.length, sharer?.title, m)}
           </span>
         ) : null}
+        {ports ? <OpenPorts threadRef={threadRef} ports={ports} /> : null}
         <SandboxNote status={status} binding={binding} />
       </div>
       <SandboxWork threadRef={threadRef} />

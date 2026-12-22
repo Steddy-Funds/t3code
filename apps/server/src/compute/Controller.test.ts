@@ -456,8 +456,11 @@ const fixture = Effect.fn("compute.fixture")(function* (
       inTurn: () => Effect.sync(() => state.inTurn),
       projectOf: (id) => Effect.sync(() => state.projects.get(id) ?? ProjectId.make("project")),
       isSideChat: (id) => Effect.sync(() => state.sideChat === id),
+      lastWritten: () => Effect.succeed(null),
       thisMachine: Effect.succeed("Workshop"),
-      machines: () => Effect.succeed({ mayAsk: false, machines: [] }),
+      machines: () =>
+        Effect.succeed({ mayAsk: false, machines: [], projectId: ProjectId.make("project") }),
+      machineTarget: () => Effect.succeed(null),
     },
     workspaces: {
       approvedSkills: () => Effect.sync(() => state.skills),
@@ -482,6 +485,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
               },
             ),
       attach: () => Effect.void,
+      pack: () => Effect.fail(failure("denied", "workspace")),
+      send: () => Effect.fail(failure("denied", "workspace")),
       context: () => Effect.succeed({ instructions: "", skillIndex: "", skillDigest: null }),
       capture: (access) =>
         Effect.as(

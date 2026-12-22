@@ -25664,6 +25664,15 @@
   ],
   "aa0af369f138a1dc": ["Partagé avec ", ["title"]],
   "e542a04199695cda": ["Partagé avec ", ["title"], " et ", ["more"], " de plus"],
+  "3a01b401d9814d24": [
+    "localhost:",
+    ["localPort"],
+    " mène au port ",
+    ["port"],
+    " de ",
+    ["machine"]
+  ],
+  "787c23712d8c0f00": "Les programmes qui font confiance à cette machine sans connexion font aussi confiance à ce fil.",
   "e953b05bfec4827f": "Aucun skill dans ce bac à sable",
   "94eb25cf803e7007": "Pas depuis un bac à sable",
   "14c421ee1606635d": "Cela utiliserait les fichiers de la machine du fil, pas ceux de son bac à sable. Pour continuer, ramenez d’abord le fil sur cette machine. Les fichiers modifiés dans le bac à sable y restent.",
@@ -25912,8 +25921,10 @@
   "519ec66932ac6e85": "Commit",
   "b3adaef0181ba1e9": "Gérer les bacs à sable",
   "c5d1815fceeb6de9": ["Bac à sable : ", ["state"]],
+  "748b89edc1789a3e": ["Fermer localhost:", ["port"]],
   "1a92f659204eb689": ["Fichiers enregistrés : ", ["time"]],
   "b640ef8bf9d50222": "Choisir un bac à sable…",
+  "f4bd25c694dabbbd": "Fermer",
   "c64ef5b624fb8d22": "Jusqu’à son arrêt",
   "78393691b472db8e": ["Utilisé actuellement : ", ["resources"], "."],
   "e3444d767a4de36f": [

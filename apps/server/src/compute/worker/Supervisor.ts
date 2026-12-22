@@ -37,6 +37,7 @@ import { failure, fingerprint, isFailure, sameTarget } from "../Core.ts";
 import { attachmentsDirectory } from "../workspace/Attach.ts";
 import { inFolder } from "../workspace/Git.ts";
 import { files, inside, resolvePath, rootDirectory } from "./Files.ts";
+import { makeListeners } from "./Listeners.ts";
 import {
   asAccount,
   JOB_MARKER,
@@ -210,6 +211,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
   const ptys = yield* PtyAdapter.PtyAdapter;
   const scope = yield* Effect.scope;
   const jobs = new Map<string, Job>();
+  const listeners = makeListeners();
   const bindings = new Map<ThreadId, number>();
   const environment = Object.fromEntries(
     Object.entries(options.environment).filter(
@@ -632,8 +634,13 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
             });
           return { kind: "ack" };
         }
+        case "deliver":
+          return yield* failure("unsupported_surface", "workspace");
         case "events":
         case "tunnel":
+        case "listen":
+        case "accept":
+        case "machinePort":
           return yield* failure("invalid_request", "protocol");
         default:
           if (!options.workspace) return yield* failure("unsupported_surface", "workspace");
@@ -666,8 +673,16 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     const tunnel: ComputeWorkerChannel["tunnel"] = (message, outgoing) =>
       Stream.unwrap(
         Effect.gen(function* () {
-          yield* admit(message);
+          const home = yield* admit(message);
           const { command } = message;
+          if (command.kind === "listen" || command.kind === "accept") {
+            // Nobody could be told apart there.
+            if (!home) return yield* failure("unsupported_surface", "workspace");
+            const { uid } = home.account;
+            return command.kind === "listen"
+              ? listeners.listen(command.port, uid)
+              : listeners.accept(command.port, uid, outgoing);
+          }
           if (command.kind !== "tunnel") return yield* failure("invalid_request", "protocol");
           const job = yield* own(message, command.serviceJobId);
           if (!job || job.exit || job.port !== command.port) return yield* failure("denied", "job");

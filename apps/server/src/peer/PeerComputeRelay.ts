@@ -10,6 +10,7 @@ import {
   type ComputeRawTarget,
   type ComputeWorkerRequest,
   type EnvironmentId,
+  type ExecutionEnvironmentCapabilities,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -30,6 +31,7 @@ import type {
   ComputeWorkerChannel,
 } from "../compute/ComputePorts.ts";
 import { failure, fingerprint, operationId, sameTarget } from "../compute/Core.ts";
+import { isTunnel } from "../compute/worker/Frames.ts";
 import { LINK_EXPIRES_AT_HEADER } from "../mcp/McpInvocationContext.ts";
 import { PeerLinks } from "./PeerLinks.ts";
 
@@ -95,6 +97,24 @@ export const rawEnvelope = Effect.fn("PeerComputeRelay.rawEnvelope")(function* (
   } satisfies ComputeRawPeerRequest;
 });
 
+const DELIVERS = ["fetchBlob", "stageBlob", "deliver"];
+/** Whether a server is too old for a message. */
+const isUnknownTo = (
+  { computeDeployV1, computePortsV1 }: ExecutionEnvironmentCapabilities,
+  message: ComputePeerMessage,
+) => {
+  const own = "scope" in message;
+  const request = own
+    ? message.request
+    : message.command.kind === "worker"
+      ? message.command.request
+      : null;
+  if (!request) return false;
+  const { kind } = request.command;
+  if (own ? DELIVERS.includes(kind) : kind === "pack") return !computeDeployV1;
+  return isTunnel(request) && kind !== "tunnel" && !computePortsV1;
+};
+
 const matches = (frame: ComputeWorkerFrame, request: ComputeWorkerRequest) =>
   "operationId" in frame &&
   request.operationId === frame.operationId &&
@@ -126,6 +146,8 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
   ) {
     const { environmentId } = "scope" in message ? message.scope.target : message;
     const peer = yield* resolve(environmentId, linkId);
+    if (isUnknownTo(peer.capabilities, message))
+      return yield* failure("unsupported_surface", "protocol");
     const post = HttpClientRequest.post(peer.url + PEER_COMPUTE_PATH).pipe(
       HttpClientRequest.setHeader("authorization", `Bearer ${peer.token}`),
     );
@@ -200,6 +222,18 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
       }),
     );
 
+  const tunnel = (
+    makeMessage: Effect.Effect<ComputePeerMessage, ComputeFailure>,
+    linkId: string | null,
+    outgoing: Bytes,
+  ) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const response = yield* open(yield* makeMessage, linkId, outgoing);
+        return response.stream.pipe(Stream.mapError(() => failure("unavailable", "channel")));
+      }),
+    );
+
   const port: ComputePeerPort = {
     enrolled: Effect.fn("PeerComputeRelay.enrolled")(function* (environmentId, adapterId) {
       const peer = yield* resolve(environmentId);
@@ -265,14 +299,9 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
             ? events(request, Effect.succeed(message(request)), linkId)
             : Stream.fail(failure("denied", "generation")),
         tunnel: (request, outgoing) =>
-          Stream.unwrap(
-            Effect.gen(function* () {
-              if (!sameTarget(request.target, target))
-                return yield* failure("denied", "generation");
-              const response = yield* open(message(request), linkId, outgoing);
-              return response.stream.pipe(Stream.mapError(() => failure("unavailable", "channel")));
-            }),
-          ),
+          sameTarget(request.target, target)
+            ? tunnel(Effect.succeed(message(request)), linkId, outgoing)
+            : Stream.fail(failure("denied", "generation")),
       };
       return channel;
     }),
@@ -285,7 +314,8 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
           ),
         events: (request) =>
           events(request, rawEnvelope(authority, target, request), target.linkId),
-        tunnel: () => Stream.fail(failure("denied", "permission")),
+        tunnel: (request, outgoing) =>
+          tunnel(rawEnvelope(authority, target, request), target.linkId, outgoing),
       };
       return channel;
     }),

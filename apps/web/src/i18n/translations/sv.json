@@ -25362,6 +25362,15 @@
   ],
   "aa0af369f138a1dc": ["Delas med ", ["title"]],
   "e542a04199695cda": ["Delas med ", ["title"], " och ", ["more"], " till"],
+  "3a01b401d9814d24": [
+    "localhost:",
+    ["localPort"],
+    " leder till port ",
+    ["port"],
+    " på ",
+    ["machine"]
+  ],
+  "787c23712d8c0f00": "Program som litar på den datorn utan inloggning litar också på den här tråden.",
   "e953b05bfec4827f": "Inga skills i den här sandlådan",
   "94eb25cf803e7007": "Inte från en sandlåda",
   "14c421ee1606635d": "Då används filerna på trådens dator, inte de i dess sandlåda. Återför tråden dit först för att fortsätta. Filer som ändrats i sandlådan stannar i sandlådan.",
@@ -25610,8 +25619,10 @@
   "519ec66932ac6e85": "Commit",
   "b3adaef0181ba1e9": "Hantera sandlådor",
   "c5d1815fceeb6de9": ["Sandlåda: ", ["state"]],
+  "748b89edc1789a3e": ["Stäng localhost:", ["port"]],
   "1a92f659204eb689": ["Filer sparade: ", ["time"]],
   "b640ef8bf9d50222": "Välj en sandlåda…",
+  "f4bd25c694dabbbd": "Stäng",
   "c64ef5b624fb8d22": "Tills den stoppas",
   "78393691b472db8e": ["Används nu: ", ["resources"], "."],
   "e3444d767a4de36f": [

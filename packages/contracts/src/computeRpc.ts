@@ -4,6 +4,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import {
   EnvironmentId,
   NonNegativeInt,
+  PortSchema,
   PositiveInt,
   ProjectId,
   RunId,
@@ -32,6 +33,7 @@ import {
   ComputeLeftOut,
   ComputeMachineRequest,
   ComputeMoveTo,
+  ComputePath,
   ComputeProvider,
   ComputeProviderInstanceId,
   ComputeRawScope,
@@ -160,6 +162,42 @@ export const ComputeAskMachineInput = Schema.Struct({
   minutes: Schema.optionalKey(PositiveInt),
 });
 export type ComputeAskMachineInput = typeof ComputeAskMachineInput.Type;
+
+/** Puts what a sandbox built on a machine. */
+export const ComputeDeployInput = Schema.Struct({
+  threadId: ThreadId,
+  bindingRevision: PositiveInt,
+  /** Its name or environment ID. */
+  machine: TrimmedNonEmptyString,
+  /** A folder or file in the sandbox. */
+  path: ComputePath,
+  /** On the machine, by its full path or from `~/`. It holds exactly what was sent. */
+  folder: ComputePath,
+});
+export type ComputeDeployInput = typeof ComputeDeployInput.Type;
+
+export interface ComputeDeployment {
+  readonly machine: string;
+  readonly folder: string;
+  readonly files: number;
+  readonly sizeBytes: number;
+  /** Where earlier content is that was changed since, or came from another project. */
+  readonly kept?: ReadonlyArray<string>;
+}
+
+export const ComputeOpenPortInput = Schema.Struct({
+  threadId: ThreadId,
+  bindingRevision: PositiveInt,
+  /** Its name or environment ID. */
+  machine: TrimmedNonEmptyString,
+  port: PortSchema,
+  /** The port on the sandbox's `localhost`. Without it, the same number. */
+  localPort: Schema.optionalKey(PortSchema.check(Schema.isGreaterThanOrEqualTo(1024))),
+});
+export type ComputeOpenPortInput = typeof ComputeOpenPortInput.Type;
+
+export const ComputeClosePortInput = Schema.Struct({ threadId: ThreadId, localPort: PortSchema });
+export type ComputeClosePortInput = typeof ComputeClosePortInput.Type;
 
 /** Answers a `machine_request` card. `allow` makes the grant and needs an administrator. */
 export const ComputeAnswerMachineInput = Schema.Struct({
@@ -308,6 +346,7 @@ export const COMPUTE_WS_METHODS = {
   computeRun: "compute.run",
   computeReplace: "compute.replace",
   computeMove: "compute.move",
+  computeClosePort: "compute.closePort",
 } as const;
 
 const M = COMPUTE_WS_METHODS;
@@ -395,4 +434,5 @@ export const WsComputeRpcs = [
     error,
   }),
   Rpc.make(M.computeMove, { payload: ComputeMoveInput, success: ComputeBindingStatus, error }),
+  Rpc.make(M.computeClosePort, { payload: ComputeClosePortInput, success: Schema.Void, error }),
 ] as const;

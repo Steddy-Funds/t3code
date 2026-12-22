@@ -7,7 +7,9 @@ import type { Receiver } from "../peer/ComputeReceiver.ts";
 import { rawEnvelope } from "../peer/PeerComputeRelay.ts";
 import type { ComputePeerPort, ComputeWorkerChannel } from "./ComputePorts.ts";
 import { failure, fingerprint, sameTarget } from "./Core.ts";
+import type { DeployHost } from "./DeployHost.ts";
 import { files } from "./worker/Files.ts";
+import type { connectFrom } from "./worker/Sockets.ts";
 
 /** The machine this server runs on, held to the grant that a linked one would check. */
 export const ownMachine =
@@ -22,7 +24,10 @@ export const ownMachine =
         channelFor(request).pipe(Effect.flatMap((worker) => worker.request(request))),
       events: (request) =>
         Stream.unwrap(Effect.map(channelFor(request), (worker) => worker.events(request))),
-      tunnel: () => Stream.fail(failure("denied", "permission")),
+      tunnel: (request, outgoing) =>
+        Stream.unwrap(
+          Effect.map(channelFor(request), (worker) => worker.tunnel(request, outgoing)),
+        ),
     };
     return Effect.succeed(channel);
   };
@@ -33,6 +38,8 @@ const raw = Schema.is(ComputeRawPeerRequest);
 export function rawHost(
   enabled: boolean,
   processes: (principal: string) => ComputeWorkerChannel,
+  deploy?: DeployHost,
+  connect?: ReturnType<typeof connectFrom>,
 ): Receiver["raw"] {
   return Effect.fn("RawHost.open")(function* (session, message) {
     if (!enabled) return yield* failure("unsupported_surface", "policy");
@@ -46,20 +53,37 @@ export function rawHost(
       fingerprint(original.context) === fingerprint(request.context) &&
       raw({ ...message, request });
     const channel: ComputeWorkerChannel = {
-      request: (request) => {
+      request: Effect.fn("RawHost.request")((request) => {
         if (!allows(request)) return Effect.fail(failure("denied", "grant"));
         const { context, command } = request;
+        const [folder] = context.roots;
         if (command.kind === "dispatch" && !("jobId" in command)) {
           if (command.operation.kind === "skill") return Effect.fail(failure("denied", "grant"));
           return files(context.roots, command.operation);
         }
+        if (
+          folder !== undefined &&
+          (command.kind === "fetchBlob" ||
+            command.kind === "stageBlob" ||
+            command.kind === "deliver")
+        )
+          return (
+            deploy?.(
+              { principal, server: fingerprint([session]), threadId: context.threadId },
+              folder,
+              command,
+            ) ?? Effect.fail(failure("unsupported_surface", "workspace"))
+          );
         return exec?.request(request) ?? Effect.fail(failure("denied", "grant"));
-      },
+      }),
       events: (request) =>
         allows(request) && exec && request.command.kind === "events"
           ? exec.events(request)
           : Stream.fail(failure("denied", "grant")),
-      tunnel: () => Stream.fail(failure("unsupported_surface", "permission")),
+      tunnel: (request, outgoing) =>
+        connect && allows(request) && request.command.kind === "machinePort"
+          ? connect(request.command, outgoing)
+          : Stream.fail(failure("denied", "grant")),
     };
     return channel;
   });

@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   COMPUTE_APPROVAL_NOTE,
   COMPUTE_NOT_SAVED,
+  COMPUTE_PORTS_NOTE,
   computeActions,
   computeApprovalFiles,
   computeCanSaveToo,
@@ -13,6 +14,7 @@ import {
   computeLeftOutNames,
   computeMoving,
   computeNeedsAttention,
+  computePortLabel,
   computeProviderName,
   computeSaveProblemLabel,
   computeSharedLabel,
@@ -34,6 +36,7 @@ import type {
   ComputeBindingStatus,
   ComputeCaptureExceptions,
   ComputeMoveTo,
+  ComputeOpenPort,
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react-native";
@@ -301,6 +304,53 @@ function SaveToo({
   );
 }
 
+/** The machines' ports that the thread's sandbox reaches, each with a way to close it. */
+function OpenPorts({
+  threadRef: { environmentId, threadId },
+  ports,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly ports: ReadonlyArray<ComputeOpenPort>;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const allowed = useAtomValue(computeEnvironment.closePort.permissionAtom(environmentId));
+  const closePort = useAtomCommand(computeEnvironment.closePort, { reportFailure: false });
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const close = async (localPort: number) => {
+    setPending(true);
+    setError(null);
+    const result = await closePort({ environmentId, input: { threadId, localPort } });
+    setPending(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
+      setError(computeErrorMessage(squashAtomCommandFailure(result), m));
+  };
+  return (
+    <View>
+      {ports.map((port) => (
+        <View key={port.localPort} className="flex-row items-center gap-2">
+          <Text className="min-w-0 flex-1 text-xs text-foreground">
+            {computePortLabel(port, m)}
+          </Text>
+          {allowed ? (
+            <Button
+              label={gt({ context: "verb, close an open network port" })`Close`}
+              accessibilityLabel={gt`Close localhost:${{ port: port.localPort }}`}
+              tone="text"
+              size="compact"
+              disabled={pending}
+              onPress={() => void close(port.localPort)}
+            />
+          ) : null}
+        </View>
+      ))}
+      <Text className="text-xs text-foreground-muted">{m(COMPUTE_PORTS_NOTE)}</Text>
+      {error ? <Text className="text-xs text-danger-foreground">{error}</Text> : null}
+    </View>
+  );
+}
+
 function SandboxDetails({
   threadRef: { environmentId, threadId },
   status,
@@ -323,6 +373,7 @@ function SandboxDetails({
     leftOut,
     saveProblem,
     savedAtMs,
+    ports,
     sharedWith = [],
   } = status;
   const reason = ended ? computeEndReason(ended, savedAtLabel, m) : null;
@@ -369,6 +420,7 @@ function SandboxDetails({
           {computeSharedLabel(sharedWith.length, sharer?.title, m)}
         </Text>
       ) : null}
+      {ports ? <OpenPorts threadRef={{ environmentId, threadId }} ports={ports} /> : null}
       {reason ? <Text className="text-xs text-foreground-muted">{reason}</Text> : null}
       {binding.state === "bound" && binding.skillDigest === null ? (
         <Text className="text-xs text-foreground-muted">{m(NO_SANDBOX_SKILLS)}</Text>

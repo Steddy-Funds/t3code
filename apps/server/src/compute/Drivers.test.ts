@@ -1170,8 +1170,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       const drivers = yield* start;
       const route = yield* routeTo(drivers, "boat");
       const asked: boolean[] = [];
-      const pay = (_: NoStarts, reserve: boolean) =>
-        Effect.sync(() => void asked.push(reserve));
+      const pay = (_: NoStarts, reserve: boolean) => Effect.sync(() => void asked.push(reserve));
       yield* drivers.create(route, yield* provision("boat"), pay);
       assert.deepEqual(asked, [false]);
       assert.equal((yield* calls).filter((call) => call.includes(" new ")).length, 1);

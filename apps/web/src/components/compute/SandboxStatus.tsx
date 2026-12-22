@@ -33,6 +33,7 @@ import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { SandboxWork } from "./SandboxCommits";
 import { SandboxName } from "./SandboxView";
 
 interface BoundProps {
@@ -272,6 +273,7 @@ function SandboxSection({ threadRef, status, binding }: BoundProps) {
         ) : null}
         <SandboxNote status={status} binding={binding} />
       </div>
+      <SandboxWork threadRef={threadRef} />
     </ThreadDetailsSection>
   );
 }

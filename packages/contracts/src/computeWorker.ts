@@ -148,7 +148,7 @@ export const ComputeWorkerCommand = Schema.Union([
   /** Carries the next connection to a port that `listen` holds. */
   Schema.Struct({ kind: Schema.Literal("accept"), port: PortSchema }),
   /** Only for a machine itself: carries a connection to a port on its own `localhost`. */
-  Schema.Struct({ kind: Schema.Literal("connect"), port: PortSchema }),
+  Schema.Struct({ kind: Schema.Literal("machinePort"), port: PortSchema }),
   // Only for a machine itself: makes a staged archive the whole content of `folder`.
   /** Whether `folder` can be filled, and where it is. Only here may it start with `~/`. */
   Schema.Struct({
@@ -393,7 +393,7 @@ export const ComputeRawPeerRequest = Schema.Struct({
         case "terminal":
         case "cancel":
         case "inspect":
-        case "connect":
+        case "machinePort":
           return scope.operations.includes("exec");
         // Files go to one folder, named from the first piece on.
         case "fetchBlob":

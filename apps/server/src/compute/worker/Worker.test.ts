@@ -621,10 +621,9 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert(first?.kind === "data");
       const { version, operationId, sequence } = first;
       yield* ask({ kind: "received", version, target, operationId, sequence });
-      assert.deepInclude(yield* Queue.take(written), {
-        kind: "data",
-        operationId: calls[3]?.operationId,
-      });
+      const next = yield* Queue.take(written);
+      assert(next.kind === "data");
+      assert.equal(next.operationId, calls[3]?.operationId);
       assert.equal(yield* Queue.size(written), 0);
     }),
   );

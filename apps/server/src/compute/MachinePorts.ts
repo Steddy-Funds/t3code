@@ -118,7 +118,7 @@ export function machinePorts(ports: ControllerPorts) {
     if (localPort < 1024) return yield* failure("invalid_request", "job");
     const key = keyOf({ threadId, localPort });
 
-    const check = Effect.fn("ComputeController.checkPort")(function* (to = machine) {
+    const check = Effect.fn("ComputeController.checkPort")(function* (to: string) {
       const authority = yield* policy.resolve(actor, threadId);
       const binding = yield* checkBound(ports, authority, bindingRevision);
       const right = yield* rightTo(actor, { threadId, machine: to }, binding);
@@ -146,7 +146,7 @@ export function machinePorts(ports: ControllerPorts) {
     });
     const onMachine = (checked: Checked, outgoing: Stream.Stream<Uint8Array>) =>
       checked.right.channel.tunnel(
-        request(checked, checked.right.target, { kind: "connect", port }),
+        request(checked, checked.right.target, { kind: "machinePort", port }),
         outgoing,
       );
     const inSandbox = (
@@ -156,7 +156,7 @@ export function machinePorts(ports: ControllerPorts) {
       Stream.unwrap(
         Effect.gen(function* () {
           // The number can lead to another machine by now than when it was first held.
-          const checked = yield* check(held.get(key)?.environmentId);
+          const checked = yield* check(held.get(key)?.environmentId ?? machine);
           const { target } = checked.binding;
           const sandbox = yield* channel(ports, checked.authority, target, operationId());
           return sandbox.tunnel(request(checked, target, command), outgoing);
@@ -229,7 +229,7 @@ export function machinePorts(ports: ControllerPorts) {
           (outgoing) =>
             Stream.unwrap(
               Deferred.succeed(accepted, true).pipe(
-                Effect.andThen(check()),
+                Effect.andThen(check(machine)),
                 Effect.map((live) => onMachine(live, outgoing)),
               ),
             ),
@@ -248,7 +248,7 @@ export function machinePorts(ports: ControllerPorts) {
       );
     }).pipe(
       Effect.raceFirst(
-        check().pipe(
+        check(machine).pipe(
           // A machine that is away for a moment says nothing about the right to it.
           Effect.catchIf(
             ({ code }) => code === "unavailable",
@@ -262,7 +262,7 @@ export function machinePorts(ports: ControllerPorts) {
     );
 
     const open = Effect.gen(function* () {
-      const checked = yield* check();
+      const checked = yield* check(machine);
       const { environmentId, name } = checked.right.target;
       // From here on the machine itself: another one can get its name.
       machine = environmentId;

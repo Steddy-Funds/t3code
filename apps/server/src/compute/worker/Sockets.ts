@@ -87,7 +87,7 @@ const dial = (port: number) =>
 /** Connects to a port of this machine, but not to this T3 itself. */
 export const connectFrom =
   (ownPort: number) =>
-  ({ port }: Extract<ComputeWorkerCommand, { kind: "connect" }>, outgoing: Bytes): Bytes =>
+  ({ port }: Extract<ComputeWorkerCommand, { kind: "machinePort" }>, outgoing: Bytes): Bytes =>
     port === ownPort
       ? answered(false)
       : Stream.unwrap(

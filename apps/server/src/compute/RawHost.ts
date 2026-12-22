@@ -81,7 +81,7 @@ export function rawHost(
           ? exec.events(request)
           : Stream.fail(failure("denied", "grant")),
       tunnel: (request, outgoing) =>
-        connect && allows(request) && request.command.kind === "connect"
+        connect && allows(request) && request.command.kind === "machinePort"
           ? connect(request.command, outgoing)
           : Stream.fail(failure("denied", "grant")),
     };

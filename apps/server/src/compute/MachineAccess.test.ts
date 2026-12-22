@@ -700,7 +700,7 @@ it.live("carries a machine's port into the sandbox while the thread may use the 
     assert.equal(yield* refusal({ machine: "elsewhere", localPort: 40_001 }), "not_found link");
 
     // T3 itself stays closed.
-    const toItself = connectFrom(port)({ kind: "connect", port }, Stream.empty);
+    const toItself = connectFrom(port)({ kind: "machinePort", port }, Stream.empty);
     assert.deepEqual(yield* Stream.runCollect(toItself), [Uint8Array.of(0)]);
 
     yield* service.closePort(agent, { threadId, localPort });

@@ -640,7 +640,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
         case "tunnel":
         case "listen":
         case "accept":
-        case "connect":
+        case "machinePort":
           return yield* failure("invalid_request", "protocol");
         default:
           if (!options.workspace) return yield* failure("unsupported_surface", "workspace");

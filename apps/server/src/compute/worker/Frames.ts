@@ -23,7 +23,7 @@ export type FrameSink = (frame: ComputeWorkerFrame) => Effect.Effect<void, Compu
 
 /** Whether a call carries bytes both ways instead of having a result. */
 export const isTunnel = ({ command }: Pick<ComputeWorkerRequest, "command">) =>
-  ["tunnel", "listen", "accept", "connect"].includes(command.kind);
+  ["tunnel", "listen", "accept", "machinePort"].includes(command.kind);
 
 /** How many `event` or `data` frames of one operation may be unanswered. */
 export const WINDOW = 8;

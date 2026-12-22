@@ -216,7 +216,7 @@ it.effect(
         const deliver = { kind: "deliver" as const, step: "check" as const, folder: "/work" };
         const old = yield* channel.request({ ...request, command: deliver }).pipe(Effect.flip);
         assert.equal(`${old.code} ${old.reason}`, "unsupported_surface protocol");
-        const connect = { kind: "connect" as const, port: 5432 };
+        const connect = { kind: "machinePort" as const, port: 5432 };
         const outgoing = yield* Queue.make<Uint8Array, Cause.Done>();
         yield* Queue.offer(outgoing, Uint8Array.of(1));
         // Each answer comes before the next is sent, so neither way waits for the other to end.

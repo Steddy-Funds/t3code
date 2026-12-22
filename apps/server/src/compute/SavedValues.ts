@@ -165,7 +165,7 @@ export function hideSavedValues(values: Values) {
             ...inPath(match),
             text: hide(match.text, {
               start: match.text.indexOf(query) >= 512,
-              end: match.text.length >= 4096,
+              end: found.truncated || match.text.length >= 4096,
             }),
           })),
         };

@@ -149,7 +149,7 @@ export function dispatches(
     const readValues =
       actor.kind === "thread" ? ports.workspaces.savedValues(threadId) : Effect.succeed([]);
     let values = yield* readValues;
-    const environmentOf = Effect.fnUntraced(function* (foreign: boolean) {
+    const environmentOf = Effect.fnUntraced(function* (foreign = false) {
       const environment: Record<string, string> = {};
       for (const name of new Set(savedValuesOf(operation))) {
         const saved = values.find((value) => value.name === name);

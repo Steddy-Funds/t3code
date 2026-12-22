@@ -8,7 +8,7 @@ import { parse as parseYaml } from "yaml";
 import { quoteColonPlainScalars } from "../../provider/Drivers/skillFrontmatter.ts";
 import { failure } from "../Core.ts";
 import type { Blobs } from "../workspace/Blobs.ts";
-import { bytesOf, gitBlobs, gitText, type GitOptions } from "../workspace/Git.ts";
+import { bytesOf, gitBlobs, gitLine, gitText, type GitOptions } from "../workspace/Git.ts";
 import { namePolicy, validPath } from "../workspace/Policy.ts";
 import { headEntries } from "../workspace/Tree.ts";
 import { bundleBytes, skillsDirectory } from "./Install.ts";
@@ -21,9 +21,16 @@ const indexLimit = 22_000;
 /** Carries why a bundle was refused to the server log. Clients only see `skill_bundle`. */
 export class SkillBundleRefused extends Schema.TaggedError<SkillBundleRefused>()(
   "SkillBundleRefused",
-  { detail: Schema.String },
+  {
+    detail: Schema.String,
+    /** The file that caused it, and a file it links to that the selection could also name. */
+    path: Schema.optionalKey(Schema.String),
+    companion: Schema.optionalKey(Schema.String),
+  },
 ) {}
-const refuse = (detail: string) => new SkillBundleRefused({ detail });
+export const isRefused = Schema.is(SkillBundleRefused);
+const refuse = (detail: string, cause: { path?: string; companion?: string } = {}) =>
+  new SkillBundleRefused({ detail, ...cause });
 
 /** Reads the vendor mapping as data. An unfamiliar shape is refused, never guessed at. */
 function readSkillHomes(source: string): Homes {
@@ -64,13 +71,14 @@ function readSkillHomes(source: string): Homes {
 }
 
 function description(name: string, markdown: string) {
+  const path = `skills/${name}/SKILL.md`;
   const frontmatter = /^---\r?\n([^]*?)\r?\n---(?:\r?\n|$)/.exec(markdown)?.[1];
-  if (frontmatter === undefined) throw refuse(`skills/${name}/SKILL.md: no frontmatter`);
+  if (frontmatter === undefined) throw refuse(`${path}: no frontmatter`, { path });
   let parsed: unknown;
   try {
     parsed = parseYaml(quoteColonPlainScalars(frontmatter));
   } catch {
-    throw refuse(`skills/${name}/SKILL.md: unreadable frontmatter`);
+    throw refuse(`${path}: unreadable frontmatter`, { path });
   }
   const text =
     parsed !== null && typeof parsed === "object" && "description" in parsed
@@ -119,6 +127,8 @@ const links = (markdown: string) =>
     return !path || /^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith("/") ? [] : [path];
   });
 
+const regular = ({ mode }: { readonly mode: string }) => mode === "100644" || mode === "100755";
+
 /**
  * Builds the bundle from Git objects at the approved commit, never from the checkout. The same
  * source and filter always give the same digest.
@@ -140,7 +150,6 @@ export async function buildSkillBundle(
   const homes = readSkillHomes(mapping);
 
   const selected = new Set<string>();
-  const left = new Set<string>();
   for (const item of selection) {
     const path = item.includes("/") || tree.has(item) ? item : `skills/${item}`;
     if (!validPath(path)) throw refuse(`${item}: not a repository path`);
@@ -150,15 +159,14 @@ export async function buildSkillBundle(
     if (!found.length) throw refuse(`${item}: missing at ${commit}`);
     for (const file of found) {
       const skill = /^skills\/([^/]+)\//.exec(file)?.[1];
-      (skill && isSkillDisabled(disabledSkills, skill) ? left : selected).add(file);
+      if (!skill || !isSkillDisabled(disabledSkills, skill)) selected.add(file);
     }
   }
   const objects = new Map<string, string[]>();
   for (const path of selected) {
     const entry = tree.get(path);
-    if (!entry || (entry.mode !== "100644" && entry.mode !== "100755"))
-      throw refuse(`${path}: not a regular file`);
-    if (namePolicy(path) !== "policy") throw refuse(`${path}: credential-shaped name`);
+    if (!entry || !regular(entry)) throw refuse(`${path}: not a regular file`, { path });
+    if (namePolicy(path) !== "policy") throw refuse(`${path}: credential-shaped name`, { path });
     objects.set(entry.object, [...(objects.get(entry.object) ?? []), path]);
   }
   const files: Array<ComputeSkillBundle["files"][number]> = [];
@@ -176,10 +184,14 @@ export async function buildSkillBundle(
       for (const link of links(markdown)) {
         const target = NodePath.posix.join(NodePath.posix.dirname(path), link).replace(/\/$/, "");
         if (target === ".." || target.startsWith("../"))
-          throw refuse(`${path}: ${link} leaves the repository`);
-        // A link to a skill the user turned off stays dead on purpose.
-        if (tree.has(target) && !selected.has(target) && !left.has(target))
-          throw refuse(`${path}: ${link} is not in the selection`);
+          throw refuse(`${path}: ${link} leaves the repository`, { path });
+        // A link to a skill the thread does not get stays dead on purpose.
+        const linked = tree.get(target);
+        if (linked && !selected.has(target) && !target.startsWith("skills/"))
+          throw refuse(`${path}: ${link} is not in the selection`, {
+            path,
+            ...(regular(linked) && namePolicy(target) === "policy" && { companion: target }),
+          });
       }
     }
   });
@@ -195,6 +207,55 @@ export async function buildSkillBundle(
   files.sort((a, b) => (a.path < b.path ? -1 : 1));
   const content = { repository, commit, selection, files, homes };
   return { ...content, digest: await blobs.put(bundleBytes(content)) };
+}
+
+/** What this machine runs and its remote has. Edits and commits made only here are not approved. */
+async function approvedCommit(cwd: string) {
+  for (const branch of ["refs/remotes/origin/HEAD", "refs/remotes/origin/main"]) {
+    const commit = await gitLine(["merge-base", "HEAD", branch], { cwd, allow: [1, 128] });
+    if (commit) return commit;
+  }
+  return null;
+}
+
+/**
+ * The bundle of the named skills as approved in a checkout, with the files they link to. A skill
+ * that can't be installed is left out, so that it doesn't cost the others.
+ */
+export async function approvedSkills(
+  cwd: string,
+  repository: string,
+  names: readonly string[],
+  blobs: Blobs,
+) {
+  const commit = await approvedCommit(cwd);
+  if (!commit) return null;
+  const tree = await headEntries(commit, { cwd });
+  const left: string[] = [];
+  const files: string[] = [];
+  let skills = names
+    .map((name) => `skills/${name}`)
+    .filter((path) => tree.has(`${path}/SKILL.md`))
+    .sort();
+  while (skills.length) {
+    const selection = [...skills, ...files];
+    try {
+      return {
+        bundle: await buildSkillBundle(cwd, { repository, commit, selection }, [], blobs),
+        left,
+      };
+    } catch (error) {
+      if (!isRefused(error)) throw error;
+      const { path, companion } = error;
+      const bad = skills.find((item) => path?.startsWith(`${item}/`));
+      if (companion) files.push(companion);
+      else if (bad) {
+        skills = skills.filter((item) => item !== bad);
+        left.push(error.detail);
+      } else throw error;
+    }
+  }
+  return null;
 }
 
 /** What a harness on main sees: names and descriptions, with bodies read through the tool. */

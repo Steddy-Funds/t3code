@@ -52,7 +52,7 @@ import {
   type ControllerPorts,
 } from "./Routing.ts";
 
-/** What a thread may do in a sandbox it created. Reservations and skills stay the administrator's. */
+/** What a thread may do in a sandbox it created. Reservations stay the administrator's. */
 const CREATED_ROOT = "/home/t3-job/project";
 const CREATED_OPERATIONS: ReadonlyArray<ComputeSandboxPermission> = [
   "bind",
@@ -261,7 +261,7 @@ export function capacity(
       authority,
       grant,
     } = state;
-    const target = yield* transport(ports, adapter.environmentId)
+    const creating = transport(ports, adapter.environmentId)
       .create(route(adapter, authority, operationId), {
         operationId,
         adapterId,
@@ -294,7 +294,8 @@ export function capacity(
         kind: "sandbox",
         target: ref(target),
         roots: [CREATED_ROOT],
-        operations: CREATED_OPERATIONS,
+        operations: skills ? [...CREATED_OPERATIONS, "skills"] : CREATED_OPERATIONS,
+        ...(skills && { skills }),
       },
       expiresAtMs: Math.min(grant.expiresAtMs, target.expiresAtMs),
       revokedAtMs: null,
@@ -304,6 +305,10 @@ export function capacity(
       holdId: ComputeHoldId.make(operationId),
       threadId,
       target: ref(target),
+    const [target, skills] = yield* Effect.all(
+      [creating, ports.workspaces.approvedSkills(threadId)],
+      { concurrency: "unbounded" },
+    );
       kind: "exclusive",
       state: "held",
       resources,

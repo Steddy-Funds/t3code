@@ -26,6 +26,7 @@ import {
   type ComputeProcessOperation,
   type ComputeProvider,
   type ComputeSandboxTarget,
+  type ComputeSkillSource,
   type ComputeSnapshotEntry,
   type ComputeWorkerRequest,
   type ComputeWorkerResult,
@@ -215,6 +216,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     whileCreating: Effect.void,
     stops: false,
     duringDispatch: null as Effect.Effect<ComputeGrant, ComputeFailure> | null,
+    skills: null as ComputeSkillSource | null,
     targets,
   };
   const started = new Set<string>();
@@ -377,6 +379,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
     },
     workspaces: {
       prepare: (access) =>
+      approvedSkills: () => Effect.sync(() => state.skills),
+      skillDisabled: (id, name) => Effect.succeed(id === otherId && name === "off"),
         state.fail
           ? Effect.fail(failure("unavailable", "workspace"))
           : Effect.succeed({
@@ -657,6 +661,7 @@ it.effect("creates an hourly sandbox with its reservation already paid", () =>
     yield* service.setBudget(admin, budget);
     state.hourlyMicros = 1;
     // A listing during the create shows the sandbox before the provider's answer names it as ours.
+    state.skills = { repository: "example.test/skills", commit: "c".repeat(40), selection: ["a"] };
     state.targets = [{ ...target("created"), managed: false, cost: { kind: "unknown" } }];
     state.whileCreating = service.list(owner, { threadId }).pipe(Effect.ignore);
     const created = yield* service.create(owner, create);
@@ -713,6 +718,20 @@ it.effect("creates an hourly sandbox with its reservation already paid", () =>
       operation: { kind: "exec", cwd: ".", command: "check", detached: true },
     });
     const jobs = yield* store.jobs.forTarget(created.targetId);
+    // The approved skills came with it. A child reads those it has not turned off.
+    const skill = (name: string) =>
+      service.dispatch(other, {
+        threadId: otherId,
+        bindingRevision: child.revision,
+        clientRequestId: name,
+        operation: { kind: "skill", name, path: "SKILL.md" },
+      });
+    assert.equal((yield* skill("on")).kind, "content");
+    assert.equal((yield* skill("off").pipe(Effect.flip)).reason, "skill_bundle");
+    const skills = context.grants.flatMap(({ scope }) =>
+      scope.kind === "sandbox" ? [scope.skills] : [],
+    );
+    assert.deepEqual(skills, [state.skills]);
     assert.lengthOf(jobs, 3);
     for (const { value } of jobs)
       yield* recordStatus(store, value.jobId, { state: "exited", exit: terminated });

@@ -7,29 +7,36 @@ import type {
   ComputeSnapshotManifest,
   ComputeWorkspace,
   ComputeWorkspaceSource,
+  ServerProviderSkill,
   ThreadId,
 } from "@t3tools/contracts";
-import { applyThreadToolOverrides } from "@t3tools/shared/agentTools";
+import { applyThreadToolOverrides, isSkillDisabled } from "@t3tools/shared/agentTools";
 import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
-import * as Schema from "effect/Schema";
 
 import { ServerConfig } from "../../config.ts";
 import { ProjectionStoreV2 } from "../../orchestration-v2/ProjectionStore.ts";
 import { ProjectStoreV2 } from "../../orchestration-v2/ProjectStore.ts";
 import { RepositoryIdentityResolver } from "../../project/RepositoryIdentityResolver.ts";
+import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import type { ComputeWorkspaceAccess, ComputeWorkspacePort } from "../ComputePorts.ts";
 import { ComputeStore } from "../ComputeStore.ts";
 import { failure, fingerprint, required, written } from "../Core.ts";
-import { buildSkillBundle, SkillBundleRefused, skillIndex } from "../skills/Bundle.ts";
+import {
+  approvedSkills as buildApproved,
+  buildSkillBundle,
+  isRefused,
+  skillIndex,
+} from "../skills/Bundle.ts";
 import { openBlobs } from "./Blobs.ts";
 import { attempt, isFailure } from "./Failure.ts";
 import { importCheckpoint, importRevision, readAuthor } from "./Import.ts";
@@ -47,8 +54,6 @@ import {
 import { removeUnused } from "./Retention.ts";
 import { makeTransfer } from "./Transfer.ts";
 
-const isRefused = Schema.is(SkillBundleRefused);
-
 export class ComputeWorkspaces extends Context.Service<ComputeWorkspaces, ComputeWorkspacePort>()(
   "t3/compute/workspace/Workspaces/ComputeWorkspaces",
 ) {}
@@ -56,11 +61,13 @@ export class ComputeWorkspaces extends Context.Service<ComputeWorkspaces, Comput
 const make = Effect.gen(function* () {
   const store = yield* ComputeStore;
   const { stateDir } = yield* ServerConfig;
+  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const projections = yield* ProjectionStoreV2;
   const projects = yield* ProjectStoreV2;
   const identities = yield* RepositoryIdentityResolver;
   const settings = yield* ServerSettingsService;
+  const providers = yield* ProviderRegistry;
   const blobs = yield* Effect.promise(() => openBlobs(path.join(stateDir, "compute", "blobs")));
   const { download, upload } = yield* makeTransfer(blobs);
 
@@ -221,15 +228,32 @@ const make = Effect.gen(function* () {
     return { ...manifest, digest: result.digest, verifiedAtMs: yield* Clock.currentTimeMillis };
   });
 
-  /** The approved repository must already be a project here. Nothing is cloned or fetched. */
+  /** Checkouts this machine's agents load skills from, with the names of those skills. */
+  const linkedSkills = Effect.fn("ComputeWorkspaces.linkedSkills")(function* (
+    skills: ReadonlyArray<ServerProviderSkill>,
+  ) {
+    const checkouts = new Map<string, Set<string>>();
+    for (const skill of skills) {
+      if (!skill.enabled) continue;
+      const file = yield* fs.realPath(skill.path).pipe(Effect.orElseSucceed(() => ""));
+      const [, checkout, name] = /^(.+)\/skills\/([^/]+)\/SKILL\.md$/.exec(file) ?? [];
+      if (!checkout || !name) continue;
+      checkouts.set(checkout, (checkouts.get(checkout) ?? new Set()).add(name));
+    }
+    return checkouts;
+  });
+
+  /** The approved repository must already be here. Nothing is cloned or fetched. */
   const skillRepository = Effect.fn("ComputeWorkspaces.skillRepository")(function* (
     source: ComputeSkillSource,
   ) {
     const wanted = normalizeGitRemoteUrl(source.repository);
-    for (const { workspaceRoot } of yield* storage(projects.list())) {
-      const identity = yield* identities.resolve(workspaceRoot);
+    const linked = yield* linkedSkills((yield* providers.getProviders).flatMap((p) => p.skills));
+    const roots = (yield* storage(projects.list())).map((project) => project.workspaceRoot);
+    for (const root of [...linked.keys(), ...roots]) {
+      const identity = yield* identities.resolve(root);
       if (identity && [identity.canonicalKey, identity.origin?.canonicalKey].includes(wanted))
-        return workspaceRoot;
+        return root;
     }
     return yield* failure("not_found", "skill_bundle");
   });
@@ -244,6 +268,59 @@ const make = Effect.gen(function* () {
       thread.toolOverrides,
     ).disabledSkills;
   });
+
+  const keepBundle = Effect.fn("ComputeWorkspaces.keepBundle")(function* (
+    bundle: ComputeSkillBundle,
+  ) {
+    if (!(yield* storage(store.skillBundles.get(bundle.digest))))
+      yield* storage(store.skillBundles.insert(bundle));
+    return bundle;
+  });
+
+  /**
+   * The skills this thread's agent already loads on this machine, at their merged commit. Whatever
+   * is wrong with them, the thread still gets its sandbox.
+   */
+  const approvedSkills = Effect.fn("ComputeWorkspaces.approvedSkills")(
+    function* (threadId: ThreadId) {
+      const thread = yield* storage(projections.getThread(threadId));
+      const cwd = yield* projectFolder(threadId);
+      const provider = (yield* providers.getProviders).find(
+        ({ instanceId }) => instanceId === thread.modelSelection.instanceId,
+      );
+      const scanned = provider?.workspaceSnapshots?.find((snapshot) => snapshot.cwd === cwd);
+      const disabled = yield* disabledSkills(threadId);
+      const linked = yield* linkedSkills(scanned?.skills ?? provider?.skills ?? []);
+      for (const [checkout, names] of linked) {
+        const identity = yield* identities.resolve(checkout);
+        if (!identity) continue;
+        const allowed = [...names].filter((name) => !isSkillDisabled(disabled, name));
+        const approved = yield* Effect.tryPromise({
+          try: () => buildApproved(checkout, identity.canonicalKey, allowed, blobs),
+          catch: (error) =>
+            isFailure(error) || isRefused(error) ? error : failure("unavailable", "skill_bundle"),
+        }).pipe(
+          Effect.tapError((error) =>
+            Effect.logWarning("Skills not used in sandboxes", { checkout, error }),
+          ),
+          Effect.orElseSucceed(() => null),
+        );
+        if (!approved) continue;
+        const { bundle, left } = approved;
+        if (left.length) yield* Effect.logWarning("Skills left out of a sandbox", { left });
+        yield* keepBundle(bundle);
+        const { repository, commit, selection } = bundle;
+        return { repository, commit, selection };
+      }
+      return null;
+    },
+    Effect.catchCause((cause) =>
+      Effect.logWarning("A sandbox starts without skills", { cause }).pipe(Effect.as(null)),
+    ),
+  );
+
+  const skillDisabled = (threadId: ThreadId, name: string) =>
+    disabledSkills(threadId).pipe(Effect.map((disabled) => isSkillDisabled(disabled, name)));
 
   const skillBundle = Effect.fn("ComputeWorkspaces.skillBundle")(function* (
     source: ComputeSkillSource,
@@ -268,9 +345,7 @@ const make = Effect.gen(function* () {
           ),
       }),
     );
-    if (!(yield* storage(store.skillBundles.get(bundle.digest))))
-      yield* storage(store.skillBundles.insert(bundle));
-    return bundle;
+    return yield* keepBundle(bundle);
   });
 
   const installSkills = Effect.fn("ComputeWorkspaces.installSkills")(function* (
@@ -306,7 +381,14 @@ const make = Effect.gen(function* () {
     return { instructions, skillIndex: index, skillDigest: bundle.digest };
   });
 
-  return ComputeWorkspaces.of({ prepare, capture, restore, context });
+  return ComputeWorkspaces.of({
+    prepare,
+    capture,
+    restore,
+    context,
+    approvedSkills,
+    skillDisabled,
+  });
 });
 
 export const layer = Layer.effect(ComputeWorkspaces, make);

@@ -209,9 +209,11 @@ export const keepLog = (client: CodexClient.CodexAppServerClient["Service"], log
     Stream.runForEach(({ params }) => log.append([params])),
   );
 
-export const turnContext = (context: ComputeSessionContext) => ({
-  t3_compute: {
-    kind: "application" as const,
-    value: [computeInstructions(context), newsText(context)].filter(Boolean).join("\n\n"),
-  },
-});
+/** Codex sends an entry again only when it changed, so what is said once has its own. */
+export const turnContext = (context: ComputeSessionContext) => {
+  const news = newsText(context);
+  return {
+    t3_compute: { kind: "application" as const, value: computeInstructions(context) },
+    ...(news && { t3_compute_news: { kind: "application" as const, value: news } }),
+  };
+};

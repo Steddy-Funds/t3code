@@ -62,6 +62,7 @@ import { branchTip, countInBlobs, exportCommits, importCommits, savedCommits } f
 import { attempt, isFailure } from "./Failure.ts";
 import { importRevision, readAuthor } from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
+import { readProjectTools } from "./ProjectTools.ts";
 import {
   baseBytes,
   checkSize,
@@ -662,13 +663,17 @@ const make = Effect.gen(function* () {
     userInstructions = "",
   ) {
     const { text } = hideSavedValues(yield* savedValues(access.threadId));
-    const own = text(yield* readInstructions(access, userInstructions.length));
+    const [read, projects] = yield* Effect.all(
+      [readInstructions(access, userInstructions.length), readProjectTools(access)],
+      { concurrency: "unbounded" },
+    );
+    const own = text(read);
     const instructions = [userInstructions, own && `Workspace instructions\n${own}`]
       .filter(Boolean)
       .join("\n\n");
     // A run record names these by digest, so the text has to outlive the worker.
     if (instructions) yield* attempt(() => blobs.put(Buffer.from(instructions, "utf8")));
-    if (!access.skills) return { instructions, skillIndex: "", skillDigest: null };
+    if (!access.skills) return { instructions, projects, skillIndex: "", skillDigest: null };
     const disabled = yield* disabledSkills(access.threadId);
     const bundle = yield* skillBundle(
       access.threadId,
@@ -678,7 +683,7 @@ const make = Effect.gen(function* () {
     );
     yield* installSkills(access, bundle);
     const index = yield* attempt(() => skillIndex(bundle, disabled, blobs));
-    return { instructions, skillIndex: index, skillDigest: bundle.digest };
+    return { instructions, projects, skillIndex: index, skillDigest: bundle.digest };
   });
 
   const keptBytes = (snapshot: ComputeSnapshotManifest) =>

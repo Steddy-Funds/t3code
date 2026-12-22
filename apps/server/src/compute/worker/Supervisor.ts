@@ -33,7 +33,15 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import type { ComputeGuestWorkspace, ComputeWorkerChannel } from "../ComputePorts.ts";
-import { failure, fingerprint, isFailure, sameTarget } from "../Core.ts";
+import {
+  failure,
+  fingerprint,
+  isFailure,
+  MAX_OUTPUT_CHARS,
+  OUTPUT_CHARS,
+  outOfMemoryText,
+  sameTarget,
+} from "../Core.ts";
 import { attachmentsDirectory } from "../workspace/Attach.ts";
 import { files, inside, resolvePath, rootDirectory } from "./Files.ts";
 import {
@@ -52,7 +60,7 @@ import {
 const JOB_BYTES = 8 * 1024 * 1024;
 const TOTAL_BYTES = 64 * 1024 * 1024;
 const EVENT_CHARS = 64 * 1024;
-const OUTPUT_CHARS = 256 * 1024;
+const MAX_SENT_CHARS = 256 * 1024;
 const MAX_JOBS = 64;
 const MAX_FINISHED = 256;
 // How long pipes may stay open after the last process that can be found, and how often a stop
@@ -150,12 +158,12 @@ const waitFor = (job: Job, ready: () => boolean) =>
     return Effect.sync(() => job.waiting.delete(check));
   });
 
-function commandOutput(job: Job) {
+function commandOutput(job: Job, chars: number) {
   const collect = (wanted: "stdout" | "stderr") => {
     const text = job.events
       .map((event) => (event.kind === "output" && event.channel === wanted ? event.data : ""))
       .join("");
-    return { text: text.slice(-OUTPUT_CHARS), cut: text.length > OUTPUT_CHARS };
+    return { text: text.slice(-chars).toWellFormed(), cut: text.length > chars };
   };
   const stdout = collect("stdout");
   const stderr = collect("stderr");
@@ -166,14 +174,15 @@ function commandOutput(job: Job) {
   };
 }
 
-const status = (job: Job): ComputeWorkerJobStatus =>
-  job.exit
-    ? {
-        state: "exited",
-        exit: job.exit,
-        ...(job.kind === "terminal" ? {} : { output: commandOutput(job) }),
-      }
-    : { state: "running", handle: `pid:${job.pid}` };
+const status = (job: Job, chars = job.exit ? MAX_SENT_CHARS : 0): ComputeWorkerJobStatus => {
+  const output =
+    chars && job.kind !== "terminal"
+      ? { output: commandOutput(job, Math.min(chars, MAX_SENT_CHARS)) }
+      : {};
+  return job.exit
+    ? { state: "exited", exit: job.exit, ...output }
+    : { state: "running", handle: `pid:${job.pid}`, ...output };
+};
 
 export interface SupervisorOptions {
   readonly target: ComputeTargetRef | null;
@@ -182,6 +191,8 @@ export interface SupervisorOptions {
   readonly threadVariable?: string;
   /** Runs every job as this account, and allows only roots below its home. */
   readonly account?: JobAccount;
+  /** The version of the image's own Node. */
+  readonly node?: string | undefined;
   /** Serves file operations instead of this process, which may hold more rights than a job. */
   readonly files?: ComputeWorkerChannel["request"];
   /** Handles capture, restore, blobs and skill installation. */
@@ -289,19 +300,20 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     }
     const channel = job.kind === "terminal" ? "pty" : "stderr";
     if (!gone) push(job, channel, "\nSomething this command started may still be running.\n");
-    if (group) {
-      if (yield* Effect.promise(() => group.ranOutOfMemory().catch(() => false))) {
-        job.stopping = true;
-        push(job, channel, "\nStopped: this job used more memory than it is allowed.\n");
-      }
-      yield* Effect.promise(() => group.remove().catch(() => undefined));
+    const outOfMemory =
+      group && (yield* Effect.promise(() => group.outOfMemory().catch(() => null)));
+    if (outOfMemory) {
+      job.stopping = true;
+      push(job, channel, `\nStopped: ${outOfMemoryText(outOfMemory)}\n`);
     }
+    if (group) yield* Effect.promise(() => group.remove().catch(() => undefined));
     const { exitCode, signal } = job.leader ?? { exitCode: null, signal: null };
     job.exit = {
       kind: job.stopping ? "terminated" : "exited",
       confirmedAtMs: yield* Clock.currentTimeMillis,
       exitCode: job.stopping ? null : exitCode,
       signal: job.stopping ? (signal ?? "SIGTERM") : signal,
+      ...(outOfMemory && { outOfMemory }),
     };
     job.events.push({ kind: "exit", sequence: ++job.sequence, exit: job.exit });
     // What goes on after a normal end may still write, so only a stop takes its output away.
@@ -371,7 +383,11 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
           ? [shell, "-l"]
           : [shell, "-c", operation.command];
     let plain = options.account
-      ? asAccount(options.account, ["env", `PATH=${options.account.path}`, ...wanted])
+      ? asAccount(options.account, [
+          "env",
+          `PATH=${options.account.home}/.local/bin:${options.account.path}`,
+          ...wanted,
+        ])
       : wanted;
     // The terminal device belongs to whoever opened it, and programs like tmux open it by name.
     if (options.account && operation.kind === "terminal")
@@ -567,7 +583,10 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
           return {
             kind: "sample",
             sample: yield* Effect.tryPromise({
-              try: () => takeSample(environment.HOME ?? "/", now),
+              try: async () => ({
+                ...(await takeSample(environment.HOME ?? "/", now)),
+                ...(options.node && { node: options.node }),
+              }),
               catch: () => failure("unavailable", "stale_sample"),
             }),
           };
@@ -582,7 +601,10 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
               (operation.kind === "exec" && operation.detached);
             if (!background)
               yield* Deferred.await(job.finished).pipe(Effect.timeoutOption(FOREGROUND));
-            return { kind: "job", jobId: command.jobId, status: status(job) };
+            // Whoever waited gets what there is, also when it isn't done.
+            const running = background ? 0 : OUTPUT_CHARS;
+            const chars = job.exit ? MAX_OUTPUT_CHARS : running;
+            return { kind: "job", jobId: command.jobId, status: status(job, chars) };
           }
           const { operation } = command;
           if (options.account && (operation.kind === "write" || operation.kind === "patch"))
@@ -612,7 +634,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
             yield* stop(job);
             yield* Deferred.await(job.finished).pipe(Effect.timeoutOption("10 seconds"));
           }
-          return { kind: "job", jobId, status: status(job) };
+          return { kind: "job", jobId, status: status(job, command.output) };
         }
         case "terminal": {
           const job = yield* own(message, command.jobId);

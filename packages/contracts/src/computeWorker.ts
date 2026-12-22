@@ -125,7 +125,12 @@ export const ComputeWorkerCommand = Schema.Union([
     /** The saved values that `operation` names. Nothing keeps or logs them. */
     environment: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   }),
-  Schema.Struct({ kind: Schema.Literals(["inspect", "cancel"]), jobId: ComputeJobId }),
+  Schema.Struct({
+    kind: Schema.Literals(["inspect", "cancel"]),
+    jobId: ComputeJobId,
+    /** How many characters of each stream to return, also from a job that still runs. */
+    output: Schema.optionalKey(PositiveInt),
+  }),
   Schema.Struct({
     kind: Schema.Literal("terminal"),
     jobId: ComputeJobId,
@@ -163,6 +168,7 @@ export const ComputeWorkerJobStatus = Schema.Union([
   Schema.Struct({
     state: Schema.Literal("running"),
     handle: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+    output: Schema.optionalKey(ComputeCommandOutput),
   }),
   Schema.Struct({
     state: Schema.Literal("exited"),

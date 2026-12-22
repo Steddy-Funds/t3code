@@ -18413,6 +18413,7 @@ const isolatedQueryRunner = (
   profile: Effect.Success<ReturnType<typeof harnessProfile>>,
   context: ComputeSessionContext,
   log: RunLog,
+  onCompacted: () => void,
 ): ClaudeAgentSdkQueryRunnerShape => ({
   ...runner,
   open: Effect.fn("ClaudeAdapter.openIsolatedQuery")(function* (input) {
@@ -18442,11 +18443,12 @@ const isolatedQueryRunner = (
     return {
       ...session,
       messages: session.messages.pipe(
-        Stream.tap((message) =>
-          ComputeClaude.reportsUnexpectedTools(message)
+        Stream.tap((message) => {
+          if (message.type === "system" && message.subtype === "compact_boundary") onCompacted();
+          return ComputeClaude.reportsUnexpectedTools(message)
             ? refuse("Claude loaded tools from outside the sandbox.")
-            : Effect.void,
-        ),
+            : Effect.void;
+        }),
       ),
       setPermissionMode: () => Effect.void,
       applyFlagSettings: (settings) =>
@@ -18494,19 +18496,26 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         profile,
       );
       const log = makeRunLog(fileSystem, options.stateDir);
+      const preamble = ComputeClaude.turnPreamble(compute);
       const isolated = yield* makeHostClaudeAdapter({
         ...options,
         isolated: true,
         settings: { ...settings, homePath: profile.profile, launchArgs: "" },
         environment: profile.env,
         installedVersion: Effect.succeed(version),
-        queryRunner: isolatedQueryRunner(options.queryRunner, profile, compute, log),
+        queryRunner: isolatedQueryRunner(
+          options.queryRunner,
+          profile,
+          compute,
+          log,
+          preamble.compacted,
+        ),
       });
       return isolatedRuntime(
         yield* isolated.openSession(input),
         compute,
         { modelSelection: input.modelSelection, signedInUntilMs: profile.signedInUntilMs, log },
-        ComputeClaude.turnPreamble(compute),
+        preamble,
       );
     },
     (effect, input) =>

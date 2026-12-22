@@ -7,6 +7,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  ComputeJobId,
   ComputeTargetId,
   ComputeWorkspaceId,
   EnvironmentId,
@@ -156,6 +157,13 @@ it.effect("uses guest instructions and no host cwd even in a full access turn", 
       "guest skill index",
     ])
       assert.include(text, pattern);
+    // Codex sends an entry again once it changed, so news must leave the instructions as they are.
+    const { t3_compute, ...news } = ComputeCodex.turnContext({
+      ...context,
+      endedJobs: [{ jobId: ComputeJobId.make("job"), kind: "service", endedAtMs: 0 }],
+    });
+    assert.deepEqual({ t3_compute }, params.additionalContext);
+    assert.include(JSON.stringify(news), "service job");
     const env = harnessEnvironment(
       {
         HOME: "/host",

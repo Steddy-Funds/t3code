@@ -45,6 +45,7 @@ const sandboxes = createThreadSandboxAtoms({
 });
 
 export const computeAdminAtom = sandboxes.adminAtom;
+export const allSandboxesAtom = sandboxes.allAtom;
 export const confirmThreadSandboxed = sandboxes.confirm;
 
 /** Names the machine a sandbox runs on, which this app need not be connected to. */

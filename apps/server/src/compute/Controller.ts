@@ -34,7 +34,12 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
   const saved = snapshots(ports);
   const { choose, keep, tailnetClient, setTailnetClient, ...onTailnet } = tailnets(ports, arrivals);
   const { emptyLater, emptyUnused } = emptying(ports, saved.capture);
-  const { leave, startFromParent, moveTo, ...bound } = bindings(ports, notRunning, emptyLater, onTailnet);
+  const { leave, startFromParent, moveTo, ...bound } = bindings(
+    ports,
+    notRunning,
+    emptyLater,
+    onTailnet,
+  );
   const { makeRoom, stopUnused } = reclaim(ports, previews, arrivals, saved.capture);
   const started = starts(
     ports,
@@ -79,7 +84,10 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     service,
     ...machineAccess(ports),
     ...dispatches(ports, access, deliverCancel),
-    setTailnet: (actor, input) => Effect.andThen(choose(actor, input), bound.binding(actor, input)),
+    setTailnet: Effect.fn("ComputeService.setTailnet")(function* (actor, input) {
+      yield* choose(actor, input);
+      return yield* bound.binding(actor, input);
+    }),
     tailnetClient,
     setTailnetClient,
   });

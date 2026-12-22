@@ -125,8 +125,7 @@ export function tailnets(ports: ControllerPorts, arrivals: Arrivals) {
     if (level === "off") return { ...off, problem: "mode" as const };
     const closed = (yield* store.targets.get(target.targetId))?.value.unshared;
     for (const [threadId, to] of closed ? [] : arrivals)
-      if (sameTarget(to, target) && (yield* isUnrelated(threadId, owner)))
-        return shared;
+      if (sameTarget(to, target) && (yield* isUnrelated(threadId, owner))) return shared;
     return { level };
   });
 
@@ -220,10 +219,9 @@ export function tailnets(ports: ControllerPorts, arrivals: Arrivals) {
         ),
       );
       if (problem) {
-        yield* driver.leave(to, ref(target)).pipe(
-          Effect.andThen(store.transaction(record(target, null))),
-          Effect.ignore,
-        );
+        yield* driver
+          .leave(to, ref(target))
+          .pipe(Effect.andThen(store.transaction(record(target, null))), Effect.ignore);
         return yield* failed(problem);
       }
       yield* store.transaction(record(target, { level, name, state: "joined" }));
@@ -241,7 +239,8 @@ export function tailnets(ports: ControllerPorts, arrivals: Arrivals) {
     const row = binding && (yield* store.targets.get(binding.target.targetId))?.value;
     const here = row && sameTarget(row, binding.target) && row.status === "running" ? row : null;
     if (choice === "off" && !here?.tailnet) return {};
-    const problem = here && here.tailnet?.state !== "joined" && problems.get(here.targetId)?.problem;
+    const problem =
+      here && here.tailnet?.state !== "joined" && problems.get(here.targetId)?.problem;
     const tailnet: ComputeThreadTailnet = {
       choice,
       ...(here?.tailnet && { current: here.tailnet }),
@@ -272,7 +271,7 @@ export function tailnets(ports: ControllerPorts, arrivals: Arrivals) {
     yield* ports.verifyClient(yield* admin(actor));
   });
 
-  const choose = Effect.fn("ComputeService.setTailnet")(function* (
+  const choose = Effect.fn("ComputeTailnet.choose")(function* (
     actor: ComputeActor,
     { threadId, choice }: ComputeSetTailnetInput,
   ) {

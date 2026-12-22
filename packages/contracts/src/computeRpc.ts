@@ -193,15 +193,16 @@ export type ComputeConfigureAdapterInput = typeof ComputeConfigureAdapterInput.T
 export const ComputeSetTailnetInput = Schema.Struct({ ...Request, choice: ComputeTailnetChoice });
 export type ComputeSetTailnetInput = typeof ComputeSetTailnetInput.Type;
 
-/** The Tailscale OAuth client that makes the join keys. It only ever goes to the server. */
+/** A Tailscale OAuth client that can make join keys. It only ever goes to the server. */
+export const ComputeTailnetCredentials = Schema.Struct({
+  id: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+  secret: TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),
+});
+export type ComputeTailnetCredentials = typeof ComputeTailnetCredentials.Type;
+
 export const ComputeSetTailnetClientInput = Schema.Struct({
   clientRequestId: ComputeClientRequestId,
-  client: Schema.NullOr(
-    Schema.Struct({
-      id: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
-      secret: TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),
-    }),
-  ),
+  client: Schema.NullOr(ComputeTailnetCredentials),
 });
 export type ComputeSetTailnetClientInput = typeof ComputeSetTailnetClientInput.Type;
 

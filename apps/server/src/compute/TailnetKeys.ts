@@ -1,7 +1,7 @@
 // Join keys for sandboxes, made with the user's own Tailscale OAuth client. Its secret stays in this
 // server's secret store: a sandbox only ever gets a key that is good for one join.
 import {
-  ComputeSetTailnetClientInput,
+  ComputeTailnetCredentials,
   ComputeTailnetJoin,
   ComputeTailnetLevel,
 } from "@t3tools/contracts";
@@ -9,12 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import {
-  HttpClient,
-  HttpClientError,
-  HttpClientRequest,
-  HttpClientResponse,
-} from "effect/http";
+import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
 import type { ComputeTailnetPort } from "./ComputePorts.ts";
@@ -23,9 +18,9 @@ import { TAILNET_TAGS } from "./worker/Tailnet.ts";
 
 const API = "https://api.tailscale.com/api/v2";
 const SECRET = "compute-tailnet-client";
-const Client = Schema.NonNullable(ComputeSetTailnetClientInput.fields.client);
-type Client = typeof Client.Type;
-const StoredClient = Schema.fromJsonString(Client);
+const Stored = Schema.fromJsonString(ComputeTailnetCredentials);
+const encodeStored = Schema.encodeEffect(Stored);
+const decodeStored = Schema.decodeEffect(Stored);
 const Token = Schema.Struct({ access_token: Schema.String });
 const Key = Schema.Struct({ id: Schema.String, key: ComputeTailnetJoin.fields.key });
 
@@ -42,7 +37,7 @@ export const make = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore;
   const http = HttpClient.filterStatusOk(yield* HttpClient.HttpClient);
 
-  const signIn = Effect.fn("ComputeTailnetKeys.signIn")(function* ({ id, secret }: Client) {
+  const signIn = Effect.fn("ComputeTailnetKeys.signIn")(function* ({ id, secret }: ComputeTailnetCredentials) {
     const { access_token } = yield* HttpClientRequest.post(`${API}/oauth/token`).pipe(
       HttpClientRequest.bodyUrlParams({
         client_id: id,
@@ -94,14 +89,15 @@ export const make = Effect.gen(function* () {
           yield* send(HttpClientRequest.delete(`${API}/tailnet/-/keys/${id}`)).pipe(Effect.ignore);
         }
       }).pipe(Effect.timeout("30 seconds"), Effect.mapError(publicError));
-      yield* secrets
-        .set(SECRET, new TextEncoder().encode(Schema.encodeSync(StoredClient)(client)))
-        .pipe(Effect.mapError(notKept));
+      yield* encodeStored(client).pipe(
+        Effect.flatMap((json) => secrets.set(SECRET, new TextEncoder().encode(json))),
+        Effect.mapError(notKept),
+      );
     }),
     makeKey: Effect.fn("ComputeTailnetKeys.makeKey")(function* (level) {
       const stored = yield* read;
       if (Option.isNone(stored)) return yield* failure("not_found", "policy");
-      const client = yield* Schema.decodeEffect(StoredClient)(
+      const client = yield* decodeStored(
         new TextDecoder().decode(stored.value),
       ).pipe(Effect.mapError(notKept));
       const { key } = yield* signIn(client).pipe(

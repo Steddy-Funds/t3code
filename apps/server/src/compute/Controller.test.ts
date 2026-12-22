@@ -1380,7 +1380,7 @@ it.effect.each([
     state.whileLeaving = Effect.void;
     calls.length = 0;
     yield* turn;
-    assert.deepEqual(tailnetCalls(), expected);
+    assert.deepEqual(tailnetCalls(), [...expected]);
   }).pipe(Effect.provide(layer)),
 );
 

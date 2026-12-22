@@ -616,7 +616,9 @@ export function bindings(
       return yield* failure("busy", "job");
   });
   const mayLeave = Effect.fn("ComputeController.mayLeave")(function* (threadId: ThreadId) {
-    if (yield* policy.inTurn(threadId)) return yield* failure("busy", "job");
+    // A child at work there too would go on in files the thread no longer has.
+    if ((yield* policy.inTurn(threadId)) || (yield* policy.childrenAtWork(threadId)).length)
+      return yield* failure("busy", "job");
     yield* checkIdle(threadId, yield* notRunning(yield* store.jobs.forThread(threadId)));
   });
 

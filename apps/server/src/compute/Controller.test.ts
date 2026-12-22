@@ -2648,7 +2648,8 @@ it.effect("returns with the work, or stays in the sandbox while anything is in i
       own: "/own",
       use: ({ path }) => Effect.sync(() => void used.push(path)),
       create: ({ refName }, fill) => {
-        made.push(refName);
+        if (made.push(refName) === 2)
+          state.arrival = { kind: "arrived", branch: "t3/thread-2", commits: true, uncommitted: 2 };
         return fill({ path: "/new", branch: refName });
       },
     };
@@ -2666,6 +2667,10 @@ it.effect("returns with the work, or stays in the sandbox while anything is in i
     assert.deepEqual([...used, ...made], []);
     state.whileSaving = Effect.void;
     state.inTurn = false;
+    state.children = ["Subagent"];
+    const held = yield* service.returnToMachine(admin, input, places).pipe(Effect.flip);
+    assert.deepInclude(held, { code: "busy", reason: "job" });
+    state.children = [];
 
     const files = Array.from({ length: 60 }, (_, at) => `file-${at}`);
     state.arrival = { kind: "clash", files, diverged: false };
@@ -2674,16 +2679,15 @@ it.effect("returns with the work, or stays in the sandbox while anything is in i
     assert.equal((yield* service.binding(owner, { threadId })).binding?.state, "bound");
     assert.deepEqual([...used, ...made], []);
 
-    state.arrival = { kind: "arrived", branch: "t3/thread", commits: true, uncommitted: 2 };
+    // The branch has newer commits in one of those files, so a new branch takes the work.
     const beside = { ...input, newWorktree: true } as const;
     const returned = yield* service.returnToMachine(admin, beside, places);
     assert.deepInclude(returned, {
       kind: "returned",
       worktreePath: "/new",
-      branch: "t3/thread",
       withheldCount: 5000,
     });
-    assert.deepEqual([made, used], [["t3/thread"], ["/new"]]);
+    assert.deepEqual([made, used], [["t3/thread", "b".repeat(40)], ["/new"]]);
     assert.isNull((yield* service.binding(owner, { threadId })).binding);
     assert.deepInclude(yield* service.returned(threadId), {
       cameAlong: { commits: true, uncommitted: 2 },
@@ -2721,6 +2725,8 @@ it.effect("goes on in a new sandbox from the last snapshot once the old one is g
     state.unknown = true;
     assert.equal((yield* service.bringCommits(owner, work).pipe(Effect.flip)).code, "unavailable");
     assert.equal((yield* service.bringCommits(admin, work)).savedAtMs, now);
+    const commit = { ...work, expectedHead: "b".repeat(40), message: "Mine" };
+    assert.equal((yield* service.bringCommits(admin, commit).pipe(Effect.flip)).code, "unavailable");
     // Whoever reads an ended child's work is content with what was saved.
     assert.equal((yield* service.bringCommits(owner, { ...work, orSaved: true })).savedAtMs, now);
     state.unknown = false;

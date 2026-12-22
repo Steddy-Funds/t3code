@@ -5,6 +5,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 
 import type { ComputeActor, ComputeReturnFolder } from "../compute/ComputePorts.ts";
@@ -18,6 +19,7 @@ import * as ThreadManagement from "./ThreadManagementService.ts";
 /** Takes a thread out of its sandbox into a folder on this machine, with the work it did there. */
 export const make = Effect.gen(function* () {
   const compute = yield* ComputeService;
+  const fileSystem = yield* FileSystem.FileSystem;
   const git = yield* GitWorkflow.GitWorkflowService;
   const projects = yield* ProjectService.ProjectService;
   const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
@@ -44,12 +46,14 @@ export const make = Effect.gen(function* () {
     const { threadId, clientRequestId } = input;
     const { thread, project } = yield* contextOf(threadId);
     const cwd = project.workspaceRoot;
+    const { worktreePath } = thread;
     let made: string | null = null;
     let used: string | null = null;
     const result = yield* compute.returnToMachine(actor, input, {
-      own: thread.worktreePath,
+      // One that was removed can't take the work, so that gets a new one.
+      own: worktreePath && (yield* unavailable(fileSystem.exists(worktreePath))) ? worktreePath : null,
       use: ({ path, branch }: ComputeReturnFolder) =>
-        (path === thread.worktreePath && branch === thread.branch
+        (path === worktreePath && branch === thread.branch
           ? Effect.void
           : threads
               .dispatch({

@@ -1241,6 +1241,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
   const { pending, error, send } = useSandboxRequest();
   const input = { threadId, bindingRevision: binding.revision };
   const query = useEnvironmentQuery(computeEnvironment.commits({ environmentId, input }));
+  const page = useSandboxSnapshot(threadRef, binding.snapshotDigest);
   const [changes, setChanges] = useState(true);
   const [refused, setRefused] = useState<Exclude<
     ComputeReturnResult,
@@ -1398,6 +1399,21 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
               />
               {gt`${plural({ count: found.uncommitted }, { one: part`Take ${{ count: found.uncommitted }} uncommitted file along`, other: part`Take ${{ count: found.uncommitted }} uncommitted files along` })}`}
             </label>
+          ) : null}
+          <p className="text-muted-foreground">
+            <T>
+              Files Git ignores, other branches and stashes don’t come along. They are lost when the
+              sandbox stops.
+            </T>
+            {page ? <Withheld page={page} /> : null}
+          </p>
+          {status.leftOut ? (
+            <div className="flex flex-col gap-1">
+              <p>
+                <T>These files don’t come along either:</T>
+              </p>
+              <LeftOutFiles leftOut={status.leftOut} roots={binding.roots} />
+            </div>
           ) : null}
         </>
       )}

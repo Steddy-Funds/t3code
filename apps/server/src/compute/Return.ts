@@ -92,16 +92,26 @@ export const returns = (
     const commits = found.head !== found.base;
     if (!commits && !(changes && found.uncommitted))
       return done(yield* leave(actor, { ...bound, clientRequestId }));
+    const inTheWay = failure("busy", "workspace");
+    const into = (start: Parameters<ComputeReturnPlaces["create"]>[0]) =>
+      places.create(start, (folder) =>
+        Effect.gen(function* () {
+          const arrived = yield* workspaces.arrive(folder.path, snapshot, { changes });
+          if (arrived.kind !== "arrived") return yield* inTheWay;
+          return yield* go(folder, { commits, uncommitted: arrived.uncommitted });
+        }),
+      );
+    const intoNewBranch = Effect.flatMap(workspaces.branchName(threadId), (newRefName) =>
+      into({ refName: found.head, newRefName }),
+    );
     // A branch can be checked out in one folder only.
-    const free = commits && !(yield* workspaces.isCheckedOut(threadId, found.branch));
-    const start = free
-      ? { refName: found.branch }
-      : { refName: found.head, newRefName: yield* workspaces.branchName(threadId) };
-    return yield* places.create(start, (folder) =>
-      Effect.gen(function* () {
-        const arrived = yield* workspaces.arrive(folder.path, snapshot, { changes });
-        if (arrived.kind !== "arrived") return yield* failure("busy", "workspace");
-        return yield* go(folder, { commits, uncommitted: arrived.uncommitted });
-      }),
+    if (!commits || (yield* workspaces.isCheckedOut(threadId, found.branch)))
+      return yield* intoNewBranch;
+    return yield* into({ refName: found.branch }).pipe(
+      // The person went on there, in a file that has uncommitted changes in the sandbox.
+      Effect.catchIf(
+        (error) => error === inTheWay,
+        () => intoNewBranch,
+      ),
     );
   }, publicResult);

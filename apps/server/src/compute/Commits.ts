@@ -58,7 +58,12 @@ export function commitsOut(
       .withPermit(workspaces.commits(access, input))
       .pipe(
         Effect.catchIf(
-          (error) => orSaved && error.code === "unavailable" && error.reason !== "storage",
+          // The sandbox may have made the commit. A second one from the save would not build on it.
+          (error) =>
+            orSaved &&
+            input.message === undefined &&
+            error.code === "unavailable" &&
+            error.reason !== "storage",
           () => saved(binding.snapshotDigest),
         ),
       );

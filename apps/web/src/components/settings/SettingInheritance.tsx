@@ -101,7 +101,9 @@ function formatValue(
   }
   if (typeof value === "string") {
     if (key === "newThreadPlace") {
-      return newThreadPlaceChoices(resolve).find((choice) => choice.value === value)?.title ?? value;
+      return (
+        newThreadPlaceChoices(resolve).find((choice) => choice.value === value)?.title ?? value
+      );
     }
     if (key === "defaultThreadEnvMode" && (value === "local" || value === "worktree")) {
       return resolveEnvModeLabel(value, resolve);

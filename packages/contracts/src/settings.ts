@@ -1769,7 +1769,9 @@ export const ServerSettings = Schema.Struct({
   environmentName: EnvironmentName.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** Null inherits t3.json, then local; omit it on the wire for older clients requiring a literal. */
   defaultThreadEnvMode: OmittedWhenNull(ThreadEnvMode),
-  newThreadPlace: NewThreadPlace.pipe(Schema.withDecodingDefault(Effect.succeed("server" as const))),
+  newThreadPlace: NewThreadPlace.pipe(
+    Schema.withDecodingDefault(Effect.succeed("server" as const)),
+  ),
   newWorktreesStartFromOrigin: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),

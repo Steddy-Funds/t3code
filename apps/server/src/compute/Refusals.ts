@@ -1,7 +1,10 @@
-import type { ComputeFailure, ComputeResources } from "@t3tools/contracts";
+import type { ComputeBindingStatus, ComputeFailure, ComputeResources } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+
+import { cannotStart } from "./Start.ts";
 
 /** Refused calls here leave the thread outside a sandbox, where its other tools still work. */
-const outside = new Set([
+export const outside: ReadonlySet<string> = new Set([
   "list_compute",
   "place_compute",
   "create_compute",
@@ -169,3 +172,35 @@ export const refusal = (tool: string, failure: Refused) => ({
   operationId: failure.operationId,
   message: message(tool, failure),
 });
+
+const ENDED: Record<NonNullable<ComputeBindingStatus["ended"]>["reason"], string> = {
+  time: "reached its time limit and was stopped",
+  idle: "was stopped because nothing ran in it",
+  settled: "was stopped because its threads were settled",
+  stopped: "was stopped by a person or an agent",
+  gone: "has ended, and T3 can't tell why",
+};
+
+/** For a call to a sandbox that has ended. One that was `cutOff` had already been sent there. */
+export const stoppedRefusal = (status: ComputeBindingStatus, cutOff: boolean) => {
+  const { ended, savedAtMs, changedSinceSave, continues, cannotContinue } = status;
+  const saved =
+    savedAtMs === undefined
+      ? "None of its files were saved."
+      : changedSinceSave
+        ? `Its files are saved as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. Anything changed after that is gone.`
+        : "All of its files are saved.";
+  const call = cutOff
+    ? "This call was cut off. Its command may have run until then and changed files."
+    : "This call did nothing.";
+  const next = continues
+    ? "Once the user writes again, this thread goes on in a new sandbox with what was saved."
+    : cannotContinue
+      ? `This thread can't get a new one yet: ${cannotStart(cannotContinue).message}`
+      : "The user chooses where this thread goes on, with Sandbox… in its menu.";
+  return {
+    code: "unavailable",
+    reason: "generation",
+    message: `This thread's sandbox ${ENDED[ended?.reason ?? "gone"]}. Everything that ran in it ended too. ${call} ${saved} Calling again won't help. ${next} Stop here and tell the user.`,
+  };
+};

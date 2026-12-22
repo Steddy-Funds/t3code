@@ -245,6 +245,7 @@ export const ComputeRunRecord = Schema.Struct({
   restarts: Schema.optionalKey(Schema.Array(ComputeRunStart)),
   endedAtMs: Schema.NullOr(NonNegativeInt),
   costMicros: Schema.NullOr(NonNegativeInt),
+  /** Still `admitted` at its end: it never reached the agent. */
   outcome: Schema.Literals([
     "admitted",
     "running",

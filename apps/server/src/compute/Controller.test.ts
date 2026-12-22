@@ -1213,6 +1213,8 @@ it.effect("moves a thread after its turn, with what it did meanwhile, and stops 
     const context = (yield* service.session(owner, { threadId }))!;
     const attempt = { id: RunAttemptId.make("first"), runId: RunId.make("first") };
     yield* admitRun(store, { ...admission, attempt, binding, context, startedAtMs: now });
+    const running = { ...attempt, status: "running" as const, completedAt: null };
+    yield* recordAttempt(store, running, yield* DateTime.now);
     yield* TestClock.adjust("1 second");
     yield* send("server");
     yield* ask;
@@ -1976,13 +1978,14 @@ it.effect("connects again after a start or a dropped line, and says when the san
       .binding(owner, { threadId })
       .pipe(Effect.map((status) => status.connection));
     const session = service.session(owner, { threadId });
-    const run = Effect.fnUntraced(function* (id: string) {
+    const run = Effect.fnUntraced(function* (id: string, status: "running" | "failed" = "running") {
       const context = yield* session;
       if (!context) return assert.fail("a bound thread needs a session");
       const attempt = { id: RunAttemptId.make(id), runId: RunId.make(id) };
       const startedAtMs = yield* Clock.currentTimeMillis;
       const { binding } = context;
       yield* admitRun(store, { ...admission, attempt, binding, context, startedAtMs });
+      yield* recordAttempt(store, { ...attempt, status, completedAt: null }, yield* DateTime.now);
       return context.endedJobs?.map(({ kind }) => kind);
     });
     assert.isUndefined(yield* run("first"));
@@ -2008,7 +2011,9 @@ it.effect("connects again after a start or a dropped line, and says when the san
     assert.isFalse(yield* reconcile(ports));
     assert.lengthOf(yield* store.jobs.active(), 2);
     yield* TestClock.adjust("1 minute");
-    // The next turn hears once of the job that the restart ended.
+    // The next turn that reaches the agent tells once of the job that the restart ended.
+    assert.deepEqual(yield* run("never started", "failed"), ["exec"]);
+    yield* TestClock.adjust("1 second");
     assert.deepEqual(yield* run("second"), ["exec"]);
     yield* TestClock.adjust("1 second");
     assert.isUndefined(yield* run("third"));

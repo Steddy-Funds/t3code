@@ -213,12 +213,12 @@ Stop anything still running in the sandbox before you return.
 
 The thread's [permission mode](./permission-modes.md) sets the most it can do in a sandbox. Nothing there waits for your approval:
 
-| Mode                         | In its own sandbox           | On machines                                    |
-| ---------------------------- | ---------------------------- | ---------------------------------------------- |
+| Mode                         | In its own sandbox           | On machines                                                                                |
+| ---------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------ |
 | **Full access**              | Everything                   | What you allow, and your own threads can [switch there](#work-on-your-machine-for-a-while) |
-| **Auto**                     | Everything                   | Nothing, and the agent can't ask               |
-| **Auto-accept edits**        | Reads and changes files only | Nothing                                        |
-| **Supervised**, or plan mode | Reads only                   | Nothing                                        |
+| **Auto**                     | Everything                   | Nothing, and the agent can't ask                                                           |
+| **Auto-accept edits**        | Reads and changes files only | Nothing                                                                                    |
+| **Supervised**, or plan mode | Reads only                   | Nothing                                                                                    |
 
 Use **Auto** for work that needs no machine, such as running code you don't trust. Agents can start a task in **Auto** themselves, and a task never gets a higher mode than the thread that started it. A task below **Full access** that gets its own sandbox can't use the sandbox of the thread that started it. To hold every task an agent starts in a sandbox to **Auto**, set **Settings → Threads → Agents’ tasks in sandboxes**.
 

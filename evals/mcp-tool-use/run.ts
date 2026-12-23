@@ -75,6 +75,7 @@ import { failure } from "../../apps/server/src/compute/Core.ts";
 import { returnedText, takenBackText } from "../../apps/server/src/compute/Launch.ts";
 import { allowedText } from "../../apps/server/src/compute/MachineAccess.ts";
 import {
+  CALL_LOST,
   linkRefusal,
   refusal,
   statusForAgent,
@@ -680,12 +681,13 @@ const decodeMode = Schema.decodeUnknownOption(
   }),
 );
 /**
- * Fail a call: `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"`
+ * Fail a call: `$callLost: true`, `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"`
  * (`$linkEnded: true` once its link is over), `$sandboxStopped: {ended}` (`$cutOff: true` if sent).
  * In a task summary: `{"$parentUnsaved": ["path"]}`, `{"$noRoom": <quota>}`, `{"$startsKept": <time>}`.
  */
 const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
   if (!isRecord(mock)) return { mock };
+  if (mock.$callLost === true) return { mock, failed: CALL_LOST };
   if (typeof mock.$machineRefused === "string")
     return { mock, failed: machineRefused(mock.$machineRefused).message };
   if (typeof mock.$startedFrom === "string") {

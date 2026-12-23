@@ -2,7 +2,7 @@
 import * as NodeChildProcess from "node:child_process";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- HttpServer does not hand CONNECT requests to its handler.
 import * as NodeHttp from "node:http";
-import { NodeHttpServer } from "@effect/platform-node";
+import { NodeHttpServer, NodeHttpServerRequest } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -23,6 +23,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { layerEmptyStore, layerStub } from "../../compute/ComputeService.testkit.ts";
@@ -34,6 +35,7 @@ import { verifyLaunch } from "../../compute/Launch.ts";
 import { ServerEnvironment } from "../../environment/ServerEnvironment.ts";
 import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import * as McpSessionRegistry from "../../mcp/McpSessionRegistry.ts";
+import { loadUndici } from "../../outboundHttp.ts";
 import * as McpToolAccessTestkit from "../../mcp/McpToolAccess.testkit.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -43,6 +45,15 @@ import { buildCodexTurnStartParams } from "./CodexAdapter.ts";
 import * as ComputeCodex from "./ComputeCodex.ts";
 
 const threadId = ThreadId.make("isolated-thread");
+const decodeRequest = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      id: Schema.optionalKey(Schema.Union([Schema.String, Schema.Number])),
+      method: Schema.String,
+      params: Schema.optionalKey(Schema.Struct({ name: Schema.optionalKey(Schema.String) })),
+    }),
+  ),
+);
 const context: ComputeSessionContext = {
   binding: {
     threadId,
@@ -365,6 +376,63 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
       ),
     ),
   ),
+);
+
+it.live("waits for a silent call, and says that one whose connection broke may have run", () =>
+  Effect.gen(function* () {
+    const undici = loadUndici();
+    // `fetch` gives up after 5 minutes without a byte. Here it would after 50 ms.
+    yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        const before = undici.getGlobalDispatcher();
+        undici.setGlobalDispatcher(new undici.Agent({ headersTimeout: 50, bodyTimeout: 50 }));
+        return before;
+      }),
+      (before) => Effect.sync(() => undici.setGlobalDispatcher(before)),
+    );
+    const tool = (name: string) => ({ name, inputSchema: { type: "object" } });
+    const answers: Record<string, unknown> = {
+      initialize: {
+        protocolVersion: "2025-06-18",
+        capabilities: { tools: {} },
+        serverInfo: { name: "t3", version: "1" },
+      },
+      "tools/list": { tools: ["compute_read", "compute_exec", "compute_git"].map(tool) },
+      "tools/call": { content: [{ type: "text", text: "the marker" }] },
+    };
+    yield* HttpServer.serveEffect(
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const { id, method, params } = yield* decodeRequest(yield* request.text);
+        if (id === undefined) return HttpServerResponse.empty({ status: 202 });
+        if (params?.name === "compute_read") yield* Effect.sleep("400 millis");
+        if (params?.name === "compute_git") return HttpServerResponse.empty({ status: 401 });
+        if (params?.name === "compute_exec") {
+          NodeHttpServerRequest.toIncomingMessage(request).socket.destroy();
+          return yield* Effect.never;
+        }
+        return HttpServerResponse.jsonUnsafe({ jsonrpc: "2.0", id, result: answers[method] });
+      }).pipe(Effect.orDie),
+    );
+    const { address } = yield* HttpServer.HttpServer;
+    assert(address._tag === "InetAddressV4");
+    const bridge = yield* ComputeCodex.connect({
+      environmentId: context.binding.environmentId,
+      threadId,
+      providerSessionId: "session",
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      endpoint: `http://127.0.0.1:${address.port}/mcp`,
+      authorizationHeader: "Bearer token",
+      browserToolsAvailable: false,
+    });
+    const call = (tool: string) =>
+      bridge
+        .call({ threadId: "native", turnId: "turn", callId: tool, tool, arguments: {} })
+        .pipe(Effect.map((reply) => JSON.stringify(reply.contentItems)));
+    assert.include(yield* call("compute_read"), "the marker");
+    assert.include(yield* call("compute_exec"), "it may have run");
+    assert.include(yield* call("compute_git"), "T3 did not run this call");
+  }).pipe(Effect.scoped, Effect.provide(NodeHttpServer.layerTest)),
 );
 
 const installed = String(

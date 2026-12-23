@@ -35,6 +35,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
@@ -1588,9 +1589,15 @@ it.effect.each([
   ["a task tells who gave it", /with its next message.*what is done/, 0],
   ["a person stopped the turn meanwhile", /Once the user writes again/, 0],
   ["it answers again", /does again now.*may have run/, 0],
+  ["not longer than a call may take", /by itself as soon as this turn ends: there if/, 2],
+  ["a task, not longer than that", /with its next message: there if/, 0],
 ] as const)("waits out a silent sandbox in a tool call: %s", ([what, says, sent]) => {
   const bound = { threadId: owner, revision: 1, binding: sandboxBinding(owner) };
-  let status: ComputeBindingStatus = { ...bound, connection: "unreachable" };
+  let status: ComputeBindingStatus = {
+    ...bound,
+    connection: "unreachable",
+    continuesIfSilent: true,
+  };
   let run = "first";
   const messages = new Set<string>();
   let queued = 0;
@@ -1624,7 +1631,12 @@ it.effect.each([
           compute: "bound_root",
         }),
       );
-    const answers = yield* Effect.all([call("a"), call("b")], { concurrency: 2 });
+    const calls = yield* Effect.forkChild(
+      Effect.all([call("a"), call("b")], { concurrency: 2 }),
+    );
+    yield* Deferred.await(bothWait);
+    yield* TestClock.adjust("4 minutes");
+    const answers = yield* Fiber.join(calls);
     for (const { isError, content } of answers) {
       assert.isTrue(isError);
       assert.match(JSON.stringify(content), says);
@@ -1641,6 +1653,7 @@ it.effect.each([
           outwait: Effect.fnUntraced(function* () {
             if (++waiting === 2) yield* Deferred.succeed(bothWait, undefined);
             yield* Deferred.await(bothWait);
+            if (what.includes("not longer")) return yield* Effect.never;
             if (what.startsWith("a person")) run = "second";
             status = what.startsWith("it answers")
               ? { ...bound, connection: "ready" }

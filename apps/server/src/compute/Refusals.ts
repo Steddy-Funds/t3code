@@ -491,7 +491,22 @@ const ENDED: Record<NonNullable<ComputeBindingStatus["ended"]>["reason"], string
 
 /** What a thread says to itself when T3 takes it out of a sandbox that no longer answers. */
 export const SILENT_NEXT =
-  "This thread's sandbox stopped answering during the last turn, so T3 goes on in another one. Go on with that turn's work where it was cut off.";
+  "This thread's sandbox stopped answering during the last turn. Go on with that turn's work where it was cut off, in the sandbox you have now.";
+
+/** After a call that found the sandbox silent, before it is clear whether that answers again. */
+export const silentRefusal = (cutOff: boolean, goesOn: "itself" | "task") => ({
+  code: "unavailable",
+  reason: "channel",
+  message: `This thread's sandbox doesn't answer. What ran in it may still run there. ${
+    cutOff
+      ? "This call was cut off. Its command may have run and changed files."
+      : "This call did nothing."
+  } Calling again won't help. ${
+    goesOn === "itself"
+      ? "T3 goes on by itself as soon as this turn ends: there if the sandbox answers again, or else in another one with the files saved last. End your turn now with one sentence that says so."
+      : "This task goes on with its next message: there if the sandbox answers again, or else in another one with the files saved last. End your turn now. Say in your answer that the sandbox doesn't answer, what is done and what is left."
+  }`,
+});
 
 /** After a call that found the sandbox silent, once that answers again. */
 export const answersAgain = ({ code, operationId }: Refused) => ({

@@ -16,6 +16,7 @@ import {
   outside,
   refusal,
   SILENT_NEXT,
+  silentRefusal,
   stoppedRefusal,
 } from "../compute/Refusals.ts";
 import { nextMessageIds } from "../compute/SwitchMessage.ts";
@@ -56,6 +57,12 @@ const rawHeld = Effect.fn("ComputeTools.rawHeld")(function* (
     ? raw.filter(({ grantId }) => authority.grants.some((g) => g.grantId === grantId))
     : raw;
 });
+
+/**
+ * How long a call may take that waits for a silent sandbox. Codex's calls go through `fetch`, which
+ * gives up after five minutes without an answer. The thread's next turn waits on, without a limit.
+ */
+const HOLD_MS = 4 * 60_000;
 
 /** Reading an earlier run costs nothing, so it needs neither the setting nor a grant. */
 const readsRuns = Effect.fn("ComputeTools.readsRuns")(
@@ -226,7 +233,7 @@ export const registrations = Effect.fnUntraced(function* ({
             // One with a `target` runs on a machine, whatever became of the sandbox.
             const elsewhere = Predicate.hasProperty(payload, "target");
             const inSandbox = !outside.has(name) && !elsewhere;
-            const explain = Effect.fnUntraced(function* (error: ComputeFailure) {
+            const explain = Effect.fnUntraced(function* (error: ComputeFailure, calledAtMs: number) {
               if (inSandbox && (error.code === "unavailable" || error.code === "outcome_unknown")) {
                 const cutOff = error.code === "outcome_unknown";
                 const read = service
@@ -235,26 +242,36 @@ export const registrations = Effect.fnUntraced(function* ({
                 let status = yield* read;
                 const run = yield* runOf(threadId);
                 if (status?.connection === "connecting" || status?.connection === "unreachable") {
-                  yield* service.outwait(threadId).pipe(Effect.ignore);
+                  const heldMs = (yield* Clock.currentTimeMillis) - calledAtMs;
+                  yield* service
+                    .outwait(threadId)
+                    .pipe(Effect.timeoutOption(Math.max(0, HOLD_MS - heldMs)), Effect.ignore);
                   status = yield* read;
                   if (status?.connection === "ready") return answersAgain(error);
                 }
-                if (status?.connection === "stopped") {
-                  const { target } = status.binding ?? {};
-                  const silent = status.ended?.silentSinceMs !== undefined;
-                  if (!silent || !target || !(status.continues || status.cannotContinue))
-                    return stoppedRefusal(status, cutOff);
-                  if (current.thread?.subagent) return stoppedRefusal(status, cutOff, "task");
+                const stopped = status?.connection === "stopped";
+                const goesOn = stopped
+                  ? status?.ended?.silentSinceMs !== undefined &&
+                    (status.continues || status.cannotContinue)
+                  : status?.continuesIfSilent !== undefined;
+                if (status && (stopped || goesOn)) {
+                  const says = (by?: "itself" | "task") =>
+                    stopped || !by
+                      ? stoppedRefusal(status, cutOff, by)
+                      : silentRefusal(cutOff, by);
+                  if (!goesOn) return says();
+                  if (current.thread?.subagent) return says("task");
                   // Once for all calls that waited, and not after a person stopped the turn.
                   const queued =
                     run !== null &&
                     run === (yield* runOf(threadId)) &&
                     (yield* queue(threadId)(
-                      `silent:${target.targetId}:${target.generation}`,
+                      `silent:${run}`,
                       SILENT_NEXT,
                       "The sandbox stopped answering",
                     ));
-                  return stoppedRefusal(status, cutOff, queued ? "itself" : undefined);
+                  if (queued) return says("itself");
+                  if (stopped) return says();
                 }
               }
               if (error.code !== "denied") return refusal(name, error);
@@ -263,7 +280,8 @@ export const registrations = Effect.fnUntraced(function* ({
                 .pipe(Effect.orElseSucceed(() => undefined));
               return refusal(name, error, mode && { ...mode, elsewhere });
             });
-            return invoke(service, actor, payload, {
+            return Effect.flatMap(Clock.currentTimeMillis, (calledAtMs) =>
+ invoke(service, actor, payload, {
               next: queue(threadId),
               ask: (input) => askForMachine(threads, service, actor, input),
               move: (input) =>
@@ -274,7 +292,7 @@ export const registrations = Effect.fnUntraced(function* ({
             }).pipe(
               Effect.matchEffect({
                 onFailure: (error) =>
-                  explain(error).pipe(
+                  explain(error, calledAtMs).pipe(
                     Effect.map(
                       (refused) =>
                         new McpSchema.CallToolResult({ isError: true, content: content(refused) }),
@@ -285,6 +303,7 @@ export const registrations = Effect.fnUntraced(function* ({
                     new McpSchema.CallToolResult({ content: content(result ?? { ok: true }) }),
                   ),
               }),
+            ),
             );
           }),
       })),

@@ -21,7 +21,7 @@ import { offloads } from "./Offload.ts";
 import { holdsJobFiles, jobFiles } from "./OffloadWork.ts";
 import { connectionOf } from "./Placement.ts";
 import { providers } from "./Providers.ts";
-import { reclaim, watchPreview, type Previews } from "./Reclaim.ts";
+import { reclaim, sinceSave, watchPreview, type Previews } from "./Reclaim.ts";
 import { returns } from "./Return.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
 import { emptying } from "./Emptying.ts";
@@ -288,7 +288,9 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
         Effect.forever,
         Effect.forkScoped,
       );
-      yield* captureUnattended(ports.store, controller.capture).pipe(Effect.forkScoped);
+      yield* captureUnattended(ports.store, controller.capture, (binding, status) =>
+        sinceSave(ports, binding, status),
+      ).pipe(Effect.forkScoped);
       yield* keepEnded.pipe(Effect.forkScoped);
       yield* stopUnused.pipe(Effect.forkScoped);
       yield* emptyUnused.pipe(Effect.forkScoped);

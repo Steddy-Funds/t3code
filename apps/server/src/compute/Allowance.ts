@@ -30,10 +30,17 @@ import {
   taskParent,
   type Store,
 } from "./Core.ts";
-import { FIRST_TTL_SECONDS, LEAST, MOST_OF_CAP, OWN_SIZE, SHARED_SIZES } from "./Limits.ts";
+import {
+  FIRST_TTL_SECONDS,
+  LEAST,
+  MOST_OF_CAP,
+  OWN_SIZE,
+  SHARED_SIZES,
+  SHARING,
+} from "./Limits.ts";
 import { dimensions, mapResources, providerBudgets } from "./Placement.ts";
 import { takesNew, transport, type ControllerPorts } from "./Routing.ts";
-import type { NoStarts } from "./SandboxProvider.ts";
+import type { KeptStarts, NoStarts } from "./SandboxProvider.ts";
 
 type Rate = ComputeBudget["policy"]["rates"][number];
 interface ComputeChoice {
@@ -46,17 +53,13 @@ interface Plan {
   readonly resources: ComputeResources;
   readonly ttlSeconds: number;
   readonly maxCostMicros: number;
+  readonly runsOn: boolean;
 }
 
 const firstPrice = ({ steps }: ComputeChoice) => steps[0]?.rate.hourlyMicros ?? 0;
 
 /** Between choosing the time and charging for it. A create past the limits' end is refused. */
 const SPARE_SECONDS = 5;
-
-/** How many of a plan's starts of the day only people's own threads may use. */
-const KEPT_STARTS = 100;
-export const keptStarts = (policy: ControllerPorts["policy"], threadId: ThreadId) =>
-  Effect.map(policy.isPersons(threadId), (persons) => (persons ? 0 : KEPT_STARTS));
 
 /** What a sandbox of this product has whatever is asked for, where its provider fixes the size. */
 export const productSize = (provider: ComputeProvider, product: string) =>
@@ -92,7 +95,8 @@ interface Wanted {
  * room. A task can do without the size its project asks for.
  */
 export const sizesFor = ({ size, docker }: ProjectSandbox, isTask = false): Wanted => {
-  if (size === "standard") return { sizes: docker ? [OWN_SIZE] : SHARED_SIZES, least: null };
+  if (size === "standard")
+    return { sizes: docker || !SHARING.on ? [OWN_SIZE] : SHARED_SIZES, least: null };
   const chosen = SANDBOX_SIZES[size];
   if (!isTask) return { sizes: [chosen], least: chosen };
   const smaller = SHARED_SIZES.filter((one) => one.cpuMillicores < chosen.cpuMillicores);
@@ -287,6 +291,22 @@ export const priceOf = (none: NoStarts | null | undefined) =>
 export const mostForStart = ({ providers }: ComputeBudget, adapterId: ComputeAdapterId) =>
   providers?.find((one) => one.adapterId === adapterId)?.extraStarts?.maxMicros;
 
+const KEPT_STARTS = 100;
+/** The plan's starts that the thread has to leave for people's own, and what one of those may cost. */
+export const keptStarts = Effect.fn("ComputeAllowance.keptStarts")(function* (
+  { store, policy }: Pick<ControllerPorts, "store" | "policy">,
+  threadId: ThreadId,
+  adapterId: ComputeAdapterId,
+): Effect.fn.Return<KeptStarts, ComputeFailure | ComputeStoreError> {
+  if (yield* policy.isPersons(threadId)) return {};
+  const budget = (yield* currentBudget(store))?.value;
+  const micros = budget && mostForStart(budget, adapterId);
+  if (micros === undefined) return { keepStarts: KEPT_STARTS };
+  const paid = yield* limitExtraStart(store, adapterId, { extraStart: { micros } });
+  const paidStartMicros = priceOf(paid);
+  return { keepStarts: KEPT_STARTS, ...(paidStartMicros && { paidStartMicros }) };
+});
+
 /** How long a sandbox made now runs at first, and what it costs until then. */
 export const longest = (
   {
@@ -297,7 +317,8 @@ export const longest = (
   now: number,
 ) => {
   // Its own server knows its limits, and answers with them.
-  if (product === COMPUTE_MACHINE) return { ttlSeconds: FIRST_TTL_SECONDS, maxCostMicros: 0 };
+  if (product === COMPUTE_MACHINE)
+    return { ttlSeconds: FIRST_TTL_SECONDS, maxCostMicros: 0, runsOn: false };
   const ttlSeconds = Math.min(
     FIRST_TTL_SECONDS,
     maxTtlSeconds,
@@ -306,7 +327,9 @@ export const longest = (
       ? Math.floor((endsAtMs - now) / 1000) - SPARE_SECONDS
       : FIRST_TTL_SECONDS,
   );
-  return { ttlSeconds, maxCostMicros: Math.ceil((hourlyMicros * ttlSeconds) / 3600) };
+  // Only the first hours keep it that short, so that it gets more while it is in use.
+  const runsOn = ttlSeconds === FIRST_TTL_SECONDS && maxTtlSeconds > ttlSeconds;
+  return { ttlSeconds, maxCostMicros: Math.ceil((hourlyMicros * ttlSeconds) / 3600), runsOn };
 };
 
 /** What T3 would make of this product now, or which limit is in the way. */
@@ -320,9 +343,9 @@ const allowanceFor = Effect.fn("ComputeAllowance.allowanceFor")(function* (
   const { policy: limits } = budget;
   const no = (problem: ComputeStartProblem) => ({ problem });
   const now = yield* Clock.currentTimeMillis;
-  const { ttlSeconds, maxCostMicros } = longest(budget, rate, now);
+  const { ttlSeconds, maxCostMicros, runsOn } = longest(budget, rate, now);
   if (provider === COMPUTE_MACHINE)
-    return { plan: { resources: size, ttlSeconds, maxCostMicros }, leavesEnough: true };
+    return { plan: { resources: size, ttlSeconds, maxCostMicros, runsOn }, leavesEnough: true };
   if (ttlSeconds < 60) return no({ reason: "limits_ended", limitsEndAtMs: limits.endsAtMs });
   // Before the room, because no room that is made helps against it.
   const overCap = capProblem(budget, adapterId, maxCostMicros);
@@ -351,7 +374,7 @@ const allowanceFor = Effect.fn("ComputeAllowance.allowanceFor")(function* (
     (own?.capMicros ?? Infinity) - (own?.usedMicros ?? 0),
   );
   return {
-    plan: { resources, ttlSeconds, maxCostMicros },
+    plan: { resources, ttlSeconds, maxCostMicros, runsOn },
     leavesEnough: holds(beside, OWN_SIZE) && maxCostMicros <= left * MOST_OF_CAP,
   };
 });
@@ -400,12 +423,13 @@ type Next = {
   readonly adapter: ComputeAdapter;
   readonly plan: Pick<ComputeStartChoice, "maxCostMicros" | "ttlSeconds"> & {
     readonly resources: ComputeStartChoice["size"];
+    readonly runsOn: boolean;
   };
   readonly maxStartMicros?: number | undefined;
 };
 export const choiceOf = ({
   adapter: { adapterId, provider, name },
-  plan: { maxCostMicros, ttlSeconds, resources },
+  plan: { maxCostMicros, ttlSeconds, resources, runsOn },
   maxStartMicros,
 }: Next): ComputeStartChoice => ({
   adapterId,
@@ -413,6 +437,7 @@ export const choiceOf = ({
   name,
   maxCostMicros,
   ttlSeconds,
+  ...(runsOn && { runsOn }),
   ...(maxStartMicros && { maxStartMicros }),
   ...(resources && {
     size: { cpuMillicores: resources.cpuMillicores, memoryBytes: resources.memoryBytes },
@@ -474,8 +499,8 @@ export const startProblem = Effect.fn("ComputeAllowance.startProblem")(
       if (provider !== "sbx") return yield* failure("unavailable", "provider");
       return null;
     }
-    const keep = yield* keptStarts(ports.policy, threadId);
-    const none = yield* ports.providers.noStarts(adapterId, keep);
+    const kept = yield* keptStarts(ports, threadId, adapterId).pipe(publicResult);
+    const none = yield* ports.providers.noStarts(adapterId, kept);
     const problem: ComputeStartProblem | null = none && {
       reason: "no_starts",
       ...(yield* limitExtraStart(ports.store, adapterId, none).pipe(publicResult)),

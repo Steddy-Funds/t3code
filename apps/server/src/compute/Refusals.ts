@@ -415,6 +415,10 @@ export const notStarted = ({ code, reason }: Refused) =>
     ? "The files are there, but the command did not run: the user's permission has ended. If it still has to run, ask again with request_machine_access, then deploy with a new clientRequestId."
     : `The files are there, but that machine did not run the command (${code}${reason ? ` ${reason}` : ""}). To try again, deploy with a new clientRequestId.`;
 
+/** For a call whose answer T3 lost on the way to the agent. */
+export const CALL_LOST =
+  "No answer came back from this call, so it may have run. If it had a clientRequestId, call again with the same one and the same input: that checks the first call and does nothing twice. Otherwise look at what it did before you call again.";
+
 /** What an agent reads when its compute tool was refused: why, and what to do now. */
 export const refusal = (tool: string, failure: Refused, mode?: Mode) => ({
   code: failure.code,

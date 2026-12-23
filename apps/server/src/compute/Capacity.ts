@@ -80,7 +80,7 @@ import {
   transport,
   type ControllerPorts,
 } from "./Routing.ts";
-import type { PayStart } from "./SandboxProvider.ts";
+import type { KeptStarts, PayStart } from "./SandboxProvider.ts";
 import { isExpecting, type Arrivals } from "./Sharing.ts";
 import { isGone } from "./WorkspaceAccess.ts";
 
@@ -102,7 +102,7 @@ const CREATED_OPERATIONS: ReadonlyArray<ComputeSandboxPermission> = [
 ];
 
 type CreateRequest = typeof ComputeCreateRequest.Type &
-  Pick<ComputeProvision, "keepStarts" | "whole">;
+  Pick<ComputeProvision, keyof KeptStarts | "whole">;
 
 interface CreateOwner {
   readonly actor: ComputeActor;
@@ -480,7 +480,7 @@ export function capacity(
     modes: Pick<ComputeAuthority, "namespace" | "runtimeMode" | "interactionMode">,
     input: CreateRequest,
   ) {
-    const { adapterId, product, docker, ttlSeconds, keepStarts, whole } = input;
+    const { adapterId, product, docker, ttlSeconds, keepStarts, paidStartMicros, whole } = input;
     const adapter = yield* getAdapter(store, adapterId, "create");
     const least: Partial<ComputeResources> = productSize(adapter.provider, product) ?? {};
     const resources = mapResources((key) => Math.max(input.resources[key], least[key] ?? 0));
@@ -523,6 +523,7 @@ export function capacity(
       validUntilMs: quote.validUntilMs,
       policyRevision: quote.policyRevision,
       ...(keepStarts && { keepStarts }),
+      ...(paidStartMicros && { paidStartMicros }),
       ...(whole && { whole }),
     };
     return { route: route(adapter, modes, operationId), provision } as const;
@@ -579,7 +580,7 @@ export function capacity(
         const dockerAsked = docker && (!byItself || (yield* askedForDocker(store, threadId)));
         const request: CreateRequest = {
           ...input,
-          keepStarts: yield* keptStarts(policy, threadId),
+          ...(yield* keptStarts(ports, threadId, adapterId)),
           ...(adapter.provider === COMPUTE_MACHINE &&
             (!byItself || (yield* wantedFor(ports, threadId)).least) && { whole: true as const }),
         };

@@ -11,6 +11,7 @@ import {
   type SettingsSecretValue,
   SimlockDeviceHostConfig,
   TextGeneratorConfig,
+  ThreadRecordSettings,
   UsageLimitSourceConfig,
   type UsageLimitSourceId,
   isSecretReference,
@@ -43,6 +44,7 @@ const providerSecretFields = new Map([
 ]);
 const usageLimitSecretFields = secretSettingsFields(UsageLimitSourceConfig);
 const textGeneratorSecretFields = secretSettingsFields(TextGeneratorConfig);
+const threadRecordSecretFields = secretSettingsFields(ThreadRecordSettings);
 const voiceSecretFields = secretSettingsFields(CloudSpeechCredentials);
 const browserRunSecretFields = secretSettingsFields(BrowserRunSettings);
 const easDeviceHostSecretFields = secretSettingsFields(EasDeviceHostConfig);
@@ -255,6 +257,11 @@ function mapSecretFieldGroups(
       browserRunSecretFields,
       (field) => `browser-run-${field}`,
     ) as ServerSettings["browserRun"],
+    threadRecords: mapFields(
+      settings.threadRecords,
+      threadRecordSecretFields,
+      (field) => `thread-records-${field}`,
+    ) as ServerSettings["threadRecords"],
     providerInstances,
     sourceControlHosts,
     usageLimitSources,

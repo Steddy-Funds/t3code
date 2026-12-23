@@ -30,7 +30,15 @@ import {
   taskParent,
   threadRoot,
 } from "./Core.ts";
-import { BOATS_OWN_MEMORY, IDLE_SHARE, LASTS, LEAST, OWN_SIZE, SPARE_DISK } from "./Limits.ts";
+import {
+  BOATS_OWN_MEMORY,
+  IDLE_SHARE,
+  LASTS,
+  LEAST,
+  OWN_SIZE,
+  SHARING,
+  SPARE_DISK,
+} from "./Limits.ts";
 import {
   connectionOf,
   dimensions,
@@ -316,7 +324,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
     narrowed,
   }: ComputeAuthority) {
     // With fewer rights than its parent it has none there.
-    const parent = narrowed ? null : yield* taskParent(store, threadId);
+    const parent = narrowed || !SHARING.on ? null : yield* taskParent(store, threadId);
     if (!parent) return [];
     const home = (yield* readBinding(store, parent)).status.binding?.target;
     const second = yield* secondOf(store, parent);
@@ -435,6 +443,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
           }
           const other = [...opening.values()].find(
             (one) =>
+              SHARING.on &&
               looks &&
               project !== null &&
               one.project === project &&

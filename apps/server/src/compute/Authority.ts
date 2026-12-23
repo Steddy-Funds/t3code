@@ -34,7 +34,7 @@ import {
   type Store,
   threadRoot,
 } from "./Core.ts";
-import { LONGEST } from "./Limits.ts";
+import { LONGEST, SHARING } from "./Limits.ts";
 import { takesNew } from "./Routing.ts";
 import type { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 
@@ -202,7 +202,8 @@ const sharedGrants = Effect.fn("ComputePolicy.sharedGrants")(function* (
     const operations = scope.operations.filter((op) => !KEPT.has(op));
     const grantId = sharedGrantId(value.grantId);
     const here = bound && sameTarget(bound.target, scope.target);
-    if (!here && (!mayJoin || !scope.roots.includes(threadRoot(value.threadId)))) return [];
+    if (!here && (!SHARING.on || !mayJoin || !scope.roots.includes(threadRoot(value.threadId))))
+      return [];
     if (
       !here &&
       !above.has(value.threadId) &&

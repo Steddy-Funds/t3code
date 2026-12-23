@@ -31,6 +31,7 @@ import {
 } from "@t3tools/provider-core/server/textGenerationOperations";
 import {
   buildBranchNamePrompt,
+  buildThreadRecordPrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
   buildThreadTitlePrompt,
@@ -397,7 +398,17 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     });
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = () =>
     Effect.fail(investigationUnsupported("generateReviewGuide", "Muse Code"));
+  const generateThreadRecord: ProviderTextGeneration["generateThreadRecord"] = Effect.fn(
+    "MuseTextGeneration.generateThreadRecord",
+  )(function* (input) {
+    return yield* runMuseJson({
+      operation: "generateThreadRecord",
+      ...buildThreadRecordPrompt(input),
+      modelSelection: input.modelSelection,
+    });
+  });
   return {
+    generateThreadRecord,
     generateCommitMessage,
     generatePrContent,
     generateBranchName,

@@ -1461,6 +1461,17 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
   };
 };
 
+const silentSamples = new WeakSet<Sample>();
+/** Runs only: `$from: {match, mock}` answers every compute call from the first one that matches on. */
+const fallsSilent = (sample: Sample, name: string, input: unknown) => {
+  const from = sample.testCase.setup.mocks?.$from;
+  if (!isRecord(from) || !name.startsWith("compute_") || !isRecord(from.mock)) return undefined;
+  if (new RegExp(valueText(from.match)).test(`${name} ${JSON.stringify(input)}`))
+    silentSamples.add(sample);
+  if (!silentSamples.has(sample)) return undefined;
+  return /exec|test|git/.test(name) ? { ...from.mock, $cutOff: true } : from.mock;
+};
+
 /**
  * A `{"$sequence": [...]}` mock answers its nth call with the nth result, then repeats the last.
  * A `{"$byArgs": [{"args": {...}, "result": ...}]}` mock answers with the first entry whose `args`
@@ -3037,7 +3048,8 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   }
   const { mock, failed: refused } = sandboxWords(
     name,
-    nextMock(sample, name, testCase.setup.mocks?.[name], input),
+    fallsSilent(sample, name, input) ??
+      nextMock(sample, name, testCase.setup.mocks?.[name], input),
     input,
     testCase.setup.role,
   );

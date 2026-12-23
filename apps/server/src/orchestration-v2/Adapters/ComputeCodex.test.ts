@@ -407,10 +407,8 @@ it.live("waits for a silent call, and says that one whose connection broke may h
         if (id === undefined) return HttpServerResponse.empty({ status: 202 });
         if (params?.name === "compute_read") yield* Effect.sleep("400 millis");
         if (params?.name === "compute_git") return HttpServerResponse.empty({ status: 401 });
-        if (params?.name === "compute_exec") {
+        if (params?.name === "compute_exec")
           NodeHttpServerRequest.toIncomingMessage(request).socket.destroy();
-          return yield* Effect.never;
-        }
         return HttpServerResponse.jsonUnsafe({ jsonrpc: "2.0", id, result: answers[method] });
       }).pipe(Effect.orDie),
     );

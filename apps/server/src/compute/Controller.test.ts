@@ -2597,6 +2597,29 @@ it.effect("leaves the second silent sandbox in a row to a person, for an hour", 
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("doesn't count a sandbox as lost when a person moves the thread out of it", () =>
+  Effect.gen(function* () {
+    const { service, store, state, grant, status } = yield* silenced;
+    state.targets = [...state.targets, boat];
+    const operations = ["bind", "replace"] as const;
+    yield* store.grants.insert(
+      grant("boat", { kind: "sandbox", target: ref(boat), operations: [...operations], roots }),
+    );
+    yield* service.list(owner, { threadId });
+    const { revision: bindingRevision, binding } = yield* status;
+    const { continued } = yield* service.replace(admin, {
+      threadId,
+      bindingRevision,
+      clientRequestId: "leave",
+      target: ref(boat),
+      snapshotDigest: binding!.snapshotDigest!,
+      acceptRecoveryGap: true,
+    });
+    assert.property(continued, "silent");
+    assert.notProperty(continued, "lost");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("stays in a silent sandbox that answers again", () =>
   Effect.gen(function* () {
     const { status, binding, next, find, goOn } = yield* silenced;

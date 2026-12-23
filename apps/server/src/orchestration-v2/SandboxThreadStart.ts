@@ -103,8 +103,8 @@ export interface SandboxPreparation {
   readonly projectId: ProjectId;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
   readonly startedBy?: Person | undefined;
-  /** T3 starts a turn again that was cut off. */
-  readonly restarts?: boolean | undefined;
+  /** No person wrote the message, so the turn doesn't take a second lost sandbox in a row. */
+  readonly byItself?: boolean | undefined;
 }
 
 interface SandboxPlace {
@@ -552,7 +552,7 @@ export const make = Effect.gen(function* () {
             ? null
             : yield* fromRun ?? fromCommit,
         fresh: fromRun !== null || (strategy.type === "worktree" && strategy.newSandbox === true),
-        byItself: preparation.restarts === true && preparation.startedBy === undefined,
+        byItself: preparation.byItself === true && preparation.startedBy === undefined,
         onProgress: Effect.fnUntraced(function* (stage, sandbox) {
           yield* show(sandbox);
           if (stage === "create") return;

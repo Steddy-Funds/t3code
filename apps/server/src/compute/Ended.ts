@@ -1,4 +1,8 @@
-import type { ComputeBindingStatus, ComputeSandboxTarget } from "@t3tools/contracts";
+import type {
+  ComputeBinding,
+  ComputeBindingStatus,
+  ComputeSandboxTarget,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
@@ -9,6 +13,7 @@ import { STOP_AHEAD_MS } from "./Drivers.ts";
 import { isGivenUp } from "./Placement.ts";
 import { stopReason } from "./Reclaim.ts";
 import type { ControllerPorts } from "./Routing.ts";
+import { isGone } from "./WorkspaceAccess.ts";
 
 /** How long before its time the last answer of a sandbox can be that ran until it was stopped. */
 const answersWithin = STOP_AHEAD_MS + 3 * 60_000;
@@ -23,16 +28,18 @@ const receiptsOf = (store: Store, bound: Bound) =>
   );
 
 /**
- * Whether a sandbox that is lost now is the second in a row: the thread got it less than an hour
- * before, for one that had not answered or was gone. Only a person has it replaced then.
+ * Whether a sandbox that is lost is the second in a row: the thread got it less than an hour before,
+ * for another it had lost. For an hour, only a person has it replaced.
  */
 export const isLostAgain = (
   continued: ComputeBindingStatus["continued"],
   target: ComputeSandboxTarget | undefined,
   now: number,
-) =>
-  (continued?.silent !== undefined || continued?.unexplained === true) &&
-  (target?.silentSinceMs ?? now) - continued.atMs < AGAIN_WITHIN_MS;
+) => {
+  if (!continued?.lost) return false;
+  const lostAtMs = Math.max(continued.atMs, target?.silentSinceMs ?? target?.lastPingAtMs ?? now);
+  return lostAtMs - continued.atMs < AGAIN_WITHIN_MS && now - lostAtMs < AGAIN_WITHIN_MS;
+};
 
 const reasonOf = (
   receipts: ReadonlyArray<ComputeReceipt>,
@@ -51,16 +58,19 @@ const reasonOf = (
     : { reason: "gone" };
 };
 
-/** Whether T3 can't tell why a sandbox ended. */
-export const isUnexplained = Effect.fn("ComputeController.isUnexplained")(function* (
+/**
+ * Whether a sandbox is lost: T3 gave it up as silent, or it ended and nobody knows why. One that
+ * answers again is not.
+ */
+export const isLost = Effect.fn("ComputeController.isLost")(function* (
   store: Store,
-  bound: Bound,
+  binding: Pick<ComputeBinding, "target">,
 ) {
+  if (!(yield* isGone(store, binding))) return false;
+  const bound = binding.target;
   const target = (yield* store.targets.get(bound.targetId))?.value;
   const now = yield* Clock.currentTimeMillis;
-  const { reason, silentSinceMs } = reasonOf(yield* receiptsOf(store, bound), target, now);
-  // One that T3 gave up is `gone` too, but there T3 knows why.
-  return reason === "gone" && silentSinceMs === undefined;
+  return reasonOf(yield* receiptsOf(store, bound), target, now).reason === "gone";
 });
 
 /** Why a thread's sandbox ended, and whether the thread goes on in a new one by itself. */

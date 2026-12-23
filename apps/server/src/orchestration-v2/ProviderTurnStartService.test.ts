@@ -1607,17 +1607,32 @@ effectIt.effect.each([
     }).pipe(Effect.provide(layerEmptyStore)),
 );
 
-effectIt.effect.each(["admitted", "denied", "ended", "silent"] as const)(
+effectIt.effect.each([
+  "admitted",
+  "denied",
+  "ended",
+  "silent",
+  "lost again, and a person writes",
+  "lost again, and an agent writes",
+] as const)(
   "records a sandbox run before a session opens, unless it waits for a new one: %s",
   (outcome) =>
     Effect.gen(function* () {
       const store = yield* ComputeStore;
-      const waits = outcome === "ended" || outcome === "silent";
+      const lostAgain = outcome.startsWith("lost again");
+      const waits =
+        outcome === "ended" ||
+        outcome === "silent" ||
+        outcome === "lost again, and a person writes";
       const harness = makeLocalCommandHarness({
         text: "Ship it",
         promptedTurn: true,
         computeStore: Layer.succeed(ComputeStore, store),
         ...(outcome === "ended" && { sandboxStatus: { continues: true } }),
+        ...(lostAgain && {
+          sandboxStatus: { continues: true, ended: { reason: "gone", again: true } },
+        }),
+        ...(outcome === "lost again, and an agent writes" && { createdBy: "agent" }),
         ...(outcome === "silent" && {
           sandboxStatus: { connection: "unreachable", continuesIfSilent: true },
         }),
@@ -1656,7 +1671,7 @@ effectIt.effect.each(["admitted", "denied", "ended", "silent"] as const)(
 
       yield* harness.start;
 
-      expect(yield* record).toBe(waits ? null : outcome);
+      expect(yield* record).toBe(waits ? null : lostAgain ? "denied" : outcome);
       const [run] = harness.projection().runs.slice(-1);
       expect(run?.status === "preparing" && run.continuesSandbox).toBe(waits);
       expect(run?.inSandbox).toBe(waits ? undefined : true);

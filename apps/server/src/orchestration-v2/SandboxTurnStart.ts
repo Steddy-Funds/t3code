@@ -16,6 +16,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Struct from "effect/Struct";
 
+import { isByPerson } from "../compute/Authority.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { afterSandbox } from "../compute/Launch.ts";
 import { projectFileThreadEnvMode } from "../project/threadEnvMode.ts";
@@ -253,6 +254,8 @@ export const make = Effect.gen(function* () {
         (connection === "connecting" || connection === "unreachable") &&
         continuesIfSilent !== undefined;
       if (!silent && !continues && !cannotContinue) return false;
+      // The second lost in a row. One that is only silent so far can still answer.
+      if (ended?.again && !(yield* isByPerson(projectionStore, run))) return false;
       if (run.restartContinuationOfRunId && !silent && ended?.silentSinceMs === undefined)
         return false;
       return yield* wait(projection, run, driver, {

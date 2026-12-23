@@ -912,8 +912,8 @@ export const ComputeContinued = Schema.Struct({
   /** Other branches and stashes that did not fit in it or did not come back. */
   refsLeft: Schema.optionalKey(NonNegativeInt),
   leftOut: Schema.optionalKey(ComputeLeftOut),
-  /** The old one was `gone`: T3 can't tell why it ended. */
-  unexplained: Schema.optionalKey(Schema.Literal(true)),
+  /** The old one was `gone` when the thread left it, given up as silent or for no known reason. */
+  lost: Schema.optionalKey(Schema.Literal(true)),
   /** The one it left had Docker, and its containers, images and volumes are in no snapshot. */
   docker: Schema.optionalKey(Schema.Literal(true)),
   /** The one it left did not answer. It may still run, with newer files and these jobs. */
@@ -1123,7 +1123,10 @@ export const ComputeBindingStatus = Schema.Struct({
     Schema.Struct({
       reason: Schema.Literals(["time", "idle", "settled", "stopped", "gone"]),
       atMs: Schema.optionalKey(NonNegativeInt),
-      /** `gone`, and so was the one before it less than an hour earlier. It takes a person then. */
+      /**
+       * `gone`, and so was the one before it less than an hour earlier. For an hour, only a
+       * person's message makes the next one.
+       */
       again: Schema.optionalKey(Schema.Literal(true)),
       /** T3 gave it up because it had not answered since then. It may still run. */
       silentSinceMs: Schema.optionalKey(NonNegativeInt),

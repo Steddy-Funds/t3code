@@ -46,7 +46,7 @@ import {
 import { STOP_AHEAD_MS } from "./Drivers.ts";
 import { refusalKey, type Refusals } from "./Extension.ts";
 import type { jobs } from "./Jobs.ts";
-import { isLostAgain, isUnexplained, readEnded } from "./Ended.ts";
+import { isLost, isLostAgain, readEnded } from "./Ended.ts";
 import type { jobFiles } from "./OffloadWork.ts";
 import { connectionOf, isGivenUp } from "./Placement.ts";
 import { isQuiet, ownJobs } from "./Reclaim.ts";
@@ -89,6 +89,8 @@ type Preparing = {
   readonly snapshot: ComputeSnapshotManifest | null;
   /** The thread worked in a sandbox that has ended or doesn't answer. */
   readonly after: ComputeBindingStatus | null;
+  /** It had ended or was given up by then. Otherwise a person moves the thread. */
+  readonly over: boolean;
   readonly silent: ComputeContinued["silent"] | null;
   readonly planned: boolean;
   /** It brings files there, which nobody needs if it fails. */
@@ -638,6 +640,7 @@ export function bindings(
           prior && (over || silent) && (yield* store.workspaces.get(prior.workspaceId)) !== null
             ? status
             : null,
+        over,
         silent:
           prior && silent ? { jobs: yield* jobsLeft(store, prior, old?.silentSinceMs) } : null,
         planned: "quietSinceMs" in input,
@@ -653,7 +656,7 @@ export function bindings(
     skillDigest: string | null,
     withUncommitted: boolean,
   ) {
-    const { next, revision, receipt, snapshot, after, planned, silent } = state;
+    const { next, revision, receipt, snapshot, after, over, planned, silent } = state;
     const live = yield* policy.resolve(actor, next.threadId);
     yield* openThread(store, next.threadId);
     const { row, status } = yield* readBinding(store, next.threadId, revision);
@@ -671,13 +674,14 @@ export function bindings(
     const left = before?.binding && (yield* store.targets.get(before.binding.target.targetId));
     const refsLeft = (snapshot?.refsLeft ?? 0) + (workspace.refsLost ?? 0);
     // One that was emptied did not end.
-    const unexplained =
+    const lost =
+      over &&
       after?.binding &&
       after.binding.emptiedAtMs === undefined &&
-      (yield* isUnexplained(store, after.binding.target));
+      (yield* isLost(store, after.binding));
     const continued = before && {
       ...from,
-      ...(unexplained && { unexplained }),
+      ...(lost && { lost }),
       ...(planned && { planned: true as const }),
       ...(silent && { silent }),
       ...(before.binding?.emptiedAtMs !== undefined && { cleared: true as const }),

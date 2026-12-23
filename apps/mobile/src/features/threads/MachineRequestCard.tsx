@@ -8,10 +8,6 @@ import {
   type MachineRequestItem,
 } from "@t3tools/client-runtime/machine-request";
 import { savedAtLabel } from "@t3tools/client-runtime/state/compute";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
@@ -81,8 +77,7 @@ function PendingMachineRequest({
       input: { threadId, turnItemId: item.id, answer: choice },
     });
     setBusy(null);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
-      setError(machineRequestFailureMessage(squashAtomCommandFailure(result), request, m));
+    if (result._tag === "Failure") setError(machineRequestFailureMessage(result, request, m));
   };
   return (
     <View className="mb-3 gap-3 rounded-[20px] border border-border bg-card-alt p-4">

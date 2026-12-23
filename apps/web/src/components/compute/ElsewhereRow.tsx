@@ -1,9 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { computeErrorMessage, computeFailureCopy } from "@t3tools/client-runtime/state/compute";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+import { computeFailureCopy, computeRequestError } from "@t3tools/client-runtime/state/compute";
+import { isAtomCommandOutcomeUnknown } from "@t3tools/client-runtime/state/runtime";
 import type {
   ComputeElsewhereCommand,
   EnvironmentId,
@@ -43,12 +40,12 @@ export function StopElsewhere({
         void stop({ environmentId, input: command }).then((result) => {
           if (result._tag === "Success") return;
           setAsked(false);
-          if (!isAtomCommandInterrupted(result))
-            toastManager.add({
-              type: "error",
-              title: gt`The command wasn’t stopped`,
-              description: computeErrorMessage(squashAtomCommandFailure(result), m),
-            });
+          const unknown = isAtomCommandOutcomeUnknown(result);
+          toastManager.add({
+            type: unknown ? "warning" : "error",
+            title: unknown ? gt`Command` : gt`The command wasn’t stopped`,
+            description: computeRequestError(result, m),
+          });
         });
       }}
     >

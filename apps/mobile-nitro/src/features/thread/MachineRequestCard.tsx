@@ -8,11 +8,7 @@ import {
   type MachineRequestItem,
 } from "@t3tools/client-runtime/machine-request";
 import { savedAtLabel } from "@t3tools/client-runtime/state/compute";
-import {
-  isAtomCommandInterrupted,
-  runAtomCommand,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 import { useState } from "react";
@@ -79,8 +75,7 @@ function PendingMachineRequest({
       { reportFailure: false },
     );
     setPending(false);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
-      setError(machineRequestFailureMessage(squashAtomCommandFailure(result), request, mNow));
+    if (result._tag === "Failure") setError(machineRequestFailureMessage(result, request, mNow));
   };
   return (
     <Card>

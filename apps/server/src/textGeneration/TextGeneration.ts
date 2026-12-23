@@ -47,6 +47,7 @@ type TextGenerationOp =
   | "generateBranchName"
   | "generateThreadTitle"
   | "generateReviewGuide"
+  | "generateThreadRecord"
   | "generateTranscriptionPostProcessing";
 
 const resolveInstance = (
@@ -115,7 +116,15 @@ export const make = Effect.gen(function* () {
             ?.supportsTextGeneration === false ||
           (selected.status === "error" &&
             (!selected.installed || selected.auth.status === "unauthenticated"))));
-    if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
+    const exhausted = exhaustedUsageWindow(selected, now, selection.model);
+    // The record writer has its own order of models, so its caller picks the next one.
+    if (operation === "generateThreadRecord" && (selected === undefined || unusable || exhausted)) {
+      return yield* new TextGenerationError({
+        operation,
+        detail: `${selection.model} on ${selection.instanceId} cannot write now.`,
+      });
+    }
+    if (unusable || exhausted) {
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(
           (cause) =>
@@ -204,6 +213,14 @@ export const make = Effect.gen(function* () {
         input.modelSelection,
         input.projectId,
         (service, modelSelection) => service.generateReviewGuide({ ...input, modelSelection }),
+      );
+    }),
+    generateThreadRecord: Effect.fn("TextGeneration.generateThreadRecord")(function (input) {
+      return generate(
+        "generateThreadRecord",
+        input.modelSelection,
+        null,
+        (service, modelSelection) => service.generateThreadRecord({ ...input, modelSelection }),
       );
     }),
     generateTranscriptionPostProcessing: Effect.fn(

@@ -5,6 +5,7 @@ import {
   OrchestrationV2SearchThreadsInput,
   OrchestrationV2SearchThreadsResult,
 } from "./orchestrationV2.ts";
+import { ThreadRecordRemoveError, ThreadRecordRemoveInput } from "./threadRecord.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
 import {
   AgentMcpServers,
@@ -818,6 +819,7 @@ export const WS_METHODS = {
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
   serverCheckOtlpEndpoint: "server.checkOtlpEndpoint",
   serverCheckBrowserRun: "server.checkBrowserRun",
+  serverRemoveThreadRecord: "server.removeThreadRecord",
   serverListTextGeneratorModels: "server.listTextGeneratorModels",
   serverPrepareTriage: "server.prepareTriage",
   serverSignalProcess: "server.signalProcess",
@@ -1478,6 +1480,11 @@ const WsServerCheckBrowserRunRpc = Rpc.make(WS_METHODS.serverCheckBrowserRun, {
   payload: Schema.Struct({}),
   success: BrowserRunCheckResult,
   error: EnvironmentAuthorizationError,
+});
+
+const WsServerRemoveThreadRecordRpc = Rpc.make(WS_METHODS.serverRemoveThreadRecord, {
+  payload: ThreadRecordRemoveInput,
+  error: Schema.Union([ThreadRecordRemoveError, EnvironmentAuthorizationError]),
 });
 
 const WsServerListTextGeneratorModelsRpc = Rpc.make(WS_METHODS.serverListTextGeneratorModels, {
@@ -3242,6 +3249,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerRetryResourceTelemetryRpc,
   WsServerCheckOtlpEndpointRpc,
   WsServerCheckBrowserRunRpc,
+  WsServerRemoveThreadRecordRpc,
   WsServerListTextGeneratorModelsRpc,
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,

@@ -1575,6 +1575,18 @@ export function codexMcpToolApprovalKey(approval: CodexMcpToolApproval): string 
   return JSON.stringify([approval.projectId, approval.instanceId, approval.server, approval.tool]);
 }
 
+/**
+ * Thread records: a background writer keeps what the user asked for and decided in each thread
+ * they write in. An account ID and token also save every record to its own Artifacts repo.
+ */
+export const ThreadRecordSettings = Schema.Struct({
+  /** Off until someone turns it on: each update is a model run on that machine's plan. */
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  accountId: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  apiToken: SettingsSecretValue.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+});
+export type ThreadRecordSettings = typeof ThreadRecordSettings.Type;
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1617,6 +1629,9 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Lets clients reach this machine's loopback ports over `/api/preview/tunnel`. */
   enablePreviewTunnel: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  threadRecords: ThreadRecordSettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(ThreadRecordSettings)({}))),
+  ),
   cloudSpeechCredentials: CloudSpeechCredentials.pipe(
     Schema.withDecodingDefault(
       Effect.succeed({ openai: "", xai: "", openrouter: "", elevenlabs: "" }),
@@ -2464,6 +2479,13 @@ export const ServerSettingsPatch = Schema.Struct({
     }),
   ),
   enablePreviewTunnel: Schema.optionalKey(Schema.Boolean),
+  threadRecords: Schema.optionalKey(
+    Schema.Struct({
+      enabled: Schema.optionalKey(Schema.Boolean),
+      accountId: Schema.optionalKey(TrimmedString),
+      apiToken: Schema.optionalKey(SettingsSecretValue),
+    }),
+  ),
   cloudSpeechCredentials: Schema.optionalKey(
     Schema.Struct({
       openai: Schema.optionalKey(SettingsSecretValue),

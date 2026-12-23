@@ -143,7 +143,7 @@ const make = Effect.gen(function* () {
   const providers = yield* ProviderRegistry;
   const blobs = yield* Effect.promise(() => openBlobs(path.join(stateDir, "compute", "blobs")));
   const logs = runLogs(stateDir);
-  const { download, upload } = yield* makeTransfer(blobs);
+  const { download, upload, uploadMany } = yield* makeTransfer(blobs);
   const publish = yield* makePublish;
 
   yield* Clock.currentTimeMillis.pipe(
@@ -1142,7 +1142,7 @@ const make = Effect.gen(function* () {
       Effect.catchIf(
         (error) => error.code === "snapshot_mismatch",
         () =>
-          upload(access, [bundle.digest, ...bundle.files.map((file) => file.digest)]).pipe(
+          uploadMany(access, [bundle.digest, ...bundle.files.map((file) => file.digest)]).pipe(
             Effect.andThen(install),
           ),
       ),

@@ -46,6 +46,7 @@ import { linkRefusal } from "../compute/Refusals.ts";
 import { cannotStart } from "../compute/Start.ts";
 import {
   nextMessageIds,
+  SILENT,
   queueNext,
   switchAs,
   switchRequestId,
@@ -2261,11 +2262,25 @@ it.effect("takes back what an agent would go on with, along with its switch", ()
     yield* withdrawNext(threads, threadId);
     assert.deepEqual(yield* statuses, ["preparing", "cancelled", "cancelled"]);
 
+    // What T3 left for a silent sandbox doesn't go to the machine with a person's own switch.
+    yield* say("agent", `${SILENT}call`);
+    const toMachine = { ...asked, to: "machine" } as const;
+    yield* switchAs(
+      threads,
+      {
+        binding: () => Effect.die("only read to take one back"),
+        switchTo: () => Effect.succeed({ ...status, switching: toMachine }),
+      },
+      { kind: "client", sessionId: AuthSessionId.make("person"), scopes: [] },
+      { threadId, bindingRevision: 1, clientRequestId: "yes", to: "machine" },
+    );
+    assert.deepEqual((yield* statuses).slice(3), ["cancelled"]);
+
     // One that was cancelled is queued again under the same request, and the next one replaces it.
     assert.isTrue(yield* queueNext(threads, threadId, "its sandbox ended", "Once more"));
-    assert.deepEqual((yield* statuses).slice(3), ["queued"]);
+    assert.deepEqual((yield* statuses).slice(4), ["queued"]);
     assert.isTrue(yield* queueNext(threads, threadId, "another", "Go on there"));
-    assert.deepEqual((yield* statuses).slice(3), ["cancelled", "queued"]);
+    assert.deepEqual((yield* statuses).slice(4), ["cancelled", "queued"]);
   }).pipe(Effect.provide(layer));
 });
 

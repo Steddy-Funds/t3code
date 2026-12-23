@@ -45,6 +45,11 @@ const waiting = (threadId: ThreadId, runs: ReadonlyArray<OrchestrationV2Run>) =>
     return status === "queued" && isNextMessage(threadId, userMessageId);
   });
 
+const isSilent = (threadId: ThreadId) => {
+  const silent = nextMessageIds(threadId, SILENT).messageId;
+  return ({ userMessageId }: OrchestrationV2Run) => userMessageId.startsWith(silent);
+};
+
 const cancel = (threads: Threads, threadId: ThreadId, runs: ReadonlyArray<OrchestrationV2Run>) =>
   Effect.forEach(
     runs,
@@ -86,8 +91,7 @@ export const nextWaits = (threads: Threads, threadId: ThreadId) =>
     Effect.map(({ runs }) => {
       const run = waiting(threadId, runs).find(({ queueHeld }) => queueHeld !== true);
       if (!run) return null;
-      const silent = nextMessageIds(threadId, SILENT).messageId;
-      return run.userMessageId.startsWith(silent) ? "t3" : "agent";
+      return isSilent(threadId)(run) ? "t3" : "agent";
     }),
     Effect.orElseSucceed(() => null),
   );
@@ -143,11 +147,15 @@ export const queueNext = Effect.fn("SwitchMessage.queueNext")(
     ),
 );
 
-/** Cancels what the thread would go on with after this turn, unless that has begun. */
+/**
+ * Cancels what the thread would go on with after this turn, unless that has begun. With `silent`,
+ * only what T3 left.
+ */
 export const withdrawNext = Effect.fn("SwitchMessage.withdrawNext")(
-  function* (threads: Threads, threadId: ThreadId) {
+  function* (threads: Threads, threadId: ThreadId, silent?: true) {
     const { runs } = yield* threads.getThreadRecords(threadId, ["runs"]);
-    yield* cancel(threads, threadId, waiting(threadId, runs));
+    const next = waiting(threadId, runs);
+    yield* cancel(threads, threadId, silent ? next.filter(isSilent(threadId)) : next);
   },
   Effect.ignore({ log: true }),
 );
@@ -181,5 +189,8 @@ export const switchAs = Effect.fn("SwitchMessage.switchAs")(function* (
   const status = yield* service.switchTo(actor, input);
   const asked = before?.switching;
   if (asked?.byAgent && !asked.problem && !status.switching) yield* withdrawNext(threads, threadId);
+  // Its text is about the sandbox, and the thread's next message goes to the machine now.
+  if (status.switching?.to === "machine" && !status.switching.problem)
+    yield* withdrawNext(threads, threadId, true);
   return status;
 });

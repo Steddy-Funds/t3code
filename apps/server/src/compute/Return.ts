@@ -15,7 +15,8 @@ import type { ComputeService } from "./ComputeService.ts";
 import { failure, fingerprint, operationId, publicResult, readBinding, required } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { isGone } from "./WorkspaceAccess.ts";
-import { allLeftOut, KeptPatience, PATIENT } from "./workspace/Kept.ts";
+import { untilKept } from "./workspace/AutoCapture.ts";
+import { allLeftOut } from "./workspace/Kept.ts";
 import { ownTool, staysInSandbox } from "./workspace/Policy.ts";
 
 const listed = 50;
@@ -104,8 +105,11 @@ export const returns = (
     const attemptId = (yield* store.runs.latest(threadId))?.value.attemptId;
     if (!fromLastSave && !(yield* isGone(store, binding)))
       // Nobody is asked about files a save leaves out: they are still in the sandbox.
-      yield* capture({ kind: "t3", threadId }, { ...bound, clientRequestId: operationId() }).pipe(
-        Effect.provideService(KeptPatience, PATIENT),
+      yield* untilKept(
+        Effect.suspend(() =>
+          capture({ kind: "t3", threadId }, { ...bound, clientRequestId: operationId() }),
+        ),
+        1,
       );
     const { status } = yield* readBinding(store, threadId, bindingRevision);
     const digest = status.binding?.snapshotDigest;

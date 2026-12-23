@@ -37,6 +37,7 @@ import {
   type ComputeHoldId,
   type ComputeKept,
   type ComputeLeftOut,
+  type ComputeSnapshotSummary,
   type ComputeMachine,
   type ComputeOperation,
   type ComputeProcessOperation,
@@ -123,7 +124,8 @@ import { liveTarget, type ControllerPorts } from "./Routing.ts";
 import type { ComputeSavedValue } from "./SavedValues.ts";
 import { applySettlement } from "./Settlement.ts";
 import { makeSupervisor } from "./worker/Supervisor.ts";
-import { captureUnattended } from "./workspace/AutoCapture.ts";
+import { captureUnattended, saveAll } from "./workspace/AutoCapture.ts";
+import { KeptPatience } from "./workspace/Kept.ts";
 import { captureExceptions, leftOutFields } from "./workspace/Manifest.ts";
 import { runOf } from "./workspace/Workspaces.testkit.ts";
 import { captureHere, makeWorkers, testProviders } from "./Workers.testkit.ts";
@@ -3243,6 +3245,33 @@ it.effect("leaves a sandbox only once its kept files are here, and gives them to
     assert.lengthOf(yield* service.keptSince(new Map()), 1);
     assert.isNull(yield* service.keptHere(otherId));
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect("has the project saved when a sandbox falls silent before its kept files are here", () =>
+  Effect.gen(function* () {
+    const { service, state, store, binding, status } = yield* movable;
+    state.file = "work.md";
+    state.kept = { threadId, entries: [], older: "late" };
+    // Everything else is here, and the folder's files never come.
+    state.whileSaving = Effect.flatMap(KeptPatience, (patience) => Effect.sleep(patience));
+    const { target } = binding;
+    const left = yield* saveAll(store, service.capture, target, "reclaim:1").pipe(
+      Effect.forkScoped,
+    );
+    yield* TestClock.adjust("5 seconds");
+    const { snapshotDigest } = (yield* status).binding!;
+    const snapshot = (yield* store.snapshots.get(snapshotDigest!))?.value;
+    assert.isTrue(snapshot?.entries.some(({ path }) => path === "work.md"));
+
+    const row = yield* store.targets.get(target.targetId);
+    yield* store.targets.replace({ ...row!.value, channelReady: false }, row!.version);
+    yield* TestClock.adjust("10 seconds");
+    assert.deepEqual(
+      (yield* Fiber.join(left)).map((one) => one.threadId),
+      [threadId],
+    );
+    assert.equal((yield* status).binding?.snapshotDigest, snapshotDigest);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.effect("works on the machine from its second turn when the first had nothing to bring", () =>
@@ -6974,6 +7003,51 @@ it.effect("saves a bound sandbox after a start and through its last minutes", ()
     yield* store.targets.replace({ ...value, expiresAtMs: expiresAtMs + 3_600_000 }, version);
     assert.equal(yield* at(expiresAtMs + 40 * 60_000), 6);
     assert.equal(yield* at(expiresAtMs + 48 * 60_000), 7);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("waits for kept files before a sandbox ends only once every project there is saved", () =>
+  Effect.gen(function* () {
+    const expiresAtMs = now + 60 * 60_000;
+    const { service, store } = yield* fixture([{ ...docker, expiresAtMs }]);
+    yield* service.bind(other, { ...bind, threadId: otherId });
+    yield* service.bind(owner, bind);
+    const snapshot: ComputeSnapshotSummary = {
+      digest: "a".repeat(64),
+      workspaceId: ComputeWorkspaceId.make("work"),
+      revision: 1,
+      pathCount: 0,
+      withheldCount: 0,
+      leftOut: { count: 1, files: [{ root: 0, path: "../keep", reason: "link", kept: "late" }] },
+      verifiedAtMs: now,
+    };
+    const asked: Array<readonly [ThreadId, unknown]> = [];
+    const capture = (_: ComputeActor, input: { readonly threadId: ThreadId }) =>
+      Effect.gen(function* () {
+        asked.push([input.threadId, yield* KeptPatience]);
+        if (input.threadId === otherId) yield* Effect.sleep("40 seconds");
+        return { kind: "captured" as const, snapshot };
+      });
+    const beforeEnd = (seconds: number) => expiresAtMs - 12 * 60_000 + seconds * 1000;
+    yield* TestClock.setTime(beforeEnd(-60));
+    yield* answersAt(store, beforeEnd(-60));
+    yield* captureUnattended(store, capture, () => Effect.succeed("changed")).pipe(
+      Effect.forkScoped,
+    );
+    const at = Effect.fnUntraced(function* (seconds: number) {
+      asked.length = 0;
+      yield* answersAt(store, beforeEnd(seconds));
+      yield* TestClock.setTime(beforeEnd(seconds));
+      return asked.map(([id, patience]) => `${id} ${String(patience)}`).sort();
+    });
+    const [slow, quick] = [`${otherId} 5 seconds`, `${threadId} 5 seconds`];
+    assert.deepEqual(yield* at(-30), [slow, quick]);
+    // The first save of the last minutes, for one of them once its save after the start is done.
+    assert.deepEqual(yield* at(0), [quick]);
+    assert.deepEqual(yield* at(30), [slow]);
+    assert.deepEqual(yield* at(60), []);
+    assert.deepEqual(yield* at(90), [`${otherId} 2 minutes`, `${threadId} 2 minutes`]);
+    assert.deepEqual(yield* at(120), []);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

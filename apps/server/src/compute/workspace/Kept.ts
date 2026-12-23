@@ -23,11 +23,12 @@ const KEEP = "../keep";
 const KEPT = { fileBytes: 25_000_000, bytes: 100_000_000, files: 2_000 };
 
 /**
- * How long a save waits for these files after everything else is here. Who leaves the sandbox next
- * waits longer, and nobody waits for a turn meanwhile.
+ * How long a save waits for these files after everything else is here. Until it is written, a sandbox
+ * that falls silent or a restart loses the project's files with it, so the first save waits only for
+ * what comes at once. Whoever needs the rest saves again, with more patience.
  */
 export const KeptPatience = Context.Reference<Duration.Input>("t3/compute/KeptPatience", {
-  defaultValue: () => "30 seconds",
+  defaultValue: () => "5 seconds",
 });
 export const PATIENT = "4 minutes";
 

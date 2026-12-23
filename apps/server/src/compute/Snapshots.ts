@@ -53,7 +53,7 @@ import {
   RECLAIM,
   UNATTENDED,
 } from "./workspace/AutoCapture.ts";
-import { allLeftOut, KeptPatience, PATIENT } from "./workspace/Kept.ts";
+import { allLeftOut } from "./workspace/Kept.ts";
 import { approvedIn, contentDigest, sortEntries, wasShown } from "./workspace/Manifest.ts";
 import {
   checkBound,
@@ -284,22 +284,13 @@ export function snapshots(
     const exceptions = input.exceptions ?? known;
     const savedAtMs = yield* Clock.currentTimeMillis;
     const access = workspaceAccess(ports, actor, authority, binding, "capture");
-    const reclaims = [RECLAIM, EMPTY].some((id) => input.clientRequestId.startsWith(id));
-    const isUnattended =
-      input.clientRequestId.startsWith(UNATTENDED) && !input.clientRequestId.startsWith(BETWEEN);
-    const patience = yield* KeptPatience;
-    const saving = ports.workspaces.capture(access, {
+    const result = yield* ports.workspaces.capture(access, {
       ...(exceptions && { exceptions }),
       approved: digests,
       // Only a person can be asked. Nobody else's save waits for an answer.
       leaveOut: actor.kind === "client" ? "unsavable" : "unapproved",
       ...(actor.kind === "t3" && QUICK.test(input.clientRequestId) && { quick: true as const }),
     });
-    const result = yield* Effect.provideService(
-      saving,
-      KeptPatience,
-      reclaims || isUnattended ? PATIENT : patience,
-    );
     if ("paths" in result) return { kind: "approval", exceptions: result };
     const allowed = [...approved, ...(input.exceptions?.paths ?? [])];
     const asked = actor.kind !== "t3" || ASKED.test(input.clientRequestId);
@@ -340,6 +331,7 @@ export function snapshots(
       )
     )
       return yield* failure("snapshot_mismatch", "workspace");
+    const reclaims = [RECLAIM, EMPTY].some((id) => input.clientRequestId.startsWith(id));
     const lost =
       previous && !asked && (reclaims || input.clientRequestId.startsWith(UNATTENDED))
         ? lostFiles(previous, result)

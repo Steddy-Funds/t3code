@@ -26,7 +26,7 @@ const shared = {
 const ThreadRecordReadTool = Tool.make("t3_record_read", {
   ...shared,
   description:
-    "Read a thread's record: what the user asked for there, what is built, put off or not started, and what they decided. T3 writes it. Default: this thread's, or its parent's in a child. A fork's earlier asks are in the `parents` it lists. `note` reads one of its notes, and `path` is then that note's file. Link the user to `path`.",
+    "Read a thread's record: what the user asked for there, what is built, put off or not started, and what they decided. T3 writes it. Default: this thread's, or its parent's in a child. A fork's earlier asks are in the `parents` it lists. `note` reads one of its notes, and `path` is then that note's file. Link the user to `path` when there is one.",
   parameters: ThreadRecordReadInput,
   success: ThreadRecordReadResult,
 })

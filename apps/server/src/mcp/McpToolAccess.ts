@@ -24,7 +24,7 @@ import {
   DispatchModeLimit,
   type DispatchModeRefusal,
 } from "../orchestration-v2/DispatchModeLimit.ts";
-import { isOwnBranchTool } from "../compute/Tools.ts";
+import { isOwnBranchTool, isOwnRecordTool } from "../compute/Tools.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as ToolFailures from "./ToolFailures.ts";
 import {
@@ -516,6 +516,7 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         if (McpInvocationContext.isComputeBound(scope.compute)) {
           if (isOwnBranchTool(name)) return yield* PeerForwarding.boundToThisMachine;
           if (name === "t3_thread_organize") return yield* PeerForwarding.boundToItsThread;
+          if (isOwnRecordTool(name)) return yield* PeerForwarding.boundToItsRecord;
         }
         yield* (remote as RemoteCheck<typeof params>)(params);
         if (usesMachine && !mayUseMachine(scope, target)) return yield* machineRefused("That work");

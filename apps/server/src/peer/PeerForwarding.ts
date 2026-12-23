@@ -101,6 +101,12 @@ export const boundToItsThread = new OrchestratorMcpFailure({
     "From a sandbox this tool only settles the thread that calls it: `action: settle`, without threadId and environmentId.",
 });
 
+export const boundToItsRecord = new OrchestratorMcpFailure({
+  code: "capability_denied",
+  message:
+    "In a sandbox a thread reads no record of another machine. Leave out environmentId for this thread's own.",
+});
+
 const isRuntimeMode = Schema.is(RuntimeMode);
 
 const linkStorageFailure = (error: PeerLinkError) =>

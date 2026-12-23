@@ -165,8 +165,8 @@ export const ThreadRecordReadResult = Schema.Struct({
   threadId: ThreadId,
   link: Schema.String,
   text: Schema.String,
-  /** The file on the machine that holds the record, or the note that was read. */
-  path: Schema.String,
+  /** The file on the machine that holds the record, or the note that was read. Not in a sandbox. */
+  path: Schema.optionalKey(Schema.String),
   notes: Schema.Array(Schema.String),
   updatedAt: IsoDateTime,
   deletedAt: Schema.optionalKey(IsoDateTime),

@@ -1,4 +1,5 @@
 import {
+  type ComputeFailure,
   OrchestratorMcpFailure,
   type OrchestrationV2ThreadShell,
   type ThreadId,
@@ -10,12 +11,19 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../../../config.ts";
+import { isFull } from "../../../compute/Authority.ts";
+import { ComputeService } from "../../../compute/ComputeService.ts";
 import { scrubSecrets } from "../../../feedback/scrubFeedback.ts";
 import * as ThreadArtifacts from "../../../persistence/ThreadArtifacts.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ArtifactFolder from "../../../threadRecords/ArtifactFolder.ts";
 import * as CloudflareArtifacts from "../../../threadRecords/CloudflareArtifacts.ts";
-import { readNoteFile } from "../../../threadRecords/readNoteFile.ts";
+import {
+  MAX_NOTE_BYTES,
+  NoteFileError,
+  noteText,
+  readNoteFile,
+} from "../../../threadRecords/readNoteFile.ts";
 import { isUnfinished, renderRecord } from "../../../threadRecords/threadRecordText.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -35,6 +43,8 @@ const MAX_ANCESTORS = 20;
 const OTHER_THREADS =
   "Only a full-access agent outside a sandbox may read other threads' records. You can read this thread's and its parents'.";
 
+const IN_SANDBOX =
+  "In a sandbox a thread reads only its own record, and with full access those of the threads it came from.";
 const RECORDS_OFF =
   "Thread records are off on this machine. The user can turn them on in Settings → Threads.";
 
@@ -76,13 +86,58 @@ const lineOf = Effect.fnUntraced(function* (
   return line;
 });
 
+/** Why a file of the sandbox was not read. The machine's file of that name never stands in for it. */
+const sandboxFileFailure = (path: string, { code, reason }: ComputeFailure) => {
+  const denied = (message: string) =>
+    new OrchestratorMcpFailure({ code: "capability_denied", message });
+  if (reason === "quota") return noRecord(new NoteFileError({ path, reason: "tooLarge" }).message);
+  if (reason === "withheld")
+    return denied(`\`${path}\` stays in the sandbox: its name suggests logins.`);
+  if (reason === "saved_value")
+    return denied(
+      `\`${path}\` holds a login or key saved for this project, so no note may hold it.`,
+    );
+  if (reason === "roots") return denied(`\`${path}\` is outside this sandbox's \`roots\`.`);
+  if (reason === "grant" || reason === "permission")
+    return denied(
+      "In this thread's mode no file can be taken out of the sandbox. Pass what it says as `text`.",
+    );
+  if (code === "not_found") return noRecord(`There is no file \`${path}\` in this sandbox.`);
+  if (code === "stale_binding")
+    return noRecord(
+      `\`${path}\` was not saved: this thread's sandbox changed. Look whether the file is still there, then try again.`,
+    );
+  return new OrchestratorMcpFailure({
+    code: "orchestration_error",
+    message: `\`${path}\` was not saved: the sandbox has ended or did not answer. Try again, or pass what it says as \`text\`.`,
+  });
+};
+
 const make = Effect.gen(function* () {
   const artifacts = yield* ThreadArtifacts.ThreadArtifacts;
   const folder = yield* ArtifactFolder.ArtifactFolder;
   const cloudflare = yield* CloudflareArtifacts.CloudflareArtifacts;
   const settings = yield* ServerSettings.ServerSettingsService;
   const projects = yield* ProjectService.ProjectService;
+  const compute = yield* ComputeService;
   const context = yield* Effect.context<Path.Path | ServerConfig.ServerConfig>();
+
+  /**
+   * The records a caller reads as its own: its thread's, then those it came from. In a sandbox the
+   * code it runs may learn what it reads, so there only a full-access thread gets the others. That
+   * counts the modes of the threads above it, as the sandbox's own rights do.
+   */
+  const ownLine = Effect.fnUntraced(function* ({ threads, caller, scope, limits }: Caller) {
+    const line = yield* lineOf(threads, caller ?? null);
+    if (!McpInvocationContext.isComputeBound(scope.compute) || line.length < 2) return line;
+    const threadId = line[0]!;
+    const full =
+      isFull(limits) &&
+      (yield* compute
+        .authority({ kind: "thread", threadId }, { threadId })
+        .pipe(Effect.map(isFull), Effect.mapError(unavailable)));
+    return full ? line : [threadId];
+  });
 
   /** The caller's own file, read for it: a thread without full access keeps to its checkout. */
   const readFile = Effect.fnUntraced(function* (path: string) {
@@ -108,6 +163,15 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** A file of the caller's sandbox, by the rules for what may leave one. Never the machine's. */
+  const readSandboxFile = Effect.fnUntraced(function* (threadId: ThreadId, path: string) {
+    const actor = { kind: "thread", threadId } as const;
+    const bytes = yield* compute
+      .readToPublish(actor, { threadId, path, maxBytes: MAX_NOTE_BYTES })
+      .pipe(Effect.mapError((error) => sandboxFileFailure(path, error)));
+    return yield* noteText(path, bytes).pipe(Effect.mapError(({ message }) => noRecord(message)));
+  });
+
   const recorded = Effect.fnUntraced(function* (threadId: ThreadId) {
     const artifact = Option.getOrNull(yield* artifacts.get(threadId));
     const notes = artifact === null ? [] : yield* artifacts.notes(threadId);
@@ -117,7 +181,8 @@ const make = Effect.gen(function* () {
   /** The record a call may read: the thread it names, else the nearest one in its own line. */
   const locate = Effect.fnUntraced(function* (requested: ThreadId | undefined) {
     const context = yield* readCaller();
-    const line = yield* lineOf(context.threads, context.caller ?? null);
+    const line = yield* ownLine(context);
+    const inSandbox = McpInvocationContext.isComputeBound(context.scope.compute);
     if (requested === undefined && line.length === 0) {
       return yield* new OrchestratorMcpFailure({
         code: "target_required",
@@ -125,6 +190,12 @@ const make = Effect.gen(function* () {
       });
     }
     if (requested !== undefined && !line.includes(requested)) {
+      if (inSandbox) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: IN_SANDBOX,
+        });
+      }
       yield* assertFullAccess(context, OTHER_THREADS);
     }
     let found: Effect.Success<ReturnType<typeof recorded>> = null;
@@ -147,20 +218,23 @@ const make = Effect.gen(function* () {
     if (found === null) {
       const { threadRecords } = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
       if (!threadRecords.enabled) return yield* noRecord(RECORDS_OFF);
+      if (inSandbox && context.caller?.lineage.parentThreadId != null && line.length === 1)
+        return yield* noRecord(
+          "This thread has no record of its own, and its parent's is closed to it: that needs full access in a sandbox. What you need of it is in your task, or your parent can tell you.",
+        );
       return yield* noRecord(
         "This thread has no record yet. T3 starts one about a minute after the user's second message, or their first when it is long.",
       );
     }
     const { title, deletion } = nameOf(shell, found.artifact);
-    return { context, threadId, shell, title, deletion, ...found };
+    return { context, line, inSandbox, threadId, shell, title, deletion, ...found };
   });
 
   return {
     t3_record_read: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
-        const { context, threadId, shell, title, deletion, artifact, notes } = yield* locate(
-          input.threadId,
-        );
+        const { context, line, inSandbox, threadId, shell, title, deletion, artifact, notes } =
+          yield* locate(input.threadId);
         const note = notes.find(({ name }) => name === input.note);
         if (input.note !== undefined && note === undefined) {
           return yield* noRecord(
@@ -178,6 +252,7 @@ const make = Effect.gen(function* () {
           : `${RECORDS_OFF} This one covers the thread up to ${artifact.record?.cursor.readThrough ?? "its start"}.\n\n`;
         const parents: Array<(typeof ThreadRecordReadResult.Type)["parents"][number]> = [];
         for (const parentId of (yield* lineOf(context.threads, shell)).slice(1)) {
+          if (inSandbox && !line.includes(parentId)) continue;
           const parent = yield* context.threads
             .getThreadShell(parentId)
             .pipe(Effect.mapError(unavailable));
@@ -200,7 +275,8 @@ const make = Effect.gen(function* () {
             (artifact.record === null
               ? "No record yet, only notes."
               : `${gone}${stopped}${renderRecord(title, artifact.record, names)}`),
-          path: yield* folder.recordPath(threadId, note?.name),
+          // The file is on the machine, where nothing in a sandbox can open it.
+          ...(inSandbox ? {} : { path: yield* folder.recordPath(threadId, note?.name) }),
           notes: names,
           parents,
           updatedAt: artifact.updatedAt,
@@ -302,7 +378,13 @@ const make = Effect.gen(function* () {
         if ((input.text === undefined) === (input.path === undefined)) {
           return yield* noRecord("Pass exactly one of `text` or `path`.");
         }
-        const given = input.path === undefined ? (input.text ?? "") : yield* readFile(input.path);
+        const inSandbox = McpInvocationContext.isComputeBound(scope.compute);
+        const read = (path: string) =>
+          inSandbox ? readSandboxFile(threadId, path) : readFile(path);
+        const passed = input.path === undefined ? (input.text ?? "") : yield* read(input.path);
+        const given = inSandbox
+          ? yield* compute.hideSavedValues(threadId, passed).pipe(Effect.mapError(unavailable))
+          : passed;
         const text = scrubSecrets(given, { namedTypes: TYPED_CODE.test(input.name) });
         yield* artifacts
           .setNote({
@@ -315,7 +397,7 @@ const make = Effect.gen(function* () {
         const notes = yield* artifacts.notes(threadId).pipe(Effect.mapError(unavailable));
         return {
           notes: notes.map(({ name }) => name),
-          ...(text === given ? {} : { warning: CHANGED }),
+          ...(text === passed ? {} : { warning: CHANGED }),
         };
       }),
     ),

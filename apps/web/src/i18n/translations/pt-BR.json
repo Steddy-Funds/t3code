@@ -24629,10 +24629,7 @@
   "fe0324e210a1089d": "Open public pages in agent browser tabs on Cloudflare's hosted Chrome, logged out. Local and private addresses, and tabs opened with a browser profile, stay on this machine's browser.",
   "626c134e040f07a5": "Save an account ID and an API token to turn this on.",
   "50cba52275bb16d4": "Account ID",
-  "dea78cfb0f4aeabd": "Enter the 32-character account ID from the Cloudflare dashboard.",
-  "b015f0d4e85f837c": "Cloudflare account ID",
   "5ead74de469fa726": "A Cloudflare API token with the Browser Rendering Edit permission.",
-  "00b0d7d8defa1eed": "Cloudflare API token",
   "8231c17eca6f6d68": "Remove API token",
   "4b600395ccdec9fc": "Connection",
   "3ab31a0f85df9efb": "Check connection",
@@ -25220,7 +25217,6 @@
   "63077f8611d432c2": "Since",
   "d07634a4ac85dee3": "Ends when",
   "177fdb5d0e003e7b": "· or thread deleted",
-  "795f6b613f378165": "Remove",
   "61c2535a2f3ed797": "Removing a claim returns its load to Other; it doesn't stop the process.",
   "e74436478082cf49": "This server is older and can't remove claims.",
   "95c79025ae1dbe78": "CPU e carga",
@@ -25312,6 +25308,7 @@
   "595d9869a41b4e95": "Pronto",
   "a1bd9d4d442fff07": "Bloqueado",
   "935239d77b9d9be1": "Movendo",
+  "baf4d890167dae94": "O anterior também falhou, menos de uma hora antes, então o T3 Code espera por você.",
   "dc5e6321a4f44ff9": [
     ["count"],
     " arquivos com credenciais não são copiados: ",
@@ -25340,7 +25337,7 @@
   "bb7a26ba59c29ef6": "Este thread não tem acesso a esse sandbox. Um administrador pode concedê-lo.",
   "3f6535c9e48600a1": "O vínculo com essa máquina mudou. Vincule-a novamente em Configurações → Ambientes.",
   "3f89b1f80a043a55": "O acesso expirou. Um administrador pode concedê-lo novamente.",
-  "3a99b77070cfba6d": "Uma destas pastas não pode ser usada. Em um sandbox, escolha pastas dentro de /home/t3-job.",
+  "fb4370729d1e5e7d": "Uma destas pastas não pode ser usada. Em um sandbox, todas precisam estar na mesma pasta pessoal.",
   "c6e2d07a0c4fd888": "Esse sandbox não existe mais.",
   "3588e10cfa6cf965": "Outro thread reservou esse sandbox.",
   "73a4e89b9bfbd8b8": "O Docker Sandboxes pode abrir um navegador nessa máquina, então nada foi criado. Execute “sbx settings set browser.enabled false” nela e tente novamente.",
@@ -25505,8 +25502,8 @@
     ["machine"],
     " e podem ler, alterar ou excluir tudo o que esse usuário pode. As pastas abaixo não os limitam. Threads que este iniciar com acesso total recebem o mesmo."
   ],
-  "afb537569a4c256b": ["Pastas dentro de ", ["home"], ", uma por linha"],
   "c827aebafc46df29": "Pastas, uma por linha",
+  "646052391ebbf042": "Uma pasta só da thread",
   "b3d4e521b8e628a1": "Repositório com as skills",
   "81b5b5ceb47304bb": "Nenhum projeto aqui tem um remoto Git",
   "5bc2d24a95a4f0ca": "Dar acesso…",
@@ -26147,6 +26144,7 @@
   "034c7e16b16c6e4f": "Este agente",
   "a809f494fadae08d": "Iniciando em um sandbox",
   "963a6b09890c0169": "Threads no mesmo sandbox podem alterar os arquivos e os comandos em execução umas das outras.",
+  "c61c7664438d5d71": "Threads com a mesma pasta pessoal podem alterar os arquivos e os comandos em execução umas das outras.",
   "0b9ef2fedfa06934": ["Fazer push de ", ["branch"], "…"],
   "01d6f43b17c2aeac": [
     [

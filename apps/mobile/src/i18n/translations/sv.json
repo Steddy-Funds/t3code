@@ -7817,6 +7817,7 @@
   "595d9869a41b4e95": "Redo",
   "a1bd9d4d442fff07": "Blockerad",
   "935239d77b9d9be1": "Flyttar",
+  "baf4d890167dae94": "Den före slutade också fungera, mindre än en timme tidigare, så T3 Code väntar på dig.",
   "dc5e6321a4f44ff9": [
     ["count"],
     " filer med inloggningsuppgifter lämnas kvar: ",
@@ -7846,7 +7847,7 @@
   "bb7a26ba59c29ef6": "Den här tråden har inte åtkomst till den sandlådan. En administratör kan ge den.",
   "3f6535c9e48600a1": "Länken till den datorn har ändrats. Länka den igen i Inställningar → Miljöer.",
   "3f89b1f80a043a55": "Åtkomsten har gått ut. En administratör kan ge den igen.",
-  "3a99b77070cfba6d": "En av mapparna kan inte användas. I en sandlåda väljer du mappar under /home/t3-job.",
+  "fb4370729d1e5e7d": "En av mapparna kan inte användas. I en sandlåda måste alla ligga i samma hemmapp.",
   "c6e2d07a0c4fd888": "Den sandlådan finns inte längre.",
   "3588e10cfa6cf965": "En annan tråd har reserverat den sandlådan.",
   "73a4e89b9bfbd8b8": "Docker Sandboxes kan öppna en webbläsare på den datorn, så inget skapades. Kör ”sbx settings set browser.enabled false” där och försök igen.",

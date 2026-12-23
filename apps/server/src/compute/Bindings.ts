@@ -46,7 +46,7 @@ import {
 import { STOP_AHEAD_MS } from "./Drivers.ts";
 import { refusalKey, type Refusals } from "./Extension.ts";
 import type { jobs } from "./Jobs.ts";
-import { readEnded } from "./Ended.ts";
+import { isSilentAgain, readEnded } from "./Ended.ts";
 import type { jobFiles } from "./OffloadWork.ts";
 import { connectionOf, isGivenUp } from "./Placement.ts";
 import { isQuiet, ownJobs } from "./Reclaim.ts";
@@ -323,13 +323,13 @@ export function bindings(
     const now = yield* Clock.currentTimeMillis;
     const connection = place && connectionOf(target, place, now);
     const ended =
-      status.binding && connection === "stopped"
-        ? yield* readEnded(ports, status.binding, target, status.switching?.to === "sandbox")
+      place && connection === "stopped"
+        ? yield* readEnded(ports, status, place, target, status.switching?.to === "sandbox")
         : null;
     const ifSilent =
       status.binding?.state === "bound" &&
       (connection === "connecting" || connection === "unreachable")
-        ? yield* readEnded(ports, status.binding, target, false)
+        ? yield* readEnded(ports, status, status.binding.target, target, false)
         : null;
     // The last save can still have such a file, so it isn't lost with the sandbox.
     const saved = yield* lastSave(store, connection === "stopped" ? publicStatus(status) : status);
@@ -364,6 +364,8 @@ export function bindings(
       ...ended,
       ...(ifSilent && "continues" in ifSilent && { continuesIfSilent: true }),
       ...(ifSilent && "cannotContinue" in ifSilent && { continuesIfSilent: false }),
+      ...(ifSilent &&
+        isSilentAgain(status.continued, target, now) && { againIfSilent: true as const }),
       ...(saved && { savedAtMs: saved.atMs }),
       ...(saved?.leftOut && hide.leftOut({ leftOut: saved.leftOut })),
       ...(workspace?.stayed && { stayed: hide.leftOut({ leftOut: workspace.stayed }).leftOut }),

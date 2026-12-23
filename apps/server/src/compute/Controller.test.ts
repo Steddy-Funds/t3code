@@ -2553,6 +2553,37 @@ it.effect("goes on in another sandbox once T3 gave up one that stays silent", ()
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("leaves the second silent sandbox in a row to a person, for an hour", () =>
+  Effect.gen(function* () {
+    const { service, ports, state, status, find, goOn } = yield* silenced;
+    yield* find({ connection: "lost", silentSinceMs: now });
+    yield* goOn;
+    const silence = Effect.fnUntraced(function* (what: Partial<ComputeSandboxTarget>) {
+      state.targets = state.targets.map((row) =>
+        row.name === "next" ? { ...row, channelReady: false, sample: null, ...what } : row,
+      );
+      yield* service.list(owner, { threadId });
+      yield* reconcile(ports);
+    });
+    yield* silence({ connection: "unreachable" });
+    assert.deepInclude(yield* status, { continuesIfSilent: true, againIfSilent: true });
+    const later = now + 60 * 60_000;
+    yield* silence({ connection: "lost", silentSinceMs: later });
+    assert.deepEqual((yield* status).ended, { reason: "gone", silentSinceMs: later });
+    yield* silence({ connection: "lost", silentSinceMs: later - 1 });
+    assert.deepInclude(yield* status, {
+      ended: { reason: "gone", silentSinceMs: later - 1, again: true },
+      continues: true,
+    });
+
+    state.createdName = "third";
+    const start = { threadId, source: null, onProgress: () => Effect.void };
+    const refused = yield* service.startSandbox({ ...start, byItself: true }).pipe(Effect.flip);
+    assert.deepInclude(refused.start, { silentAgain: true, problem: { reason: "no_answer" } });
+    assert.equal((yield* service.startSandbox(start)).targetName, "third");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("stays in a silent sandbox that answers again", () =>
   Effect.gen(function* () {
     const { status, binding, next, find, goOn } = yield* silenced;

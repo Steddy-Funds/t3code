@@ -2,12 +2,10 @@ import {
   computeCostLabel,
   computeProviderName,
   computeResourcesLabel,
+  computeStartPriceLabel,
 } from "@t3tools/client-runtime/state/compute";
 import { computeSizeLabel } from "@t3tools/client-runtime/state/compute-providers";
-import {
-  computeNewSandboxLabel,
-  type NewSandbox,
-} from "@t3tools/client-runtime/state/compute-start";
+import type { NewSandbox } from "@t3tools/client-runtime/state/compute-start";
 import type { ComputeEligibility, EnvironmentId } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import type { ReactNode } from "react";
@@ -42,11 +40,11 @@ export function SandboxTargets({
       {options.map((option) => (
         <SandboxChoice key={option.target.targetId} option={option} hostName={hostName} />
       ))}
-      {fresh.map(({ key, adapter, hourlyMicros, size }) => (
+      {fresh.map(({ key, adapter, hourlyMicros, size, startMicros }) => (
         <Choice
           key={key}
           value={key}
-          name={computeNewSandboxLabel(m)}
+          name={gt`New sandbox`}
           cost={hourlyMicros === 0 ? { kind: "included" } : { kind: "metered", hourlyMicros }}
         >
           <span className="text-muted-foreground text-xs wrap-anywhere">
@@ -56,6 +54,11 @@ export function SandboxTargets({
           {size ? (
             <span className="text-muted-foreground text-xs tabular-nums">
               {computeSizeLabel({ size }, m)}
+            </span>
+          ) : null}
+          {startMicros ? (
+            <span className="text-muted-foreground text-xs">
+              {computeStartPriceLabel(startMicros, m)}
             </span>
           ) : null}
         </Choice>

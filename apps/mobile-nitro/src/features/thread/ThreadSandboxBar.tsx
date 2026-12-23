@@ -154,12 +154,7 @@ function BoundSandbox({
         </>
       )}
       {expanded ? (
-        <SandboxDetails
-          threadRef={threadRef}
-          status={status}
-          binding={binding}
-          timeLeft={left?.label ?? null}
-        />
+        <SandboxDetails threadRef={threadRef} status={status} binding={binding} left={left} />
       ) : null}
     </View>
   );
@@ -400,12 +395,12 @@ function SandboxDetails({
   threadRef: { environmentId, threadId },
   status,
   binding,
-  timeLeft,
+  left,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
-  readonly timeLeft: string | null;
+  readonly left: ReturnType<typeof computeTimeLeft>;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -446,7 +441,8 @@ function SandboxDetails({
           {root}
         </Detail>
       ))}
-      {timeLeft ? <Detail color={theme.muted}>{timeLeft}</Detail> : null}
+      {left ? <Detail color={theme.muted}>{left.label}</Detail> : null}
+      {left?.reason ? <Detail color={theme.warningForeground}>{left.reason}</Detail> : null}
       {connection === "ready" && saveProblem ? (
         <Detail color={theme.warningForeground}>
           {computeSaveProblemLabel(saveProblem, savedAtMs, savedAtLabel, m)}

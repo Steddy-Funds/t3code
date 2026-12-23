@@ -11,6 +11,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
+import { reserveOverrun, settleEnded } from "./Accounting.ts";
 import type {
   ComputeActor,
   ComputeAuthority,
@@ -27,11 +28,12 @@ import {
   publicResult,
   required,
   sameTarget,
+  STOP_FAILED_MS,
   written,
   type Store,
 } from "./Core.ts";
 import type { ComputeLocalProviders } from "./Drivers.ts";
-import { connectionOf, isFresh } from "./Placement.ts";
+import { averageFree, connectionOf, isFresh } from "./Placement.ts";
 
 export interface ControllerPorts {
   readonly environmentId: EnvironmentId;
@@ -155,10 +157,16 @@ export const recordTarget = Effect.fn("ComputeController.recordTarget")(function
   // The clock of the machine that took a reading may differ from ours, so it only puts its own
   // readings in order. The same one again is as old as when it first came.
   const isNew = sample && (!last || sample.sampledAtMs > last.sampledAtMs);
+  const recentlyFree =
+    isNew && last ? averageFree({ ...previous, sample: last }, sample) : previous?.recentlyFree;
+  const { recentlyFree: _, ...seen } = target;
   const next: ComputeSandboxTarget = {
-    ...target,
+    ...seen,
+    ...(previous?.unshared && { unshared: true }),
     sample: isNew ? { ...sample, receivedAtMs } : last,
+    ...(recentlyFree && { recentlyFree }),
     lastPingAtMs: isNew ? receivedAtMs : (previous?.lastPingAtMs ?? null),
+    listedAtMs: receivedAtMs,
     channelReady: target.channelReady && sample !== null && target.lastPingAtMs !== null && !older,
   };
   yield* written(
@@ -166,6 +174,12 @@ export const recordTarget = Effect.fn("ComputeController.recordTarget")(function
       ? yield* store.targets.replace(next, existing.version)
       : yield* store.targets.insert(next),
   );
+});
+
+/** When it was last asked to stop. */
+const stopAskedAt = Effect.fnUntraced(function* (store: Store, target: ComputeSandboxTarget) {
+  const receipts = yield* store.operations.ofTarget(target.targetId);
+  return receipts.find(({ value }) => value.verb === "stop")?.value.updatedAtMs ?? 0;
 });
 
 /** Answers whether the provider said what it runs. */
@@ -194,7 +208,15 @@ export const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(func
         const before = known.find((row) => row.value.targetId === target.targetId);
         const row = yield* store.targets.get(target.targetId);
         if (row?.version !== before?.version) continue;
-        if (row?.value.status === "stopping" && target.status === "running") continue;
+        if (
+          row?.value.status === "stopping" &&
+          target.status === "running" &&
+          receivedAtMs - (yield* stopAskedAt(store, row.value)) < STOP_FAILED_MS
+        ) {
+          const listed = { ...row.value, listedAtMs: receivedAtMs };
+          yield* written(yield* store.targets.replace(listed, row.version));
+          continue;
+        }
         yield* recordTarget(store, adapter, target, receivedAtMs);
       }
       for (const { value, version } of known) {
@@ -211,6 +233,7 @@ export const refreshAdapter = Effect.fn("ComputeController.refreshAdapter")(func
             };
         if (fingerprint(next) !== fingerprint(value)) yield* store.targets.replace(next, version);
       }
+      if (incoming) yield* reserveOverrun(store, adapter.adapterId, receivedAtMs);
       return incoming !== null;
     }),
   );
@@ -234,7 +257,11 @@ export const refresh = Effect.fn("ComputeController.refresh")(function* (
     concurrency: 4,
     discard: true,
   });
+  yield* settleEnded(store);
 }, publicResult);
+
+/** How long work waits for a sandbox that T3 is connecting to. */
+export const CONNECTION_WAIT_MS = 30_000;
 
 /** Gives a sandbox T3 is connecting to, after a start or a dropped line, a moment to answer. */
 export const awaitConnection = Effect.fn("ComputeController.awaitConnection")(function* (
@@ -242,7 +269,7 @@ export const awaitConnection = Effect.fn("ComputeController.awaitConnection")(fu
   authority: Pick<ComputeAuthority, "namespace" | "runtimeMode" | "interactionMode">,
   target: ComputeTargetRef,
 ) {
-  const until = (yield* Clock.currentTimeMillis) + 30_000;
+  const until = (yield* Clock.currentTimeMillis) + CONNECTION_WAIT_MS;
   while (true) {
     const now = yield* Clock.currentTimeMillis;
     const row = yield* ports.store.targets.get(target.targetId);

@@ -74,7 +74,12 @@ import {
 import { failure } from "../../apps/server/src/compute/Core.ts";
 import { returnedText, takenBackText } from "../../apps/server/src/compute/Launch.ts";
 import { allowedText } from "../../apps/server/src/compute/MachineAccess.ts";
-import { linkRefusal, refusal, stoppedRefusal } from "../../apps/server/src/compute/Refusals.ts";
+import {
+  linkRefusal,
+  refusal,
+  statusForAgent,
+  stoppedRefusal,
+} from "../../apps/server/src/compute/Refusals.ts";
 import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
 import { computeTools } from "../../apps/server/src/compute/Tools.ts";
 import { userInstructionsText } from "../../apps/server/src/compute/workspace/Instructions.ts";
@@ -437,6 +442,8 @@ export const McpToolUseCase = Schema.Struct({
     ),
     /** Fields of a sandboxed thread's `ComputeSessionContext` that differ from `SANDBOX`. */
     sandbox: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+    /** What get_compute_binding says of that sandbox beside its binding. */
+    sandboxStatus: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
     /** What a sandboxed thread gets of the user's own instruction files. */
     userInstructions: Schema.optional(Schema.String),
     /** delegate_task `role` for a delegated child. T3 builds the child's first message from it. */
@@ -680,8 +687,8 @@ const decodeMode = Schema.decodeUnknownOption(
 /**
  * `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"` (a linked
  * machine) and `$sandboxStopped: {ended}`, with `$cutOff: true` if it had been sent, fail a call.
- * `{"$parentUnsaved": ["path"]}` in a task summary lists parent files that need approval, and
- * `{"$noRoom": <quota>}` says that no other sandbox fits.
+ * `{"$parentUnsaved": ["path"]}` in a task summary lists parent files that need approval. Others
+ * there are `{"$noRoom": <quota>}` and `{"$startsKept": <time>}`, for a task without a sandbox.
  */
 const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
   if (!isRecord(mock)) return { mock };
@@ -714,6 +721,11 @@ const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unk
   const quota = decodeComputeQuota(mock.summary.$noRoom);
   if (Option.isSome(quota)) {
     const start = cannotStart({ reason: "no_room", quota: quota.value });
+    return { mock: { ...mock, summary: withShared(start).message } };
+  }
+  if (typeof mock.summary.$startsKept === "number") {
+    const startsAgainAtMs = mock.summary.$startsKept;
+    const start = cannotStart({ reason: "no_starts", startsAgainAtMs, startsKept: true });
     return { mock: { ...mock, summary: withShared(start).message } };
   }
   if (!Array.isArray(mock.summary.$parentUnsaved)) return { mock };
@@ -1028,7 +1040,7 @@ const SANDBOX = {
     provider: "sbx",
     environmentId: EVAL_ENVIRONMENT_ID,
     workspaceId: "workspace-1",
-    roots: ["/home/t3-job/project"],
+    roots: ["/home/t3-5be1a09c/project"],
     policyRevision: 1,
     snapshotDigest: null,
     skillDigest: null,
@@ -1041,6 +1053,7 @@ const SANDBOX = {
   machines: [{ environmentId: EVAL_ENVIRONMENT_ID, name: "workshop", access: null }],
 };
 const decodeSandbox = Schema.decodeUnknownSync(Contracts.ComputeSessionContext);
+const decodeStatus = Schema.decodeUnknownSync(Contracts.ComputeBindingStatus);
 const START_MACHINE_ACCESS = {
   target: Schema.decodeSync(Contracts.ComputeTargetRef)({
     targetId: "machine-1",
@@ -3060,8 +3073,10 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   }
   if (base.sandbox && name === "get_compute_binding") {
     const { binding, grants, machines, savedValues = [] } = base.sandbox.context;
+    const { threadId, revision } = binding;
+    const status = decodeStatus({ threadId, revision, binding, ...testCase.setup.sandboxStatus });
     return toolResult(call.id, {
-      status: { threadId: binding.threadId, revision: binding.revision, binding },
+      status: statusForAgent(status),
       authorized: grants.map(({ scope }) => scope),
       savedValues,
       machines,

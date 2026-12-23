@@ -9,6 +9,7 @@ import {
   ComputeFailure,
   type ComputeInventory,
   ComputeProviderInstanceId,
+  type ComputeStartProblem,
   EnvironmentId,
   type OrchestrationV2Run,
   RunId,
@@ -43,6 +44,7 @@ import {
   computeRequestError,
   computeSandboxRow,
   computeStateLabel,
+  computeTimeLeft,
   createComputeEnvironmentAtoms,
   createComputeRequestIds,
   createThreadSandboxAtoms,
@@ -120,6 +122,12 @@ it("says an ended sandbox ended, what is saved, and what the next message does",
       () => "Dec 22, 3:10 AM",
       mSource,
     )?.detail;
+  const cleared = { ...stopped, emptiedAtMs: 2 };
+  expect(computeStateLabel(cleared, "stopped", mSource)).toBe("Cleared");
+  const status = { connection: "stopped", continues: true } as const;
+  expect(computeConnectionNote(cleared, status, String, mSource)?.detail).toBe(
+    "Its files are saved, and your next message goes on from them.",
+  );
   const lost = { savedAtMs: 1, changedSinceSave: true } as const;
   expect(detail({ savedAtMs: 1 })).toBe("Its files are saved.");
   expect(detail(lost)).toBe("Its files are saved up to Dec 22, 3:10 AM. Later changes are lost.");
@@ -169,6 +177,27 @@ it("says above the composer what the next message does, and nothing while the sa
     "Sandbox ended · spending limit reached",
   );
   expect(row(lost, "blocked")).toBe("Sandbox ended · its files are saved up to 14:20");
+});
+
+it("says earlier that a sandbox in use ends, and why, when it can't get more time", () => {
+  const minutes = 60_000;
+  const left = (min: number, reason?: ComputeStartProblem["reason"]) =>
+    computeTimeLeft(
+      {
+        connection: "ready",
+        expiresAtMs: min * minutes,
+        ...(reason && { cannotExtend: { reason } }),
+      },
+      0,
+      mSource,
+    );
+  expect(left(50)).toEqual({ label: "50 min left", soon: false, reason: null });
+  expect(left(50, "spending_cap")).toEqual({
+    label: "50 min left",
+    soon: true,
+    reason: "It can’t run longer because the spending limit is reached.",
+  });
+  expect(left(90, "other")?.soon).toBe(false);
 });
 
 it("never calls a sandbox ready from its binding alone", () => {

@@ -7808,10 +7808,41 @@
   "aa6264e104264833": "Sem custo extra",
   "6d4ba75fa556904d": [["price"], " por hora"],
   "563850c207aad291": "Custo desconhecido",
-  "40b2764462ccfde8": "O plano do provedor não tem mais inicializações por enquanto",
-  "6e943b057aa27f4a": ["O plano do ", ["provider"], " não tem mais inicializações por enquanto"],
+  "6b8b195eb78e5a12": "O plano do provedor não permite nenhuma inicialização agora",
+  "6e08f19e9577bcc0": ["O plano do ", ["provider"], " não permite nenhuma inicialização agora"],
   "6d4b9f13541464a6": ["O plano do provedor não tem mais inicializações até ", ["time"]],
   "2bb698ac0cc15e41": ["O plano do ", ["provider"], " não tem mais inicializações até ", ["time"]],
+  "c7aa915f5c673e91": [
+    "Até ",
+    ["price"],
+    " para iniciá-lo se o plano não tiver mais inicializações"
+  ],
+  "4235d1a56df17965": ["A próxima inicialização custa ", ["price"], "."],
+  "e5620d605b6531a8": [
+    "A próxima inicialização custa ",
+    ["price"],
+    ", e o máximo para uma é ",
+    ["most"],
+    "."
+  ],
+  "b8c340b7acbc0377": [
+    "A próxima inicialização custa ",
+    ["price"],
+    ". Neste mês, ",
+    ["used"],
+    " de ",
+    ["most"],
+    " para inicializações extras foram gastos."
+  ],
+  "abdc042d0769bc77": [
+    "A próxima inicialização custa ",
+    ["price"],
+    ". ",
+    ["used"],
+    " de ",
+    ["most"],
+    " estão gastos ou reservados."
+  ],
   "2d2c2ccfd714000a": [
     ["cpu"],
     " CPU · ",
@@ -15693,12 +15724,15 @@
   "6c9406b241807a97": ["e mais ", ["rest"]],
   "9874524ff8e97104": "Ficam aqui: arquivos novos com mais de 32 MB, arquivos cujo nome sugere credenciais, links físicos, links para fora do projeto e repositórios Git dentro dele.",
   "7b3629da2f6dd16d": "Faça commit para levá-las junto.",
+  "8a9fc4a9a34e452f": "Limpa",
   "12a2866108b77a09": "Encerrado",
   "929a1ae45397cfb5": "Conectando",
   "f6575b6ed9c44295": "Sem resposta",
   "2fe205c0faf6753d": "Verificando",
   "e580e017cff4a0da": "Reconectando ao sandbox",
   "6d5c7dd4a5067865": "Uma mensagem enviada agora espera um momento pela conexão.",
+  "2128d4379cae7cfc": "A pasta desta thread foi limpa",
+  "d4db931e295c3be4": "Os arquivos dela estão salvos, e sua próxima mensagem continua a partir deles.",
   "123db36a7facd2a8": "O sandbox foi encerrado",
   "81988266c964a2e5": "Este sandbox não responde",
   "ef1f320b38dfa694": "Ele ainda pode estar em execução. Nenhum dos seus arquivos está salvo.",
@@ -15763,6 +15797,11 @@
   "921fc5ec4c3fb92d": ["Parado em ", ["time"], " porque ninguém o usava."],
   "9b3f4da5650c4eca": ["Parado em ", ["time"], " no T3 Code."],
   "6f47c94508a62c91": ["Parado em ", ["time"], ", quando as threads dele foram concluídas."],
+  "b03cee2b5edecfd7": "Ele não pode continuar por mais tempo porque o limite de gastos foi atingido.",
+  "864c5656e0b9d1cc": "Ele não pode continuar por mais tempo porque os limites de gastos terminam nesse momento.",
+  "0ea28fe1f8764b5f": "Nesse momento, ele atinge o limite de tempo. Aumente o limite nas configurações de sandboxes e ele continuará funcionando.",
+  "a33c97f96246a133": "Ele não pode continuar por mais tempo porque o provedor está desconectado.",
+  "a7963ac9c686b3d4": "Ele não pode continuar por mais tempo.",
   "fa9c4fc3506bab15": ["Restam ", ["minutes"], " min"],
   "649ae71a167b27d1": ["Restam ", ["hours"], " h ", ["minutes"], " min"],
   "34875a61fa45e389": [
@@ -15792,7 +15831,6 @@
   "2d5a8f8892eb78be": "Esse sandbox já contém os arquivos de outra thread.",
   "bb23253eb8b9565a": "Um job desta thread deixou arquivos nesse sandbox e não foi possível salvá-los. Escolha outro sandbox.",
   "ae2f6df44eb584eb": "Novo sandbox",
-  "04e197f161eedb0d": ["Novo sandbox · ", ["provider"]],
   "a0491ce8042bddfc": [
     "Até ",
     ["price"],
@@ -15855,7 +15893,7 @@
   "10e1f71186a33649": "Novo sandbox pronto · o trabalho não salvo foi perdido",
   "0b9356f3d96dddc2": "Novo sandbox pronto · o trabalho do anterior foi perdido",
   "85084a869b90f29c": "Sandbox pronto",
-  "47791ef5f246e6a4": "Criando um sandbox",
+  "fb859805b81676bd": "Iniciando em um sandbox",
   "20da0db983614a70": "Sandbox cancelado",
   "b93d541398c19563": "O sandbox não foi criado",
   "aff058fc395d7d77": [
@@ -15885,6 +15923,17 @@
   "fa579b66cc044a65": ["Terminaram em ", ["day"], "."],
   "54cb42617a374258": [["provider"], " está desconectado"],
   "ccf58550e32a948e": ["Entre no ", ["provider"], " em ", ["machine"], "."],
+  "18df38bcaa1e2e2a": [
+    "Os últimos inícios de hoje do ",
+    ["provider"],
+    " ficam guardados para as suas próprias threads"
+  ],
+  "ace73a1bb8e254aa": [["provider"], " não informa quando haverá mais."],
+  "9871e7e2c4466030": [
+    "Tarefas, inclusive as agendadas, podem voltar a iniciar até ",
+    ["time"],
+    "."
+  ],
   "025a19ff3bac49c1": [["provider"], " não está em execução"],
   "7c9f325323cb5878": ["Inicie-o em ", ["machine"], "."],
   "c279957cf44f0ac5": "O novo sandbox não respondeu",
@@ -16104,9 +16153,11 @@
   "cde0a1933c345337": ["Uso compartilhado até ", ["until"], ", no máximo ", ["price"]],
   "36b9ee9c264e76c4": ["Reservado por um thread até ", ["until"], ", no máximo ", ["price"]],
   "29bdcddd899ad270": ["Reservado por um thread até ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Deveria ter parado: ", ["time"]],
   "6556a9510af2abd8": ["Para: ", ["time"]],
   "aa45e138e873a9ef": ["até ", ["until"], ", no máximo ", ["price"]],
   "9ce5b65e946b7361": ["até ", ["until"]],
+  "491c4a03e9244b54": ["Define o limite para tudo como ", ["cap"], " por mês"],
   "10c3638d0c60eb2d": "Sem sandbox",
   "b2f0b69f3005fa52": "Ele não pode ser iniciado de novo por aqui.",
   "16d131ad0de999e7": "Parar sandbox",
@@ -16270,6 +16321,7 @@
   "e5cb24b0dea0bdb7": "Nada extra",
   "c56e785c4113d6ed": [["cost"], " pelo sandbox"],
   "7a2f3c01c674b630": "Log do agente",
+  "18c3e61535380907": ["Sandbox · ", ["provider"]],
   "f109cc3aef13d280": "Não é possível executar de novo: os arquivos foram removidos.",
   "672685c2763f1515": "Os comandos e as alterações de arquivos do agente e os terminais desta thread passam para o sandbox. A conversa fica aqui.",
   "fbef88b9aac20aa4": "Pastas",
@@ -16348,6 +16400,39 @@
   "94bc15c79340d20d": "Nenhum tamanho ativado",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " gastos"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " de ", ["cap"]],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": [["startsLeft"], " inicialização restante hoje"],
+        "other": [["startsLeft"], " inicializações restantes hoje"]
+      }
+    ]
+  ],
+  "2d945a3607082a2f": ["a próxima inicialização custa ", ["price"]],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " hora restante"],
+        "other": [["hours"], " horas restantes"]
+      }
+    ]
+  ],
+  "e5d2d6ed33e358d1": ["acabam por volta de ", ["day"], " no ritmo do último dia"],
+  "86d4ed6b56d243be": ["suficientes até chegarem novas em ", ["day"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " sandbox passou do tempo"],
+        "other": [["overdue"], " sandboxes passaram do tempo"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Chave expirada ou revogada",
   "6ac112d1fd762a45": "Desconectado",
   "57a22d22bafcb893": "Sem resposta",
@@ -16367,6 +16452,15 @@
   "c41559fcf7726518": "Machines ociosas primeiro",
   "fbaa14665a8dfcca": ["Define o limite para tudo como ", ["cap"], ", até ", ["day"]],
   "9a82e35c026be23f": ["Até ", ["day"], ", dentro dos ", ["cap"], " para tudo"],
+  "135316d6c3975321": ["Recomeça em ", ["day"], ", dentro dos ", ["cap"], " por mês para tudo"],
+  "b4543fa388f7ce11": [
+    "Recomeça em ",
+    ["day"],
+    ", dentro dos ",
+    ["cap"],
+    " para tudo até ",
+    ["end"]
+  ],
   "5b88216163c13914": [
     "Os sandboxes em ",
     ["machine"],
@@ -16421,6 +16515,11 @@
   "4a85326f9631445e": "Testando a conta…",
   "a48b34d1adb829b6": "Adicionando...",
   "4ba472a56facdcf3": "Este provedor foi removido.",
+  "326f4fc4becb25ed": [
+    "O T3 Code continua pedindo a ",
+    ["provider"],
+    " que pare. Até lá, isso pode custar mais que o seu limite."
+  ],
   "bb17337ea2e3faf6": "Cole a chave",
   "f7d14c96c5d91e13": "Salvar",
   "83d8b9f8fb73587d": "Tamanhos",
@@ -16472,6 +16571,7 @@
   "f302dd6801b4f249": "Execução mais longa",
   "23b292c2d7668656": ["Limites para tudo em ", ["machine"]],
   "acbafc74a70c4e1c": [["spent"], " gastos ou reservados"],
+  "af7057fe104f6a11": [["spent"], " gastos ou reservados · recomeça em ", ["day"]],
   "64346e96037cbfd4": ["Terminou em ", ["day"], ". Nenhum novo sandbox."],
   "58f46a36b3d8d908": "Em uso no total",
   "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB em uso"],
@@ -16493,26 +16593,6 @@
       }
     ]
   ],
-  "2dcfbbbd9ee49aa7": [
-    [
-      "startsLeft",
-      "plural",
-      {
-        "one": [["startsLeft"], " inicialização restante hoje"],
-        "other": [["startsLeft"], " inicializações restantes hoje"]
-      }
-    ]
-  ],
-  "d5cf3f6d1054309e": [
-    [
-      "hours",
-      "plural",
-      {
-        "one": [["hours"], " hora restante"],
-        "other": [["hours"], " horas restantes"]
-      }
-    ]
-  ],
   "eb2e189946330783": [
     [
       "count",
@@ -16525,6 +16605,21 @@
   ],
   "7d59925d43e72a4e": ["A chave de API é excluída de ", ["machine"], "."],
   "d89380afe4ef3998": "Você pode adicioná-lo novamente a qualquer momento.",
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " ainda mostra ",
+    ["sandboxes"],
+    " em execução, embora o tempo tenha acabado. Pare-o lá primeiro. Depois disso, o T3 Code não poderá pará-lo."
+  ],
+  "fb6f816d50210e1a": [
+    "O T3 Code não conseguiu ver que estes sandboxes pararam: ",
+    ["sandboxes"],
+    ". Verifique em ",
+    ["provider"],
+    " se nenhum deles está rodando. Depois disso, o T3 Code não poderá pará-los."
+  ],
+  "6834025c038f028b": "Remover mesmo assim",
+  "c9f484bacc8c5dfb": "Nenhum está rodando, remover",
   "f4fa03ae9deda09c": "Desativado",
   "94505880fdc31b8f": "Pronto",
   "6ab8ad23d0e3aee2": ["Por ", ["duration"], " a partir do início"],

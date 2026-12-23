@@ -90,6 +90,7 @@ export class ComputeStore extends Context.Service<
       readonly all: () => Rows<ComputeSandboxTarget>;
       readonly forAdapter: (adapterId: ComputeAdapterId) => Rows<ComputeSandboxTarget>;
     };
+    /** Lists leave out those whose files there were deleted. */
     readonly bindings: Mutable<ThreadId, ComputeBindingStatus> & {
       readonly active: () => Rows<ComputeBindingStatus>;
       readonly forTarget: (targetId: ComputeTargetId) => Rows<ComputeBindingStatus>;
@@ -109,7 +110,11 @@ export class ComputeStore extends Context.Service<
     readonly operations: Mutable<ComputeOperationId, ComputeReceipt> & {
       readonly byRequest: (key: ComputeReceiptKey) => Read<ComputeReceipt>;
       readonly pending: () => Rows<ComputeReceipt>;
+      /** Creates whose sandboxes may still run. */
       readonly provisions: (nowMs: number) => Rows<ComputeReceipt>;
+      /** Creates since then whose start cost money beyond the plan. */
+      readonly paidStarts: (adapterId: ComputeAdapterId, sinceMs: number) => Rows<ComputeReceipt>;
+      readonly unsettled: () => Rows<ComputeReceipt>;
       /** Creates that came over a link, whose sandboxes may still run. */
       readonly lent: (adapterId: ComputeAdapterId, nowMs: number) => Rows<ComputeReceipt>;
       /** Commands and changes the thread sent since then, and those still on their way. */
@@ -345,7 +350,9 @@ export const make = Effect.gen(function* () {
     },
     bindings: {
       ...bindings.mutable,
-      active: () => bindings.select(sql`target_id IS NOT NULL`),
+      active: () =>
+        bindings.select(sql`target_id IS NOT NULL
+          AND json_extract(record_json, '$.binding.emptiedAtMs') IS NULL`),
       forTarget: (id) => bindings.select(sql`target_id = ${id}`),
     },
     delegations: {
@@ -387,12 +394,21 @@ export const make = Effect.gen(function* () {
         operations.select(sql`
         verb = 'create' AND state <> 'failed'
         AND json_extract(record_json, '$.peerSession') IS NULL
-        AND json_extract(record_json, '$.quote.validUntilMs') > ${now}`),
+        AND (json_extract(record_json, '$.quote.validUntilMs') > ${now}
+          OR json_extract(record_json, '$.unsettled') = 1)`),
+      paidStarts: (id, sinceMs) =>
+        operations.select(sql`
+        verb = 'create' AND json_extract(record_json, '$.adapterId') = ${id}
+        AND json_extract(record_json, '$.quote.start.atMs') >= ${sinceMs}`),
+      unsettled: () => operations.select(sql`json_extract(record_json, '$.unsettled') = 1`),
       lent: (id, now) =>
         operations.select(sql`
         verb = 'create' AND state <> 'failed'
         AND json_extract(record_json, '$.lentTo.adapterId') = ${id}
-        AND json_extract(record_json, '$.lentTo.validUntilMs') > ${now}`),
+        AND (json_extract(record_json, '$.lentTo.validUntilMs') > ${now}
+          OR json_extract(record_json, '$.createdTarget.targetId') IN (
+            SELECT target_id FROM compute_targets WHERE adapter_id = ${id}
+            AND status IN ('starting', 'running', 'stopping', 'unknown')))`),
       sentSince: (id, sinceMs) =>
         operations.select(sql`
         thread_id = ${id} AND verb IN ('dispatch', 'offload')

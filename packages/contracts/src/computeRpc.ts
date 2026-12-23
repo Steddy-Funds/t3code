@@ -23,6 +23,7 @@ import {
   ComputeCommitMessage,
   ComputeDigest,
   ComputeEligibility,
+  ComputeExtraStartLimits,
   ComputeFailure,
   ComputeGrant,
   ComputeGrantId,
@@ -52,6 +53,7 @@ import {
   ComputeStartProblem,
   ComputeStrategy,
   ComputeSwitch,
+  ComputeTargetId,
   ComputeTargetRef,
   computeDeployStandsAlone,
 } from "./compute.ts";
@@ -174,6 +176,8 @@ export type ComputeReturnResult = typeof ComputeReturnResult.Type;
 export const ComputeCreateInput = Schema.Struct({
   ...Request,
   ...ComputeCreateRequest.fields,
+  /** What a start beyond the provider's plan may cost, besides `maxCostMicros`. Absent: nothing. */
+  maxStartMicros: Schema.optionalKey(PositiveInt),
 });
 export type ComputeCreateInput = typeof ComputeCreateInput.Type;
 
@@ -187,7 +191,12 @@ export type ComputeLeaseInput = typeof ComputeLeaseInput.Type;
 
 export const ComputeReleaseInput = Schema.Struct({ ...Request, holdId: ComputeHoldId });
 export type ComputeReleaseInput = typeof ComputeReleaseInput.Type;
-export const ComputeStopInput = Schema.Struct({ ...Request, target: ComputeTargetRef });
+export const ComputeStopInput = Schema.Struct({
+  ...Request,
+  target: ComputeTargetRef,
+  /** As for `ComputeStopSandboxInput`, but only for what jobs of other threads left. */
+  withoutSaving: Schema.optionalKey(Schema.Array(ThreadId)),
+});
 export type ComputeStopInput = typeof ComputeStopInput.Type;
 
 /** An administrator ends a sandbox, also one that threads still use. */
@@ -276,6 +285,11 @@ export const ComputeSetBudgetInput = Schema.Struct({
   clientRequestId: ComputeClientRequestId,
   expectedRevision: NonNegativeInt,
   policy: ComputeBudgetPolicy,
+  /**
+   * From when the spending starts again every month, at most a month ago. The policy's end is then
+   * ignored. Null: it ends when the policy says. Absent: unchanged.
+   */
+  monthlyFromMs: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
 });
 export type ComputeSetBudgetInput = typeof ComputeSetBudgetInput.Type;
 
@@ -334,6 +348,13 @@ export const ComputeSaveProviderInput = Schema.Struct({
   closeBrowser: Schema.optionalKey(Schema.Literal(true)),
   capMicros: Schema.optionalKey(NonNegativeInt),
   /**
+   * `capMicros` starts again every month from then. Null: with the total for everything. Absent:
+   * unchanged.
+   */
+  monthlyFromMs: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+  /** Null: only starts its plan includes. Absent: unchanged. */
+  extraStarts: Schema.optionalKey(Schema.NullOr(ComputeExtraStartLimits)),
+  /**
    * A new total for everything, saved in the same step. Only with a person's yes to these two
    * values, and only while the budget is still the one they saw.
    */
@@ -351,6 +372,8 @@ export const ComputeSaveProviderInput = Schema.Struct({
       endsAtMs: PositiveInt,
       maxTtlSeconds: PositiveInt,
       quota: ComputeResourceRequest,
+      /** As in `ComputeSetBudgetInput`. */
+      monthlyFromMs: Schema.optionalKey(NonNegativeInt),
     }),
   ),
 });
@@ -374,6 +397,8 @@ export const ComputeRemoveProviderInput = Schema.Struct({
   stopRunning: Schema.Boolean,
   /** As for stopping one sandbox. */
   withoutSaving: Schema.optionalKey(Schema.Array(ThreadId)),
+  /** Those of `overdue` that a person was asked about, and said to go on without. */
+  overdueGone: Schema.optionalKey(Schema.Array(ComputeTargetId)),
 });
 export type ComputeRemoveProviderInput = typeof ComputeRemoveProviderInput.Type;
 
@@ -564,6 +589,8 @@ export const ComputeElsewherePlaces = Schema.Struct({
         ...ComputeCreateRequest.fields,
         provider: ComputeProvider,
         hourlyMicros: NonNegativeInt,
+        /** What its start costs besides, where the plan has none left. */
+        maxStartMicros: Schema.optionalKey(PositiveInt),
       }),
     ]),
   ),
@@ -574,10 +601,11 @@ export type ComputeElsewherePlaces = typeof ComputeElsewherePlaces.Type;
 
 export const ComputeElsewherePlace = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("sandbox"), target: ComputeTargetRef }),
-  /** The server decides its size and time. More than `maxCostMicros`, which was shown, fails. */
+  /** The server decides its size and time. What costs more than was shown fails. */
   Schema.Struct({
     kind: Schema.Literal("new"),
     ...Struct.pick(ComputeCreateRequest.fields, ["adapterId", "product", "maxCostMicros"]),
+    maxStartMicros: Schema.optionalKey(PositiveInt),
   }),
   Schema.Struct({ kind: Schema.Literal("machine"), target: ComputeTargetRef }),
 ]);

@@ -61,7 +61,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 export const OrchestratorMcpPlace = Schema.optional(
   ComputeStartPlace.annotate({
     description:
-      "Where it runs: its own 'sandbox', or this 'machine' from the start. A sandbox has none of this machine's Docker, services, logins or other folders: name 'machine' for work that needs them, or when the user names this machine. Otherwise omit it for the user's default.",
+      "Where it runs: a 'sandbox', or this 'machine' from the start. A sandbox has none of this machine's Docker, services, logins or other folders: name 'machine' for work that needs them, or when the user names this machine. Otherwise omit it for the user's default.",
   }),
 );
 /** Older linked environments omit it. */
@@ -214,9 +214,6 @@ export const OrchestratorMcpTerminalDelegatedTaskStatus = Schema.Literals([
 export type OrchestratorMcpTerminalDelegatedTaskStatus =
   typeof OrchestratorMcpTerminalDelegatedTaskStatus.Type;
 
-/** Whether the task of a sandboxed thread gets a sandbox of its own when `isolation` is left out. */
-export const SANDBOX_TASK_ISOLATION: "shared" | "worktree" = "worktree";
-
 export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   task: OrchestratorMcpPrompt,
   // Some providers send the whole target object as JSON text.
@@ -227,10 +224,15 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   role: Schema.optional(OrchestratorMcpTaskRole),
   isolation: Schema.optional(
     Schema.Literals(["shared", "worktree"]).annotate({
-      description: `'shared': your own files, the default on a machine. 'worktree': its own sandbox or new checkout, by \`place\`, from your commit without uncommitted edits. If you work in a sandbox, '${SANDBOX_TASK_ISOLATION}' is the default, and 'worktree' starts with all your files, uncommitted edits included.`,
+      description:
+        "'shared': your own files, the default on a machine. 'worktree': files of its own, in a sandbox or a new checkout, by `place`, from your commit without uncommitted edits. If you work in a sandbox, 'worktree' is the default and starts with all your files, uncommitted edits included, in a folder and an account of its own in your sandbox while that has room.",
     }),
   ),
   place: OrchestratorMcpPlace,
+  newSandbox: Schema.optional(Schema.Boolean).annotate({
+    description:
+      "True only when the user asks for a separate sandbox for this task. It costs a start and hourly time of its own.",
+  }),
   mode: Schema.optional(
     Schema.Literals(["async", "wait"]).annotate({
       description:
@@ -302,7 +304,7 @@ const OrchestratorMcpChildWork = Schema.Struct({
   note: Schema.optional(Schema.String),
 }).annotate({
   description:
-    "What an ended child leaves from its own sandbox. Its commits are on `branch` in your repository; no branch means it committed nothing new. `uncommitted` counts changed files that are not on it. `problem` says why its commits could not be brought. `note` says when it was last saved, if later changes may be missing.",
+    "What an ended child leaves from its work in a sandbox. Its commits are on `branch` in your repository; no branch means it committed nothing new. `uncommitted` counts changed files that are not on it. `problem` says why its commits could not be brought. `note` says when it was last saved, if later changes may be missing.",
 });
 
 export const OrchestratorMcpDelegateTaskResult = Schema.Struct({

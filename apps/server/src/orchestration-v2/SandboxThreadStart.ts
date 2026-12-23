@@ -213,7 +213,10 @@ export const make = Effect.gen(function* () {
       Effect.map((all) => resolveProjectSettings(all, input.projectId)),
       Effect.mapError(() => failure("unavailable", "storage")),
     );
-    const place = yield* compute.startPlace(saved.sandboxSize);
+    const place = yield* compute.startPlace({
+      size: saved.sandboxSize,
+      docker: saved.sandboxDocker,
+    });
     if (!place) return null;
     const problem = (yield* threadProblem(input)) ?? place.problem;
     const { newThreadPlace } = saved;
@@ -494,6 +497,7 @@ export const make = Effect.gen(function* () {
             binding?.state === "bound"
             ? null
             : yield* fromRun ?? fromCommit,
+        fresh: fromRun !== null || (strategy.type === "worktree" && strategy.newSandbox === true),
         onProgress: Effect.fnUntraced(function* (stage, sandbox) {
           yield* show(sandbox);
           if (stage === "create") return;

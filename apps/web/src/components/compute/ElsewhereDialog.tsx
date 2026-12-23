@@ -2,13 +2,11 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   computeProviderName,
   computeResourcesLabel,
+  computeStartPriceLabel,
   formatMicros,
 } from "@t3tools/client-runtime/state/compute";
 import { computeDurationLabel } from "@t3tools/client-runtime/state/compute-choice";
-import {
-  computeNewSandboxLabel,
-  computeNewSandboxProblem,
-} from "@t3tools/client-runtime/state/compute-start";
+import { computeNewSandboxProblem } from "@t3tools/client-runtime/state/compute-start";
 import type {
   ComputeElsewherePlace,
   ComputeElsewherePlaces,
@@ -61,6 +59,7 @@ const placesOf = ({ sandboxes, new: fresh, machines }: ComputeElsewherePlaces) =
             adapterId: fresh.adapterId,
             product: fresh.product,
             maxCostMicros: fresh.maxCostMicros,
+            ...(fresh.maxStartMicros && { maxStartMicros: fresh.maxStartMicros }),
           } satisfies ComputeElsewherePlace,
           folder: null,
           shared: false,
@@ -222,7 +221,7 @@ function Places({
           {fresh && !("problem" in fresh) ? (
             <Choice
               value="new"
-              name={computeNewSandboxLabel(m)}
+              name={gt`New sandbox`}
               cost={
                 fresh.hourlyMicros === 0
                   ? { kind: "included" }
@@ -238,6 +237,11 @@ function Places({
                   ? gt`Runs for up to ${{ time: computeDurationLabel(fresh.ttlSeconds, m) }}`
                   : gt`Runs for up to ${{ time: computeDurationLabel(fresh.ttlSeconds, m) }} and costs at most ${{ price: formatMicros(fresh.maxCostMicros) }}`}
               </span>
+              {fresh.maxStartMicros ? (
+                <span className="text-muted-foreground text-xs">
+                  {computeStartPriceLabel(fresh.maxStartMicros, m)}
+                </span>
+              ) : null}
             </Choice>
           ) : null}
           {machines.map(({ environmentId, name }) => (

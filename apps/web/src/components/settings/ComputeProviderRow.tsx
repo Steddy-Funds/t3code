@@ -1,11 +1,17 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { computeUnsavedOf } from "@t3tools/client-runtime/state/compute";
+import {
+  computeOverdueOf,
+  computeUnsavedOf,
+  formatMicros,
+} from "@t3tools/client-runtime/state/compute";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   COMPUTE_EMPTY_KEY,
+  COMPUTE_FIRST_EXTRA_STARTS,
   COMPUTE_MICROS,
   type ComputeProviderSave,
+  type ComputeRemoveAnswers,
   type ComputeSignIn,
   computeAccountLabel,
   computeAmount,
@@ -13,25 +19,31 @@ import {
   computeCapNote,
   computeChosenSizes,
   computeIsPaid,
+  computeMonthStart,
   computeNewTotal,
   computeOfferedSizes,
+  computeOverdueConfirm,
+  computeOverdueLabel,
+  computeOverdueNote,
+  computePlanLeft,
   computeProviderChange,
   computeProviderCost,
   computeProviderFailureCopy,
   computeProviderTitle,
   computeProviderTrouble,
+  computeRemoveAnswers,
   computeRemoveNote,
   computeSignInReady,
   computeSizeChoices,
 } from "@t3tools/client-runtime/state/compute-providers";
 import type {
-  ComputeBudgetPolicy,
+  ComputeBudget,
+  ComputeExtraStartLimits,
   ComputeProviderCheck,
   ComputeProviderEntry,
   ComputeProviders,
   ComputeSetup,
   EnvironmentId,
-  ThreadId,
 } from "@t3tools/contracts";
 import { ChevronDownIcon, GripVerticalIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
@@ -62,6 +74,8 @@ import { Switch } from "../ui/switch";
 import {
   ComputeAmountInput,
   ComputeError,
+  ComputePeriodSelect,
+  ComputePriceInput,
   ComputeProviderIcon,
   ComputeSignInField,
   ComputeSizesField,
@@ -165,6 +179,8 @@ export function ComputeProviderRow({
     : gt`${{ provider: name }} on ${{ machine: hostName(entry.environmentId) }}`;
   const trouble = computeProviderTrouble(entry, m);
   const setsUpAgain = canSetUpAgain(docker, entry.state);
+  const problem = trouble ?? computeOverdueLabel(entry, m);
+  const planLeft = setup?.check ? computePlanLeft(setup.check, formatLastDay, m) : null;
   const facts = (
     <>
       <ComputeProviderIcon
@@ -179,9 +195,9 @@ export function ComputeProviderRow({
       >
         {title}
       </SharedTooltipTrigger>
-      {trouble ? (
+      {problem ? (
         <span className="w-full min-w-0 ps-6 text-sm text-destructive @min-[34rem]/provider:w-auto @min-[34rem]/provider:flex-1 @min-[34rem]/provider:truncate @min-[34rem]/provider:ps-0">
-          {trouble}
+          {problem}
         </span>
       ) : (
         <span className="flex w-full min-w-0 flex-wrap gap-x-4 ps-6 text-sm text-muted-foreground empty:hidden @min-[34rem]/provider:w-auto @min-[34rem]/provider:flex-1 @min-[34rem]/provider:flex-nowrap @min-[34rem]/provider:ps-0">
@@ -277,6 +293,16 @@ export function ComputeProviderRow({
           </>
         ) : null}
       </div>
+      {planLeft ? (
+        <p
+          className={cn(
+            "-mt-1.5 pe-4 pb-2.5 text-xs text-muted-foreground",
+            sortable ? "ps-17 sm:ps-18" : "ps-9 sm:ps-10",
+          )}
+        >
+          {planLeft}
+        </p>
+      ) : null}
       {error ? (
         <div className="px-4 pb-2">
           <ComputeError>{error}</ComputeError>
@@ -316,13 +342,20 @@ function ProviderEditor({
 }: RowProps & { readonly setup: Setup; readonly title: string; readonly own: boolean }) {
   const { compute, entry, machine } = props;
   const gt = useGT();
+  const overdue = computeOverdueLabel(entry, useMessages());
   const { pending, error, save, offered, docker, setUpAgain } = useProviderChange(props);
   const [removing, setRemoving] = useState(false);
-  const limits = compute.setup?.budget?.policy;
+  const limits = compute.setup?.budget;
   const kind = compute.setup?.kinds.find(({ provider }) => provider === entry.provider);
   const paid = computeIsPaid(offered);
   return (
     <>
+      {overdue ? (
+        <SettingsRow
+          title={overdue}
+          description={gt`T3 Code keeps asking ${{ provider: title }} to stop. Until it has, this can cost more than your limit.`}
+        />
+      ) : null}
       <SettingsRow
         title={gt`Name`}
         control={
@@ -412,11 +445,18 @@ function ProviderEditor({
       />
       {paid && limits ? (
         <CapRow
-          key={setup.capMicros}
-          capMicros={setup.capMicros ?? null}
+          key={`${setup.capMicros}:${setup.monthlyFromMs}`}
+          setup={setup}
           limits={limits}
           pending={pending}
-          onSave={(capMicros, total) => save({ capMicros, total })}
+          onSave={save}
+        />
+      ) : null}
+      {setup.extraStarts && limits ? (
+        <ExtraStartsRow
+          extraStarts={setup.extraStarts}
+          pending={pending}
+          onSave={(extraStarts) => save({ extraStarts })}
         />
       ) : null}
       <div className="flex flex-col items-start gap-2 px-3 pt-2 sm:px-4">
@@ -453,19 +493,30 @@ function RemoveDialog({
   const m = useMessages();
   const { pending, error, send, requests } = useProviderChange(props);
   const [unsaved, setUnsaved] = useState<ReturnType<typeof computeUnsavedOf>>(null);
+  const [overdue, setOverdue] = useState<ReturnType<typeof computeOverdueOf>>(null);
+  const [agreed, setAgreed] = useState<ComputeRemoveAnswers>({});
   const running = entry.running > 0;
-  const remove = async (withoutSaving?: readonly ThreadId[]) => {
+  const remove = async () => {
+    const answers = computeRemoveAnswers(agreed, unsaved, overdue);
     setUnsaved(null);
+    setOverdue(null);
     const result = await send(
       requests.removeProvider({
         adapterId: entry.adapterId,
         expectedRevision: setup.revision,
         stopRunning: running,
-        ...(withoutSaving && { withoutSaving }),
+        ...answers,
       }),
       onClose,
     );
-    if (result._tag === "Failure") setUnsaved(computeUnsavedOf(squashAtomCommandFailure(result)));
+    if (result._tag !== "Failure") return;
+    const failure = squashAtomCommandFailure(result);
+    const asked = computeUnsavedOf(failure);
+    const asksOverdue = computeOverdueOf(failure);
+    setUnsaved(asked);
+    setOverdue(asksOverdue);
+    // A yes counts for the questions of one removal, not for a later try.
+    setAgreed(asked || asksOverdue ? answers : {});
   };
   return (
     <AlertDialog
@@ -477,10 +528,12 @@ function RemoveDialog({
       <AlertDialogPopup>
         <AlertDialogHeader>
           <AlertDialogTitle>{gt`Remove ${{ provider: title }}?`}</AlertDialogTitle>
-          <AlertDialogDescription>{computeRemoveNote(entry, machine, m)}</AlertDialogDescription>
+          <AlertDialogDescription>
+            {overdue ? computeOverdueNote(overdue, title, m) : computeRemoveNote(entry, machine, m)}
+          </AlertDialogDescription>
           {unsaved ? (
             <UnsavedThreads environmentId={environmentId} unsaved={unsaved} />
-          ) : (
+          ) : overdue ? null : (
             <ComputeError>{error}</ComputeError>
           )}
         </AlertDialogHeader>
@@ -488,20 +541,18 @@ function RemoveDialog({
           <AlertDialogClose render={<Button variant="outline" />}>
             <T>Cancel</T>
           </AlertDialogClose>
-          <Button
-            variant="destructive"
-            disabled={pending}
-            onClick={() => void remove(unsaved?.map(({ threadId }) => threadId))}
-          >
+          <Button variant="destructive" disabled={pending} onClick={() => void remove()}>
             {pending
               ? running
                 ? gt`Stopping…`
                 : gt`Removing…`
               : unsaved
                 ? gt`Remove without saving`
-                : running
-                  ? gt`Stop them and remove`
-                  : gt`Remove`}
+                : overdue
+                  ? computeOverdueConfirm(overdue, m)
+                  : running
+                    ? gt`Stop them and remove`
+                    : gt`Remove`}
           </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>
@@ -618,23 +669,96 @@ function AccountRow({
   );
 }
 
+/** Starts past the plan's, which cost money of their own. */
+function ExtraStartsRow({
+  extraStarts: { limits, usedMicros },
+  pending,
+  onSave,
+}: {
+  readonly extraStarts: NonNullable<Setup["extraStarts"]>;
+  readonly pending: boolean;
+  readonly onSave: (next: ComputeExtraStartLimits | null) => void;
+}) {
+  const gt = useGT();
+  const used = formatMicros(usedMicros);
+  const amount = (
+    label: string,
+    micros: number,
+    least: 0 | 1,
+    onAmount: (next: number) => void,
+  ) => (
+    <div className="flex items-center gap-2">
+      <span className="text-muted-foreground">{label}</span>
+      <ComputePriceInput
+        label={label}
+        micros={micros}
+        min={least}
+        disabled={pending}
+        onCommit={(next) => {
+          if (next !== null && next !== micros) onAmount(next);
+        }}
+      />
+    </div>
+  );
+  return (
+    <SettingsRow
+      title={gt`Use extra starts that cost money`}
+      description={gt`When the plan has no starts left, new sandboxes are paid from the wallet of this account.`}
+      status={
+        limits
+          ? gt`${{ used }} of ${{ cap: formatMicros(limits.capMicros) }} spent this month`
+          : usedMicros > 0
+            ? gt`${{ used }} spent this month`
+            : null
+      }
+      control={
+        <Switch
+          aria-label={gt`Use extra starts that cost money`}
+          checked={limits !== null}
+          disabled={pending}
+          onCheckedChange={(on) => onSave(on ? COMPUTE_FIRST_EXTRA_STARTS : null)}
+        />
+      }
+    >
+      {limits ? (
+        <div className="flex flex-wrap gap-x-6 gap-y-2 pt-2 pb-2 text-sm">
+          {amount(gt`Most for one start`, limits.maxMicros, 1, (maxMicros) =>
+            onSave({ ...limits, maxMicros }),
+          )}
+          {amount(gt`Most for a month`, limits.capMicros, 0, (capMicros) =>
+            onSave({ ...limits, capMicros }),
+          )}
+        </div>
+      ) : null}
+    </SettingsRow>
+  );
+}
+
 function CapRow({
-  capMicros,
+  setup: { capMicros, monthlyFromMs, renewsAtMs },
   limits,
   pending,
   onSave,
 }: {
-  readonly capMicros: number | null;
-  readonly limits: ComputeBudgetPolicy;
+  readonly setup: Setup;
+  readonly limits: ComputeBudget;
   readonly pending: boolean;
-  readonly onSave: (capMicros: number | null, total: ComputeProviderSave["total"]) => void;
+  readonly onSave: (
+    change: Pick<ComputeProviderSave, "monthlyFromMs"> & {
+      readonly capMicros: number | null;
+      readonly total: ComputeProviderSave["total"];
+    },
+  ) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const locale = useFormattingLocale();
   const now = useNowMinuteMs();
-  const saved = capMicros === null ? "" : computeAmountText(capMicros / COMPUTE_MICROS, locale);
+  const saved =
+    capMicros === undefined ? "" : computeAmountText(capMicros / COMPUTE_MICROS, locale);
   const [draft, setDraft] = useState(saved);
+  const savedMonthly = monthlyFromMs !== undefined;
+  const [monthly, setMonthly] = useState(savedMonthly);
   const none = draft.trim() === "";
   const next = none ? null : computeAmount(draft, locale, COMPUTE_MICROS, 0);
   const invalid = !none && next === null;
@@ -642,13 +766,27 @@ function CapRow({
   return (
     <SettingsRow
       title={gt`Spend at most`}
-      status={computeCapNote(limits, total, now, formatLastDay, m)}
+      status={computeCapNote(
+        limits,
+        total,
+        now,
+        formatLastDay,
+        m,
+        monthly ? renewsAtMs : undefined,
+      )}
       control={
         <form
-          className="flex items-center gap-2 text-sm"
+          className="flex flex-wrap items-center gap-2 text-sm @min-[32rem]/settings-row:justify-end"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!invalid && !pending) onSave(next, total);
+            if (!invalid && !pending)
+              onSave({
+                capMicros: next,
+                total,
+                ...(monthly !== savedMonthly && {
+                  monthlyFromMs: monthly ? computeMonthStart(limits, now) : null,
+                }),
+              });
           }}
         >
           $
@@ -659,7 +797,20 @@ function CapRow({
             reason={gt`Type an amount`}
             onChange={setDraft}
           />
-          {draft !== saved ? (
+          {/* Without a month of its own it follows the total, which may be monthly itself. */}
+          {none || (limits.monthlyFromMs !== undefined && !savedMonthly) ? null : (
+            <ComputePeriodSelect
+              once={
+                limits.monthlyFromMs === undefined
+                  ? gt`until ${{ day: formatLastDay((total ?? limits.policy).endsAtMs) }}`
+                  : gt({ context: "how long a limit lasts" })`with everything`
+              }
+              monthly={monthly}
+              disabled={pending}
+              onChange={setMonthly}
+            />
+          )}
+          {draft !== saved || (!none && monthly !== savedMonthly) ? (
             <Button type="submit" size="xs" disabled={invalid || pending}>
               <T context="button, save a changed limit">Save</T>
             </Button>

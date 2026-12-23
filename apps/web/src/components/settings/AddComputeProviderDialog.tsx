@@ -83,7 +83,7 @@ export function AddComputeProviderDialog({
       ? computeProviderFailureCopy(failure, provider, draft.signIn.by, compute, m)
       : null,
   );
-  const limits = budget?.policy;
+  const limits = budget ?? undefined;
   const kind = kinds.find((candidate) => candidate.provider === provider);
   const missing = kinds.filter((kind) => kind.problem === "not_installed" && !installs(kind));
   const [askedAtMs, setAskedAtMs] = useState<number | null>(null);
@@ -289,7 +289,7 @@ export function AddComputeProviderDialog({
                       installer={docker.installer}
                       installed={!installs(kind)}
                       startsInSandbox={
-                        draft.createWithoutAsking && limits?.startInSandbox !== false
+                        draft.createWithoutAsking && limits?.policy.startInSandbox !== false
                       }
                     />
                   ) : (

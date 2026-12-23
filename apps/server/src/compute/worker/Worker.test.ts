@@ -31,6 +31,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as NodePtyAdapter from "../../terminal/NodePtyAdapter.ts";
 import type { ComputeWorkerChannel } from "../ComputePorts.ts";
+import { readManifest } from "../workspace/Manifest.ts";
 import { makeFileHelper } from "./FileHelper.ts";
 import { files } from "./Files.ts";
 import { encodeFrame } from "./Frames.ts";
@@ -106,6 +107,7 @@ const client = (channel: ComputeWorkerChannel, root: string) => {
 const TREE = NodePath.resolve(import.meta.dirname, "../../../../..");
 const ACCOUNT = "/home/t3-job";
 const JOB_PATH = "/opt/image:/usr/bin:/bin:/opt/t3-compute/node/bin";
+const OWN_MEMORY = 1024 ** 3;
 // The namespace maps this user to root and its sub-IDs to the accounts below it.
 const NAMESPACE =
   "--user --map-root-user --map-auto --mount --pid --fork --kill-child --mount-proc".split(" ");
@@ -136,9 +138,10 @@ cp -r /etc/. /mnt 2>/dev/null || true
 mount --bind /mnt /etc
 mount -t devpts -o newinstance,ptmxmode=0666,mode=0620 t3 /dev/pts
 mount --bind /dev/pts/ptmx /dev/ptmx
+sed -i '/^t3-/d' /etc/passwd /etc/group
 echo t3-job:x:4321:4321::${ACCOUNT}:/bin/bash >> /etc/passwd
 echo t3-job:x:4321: >> /etc/group
-mkdir -p /opt/tree /opt/t3-compute/skills /opt/t3-compute/node/bin /opt/image
+mkdir -p /opt/tree /opt/t3-compute/skills /opt/t3-compute/attachments /opt/t3-compute/node/bin /opt/image
 mount --rbind "$1" /opt/tree
 mount --bind "$2" /opt/t3-compute/node/bin
 printf '#!/bin/sh\necho ran as $(id -u)\n' > /opt/image/choom
@@ -150,7 +153,7 @@ printf '#!/bin/sh\necho skill ran as $(id -u)\n' > /opt/t3-compute/skills/run.sh
 chmod 755 /opt/t3-compute/skills/run.sh
 install -d -o 4321 -g 4321 ${ACCOUNT} ${ACCOUNT}/work
 cd /
-exec /opt/t3-compute/node/bin/node /opt/tree/apps/server/src/compute/worker/main.ts supervise target-a 1 ${JOB_PATH}
+exec /opt/t3-compute/node/bin/node /opt/tree/apps/server/src/compute/worker/main.ts supervise target-a 1 ${JOB_PATH} ${OWN_MEMORY}
 `;
 
 /** The sandbox entry point as root of its own namespaces, with a separate job account. */
@@ -655,6 +658,9 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.match(yield* output("cut -d' ' -f3 /proc/$(cat left.pid)/stat"), /^Z|No such file/);
       assert.match(yield* output("echo 0 > /sys/fs/cgroup/cgroup.procs"), /denied/i);
 
+      const forJobs = NodeOS.totalmem() - OWN_MEMORY;
+      assert.equal(yield* output("cat /sys/fs/cgroup/t3-compute/memory.max"), `${forJobs}\n`);
+
       const share =
         "import mmap,os,time; m=mmap.mmap(-1,96<<20); m.write(bytes(96<<20)); os.fork(); os.fork(); sum(m[::4096]); time.sleep(1)";
       const fill = "head -c 300m /dev/zero | tail | sleep 60";
@@ -683,7 +689,7 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       });
       assert.include(large.status.output?.stderr, "more than the 0.1 GB of memory it may use");
       assert.isUndefined(late.status.exit.outOfMemory);
-      assert.equal(yield* output("ls -d /sys/fs/cgroup/t3-compute/*/ | wc -l"), "1\n");
+      assert.equal(yield* output("ls -d /sys/fs/cgroup/t3-compute/*/*/ | wc -l"), "1\n");
 
       const first = (name: string) => {
         const fresh = `${ACCOUNT}/fresh/${name}`;
@@ -782,6 +788,166 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       );
       const shown = text(yield* Stream.runCollect(events(terminal.jobId)));
       assert.include(shown, "[t3-job]");
+    }),
+  );
+
+  it.effect.skipIf(!canBeRoot)("as root, keeps the threads in a sandbox apart", () =>
+    Effect.gen(function* () {
+      const { channel } = yield* rootWorker;
+      const [one, other] = ["t3-0000000a", "t3-0000000b"].map((name) =>
+        client(channel, `/home/${name}/project`),
+      );
+      assert(one && other);
+      const output = Effect.fn(function* (thread: typeof one, command: string) {
+        const { status } = yield* thread.exec(`{ ${command}; } 2>&1`);
+        assert(status.state === "exited");
+        return status.output?.stdout ?? "";
+      });
+      const [mine, theirs] = yield* Effect.all(
+        [output(one, "id -un; echo $HOME $USER"), output(other, "id -un; echo $HOME $USER")],
+        { concurrency: 2 },
+      );
+      assert.equal(mine, "t3-0000000a\n/home/t3-0000000a t3-0000000a\n");
+      assert.equal(theirs, "t3-0000000b\n/home/t3-0000000b t3-0000000b\n");
+
+      const service = { kind: "service", cwd: one.root, port: 4311 } as const;
+      const command = "echo $$ > pid; exec sleep 60";
+      const running = yield* one.run({ ...service, command });
+      assert.equal(running.status.state, "running");
+      assert.deepInclude(
+        yield* Effect.flip(other.run({ ...service, cwd: other.root, command: "true" })),
+        { code: "busy", reason: "job" },
+      );
+      const folders = ["/tmp", "/var/tmp", "/dev/shm"];
+      yield* output(
+        one,
+        `echo secret > a.txt; for at in ${folders.join(" ")}; do echo x > $at/x; done`,
+      );
+      const pid = (yield* output(one, "cat pid")).trim();
+      for (const attempt of [
+        `cat ${one.root}/a.txt`,
+        `ls /home/t3-0000000a`,
+        `touch ${one.root}/b.txt`,
+        "ls /var/lib/t3-tmp/t3-0000000a",
+        `kill -9 ${pid}`,
+        `cat /proc/${pid}/environ`,
+      ])
+        assert.match(
+          yield* output(other, `${attempt} && echo ALLOWED`),
+          /denied|not permitted/i,
+          attempt,
+        );
+      assert.equal(yield* output(other, `ls -A ${folders.join(" ")} | grep x`), "");
+      assert.equal(
+        yield* output(one, `cat ${folders.map((at) => `${at}/x`).join(" ")}`),
+        "x\nx\nx\n",
+      );
+      const groups = "/sys/fs/cgroup/t3-compute";
+      assert.equal(
+        yield* output(
+          other,
+          `grep -ow cpu ${groups}/cgroup.subtree_control; cat ${groups}/t3-*/cpu.weight; cat ${groups}/t3-*/*/cgroup.procs | grep -xc ${pid}`,
+        ),
+        "cpu\n100\n100\n1\n",
+      );
+      const inspect = one.message({ kind: "inspect", jobId: running.jobId });
+      assert.nestedPropertyVal(yield* channel.request(inspect), "status.state", "running");
+
+      const read = { kind: "read", path: `${one.root}/a.txt`, offset: 0 } as const;
+      const dispatch = { kind: "dispatch", operation: read } as const;
+      for (const roots of [[other.root], [one.root, other.root], ["/home/t3-0000000a"]])
+        assert.deepInclude(yield* Effect.flip(channel.request(one.message(dispatch, { roots }))), {
+          code: "denied",
+          reason: "roots",
+        });
+      assert.equal((yield* channel.request(one.message(dispatch))).kind, "content");
+
+      yield* output(other, `ln -s ${one.root}/a.txt link; echo x > b.txt`);
+      const at = { workspaceId: ComputeWorkspaceId.make("other") };
+      const captured = yield* channel.request(
+        other.message({ kind: "capture", revision: 1, leaveOut: "unapproved" }, at),
+      );
+      assert(captured.kind === "manifest");
+      yield* output(other, "rm -r ../project");
+      yield* channel.request(
+        other.message({ kind: "restore", revision: 1, manifest: captured.digest }, at),
+      );
+      assert.equal(yield* output(other, "stat -c %U b.txt; ls"), "t3-0000000b\nb.txt\n");
+
+      const { digest } = captured;
+      yield* channel.request(
+        other.message({ kind: "attach", name: "note.txt", digest, sizeBytes: 1 }, at),
+      );
+      const attached = { ...read, path: "/opt/t3-compute/attachments/note.txt" };
+      const readAttached = (thread: typeof one) =>
+        channel.request(thread.message({ kind: "dispatch", operation: attached }));
+      assert.equal((yield* readAttached(other)).kind, "content");
+      assert.equal((yield* Effect.flip(readAttached(one))).code, "not_found");
+
+      const freeze = `import os, signal
+while True:
+  for pid in filter(str.isdigit, os.listdir("/proc")):
+    try:
+      if open(f"/proc/{pid}/comm").read() == "git\\n":
+        os.kill(int(pid), signal.SIGSTOP)
+        open("frozen", "w")
+    except OSError: pass`;
+      yield* one.exec(`exec python3 -c '${freeze}'`, { detached: true });
+      const save = { kind: "capture", revision: 2, leaveOut: "unapproved" } as const;
+      yield* channel.request(one.message(save)).pipe(Effect.ignore, Effect.forkScoped);
+      yield* one.exec("while [ ! -e frozen ]; do sleep 0.1; done");
+      const saved = yield* channel.request(other.message(save, at));
+      assert(saved.kind === "manifest");
+
+      const fetched = Effect.fn(function* (id: string) {
+        const blob = yield* channel.request(
+          other.message({ kind: "fetchBlob", digest: id, offset: 0 }, at),
+        );
+        assert(blob.kind === "blob" && blob.final);
+        return blob.base64;
+      });
+      const manifest = readManifest(Buffer.from(yield* fetched(saved.digest), "base64"));
+      const parts = manifest.entries.flatMap(({ value }) =>
+        value.kind === "file" ? [value.digest] : [],
+      );
+      const copied = Effect.fn(function* (name: string) {
+        const as = { workspaceId: ComputeWorkspaceId.make(name) };
+        for (const id of [saved.digest, ...manifest.bases.map((base) => base.treeDigest), ...parts])
+          yield* channel.request(
+            other.message(
+              { kind: "stageBlob", digest: id, offset: 0, base64: yield* fetched(id), final: true },
+              as,
+            ),
+          );
+        yield* channel.request(
+          other.message({ kind: "restore", revision: 2, manifest: saved.digest }, as),
+        );
+        return as;
+      });
+      const empty = { kind: "empty", saved: null } as const;
+      yield* output(other, "rm -rf ../project");
+      const unused = yield* copied("unused");
+      yield* output(other, "mkdir -p closed/in; echo x > closed/in/x; chmod 0 closed");
+      yield* channel.request(other.message(empty, unused));
+      assert.equal(yield* output(other, "ls -A"), "");
+
+      const swapping = yield* copied("swapping");
+      yield* output(other, `echo own > a.txt; ln -s ${one.root} ../link`);
+      const swap = `import ctypes
+libc = ctypes.CDLL(None)
+while True: libc.renameat2(-100, b"${other.root}", -100, b"/home/t3-0000000b/link", 2)`;
+      yield* other.exec(`exec python3 -c '${swap}'`, { detached: true });
+      const seen = yield* Effect.forEach(
+        Array.from({ length: 200 }),
+        () => output(other, "cat a.txt").pipe(Effect.orElseSucceed(() => "")),
+        { concurrency: 8 },
+      );
+      assert.include(seen, "own\n");
+      assert.notInclude(seen.join(""), "secret");
+
+      // What it deletes can be swapped for a link to another thread's files at any moment.
+      yield* channel.request(other.message(empty, swapping)).pipe(Effect.retry({ times: 5 }));
+      assert.equal(yield* output(one, "cat a.txt /tmp/x"), "secret\nx\n");
     }),
   );
 });

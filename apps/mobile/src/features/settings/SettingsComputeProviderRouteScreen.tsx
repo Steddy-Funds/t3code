@@ -13,23 +13,24 @@ import {
   computeNewTotal,
   computeProviderTitle,
   computeProviderTrouble,
+  type ComputeRemoveAnswers,
+  computeOverdueConfirm,
+  computeOverdueLabel,
+  computeOverdueNote,
+  computeRemoveAnswers,
   computeRemoveNote,
   computeSignInReady,
   computeSizeChoices,
 } from "@t3tools/client-runtime/state/compute-providers";
 import {
+  computeOverdueOf,
   computeUnsavedOf,
   formatMicros,
   savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
 import { fleetUnsavedLoss, fleetUnsavedNote } from "@t3tools/client-runtime/state/compute-fleet";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type {
-  ComputeProviderCheck,
-  ComputeProviderEntry,
-  EnvironmentId,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { ComputeProviderCheck, ComputeProviderEntry, EnvironmentId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
@@ -121,10 +122,19 @@ function ProviderEditor({ setup, ...props }: EditorProps) {
   const own = entry.environmentId === environmentId;
   const kind = compute.setup?.kinds.find(({ provider }) => provider === entry.provider);
   const trouble = computeProviderTrouble(entry, m);
+  const overdue = computeOverdueLabel(entry, m);
   const hasAccount = own && Boolean(kind?.accounts);
   return (
     <>
       {trouble === null || hasAccount ? null : <ErrorBanner message={trouble} />}
+      {overdue === null ? null : (
+        <ErrorBanner
+          message={[
+            overdue,
+            gt`T3 Code keeps asking ${{ provider: computeProviderTitle(entry, m) }} to stop. Until it has, this can cost more than your limit.`,
+          ].join("\n")}
+        />
+      )}
       {entry.command ? (
         <SettingsSection title={gt`Run this on ${{ machine }}`}>
           <Text selectable className="px-4 pt-3 font-mono text-sm text-foreground">
@@ -207,6 +217,8 @@ function Account({
   const byKey = account?.by === "key";
   const gt = useGT();
   const m = useMessages();
+  const locale = useFormattingLocale();
+  const now = useNowMinuteMs();
   const signedOut = entry.state === "signed_out";
   const [signIn, setSignIn] = useState<ComputeSignIn | null>(signedOut ? COMPUTE_EMPTY_KEY : null);
   const { pending, error, save, send, requests, clear } = useComputeProviderChange(
@@ -231,7 +243,12 @@ function Account({
   const trouble = computeProviderTrouble(entry, m);
   return (
     <View className="gap-3">
-      <SettingsSection title={gt`Account`} {...(check && { footer: computeCheckLabel(check, m) })}>
+      <SettingsSection
+        title={gt`Account`}
+        {...(check && {
+          footer: computeCheckLabel(check, (endsAtMs) => computeLastDay(endsAtMs, now, locale), m),
+        })}
+      >
         <ListRowLayout
           label={
             signedOut
@@ -315,11 +332,18 @@ function Cap({
   const locale = useFormattingLocale();
   const now = useNowMinuteMs();
   const askAmount = useAskAmount();
-  const limits = compute.setup?.budget?.policy;
+  const limits = compute.setup?.budget;
   if (!limits) return null;
   const saved = setup.capMicros ?? null;
   const note = (total: ReturnType<typeof computeNewTotal>) =>
-    computeCapNote(limits, total, now, (endsAtMs) => computeLastDay(endsAtMs, now, locale), m);
+    computeCapNote(
+      limits,
+      total,
+      now,
+      (endsAtMs) => computeLastDay(endsAtMs, now, locale),
+      m,
+      setup.renewsAtMs,
+    );
   const title = gt`Spend at most, in dollars`;
   return (
     <ListActionRow
@@ -362,31 +386,51 @@ function Remove({ setup, machine, ...props }: EditorProps & { readonly machine: 
   const navigation = useNavigation();
   const titles = useAtomValue(machineThreadTitlesAtom(environmentId));
   const { pending, error, send, requests } = useComputeProviderChange(props);
-  const [unsaved, setUnsaved] = useState<ReturnType<typeof computeUnsavedOf>>(null);
+  const [asked, setAsked] = useState<{
+    readonly unsaved: ReturnType<typeof computeUnsavedOf>;
+    readonly overdue: ReturnType<typeof computeOverdueOf>;
+    readonly agreed: ComputeRemoveAnswers;
+  } | null>(null);
   const running = entry.running > 0;
-  const title = gt`Remove ${{ provider: computeProviderTitle(entry, m) }}?`;
-  const remove = async (withoutSaving?: readonly ThreadId[]) => {
-    setUnsaved(null);
+  const provider = computeProviderTitle(entry, m);
+  const title = gt`Remove ${{ provider }}?`;
+  const remove = async (agreed: ComputeRemoveAnswers = {}) => {
+    setAsked(null);
     const result = await send(
       requests.removeProvider({
         adapterId: entry.adapterId,
         expectedRevision: setup.revision,
         stopRunning: running,
-        ...(withoutSaving && { withoutSaving }),
+        ...agreed,
       }),
       () => {
         if (navigation.isFocused()) navigation.goBack();
       },
     );
-    if (result._tag === "Failure") setUnsaved(computeUnsavedOf(squashAtomCommandFailure(result)));
+    if (result._tag !== "Failure") return;
+    const failure = squashAtomCommandFailure(result);
+    const [unsaved, overdue] = [computeUnsavedOf(failure), computeOverdueOf(failure)];
+    if (unsaved || overdue) setAsked({ unsaved, overdue, agreed });
   };
-  const losses = unsaved && [
-    fleetUnsavedNote(unsaved.length, m),
-    ...unsaved.map(
-      (thread) =>
-        `${titles.get(thread.threadId) ?? gt`Thread ${{ id: thread.threadId.slice(-8) }}`}: ${fleetUnsavedLoss(thread, savedAtLabel, m)}`,
-    ),
-  ];
+  const question = asked && {
+    message: [
+      ...(asked.overdue ? [computeOverdueNote(asked.overdue, provider, m)] : []),
+      ...(asked.unsaved
+        ? [
+            fleetUnsavedNote(asked.unsaved.length, m),
+            ...asked.unsaved.map(
+              (thread) =>
+                `${titles.get(thread.threadId) ?? gt`Thread ${{ id: thread.threadId.slice(-8) }}`}: ${fleetUnsavedLoss(thread, savedAtLabel, m)}`,
+            ),
+          ]
+        : []),
+    ].join("\n"),
+    confirmText:
+      asked.unsaved || !asked.overdue
+        ? gt`Remove without saving`
+        : computeOverdueConfirm(asked.overdue, m),
+    answers: computeRemoveAnswers(asked.agreed, asked.unsaved, asked.overdue),
+  };
   return (
     <View className="gap-3">
       <SettingsSection>
@@ -405,19 +449,19 @@ function Remove({ setup, machine, ...props }: EditorProps & { readonly machine: 
           }
         />
       </SettingsSection>
-      {unsaved && losses ? (
+      {question ? (
         <>
-          <ErrorBanner message={losses.join("\n")} />
+          <ErrorBanner message={question.message} />
           <Button
             tone="danger"
-            label={gt`Remove without saving`}
+            label={question.confirmText}
             onPress={() =>
               void Dialog.confirm({
                 title,
-                message: losses.join("\n"),
-                confirmText: gt`Remove without saving`,
+                message: question.message,
+                confirmText: question.confirmText,
                 destructive: true,
-                onConfirm: () => void remove(unsaved.map(({ threadId }) => threadId)),
+                onConfirm: () => void remove(question.answers),
               })
             }
           />

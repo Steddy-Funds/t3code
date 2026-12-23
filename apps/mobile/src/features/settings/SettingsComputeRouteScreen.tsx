@@ -12,9 +12,11 @@ import {
   computeEndOfDay,
   computeLastDay,
   computeLimitChange,
+  computeLimitsEnded,
   computeMoveProvider,
   computePeriodStart,
   computeProviderLine,
+  computeSpentLabel,
   computeProviderTitle,
   computeStartsInSandbox,
   computeTurnOn,
@@ -357,7 +359,7 @@ function ProviderRow(props: {
 function Limits({
   environmentId,
   machine,
-  budget: { policy, committedMicros, reservedMicros },
+  budget,
   inUse,
 }: {
   readonly environmentId: EnvironmentId;
@@ -370,9 +372,10 @@ function Limits({
   const locale = useFormattingLocale();
   const now = useNowMinuteMs();
   const askAmount = useAskAmount();
+  const { policy } = budget;
   const { pending, error, save } = useLimitChange(environmentId, policy);
   const { quota, capMicros, maxTtlSeconds, endsAtMs } = policy;
-  const ended = endsAtMs <= now;
+  const ended = computeLimitsEnded(budget, now);
   // The server takes no limits that are over, so the last day comes first.
   const disabled = pending || ended;
   const quotaRow = (
@@ -399,7 +402,7 @@ function Limits({
     <View className="gap-6">
       <SettingsSection
         title={gt`Limits for everything on ${{ machine }}`}
-        footer={gt`${{ spent: formatMicros(committedMicros + reservedMicros) }} spent or reserved`}
+        footer={computeSpentLabel(budget, (atMs) => computeLastDay(atMs, now, locale), m)}
       >
         <ListActionRow
           label={gt`Spend at most`}
@@ -415,13 +418,15 @@ function Limits({
             })
           }
         />
-        <LastDay
-          key={endsAtMs}
-          endsAtMs={endsAtMs}
-          now={now}
-          disabled={pending}
-          onSave={(next) => save({ endsAtMs: next, startsAtMs: computePeriodStart(policy, now) })}
-        />
+        {budget.monthlyFromMs === undefined ? (
+          <LastDay
+            key={endsAtMs}
+            endsAtMs={endsAtMs}
+            now={now}
+            disabled={pending}
+            onSave={(next) => save({ endsAtMs: next, startsAtMs: computePeriodStart(policy, now) })}
+          />
+        ) : null}
         <ListActionRow
           label={gt`Longest run`}
           detail={computeDurationLabel(maxTtlSeconds, m)}

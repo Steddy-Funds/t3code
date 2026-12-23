@@ -1,6 +1,7 @@
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 
 import {
+  isRuntimeModeAbove,
   CommandId,
   ProviderDriverKind,
   type RunId,
@@ -19,7 +20,6 @@ import {
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type OrchestrationV2TurnItem,
   OrchestratorMcpFailure,
-  SANDBOX_TASK_ISOLATION,
   type OrchestratorMcpCapabilitiesInput,
   type OrchestratorMcpCapabilitiesResult,
   type OrchestratorMcpModelOption,
@@ -3543,7 +3543,13 @@ const make = Effect.gen(function* () {
         },
       };
     }),
-    delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
+    delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, given) {
+      const input = given.newSandbox ? { ...given, place: given.place ?? "sandbox" } : given;
+      if (input.newSandbox && input.place === "machine")
+        return yield* failure(
+          "invalid_request",
+          "A task on the machine gets no sandbox. Omit newSandbox or place.",
+        );
       if (input.place === "machine" && !mayUseMachine(callerScope, callerScope.environmentId)) {
         return yield* machineRefused("That task");
       }
@@ -3554,16 +3560,11 @@ const make = Effect.gen(function* () {
       ) {
         return yield* failure(
           "invalid_request",
-          "A task shares this thread's workspace or gets a sandbox of its own. Omit isolation or place.",
+          "A task shares this thread's workspace or gets files of its own in a sandbox. Omit isolation or place.",
         );
       }
       const isolation =
-        input.isolation ??
-        (input.place === "sandbox" || (sandboxed && input.place)
-          ? "worktree"
-          : sandboxed
-            ? SANDBOX_TASK_ISOLATION
-            : "shared");
+        input.isolation ?? (input.place === "sandbox" || sandboxed ? "worktree" : "shared");
       if (
         isComputeConfined(callerScope.compute) &&
         ((isolation === "worktree" && !sandboxed) ||
@@ -3692,6 +3693,11 @@ const make = Effect.gen(function* () {
       }
       // A child in its parent's folder stays there. Only separate work gets the default.
       const limit = yield* taskLimit(providers, target.modelSelection);
+      const inDocker =
+        sandboxed &&
+        (yield* compute.hasDocker(parent.thread.id).pipe(Effect.orElseSucceed(() => false)));
+      const mayShare = (mode: RuntimeMode) =>
+        !inDocker || !isRuntimeModeAbove(parent.thread.runtimeMode, mode);
       const start =
         workspaceStrategy === undefined
           ? undefined
@@ -3715,7 +3721,7 @@ const make = Effect.gen(function* () {
                   : "This thread may not make a sandbox for a task.",
             ).pipe(
               Effect.mapError((error) =>
-                sandboxed
+                sandboxed && mayShare(runtimeMode)
                   ? failure(
                       error.code,
                       `${error.message} Isolation "shared" runs it in this sandbox.`,
@@ -3732,6 +3738,11 @@ const make = Effect.gen(function* () {
               { runtimeMode, modelSelection: target.modelSelection },
               limit,
             ));
+      if (!start && !isRetryOfAcceptedDelegation && !mayShare(child.runtimeMode))
+        return yield* failure(
+          "invalid_request",
+          "This sandbox has Docker, which makes commands root there, so a task with less access than this thread can't share it. Omit isolation to give it a sandbox of its own. Nothing was started.",
+        );
       const runtimeModeReason = isRetryOfAcceptedDelegation
         ? undefined
         : ((start?.started ?? ("runtimeModeReason" in child ? child : undefined))
@@ -3748,6 +3759,8 @@ const make = Effect.gen(function* () {
         parent.thread.worktreePath === null
       )
         workspaceStrategy = { ...workspaceStrategy, ...(yield* childRepositories()) };
+      if (input.newSandbox && workspaceStrategy?.type === "worktree")
+        workspaceStrategy = { ...workspaceStrategy, newSandbox: true };
       const parentNodeId = parentRun.rootNodeId;
       // The command commits the child's preparing run, which only this call
       // prepares, so a caller that goes away must not stop it in between.

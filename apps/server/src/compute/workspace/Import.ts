@@ -6,8 +6,8 @@ import { failure, fingerprint } from "../Core.ts";
 import { exportBase } from "./Base.ts";
 import type { Blobs } from "./Blobs.ts";
 import { isFailure } from "./Failure.ts";
-import { gitLine, gitRecords, type GitOptions } from "./Git.ts";
-import { checkSize } from "./Manifest.ts";
+import { gitLine, gitRecords, keptIds, objectSizes, type GitOptions } from "./Git.ts";
+import { checkSize, type WorkspaceBase } from "./Manifest.ts";
 import type { LeftReason } from "./Policy.ts";
 import {
   headEntries,
@@ -26,8 +26,25 @@ const commitOf = async (options: GitOptions, name: string) => {
   return commit || null;
 };
 
-/** Reads Git objects only. The checkout, its index and its config stay out of it. */
-export async function importRevision(cwd: string, revision: string, blobs: Blobs, name?: string) {
+/** Whether the repository in `cwd` has all that is in the pack. A pack without a list has no answer. */
+export async function hasPacked(cwd: string, pack: string) {
+  const ids = await keptIds(pack);
+  if (!ids) return false;
+  const here = await objectSizes([], { cwd, input: [...ids].join("\n") });
+  return [...ids].every((id) => here.has(id));
+}
+
+/**
+ * Reads Git objects only. The checkout, its index and its config stay out of it. Beside `earlier`,
+ * which the sandbox has, only what that lacks is packed.
+ */
+export async function importRevision(
+  cwd: string,
+  revision: string,
+  blobs: Blobs,
+  name?: string,
+  earlier: WorkspaceBase["pack"] = null,
+) {
   const options: GitOptions = { cwd };
   const commit = await commitOf(options, revision);
   if (!commit) throw failure("not_found", "workspace");
@@ -39,7 +56,7 @@ export async function importRevision(cwd: string, revision: string, blobs: Blobs
     (commit === (await commitOf(options, "HEAD"))
       ? await gitLine(["symbolic-ref", "-q", "--short", "HEAD"], { ...options, allow: [1] })
       : null);
-  const base = await exportBase(options, commit, branch, blobs);
+  const base = await exportBase(options, commit, branch, blobs, { earlier });
   return { base, withheld: withheldPaths((await headEntries(commit, options)).keys()) };
 }
 
@@ -126,6 +143,13 @@ export async function importFolder(folder: string, blobs: Blobs) {
   const seen = (of: typeof state) => fingerprint({ ...of, leftOut: [] });
   if (seen(await read()) !== seen(state)) throw failure("busy", "workspace");
   return { base, changes, withheld, left };
+}
+
+export async function copyBytes(cwd: string) {
+  const files = await gitRecords(["ls-tree", "-rlz", "HEAD"], { cwd });
+  // `<mode> <type> <id> <size>\t<path>`, where a submodule has no size.
+  const sizes = files.map((file) => Number(/^\S+ \S+ \S+ +(\d+)\t/.exec(file)?.[1] ?? 0));
+  return 2 * sizes.reduce((sum, size) => sum + size, 0);
 }
 
 /** The name and email a commit in `cwd` would get, whichever config file sets them. */

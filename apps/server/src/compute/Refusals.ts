@@ -2,12 +2,15 @@ import type {
   ComputeBindingStatus,
   ComputeFailure,
   ComputeResources,
+  ComputeStartProblem,
   OrchestrationV2LinkOrigin,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { LINK_CLIENT_NAME_PREFIX } from "../peer/PeerLinks.ts";
+import { priceOf } from "./Allowance.ts";
 import type { ComputeAuthority } from "./ComputePorts.ts";
+import { sameTarget } from "./Core.ts";
 import { DOCKER_BY_USER } from "./Launch.ts";
 import { cannotStart, noStartsText } from "./Start.ts";
 
@@ -25,7 +28,7 @@ export const NOT_A_SANDBOX =
 
 type Refused = Pick<
   ComputeFailure,
-  "code" | "reason" | "quota" | "operationId" | "startsAgainAtMs"
+  "code" | "reason" | "quota" | "operationId" | "startsAgainAtMs" | "startsKept" | "extraStart"
 >;
 
 /** Only the user can change what is in the way. */
@@ -85,6 +88,14 @@ function explain(failure: Refused) {
         case "saved_value":
           return forAgent(
             "Nothing ran. `savedValues` takes names that get_compute_binding lists under savedValues now, and works only in a sandbox. If the command needs another login, tell the user which one: a person saves it for the project in its settings, under Saved values, and switches it on for agents there.",
+          );
+        case "narrower_task":
+          return forAgent(
+            "Nothing ran. This task has less access than the thread that started it, so its commands get none of the project's saved values. Do what needs none, and name what is left in your answer: the thread that started this task can run it.",
+          );
+        case "docker":
+          return forAgent(
+            "The sandbox of the thread that started this one has Docker, which makes commands root there. A thread with less access can't work in it. Say so in your answer.",
           );
         case "origin_gone":
           return forUser(
@@ -187,7 +198,11 @@ function explain(failure: Refused) {
                   "That folder holds another thread's files, and T3 does not replace them. To work on those files, bind with source kind `worker`. For files of its own, this thread needs another sandbox: see list_compute.",
                 )
               : reason === "rate"
-                ? forUser(noStartsText(failure.startsAgainAtMs))
+                ? forAgent(
+                    priceOf(failure) !== undefined
+                      ? `${noStartsText(failure)} Nothing was created. Call list_compute again. Use a sandbox there that has room, or else pass the values of its \`new\` with \`maxStartMicros\`, which accepts that price.`
+                      : `${noStartsText(failure)} ${failure.extraStart ? "The user sets that in Settings, Compute. " : ""}Call list_compute again. If its \`new\` now names another provider, create one there. If not, stop here and tell the user. Do not do the work on this machine instead, unless they say so: ${NOT_A_SANDBOX}.`,
+                  )
                 : forAgent("Another change to the sandbox is under way. Try again in a moment.");
     case "not_found":
       if (reason === "link")
@@ -412,6 +427,51 @@ export const linkRefusal = (
       ? `This thread was started from ${link}, so it can't use the sandboxes on ${machine}.`
       : `Threads started from ${link} can't use the sandboxes on ${machine}.`;
   return `${why} A thread started on ${machine} can. The user can also give a single thread access with Sandbox… in its menu.`;
+};
+
+const BY_ITSELF =
+  "T3 gives a sandbox more time by itself while an agent works or a command runs in it (a service alone doesn't count)";
+const runsOnIf = (what: string) =>
+  `${BY_ITSELF}, so this one runs on if the user ${what} in Settings, Compute, before it ends.`;
+const LATER_COMMANDS =
+  "A command that already runs still stops at the old end. One started after the change can run longer.";
+
+function noMoreTime({ reason }: ComputeStartProblem) {
+  switch (reason) {
+    case "spending_cap":
+      return `The user's spending limit has no room for more time. ${runsOnIf("raises it")}`;
+    case "limits_ended":
+      return `The user's spending limits end then. ${runsOnIf("sets a later last day")} ${LATER_COMMANDS}`;
+    case "time_limit":
+      return `It reaches the longest time the user lets a sandbox run. ${runsOnIf("raises Longest run")} ${LATER_COMMANDS}`;
+    case "signed_out":
+      return `T3 is signed out at its provider. ${runsOnIf("signs in there again")}`;
+    default:
+      return `Raising a limit in Settings, Compute, doesn't help: it reaches 7 days, the most for any sandbox, or its provider refused more time, or the access the user gave ends then. ${BY_ITSELF}, and asks a provider that refused again.`;
+  }
+}
+
+/**
+ * A thread's sandbox as its agent reads it: with words for what keeps it from running longer, and
+ * with one end, when T3 stops its commands. The provider's own is a little later.
+ */
+export const statusForAgent = (status: ComputeBindingStatus) => {
+  const { binding, expiresAtMs, cannotExtend, holds } = status;
+  return {
+    ...status,
+    ...(cannotExtend && {
+      cannotExtend: { ...cannotExtend, message: noMoreTime(cannotExtend) },
+    }),
+    ...(binding &&
+      expiresAtMs &&
+      holds && {
+        holds: holds.map((hold) =>
+          sameTarget(hold.target, binding.target)
+            ? { ...hold, expiresAtMs: Math.min(hold.expiresAtMs, expiresAtMs) }
+            : hold,
+        ),
+      }),
+  };
 };
 
 const ENDED: Record<NonNullable<ComputeBindingStatus["ended"]>["reason"], string> = {

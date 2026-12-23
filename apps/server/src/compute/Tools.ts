@@ -52,7 +52,7 @@ import {
   oneWayProblem,
 } from "./Launch.ts";
 import { machineNamed } from "./MachineAccess.ts";
-import { NOT_A_SANDBOX, notStarted } from "./Refusals.ts";
+import { NOT_A_SANDBOX, notStarted, statusForAgent } from "./Refusals.ts";
 import { RUNS_AT_A_TIME, type ComputeRunOpened } from "./Runs.ts";
 import { switchRequestId } from "./SwitchMessage.ts";
 import { problemText } from "./workspace/Commits.ts";
@@ -304,7 +304,7 @@ export const computeTools = [
     ComputeThreadInput.mapFields(Struct.omit(["threadId"])),
     (service, actor, input) =>
       Effect.all({
-        status: service.binding(actor, input),
+        status: Effect.map(service.binding(actor, input), statusForAgent),
         authorized: service.authorized(actor, input),
         savedValues: service.savedValues(actor, input),
         machines: service.machines(actor, input),
@@ -313,7 +313,7 @@ export const computeTools = [
   ),
   tool(
     "list_compute",
-    "List the running sandboxes this thread may use, in the order T3 Code would choose them, with what is free in each right now, and what a `new` one would cost. Use one with room before you create another, unless the user asked for a new one. A `shared` one runs for another thread. bind_compute with a revision source gives this thread a folder of its own there, with its own project's files. It needs no reservation, so what is free can change. Threads in one sandbox can read and change each other's files. From a sandbox of its own, a thread can send a single job to another with offload_compute. Never starts a sandbox.",
+    "List the running sandboxes this thread may use, in the order T3 Code would choose them, with what is free in each, and what a `new` one would cost. If the work needs a certain size, pass it as `resources`: all of these then have it. Use one with room before you create another, unless the user asked for a new one. `full` names those of this project that run but have no room for this thread, and why: tell the user if they expected you to use one. A `shared` one runs for another thread. bind_compute with a revision source gives this thread a folder and an account of its own there, with its own project's files. The two can't read or stop each other's work, but they share CPU, memory and network, local servers included. It needs no reservation, so what is free can change. From a sandbox, a thread can send a single job to another with offload_compute. A task handed out from a sandbox runs in that one while it has room, so choose none for it. Never starts a sandbox.",
     ComputeListInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.advise(a, i),
     true,
@@ -339,7 +339,7 @@ export const computeTools = [
   ),
   tool(
     "create_compute",
-    `Create a new sandbox within the approved budget, when list_compute shows none with room, the user asked for a new one, or the work needs Docker and none there has it. This can incur charges. Pass the values that list_compute gives for \`new\`. Add \`docker: true\` only for work that needs Docker or Docker Compose: only this thread and its subagents can use such a sandbox, and a thread that already works in a sandbox can't get one this way. Then use bind_compute to work in its /home/t3-job/project; creating alone moves nothing. Reuse the request ID on retry. If it is refused, stop and tell the user why: ${NOT_A_SANDBOX}.`,
+    `Create a new sandbox within the approved budget, when list_compute shows none with room, the user asked for a new one, or the work needs Docker and none there has it. This can incur charges. Pass the values that list_compute gives for \`new\`. Add \`docker: true\` only for work that needs Docker or Docker Compose: only this thread and its subagents can use such a sandbox, and a thread that already works in a sandbox can't get one this way. Then use bind_compute to work in it; creating alone moves nothing. Reuse the request ID on retry. If it is refused and the answer names no other way, stop and tell the user why: ${NOT_A_SANDBOX}.`,
     ComputeCreateInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.create(a, i),
   ),
@@ -351,14 +351,14 @@ export const computeTools = [
   ),
   tool(
     "release_compute",
-    "Release this thread's unused reservation. The one that came with a sandbox is not refunded and not given again.",
+    "Release this thread's unused reservation. The one that came with a sandbox returns no money and is not given again. A sandbox costs money until it is stopped.",
     ComputeReleaseInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.release(a, i),
   ),
   tool(
     "stop_compute",
-    "Stop an owned sandbox after all jobs have exited.",
-    ComputeStopInput.mapFields(Struct.omit(["threadId"])),
+    "Stop an owned sandbox after all jobs have exited. One billed by the hour then costs only the time it ran.",
+    ComputeStopInput.mapFields(Struct.omit(["threadId", "withoutSaving"])),
     (s, a, i) => s.stop(a, i),
   ),
   tool(
@@ -403,7 +403,7 @@ export const computeTools = [
   ),
   tool(
     "bring_child_work",
-    "Get the commits of a child thread that has its own sandbox. They become a branch of your repository, t3-child/<name>, and you merge it with Git. It works while the child runs and after its sandbox ended. For a finished child, task_status has already done it. `uncommitted` in the result counts the child's changed files that are not on the branch. To get those too, as one more commit, call again with `uncommitted: true`.",
+    "Get the commits of a child thread that works in a sandbox. They become a branch of your repository, t3-child/<name>, and you merge it with Git. It works while the child runs and after its sandbox ended. For a finished child, task_status has already done it. `uncommitted` in the result counts the child's changed files that are not on the branch. To get those too, as one more commit, call again with `uncommitted: true`.",
     Schema.Struct({
       childThreadId: ThreadId,
       uncommitted: Schema.optionalKey(Schema.Boolean),

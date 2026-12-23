@@ -6476,6 +6476,7 @@
   ],
   "d4b2f7ee5a355f8b": "Arbetsyta",
   "52fe31800606ec22": "Lägg till på en annan dator",
+  "f1843432481f7206": "Sandlåda · leverantören är inte tillgänglig",
   "73aa44f35aa128cb": "Insikt",
   "2336aeedb9bb9c14": "Obs",
   "721ed4a6fdc2fd3a": "Tips",
@@ -25079,10 +25080,41 @@
   "aa6264e104264833": "Ingen extra kostnad",
   "6d4ba75fa556904d": [["price"], " per timme"],
   "563850c207aad291": "Okänd kostnad",
-  "40b2764462ccfde8": "Leverantörens plan har inga starter kvar just nu",
-  "6e943b057aa27f4a": [["provider"], "s plan har inga starter kvar just nu"],
+  "6b8b195eb78e5a12": "Leverantörens plan tillåter ingen start just nu",
+  "6e08f19e9577bcc0": [["provider"], "s plan tillåter ingen start just nu"],
   "6d4b9f13541464a6": ["Leverantörens plan har inga starter kvar förrän ", ["time"]],
   "2bb698ac0cc15e41": [["provider"], "s plan har inga starter kvar förrän ", ["time"]],
+  "c7aa915f5c673e91": [
+    "Upp till ",
+    ["price"],
+    " för att starta den om planen inte har några starter kvar"
+  ],
+  "4235d1a56df17965": ["Nästa start kostar ", ["price"], "."],
+  "e5620d605b6531a8": [
+    "Nästa start kostar ",
+    ["price"],
+    ", och högst ",
+    ["most"],
+    " är tillåtet för en."
+  ],
+  "b8c340b7acbc0377": [
+    "Nästa start kostar ",
+    ["price"],
+    ". Den här månaden har ",
+    ["used"],
+    " av ",
+    ["most"],
+    " för extra starter använts."
+  ],
+  "abdc042d0769bc77": [
+    "Nästa start kostar ",
+    ["price"],
+    ". ",
+    ["used"],
+    " av ",
+    ["most"],
+    " är använt eller reserverat."
+  ],
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB minne · ", ["disk"], " GB disk"],
   "8bbc9797e639d142": [
     [
@@ -25173,6 +25205,7 @@
   "ed238a9a4ef4412f": "Filen finns i sandlådan.",
   "0cbf17448762f387": "En annan dator",
   "5737875718619901": "Sandlåda",
+  "18c3e61535380907": ["Sandlåda · ", ["provider"]],
   "ed8a4521c09af687": "Bara sandlådans textfiler kan visas.",
   "1e49d200deca1618": "Filen finns inte i sandlådan.",
   "0cb5783755999c85": "Filen finns i sandlådan. Du ser dess första megabyte och kan inte redigera den här.",
@@ -25523,12 +25556,15 @@
   "6c9406b241807a97": ["och ", ["rest"], " till"],
   "9874524ff8e97104": "Det här stannar här: nya filer över 32 MB, filer vars namn tyder på inloggningsuppgifter, hårda länkar, länkar ut ur projektet och Git-repon inuti det.",
   "7b3629da2f6dd16d": "Committa dem för att få med dem.",
+  "8a9fc4a9a34e452f": "Rensad",
   "12a2866108b77a09": "Avslutad",
   "929a1ae45397cfb5": "Ansluter",
   "f6575b6ed9c44295": "Inget svar",
   "2fe205c0faf6753d": "Kontrollerar",
   "e580e017cff4a0da": "Återansluter till sandlådan",
   "6d5c7dd4a5067865": "Ett meddelande du skickar nu väntar en stund på anslutningen.",
+  "2128d4379cae7cfc": "Den här trådens mapp har rensats",
+  "d4db931e295c3be4": "Dess filer är sparade, och ditt nästa meddelande fortsätter från dem.",
   "123db36a7facd2a8": "Sandlådan har avslutats",
   "81988266c964a2e5": "Den här sandlådan svarar inte",
   "ef1f320b38dfa694": "Den kan fortfarande köras. Ingen av dess filer är sparad.",
@@ -25658,6 +25694,11 @@
   "921fc5ec4c3fb92d": ["Stoppades ", ["time"], " eftersom ingen använde den."],
   "9b3f4da5650c4eca": ["Stoppades ", ["time"], " i T3 Code."],
   "6f47c94508a62c91": ["Stoppades ", ["time"], " när dess trådar markerades som klara."],
+  "b03cee2b5edecfd7": "Den kan inte köras längre eftersom utgiftsgränsen är nådd.",
+  "864c5656e0b9d1cc": "Den kan inte köras längre eftersom utgiftsgränserna upphör då.",
+  "0ea28fe1f8764b5f": "Då når den sin tidsgräns. Höj gränsen i sandlådeinställningarna så fortsätter den att köras.",
+  "a33c97f96246a133": "Den kan inte köras längre eftersom leverantören är utloggad.",
+  "a7963ac9c686b3d4": "Den kan inte köras längre.",
   "fa9c4fc3506bab15": [["minutes"], " min kvar"],
   "649ae71a167b27d1": [["hours"], " tim ", ["minutes"], " min kvar"],
   "34875a61fa45e389": [
@@ -25687,7 +25728,6 @@
   "2d5a8f8892eb78be": "Den sandlådan innehåller redan en annan tråds filer.",
   "bb23253eb8b9565a": "Ett jobb i den här tråden lämnade filer i den sandlådan som inte kunde sparas. Välj en annan sandlåda.",
   "ae2f6df44eb584eb": "Ny sandlåda",
-  "04e197f161eedb0d": ["Ny sandlåda · ", ["provider"]],
   "a0491ce8042bddfc": [
     "Upp till ",
     ["price"],
@@ -25748,7 +25788,7 @@
   "10e1f71186a33649": "Ny sandlåda klar · osparat arbete är borta",
   "0b9356f3d96dddc2": "Ny sandlåda klar · arbetet i den gamla är borta",
   "85084a869b90f29c": "Sandlådan är klar",
-  "47791ef5f246e6a4": "Skapar en sandlåda",
+  "fb859805b81676bd": "Startar i en sandlåda",
   "20da0db983614a70": "Sandlådan avbröts",
   "b93d541398c19563": "Sandlådan skapades inte",
   "aff058fc395d7d77": [
@@ -25778,6 +25818,9 @@
   "fa579b66cc044a65": ["De gick ut ", ["day"], "."],
   "54cb42617a374258": [["provider"], " är utloggad"],
   "ccf58550e32a948e": ["Logga in på ", ["provider"], " på ", ["machine"], "."],
+  "18df38bcaa1e2e2a": ["Dagens sista starter hos ", ["provider"], " sparas till dina egna trådar"],
+  "ace73a1bb8e254aa": [["provider"], " anger inte när det finns fler."],
+  "9871e7e2c4466030": ["Uppgifter, även schemalagda, kan starta igen senast ", ["time"], "."],
   "025a19ff3bac49c1": [["provider"], " körs inte"],
   "7c9f325323cb5878": ["Starta det på ", ["machine"], "."],
   "c279957cf44f0ac5": "Den nya sandlådan svarade inte",
@@ -25857,7 +25900,7 @@
   "479225b77a549a30": "Den fortsätter i sin sandlåda.",
   "02f2e77507c17fc2": "Åtkomst till dator",
   "034c7e16b16c6e4f": "Den här agenten",
-  "93bd3e7a9f0be2ca": "Skapar en sandlåda",
+  "a809f494fadae08d": "Startar i en sandlåda",
   "963a6b09890c0169": "Trådar i samma sandlåda kan ändra varandras filer och kommandon som körs.",
   "0b9ef2fedfa06934": ["Pusha ", ["branch"], "…"],
   "01d6f43b17c2aeac": [
@@ -26071,15 +26114,26 @@
   "d8c3e5c650d93e02": "Pusha dem först",
   "f5be9300a44952d7": "Hämta dem först",
   "29bdcddd899ad270": ["Reserverad av en tråd till ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Skulle ha stoppats ", ["time"]],
   "04278b7bc6735998": "Den sandlådan stoppas strax.",
   "528118b3d676901f": ["Högst ", ["total"], ": ", ["hourly"], " per timme till ", ["until"]],
+  "3bfdfcaa06d3a172": [
+    "Högst ",
+    ["total"],
+    ": ",
+    ["hourly"],
+    " per timme i ",
+    ["duration"],
+    ", och upp till ",
+    ["start"],
+    " för att starta den om planen inte har några starter kvar"
+  ],
   "478c57c99bcac1a1": "Sandlådans förberedelse",
   "52a9e566676cab87": ["Kör på ", ["machine"]],
   "8664629518d1d573": "Ändra gränser",
   "4613958e305723c0": [["more"], " till"],
   "71b92dfc83a9577d": [["title"], " och ", ["others"], " till"],
   "74e10e966c378336": "Sandlåda",
-  "bf683986bcd46221": "Ny sandlåda · leverantören är inte tillgänglig",
   "e04aca799b09967b": ["T3 Code installerar docker/tap/sbx på ", ["machine"], " med Homebrew."],
   "8a4219ff3a957f97": [
     "T3 Code installerar Docker.sbx på ",
@@ -26182,9 +26236,10 @@
   "6556a9510af2abd8": ["Stoppas ", ["time"]],
   "aa45e138e873a9ef": ["till ", ["until"], ", högst ", ["price"]],
   "9ce5b65e946b7361": ["till ", ["until"]],
+  "491c4a03e9244b54": ["Sätter gränsen för allt till ", ["cap"], " i månaden"],
   "10c3638d0c60eb2d": "Ingen sandlåda",
-  "d45e37ea292f15a2": "Varje modell startar i sin egen sandlåda.",
-  "ed2a49ba479f0c69": "Varje modell startar i sin egen sandlåda, eller i sin egen worktree om dess agent inte kan köras i en.",
+  "5d79c9cf6baa63b4": "Varje modell startar i en sandlåda med egna filer.",
+  "6e00551b1d021658": "Varje modell startar i en sandlåda med egna filer, eller i sin egen worktree om dess agent inte kan köras i en.",
   "6da7fbd1a94d55d5": "Trådar i den här sandlådan",
   "b2f0b69f3005fa52": "Den kan inte startas igen härifrån.",
   "16d131ad0de999e7": "Stoppa sandlådan",
@@ -26436,6 +26491,7 @@
       }
     ]
   ],
+  "2d945a3607082a2f": ["nästa start kostar ", ["price"]],
   "d5cf3f6d1054309e": [
     [
       "hours",
@@ -26446,10 +26502,16 @@
       }
     ]
   ],
+  "e5d2d6ed33e358d1": ["slut omkring ", ["day"], " i det senaste dygnets takt"],
+  "86d4ed6b56d243be": ["räcker tills nya kommer ", ["day"]],
   "b28af8797e3e77da": ["Pris för ", ["size"], " per timme i dollar"],
+  "ed52ac5bed34be83": "varje månad",
+  "75c7cc46f3532676": "Hur länge gränsen gäller",
   "d4e24aeac2602b89": "Så installerar du",
   "c29443cf02d905d6": "Skaffa en nyckel",
   "efaff85d7c31ee42": "Ta bort utan att spara",
+  "6834025c038f028b": "Ta bort ändå",
+  "c9f484bacc8c5dfb": "Ingen körs, ta bort",
   "a8bace16c3342056": "Stoppa dem och ta bort",
   "a4581b9283039748": "Var nya trådar startar utan sandlåda.",
   "83d8b9f8fb73587d": "Storlekar",
@@ -26468,14 +26530,31 @@
   "2c0aa6f48ca6b6b4": "Aktiverar…",
   "d82c3596fbd06735": "GB minne",
   "56ecc0b266ef892a": "GB disk",
-  "39aa464fa7a9225f": "till",
   "258f6af841a8ba4b": "Den här datorns inloggning",
   "356b0e7ee6589a78": "Ingår inte i kontots plan",
   "1715c10ed87db238": "per timme",
   "aeb26bf6fcbadb8b": "Ersätt nyckel",
   "7a1900b7ac10f58e": ["Öppna ", ["label"]],
+  "326f4fc4becb25ed": [
+    "T3 Code fortsätter be ",
+    ["provider"],
+    " att stoppa. Tills dess kan det kosta mer än din gräns."
+  ],
   "993fea416f9d8fb2": ["Kör detta på ", ["machine"]],
   "65b2bd09ed92bcab": ["Ta bort ", ["provider"], "?"],
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " visar fortfarande att ",
+    ["sandboxes"],
+    " körs, trots att tiden är ute. Stoppa den där först. Efter detta kan T3 Code inte stoppa den."
+  ],
+  "fb6f816d50210e1a": [
+    "T3 Code kunde inte se att de här sandlådorna har stoppats: ",
+    ["sandboxes"],
+    ". Kontrollera hos ",
+    ["provider"],
+    " att ingen av dem körs. Efter detta kan T3 Code inte stoppa dem."
+  ],
   "eb2e189946330783": [
     [
       "count",
@@ -26496,6 +26575,14 @@
   "44b35526644a4fe0": "Ersätt",
   "d253b9898166cedc": "Ändra",
   "f7d14c96c5d91e13": "Spara",
+  "b15992010c4b43b6": "Använd extra starter som kostar pengar",
+  "4a0ba2ad5147fc4c": "När planen inte har några starter kvar betalas nya sandlådor från kontots plånbok.",
+  "45a082cf9b1b7d25": [["used"], " av ", ["cap"], " använt den här månaden"],
+  "bff6fd32338d47dc": [["used"], " använt den här månaden"],
+  "512617d484c474c4": "Högst för en start",
+  "276003a6b0f2b4cb": "Högst för en månad",
+  "40e725e1215be625": ["till ", ["day"]],
+  "8ef3aa554a1e2330": "tillsammans med allt",
   "b9c3a5637be6f951": "Ta bort…",
   "7a9fa34d83e55726": "Spara",
   "9afcb96d75abe0b7": ["Uppdatera T3 Code på ", ["machine"], " för att använda sandlådor"],
@@ -26520,7 +26607,9 @@
   "794c049bf3ac60c1": "Minne, GB",
   "13b22287749dc4a5": "Disk, GB",
   "64346e96037cbfd4": ["Slutade ", ["day"], ". Inga nya sandlådor."],
+  "af7057fe104f6a11": [["spent"], " använt eller reserverat · börjar om ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " använt eller reserverat"],
+  "3f34c8337997114b": "till",
   "671f522bdabba151": "Sista dagen",
   "5c8aaae994c7aaa6": "Välj i dag eller en senare dag",
   "f302dd6801b4f249": "Längsta körtid",
@@ -26529,6 +26618,16 @@
   "94bc15c79340d20d": "Ingen storlek är på",
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " använt"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " av ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " sandlåda har gått över sin tid"],
+        "other": [["overdue"], " sandlådor har gått över sin tid"]
+      }
+    ]
+  ],
   "7e0ed517909cb10c": "Nyckeln har gått ut eller återkallats",
   "6ac112d1fd762a45": "Utloggad",
   "57a22d22bafcb893": "Inget svar",
@@ -26548,6 +26647,8 @@
   "c41559fcf7726518": "Lediga Machines först",
   "fbaa14665a8dfcca": ["Sätter gränsen för allt till ", ["cap"], ", till ", ["day"]],
   "9a82e35c026be23f": ["Till ", ["day"], ", inom ", ["cap"], " för allt"],
+  "135316d6c3975321": ["Börjar om ", ["day"], ", inom ", ["cap"], " i månaden för allt"],
+  "b4543fa388f7ce11": ["Börjar om ", ["day"], ", inom ", ["cap"], " för allt till ", ["end"]],
   "5b88216163c13914": [
     "Sandlådor på ",
     ["machine"],

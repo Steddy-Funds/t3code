@@ -56,6 +56,8 @@ export const ComputeQuote = Schema.Struct({
   ttlSeconds: PositiveInt,
   hourlyMicros: NonNegativeInt,
   reservedMicros: NonNegativeInt,
+  /** The part of `reservedMicros` that its start cost beyond the plan, and when it was reserved. */
+  start: Schema.optionalKey(Schema.Struct({ micros: PositiveInt, atMs: NonNegativeInt })),
   validUntilMs: PositiveInt,
 });
 export type ComputeQuote = typeof ComputeQuote.Type;
@@ -69,6 +71,8 @@ export const ComputeReceipt = Schema.Struct({
   createdAtMs: NonNegativeInt,
   updatedAtMs: NonNegativeInt,
   quote: Schema.optionalKey(ComputeQuote),
+  /** The money of its quote is still reserved, until what it was used for has verifiably ended. */
+  unsettled: Schema.optionalKey(Schema.Literal(true)),
   peerSession: Schema.optionalKey(ComputeDigest),
   createdTarget: Schema.optionalKey(ComputeSandboxTarget),
   /** Of a create that came over a link. */

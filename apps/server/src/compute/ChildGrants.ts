@@ -1,11 +1,22 @@
-import type { ComputeBindingStatus, OrchestrationV2AppThread } from "@t3tools/contracts";
+import {
+  isRuntimeModeAbove,
+  type ComputeBindingStatus,
+  type OrchestrationV2AppThread,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { delegation, effectiveAuthority, isFull, localParent } from "./Authority.ts";
 import { ComputeStore } from "./ComputeStore.ts";
-import { failure, ownGrants, publicResult, sandboxScope, written } from "./Core.ts";
+import {
+  failure,
+  mayRunInSandbox,
+  ownGrants,
+  publicResult,
+  sandboxScope,
+  written,
+} from "./Core.ts";
 
 // Commit the ceiling with thread.created. A child cannot gain a later grant by changing modes.
 export const recordComputeChild = Effect.fn("ComputePolicy.recordChild")(function* (
@@ -70,6 +81,12 @@ export const recordComputeChild = Effect.fn("ComputePolicy.recordChild")(functio
     !child.linkOrigin &&
     !child.delegatedFrom &&
     sandboxScope(authority, current.target, "bind") !== undefined;
+  const there = (yield* store.targets.get(current.target.targetId))?.value;
+  const mode = { runtimeMode: child.runtimeMode, interactionMode: child.interactionMode };
+  const wouldBeRoot =
+    there?.docker === true &&
+    mayRunInSandbox(mode) &&
+    isRuntimeModeAbove(authority.runtimeMode, child.runtimeMode);
   // They share the workspace, and its worker refuses a revision older than the last one it saw.
   const status: ComputeBindingStatus = {
     threadId: child.id,
@@ -78,9 +95,14 @@ export const recordComputeChild = Effect.fn("ComputePolicy.recordChild")(functio
     binding: {
       ...current,
       threadId: child.id,
-      ...(safe
+      ...(safe && !wouldBeRoot
         ? { state: "bound" as const }
-        : { state: "blocked" as const, failure: failure("unsupported_surface", "workspace") }),
+        : {
+            state: "blocked" as const,
+            failure: wouldBeRoot
+              ? failure("denied", "docker")
+              : failure("unsupported_surface", "workspace"),
+          }),
     },
   };
   yield* written(yield* store.bindings.insert(status));

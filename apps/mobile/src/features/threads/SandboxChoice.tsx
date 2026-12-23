@@ -673,7 +673,7 @@ function ReserveFirst({
   const { cost, expiresAtMs } = option.target;
   const { durations, choice, seconds, price, problem, input } = computeReservation(
     option,
-    inventory?.budget?.policy,
+    inventory?.budget ?? undefined,
     picked,
     sent,
     toServerClock(environmentId, useVisibleSecondClock(true)),

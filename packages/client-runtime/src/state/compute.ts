@@ -1,11 +1,12 @@
 import {
   type ComputeBinding,
   type ComputeBindingStatus,
-  type ComputeBudgetPolicy,
+  type ComputeBudget,
   type ComputeCaptureExceptions,
   type ComputeChanges,
   type ComputeChangesInput,
   type ComputeEligibleTarget,
+  type ComputeExtraStart,
   ComputeFailure,
   ComputeFailureCode,
   ComputeFailureReason,
@@ -552,7 +553,7 @@ const LEASE_DELAY_SECONDS = 20;
 /** The longest reservation the server takes at `nowMs`, and one that lasts until the sandbox stops. */
 export function computeLeaseSeconds(
   { cost, expiresAtMs }: Pick<ComputeEligibleTarget, "cost" | "expiresAtMs">,
-  policy: ComputeBudgetPolicy | undefined,
+  budget: Pick<ComputeBudget, "policy" | "monthlyFromMs"> | undefined,
   nowMs: number,
 ): { readonly max: number; readonly untilStop: number | null } {
   const until = (endMs: number) => Math.floor((endMs - nowMs) / 1000) - LEASE_DELAY_SECONDS;
@@ -560,8 +561,12 @@ export function computeLeaseSeconds(
   const limits =
     cost.kind === "included"
       ? [cost.maxTtlSeconds]
-      : policy
-        ? [policy.maxTtlSeconds, until(policy.endsAtMs)]
+      : budget
+        ? [
+            budget.policy.maxTtlSeconds,
+            // What runs on after a month counts in the next one.
+            ...(budget.monthlyFromMs === undefined ? [until(budget.policy.endsAtMs)] : []),
+          ]
         : [];
   return {
     max: Math.min(until(cost.validUntilMs), untilStop ?? Number.POSITIVE_INFINITY, ...limits),
@@ -585,6 +590,18 @@ export function computeCostLabel(
   }
 }
 
+/** A time of day, with its date unless that is today. */
+export const computeTimeLabel = (atMs: number) => {
+  const day = new Intl.DateTimeFormat(undefined, { dateStyle: "short" });
+  // oxlint-disable-next-line effecttsgo/global-date -- The reader's own day, outside any Effect.
+  const isToday = day.format(atMs) === day.format(Date.now());
+  return new Intl.DateTimeFormat(undefined, {
+    ...(!isToday && { month: "short", day: "numeric" }),
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(atMs);
+};
+
 /** A size in GB, without the zero of a whole one. */
 export const computeGiB = (bytes: number) => Number(formatGiB(bytes));
 
@@ -596,14 +613,35 @@ export function computeNoStartsLabel(
 ): string {
   if (againAtMs === undefined)
     return provider === null
-      ? resolve(msg("The provider’s plan has no starts left for now"))
-      : resolve(msg`${{ provider }}’s plan has no starts left for now`);
-  const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(
-    againAtMs,
-  );
+      ? resolve(msg("The provider’s plan allows no start right now"))
+      : resolve(msg`${{ provider }}’s plan allows no start right now`);
+  const time = computeTimeLabel(againAtMs);
   return provider === null
     ? resolve(msg`The provider’s plan has no starts left until ${{ time }}`)
     : resolve(msg`${{ provider }}’s plan has no starts left until ${{ time }}`);
+}
+
+/** Beside a sandbox that is still to be made: the most its start may cost. */
+export const computeStartPriceLabel = (micros: number, resolve: M) =>
+  resolve(msg`Up to ${{ price: formatMicros(micros) }} to start it if the plan has no starts left`);
+
+/** What a start past the plan costs, and which limit is in its way. */
+export function computeExtraStartLabel({ micros, limit }: ComputeExtraStart, resolve: M): string {
+  const price = formatMicros(micros);
+  if (limit === undefined) return resolve(msg`The next start costs ${{ price }}.`);
+  const [used, most] = [formatMicros(limit.usedMicros), formatMicros(limit.limitMicros)];
+  switch (limit.kind) {
+    case "price":
+      return resolve(msg`The next start costs ${{ price }}, and the most for one is ${{ most }}.`);
+    case "month":
+      return resolve(
+        msg`The next start costs ${{ price }}. This month ${{ used }} of ${{ most }} for extra starts is spent.`,
+      );
+    case "spending":
+      return resolve(
+        msg`The next start costs ${{ price }}. ${{ used }} of ${{ most }} is spent or reserved.`,
+      );
+  }
 }
 
 export function computeResourcesLabel(resources: ComputeResources, resolve: M): string {
@@ -729,10 +767,12 @@ export function computeNeedsAttention(
 }
 
 export function computeStateLabel(
-  { state }: Pick<ComputeBinding, "state">,
+  { state, emptiedAtMs }: Pick<ComputeBinding, "state" | "emptiedAtMs">,
   connection: ComputeConnection | undefined,
   resolve: M,
 ): string {
+  if (emptiedAtMs !== undefined && connection === "stopped")
+    return resolve(msg({ context: "sandbox state, its files were saved and deleted" })`Cleared`);
   if (connection === "stopped" && (state === "bound" || state === "blocked"))
     return resolve(msg({ context: "sandbox state" })`Ended`);
   switch (state) {
@@ -761,7 +801,7 @@ export function computeStateLabel(
  * writes a time in the reader's format.
  */
 export function computeConnectionNote(
-  { state }: Pick<ComputeBinding, "state">,
+  { state, emptiedAtMs }: Pick<ComputeBinding, "state" | "emptiedAtMs">,
   status: SandboxStatus,
   formatTime: (atMs: number) => string,
   resolve: M,
@@ -776,6 +816,13 @@ export function computeConnectionNote(
         detail: resolve(msg("A message you send now waits a moment for it.")),
       };
     case "stopped":
+      if (emptiedAtMs !== undefined)
+        return {
+          title: resolve(msg("This thread’s folder was cleared")),
+          detail: status.continues
+            ? resolve(msg("Its files are saved, and your next message goes on from them."))
+            : endedDetail(status, time, resolve),
+        };
       return {
         title: resolve(msg("Sandbox ended")),
         detail: [
@@ -949,13 +996,41 @@ export const savedAtLabel = (atMs: number) =>
   }).format(atMs);
 
 const SOON_MS = 15 * 60_000;
+/** Work there would otherwise go on, so its end comes as a surprise. */
+const CUT_SHORT_MS = 60 * 60_000;
 
-/** How long a running sandbox still has, and whether that is short. Null for one without an end. */
+function cannotExtendDetail({ reason }: ComputeStartProblem, resolve: M): string {
+  switch (reason) {
+    case "spending_cap":
+      return resolve(msg("It can’t run longer because the spending limit is reached."));
+    case "limits_ended":
+      return resolve(msg("It can’t run longer because the spending limits end then."));
+    case "time_limit":
+      return resolve(
+        msg(
+          "It reaches its time limit then. Raise the limit in the sandbox settings, and it runs on.",
+        ),
+      );
+    case "signed_out":
+      return resolve(msg("It can’t run longer because its provider is signed out."));
+    default:
+      return resolve(msg("It can’t run longer."));
+  }
+}
+
+/**
+ * How long a running sandbox still has, whether that is short, and why it gets no more time. Null
+ * for one without an end.
+ */
 export function computeTimeLeft(
-  { connection, expiresAtMs }: Pick<ComputeBindingStatus, "connection" | "expiresAtMs">,
+  {
+    connection,
+    expiresAtMs,
+    cannotExtend,
+  }: Pick<ComputeBindingStatus, "connection" | "expiresAtMs" | "cannotExtend">,
   nowMs: number,
   resolve: M,
-): { readonly label: string; readonly soon: boolean } | null {
+): { readonly label: string; readonly soon: boolean; readonly reason: string | null } | null {
   if (connection !== "ready" || expiresAtMs === undefined) return null;
   const left = expiresAtMs - nowMs;
   const minutes = Math.max(1, Math.floor(left / 60_000));
@@ -965,7 +1040,8 @@ export function computeTimeLeft(
       hours === 0
         ? resolve(msg`${{ minutes }} min left`)
         : resolve(msg`${{ hours }} h ${{ minutes: minutes % 60 }} min left`),
-    soon: left < SOON_MS,
+    soon: left < (cannotExtend ? CUT_SHORT_MS : SOON_MS),
+    reason: cannotExtend ? cannotExtendDetail(cannotExtend, resolve) : null,
   };
 }
 
@@ -1537,7 +1613,8 @@ export function computeFailureCopy(
     reason,
     quota,
     startsAgainAtMs,
-  }: Pick<ComputeFailure, "code" | "reason" | "quota" | "startsAgainAtMs">,
+    extraStart,
+  }: Pick<ComputeFailure, "code" | "reason" | "quota" | "startsAgainAtMs" | "extraStart">,
   resolve: M,
 ): string {
   if (reason === "storage" && (code === "unavailable" || code === "unsupported_surface"))
@@ -1655,7 +1732,9 @@ export function computeFailureCopy(
                   ),
                 )
               : reason === "rate"
-                ? computeNoStartsLabel(null, startsAgainAtMs, resolve)
+                ? extraStart
+                  ? computeExtraStartLabel(extraStart, resolve)
+                  : computeNoStartsLabel(null, startsAgainAtMs, resolve)
                 : resolve(msg("Another sandbox change is in progress. Try again in a moment."));
     case "not_found":
       return reason === "expired"
@@ -1686,6 +1765,10 @@ export const computeUnsavedOf = (error: unknown) =>
 /** The sandboxes only a linked machine can stop, or null for any other error. */
 export const computeLinkedOf = (error: unknown) =>
   isComputeFailure(error) && error.linked?.length ? error.linked : null;
+
+/** The sandboxes past their time that only a person can say are gone, or null for any other error. */
+export const computeOverdueOf = (error: unknown) =>
+  isComputeFailure(error) && error.overdue?.length ? error.overdue : null;
 
 export function computeErrorCopy(error: unknown, resolve: M): string | null {
   return carriesComputeFailure(error) ? computeFailureCopy(error, resolve) : null;

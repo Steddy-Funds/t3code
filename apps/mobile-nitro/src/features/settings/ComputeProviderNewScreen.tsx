@@ -166,7 +166,7 @@ function ProviderForm({
   );
   const change = (next: Partial<ComputeProviderDraft>) =>
     setDraft((current) => ({ ...current, ...next }));
-  const limits = compute.setup?.budget?.policy;
+  const limits = compute.setup?.budget ?? undefined;
   const byKey = draft.signIn.by === "key";
   const saveWith = (signIn: ComputeSignIn) =>
     computeDraftSave(kind, { ...draft, signIn }, limits, now, locale);
@@ -189,7 +189,11 @@ function ProviderForm({
         if (kind.accounts && added?.setup?.check)
           alert(
             m(msg`${{ provider: draft.name.trim() }} is added.`),
-            computeCheckLabel(added.setup.check, m),
+            computeCheckLabel(
+              added.setup.check,
+              (endsAtMs) => computeLastDay(endsAtMs, now, locale),
+              m,
+            ),
           );
         if (navigation.isFocused()) navigation.goBack();
       },

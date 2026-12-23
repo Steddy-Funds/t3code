@@ -22,7 +22,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import { nextSandbox } from "./Allowance.ts";
+import { nextSandbox, startProblem } from "./Allowance.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import {
@@ -125,6 +125,7 @@ export function elsewhere(
     yield* workspaceAccess(ports, actor, authority, copy, "capture").request({
       kind: "empty",
       saved: null,
+      folderOnly: true,
     });
   });
 
@@ -136,7 +137,12 @@ export function elsewhere(
     const rights = grants
       .flatMap(({ scope }) => (scope.kind === "create" ? [scope] : []))
       .toSorted((a, b) => Number(b.adapterId === picked) - Number(a.adapterId === picked));
-    const next = yield* nextSandbox(ports, threadId, rights.length ? rights : undefined);
+    const next = yield* nextSandbox(ports, threadId, {
+      ...(rights.length && { rights }),
+      alone: true,
+      against: (adapter) =>
+        startProblem(ports, threadId, adapter).pipe(Effect.orElseSucceed(() => null)),
+    });
     if (!next || rights.length) return next;
     if (interactionMode === "plan") return { problem: { reason: "interaction_mode" } as const };
     if (runtimeMode !== "full-access") return { problem: { reason: "access_mode" } as const };
@@ -170,6 +176,7 @@ export function elsewhere(
         provider: adapter.provider,
         product: rate.product,
         hourlyMicros: rate.hourlyMicros,
+        ...(next.startMicros && { maxStartMicros: next.startMicros }),
       },
     };
   }, publicResult);
@@ -237,12 +244,12 @@ export function elsewhere(
     place: Extract<ComputeRunElsewhereInput["place"], { kind: "new" }>,
   ) {
     const { threadId } = input;
-    const { adapterId, product, maxCostMicros } = place;
+    const { adapterId, product, maxCostMicros, maxStartMicros } = place;
     const { grants } = yield* policy.resolve(actor, threadId);
     const rights = grants.flatMap(({ scope }) =>
       scope.kind === "create" && scope.adapterId === adapterId ? [scope] : [],
     );
-    const next = rights.length ? yield* nextSandbox(ports, threadId, rights) : null;
+    const next = rights.length ? yield* nextSandbox(ports, threadId, { rights, alone: true }) : null;
     if (!next) return yield* failure("denied", "grant");
     if ("problem" in next) {
       const quota = "quota" in next.problem ? next.problem.quota : undefined;
@@ -265,6 +272,7 @@ export function elsewhere(
           adapterId,
           product,
           ...(next.docker && { docker: true as const }),
+          ...(maxStartMicros && { maxStartMicros }),
         },
         true,
       )

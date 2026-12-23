@@ -21,11 +21,13 @@ import { T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, type ReactNode, useId, useState } from "react";
 
 import { useFormattingLocale } from "~/i18n/I18nProvider";
+import { formatLastDay } from "~/timestampFormat";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { DraftInput } from "../ui/draft-input";
 import { Input } from "../ui/input";
 import { Radio, RadioGroup } from "../ui/radio-group";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SecretInput } from "./SecretInput";
 
 function PageLink({ href, children }: { readonly href: string; readonly children: ReactNode }) {
@@ -144,7 +146,7 @@ export function ComputeCheckResult({ check }: { readonly check: ComputeProviderC
   const m = useMessages();
   return (
     <p role="status" className="text-sm text-success-foreground">
-      {computeCheckLabel(check, m)}
+      {computeCheckLabel(check, formatLastDay, m)}
     </p>
   );
 }
@@ -198,9 +200,10 @@ export function ComputeSizesField({
                 {computeSizePrice(hourlyMicros, m)}
               </span>
             ) : (
-              <PriceInput
+              <ComputePriceInput
                 label={gt`Price of ${{ size: name }} an hour in dollars`}
                 micros={typedMicros}
+                per={<T>an hour</T>}
                 disabled={disabled}
                 onCommit={(typed) =>
                   change(product, { typedMicros: typed, on: on && typed !== null })
@@ -215,14 +218,18 @@ export function ComputeSizesField({
 }
 
 /** Saves as it loses focus, so a price with two readings waits for a yes. */
-function PriceInput({
+export function ComputePriceInput({
   label,
   micros,
+  min = 0,
+  per,
   disabled,
   onCommit,
 }: {
   readonly label: string;
   readonly micros: number | null;
+  readonly min?: 0 | 1;
+  readonly per?: ReactNode;
   readonly disabled: boolean;
   readonly onCommit: (micros: number | null) => void;
 }) {
@@ -231,7 +238,7 @@ function PriceInput({
   const [unclear, setUnclear] = useState<string | null>(null);
   const commit = (text: string) => {
     setUnclear(null);
-    onCommit(computeAmount(text, locale, COMPUTE_MICROS, 0));
+    onCommit(computeAmount(text, locale, COMPUTE_MICROS, min));
   };
   return (
     <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
@@ -249,7 +256,7 @@ function PriceInput({
           computeAmountReading(text, locale, m) === null ? commit(text) : setUnclear(text)
         }
       />
-      <T>an hour</T>
+      {per}
       {unclear === null ? null : (
         <>
           <span role="status" className="text-xs">
@@ -311,4 +318,44 @@ export function ComputeError({ children }: { readonly children: ReactNode }) {
       {children}
     </p>
   ) : null;
+}
+
+/** After an amount: until when it lasts, or that it starts again every month. */
+export function ComputePeriodSelect({
+  once,
+  monthly,
+  disabled,
+  onChange,
+}: {
+  readonly once: string;
+  readonly monthly: boolean;
+  readonly disabled?: boolean;
+  readonly onChange: (monthly: boolean) => void;
+}) {
+  const gt = useGT();
+  const items = [
+    { value: false, label: once },
+    { value: true, label: gt({ context: "after an amount of money" })`every month` },
+  ];
+  return (
+    <Select
+      items={items}
+      value={monthly}
+      disabled={disabled}
+      onValueChange={(next) => {
+        if (next !== null) onChange(next);
+      }}
+    >
+      <SelectTrigger size="sm" className="w-36" aria-label={gt`How long the limit lasts`}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectPopup align="end" alignItemWithTrigger={false}>
+        {items.map(({ value, label }) => (
+          <SelectItem key={label} value={value}>
+            {label}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
 }

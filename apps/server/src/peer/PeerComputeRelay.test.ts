@@ -35,6 +35,7 @@ import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./Peer
 
 const box = descriptorOf("adapter-box", "Box", { computeAdapterV1: true });
 const { environmentId } = box;
+const targetId = ComputeTargetId.make("worker");
 const adapter: ComputeAdapter = {
   adapterId: ComputeAdapterId.make(`boat:${environmentId}`),
   environmentId,
@@ -64,7 +65,7 @@ const made: ComputeSandboxTarget = {
   cost: { kind: "metered", rateRevision: 1, hourlyMicros: 1, validUntilMs: 60_000 },
 };
 
-const pair = Effect.gen(function* () {
+const pair = Effect.fn(function* (peerBox = box) {
   const calls: string[] = [];
   const finished = yield* Deferred.make<void>();
   const hub = yield* Deferred.make<ComputeStore.ComputeStore["Service"]>();
@@ -87,6 +88,10 @@ const pair = Effect.gen(function* () {
         : Effect.sync(() => {
             calls.push("stop");
           }).pipe(Effect.andThen(Deferred.await(finished))),
+    extend: (_, { targetId }, validUntilMs) =>
+      Effect.sync(() => {
+        calls.push(`extend ${targetId} ${validUntilMs}`);
+      }),
     channel: () =>
       Effect.succeed({
         request: ({ command }) =>
@@ -99,7 +104,7 @@ const pair = Effect.gen(function* () {
       }),
   };
   const peer = yield* servePeer(
-    box,
+    peerBox,
     Layer.empty,
     routes(
       Effect.gen(function* () {
@@ -149,7 +154,7 @@ it.effect(
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const { peer, calls, finished, store: peerStore, links, relay } = yield* pair;
+        const { peer, calls, finished, store: peerStore, links, relay } = yield* pair();
         yield* linkTo(links, peer, "full-access");
         const enrolled = yield* relay.enrolled(environmentId, adapter.adapterId);
         assert.isString(enrolled.linkId);
@@ -162,8 +167,13 @@ it.effect(
         };
         assert.deepEqual(yield* relay.inventory(route), []);
         assert.deepEqual(calls, ["list"]);
+        // An older server can't read this request, so it isn't sent there.
+        const refused = yield* relay
+          .extend(route, { targetId, generation: 1 }, 5)
+          .pipe(Effect.flip);
+        assert.equal(refused.code, "unsupported_surface");
         const stop = { ...route, operationId: operationId() };
-        const target = { targetId: ComputeTargetId.make("worker"), generation: 1 };
+        const target = { targetId, generation: 1 };
         const sandbox = yield* relay.channel(route, target);
         const visit = (host: string) =>
           sandbox
@@ -282,10 +292,34 @@ it.effect(
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+it.effect("gives a sandbox on the peer more time, and only with full access", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const capabilities = { computeAdapterV1: true, computeExtendV1: true };
+      const { peer, calls, links, relay } = yield* pair(
+        descriptorOf("adapter-box", "Box", capabilities),
+      );
+      yield* linkTo(links, peer, "full-access");
+      const route = {
+        adapter: yield* relay.enrolled(environmentId, adapter.adapterId),
+        operationId: operationId(),
+        namespace: fingerprint(["agent"]),
+        runtimeMode: "full-access" as const,
+        interactionMode: "default" as const,
+      };
+      const target = { targetId, generation: 1 };
+      yield* relay.extend(route, target, 5);
+      const planning = { ...route, interactionMode: "plan" as const };
+      assert.equal((yield* relay.extend(planning, target, 6).pipe(Effect.flip)).code, "denied");
+      assert.deepEqual(calls, ["extend worker 5"]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
 it.effect("runs a command on the peer itself until its grant ends, and never opens a tunnel", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const { peer, calls, links, relay } = yield* pair;
+      const { peer, calls, links, relay } = yield* pair();
       yield* linkTo(links, peer, "full-access");
       const { url, token, incarnation } = yield* links.resolve(environmentId);
       const target = rawTarget(environmentId, incarnation ?? "", "Box");
@@ -371,7 +405,7 @@ it.effect("runs a command on the peer itself until its grant ends, and never ope
 it.effect("rejects an ordinary link before adapter discovery", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const { peer, calls, links, relay } = yield* pair;
+      const { peer, calls, links, relay } = yield* pair();
       yield* linkTo(links, peer, "auto");
       assert.equal(
         (yield* relay.enrolled(environmentId, adapter.adapterId).pipe(Effect.flip)).reason,

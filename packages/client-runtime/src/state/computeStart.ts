@@ -25,11 +25,14 @@ import { type M, msg, part, plural } from "gt-i18n";
 
 import { worktreeSetupStageLabel } from "../contractLabels.ts";
 import {
+  computeExtraStartLabel,
   computeGiB,
   computeLeftOutNames,
   computeNoStartsLabel,
   computeProviderName,
   computeSandboxItems,
+  computeStartPriceLabel,
+  computeTimeLabel,
   type ComputeSandboxItem,
   formatMicros,
 } from "./compute.ts";
@@ -74,14 +77,15 @@ export const scheduledTaskPlace = (
       ? undefined
       : (chosen ?? computePlace(start, undefined, checkoutPicked));
 
-export const computeNewSandboxLabel = (resolve: M) => resolve(msg("New sandbox"));
+/** Where a thread starts: T3 picks a running sandbox with room, or makes one. */
+export const computeSandboxLabel = (resolve: M) => resolve(msg("Sandbox"));
 
 /** The providers a new sandbox can be made at, where there is more than one to pick from. */
 export const computeStartChoices = ({ choices = [], problem }: ComputeThreadStart) =>
   problem === undefined && choices.length > 1 ? choices : [];
 
-export const computeNewSandboxAtLabel = ({ name }: ComputeStartChoice, resolve: M) =>
-  resolve(msg({ context: "a sandbox made at this provider" })`New sandbox · ${{ provider: name }}`);
+export const computeSandboxAtLabel = ({ name }: ComputeStartChoice, resolve: M) =>
+  resolve(msg({ context: "a sandbox at this provider" })`Sandbox · ${{ provider: name }}`);
 
 /** The most a new sandbox costs, or null where it is free. */
 export function computeMostCost(
@@ -112,7 +116,11 @@ export function computeMostCost(
 
 /** How large a new sandbox is and the most it costs, as far as either is known. */
 export const computeChoiceFacts = (choice: ComputeStartChoice, resolve: M) =>
-  [choice.size && productSizeLabel(choice, resolve), computeMostCost(choice, resolve)]
+  [
+    choice.size && productSizeLabel(choice, resolve),
+    computeMostCost(choice, resolve),
+    choice.maxStartMicros && computeStartPriceLabel(choice.maxStartMicros, resolve),
+  ]
     .filter(Boolean)
     .join(" · ");
 
@@ -145,7 +153,7 @@ export function runtimeModeName(mode: RuntimeMode, resolve: M): string {
   }
 }
 
-/** The short reason beside "New sandbox" where it can't be picked. */
+/** The short reason beside "Sandbox" where it can't be picked. */
 export function computePlaceReason(
   problem: ComputeStartProblem,
   runtimeMode: RuntimeMode,
@@ -343,7 +351,7 @@ export function sandboxStartCopy(
     canRetry: true,
     ...rest,
   });
-  if (phase === "running") return copy(resolve(msg("Creating a sandbox")));
+  if (phase === "running") return copy(resolve(msg("Starting in a sandbox")));
   if (phase === "cancelled") return copy(resolve(msg("Sandbox cancelled")));
   const { problem } = sandbox;
   const provider = providerName(sandbox, resolve);
@@ -436,8 +444,23 @@ export function sandboxStartCopy(
         fix: "settings",
         line: resolve(msg`Sign in to ${{ provider }} on ${{ machine }}.`),
       });
-    case "no_starts":
-      return copy(computeNoStartsLabel(provider, problem.startsAgainAtMs, resolve));
+    case "no_starts": {
+      const { startsAgainAtMs, startsKept, extraStart } = problem;
+      if (extraStart)
+        return copy(computeNoStartsLabel(provider, startsAgainAtMs, resolve), {
+          fix: extraStart.limit?.kind === "spending" ? "limits" : "settings",
+          line: computeExtraStartLabel(extraStart, resolve),
+        });
+      if (!startsKept) return copy(computeNoStartsLabel(provider, startsAgainAtMs, resolve));
+      return copy(resolve(msg`${{ provider }}’s last starts today are kept for your own threads`), {
+        line:
+          startsAgainAtMs === undefined
+            ? resolve(msg`${{ provider }} doesn’t say when there are more.`)
+            : resolve(
+                msg`Tasks and schedules can start again by ${{ time: computeTimeLabel(startsAgainAtMs) }}.`,
+              ),
+      });
+    }
     case "not_running":
       return copy(resolve(msg`${{ provider }} isn’t running`), {
         line: resolve(msg`Start it on ${{ machine }}.`),
@@ -672,6 +695,8 @@ export interface NewSandbox {
   readonly adapter: Pick<ComputeAdapter, "adapterId" | "provider" | "name"> &
     Partial<Pick<ComputeAdapter, "environmentId">>;
   readonly hourlyMicros: number;
+  /** The most its start may cost, once the plan has none left. */
+  readonly startMicros?: number;
   /** Absent where only the server knows. */
   readonly size?: Pick<ComputeResources, "cpuMillicores" | "memoryBytes">;
 }
@@ -693,6 +718,7 @@ export const newSandboxes = (
       adapter: choice,
       // The server rounds the cost of the whole time up.
       hourlyMicros: Math.floor((choice.maxCostMicros * 3600) / choice.ttlSeconds),
+      ...(choice.maxStartMicros && { startMicros: choice.maxStartMicros }),
       ...(choice.size && { size: choice.size }),
     }));
   const { adapters, budget, sizes } = seen;
@@ -712,7 +738,17 @@ export const newSandboxes = (
       const { hourlyMicros, fixed } = taken;
       const asked = isTask && size === "standard" ? undefined : SANDBOX_SIZES[size];
       const gets = sizes && (fixed ?? asked);
-      return [{ key: `new:${adapterId}`, adapter, hourlyMicros, ...(gets && { size: gets }) }];
+      const startMicros = budget?.providers?.find((one) => one.adapterId === adapterId)?.extraStarts
+        ?.maxMicros;
+      return [
+        {
+          key: `new:${adapterId}`,
+          adapter,
+          hourlyMicros,
+          ...(startMicros && { startMicros }),
+          ...(gets && { size: gets }),
+        },
+      ];
     })
     .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
 };

@@ -124,7 +124,7 @@ function AddProvider({
   const [askedAtMs, setAskedAtMs] = useState<number | null>(null);
   const checking = askedAtMs === observedAtMs;
   const [check, setCheck] = useState<ComputeProviderCheck | null>(null);
-  const limits = budget?.policy;
+  const limits = budget ?? undefined;
   const kind = kinds.find((candidate) => candidate.provider === provider);
   const missing = kinds.filter(({ problem }) => problem === "not_installed");
 
@@ -140,7 +140,7 @@ function AddProvider({
           {gt`${{ provider: draft.name.trim() }} is added.`}
         </Text>
         <Text accessibilityLiveRegion="polite" className="text-base text-foreground-muted">
-          {computeCheckLabel(check, m)}
+          {computeCheckLabel(check, (endsAtMs) => computeLastDay(endsAtMs, now, locale), m)}
         </Text>
         <Button fullWidth tone="primary" label={gt`Done`} onPress={onClose} />
       </FitSheet>

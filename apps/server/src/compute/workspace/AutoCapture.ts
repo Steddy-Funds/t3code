@@ -54,7 +54,7 @@ const hasLate = (result: ComputeCaptureResult) =>
  * folder are still on their way, and `later` that a new try can go better by itself: it can once the
  * sandbox answers again.
  */
-export const captureQuietly = Effect.fn("ComputeSnapshots.captureQuietly")(function* (
+const captureQuietly = Effect.fn("ComputeSnapshots.captureQuietly")(function* (
   capture: Capture,
   { threadId, revision: bindingRevision }: ComputeBinding,
   clientRequestId: string,

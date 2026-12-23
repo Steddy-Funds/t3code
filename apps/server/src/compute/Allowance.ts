@@ -298,7 +298,8 @@ export const longest = (
   now: number,
 ) => {
   // Its own server knows its limits, and answers with them.
-  if (product === COMPUTE_MACHINE) return { ttlSeconds: FIRST_TTL_SECONDS, maxCostMicros: 0 };
+  if (product === COMPUTE_MACHINE)
+    return { ttlSeconds: FIRST_TTL_SECONDS, maxCostMicros: 0, runsOn: false };
   const ttlSeconds = Math.min(
     FIRST_TTL_SECONDS,
     maxTtlSeconds,
@@ -324,12 +325,8 @@ const allowanceFor = Effect.fn("ComputeAllowance.allowanceFor")(function* (
   const no = (problem: ComputeStartProblem) => ({ problem });
   const now = yield* Clock.currentTimeMillis;
   const { ttlSeconds, maxCostMicros, runsOn } = longest(budget, rate, now);
-  // A lent sandbox ends at the time planned when it started.
   if (provider === COMPUTE_MACHINE)
-    return {
-      plan: { resources: size, ttlSeconds, maxCostMicros, runsOn: false },
-      leavesEnough: true,
-    };
+    return { plan: { resources: size, ttlSeconds, maxCostMicros, runsOn }, leavesEnough: true };
   if (ttlSeconds < 60) return no({ reason: "limits_ended", limitsEndAtMs: limits.endsAtMs });
   // Before the room, because no room that is made helps against it.
   const overCap = capProblem(budget, adapterId, maxCostMicros);

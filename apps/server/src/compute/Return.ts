@@ -12,14 +12,7 @@ import type { commitsOut } from "./Commits.ts";
 import type { ComputeActor, ComputeReturnPlaces } from "./ComputePorts.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import type { ComputeService } from "./ComputeService.ts";
-import {
-  failure,
-  fingerprint,
-  operationId,
-  publicResult,
-  readBinding,
-  required,
-} from "./Core.ts";
+import { failure, fingerprint, operationId, publicResult, readBinding, required } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { isGone } from "./WorkspaceAccess.ts";
 import { staysInSandbox } from "./workspace/Policy.ts";

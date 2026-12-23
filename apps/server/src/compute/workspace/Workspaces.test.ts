@@ -2588,7 +2588,11 @@ describe("ComputeWorkspaces context", () => {
           from: "HEAD",
         });
         if (!pack) return assert.fail("expected commits");
-        const branch = yield* workspaces.receive(access, { branch: "t3-machine", head: mine, pack });
+        const branch = yield* workspaces.receive(access, {
+          branch: "t3-machine",
+          head: mine,
+          pack,
+        });
         git(root, "reset", "-q", "--hard");
         git(root, "merge", "-q", "--ff-only", branch ?? "");
         assert.include(text(root, skillFile), "Here.");

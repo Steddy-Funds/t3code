@@ -207,9 +207,7 @@ export async function exportCommits(
   const changes = (await introduced(commits, options)) ?? [];
   const wanted = new Set(
     changes.flatMap(({ path, mode, object }) =>
-      mode === absent || mode === gitlink || (path && policy(path) === "withheld")
-        ? []
-        : [object],
+      mode === absent || mode === gitlink || (path && policy(path) === "withheld") ? [] : [object],
     ),
   );
   // Asking for a file that was kept back fails here, so ask what there is.

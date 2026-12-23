@@ -367,7 +367,8 @@ export function computeReservation(
   if (untilStop !== null && untilStop > 0 && untilStop <= max) durations.push(UNTIL_STOP);
   const choice = durations.includes(picked) ? picked : durations.at(-1);
   const seconds = sent ?? (choice === UNTIL_STOP ? untilStop : choice) ?? 0;
-  const price = cost.kind === "metered" ? computeCostMicros(cost.hourlyMicros, seconds) : 0;
+  const price =
+    cost.kind === "metered" && !cost.paidBy ? computeCostMicros(cost.hourlyMicros, seconds) : 0;
   const problem = !operations.includes("lease")
     ? resolve(msg("This thread may not reserve that sandbox. An admin can allow it."))
     : seconds > 0

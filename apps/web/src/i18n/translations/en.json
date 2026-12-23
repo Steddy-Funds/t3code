@@ -17407,6 +17407,7 @@
   "60ad93e19a1901b3": "It didn’t start: no answer came about the new sandbox. That one may be running.",
   "e5a4b71b21a9083a": "The answer was lost, so nobody knows whether it ran.",
   "0abbe10c37927656": "It was cut off because its time there or this thread’s access to the place ended.",
+  "9cb96f3cc4c994f1": "It was cut off because T3 Code restarted or lost the connection.",
   "c48067f9a26ef339": "It didn’t start.",
   "80f1b14aa8e5b363": ["It didn’t start. ", ["why"]],
   "0b9e866f0a8c1fd6": ["Nobody knows how it ended. ", ["why"]],
@@ -24955,6 +24956,7 @@
   ],
   "8e6db45b8ff7512f": "Docker Sandboxes",
   "afe70ccdd3e2d5f0": "Boat",
+  "2cd2672b218a88d5": [["price"], ", paid by ", ["machine"]],
   "aa6264e104264833": "No extra cost",
   "6d4ba75fa556904d": [["price"], " an hour"],
   "563850c207aad291": "Cost unknown",
@@ -25581,6 +25583,32 @@
   "921fc5ec4c3fb92d": ["Stopped ", ["time"], " because nobody used it."],
   "9b3f4da5650c4eca": ["Stopped ", ["time"], " in T3 Code."],
   "6f47c94508a62c91": ["Stopped ", ["time"], " when its threads were settled."],
+  "2168720bbfb909bd": [
+    "It can’t run longer because the spending limit on ",
+    ["machine"],
+    " is reached."
+  ],
+  "cce0e16710a3d998": [
+    "It can’t run longer because the spending limits on ",
+    ["machine"],
+    " end then."
+  ],
+  "bfadd80d2c5cd5e3": [
+    "It reaches its time limit then. Raise the limit in the sandbox settings of ",
+    ["machine"],
+    ", and it runs on."
+  ],
+  "a807cf66a850c529": [
+    "It can’t run longer because its provider on ",
+    ["machine"],
+    " is signed out."
+  ],
+  "a5ecc3ca06af4fc3": [
+    "It can’t run longer because ",
+    ["machine"],
+    " no longer lends to this machine."
+  ],
+  "75f22772f95c0a3a": ["It can’t run longer until T3 Code is updated on ", ["machine"], "."],
   "b03cee2b5edecfd7": "It can’t run longer because the spending limit is reached.",
   "864c5656e0b9d1cc": "It can’t run longer because the spending limits end then.",
   "0ea28fe1f8764b5f": "It reaches its time limit then. Raise the limit in the sandbox settings, and it runs on.",

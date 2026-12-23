@@ -122,6 +122,7 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
   not_running: "The sandbox provider isn't running.",
   no_answer: "The sandbox provider didn't answer.",
   host_version: "The machine that would run the sandbox needs a newer T3 Code.",
+  machine_version: "The linked machine that lends the sandbox needs a newer T3 Code.",
   needs_setting: "The sandbox provider needs a setting.",
   not_allowed: "That machine doesn't let this one use its sandbox providers.",
   not_lent: "That machine has no sandbox provider that may be used without asking.",

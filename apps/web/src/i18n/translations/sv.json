@@ -17518,6 +17518,7 @@
   "60ad93e19a1901b3": "Det startade inte: inget svar kom om den nya sandlådan. Den kan vara igång.",
   "e5a4b71b21a9083a": "Svaret gick förlorat, så ingen vet om det kördes.",
   "0abbe10c37927656": "Det avbröts eftersom tiden där eller trådens åtkomst till platsen tog slut.",
+  "9cb96f3cc4c994f1": "Det avbröts eftersom T3 Code startade om eller tappade anslutningen.",
   "c48067f9a26ef339": "Det startade inte.",
   "80f1b14aa8e5b363": ["Det startade inte. ", ["why"]],
   "0b9e866f0a8c1fd6": ["Ingen vet hur det slutade. ", ["why"]],
@@ -25094,6 +25095,7 @@
   ],
   "8e6db45b8ff7512f": "Docker Sandboxes",
   "afe70ccdd3e2d5f0": "Boat",
+  "2cd2672b218a88d5": [["price"], ", betalas av ", ["machine"]],
   "aa6264e104264833": "Ingen extra kostnad",
   "6d4ba75fa556904d": [["price"], " per timme"],
   "563850c207aad291": "Okänd kostnad",
@@ -25739,6 +25741,36 @@
   "921fc5ec4c3fb92d": ["Stoppades ", ["time"], " eftersom ingen använde den."],
   "9b3f4da5650c4eca": ["Stoppades ", ["time"], " i T3 Code."],
   "6f47c94508a62c91": ["Stoppades ", ["time"], " när dess trådar markerades som klara."],
+  "2168720bbfb909bd": [
+    "Den kan inte köras längre eftersom utgiftsgränsen på ",
+    ["machine"],
+    " är nådd."
+  ],
+  "cce0e16710a3d998": [
+    "Den kan inte köras längre eftersom utgiftsgränserna på ",
+    ["machine"],
+    " upphör då."
+  ],
+  "bfadd80d2c5cd5e3": [
+    "Då når den sin tidsgräns. Höj gränsen i sandlådeinställningarna på ",
+    ["machine"],
+    " så fortsätter den att köras."
+  ],
+  "a807cf66a850c529": [
+    "Den kan inte köras längre eftersom leverantören på ",
+    ["machine"],
+    " är utloggad."
+  ],
+  "a5ecc3ca06af4fc3": [
+    "Den kan inte köras längre eftersom ",
+    ["machine"],
+    " inte längre lånar ut något till den här datorn."
+  ],
+  "75f22772f95c0a3a": [
+    "Den kan inte köras längre förrän T3 Code har uppdaterats på ",
+    ["machine"],
+    "."
+  ],
   "b03cee2b5edecfd7": "Den kan inte köras längre eftersom utgiftsgränsen är nådd.",
   "864c5656e0b9d1cc": "Den kan inte köras längre eftersom utgiftsgränserna upphör då.",
   "0ea28fe1f8764b5f": "Då når den sin tidsgräns. Höj gränsen i sandlådeinställningarna så fortsätter den att köras.",

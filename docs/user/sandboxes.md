@@ -60,7 +60,7 @@ What a sandbox may reach on your computer and local network is decided by your D
 
 ## Use another machine's providers
 
-A machine can use the providers of one it is [linked](./remote-access.md) to, so that keys, prices and one spending limit stay in one place. Any access level of the link is enough. The other machine never shows its keys, and each linked machine sees only its own sandboxes there. For a linked machine it uses only starts that its plans include, never extra ones that cost money.
+A machine can use the providers of one it is [linked](./remote-access.md) to, so that keys, prices and one spending limit stay in one place. Any access level of the link is enough. The other machine never shows its keys, and each linked machine sees only its own sandboxes there. The machine that lends pays for them: the other one still shows the hourly price and says who pays, and its own spending limit doesn't count it. For a linked machine it uses only starts that its plans include, never extra ones that cost money.
 
 1. On the machine whose threads need sandboxes, open **Settings → Compute**, choose **Add provider**, and pick the other machine.
 2. On the other machine, an administrator allows it in **Settings → Compute**, under **Used by**. The section appears once a provider is added there, and only providers with **Create without asking** on can be used. If the first machine is to replace providers of its own, allow it first: until then that is refused and changes nothing.
@@ -154,7 +154,7 @@ In sandboxes made before this version, commands can read and change the files of
 
 ## When a sandbox ends
 
-A sandbox has a time limit. One that T3 Code started gets more time while it is in use, an hour at a time, until 7 days after its start or the longest time you allow in **Settings → Compute**. Each hour counts toward your spending cap before it is added. One that a [linked machine](#use-another-machines-providers) lends gets no more time and ends after its first hours. A sandbox is in use while an agent works, a command or terminal runs, or someone has a page from it open. A dev server alone doesn't count. The most a new one can cost, shown before you start, is for its first hours.
+A sandbox has a time limit. One that T3 Code started gets more time while it is in use, an hour at a time, until 7 days after its start or the longest time you allow in **Settings → Compute**. Each hour counts toward your spending cap before it is added. For one that a [linked machine](#use-another-machines-providers) lends, that machine's limits and cap count instead of yours. A sandbox is in use while an agent works, a command or terminal runs, or someone has a page from it open. A dev server alone doesn't count. The most a new one can cost, shown before you start, is for its first hours.
 
 T3 Code also stops a sandbox when nobody has used it for 60 minutes, if it is billed by the hour or T3 Code started it for a thread by itself. A sandbox whose threads are all settled gets no more time and stops after 20 minutes, unless a thread comes back to it. A command that still runs then can finish in the time that is left. One that only a task and its subagents used stops 5 minutes after they are done. One that T3 Code started stops at once when its only thread [switches to your machine](#work-on-your-machine-for-a-while). The files, commits, local branches, and stashes are saved first. If they can't all be saved, the sandbox runs on until its time is up. If the provider still shows it as running after that, T3 Code keeps asking it to stop, and an administrator sees in **Settings → Compute** that it is past its time. Until it has stopped, it can cost more than your limit. Files left out only because a [saved value](#give-commands-a-login-or-key) was added to them don't hold it up once you could see them in the thread: at once after a turn or a save of yours, or after an hour if T3 Code found them by itself. Until then the last save that still has such a file is kept.
 
@@ -203,7 +203,7 @@ In a sandbox, the command gets a copy of the thread's files as they are now, unc
 
 A sandbox that runs for another thread is marked, and is never chosen for you: threads in one sandbox can read each other's files.
 
-The command goes on when you close the window, and its result is there when you come back. A restart of T3 Code can end it, and the conversation then says how it ended. The agent hears with your next message which command you ran and how it ended, but not its output.
+The command goes on when you close the window, and its result is there when you come back. A restart of T3 Code can end it. The conversation then says so and keeps the output up to there. The agent hears with your next message which command you ran and how it ended, but not its output.
 
 This is on the web and desktop, for people who may work in the thread. The thread needs **Full access** or **Auto**, and can't be in Plan mode. In **Auto**, the command can't run on a machine or in a sandbox that runs for another thread.
 

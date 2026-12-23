@@ -17650,6 +17650,7 @@
   "60ad93e19a1901b3": "Não foi iniciado: não houve resposta sobre o novo sandbox. Ele pode estar em execução.",
   "e5a4b71b21a9083a": "A resposta se perdeu, então não se sabe se ele foi executado.",
   "0abbe10c37927656": "Foi interrompido porque o tempo dele ali ou o acesso deste thread ao local terminou.",
+  "9cb96f3cc4c994f1": "Foi interrompido porque o T3 Code reiniciou ou perdeu a conexão.",
   "c48067f9a26ef339": "Não foi iniciado.",
   "80f1b14aa8e5b363": ["Não foi iniciado. ", ["why"]],
   "0b9e866f0a8c1fd6": ["Não se sabe como terminou. ", ["why"]],
@@ -25274,6 +25275,7 @@
   ],
   "8e6db45b8ff7512f": "Docker Sandboxes",
   "afe70ccdd3e2d5f0": "Boat",
+  "2cd2672b218a88d5": [["price"], ", pago por ", ["machine"]],
   "aa6264e104264833": "Sem custo extra",
   "6d4ba75fa556904d": [["price"], " por hora"],
   "563850c207aad291": "Custo desconhecido",
@@ -25938,6 +25940,36 @@
   "921fc5ec4c3fb92d": ["Parado em ", ["time"], " porque ninguém o usava."],
   "9b3f4da5650c4eca": ["Parado em ", ["time"], " no T3 Code."],
   "6f47c94508a62c91": ["Parado em ", ["time"], ", quando as threads dele foram concluídas."],
+  "2168720bbfb909bd": [
+    "Ele não pode continuar por mais tempo porque o limite de gastos em ",
+    ["machine"],
+    " foi atingido."
+  ],
+  "cce0e16710a3d998": [
+    "Ele não pode continuar por mais tempo porque os limites de gastos em ",
+    ["machine"],
+    " terminam nesse momento."
+  ],
+  "bfadd80d2c5cd5e3": [
+    "Nesse momento, ele atinge o limite de tempo. Aumente o limite nas configurações de sandboxes em ",
+    ["machine"],
+    " e ele continuará funcionando."
+  ],
+  "a807cf66a850c529": [
+    "Ele não pode continuar por mais tempo porque o provedor em ",
+    ["machine"],
+    " está desconectado."
+  ],
+  "a5ecc3ca06af4fc3": [
+    "Ele não pode continuar por mais tempo porque ",
+    ["machine"],
+    " não empresta mais nada para esta máquina."
+  ],
+  "75f22772f95c0a3a": [
+    "Ele não pode continuar por mais tempo até que o T3 Code seja atualizado em ",
+    ["machine"],
+    "."
+  ],
   "b03cee2b5edecfd7": "Ele não pode continuar por mais tempo porque o limite de gastos foi atingido.",
   "864c5656e0b9d1cc": "Ele não pode continuar por mais tempo porque os limites de gastos terminam nesse momento.",
   "0ea28fe1f8764b5f": "Nesse momento, ele atinge o limite de tempo. Aumente o limite nas configurações de sandboxes e ele continuará funcionando.",

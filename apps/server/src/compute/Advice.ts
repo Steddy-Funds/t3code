@@ -161,7 +161,7 @@ export function advice(
         ...(provider === "sbx" && {
           threadsOnHost: new Set(beside.flatMap((item) => item.threadIds)).size,
         }),
-        hourlyUsd: cost.kind === "metered" ? usd(cost.hourlyMicros) : 0,
+        hourlyUsd: cost.kind === "metered" && !cost.paidBy ? usd(cost.hourlyMicros) : 0,
         ...(expiresAtMs !== null && { endsAtMs: expiresAtMs - STOP_AHEAD_MS }),
         ...(option.shared && { shared: option.shared }),
         ...(target.docker && { docker: target.docker }),

@@ -17606,6 +17606,7 @@
   "60ad93e19a1901b3": "No se inició: no llegó respuesta sobre el sandbox nuevo. Es posible que esté en marcha.",
   "e5a4b71b21a9083a": "Se perdió la respuesta, así que no se sabe si se ejecutó.",
   "0abbe10c37927656": "Se interrumpió porque terminó su tiempo allí o el acceso de este hilo a ese lugar.",
+  "9cb96f3cc4c994f1": "Se interrumpió porque T3 Code se reinició o perdió la conexión.",
   "c48067f9a26ef339": "No se inició.",
   "80f1b14aa8e5b363": ["No se inició. ", ["why"]],
   "0b9e866f0a8c1fd6": ["No se sabe cómo terminó. ", ["why"]],
@@ -25270,6 +25271,7 @@
   ],
   "8e6db45b8ff7512f": "Docker Sandboxes",
   "afe70ccdd3e2d5f0": "Boat",
+  "2cd2672b218a88d5": [["price"], ", a cargo de ", ["machine"]],
   "aa6264e104264833": "Sin coste adicional",
   "6d4ba75fa556904d": [["price"], " por hora"],
   "563850c207aad291": "Coste desconocido",
@@ -25928,6 +25930,36 @@
   "921fc5ec4c3fb92d": ["Detenido el ", ["time"], " porque nadie lo usaba."],
   "9b3f4da5650c4eca": ["Detenido el ", ["time"], " en T3 Code."],
   "6f47c94508a62c91": ["Detenido el ", ["time"], " al resolverse sus hilos."],
+  "2168720bbfb909bd": [
+    "No puede seguir más tiempo porque se alcanzó el límite de gasto de ",
+    ["machine"],
+    "."
+  ],
+  "cce0e16710a3d998": [
+    "No puede seguir más tiempo porque los límites de gasto de ",
+    ["machine"],
+    " terminan entonces."
+  ],
+  "bfadd80d2c5cd5e3": [
+    "Entonces alcanza su límite de tiempo. Aumenta el límite en los ajustes de sandboxes de ",
+    ["machine"],
+    " y seguirá funcionando."
+  ],
+  "a807cf66a850c529": [
+    "No puede seguir más tiempo porque su proveedor en ",
+    ["machine"],
+    " no tiene la sesión iniciada."
+  ],
+  "a5ecc3ca06af4fc3": [
+    "No puede seguir más tiempo porque ",
+    ["machine"],
+    " ya no presta nada a esta máquina."
+  ],
+  "75f22772f95c0a3a": [
+    "No puede seguir más tiempo hasta que se actualice T3 Code en ",
+    ["machine"],
+    "."
+  ],
   "b03cee2b5edecfd7": "No puede seguir más tiempo porque se alcanzó el límite de gasto.",
   "864c5656e0b9d1cc": "No puede seguir más tiempo porque los límites de gasto terminan entonces.",
   "0ea28fe1f8764b5f": "Entonces alcanza su límite de tiempo. Aumenta el límite en los ajustes de sandboxes y seguirá funcionando.",

@@ -166,6 +166,9 @@ it("says above the composer what the next message does, and nothing while the sa
   expect(row({ connection: "unreachable", continuesIfSilent: true })).toContain(
     "goes on in another one if it stays silent",
   );
+  expect(row({ connection: "unreachable", continuesIfSilent: true, againIfSilent: true })).toBe(
+    "The sandbox doesn’t answer",
+  );
   const silent = { reason: "gone", silentSinceMs: 1 } as const;
   expect(row({ ...lost, ended: silent, continues: true })).toBe(
     "The sandbox stopped answering · your next message starts a new one with the files of 14:20",

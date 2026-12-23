@@ -1786,12 +1786,15 @@ it.effect.each([
   ["it answers again", /does again now.*may have run/, 0],
   ["not longer than a call may take", /by itself as soon as this turn ends: there if/, 2],
   ["a task, not longer than that", /with its next message: there if/, 0],
+  ["the second in a row", /doesn't go on by itself\. Once the user writes again/, 0],
+  ["the second in a row, not longer than that", /doesn't go on by itself.*: there if/, 0],
 ] as const)("waits out a silent sandbox in a tool call: %s", ([what, says, sent]) => {
   const bound = { threadId: owner, revision: 1, binding: sandboxBinding(owner) };
   let status: ComputeBindingStatus = {
     ...bound,
     connection: "unreachable",
     continuesIfSilent: true,
+    ...(what.startsWith("the second") && { againIfSilent: true }),
   };
   let run = "first";
   const messages = new Set<string>();
@@ -1857,7 +1860,11 @@ it.effect.each([
               : {
                   ...bound,
                   connection: "stopped",
-                  ended: { reason: "gone", silentSinceMs: 1 },
+                  ended: {
+                    reason: "gone",
+                    silentSinceMs: 1,
+                    ...(what === "the second in a row" && { again: true }),
+                  },
                   continues: true,
                 };
             return true;

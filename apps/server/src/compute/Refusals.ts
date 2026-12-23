@@ -504,8 +504,15 @@ export const mayGoOn = ({ ended, continues }: ComputeBindingStatus) =>
 export const SILENT_NEXT =
   "This thread's sandbox stopped answering during the last turn. Go on with that turn's work where it was cut off, in the sandbox you have now.";
 
-/** After a call that found the sandbox silent, before it is clear whether that answers again. */
-export const silentRefusal = (cutOff: boolean, goesOn: "itself" | "task") => ({
+/** Why T3 leaves it to the user to go on, and asks the agent to stop. */
+const LOST_AGAIN =
+  "The one before it failed too, less than an hour earlier, so don't go on by yourself. T3 doesn't go on by itself.";
+
+/**
+ * After a call that found the sandbox silent, before it is clear whether that answers again.
+ * Without `goesOn` it is the second in a row.
+ */
+export const silentRefusal = (cutOff: boolean, goesOn?: "itself" | "task") => ({
   code: "unavailable",
   reason: "channel",
   message: `This thread's sandbox doesn't answer. What ran in it may still run there. ${
@@ -515,7 +522,9 @@ export const silentRefusal = (cutOff: boolean, goesOn: "itself" | "task") => ({
   } Calling again won't help. ${
     goesOn === "itself"
       ? "T3 goes on by itself as soon as this turn ends: there if the sandbox answers again, or else in another one with the files saved last. The user doesn't have to send anything for that. End your turn now with one sentence that says so."
-      : "This task goes on with its next message: there if the sandbox answers again, or else in another one with the files saved last. End your turn now. Say in your answer that the sandbox doesn't answer, what is done and what is left."
+      : goesOn === undefined
+        ? `${LOST_AGAIN} Once the user writes again, this thread goes on: there if the sandbox answers again, or else in another one with the files saved last. Stop here and tell the user.`
+        : "This task goes on with its next message: there if the sandbox answers again, or else in another one with the files saved last. End your turn now. Say in your answer that the sandbox doesn't answer, what is done and what is left."
   }`,
 });
 
@@ -565,7 +574,7 @@ export const stoppedRefusal = (
   // T3 itself takes a thread out of a silent one, unless a person stopped the turn meanwhile.
   const waits = !mayGoOn(status) || (silent && own);
   const next = waits
-    ? `Calling again won't help. ${ended?.again ? "The one before it ended the same way less than an hour ago, so don't go on by yourself. " : ""}${wait} Stop here and tell the user.`
+    ? `Calling again won't help. ${ended?.again ? `${LOST_AGAIN} ` : ""}${wait} Stop here and tell the user.`
     : own
       ? `Call switch_to_sandbox with what is left to do, then end your turn. You go on in another sandbox with ${files}.`
       : `Calling again won't help. Stop here and tell the thread or user that gave you this task what is left to do. The next message to you goes on in another sandbox with ${files}.`;

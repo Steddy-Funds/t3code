@@ -166,13 +166,14 @@ In the last 15 minutes, the cube in the thread's header shows the time left. Whe
 
 If T3 Code or an agent made the sandbox, your next message starts a new one with the saved files, and the agent goes on there. The line above the message box says so, with the time of the files if later changes were lost, or what's in the way of a new one. If it costs money, the line also says where the new one is made and the most it can cost. If nothing was saved, the new sandbox starts from the commits you brought out, or else from where the thread began. If you made the sandbox yourself, choose **Start again** above the message box, and your next message does the same. Or choose [another sandbox or your machine](#move-or-go-back).
 
-If the sandbox ends while the agent works, the agent in one of your own threads with full access goes on by itself, wherever your next message would. It hears when the files were last saved, ends its turn, and continues in a new sandbox. Until that starts you can cancel its message. It stops and tells you instead if someone stopped the sandbox, or if two sandboxes in a row were lost within an hour and T3 Code can't tell why. A subagent tells the thread that gave it the task.
+If the sandbox ends while the agent works, the agent in one of your own threads with full access goes on by itself, wherever your next message would. It hears when the files were last saved, ends its turn, and continues in a new sandbox. Until that starts you can cancel its message. It stops and tells you instead if someone stopped the sandbox, or if two sandboxes in a row were lost within an hour, because they [stopped answering](#when-a-sandbox-stops-answering) or T3 Code can't tell why. A subagent tells the thread that gave it the task.
 
 ### When a sandbox stops answering
 
 A sandbox can run on at its provider and still not answer. T3 Code waits 5 minutes for it, which is longer than a short network problem or a restart takes, and the line above the message box says so. You can stop the turn meanwhile. After that:
 
 - **The thread goes on in another sandbox from its last save.** An agent that was working goes on by itself, and a message you sent goes there too. A task goes on with its next message. The usual rules for a new sandbox apply: included starts first, your limits, and no paid start you haven't allowed. If none can be had, the thread says why and waits. It never goes on on your machine by itself.
+- **After a second lost sandbox in a row, the thread waits for you.** If the next one stops answering or is gone within an hour too, the thread says so and goes on in another one only when you send a message or choose **Start again**. So a bad hour at the provider doesn't use up your starts while you are away.
 - **Later changes stay in the old sandbox.** The thread says from when its files are, and which commands may still run there. A command that was sent just before may have run.
 - **T3 Code doesn't stop the old sandbox,** because it may hold newer files. It gets no more time, ends when the time it has is over, and counts toward your limits until then.
 

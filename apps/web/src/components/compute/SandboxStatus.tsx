@@ -7,6 +7,7 @@ import {
   computeMoving,
   computeNeedsAttention,
   computeSandboxRow,
+  LOST_AGAIN,
   computeSaveProblemLabel,
   computeWithheldLabel,
 } from "@t3tools/client-runtime/state/compute";
@@ -167,6 +168,7 @@ export function useSandboxBannerItem(
   if (row !== null) {
     const reason = status.ended ? computeEndReason(status.ended, formatTime, m) : null;
     const description = [
+      status.ended?.again || status.againIfSilent ? m(LOST_AGAIN) : null,
       computeNextLabel(status, m),
       leftOut && connection === "stopped" ? computeLostLabel(leftOut, status.ended, m) : null,
       computeLimited(status) && !admin

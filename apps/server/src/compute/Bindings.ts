@@ -46,7 +46,7 @@ import {
 import { STOP_AHEAD_MS } from "./Drivers.ts";
 import { refusalKey, type Refusals } from "./Extension.ts";
 import type { jobs } from "./Jobs.ts";
-import { isUnexplained, readEnded } from "./Ended.ts";
+import { isLostAgain, isUnexplained, readEnded } from "./Ended.ts";
 import type { jobFiles } from "./OffloadWork.ts";
 import { connectionOf, isGivenUp } from "./Placement.ts";
 import { isQuiet, ownJobs } from "./Reclaim.ts";
@@ -350,6 +350,8 @@ export function bindings(
       ...ended,
       ...(ifSilent && "continues" in ifSilent && { continuesIfSilent: true }),
       ...(ifSilent && "cannotContinue" in ifSilent && { continuesIfSilent: false }),
+      ...(ifSilent &&
+        isLostAgain(status.continued, target, now) && { againIfSilent: true as const }),
       ...(saved && { savedAtMs: saved.atMs }),
       ...(saved?.leftOut && hide.leftOut({ leftOut: saved.leftOut })),
       ...(workspace?.stayed && { stayed: hide.leftOut({ leftOut: workspace.stayed }).leftOut }),

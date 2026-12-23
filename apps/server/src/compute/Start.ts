@@ -69,7 +69,8 @@ import {
   written,
 } from "./Core.ts";
 import type { jobFiles } from "./OffloadWork.ts";
-import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
+import { isLostAgain } from "./Ended.ts";
+import { connectionOf, dimensions, hasEnded, isGivenUp } from "./Placement.ts";
 import type { reclaim } from "./Reclaim.ts";
 import { awaitConnection, relinked, transport, waitOut, type ControllerPorts } from "./Routing.ts";
 import { CLOSE_BROWSER } from "./sbx/SbxDriver.ts";
@@ -181,6 +182,8 @@ export class ComputeStartFailure extends Schema.TaggedError<ComputeStartFailure>
       return `There is no room for another sandbox: ${missing.join(" and ")} are in use.`;
     }
     const { reason = "other", adapterName, ...problem } = this.start.problem ?? {};
+    if (this.start.silentAgain)
+      return "The sandbox stopped answering, and the one before it failed too, less than an hour earlier. T3 makes no other one by itself: send a message or try again to get one.";
     if (reason === "no_answer" && this.start.targetName)
       return "The new sandbox didn't answer, so it was stopped. Trying again makes another one.";
     if (adapterName && reason === "provider_off")
@@ -253,6 +256,8 @@ export interface ComputeStartInput {
   readonly only?: ComputeAdapterId;
   /** The person asked for a new one, so it joins none that runs. */
   readonly fresh?: boolean;
+  /** T3 starts a turn again by itself. That replaces no second silent sandbox in a row. */
+  readonly byItself?: boolean;
   readonly onProgress: (
     stage: "create" | "copy",
     start: ComputeSandboxStart,
@@ -788,6 +793,20 @@ export function starts(
       : null;
   }, publicResult);
 
+  /** Whether the thread's sandbox doesn't answer, or not yet, and would be the second in a row. */
+  const silentAgain = Effect.fn("ComputeStart.silentAgain")(function* (threadId: ThreadId) {
+    const { status } = yield* readBinding(store, threadId);
+    const bound = status.binding?.target;
+    const target = bound && (yield* store.targets.get(bound.targetId))?.value;
+    const now = yield* Clock.currentTimeMillis;
+    return (
+      bound !== undefined &&
+      target !== undefined &&
+      (isGivenUp(target, now) || connectionOf(target, bound, now) !== "stopped") &&
+      isLostAgain(status.continued, target, now)
+    );
+  }, publicResult);
+
   const enter = Effect.fn("ComputeStart.enter")(function* (
     input: ComputeStartInput,
     target: ComputeSandboxTarget,
@@ -873,7 +892,6 @@ export function starts(
       const commit: ComputeSandboxStart =
         source && "commit" in source ? { commit: source.commit } : {};
       const other = () => cannotStart({ reason: "other" }, commit);
-      const waiting: ComputeSandboxStart = { ...commit, silent: true };
       const there = worksIn(threadId).pipe(
         Effect.map(
           (at): ComputeSandboxStart | null =>
@@ -883,6 +901,14 @@ export function starts(
       );
       return yield* Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
+          const second =
+            input.byItself === true &&
+            (yield* restore(silentAgain(threadId).pipe(Effect.mapError(other))));
+          const waiting: ComputeSandboxStart = {
+            ...commit,
+            silent: true,
+            ...(second && { silentAgain: true }),
+          };
           const isKnown = yield* restore(
             waitOut(store, threadId, onProgress("create", waiting)).pipe(Effect.mapError(other)),
           );
@@ -892,6 +918,7 @@ export function starts(
           );
           const current = yield* there;
           if (current) return current;
+          if (second && !before.target) return yield* cannotStart({ reason: "no_answer" }, waiting);
           if (!before.target && !input.fresh) {
             const joined = yield* restore(join(input, commit, only));
             if (joined) return joined;

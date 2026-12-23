@@ -183,6 +183,7 @@ type PreparationInput = Pick<
   | "place"
 > & {
   readonly startedBy?: SandboxThreadStart.SandboxPreparation["startedBy"];
+  readonly restarts?: SandboxThreadStart.SandboxPreparation["restarts"];
   readonly reusedWorktree?: { readonly baseRef: string };
   /** Set when an agent asked for this run, with the thread it asked from if it has one. */
   readonly askedByAgent?: { readonly threadId: ThreadId | undefined };
@@ -2111,6 +2112,7 @@ const make = Effect.gen(function* () {
       {
         commandId: input.commandId,
         startedBy: input.startedBy,
+        restarts: run.restartContinuationOfRunId !== undefined,
         projectId: thread.projectId,
         workspaceStrategy: reuse?.strategy ?? workspacePreparation,
         place: run.place,

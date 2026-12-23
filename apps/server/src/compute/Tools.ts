@@ -374,7 +374,17 @@ export const computeTools = [
     "stop_compute",
     "Stop a sandbox this thread made and has left, after all jobs there have exited. One billed by the hour then costs only the time it ran. It is not for the sandbox you work in: T3 stops that by itself after the work.",
     ComputeStopInput.mapFields(Struct.omit(["threadId", "withoutSaving"])),
-    (s, a, i) => s.stop(a, i),
+    (s, a, i) =>
+      s.stop(a, i).pipe(
+        Effect.map(({ unsaved }) =>
+          unsaved
+            ? {
+                unsaved,
+                note: "The sandbox is stopped, but T3 could not save everything that this job left in these folders, and the rest is gone. Tell the user.",
+              }
+            : undefined,
+        ),
+      ),
   ),
   tool(
     "compute_job",

@@ -7845,10 +7845,15 @@ it.effect.each([
               input: { threadId, clientRequestId: "run", place, command: "npm test" },
               onStep: () => Effect.void,
             });
-            yield* reconcile(spokePorts);
-            yield* reconcile(spokePorts);
-            yield* pass(62);
-            assert.notInclude(hub.calls, "stop");
+            const { peers } = spokePorts;
+            const told: unknown[] = [];
+            const inventory: typeof peers.inventory = (route, saved) =>
+              Effect.suspend(() => {
+                told.push(saved);
+                return peers.inventory(route, saved);
+              });
+            yield* reconcile({ ...spokePorts, peers: { ...peers, inventory } });
+            assert.deepEqual(told, [[]]);
             return;
           }
           yield* startWith(spoke);

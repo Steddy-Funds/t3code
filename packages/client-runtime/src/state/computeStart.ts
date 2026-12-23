@@ -274,7 +274,11 @@ export function sandboxStageLabel(
 ): string {
   switch (id) {
     case "fetch":
-      return resolve(msg("Create sandbox"));
+      return sandbox?.silent
+        ? resolve(
+            msg("The sandbox doesn’t answer · T3 Code goes on in another one if it stays silent"),
+          )
+        : resolve(msg("Create sandbox"));
     case "checkout":
       if (sandbox?.continues) return resolve(msg("Restore files"));
       return baseRef === null
@@ -302,7 +306,29 @@ export function sandboxStageDetail(
 
 /** `formatTime` writes a time in the reader's format. */
 export function sandboxReadyLabel(
-  { restoredAtMs, startedFrom }: ComputeSandboxStart,
+  start: ComputeSandboxStart,
+  formatTime: (atMs: number) => string,
+  resolve: M,
+): string {
+  const ready = readyLabel(start, formatTime, resolve);
+  if (start.stillRuns === undefined) return ready;
+  const old =
+    start.stillRuns === 0
+      ? resolve(msg("the old one stopped answering and may have newer files"))
+      : resolve(
+          msg`the old one stopped answering and may have newer files and ${plural(
+            { count: start.stillRuns },
+            {
+              one: part`${{ count: start.stillRuns }} running command`,
+              other: part`${{ count: start.stillRuns }} running commands`,
+            },
+          )}`,
+        );
+  return `${ready} · ${old}`;
+}
+
+function readyLabel(
+  { restoredAtMs, startedFrom, silent }: ComputeSandboxStart,
   formatTime: (atMs: number) => string,
   resolve: M,
 ): string {
@@ -310,8 +336,11 @@ export function sandboxReadyLabel(
     return resolve(msg`New sandbox ready · files of ${{ time: formatTime(restoredAtMs) }}`);
   switch (startedFrom) {
     case "branch":
-      return resolve(msg("New sandbox ready · unsaved work is gone"));
+      return silent
+        ? resolve(msg("New sandbox ready · with the last commits"))
+        : resolve(msg("New sandbox ready · unsaved work is gone"));
     case "start":
+      if (silent) return resolve(msg("New sandbox ready · without the old one’s work"));
       return resolve(msg("New sandbox ready · the old one’s work is gone"));
     default:
       return resolve(msg("Sandbox ready"));

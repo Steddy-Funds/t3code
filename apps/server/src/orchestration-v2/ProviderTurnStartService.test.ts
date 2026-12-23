@@ -1607,16 +1607,20 @@ effectIt.effect.each([
     }).pipe(Effect.provide(layerEmptyStore)),
 );
 
-effectIt.effect.each(["admitted", "denied", "ended"] as const)(
+effectIt.effect.each(["admitted", "denied", "ended", "silent"] as const)(
   "records a sandbox run before a session opens, unless it waits for a new one: %s",
   (outcome) =>
     Effect.gen(function* () {
       const store = yield* ComputeStore;
+      const waits = outcome === "ended" || outcome === "silent";
       const harness = makeLocalCommandHarness({
         text: "Ship it",
         promptedTurn: true,
         computeStore: Layer.succeed(ComputeStore, store),
         ...(outcome === "ended" && { sandboxStatus: { continues: true } }),
+        ...(outcome === "silent" && {
+          sandboxStatus: { connection: "unreachable", continuesIfSilent: true },
+        }),
       });
       const { id: threadId, projectId } = harness.projection().thread;
       const binding = sandboxBinding(threadId);
@@ -1633,7 +1637,7 @@ effectIt.effect.each(["admitted", "denied", "ended"] as const)(
                 projectId,
                 providerInstanceId: harness.newInstanceId,
                 computeFailure: "Sandbox unavailable",
-                computeCode: "denied",
+                computeCode: outcome === "silent" ? "unavailable" : "denied",
               }),
             ) as never),
       );
@@ -1652,10 +1656,10 @@ effectIt.effect.each(["admitted", "denied", "ended"] as const)(
 
       yield* harness.start;
 
-      expect(yield* record).toBe(outcome === "ended" ? null : outcome);
+      expect(yield* record).toBe(waits ? null : outcome);
       const [run] = harness.projection().runs.slice(-1);
-      expect(run?.status === "preparing" && run.continuesSandbox).toBe(outcome === "ended");
-      expect(run?.inSandbox).toBe(outcome === "ended" ? undefined : true);
+      expect(run?.status === "preparing" && run.continuesSandbox).toBe(waits);
+      expect(run?.inSandbox).toBe(waits ? undefined : true);
       expect(atOpen).toBe(outcome === "admitted" ? "admitted" : null);
     }).pipe(Effect.provide(layerEmptyStore)),
 );

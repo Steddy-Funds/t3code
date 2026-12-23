@@ -464,7 +464,7 @@ export const make = Effect.gen(function* () {
     // It works here and never had a sandbox, so nothing but its folder has its files.
     const first = !binding && !onMachine && switching?.to === "sandbox";
     const withMark = (start: ComputeSandboxStart): ComputeSandboxStart =>
-      ended ? { continues: true, ...start } : start;
+      binding ? { continues: true, ...start } : start;
     const show = (start: ComputeSandboxStart) =>
       setupTracker.update(threadId, (snapshot) => ({ ...snapshot, sandbox: withMark(start) }));
     yield* setupTracker.begin({
@@ -509,8 +509,10 @@ export const make = Effect.gen(function* () {
       if (!thread || !project) return yield* cannotStart({ reason: "other" });
       // A person can choose a sandbox where it isn't the default, and things change before a retry.
       const input = { ...thread, projectId };
+      // While its sandbox may still answer, nothing has to be free for another one.
+      const mayAnswer = binding !== null && !ended;
       const start =
-        (pickedAdapterId ?? only)
+        (pickedAdapterId ?? only ?? mayAnswer)
           ? // What is wrong with a picked provider is said, with its name, where it would make one.
             { problem: yield* threadProblem(input) }
           : yield* threadStart(input);

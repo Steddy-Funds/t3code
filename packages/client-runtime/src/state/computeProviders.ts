@@ -567,13 +567,20 @@ export const computeSizePrice = (hourlyMicros: number, resolve: M): string =>
     ? resolve(msg({ context: "price of a sandbox" })`Free`)
     : resolve(msg`${{ price: formatHourly(hourlyMicros) }} an hour`);
 
-/** What a linked machine lends now, and its lowest price. */
+/** What a linked machine lends now, and from which to which price. */
 export function computeLentLabel({ providers }: ComputeLentProviders, resolve: M): string {
   const usable = providers.filter(({ enabled, state }) => enabled && state === "ready");
   if (usable.length === 0) return resolve(msg("Lends nothing right now"));
   const names = usable.map((one) => computeProviderTitle(one, resolve)).join(", ");
-  const price = Math.min(...usable.map(({ hourlyMicros }) => hourlyMicros));
-  return `${names} · ${computeSizePrice(price, resolve)}`;
+  const prices = usable.map(({ hourlyMicros }) => hourlyMicros);
+  const [low, high] = [Math.min(...prices), Math.max(...prices)];
+  const price =
+    low === high
+      ? computeSizePrice(low, resolve)
+      : low === 0
+        ? resolve(msg`Free to ${{ price: formatHourly(high) }} an hour`)
+        : resolve(msg`${{ low: formatHourly(low) }} to ${{ high: formatHourly(high) }} an hour`);
+  return `${names} · ${price}`;
 }
 
 /** Whether T3 Code is setting this kind up on its machine right now, so nothing else may add it. */

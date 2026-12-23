@@ -128,7 +128,8 @@ export function AddComputeProviderDialog({
     clear();
     if (kind) setDraft(computeProviderDraft(kind, compute, now, locale, m));
     if (!lender) return;
-    setReplaces(replaceable.map(({ adapterId }) => adapterId));
+    // It takes nothing over before it allows this machine, and only adding it tells whether it does.
+    setReplaces([]);
     setDraft({
       name: lender.name,
       signIn: COMPUTE_EMPTY_KEY,

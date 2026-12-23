@@ -5,6 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 import type { Store } from "../Core.ts";
 import type { Blobs } from "./Blobs.ts";
 import { attempt } from "./Failure.ts";
+import { keptBlobs } from "./Kept.ts";
 import { entryBlobs, packsOf, readBase } from "./Manifest.ts";
 import { runLogName } from "./RunLogs.ts";
 
@@ -23,7 +24,7 @@ export async function snapshotContents(blobs: Blobs, snapshot: ComputeSnapshotMa
     if (contents.get(treeDigest) === null) continue;
     for (const { digest } of packsOf(readBase(await blobs.read(treeDigest)))) await add(digest);
   }
-  for (const id of entryBlobs(snapshot)) await add(id);
+  for (const id of [...entryBlobs(snapshot), ...keptBlobs(snapshot)]) await add(id);
   return contents;
 }
 

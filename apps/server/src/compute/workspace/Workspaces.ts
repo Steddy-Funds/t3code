@@ -9,6 +9,7 @@ import {
   type ComputeDigest,
   type ComputeFailure,
   type ComputeFileSearch,
+  type ComputeKept,
   type ComputeLeftOut,
   type ComputeRunRecord,
   type ComputeSkillBundle,
@@ -52,7 +53,7 @@ import type {
   ComputeWorkspacePort,
 } from "../ComputePorts.ts";
 import { ComputeStore } from "../ComputeStore.ts";
-import { failure, fingerprint, required, sameTarget, written } from "../Core.ts";
+import { failure, fingerprint, keepFolder, required, sameTarget, written } from "../Core.ts";
 import { workspaceId as newWorkspaceId } from "../WorkspaceAccess.ts";
 import {
   addedSavedValue,
@@ -96,6 +97,7 @@ import {
   readAuthor,
 } from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
+import { bySize, keptBlobs, KeptPatience, keptSoFar, writeKept } from "./Kept.ts";
 import { staysInSandbox } from "./Policy.ts";
 import { readProjectTools } from "./ProjectTools.ts";
 import {
@@ -148,6 +150,12 @@ const skillContents = ({ digest, files }: ComputeSkillBundle) => [
   ...files.map((file) => file.digest),
 ];
 
+/** Whether the snapshot's `keep` folder belongs in this workspace. */
+const hasOwnKept = (
+  { threadId, roots }: Pick<ComputeWorkspaceAccess, "threadId" | "roots">,
+  { kept }: Pick<ManifestContent, "kept">,
+) => kept?.threadId === threadId && roots[0] !== undefined && keepFolder(roots[0]) !== null;
+
 const isTaken = (rule: ComputeCommitProblem["rule"]) =>
   rule === "diverged" || rule === "checked_out";
 
@@ -174,6 +182,18 @@ const make = Effect.gen(function* () {
   const publish = yield* makePublish;
   const fullPackOf = fullPacks(blobs);
 
+  /** Copies of `keep` folders for threads that left their sandbox. */
+  const keptFolders = path.join(stateDir, "compute", "keep");
+  const keptFolder = (threadId: ThreadId) =>
+    path.join(keptFolders, fingerprint(["keep", threadId]).slice(0, 32));
+  const removeKeptFolders = Effect.gen(function* () {
+    if (!(yield* fileSystem.exists(keptFolders))) return;
+    const names = yield* fileSystem.readDirectory(keptFolders);
+    const here = (yield* store.bindings.withKept()).map(({ value }) => keptFolder(value.threadId));
+    for (const folder of names.map((name) => path.join(keptFolders, name)))
+      if (!here.includes(folder)) yield* fileSystem.remove(folder, { recursive: true });
+  });
+
   yield* Clock.currentTimeMillis.pipe(
     // Anything newer may belong to a capture or move that is still under way.
     Effect.flatMap((now) => removeUnused(store, blobs, logs, now - 60 * 60_000)),
@@ -181,6 +201,11 @@ const make = Effect.gen(function* () {
     Effect.andThen(
       forgetRetiredValues(store, projects, projections, settings).pipe(
         Effect.catch((error) => Effect.logWarning("Old saved values were not removed", { error })),
+      ),
+    ),
+    Effect.andThen(
+      removeKeptFolders.pipe(
+        Effect.catch((error) => Effect.logWarning("Old kept files were not removed", { error })),
       ),
     ),
     Effect.repeat(Schedule.spaced("1 hour")),
@@ -318,19 +343,47 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** The snapshot with the folder that a thread gets back. The one it left with is the newest. */
+  const keptOf = Effect.fn("ComputeWorkspaces.keptOf")(function* (
+    access: ComputeWorkspaceAccess,
+    keptIn: ComputeDigest | undefined,
+    snapshot?: ComputeSnapshotManifest,
+  ) {
+    const left = keptIn && (yield* storage(store.snapshots.get(keptIn)))?.value;
+    return [left, snapshot].find((one) => one && hasOwnKept(access, one)) || undefined;
+  });
+
   const sendSnapshot = Effect.fn("ComputeWorkspaces.sendSnapshot")(function* (
     access: ComputeWorkspaceAccess,
     snapshot: ComputeSnapshotManifest,
     { project }: Turns,
+    withKept: ComputeSnapshotManifest | undefined,
   ) {
     yield* contents(snapshot, (ids) => uploadMany(access, ids, project));
     yield* upload(access, [snapshot.digest]);
+    if (!withKept) return;
+    if (withKept.digest !== snapshot.digest) yield* upload(access, [withKept.digest]);
+    const files = [...keptBlobs(withKept)];
+    const here = yield* Effect.filter(files, (digest) =>
+      attempt(() => blobs.verify(digest)).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      ),
+    );
+    // As after a time with a T3 that didn't know the folder.
+    if (here.length < files.length)
+      yield* Effect.logWarning("Kept files are gone", {
+        threadId: access.threadId,
+        gone: files.length - here.length,
+      });
+    yield* uploadMany(access, here);
   });
 
   /** Fills the folder from what was sent. */
   const unpack = Effect.fn("ComputeWorkspaces.unpack")(function* (
     access: ComputeWorkspaceAccess,
     snapshot: ComputeSnapshotManifest,
+    withKept: ComputeSnapshotManifest | undefined,
   ): Effect.fn.Return<ComputeWorkspace, ReturnType<typeof failure>> {
     const { threadId, workspaceId, target, roots } = access;
     const { digest: snapshotDigest, revision } = snapshot;
@@ -344,6 +397,7 @@ const make = Effect.gen(function* () {
       revision,
       manifest: snapshotDigest,
       author,
+      ...(withKept && { kept: withKept.digest }),
     });
     if (result.kind !== "ack") return yield* failure("snapshot_mismatch", "protocol");
     const source = (yield* storage(store.workspaces.get(snapshot.workspaceId)))?.value;
@@ -373,15 +427,18 @@ const make = Effect.gen(function* () {
       ...origin,
       ...lost,
       ...(machineFolder && { machineFolder }),
+      ...(withKept && { keptFrom: withKept.digest }),
     };
   });
 
   const restore = Effect.fn("ComputeWorkspaces.restore")(function* (
     access: ComputeWorkspaceAccess,
     snapshot: ComputeSnapshotManifest,
+    keptIn?: ComputeDigest,
   ): Effect.fn.Return<ComputeWorkspace, ReturnType<typeof failure>> {
-    yield* inTurn(access, (turns) => sendSnapshot(access, snapshot, turns));
-    return yield* unpack(access, snapshot);
+    const withKept = yield* keptOf(access, keptIn, snapshot);
+    yield* inTurn(access, (turns) => sendSnapshot(access, snapshot, turns, withKept));
+    return yield* unpack(access, snapshot, withKept);
   });
 
   const projectBytes = Effect.fn("ComputeWorkspaces.projectBytes")(function* (threadId: ThreadId) {
@@ -428,6 +485,7 @@ const make = Effect.gen(function* () {
     access: ComputeWorkspaceAccess,
     source: ComputeWorkspaceSource,
     uncommitted?: true | "own",
+    keptIn?: ComputeDigest,
   ): Effect.fn.Return<ComputeWorkspace, ReturnType<typeof failure>> {
     const { threadId, workspaceId, target, roots, policyRevision } = access;
     if (source.kind === "worker") {
@@ -443,6 +501,7 @@ const make = Effect.gen(function* () {
     if (!root || roots.length > 1) return yield* failure("unsupported_surface", "roots");
     const cwd = yield* projectFolder(threadId);
     const filledAtMs = yield* Clock.currentTimeMillis;
+    const withKept = yield* keptOf(access, keptIn);
     const sendFiles = inTurn(
       access,
       Effect.fnUntraced(function* (turns) {
@@ -474,7 +533,7 @@ const make = Effect.gen(function* () {
           digest: yield* attempt(() => blobs.put(manifestBytes(content))),
           verifiedAtMs: yield* Clock.currentTimeMillis,
         };
-        yield* sendSnapshot(access, snapshot, turns);
+        yield* sendSnapshot(access, snapshot, turns, withKept);
         turns.pack = base.pack;
         return { base, snapshot, entries, ...leftOutFields(stayed) };
       }),
@@ -485,7 +544,7 @@ const make = Effect.gen(function* () {
       { concurrency: 2 },
     );
     const changesFolder = entries.length ? yield* ownWorktree(threadId) : undefined;
-    const workspace = yield* unpack(access, snapshot);
+    const workspace = yield* unpack(access, snapshot, withKept);
     yield* written(yield* storage(store.snapshots.insert(snapshot)));
     const { commit: startCommit, branch: startBranch } = base;
     return {
@@ -592,7 +651,8 @@ const make = Effect.gen(function* () {
   >(threadId: ThreadId, manifest: A) {
     const values = yield* savedValues(threadId);
     if (!values.length) return manifest;
-    const found = yield* countIn(threadId, entryBlobs(manifest), values);
+    const ids = [...entryBlobs(manifest), ...keptBlobs(manifest)];
+    const found = yield* countIn(threadId, ids, values);
     if (!found.size) return manifest;
     const holding = manifest.entries.flatMap((entry) => {
       const counts = entry.value.kind === "file" && found.get(entry.value.digest);
@@ -604,7 +664,88 @@ const make = Effect.gen(function* () {
       const value = addedSavedValue(values, counts, start.get(entry.path) ?? []);
       return value ? [[entry, value] as const] : [];
     });
-    return withoutFiles(manifest, new Map(added));
+    return withoutFiles({ ...manifest, ...keptWithout(manifest, values, found) }, new Map(added));
+  });
+
+  /** Nothing there came with the project, so any saved value in it was put there. */
+  const keptWithout = (
+    { kept }: Pick<ManifestContent, "kept">,
+    values: ReadonlyArray<ComputeSavedValue>,
+    found: ReadonlyMap<string, SavedValueCounts>,
+  ): { readonly kept?: ComputeKept } => {
+    if (!kept) return {};
+    const held = kept.entries.flatMap(({ path, value }) => {
+      const counts = value.kind === "file" && found.get(value.digest);
+      const one = counts && addedSavedValue(values, counts, []);
+      return one ? [{ root: 0, path, reason: "name" as const, ...heldValue(one) }] : [];
+    });
+    if (!held.length) return { kept };
+    const stays = new Set(held.map(({ path }) => path));
+    const { leftOut } = kept;
+    return {
+      kept: {
+        ...kept,
+        entries: kept.entries.filter(({ path }) => !stays.has(path)),
+        leftOut: {
+          count: held.length + (leftOut?.count ?? 0),
+          files: [...held, ...(leftOut?.files ?? [])].slice(0, 100),
+        },
+      },
+    };
+  };
+
+  /**
+   * The files of the `keep` folder, once they are here. They get a time of their own, so that no save
+   * of the project waits long for them: until then the ones before count, and the next save goes on
+   * with what is missing.
+   */
+  const receiveKept = Effect.fn("ComputeWorkspaces.receiveKept")(function* (
+    access: ComputeWorkspaceAccess,
+    { kept }: ManifestContent,
+    { snapshotDigest, keptFrom }: ComputeWorkspace,
+  ): Effect.fn.Return<ComputeKept | undefined, ComputeFailure> {
+    if (!kept) return undefined;
+    const late = kept.older
+      ? false
+      : // Small ones first, so that no large one holds them up.
+        yield* download(
+          access,
+          keptBlobs({ kept: { ...kept, entries: kept.entries.toSorted(bySize) } }),
+        ).pipe(
+          Effect.as(false),
+          Effect.timeoutOrElse({
+            duration: yield* KeptPatience,
+            orElse: () => Effect.succeed(true),
+          }),
+          Effect.catch(({ code, reason }) =>
+            Effect.logInfo("Kept files did not arrive", {
+              threadId: access.threadId,
+              code,
+              reason,
+            }).pipe(Effect.as(true)),
+          ),
+        );
+    if (!late && !kept.older) {
+      yield* attempt(async () => {
+        for (const { value } of kept.entries)
+          if (value.kind === "file" && (await blobs.size(value.digest)) !== value.sizeBytes)
+            throw failure("snapshot_mismatch", "digest");
+      });
+      return kept;
+    }
+    const last = snapshotDigest
+      ? (yield* storage(store.snapshots.get(snapshotDigest)))?.value
+      : undefined;
+    // The save that a thread started from can be another one's.
+    const isSame = last && (last.workspaceId === access.workspaceId || hasOwnKept(access, last));
+    // Before its first save here, the files are those it was filled with.
+    const first = keptFrom ? (yield* storage(store.snapshots.get(keptFrom)))?.value : undefined;
+    const isFirst = last?.workspaceId !== access.workspaceId;
+    const before = ((isFirst && first?.kept) || (isSame && last?.kept) || null)?.entries ?? [];
+    // The worker could not take the files at all.
+    return kept.older
+      ? { ...kept, entries: before }
+      : yield* attempt(() => keptSoFar(kept, before, blobs));
   });
 
   const captureHere = Effect.fn("ComputeWorkspaces.captureHere")(function* (
@@ -682,7 +823,10 @@ const make = Effect.gen(function* () {
         if (value.kind === "file" && (await blobs.size(value.digest)) !== value.sizeBytes)
           throw failure("snapshot_mismatch", "digest");
     });
-    const saved = yield* withoutValues(access.threadId, manifest);
+    const kept = yield* receiveKept(access, manifest, workspace);
+    const { kept: _, ...files } = manifest;
+    const received = kept === manifest.kept ? manifest : { ...files, ...(kept && { kept }) };
+    const saved = yield* withoutValues(access.threadId, received);
     const digest =
       saved === manifest ? result.digest : yield* attempt(() => blobs.put(manifestBytes(saved)));
     return { ...saved, digest, verifiedAtMs: yield* Clock.currentTimeMillis };
@@ -1377,6 +1521,19 @@ const make = Effect.gen(function* () {
     return { instructions, projects, skillIndex: both, skillDigest: bundle.digest };
   });
 
+  const readKept = Effect.fn("ComputeWorkspaces.readKept")((digest: ComputeDigest) =>
+    attempt(() => blobs.read(digest)),
+  );
+  const keptHere = Effect.fn("ComputeWorkspaces.keptHere")(function* (
+    threadId: ThreadId,
+    kept: ComputeKept,
+  ) {
+    const folder = keptFolder(threadId);
+    const left = yield* attempt(() => writeKept(folder, kept, blobs));
+    if (left) yield* Effect.logWarning("Kept files not copied to this machine", { threadId, left });
+    return folder;
+  });
+
   const keptBytes = (snapshot: ComputeSnapshotManifest) =>
     attempt(async () => {
       let total = 0;
@@ -1446,6 +1603,8 @@ const make = Effect.gen(function* () {
     savedValues,
     withoutValues,
     keptBytes,
+    readKept,
+    keptHere,
     runFile,
   });
 });

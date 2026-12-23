@@ -6,7 +6,7 @@ import { applyPatch, parsePatch } from "diff";
 import { type ComputeFileOperation, type ComputeFileResult } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import { digest, failure, isFailure, operationId } from "../Core.ts";
+import { digest, failure, isFailure, keepFolder, operationId } from "../Core.ts";
 
 const limit = 1024 * 1024;
 export { limit as readLimit };
@@ -43,6 +43,11 @@ const withheld = (path: string, jobRights: boolean) =>
 export const inside = (root: string, absolute: string) =>
   absolute === root || absolute.startsWith(root + NodePath.sep);
 const denied = () => failure("denied", "roots");
+/** Where file tools may go: the roots, and the folder beside a project that outlasts the sandbox. */
+export const withKeep = (roots: readonly string[]) => [
+  ...roots,
+  ...roots.flatMap((root) => keepFolder(root) ?? []),
+];
 const missing = (error: unknown) =>
   error instanceof Error && "code" in error && error.code === "ENOENT";
 
@@ -356,7 +361,7 @@ export const files = (
   } = {},
 ) =>
   Effect.tryPromise({
-    try: () => run(roots, op, jobRights, attachments),
+    try: () => run(withKeep(roots), op, jobRights, attachments),
     catch: (error) =>
       isFailure(error) ? error : missing(error) ? failure("not_found", "workspace") : denied(),
   });

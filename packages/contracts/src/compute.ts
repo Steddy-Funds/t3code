@@ -175,6 +175,13 @@ export const ComputeLeftOut = Schema.Struct({
        * is `size` then, without one: a peer from before this field shows the path alone.
        */
       projectSkill: Schema.optionalKey(Schema.Literal(true)),
+      /**
+       * In the `keep` folder beside the project, and why. The reason is `link` then, since nobody can
+       * approve it. `late`: part of the folder is still on its way to T3. `unread`: T3 can't read it.
+       */
+      kept: Schema.optionalKey(
+        Schema.Literals(["size", "hard_link", "name", "link", "repository", "late", "unread"]),
+      ),
       sizeBytes: Schema.optionalKey(NonNegativeInt),
       /** The saved value found in it. Nobody can have such a file saved, whatever `reason` says. */
       savedValue: Schema.optionalKey(TrimmedNonEmptyString),
@@ -1113,6 +1120,11 @@ export const ComputeBindingStatus = Schema.Struct({
       snapshotDigest: Schema.optionalKey(ComputeDigest),
     }),
   ),
+  /**
+   * The save that has the thread's `keep` folder, from when it left its sandbox until a save of
+   * another one has those files. Never returned.
+   */
+  keptIn: Schema.optionalKey(ComputeDigest),
   /** The thread came back from the machine. Its agent is told once. */
   cameBack: Schema.optionalKey(ComputeCameBack),
   switching: Schema.optionalKey(ComputeSwitch),
@@ -1219,6 +1231,8 @@ export const ComputeSessionContext = Schema.Struct({
   startChanges: Schema.optionalKey(Schema.Literals(["parent", "run", "machine"])),
   /** Those of the machine that stayed there. */
   stayed: Schema.optionalKey(ComputeLeftOut),
+  /** The folder beside the project whose files come along to the thread's next sandbox. */
+  keepFolder: Schema.optionalKey(Schema.String),
   /** Its jobs may use Docker. */
   docker: Schema.optionalKey(Schema.Literal(true)),
   /** What the user calls the sandbox and the machine that runs it. */

@@ -170,8 +170,14 @@ export class ThreadArtifacts extends Context.Service<
       readonly generation: number;
       /** Repositories elsewhere that still hold the removed record. */
       readonly savedRepos: ReadonlyArray<SavedRepo>;
+      /** Digests of files that T3 must not copy into the record again. */
+      readonly removed: ReadonlyArray<string>;
       readonly now: string;
     }) => Effect.Effect<void, ThreadArtifactsError>;
+    /** What the user removed from the record that may still be in the thread's sandbox. */
+    readonly removed: (
+      threadId: ThreadId,
+    ) => Effect.Effect<ReadonlySet<string>, ThreadArtifactsError>;
     readonly writeFailed: (
       threadId: ThreadId,
       retryAt: number,
@@ -343,6 +349,13 @@ const make = Effect.gen(function* () {
       title TEXT NOT NULL,
       deleted_at TEXT NOT NULL,
       released INTEGER NOT NULL DEFAULT 0
+    )
+  `;
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS thread_artifact_removed_files (
+      thread_id TEXT NOT NULL,
+      digest TEXT NOT NULL,
+      PRIMARY KEY (thread_id, digest)
     )
   `;
   yield* sql`
@@ -679,7 +692,7 @@ const make = Effect.gen(function* () {
       Effect.mapError(toError("ThreadArtifacts.rebuild")),
     ),
     startOver: Effect.fn("ThreadArtifacts.startOver")(
-      function* ({ threadId, record, generation, savedRepos, now }) {
+      function* ({ threadId, record, generation, savedRepos, removed, now }) {
         yield* sql`DELETE FROM thread_artifact_versions WHERE thread_id = ${threadId}`;
         yield* sql`DELETE FROM thread_artifact_notes WHERE thread_id = ${threadId}`;
         yield* sql`DELETE FROM thread_artifacts WHERE thread_id = ${threadId}`;
@@ -692,9 +705,23 @@ const make = Effect.gen(function* () {
           VALUES (${threadId}, ${yield* encodeRecord(record)}, ${generation},
             ${yield* encodeRepos(savedRepos)}, ${now}, ${now})
         `;
+        for (const digest of removed)
+          yield* sql`
+            INSERT INTO thread_artifact_removed_files (thread_id, digest)
+            VALUES (${threadId}, ${digest}) ON CONFLICT DO NOTHING
+          `;
       },
       sql.withTransaction,
       Effect.mapError(toError("ThreadArtifacts.startOver")),
+    ),
+    removed: Effect.fn("ThreadArtifacts.removed")(
+      function* (threadId) {
+        const rows = yield* sql<{ readonly digest: string }>`
+          SELECT digest FROM thread_artifact_removed_files WHERE thread_id = ${threadId}
+        `;
+        return new Set(rows.map(({ digest }) => digest));
+      },
+      Effect.mapError(toError("ThreadArtifacts.removed")),
     ),
     unwritten: Effect.fn("ThreadArtifacts.unwritten")(
       function* (now) {

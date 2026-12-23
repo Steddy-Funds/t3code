@@ -37,7 +37,9 @@ import type { moves } from "./Moves.ts";
 import { spareOf } from "./Reclaim.ts";
 import { awaitConnection, type ControllerPorts } from "./Routing.ts";
 import { isGone, workspaceAccess } from "./WorkspaceAccess.ts";
+import { untilKept } from "./workspace/AutoCapture.ts";
 import { untouchedFiles } from "./workspace/Commits.ts";
+import { isLate } from "./workspace/Kept.ts";
 
 type Reason = ComputeSwitchProblem["reason"];
 type Service = ComputeService["Service"];
@@ -312,12 +314,18 @@ export function switches(
 
   /** Everything the sandbox has, or why not all of it can be kept. */
   const save = Effect.fn("ComputeSwitch.save")(function* ({ threadId, revision }: ComputeBinding) {
-    const saved = yield* capture(
-      { kind: "t3", threadId },
-      { threadId, bindingRevision: revision, clientRequestId: operationId() },
+    const saved = yield* untilKept(
+      Effect.suspend(() =>
+        capture(
+          { kind: "t3", threadId },
+          { threadId, bindingRevision: revision, clientRequestId: operationId() },
+        ),
+      ),
     );
     if (saved.kind !== "captured") return "unsaved" as const;
     const { refsLeft, leftOut, withheldCount } = saved.snapshot;
+    // As for the project's own files, a command can still be writing them.
+    if (isLate(leftOut)) return yield* failure("busy", "workspace");
     return refsLeft || leftOut ? ("unsaved" as const) : { withheldCount };
   });
 

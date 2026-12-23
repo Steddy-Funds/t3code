@@ -45,7 +45,7 @@ import {
 import { publicRoute } from "../../htmlRender/publicProxy.ts";
 import { attachmentsDirectory } from "../workspace/Attach.ts";
 import { inFolder } from "../workspace/Git.ts";
-import { files, inside, resolvePath, rootDirectory } from "./Files.ts";
+import { files, inside, resolvePath, rootDirectory, withKeep } from "./Files.ts";
 import {
   asAccount,
   JOB_MARKER,
@@ -647,7 +647,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
           if (home && (operation.kind === "write" || operation.kind === "patch"))
             yield* makeRoot(
               home.account,
-              context.roots,
+              withKeep(context.roots),
               operation.kind === "write" ? operation.path : operation.cwd,
             );
           if (operation.kind !== "skill")

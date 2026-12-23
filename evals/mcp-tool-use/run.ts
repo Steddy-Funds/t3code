@@ -1155,6 +1155,7 @@ const SANDBOX = {
     snapshotDigest: null,
     skillDigest: null,
   },
+  keepFolder: "/home/t3-5be1a09c/keep",
   grants: [],
   instructions: "",
   skillIndex: "",

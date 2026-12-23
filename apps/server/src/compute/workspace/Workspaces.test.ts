@@ -56,6 +56,7 @@ import { CopyMoved } from "../WorkspaceAccess.ts";
 import { openBlobs } from "./Blobs.ts";
 import { fullPacks } from "./Import.ts";
 import { problemText } from "./Commits.ts";
+import { allLeftOut } from "./Kept.ts";
 import { baseBytes, manifestBytes, packsOf, readBase } from "./Manifest.ts";
 import { projectToolsText } from "./ProjectTools.ts";
 import { removeUnused } from "./Retention.ts";
@@ -589,6 +590,144 @@ const stage = (root: string, mode: string, object: string, path: string) => {
   git(root, "update-index", "--add", "--cacheinfo", `${mode},${object},${path}`);
   return commitTree(root, git(root, "write-tree", "--missing-ok").trim());
 };
+it.effect("never waits long for the kept folder, and brings it back only to its own thread", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const workspaces = yield* ComputeWorkspaces;
+      const store = yield* ComputeStore.ComputeStore;
+      const project = NodePath.join(dir, "project");
+      repository(project);
+      yield* addThread(project);
+      const settings = yield* ServerSettingsService;
+      const token = "npm_0123456789abcdef";
+      yield* settings.updateSettings({
+        projectSettingsOverrides: {
+          [ProjectId.make("project")]: {
+            savedValues: { NPM_TOKEN: { enabled: true, value: token } },
+          },
+        },
+      });
+      const homeIn = (at: string) => {
+        const root = NodePath.join(dir, at, "t3-0123abcd", "project");
+        return { root, keep: NodePath.join(dir, at, "t3-0123abcd", "keep") };
+      };
+      const source = { kind: "revision", commit: "HEAD" } as const;
+      const { root, keep } = homeIn("first");
+      const first = sandbox(dir, "work-a", { root });
+      yield* store.workspaces.insert(yield* workspaces.prepare(first.access, source));
+      assert.deepEqual(NodeFS.readdirSync(keep), []);
+      const save = Effect.fn(function* (access = first.access) {
+        const saved = snapshotOf(yield* workspaces.capture(access, { leaveOut: "unapproved" }));
+        yield* store.snapshots.insert(saved);
+        const { value, version } = (yield* store.workspaces.get(access.workspaceId))!;
+        const { revision, digest: snapshotDigest } = saved;
+        yield* store.workspaces.replace({ ...value, revision, snapshotDigest }, version);
+        return saved;
+      });
+      const pathsOf = ({ kept }: ComputeSnapshotManifest) => kept?.entries.map(({ path }) => path);
+      assert.isUndefined((yield* save()).kept);
+
+      write(keep, "plan.md", "the plan\n");
+      write(keep, "npmrc.txt", `token=${token}\n`);
+      const saved = yield* save();
+      assert.deepEqual(pathsOf(saved), ["plan.md"]);
+      assert.deepEqual(saved.kept?.leftOut?.files, [
+        { root: 0, path: "npmrc.txt", reason: "name", savedValue: "NPM_TOKEN" },
+      ]);
+      NodeFS.rmSync(NodePath.join(keep, "npmrc.txt"));
+
+      // One file never arrives. The project is saved, with the folder as it was before.
+      write(keep, "slow.bin", "slow");
+      write(root, "work.md", "work\n");
+      const asked = yield* Deferred.make<void>();
+      const { request } = first.access;
+      const slow = {
+        ...first.access,
+        request: (command: Command) =>
+          command.kind === "fetchBlob" && command.digest === digest("slow")
+            ? Effect.andThen(Deferred.succeed(asked, undefined), Effect.never)
+            : request(command),
+      };
+      const saving = yield* save(slow).pipe(Effect.forkScoped);
+      yield* Deferred.await(asked);
+      yield* TestClock.adjust("30 seconds");
+      const late = yield* Fiber.join(saving);
+      assert.include(
+        late.entries.map(({ path }) => path),
+        "work.md",
+      );
+      assert.deepEqual([late.kept?.older, pathsOf(late)], ["late", ["plan.md"]]);
+      assert.deepEqual(allLeftOut(late), {
+        count: 1,
+        files: [{ root: 0, path: "../keep", reason: "link", kept: "late" }],
+      });
+      const whole = yield* save();
+      assert.deepEqual([whole.kept?.older, pathsOf(whole)], [undefined, ["plan.md", "slow.bin"]]);
+
+      // Another thread starts from the same save, and its sandbox never gets the files.
+      const others = homeIn("second");
+      yield* addThread(project, again);
+      const joined = { threadId: again, stateDir: NodePath.join(dir, "work-b") };
+      const second = sandbox(dir, "work-b", { root: others.root, joined });
+      yield* workspaces.restore(second.access, whole);
+      assert.strictEqual(text(others.root, "work.md"), "work\n");
+      assert.deepEqual(NodeFS.readdirSync(others.keep), []);
+      assert.isFalse(holdsBlob(joined.stateDir, "slow"));
+      assert.isTrue(holdsBlob(joined.stateDir, "work\n"));
+
+      const own = homeIn("third");
+      const third = sandbox(dir, "work-c", { root: own.root });
+      yield* workspaces.restore(third.access, whole);
+      assert.deepEqual(NodeFS.readdirSync(own.keep).sort(), ["plan.md", "slow.bin"]);
+
+      // Nor do they get lost when the thread's work went to the machine in between.
+      const back = homeIn("fourth");
+      const fourth = sandbox(dir, "work-d", { root: back.root });
+      const started = yield* workspaces.prepare(fourth.access, source, undefined, whole.digest);
+      assert.deepEqual(NodeFS.readdirSync(back.keep).sort(), ["plan.md", "slow.bin"]);
+      assert.strictEqual(started.keptFrom, whole.digest);
+
+      // Also into a sandbox that starts from a save without them, such as its parent's.
+      const { kept: _, ...bare } = whole;
+      const parents = { ...bare, digest: digest(manifestBytes(bare)) };
+      yield* Effect.promise(async () => {
+        await (await openBlobs(NodePath.join(mainDir(dir), "blobs"))).put(manifestBytes(bare));
+      });
+      const child = homeIn("sixth");
+      const sixth = sandbox(dir, "work-f", { root: child.root });
+      yield* workspaces.restore(sixth.access, parents, whole.digest);
+      assert.deepEqual(NodeFS.readdirSync(child.keep).sort(), ["plan.md", "slow.bin"]);
+
+      // One that is gone for good, as after a time with an older T3, keeps nobody from the rest.
+      const stored = yield* Effect.promise(() => openBlobs(NodePath.join(mainDir(dir), "blobs")));
+      NodeFS.rmSync(stored.path(digest("slow")), { force: true });
+      const rest = homeIn("fifth");
+      yield* workspaces.restore(sandbox(dir, "work-e", { root: rest.root }).access, whole);
+      assert.strictEqual(text(rest.root, "work.md"), "work\n");
+      assert.deepEqual(NodeFS.readdirSync(rest.keep), ["plan.md"]);
+
+      const here = yield* workspaces.keptHere(threadId, {
+        ...whole.kept!,
+        entries: whole.kept!.entries.filter(({ path }) => path === "plan.md"),
+      });
+      assert.strictEqual(text(here, "plan.md"), "the plan\n");
+      assert.strictEqual(NodeFS.statSync(NodePath.join(here, "plan.md")).mode & 0o777, 0o600);
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+const mainDir = (dir: string) => {
+  const found = NodeFS.readdirSync(NodePath.join(dir, "main"), {
+    recursive: true,
+    encoding: "utf8",
+  }).find((name) => name.endsWith(NodePath.join("compute", "blobs")));
+  return NodePath.dirname(NodePath.join(dir, "main", found ?? ""));
+};
+const holdsBlob = (stateDir: string, content: string) =>
+  NodeFS.readdirSync(stateDir, { recursive: true, encoding: "utf8" }).some((name) =>
+    name.endsWith(digest(content)),
+  );
+
 const everything = (project: string) =>
   [git(project, "for-each-ref"), git(project, "count-objects", "-v"), status(project)].join("\n");
 

@@ -28469,6 +28469,8 @@
   "2ae0552a98ff6f63": [["path"], " (repozytorium Git)"],
   "fb92f9a8a382751e": [["path"], " (należy do innego użytkownika w piaskownicy)"],
   "9e28f927f68b28fb": [["path"], " (umiejętność lub polecenie projektu: zmień poza piaskownicą)"],
+  "a1329f022862263e": [["path"], " (trwa zapisywanie)"],
+  "543a9ad94a3b539f": [["path"], " (nie można odczytać)"],
   "e529ba0c9beace3e": [["named"], " i jeszcze ", ["rest"]],
   "5d5f7196b220bdbe": "Nie zapisano ich, więc zostaną w tej piaskownicy:",
   "00d612a3a3227def": "Nie zapisano ich, więc zostaną tutaj i przepadną, gdy ta piaskownica zatrzyma się po przeniesieniu:",

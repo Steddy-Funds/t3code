@@ -15,6 +15,7 @@ import type { ComputeService } from "./ComputeService.ts";
 import { failure, fingerprint, operationId, publicResult, readBinding, required } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { isGone } from "./WorkspaceAccess.ts";
+import { allLeftOut, KeptPatience, PATIENT } from "./workspace/Kept.ts";
 import { ownTool, staysInSandbox } from "./workspace/Policy.ts";
 
 const listed = 50;
@@ -24,10 +25,9 @@ const inTheWay = (files: readonly string[]) => ({
   count: files.length,
 });
 
-const stayedThere = (
-  { leftOut, withheldCount }: ComputeSnapshotManifest,
-  own: readonly string[] = [],
-) => {
+const stayedThere = (snapshot: ComputeSnapshotManifest, own: readonly string[] = []) => {
+  const { withheldCount } = snapshot;
+  const leftOut = allLeftOut(snapshot);
   const count = (leftOut?.count ?? 0) + own.length;
   const files = [...(leftOut?.files ?? []), ...own.map(ownTool)].slice(0, 100);
   return {
@@ -104,7 +104,9 @@ export const returns = (
     const attemptId = (yield* store.runs.latest(threadId))?.value.attemptId;
     if (!fromLastSave && !(yield* isGone(store, binding)))
       // Nobody is asked about files a save leaves out: they are still in the sandbox.
-      yield* capture({ kind: "t3", threadId }, { ...bound, clientRequestId: operationId() });
+      yield* capture({ kind: "t3", threadId }, { ...bound, clientRequestId: operationId() }).pipe(
+        Effect.provideService(KeptPatience, PATIENT),
+      );
     const { status } = yield* readBinding(store, threadId, bindingRevision);
     const digest = status.binding?.snapshotDigest;
     const { value } = yield* required(digest ? yield* store.snapshots.get(digest) : null, "digest");

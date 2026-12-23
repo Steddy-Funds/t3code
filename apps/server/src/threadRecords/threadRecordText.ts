@@ -200,6 +200,37 @@ const day = (at: string) => at.slice(0, 10);
 const quoted = (quote: string | null) => (quote === null ? "" : ` “${quote}”`);
 
 export const NOTES_DIR = "notes";
+/** Begins the notes that T3 copies from the thread's `keep` folder in its sandbox. */
+const KEPT = "keep/";
+export const isKeptNote = (name: string) => name.startsWith(KEPT);
+const LISTED_KEPT = 50;
+
+const KEPT_PART = /^[\p{L}\p{N}_][\p{L}\p{N}\p{M} _.,+=@()[\]-]{0,99}$/u;
+/** Windows has devices by these names, and takes no name that ends in a dot or a space. */
+const NOT_ON_WINDOWS = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)|[. ]$/iu;
+
+/**
+ * The note for a file of the `keep` folder, or null for one with a name that not every disk takes.
+ * The folder was filled by code nobody checked, so no name can mean anything to Git either.
+ */
+export const keptNoteName = (path: string) => {
+  const parts = path.split("/");
+  return path.length <= 300 &&
+    parts.length <= 10 &&
+    parts.every((part) => KEPT_PART.test(part) && !NOT_ON_WINDOWS.test(part))
+    ? `${KEPT}${path}`
+    : null;
+};
+
+/** The same for all names that some disk takes for one: `ß` is `ss` on a Mac, and `ſ` is `s`. */
+export const foldedName = (name: string) =>
+  name.normalize("NFKC").toUpperCase().toLowerCase().normalize("NFKC").replaceAll("ς", "σ");
+
+/** Files where a colon is followed by a type. */
+const TYPED_CODE = /\.(?:tspx?|ts)$/u;
+/** A note's text as it may leave this machine. */
+export const scrubNote = (name: string, text: string) =>
+  scrubSecrets(text, { namedTypes: TYPED_CODE.test(name) });
 
 /** Where a note lies in the record's folder. One with a folder in its name keeps its file type. */
 export const noteFile = (name: string) =>
@@ -210,7 +241,8 @@ export const noteNameOf = (file: string) => {
   if (!file.startsWith(`${NOTES_DIR}/`)) return null;
   const inNotes = file.slice(NOTES_DIR.length + 1);
   const name = inNotes.includes("/") ? inNotes : inNotes.replace(/\.md$/u, "");
-  return isNoteName(name) && noteFile(name) === file ? name : null;
+  const isKept = isKeptNote(name) && keptNoteName(name.slice(KEPT.length)) === name;
+  return (isKept || isNoteName(name)) && noteFile(name) === file ? name : null;
 };
 
 export function renderRecord(
@@ -224,6 +256,7 @@ export function renderRecord(
   const replaced = record.decisions.filter(({ replacedBy }) => replacedBy !== null);
   const waiting = record.questions.filter(({ answer }) => answer === null);
   const answered = record.questions.filter(({ answer }) => answer !== null);
+  const kept = notes.filter(isKeptNote);
   const asks = ASK_SECTIONS.flatMap(([status, heading]) =>
     section(
       `### ${heading}`,
@@ -268,8 +301,12 @@ export function renderRecord(
     ),
     ...section(
       "## Notes",
-      notes.map((name) => `- [${name}](${noteFile(name)})`),
+      notes.filter((name) => !isKeptNote(name)).map((name) => `- [${name}](${noteFile(name)})`),
     ),
+    ...section("## Text files in this thread's `keep` folder", [
+      ...kept.slice(0, LISTED_KEPT).map((name) => `- [${name}](<${noteFile(name)}>)`),
+      ...(kept.length > LISTED_KEPT ? [`- and ${kept.length - LISTED_KEPT} more`] : []),
+    ]),
   ]
     .join("\n")
     .trimEnd()

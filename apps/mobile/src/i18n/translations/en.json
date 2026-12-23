@@ -16106,6 +16106,8 @@
   "2ae0552a98ff6f63": [["path"], " (Git repository)"],
   "fb92f9a8a382751e": [["path"], " (belongs to another user in the sandbox)"],
   "9e28f927f68b28fb": [["path"], " (project skill or command: change it outside the sandbox)"],
+  "a1329f022862263e": [["path"], " (still being saved)"],
+  "543a9ad94a3b539f": [["path"], " (can't be read)"],
   "e529ba0c9beace3e": [["named"], " and ", ["rest"], " more"],
   "5d5f7196b220bdbe": "Not saved, so these stay behind in this sandbox:",
   "00d612a3a3227def": "Not saved, so these stay behind and are lost when this sandbox stops after the move:",

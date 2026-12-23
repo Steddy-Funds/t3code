@@ -1572,6 +1572,17 @@ it.effect("keeps a thread in a sandbox to its own line, and its files to the san
       expect(read.structuredContent).toMatchObject({ text: "The sandbox's, with ***" });
       expect(read.structuredContent).not.toHaveProperty("path");
 
+      // What T3 copies from the thread's `keep` folder is read like a note, and written by T3 only.
+      const kept = "keep/Results (2)/a.csv";
+      yield* artifacts.setNote({ threadId: other, name: kept, text: "a,b", now });
+      expect(
+        (yield* call("t3_record_read", { note: kept }, other)).structuredContent,
+      ).toMatchObject({ text: "a,b", notes: ["own", kept] });
+      const taken = { name: "keep/plan.md", text: "By hand" };
+      expect(declaredFailure(yield* call("t3_record_note", taken, other))).toMatchObject({
+        message: expect.stringContaining("Change the file there"),
+      });
+
       const denied = { code: "capability_denied" };
       for (const caller of [narrow, lowered])
         expect(declaredFailure(yield* call("t3_record_read", plan, caller))).toMatchObject(denied);

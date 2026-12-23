@@ -217,8 +217,9 @@ async function verify(
   base: WorkspaceBase,
   entries: readonly Entry[],
   files: LeafCache,
+  plain: true | undefined,
 ) {
-  const actual = await readRoot(tree, user, files);
+  const actual = await readRoot(tree, user, files, undefined, plain);
   if (
     actual.git !== base.git ||
     actual.branch !== (base.git ? base.branch : null) ||
@@ -285,6 +286,8 @@ export async function stageRoot(
   blobs: Blobs,
   user: JobUser | undefined,
   author: Author,
+  /** As `readRoot` has it. */
+  plain?: true,
 ): Promise<StagedRoot> {
   const parent = NodePath.dirname(resolvePath([root], root));
   const name = NodePath.basename(root);
@@ -320,7 +323,7 @@ export async function stageRoot(
     // Both read every file. Neither may still run when the copy is discarded.
     const [refreshed, verified] = await Promise.allSettled([
       base.git && git(["update-index", "-q", "--refresh"], { cwd: copy, user, allow: [1] }),
-      verify(copy, user, base, sorted, files),
+      verify(copy, user, base, sorted, files, plain),
     ]);
     if (refreshed.status === "rejected") throw refreshed.reason;
     if (verified.status === "rejected") throw verified.reason;

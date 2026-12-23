@@ -1,13 +1,16 @@
 // oxlint-disable effecttsgo/node-builtin-import -- These cases need real Git repositories, modes and links.
 import { assert, describe, it } from "@effect/vitest";
-import type {
-  ComputeFailure,
-  ComputeWorkerResult,
-  ComputeWorkspaceCommand,
+import {
+  ComputeSnapshotManifest,
+  ThreadId,
+  type ComputeFailure,
+  type ComputeWorkerResult,
+  type ComputeWorkspaceCommand,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as Schema from "effect/Schema";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -86,13 +89,18 @@ const download = Effect.fn(function* (from: Worker, id: string) {
   for (const { treeDigest } of manifest.bases) {
     for (const { digest } of packsOf(readBase(yield* add(treeDigest)))) yield* add(digest);
   }
-  for (const { value } of manifest.entries) if (value.kind === "file") yield* add(value.digest);
+  for (const { value } of [...manifest.entries, ...(manifest.kept?.entries ?? [])])
+    if (value.kind === "file") yield* add(value.digest);
   return { manifest, blobs };
 });
 
 const upload = Effect.fn(function* (to: Worker, blobs: ReadonlyMap<string, Uint8Array>) {
   for (const bytes of blobs.values()) yield* stageBlob(to, bytes);
 });
+
+const { kept: _, digest: __, verifiedAtMs: ___, ...olderFields } = ComputeSnapshotManifest.fields;
+/** As a T3 from before the kept folder reads a save. */
+const readOlder = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct(olderFields)));
 
 describe("GuestWorkspace", () => {
   it.effect("moves every in-policy change to another worker and leaves secrets behind", () =>
@@ -647,6 +655,140 @@ describe("GuestWorkspace", () => {
       assert.isTrue(exists(home, ".cache/download"));
       assert.deepStrictEqual(NodeFS.readdirSync(NodePath.join(state, "roots")), []);
     }).pipe(Effect.scoped),
+  );
+
+  it.effect("saves the thread's kept folder, brings it back to that thread and to no other", () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      const home = NodePath.join(dir, "t3-0123abcd");
+      const [root, keep] = [NodePath.join(home, "project"), NodePath.join(home, "keep")];
+      const roots = [root];
+      repository(root);
+      const from = worker(NodePath.join(dir, "state-a"), roots);
+      const capture = (revision: number) =>
+        from
+          .send({ kind: "capture", revision, leaveOut: "unapproved", quick: true })
+          .pipe(Effect.flatMap((result) => download(from, captured(result))));
+
+      // Without the folder, a save has the digest it always had.
+      const { manifest: without } = yield* capture(2);
+      assert.isUndefined(without.kept);
+      const { bases, entries, withheld, withheldCount, leftOut } = without;
+      assert.strictEqual(
+        contentDigest(without),
+        fingerprint([bases, entries, withheld, withheldCount, leftOut]),
+      );
+
+      const picture = Buffer.from([0x89, 0x50, 0, 0xff, 0xfe]);
+      write(keep, "designs/Plan v2.md", "the plan\n");
+      write(keep, "shot.png", picture);
+      NodeFS.symlinkSync("designs/Plan v2.md", NodePath.join(keep, "latest"));
+      git(keep, "init", "-q");
+      write(keep, ".env", "TOKEN=kept-secret\n");
+      write(keep, "large.bin", Buffer.alloc(25_000_001));
+      // Git's ignore files have no say here: nobody would hear that the file is lost.
+      write(keep, "designs/.gitignore", "*.csv\n");
+      write(keep, "designs/data.csv", "a,b\n");
+      for (let at = 0; at < 2_000; at++) write(keep, `deep/node_modules/${at}.js`, "");
+      for (let at = 0; at < 5; at++)
+        NodeFS.symlinkSync("../0.js", NodePath.join(keep, `deep/node_modules/a${at}`));
+      NodeFS.symlinkSync("../project/.env", NodePath.join(keep, "out"));
+      NodeFS.linkSync(NodePath.join(root, ".env"), NodePath.join(keep, "second-name"));
+      const saved = yield* capture(3);
+      const { kept } = saved.manifest;
+      assert.deepStrictEqual(
+        [
+          kept?.threadId,
+          kept?.entries.map(({ path }) => path).filter((path) => !path.startsWith("deep/")),
+        ],
+        [
+          "thread-a",
+          ["designs/.gitignore", "designs/Plan v2.md", "designs/data.csv", "latest", "shot.png"],
+        ],
+      );
+      assert.strictEqual(kept?.entries.length, 2_000);
+      NodeFS.rmSync(NodePath.join(keep, "deep"), { recursive: true });
+      assert.deepStrictEqual(
+        kept?.leftOut?.files
+          .map(({ path, reason }) => [path, reason])
+          .filter(([path]) => !path?.startsWith("deep/")),
+        [
+          [".env", "name"],
+          [".git", "repository"],
+          ["large.bin", "size"],
+          ["out", "link"],
+          ["second-name", "hard_link"],
+        ],
+      );
+      assert.notStrictEqual(contentDigest(saved.manifest), contentDigest(without));
+      for (const bytes of saved.blobs.values()) assert.isFalse(bytes.includes("kept-secret"));
+
+      // A T3 from before the folder reads the same bytes, and the digest names them.
+      const id = digest(manifestBytes(saved.manifest));
+      const older = yield* readOlder(saved.blobs.get(id)?.toString("utf8"));
+      assert.deepStrictEqual(older.entries, saved.manifest.entries);
+
+      const [index, project] = [status(root), text(root, "same.txt")];
+      const restored = Effect.fn(function* (thread: string, own?: true) {
+        NodeFS.rmSync(home, { recursive: true });
+        const to = worker(NodePath.join(dir, `state-${thread}`), roots, thread, `work-${thread}`);
+        yield* upload(to, saved.blobs);
+        yield* to.send({ kind: "restore", revision: 3, manifest: id, ...(own && { kept: id }) });
+        assert.strictEqual(text(root, "same.txt"), project);
+        return to;
+      });
+      yield* restored("thread-b");
+      assert.deepStrictEqual(NodeFS.readdirSync(keep), []);
+      const again = yield* restored("thread-a", true);
+      assert.strictEqual(status(root), index);
+      const back = NodeFS.readdirSync(keep).sort();
+      assert.deepStrictEqual(back, ["deep", "designs", "latest", "shot.png"]);
+      assert.strictEqual(text(keep, "latest"), "the plan\n");
+      assert.deepStrictEqual(NodeFS.readFileSync(NodePath.join(keep, "shot.png")), picture);
+
+      // A folder that can't be read never keeps the project from its save.
+      NodeFS.rmSync(keep, { recursive: true });
+      NodeFS.symlinkSync(root, keep);
+      const unread = yield* download(
+        again,
+        captured(yield* again.send({ kind: "capture", revision: 4, leaveOut: "unapproved" })),
+      );
+      assert.deepStrictEqual(unread.manifest.kept, {
+        threadId: ThreadId.make("thread-a"),
+        entries: [],
+        older: "unread",
+      });
+    }),
+  );
+
+  it.live("saves the project although something keeps writing to the kept folder", () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      const home = NodePath.join(dir, "t3-0123abcd");
+      const [root, keep] = [NodePath.join(home, "project"), NodePath.join(home, "keep")];
+      repository(root);
+      write(keep, "log.txt", "one\n");
+      const from = worker(NodePath.join(dir, "state"), [root]);
+      const writer = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          NodeChildProcess.spawn("sh", ["-c", `while :; do echo more >> ${keep}/log.txt; done`], {
+            stdio: "ignore",
+          }),
+        ),
+        (process) => Effect.sync(() => process.kill("SIGKILL")),
+      );
+      assert.isUndefined(writer.exitCode ?? undefined);
+      write(root, "note.md", "work\n");
+      const id = captured(
+        yield* from.send({ kind: "capture", revision: 2, leaveOut: "unapproved" }),
+      );
+      const { manifest } = yield* download(from, id);
+      assert.include(
+        manifest.entries.map(({ path }) => path),
+        "note.md",
+      );
+      assert.strictEqual(manifest.kept?.older, "late");
+    }),
   );
 
   it.effect("reads only what changed for a quick save, and misses nothing", () =>

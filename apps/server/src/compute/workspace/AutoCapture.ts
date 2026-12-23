@@ -1,6 +1,7 @@
 import type {
   ComputeBinding,
   ComputeBindingStatus,
+  ComputeCaptureResult,
   ComputeTargetRef,
   ThreadId,
 } from "@t3tools/contracts";
@@ -14,6 +15,7 @@ import type { ComputeService } from "../ComputeService.ts";
 import { publicResult, sameTarget, type Store } from "../Core.ts";
 import { STOP_AHEAD_MS } from "../Drivers.ts";
 import { liveTarget } from "../Routing.ts";
+import { isLate, KeptPatience, PATIENT } from "./Kept.ts";
 
 type Capture = ComputeService["Service"]["capture"];
 
@@ -74,6 +76,19 @@ export const captureQuietly = Effect.fn("ComputeSnapshots.captureQuietly")(funct
     ),
   );
 });
+
+/**
+ * Repeats a save while files of the `keep` folder are still on their way, for who leaves the sandbox
+ * after it. Each one goes on with the files that the last one didn't get.
+ */
+export const untilKept = <E, R>(save: Effect.Effect<ComputeCaptureResult, E, R>) =>
+  save.pipe(
+    Effect.repeat({
+      while: (result) => result.kind === "captured" && isLate(result.snapshot.leftOut),
+      times: 5,
+    }),
+    Effect.provideService(KeptPatience, PATIENT),
+  );
 
 /** Ends once a sandbox no longer answers. */
 export const silence = (store: Store, target: ComputeTargetRef) =>

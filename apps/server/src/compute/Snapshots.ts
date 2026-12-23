@@ -53,6 +53,7 @@ import {
   RECLAIM,
   UNATTENDED,
 } from "./workspace/AutoCapture.ts";
+import { allLeftOut, KeptPatience, PATIENT } from "./workspace/Kept.ts";
 import { approvedIn, contentDigest, sortEntries, wasShown } from "./workspace/Manifest.ts";
 import {
   checkBound,
@@ -65,7 +66,8 @@ import {
 
 function summary(manifest: ComputeSnapshotManifest): ComputeSnapshotSummary {
   const { digest, workspaceId, revision, withheldCount, verifiedAtMs } = manifest;
-  const { refsLeft, leftOut } = manifest;
+  const { refsLeft } = manifest;
+  const leftOut = allLeftOut(manifest);
   return {
     ...(refsLeft && { refsLeft }),
     ...(leftOut && { leftOut }),
@@ -79,7 +81,7 @@ function summary(manifest: ComputeSnapshotManifest): ComputeSnapshotSummary {
 }
 
 const filesOf = (
-  { bases, entries, withheld, withheldCount }: ComputeSnapshotManifest,
+  { bases, entries, withheld, withheldCount, kept }: ComputeSnapshotManifest,
   without: ReadonlyArray<{ readonly root: number; readonly path: string }>,
 ) =>
   fingerprint([
@@ -87,6 +89,7 @@ const filesOf = (
     sortEntries(entries.filter((entry) => !without.some(isAt(entry)))),
     withheld,
     withheldCount,
+    kept,
   ]);
 
 const isAt = (at: { readonly root: number; readonly path: string }) => (file: typeof at) =>
@@ -154,7 +157,9 @@ export const restoreOffload = Effect.fn("ComputeController.restoreOffload")(func
   };
   const access = workspaceAccess(ports, actor, authority, copy, "offload");
   if (keep) yield* keep(actor, authority, copy, "offload");
-  const workspace = yield* ports.workspaces.restore(access, manifest);
+  // What a job wrote to the `keep` folder would not come back, so it gets none.
+  const { kept: _, ...project } = manifest;
+  const workspace = yield* ports.workspaces.restore(access, project);
   if (!matchesWorkspace(copy, workspace) || workspace.snapshotDigest !== snapshotDigest)
     return yield* failure("snapshot_mismatch", "digest");
   // The job's own changes are those since this snapshot.
@@ -279,13 +284,22 @@ export function snapshots(
     const exceptions = input.exceptions ?? known;
     const savedAtMs = yield* Clock.currentTimeMillis;
     const access = workspaceAccess(ports, actor, authority, binding, "capture");
-    const result = yield* ports.workspaces.capture(access, {
+    const reclaims = [RECLAIM, EMPTY].some((id) => input.clientRequestId.startsWith(id));
+    const isUnattended =
+      input.clientRequestId.startsWith(UNATTENDED) && !input.clientRequestId.startsWith(BETWEEN);
+    const patience = yield* KeptPatience;
+    const saving = ports.workspaces.capture(access, {
       ...(exceptions && { exceptions }),
       approved: digests,
       // Only a person can be asked. Nobody else's save waits for an answer.
       leaveOut: actor.kind === "client" ? "unsavable" : "unapproved",
       ...(actor.kind === "t3" && QUICK.test(input.clientRequestId) && { quick: true as const }),
     });
+    const result = yield* Effect.provideService(
+      saving,
+      KeptPatience,
+      reclaims || isUnattended ? PATIENT : patience,
+    );
     if ("paths" in result) return { kind: "approval", exceptions: result };
     const allowed = [...approved, ...(input.exceptions?.paths ?? [])];
     const asked = actor.kind !== "t3" || ASKED.test(input.clientRequestId);
@@ -294,17 +308,22 @@ export function snapshots(
     const saved = ({
       saveProblem: _,
       untold,
-      listed = (previous?.workspaceId === result.workspaceId && previous.leftOut) || null,
+      listed = (previous?.workspaceId === result.workspaceId && allLeftOut(previous)) || null,
       ...rest
     }: ComputeBindingStatus): ComputeBindingStatus => {
-      const { leftOut } = result;
+      const leftOut = allLeftOut(result);
       if (between) return { ...rest, ...(untold ? { untold } : { listed }) };
       if (asked || !leftOut) return rest;
       if (wasShown(leftOut, untold?.leftOut ?? listed ?? undefined))
         return untold ? { ...rest, untold } : rest;
       return { ...rest, untold: { sinceMs: savedAtMs, leftOut } };
     };
-    if (actor.kind !== "client" && previous && contentDigest(previous) === contentDigest(result)) {
+    if (
+      actor.kind !== "client" &&
+      previous &&
+      previous.kept?.threadId === result.kept?.threadId &&
+      contentDigest(previous) === contentDigest(result)
+    ) {
       const { row, status } = yield* readBinding(store, threadId, bindingRevision);
       if (row) yield* store.bindings.replace({ ...saved(status), savedAtMs }, row.version);
       return { kind: "captured", snapshot: summary(previous) };
@@ -321,7 +340,6 @@ export function snapshots(
       )
     )
       return yield* failure("snapshot_mismatch", "workspace");
-    const reclaims = [RECLAIM, EMPTY].some((id) => input.clientRequestId.startsWith(id));
     const lost =
       previous && !asked && (reclaims || input.clientRequestId.startsWith(UNATTENDED))
         ? lostFiles(previous, result)
@@ -362,10 +380,14 @@ export function snapshots(
             workspace.version,
           ),
         );
+        const { keptIn, ...now } = saved(status);
+        // It was filled from there, so from here on its own saves say what is in the folder.
+        const hasThem = workspace.value.keptFrom === keptIn && !result.kept?.older;
         yield* written(
           yield* store.bindings.replace(
             {
-              ...saved(status),
+              ...now,
+              ...(keptIn && !hasThem && { keptIn }),
               savedAtMs,
               binding: { ...status.binding, snapshotDigest: result.digest },
             },
@@ -440,7 +462,13 @@ export function snapshots(
       const paths = saved.exceptions.paths.map(({ path }) => path);
       return yield* parentUnsaved(failure("approval_required", "workspace"), paths);
     }
-    const { digest, leftOut } = saved.snapshot;
+    const { digest } = saved.snapshot;
+    // Without the parent's `keep` folder, which stays the parent's.
+    const row = yield* store.snapshots.get(digest).pipe(
+      publicResult,
+      Effect.mapError((error) => parentUnsaved(error)),
+    );
+    const leftOut = row?.value.leftOut;
     // The task can name the saved value itself, so it needs no file that holds it.
     const needed = leftOut?.files.filter(({ savedValue }) => !savedValue) ?? [];
     if (!leftOut || leftOut.files.length - needed.length === leftOut.count) return digest;

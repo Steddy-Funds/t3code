@@ -101,6 +101,7 @@ export function computeInstructions(context: ComputeSessionContext) {
     savedValues,
     machinesForDeploy,
     tools,
+    keepFolder,
   } = context;
   const location = {
     provider: binding.provider,
@@ -111,6 +112,7 @@ export function computeInstructions(context: ComputeSessionContext) {
     bindingRevision: binding.revision,
     workspaceId: binding.workspaceId,
     roots: binding.roots,
+    keepFolder,
     authorized: grants.map((grant) => grant.scope),
     machines,
     savedValues,
@@ -130,6 +132,9 @@ export function computeInstructions(context: ComputeSessionContext) {
     "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. Leave screenshots of the change uncommitted and pass them there as `images`. `gh` may be installed, but nothing here is signed in, so it and `git push` fail.",
     `The pull_request_* tools and ci_logs work without a login, but only for the pull requests of this thread's own branches: read and edit them, answer their comments, see their checks. ${machines?.length && !machinesForDeploy ? "Any other needs `gh` on one of the `machines` below." : "Tell the user if the work needs any other."}`,
     "T3 keeps a record of each thread the user writes in, where they turned that on: what they asked for, what is built, what they decided. Read this thread's with t3_record_read after a compaction, before you call multi-part work finished, and when the user asks what is left. Name every ask that is still open in that reply. Save a design that must outlast this sandbox with t3_record_note, by its `path` here. A subagent with full access reads its parent's record, and puts such a design into its result instead.",
+    keepFolder
+      ? "What must outlast this sandbox and doesn't belong in the project goes into `keepFolder` below: notes, results, pictures, data. T3 saves it with the project, after each turn at the latest, and it is there again in this thread's next sandbox. Commands and file tools can use it. It takes files of up to 25 MB each, 100 MB and 2,000 files in all, so no node_modules, builds or databases in use, and none with logins or keys. Where the user has thread records on, its text files are in this thread's record too: put no customer data there. A subagent that works in your sandbox shares it. One in a sandbox of its own has another one that you can't see, so it hands files over in its result, and an offloaded job has none, so it writes into the project."
+      : "",
     "The Git history here is a copy of at most the last 100 commits, without a remote on purpose: `git fetch`, `git pull` and `origin/…` don't work, and `git log`, `git blame` and merge bases end at its oldest commit. For an earlier one Git says `bad object` or `unknown revision`: nothing is damaged.",
     projectToolsText(tools),
     machinesForDeploy && machines?.length
@@ -183,18 +188,33 @@ const leftReasons = {
   link: "a symbolic link that leads out of the project or to a file T3 keeps back",
   repository: "a Git repository of its own",
 };
+/** The same for the `keep` folder beside the project. */
+const keptReasons = {
+  ...leftReasons,
+  size: "over 25 MB, or more than the 100 MB and 2,000 files that T3 keeps there",
+  late: "part of it has not reached T3 yet. The next save tries again. If that lasts, a file is too large for this connection: make it smaller",
+  unread:
+    "T3 can't read it: it has to be a folder, not a link, and no file name in it can have a backslash",
+};
 const UNREADABLE = "only another user of the sandbox can read it, such as a container's";
 
 function leftList({ count, files }: ComputeLeftOut, roots: readonly string[]) {
   const named = files
     .slice(0, 10)
-    .map(({ root, path, reason, unreadable, sizeBytes, savedValue, savedValueRetired }) => {
+    .map(({ root, path, reason, unreadable, sizeBytes, savedValue, savedValueRetired, kept }) => {
       const size = sizeBytes === undefined ? "" : ` (${formatBytes(sizeBytes)})`;
       const held = savedValueRetired
         ? `it holds a saved value that was removed or replaced, ${savedValue}`
         : `it holds the saved value ${savedValue}`;
-      const why = savedValue ? held : unreadable ? UNREADABLE : leftReasons[reason];
-      return `- ${roots[root] ?? "."}/${path}${size}: ${why}`;
+      const why = savedValue
+        ? held
+        : unreadable
+          ? UNREADABLE
+          : kept
+            ? keptReasons[kept]
+            : leftReasons[reason];
+      const at = `${roots[root] ?? "."}/${path}`;
+      return `- ${kept ? at.replace(/[^/]+\/\.\.\//, "") : at}${size}: ${why}`;
     });
   return [...named, ...(count > named.length ? [`- and ${count - named.length} more`] : [])].join(
     "\n",
@@ -206,8 +226,8 @@ function leftOutText({ leftOut, binding }: ComputeSessionContext) {
   if (!leftOut) return "";
   const has = (...reasons: ReadonlyArray<keyof typeof leftReasons>) =>
     leftOut.files.some(
-      ({ reason, unreadable, savedValue }) =>
-        !unreadable && !savedValue && reasons.includes(reason),
+      ({ reason, unreadable, savedValue, kept }) =>
+        !unreadable && !savedValue && !kept && reasons.includes(reason),
     );
   return [
     `T3 saves this sandbox after each turn, and these are not in the save. They are lost when the sandbox ends:\n${leftList(leftOut, binding.roots)}`,
@@ -216,6 +236,9 @@ function leftOutText({ leftOut, binding }: ComputeSessionContext) {
       : "",
     has("link", "repository")
       ? "Nobody can have a link or repository like that saved. Let Git ignore it if it can be made again. If work in it would be lost, tell the user."
+      : "",
+    leftOut.files.some(({ kept }) => kept && kept !== "late")
+      ? "Nobody can have more saved of the folder `keep`. Make such a file smaller or rename it, or move it out if it can be made again. If its content would be lost, tell the user."
       : "",
     leftOut.files.some(({ unreadable }) => unreadable)
       ? "T3 can't save what you can't read. Keep a database's files in a named volume, or let Git ignore them. If their content matters, write a dump into the project."
@@ -430,7 +453,7 @@ export const noWayBackProblem = (why: NoWayBack) =>
 
 const switchProblems = {
   unsaved:
-    "because not everything in this sandbox could be saved, and leaving would lose it. Finish or abort an unfinished merge or rebase. Commit what belongs to the project, let Git ignore what can be made again, and call switch_to_machine again if the work still needs the machine.",
+    "because not everything in this sandbox could be saved, and leaving would lose it. Finish or abort an unfinished merge or rebase. Commit what belongs to the project, let Git ignore what can be made again, take out of `keepFolder` what T3 can't save there, and call switch_to_machine again if the work still needs the machine.",
   no_answer:
     "because the sandbox did not answer. Try once more if the work still needs the machine.",
   denied: "because it no longer has full access. Tell the user what is left undone.",
@@ -537,6 +560,8 @@ export const returnedText = (
   cwd: string | null,
   /** Its own worktree, or one that it got for this turn. Null in the project's folder. */
   worktree: "own" | "new" | null,
+  /** Where this machine has a copy of the sandbox's `keep` folder. */
+  keptAt: string | null = null,
 ) => {
   const { machine, branch, cameAlong, switched } = returned;
   const here = [
@@ -555,6 +580,9 @@ export const returnedText = (
     switched?.lost
       ? lostText(switched)
       : `Files, commits, branches and stashes changed in the sandbox stayed there${here.length ? `, except ${here.join(", and ")}` : ""}.`,
+    keptAt
+      ? `The files of its \`keep\` folder are safe and come back with the next sandbox. A copy to read is in ${keptAt}: T3 takes no change to it.`
+      : "",
     ...(switched ? switchedText(switched, returned, worktree) : []),
     "Its paths, commands and services are not here either. Before you go on, compare `git status` and `git log` with what you remember.",
   ]

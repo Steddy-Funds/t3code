@@ -681,9 +681,8 @@ const decodeMode = Schema.decodeUnknownOption(
   }),
 );
 /**
- * Fail a call: `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"`
- * (`$linkEnded: true` once its link is over), `$sandboxStopped: {ended}` (`$cutOff: true` if sent,
- * `$goesOn: "itself" | "task"` if T3 takes the thread out of a silent one), and
+ * Fail a call: `$computeFailure`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"` (`$linkEnded`),
+ * `$sandboxStopped: {ended}` (`$cutOff`: sent; `$goesOn: "itself" | "task"`: T3 leaves a silent one), and
  * `$sandboxSilent: "itself" | "task"` before T3 knows whether it answers again.
  * In a task summary: `{"$parentUnsaved": ["path"]}`, `{"$noRoom": <quota>}`, `{"$startsKept": <time>}`.
  */

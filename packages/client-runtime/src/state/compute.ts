@@ -1397,7 +1397,12 @@ export function createThreadSandboxAtoms(options: {
     readonly environment: {
       readonly capabilities: Pick<
         ExecutionEnvironmentCapabilities,
-        "computeV1" | "computeSandboxRows" | "computeProviders" | "computeSwitch" | "computeReturn"
+        | "computeV1"
+        | "computeSandboxRows"
+        | "computeProviders"
+        | "computeSwitch"
+        | "computeReturn"
+        | "computeOwnFolder"
       >;
     };
   } | null>;
@@ -1463,6 +1468,14 @@ export function createThreadSandboxAtoms(options: {
     Atom.make(
       (get) => get(options.config(environmentId))?.environment.capabilities.computeReturn === true,
     ).pipe(Atom.withLabel(`compute:return-supported:${environmentId}`)),
+  );
+
+  /** Whether access to a sandbox there may name no folder, for one of the thread's own. */
+  const ownFolderAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) =>
+        get(options.config(environmentId))?.environment.capabilities.computeOwnFolder === true,
+    ).pipe(Atom.withLabel(`compute:own-folder:${environmentId}`)),
   );
 
   const seesRows = Atom.family((environmentId: EnvironmentId) =>
@@ -1564,6 +1577,7 @@ export function createThreadSandboxAtoms(options: {
     adminAtom,
     switchAtom,
     returnAtom,
+    ownFolderAtom,
     allAtom,
     /** Whether the thread works in a sandbox, as far as this client has heard. */
     sandboxedAtom,
@@ -1685,7 +1699,7 @@ export function computeFailureCopy(
         case "roots":
           return resolve(
             msg(
-              "One of these folders can’t be used. In a sandbox, pick folders below /home/t3-job.",
+              "One of these folders can’t be used. In a sandbox, all of them have to be in the same home folder.",
             ),
           );
         case "generation":

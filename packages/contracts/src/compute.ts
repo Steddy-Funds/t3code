@@ -656,18 +656,29 @@ export const ComputeSkillSource = Schema.Struct({
 });
 export type ComputeSkillSource = typeof ComputeSkillSource.Type;
 
-export const ComputeSandboxGrant = Schema.Struct({
+const SandboxGrantFields = {
   kind: Schema.Literal("sandbox"),
   target: ComputeTargetRef,
   roots: ComputeRoots,
   operations: Schema.Array(ComputeSandboxPermission).check(Schema.isMinLength(1)),
   skills: Schema.optionalKey(ComputeSkillSource),
-}).check(
-  Schema.makeFilter(
-    ({ skills, operations }) => skills === undefined || operations.includes("skills"),
-    { expected: "skills permission for an approved skill source" },
-  ),
+};
+const skillsArePermitted = Schema.makeFilter(
+  ({
+    skills,
+    operations,
+  }: {
+    readonly skills?: ComputeSkillSource;
+    readonly operations: readonly ComputeSandboxPermission[];
+  }) => skills === undefined || operations.includes("skills"),
+  { expected: "skills permission for an approved skill source" },
 );
+export const ComputeSandboxGrant = Schema.Struct(SandboxGrantFields).check(skillsArePermitted);
+/** Without `roots`, the thread gets the folder it works in there, or else one of its own. */
+export const ComputeSandboxScope = Schema.Struct({
+  ...SandboxGrantFields,
+  roots: Schema.optionalKey(ComputeRoots),
+}).check(skillsArePermitted);
 
 export const ComputeCreateGrant = Schema.Struct({
   kind: Schema.Literal("create"),

@@ -7908,7 +7908,7 @@
   "bb7a26ba59c29ef6": "Este hilo no tiene acceso a ese sandbox. Un administrador puede concederlo.",
   "3f6535c9e48600a1": "El vínculo con esa máquina cambió. Vuelve a vincularla en Ajustes → Entornos.",
   "3f89b1f80a043a55": "El acceso caducó. Un administrador puede volver a concederlo.",
-  "3a99b77070cfba6d": "Una de estas carpetas no se puede usar. En un sandbox, elige carpetas dentro de /home/t3-job.",
+  "fb4370729d1e5e7d": "Una de estas carpetas no se puede usar. En un sandbox, todas tienen que estar en la misma carpeta personal.",
   "c6e2d07a0c4fd888": "Ese sandbox ya no existe.",
   "3588e10cfa6cf965": "Otro hilo ha reservado ese sandbox.",
   "73a4e89b9bfbd8b8": "Docker Sandboxes puede abrir un navegador en esa máquina, así que no se creó nada. Ejecuta allí «sbx settings set browser.enabled false» y vuelve a intentarlo.",

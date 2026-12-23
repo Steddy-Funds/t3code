@@ -239,127 +239,129 @@ it.live("after a restart a person's command is followed to its end, and an unsen
   }).pipe(Effect.scoped),
 );
 
-it.effect("a person's command stands after what the thread showed when it began, and stays there", () =>
-  Effect.gen(function* () {
-    const threads = yield* ThreadManagement.ThreadManagementService;
-    const sink = yield* EventSink.EventSinkV2;
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    yield* threads.dispatch(createThread);
-    const at = yield* DateTime.now;
-    let writes = 0;
-    const common = () => ({
-      id: EventId.make(`event ${++writes}`),
-      threadId,
-      providerInstanceId: createThread.modelSelection.instanceId,
-      driver: ProviderDriverKind.make("codex"),
-      occurredAt: at,
-    });
-    const run = (ordinal: number, status: OrchestrationV2Run["status"]) =>
-      sink.write({
-        events: [
-          {
-            ...common(),
-            type: "run.updated",
-            payload: {
-              id: RunId.make(`run ${ordinal}`),
-              threadId,
-              ordinal,
-              providerInstanceId: createThread.modelSelection.instanceId,
-              modelSelection: createThread.modelSelection,
-              providerThreadId: null,
-              userMessageId: MessageId.make(`message ${ordinal}`),
-              rootNodeId: NodeId.make(`node ${ordinal}`),
-              activeAttemptId: null,
-              status,
-              requestedAt: at,
-              startedAt: at,
-              completedAt: null,
-              checkpointId: null,
-              contextHandoffId: null,
-            },
-          },
-        ],
-      });
-    const says = (ordinal: number, text: string) =>
-      sink.write({
-        events: [
-          {
-            ...common(),
-            type: "turn-item.updated",
-            payload: {
-              id: TurnItemId.make(text),
-              threadId,
-              runId: RunId.make(`run ${ordinal}`),
-              nodeId: null,
-              providerThreadId: null,
-              providerTurnId: null,
-              nativeItemRef: null,
-              parentItemId: null,
-              ordinal: 1,
-              status: "completed",
-              title: null,
-              startedAt: at,
-              completedAt: at,
-              updatedAt: at,
-              type: "assistant_message",
-              messageId: MessageId.make(text),
-              text,
-              streaming: false,
-            },
-          },
-        ],
-      });
-    const command = (name: string, status: "running" | "completed") =>
-      threads.dispatch({
-        type: "elsewhere_command.record",
-        commandId: CommandId.make(`${name} ${status}`),
+it.effect(
+  "a person's command stands after what the thread showed when it began, and stays there",
+  () =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const sink = yield* EventSink.EventSinkV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      yield* threads.dispatch(createThread);
+      const at = yield* DateTime.now;
+      let writes = 0;
+      const common = () => ({
+        id: EventId.make(`event ${++writes}`),
         threadId,
-        turnItemId: TurnItemId.make(name),
-        command: "true",
-        elsewhere: { place: "worker-b" },
-        status,
+        providerInstanceId: createThread.modelSelection.instanceId,
+        driver: ProviderDriverKind.make("codex"),
+        occurredAt: at,
       });
-    yield* command("before any turn", "running");
-    yield* run(1, "running");
-    yield* says(1, "first turn");
-    yield* run(2, "queued");
-    yield* command("in the first turn", "running");
-    yield* says(1, "first turn goes on");
-    yield* run(1, "completed");
-    yield* command("after the first turn", "running");
-    yield* run(2, "running");
-    yield* says(2, "second turn");
-    yield* command("in the first turn", "completed");
-    yield* command("before any turn", "completed");
-    yield* command("in the second turn", "running");
+      const run = (ordinal: number, status: OrchestrationV2Run["status"]) =>
+        sink.write({
+          events: [
+            {
+              ...common(),
+              type: "run.updated",
+              payload: {
+                id: RunId.make(`run ${ordinal}`),
+                threadId,
+                ordinal,
+                providerInstanceId: createThread.modelSelection.instanceId,
+                modelSelection: createThread.modelSelection,
+                providerThreadId: null,
+                userMessageId: MessageId.make(`message ${ordinal}`),
+                rootNodeId: NodeId.make(`node ${ordinal}`),
+                activeAttemptId: null,
+                status,
+                requestedAt: at,
+                startedAt: at,
+                completedAt: null,
+                checkpointId: null,
+                contextHandoffId: null,
+              },
+            },
+          ],
+        });
+      const says = (ordinal: number, text: string) =>
+        sink.write({
+          events: [
+            {
+              ...common(),
+              type: "turn-item.updated",
+              payload: {
+                id: TurnItemId.make(text),
+                threadId,
+                runId: RunId.make(`run ${ordinal}`),
+                nodeId: null,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 1,
+                status: "completed",
+                title: null,
+                startedAt: at,
+                completedAt: at,
+                updatedAt: at,
+                type: "assistant_message",
+                messageId: MessageId.make(text),
+                text,
+                streaming: false,
+              },
+            },
+          ],
+        });
+      const command = (name: string, status: "running" | "completed") =>
+        threads.dispatch({
+          type: "elsewhere_command.record",
+          commandId: CommandId.make(`${name} ${status}`),
+          threadId,
+          turnItemId: TurnItemId.make(name),
+          command: "true",
+          elsewhere: { place: "worker-b" },
+          status,
+        });
+      yield* command("before any turn", "running");
+      yield* run(1, "running");
+      yield* says(1, "first turn");
+      yield* run(2, "queued");
+      yield* command("in the first turn", "running");
+      yield* says(1, "first turn goes on");
+      yield* run(1, "completed");
+      yield* command("after the first turn", "running");
+      yield* run(2, "running");
+      yield* says(2, "second turn");
+      yield* command("in the first turn", "completed");
+      yield* command("before any turn", "completed");
+      yield* command("in the second turn", "running");
 
-    const order = [
-      "before any turn",
-      "first turn",
-      "in the first turn",
-      "first turn goes on",
-      "after the first turn",
-      "second turn",
-      "in the second turn",
-    ];
-    const { projection, snapshotSequence } = yield* projections.getThreadSnapshot(threadId);
-    const shown = projection.visibleTurnItems;
-    assert.deepEqual<string[]>(
-      shown.map(({ item }) => item.id),
-      order,
-    );
-    const page = yield* projections.getThreadHistoryPage(
-      threadId,
-      encodeThreadHistoryCursor({
-        snapshotSequence,
-        sourceThreadId: threadId,
-        sourceItemId: "second turn",
-        position: shown[5]!.position,
-      }),
-    );
-    assert.deepEqual<string[]>(
-      page.items.map(({ item }) => item.id),
-      order.slice(0, 5),
-    );
-  }).pipe(Effect.provide(Layer.unwrap(Effect.sync(makeThreadsLayer)))),
+      const order = [
+        "before any turn",
+        "first turn",
+        "in the first turn",
+        "first turn goes on",
+        "after the first turn",
+        "second turn",
+        "in the second turn",
+      ];
+      const { projection, snapshotSequence } = yield* projections.getThreadSnapshot(threadId);
+      const shown = projection.visibleTurnItems;
+      assert.deepEqual<string[]>(
+        shown.map(({ item }) => item.id),
+        order,
+      );
+      const page = yield* projections.getThreadHistoryPage(
+        threadId,
+        encodeThreadHistoryCursor({
+          snapshotSequence,
+          sourceThreadId: threadId,
+          sourceItemId: "second turn",
+          position: shown[5]!.position,
+        }),
+      );
+      assert.deepEqual<string[]>(
+        page.items.map(({ item }) => item.id),
+        order.slice(0, 5),
+      );
+    }).pipe(Effect.provide(Layer.unwrap(Effect.sync(makeThreadsLayer)))),
 );

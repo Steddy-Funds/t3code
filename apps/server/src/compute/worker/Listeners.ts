@@ -31,30 +31,50 @@ interface Listener {
 
 const hexPort = (port: number) => port.toString(16).toUpperCase().padStart(4, "0");
 const LOOPBACK = "0100007F";
+const LOOPBACK_6 = "00000000000000000000000001000000";
+const MAPPED = "0000000000000000FFFF0000";
 /** As the kernel's tables write them. A program can also reach IPv4 through an IPv6 socket. */
 const addresses = (address: string) =>
-  address === "::1"
-    ? ["00000000000000000000000001000000"]
-    : [LOOPBACK, `0000000000000000FFFF0000${LOOPBACK}`];
+  address === "::1" ? [LOOPBACK_6] : [LOOPBACK, MAPPED + LOOPBACK];
+
+/** Each row is `sl local remote st queues timer retransmits uid timeout inode`. */
+async function socketTable() {
+  const tables = await Promise.all(
+    ["/proc/net/tcp", "/proc/net/tcp6"].map((path) =>
+      NodeFSP.readFile(path, "utf8").catch(() => ""),
+    ),
+  );
+  return tables.flatMap((table) => table.split("\n")).map((line) => line.trim().split(/\s+/));
+}
+
+const ANY_6 = "0".repeat(32);
+/** Where a program can listen to get a connection to a host. The kernel takes the first there is. */
+const PLACES = {
+  "127.0.0.1": [LOOPBACK, "00000000", MAPPED + LOOPBACK, `${MAPPED}00000000`, ANY_6],
+  "::1": [LOOPBACK_6, ANY_6],
+};
+
+/** Whose program answers at a port. Another account can have the same number on the other host. */
+export async function listenerOf(host: keyof typeof PLACES, port: number) {
+  const listening = (await socketTable()).filter(([, , , state]) => state === "0A");
+  for (const place of PLACES[host]) {
+    const row = listening.find(([, local]) => local === `${place}:${hexPort(port)}`);
+    if (row) return Number(row[7]);
+  }
+  return null;
+}
 
 /** Who opened the other end of a connection on `localhost`. A closed one belongs to nobody. */
 async function ownerOf(socket: NodeNet.Socket) {
   const { remoteAddress, remotePort = 0, localAddress = "", localPort = 0 } = socket;
   // Another address of the sandbox can have the same port number as somebody else's connection.
   if (remoteAddress !== localAddress) return null;
-  const tables = await Promise.all(
-    ["/proc/net/tcp", "/proc/net/tcp6"].map((path) =>
-      NodeFSP.readFile(path, "utf8").catch(() => ""),
-    ),
-  );
   const ends = addresses(localAddress).map(
-    (address) => ` ${address}:${hexPort(remotePort)} ${address}:${hexPort(localPort)} `,
+    (address) => `${address}:${hexPort(remotePort)} ${address}:${hexPort(localPort)}`,
   );
-  const row = tables
-    .flatMap((table) => table.split("\n"))
-    .find((line) => ends.some((end) => line.includes(end)));
-  // `sl local remote st queues timer retransmits uid timeout inode`: without an inode it is closed.
-  const [, , , , , , , uid, , inode] = row?.trim().split(/\s+/) ?? [];
+  const row = (await socketTable()).find(([, from, to]) => ends.includes(`${from} ${to}`));
+  // Without an inode it is closed.
+  const [, , , , , , , uid, , inode] = row ?? [];
   return uid === undefined || inode === "0" ? null : Number(uid);
 }
 

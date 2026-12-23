@@ -46,7 +46,7 @@ import { publicRoute } from "../../htmlRender/publicProxy.ts";
 import { attachmentsDirectory } from "../workspace/Attach.ts";
 import { inFolder } from "../workspace/Git.ts";
 import { files, inside, resolvePath, rootDirectory } from "./Files.ts";
-import { makeListeners } from "./Listeners.ts";
+import { listenerOf, makeListeners } from "./Listeners.ts";
 import {
   asAccount,
   JOB_MARKER,
@@ -724,13 +724,17 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
         }),
       );
 
-    const reach = Effect.fnUntraced(function* (message: ComputeWorkerRequest) {
+    const reach = Effect.fnUntraced(function* (
+      message: ComputeWorkerRequest,
+      account: JobAccount | undefined,
+    ) {
       const { command } = message;
       if (command.kind === "connect") return yield* connectPublic(command.host, command.port);
       if (command.kind !== "tunnel") return yield* failure("invalid_request", "protocol");
       const job = yield* own(message, command.serviceJobId);
       if (!job || job.exit || job.port !== command.port) return yield* failure("denied", "job");
-      return yield* connect(command.port);
+      // With Docker a container's port belongs to root, and the accounts aren't kept apart anyway.
+      return yield* connect(command.port, account?.docker === undefined ? account?.uid : undefined);
     });
 
     const tunnel: ComputeWorkerChannel["tunnel"] = (message, outgoing) =>
@@ -747,7 +751,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
               ? listeners.listen(command.port, uid)
               : listeners.accept(command.port, uid, outgoing);
           }
-          const socket = yield* reach(message);
+          const socket = yield* reach(message, home?.account);
           yield* outgoing.pipe(
             Stream.runForEach((chunk) => socket.writer.write(chunk)),
             Effect.ignore,
@@ -786,10 +790,14 @@ const dial = Effect.fnUntraced(function* (to: Parameters<typeof NodeSocket.makeN
 });
 
 const connect = Effect.fn("ComputeWorker.connect")(
-  function* (port: number) {
-    return yield* dial({ host: "127.0.0.1", port }).pipe(
-      Effect.catch(() => dial({ host: "::1", port })),
-    );
+  /** With `uid`, only to a program of that account. */
+  function* (port: number, uid?: number) {
+    const to = Effect.fnUntraced(function* (host: "127.0.0.1" | "::1") {
+      if (uid !== undefined && (yield* Effect.promise(() => listenerOf(host, port))) !== uid)
+        return yield* failure("denied", "job");
+      return yield* dial({ host, port });
+    });
+    return yield* to("127.0.0.1").pipe(Effect.catch(() => to("::1")));
   },
   Effect.mapError(() => failure("unavailable", "job")),
 );

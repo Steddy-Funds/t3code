@@ -978,6 +978,19 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         yield* Effect.flip(other.run({ ...service, cwd: other.root, command: "true" })),
         { code: "busy", reason: "job" },
       );
+      // Anyone may listen on the same number at the other address of `localhost`.
+      const page = (host: string, says: string) =>
+        `exec node -e 'require("net").createServer((s) => s.end("${says}")).listen(4312, "${host}", () => require("fs").writeFileSync("../up", ""))'`;
+      const mineUp = yield* one.run({ ...service, port: 4312, command: page("::1", "mine") });
+      yield* other.exec(page("127.0.0.1", "theirs"), { detached: true });
+      const up = "while [ ! -e ../up ]; do sleep 0.1; done";
+      yield* Effect.all([one.exec(up), other.exec(up)]);
+      const tunnel = { kind: "tunnel", serviceJobId: mineUp.jobId, port: 4312 } as const;
+      const shown = yield* channel
+        .tunnel(one.message(tunnel), Stream.never)
+        .pipe(Stream.runCollect);
+      assert.equal(Buffer.concat(shown).toString(), "mine");
+
       const folders = ["/tmp", "/var/tmp", "/dev/shm"];
       yield* output(
         one,

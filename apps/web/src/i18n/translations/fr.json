@@ -17699,6 +17699,7 @@
   "60ad93e19a1901b3": "Elle n’a pas démarré : aucune réponse n’est arrivée au sujet du nouveau bac à sable. Il est peut-être en marche.",
   "e5a4b71b21a9083a": "La réponse s’est perdue, donc on ne sait pas si elle s’est exécutée.",
   "0abbe10c37927656": "Elle a été interrompue, car son temps sur place ou l’accès de ce fil à cet endroit a pris fin.",
+  "9cb96f3cc4c994f1": "Elle a été interrompue, car T3 Code a redémarré ou perdu la connexion.",
   "c48067f9a26ef339": "Elle n’a pas démarré.",
   "80f1b14aa8e5b363": ["Elle n’a pas démarré. ", ["why"]],
   "0b9e866f0a8c1fd6": ["On ne sait pas comment elle s’est terminée. ", ["why"]],

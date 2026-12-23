@@ -17407,6 +17407,7 @@
   "60ad93e19a1901b3": "It didn’t start: no answer came about the new sandbox. That one may be running.",
   "e5a4b71b21a9083a": "The answer was lost, so nobody knows whether it ran.",
   "0abbe10c37927656": "It was cut off because its time there or this thread’s access to the place ended.",
+  "9cb96f3cc4c994f1": "It was cut off because T3 Code restarted or lost the connection.",
   "c48067f9a26ef339": "It didn’t start.",
   "80f1b14aa8e5b363": ["It didn’t start. ", ["why"]],
   "0b9e866f0a8c1fd6": ["Nobody knows how it ended. ", ["why"]],

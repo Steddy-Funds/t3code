@@ -649,6 +649,11 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         await blobs.split(command.digest, command.sizes);
         return { kind: "ack" };
       }
+      case "joinBlobs": {
+        await loadState(context);
+        const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
+        return { kind: "joined", ...(await blobs.join(command.digests)) };
+      }
     }
   };
 

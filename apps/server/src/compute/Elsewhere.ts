@@ -41,7 +41,7 @@ import {
 } from "./Core.ts";
 import type { ByUser } from "./Dispatch.ts";
 import { complete } from "./Jobs.ts";
-import { isGivenUp } from "./Placement.ts";
+import { hasEnded, isGivenUp } from "./Placement.ts";
 import { awaitConnection, type ControllerPorts } from "./Routing.ts";
 import { modeProblem } from "./Start.ts";
 import { verifyAccess, workspaceAccess, workspaceId } from "./WorkspaceAccess.ts";
@@ -383,16 +383,26 @@ export function elsewhere(
     return job.threadId === threadId ? job : yield* failure("denied", "job");
   }, publicResult);
 
-  /** T3 takes what runs in a sandbox it gave up as ended, though it may still run there. */
-  const elsewhereMayGoOn = Effect.fn("ComputeService.elsewhereMayGoOn")(function* ({
+  const elsewhereCutOff = Effect.fn("ComputeService.elsewhereCutOff")(function* ({
     target,
+    exit,
+    expiresAtMs,
   }: ComputeJob) {
     const made = (yield* store.targets.get(target.targetId))?.value;
-    return (
-      made !== undefined &&
-      sameTarget(made, target) &&
-      isGivenUp(made, yield* Clock.currentTimeMillis)
-    );
+    const now = yield* Clock.currentTimeMillis;
+    if (made && sameTarget(made, target)) {
+      // T3 takes what runs in a sandbox it gave up as ended, though it may still run there.
+      if (isGivenUp(made, now)) return failure("unavailable", "channel");
+      // With time left in a sandbox that runs on, only a new worker ends it.
+      if (
+        exit &&
+        exit.confirmedAtMs < expiresAtMs &&
+        made.status === "running" &&
+        !hasEnded(made, target, now)
+      )
+        return failure("unavailable", "generation");
+    }
+    return failure("denied", "expired");
   }, publicResult);
 
   const clearElsewhere = Effect.fn("ComputeService.clearElsewhere")(function* (
@@ -411,7 +421,7 @@ export function elsewhere(
     elsewherePlace,
     startElsewhere,
     elsewhereJob,
-    elsewhereMayGoOn,
+    elsewhereCutOff,
     clearElsewhere,
   };
 }

@@ -54,6 +54,7 @@ import { hideSavedValues } from "../SavedValues.ts";
 import { files } from "../worker/Files.ts";
 import { CopyMoved } from "../WorkspaceAccess.ts";
 import { openBlobs } from "./Blobs.ts";
+import { fullPacks } from "./Import.ts";
 import { problemText } from "./Commits.ts";
 import { baseBytes, manifestBytes, packsOf, readBase } from "./Manifest.ts";
 import { projectToolsText } from "./ProjectTools.ts";
@@ -98,6 +99,8 @@ function sandbox(
   const state = {
     sent: new Array<Command>(),
     fail: (_command: Command): boolean => false,
+    /** What an older linked server on the way doesn't know. */
+    unknown: new Set<Command["kind"]>(),
     /** From before a piece told the size of the whole. */
     old: false,
     fetching: 0,
@@ -113,6 +116,7 @@ function sandbox(
     request: (command) => {
       state.sent.push(command);
       if (state.fail(command)) return Effect.fail(failure("unavailable", "channel"));
+      if (state.unknown.has(command.kind)) return Effect.fail(failure("unavailable", "protocol"));
       if (command.kind === "fetchBlob") {
         state.mostFetching = Math.max(state.mostFetching, ++state.fetching);
         return guest.send(command).pipe(
@@ -1065,6 +1069,62 @@ it.effect.each([
   }).pipe(Effect.scoped),
 );
 
+it.effect("sends new sandboxes the pack that was made for the first one", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const { project } = yield* startedFrom(dir, noise(1));
+      const workspaces = yield* ComputeWorkspaces;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const folder = NodePath.join(stateDir, "compute", "blobs");
+      const [ids = ""] = NodeFS.readdirSync(folder).filter((name) => name.endsWith(".ids"));
+      const pack = NodePath.join(folder, NodePath.basename(ids, ".ids"));
+      const start = Effect.fnUntraced(function* (name: string) {
+        const id = ThreadId.make(name);
+        yield* addThread(project, id);
+        const root = NodePath.join(dir, name);
+        const joined = { threadId: id, stateDir: NodePath.join(dir, `${name}-state`) };
+        const { access, state } = sandbox(dir, name, { root, joined });
+        yield* workspaces.prepare(access, { kind: "revision", commit: "HEAD" });
+        assert.strictEqual(git(root, "status", "--porcelain"), "");
+        assert.isAbove(bytesSent(state), 400_000);
+        // A new pack takes the place of one with the same content.
+        return NodeFS.statSync(pack).ino;
+      });
+      const { ino } = NodeFS.statSync(pack);
+      assert.strictEqual(yield* start("second"), ino);
+      const whole = NodeFS.readFileSync(pack);
+      NodeFS.writeFileSync(pack, "damaged");
+      assert.notStrictEqual(yield* start("third"), ino);
+      assert.isTrue(whole.equals(NodeFS.readFileSync(pack)));
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("packs once for starts at one time, and again when a rule keeps another file back", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.promise(async () => {
+      const blobs = await openBlobs(dir);
+      const packs = fullPacks(blobs);
+      let made = 0;
+      const packOf = (project: string, ...objects: string[]) =>
+        packs(project)(objects, () => {
+          made++;
+          return blobs.create((path) => NodeFS.promises.writeFile(path, objects.join()));
+        });
+      const both = [packOf("a", "file", "secret"), packOf("a", "file", "secret")];
+      const one = await both[0];
+      const two = await both[1];
+      assert.deepStrictEqual([one, made], [two, 1]);
+      assert.notDeepEqual(await packOf("a", "file"), one);
+      assert.strictEqual(made, 2);
+      await packOf("b", "file");
+      assert.strictEqual(made, 3);
+    });
+  }).pipe(Effect.scoped),
+);
+
 it.effect.each(["project", "parent's files"] as const)(
   "sends threads that start together in a new sandbox one pack between them: %s",
   (from) =>
@@ -1171,6 +1231,80 @@ it.effect("threads that wait for a copy that gets stuck stay, and the next one s
       assert.isUndefined(next.pollUnsafe());
       yield* Fiber.interrupt(first);
       assert.strictEqual(yield* Fiber.join(next), "");
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("saves and sends many small files in a few blobs, and goes on after a cut line", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    const first = sandbox(dir, "work-a");
+    repository(first.root);
+    const count = 70;
+    for (let at = 0; at < count; at++)
+      write(first.root, `many/${at}.bin`, Buffer.alloc(150_000, at + 1));
+    const files = status(first.root);
+    const digestsOf = ({ sent }: typeof first.state, kind: "fetchBlob" | "stageBlob") =>
+      new Set(sent.flatMap((command) => (command.kind === kind ? [command.digest] : [])));
+    yield* Effect.gen(function* () {
+      const workspaces = yield* ComputeWorkspaces;
+      const store = yield* ComputeStore.ComputeStore;
+      const save = Effect.fnUntraced(function* ({ access }: typeof first) {
+        yield* store.workspaces.insert(yield* workspaces.prepare(access, { kind: "worker" }));
+        return snapshotOf(yield* workspaces.capture(access, {}));
+      });
+      const snapshot = yield* save(first);
+      assert.isBelow(digestsOf(first.state, "fetchBlob").size, 12);
+
+      const project = NodePath.join(dir, "project");
+      git(dir, "init", "-q", project);
+      yield* addThread(project);
+
+      const second = sandbox(dir, "work-b", { root: NodePath.join(dir, "second") });
+      const { request } = second.access;
+      const whole = yield* Deferred.make<string>();
+      // The line is cut before the larger one is there, once the other one is.
+      const cut = yield* Effect.flip(
+        workspaces.restore(
+          {
+            ...second.access,
+            request: (command) =>
+              command.kind === "stageBlob" && command.offset > 5_000_000
+                ? Effect.andThen(
+                    Deferred.await(whole),
+                    Effect.fail(failure("unavailable", "channel")),
+                  )
+                : request(command).pipe(
+                    Effect.tap(() =>
+                      command.kind === "splitBlob"
+                        ? Deferred.succeed(whole, command.digest)
+                        : Effect.void,
+                    ),
+                  ),
+          },
+          snapshot,
+        ),
+      );
+      assert.deepInclude(cut, { code: "unavailable", reason: "channel" });
+      second.state.sent.length = 0;
+      yield* workspaces.restore(second.access, snapshot);
+      const staged = digestsOf(second.state, "stageBlob");
+      assert.isBelow(staged.size, 12);
+      assert.isFalse(staged.has(yield* Deferred.await(whole)));
+      assert.strictEqual(status(second.root), files);
+
+      const older = sandbox(dir, "work-c", { root: NodePath.join(dir, "third") });
+      older.state.unknown.add("splitBlob").add("joinBlobs");
+      yield* workspaces.restore(older.access, snapshot);
+      assert.isAtLeast(digestsOf(older.state, "stageBlob").size, count);
+      assert.strictEqual(status(older.root), files);
+      write(older.root, "many/again.md", "one more\n");
+      for (let at = 0; at < 5; at++) write(older.root, `many/${at}.bin`, `changed ${at}\n`);
+      const again = yield* save(older);
+      assert.lengthOf(
+        again.entries.filter(({ path }) => path.startsWith("many/")),
+        count + 1,
+      );
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );
@@ -2662,7 +2796,7 @@ describe("ComputeWorkspaces context", () => {
         assert.strictEqual(NodeFS.readFileSync(script, "utf8"), "#!/bin/sh\necho approved\n");
         const next = sandbox(dir, "work-b", { skills: source });
         // An older linked server on the way.
-        next.state.fail = ({ kind }) => kind === "splitBlob";
+        next.state.unknown.add("splitBlob");
         const moved = yield* workspaces.context(next.access, boundTo(next.access, skillDigest));
         assert.strictEqual(moved.skillDigest, skillDigest);
         assert.isAbove(staged(next.state), 1);

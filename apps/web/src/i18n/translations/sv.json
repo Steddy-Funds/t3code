@@ -17518,6 +17518,7 @@
   "60ad93e19a1901b3": "Det startade inte: inget svar kom om den nya sandlådan. Den kan vara igång.",
   "e5a4b71b21a9083a": "Svaret gick förlorat, så ingen vet om det kördes.",
   "0abbe10c37927656": "Det avbröts eftersom tiden där eller trådens åtkomst till platsen tog slut.",
+  "9cb96f3cc4c994f1": "Det avbröts eftersom T3 Code startade om eller tappade anslutningen.",
   "c48067f9a26ef339": "Det startade inte.",
   "80f1b14aa8e5b363": ["Det startade inte. ", ["why"]],
   "0b9e866f0a8c1fd6": ["Ingen vet hur det slutade. ", ["why"]],

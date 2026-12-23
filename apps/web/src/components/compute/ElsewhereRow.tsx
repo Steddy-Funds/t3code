@@ -67,6 +67,8 @@ function problemOf({ failure, jobId }: OrchestrationV2CommandElsewhere, resolve:
     return resolve(
       msg("It was cut off because its time there or this thread’s access to the place ended."),
     );
+  if (code === "unavailable" && reason === "generation" && jobId !== undefined)
+    return resolve(msg("It was cut off because T3 Code restarted or lost the connection."));
   if (code === "unavailable" && reason === "job") return resolve(msg("It didn’t start."));
   const why = computeFailureCopy(failure, resolve);
   return jobId === undefined

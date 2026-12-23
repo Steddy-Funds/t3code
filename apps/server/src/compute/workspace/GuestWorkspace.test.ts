@@ -647,7 +647,7 @@ describe("GuestWorkspace", () => {
         );
       });
       const list = NodePath.join(state, "workspaces", digest("work-a"), "known.json");
-      const edit = (change: (path: string, leaf: { object: string }) => void) => {
+      const edit = (change: (path: string, leaf: { object: string; value: { digest: string } }) => void) => {
         const known = JSON.parse(NodeFS.readFileSync(list, "utf8"));
         for (const [path, leaf] of known.files) {
           // The files are too new to count as quiet when they were read.
@@ -673,11 +673,19 @@ describe("GuestWorkspace", () => {
         if (path === "run.sh") leaf.object = "0".repeat(40);
       });
       assert.hasAllKeys(yield* save(true), ["run.sh", "folder/only.md"]);
-      const half = NodeFS.readFileSync(list).subarray(0, 700);
+      const wrong = NodeFS.readFileSync(list);
       assert.deepStrictEqual(yield* save(false), changed);
       assert.deepStrictEqual(yield* save(true), changed);
-      NodeFS.writeFileSync(list, half);
+      NodeFS.writeFileSync(list, wrong.subarray(0, 700));
       assert.deepStrictEqual(yield* save(true), changed);
+
+      // Content that went unseen isn't what the list says, and can't be saved as that.
+      NodeFS.writeFileSync(list, wrong);
+      edit((path, leaf) => {
+        if (path === "run.sh") leaf.value.digest = digest("before");
+      });
+      assert.deepStrictEqual(yield* save(true), changed);
+      assert.notInclude(NodeFS.readFileSync(list, "utf8"), digest("before"));
 
       // The second write leaves the file's times alone.
       const mapped = NodeChildProcess.spawn("python3", [

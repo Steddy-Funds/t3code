@@ -353,6 +353,11 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     const read: LeafCache = new Map(known);
     for (let tries = 1; ; tries++) {
       if (!command.quick) read.clear();
+      else if (tries === 3) {
+        // A file whose content went unseen never matches the list, however often it is read.
+        known.clear();
+        read.clear();
+      }
       try {
         const result = await captureOnce(context, command, state, blobs, user, read);
         await updateKnown(knownPath(context), known, read);

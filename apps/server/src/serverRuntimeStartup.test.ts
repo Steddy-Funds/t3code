@@ -34,6 +34,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ProviderTurnStartServiceTestkit from "../testkit/ProviderTurnStartFixtures.ts";
 import { layerUnbound } from "./compute/ComputeService.testkit.ts";
+import { failure } from "./compute/Core.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
@@ -418,7 +419,7 @@ const layerStartupDependencies = (options: {
         prepareRun: () => Effect.void,
         placeOf: () => Effect.succeed({ place: "machine" }),
         checkRun: () => Effect.void,
-        checkMove: () => Effect.die("no thread moves here"),
+        checkMove: () => Effect.fail(failure("unsupported_surface")),
         projectProblem: () => Effect.succeed(null),
         threadStart: () => Effect.succeed(null),
         startMachines: () => Effect.succeed({ machines: [], longestMs: 1 }),

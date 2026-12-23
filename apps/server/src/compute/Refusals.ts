@@ -28,7 +28,14 @@ export const NOT_A_SANDBOX =
 
 type Refused = Pick<
   ComputeFailure,
-  "code" | "reason" | "quota" | "operationId" | "startsAgainAtMs" | "startsKept" | "extraStart"
+  | "code"
+  | "reason"
+  | "quota"
+  | "operationId"
+  | "startsAgainAtMs"
+  | "startsKept"
+  | "extraStart"
+  | "needed"
 >;
 
 /** Only the user can change what is in the way. */
@@ -122,6 +129,10 @@ function explain(failure: Refused) {
       }
     case "no_capacity":
       switch (reason) {
+        case "storage":
+          return forAgent(
+            "The disk of that sandbox is full, so the files did not get there and nothing ran. Delete what nobody needs there, using compute_exec with it as `target`, or use another sandbox.",
+          );
         case "lease":
           return forAgent("That sandbox has to be reserved with lease_compute first.");
         case "ttl":
@@ -191,7 +202,7 @@ function explain(failure: Refused) {
           ? forAgent("Other threads still use that sandbox.")
           : reason === "unsaved"
             ? forAgent(
-                "An earlier job of this thread left files in its folder there, and T3 can't save them, so nothing took their place. bring_offload_work for that job says why. Fix that there, using compute_exec with that `target`, or use another sandbox.",
+                "An earlier job of this thread left files in its folder there that T3 can't save, so nothing took their place. bring_offload_work for that job brings the others and names these. Shrink them there, or delete those nobody needs, using compute_exec with that job's `target`. Then call again.",
               )
             : reason === "roots"
               ? forAgent(
@@ -376,6 +387,21 @@ const noSecond = ({ code, reason }: Refused, stop: boolean) =>
   reason === "rate" ||
   (stop && (code === "no_capacity" || reason === "provider" || reason === "signed_out"));
 
+/** Why T3 has no second sandbox of the size a job needs, and what the job can do without one. */
+function noneAsLarge({ code, reason }: Refused, needed: NonNullable<Refused["needed"]>) {
+  const { cpuMillicores, memoryBytes, outOfMemory } = needed;
+  const looked = `a sandbox with at least ${cpuMillicores / 1000} CPU and ${Math.ceil(memoryBytes / 2 ** 30)} GB of memory`;
+  const why =
+    code !== "budget_exceeded"
+      ? "the user's limits or providers allow none that large"
+      : reason === "cap"
+        ? "it would pass the user's spending cap for sandboxes"
+        : "the user's quota for all sandboxes together has no room for it now";
+  return outOfMemory
+    ? `Nothing ran. A job of this thread ran out of memory, so T3 looked for ${looked}, but ${why}. It starts none of the same size, where the job would end the same way. Run it in this thread's own sandbox with compute_exec so that it needs less memory, for example with fewer workers or in parts. For another job, call again and say in \`resources\` what that one needs. If neither helps, stop here and tell the user.`
+    : `Nothing ran. T3 looked for ${looked}, but ${why}. A second sandbox is never smaller than this thread's own. If the job can run in that one, run it there with compute_exec. If not, stop here and tell the user.`;
+}
+
 const NO_SWITCH: Record<string, string> = {
   switch_to_machine: "This thread already works on a machine.",
   switch_to_sandbox:
@@ -404,6 +430,9 @@ function message(tool: string, failure: Refused, mode?: Mode) {
     return `${what} Then call again with the same clientRequestId and the same input.`;
   if (tool === "stop_compute" && failure.reason === "unsaved")
     return "Not stopped: a job of this thread left files there that T3 can't save. bring_offload_work for that job brings the others and says which these are. Shrink them in the job's folder, or delete those nobody needs, using compute_exec with the sandbox as `target`. Then call again.";
+  if (tool === "stop_compute" && failure.code === "unavailable" && failure.reason === "channel")
+    return "Not stopped: that sandbox doesn't answer, so T3 can't save what a job of a thread left there, or tell whether one still runs. Trying again in a few minutes is fine. If it stays silent, tell the user: they can stop it in Settings, Compute, and see there whose files that gives up.";
+  if (tool === "offload_compute" && failure.needed) return noneAsLarge(failure, failure.needed);
   if (tool === "offload_compute" && noSecond(failure, stop))
     return `${failure.code === "busy" ? noStartsText(failure) : what} If the job can run in this thread's own sandbox, run it there with compute_exec. If not, stop here and tell the user.`;
   if (!stop) return what;

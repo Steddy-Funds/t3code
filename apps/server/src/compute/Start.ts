@@ -34,6 +34,7 @@ import {
   allowance,
   capProblem,
   choiceOf,
+  atLeast,
   linkRights,
   longest,
   mayStart,
@@ -334,6 +335,8 @@ const createProblem = (
 type MakeInput = Pick<ComputeStartInput, "threadId" | "onProgress" | "only"> & {
   /** Within these rights of its thread, or else what may be made without asking. */
   readonly rights?: ReadonlyArray<typeof ComputeCreateGrant.Type>;
+  /** It has at least this, or none is made. */
+  readonly needed?: ComputeResources;
 };
 
 /** Makes the sandbox a thread starts in, or goes on in once its earlier one has ended. */
@@ -473,9 +476,9 @@ export function starts(
 
   const wants = Effect.fn("ComputeStart.wants")(function* (
     threadId: ThreadId,
-    rights?: MakeInput["rights"],
+    { rights, needed }: Pick<MakeInput, "rights" | "needed"> = {},
   ) {
-    const wanted = yield* wantedFor(ports, threadId);
+    const wanted = atLeast(yield* wantedFor(ports, threadId), needed);
     return {
       ...wanted,
       found: yield* readChoices(ports, wanted, rights ?? (yield* linkRights(ports, threadId))),
@@ -483,12 +486,15 @@ export function starts(
   }, publicResult);
 
   const make = Effect.fn("ComputeStart.make")(function* (
-    { threadId, onProgress, only, rights }: MakeInput,
+    { threadId, onProgress, only, rights, needed }: MakeInput,
     start: ComputeSandboxStart,
     silent: ReadonlySet<ComputeAdapterId>,
     stopped: () => boolean,
   ) {
-    const { found, ...wanted } = yield* wants(threadId, rights).pipe(
+    const { found, ...wanted } = yield* wants(threadId, {
+      ...(rights && { rights }),
+      ...(needed && { needed }),
+    }).pipe(
       Effect.mapError(() => cannotStart({ reason: "other" }, start)),
     );
     const choices = found?.choices.filter(({ adapter }) => !only || adapter.adapterId === only);
@@ -550,15 +556,19 @@ export function starts(
             () => failure("busy", "provider"),
           ),
           Effect.andThen(
-            create(actorOf(threadId), {
-              threadId,
-              clientRequestId: `${START}${earlier.length}`,
-              adapterId,
-              product: rate.product,
-              ...(wanted.docker && { docker: true }),
-              ...plan,
-              ...(maxStartMicros !== undefined && { maxStartMicros }),
-            }).pipe(
+            create(
+              actorOf(threadId),
+              {
+                threadId,
+                clientRequestId: `${START}${earlier.length}`,
+                adapterId,
+                product: rate.product,
+                ...(wanted.docker && { docker: true }),
+                ...plan,
+                ...(maxStartMicros !== undefined && { maxStartMicros }),
+              },
+              needed !== undefined,
+            ).pipe(
               Effect.raceFirst(
                 onProgress("create", { ...here, downloadsImage: true }).pipe(
                   Effect.delay(IMAGE_DOWNLOAD_AFTER),
@@ -641,12 +651,13 @@ export function starts(
     threadId: ThreadId,
     start: ComputeSandboxStart,
     usable?: (target: ComputeSandboxTarget) => boolean,
+    needed?: ComputeResources,
   ) {
     const ending = endings.get(threadId);
     if (ending) yield* Fiber.await(ending);
     endings.delete(threadId);
     const find = Effect.gen(function* () {
-      const { least, docker } = yield* wants(threadId);
+      const { least, docker } = yield* wants(threadId, needed && { needed });
       const { binding } = (yield* readBinding(store, threadId)).status;
       const isUsable = Effect.fnUntraced(function* (
         made: ComputeSandboxTarget,
@@ -939,6 +950,7 @@ export function starts(
     threadId: ThreadId,
     besides: ReadonlyArray<ComputeTargetRef>,
     rights: ReadonlyArray<typeof ComputeCreateGrant.Type>,
+    needed: ComputeResources,
   ) {
     const only =
       (yield* pickedProvider(store, threadId).pipe(
@@ -954,7 +966,7 @@ export function starts(
     const joined = Effect.gen(function* () {
       const failed: ComputeTargetRef[] = [];
       while (true) {
-        const chosen = yield* choose(threadId, only, failed, besides).pipe(
+        const chosen = yield* choose(threadId, only, failed, { besides, needed }).pipe(
           logged(threadId, "choose"),
           Effect.orElseSucceed(() => null),
         );
@@ -969,16 +981,22 @@ export function starts(
     });
     return yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
-        const before = yield* restore(earlier(threadId, {}, isOther));
+        const before = yield* restore(earlier(threadId, {}, isOther, needed));
         // Others can have filled the one it made since then, or it ends soon.
         const own =
           before.target &&
-          (yield* staysIn(threadId, before.target).pipe(Effect.orElseSucceed(() => true)))
+          (yield* staysIn(threadId, before.target, needed).pipe(Effect.orElseSucceed(() => true)))
             ? before.target
             : null;
         const found = own ? null : yield* restore(joined);
         if (found) return found;
-        const input = { threadId, onProgress: () => Effect.void, rights, ...(only && { only }) };
+        const input = {
+          threadId,
+          onProgress: () => Effect.void,
+          rights,
+          needed,
+          ...(only && { only }),
+        };
         const target = own ?? (yield* makeOrEnd(input, {}, before.silent, restore)).target;
         yield* restore(reach(target)).pipe(Effect.onError(() => endLater(threadId, target)));
         yield* opened(threadId, target);

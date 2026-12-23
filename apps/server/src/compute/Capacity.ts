@@ -70,7 +70,14 @@ import {
 import { latestEnd } from "./Extension.ts";
 import { closeTarget, type jobs } from "./Jobs.ts";
 import type { jobFiles } from "./OffloadWork.ts";
-import { budgetQuote, dimensions, includedQuote, mapResources, placements } from "./Placement.ts";
+import {
+  budgetQuote,
+  connectionOf,
+  dimensions,
+  includedQuote,
+  mapResources,
+  placements,
+} from "./Placement.ts";
 import {
   getAdapter,
   getTarget,
@@ -532,6 +539,8 @@ export function capacity(
   const create = Effect.fn("ComputeService.create")(function* (
     actor: ComputeActor,
     input: ComputeCreateInput,
+    /** A linked machine makes it as large as asked, or not at all. */
+    asAsked = false,
   ) {
     const { threadId, adapterId, docker, clientRequestId } = input;
     const byItself = clientRequestId.startsWith(START);
@@ -582,7 +591,9 @@ export function capacity(
           ...input,
           ...(yield* keptStarts(ports, threadId, adapterId)),
           ...(adapter.provider === COMPUTE_MACHINE &&
-            (!byItself || (yield* wantedFor(ports, threadId)).least) && { whole: true as const }),
+            (asAsked || !byItself || (yield* wantedFor(ports, threadId)).least) && {
+              whole: true as const,
+            }),
         };
         const asked = { ...receipt, ...(dockerAsked && { dockerAsked: true as const }) };
         return yield* reserveCreate(asked, authority, request);
@@ -653,12 +664,14 @@ export function capacity(
   ) {
     const { threadId, target, withoutSaving = [] } = input;
     yield* allowed;
-    const lost = yield* keepAll(target);
-    // Only a person gives up files that can't be saved, and those of others by name.
-    if (by !== "client" && lost.length > 0)
-      return yield* failure("busy", by === "t3" || lost.includes(threadId) ? "unsaved" : "lease");
-    const others = lost.filter((id) => id !== threadId);
-    const over = yield* notRunning(yield* store.jobs.forTarget(target.targetId));
+    const before = yield* store.jobs.forTarget(target.targetId);
+    // First, so that what one left that has just ended is saved too.
+    const { over, silent } = yield* notRunning(before);
+    // One that was sent there may still run where nobody can ask, and none of it is saved.
+    const cut = before.flatMap(({ value: job }) =>
+      job.sourceSnapshotDigest && silent.has(job.jobId) ? [job.threadId] : [],
+    );
+    const lost = [...new Set([...(yield* keepAll(target)), ...cut])];
     const state = yield* store.transaction(
       Effect.gen(function* () {
         const authority = yield* allowed;
@@ -682,7 +695,8 @@ export function capacity(
           // A child that has finished keeps its binding, but uses the sandbox no longer.
           if (!child || (yield* store.runs.active(row.threadId))) bound.push(row.threadId);
         }
-        const running = (yield* store.jobs.forTarget(target.targetId)).flatMap(({ value: job }) =>
+        const jobs = [...before, ...(yield* store.jobs.forTarget(target.targetId))];
+        const running = jobs.flatMap(({ value: job }) =>
           over.has(job.jobId) ? [] : [job.threadId],
         );
         if (
@@ -696,11 +710,19 @@ export function capacity(
           return yield* failure("busy", "lease");
         if (bound.length) return yield* failure("busy", by === "thread" ? "workspace" : "lease");
         if (running.length) return yield* failure("busy", "job");
-        if (!others.every((id) => withoutSaving.includes(id)))
+        // Only a person gives up files that can't be saved, and by the names of their threads.
+        if (by !== "client" && lost.length > 0) {
+          if (by === "thread" && !lost.includes(threadId)) return yield* failure("busy", "lease");
+          const now = yield* Clock.currentTimeMillis;
+          return yield* cut.length > 0 || connectionOf(value, target, now) !== "ready"
+            ? failure("unavailable", "channel")
+            : failure("busy", "unsaved");
+        }
+        if (!lost.every((id) => withoutSaving.includes(id)))
           return yield* new ComputeFailure({
             code: "approval_required",
             reason: "unsaved",
-            unsaved: others.map((id) => ({ threadId: id })),
+            unsaved: lost.map((id) => ({ threadId: id })),
           });
         const stopping = { ...value, status: "stopping" as const, channelReady: false };
         yield* written(yield* store.targets.replace(stopping, version));

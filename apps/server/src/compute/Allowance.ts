@@ -118,6 +118,14 @@ export const wantedFor = Effect.fn("ComputeAllowance.wantedFor")(function* (
   };
 });
 
+/** The same with at least what is `needed`, or none is made. */
+export const atLeast = <A extends Wanted>(wanted: A, needed: ComputeResources | undefined): A => {
+  if (!needed) return wanted;
+  const raise = (size?: ComputeResources | null) =>
+    mapResources((key) => Math.max(size?.[key] ?? 0, needed[key]));
+  return { ...wanted, sizes: wanted.sizes.map(raise), least: raise(wanted.least) };
+};
+
 type Choosing = Pick<ControllerPorts, "store" | "providers" | "isIdle" | "lent">;
 
 /** Whether an administrator lets a linked machine use this one's providers, while its link holds. */
@@ -180,8 +188,8 @@ export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
       .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
     const [cheapest] = rates;
     if (!adapter || !cheapest || (ownOnly && adapter.linkId !== null)) continue;
-    // A machine that lends its own goes down to the smaller ones itself.
-    const asked = adapter.provider === COMPUTE_MACHINE ? sizes.slice(0, 1) : sizes;
+    // A machine that lends its own goes down to the smaller ones itself, but to none below `least`.
+    const asked = adapter.provider !== COMPUTE_MACHINE ? sizes : least ? [least] : sizes.slice(0, 1);
     const steps = stepsFor(adapter.provider, rates, { sizes: asked, least });
     // Where only larger ones have a price, it is the cheapest of those.
     if (!steps.length) steps.push({ size: least ?? OWN_SIZE, rate: cheapest });
@@ -551,14 +559,8 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
   } = {},
 ) {
   const { store } = ports;
-  const { docker, chosen, ...wanted } = yield* wantedFor(ports, threadId);
-  const own = { ...wanted, sizes: alone && !chosen ? [OWN_SIZE] : wanted.sizes };
-  const atLeast = (size?: ComputeResources | null) =>
-    needed ? mapResources((key) => Math.max(size?.[key] ?? 0, needed[key])) : null;
-  const asked = {
-    sizes: own.sizes.map((size) => atLeast(size) ?? size),
-    least: atLeast(own.least) ?? own.least,
-  };
+  const { docker, chosen, sizes, least } = yield* wantedFor(ports, threadId);
+  const asked = atLeast({ sizes: alone && !chosen ? [OWN_SIZE] : sizes, least }, needed);
   const found = yield* readChoices(ports, asked, rights);
   const budget = found?.budget ?? (picked ? (yield* currentBudget(store))?.value : undefined);
   if (!budget || (yield* Clock.currentTimeMillis) < budget.policy.startsAtMs) return null;

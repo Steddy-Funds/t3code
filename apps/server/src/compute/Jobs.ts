@@ -344,7 +344,10 @@ export function jobs(ports: ControllerPorts) {
     );
   }, publicResult);
 
-  /** The jobs that no longer stand in the way, because their worker does not say that they run. */
+  /**
+   * The jobs that no longer stand in the way, because their worker does not say that they run. It
+   * can't be told of those in `silent`.
+   */
   const notRunning = Effect.fn("ComputeController.notRunning")(function* (
     rows: readonly Stored<ComputeJob>[],
   ) {
@@ -353,12 +356,18 @@ export function jobs(ports: ControllerPorts) {
       ({ value: { jobId } }) =>
         ask(jobId).pipe(
           Effect.timeout("15 seconds"),
-          Effect.map(({ running }) => (running ? [] : [jobId])),
-          Effect.orElseSucceed(() => [jobId]),
+          Effect.map(({ job, running }) =>
+            running ? [] : [{ jobId, silent: !complete(job) }],
+          ),
+          Effect.orElseSucceed(() => [{ jobId, silent: true }]),
         ),
       { concurrency: 4 },
     );
-    return new Set(asked.flat());
+    const over = asked.flat();
+    return {
+      over: new Set(over.map(({ jobId }) => jobId)),
+      silent: new Set(over.flatMap(({ jobId, silent }) => (silent ? [jobId] : []))),
+    };
   });
 
   // The stored request is what counts. Reconciliation repeats the send until the exit is confirmed.

@@ -31,6 +31,7 @@ import {
   written,
 } from "./Core.ts";
 import { complete, type jobs } from "./Jobs.ts";
+import { STOP_AHEAD_MS } from "./Drivers.ts";
 import { LONGEST, retryAfter } from "./Limits.ts";
 import { hasEnded } from "./Placement.ts";
 import type { ControllerPorts } from "./Routing.ts";
@@ -85,7 +86,11 @@ const lastJobs = Effect.fnUntraced(function* (store: Store, target: ComputeTarge
 const isTold = ({ brought, unchanged }: ComputeWorkspace) =>
   brought !== undefined || unchanged === true;
 
-/** Whether a job still works in a sandbox, or left files there that were never saved. */
+/** Whether a save lacks files that could be saved in another way. Nobody can save one with a saved value. */
+const lacksFiles = ({ leftOut }: ComputeSnapshotManifest) =>
+  leftOut !== undefined && leftOut.count > 0 && !onlySavedValues(leftOut);
+
+/** Whether a job still works in a sandbox, or left files there that are in no save. */
 export const holdsJobFiles = Effect.fn("ComputeController.holdsJobFiles")(function* (
   store: Store,
   target: ComputeTargetRef,
@@ -96,6 +101,8 @@ export const holdsJobFiles = Effect.fn("ComputeController.holdsJobFiles")(functi
     const held = (yield* store.workspaces.get(workspaceId))?.value;
     if (!exit || !source || !held || isTold(held)) continue;
     if (!held.snapshotDigest || held.snapshotDigest === source) return true;
+    const save = yield* store.snapshots.get(held.snapshotDigest);
+    if (!save || lacksFiles(save.value)) return true;
   }
   return false;
 });
@@ -224,12 +231,14 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
       const source = yield* store.snapshots.get(sourceSnapshotDigest);
       // Too many jobs came after it, and its files can no longer be told from the thread's.
       if (!source) return;
-      yield* saved(actor, authority, next, job, source.value, permission, true).pipe(
+      const save = yield* saved(actor, authority, next, job, source.value, permission, true).pipe(
         publicResult,
         // Without the job's files there, nothing is lost.
-        Effect.catchIf(isReplaced, () => Effect.void),
+        Effect.catchIf(isReplaced, () => Effect.succeed(null)),
         Effect.mapError((error) => (cannotSave(error) ? failure("busy", "unsaved") : error)),
       );
+      if (save && !save.replaced && lacksFiles(save.snapshot) && !isTold(held))
+        return yield* failure("busy", "unsaved");
       // Those of earlier jobs were saved before this one's took their place.
       return;
     }
@@ -253,9 +262,8 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
         "capture",
         true,
       );
-      const { leftOut } = snapshot;
-      if (!leftOut?.count) return "whole" as const;
-      return onlySavedValues(leftOut) ? ("without values" as const) : ("partly" as const);
+      if (lacksFiles(snapshot)) return "partly" as const;
+      return snapshot.leftOut?.count ? ("without values" as const) : ("whole" as const);
     }).pipe(
       alone({ threadId, target }),
       publicResult,
@@ -301,7 +309,8 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
 
   /**
    * Saves what each job left once it has ended, since its sandbox can end without a word, and through
-   * the last minutes of a sandbox also what a job has made so far.
+   * the last minutes of a sandbox also what a job has made so far. That one doesn't stand in for
+   * the save after its end, in case the sandbox gets more time.
    */
   const keepEnded = Effect.gen(function* () {
     const nextAtMs = new Map<ComputeJobId, number>();
@@ -310,20 +319,21 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
       for (const { value: target } of yield* store.targets.all()) {
         if (target.status !== "running" || !target.channelReady) continue;
         const { expiresAtMs } = target;
-        const ends = expiresAtMs !== null && expiresAtMs - now <= lastMinutes;
+        const ends = expiresAtMs !== null && expiresAtMs - STOP_AHEAD_MS - now <= lastMinutes;
         for (const job of (yield* lastJobs(store, target)).values()) {
-          const { jobId, workspaceId, sourceSnapshotDigest } = job;
+          const { jobId } = job;
           const next = nextAtMs.get(jobId) ?? 0;
-          const held = (yield* store.workspaces.get(workspaceId))?.value;
-          const isNew = complete(job) && job.exit && held?.snapshotDigest === sourceSnapshotDigest;
-          if (next === BEING_SAVED || !(ends || (isNew && next <= now))) continue;
+          const ended = complete(job) && job.exit !== null;
+          if (next === BEING_SAVED || !(ends || (ended && next <= now))) continue;
           nextAtMs.set(jobId, BEING_SAVED);
           // Not awaited: a sandbox that hangs must not hold up the others.
           yield* saveLast(job).pipe(
             publicResult,
             Effect.orElseSucceed(() => "failed" as const),
             Effect.tap((is) =>
-              Effect.sync(() => nextAtMs.set(jobId, is === "failed" ? now + retryAfter : Infinity)),
+              Effect.sync(() =>
+                nextAtMs.set(jobId, is === "failed" ? now + retryAfter : ended ? Infinity : 0),
+              ),
             ),
             Effect.onInterrupt(() => Effect.sync(() => nextAtMs.delete(jobId))),
             Effect.forkChild,

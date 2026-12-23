@@ -34,9 +34,11 @@ import {
   type ComputeGrant,
   type ComputeGrantScope,
   type ComputeHoldId,
+  type ComputeJobSize,
   type ComputeLeftOut,
   type ComputeMachine,
   type ComputeOperation,
+  type ComputeOutOfMemory,
   type ComputeProcessOperation,
   type ComputeProvider,
   ComputeProviderInstanceId,
@@ -111,6 +113,7 @@ import {
 } from "./Launch.ts";
 import { closeEnded, recordStatus } from "./Jobs.ts";
 import { OWN_SIZE, SHARED_SIZES, SHARING } from "./Limits.ts";
+import { holdsJobFiles } from "./OffloadWork.ts";
 import { rawTarget } from "./Policy.ts";
 import { mapResources } from "./Placement.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";
@@ -7204,6 +7207,13 @@ it.effect(
         code: "busy",
         reason: "job",
       });
+      const byAgent = Effect.flip(service.stop(owner, own));
+      // While it doesn't answer, the job may still run there.
+      state.unknown = true;
+      assert.deepInclude(yield* byAgent, { code: "unavailable", reason: "channel" });
+      const silent = yield* Effect.flip(service.stop(admin, own));
+      assert.deepInclude(silent, { reason: "unsaved", unsaved: [{ threadId }] });
+      state.unknown = false;
       yield* recordStatus(store, sent.job.jobId, { state: "exited", exit: terminated });
       const theirs = grant("theirs", {
         kind: "sandbox",
@@ -7213,6 +7223,12 @@ it.effect(
       });
       yield* store.grants.insert({ ...theirs, threadId: thirdId });
       state.whileSaving = Effect.fail(failure("invalid_request", "quota"));
+      assert.deepInclude(yield* byAgent, { code: "busy", reason: "unsaved" });
+      const mine = yield* Effect.flip(service.stop(admin, own));
+      assert.deepInclude(mine, { code: "approval_required", unsaved: [{ threadId }] });
+      const { value: there, version } = (yield* store.targets.get(boat.targetId))!;
+      yield* store.targets.replace({ ...there, channelReady: false }, version);
+      assert.deepInclude(yield* byAgent, { code: "unavailable", reason: "channel" });
       const stop = { threadId: thirdId, clientRequestId: "stop", target: ref(boat) };
       const agent = service.stop({ kind: "thread", threadId: thirdId }, stop);
       assert.deepInclude(yield* Effect.flip(agent), { code: "busy", reason: "lease" });
@@ -7231,7 +7247,10 @@ const sender = (
   id: ThreadId,
 ) => {
   const actor: ComputeActor = { kind: "thread", threadId: id };
-  const send = Effect.fnUntraced(function* (clientRequestId: string, ...savedValues: string[]) {
+  const send = Effect.fnUntraced(function* (
+    clientRequestId: string,
+    { savedValues = [], ...more }: { savedValues?: string[]; resources?: ComputeJobSize } = {},
+  ) {
     const { revision: bindingRevision } = yield* service.binding(actor, { threadId: id });
     const operation = { kind: "test", cwd: threadRoot(id), command: "test", savedValues } as const;
     const sent = yield* service.offload(actor, {
@@ -7239,12 +7258,16 @@ const sender = (
       bindingRevision,
       clientRequestId,
       operation,
+      ...more,
     });
     if (sent.kind !== "job") return yield* Effect.die("offload needs a tracked job");
     return sent;
   });
-  const end = (jobId: ComputeJobId) =>
-    recordStatus(store, jobId, { state: "exited", exit: terminated });
+  const end = (jobId: ComputeJobId, outOfMemory?: ComputeOutOfMemory) =>
+    recordStatus(store, jobId, {
+      state: "exited",
+      exit: { ...terminated, ...(outOfMemory && { outOfMemory }) },
+    });
   return { send, end };
 };
 
@@ -7298,7 +7321,7 @@ it.effect("starts no sandbox for a refused job, and one alone for a call that is
     state.inTurn = true;
     yield* start(threadId);
     const { send } = sender(made, threadId);
-    assert.equal((yield* send("no such value", "NONE").pipe(Effect.flip)).reason, "saved_value");
+    assert.equal((yield* send("no such value", { savedValues: ["NONE"] }).pipe(Effect.flip)).reason, "saved_value");
     assert.equal(creates(), 1);
 
     const { whileCreating } = state;
@@ -7391,6 +7414,136 @@ it.effect("sends a job to the emptiest sandbox that runs, and says which limit i
     state.runtimeMode = "approval-required";
     assert.equal((yield* mine.send("narrow").pipe(Effect.flip)).code, "denied");
     assert.isNotNull(yield* service.binding(owner, { threadId }));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("puts no job over files that are in no save, until its thread was told of them", () =>
+  Effect.gen(function* () {
+    const made = yield* roomy;
+    const { service, start, state, store } = made;
+    yield* start(threadId);
+    const { send, end } = sender(made, threadId);
+    const { job } = yield* send("leaves a dump");
+    yield* end(job.jobId);
+    state.leftOut = [{ root: 0, path: "key.txt", reason: "name", savedValue: "KEY" }];
+    const next = yield* send("value");
+    yield* end(next.job.jobId);
+    state.leftOut = [{ root: 0, path: "dump.bin", reason: "size", sizeBytes: 1 }];
+    assert.deepInclude(yield* send("next").pipe(Effect.flip), { code: "busy", reason: "unsaved" });
+    // Nor does a linked machine that lent the sandbox take it for saved.
+    assert.isTrue(yield* holdsJobFiles(store, job.target));
+    const { problem } = yield* service.bringOffloadWork(owner, { threadId, jobId: next.job.jobId });
+    assert.include(problem, "dump.bin");
+    assert.isFalse(yield* holdsJobFiles(store, job.target));
+    assert.deepEqual((yield* send("next")).job.target, job.target);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("gives a job a second sandbox that is large enough, or says that there is none", () =>
+  Effect.gen(function* () {
+    SHARING.on = false;
+    yield* Effect.addFinalizer(() => Effect.sync(() => void (SHARING.on = true)));
+    const made = yield* roomy;
+    const { start, state, store, calls } = made;
+    state.sizedAsAsked = true;
+    state.project = { docker: false, size: "medium" };
+    yield* start(threadId);
+    state.project = { docker: false, size: "standard" };
+    const { send, end } = sender(made, threadId);
+    const sizeOfJob = Effect.fnUntraced(function* ({ job }: Effect.Success<ReturnType<typeof send>>) {
+      const { total } = (yield* store.targets.get(job.target.targetId))!.value.sample!;
+      return [job.target.targetId, total.cpuMillicores / 1000, total.memoryBytes / GIB];
+    });
+    // Never smaller than the thread's own.
+    const first = yield* send("first");
+    assert.deepEqual(yield* sizeOfJob(first), ["box 2", 4, 8]);
+    yield* end(first.job.jobId);
+    const again = yield* send("again");
+    assert.deepEqual(again.job.target, first.job.target);
+    yield* end(again.job.jobId);
+    const resources = { cpuMillicores: 2000, memoryBytes: 10 * GIB };
+    const larger = yield* send("larger", { resources });
+    assert.deepEqual(yield* sizeOfJob(larger), ["box 3", 4, 10]);
+    // The same size would end the same way.
+    yield* end(larger.job.jobId, { limit: { of: "sandbox", bytes: 9.8 * GIB } });
+    const none = yield* send("too large").pipe(Effect.flip);
+    assert.deepInclude(none, {
+      code: "budget_exceeded",
+      reason: "quota",
+      needed: { cpuMillicores: 4000, memoryBytes: 20 * GIB, outOfMemory: true },
+    });
+    assert.equal(calls.filter((call) => call === "create").length, 3);
+    const smaller = yield* send("needs less", { resources });
+    assert.deepEqual(smaller.job.target, larger.job.target);
+    // Its disk has no room for another copy.
+    yield* end(smaller.job.jobId);
+    const { value, version } = (yield* store.targets.get(larger.job.target.targetId))!;
+    const available = { ...value.sample!.available, diskBytes: 4 * GIB };
+    yield* store.targets.replace({ ...value, sample: { ...value.sample!, available } }, version);
+    const elsewhere = yield* send("elsewhere", { resources });
+    assert.notEqual(elsewhere.job.target.targetId, "box 3");
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("saves what a job left at its end, also after a save while its sandbox was to end", () =>
+  Effect.gen(function* () {
+    const made = yield* roomy;
+    const { start, state, store } = made;
+    yield* start(threadId);
+    yield* overTime(
+      made,
+      Effect.fnUntraced(function* (service, pass) {
+        const { send, end } = sender({ service, store }, threadId);
+        const { job } = yield* send("work");
+        const saved = Effect.map(
+          store.workspaces.get(job.workspaceId),
+          (row) => row?.value.snapshotDigest,
+        );
+        const endsAt = (expiresAtMs: number) => {
+          state.targets = state.targets.map((row) =>
+            row.targetId === job.target.targetId ? { ...row, expiresAtMs } : row,
+          );
+        };
+        yield* pass(1);
+        assert.equal(yield* saved, job.sourceSnapshotDigest);
+        endsAt((yield* Clock.currentTimeMillis) + 5 * 60_000);
+        yield* pass(1);
+        const meanwhile = yield* saved;
+        assert.notEqual(meanwhile, job.sourceSnapshotDigest);
+        endsAt((yield* Clock.currentTimeMillis) + 3 * 3_600_000);
+        yield* pass(1);
+        const last = yield* saved;
+        yield* end(job.jobId);
+        yield* pass(1);
+        assert.notEqual(yield* saved, last);
+      }),
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("keeps a second sandbox for its thread's next job after a task there is done", () =>
+  Effect.gen(function* () {
+    const made = yield* roomy;
+    const { start, state, store } = made;
+    state.inTurn = true;
+    yield* start(threadId);
+    yield* overTime(
+      made,
+      Effect.fnUntraced(function* (service, pass) {
+        const { send, end } = sender({ service, store }, threadId);
+        const { job } = yield* send("job");
+        yield* end(job.jobId);
+        for (const task of ["task", "another task"].map((id) => ThreadId.make(id))) {
+          state.tasks.set(task, threadId);
+          yield* store.delegations.insert(childOf(threadId, task));
+          yield* start(task);
+        }
+        assert.lengthOf(yield* store.bindings.forTarget(job.target.targetId), 1);
+        state.inTurn = false;
+        yield* pass(10);
+        assert.equal((yield* store.targets.get(job.target.targetId))?.value.status, "running");
+      }),
+    );
   }).pipe(Effect.provide(layer)),
 );
 

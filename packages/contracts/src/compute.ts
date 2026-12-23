@@ -212,6 +212,13 @@ export const ComputeOverdueSandbox = Schema.Struct({
 });
 export type ComputeOverdueSandbox = typeof ComputeOverdueSandbox.Type;
 
+/** How much a job gets at least. The disk can't be chosen at every provider. */
+export const ComputeJobSize = Schema.Struct({
+  cpuMillicores: PositiveInt,
+  memoryBytes: PositiveInt,
+});
+export type ComputeJobSize = typeof ComputeJobSize.Type;
+
 // Only bounded categories cross the transport. Provider errors may contain credentials or output.
 export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("ComputeFailure", {
   code: ComputeFailureCode,
@@ -233,6 +240,14 @@ export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("Comput
   startsKept: Schema.optionalKey(Schema.Boolean),
   /** Then there is one that costs money. */
   extraStart: Schema.optionalKey(ComputeExtraStart),
+  /** Of a job for a second sandbox: the least one had to have, as a smaller one is of no use. */
+  needed: Schema.optionalKey(
+    Schema.Struct({
+      ...ComputeJobSize.fields,
+      /** Because a job of the thread ran out of memory with less. */
+      outOfMemory: Schema.optionalKey(Schema.Literal(true)),
+    }),
+  ),
 }) {
   override get message(): string {
     return this.reason === undefined ? this.code : `${this.code} (${this.reason})`;

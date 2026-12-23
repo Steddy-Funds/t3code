@@ -47,6 +47,7 @@ import { refusalKey, type Refusals } from "./Extension.ts";
 import type { jobs } from "./Jobs.ts";
 import { readEnded } from "./Ended.ts";
 import { leftJobs, type jobFiles } from "./OffloadWork.ts";
+import { isDiskFull } from "./workspace/Failure.ts";
 import { connectionOf } from "./Placement.ts";
 import { isQuiet, ownJobs } from "./Reclaim.ts";
 import { awaitConnection, refresh, type ControllerPorts } from "./Routing.ts";
@@ -699,7 +700,12 @@ export function bindings(
           "source" in input
             ? yield* ports.workspaces.prepare(access, input.source, "uncommitted" in input)
             : snapshot
-              ? yield* ports.workspaces.restore(access, snapshot)
+              ? yield* ports.workspaces.restore(access, snapshot).pipe(
+                  // It goes on somewhere else, as from a sandbox that doesn't answer.
+                  Effect.mapError((error) =>
+                    isDiskFull(error) ? failure("unavailable", "workspace") : error,
+                  ),
+                )
               : yield* failure("snapshot_mismatch", "digest");
         if (
           !matchesWorkspace(next, workspace) ||
@@ -732,7 +738,7 @@ export function bindings(
   /** Fails while work is known to run, which a person stops first. */
   const checkIdle = Effect.fnUntraced(function* (
     threadId: ThreadId,
-    over: Effect.Success<ReturnType<typeof notRunning>>,
+    over: Effect.Success<ReturnType<typeof notRunning>>["over"],
   ) {
     if (
       (yield* store.jobs.forThread(threadId)).some(({ value }) => !over.has(value.jobId)) ||
@@ -753,7 +759,8 @@ export function bindings(
   });
   const mayLeave = Effect.fn("ComputeController.mayLeave")(function* (threadId: ThreadId) {
     if (yield* anyoneAtWork(threadId)) return yield* failure("busy", "job");
-    yield* checkIdle(threadId, yield* notRunning(yield* store.jobs.forThread(threadId)));
+    const { over } = yield* notRunning(yield* store.jobs.forThread(threadId));
+    yield* checkIdle(threadId, over);
   });
 
   const leave = Effect.fn("ComputeController.leave")(function* (
@@ -780,7 +787,7 @@ export function bindings(
     const { threadId, bindingRevision } = input;
     const authority = yield* policy.resolve(actor, threadId);
     const receipt = yield* newReceipt(authority.namespace, "unbind", input);
-    const over = yield* notRunning(yield* store.jobs.forThread(threadId));
+    const { over } = yield* notRunning(yield* store.jobs.forThread(threadId));
     const { result, unneeded } = yield* store
       .transaction(
         Effect.gen(function* () {

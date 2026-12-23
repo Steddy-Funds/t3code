@@ -142,6 +142,8 @@ export class ComputeStore extends Context.Service<
         readonly offloaded: (targetId: ComputeTargetId, threadId?: ThreadId) => Rows<ComputeJob>;
         /** The thread's last one, in whichever sandbox. */
         readonly lastOffload: (threadId: ThreadId) => Read<ComputeJob>;
+        /** The thread's last one that ran out of memory. */
+        readonly lastOutOfMemory: (threadId: ThreadId) => Read<ComputeJob>;
         /** Ended ones whose files the thread never asked for, the newest first. */
         readonly unbrought: (threadId: ThreadId) => Rows<ComputeJob>;
       };
@@ -490,6 +492,10 @@ export const make = Effect.gen(function* () {
         jobs.one(sql`thread_id = ${id}
           AND json_extract(record_json, '$.sourceSnapshotDigest') IS NOT NULL
           ORDER BY json_extract(record_json, '$.startedAtMs') DESC, rowid DESC LIMIT 1`),
+      lastOutOfMemory: (id) =>
+        jobs.one(sql`thread_id = ${id}
+          AND json_extract(record_json, '$.exit.outOfMemory') IS NOT NULL
+          ORDER BY json_extract(record_json, '$.exit.confirmedAtMs') DESC, rowid DESC LIMIT 1`),
       unbrought: (id) =>
         jobs.select(sql`thread_id = ${id}
           AND json_extract(record_json, '$.sourceSnapshotDigest') IS NOT NULL

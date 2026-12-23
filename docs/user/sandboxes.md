@@ -154,11 +154,15 @@ Sandboxes made before this version, and folders you give access to yourself, wor
 
 ## A second sandbox for heavy work
 
-When a job needs more CPU or memory than is free in a thread's sandbox, such as a full test suite or a large build, its agent can run it in a second one and go on working in the first. You can also ask for that. T3 Code sends the job to the running sandbox with the most room. If none has room and **Create without asking** is on, it starts a new one within your limits. The line above the message box then names the second sandbox and what it costs an hour. If no sandbox can take the job, the agent runs it where it is or tells you what is in the way.
+When a job needs more CPU or memory than is free in a thread's sandbox, such as a full test suite or a large build, its agent can run it in a second one and go on working in the first. You can also ask for that. T3 Code sends the job to one with enough room or, if **Create without asking** is on, starts a new one within your limits. The line above the message box then names the second sandbox and what it costs an hour. If no sandbox can take the job, the agent runs it where it is or tells you what is in the way.
 
-Later jobs go to the same sandbox, so only files that changed are sent. Files that Git ignores, such as `node_modules`, don't go along, and each job installs what it needs. Subagents work there too when the first sandbox is full. The second one [ends like any other](#when-a-sandbox-ends).
+The second sandbox is never smaller than the thread's own, and the agent can ask for the size a job needs. After a job ran out of memory, T3 Code looks for twice as much. If your limits, your spending cap or your providers allow nothing that large, it starts none, and the agent runs the job with less memory or tells you.
+
+Later jobs go to the same sandbox while it has room, so only files that changed are sent. Files that Git ignores, such as `node_modules`, don't go along, and each job installs what it needs. The second one [ends like any other](#when-a-sandbox-ends).
 
 T3 Code saves the files a job changed within a minute of its end, and the agent brings them back as a branch. If the thread moves, returns to your machine, or loses a sandbox before that, the agent is told which jobs still have files to bring and which files are gone. T3 Code keeps those of the last few jobs for up to 7 days. An agent can bring them only while its thread is in a sandbox.
+
+If T3 Code can't save some of a job's files, for example because one is too large, the agent hears their names. The next job there waits until it has. An agent can't stop the sandbox while such files or a running job are in it, or while it doesn't answer. You can: T3 Code first shows whose files that gives up.
 
 ## When a sandbox ends
 

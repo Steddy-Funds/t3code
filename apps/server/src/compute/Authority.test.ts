@@ -1682,7 +1682,23 @@ it("tells an agent to stop where only the user can help, and what still fits whe
     { code: "unavailable", reason: "provider" },
   ] as const)
     assert.match(refusalText("offload_compute", failure), /run it there with compute_exec\./);
+  // One as small as the thread's own is of no use, and after a job ran out of memory it would end the same.
+  const needed = { cpuMillicores: 2000, memoryBytes: 8 * gib };
+  const tooLarge = { code: "no_capacity", reason: "limit", needed } as const;
+  assert.match(
+    refusalText("offload_compute", tooLarge),
+    /at least 2 CPU and 8 GB of memory, but the user's limits or providers.*with compute_exec/,
+  );
+  assert.match(
+    refusalText("offload_compute", { ...refused, reason: "cap", needed }),
+    /the user's spending cap/,
+  );
+  assert.match(
+    refusalText("offload_compute", { ...tooLarge, needed: { ...needed, outOfMemory: true } }),
+    /ran out of memory.*so that it needs less memory.*`resources`/,
+  );
   const silent = { code: "unavailable", reason: "channel" } as const;
+  assert.match(refusalText("stop_compute", silent), /^Not stopped.*doesn't answer/);
   assert.notInclude(refusalText("offload_compute", silent), "compute_exec");
   const barred = { code: "denied", reason: "grant" } as const;
   assert.notInclude(refusalText("offload_compute", barred), "compute_exec");

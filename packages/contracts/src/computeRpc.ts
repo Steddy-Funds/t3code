@@ -43,6 +43,7 @@ import {
   ComputeProviderInstanceId,
   ComputeProviders,
   ComputeRawScope,
+  ComputeJobSize,
   ComputeResourceRequest,
   ComputeRoots,
   ComputeSandboxes,
@@ -501,6 +502,8 @@ export const ComputeOffloadInput = Schema.Struct({
   snapshotDigest: Schema.optionalKey(ComputeDigest),
   /** Without it, T3 takes the thread's second sandbox, or else finds or makes one. */
   target: Schema.optionalKey(ComputeTargetRef),
+  /** What the job needs, for the sandbox T3 takes without a `target`. */
+  resources: Schema.optionalKey(ComputeJobSize),
   holdId: Schema.optionalKey(ComputeHoldId),
   operation: ComputeProcessOperation,
 });

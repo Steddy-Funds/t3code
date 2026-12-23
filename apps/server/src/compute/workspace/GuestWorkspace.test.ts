@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- These cases need real Git repositories, modes and links.
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, it, vi } from "@effect/vitest";
 import type {
   ComputeFailure,
   ComputeWorkerResult,
@@ -10,6 +10,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
 
@@ -629,6 +630,34 @@ describe("GuestWorkspace", () => {
       yield* next.send(restore);
       assert.lengthOf(kept(), 1);
       assert.isTrue(exists(NodePath.join(dir, kept()[0] ?? "missing"), "later.md"));
+
+      const written = attempt(() => NodeFS.promises.writeFile("/dev/full", "x"));
+      assert.strictEqual((yield* Effect.flip(written)).reason, "storage");
+      // The one before is gone by the time the next copy needs the disk, and a full disk is named.
+      const full = worker(stateB, [root], "thread-a", "work-g");
+      yield* upload(full, blobs);
+      const statfs = vi.spyOn(NodeFS.promises, "statfs");
+      statfs.mockResolvedValue({ bavail: 0, bsize: 4096 } as NodeFS.StatsFs);
+      const { mkdir: make } = NodeFS.promises;
+      const mkdir = vi.spyOn(NodeFS.promises, "mkdir");
+      mkdir.mockImplementation((path, options) =>
+        NodePath.basename(String(path)) === "work"
+          ? Promise.reject(new Error("no more than that it failed"))
+          : make(path, options),
+      );
+      NodeModule.syncBuiltinESMExports();
+      const answer = yield* Effect.flip(full.send(restore)).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            statfs.mockRestore();
+            mkdir.mockRestore();
+            NodeModule.syncBuiltinESMExports();
+          }),
+        ),
+      );
+      assert.deepInclude(answer, { code: "no_capacity", reason: "storage" });
+      assert.lengthOf(kept(), 0);
+      assert.isTrue(exists(root, "large.bin"));
     }).pipe(Effect.scoped),
   );
 

@@ -286,7 +286,11 @@ export async function stageRoot(
   const sorted = sortEntries(entries);
   const files: LeafCache = new Map();
   let refsLost = 0;
+  // Only the last one is kept, or each job sent here would leave a whole copy. The one before goes
+  // first, so that the disk never holds it beside the new one.
+  const earlier = `${name.replace(/[\\*?[]/g, "\\$&")}.t3-previous-*`;
   try {
+    await removeBeside(root, earlier, user);
     const tree = NodePath.join(built, name);
     await NodeFSP.mkdir(tree, { recursive: true, mode: 0o755 });
     await build(tree, base, sorted, blobs, author);
@@ -313,23 +317,30 @@ export async function stageRoot(
     if (verified.status === "rejected") throw verified.reason;
     refsLost = verified.value;
   } catch (error) {
+    // Asked while the failed copy still fills it: tar and Git say no more than that they failed.
+    const full = (await isFull(scratch)) || (await isFull(parent));
     await discard();
-    throw error;
+    throw full ? failure("no_capacity", "storage") : error;
   }
   return {
     refsLost,
     files: new Map([...files].map(([path, leaf]) => [root + path.slice(copy.length), leaf])),
     discard,
     publish: async () => {
-      // Only the last one is kept, or each job sent here would leave a whole copy.
-      const earlier = `${name.replace(/[\\*?[]/g, "\\$&")}.t3-previous-*`;
-      await removeBeside(root, earlier, user);
       if (await occupied(root))
         await run(["mv", "-T", "--", root, `${root}.t3-previous-${id.slice(0, 8)}`], "/", user);
       await run(["mv", "-T", "--", copy, root], "/", user);
     },
   };
 }
+
+/** Less than this is what a full disk still has, once the last write to it has failed. */
+const FULL_BELOW = 8 * 1024 ** 2;
+const isFull = (folder: string) =>
+  NodeFSP.statfs(folder).then(
+    ({ bavail, bsize }) => bavail * bsize < FULL_BELOW,
+    () => false,
+  );
 
 async function removeBeside(root: string, named: string, user: JobUser | undefined) {
   const parent = NodePath.dirname(root);

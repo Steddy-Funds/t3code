@@ -423,15 +423,16 @@ export function reclaim(
   });
 
   /** Whether it is the task's own, which others can't be waiting for. */
-  const isTasksAlone = Effect.fn("ComputeReclaim.isTasksAlone")(function* ({
-    targetId,
-  }: ComputeTargetRef) {
-    const there = (yield* store.bindings.forTarget(targetId)).map(({ value }) => value);
+  const isTasksAlone = Effect.fn("ComputeReclaim.isTasksAlone")(function* (
+    target: ComputeTargetRef,
+  ) {
+    const there = (yield* store.bindings.forTarget(target.targetId)).map(({ value }) => value);
     if (new Set(there.map(({ binding }) => binding?.workspaceId)).size !== 1) return false;
     for (const { threadId } of there)
       if ((yield* taskParent(store, threadId)) === null || (yield* policy.isSideChat(threadId)))
         return false;
-    return true;
+    // The thread that gave it the task sends its next job there.
+    return (yield* secondFor(store, target)).length === 0;
   });
 
   /** Since when nobody has used it, and whether somebody does now. */

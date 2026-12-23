@@ -315,12 +315,15 @@ export const registrations = Effect.fnUntraced(function* ({
             });
             return Effect.flatMap(Clock.currentTimeMillis, (calledAtMs) =>
               (isSwitchTool(name) ? switchLock.withLock(threadId, invoked) : invoked).pipe(
-              Effect.matchEffect({
-                onFailure: (error) =>
-                  explain(error, calledAtMs).pipe(
-                    Effect.map(
-                      (refused) =>
-                        new McpSchema.CallToolResult({ isError: true, content: content(refused) }),
+                Effect.matchEffect({
+                  onFailure: (error) =>
+                    explain(error, calledAtMs).pipe(
+                      Effect.map(
+                        (refused) =>
+                          new McpSchema.CallToolResult({
+                            isError: true,
+                            content: content(refused),
+                          }),
                       ),
                     ),
                   onSuccess: (result) =>

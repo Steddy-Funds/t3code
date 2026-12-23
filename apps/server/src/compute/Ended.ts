@@ -68,8 +68,7 @@ export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
   // Its sandbox did not stop, so there is no time when it did.
   const emptied = binding?.emptiedAtMs !== undefined;
   const end = emptied ? { reason: "idle" as const } : reasonOf(receipts, target, now);
-  const again =
-    hasNoCause(end) && continued?.unexplained && now - continued.atMs < AGAIN_WITHIN_MS;
+  const again = hasNoCause(end) && continued?.unexplained && now - continued.atMs < AGAIN_WITHIN_MS;
   const ended = { ...end, ...(again && { again }) };
   // One that a person made is not replaced without them.
   const creator = receipts.find(({ verb }) => verb === "create");

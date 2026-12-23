@@ -38,9 +38,9 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import type { ComputeRoute, ComputeWorkspaceAccess } from "./ComputePorts.ts";
-import { digest, operationId, ref } from "./Core.ts";
+import { digest, failure, operationId, ref } from "./Core.ts";
 import { make } from "./Drivers.ts";
-import { sandboxName } from "./SandboxProvider.ts";
+import { type NoStarts, sandboxName } from "./SandboxProvider.ts";
 import { chunkBytes, workspaceFolder } from "./workspace/Blobs.ts";
 import { send as sendBlob } from "./workspace/Transfer.ts";
 
@@ -119,11 +119,13 @@ const host = Effect.fn(function* () {
       limits)
         printf '%s|%s|%s\n' "$BOAT_API_KEY" "$XDG_CONFIG_HOME" "$BOAT_ORG" >> accounts
         [ -e signedOut ] && cat signedOut && exit 1
+        [ -e frees ] && [ "$(date +%s%3N)" -ge "$(cat frees)" ] && cp after.json limits.json
         cat limits.json ;;
       status) printf '{"account":{"signedIn":true,"identifier":"%s"}}' "\${BOAT_API_KEY:-machine}" ;;
       new)
         [ -e refusal ] && cat refusal && exit 1
         [ -e nowhere ] && exit 1
+        [ -e after.json ] && cp after.json limits.json
         state=provisioning; [ -e worker.mjs ] && state=ready
         id=bx_aaaaaaa2; others=
         [ -e first ] && id=bx_aaaaaaa3 && others=",$(cat first)"
@@ -843,7 +845,10 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       const route = yield* routeTo(drivers, "sbx");
       const none = { code: "not_found", reason: "provider" } as const;
       const never = { ...input, operationId: ComputeOperationId.make("never sent") };
-      assert.deepEqual(yield* failed(drivers.recover(route, never)), none);
+      assert.deepEqual(yield* failed(drivers.recover(route, never)), {
+        code: "not_found",
+        reason: "storage",
+      });
       const [target, again] = yield* Effect.all(
         [drivers.recover(route, input), drivers.recover(route, input)],
         { concurrency: 2 },
@@ -1154,6 +1159,116 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       assert.equal(yield* attempt({ limit: 1408, remaining: 1 }, {}), "made");
       const changed = { planIncluded: "none", last24hUsageSeconds: "1", canStart: "yes" };
       assert.equal(yield* attempt({ limit: 1408, remaining: "many" }, undefined, changed), "made");
+    }),
+  );
+
+  it.effect("starts beyond a Boat plan only for a price that surely comes from the wallet", () =>
+    Effect.gen(function* () {
+      const paid = {
+        canStart: true,
+        nextStartDollars: 0.07,
+        keepGoing: { mode: "wallet", enabled: false },
+        wallet: { balanceDollars: 0.07 },
+        starts: { unlimited: false, day: { limit: 1408, remaining: 0 } },
+        startWindowFull: {
+          freesAt: DateTime.formatIso(DateTime.add(yield* DateTime.now, { hours: 1 })),
+        },
+      };
+      const attempt = Effect.fn(function* (
+        plan: Record<string, unknown>,
+        changes: Partial<ComputeProvision> = {},
+      ) {
+        const { start, write, calls } = yield* host();
+        yield* write("limits.json", { ...paid, ...plan });
+        const drivers = yield* start;
+        const route = yield* routeTo(drivers, "boat");
+        const asked: number[] = [];
+        const pay = ({ extraStart }: NoStarts, reserve: boolean) =>
+          Effect.sync(() => void (reserve && asked.push(extraStart?.micros ?? 0)));
+        yield* drivers.create(route, yield* provision("boat", changes), pay).pipe(Effect.ignore);
+        const sent = (yield* calls).filter((call) => call.includes(" new ")).length;
+        const { extraStartMicros } = yield* drivers.check(route.adapter.adapterId);
+        return [asked, sent, extraStartMicros];
+      });
+      const keepStarts = 100;
+      assert.deepEqual(yield* attempt({}), [[70_000], 1, 70_000]);
+      assert.deepEqual(yield* attempt({}, { keepStarts }), [[70_000], 1, 70_000]);
+      for (const plan of [
+        { nextStartDollars: null },
+        { canStart: false },
+        { keepGoing: { mode: "invoice", enabled: false } },
+        { keepGoing: { mode: "wallet", enabled: true } },
+        { keepGoing: { mode: "wallet" } },
+        { keepGoing: null },
+        { wallet: { balanceDollars: 0.06 } },
+        { wallet: { balanceDollars: null } },
+        { wallet: undefined },
+      ])
+        assert.deepEqual(yield* attempt(plan), [[], 0, undefined], JSON.stringify(plan));
+      // The hour is used up, and of the day those are left that are a person's.
+      const kept = { starts: { ...paid.starts, day: { limit: 1408, remaining: 60 } } };
+      assert.deepEqual((yield* attempt(kept, { keepStarts })).slice(0, 2), [[], 0]);
+      assert.deepEqual((yield* attempt(kept)).slice(0, 2), [[70_000], 1]);
+    }),
+  );
+
+  it.effect("never lets two starts at once pass on what Boat said before the first", () =>
+    Effect.gen(function* () {
+      const { start, write, calls } = yield* host();
+      const starts = { unlimited: false, day: { limit: 1408, remaining: 1 } };
+      yield* write("limits.json", { nextStartDollars: 0, starts });
+      yield* write("after.json", {
+        nextStartDollars: 0.03,
+        keepGoing: { mode: "wallet", enabled: false },
+        wallet: { balanceDollars: 50 },
+      });
+      const drivers = yield* start;
+      const route = yield* routeTo(drivers, "boat");
+      const asked: unknown[] = [];
+      const pay = (none: NoStarts, reserve: boolean) =>
+        Effect.suspend(() => {
+          asked.push([none, reserve]);
+          return Effect.fail(failure("busy", "rate"));
+        });
+      yield* Effect.forEach(
+        ["create-1", "create-2"],
+        (id) =>
+          Effect.flatMap(provision("boat", { operationId: ComputeOperationId.make(id) }), (input) =>
+            drivers.create(route, input, pay),
+          ).pipe(Effect.ignore),
+        { concurrency: 2 },
+      );
+      assert.deepEqual(asked, [[{ extraStart: { micros: 30_000 } }, true]]);
+      assert.equal((yield* calls).filter((call) => call.includes(" new ")).length, 1);
+      // One that may not pay is refused before it waits for any other.
+      yield* drivers
+        .create(route, yield* provision("boat", { operationId: operationId() }), pay)
+        .pipe(Effect.flip);
+      assert.deepEqual(asked.slice(1), [[{ extraStart: { micros: 30_000 } }, false]]);
+    }),
+  );
+
+  it.effect("waits for an included start that is back in a moment instead of paying", () =>
+    Effect.gen(function* () {
+      const { start, write, calls } = yield* host();
+      const starts = { unlimited: false, day: { limit: 1408, remaining: 900 } };
+      const freesAt = (yield* Clock.currentTimeMillis) + 900;
+      yield* write("frees", String(freesAt));
+      yield* write("after.json", { nextStartDollars: 0, starts });
+      yield* write("limits.json", {
+        nextStartDollars: 0.03,
+        starts,
+        keepGoing: { mode: "wallet", enabled: false },
+        wallet: { balanceDollars: 50 },
+        startWindowFull: { freesAt: DateTime.formatIso(DateTime.makeUnsafe(freesAt)) },
+      });
+      const drivers = yield* start;
+      const route = yield* routeTo(drivers, "boat");
+      const asked: boolean[] = [];
+      const pay = (_: NoStarts, reserve: boolean) => Effect.sync(() => void asked.push(reserve));
+      yield* drivers.create(route, yield* provision("boat"), pay);
+      assert.deepEqual(asked, [false]);
+      assert.equal((yield* calls).filter((call) => call.includes(" new ")).length, 1);
     }),
   );
 

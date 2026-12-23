@@ -25,6 +25,7 @@ import {
   computeProviderName,
   computeResourcesLabel,
   computeShortName,
+  computeStartPriceLabel,
   formatHourly,
   formatMicros,
   sameComputeTarget,
@@ -208,7 +209,7 @@ export function computeChoiceRows(
   resolve: M,
 ): ReadonlyArray<{ readonly value: string; readonly name: string; readonly detail: string }> {
   return [
-    ...fresh.map(({ key, adapter, hourlyMicros, size }) => ({
+    ...fresh.map(({ key, adapter, hourlyMicros, size, startMicros }) => ({
       value: key,
       name: resolve(msg("New sandbox")),
       detail: [
@@ -216,6 +217,7 @@ export function computeChoiceRows(
           hourlyMicros === 0 ? { kind: "included" } : { kind: "metered", hourlyMicros },
           resolve,
         ),
+        ...(startMicros ? [computeStartPriceLabel(startMicros, resolve)] : []),
         ...(size ? [computeSizeLabel({ size }, resolve)] : []),
         computeProviderName(adapter.provider, resolve, adapter.name),
         hostName(adapter.environmentId),

@@ -1,11 +1,19 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Packs are streamed between Git and the content store.
-import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import { failure, fingerprint } from "../Core.ts";
 import { sizeLimit, type Blobs } from "./Blobs.ts";
-import { git, gitText, objectSizes, packedObjects, packObjects, type GitOptions } from "./Git.ts";
+import {
+  addPack,
+  git,
+  gitText,
+  keepIds,
+  objectSizes,
+  packedObjects,
+  packObjects,
+  type GitOptions,
+} from "./Git.ts";
 import { packsOf, type WorkspaceBase } from "./Manifest.ts";
 import { namePolicy, validPath } from "./Policy.ts";
 import { headEntries } from "./Tree.ts";
@@ -151,8 +159,11 @@ async function packFor(
   earlier: WorkspaceBase["pack"],
 ): Promise<Pick<WorkspaceBase, "pack" | "added">> {
   if (!objects.length) return { pack: null };
-  const create = (ids: readonly string[]) =>
-    blobs.create((temporary) => packObjects(ids, options, temporary));
+  const create = async (ids: readonly string[]) => {
+    const pack = await blobs.create((temporary) => packObjects(ids, options, temporary));
+    await keepIds(blobs.path(pack.digest), ids);
+    return pack;
+  };
   const format = objects[0]?.length === 64 ? "sha256" : "sha1";
   const held =
     earlier && (await packedObjects(blobs.path(earlier.digest), format).catch(() => null));
@@ -270,10 +281,7 @@ export async function importBase(directory: string, base: WorkspaceBase, blobs: 
   if (!commit && !refs.length) return;
   if (!packs.length) throw failure("snapshot_mismatch", "protocol");
   for (const { digest } of packs) await blobs.verify(digest);
-  for (const { digest } of packs) {
-    const input = NodeFS.createReadStream(blobs.path(digest));
-    await git(["index-pack", "--stdin", "--promisor"], { ...options, input });
-  }
+  for (const { digest } of packs) await addPack(directory, blobs.path(digest));
   const shallow = new Set([...base.shallow, ...(beside?.shallow ?? [])]);
   if (shallow.size)
     await NodeFSP.writeFile(

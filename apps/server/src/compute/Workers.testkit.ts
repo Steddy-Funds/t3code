@@ -66,6 +66,8 @@ export const testProviders = (environmentId: EnvironmentId) => {
   const room = new Map<string, number>();
   /** Accounts whose plan has no more starts, and until when. */
   const used = new Map<string, number>();
+  /** What a start past its plan costs an account. */
+  const prices = new Map<string, number>();
   /** Providers with only the starts left that are kept for people's own threads. */
   const kept = new Set<string>();
   /** Providers that can't say whether they have a start, and why. */
@@ -89,7 +91,14 @@ export const testProviders = (environmentId: EnvironmentId) => {
           const startsAgainAtMs = used.get(account);
           const left =
             startsAgainAtMs === undefined ? { canStart: 3 } : { canStart: 0, startsAgainAtMs };
-          return { account, ...left, hoursLeft: null, sizes };
+          const extraStartMicros = prices.get(account);
+          return {
+            account,
+            ...left,
+            ...(extraStartMicros && { extraStartMicros }),
+            hoursLeft: null,
+            sizes,
+          };
         });
   const named = (account: ComputeAccountInput) => (account.by === "key" ? account.key : "machine");
   const providers: ComputeLocalProviders = {
@@ -111,8 +120,11 @@ export const testProviders = (environmentId: EnvironmentId) => {
       Effect.gen(function* () {
         const why = silent.get(id);
         if (why) return yield* why;
-        const startsAgainAtMs = used.get(accounts.get(id) ?? "machine");
-        if (startsAgainAtMs !== undefined) return { startsAgainAtMs };
+        const account = accounts.get(id) ?? "machine";
+        const startsAgainAtMs = used.get(account);
+        const micros = prices.get(account);
+        if (startsAgainAtMs !== undefined)
+          return { startsAgainAtMs, ...(micros && { extraStart: { micros } }) };
         return keepStarts && kept.has(id) ? { startsKept: true } : null;
       }),
     use: (id, _, account) =>
@@ -124,7 +136,7 @@ export const testProviders = (environmentId: EnvironmentId) => {
         accounts.delete(newAdapterId(id, environmentId));
       }),
   };
-  return { providers, accounts, room, used, kept, silent };
+  return { providers, accounts, room, used, prices, kept, silent };
 };
 
 const pipe = Effect.gen(function* () {

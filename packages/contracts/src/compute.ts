@@ -124,6 +124,30 @@ export const ComputeQuotaUse = Schema.Struct({
 });
 export type ComputeQuotaUse = typeof ComputeQuotaUse.Type;
 
+/** A start past those of the provider's plan, which it takes from money paid ahead. */
+export const ComputeExtraStart = Schema.Struct({
+  micros: PositiveInt,
+  /** What is in its way. Absent: a request whose `maxStartMicros` covers it gets one. */
+  limit: Schema.optionalKey(
+    Schema.Struct({
+      /** The most for one start, for all of a month, or for everything the provider or T3 spends. */
+      kind: Schema.Literals(["price", "month", "spending"]).pipe(
+        Schema.catchDecoding(() => Effect.succeedSome("spending" as const)),
+      ),
+      usedMicros: NonNegativeInt,
+      limitMicros: NonNegativeInt,
+    }),
+  ),
+});
+export type ComputeExtraStart = typeof ComputeExtraStart.Type;
+
+/** What such starts may cost: one, and all of a calendar month in UTC. */
+export const ComputeExtraStartLimits = Schema.Struct({
+  maxMicros: PositiveInt,
+  capMicros: NonNegativeInt,
+});
+export type ComputeExtraStartLimits = typeof ComputeExtraStartLimits.Type;
+
 /** What a save left out so that everything else could be saved. Ignored files are not counted. */
 export const ComputeLeftOut = Schema.Struct({
   count: PositiveInt,
@@ -201,6 +225,8 @@ export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("Comput
   startsAgainAtMs: Schema.optionalKey(NonNegativeInt),
   /** Then the last starts of the day are kept for threads a person starts. */
   startsKept: Schema.optionalKey(Schema.Boolean),
+  /** Then there is one that costs money. */
+  extraStart: Schema.optionalKey(ComputeExtraStart),
 }) {
   override get message(): string {
     return this.reason === undefined ? this.code : `${this.code} (${this.reason})`;
@@ -269,6 +295,8 @@ export const ComputeStartProblem = Schema.Struct({
   startsAgainAtMs: Schema.optionalKey(NonNegativeInt),
   /** `no_starts`: the last ones of the day are kept for threads a person starts. */
   startsKept: Schema.optionalKey(Schema.Boolean),
+  /** `no_starts`: there is one that costs money. */
+  extraStart: Schema.optionalKey(ComputeExtraStart),
   /** `needs_setting`: what to run on the machine. */
   command: Schema.optionalKey(Id),
   /**
@@ -285,6 +313,8 @@ export const ComputeStartChoice = Schema.Struct({
   provider: ComputeProvider,
   name: Id,
   maxCostMicros: NonNegativeInt,
+  /** What its start may cost besides, once the plan has none left. */
+  maxStartMicros: Schema.optionalKey(PositiveInt),
   ttlSeconds: PositiveInt,
   /** What it gets, as far as limits leave room. */
   size: Schema.optionalKey(Schema.Struct({ cpuMillicores: PositiveInt, memoryBytes: PositiveInt })),
@@ -453,6 +483,8 @@ export const ComputeBudget = Schema.Struct({
         /** As for everything, with its own month. Absent: it starts again when everything does. */
         monthlyFromMs: Schema.optionalKey(NonNegativeInt),
         countsFromMs: Schema.optionalKey(NonNegativeInt),
+        /** Absent: only starts that its plan includes. */
+        extraStarts: Schema.optionalKey(ComputeExtraStartLimits),
       }),
     ),
   ),
@@ -1143,6 +1175,8 @@ export const ComputeProviderCheck = Schema.Struct({
   startsAgainAtMs: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
   /** How many starts the plan still has today, where the provider says so. */
   startsLeft: Schema.optionalKey(NonNegativeInt),
+  /** What the next one costs, if the plan has none left and money paid ahead covers it. */
+  extraStartMicros: Schema.optionalKey(PositiveInt),
   /** What is left of the hours the plan includes. */
   hoursLeft: Schema.NullOr(Schema.Finite),
   /** When those are used up at the pace of the last day, if that is before the plan gets new ones. */
@@ -1197,6 +1231,14 @@ export const ComputeProviderEntry = Schema.Struct({
       /** Its own limit starts again every month on this day, and next at `renewsAtMs`. */
       monthlyFromMs: Schema.optionalKey(NonNegativeInt),
       renewsAtMs: Schema.optionalKey(PositiveInt),
+      /** Absent where the provider has none that T3 can pay for. `limits` is null while they are off. */
+      extraStarts: Schema.optionalKey(
+        Schema.Struct({
+          limits: Schema.NullOr(ComputeExtraStartLimits),
+          /** Spent this month. */
+          usedMicros: NonNegativeInt,
+        }),
+      ),
     }),
   ),
 });

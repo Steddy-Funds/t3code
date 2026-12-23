@@ -23,6 +23,7 @@ import {
   ComputeCommitMessage,
   ComputeDigest,
   ComputeEligibility,
+  ComputeExtraStartLimits,
   ComputeFailure,
   ComputeGrant,
   ComputeGrantId,
@@ -170,6 +171,8 @@ export type ComputeReturnResult = typeof ComputeReturnResult.Type;
 export const ComputeCreateInput = Schema.Struct({
   ...Request,
   ...ComputeCreateRequest.fields,
+  /** What a start beyond the provider's plan may cost, besides `maxCostMicros`. Absent: nothing. */
+  maxStartMicros: Schema.optionalKey(PositiveInt),
 });
 export type ComputeCreateInput = typeof ComputeCreateInput.Type;
 
@@ -308,6 +311,8 @@ export const ComputeSaveProviderInput = Schema.Struct({
    * unchanged.
    */
   monthlyFromMs: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+  /** Null: only starts its plan includes. Absent: unchanged. */
+  extraStarts: Schema.optionalKey(Schema.NullOr(ComputeExtraStartLimits)),
   /**
    * A new total for everything, saved in the same step. Only with a person's yes to these two
    * values, and only while the budget is still the one they saw.

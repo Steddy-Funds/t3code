@@ -5,7 +5,6 @@ import {
 } from "@t3tools/client-runtime/state/compute-choice";
 import {
   COMPUTE_MICROS,
-  COMPUTE_STRATEGIES,
   COMPUTE_STRATEGY_LABELS,
   computeCreatesUnasked,
   computeDockerOffer,
@@ -18,16 +17,19 @@ import {
   computeProviderLine,
   computeSpentLabel,
   computeProviderTitle,
+  computeOwnLimits,
   computeStartsInSandbox,
+  computeStrategies,
   computeTurnOn,
 } from "@t3tools/client-runtime/state/compute-providers";
 import { computeGiB, formatMicros } from "@t3tools/client-runtime/state/compute";
-import type {
-  ComputeBudget,
-  ComputeBudgetPolicy,
-  ComputeProviderEntry,
-  ComputeProviders,
-  EnvironmentId,
+import {
+  COMPUTE_MACHINE,
+  type ComputeBudget,
+  type ComputeBudgetPolicy,
+  type ComputeProviderEntry,
+  type ComputeProviders,
+  type EnvironmentId,
 } from "@t3tools/contracts";
 import DateTimePicker from "@expo/ui/community/datetime-picker";
 import { useGT, useMessages } from "gt-react-native";
@@ -132,6 +134,7 @@ function MachineCompute({
     );
   const { providers, setup } = compute;
   const budget = setup?.budget;
+  const limits = computeOwnLimits(compute);
   return (
     <>
       {setup ? null : (
@@ -147,11 +150,11 @@ function MachineCompute({
         <NewThreads environmentId={environmentId} compute={compute} policy={budget.policy} />
       ) : null}
       <Providers environmentId={environmentId} machine={machine} compute={compute} />
-      {budget && setup ? (
+      {limits && setup ? (
         <Limits
           environmentId={environmentId}
           machine={machine}
-          budget={budget}
+          budget={limits}
           inUse={setup.inUse}
         />
       ) : null}
@@ -285,7 +288,7 @@ function Providers({
       ) : null}
       {several ? (
         <SettingsSection title={gt`Which provider to use`}>
-          {COMPUTE_STRATEGIES.map((value, index) => (
+          {computeStrategies(setup).map((value, index) => (
             <ListChoiceRow
               key={value}
               label={m(COMPUTE_STRATEGY_LABELS[value])}
@@ -320,7 +323,7 @@ function ProviderRow(props: {
   const host = useSandboxHostName(environmentId)(entry.environmentId);
   const name = computeProviderTitle(entry, m);
   const title =
-    entry.environmentId === environmentId
+    entry.environmentId === environmentId || entry.provider === COMPUTE_MACHINE
       ? name
       : gt`${{ provider: name }} on ${{ machine: host }}`;
   return (

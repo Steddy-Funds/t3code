@@ -10,7 +10,10 @@ import {
   computeChosenSizes,
   computeIsPaid,
   computeLastDay,
+  computeLentLabel,
+  computeNewLinkNote,
   computeNewTotal,
+  computeNotAllowedNote,
   computeProviderTitle,
   computeProviderTrouble,
   type ComputeRemoveAnswers,
@@ -30,7 +33,12 @@ import {
 } from "@t3tools/client-runtime/state/compute";
 import { fleetUnsavedLoss, fleetUnsavedNote } from "@t3tools/client-runtime/state/compute-fleet";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { ComputeProviderCheck, ComputeProviderEntry, EnvironmentId } from "@t3tools/contracts";
+import {
+  COMPUTE_MACHINE,
+  type ComputeProviderCheck,
+  type ComputeProviderEntry,
+  type EnvironmentId,
+} from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
@@ -118,7 +126,10 @@ function ProviderEditor({ setup, ...props }: EditorProps) {
   const gt = useGT();
   const m = useMessages();
   const { pending, error, save, offered } = useComputeProviderChange(props);
-  const machine = useSandboxHostName(environmentId)(environmentId);
+  const hostName = useSandboxHostName(environmentId);
+  const machine = hostName(environmentId);
+  const host = hostName(entry.environmentId);
+  const lending = entry.provider === COMPUTE_MACHINE;
   const own = entry.environmentId === environmentId;
   const kind = compute.setup?.kinds.find(({ provider }) => provider === entry.provider);
   const trouble = computeProviderTrouble(entry, m);
@@ -126,7 +137,15 @@ function ProviderEditor({ setup, ...props }: EditorProps) {
   const hasAccount = own && Boolean(kind?.accounts);
   return (
     <>
-      {trouble === null || hasAccount ? null : <ErrorBanner message={trouble} />}
+      {trouble === null || hasAccount ? null : (
+        <ErrorBanner
+          message={[
+            trouble,
+            ...(entry.state === "not_allowed" ? [computeNotAllowedNote(host, m)] : []),
+            ...(entry.state === "new_link" ? [computeNewLinkNote(host, m)] : []),
+          ].join("\n")}
+        />
+      )}
       {overdue === null ? null : (
         <ErrorBanner
           message={[
@@ -146,7 +165,16 @@ function ProviderEditor({ setup, ...props }: EditorProps) {
           />
         </SettingsSection>
       ) : null}
-      {trouble === null || hasAccount ? null : <CheckAgain {...props} />}
+      {entry.state === "new_link" ? (
+        <Button
+          fullWidth
+          label={gt`Use the new link`}
+          loading={pending}
+          onPress={() => save({ newLink: true })}
+        />
+      ) : trouble === null || hasAccount ? null : (
+        <CheckAgain {...props} />
+      )}
       {hasAccount ? (
         <Account {...props} setup={setup} machineAccount={kind?.machineAccount} />
       ) : null}
@@ -169,7 +197,11 @@ function ProviderEditor({ setup, ...props }: EditorProps) {
         />
         <SettingsSwitchRow
           label={gt`Create without asking`}
-          subtitle={gt`Any thread in Auto or Full access may create these sizes, inside the limits.`}
+          subtitle={
+            lending
+              ? gt`Any thread in Auto or Full access may create sandboxes there, inside that machine's limits.`
+              : gt`Any thread in Auto or Full access may create these sizes, inside the limits.`
+          }
           value={setup.createWithoutAsking}
           disabled={pending}
           onValueChange={(createWithoutAsking) => save({ createWithoutAsking })}
@@ -179,11 +211,19 @@ function ProviderEditor({ setup, ...props }: EditorProps) {
         ) : null}
       </SettingsSection>
       {error === null ? null : <ErrorBanner message={error} />}
-      <ComputeSizeRows
-        sizes={computeSizeChoices(offered, setup.sizes)}
-        disabled={pending}
-        onChange={(sizes) => save({ sizes: computeChosenSizes(sizes) })}
-      />
+      {lending ? (
+        entry.lent?.allowed ? (
+          <SettingsSection title={gt`Providers`}>
+            <ListRowLayout label={computeLentLabel(entry.lent, m)} />
+          </SettingsSection>
+        ) : null
+      ) : (
+        <ComputeSizeRows
+          sizes={computeSizeChoices(offered, setup.sizes)}
+          disabled={pending}
+          onChange={(sizes) => save({ sizes: computeChosenSizes(sizes) })}
+        />
+      )}
       <Remove {...props} setup={setup} machine={machine} />
     </>
   );
@@ -417,8 +457,8 @@ function Remove({ setup, machine, ...props }: EditorProps & { readonly machine: 
       ...(asked.overdue ? [computeOverdueNote(asked.overdue, provider, m)] : []),
       ...(asked.unsaved
         ? [
-            fleetUnsavedNote(asked.unsaved.length, m),
-            ...asked.unsaved.map(
+            fleetUnsavedNote(asked.unsaved, m),
+            ...asked.unsaved.threads.map(
               (thread) =>
                 `${titles.get(thread.threadId) ?? gt`Thread ${{ id: thread.threadId.slice(-8) }}`}: ${fleetUnsavedLoss(thread, savedAtLabel, m)}`,
             ),

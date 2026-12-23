@@ -16,7 +16,7 @@ import * as Fiber from "effect/Fiber";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 
-import { readChoices } from "./Allowance.ts";
+import { linkRights, readChoices } from "./Allowance.ts";
 import type { bindings } from "./Bindings.ts";
 import type { capacity } from "./Capacity.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
@@ -298,7 +298,7 @@ export function moves(
     const known =
       !to ||
       to.kind === "sandbox" ||
-      (yield* readChoices(ports))?.choices.some(
+      (yield* readChoices(ports, undefined, yield* linkRights(ports, threadId)))?.choices.some(
         ({ adapter }) => adapter.adapterId === to.adapterId,
       );
     if (to?.kind === "new" && actor.kind === "client") {

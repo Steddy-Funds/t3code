@@ -1,4 +1,5 @@
 import {
+  COMPUTE_MACHINE,
   ComputeGrantId,
   isRuntimeModeAbove,
   type ComputeBinding,
@@ -23,14 +24,17 @@ import {
   fingerprint,
   isShared,
   lineage,
+  linkIssuer,
   mayRunInSandbox,
   ownGrants,
   publicResult,
   sameTarget,
+  SETTING,
   sharedGrantId,
   type Store,
   threadRoot,
 } from "./Core.ts";
+import { LONGEST } from "./Limits.ts";
 import { takesNew } from "./Routing.ts";
 import type { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 
@@ -111,36 +115,61 @@ const isLocal = (thread: OrchestrationV2AppThread) =>
 const isForeign = (thread: OrchestrationV2AppThread) =>
   Boolean(thread.linkOrigin || thread.delegatedFrom || thread.guestShare);
 
-/** A top-level thread of this server that is not a fork, whoever started it. */
-export const ownPrimary = (thread: OrchestrationV2AppThread) =>
+const isPrimary = (thread: OrchestrationV2AppThread) =>
   thread.lineage.parentThreadId === null &&
   thread.lineage.rootThreadId === thread.id &&
-  !thread.forkedFrom &&
-  isLocal(thread);
+  !thread.forkedFrom;
 
-/** What the budget lets every own thread create. Never stored, so switching it off ends it. */
+/** A top-level thread of this server that is not a fork, whoever started it. */
+export const ownPrimary = (thread: OrchestrationV2AppThread) =>
+  isPrimary(thread) && isLocal(thread);
+
+/** The link that a top-level thread came over. */
+const linkOf = (thread: OrchestrationV2AppThread) =>
+  isPrimary(thread) && !thread.workflowRun && !thread.guestShare
+    ? thread.linkOrigin?.sessionId
+    : undefined;
+
+/** Longer than any sandbox runs, since the right to one ends with the right to create it. */
+const LENT_FOR_MS = LONGEST + 60 * 60_000;
+
+/**
+ * What the budget lets every own thread create, and those of a `link` that is allowed to. Never
+ * stored, so switching it off ends it.
+ */
 const createWithoutAsking = Effect.fn("ComputePolicy.createWithoutAsking")(function* (
   store: Store,
   threadId: ThreadId,
   now: number,
+  link?: string,
 ) {
   const budget = (yield* currentBudget(store))?.value;
   const policy = budget?.policy;
   const grants: ComputeGrant[] = [];
-  if (!policy || now < policy.startsAtMs || now >= policy.endsAtMs) return grants;
+  if (!policy || (link !== undefined && !budget.links?.includes(link))) return grants;
+  const counts = now >= policy.startsAtMs && now < policy.endsAtMs;
   for (const adapterId of policy.createWithoutAsking ?? []) {
     const adapter = (yield* store.adapters.get(adapterId))?.value;
-    const products = policy.rates.filter((r) => r.adapterId === adapterId).map((r) => r.product);
+    // A linked machine has limits of its own.
+    const lent = adapter?.provider === COMPUTE_MACHINE;
+    const products = lent
+      ? [COMPUTE_MACHINE]
+      : counts
+        ? policy.rates.filter((r) => r.adapterId === adapterId).map((r) => r.product)
+        : [];
     if (!adapter || !takesNew(adapter) || !products.length) continue;
+    // Another machine's providers are not this one's to pass on.
+    if (link !== undefined && adapter.linkId !== null) continue;
     grants.push({
       grantId: ComputeGrantId.make(`setting:${adapterId}`),
       threadId,
-      issuer: "setting",
+      issuer: link === undefined ? SETTING : linkIssuer(link),
       revision: 1,
       scope: { kind: "create", adapterId, products },
       // A sandbox may run on into the next month, whose budget gives the right again.
-      expiresAtMs:
-        policy.endsAtMs + (budget?.monthlyFromMs === undefined ? 0 : policy.maxTtlSeconds * 1000),
+      expiresAtMs: lent
+        ? now + LENT_FOR_MS
+        : policy.endsAtMs + (budget?.monthlyFromMs === undefined ? 0 : policy.maxTtlSeconds * 1000),
       revokedAtMs: null,
     });
   }
@@ -360,6 +389,7 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
   let own = true;
   // Whether no guest, workflow or other server is above it either. Then a task can share as well.
   let local = true;
+  let ownModes = true;
   for (const { thread, edge } of chain.reverse()) {
     const above = runtimeMode;
     if (edge) {
@@ -391,19 +421,22 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
     );
     own = edge ? own && edge.fork === true && isLocal(thread) : ownPrimary(thread);
     local &&= edge ? isLocal(thread) : own;
+    ownModes = own || edge === null;
     if (own) {
       // Only the right to create ends with the setting. A sandbox made by it stays usable.
       grants = grants.filter(
-        (grant) =>
-          !isShared(grant) && (grant.issuer !== "setting" || grant.scope.kind !== "create"),
+        (grant) => !isShared(grant) && (grant.issuer !== SETTING || grant.scope.kind !== "create"),
       );
       // The first right to a sandbox names the folder, so its own come before the inherited ones.
       grants.unshift(...(yield* sharedGrants(store, thread.id, bound, now, true)));
       grants.push(...(yield* createWithoutAsking(store, thread.id, now)));
     } else if (local) {
-      const mayCreate = grants.some((g) => g.issuer === "setting" && g.scope.kind === "create");
+      const mayCreate = grants.some((g) => g.issuer === SETTING && g.scope.kind === "create");
       grants.unshift(...(yield* sharedGrants(store, thread.id, bound, now, mayCreate)));
     }
+    const link = edge ? undefined : linkOf(thread);
+    if (link !== undefined)
+      grants.push(...(yield* createWithoutAsking(store, thread.id, now, link)));
     grants.unshift(...direct);
     grants = inMode(grants);
   }
@@ -441,6 +474,7 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
     orphaned: missing,
     foreign: missing || chain.some(({ thread }) => isForeign(thread)),
     narrowed,
+    ownModes,
     policyRevision: Number.parseInt(revision.slice(0, 12), 16) + 1,
   } satisfies ComputeAuthority;
 }, publicResult);

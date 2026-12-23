@@ -1,6 +1,7 @@
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { computeProviderName } from "@t3tools/client-runtime/state/compute";
 import {
+  COMPUTE_EMPTY_KEY,
   type ComputeProviderDraft,
   computeCapNote,
   computeClosesBrowser,
@@ -8,14 +9,19 @@ import {
   computeIsPaid,
   computeKindBusy,
   computeKindNote,
+  computeNewMachine,
+  computeOwnLimits,
   computeProviderDraft,
   computeProviderFailureCopy,
+  computeReplaceable,
 } from "@t3tools/client-runtime/state/compute-providers";
-import type {
-  ComputeProvider,
-  ComputeProviderCheck,
-  ComputeProviders,
-  EnvironmentId,
+import {
+  COMPUTE_MACHINE,
+  type ComputeAdapterId,
+  type ComputeProvider,
+  type ComputeProviderEntry,
+  type ComputeProviders,
+  type EnvironmentId,
 } from "@t3tools/contracts";
 import { CheckIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
@@ -24,9 +30,11 @@ import { useState } from "react";
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { useComputeProviderRequests } from "~/state/computeProviders";
+import { useLinkedEnvironments } from "~/state/peerLinks";
 import { formatLastDay } from "~/timestampFormat";
 import { useSandboxRequest } from "../compute/useSandboxRequest";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { RadioGroup } from "../ui/radio-group";
@@ -40,6 +48,7 @@ import {
   ComputeSignInField,
   ComputeSizesField,
   ComputeCheckResult,
+  ComputeNotAllowed,
 } from "./ComputeProviderFields";
 import { DockerSetupNotes } from "./DockerSetup";
 import { SettingsGroup } from "./SettingsGroup";
@@ -49,7 +58,7 @@ export function AddComputeProviderDialog({
   environmentId,
   machine,
   compute,
-  setup: { budget, kinds, docker },
+  setup: { kinds, docker, links },
   onCheckAgain,
   onClose,
 }: {
@@ -72,47 +81,97 @@ export function AddComputeProviderDialog({
     !providers.some((entry) => entry.provider === "sbx" && entry.environmentId === environmentId);
   const canAdd = (option: (typeof kinds)[number]) =>
     (option.problem === undefined || installs(option)) && !computeKindBusy(option, docker);
-  const [provider, setProvider] = useState<ComputeProvider | undefined>(
+  const linked = useLinkedEnvironments(environmentId);
+  const machines =
+    links === undefined
+      ? []
+      : [...linked]
+          .map(([id, name]) => ({ environmentId: id, name }))
+          .filter(
+            (one) =>
+              !providers.some(
+                (entry) =>
+                  entry.provider === COMPUTE_MACHINE && entry.environmentId === one.environmentId,
+              ),
+          );
+  /** A kind of provider, or the id of a linked machine. */
+  const [choice, setChoice] = useState<string | undefined>(
     () => (kinds.find(({ problem }) => problem === undefined) ?? kinds.find(canAdd))?.provider,
   );
+  const kind = kinds.find((candidate) => candidate.provider === choice);
+  const lender = machines.find((candidate) => candidate.environmentId === choice);
+  const replaceable = lender ? computeReplaceable(compute, environmentId, lender, m) : [];
+  const [replaces, setReplaces] = useState<readonly ComputeAdapterId[]>([]);
   const [draft, setDraft] = useState<ComputeProviderDraft | null>(null);
   const change = (next: Partial<ComputeProviderDraft>) =>
     setDraft((current) => current && { ...current, ...next });
   const { pending, error, send, clear } = useSandboxRequest((failure) =>
-    provider && draft
-      ? computeProviderFailureCopy(failure, provider, draft.signIn.by, compute, m)
+    draft
+      ? computeProviderFailureCopy(
+          failure,
+          kind?.provider ?? COMPUTE_MACHINE,
+          draft.signIn.by,
+          compute,
+          m,
+        )
       : null,
   );
-  const limits = budget ?? undefined;
-  const kind = kinds.find((candidate) => candidate.provider === provider);
+  const limits = computeOwnLimits(compute) ?? undefined;
   const missing = kinds.filter((kind) => kind.problem === "not_installed" && !installs(kind));
   const [askedAtMs, setAskedAtMs] = useState<number | null>(null);
   const checking = askedAtMs === observedAtMs;
-  const [check, setCheck] = useState<ComputeProviderCheck | null>(null);
+  const [added, setAdded] = useState<ComputeProviderEntry | null>(null);
 
   const now = useNowMinuteMs();
   const locale = useFormattingLocale();
   const setUp = () => {
-    if (!kind) return;
-    setDraft(computeProviderDraft(kind, compute, now, locale, m));
     clear();
+    if (kind) setDraft(computeProviderDraft(kind, compute, now, locale, m));
+    if (!lender) return;
+    setReplaces(replaceable.map(({ adapterId }) => adapterId));
+    setDraft({
+      name: lender.name,
+      signIn: COMPUTE_EMPTY_KEY,
+      sizes: [],
+      createWithoutAsking: true,
+      cap: "",
+    });
   };
 
   const next = kind && draft ? computeDraftSave(kind, draft, limits, now, locale) : null;
+  const save =
+    lender && draft?.name.trim()
+      ? computeNewMachine(lender.environmentId, {
+          name: draft.name,
+          createWithoutAsking: draft.createWithoutAsking,
+          replaces,
+        })
+      : next?.save;
   const add = () => {
-    if (!kind || !next?.save || pending) return;
-    const known = new Set(providers.map(({ adapterId }) => adapterId));
-    if (kind.provider === "sbx" && docker) {
-      void send(setUpProvider(next.save), onClose);
+    if (!save || pending) return;
+    if (lender) {
+      void send(saveProvider(save), (saved) => {
+        const entry = saved.providers.find(
+          (one) => one.provider === COMPUTE_MACHINE && one.environmentId === lender.environmentId,
+        );
+        if (entry?.state === "not_allowed") setAdded(entry);
+        else onClose();
+      });
       return;
     }
-    void send(saveProvider(next.save), (saved) => {
-      const added = saved.providers.find(({ adapterId }) => !known.has(adapterId));
-      if (kind.accounts && added?.setup?.check) setCheck(added.setup.check);
+    if (!kind) return;
+    const known = new Set(providers.map(({ adapterId }) => adapterId));
+    if (kind.provider === "sbx" && docker) {
+      void send(setUpProvider(save), onClose);
+      return;
+    }
+    void send(saveProvider(save), (saved) => {
+      const entry = saved.providers.find(({ adapterId }) => !known.has(adapterId));
+      if (kind.accounts && entry?.setup?.check) setAdded(entry);
       else onClose();
     });
   };
-  const title = kind ? computeProviderName(kind.provider, m) : "";
+  const title = kind ? computeProviderName(kind.provider, m) : (lender?.name ?? "");
 
   return (
     <Dialog
@@ -135,51 +194,54 @@ export function AddComputeProviderDialog({
               gt({ context: "wizard step" })`Provider`,
               gt({ context: "wizard step" })`Set up`,
             ]}
-            currentStep={check ? 2 : draft ? 1 : 0}
+            currentStep={added ? 2 : draft ? 1 : 0}
             summaries={[title]}
-            isStepDisabled={(chosen) => pending || check !== null || (chosen === 1 && !kind)}
+            isStepDisabled={(chosen) =>
+              pending || added !== null || (chosen === 1 && !kind && !lender)
+            }
             onStepChange={(chosen) => (chosen === 0 ? setDraft(null) : draft === null && setUp())}
           />
         </WizardHeader>
         <WizardPanel>
-          {check ? (
+          {added ? (
             <div className="grid gap-1">
               <p className="text-sm font-medium">{gt`${{ provider: draft?.name ?? title }} is added.`}</p>
-              <ComputeCheckResult check={check} />
+              {added.setup?.check ? (
+                <ComputeCheckResult check={added.setup.check} />
+              ) : (
+                <ComputeNotAllowed machine={title} />
+              )}
             </div>
-          ) : draft === null || next === null ? (
+          ) : draft === null ? (
             <>
               <RadioGroup
-                value={provider ?? null}
-                onValueChange={(next) => setProvider(next as ComputeProvider)}
+                value={choice ?? null}
+                onValueChange={(next) => setChoice(next as string)}
                 className="grid grid-cols-1 sm:grid-cols-2"
                 aria-label={gt({ context: "wizard step" })`Provider`}
               >
                 {kinds.map((option) => (
-                  <RadioPrimitive.Root
+                  <Choice
                     key={option.provider}
                     value={option.provider}
+                    provider={option.provider}
                     disabled={!canAdd(option)}
-                    className="relative flex cursor-pointer items-center gap-3 rounded-lg bg-card px-3 py-3 text-left text-muted-foreground outline-none ring-1 ring-black/5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-disabled:cursor-default data-disabled:opacity-64 data-disabled:hover:bg-card data-checked:bg-primary/8 data-checked:text-foreground data-checked:ring-2 data-checked:ring-inset data-checked:ring-primary data-checked:hover:bg-primary/8 dark:bg-white/3 dark:ring-white/5 dark:hover:bg-white/5 dark:data-checked:bg-primary/15 dark:data-checked:ring-primary dark:data-checked:hover:bg-primary/15"
-                  >
-                    <ComputeProviderIcon provider={option.provider} className="size-4" />
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-sm font-medium text-foreground">
-                        {computeProviderName(option.provider, m)}
-                      </span>
-                      <span className="truncate text-xs text-muted-foreground">
-                        {installs(option) && !computeKindBusy(option, docker)
-                          ? gt`Free. T3 Code installs it on ${{ machine }}.`
-                          : computeKindNote(option, docker, machine, m)}
-                      </span>
-                    </span>
-                    <RadioPrimitive.Indicator
-                      className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"
-                      aria-hidden
-                    >
-                      <CheckIcon className="size-3.5 shrink-0" />
-                    </RadioPrimitive.Indicator>
-                  </RadioPrimitive.Root>
+                    title={computeProviderName(option.provider, m)}
+                    note={
+                      installs(option) && !computeKindBusy(option, docker)
+                        ? gt`Free. T3 Code installs it on ${{ machine }}.`
+                        : computeKindNote(option, docker, machine, m)
+                    }
+                  />
+                ))}
+                {machines.map((option) => (
+                  <Choice
+                    key={option.environmentId}
+                    value={option.environmentId}
+                    provider={COMPUTE_MACHINE}
+                    title={option.name}
+                    note={gt`Linked machine, uses its providers and limits`}
+                  />
                 ))}
               </RadioGroup>
               {missing.length > 0 ? (
@@ -206,7 +268,7 @@ export function AddComputeProviderDialog({
                 </div>
               ) : null}
             </>
-          ) : kind ? (
+          ) : (
             <SettingsGroup variant="plain">
               <SettingsRow
                 title={gt`Name`}
@@ -221,7 +283,7 @@ export function AddComputeProviderDialog({
                   />
                 }
               />
-              {kind.accounts ? (
+              {kind?.accounts ? (
                 <SettingsRow title={gt`Account`}>
                   <div className="flex flex-col gap-2 pt-2 pb-2">
                     <ComputeSignInField
@@ -239,16 +301,22 @@ export function AddComputeProviderDialog({
                   </div>
                 </SettingsRow>
               ) : null}
-              <SettingsRow title={gt`Sizes`}>
-                <ComputeSizesField
-                  sizes={draft.sizes}
-                  disabled={pending}
-                  onChange={(sizes) => change({ sizes })}
-                />
-              </SettingsRow>
+              {lender ? null : (
+                <SettingsRow title={gt`Sizes`}>
+                  <ComputeSizesField
+                    sizes={draft.sizes}
+                    disabled={pending}
+                    onChange={(sizes) => change({ sizes })}
+                  />
+                </SettingsRow>
+              )}
               <SettingsRow
                 title={gt`Create without asking`}
-                description={gt`Any thread in Auto or Full access may create these sizes, inside the limits.`}
+                description={
+                  lender
+                    ? gt`Any thread in Auto or Full access may create sandboxes there, inside that machine's limits.`
+                    : gt`Any thread in Auto or Full access may create these sizes, inside the limits.`
+                }
                 control={
                   <Switch
                     aria-label={gt`Create without asking`}
@@ -258,7 +326,7 @@ export function AddComputeProviderDialog({
                   />
                 }
               />
-              {computeIsPaid(kind.sizes) ? (
+              {kind && next && computeIsPaid(kind.sizes) ? (
                 <SettingsRow
                   title={gt`Spend at most`}
                   status={
@@ -281,7 +349,7 @@ export function AddComputeProviderDialog({
                   }
                 />
               ) : null}
-              {kind.provider === "sbx" ? (
+              {kind?.provider === "sbx" ? (
                 <div className="px-4 py-2 text-muted-foreground text-xs">
                   {docker ? (
                     <DockerSetupNotes
@@ -297,12 +365,36 @@ export function AddComputeProviderDialog({
                   )}
                 </div>
               ) : null}
-              {kind.accounts ? null : <ComputeError>{error}</ComputeError>}
+              {lender && replaceable.length > 0 ? (
+                <SettingsRow
+                  title={gt`Replaces`}
+                  description={gt`Turned off here. What was spent moves along and counts under the limit of ${{ machine: lender.name }}.`}
+                >
+                  <div className="grid gap-2 pt-2 pb-2">
+                    {replaceable.map((one) => (
+                      <label key={one.adapterId} className="flex items-center gap-2 text-sm">
+                        <Checkbox
+                          checked={replaces.includes(one.adapterId)}
+                          disabled={pending}
+                          onCheckedChange={(on) =>
+                            setReplaces((current) => [
+                              ...current.filter((id) => id !== one.adapterId),
+                              ...(on ? [one.adapterId] : []),
+                            ])
+                          }
+                        />
+                        {one.title}
+                      </label>
+                    ))}
+                  </div>
+                </SettingsRow>
+              ) : null}
+              {kind?.accounts ? null : <ComputeError>{error}</ComputeError>}
             </SettingsGroup>
-          ) : null}
+          )}
         </WizardPanel>
         <WizardFooter>
-          {check ? (
+          {added ? (
             <Button size="sm" onClick={onClose}>
               <T>Done</T>
             </Button>
@@ -317,11 +409,11 @@ export function AddComputeProviderDialog({
                 {draft ? gt`Back` : gt`Cancel`}
               </Button>
               {draft === null ? (
-                <Button size="sm" disabled={!kind} onClick={setUp}>
+                <Button size="sm" disabled={!kind && !lender} onClick={setUp}>
                   <T>Next</T>
                 </Button>
               ) : (
-                <Button size="sm" disabled={!next?.save || pending} onClick={add}>
+                <Button size="sm" disabled={!save || pending} onClick={add}>
                   {!pending
                     ? kind && installs(kind)
                       ? gt`Install and add`
@@ -336,5 +428,39 @@ export function AddComputeProviderDialog({
         </WizardFooter>
       </WizardPopup>
     </Dialog>
+  );
+}
+
+function Choice({
+  value,
+  provider,
+  disabled = false,
+  title,
+  note,
+}: {
+  readonly value: string;
+  readonly provider: ComputeProvider;
+  readonly disabled?: boolean;
+  readonly title: string;
+  readonly note: string;
+}) {
+  return (
+    <RadioPrimitive.Root
+      value={value}
+      disabled={disabled}
+      className="relative flex cursor-pointer items-center gap-3 rounded-lg bg-card px-3 py-3 text-left text-muted-foreground outline-none ring-1 ring-black/5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-disabled:cursor-default data-disabled:opacity-64 data-disabled:hover:bg-card data-checked:bg-primary/8 data-checked:text-foreground data-checked:ring-2 data-checked:ring-inset data-checked:ring-primary data-checked:hover:bg-primary/8 dark:bg-white/3 dark:ring-white/5 dark:hover:bg-white/5 dark:data-checked:bg-primary/15 dark:data-checked:ring-primary dark:data-checked:hover:bg-primary/15"
+    >
+      <ComputeProviderIcon provider={provider} className="size-4" />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-sm font-medium text-foreground">{title}</span>
+        <span className="truncate text-xs text-muted-foreground">{note}</span>
+      </span>
+      <RadioPrimitive.Indicator
+        className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"
+        aria-hidden
+      >
+        <CheckIcon className="size-3.5 shrink-0" />
+      </RadioPrimitive.Indicator>
+    </RadioPrimitive.Root>
   );
 }

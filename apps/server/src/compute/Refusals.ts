@@ -9,7 +9,7 @@ import * as DateTime from "effect/DateTime";
 
 import { LINK_CLIENT_NAME_PREFIX } from "../peer/PeerLinks.ts";
 import { priceOf } from "./Allowance.ts";
-import type { ComputeAuthority } from "./ComputePorts.ts";
+import type { ComputeAuthority, ComputeLinkState } from "./ComputePorts.ts";
 import { sameTarget } from "./Core.ts";
 import { DOCKER_BY_USER } from "./Launch.ts";
 import { cannotStart, noStartsText } from "./Start.ts";
@@ -344,7 +344,7 @@ function explainDeploy({ code, reason, operationId }: Refused) {
   }
 }
 
-type Mode = Pick<ComputeAuthority, "runtimeMode" | "interactionMode" | "own"> & {
+type Mode = Pick<ComputeAuthority, "runtimeMode" | "interactionMode" | "ownModes"> & {
   /** The call named a machine or a sandbox other than the thread's own. */
   readonly elsewhere?: boolean;
 };
@@ -358,13 +358,13 @@ const MODES: Record<Mode["runtimeMode"], string | null> = {
 };
 
 /** A narrow mode takes most rights away, and new ones from the thread's menu don't bring them back. */
-function narrowed({ runtimeMode, interactionMode, own, elsewhere }: Mode) {
+function narrowed({ runtimeMode, interactionMode, ownModes, elsewhere }: Mode) {
   const plan = interactionMode === "plan";
   if (!plan && runtimeMode === "auto" && !elsewhere) return null;
   const now = plan ? "in plan mode, where it can only read in a sandbox" : MODES[runtimeMode];
   if (!now) return null;
   const change = plan ? "turn plan mode off" : "switch it to Full access";
-  return `This thread is ${now}. ${own ? `The user can ${change} beside the message box.` : "It has that mode from the thread that started it."}`;
+  return `This thread is ${now}. ${ownModes ? `The user can ${change} beside the message box.` : "It has that mode from the thread that started it."}`;
 }
 
 const NO_SWITCH: Record<string, string> = {
@@ -418,15 +418,22 @@ export const linkRefusal = (
   { label }: Pick<OrchestrationV2LinkOrigin, "label">,
   machine: string,
   who: "this" | "new",
+  state: Exclude<ComputeLinkState, "allowed">,
 ) => {
   const link = label.startsWith(LINK_CLIENT_NAME_PREFIX)
     ? label.slice(LINK_CLIENT_NAME_PREFIX.length)
     : label;
+  const from = state === "ended" ? `${link} over a link that has ended` : link;
   const why =
     who === "this"
-      ? `This thread was started from ${link}, so it can't use the sandboxes on ${machine}.`
-      : `Threads started from ${link} can't use the sandboxes on ${machine}.`;
-  return `${why} A thread started on ${machine} can. The user can also give a single thread access with Sandbox… in its menu.`;
+      ? `This thread was started from ${from}, so it can't use the sandboxes on ${machine}.`
+      : `Threads started from ${from} can't use the sandboxes on ${machine}.`;
+  // Allowing the machine helps only threads that come over the link it has now.
+  const allow =
+    state === "ended"
+      ? ""
+      : ` An administrator can allow all threads from ${link} under "Used by" in Settings, Compute on ${machine}.`;
+  return `${why} A thread started on ${machine} can.${allow} The user can also give a single thread access with Sandbox… in its menu.`;
 };
 
 const BY_ITSELF =

@@ -18,9 +18,11 @@ import {
   computeAmountText,
   computeCapNote,
   computeCapUsedUp,
+  computeLentLabel,
   computeChosenSizes,
   computeIsPaid,
   computeMonthStart,
+  computeNewLinkNote,
   computeNewTotal,
   computeOfferedSizes,
   computeOverdueConfirm,
@@ -34,17 +36,20 @@ import {
   computeProviderTrouble,
   computeRemoveAnswers,
   computeRemoveNote,
+  computeReplaceable,
   computeSignInReady,
   computeSizeChoices,
+  computeSizePrice,
 } from "@t3tools/client-runtime/state/compute-providers";
-import type {
-  ComputeBudget,
-  ComputeExtraStartLimits,
-  ComputeProviderCheck,
-  ComputeProviderEntry,
-  ComputeProviders,
-  ComputeSetup,
-  EnvironmentId,
+import {
+  COMPUTE_MACHINE,
+  type ComputeBudget,
+  type ComputeExtraStartLimits,
+  type ComputeProviderCheck,
+  type ComputeProviderEntry,
+  type ComputeProviders,
+  type ComputeSetup,
+  type EnvironmentId,
 } from "@t3tools/contracts";
 import { ChevronDownIcon, GripVerticalIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
@@ -81,6 +86,7 @@ import {
   ComputeSignInField,
   ComputeSizesField,
   ComputeCheckResult,
+  ComputeNotAllowed,
 } from "./ComputeProviderFields";
 import { DockerSetupNotes } from "./DockerSetup";
 import { SettingsRow } from "./settingsLayout";
@@ -175,9 +181,10 @@ export function ComputeProviderRow({
   const hostName = useSandboxHostName(props.environmentId);
   const own = entry.environmentId === props.environmentId;
   const name = computeProviderTitle(entry, m);
-  const title = own
-    ? name
-    : gt`${{ provider: name }} on ${{ machine: hostName(entry.environmentId) }}`;
+  const title =
+    own || entry.provider === COMPUTE_MACHINE
+      ? name
+      : gt`${{ provider: name }} on ${{ machine: hostName(entry.environmentId) }}`;
   const trouble = computeProviderTrouble(entry, m);
   const setsUpAgain = canSetUpAgain(docker, entry.state);
   const problem = trouble ?? computeOverdueLabel(entry, m);
@@ -214,7 +221,7 @@ export function ComputeProviderRow({
                 usedUp && "text-warning-foreground",
               )}
             >
-              {computeProviderCost(setup, m, usedUp)}
+              {entry.lent ? computeLentLabel(entry.lent, m) : computeProviderCost(setup, m, usedUp)}
             </span>
           ) : null}
           <span className="shrink-0 truncate empty:hidden @min-[34rem]/provider:w-24 @min-[34rem]/provider:empty:block">
@@ -274,13 +281,17 @@ export function ComputeProviderRow({
                   <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
                     {entry.state === "signed_out" ? gt`Sign in` : gt`Set up again`}
                   </Button>
-                ) : entry.state === "signed_out" || entry.state === "needs_setting" ? (
+                ) : entry.state === "signed_out" ||
+                  entry.state === "needs_setting" ||
+                  entry.state === "new_link" ? (
                   <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
                     {entry.state === "needs_setting"
                       ? gt`Show command`
-                      : setup.account?.by === "key"
-                        ? gt`Replace key`
-                        : gt`Sign in`}
+                      : entry.state === "new_link"
+                        ? gt`Confirm…`
+                        : setup.account?.by === "key"
+                          ? gt`Replace key`
+                          : gt`Sign in`}
                   </Button>
                 ) : (
                   <CheckAgain {...props} />
@@ -351,20 +362,41 @@ function ProviderEditor({
   own,
   ...props
 }: RowProps & { readonly setup: Setup; readonly title: string; readonly own: boolean }) {
-  const { compute, entry, machine } = props;
+  const { compute, entry, environmentId, machine } = props;
   const gt = useGT();
-  const overdue = computeOverdueLabel(entry, useMessages());
+  const m = useMessages();
+  const overdue = computeOverdueLabel(entry, m);
   const { pending, error, save, offered, docker, setUpAgain } = useProviderChange(props);
   const [removing, setRemoving] = useState(false);
   const limits = compute.setup?.budget;
   const kind = compute.setup?.kinds.find(({ provider }) => provider === entry.provider);
   const paid = computeIsPaid(offered);
+  const lending = entry.provider === COMPUTE_MACHINE;
+  const hostName = useSandboxHostName(environmentId);
+  const replaceable =
+    lending && entry.enabled ? computeReplaceable(compute, environmentId, entry, m) : [];
   return (
     <>
       {overdue ? (
         <SettingsRow
           title={overdue}
           description={gt`T3 Code keeps asking ${{ provider: title }} to stop. Until it has, this can cost more than your limit.`}
+        />
+      ) : null}
+      {entry.state === "new_link" ? (
+        <SettingsRow
+          title={gt`Is this still the same machine?`}
+          description={computeNewLinkNote(hostName(entry.environmentId), m)}
+          control={
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={pending}
+              onClick={() => save({ newLink: true })}
+            >
+              {gt`Use the new link`}
+            </Button>
+          }
         />
       ) : null}
       <SettingsRow
@@ -435,16 +467,32 @@ function ProviderEditor({
       {own && kind?.accounts ? (
         <AccountRow {...props} setup={setup} machineAccount={kind.machineAccount} />
       ) : null}
-      <SettingsRow title={gt`Sizes`}>
-        <ComputeSizesField
-          sizes={computeSizeChoices(offered, setup.sizes)}
-          disabled={pending}
-          onChange={(sizes) => save({ sizes: computeChosenSizes(sizes) })}
-        />
-      </SettingsRow>
+      {lending ? (
+        <Lent entry={entry} />
+      ) : (
+        <>
+          {entry.state === "not_allowed" ? (
+            <SettingsRow
+              title={computeProviderTrouble(entry, m)}
+              status={<ComputeNotAllowed machine={hostName(entry.environmentId)} />}
+            />
+          ) : null}
+          <SettingsRow title={gt`Sizes`}>
+            <ComputeSizesField
+              sizes={computeSizeChoices(offered, setup.sizes)}
+              disabled={pending}
+              onChange={(sizes) => save({ sizes: computeChosenSizes(sizes) })}
+            />
+          </SettingsRow>
+        </>
+      )}
       <SettingsRow
         title={gt`Create without asking`}
-        description={gt`Any thread in Auto or Full access may create these sizes, inside the limits.`}
+        description={
+          lending
+            ? gt`Any thread in Auto or Full access may create sandboxes there, inside that machine's limits.`
+            : gt`Any thread in Auto or Full access may create these sizes, inside the limits.`
+        }
         control={
           <Switch
             aria-label={gt`Create without asking`}
@@ -454,6 +502,22 @@ function ProviderEditor({
           />
         }
       />
+      {replaceable.length > 0 ? (
+        <SettingsRow
+          title={gt`Replaces`}
+          description={gt`Turns off ${{ providers: replaceable.map((one) => one.title).join(", ") }} here. What was spent moves along and counts under the limit of ${{ machine: title }}.`}
+          control={
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={pending}
+              onClick={() => save({ replaces: replaceable.map(({ adapterId }) => adapterId) })}
+            >
+              {pending ? gt`Moving…` : gt`Turn off and move`}
+            </Button>
+          }
+        />
+      ) : null}
       {paid && limits ? (
         <CapRow
           key={`${setup.capMicros}:${setup.monthlyFromMs}`}
@@ -486,6 +550,37 @@ function ProviderEditor({
         <RemoveDialog {...props} setup={setup} title={title} onClose={() => setRemoving(false)} />
       ) : null}
     </>
+  );
+}
+
+/** What a linked machine lends, each with its lowest price or what is wrong with it. */
+function Lent({ entry: { name, lent } }: { readonly entry: ComputeProviderEntry }) {
+  const gt = useGT();
+  const m = useMessages();
+  if (!lent) return null;
+  if (!lent.allowed)
+    return <SettingsRow title={gt`Providers`} status={<ComputeNotAllowed machine={name} />} />;
+  return (
+    <SettingsRow
+      title={gt`Providers`}
+      status={
+        lent.providers.length === 0 ? (
+          gt`None there has Create without asking on.`
+        ) : (
+          <ul className="grid gap-1">
+            {lent.providers.map((one) => (
+              <li key={`${one.provider}:${one.name}`}>
+                {computeProviderTitle(one, m)}
+                {" · "}
+                {one.enabled
+                  ? (computeProviderTrouble(one, m) ?? computeSizePrice(one.hourlyMicros, m))
+                  : gt({ context: "a provider that is turned off" })`Off`}
+              </li>
+            ))}
+          </ul>
+        )
+      }
+    />
   );
 }
 

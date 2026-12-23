@@ -1,5 +1,6 @@
 import {
   AuthOrchestrationReadScope,
+  AuthSessionId,
   ComputeTargetId,
   WS_METHODS,
   clientRpcRequiredScopes,
@@ -32,7 +33,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
-import { PeerLinks } from "../peer/PeerLinks.ts";
+import { LINK_CLIENT_NAME_PREFIX, PeerLinks } from "../peer/PeerLinks.ts";
 import { AuthSessionRepository } from "../persistence/AuthSessions.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import {
@@ -47,7 +48,15 @@ import {
 } from "./Authority.ts";
 import type { ComputeActor, ComputeAuthority, ComputePolicyPort } from "./ComputePorts.ts";
 import { ComputeStore } from "./ComputeStore.ts";
-import { admin, failure, fingerprint, isFailure, publicResult, sameTarget } from "./Core.ts";
+import {
+  admin,
+  failure,
+  fingerprint,
+  isFailure,
+  linkOfIssuer,
+  publicResult,
+  sameTarget,
+} from "./Core.ts";
 import { sensitiveName } from "./worker/Files.ts";
 import { getAdapter, getTarget } from "./Routing.ts";
 
@@ -69,6 +78,22 @@ export const verifyClient = (sessions: AuthSessionRepository["Service"]) =>
       !actor.scopes.every((scope) => found.value.scopes.includes(scope))
     )
       return yield* failure("denied", "permission");
+  });
+
+/** What a linked machine is called, or null once its link has ended. */
+export const linkName = (sessions: AuthSessionRepository["Service"]) =>
+  Effect.fn("ComputePolicy.linkName")(function* (link: string) {
+    const session = yield* sessions
+      .getById({ sessionId: AuthSessionId.make(link) })
+      .pipe(Effect.mapError(() => failure("unavailable", "storage")));
+    const now = yield* DateTime.now;
+    return Option.match(session, {
+      onNone: () => null,
+      onSome: ({ client, expiresAt, revokedAt }) =>
+        revokedAt || DateTime.isLessThanOrEqualTo(expiresAt, now)
+          ? null
+          : (client.label?.replace(LINK_CLIENT_NAME_PREFIX, "") ?? link),
+    });
   });
 
 export function rawTarget(
@@ -181,6 +206,7 @@ const make = Effect.gen(function* () {
   const { managedPolicy, getSettings } = yield* ServerSettingsService;
   const maxRuntime = managedPolicy?.limits?.maxRuntimeMode;
   const checkSession = verifyClient(sessions);
+  const nameOf = linkName(sessions);
 
   const resolve = Effect.fn("ComputePolicy.resolve")(function* (
     actor: ComputeActor,
@@ -211,6 +237,8 @@ const make = Effect.gen(function* () {
         )
           continue;
       }
+      const link = grant.scope.kind === "create" ? linkOfIssuer(grant) : null;
+      if (link !== null && (yield* nameOf(link)) === null) continue;
       grants.push(grant);
     }
     return { ...authority, grants };

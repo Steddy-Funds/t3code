@@ -48,7 +48,7 @@ import type { jobs } from "./Jobs.ts";
 import { readEnded } from "./Ended.ts";
 import type { jobFiles } from "./OffloadWork.ts";
 import { connectionOf } from "./Placement.ts";
-import { isQuiet } from "./Reclaim.ts";
+import { isQuiet, ownJobs } from "./Reclaim.ts";
 import { awaitConnection, refresh, type ControllerPorts } from "./Routing.ts";
 import { hideSavedValues } from "./SavedValues.ts";
 import {
@@ -128,6 +128,21 @@ export const hasChanged = Effect.fn("ComputeController.hasChanged")(function* (
     saved?.partly === true ||
     (yield* store.runs.active(threadId)) !== null ||
     (yield* store.lastEnded(target.targetId)) > (saved?.atMs ?? 0)
+  );
+});
+
+/** Whether everything that a thread has in its sandbox is in its last save. */
+export const isSaved = Effect.fn("ComputeController.isSaved")(function* (
+  store: Store,
+  status: ComputeBindingStatus,
+) {
+  const { binding } = status;
+  if (!binding) return true;
+  const last = yield* lastSave(store, status);
+  return (
+    last !== null &&
+    (yield* ownJobs(store, binding)).length === 0 &&
+    !(yield* hasChanged(store, binding, last))
   );
 });
 
@@ -316,7 +331,7 @@ export function bindings(
         target.cost.kind !== "unknown" && {
           hourlyMicros: target.cost.kind === "metered" ? target.cost.hourlyMicros : 0,
         }),
-      ...(adapter && { adapterName: adapter.name }),
+      ...(adapter && { adapterName: target?.via?.name ?? adapter.name }),
       ...(target?.expiresAtMs && { expiresAtMs: target.expiresAtMs - STOP_AHEAD_MS }),
       ...(cannotExtend && { cannotExtend }),
       ...(holds.length && { holds }),

@@ -151,6 +151,11 @@ export function hideSavedValues(values: Values) {
     ...at,
     path: hide(at.path),
   });
+  /** Whatever can say which files a save or a commit left out. */
+  const leftOut = <A extends { readonly leftOut?: ComputeLeftOut }>(found: A): A =>
+    found.leftOut
+      ? { ...found, leftOut: { ...found.leftOut, files: found.leftOut.files.map(inPath) } }
+      : found;
 
   const result = (
     found: ComputeDispatchResult,
@@ -195,15 +200,14 @@ export function hideSavedValues(values: Values) {
     author: hide(commit.author).slice(0, LONGEST_LINE),
   });
   const commits = <A extends ComputeCommits & { readonly undone?: UndoneChanges }>(found: A): A => {
-    const { branch, instead, kept, pushProblem, undone, uncommittedFiles } = found;
+    const { branch, instead, pushProblem, undone, uncommittedFiles } = found;
     return {
-      ...found,
+      ...leftOut(found),
       branch: hide(branch),
       commits: found.commits.map(row),
       ...(found.brought && { brought: found.brought.map(row) }),
       ciFiles: found.ciFiles.map((path) => hide(path)),
       ...(uncommittedFiles && { uncommittedFiles: uncommittedFiles.map((path) => hide(path)) }),
-      ...(kept && { kept: kept.map((path) => hide(path)) }),
       problems: found.problems.map((problem) => ({
         ...problem,
         ...(problem.path && { path: hide(problem.path) }),
@@ -226,11 +230,6 @@ export function hideSavedValues(values: Values) {
       }),
     };
   };
-  /** Whatever can say which files a save left out. */
-  const leftOut = <A extends { readonly leftOut?: ComputeLeftOut }>(found: A): A =>
-    found.leftOut
-      ? { ...found, leftOut: { ...found.leftOut, files: found.leftOut.files.map(inPath) } }
-      : found;
   /** All texts in plain data. What T3 cut before it came here can end in the middle of a value. */
   const texts = <A>(found: A): A => {
     const within = (part: unknown): unknown =>

@@ -68,3 +68,11 @@ export function safeLink(path: string, destination: string, inSandbox = false) {
 export const staysInSandbox = ({ path, value }: Pick<ComputeSnapshotEntry, "path" | "value">) =>
   namePolicy(path) === "withheld" ||
   (value.kind === "symlink" && !safeLink(path, value.destination));
+
+/** Names such a file. The reason is one that an app from before the flag can read. */
+export const ownTool = (path: string) => ({
+  root: 0,
+  path,
+  reason: "size" as const,
+  projectSkill: true as const,
+});

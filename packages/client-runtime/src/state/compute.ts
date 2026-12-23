@@ -1136,7 +1136,15 @@ export const NAMED_TO_APPROVE = 20;
 
 /** A file that a save left out, and why where that is known. */
 export function computeLeftOutFile(
-  { path, reason, unreadable, sizeBytes, savedValue, savedValueRetired }: LeftOutFile,
+  {
+    path,
+    reason,
+    unreadable,
+    projectSkill,
+    sizeBytes,
+    savedValue,
+    savedValueRetired,
+  }: LeftOutFile,
   resolve: M,
 ): string {
   if (savedValue !== undefined && savedValueRetired)
@@ -1146,6 +1154,8 @@ export function computeLeftOutFile(
   if (savedValue !== undefined)
     return resolve(msg`${{ path }} (holds the saved value ${{ name: savedValue }})`);
   if (unreadable) return resolve(msg`${{ path }} (belongs to another user in the sandbox)`);
+  if (projectSkill)
+    return resolve(msg`${{ path }} (project skill or command: change it on your machine)`);
   switch (reason) {
     case "size":
       return sizeBytes === undefined ? path : `${path} (${formatBytes(sizeBytes)})`;
@@ -1849,7 +1859,9 @@ export function computeRequestError(
 ): string {
   if (isAtomCommandOutcomeUnknown(result))
     return resolve(
-      msg("The connection dropped before this finished. It may still have taken effect."),
+      msg(
+        "The connection dropped before this finished, so it may have worked. Once you’re connected again, check whether it did before you try again.",
+      ),
     );
   const error = squashAtomCommandFailure(result);
   return copy?.(error) ?? computeErrorMessage(error, resolve);

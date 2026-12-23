@@ -15,7 +15,7 @@ import type { ComputeService } from "./ComputeService.ts";
 import { failure, fingerprint, operationId, publicResult, readBinding, required } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { isGone } from "./WorkspaceAccess.ts";
-import { staysInSandbox } from "./workspace/Policy.ts";
+import { ownTool, staysInSandbox } from "./workspace/Policy.ts";
 
 const listed = 50;
 
@@ -28,10 +28,8 @@ const stayedThere = (
   { leftOut, withheldCount }: ComputeSnapshotManifest,
   own: readonly string[] = [],
 ) => {
-  // Apps name a file alone for a `size` that isn't said. Older ones couldn't read a new reason.
-  const kept = own.map((path) => ({ root: 0, path, reason: "size" as const }));
-  const count = (leftOut?.count ?? 0) + kept.length;
-  const files = [...(leftOut?.files ?? []), ...kept].slice(0, 100);
+  const count = (leftOut?.count ?? 0) + own.length;
+  const files = [...(leftOut?.files ?? []), ...own.map(ownTool)].slice(0, 100);
   return {
     ...(count > 0 && { leftOut: { count, files } }),
     ...(withheldCount && { withheldCount }),

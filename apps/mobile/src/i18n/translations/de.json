@@ -3940,8 +3940,8 @@
       }
     ]
   ],
-  "5cfa3261268ae98a": "Zuerst pushen",
-  "e3b48a8f55e6018f": "Zuerst holen",
+  "e6f48dd0bf1dc7aa": "Zuerst pushen",
+  "ae39098083f76cad": "Zuerst mitnehmen",
   "375363f10c25d4ae": [
     "Der Thread macht mit seinen Dateien auf ",
     ["machine"],
@@ -7963,6 +7963,7 @@
   "15d9609f0f761c59": "Was dieser Commit geändert hat, lässt sich nicht anzeigen, weil der Commit davor fehlt.",
   "6275f3b4d0a1be3c": "Das existiert nicht mehr.",
   "ca525ade4402ab9c": "Der Server hat diese Werte abgelehnt.",
+  "ae4c604b6b244c4b": "Die Verbindung brach ab, bevor dies fertig war. Es kann also geklappt haben. Prüfe das, sobald du wieder verbunden bist, bevor du es noch einmal versuchst.",
   "5db444c5824d8e43": "Die gewählte Sandbox ist beendet oder kann nicht mehr verwendet werden. Wähle eine andere.",
   "d6b6e91336ab03ec": "Für diesen Thread ist keine andere Sandbox bereit.",
   "c2e60f56d82c0c52": "Es läuft keine Sandbox.",
@@ -16143,6 +16144,8 @@
       }
     ]
   ],
+  "5fa0862a51b06f70": ["Kann nicht committet werden: ", ["files"]],
+  "1c917e01dcc20e16": ["In der Sandbox geblieben: ", ["files"]],
   "2bb2cedd9b9f7fb5": "Von Git ignorierte Dateien, andere Branches und Stashes gehen verloren, wenn die Sandbox stoppt.",
   "2f8304c9228b6536": "Wenn du die Sandbox ohne ihre Arbeit verlässt, geht diese verloren",
   "18beeb53ddd1833a": "Diese Verbindung darf die Versionskontrolle nicht ändern, daher kann die Arbeit der Sandbox nicht mitkommen.",
@@ -16657,7 +16660,6 @@
   "62c7b2b7b10819ab": "Kein eigenes Limit",
   "402ae18a3ac33913": "Leer lassen, wenn es kein eigenes Limit geben soll.",
   "65b2bd09ed92bcab": [["provider"], " entfernen?"],
-  "dbc2cdfdaafc5a58": "Die Verbindung brach ab, bevor dies fertig war. Es kann trotzdem wirksam geworden sein.",
   "f0d321812ac7d718": "Wird entfernt…",
   "ac0d4652dffb894c": "Entfernen…",
   "f519495f9431e9ee": "Dateien lesen und ändern",

@@ -216,8 +216,11 @@ export const ComputeCommits = Schema.Struct({
   uncommitted: NonNegativeInt,
   /** The first 50 of them that a commit would take. */
   uncommittedFiles: Schema.optionalKey(Schema.Array(Schema.String)),
-  /** Some of them when the rest came along: T3 takes these out of no sandbox. */
-  kept: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * The uncommitted ones that a commit with a message leaves out. Before that commit, a file with a
+   * saved value is among them only if the last save found it.
+   */
+  leftOut: Schema.optionalKey(ComputeLeftOut),
   /**
    * How many files a return replaces in the thread's own worktree. They came along uncommitted, and
    * nobody changed them there since. `committed` counts the ones a commit replaces, `either` also

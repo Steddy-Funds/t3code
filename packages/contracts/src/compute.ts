@@ -170,6 +170,11 @@ export const ComputeLeftOut = Schema.Struct({
        * have saved either: a peer from before this field couldn't read a new reason.
        */
       unreadable: Schema.optionalKey(Schema.Literal(true)),
+      /**
+       * A change to a skill or command of the project, which T3 takes out of no sandbox. The reason
+       * is `size` then, without one: a peer from before this field shows the path alone.
+       */
+      projectSkill: Schema.optionalKey(Schema.Literal(true)),
       sizeBytes: Schema.optionalKey(NonNegativeInt),
       /** The saved value found in it. Nobody can have such a file saved, whatever `reason` says. */
       savedValue: Schema.optionalKey(TrimmedNonEmptyString),

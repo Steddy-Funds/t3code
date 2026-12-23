@@ -61,7 +61,8 @@ export const childWork = (
       branch: string | null,
     ) => {
       const found = hide.commits(read);
-      const { kept, undone } = found;
+      const { leftOut, undone } = found;
+      const tools = leftOut?.files.flatMap((file) => (file.projectSkill ? [file.path] : []));
       const [problem] = found.problems;
       // A folder that was deleted had nothing newer.
       const old =
@@ -70,7 +71,9 @@ export const childWork = (
         old &&
           `The child's sandbox has ended or does not answer, so this is what T3 last saved of it, at ${DateTime.formatIso(DateTime.makeUnsafe(old.atMs))}. What it changed after that is not in it.`,
         undone && undoneText(undone),
-        kept && `Not included: ${kept.join(", ")}. ${ownToolsStay}`,
+        uncommitted &&
+          tools?.length &&
+          `Not included: ${tools.slice(0, 50).join(", ")}. ${ownToolsStay}`,
       ].filter(Boolean);
       return {
         ...(branch && { branch: hide.text(branch) }),

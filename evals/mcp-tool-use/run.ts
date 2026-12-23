@@ -678,7 +678,7 @@ const sandboxTools: ReadonlyArray<ApiTool> = computeTools.map((tool) => ({
   input_schema: tool.inputSchema,
 }));
 /** The tools as they read while threads share sandboxes. */
-const whileSharing = (tools: ReadonlyArray<ApiTool>): ReadonlyArray<ApiTool> => {
+const whileSharing = (tools: ReadonlyArray<ApiTool>): Array<ApiTool> => {
   const inJson = (value: string) => JSON.stringify(value).slice(1, -1);
   const { on } = SHARING_TEXTS;
   return JSON.parse(

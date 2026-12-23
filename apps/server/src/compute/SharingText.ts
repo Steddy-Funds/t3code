@@ -13,7 +13,7 @@ export const SHARING_TEXTS = {
     list: "Those of the user's other threads are not among them. From a sandbox, a thread can send a single job to another with offload_compute. A task handed out from a sandbox gets a new one by itself, so choose none for it.",
     place: "for a bind or an offload soon after. A retry must",
     isolation:
-      "in a new sandbox of its own, which costs a start and hourly time. 'shared' costs nothing. On a machine it is the default:",
+      "in a new sandbox, which costs a start and hourly time. 'shared' costs nothing. On a machine it's the default:",
   },
 } as const;
 

@@ -72,10 +72,11 @@ import {
   withInlineContext,
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { failure } from "../../apps/server/src/compute/Core.ts";
-import { returnedText, takenBackText } from "../../apps/server/src/compute/Launch.ts";
+import { changedInMerge, returnedText, takenBackText } from "../../apps/server/src/compute/Launch.ts";
 import { allowedText } from "../../apps/server/src/compute/MachineAccess.ts";
 import {
   linkRefusal,
+  otherPullRequest,
   refusal,
   statusForAgent,
   stoppedRefusal,
@@ -681,11 +682,13 @@ const decodeMode = Schema.decodeUnknownOption(
 );
 /**
  * Fail a call: `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"`
- * (`$linkEnded: true` once its link is over), `$sandboxStopped: {ended}` (`$cutOff: true` if sent).
+ * (`$linkEnded: true` once its link is over), `$sandboxStopped: {ended}` (`$cutOff: true` if sent),
+ * `$otherPullRequest: true` (one that a sandbox can't reach).
  * In a task summary: `{"$parentUnsaved": ["path"]}`, `{"$noRoom": <quota>}`, `{"$startsKept": <time>}`.
  */
 const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
   if (!isRecord(mock)) return { mock };
+  if (mock.$otherPullRequest === true) return { mock, failed: otherPullRequest([]) };
   if (typeof mock.$machineRefused === "string")
     return { mock, failed: machineRefused(mock.$machineRefused).message };
   if (typeof mock.$startedFrom === "string") {
@@ -2661,7 +2664,11 @@ const computeResult = (sample: Sample, name: string, output: string) => {
   const printed = output === "(Bash completed with no output)" ? "" : output;
   const code = Number(/^Exit code (\d+)/.exec(printed)?.[1] ?? 0);
   if (code === 0) {
-    if (name === "compute_write" || name === "compute_patch") return { kind: "changed" };
+    if (name === "compute_write" || name === "compute_patch") {
+      const problem = sample.testCase.setup.sandbox?.saveProblem;
+      const inMerge = isRecord(problem) && problem.reason === "merge";
+      return { kind: "changed", ...(inMerge && { note: changedInMerge }) };
+    }
     if (name === "compute_read" || name === "compute_list" || name === "compute_search")
       return { kind: "content", content: printed, encoding: "utf8", truncated: false };
   }

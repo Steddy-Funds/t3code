@@ -458,6 +458,14 @@ function noMoreTime({ reason }: ComputeStartProblem) {
   }
 }
 
+export const otherPullRequest = (branches: ReadonlyArray<string>) =>
+  [
+    branches.length
+      ? `A thread in a sandbox only reaches the pull requests of its own branches: ${branches.join(", ")}. Leave out number and repository to use the first one's.`
+      : "A thread in a sandbox only reaches the pull request of its own branch, and this one has none yet.",
+    "Any other needs `gh` on the user's machine. If you have switch_to_machine, call it now, without asking first, and go on there. Only if the user told you to stay off the machine, ask them.",
+  ].join(" ");
+
 /**
  * A thread's sandbox as its agent reads it: with words for what keeps it from running longer, and
  * with one end, when T3 stops its commands. The provider's own is a little later.

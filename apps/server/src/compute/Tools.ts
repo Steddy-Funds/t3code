@@ -45,6 +45,7 @@ import type { ComputeService } from "./ComputeService.ts";
 import { OFFLOADS_KEPT } from "./ComputeStore.ts";
 import { failure, MAX_OUTPUT_CHARS, operationId, OUTPUT_CHARS, outOfMemoryText } from "./Core.ts";
 import {
+  changedInMerge,
   childrenProblem,
   noWayBackProblem,
   noWayBackText,
@@ -229,6 +230,15 @@ function startedJob<A extends Pick<ComputeJobResult, "job" | "output">>(result: 
 const started = (result: ComputeDispatchResult) =>
   result.kind === "job" ? startedJob(result) : result;
 
+/** The file is written, so a status that can't be read only leaves out the note. */
+const withSaveProblem = <A extends object>(service: Service, actor: Caller, result: A) =>
+  service.binding(actor, { threadId: actor.threadId }).pipe(
+    Effect.map(({ saveProblem }) =>
+      saveProblem?.reason === "merge" ? { ...result, note: changedInMerge } : result,
+    ),
+    Effect.orElseSucceed(() => result),
+  );
+
 const listedRun = ({ runtime, ...run }: ComputeRunRecord) => ({
   ...Struct.pick(run, ["threadId", "runId", "startedAtMs", "endedAtMs", "outcome", "costMicros"]),
   ...(run.failureCode && { failureCode: run.failureCode }),
@@ -260,7 +270,11 @@ const dispatchTools = ops.map((schema) => {
       }).pipe(
         Effect.mapError(() => failure("invalid_request", "protocol")),
         Effect.flatMap((input) => service.dispatch(actor, input)),
-        Effect.map(started),
+        Effect.flatMap((result) =>
+          result.kind === "changed" && !target
+            ? withSaveProblem(service, actor, result)
+            : Effect.succeed(started(result)),
+        ),
       ),
     readOnlyKinds.has(kind.literal),
   );

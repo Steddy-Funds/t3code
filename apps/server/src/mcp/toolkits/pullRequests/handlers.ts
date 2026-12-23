@@ -36,6 +36,7 @@ import * as Schema from "effect/Schema";
 import * as GitManager from "../../../git/GitManager.ts";
 import { ComputeStore } from "../../../compute/ComputeStore.ts";
 import { ownBranches } from "../../../compute/Core.ts";
+import { otherPullRequest } from "../../../compute/Refusals.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as PullRequestSyncReactor from "../../../orchestration-v2/PullRequestSyncReactor.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -769,7 +770,7 @@ const make = Effect.gen(function* () {
       detail:
         number === undefined
           ? "This thread's commits are still only in its sandbox. Commit there, then call push_compute_commits, then try again."
-          : "A thread in a sandbox only reaches the pull request of its own branch, and this one has none yet.",
+          : otherPullRequest([]),
     });
   });
 
@@ -800,7 +801,7 @@ const make = Effect.gen(function* () {
       detail:
         input.number === undefined
           ? `There is no pull request of this thread's branch ${within.join()} yet: open it with pull_request_create.${branches.length > 1 ? " For an earlier branch's, pass number." : ""}`
-          : `A thread in a sandbox only reaches the pull requests of its own branches: ${branches.join(", ")}. Leave out number and repository to use the first one's.`,
+          : otherPullRequest(branches),
     });
   });
 

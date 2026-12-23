@@ -1070,6 +1070,11 @@ export const ComputeBindingStatus = Schema.Struct({
   saveProblem: Schema.optionalKey(ComputeSaveProblem),
   /** What only saves by T3 itself have left out, so a person may not know. Never returned. */
   untold: Schema.optionalKey(Schema.Struct({ sinceMs: NonNegativeInt, leftOut: ComputeLeftOut })),
+  /**
+   * What the last save outside a turn's middle left out, or null for nothing. A later one that T3
+   * made in the middle of a turn may have left out other files. Never returned.
+   */
+  listed: Schema.optionalKey(Schema.NullOr(ComputeLeftOut)),
   /** When a person last committed there, which no run or job tells of. Never returned. */
   committedAtMs: Schema.optionalKey(NonNegativeInt),
   /** The thread went on here after its last sandbox ended. Its agent is told once. */

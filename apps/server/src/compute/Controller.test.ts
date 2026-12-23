@@ -6758,10 +6758,12 @@ const answersAt = Effect.fnUntraced(function* (
   store: ComputeStore.ComputeStore["Service"],
   time: number,
   targetId = docker.targetId,
+  memoryBytes = total.memoryBytes,
 ) {
   const row = yield* store.targets.get(targetId);
   if (!row) return assert.fail("expected the sandbox");
-  const seen = { ...sample, sampledAtMs: time, receivedAtMs: time };
+  const available = { ...total, memoryBytes };
+  const seen = { ...sample, available, sampledAtMs: time, receivedAtMs: time };
   yield* store.targets.replace({ ...row.value, lastPingAtMs: time, sample: seen }, row.version);
 });
 
@@ -6875,6 +6877,109 @@ it.effect("saves the threads of a sandbox in a line after a start, those that ch
     yield* TestClock.setTime(expiresAtMs - 12 * 60_000);
     for (let passed = 0; passed < 30_000; passed += 10_000) yield* pass;
     assert.sameMembers(started, [...changed, threadId]);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("saves a long turn about every ten minutes, and tells nothing new of it", () =>
+  Effect.gen(function* () {
+    const expiresAtMs = now + 5 * 60 * 60_000;
+    const { ports, service, state, store } = yield* fixture([{ ...docker, expiresAtMs }]);
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const turnEnds = (clientRequestId: string) =>
+      service.capture({ kind: "t3", threadId }, { threadId, bindingRevision, clientRequestId });
+    const minute = Effect.map(Clock.currentTimeMillis, (atMs) => (atMs - now) / 60_000);
+    let saves: number[] = [];
+    state.whileSaving = Effect.map(minute, (at) => void saves.push(at));
+    let memoryBytes = GIB;
+    const until = Effect.fnUntraced(function* (end: number) {
+      saves = [];
+      while ((yield* minute) < end) {
+        yield* answersAt(store, yield* Clock.currentTimeMillis, docker.targetId, memoryBytes);
+        yield* TestClock.adjust("10 seconds");
+      }
+      return saves;
+    });
+    const last = Effect.map(service.binding(owner, { threadId }), (shown) => ({
+      digest: shown.binding?.snapshotDigest,
+      leftOut: shown.leftOut?.files,
+    }));
+
+    state.inTurn = true;
+    yield* captureUnattended(store, service.capture, (binding, status) =>
+      sinceSave(ports, binding, status),
+    ).pipe(Effect.forkScoped);
+    yield* until(1);
+    const { digest } = yield* last;
+    const big = { root: 0, path: "big.bin", reason: "size", sizeBytes: 48e6 } as const;
+    state.leftOut = [big];
+    assert.deepEqual(yield* until(21), [10, 20]);
+    const between = yield* last;
+    assert.notEqual(between.digest, digest);
+    assert.isUndefined(between.leftOut);
+
+    memoryBytes = GIB - 1;
+    assert.isEmpty(yield* until(35));
+    memoryBytes = GIB;
+    assert.deepEqual(yield* until(36), [35]);
+
+    // The turn ends just before the next one is due, and its save goes on past that.
+    yield* until(44.5);
+    const noted = state.whileSaving;
+    state.whileSaving = noted.pipe(Effect.andThen(Effect.sleep("2 minutes")));
+    const end = yield* turnEnds("turn:a").pipe(Effect.forkChild);
+    assert.deepEqual(yield* until(47), [44.5]);
+    yield* Fiber.join(end);
+    state.whileSaving = noted;
+    assert.deepEqual((yield* last).leftOut, [big]);
+    assert.deepEqual(yield* until(55), [54.5]);
+
+    // It is saved, and T3 knows of nothing that has changed since.
+    yield* turnEnds("turn:b");
+    state.inTurn = false;
+    assert.isEmpty(yield* until(80));
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("saves long turns in one sandbox one at a time, and not beside another save", () =>
+  Effect.gen(function* () {
+    const expiresAtMs = now + 5 * 60 * 60_000;
+    const { ports, service, state, store } = yield* fixture([{ ...docker, expiresAtMs }]);
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    yield* service.bind(other, { ...bind, threadId: otherId });
+    state.inTurn = true;
+    let atOnce = 0;
+    let most = 0;
+    let saves = 0;
+    state.whileSaving = Effect.suspend(() => {
+      saves++;
+      most = Math.max(most, ++atOnce);
+      return Effect.sleep("50 seconds").pipe(Effect.ensuring(Effect.sync(() => atOnce--)));
+    });
+    yield* captureUnattended(store, service.capture, (binding, status) =>
+      sinceSave(ports, binding, status),
+    ).pipe(Effect.forkScoped);
+    const pass = Effect.fnUntraced(function* (minutes: number) {
+      for (let passed = 0; passed < minutes * 6; passed++) {
+        yield* answersAt(store, yield* Clock.currentTimeMillis, docker.targetId, GIB);
+        yield* TestClock.adjust("10 seconds");
+      }
+    });
+    yield* pass(5);
+    saves = most = 0;
+    // A person saves one of them for longer than the others wait.
+    const during = state.whileSaving;
+    state.whileSaving = Effect.sleep("10 minutes");
+    const asked = yield* service
+      .capture(admin, { threadId, bindingRevision, clientRequestId: "by hand" })
+      .pipe(Effect.forkChild);
+    yield* pass(1);
+    state.whileSaving = during;
+    yield* pass(8.5);
+    assert.equal(saves, 0);
+    yield* pass(12);
+    yield* Fiber.join(asked);
+    assert.equal(saves, 2);
+    assert.equal(most, 1);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

@@ -45,6 +45,7 @@ import { parentUnsaved } from "./Start.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import {
   ASKED,
+  BETWEEN,
   EMPTY,
   isTold,
   longestSave,
@@ -170,6 +171,9 @@ const within = <A, E, R>(durationMs: number, effect: Effect.Effect<A, E, R>) =>
     }),
   );
 
+const isBetween = (actor: ComputeActor, { clientRequestId }: ComputeCaptureInput) =>
+  actor.kind === "t3" && clientRequestId.startsWith(BETWEEN);
+
 export function snapshots(
   ports: ControllerPorts,
   jobAccess: ReturnType<typeof jobs>["access"],
@@ -185,13 +189,28 @@ export function snapshots(
     locks.set(id, lock);
     return lock;
   };
+  const saving = new Set<{ readonly targetId: string }>();
   const { commits, bringCommits, noteWork, readCommits } = commitsOut(ports, lockOf);
   const saveFiles = Effect.fnUntraced(function* (actor: ComputeActor, input: ComputeCaptureInput) {
     const { binding } = (yield* readBinding(store, input.threadId)).status;
     if (!binding) return yield* captureOnce(actor, input);
     const startedAtMs = yield* Clock.currentTimeMillis;
-    const save = lockOf(binding.workspaceId).withPermit(captureOnce(actor, input));
+    const { targetId } = binding.target;
+    const between = isBetween(actor, input);
+    const save = Effect.acquireUseRelease(
+      Effect.suspend(() => {
+        if (between && [...saving].some((other) => other.targetId === targetId))
+          return Effect.fail(failure("unavailable", "workspace"));
+        const entry = { targetId };
+        saving.add(entry);
+        return Effect.succeed(entry);
+      }),
+      () => lockOf(binding.workspaceId).withPermit(captureOnce(actor, input)),
+      (entry) => Effect.sync(() => saving.delete(entry)),
+    );
     const exit = yield* Effect.exit(actor.kind === "client" ? save : within(longestSave, save));
+    // The turn goes on, and its own save tells how it went.
+    if (between) return yield* exit;
     // A capture that needs a decision still leaves the commits readable. A lost sandbox does not.
     if (Option.getOrNull(Exit.findErrorOption(exit))?.code !== "unavailable")
       yield* within(60_000, noteWork(actor, input)).pipe(
@@ -270,16 +289,18 @@ export function snapshots(
     if ("paths" in result) return { kind: "approval", exceptions: result };
     const allowed = [...approved, ...(input.exceptions?.paths ?? [])];
     const asked = actor.kind !== "t3" || ASKED.test(input.clientRequestId);
+    const between = isBetween(actor, input);
     /** Without what this save settles. A turn or a person sees what their own save left out. */
     const saved = ({
       saveProblem: _,
       untold,
+      listed = (previous?.workspaceId === result.workspaceId && previous.leftOut) || null,
       ...rest
     }: ComputeBindingStatus): ComputeBindingStatus => {
       const { leftOut } = result;
+      if (between) return { ...rest, ...(untold ? { untold } : { listed }) };
       if (asked || !leftOut) return rest;
-      const listed = previous?.workspaceId === result.workspaceId ? previous.leftOut : undefined;
-      if (wasShown(leftOut, untold ? untold.leftOut : listed))
+      if (wasShown(leftOut, untold?.leftOut ?? listed ?? undefined))
         return untold ? { ...rest, untold } : rest;
       return { ...rest, untold: { sinceMs: savedAtMs, leftOut } };
     };
@@ -310,7 +331,7 @@ export function snapshots(
       const next = saved(status);
       // Before a deadline, newer work counts for more than an older state of these files.
       const keeps = reclaims || filesOf(previous, lost) === filesOf(result, []);
-      if (keeps && !isTold(next.untold, savedAtMs)) {
+      if (keeps && (between || !isTold(next.untold, savedAtMs))) {
         if (row) yield* store.bindings.replace(next, row.version);
         return { kind: "captured", snapshot: summary(result) };
       }

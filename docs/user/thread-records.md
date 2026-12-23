@@ -82,6 +82,6 @@ more is written or sent to Cloudflare, and existing records stay.
 
 Its record stays, with its history, and agents can still find and read it. They see that the thread
 is deleted. T3 Code first adds the last messages to the record, then erases them. That usually takes
-a few minutes, and never more than about a day. To delete the record too, use
+a few minutes, and at most about 30 hours while T3 Code runs. To delete the record too, use
 [Remove a thread's record](#remove-a-threads-record). A full-access agent can give you the link of a
 deleted thread.

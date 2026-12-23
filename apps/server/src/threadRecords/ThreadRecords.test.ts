@@ -1017,3 +1017,51 @@ it.effect.each(deletionCases)(
       assert.lengthOf(seen, 2, "and it is not written down again");
     }).pipe(Effect.provide(testLayer())),
 );
+
+it.effect(
+  "reads a thread deleted a second time, live threads first, and keeps no needless title",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(DateTime.toEpochMillis(at(30)));
+      const sql = yield* SqlClient.SqlClient;
+      const sink = yield* EventSink.EventSinkV2;
+      const artifacts = yield* ThreadArtifacts.ThreadArtifacts;
+      yield* threadDriver();
+      const live = ThreadId.make("thread-live");
+      yield* sink.write({ events: [threadCreatedEvent("live", makeThread(live, at(0)))] });
+      const setDeleted = (deletedAt: DateTime.Utc | null) => sql`
+      UPDATE orchestration_v2_projection_threads
+      SET deleted_at = ${deletedAt === null ? null : DateTime.formatIso(deletedAt)}
+      WHERE thread_id = ${threadId}
+    `;
+      const now = DateTime.toEpochMillis(at(30));
+      const touch = (id: ThreadId, dueAt: number) =>
+        artifacts.touch({ threadId: id, attach: true, dueAt, now: DateTime.formatIso(at(30)) });
+      const awaited = Effect.map(ThreadArtifacts.awaitedDeletedThreads(sql, now), (ids) => [
+        ...ids,
+      ]);
+
+      yield* touch(threadId, now - 5_000);
+      yield* setDeleted(at(29));
+      yield* artifacts.noticeDeleted(now);
+      yield* touch(live, now - 1_000);
+      const first = yield* artifacts.takeDue({ now, leaseUntil: now + 60_000 });
+      assert.equal(Option.getOrThrow(first).threadId, live);
+
+      yield* artifacts.releaseDeleted(threadId);
+      assert.deepEqual(yield* awaited, []);
+      const released = Option.getOrThrow(yield* artifacts.get(threadId));
+      assert.equal(released.deletedTitle, "Deleted thread", "nothing was recorded there");
+
+      // Imported anew and deleted again before the worker looked.
+      yield* setDeleted(at(30));
+      assert.deepEqual(yield* awaited, [threadId]);
+      yield* artifacts.noticeDeleted(now);
+      assert.deepEqual(yield* artifacts.readDeleted(true), [threadId]);
+
+      yield* sql`DROP TABLE thread_artifact_deletions`;
+      assert.deepEqual(yield* awaited, [threadId]);
+      yield* sql`DROP TABLE thread_artifacts`;
+      assert.deepEqual(yield* awaited, []);
+    }).pipe(Effect.provide(testLayer())),
+);

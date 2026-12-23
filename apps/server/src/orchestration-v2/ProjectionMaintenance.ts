@@ -13,7 +13,7 @@ import {
   EVENT_LOG_PRUNE_MARK,
   EVENT_LOG_PRUNED_THROUGH,
 } from "../persistence/OrchestrationEventStore.ts";
-import * as ThreadArtifacts from "../persistence/ThreadArtifacts.ts";
+import { awaitedDeletedThreads } from "../persistence/ThreadArtifacts.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
 export class ProjectionMaintenanceError extends Schema.TaggedError<ProjectionMaintenanceError>()(
@@ -43,10 +43,12 @@ export interface ProjectionMaintenanceV2Shape {
   >;
   /**
    * Removes a deleted thread's conversation, and that of deleted run-fork sources it alone kept.
-   * Returns the number of rows removed.
+   * Returns the number of rows removed. A thread whose record still has to read the rest is left
+   * alone, unless `evenIfAwaited`: for a caller that brings the messages back.
    */
   readonly purgeDeletedThread: (
     threadId: ThreadId,
+    options?: { readonly evenIfAwaited?: boolean },
   ) => Effect.Effect<number, ProjectionMaintenanceError>;
 }
 
@@ -99,7 +101,6 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
   ProjectionMaintenanceV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const threadArtifacts = yield* ThreadArtifacts.ThreadArtifacts;
 
     const writeMetadata = (name: string, sequence: number, at: DateTime.Utc) => sql`
       INSERT INTO orchestration_v2_projection_metadata (
@@ -588,20 +589,26 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
     `.pipe(NodeSqliteClient.readOnly);
 
     // A thread's record reads the rest of a deleted thread first, then asks for the purge itself.
-    const purgeableThreads = Effect.fnUntraced(function* (deletedThreadId: ThreadId | undefined) {
+    const purgeableThreads = Effect.fnUntraced(function* (
+      deletedThreadId: ThreadId | undefined,
+      { evenIfAwaited = false }: { readonly evenIfAwaited?: boolean } = {},
+    ) {
       const threads = yield* deletedThreads(deletedThreadId);
       if (threads.length === 0) return threads;
-      const awaited = yield* threadArtifacts.awaitedDeleted(
-        DateTime.toEpochMillis(yield* DateTime.now),
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      const awaited = yield* awaitedDeletedThreads(sql, now);
+      return threads.filter(
+        ({ thread_id }) =>
+          !awaited.has(thread_id) || (evenIfAwaited && thread_id === deletedThreadId),
       );
-      return threads.filter(({ thread_id }) => !awaited.has(thread_id));
     });
 
     const purgeThreads = Effect.fnUntraced(function* (
       deletedThreadId: ThreadId | undefined,
       betweenPages: Effect.Effect<void>,
+      options?: { readonly evenIfAwaited?: boolean },
     ) {
-      const threads = yield* purgeableThreads(deletedThreadId);
+      const threads = yield* purgeableThreads(deletedThreadId, options);
       const now = DateTime.formatIso(yield* DateTime.now);
       let purged = 0;
       // Each statement commits on its own, so a huge thread never holds the writer for long.
@@ -821,8 +828,11 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
       );
     });
 
-    const purgeDeletedThread: ProjectionMaintenanceV2Shape["purgeDeletedThread"] = (threadId) =>
-      purgeThreads(threadId, Effect.void).pipe(
+    const purgeDeletedThread: ProjectionMaintenanceV2Shape["purgeDeletedThread"] = (
+      threadId,
+      options,
+    ) =>
+      purgeThreads(threadId, Effect.void, options).pipe(
         Effect.withSpan("ProjectionMaintenance.purgeDeletedThread"),
         Effect.mapError(
           (cause) => new ProjectionMaintenanceError({ operation: "purge deleted thread", cause }),
@@ -911,4 +921,4 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
 
     return ProjectionMaintenanceV2.of({ pruneEventStore, purgeDeletedThread });
   }),
-).pipe(Layer.provide(Layer.orDie(ThreadArtifacts.layer)));
+);

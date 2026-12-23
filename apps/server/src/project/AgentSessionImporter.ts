@@ -455,7 +455,7 @@ const make = Effect.gen(function* () {
             : yield* threadCommands.withLock(
                 threadId,
                 Effect.gen(function* () {
-                  yield* maintenance.purgeDeletedThread(threadId);
+                  yield* maintenance.purgeDeletedThread(threadId, { evenIfAwaited: true });
                   // The purge leaves a thread that a live fork still shows or that queued teardown
                   // still reads; its title marks one that ran. That teardown works by thread id,
                   // so it must not find the thread restored.

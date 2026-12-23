@@ -7923,13 +7923,18 @@ it.effect("gives a sandbox it lends more time by its own limits, and pays for it
         Effect.map(({ code, reason }) => [code, reason]),
       );
 
+    yield* TestClock.adjust("2 hours");
     assert.deepEqual(yield* refusal(5), ["budget_exceeded", "ttl"]);
-    yield* limit(10, 24);
+    yield* limit(12, 24);
     assert.equal((yield* refusal(5, "other"))[0], "not_found");
     assert.equal(yield* ask(5), now + 5 * hour);
     // Its answer was lost, so the machine asks for the same again.
     assert.equal(yield* ask(5), now + 5 * hour);
+    // Nor does it sell more while enough is left.
+    assert.equal(yield* ask(100), now + 5 * hour);
     assert.equal(yield* spent(hub.store), 10);
+    yield* TestClock.adjust("1 hour");
+    yield* limit(10, 24);
     assert.deepEqual(yield* refusal(6), ["budget_exceeded", "cap"]);
     yield* limit(12, 24);
     assert.equal(yield* ask(100), now + 6 * hour);
@@ -7951,7 +7956,6 @@ it.effect("gives a sandbox it lends more time by its own limits, and pays for it
       yield* TestClock.adjust("6 minutes");
       return (yield* store.targets.get(target.targetId))!.value.expiresAtMs;
     });
-    yield* TestClock.adjust("3 hours");
     // Given before, which it hears of now.
     assert.equal(yield* inUse, now + 6 * hour);
     yield* TestClock.adjust("2 hours");

@@ -1476,10 +1476,23 @@ it.effect(
     }),
 );
 
-it.effect.each(["spending_cap", "limits_ended", "time_limit", "signed_out", "other"] as const)(
-  "tells an agent what holds its sandbox's end, and one end: %s",
+it.effect.each([
+  ["spending_cap", null],
+  ["limits_ended", null],
+  ["time_limit", null],
+  ["signed_out", null],
+  ["other", null],
+  ["spending_cap", "Workshop"],
+  ["limits_ended", "Workshop"],
+  ["time_limit", "Workshop"],
+  ["signed_out", "Workshop"],
+  ["not_allowed", "Workshop"],
+  ["machine_version", "Workshop"],
+  ["other", "Workshop"],
+] as const)(
+  "tells an agent what holds its sandbox's end, whose limit it is, and one end: %s %s",
   Effect.fnUntraced(
-    function* (reason) {
+    function* ([reason, machine]) {
       const read = computeTools.find(({ name }) => name === "get_compute_binding")!;
       const { status } = (yield* read.invoke(
         yield* ComputeService,
@@ -1499,7 +1512,8 @@ it.effect.each(["spending_cap", "limits_ended", "time_limit", "signed_out", "oth
       };
       const { message } = status.cannotExtend;
       assert.equal(status.cannotExtend.reason, reason);
-      assert.include(message, "Settings, Compute");
+      assert.equal(message.includes("Settings, Compute"), reason !== "machine_version");
+      if (machine) assert.include(message, reason === "other" ? machine : `on ${machine} before`);
       assert.include(message, "more time by itself");
       assert.equal(message.includes("runs on if the user"), reason !== "other");
       // The second hold is on another sandbox, whose end is its own.
@@ -1508,7 +1522,7 @@ it.effect.each(["spending_cap", "limits_ended", "time_limit", "signed_out", "oth
         [880_000, 880_000, 1_000_000],
       );
     },
-    (effect, reason) => {
+    (effect, [reason, machine]) => {
       const binding = sandboxBinding(owner);
       const hold: ComputeHold = {
         holdId: ComputeHoldId.make("own"),
@@ -1531,7 +1545,7 @@ it.effect.each(["spending_cap", "limits_ended", "time_limit", "signed_out", "oth
               revision: 1,
               binding,
               expiresAtMs: 880_000,
-              cannotExtend: { reason },
+              cannotExtend: { reason, ...(machine && { machine }) },
               holds: [hold, { ...hold, holdId: ComputeHoldId.make("else"), target: ref(target) }],
             }),
           authorized: () => Effect.succeed([]),

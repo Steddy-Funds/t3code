@@ -35,6 +35,8 @@ import { costMicros } from "./Placement.ts";
 import { getAdapter, route, transport, type ControllerPorts } from "./Routing.ts";
 
 const WORTHWHILE = 60_000;
+/** How far the clock of a machine that borrows may be ahead of ours. */
+const CLOCKS_DIFFER = 5 * 60_000;
 
 /** Why sandboxes in use get no more time, by their target. */
 export type Refusals = Map<string, ComputeStartProblem>;
@@ -113,8 +115,13 @@ export function lengthening(ports: ControllerPorts) {
     const rightEndsAtMs = !grant || isUnasked(grant) ? Infinity : grant.expiresAtMs;
     const hold = yield* holdOf(receipt);
     const endsAtMs = Math.min(target.expiresAtMs, hold?.value.expiresAtMs ?? Infinity);
-    // It was given already, and the machine that asks didn't hear of it.
-    if (askedMs - endsAtMs < WORTHWHILE) return { endsAtMs };
+    const now = yield* Clock.currentTimeMillis;
+    // It was given already, and the machine that asks didn't hear of it. Or that one asks too early.
+    if (
+      askedMs - endsAtMs < WORTHWHILE ||
+      (isLent(receipt) && endsAtMs - now > LEFT_IN_USE + CLOCKS_DIFFER)
+    )
+      return { endsAtMs };
     const untilMs = Math.min(endsAtMs + STEP, latest, rightEndsAtMs, askedMs);
     if (untilMs - endsAtMs < WORTHWHILE) {
       if (isBorrowed(receipt)) return { problem: { reason: "other" } as const };

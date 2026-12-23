@@ -447,7 +447,32 @@ const runsOnIf = (what: string) =>
 const LATER_COMMANDS =
   "A command that already runs still stops at the old end. One started after the change can run longer.";
 
-function noMoreTime({ reason }: ComputeStartProblem) {
+/** For a sandbox that `machine` lends, whose limits count there. Its commands aren't held to an end. */
+function noMoreTimeThere(reason: ComputeStartProblem["reason"], machine: string) {
+  const runsOn = (what: string) =>
+    `${BY_ITSELF}, so this one runs on if the user ${what} before it ends.`;
+  const settings = `in Settings, Compute on ${machine}`;
+  const lent = `${machine} lends this sandbox and pays for it, so only the limits there count.`;
+  switch (reason) {
+    case "spending_cap":
+      return `${lent} Its spending limit has no room for more time. ${runsOn(`raises it ${settings}`)}`;
+    case "limits_ended":
+      return `${lent} Its spending limits end then. ${runsOn(`sets a later last day ${settings}`)}`;
+    case "time_limit":
+      return `${lent} It reaches the longest time a sandbox may run there. ${runsOn(`raises Longest run ${settings}`)}`;
+    case "signed_out":
+      return `${machine} lends this sandbox, and T3 there is signed out at its provider. ${runsOn(`signs in there again ${settings}`)}`;
+    case "not_allowed":
+      return `${machine} lent this sandbox, and no longer lets this machine use its providers. ${runsOn(`allows this machine again under "Used by" ${settings}`)}`;
+    case "machine_version":
+      return `${machine} lends this sandbox, and T3 Code there is too old to give it more time. ${runsOn(`updates T3 Code on ${machine}`)}`;
+    default:
+      return `Raising a limit in Settings, Compute, doesn't help: it reaches 7 days, the most for any sandbox, or ${machine}, which lends it, didn't answer, or its provider refused more time. ${BY_ITSELF}, and asks again.`;
+  }
+}
+
+function noMoreTime({ reason, machine }: ComputeStartProblem) {
+  if (machine !== undefined) return noMoreTimeThere(reason, machine);
   switch (reason) {
     case "spending_cap":
       return `The user's spending limit has no room for more time. ${runsOnIf("raises it")}`;

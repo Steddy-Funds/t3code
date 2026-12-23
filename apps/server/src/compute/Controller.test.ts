@@ -7660,6 +7660,7 @@ const lending = Effect.fn("compute.lending")(function* (capMicros = 10) {
       providers: testProviders(own).providers,
       peers,
       lent: (machine) => peers.lent(machine).pipe(Effect.orElseSucceed(() => null)),
+      workspaces: { ...hub.ports.workspaces, captureHere: captureHere(store, now) },
       policy: {
         ...hub.ports.policy,
         resolve: (actor, id) => effectiveAuthority(store, hub.threads, actor, id),

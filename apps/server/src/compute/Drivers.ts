@@ -40,6 +40,7 @@ import type { ComputeRoute, ComputeTransport, ComputeWorkerChannel } from "./Com
 import { ComputeStore } from "./ComputeStore.ts";
 import { endingAt, failure, fingerprint, operationId, sameTarget, STOP_FAILED_MS } from "./Core.ts";
 import { makeInstances, type ComputeInstances, type InstanceOptions } from "./Instances.ts";
+import { GIVEN_UP_AFTER } from "./Limits.ts";
 import type { SandboxRow } from "./SandboxProvider.ts";
 import { BOOT_GUARD, go, NODE, NODE_BUILDS, start } from "./worker/Bootstrap.ts";
 import { makeUpload } from "./Upload.ts";
@@ -54,6 +55,8 @@ const MAX_RETRY_MS = 30_000;
 const FIRST_RETRIES = 3;
 const FIRST_RETRY_MS = 5 * 60_000;
 const SILENT_MS = 15_000;
+/** Looks further apart than this don't tell that nothing answered between them. */
+const LOOKS_WITHIN_MS = 2 * 60_000;
 export const STOP_AHEAD_MS = COMPUTE_STOP_AHEAD_MS;
 /** The longest wait before one that runs past its time is asked to stop once more. */
 const STOP_AGAIN_MS = 15 * 60_000;
@@ -115,6 +118,8 @@ interface Session {
   next: Deferred.Deferred<ComputeWorkerChannel, ComputeFailure>;
   /** When the connection was lost. Null while its create is under way. */
   waitingSince: number | null;
+  /** The first and the latest of the looks in a row that found it running and got no answer. */
+  silent: { readonly sinceMs: number; readonly lookedAtMs: number } | null;
   fiber: Fiber.Fiber<void> | null;
   /** How far the latest attempt came and what it read, for the log. */
   attempt: Attempt;
@@ -582,6 +587,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       line: null,
       next: yield* nextChannel,
       waitingSince: created ? null : startedAt,
+      silent: null,
       fiber: null,
       attempt: { step: "reach" },
     };
@@ -653,6 +659,23 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       ? "unreachable"
       : "connecting";
   });
+
+  /**
+   * Since when a running sandbox has not answered, once that is long enough to give it up. Time in
+   * which nobody looked doesn't count: T3 was off, its machine slept, or the provider was out of
+   * reach too. The session goes on trying, and one that answers after all is back.
+   */
+  const givenUpSince = (session: Session, answers: boolean, now: number) => {
+    const { silent, line, waitingSince } = session;
+    // A create that never had a worker has its own end.
+    if (answers || (!line && waitingSince === null)) {
+      session.silent = null;
+      return null;
+    }
+    const sinceMs = silent && now - silent.lookedAtMs <= LOOKS_WITHIN_MS ? silent.sinceMs : now;
+    session.silent = { sinceMs, lookedAtMs: now };
+    return now - sinceMs >= GIVEN_UP_AFTER ? sinceMs : null;
+  };
 
   const supported = Effect.fn("ComputeDrivers.supported")(function* (
     { adapter }: Pick<ComputeRoute, "adapter">,
@@ -777,18 +800,29 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
           if (!known || known.createdAt !== row.createdAt) return [];
           const session = ENDED.has(row.status) ? null : sessions.get(targetId);
           const line = session?.line;
-          const sample = line && (yield* measure(known, line)) ? line.sample : null;
+          const answers = line ? yield* measure(known, line) : false;
+          const sample = answers && line ? line.sample : null;
+          const silentSinceMs =
+            session && row.status === "running"
+              ? givenUpSince(session, answers, yield* Clock.currentTimeMillis)
+              : null;
           return [
             {
               ...targetOf(route, known, row),
               channelReady: sample !== null,
-              connection: sample ? "ready" : yield* waiting(session),
+              connection: sample
+                ? "ready"
+                : silentSinceMs !== null
+                  ? "lost"
+                  : yield* waiting(session),
+              ...(silentSinceMs !== null && { silentSinceMs }),
               lastPingAtMs: sample?.sampledAtMs ?? null,
               sample,
             } satisfies ComputeSandboxTarget,
           ];
         }),
-        { concurrency: 4 },
+        // Each silent one takes seconds, and the listing has to be done before its caller gives up.
+        { concurrency: 16 },
       );
       return found.flat();
     }),

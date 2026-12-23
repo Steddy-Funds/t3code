@@ -27506,10 +27506,12 @@
   "6d5c7dd4a5067865": "Wiadomość wysłana teraz chwilę na to zaczeka.",
   "2128d4379cae7cfc": "Folder tego wątku został wyczyszczony",
   "d4db931e295c3be4": "Jego pliki są zapisane, a następna wiadomość będzie kontynuować od nich.",
+  "99c3452a4afa301e": "Ta piaskownica przestała odpowiadać",
   "123db36a7facd2a8": "Piaskownica zakończyła działanie",
   "81988266c964a2e5": "Ta piaskownica nie odpowiada",
   "ef1f320b38dfa694": "Może nadal działać. Żaden z jej plików nie jest zapisany.",
   "732f4361f43b4ee6": ["Może nadal działać. Jej pliki są zapisane do: ", ["time"], "."],
+  "a3bccb7bba9cec39": "Jeśli nadal nie odpowie, T3 Code będzie kontynuować w innej.",
   "7d761d9c26b5742e": "Limity wydatków wygasły",
   "d341b987aa7f64d2": "Brak miejsca na kolejną piaskownicę",
   "1917eb2be237fefe": "Osiągnięto limit wydatków",
@@ -27551,6 +27553,11 @@
   "8638f0282525a90b": "Ten wątek nie może mieć nowej.",
   "781a2676312853ca": [["row"], " · nie zapisano żadnych jej plików"],
   "01aac8d85409915b": [["row"], " · zmiany po ", ["time"], " zostały utracone"],
+  "f0dddaa1b903a4f2": "Piaskownica przestała odpowiadać · następna wiadomość uruchomi nową bez jej plików",
+  "6057be6d66cbf797": [
+    "Piaskownica przestała odpowiadać · następna wiadomość uruchomi nową z plikami z ",
+    ["time"]
+  ],
   "d5d3e5edf9bca8d7": "Piaskownica zakończyła działanie · jej dostawca jest wyłączony lub usunięty",
   "527c9815aa870c0d": ["Następna piaskownica: ", ["sandbox"]],
   "905bb67ff00ce3ee": "Wybrany dostawca jest wyłączony lub usunięty",
@@ -27611,6 +27618,7 @@
   "1571cdbd139708bd": "Piaskownica zakończyła działanie · osiągnięto limit wydatków",
   "b1f02b4075307538": "Piaskownica zakończyła działanie · jej dostawca nie przyjmuje nowych",
   "e6ddb8a5ae0608e8": "Piaskownica zakończyła działanie · ten wątek nie może dostać nowej",
+  "0cf1e2b6c621b3ec": "Piaskownica nie odpowiada · jeśli to potrwa, T3 Code będzie kontynuować w innej",
   "57c0851097293634": "Piaskownica zakończyła działanie · następna wiadomość uruchomi nową",
   "b7e784a1d85ea324": "Piaskownica zakończyła działanie · następna wiadomość uruchomi nową bez jej zmian",
   "4cc8fddceaa79fea": "Piaskownica zakończyła działanie · żaden z jej plików nie został zapisany",
@@ -27619,6 +27627,11 @@
     ["time"]
   ],
   "d947726d10a549b7": ["Piaskownica zakończyła działanie · jej pliki są zapisane do ", ["time"]],
+  "af8d57b5a754b657": [
+    "Brak odpowiedzi od ",
+    ["time"],
+    ". Może nadal działać i mieć nowsze pliki."
+  ],
   "1f817b97337cbb80": "T3 Code jej nie zatrzymał.",
   "b9c9b7fe0602fb16": ["Zatrzymano ", ["time"], " po osiągnięciu limitu czasu."],
   "921fc5ec4c3fb92d": ["Zatrzymano ", ["time"], ", bo nikt jej nie używał."],
@@ -27750,8 +27763,24 @@
   "1c1f6a7782fe141d": "Skopiuj projekt",
   "f39cd41fb306c90f": ["Skopiuj ", ["branch"]],
   "d0fc55816c85150e": [["provider"], " · prawdopodobnie pobiera nowy obraz"],
+  "6f47c5c7a8de67d2": "poprzednia przestała odpowiadać i może mieć nowsze pliki",
+  "827bda78f051ad24": [
+    "poprzednia przestała odpowiadać i może mieć nowsze pliki oraz ",
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " działające polecenia"],
+        "many": [["count"], " działających poleceń"],
+        "one": [["count"], " działające polecenie"],
+        "other": [["count"], " działających poleceń"]
+      }
+    ]
+  ],
   "fd9f22f821fc72e3": ["Nowa piaskownica gotowa · pliki z ", ["time"]],
+  "19e6e5fe96684911": "Nowa piaskownica gotowa · z ostatnimi commitami",
   "10e1f71186a33649": "Nowa piaskownica gotowa · niezapisana praca przepadła",
+  "24360e07801dc8cb": "Nowa piaskownica gotowa · bez pracy z poprzedniej",
   "0b9356f3d96dddc2": "Nowa piaskownica gotowa · praca z poprzedniej przepadła",
   "85084a869b90f29c": "Piaskownica gotowa",
   "fb859805b81676bd": "Uruchamianie w piaskownicy",

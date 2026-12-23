@@ -70,7 +70,7 @@ import {
 import type { jobFiles } from "./OffloadWork.ts";
 import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
 import type { reclaim } from "./Reclaim.ts";
-import { awaitConnection, relinked, transport, type ControllerPorts } from "./Routing.ts";
+import { awaitConnection, relinked, transport, waitOut, type ControllerPorts } from "./Routing.ts";
 import { CLOSE_BROWSER } from "./sbx/SbxDriver.ts";
 import { sizeOf, type sharing } from "./Sharing.ts";
 import { bringMachineWork } from "./Switch.ts";
@@ -800,13 +800,21 @@ export function starts(
       ),
     );
     yield* giveUp(threadId).pipe(Effect.ignore);
+    const left = (yield* readBinding(store, threadId).pipe(Effect.option)).pipe(
+      Option.flatMapNullishOr((now) => now.status.continued?.silent),
+      Option.getOrNull,
+    );
     if (status.onMachine)
       yield* bringMachineWork(ports, threadId).pipe(
         Effect.catch((error) =>
           Effect.logWarning("Work on the machine was not read", { threadId, error }),
         ),
       );
-    return { ...here, ...filled };
+    return {
+      ...here,
+      ...filled,
+      ...(left && { silent: true as const, stillRuns: left.jobs.length }),
+    };
   });
 
   /** Null where the thread has to make one. Others work in one it can't start in, so that stays. */
@@ -851,18 +859,32 @@ export function starts(
         .pipe(Effect.mapError(() => cannotStart({ reason: "other" })));
       const commit: ComputeSandboxStart =
         source && "commit" in source ? { commit: source.commit } : {};
+      const other = () => cannotStart({ reason: "other" }, commit);
+      const waiting: ComputeSandboxStart = { ...commit, silent: true };
+      const there = worksIn(threadId).pipe(
+        Effect.map(
+          (at): ComputeSandboxStart | null =>
+            at && { ...commit, provider: at.provider, targetName: at.name },
+        ),
+        Effect.mapError(other),
+      );
       return yield* Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
+          const isKnown = yield* restore(
+            waitOut(store, threadId, onProgress("create", waiting)).pipe(Effect.mapError(other)),
+          );
+          if (!isKnown) return yield* cannotStart({ reason: "no_answer" }, waiting);
           const before = yield* restore(
             earlier(threadId, commit, (made) => !only || made.adapterId === only),
           );
-          const current = yield* worksIn(threadId).pipe(
-            Effect.mapError(() => cannotStart({ reason: "other" }, commit)),
-          );
-          if (current) return { ...commit, provider: current.provider, targetName: current.name };
+          const current = yield* there;
+          if (current) return current;
           if (!before.target && !input.fresh) {
             const joined = yield* restore(join(input, commit, only));
             if (joined) return joined;
+            // One that was given up can answer again. The thread never left it.
+            const back = yield* there;
+            if (back) return back;
           }
           const { target, start } = before.target
             ? { target: before.target, start: { ...commit, provider: before.target.provider } }
@@ -874,6 +896,14 @@ export function starts(
               );
           return yield* restore(enter(input, target, start, opened(threadId, target))).pipe(
             Effect.onError(() => endLater(threadId, target)),
+            Effect.catch((error) =>
+              there.pipe(
+                Effect.filterOrFail(
+                  (back) => back !== null,
+                  () => error,
+                ),
+              ),
+            ),
           );
         }),
       ).pipe(

@@ -15572,6 +15572,7 @@
   "6d5c7dd4a5067865": "Ett meddelande du skickar nu väntar en stund på anslutningen.",
   "2128d4379cae7cfc": "Den här trådens mapp har rensats",
   "d4db931e295c3be4": "Dess filer är sparade, och ditt nästa meddelande fortsätter från dem.",
+  "99c3452a4afa301e": "Den här sandlådan har slutat svara",
   "123db36a7facd2a8": "Sandlådan har avslutats",
   "81988266c964a2e5": "Den här sandlådan svarar inte",
   "ef1f320b38dfa694": "Den kan fortfarande köras. Ingen av dess filer är sparad.",
@@ -15580,6 +15581,7 @@
     ["time"],
     "."
   ],
+  "a3bccb7bba9cec39": "Om den fortsätter vara tyst går T3 Code vidare i en annan.",
   "7d761d9c26b5742e": "Utgiftsgränserna har gått ut",
   "d341b987aa7f64d2": "Det finns inte plats för en till sandlåda",
   "1917eb2be237fefe": "Utgiftsgränsen är nådd",
@@ -15607,6 +15609,11 @@
   "8638f0282525a90b": "Den här tråden kan inte få en ny.",
   "781a2676312853ca": [["row"], " · inga av dess filer sparades"],
   "01aac8d85409915b": [["row"], " · ändringar efter ", ["time"], " är förlorade"],
+  "f0dddaa1b903a4f2": "Sandlådan har slutat svara · ditt nästa meddelande startar en ny utan dess filer",
+  "6057be6d66cbf797": [
+    "Sandlådan har slutat svara · ditt nästa meddelande startar en ny med filerna från ",
+    ["time"]
+  ],
   "d5d3e5edf9bca8d7": "Sandlådan har avslutats · dess leverantör är avstängd eller borttagen",
   "527c9815aa870c0d": ["Nästa sandlåda: ", ["sandbox"]],
   "905bb67ff00ce3ee": "Den valda leverantören är avstängd eller borttagen",
@@ -15623,6 +15630,7 @@
   "1571cdbd139708bd": "Sandlådan har avslutats · utgiftsgränsen är nådd",
   "b1f02b4075307538": "Sandlådan har avslutats · dess leverantör tar inte emot nya",
   "e6ddb8a5ae0608e8": "Sandlådan har avslutats · den här tråden kan inte få en ny",
+  "0cf1e2b6c621b3ec": "Sandlådan svarar inte · om den fortsätter vara tyst går T3 Code vidare i en annan",
   "57c0851097293634": "Sandlådan har avslutats · ditt nästa meddelande startar en ny",
   "b7e784a1d85ea324": "Sandlådan har avslutats · ditt nästa meddelande startar en ny utan dess ändringar",
   "4cc8fddceaa79fea": "Sandlådan har avslutats · ingen av dess filer sparades",
@@ -15631,6 +15639,11 @@
     ["time"]
   ],
   "d947726d10a549b7": ["Sandlådan har avslutats · dess filer är sparade fram till ", ["time"]],
+  "af8d57b5a754b657": [
+    "Inget svar sedan ",
+    ["time"],
+    ". Den kan fortfarande köras och ha nyare filer."
+  ],
   "1f817b97337cbb80": "T3 Code stoppade den inte.",
   "b9c9b7fe0602fb16": ["Stoppades ", ["time"], " vid sin tidsgräns."],
   "921fc5ec4c3fb92d": ["Stoppades ", ["time"], " eftersom ingen använde den."],
@@ -15758,8 +15771,19 @@
   "1c1f6a7782fe141d": "Kopiera projektet",
   "f39cd41fb306c90f": ["Kopiera ", ["branch"]],
   "d0fc55816c85150e": [["provider"], " · laddar troligen ner en ny avbildning"],
+  "6f47c5c7a8de67d2": "den gamla har slutat svara och kan ha nyare filer",
+  "827bda78f051ad24": [
+    "den gamla har slutat svara och kan ha nyare filer och ",
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " kommando som körs"], "other": [["count"], " kommandon som körs"] }
+    ]
+  ],
   "fd9f22f821fc72e3": ["Ny sandlåda klar · filer från ", ["time"]],
+  "19e6e5fe96684911": "Ny sandlåda klar · med de senaste commitarna",
   "10e1f71186a33649": "Ny sandlåda klar · osparat arbete är borta",
+  "24360e07801dc8cb": "Ny sandlåda klar · utan arbetet i den gamla",
   "0b9356f3d96dddc2": "Ny sandlåda klar · arbetet i den gamla är borta",
   "85084a869b90f29c": "Sandlådan är klar",
   "fb859805b81676bd": "Startar i en sandlåda",

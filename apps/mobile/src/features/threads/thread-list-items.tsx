@@ -150,6 +150,7 @@ import { useThreadPr } from "../../state/use-thread-pr";
 import { useSwipeRowDormant } from "../home/swipe-row-activation";
 import { ThreadSwipeable } from "../home/thread-swipe-actions";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
+import { canUseSandboxAtom } from "../../state/compute";
 import { useCanMoveThreadWorkspace } from "./useThreadWorkspace";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
 import {
@@ -1820,6 +1821,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const handleRename = useCallback(() => onRenameThread(thread), [onRenameThread, thread]);
   const { canOperateThread, triageOnly, canShareWithGuest } = props;
   const canContinueElsewhere = props.canMoveThreads && threadCanStartHandoff(thread.handoff);
+  const canUseSandbox = useAtomValue(canUseSandboxAtom(thread.environmentId));
   const canMoveWorkspace =
     useCanMoveThreadWorkspace(thread.environmentId) &&
     thread.lineage.relationshipToParent !== "subagent" &&
@@ -2230,6 +2232,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             } satisfies MenuAction,
           ]
         : []),
+      ...(canUseSandbox ? [{ id: "sandbox", title: gt`Sandbox…`, image: "server.rack" }] : []),
       ...(canShareWithGuest
         ? [{ id: "share-guest", title: gt`Share with guest`, image: "person.badge.plus" }]
         : []),
@@ -2290,6 +2293,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     backgroundedRow,
     canShareWithGuest,
     canContinueElsewhere,
+    canUseSandbox,
     canMoveWorkspace,
     canTurnIntoProject,
     groupMenuItems,
@@ -2395,6 +2399,12 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       }
       if (nativeEvent.event === "continue-elsewhere") {
         navigation.navigate("ThreadHandoff", {
+          environmentId: thread.environmentId,
+          threadId: thread.id,
+        });
+      }
+      if (nativeEvent.event === "sandbox") {
+        navigation.navigate("ThreadSandboxChoice", {
           environmentId: thread.environmentId,
           threadId: thread.id,
         });

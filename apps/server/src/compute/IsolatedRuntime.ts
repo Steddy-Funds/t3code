@@ -21,7 +21,11 @@ export function isolatedRuntime(
     readonly log: RunLog;
   },
   /** Text put before each message, for a harness with no separate channel for turn context. */
-  preamble?: (current: ComputeSessionContext) => string,
+  preamble?: {
+    readonly turn: (current: ComputeSessionContext) => string;
+    /** The turn has had its context, so this says none of it again. */
+    readonly steer: string;
+  },
 ): Runtime {
   const { binding } = context;
   const unsupported = () =>
@@ -31,7 +35,6 @@ export function isolatedRuntime(
         detail: "Native provider actions are unavailable for a sandbox. Resume with T3 context.",
       }),
     );
-  let latest = context;
   /** The conversation this session started and can go on with. */
   let held: string | undefined;
   const valid = (
@@ -50,8 +53,7 @@ export function isolatedRuntime(
   };
   const startTurn: Runtime["startTurn"] = (input) => {
     if (!valid(input)) return unsupported();
-    latest = input.runtimePolicy.compute ?? latest;
-    const before = preamble?.(latest) ?? "";
+    const before = preamble?.turn(input.runtimePolicy.compute ?? context) ?? "";
     const started = runtime.startTurn({
       ...input,
       message: { ...input.message, text: before + input.message.text },
@@ -136,7 +138,7 @@ export function isolatedRuntime(
     steerTurn: (input) =>
       runtime.steerTurn({
         ...input,
-        message: { ...input.message, text: (preamble?.(latest) ?? "") + input.message.text },
+        message: { ...input.message, text: (preamble?.steer ?? "") + input.message.text },
       }),
     respondToRuntimeRequest: runtime.respondToRuntimeRequest,
     resumeThread: (input) =>

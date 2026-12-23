@@ -326,6 +326,7 @@ import { pullRequestSyncKey } from "./pullRequest/pullRequestSyncKey.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
+import * as ThreadRecordWorker from "./threadRecords/ThreadRecordWorker.ts";
 import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
 import * as BrowserRun from "./preview/BrowserRun.ts";
 import * as TextGenerators from "./textGeneration/TextGenerators.ts";
@@ -3218,7 +3219,10 @@ export const layerOrchestrationDispatchWsRpc = (options: {
               startup
                 .enqueueCommand(
                   (command.type === "prepared-run.retry"
-                    ? threadLaunch.retryPreparation(command)
+                    ? threadLaunch.retryPreparation({
+                        ...command,
+                        startedBy: computeActorOf(currentSession),
+                      })
                     : ThreadMessageIntake.dispatchCommand(
                         ThreadManagementService.withCreationProvenance(command, {
                           createdBy: "user",
@@ -3472,6 +3476,7 @@ const layerWsRpc = (
         const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
         const sourceControlDiscovery = yield* SourceControlDiscovery.SourceControlDiscovery;
         const secretCheck = yield* SecretCheck.SecretCheck;
+        const threadRecords = yield* ThreadRecordWorker.ThreadRecordWorker;
         const otlpEndpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;
         const browserRun = yield* BrowserRun.BrowserRun;
         const textGenerators = yield* TextGenerators.TextGenerators;
@@ -3800,6 +3805,13 @@ const layerWsRpc = (
                         workspaceStrategy,
                       });
                       yield* threadLaunch.checkRun({ ...input, workspaceStrategy, place });
+                      const machine =
+                        input.machineAccess &&
+                        (yield* threadLaunch.chooseMachine({
+                          ...input,
+                          place,
+                          chosen: input.machineAccess,
+                        }));
                       yield* threadLaunch.checkWorktreeBase({
                         commandId: input.commandId,
                         projectId: input.projectId,
@@ -3826,6 +3838,12 @@ const layerWsRpc = (
                         interactionMode: input.interactionMode,
                         workspaceStrategy,
                         place,
+                        ...(machine && {
+                          machineAccess: {
+                            access: machine,
+                            chosenBy: computeActorOf(currentSession),
+                          },
+                        }),
                         ...(input.group === undefined ? {} : { group: input.group }),
                         ...(input.initialMessage === undefined
                           ? {}
@@ -3895,6 +3913,13 @@ const layerWsRpc = (
                           cause,
                         }),
                       ThreadManagementProviderInstanceDisabledError: (cause) =>
+                        new OrchestrationV2ThreadLaunchError({
+                          commandId: input.commandId,
+                          projectId: input.projectId,
+                          message: cause.message,
+                          cause,
+                        }),
+                      StartAccessError: (cause) =>
                         new OrchestrationV2ThreadLaunchError({
                           commandId: input.commandId,
                           projectId: input.projectId,
@@ -4410,6 +4435,7 @@ const layerWsRpc = (
             processResourceMonitor.readHistory(input),
           [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
           [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
+          [WS_METHODS.serverRemoveThreadRecord]: ({ threadId }) => threadRecords.remove(threadId),
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
           [WS_METHODS.serverCheckBrowserRun]: (_input) => browserRun.check,
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),

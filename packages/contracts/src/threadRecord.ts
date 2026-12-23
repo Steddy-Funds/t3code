@@ -1,0 +1,229 @@
+import * as Schema from "effect/Schema";
+
+import { IsoDateTime, NonNegativeInt, PositiveInt, ThreadId } from "./baseSchemas.ts";
+import { OrchestratorMcpEnvironmentTarget } from "./orchestratorMcp.ts";
+import { ProviderInstanceId } from "./providerInstance.ts";
+
+export const ThreadRecordAskStatus = Schema.Literals([
+  "open",
+  "in_progress",
+  "built",
+  "deferred",
+  "dropped",
+]);
+export type ThreadRecordAskStatus = typeof ThreadRecordAskStatus.Type;
+
+export const ThreadRecordAsk = Schema.Struct({
+  id: Schema.String,
+  summary: Schema.String,
+  /** The user's exact words, or null when the writer's quote was not found in their message. */
+  quote: Schema.NullOr(Schema.String),
+  status: ThreadRecordAskStatus,
+  /** Evidence for built, what it waits for when deferred, or what is left. */
+  note: Schema.String,
+  askedAt: IsoDateTime,
+});
+export type ThreadRecordAsk = typeof ThreadRecordAsk.Type;
+
+export const ThreadRecordDecision = Schema.Struct({
+  id: Schema.String,
+  summary: Schema.String,
+  quote: Schema.NullOr(Schema.String),
+  decidedAt: IsoDateTime,
+  replacedBy: Schema.NullOr(Schema.String),
+});
+export type ThreadRecordDecision = typeof ThreadRecordDecision.Type;
+
+/** Anything else worth keeping: a comment, an idea, a concern, a preference, a fact. */
+export const ThreadRecordRemark = Schema.Struct({
+  id: Schema.String,
+  summary: Schema.String,
+  quote: Schema.NullOr(Schema.String),
+  saidAt: IsoDateTime,
+});
+export type ThreadRecordRemark = typeof ThreadRecordRemark.Type;
+
+export const ThreadRecordQuestion = Schema.Struct({
+  id: Schema.String,
+  text: Schema.String,
+  answer: Schema.NullOr(Schema.String),
+  askedAt: IsoDateTime,
+});
+export type ThreadRecordQuestion = typeof ThreadRecordQuestion.Type;
+
+export const ThreadRecord = Schema.Struct({
+  goal: Schema.String,
+  asks: Schema.Array(ThreadRecordAsk),
+  decisions: Schema.Array(ThreadRecordDecision),
+  remarks: Schema.Array(ThreadRecordRemark),
+  /** What the agent asked the user. */
+  questions: Schema.Array(ThreadRecordQuestion),
+  /** How far into the thread this record reads. */
+  cursor: Schema.Struct({
+    /** Every turn up to this one is read, its messages and its outcome. */
+    runOrdinal: NonNegativeInt,
+    /** Messages already read from later turns, which have not ended. */
+    readMessageIds: Schema.Array(Schema.String),
+    /** How far imported history is read: its messages belong to no turn. Ids tell equal times apart. */
+    importedAt: Schema.NullOr(IsoDateTime),
+    importedIds: Schema.Array(Schema.String),
+    /** When the latest thing read happened. */
+    readThrough: Schema.NullOr(IsoDateTime),
+    /** False while the first pass over an older thread's history is still under way. */
+    caughtUp: Schema.Boolean,
+  }),
+  writer: Schema.NullOr(Schema.Struct({ instanceId: ProviderInstanceId, model: Schema.String })),
+});
+export type ThreadRecord = typeof ThreadRecord.Type;
+
+/**
+ * What the writer model returns: changes, never the whole record, so nothing it leaves out is
+ * lost. Every key is required because OpenAI's structured output accepts no optional ones.
+ */
+export const ThreadRecordChanges = Schema.Struct({
+  goal: Schema.NullOr(Schema.String),
+  asks: Schema.Array(
+    Schema.Struct({
+      id: Schema.NullOr(Schema.String),
+      message: Schema.NullOr(Schema.String),
+      summary: Schema.String,
+      quote: Schema.NullOr(Schema.String),
+      status: ThreadRecordAskStatus,
+      statusQuote: Schema.NullOr(Schema.String),
+      note: Schema.String,
+    }),
+  ),
+  decisions: Schema.Array(
+    Schema.Struct({
+      message: Schema.NullOr(Schema.String),
+      summary: Schema.String,
+      quote: Schema.NullOr(Schema.String),
+      replaces: Schema.NullOr(Schema.String),
+    }),
+  ),
+  remarks: Schema.Array(
+    Schema.Struct({
+      message: Schema.NullOr(Schema.String),
+      summary: Schema.String,
+      quote: Schema.NullOr(Schema.String),
+    }),
+  ),
+  questions: Schema.Array(
+    Schema.Struct({
+      id: Schema.NullOr(Schema.String),
+      message: Schema.NullOr(Schema.String),
+      text: Schema.String,
+      answer: Schema.NullOr(Schema.String),
+    }),
+  ),
+});
+export type ThreadRecordChanges = typeof ThreadRecordChanges.Type;
+
+const THREAD_RECORD_NOTE_MAX_CHARS = 60_000;
+
+export const ThreadRecordNoteName = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,59}$/),
+).annotate({ description: "Lowercase letters, digits and dashes." });
+
+export const ThreadRecordListInput = Schema.Struct({
+  environmentId: OrchestratorMcpEnvironmentTarget,
+  query: Schema.optional(Schema.String).annotate({
+    description: "Words in the title or the record.",
+  }),
+  cursor: Schema.optional(NonNegativeInt),
+  limit: Schema.optional(PositiveInt.check(Schema.isLessThanOrEqualTo(100))),
+});
+
+export const ThreadRecordListResult = Schema.Struct({
+  records: Schema.Array(
+    Schema.Struct({
+      threadId: ThreadId,
+      title: Schema.String,
+      link: Schema.String,
+      goal: Schema.String,
+      unfinishedAsks: NonNegativeInt,
+      updatedAt: IsoDateTime,
+    }),
+  ),
+  nextCursor: Schema.NullOr(NonNegativeInt),
+});
+
+export const ThreadRecordReadInput = Schema.Struct({
+  environmentId: OrchestratorMcpEnvironmentTarget,
+  threadId: Schema.optional(ThreadId),
+  note: Schema.optional(ThreadRecordNoteName),
+});
+
+export const ThreadRecordReadResult = Schema.Struct({
+  threadId: ThreadId,
+  link: Schema.String,
+  text: Schema.String,
+  /** The Markdown file on the machine that holds the record. */
+  path: Schema.String,
+  notes: Schema.Array(Schema.String),
+  updatedAt: IsoDateTime,
+  /** Threads this one came from that have their own record: a fork's or child's earlier asks. */
+  parents: Schema.Array(
+    Schema.Struct({ threadId: ThreadId, title: Schema.String, link: Schema.String }),
+  ),
+  /** True while messages the record does not cover yet wait for its writer. */
+  behind: Schema.Boolean,
+  cloudflare: Schema.Literals(["off", "saved", "waiting", "failing"]),
+});
+
+export const ThreadRecordHistoryInput = Schema.Struct({
+  environmentId: OrchestratorMcpEnvironmentTarget,
+  threadId: Schema.optional(ThreadId),
+  note: Schema.optional(ThreadRecordNoteName).annotate({
+    description: "Only this note, deleted ones too. Default: the record and all notes.",
+  }),
+  version: Schema.optional(Schema.String).annotate({
+    description: "Read the record, or `note`, as it was in this version.",
+  }),
+  cursor: Schema.optional(NonNegativeInt),
+  limit: Schema.optional(PositiveInt.check(Schema.isLessThanOrEqualTo(100))),
+});
+
+export const ThreadRecordHistoryResult = Schema.Struct({
+  threadId: ThreadId,
+  /** With `version`: the text as it was. */
+  text: Schema.optionalKey(Schema.String),
+  /** Newest first. */
+  changes: Schema.Array(
+    Schema.Struct({ version: Schema.String, at: IsoDateTime, summary: Schema.String }),
+  ),
+  nextCursor: Schema.NullOr(NonNegativeInt),
+  /** True while newer changes are still on their way into the history. */
+  behind: Schema.Boolean,
+});
+
+/** Deletes everything kept for one thread, history included. For people only: agents have no tool. */
+export const ThreadRecordRemoveInput = Schema.Struct({ threadId: ThreadId });
+
+export class ThreadRecordRemoveError extends Schema.TaggedError<ThreadRecordRemoveError>()(
+  "ThreadRecordRemoveError",
+  {
+    reason: Schema.Literals(["notFound", "cloudflare", "copyLeft", "storage"]),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "notFound":
+        return "This thread has no record.";
+      case "cloudflare":
+        return "Cloudflare did not delete the record's repository. Nothing was removed.";
+      case "copyLeft":
+        return "Removed here. A Cloudflare account that is not connected still has a copy: connect it and remove the record again.";
+      case "storage":
+        return "The record could not be removed completely. Try again.";
+    }
+  }
+}
+
+export const ThreadRecordNoteInput = Schema.Struct({
+  name: ThreadRecordNoteName,
+  text: Schema.String.check(Schema.isMaxLength(THREAD_RECORD_NOTE_MAX_CHARS)).annotate({
+    description: "Markdown, replacing the note. Empty deletes it.",
+  }),
+});

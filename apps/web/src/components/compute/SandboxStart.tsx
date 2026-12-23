@@ -1,5 +1,11 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import type { ComputeWorkspaceSource, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  type ComputeStartFrom,
+  computeCurrentCommit,
+  computeStartFiles,
+  CURRENT_COMMIT_PREVIEW,
+} from "@t3tools/client-runtime/state/compute-choice";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 
@@ -8,42 +14,27 @@ import { useEnvironmentQuery } from "~/state/query";
 import { reviewEnvironment } from "~/state/review";
 import { Input } from "../ui/input";
 import { Radio, RadioGroup } from "../ui/radio-group";
-import { isFullCommit } from "./sandbox.logic";
-
-type From = "current" | "commit" | "worker";
 
 /** The commit and branch the thread's folder is on, which the server also imports from. */
 function useCurrentCommit({ environmentId, threadId }: ScopedThreadRef) {
   const shell = useQuietThreadShell({ environmentId, threadId });
   const project = useProject(shell && scopeProjectRef(environmentId, shell.projectId));
   const cwd = shell?.worktreePath ?? project?.workspaceRoot;
-  // Compared with itself, HEAD is its own merge base, which is returned in full.
   const { data, error } = useEnvironmentQuery(
     cwd === undefined
       ? null
       : reviewEnvironment.diffPreview({
           environmentId,
-          input: {
-            cwd,
-            baseRef: "HEAD",
-            sourceKind: "branch-range",
-            metadataOnly: true,
-            trackedOnly: true,
-          },
+          input: { cwd, ...CURRENT_COMMIT_PREVIEW },
         }),
   );
-  const head = data?.sources[0];
   return {
     loading: cwd !== undefined && data === null && error === null,
-    commit: head?.mergeBase && isFullCommit(head.mergeBase) ? head.mergeBase : null,
-    branch: head && head.headRef !== "HEAD" ? head.headRef : null,
+    ...computeCurrentCommit(data),
   };
 }
 
-/**
- * What a thread's files in the sandbox start from. `first` is false once it had a sandbox. In a
- * `shared` one it gets a folder of its own, which is not there before it has worked in it.
- */
+/** What a thread's files in the sandbox start from: see `computeStartFiles`. */
 export function useSandboxStart(
   threadRef: ScopedThreadRef,
   roots: readonly string[],
@@ -51,49 +42,31 @@ export function useSandboxStart(
   shared = false,
 ) {
   const current = useCurrentCommit(threadRef);
-  const [picked, setPicked] = useState<From | null>(null);
+  const [picked, setPicked] = useState<ComputeStartFrom | null>(null);
   const [typed, setTyped] = useState("");
-  // The server imports a commit into a single folder only.
-  const commits = roots.length === 1;
-  const hasCurrent = current.loading || current.commit !== null;
-  // Later on the sandbox can hold the thread's own work, which a commit would move aside.
-  const wanted = picked ?? (first || shared ? "current" : "worker");
-  const files = !commits || !first || !shared;
-  const usable = wanted === "worker" ? files : commits && (wanted === "commit" || hasCurrent);
-  const from: From = usable ? wanted : files ? "worker" : hasCurrent ? "current" : "commit";
-  const commit = from === "current" ? current.commit : typed.trim().toLowerCase();
-  const source: ComputeWorkspaceSource | null =
-    from === "worker"
-      ? { kind: "worker" }
-      : commit !== null && isFullCommit(commit)
-        ? { kind: "revision", commit }
-        : null;
-  return {
-    source,
-    field: { from, setFrom: setPicked, typed, setTyped, commits, files, current, first },
-  };
+  const { from, choices, source } = computeStartFiles(picked, typed, roots, first, shared, current);
+  return { source, field: { from, choices, setFrom: setPicked, typed, setTyped, current, first } };
 }
 
 export function SandboxStart({
   from,
+  choices,
   setFrom,
   typed,
   setTyped,
-  commits,
-  files,
   current,
   first,
 }: ReturnType<typeof useSandboxStart>["field"]) {
   const gt = useGT();
-  const hasCurrent = current.loading || current.commit !== null;
+  const hasCurrent = choices.includes("current");
   return (
     <div className="flex flex-col gap-2">
       <RadioGroup
         aria-label={gt`Files to start from`}
         value={from}
-        onValueChange={(next) => setFrom(next as From)}
+        onValueChange={(next) => setFrom(next as ComputeStartFrom)}
       >
-        {commits && hasCurrent ? (
+        {hasCurrent ? (
           <label className="flex items-start gap-2.5">
             <Radio className="mt-0.5" value="current" />
             <span className="flex min-w-0 flex-col">
@@ -106,13 +79,13 @@ export function SandboxStart({
             </span>
           </label>
         ) : null}
-        {commits ? (
+        {choices.includes("commit") ? (
           <label className="flex items-center gap-2.5">
             <Radio value="commit" />
             {hasCurrent ? <T>Start from another commit</T> : <T>Start from a commit</T>}
           </label>
         ) : null}
-        {files ? (
+        {choices.includes("worker") ? (
           <label className="flex items-center gap-2.5">
             <Radio value="worker" />
             <T>Start from the files already in the sandbox</T>

@@ -180,6 +180,35 @@ export function Switch(props: {
   );
 }
 
+/** A small round button beside a row's text, such as one that moves the row. */
+export function IconActionButton(props: {
+  readonly icon: string;
+  readonly disabled?: boolean;
+  readonly onPress: () => void;
+}) {
+  const theme = useTheme();
+  const disabled = props.disabled === true;
+  return (
+    <Pressable
+      onPress={props.onPress}
+      disabled={disabled}
+      layout={{
+        width: 34,
+        height: 34,
+        justifyContent: "center",
+        alignItems: "center",
+      }}
+      style={{
+        background: theme.screen,
+        cornerRadius: 17,
+        opacity: disabled ? 0.35 : 1,
+      }}
+    >
+      <Icon name={props.icon} size={15} color={theme.foreground} />
+    </Pressable>
+  );
+}
+
 /** A row with a drawn switch. `null` reads as mixed or unknown. */
 export function ToggleRow(props: {
   readonly title: string;

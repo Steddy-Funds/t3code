@@ -1,5 +1,4 @@
 import { useAtomValue } from "@effect/atom-react";
-import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
   COMPUTE_APPROVAL_NOTE,
   COMPUTE_NOT_SAVED,
@@ -11,14 +10,16 @@ import {
   computeErrorMessage,
   computeFailureCopy,
   computeLeftOutLabel,
+  computeLeftOutLines,
   computeLeftOutNames,
+  computeMoveLeavesLabel,
   computeMoving,
   computeNeedsAttention,
   computeProviderName,
   computeSavedFiles,
-  computeSavedWayOn,
   computeSaveProblemLabel,
   computeSharedLabel,
+  computeStayedLabel,
   computeShortName,
   computeStateLabel,
   computeTimeLeft,
@@ -45,20 +46,24 @@ import type {
   ComputeCaptureExceptions,
   ComputeMoveTo,
   ComputeSnapshotPage,
-  EnvironmentId,
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { msg, part, plural } from "gt-i18n";
 import { useState } from "react";
+import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { type ColorValue, Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
-import { computeAdminAtom, computeEnvironment, useThreadCompute } from "../../state/compute.ts";
-import { environmentPresentations } from "../../state/environments.ts";
+import type { DetailRoutes } from "../../routes.ts";
+import {
+  computeEnvironment,
+  computeReturnAtom,
+  useSandboxHostName,
+  useThreadCompute,
+} from "../../state/compute.ts";
 import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
-import { peerLinkEnvironment } from "../../state/peerLinks.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { Button } from "../../ui/Button.tsx";
 import { confirmAlert } from "../../ui/uikit.ts";
@@ -72,7 +77,7 @@ import {
   SandboxSheetButton,
   useThreadMachineName,
 } from "./SandboxSheet.tsx";
-import { SandboxSwitch, SwitchToMachine } from "./SandboxSwitch.tsx";
+import { SandboxSwitch, StartSandboxAgain, SwitchToMachine } from "./SandboxSwitch.tsx";
 
 /** apps/mobile's ThreadSandboxBar: the sandbox this thread runs in or left, and nothing on other threads. */
 export function ThreadSandboxBar({
@@ -98,22 +103,6 @@ export function ThreadSandboxBar({
       <SandboxSwitch threadRef={threadRef} status={status} />
     </View>
   ) : null;
-}
-
-/** The machine a sandbox runs on, which this app need not be connected to. */
-function useHostLabel(environmentId: EnvironmentId, host: EnvironmentId): string | undefined {
-  const connected = useAtomValue(environmentPresentations.presentationAtom(host))?.entry.target
-    .label;
-  const offered = offersLinkedEnvironments(
-    useAtomValue(environmentPresentations.presentationAtom(environmentId))?.serverConfig,
-  );
-  const names = useOptionalAtomValue(
-    connected === undefined && offered
-      ? peerLinkEnvironment.names({ environmentId, input: {} })
-      : null,
-  );
-  const links = names === null ? null : AsyncResult.getOrElse(names, () => null);
-  return connected ?? links?.links.find((link) => link.environmentId === host)?.label;
 }
 
 function BoundSandbox({
@@ -165,12 +154,7 @@ function BoundSandbox({
         </>
       )}
       {expanded ? (
-        <SandboxDetails
-          threadRef={threadRef}
-          status={status}
-          binding={binding}
-          timeLeft={left?.label ?? null}
-        />
+        <SandboxDetails threadRef={threadRef} status={status} binding={binding} left={left} />
       ) : null}
     </View>
   );
@@ -191,16 +175,49 @@ function SandboxNote({
   const m = useMessages();
   const lost = connection === "stopped" || connection === "unreachable";
   const note = computeConnectionNote(binding, status, savedAtLabel, m);
-  const wayOn = computeSavedWayOn(binding, status, m);
   return note ? (
     <View>
       <View layout={{ gap: 2, paddingLeft: 20 }}>
         <Detail color={theme.foreground}>{note.title}</Detail>
         <Detail color={theme.muted}>{note.detail}</Detail>
-        {wayOn ? <Detail color={theme.muted}>{wayOn}</Detail> : null}
+        <StartSandboxAgain threadRef={threadRef} status={status} />
       </View>
-      {lost && !continues ? <ReturnFromSandbox threadRef={threadRef} tone="text" compact /> : null}
+      {lost && !continues ? (
+        <View layout={{ flexDirection: "row", flexWrap: "wrap" }}>
+          <MoveButton threadRef={threadRef} status={status} binding={binding} />
+          <ReturnFromSandbox threadRef={threadRef} tone="text" compact />
+        </View>
+      ) : null}
     </View>
+  ) : null;
+}
+
+/** Opens the choice of the sandbox the thread goes on in, for those who may move it. */
+function MoveButton({
+  threadRef,
+  status,
+  binding,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly status: ComputeBindingStatus;
+  readonly binding: ComputeBinding;
+}) {
+  const m = useMessages();
+  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
+  const actions = computeActions(binding, status.connection);
+  const allowed = useAtomValue(computeEnvironment.move.permissionAtom(threadRef.environmentId));
+  return allowed && (actions.has("move") || actions.has("replace")) ? (
+    <Button
+      label={
+        status.connection === "stopped"
+          ? m(msg("Choose a sandbox…"))
+          : m(msg("Move to another sandbox…"))
+      }
+      tone="text"
+      compact
+      disabled={computeMoving(status)}
+      onPress={() => navigation.push("ThreadSandboxChoice", { ...threadRef, bound: true })}
+    />
   ) : null;
 }
 
@@ -225,6 +242,7 @@ function SandboxMove({
   const { move } = status;
   const moving = computeMoving(status);
   const withoutFiles = computeMoveWithout(status);
+  const givesUp = move?.unsaved === "approval" ? withoutFiles : undefined;
   const change = async (to: ComputeMoveTo | null) => {
     setPending(true);
     setError(null);
@@ -246,6 +264,20 @@ function SandboxMove({
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
       setError(computeErrorMessage(squashAtomCommandFailure(result), m));
   };
+  const retry = async (to: ComputeMoveTo) => {
+    if (
+      givesUp === undefined ||
+      (await confirmAlert({
+        title: m(msg("Move anyway?")),
+        message: [
+          computeMoveLeavesLabel(status, m),
+          ...computeLeftOutLines(givesUp, binding.roots, m),
+        ].join("\n"),
+        confirmTitle: m(msg("Move anyway")),
+      }))
+    )
+      await change(to);
+  };
   return (
     <View>
       <View layout={{ gap: 2, paddingLeft: 20 }}>
@@ -260,15 +292,11 @@ function SandboxMove({
         <View layout={{ flexDirection: "row", flexWrap: "wrap" }}>
           {moving ? null : (
             <Button
-              label={
-                move.unsaved === "approval" && withoutFiles
-                  ? m(msg("Move anyway"))
-                  : m(msg("Try again"))
-              }
+              label={givesUp ? m(msg("Move anyway")) : m(msg("Try again"))}
               tone="text"
               compact
               disabled={pending}
-              onPress={() => void change(move.to)}
+              onPress={() => void retry(move.to)}
             />
           )}
           <Button
@@ -285,7 +313,7 @@ function SandboxMove({
 }
 
 /** Saves what the last save left out, once a person has said yes to the files it asks for. */
-function SaveToo({
+export function SaveToo({
   threadRef: { environmentId, threadId },
   status: { connection, leftOut, saveProblem },
   binding,
@@ -367,12 +395,12 @@ function SandboxDetails({
   threadRef: { environmentId, threadId },
   status,
   binding,
-  timeLeft,
+  left,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
-  readonly timeLeft: string | null;
+  readonly left: ReturnType<typeof computeTimeLeft>;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -390,7 +418,8 @@ function SandboxDetails({
   const sharer = useOptionalAtomValue(
     other ? environmentThreadShells.threadShellAtom({ environmentId, threadId: other }) : null,
   );
-  const host = useHostLabel(environmentId, binding.environmentId) ?? m(msg("Another machine"));
+  const host = useSandboxHostName(environmentId)(binding.environmentId);
+  const machine = useThreadMachineName(environmentId);
   const digest = binding.snapshotDigest;
   const snapshot = useOptionalAtomValue(
     digest === null
@@ -412,7 +441,8 @@ function SandboxDetails({
           {root}
         </Detail>
       ))}
-      {timeLeft ? <Detail color={theme.muted}>{timeLeft}</Detail> : null}
+      {left ? <Detail color={theme.muted}>{left.label}</Detail> : null}
+      {left?.reason ? <Detail color={theme.warningForeground}>{left.reason}</Detail> : null}
       {connection === "ready" && saveProblem ? (
         <Detail color={theme.warningForeground}>
           {computeSaveProblemLabel(saveProblem, savedAtMs, savedAtLabel, m)}
@@ -429,6 +459,9 @@ function SandboxDetails({
           </View>
           <SaveToo threadRef={{ environmentId, threadId }} status={status} binding={binding} />
         </View>
+      ) : null}
+      {status.stayed ? (
+        <Detail color={theme.muted}>{computeStayedLabel(status.stayed, machine, m)}</Detail>
       ) : null}
       {other ? (
         <Detail color={theme.muted}>
@@ -452,13 +485,13 @@ function SandboxDetails({
           )}
         </Detail>
       ) : null}
-      <SwitchToMachine threadRef={{ environmentId, threadId }} status={status} />
       <SandboxActions threadRef={{ environmentId, threadId }} status={status} binding={binding} />
+      <SwitchToMachine threadRef={{ environmentId, threadId }} status={status} />
     </View>
   );
 }
 
-/** What a person can do with the sandbox here. Choosing and sharing one stays on the web. */
+/** What a person can do with the sandbox here. Making and sharing one stays on the web. */
 function SandboxActions({
   threadRef,
   status,
@@ -472,8 +505,9 @@ function SandboxActions({
   const m = useMessages();
   const { environmentId } = threadRef;
   const mayBring = useAtomValue(computeEnvironment.bringCommits.permissionAtom(environmentId));
-  // The price and the provider of a new sandbox are an administrator's to see.
-  const admin = useAtomValue(computeAdminAtom(environmentId));
+  const mayLeave = useAtomValue(computeEnvironment.unbind.permissionAtom(environmentId));
+  const [more, setMore] = useState(false);
+  const takesMessage = useAtomValue(computeReturnAtom(environmentId));
   const { work } = status;
   const commits = work ? computeWorkLabel(work, m) : null;
   const uncommitted = commits === null ? (work?.uncommitted ?? 0) : 0;
@@ -489,11 +523,11 @@ function SandboxActions({
         </Detail>
       ) : null}
       <View layout={{ flexDirection: "row", flexWrap: "wrap", marginLeft: -20 }}>
-        {commits !== null ? (
+        {commits !== null || (uncommitted > 0 && takesMessage) ? (
           <SandboxSheetButton
             threadRef={threadRef}
             step="commits"
-            label={commits}
+            label={commits ?? m(msg("Commit…"))}
             tone="text"
             compact
             disabled={!mayBring}
@@ -514,17 +548,17 @@ function SandboxActions({
             onPress={() => askAgent(threadRef, pullRequestPrompt(work.branch))}
           />
         ) : null}
-        {admin && computeActions(binding, status.connection).has("move") ? (
-          <SandboxSheetButton
-            threadRef={threadRef}
-            step="new"
-            label={m(msg("New sandbox…"))}
+        <MoveButton threadRef={threadRef} status={status} binding={binding} />
+        {more ? (
+          <ReturnFromSandbox threadRef={threadRef} tone="text" compact />
+        ) : mayLeave ? (
+          <Button
+            label={m(msg({ context: "menu with more actions" })`More`)}
             tone="text"
             compact
-            disabled={computeMoving(status)}
+            onPress={() => setMore(true)}
           />
         ) : null}
-        <ReturnFromSandbox threadRef={threadRef} tone="text" compact />
       </View>
     </>
   );

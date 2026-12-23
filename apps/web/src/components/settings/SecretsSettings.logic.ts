@@ -27,6 +27,7 @@ type SecretUseSettings = Pick<
   | "simlockDeviceHosts"
   | "cloudSpeechCredentials"
   | "browserRun"
+  | "threadRecords"
 >;
 
 interface SecretProviderUse {
@@ -133,6 +134,10 @@ export function secretProviderUses(
             label: resolve(msg("Browser · Cloudflare Browser Run")),
           },
         ]
+      : []),
+    ...(isSecretReference(settings.threadRecords.apiToken) &&
+    settings.threadRecords.apiToken.provider === providerId
+      ? [{ id: "thread-records:apiToken", label: resolve(msg("Thread records · Cloudflare")) }]
       : []),
   ];
 }

@@ -12,13 +12,15 @@ import { isMissing, type Blobs } from "./Blobs.ts";
 import { bytesOf, git, gitBlobs, runTo, type GitOptions, type JobUser } from "./Git.ts";
 import { sortEntries, type WorkspaceBase } from "./Manifest.ts";
 import { namePolicy, safeLink } from "./Policy.ts";
-import { headEntries, indexEntries, readRoot } from "./Tree.ts";
+import { headEntries, indexEntries, readRoot, type LeafCache } from "./Tree.ts";
 
 type Entry = ComputeSnapshotEntry;
 
 const stagingName = ".t3-restore-";
 
-const byDepth = (a: Entry, b: Entry) => b.path.length - a.path.length;
+type Content = Pick<Entry, "path" | "value">;
+
+const byDepth = (a: Content, b: Content) => b.path.length - a.path.length;
 
 export async function applyIndex(
   options: GitOptions,
@@ -27,7 +29,17 @@ export async function applyIndex(
   blobs: Blobs,
 ) {
   if (commit) await git(["read-tree", commit], options);
-  const zero = "0".repeat(commit?.length ?? 40);
+  await stageEntries(options, commit?.length ?? 40, entries, blobs);
+}
+
+/** Leaves every other path of the index as it is. */
+export async function stageEntries(
+  options: GitOptions,
+  idLength: number,
+  entries: readonly Entry[],
+  blobs: Blobs,
+) {
+  const zero = "0".repeat(idLength);
   const files = entries.flatMap(({ value }) => (value.kind === "file" ? [value.digest] : []));
   const objects = new Map<string, string>();
   if (files.length) {
@@ -86,7 +98,14 @@ async function skipWithheld(options: GitOptions, entries: readonly Entry[]) {
     });
 }
 
-async function applyWorktree(tree: string, entries: readonly Entry[], blobs: Blobs) {
+/** Git knows no empty folders, so there can be one where a file has to go. */
+async function removeEmpty(folder: string) {
+  for (const entry of await NodeFSP.readdir(folder, { withFileTypes: true }))
+    if (entry.isDirectory()) await removeEmpty(NodePath.join(folder, entry.name));
+  await NodeFSP.rmdir(folder);
+}
+
+export async function applyWorktree(tree: string, entries: readonly Content[], blobs: Blobs) {
   for (const { path, value } of entries.toSorted(byDepth)) {
     if (value.kind !== "deleted") continue;
     let current = NodePath.join(tree, path);
@@ -109,7 +128,9 @@ async function applyWorktree(tree: string, entries: readonly Entry[], blobs: Blo
     const parent = NodePath.dirname(absolute);
     await NodeFSP.mkdir(parent, { recursive: true });
     if ((await NodeFSP.realpath(parent)) !== parent) throw failure("denied", "roots");
-    await NodeFSP.rm(absolute, { force: true });
+    const inTheWay = await NodeFSP.lstat(absolute).catch(() => null);
+    if (inTheWay?.isDirectory()) await removeEmpty(absolute);
+    else await NodeFSP.rm(absolute, { force: true });
     if (value.kind === "symlink") {
       await NodeFSP.symlink(value.destination, absolute);
       continue;
@@ -182,8 +203,9 @@ async function verify(
   user: JobUser | undefined,
   base: WorkspaceBase,
   entries: readonly Entry[],
+  files: LeafCache,
 ) {
-  const actual = await readRoot(tree, user);
+  const actual = await readRoot(tree, user, files);
   if (
     actual.git !== base.git ||
     actual.branch !== (base.git ? base.branch : null) ||
@@ -231,6 +253,8 @@ export async function checkReplaceable(roots: readonly string[]) {
 export interface StagedRoot {
   /** Other branches and stashes of the snapshot that did not come back. */
   readonly refsLost: number;
+  /** What the proof read, by the paths the files have once published. */
+  readonly files: LeafCache;
   readonly publish: () => Promise<void>;
   readonly discard: () => Promise<void>;
 }
@@ -260,6 +284,7 @@ export async function stageRoot(
     await run(["rm", "-rf", "--", staging], "/", user);
   };
   const sorted = sortEntries(entries);
+  const files: LeafCache = new Map();
   let refsLost = 0;
   try {
     const tree = NodePath.join(built, name);
@@ -279,14 +304,21 @@ export async function stageRoot(
         new NodeStream.PassThrough().resume(),
       ),
     ]);
-    if (base.git) await git(["update-index", "-q", "--refresh"], { cwd: copy, user, allow: [1] });
-    refsLost = await verify(copy, user, base, sorted);
+    // Both read every file. Neither may still run when the copy is discarded.
+    const [refreshed, verified] = await Promise.allSettled([
+      base.git && git(["update-index", "-q", "--refresh"], { cwd: copy, user, allow: [1] }),
+      verify(copy, user, base, sorted, files),
+    ]);
+    if (refreshed.status === "rejected") throw refreshed.reason;
+    if (verified.status === "rejected") throw verified.reason;
+    refsLost = verified.value;
   } catch (error) {
     await discard();
     throw error;
   }
   return {
     refsLost,
+    files: new Map([...files].map(([path, leaf]) => [root + path.slice(copy.length), leaf])),
     discard,
     publish: async () => {
       if (await occupied(root))

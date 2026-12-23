@@ -37,6 +37,7 @@ import { doneIdleAfter, drainIdleAfter, idleAfter, retryAfter, settledAfter } fr
 import type { jobFiles } from "./OffloadWork.ts";
 import { dimensions } from "./Placement.ts";
 import { getAdapter, route, type ControllerPorts } from "./Routing.ts";
+import { onlySavedValues } from "./SavedValues.ts";
 import { isExpecting, secondFor, type Arrivals } from "./Sharing.ts";
 import { isTold, RECLAIM, saveAll } from "./workspace/AutoCapture.ts";
 
@@ -145,12 +146,16 @@ const inUse = Effect.fn("ComputeReclaim.inUse")(function* (store: Store, target:
   );
 });
 
-/** Whether T3 can end a sandbox once its last thread left. One a person made or reserved is theirs. */
+/**
+ * Whether T3 can end a sandbox once its last thread left, also as a second one. One a person made or
+ * reserved is theirs.
+ */
 export const isSpare = Effect.fn("ComputeReclaim.isSpare")(function* (
   store: Store,
   target: ComputeTargetRef,
 ) {
   if ((yield* store.bindings.forTarget(target.targetId)).length > 0) return false;
+  if ((yield* secondFor(store, target)).length > 0) return false;
   return (yield* startOf(store, target)) !== undefined && !(yield* inUse(store, target));
 });
 
@@ -289,8 +294,7 @@ export function reclaim(
         if (!isTold(saved?.untold, now)) return false;
         if (complete.has(workspaceId)) continue;
         // No later save takes a file with a saved value, so the sandbox would never stop.
-        const { count, files } = saved?.leftOut ?? { count: 0, files: [] };
-        const onlyValues = count > 0 && files.filter((file) => file.savedValue).length === count;
+        const onlyValues = saved?.leftOut && onlySavedValues(saved.leftOut);
         if (saved && onlyValues && !saved.refsLeft && saved.atMs >= now) {
           complete.add(workspaceId);
           continue;
@@ -302,7 +306,7 @@ export function reclaim(
         else open.add(workspaceId);
       }
       if ([...open].some((id) => !complete.has(id))) return false;
-      if ((yield* keepAll(target)).length > 0) return false;
+      if ((yield* keepAll(target, { forGood: true })).length > 0) return false;
       return yield* stop(target, creator, reason, now);
     },
     (effect, target, _creator, _reason, now) => {

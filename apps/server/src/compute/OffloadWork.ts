@@ -33,6 +33,7 @@ import { complete, type jobs } from "./Jobs.ts";
 import { LONGEST, retryAfter } from "./Limits.ts";
 import { hasEnded } from "./Placement.ts";
 import type { ControllerPorts } from "./Routing.ts";
+import { onlySavedValues } from "./SavedValues.ts";
 import { isShut } from "./ThreadFiles.ts";
 import { lastMinutes, longestSave, silence } from "./workspace/AutoCapture.ts";
 import { problemText, undoneText } from "./workspace/Commits.ts";
@@ -235,7 +236,9 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
         "capture",
         true,
       );
-      return snapshot.leftOut?.count ? ("partly" as const) : ("whole" as const);
+      const { leftOut } = snapshot;
+      if (!leftOut?.count) return "whole" as const;
+      return onlySavedValues(leftOut) ? ("without values" as const) : ("partly" as const);
     }).pipe(
       alone({ threadId, target }),
       publicResult,
@@ -259,14 +262,18 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
   /**
    * Before a sandbox is stopped: saves what the last job of each thread left there, and names the
    * threads that would lose something, unless they asked for the files and were told what is left.
+   * No later save takes a file with a saved value, so with `forGood` that alone names none.
    */
   const keepAll = Effect.fn("ComputeController.keepAllJobFiles")(function* (
     target: ComputeTargetRef,
+    { forGood = false }: { readonly forGood?: boolean } = {},
   ) {
     const lost = yield* Effect.forEach(
       yield* lastJobs(target),
       Effect.fnUntraced(function* (job) {
-        if (!job.exit || (yield* saveLast(job)) === "whole") return [];
+        if (!job.exit) return [];
+        const is = yield* saveLast(job);
+        if (is === "whole" || (forGood && is === "without values")) return [];
         const held = (yield* store.workspaces.get(job.workspaceId))?.value;
         return held?.brought !== undefined || held?.unchanged ? [] : [job.threadId];
       }),

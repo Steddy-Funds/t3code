@@ -1367,8 +1367,11 @@ it("tells an agent to stop where only the user can help, and what still fits whe
   for (const failure of [
     { ...refused, quota },
     { ...refused, reason: "cap" },
+    { code: "unavailable", reason: "provider" },
   ] as const)
     assert.match(refusalText("offload_compute", failure), /run it there with compute_exec\./);
+  const silent = { code: "unavailable", reason: "channel" } as const;
+  assert.notInclude(refusalText("offload_compute", silent), "compute_exec");
   const barred = { code: "denied", reason: "grant" } as const;
   assert.notInclude(refusalText("offload_compute", barred), "compute_exec");
   const plan = { runtimeMode: "full-access", interactionMode: "plan", own: true } as const;

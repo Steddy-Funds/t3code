@@ -611,8 +611,9 @@ export function capacity(
     const { threadId, target } = input;
     yield* allowed;
     const lost = yield* keepAll(target);
-    // Whoever asked for the stop gets it, also where a job's files can't be saved.
-    if (by === "t3" && lost.length > 0) return yield* failure("busy", "unsaved");
+    // A person gets the stop, also where a job's files can't be saved.
+    if (by !== "client" && lost.length > 0)
+      return yield* failure("busy", by === "t3" || lost.includes(threadId) ? "unsaved" : "lease");
     const over = yield* notRunning(yield* store.jobs.forTarget(target.targetId));
     const state = yield* store.transaction(
       Effect.gen(function* () {

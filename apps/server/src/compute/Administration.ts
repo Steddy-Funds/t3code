@@ -181,7 +181,11 @@ export const unsavedWork = Effect.fn("ComputeController.unsavedWork")(function* 
       ...(last?.leftOut && { leftOut: last.leftOut }),
     });
   }
-  for (const threadId of yield* keepAll(target))
+  const lost = yield* keepAll(target);
+  // One that was sent there still changes files, and its thread works elsewhere.
+  for (const { value: job } of yield* store.jobs.forTarget(target.targetId))
+    if (job.sourceSnapshotDigest) lost.push(job.threadId);
+  for (const threadId of lost)
     if (!unsaved.some((one) => one.threadId === threadId)) unsaved.push({ threadId });
   return unsaved;
 });

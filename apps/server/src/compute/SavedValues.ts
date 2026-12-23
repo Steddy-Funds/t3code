@@ -227,3 +227,7 @@ export function hideSavedValues(values: Values) {
       : found;
   return { text: (text: string) => hide(text), inPath, result, commits, leftOut };
 }
+
+/** Whether nothing but files with a saved value stayed behind, which no later save takes either. */
+export const onlySavedValues = ({ count, files }: ComputeLeftOut) =>
+  files.filter((file) => file.savedValue).length === count;

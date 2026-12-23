@@ -244,11 +244,14 @@ function narrowed({ runtimeMode, interactionMode, own, elsewhere }: Mode) {
   return `This thread is ${now}. ${own ? `The user can ${change} beside the message box.` : "It has that mode from the thread that started it."}`;
 }
 
-/** Whether only a second sandbox is out of reach. The thread's own may still do for the job. */
+/**
+ * Whether only a second sandbox is out of reach. The thread's own may still do for the job, unless
+ * that one didn't answer, which is "channel".
+ */
 const noSecond = ({ code, reason }: Refused, stop: boolean) =>
   code === "budget_exceeded" ||
   reason === "rate" ||
-  (stop && (code === "no_capacity" || code === "unavailable" || reason === "provider"));
+  (stop && (code === "no_capacity" || reason === "provider" || reason === "signed_out"));
 
 const NO_SWITCH: Record<string, string> = {
   switch_to_machine: "This thread already works on a machine.",
@@ -265,6 +268,8 @@ function message(tool: string, failure: Refused, mode?: Mode) {
   // An offload can go again under its request id. Other commands only get the old refusal back.
   if (tool === "offload_compute" && failure.code === "busy" && failure.reason === "job")
     return `${what} Then call again with the same clientRequestId and the same input.`;
+  if (tool === "stop_compute" && failure.reason === "unsaved")
+    return "Not stopped: a job of this thread left files there that T3 can't save. bring_offload_work for that job brings the others and says which these are. Shrink them in the job's folder, or delete those nobody needs, using compute_exec with the sandbox as `target`. Then call again.";
   if (tool === "offload_compute" && noSecond(failure, stop))
     return `${failure.code === "busy" ? noStartsText(failure) : what} If the job can run in this thread's own sandbox, run it there with compute_exec. If not, stop here and tell the user.`;
   if (!stop) return what;

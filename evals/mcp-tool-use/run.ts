@@ -78,6 +78,7 @@ import {
   linkRefusal,
   refusal,
   statusForAgent,
+  silentRefusal,
   stoppedRefusal,
 } from "../../apps/server/src/compute/Refusals.ts";
 import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
@@ -682,7 +683,8 @@ const decodeMode = Schema.decodeUnknownOption(
 /**
  * Fail a call: `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"`
  * (`$linkEnded: true` once its link is over), `$sandboxStopped: {ended}` (`$cutOff: true` if sent,
- * `$goesOn: "itself" | "task"` if T3 takes the thread out of a silent one).
+ * `$goesOn: "itself" | "task"` if T3 takes the thread out of a silent one), and
+ * `$sandboxSilent: "itself" | "task"` before T3 knows whether it answers again.
  * In a task summary: `{"$parentUnsaved": ["path"]}`, `{"$noRoom": <quota>}`, `{"$startsKept": <time>}`.
  */
 const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
@@ -705,6 +707,10 @@ const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unk
     return Option.isSome(failure)
       ? { mock, failed: JSON.stringify(refusal(name, failure.value, mode)) }
       : { mock };
+  }
+  if (mock.$sandboxSilent === "itself" || mock.$sandboxSilent === "task") {
+    const refused = silentRefusal(mock.$cutOff === true, mock.$sandboxSilent);
+    return { mock, failed: JSON.stringify(refused) };
   }
   if (isRecord(mock.$sandboxStopped)) {
     const status = { threadId: "thread-1", revision: 1, binding: null, ...mock.$sandboxStopped };

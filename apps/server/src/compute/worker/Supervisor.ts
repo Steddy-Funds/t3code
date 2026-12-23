@@ -214,6 +214,8 @@ export interface SupervisorOptions {
   readonly threadVariable?: string;
   /** Whose roots these are. Refuses roots that aren't below the home of one account. */
   readonly accounts?: (roots: readonly string[]) => Effect.Effect<JobHome, ComputeFailure>;
+  /** A folder on the disk that threads work on. Without it, the home folder. */
+  readonly disk?: string;
   /** The version of the image's own Node. */
   readonly node?: string | undefined;
   /** Handles capture, restore, blobs and skill installation. */
@@ -615,7 +617,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
             kind: "sample",
             sample: yield* Effect.tryPromise({
               try: async () => ({
-                ...(await takeSample(options.accounts ? "/home" : (environment.HOME ?? "/"), now)),
+                ...(await takeSample(options.disk ?? environment.HOME ?? "/", now)),
                 ...(options.node && { node: options.node }),
               }),
               catch: () => failure("unavailable", "stale_sample"),

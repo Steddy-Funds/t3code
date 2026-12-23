@@ -310,7 +310,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
         observation.bindings.some(
           ({ binding, saveProblem }) => binding && here(binding) && saveProblem,
         ) ||
-        (yield* isTaken(store, threadId, target, [threadRoot(threadId)]))
+        (yield* isTaken(store, threadId, target, [threadRoot(threadId, target)]))
       )
         continue;
       const threads = yield* load(target);

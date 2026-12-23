@@ -406,6 +406,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
     label: "Boat",
     docker: true,
     local: false,
+    ownDisk: true,
     ownMemoryBytes: BOATS_OWN_MEMORY,
     available: isInstalled(command).pipe(Effect.provideContext(services)),
     sizes: SIZES,

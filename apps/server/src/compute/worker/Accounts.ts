@@ -8,31 +8,26 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import { ChildProcessSpawner } from "effect/process";
 
-import { failure } from "../Core.ts";
+import { failure, homeOf } from "../Core.ts";
 import { makeFileHelper } from "./FileHelper.ts";
 import {
   asAccount,
   MOUNTS,
   prepareAccountGroup,
   prepareJobGroups,
+  TEMPORARY,
   type JobAccount,
 } from "./Processes.ts";
 import type { JobHome } from "./Supervisor.ts";
 
 const exec = NodeUtil.promisify(NodeChildProcess.execFile);
 
-/** Sandboxes from before threads had an account each: one for all, and the image's own `/tmp`. */
-const SHARED = "t3-job";
-const HOME = /^\/home\/(t3-(?:job|[0-9a-f]{8}))\/./;
-const TEMPORARY = "/var/lib/t3-tmp";
-
 const MAKE = `${MOUNTS}set -eu
 id "$0" > /dev/null 2>&1 ||
-  useradd --create-home --home-dir "/home/$0" --user-group --shell /bin/bash "$0"
-chmod 0700 "/home/$0"
-if [ "$0" != ${SHARED} ]; then
-  mkdir -p -m 0700 ${TEMPORARY}
-  at=${TEMPORARY}/$0
+  useradd --create-home --home-dir "$1" --user-group --shell /bin/bash "$0"
+chmod 0700 "$1"
+if [ -n "$2" ]; then
+  at=$2
   # Root follows the paths in it, so the account can change only what the folders hold.
   install -d -m 0700 -o root -g root $at
   install -d -m 0700 -o "$0" -g "$0" $at/tmp $at/var
@@ -46,17 +41,25 @@ id -g "$0"
 `;
 
 /** Makes an account if it is missing, and proves that it separates. Without it, nothing may run. */
-async function prepare(name: string, path: string, docker?: number): Promise<JobAccount> {
-  const [uid = 0, gid = 0] = (await exec("sh", ["-c", MAKE, name])).stdout.split("\n").map(Number);
+async function prepare(
+  { name, home, shared }: NonNullable<ReturnType<typeof homeOf>>,
+  path: string,
+  temporaries: string,
+  docker?: number,
+): Promise<JobAccount> {
+  // Sandboxes from before threads had an account each use the image's own `/tmp`.
+  const temporary = shared ? null : `${temporaries}/${name}`;
+  const made = await exec("sh", ["-c", MAKE, name, home, temporary ?? ""]);
+  const [uid = 0, gid = 0] = made.stdout.split("\n").map(Number);
   if (!(uid > 0) || !(gid > 0)) throw failure("denied", "permission");
   const account: JobAccount = {
     name,
     uid,
     gid,
-    home: `/home/${name}`,
+    home,
     path,
     ...(docker !== undefined && { docker }),
-    temporary: name === SHARED ? null : `${TEMPORARY}/${name}`,
+    temporary,
   };
   const [file, ...args] = asAccount(account, ["sh", "-c", "id -u; id -G"]);
   const groups = docker === undefined ? gid : `${gid} ${docker}`;
@@ -72,6 +75,12 @@ async function checkGuest(ownMemoryBytes: number) {
     if ((await NodeFSP.readFile(`/proc/sys/fs/protected_${kind}`, "utf8")).trim() !== "1")
       throw failure("denied", "permission");
   await prepareJobGroups(ownMemoryBytes);
+}
+
+/** The real one: a sandbox can have it on another disk, and `/proc/mounts` names no links. */
+async function temporaryFolder() {
+  await NodeFSP.mkdir(TEMPORARY, { recursive: true, mode: 0o700 });
+  return NodeFSP.realpath(TEMPORARY);
 }
 
 async function dockerGroup() {
@@ -101,21 +110,23 @@ export const makeAccounts = Effect.fn("ComputeWorker.accounts")(function* (optio
 }) {
   const { target, path, ownMemoryBytes, environment, command, withDocker } = options;
   yield* guarded(() => checkGuest(ownMemoryBytes));
+  const temporaries = yield* guarded(temporaryFolder);
   const docker = withDocker ? yield* guarded(dockerGroup) : undefined;
   const scope = yield* Effect.scope;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const making = yield* Semaphore.make(1);
   const homes = new Map<string, JobHome>();
   return Effect.fn("ComputeWorker.account")(function* (roots: readonly string[]) {
-    const [name, ...others] = new Set(roots.map((root) => HOME.exec(root)?.[1]));
-    if (!name || others.length) return yield* failure("denied", "roots");
-    const known = homes.get(name);
+    const [at, ...others] = roots.map(homeOf);
+    if (!at || others.some((other) => other?.home !== at.home))
+      return yield* failure("denied", "roots");
+    const known = homes.get(at.home);
     if (known) return known;
     return yield* making.withPermit(
       Effect.gen(function* () {
-        const made = homes.get(name);
+        const made = homes.get(at.home);
         if (made) return made;
-        const account = yield* guarded(() => prepare(name, path, docker));
+        const account = yield* guarded(() => prepare(at, path, temporaries, docker));
         const helper = yield* makeFileHelper({
           target,
           // Jobs of the account can read this process's environment.
@@ -126,7 +137,7 @@ export const makeAccounts = Effect.fn("ComputeWorker.accounts")(function* (optio
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         );
         const home = { account, helper };
-        homes.set(name, home);
+        homes.set(at.home, home);
         return home;
       }),
     );

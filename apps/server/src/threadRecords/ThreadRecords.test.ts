@@ -40,6 +40,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { scrubSecrets } from "../feedback/scrubFeedback.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
 import * as ThreadArtifacts from "../persistence/ThreadArtifacts.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -255,7 +256,7 @@ it("reads page input only as orch sends it", () => {
 });
 
 const testLayer = () =>
-  Layer.mergeAll(ThreadArtifacts.layer, ArtifactFolder.layer).pipe(
+  Layer.mergeAll(ThreadArtifacts.layer, ArtifactFolder.layer, ProjectionMaintenance.layer).pipe(
     Layer.provideMerge(ServerEnvironment.layer),
     Layer.provideMerge(
       Layer.mergeAll(
@@ -945,4 +946,74 @@ it.effect("keeps every version without Cloudflare when an older folder is put ba
     );
     assert.deepEqual(texts.map(Option.getOrNull), ["Three", "Two", "One"]);
   }).pipe(Effect.provide(testLayer())),
+);
+
+type DeletionCase = { readonly name: string; readonly off?: boolean; readonly late?: boolean };
+const deletionCases: ReadonlyArray<DeletionCase> = [
+  { name: "" },
+  { name: ", but not while records are off", off: true },
+  { name: ", but not for longer than a day", late: true },
+];
+
+it.effect.each(deletionCases)(
+  "reads the rest of a deleted thread before its messages are erased$name",
+  ({ off, late }) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(DateTime.toEpochMillis(at(30)));
+      const sql = yield* SqlClient.SqlClient;
+      const sink = yield* EventSink.EventSinkV2;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const artifacts = yield* ThreadArtifacts.ThreadArtifacts;
+      const folder = yield* ArtifactFolder.ArtifactFolder;
+      const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+      const thread = yield* threadDriver();
+      const seen: Array<string> = [];
+      const worker = yield* ThreadRecordWorker.ThreadRecordWorker.pipe(
+        Effect.provide(workerWith(echo(seen))),
+      );
+      const { title } = makeThread(threadId, at(0));
+      yield* thread.run(1, 1, "running");
+      yield* worker.observe(yield* thread.says(1, 1, `Owner tabs ${"and why ".repeat(80)}`));
+      yield* TestClock.adjust("61 seconds");
+      yield* worker.updateNext();
+      yield* thread.says(1, 2, "And ship it next week");
+
+      const deleted = threadCreatedEvent("deleted", {
+        ...makeThread(threadId, at(0)),
+        deletedAt: at(31),
+      });
+      yield* sink.write({ events: [{ ...deleted, type: "thread.deleted" }] });
+      const left = sql<{ readonly n: number }>`
+        SELECT count(*) AS n FROM orchestration_v2_projection_messages
+      `.pipe(Effect.map(([row]) => row?.n));
+      if (off === true) yield* settings.updateSettings({ threadRecords: { enabled: false } });
+      if (late === true) yield* TestClock.adjust("25 hours");
+      // T3 asks for this right after the deletion.
+      yield* maintenance.purgeDeletedThread(threadId);
+      assert.equal(yield* left, late === true ? 0 : 2);
+
+      yield* worker.settleDeleted();
+      yield* worker.updateNext();
+      yield* worker.settleDeleted();
+      assert.equal(yield* left, 0);
+      assert.lengthOf(seen, off === true || late === true ? 1 : 2);
+      if (off === true || late === true) return;
+      assert.include(seen[1], "And ship it next week");
+
+      yield* worker.saveChanged();
+      const saved = yield* fileSystem.readFileString(yield* folder.recordPath(threadId));
+      assert.include(saved, `# ${title}`);
+      const [listed] = yield* artifacts.list({ query: title, offset: 0, limit: 5 });
+      assert.equal(listed?.title, title);
+      assert.isNotNull(listed?.deletedAt);
+
+      yield* worker.remove(threadId);
+      assert.deepEqual(yield* artifacts.list({ query: "", offset: 0, limit: 5 }), []);
+      const removed = Option.getOrThrow(yield* artifacts.get(threadId));
+      assert.equal(removed.deletedTitle, "Deleted thread");
+      yield* worker.settleDeleted();
+      yield* worker.updateNext();
+      assert.lengthOf(seen, 2, "and it is not written down again");
+    }).pipe(Effect.provide(testLayer())),
 );

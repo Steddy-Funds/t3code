@@ -840,6 +840,7 @@ const layerThreadRecordWorker = Layer.effectDiscard(
 ).pipe(
   Layer.provideMerge(ThreadRecordWorker.layer),
   Layer.provide(ThreadRecords.layer),
+  Layer.provide(ProjectionMaintenance.layer),
   Layer.provide(ProcessRunner.layer),
   Layer.provide(ProjectionStoreV2.layer),
 );

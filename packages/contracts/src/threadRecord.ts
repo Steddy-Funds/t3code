@@ -143,6 +143,8 @@ export const ThreadRecordListResult = Schema.Struct({
       goal: Schema.String,
       unfinishedAsks: NonNegativeInt,
       updatedAt: IsoDateTime,
+      /** Set when the user deleted the thread: its record stays, the thread is gone. */
+      deletedAt: Schema.optionalKey(IsoDateTime),
     }),
   ),
   nextCursor: Schema.NullOr(NonNegativeInt),
@@ -162,9 +164,15 @@ export const ThreadRecordReadResult = Schema.Struct({
   path: Schema.String,
   notes: Schema.Array(Schema.String),
   updatedAt: IsoDateTime,
+  deletedAt: Schema.optionalKey(IsoDateTime),
   /** Threads this one came from that have their own record: a fork's or child's earlier asks. */
   parents: Schema.Array(
-    Schema.Struct({ threadId: ThreadId, title: Schema.String, link: Schema.String }),
+    Schema.Struct({
+      threadId: ThreadId,
+      title: Schema.String,
+      link: Schema.String,
+      deletedAt: Schema.optionalKey(IsoDateTime),
+    }),
   ),
   /** True while messages the record does not cover yet wait for its writer. */
   behind: Schema.Boolean,
@@ -186,6 +194,7 @@ export const ThreadRecordHistoryInput = Schema.Struct({
 
 export const ThreadRecordHistoryResult = Schema.Struct({
   threadId: ThreadId,
+  deletedAt: Schema.optionalKey(IsoDateTime),
   /** With `version`: the text as it was. */
   text: Schema.optionalKey(Schema.String),
   /** Newest first. */

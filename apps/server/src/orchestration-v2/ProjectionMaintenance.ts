@@ -13,6 +13,7 @@ import {
   EVENT_LOG_PRUNE_MARK,
   EVENT_LOG_PRUNED_THROUGH,
 } from "../persistence/OrchestrationEventStore.ts";
+import * as ThreadArtifacts from "../persistence/ThreadArtifacts.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
 export class ProjectionMaintenanceError extends Schema.TaggedError<ProjectionMaintenanceError>()(
@@ -98,6 +99,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
   ProjectionMaintenanceV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const threadArtifacts = yield* ThreadArtifacts.ThreadArtifacts;
 
     const writeMetadata = (name: string, sequence: number, at: DateTime.Utc) => sql`
       INSERT INTO orchestration_v2_projection_metadata (
@@ -477,7 +479,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
     // A run fork shows its source's history without copying it, through any chain of forks, and a
     // pending merge-back still reads its source. Such a deleted thread keeps its content until
     // every live thread that shows it is deleted too.
-    const purgeableThreads = (deletedThreadId: ThreadId | undefined) =>
+    const deletedThreads = (deletedThreadId: ThreadId | undefined) =>
       sql<{
         readonly thread_id: string;
       }>`
@@ -584,6 +586,16 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
               ])
         }
     `.pipe(NodeSqliteClient.readOnly);
+
+    // A thread's record reads the rest of a deleted thread first, then asks for the purge itself.
+    const purgeableThreads = Effect.fnUntraced(function* (deletedThreadId: ThreadId | undefined) {
+      const threads = yield* deletedThreads(deletedThreadId);
+      if (threads.length === 0) return threads;
+      const awaited = yield* threadArtifacts.awaitedDeleted(
+        DateTime.toEpochMillis(yield* DateTime.now),
+      );
+      return threads.filter(({ thread_id }) => !awaited.has(thread_id));
+    });
 
     const purgeThreads = Effect.fnUntraced(function* (
       deletedThreadId: ThreadId | undefined,
@@ -899,4 +911,4 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
 
     return ProjectionMaintenanceV2.of({ pruneEventStore, purgeDeletedThread });
   }),
-);
+).pipe(Layer.provide(Layer.orDie(ThreadArtifacts.layer)));

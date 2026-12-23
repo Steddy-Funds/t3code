@@ -36,7 +36,7 @@ const ThreadRecordReadTool = Tool.make("t3_record_read", {
 const ThreadRecordListTool = Tool.make("t3_record_list", {
   ...shared,
   description:
-    "Find other threads' records, last changed first, to learn what the user asked for or decided elsewhere. Needs full access.",
+    "Find other threads' records, last changed first, to learn what the user asked for or decided elsewhere, deleted threads (`deletedAt`) included. Needs full access.",
   parameters: ThreadRecordListInput,
   success: ThreadRecordListResult,
 })

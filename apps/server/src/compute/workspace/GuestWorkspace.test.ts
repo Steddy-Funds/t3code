@@ -660,7 +660,7 @@ describe("GuestWorkspace", () => {
       // Same size and time as before, so only the time that nobody can set tells.
       const file = NodePath.join(root, "folder/only.md");
       const { atime, mtime, size } = NodeFS.statSync(file);
-      const content = "SAME AGAIN\r\n";
+      const content = "FOLDER\n";
       assert.strictEqual(content.length, size);
       edit(() => {});
       NodeFS.writeFileSync(file, content);
@@ -690,11 +690,15 @@ for c in b"12": m[0] = c; print(c); input()`,
       yield* Effect.promise(() => wrote.next());
       const before = NodeFS.statSync(file, { bigint: true }).ctimeNs;
       yield* save(true);
-      assert.deepStrictEqual(yield* save(true), { "folder/only.md": digest(`1${content.slice(1)}`) });
+      assert.deepStrictEqual(yield* save(true), {
+        "folder/only.md": digest(`1${content.slice(1)}`),
+      });
       mapped.stdin.write("\n");
       yield* Effect.promise(() => wrote.next());
       assert.strictEqual(NodeFS.statSync(file, { bigint: true }).ctimeNs, before);
-      assert.deepStrictEqual(yield* save(true), { "folder/only.md": digest(`2${content.slice(1)}`) });
+      assert.deepStrictEqual(yield* save(true), {
+        "folder/only.md": digest(`2${content.slice(1)}`),
+      });
       mapped.kill();
     }).pipe(Effect.scoped),
   );

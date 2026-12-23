@@ -1652,7 +1652,10 @@ it.effect("goes on from a sandbox that ended by itself, and starts nothing after
       continues: true,
       savedAt: "1970-01-01T00:00:00.000Z",
     });
-    assert.match(JSON.stringify(yield* goOn(status, true, "second", true)), /This replaces what was set/);
+    assert.match(
+      JSON.stringify(yield* goOn(status, true, "second", true)),
+      /This replaces what was set/,
+    );
     assert.deepEqual(queued, ["second"]);
     assert.deepEqual(wishes, [true]);
 

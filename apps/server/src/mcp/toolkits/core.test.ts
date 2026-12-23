@@ -22,6 +22,7 @@ import {
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadShell,
   type ScheduledTask,
+  type ComputeFailure,
 } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
@@ -38,6 +39,8 @@ import { McpSchema, McpServer } from "effect/ai";
 
 import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
+import { layerStub } from "../../compute/ComputeService.testkit.ts";
+import { failure } from "../../compute/Core.ts";
 import * as ServerConfig from "../../config.ts";
 import { CodexProviderCapabilities } from "../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
@@ -1495,6 +1498,119 @@ it.effect(
       ),
     );
   },
+);
+
+it.effect("keeps a thread in a sandbox to its own line, and its files to the sandbox", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const checkout = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+    yield* fs.writeFileString(path.join(checkout, "plan.md"), "The machine's");
+    const parent = ThreadId.make("sandbox-parent");
+    const full = ThreadId.make("sandbox-full");
+    const narrow = ThreadId.make("sandbox-narrow");
+    const other = ThreadId.make("sandbox-other");
+    const shell = (id: ThreadId, runtimeMode: "auto" | "full-access" = "full-access") => ({
+      ...McpToolAccessTestkit.liveThreadShell(id, {
+        runtimeMode,
+        activeRunId: RunId.make(`run:${id}`),
+      }),
+      worktreePath: checkout,
+      ...(id === full || id === narrow
+        ? {
+            lineage: {
+              rootThreadId: parent,
+              parentThreadId: parent,
+              relationshipToParent: "subagent" as const,
+            },
+          }
+        : {}),
+    });
+    let file: Effect.Effect<Uint8Array, ComputeFailure> = Effect.succeed(
+      new TextEncoder().encode("The sandbox's, with hunter2"),
+    );
+    const sandbox = layerStub({
+      readToPublish: () => file,
+      hideSavedValues: (_, found) =>
+        Effect.succeed(String(found).replaceAll("hunter2", "***") as typeof found),
+    });
+    yield* Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const artifacts = yield* ThreadArtifacts.ThreadArtifacts;
+      const call = (
+        name: string,
+        args: Record<string, unknown>,
+        caller: ThreadId,
+        compute: McpInvocationContext.McpComputeAccess = "bound",
+      ) =>
+        server.callTool({ name, arguments: args }).pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, {
+            ...scope,
+            compute,
+            thread: { ...scope.thread!, threadId: caller },
+          }),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+      const now = "2026-12-23T10:00:00.000Z";
+      for (const threadId of [narrow, other])
+        yield* artifacts.setNote({ threadId, name: "own", text: `Of ${threadId}`, now });
+
+      const save = call("t3_record_note", { name: "plan", path: "plan.md" }, parent, "bound_root");
+      expect((yield* save).structuredContent).toMatchObject({
+        warning: expect.stringContaining("replaced"),
+      });
+      const plan = { threadId: parent, note: "plan" };
+      const read = yield* call("t3_record_read", plan, full);
+      expect(read.structuredContent).toMatchObject({ text: "The sandbox's, with ***" });
+      expect(read.structuredContent).not.toHaveProperty("path");
+
+      const denied = { code: "capability_denied" };
+      expect(declaredFailure(yield* call("t3_record_read", plan, narrow))).toMatchObject(denied);
+      expect((yield* call("t3_record_read", {}, narrow)).structuredContent).toMatchObject({
+        threadId: narrow,
+        parents: [],
+      });
+      for (const name of ["t3_record_read", "t3_record_history"]) {
+        const failed = yield* call(name, { threadId: other }, parent, "bound_root");
+        expect(declaredFailure(failed)).toMatchObject(denied);
+        const elsewhere = { environmentId: EnvironmentId.make("another-machine") };
+        expect((yield* call(name, elsewhere, parent, "bound_root")).isError).toBe(true);
+      }
+
+      // Whatever keeps the sandbox from answering, the machine's file of that name is not read.
+      for (const refused of [
+        failure("unavailable"),
+        failure("outcome_unknown"),
+        failure("stale_binding"),
+        failure("not_found"),
+        failure("denied", "withheld"),
+        failure("denied", "saved_value"),
+        failure("invalid_request", "quota"),
+      ]) {
+        file = refused;
+        expect((yield* save).isError).toBe(true);
+      }
+      file = Effect.succeed(new Uint8Array([0x89, 0x50, 0x00]));
+      expect(declaredFailure(yield* save)).toMatchObject({ code: "invalid_request" });
+      const notes = yield* artifacts.notes(parent);
+      expect(notes).toEqual([{ name: "plan", text: "The sandbox's, with ***" }]);
+    }).pipe(
+      Effect.provide(
+        McpHttpServer.layerThreadRecordToolkit.pipe(
+          Layer.provide(sandbox),
+          Layer.provide(ServerSettings.layerTest({ threadRecords: { enabled: true } })),
+          Layer.provideMerge(ThreadArtifacts.layer),
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provideMerge(
+            layerCoreSupport({
+              prefix: "t3-mcp-sandbox-record-",
+              seedThreads: [shell(parent), shell(full), shell(narrow, "auto"), shell(other)],
+            }),
+          ),
+        ),
+      ),
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("saves a design file as it is, from where the thread may read, and finds it again", () =>

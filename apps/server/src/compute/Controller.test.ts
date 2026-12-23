@@ -8050,7 +8050,7 @@ it.effect.each([
             assert.deepInclude(fresh, { provider: COMPUTE_MACHINE, name: "Workshop" });
             const { adapterId, product, maxCostMicros } = fresh;
             const place = { kind: "new" as const, adapterId, product, maxCostMicros };
-            yield* spoke.startElsewhere(admin, {
+            const { jobId } = yield* spoke.startElsewhere(admin, {
               input: { threadId, clientRequestId: "run", place, command: "npm test" },
               onStep: () => Effect.void,
             });
@@ -8063,6 +8063,9 @@ it.effect.each([
               });
             yield* reconcile({ ...spokePorts, peers: { ...peers, inventory } });
             assert.deepEqual(told, [[]]);
+            // The other machine pays for it by the hour, which isn't in the way of the clean-up.
+            yield* recordStatus(spokePorts.store, jobId, { state: "exited", exit: terminated });
+            yield* spoke.clearElsewhere({ threadId, jobId });
             return;
           }
           yield* startWith(spoke);

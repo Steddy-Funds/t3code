@@ -119,6 +119,11 @@ interface Turns {
   failed: boolean;
 }
 
+const skillContents = ({ digest, files }: ComputeSkillBundle) => [
+  digest,
+  ...files.map((file) => file.digest),
+];
+
 const isTaken = (rule: ComputeCommitProblem["rule"]) =>
   rule === "diverged" || rule === "checked_out";
 
@@ -387,7 +392,7 @@ const make = Effect.gen(function* () {
     if (!root || roots.length > 1) return yield* failure("unsupported_surface", "roots");
     const cwd = yield* projectFolder(threadId);
     const filledAtMs = yield* Clock.currentTimeMillis;
-    const { base, snapshot, entries, leftOut } = yield* inTurn(
+    const sendFiles = inTurn(
       access,
       Effect.fnUntraced(function* (turns) {
         const earlier = yield* packThere(access, cwd, turns).pipe(Effect.orElseSucceed(() => null));
@@ -415,6 +420,11 @@ const make = Effect.gen(function* () {
         turns.pack = base.pack;
         return { base, snapshot, entries, ...leftOutFields(stayed) };
       }),
+    );
+    // `context` sends what is missing then, so here a failure stops nothing.
+    const [{ base, snapshot, entries, leftOut }] = yield* Effect.all(
+      [sendFiles, Effect.ignore(sendSkills(access))],
+      { concurrency: 2 },
     );
     const changesFolder = entries.length ? yield* ownWorktree(threadId) : undefined;
     const workspace = yield* unpack(access, snapshot);
@@ -1068,12 +1078,25 @@ const make = Effect.gen(function* () {
       Effect.catchIf(
         (error) => error.code === "snapshot_mismatch",
         () =>
-          uploadMany(access, [bundle.digest, ...bundle.files.map((file) => file.digest)]).pipe(
+          uploadMany(access, skillContents(bundle)).pipe(
             Effect.andThen(install),
           ),
       ),
     );
     if (result.kind !== "ack") return yield* failure("snapshot_mismatch", "skill_bundle");
+  });
+
+  /** Sends the thread's skills ahead to a new sandbox, for `context` to install. */
+  const sendSkills = Effect.fn("ComputeWorkspaces.sendSkills")(function* (
+    access: ComputeWorkspaceAccess,
+  ) {
+    const { threadId, target, skills } = access;
+    if (!skills) return;
+    const bound = yield* storage(store.bindings.forTarget(target.targetId));
+    // With other threads there, it most likely has them.
+    if (bound.some(({ value }) => value.threadId !== threadId)) return;
+    const bundle = yield* skillBundle(threadId, skills, yield* disabledSkills(threadId), null);
+    yield* uploadMany(access, skillContents(bundle));
   });
 
   // Files stay until their folder is emptied, and who comes back after that has a new workspace.

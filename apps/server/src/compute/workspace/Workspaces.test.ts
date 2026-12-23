@@ -67,6 +67,7 @@ import {
   git,
   repository,
   runOf,
+  sandboxBinding,
   scratch,
   status,
   text,
@@ -2448,6 +2449,39 @@ describe("ComputeWorkspaces context", () => {
         assert.strictEqual(moved.skillDigest, skillDigest);
         assert.isAbove(staged(next.state), 1);
         assert.isTrue(exists(next.stateDir, `skills/${skillDigest}/home/skills/build/SKILL.md`));
+      }).pipe(Effect.provide(layerMain(dir)));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("sends the skills along with the files to a sandbox no other thread uses", () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      const project = NodePath.join(dir, "project");
+      repository(project);
+      const checkout = NodePath.join(dir, "skills");
+      const commit = skillRepository(checkout);
+      const skills = { repository: remote, commit, selection: ["build"] };
+      const newSandbox = (name: string) =>
+        sandbox(dir, name, { root: NodePath.join(dir, `guest-${name}`), skills });
+      yield* Effect.gen(function* () {
+        const workspaces = yield* ComputeWorkspaces;
+        const store = yield* ComputeStore.ComputeStore;
+        yield* addThread(project);
+        yield* addProject("skills", checkout);
+        const start = Effect.fnUntraced(function* ({ access, state }: ReturnType<typeof newSandbox>) {
+          yield* workspaces.prepare(access, { kind: "revision", commit: "HEAD" });
+          const { length } = state.sent;
+          yield* workspaces.context(access, boundTo(access, null));
+          return state.sent.slice(length).map(({ kind }) => kind);
+        });
+        const alone = yield* start(newSandbox("work-a"));
+        assert.include(alone, "installSkills");
+        assert.notInclude(alone, "stageBlob");
+        const refusing = newSandbox("work-b");
+        refusing.state.fail = ({ kind }) => kind === "splitBlob";
+        assert.include(yield* start(refusing), "installSkills");
+        yield* store.bindings.insert(sandboxBinding(ThreadId.make("thread-b")));
+        assert.include(yield* start(newSandbox("work-c")), "stageBlob");
       }).pipe(Effect.provide(layerMain(dir)));
     }).pipe(Effect.scoped),
   );

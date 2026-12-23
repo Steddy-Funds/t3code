@@ -17,6 +17,7 @@ import {
   computeAmount,
   computeAmountText,
   computeCapNote,
+  computeCapUsedUp,
   computeLentLabel,
   computeLentPrice,
   computeChosenSizes,
@@ -188,6 +189,11 @@ export function ComputeProviderRow({
   const setsUpAgain = canSetUpAgain(docker, entry.state);
   const problem = trouble ?? computeOverdueLabel(entry, m);
   const planLeft = setup?.check ? computePlanLeft(setup.check, formatLastDay, m) : null;
+  const limits = props.compute.setup?.budget?.policy;
+  const usedUp =
+    setup?.capMicros !== undefined &&
+    limits !== undefined &&
+    computeCapUsedUp(setup.capMicros - setup.usedMicros, setup.sizes, limits.maxTtlSeconds);
   const facts = (
     <>
       <ComputeProviderIcon
@@ -209,10 +215,17 @@ export function ComputeProviderRow({
       ) : (
         <span className="flex w-full min-w-0 flex-wrap gap-x-4 ps-6 text-sm text-muted-foreground empty:hidden @min-[34rem]/provider:w-auto @min-[34rem]/provider:flex-1 @min-[34rem]/provider:flex-nowrap @min-[34rem]/provider:ps-0">
           {setup ? (
-            <span className="min-w-0 @min-[34rem]/provider:flex-1 @min-[34rem]/provider:truncate">
+            <span
+              className={cn(
+                "min-w-0 @min-[34rem]/provider:flex-1",
+                // Its price ends with who pays, which has to stay readable.
+                entry.lent ? "wrap-anywhere" : "@min-[34rem]/provider:truncate",
+                usedUp && "text-warning-foreground",
+              )}
+            >
               {entry.lent
                 ? computeLentLabel(entry.lent, entry.name, m)
-                : computeProviderCost(setup, m)}
+                : computeProviderCost(setup, m, usedUp)}
             </span>
           ) : null}
           <span className="shrink-0 truncate empty:hidden @min-[34rem]/provider:w-24 @min-[34rem]/provider:empty:block">
@@ -564,7 +577,7 @@ function Lent({ entry: { name, lent } }: { readonly entry: ComputeProviderEntry 
                 {computeProviderTitle(one, m)}
                 {" · "}
                 {one.enabled
-                  ? (computeProviderTrouble(one, m) ?? computeLentPrice(one.hourlyMicros, name, m))
+                  ? (computeProviderTrouble(one, m) ?? computeLentPrice([one.hourlyMicros], name, m))
                   : gt({ context: "a provider that is turned off" })`Off`}
               </li>
             ))}
@@ -800,7 +813,7 @@ function ExtraStartsRow({
   return (
     <SettingsRow
       title={gt`Use extra starts that cost money`}
-      description={gt`When the plan has no starts left, new sandboxes are paid from the wallet of this account.`}
+      description={gt`When the plan has no starts left, new sandboxes are paid from the wallet of this account. While that is possible, agents’ tasks also use the last starts of the day, which T3 Code otherwise keeps for your own threads.`}
       status={
         limits
           ? gt`${{ used }} of ${{ cap: formatMicros(limits.capMicros) }} spent this month`

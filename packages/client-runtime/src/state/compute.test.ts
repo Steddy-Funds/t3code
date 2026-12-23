@@ -51,6 +51,7 @@ import {
   createThreadSandboxAtoms,
   formatMicros,
 } from "./compute.ts";
+import { computeCapUsedUp, computeLentLabel } from "./computeProviders.ts";
 import { createSandboxFleetAtom, fleetUnsavedNote } from "./computeFleet.ts";
 import { computeAmount, computeAmountReading } from "./computeProviders.ts";
 import { revisionedQuery } from "./revisionedQuery.ts";
@@ -477,6 +478,35 @@ it("never shows a small price as free, and rounds a stay up as the server charge
   expect(formatMicros(400)).toContain("0.0004");
   expect(formatMicros(0)).toContain("0.00");
   expect(computeCostMicros(1_000_000, 1)).toBe(278);
+});
+
+it("calls a limit used up once no sandbox with a price fits, as the server reserves it whole", () => {
+  const prices = [{ hourlyMicros: 0 }, { hourlyMicros: 50_000 }, { hourlyMicros: 100_000 }];
+  const day = 24 * 60 * 60;
+  expect(computeCapUsedUp(200_000, prices, day)).toBe(false);
+  expect(computeCapUsedUp(199_999, prices, day)).toBe(true);
+  expect(computeCapUsedUp(0, [{ hourlyMicros: 0 }], day)).toBe(false);
+});
+
+it("shows the span of what a linked machine lends, not only that one of it is free", () => {
+  const lent = (...prices: number[]) => ({
+    link: "link",
+    allowed: true,
+    providers: prices.map((hourlyMicros) => ({
+      provider: "boat" as const,
+      name: "Boat",
+      enabled: true,
+      state: "ready" as const,
+      hourlyMicros,
+      room: 1,
+      idle: false,
+    })),
+  });
+  expect(computeLentLabel(lent(0, 70_000), mSource)).toBe("Boat, Boat · Free to $0.070 an hour");
+  expect(computeLentLabel(lent(50_000, 100_000), mSource)).toBe(
+    "Boat, Boat · $0.050 to $0.10 an hour",
+  );
+  expect(computeLentLabel(lent(0), mSource)).toBe("Boat · Free");
 });
 
 it("reserves a sandbox until it stops, also when the server answers late", () => {

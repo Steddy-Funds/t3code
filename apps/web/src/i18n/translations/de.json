@@ -19098,6 +19098,7 @@
   "efb19324bb4104ae": ["Referenz für ", ["label"]],
   "7b4a7b001b62dc5e": [["label"], " prüfen"],
   "5207923ffaa3ba45": ["Spracheingabe · ", ["provider"]],
+  "b1971e2d2e0d17d5": "Thread-Protokolle · Cloudflare",
   "f4c41486b4a774b1": "Keine Geheimnisanbieter konfiguriert.",
   "64f4418aeb64d5dc": "Füge ein 1Password-Konto hinzu und wähle es dann als Quelle einer Anbietervariable.",
   "89f807b5e63060fe": "Kontosichtbarkeit umschalten",
@@ -20867,6 +20868,23 @@
   "fa7d4ad3c25e571f": "Wähle, was die Thread-Details-Karte zeigt. Auf der Karte öffnet ein Rechtsklick diese Liste, und du kannst ein Element ziehen, um es zu verschieben.",
   "924e03e2b25540c1": "Thread-Details auf Standard zurücksetzen",
   "6376ba05eace0f70": ["Thread-Details: ", ["enabled"], " von ", ["total"], " an"],
+  "c0a511e1ad249832": "Wähle eine Umgebung, um ihre Thread-Protokolle einzurichten.",
+  "1e086bf83ea2be3c": "Protokoll zu jedem Thread führen",
+  "63cf69e035a64014": "T3 Code hält fest, was du verlangt hast, was gebaut ist und was du entschieden hast, damit Agents sich daran prüfen können. Nutzt deinen Claude-Tarif oder Antigravity, Cursor oder Codex, wenn Claude am Limit ist.",
+  "b015f0d4e85f837c": "Cloudflare-Konto-ID",
+  "6eabba3dfd4108b8": "Speichert jedes Protokoll samt Verlauf zusätzlich in einem eigenen Cloudflare-Artifacts-Repository. Optional.",
+  "dea78cfb0f4aeabd": "Gib die 32-stellige Konto-ID aus dem Cloudflare-Dashboard ein.",
+  "00b0d7d8defa1eed": "Cloudflare-API-Token",
+  "b163b6ac52668a4c": "Ein Token mit den Berechtigungen Artifacts Read und Edit.",
+  "795f6b613f378165": "Entfernen",
+  "af251d473332c310": "Alles löschen, was zu diesem Thread gespeichert ist? Sein Protokoll, die Notizen und alle früheren Versionen werden von diesem Rechner und aus Cloudflare gelöscht und lassen sich nicht wiederherstellen. Ab jetzt beginnt ein neues Protokoll.",
+  "edfb141ca677f953": "Protokoll eines Threads entfernen",
+  "2d62a91fce7f716d": "Agents können frühere Versionen eines Protokolls lesen. Ist etwas Privates hineingeraten, füge den Link des Threads ein, um sein Protokoll samt Verlauf endgültig zu löschen.",
+  "f471d18a902162d5": "Das Protokoll konnte nicht entfernt werden. Prüfe, ob der Thread eines hat und Cloudflare noch verbunden ist, und versuche es erneut.",
+  "90e150407589d176": "Hier entfernt, aber ein nicht verbundenes Cloudflare-Konto hat noch eine Kopie. Gib oben dessen ID und Token ein und entferne das Protokoll dann erneut.",
+  "f38d103b7e6e9ab1": "Protokoll entfernt.",
+  "e809d1363ba12a5d": "Füge den Link eines Threads auf diesem Rechner ein.",
+  "41db5e5c2d7aa34e": "Thread-Link",
   "101fae6e491fcc9e": "Wird an den Prompt für neue und neu generierte Thread-Titel angehängt.",
   "c8d5543577ecec87": "Anweisungen für Thread-Titel auf Standard zurücksetzen",
   "4a1a459e284d0d3e": "Titel auf wenige Wörter beschränken. Mit dem Hauptthema beginnen.",
@@ -21405,6 +21423,8 @@
   "ad9c3407cab83d7a": "workflow verlauf aufbewahrung löschen alte übersprungene läufe webhook history retention skipped runs",
   "ab8f35e31aabf233": "beta komprimieren komprimierung kontext kontextfenster zusammenfassen pause compact codex claude pi opencode",
   "d2f2aa0fd4e21fc9": "tab complete autovervollständigung vervollständigung nächsten prompt nächste nachricht vorhersagen claude codex ghost text",
+  "c07565dc0d205da6": "Thread-Protokolle",
+  "766881cfdcdd1ab7": "Wünsche Entscheidungen Tracker Gedächtnis Notizen Ziele Cloudflare Artifacts Konto Token",
   "c6fcc247fc1ddb08": "„Nächsten Prompt vorschlagen“ auf Standard zurücksetzen",
   "68cb5aca87d53d1d": "beta mcp server gateway anmelden oauth token claude codex connector proxy",
   "6c09c8eca7fa5da8": "Simlock-Geräte-Hosts (Alpha)",
@@ -25426,6 +25446,20 @@
   "0cbf17448762f387": "Ein anderer Rechner",
   "5737875718619901": "Sandbox",
   "18c3e61535380907": ["Sandbox · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Bis zu ",
+    ["price"],
+    " für die ersten ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Stunde"],
+        "other": [["count"], " Stunden"]
+      }
+    ],
+    ", mehr bei weiterer Nutzung"
+  ],
   "ed8a4521c09af687": "Nur Textdateien der Sandbox können angezeigt werden.",
   "1e49d200deca1618": "Diese Datei gibt es in der Sandbox nicht.",
   "0cb5783755999c85": "Diese Datei liegt in der Sandbox. Du siehst ihr erstes Megabyte und kannst sie hier nicht bearbeiten.",
@@ -26086,6 +26120,15 @@
     "Die letzten Starts von ",
     ["provider"],
     " heute sind für deine eigenen Threads reserviert"
+  ],
+  "12d451918451a707": [
+    ["provider"],
+    " sagt nicht, wann es wieder mehr gibt. Aufgaben, auch geplante, können früher starten, wenn zusätzliche Starts dort bezahlt werden können."
+  ],
+  "fbc18dab2c5965f0": [
+    "Aufgaben, auch geplante, können spätestens um ",
+    ["time"],
+    " wieder starten, oder früher, wenn zusätzliche Starts dort bezahlt werden können."
   ],
   "ace73a1bb8e254aa": [["provider"], " sagt nicht, wann es wieder mehr gibt."],
   "9871e7e2c4466030": [
@@ -26868,7 +26911,7 @@
   "d253b9898166cedc": "Ändern",
   "f7d14c96c5d91e13": "Speichern",
   "b15992010c4b43b6": "Zusätzliche Starts nutzen, die Geld kosten",
-  "4a0ba2ad5147fc4c": "Wenn der Tarif keine Starts mehr hat, werden neue Sandboxes aus dem Guthaben dieses Kontos bezahlt.",
+  "65f926785e418cc2": "Wenn der Tarif keine Starts mehr hat, werden neue Sandboxes aus dem Guthaben dieses Kontos bezahlt. Solange das möglich ist, nutzen Aufgaben von Agenten auch die letzten Starts des Tages, die T3 Code sonst für deine eigenen Threads reserviert.",
   "45a082cf9b1b7d25": [["used"], " von ", ["cap"], " in diesem Monat ausgegeben"],
   "bff6fd32338d47dc": [["used"], " in diesem Monat ausgegeben"],
   "512617d484c474c4": "Höchstens für einen Start",
@@ -26893,11 +26936,18 @@
   "9f474e86422d0d00": ["Threads laufen auf ", ["machine"], "."],
   "fce902e315d66dac": "Docker Sandboxes ist installiert.",
   "23b292c2d7668656": ["Limits für alles auf ", ["machine"]],
+  "93a9d0b4cf554809": [
+    ["cpu"],
+    " CPU · ",
+    ["memory"],
+    " GB in Benutzung. Kein Platz für eine weitere Sandbox."
+  ],
   "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB in Verwendung"],
   "29acba70a10f0d09": "Gib eine Zahl über 0 ein",
   "58f46a36b3d8d908": "Zusammen in Verwendung",
   "794c049bf3ac60c1": "Arbeitsspeicher, GB",
   "13b22287749dc4a5": "Speicherplatz, GB",
+  "8c94c667d5a7d917": "Für eine weitere bezahlte Sandbox reicht es nicht mehr.",
   "64346e96037cbfd4": ["Beendet am ", ["day"], ". Keine neuen Sandboxes."],
   "af7057fe104f6a11": [["spent"], " ausgegeben oder reserviert · beginnt neu am ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " ausgegeben oder reserviert"],
@@ -26908,6 +26958,7 @@
   "54ec02b457afd686": "Um eine zu erstellen, füge zuerst einen Anbieter für Rechenleistung hinzu.",
   "9543493432101abc": "Kostenlos",
   "94bc15c79340d20d": "Keine Größe eingeschaltet",
+  "8441339d55f4e824": ["Limit erreicht · ", ["spent"], " von ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " ausgegeben"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " von ", ["cap"]],
   "8b5b465a07d7cc99": [
@@ -27088,6 +27139,8 @@
   "fd22687cbd3524a3": "Nicht erlaubt",
   "23ddf84cc3a9ccbe": "Füge zuerst einen Anbieter hinzu.",
   "d0585e172d2900d1": "Stellt gerade nichts bereit",
+  "34df4cf270dbaf98": ["Kostenlos bis ", ["price"], " pro Stunde"],
+  "9cf65426fb7cadb5": [["low"], " bis ", ["high"], " pro Stunde"],
   "7c36d8e222819bc2": "Dort noch nicht erlaubt",
   "8e7d2778e922e4a0": "Nicht mehr verknüpft",
   "cb25955b13a0cdf1": "Erneut verknüpft, noch nicht bestätigt",

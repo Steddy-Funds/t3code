@@ -572,6 +572,10 @@ export function computeLeaseSeconds(
   };
 }
 
+/** A `price` that a linked machine pays. */
+export const computePaidBy = (price: string, machine: string, resolve: M): string =>
+  resolve(msg`${{ price }}, paid by ${{ machine }}`);
+
 export function computeCostLabel(
   cost:
     | { readonly kind: Exclude<ComputeReuseCost["kind"], "metered"> }
@@ -586,10 +590,8 @@ export function computeCostLabel(
     case "included":
       return resolve(msg({ context: "sandbox that adds no cost" })`No extra cost`);
     case "metered": {
-      const price = formatHourly(cost.hourlyMicros);
-      return cost.paidBy
-        ? resolve(msg`${{ price }} an hour, paid by ${{ machine: cost.paidBy }}`)
-        : resolve(msg`${{ price }} an hour`);
+      const price = resolve(msg`${{ price: formatHourly(cost.hourlyMicros) }} an hour`);
+      return cost.paidBy ? computePaidBy(price, cost.paidBy, resolve) : price;
     }
     case "unknown":
       return resolve(msg("Cost unknown"));

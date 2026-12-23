@@ -629,7 +629,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           Effect.suspend(() =>
             state.merging && !unmerged
               ? Effect.fail(failure("unsupported_surface", "merge"))
-              : Effect.andThen(state.copying?.(access) ?? Effect.void, state.whileSaving),
+              : state.whileSaving,
           ),
           {
             digest: fingerprint([access.workspaceId, state.leftOut, state.file, state.revision]),
@@ -7673,7 +7673,22 @@ it.effect("lends its providers to a linked machine that a person allows, and to 
     yield* overTime(
       { ports, state: hub.state },
       Effect.fnUntraced(function* (service, pass) {
-        const spoke = makeController(portsWith(service));
+        const spokePorts = portsWith(service);
+        const { prepare, capture } = spokePorts.workspaces;
+        let copied = 0;
+        const copy = (access: ComputeWorkspaceAccess) =>
+          Effect.map(
+            access.request({ kind: "commits", start: "a".repeat(40), tip: null }),
+            () => void copied++,
+          );
+        const spoke = makeController({
+          ...spokePorts,
+          workspaces: {
+            ...spokePorts.workspaces,
+            prepare: (access, ...rest) => Effect.andThen(copy(access), prepare(access, ...rest)),
+            capture: (access, ...rest) => Effect.andThen(copy(access), capture(access, ...rest)),
+          },
+        });
         const [added] = (yield* spoke.saveProvider(admin, save)).providers;
         assert.deepInclude(added, { provider: COMPUTE_MACHINE, state: "not_allowed" });
         assert.deepEqual(added?.lent?.providers, []);
@@ -7686,12 +7701,6 @@ it.effect("lends its providers to a linked machine that a person allows, and to 
         const [asks] = (yield* allow(true)).setup?.links ?? [];
         assert.deepEqual(asks, { link, name: "Laptop", allowed: true, running: 0 });
 
-        let copied = 0;
-        hub.state.copying = (access) =>
-          access.request({ kind: "commits", start: "a".repeat(40), tip: null }).pipe(
-            Effect.orDie,
-            Effect.map(() => void copied++),
-          );
         yield* startWith(spoke);
         const { binding, revision } = yield* spoke.binding(owner, { threadId });
         if (!binding) return assert.fail("the thread has its sandbox");

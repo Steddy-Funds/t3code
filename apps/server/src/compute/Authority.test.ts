@@ -68,7 +68,7 @@ import { failure, fingerprint, operationId, ref, sandboxScope, threadRoot } from
 import { notQueued } from "./Launch.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
 import { rawHost } from "./RawHost.ts";
-import { refusal, stoppedRefusal } from "./Refusals.ts";
+import { refusal, SILENT_NEXT, stoppedRefusal } from "./Refusals.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { runs } from "./Runs.ts";
 import { computeTools, type SandboxMove } from "./Tools.ts";
@@ -1512,18 +1512,15 @@ it.effect(
           {
             next: (_, text) =>
               Effect.sync(() => {
-                queued = [...queued, text];
+                queued = [text];
                 return true;
               }),
             move: () => Effect.die("no linked machine"),
             ask: () => Effect.die("no machine to ask for"),
             checkMove: () => Effect.succeed(check),
             projectProblem: Effect.succeed(null),
-            withdrawNext: Effect.succeed(false),
-            withdraw: Effect.sync(() => {
-              switching = undefined;
-              queued = [];
-            }),
+            waits: Effect.sync(() => queued.length > 0),
+            withdrawNext: Effect.die("no linked machine"),
             stillRuns: Effect.sync(() => running),
           },
         );
@@ -1547,7 +1544,7 @@ it.effect(
         staysHere: { uncommitted: 1, files: ["notes.md"] },
       });
       assert.match(JSON.stringify(going), /3 behind origin\/main.*baseRef `origin\/main`/);
-      assert.match(JSON.stringify(yield* move("second", fits)), /replaces your earlier one/);
+      assert.match(JSON.stringify(yield* move("second", fits)), /This replaces what was set/);
       assert.deepEqual(queued, ["second"]);
 
       running = [{ kind: "shell", label: "vp run dev" }];
@@ -1556,11 +1553,10 @@ it.effect(
         /end when the thread moves: `vp run dev`/,
       );
       running = [...running, { kind: "subagent", label: "Read the logs" }];
-      // The last call counts, also where it is refused.
       const held = yield* move("fourth", fits);
-      assert.match(JSON.stringify(held), /earlier call .*no longer counts.*Read the logs/);
-      assert.isUndefined(switching);
-      assert.deepEqual(queued, []);
+      assert.match(JSON.stringify(held), /still happens.*Read the logs/);
+      assert.isDefined(switching);
+      assert.deepEqual(queued, ["third"]);
     }).pipe(
       Effect.provide(
         layerStub({
@@ -1620,15 +1616,11 @@ it.effect("goes on from a sandbox that ended by itself, and starts nothing after
         {
           next: (_, text) =>
             Effect.sync(() => {
-              queued = [...queued, text];
+              queued = [text];
               return true;
             }),
-          withdrawNext: Effect.sync(() => {
-            const had = queued.length > 0;
-            queued = [];
-            return had;
-          }),
-          withdraw: Effect.die("no switch"),
+          waits: Effect.sync(() => queued.length > 0),
+          withdrawNext: Effect.die("no linked machine"),
           stillRuns: Effect.die("nothing runs on the machine"),
           move: () => Effect.die("no linked machine"),
           ask: () => Effect.die("no machine to ask for"),
@@ -1656,13 +1648,12 @@ it.effect("goes on from a sandbox that ended by itself, and starts nothing after
       continues: true,
       savedAt: "1970-01-01T00:00:00.000Z",
     });
-    assert.match(JSON.stringify(yield* goOn(status, true, "second")), /replaces your earlier one/);
+    assert.match(JSON.stringify(yield* goOn(status, true, "second")), /This replaces what was set/);
     assert.deepEqual(queued, ["second"]);
 
-    // The last call counts, also where it is refused.
     const held = yield* goOn({ ...status, ended: { reason: "stopped" } });
-    assert.match(JSON.stringify(held), /earlier call .*no longer counts/);
-    assert.deepEqual(queued, []);
+    assert.match(JSON.stringify(held), /still happens/);
+    assert.deepEqual(queued, ["second"]);
   });
 });
 
@@ -1681,8 +1672,8 @@ it.effect.each(["spending_cap", "limits_ended", "time_limit", "signed_out", "oth
           move: () => Effect.succeed(null),
           checkMove: () => Effect.die("no first sandbox"),
           projectProblem: Effect.succeed(null),
-          withdraw: Effect.void,
-          withdrawNext: Effect.succeed(false),
+          waits: Effect.succeed(false),
+          withdrawNext: Effect.void,
           stillRuns: Effect.succeed([]),
         },
       )) as {
@@ -1753,8 +1744,8 @@ it.effect.each([{ connection: "stopped" }, { connection: "ready" }] as const)(
           move: () => Effect.succeed(null),
           checkMove: () => Effect.die("no first sandbox"),
           projectProblem: Effect.succeed(null),
-          withdraw: Effect.void,
-          withdrawNext: Effect.succeed(false),
+          waits: Effect.succeed(false),
+          withdrawNext: Effect.void,
           stillRuns: Effect.succeed([]),
         },
       );
@@ -1779,12 +1770,72 @@ it.effect.each([{ connection: "stopped" }, { connection: "ready" }] as const)(
   ),
 );
 
+/** A thread in its turn, with the messages that wait for the end of it. */
+const threadInTurn = () => {
+  const runs = [{ id: "turn", status: "running", userMessageId: "turn" }];
+  const receipts = new Set<string>();
+  const texts = new Map<string, string>();
+  const threads = {
+    getThreadRecords: () => Effect.sync(() => ({ runs: runs.map((run) => ({ ...run })) })),
+    dispatch: (command: {
+      readonly commandId: string;
+      readonly messageId?: string;
+      readonly text?: string;
+      readonly runId?: string;
+    }) =>
+      Effect.sync(() => {
+        if (receipts.has(command.commandId)) return;
+        receipts.add(command.commandId);
+        const { messageId, text = "", runId } = command;
+        if (messageId) {
+          runs.push({ id: messageId, status: "queued", userMessageId: messageId });
+          texts.set(messageId, text);
+        }
+        for (const run of runs) if (run.id === runId) run.status = "cancelled";
+      }),
+  };
+  return {
+    runs,
+    layer: Layer.succeed(ThreadManagementService, threads as never),
+    waiting: () => runs.flatMap(({ id, status }) => (status === "queued" ? [texts.get(id)] : [])),
+  };
+};
+const callAs = (name: string, subagent = false) =>
+  Effect.gen(function* () {
+    const tools = yield* registrations({
+      propose: () => Effect.die("another machine"),
+      checkMove: () => Effect.die("no first sandbox"),
+      projectProblem: () => Effect.die("no first sandbox"),
+    });
+    return (tool: string, payload: Record<string, unknown>) =>
+      tools
+        .find((found) => found.tool.name === tool)!
+        .handle(payload)
+        .pipe(
+          Effect.provideService(McpInvocationContext, {
+            environmentId,
+            requestNamespace: name,
+            thread: {
+              threadId: owner,
+              providerSessionId: name,
+              providerInstanceId: ProviderInstanceId.make("codex"),
+              subagent,
+            },
+            client: undefined,
+            capabilities: new Set(["orchestration"] as const),
+            issuedAt: 1,
+            compute: "bound_root",
+          }),
+          Effect.map((result) => JSON.stringify(result)),
+        );
+  });
+
 it.effect.each([
-  ["goes on in another by itself", /by itself as soon as this turn ends/, 2],
+  ["goes on in another by itself", /by itself as soon as this turn ends/, 1],
   ["a task tells who gave it", /with its next message.*what is done/, 0],
   ["a person stopped the turn meanwhile", /Once the user writes again/, 0],
   ["it answers again", /does again now.*may have run/, 0],
-  ["not longer than a call may take", /by itself as soon as this turn ends: there if/, 2],
+  ["not longer than a call may take", /by itself as soon as this turn ends: there if/, 1],
   ["a task, not longer than that", /with its next message: there if/, 0],
   ["the second in a row", /doesn't go on by itself\. Once the user writes again/, 0],
   ["the second in a row, not longer than that", /doesn't go on by itself.*: there if/, 0],
@@ -1796,57 +1847,26 @@ it.effect.each([
     continuesIfSilent: true,
     ...(what.startsWith("the second") && { againIfSilent: true }),
   };
-  let run = "first";
-  const messages = new Set<string>();
-  let queued = 0;
+  const { runs, layer, waiting: left } = threadInTurn();
   let waiting = 0;
   const bothWait = Deferred.makeUnsafe<void>();
-  const threads = {
-    getThreadRecords: () => Effect.sync(() => ({ runs: [{ id: run, status: "running" }] })),
-    dispatch: ({ messageId }: { readonly messageId: string }) =>
-      Effect.sync(() => {
-        queued++;
-        messages.add(messageId);
-      }),
-  };
   return Effect.gen(function* () {
-    const tools = yield* registrations({
-      propose: () => Effect.die("another machine"),
-      checkMove: () => Effect.die("no first sandbox"),
-      projectProblem: () => Effect.die("no first sandbox"),
-    });
-    const read = tools.find(({ tool }) => tool.name === "compute_read")!;
+    const tool = yield* callAs("silent", what.startsWith("a task"));
     const call = (clientRequestId: string) =>
-      read.handle({ bindingRevision: 1, clientRequestId, path: "a" }).pipe(
-        Effect.provideService(McpInvocationContext, {
-          environmentId,
-          requestNamespace: "silent",
-          thread: {
-            threadId: owner,
-            providerSessionId: "silent",
-            providerInstanceId: ProviderInstanceId.make("codex"),
-            subagent: what.startsWith("a task"),
-          },
-          client: undefined,
-          capabilities: new Set(["orchestration"] as const),
-          issuedAt: 1,
-          compute: "bound_root",
-        }),
-      );
+      tool("compute_read", { bindingRevision: 1, clientRequestId, path: "a" });
     const calls = yield* Effect.forkChild(Effect.all([call("a"), call("b")], { concurrency: 2 }));
     yield* Deferred.await(bothWait);
     yield* TestClock.adjust("4 minutes");
     const answers = yield* Fiber.join(calls);
-    for (const { isError, content } of answers) {
-      assert.isTrue(isError);
-      assert.match(JSON.stringify(content), says);
+    for (const answer of answers) {
+      assert.include(answer, '"isError":true');
+      assert.match(answer, says);
     }
-    assert.equal(queued, sent);
-    assert.equal(messages.size, sent ? 1 : 0);
+    assert.lengthOf(left(), sent);
   }).pipe(
     Effect.provide(
       Layer.merge(
-        Layer.succeed(ThreadManagementService, threads as never),
+        layer,
         layerStub({
           binding: () => Effect.sync(() => status),
           dispatch: () => Effect.fail(failure("outcome_unknown", "channel")),
@@ -1854,7 +1874,7 @@ it.effect.each([
             if (++waiting === 2) yield* Deferred.succeed(bothWait, undefined);
             yield* Deferred.await(bothWait);
             if (what.includes("not longer")) return yield* Effect.never;
-            if (what.startsWith("a person")) run = "second";
+            if (what.startsWith("a person")) runs[0]!.id = "second";
             status = what.startsWith("it answers")
               ? { ...bound, connection: "ready" }
               : {
@@ -1875,8 +1895,78 @@ it.effect.each([
   );
 });
 
+it.effect.each([
+  ["a silent call, then a switch", ["silent", "switch"], "switch"],
+  ["a switch, then a silent call", ["switch", "silent"], "switch"],
+  ["both at once", ["silent", "switch"], "switch"],
+  ["a silent call, then a switch that is refused", ["silent", "held", "silent"], "silent"],
+  ["a silent call, then a switch that fails", ["silent", "unknown", "silent"], "silent"],
+  ["a switch, then one that is refused", ["switch", "held"], "switch"],
+  ["a switch, then one that fails", ["switch", "unknown"], "switch"],
+] as const)("a thread goes on with one message after its turn: %s", ([what, calls, left]) => {
+  const { layer, waiting } = threadInTurn();
+  const bound = { threadId: owner, revision: 1, binding: sandboxBinding(owner) };
+  let switching: ComputeSwitch | undefined;
+  let atWork: ReadonlyArray<string> = [];
+  const status = () => ({
+    ...bound,
+    connection: "unreachable" as const,
+    continuesIfSilent: true,
+    ...(switching && { switching }),
+  });
+  return Effect.gen(function* () {
+    const tool = yield* callAs("one");
+    const call = (kind: (typeof calls)[number], index: number) =>
+      Effect.suspend(() => {
+        const clientRequestId = `call-${index}`;
+        if (kind === "silent")
+          return tool("compute_read", { bindingRevision: 1, clientRequestId, path: "a" });
+        atWork = kind === "held" ? ["Its helper"] : [];
+        return tool("switch_to_machine", {
+          clientRequestId,
+          reason: "It needs a login",
+          continuationPrompt: "Deploy it",
+          ...(kind === "unknown" && { machine: "Nowhere" }),
+        });
+      });
+    const answers = yield* Effect.all(calls.map(call), {
+      concurrency: what === "both at once" ? 2 : 1,
+    });
+    assert.deepEqual(waiting(), [left === "switch" ? "Deploy it" : SILENT_NEXT]);
+    assert.equal(switching?.to, left === "switch" ? "machine" : undefined);
+    // What the agent hears last is what happens.
+    const last = answers.at(-1)!;
+    if (calls.at(-1) === "silent")
+      assert.match(last, left === "switch" ? /asked for earlier/ : /T3 goes on by itself/);
+    if (calls.at(-1) === "held") assert.match(last, /still happens/);
+  }).pipe(
+    Effect.provide(
+      Layer.merge(
+        layer,
+        layerStub({
+          binding: () => Effect.sync(status),
+          dispatch: () => Effect.fail(failure("unavailable", "channel")),
+          outwait: () => Effect.succeed(true),
+          maySwitch: () => Effect.succeed(true),
+          machines: () => Effect.succeed([{ environmentId, name: "Workshop" }] as never),
+          childrenAtWork: () => Effect.sync(() => atWork),
+          stranded: () => Effect.succeed(null),
+          switchTo: (_, { clientRequestId, to }, options) =>
+            Effect.sync(() => {
+              switching = to
+                ? { clientRequestId, to, requestedAtMs: 1, byAgent: true }
+                : options?.back;
+              return status();
+            }),
+        }),
+      ),
+    ),
+  );
+});
+
 it.effect("takes a switch back when nothing could go on there", () => {
   const asked: Array<ComputeSwitchInput["to"]> = [];
+  let switching: ComputeSwitch | undefined;
   const back = computeTools.find(({ name }) => name === "switch_to_sandbox")!;
   return Effect.gen(function* () {
     const answer = yield* back.invoke(
@@ -1889,8 +1979,8 @@ it.effect("takes a switch back when nothing could go on there", () => {
         move: () => Effect.succeed(null),
         checkMove: () => Effect.die("no first sandbox"),
         projectProblem: Effect.succeed(null),
-        withdraw: Effect.void,
-        withdrawNext: Effect.succeed(false),
+        waits: Effect.succeed(false),
+        withdrawNext: Effect.void,
         stillRuns: Effect.succeed([]),
       },
     );
@@ -1903,11 +1993,17 @@ it.effect("takes a switch back when nothing could go on there", () => {
         returned: () => Effect.succeed({ machine: "Workshop" }),
         startProblem: () => Effect.succeed(null),
         binding: (_, { threadId }) =>
-          Effect.succeed({ threadId, revision: 1, binding: null, onMachine: { atMs: 1 } as never }),
+          Effect.sync(() => ({
+            threadId,
+            revision: 1,
+            binding: null,
+            onMachine: { atMs: 1 } as never,
+            ...(switching && { switching }),
+          })),
         switchTo: (_, { threadId, clientRequestId, to }) =>
           Effect.sync(() => {
             asked.push(to);
-            const switching = to && { clientRequestId, to, requestedAtMs: 1 };
+            switching = to ? { clientRequestId, to, requestedAtMs: 1, byAgent: true } : undefined;
             return { threadId, revision: 1, binding: null, ...(switching && { switching }) };
           }),
       }),

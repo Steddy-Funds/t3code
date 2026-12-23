@@ -10,7 +10,7 @@ import { McpSchema } from "effect/ai";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore, type ComputeStoreError } from "../compute/ComputeStore.ts";
 import { isFull } from "../compute/Authority.ts";
-import { failure, isUnasked, mayRunInSandbox, publicResult } from "../compute/Core.ts";
+import { failure, isUnasked, mayRunInSandbox, operationId, publicResult } from "../compute/Core.ts";
 import { askForMachine } from "../compute/MachineAccess.ts";
 import {
   answersAgain,
@@ -20,7 +20,7 @@ import {
   silentRefusal,
   stoppedRefusal,
 } from "../compute/Refusals.ts";
-import { nextMessageIds, withdraw, withdrawNext } from "../compute/SwitchMessage.ts";
+import { nextWaits, queueNext, SILENT, withdrawNext } from "../compute/SwitchMessage.ts";
 import {
   computeTools,
   isBoundTool,
@@ -28,7 +28,7 @@ import {
   isDelegationTool,
   isListedTool,
   isRunTool,
-  isSwitchTool,
+  leavesNext,
 } from "../compute/Tools.ts";
 import { runningWork } from "../orchestration-v2/RunningWork.ts";
 import type { ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts";
@@ -185,35 +185,8 @@ export const registrations = Effect.fnUntraced(function* ({
   Pick<ThreadLaunchService["Service"], "checkMove" | "projectProblem">) {
   const service = yield* ComputeService;
   const threads = yield* ThreadManagementService;
-  // Two calls at once would each leave a message for the next turn.
+  // Each call looks at what the others left for the next turn.
   const switchLock = yield* KeyedLock.make<ThreadId>();
-  const queue = (threadId: ThreadId) => (requestId: string, text: string, summary?: string) =>
-    threads
-      .dispatch({
-        type: "message.dispatch",
-        ...nextMessageIds(threadId, requestId),
-        threadId,
-        text,
-        attachments: [],
-        ...(summary && {
-          notification: {
-            source: { kind: "background_task" as const },
-            outcome: "completed" as const,
-            summary,
-          },
-        }),
-        dispatchMode: { type: "queue_after_active" },
-        createdBy: "agent",
-        creationSource: "mcp",
-      })
-      .pipe(
-        Effect.as(true),
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Could not continue a thread that moves", { threadId, cause }).pipe(
-            Effect.as(false),
-          ),
-        ),
-      );
   /** The run a thread is in, or null once a person has stopped it. */
   const runOf = (threadId: ThreadId) =>
     threads.getThreadRecords(threadId, ["runs"]).pipe(
@@ -267,24 +240,35 @@ export const registrations = Effect.fnUntraced(function* ({
                     (status.continues || status.cannotContinue)
                   : status?.continuesIfSilent !== undefined;
                 if (status && (stopped || goesOn)) {
-                  const says = (by?: "itself" | "task") =>
-                    stopped
-                      ? stoppedRefusal(status, cutOff, current.compute !== "bound", by)
-                      : silentRefusal(cutOff, by);
                   // A second one in a row is left only when a person writes.
-                  if (!goesOn || status.ended?.again || status.againIfSilent) return says();
-                  if (current.thread?.subagent) return says("task");
-                  // Once for all calls that waited, and not after a person stopped the turn.
-                  const queued =
-                    run !== null &&
-                    run === (yield* runOf(threadId)) &&
-                    (yield* queue(threadId)(
-                      `silent:${run}`,
-                      SILENT_NEXT,
-                      "The sandbox stopped answering",
-                    ));
-                  if (queued) return says("itself");
-                  if (stopped) return says();
+                  const again = status.ended?.again || status.againIfSilent;
+                  const by = yield* switchLock.withLock(
+                    threadId,
+                    Effect.gen(function* () {
+                      const asked = (yield* read)?.switching;
+                      const moves = asked && !asked.problem;
+                      const waits = yield* nextWaits(threads, threadId);
+                      if (waits === "agent" || (moves && (asked.byAgent || asked.onwardTo)))
+                        return "asked";
+                      if (!goesOn || again) return;
+                      if (waits) return "itself";
+                      if (current.thread?.subagent) return "task";
+                      // Not where a person moves the thread, or has stopped the turn.
+                      if (moves || run === null || run !== (yield* runOf(threadId))) return;
+                      return (yield* queueNext(
+                        threads,
+                        threadId,
+                        `${SILENT}${operationId()}`,
+                        SILENT_NEXT,
+                        "The sandbox stopped answering",
+                      ))
+                        ? "itself"
+                        : undefined;
+                    }),
+                  );
+                  if (stopped)
+                    return stoppedRefusal(status, cutOff, current.compute !== "bound", by);
+                  if (by || again) return silentRefusal(cutOff, by);
                 }
               }
               const bound = current.thread?.computeRevision !== undefined;
@@ -295,10 +279,10 @@ export const registrations = Effect.fnUntraced(function* ({
               return refusal(name, error, mode && { ...mode, elsewhere }, bound);
             });
             const invoked = invoke(service, actor, payload, {
-              next: queue(threadId),
+              next: (...message) => queueNext(threads, threadId, ...message),
               checkMove: (baseRef) => checkMove(threadId, baseRef),
               projectProblem: projectProblem(threadId),
-              withdraw: withdraw(threads, service, actor),
+              waits: Effect.map(nextWaits(threads, threadId), (by) => by !== null),
               withdrawNext: withdrawNext(threads, threadId),
               stillRuns: runningWork(threads, threadId).pipe(
                 Effect.catch((error) =>
@@ -315,7 +299,7 @@ export const registrations = Effect.fnUntraced(function* ({
                 ),
             });
             return Effect.flatMap(Clock.currentTimeMillis, (calledAtMs) =>
-              (isSwitchTool(name) ? switchLock.withLock(threadId, invoked) : invoked).pipe(
+              (leavesNext(name) ? switchLock.withLock(threadId, invoked) : invoked).pipe(
                 Effect.matchEffect({
                   onFailure: (error) =>
                     explain(error, calledAtMs).pipe(

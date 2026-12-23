@@ -33,6 +33,7 @@ import {
   type ComputeJob,
   type ComputeJobResult,
   type ComputeRunRecord,
+  type ComputeSwitch,
   type EnvironmentId,
   type OrchestrationV2RestartCancelledBackgroundWork,
   ThreadId,
@@ -79,8 +80,8 @@ type RunningWork = Pick<OrchestrationV2RestartCancelledBackgroundWork, "kind" | 
 /** What a tool can do to its own thread. */
 interface Thread {
   /**
-   * Queues the thread's next message, which the user sees as `summary` where one is given. Says
-   * whether it could.
+   * Queues the thread's next message in place of the one that waits. The user sees it as `summary`
+   * where one is given. Says whether it could.
    */
   readonly next: (requestId: string, text: string, summary?: string) => Effect.Effect<boolean>;
   /** Moves the thread to a linked machine once the turn ends, or says why it can't. */
@@ -93,10 +94,10 @@ interface Thread {
   readonly checkMove: (baseRef?: string) => Effect.Effect<SandboxMove, ComputeFailure>;
   /** Why no sandbox can have its project. */
   readonly projectProblem: Effect.Effect<string | null>;
-  /** Takes back the switch it asked for, and the message it left for its next turn. */
-  readonly withdraw: Effect.Effect<unknown, ComputeFailure>;
-  /** Takes back only that message. Says whether there was one. */
-  readonly withdrawNext: Effect.Effect<boolean>;
+  /** Whether such a message waits. */
+  readonly waits: Effect.Effect<boolean>;
+  /** Takes it back. */
+  readonly withdrawNext: Effect.Effect<void>;
   /** What its agent has running here beside the turn, which ends when the thread moves. */
   readonly stillRuns: Effect.Effect<ReadonlyArray<RunningWork>>;
   /** Shows a request for a machine in the thread. */
@@ -297,26 +298,50 @@ const HAS_FILES =
   "This thread worked in a sandbox before and goes on with the files that one had, so it takes no `baseRef`. Call again without it, and merge what the work needs there.";
 const NAMED_FILES = 10;
 export const HAPPENS_AT_END = "It happens when this turn ends. End it now, without further work.";
-const REPLACED = "This call replaces your earlier one in this turn.";
-const TAKEN_BACK = "Your earlier call in this turn no longer counts either.";
+const REPLACED = "This replaces what was set to happen after this turn.";
+const STILL_STANDS =
+  "Only this call was refused: what was set to happen after this turn still happens.";
 const NOT_ITS_OWN =
   "Only a top-level thread with full access and outside plan mode can move itself. A fork can't, nor can a thread that another machine started.";
 
-/** The last call of a turn is the one that counts, also where it is refused. */
-const lastCounts = Effect.fn("ComputeTools.lastCounts")(function* <
-  A extends { readonly next: string } | { readonly problem: string },
->(
+/** Takes back the switch that the thread's agent asked for, or puts back the one before it. */
+const takeBack = Effect.fn("ComputeTools.takeBack")(function* (
   service: Service,
   actor: Caller,
-  { withdraw, withdrawNext }: Thread,
-  call: Effect.Effect<A, ComputeFailure>,
+  back?: ComputeSwitch,
 ) {
-  const { switching, connection } = yield* service.binding(actor, { threadId: actor.threadId });
-  if (switching?.byAgent && !switching.problem) yield* withdraw;
-  else if (connection !== "stopped" || !(yield* withdrawNext)) return yield* call;
-  const answer = yield* call;
+  const { threadId } = actor;
+  const { revision: bindingRevision } = yield* service.binding(actor, { threadId });
+  const clientRequestId = operationId();
+  const input = { threadId, bindingRevision, clientRequestId, to: null };
+  return yield* service.switchTo(actor, input, back && { back });
+});
+
+/** The last call of a turn that worked is the one that counts. One that didn't changes nothing. */
+const lastCounts = Effect.fn("ComputeTools.lastCounts")(function* <
+  A extends { readonly next: string } | { readonly problem: string },
+>(service: Service, actor: Caller, { waits }: Thread, call: Effect.Effect<A, ComputeFailure>) {
+  const { threadId } = actor;
+  const { switching } = yield* service.binding(actor, { threadId });
+  const before = switching?.problem ? undefined : switching;
+  const stands = before !== undefined || (yield* waits);
+  const undo = Effect.gen(function* () {
+    const { switching: now } = yield* service.binding(actor, { threadId });
+    if (!now?.byAgent && !now?.onwardTo) return;
+    const same =
+      now.clientRequestId === switching?.clientRequestId &&
+      now.requestedAtMs === switching.requestedAtMs;
+    if (!same && (before || !now.problem)) yield* takeBack(service, actor, before);
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning("A switch that did not work out stays", { threadId, error }),
+    ),
+  );
+  const answer = yield* Effect.tapError(call, () => undo);
+  if ("problem" in answer) yield* undo;
+  if (!stands) return answer;
   return "problem" in answer
-    ? { ...answer, problem: `${TAKEN_BACK} ${answer.problem}` }
+    ? { ...answer, problem: `${STILL_STANDS} ${answer.problem}` }
     : { ...answer, next: `${REPLACED} ${answer.next}` };
 });
 
@@ -333,7 +358,7 @@ const runningText = (running: ReadonlyArray<RunningWork>) =>
 
 /**
  * Asks for the switch and queues what its agent goes on with, or says what holds it. Without that
- * message nobody would go on there, so the switch is taken back.
+ * message nobody would go on there, so `lastCounts` takes the switch back.
  */
 const askSwitch = Effect.fn("ComputeTools.askSwitch")(function* (
   service: Service,
@@ -352,11 +377,7 @@ const askSwitch = Effect.fn("ComputeTools.askSwitch")(function* (
       switched: false,
       problem: childrenProblem(problem.children ?? [], `switch_to_${to}`),
     };
-  if (!(yield* say(switchRequestId(switching)))) {
-    const clientRequestId = operationId();
-    yield* service.switchTo(actor, { threadId, bindingRevision, clientRequestId, to: null });
-    return { switched: false, problem: notQueued };
-  }
+  if (!(yield* say(switchRequestId(switching)))) return { switched: false, problem: notQueued };
   return {
     continues: true,
     next: HAPPENS_AT_END,
@@ -470,7 +491,7 @@ const toMachine = Effect.fn("ComputeTools.toMachine")(function* (
     readonly reason: string;
     readonly continuationPrompt: string;
   },
-  { next, move }: Thread,
+  { next, move, withdrawNext }: Thread,
 ) {
   const { threadId } = a;
   const { clientRequestId, reason, continuationPrompt } = input;
@@ -488,12 +509,10 @@ const toMachine = Effect.fn("ComputeTools.toMachine")(function* (
   const { environmentId, name } = machine;
   if (environmentId !== here?.environmentId) {
     const problem = yield* move({ environmentId, continuationPrompt, now: { reason } });
-    return problem
-      ? { switched: false, problem }
-      : {
-          machine: name,
-          next: HAPPENS_AT_END,
-        };
+    if (problem) return { switched: false, problem };
+    // A message that waits when the turn ends would keep the thread here.
+    yield* withdrawNext;
+    return { machine: name, next: HAPPENS_AT_END };
   }
   const asked = yield* askSwitch(s, a, { threadId, clientRequestId, to: "machine", reason }, (id) =>
     next(id, continuationPrompt, `Switch to ${name}`),
@@ -513,7 +532,7 @@ const nextSandbox = Effect.fn("ComputeTools.nextSandbox")(function* (
   { continuationPrompt, baseRef }: { continuationPrompt: string; baseRef?: string },
   { next }: Thread,
 ) {
-  const { threadId, savedAtMs } = status;
+  const { threadId, savedAtMs, switching } = status;
   // A fork too, which may not go to the machine. This gives it nothing it didn't have.
   const { own = false } = yield* service.authority(actor, { threadId });
   if (!own || !mayGoOn(status))
@@ -525,6 +544,7 @@ const nextSandbox = Effect.fn("ComputeTools.nextSandbox")(function* (
       problem:
         "T3 could not keep your next message. Stop here and tell the user what is left: this thread goes on in another sandbox once they write again.",
     };
+  if (switching?.byAgent && !switching.problem) yield* takeBack(service, actor);
   return {
     continues: true,
     ...(savedAtMs !== undefined && {
@@ -830,8 +850,9 @@ const entry = new Set([
   "list_compute_runs",
   "read_compute_run",
 ]);
-export const isSwitchTool = (name: string) =>
-  name === "switch_to_sandbox" || name === "switch_to_machine";
+/** Whether a tool can leave a message for the thread's next turn. */
+export const leavesNext = (name: string) =>
+  name === "switch_to_sandbox" || name === "switch_to_machine" || name === "bind_compute";
 /** They only read, so they need no sandbox and no right to make one. */
 export const isRunTool = (name: string) =>
   name === "list_compute_runs" || name === "read_compute_run";

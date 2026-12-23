@@ -3,6 +3,7 @@ import {
   MessageId,
   type ComputeFailure,
   type ComputeSwitchInput,
+  type OrchestrationV2Run,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -31,34 +32,105 @@ export const switchRequestId = (asked: {
   readonly requestedAtMs: number;
 }) => `${asked.clientRequestId}:${asked.requestedAtMs}`;
 
+/** Begins the id of what T3 leaves for the next turn of an agent whose sandbox stopped answering. */
+export const SILENT = "silent:";
+
 type Threads = Pick<ThreadManagementService["Service"], "dispatch" | "getThreadRecords">;
 
-/** Cancels what an agent left for its next turn, unless that has begun. Says whether it did. */
-const cancelNext = Effect.fn("SwitchMessage.cancelNext")(
-  function* (threads: Threads, threadId: ThreadId, isIt: (messageId: MessageId) => boolean) {
+const waiting = (threadId: ThreadId, runs: ReadonlyArray<OrchestrationV2Run>) =>
+  runs.filter(({ status, userMessageId }) => {
+    return status === "queued" && isNextMessage(threadId, userMessageId);
+  });
+
+const cancel = (threads: Threads, threadId: ThreadId, runs: ReadonlyArray<OrchestrationV2Run>) =>
+  Effect.forEach(
+    runs,
+    ({ id }) =>
+      threads
+        .dispatch({
+          type: "queued-run.cancel",
+          commandId: CommandId.make(`command:next-taken-back:${id}`),
+          threadId,
+          runId: id,
+        })
+        .pipe(
+          // It can have started just now.
+          Effect.catch((error) =>
+            Effect.logInfo("What a thread would have gone on with stays", { threadId, error }),
+          ),
+        ),
+    { discard: true },
+  );
+
+/** Who left what the thread goes on with after this turn: its agent, or T3 for a silent sandbox. */
+export const nextWaits = (threads: Threads, threadId: ThreadId) =>
+  threads.getThreadRecords(threadId, ["runs"]).pipe(
+    Effect.map(({ runs }) => {
+      const run = waiting(threadId, runs).find(({ queueHeld }) => queueHeld !== true);
+      if (!run) return null;
+      const silent = nextMessageIds(threadId, SILENT).messageId;
+      return run.userMessageId.startsWith(silent) ? "t3" : "agent";
+    }),
+    Effect.orElseSucceed(() => null),
+  );
+
+/**
+ * Queues what the thread goes on with after this turn. It has one such message, so this replaces
+ * the one that waits, whoever left that, but only once it is queued itself. Says whether it is.
+ */
+export const queueNext = Effect.fn("SwitchMessage.queueNext")(
+  function* (
+    threads: Threads,
+    threadId: ThreadId,
+    requestId: string,
+    text: string,
+    summary?: string,
+  ) {
     const { runs } = yield* threads.getThreadRecords(threadId, ["runs"]);
-    const run = runs.find((run) => run.status === "queued" && isIt(run.userMessageId));
-    if (!run) return false;
+    const asked = nextMessageIds(threadId, requestId);
+    // Its receipt would answer for a message that was cancelled, and nothing would be queued.
+    const ids = runs.some(
+      ({ status, userMessageId }) => status === "cancelled" && userMessageId === asked.messageId,
+    )
+      ? nextMessageIds(threadId, `${requestId}:${operationId()}`)
+      : asked;
     yield* threads.dispatch({
-      type: "queued-run.cancel",
-      commandId: CommandId.make(`command:switch-taken-back:${run.id}`),
+      type: "message.dispatch",
+      ...ids,
       threadId,
-      runId: run.id,
+      text,
+      attachments: [],
+      ...(summary && {
+        notification: {
+          source: { kind: "background_task" as const },
+          outcome: "completed" as const,
+          summary,
+        },
+      }),
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "agent",
+      creationSource: "mcp",
     });
+    const before = waiting(threadId, runs).filter((run) => run.userMessageId !== ids.messageId);
+    yield* cancel(threads, threadId, before);
     return true;
   },
-  // It can have started just now. Its agent hears that the switch was taken back either way.
   (effect, _, threadId) =>
-    Effect.catch(effect, (error) =>
-      Effect.logInfo("The message of a switch that was taken back stays", { threadId, error }).pipe(
+    Effect.catchCause(effect, (cause) =>
+      Effect.logWarning("Could not continue a thread that moves", { threadId, cause }).pipe(
         Effect.as(false),
       ),
     ),
 );
 
-/** For an agent whose sandbox ended, which has no switch to take back. */
-export const withdrawNext = (threads: Threads, threadId: ThreadId) =>
-  cancelNext(threads, threadId, (messageId) => isNextMessage(threadId, messageId));
+/** Cancels what the thread would go on with after this turn, unless that has begun. */
+export const withdrawNext = Effect.fn("SwitchMessage.withdrawNext")(
+  function* (threads: Threads, threadId: ThreadId) {
+    const { runs } = yield* threads.getThreadRecords(threadId, ["runs"]);
+    yield* cancel(threads, threadId, waiting(threadId, runs));
+  },
+  Effect.ignore({ log: true }),
+);
 
 /** A switch that a person asks for or takes back, and with it what its agent would go on with. */
 export const switchAs = Effect.fn("SwitchMessage.switchAs")(function* (
@@ -74,24 +146,6 @@ export const switchAs = Effect.fn("SwitchMessage.switchAs")(function* (
   const before = input.to === null ? yield* service.binding(actor, { threadId }) : null;
   const status = yield* service.switchTo(actor, input);
   const asked = before?.switching;
-  if (!asked?.byAgent || status.switching) return status;
-  const { messageId } = nextMessageIds(threadId, switchRequestId(asked));
-  yield* cancelNext(threads, threadId, (id) => id === messageId);
+  if (asked?.byAgent && !asked.problem && !status.switching) yield* withdrawNext(threads, threadId);
   return status;
-});
-
-/** The same for an agent that asks once more in a turn. */
-export const withdraw = Effect.fn("SwitchMessage.withdraw")(function* (
-  threads: Threads,
-  service: Parameters<typeof switchAs>[1],
-  actor: Extract<ComputeActor, { kind: "thread" }>,
-) {
-  const { threadId } = actor;
-  const { revision: bindingRevision } = yield* service.binding(actor, { threadId });
-  return yield* switchAs(threads, service, actor, {
-    threadId,
-    bindingRevision,
-    clientRequestId: operationId(),
-    to: null,
-  });
 });

@@ -509,10 +509,18 @@ const LOST_AGAIN =
   "The one before it failed too, less than an hour earlier, so don't go on by yourself. T3 doesn't go on by itself.";
 
 /**
+ * What takes a thread out of a silent sandbox: T3, a task's next message, or what the agent had
+ * asked for earlier in the turn.
+ */
+type GoesOn = "itself" | "task" | "asked";
+const ASKED =
+  "What you asked for earlier in this turn still happens when it ends. End it now, without further work.";
+
+/**
  * After a call that found the sandbox silent, before it is clear whether that answers again.
  * Without `goesOn` it is the second in a row.
  */
-export const silentRefusal = (cutOff: boolean, goesOn?: "itself" | "task") => ({
+export const silentRefusal = (cutOff: boolean, goesOn?: GoesOn) => ({
   code: "unavailable",
   reason: "channel",
   message: `This thread's sandbox doesn't answer. What ran in it may still run there. ${
@@ -520,11 +528,13 @@ export const silentRefusal = (cutOff: boolean, goesOn?: "itself" | "task") => ({
       ? "This call was cut off. Its command may have run and changed files."
       : "This call did nothing."
   } Calling again won't help. ${
-    goesOn === "itself"
-      ? "T3 goes on by itself as soon as this turn ends: there if the sandbox answers again, or else in another one with the files saved last. The user doesn't have to send anything for that. End your turn now with one sentence that says so."
-      : goesOn === undefined
-        ? `${LOST_AGAIN} Once the user writes again, this thread goes on: there if the sandbox answers again, or else in another one with the files saved last. Stop here and tell the user.`
-        : "This task goes on with its next message: there if the sandbox answers again, or else in another one with the files saved last. End your turn now. Say in your answer that the sandbox doesn't answer, what is done and what is left."
+    goesOn === "asked"
+      ? ASKED
+      : goesOn === "itself"
+        ? "T3 goes on by itself as soon as this turn ends: there if the sandbox answers again, or else in another one with the files saved last. The user doesn't have to send anything for that. End your turn now with one sentence that says so."
+        : goesOn === undefined
+          ? `${LOST_AGAIN} Once the user writes again, this thread goes on: there if the sandbox answers again, or else in another one with the files saved last. Stop here and tell the user.`
+          : "This task goes on with its next message: there if the sandbox answers again, or else in another one with the files saved last. End your turn now. Say in your answer that the sandbox doesn't answer, what is done and what is left."
   }`,
 });
 
@@ -539,14 +549,13 @@ export const answersAgain = ({ code, operationId }: Refused) => ({
 
 /**
  * For a call to a sandbox that has ended or was given up. One that was `cutOff` had already been
- * sent there. `own` is one of the user's own threads, which can go on by itself. `goesOn` says who
- * takes the thread out of a silent one: T3, or a task's next message.
+ * sent there. `own` is one of the user's own threads, which can go on by itself.
  */
 export const stoppedRefusal = (
   status: ComputeBindingStatus,
   cutOff: boolean,
   own: boolean,
-  goesOn?: "itself" | "task",
+  goesOn?: GoesOn,
 ) => {
   const { ended, savedAtMs, changedSinceSave, continues, cannotContinue } = status;
   const silent = ended?.silentSinceMs !== undefined;
@@ -579,6 +588,7 @@ export const stoppedRefusal = (
       ? `Call switch_to_sandbox with what is left to do, then end your turn. You go on in another sandbox with ${files}.`
       : `Calling again won't help. Stop here and tell the thread or user that gave you this task what is left to do. The next message to you goes on in another sandbox with ${files}.`;
   const end = {
+    asked: ASKED,
     itself:
       "T3 goes on in another sandbox by itself as soon as this turn ends, and says then what is missing. The user doesn't have to send anything for that. End your turn now with one sentence that says so.",
     task: "This task goes on in another sandbox with its next message. End your turn now. Say in your answer that the sandbox stopped answering, what is done and what is left.",

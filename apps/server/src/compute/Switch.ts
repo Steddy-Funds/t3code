@@ -49,6 +49,8 @@ export interface SwitchOptions {
   /** What a thread's first sandbox starts from, in place of its folder's commit. */
   readonly base?: ComputeSwitch["base"];
   readonly wasOn?: ComputeSwitch["wasOn"];
+  /** What was asked for before, put back where this one is taken back. */
+  readonly back?: ComputeSwitch;
 }
 
 const reasonOf = (error: ComputeFailure | ComputeStoreError): Reason => {
@@ -227,7 +229,7 @@ export function switches(
   const switchTo = Effect.fn("ComputeService.switchTo")(function* (
     actor: ComputeActor,
     { threadId, bindingRevision, clientRequestId, to, reason, withChildren }: ComputeSwitchInput,
-    { onwardTo, base, wasOn }: SwitchOptions = {},
+    { onwardTo, base, wasOn, back }: SwitchOptions = {},
   ) {
     yield* policy.resolve(actor, threadId);
     if (to && actor.kind !== "client" && !(yield* maySwitch(threadId)))
@@ -279,6 +281,7 @@ export function switches(
             }
           : {
               ...rest,
+              ...(back && { switching: back }),
               ...(actor.kind === "client" &&
                 switching?.byAgent &&
                 !switching.problem && { takenBack: { to: switching.to, atMs: requestedAtMs } }),

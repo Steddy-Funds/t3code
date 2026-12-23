@@ -1069,7 +1069,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       const route = yield* routeTo(drivers, "boat");
       const input = yield* provision("boat");
       const target = yield* drivers.create(route, input);
-      assert.deepInclude(target, { status: "starting", channelReady: false });
+      assert.deepInclude(target, { status: "starting", channelReady: false, ownDisk: true });
       assert.deepInclude(target.cost, { kind: "metered", rateRevision: 3, hourlyMicros: 36_000 });
       const all = yield* calls;
       const create = all.filter((call) => call.includes(" new "));

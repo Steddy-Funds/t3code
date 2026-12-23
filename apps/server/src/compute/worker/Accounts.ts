@@ -25,7 +25,8 @@ const exec = NodeUtil.promisify(NodeChildProcess.execFile);
 const MAKE = `${MOUNTS}set -eu
 id "$0" > /dev/null 2>&1 ||
   useradd --create-home --home-dir "$1" --user-group --shell /bin/bash "$0"
-chmod 0700 "$1"
+# A thread from another T3 asks for its home on the other disk once that T3 is updated.
+install -d -m 0700 -o "$0" -g "$0" "$1"
 if [ -n "$2" ]; then
   at=$2
   # Root follows the paths in it, so the account can change only what the folders hold.

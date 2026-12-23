@@ -310,6 +310,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     /** While a start that costs money waits for its turn. */
     whileWaiting: Effect.void,
     createdName: "created",
+    ownDisk: false,
     withoutDocker: false,
     createdSample: sample,
     sizedAsAsked: false,
@@ -420,6 +421,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           product: input.product,
           expiresAtMs: validUntilMs,
           ...(input.docker && { docker: input.docker }),
+          ...(state.ownDisk && { ownDisk: true as const }),
           sample: state.sizedAsAsked
             ? { ...sample, total: input.resources, available: input.resources }
             : state.createdSample,
@@ -1723,7 +1725,14 @@ it.effect(
       }
       const [fifth, sixth, seventh] = ["fifth", "sixth", "seventh"].map((id) => ThreadId.make(id));
       assert.equal(yield* start(fifth!), "box 2");
+      state.ownDisk = true;
       assert.equal(yield* start(sixth!), "box 3");
+      const roots = Effect.fnUntraced(function* (id: ThreadId) {
+        return (yield* service.binding({ kind: "thread", threadId: id }, { threadId: id })).binding
+          ?.roots;
+      });
+      assert.deepEqual(yield* roots(fifth!), [threadRoot(fifth!)]);
+      assert.deepEqual(yield* roots(sixth!), [threadRoot(sixth!, { ownDisk: true })]);
       // Threads that wait for their next message leave room. The fullest is filled first.
       state.inTurn = false;
       assert.oneOf(yield* start(seventh!), ["box 1", "box 2"]);

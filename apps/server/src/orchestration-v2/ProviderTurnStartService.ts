@@ -2661,7 +2661,9 @@ export const layer: Layer.Layer<
           const isIncludedRun = (source: OrchestrationV2Run) =>
             source.ordinal >= boundary &&
             source.ordinal < run.ordinal &&
-            source.status !== "rolled_back";
+            source.status !== "rolled_back" &&
+            // One that stepped back for a person still has its turn to come.
+            source.status !== "queued";
           const includedRunIds = new Set<OrchestrationV2Run["id"]>();
           let to = from;
           for (const source of projection.runs) {

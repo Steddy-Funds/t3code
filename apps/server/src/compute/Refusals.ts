@@ -365,8 +365,8 @@ function explainPort({ code, reason }: Refused) {
         "The user limits agents' tasks on a machine to less than Full access, in Settings, Threads. An agent started this thread, so the user has to give it that machine first. Call request_machine_access with access `run`, then compute_open_port again once the user has said yes.",
       );
     case "denied workspace":
-      return forUser(
-        "Another thread works in the same folder here, so it would reach the port too, and it may not use that machine.",
+      return forAgent(
+        "Another thread is at work in the same folder here, such as a task, a side chat or a fork. It would reach the port too, and it may not use that machine, so T3 keeps the port closed until it is done. Go on without the port, or tell the user what waits for it.",
       );
     case "denied permission":
       return forAgent(

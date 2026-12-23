@@ -43,6 +43,7 @@ import {
 import { latestEnd } from "./Extension.ts";
 import { recordRefusal, recordStatus, type jobs } from "./Jobs.ts";
 import type { jobFiles } from "./OffloadWork.ts";
+import type { machinePorts } from "./MachinePorts.ts";
 import { fits, unreserved } from "./Placement.ts";
 import { authorizeOperation } from "./Policy.ts";
 import { addRunJob } from "./records/RunRecords.ts";
@@ -94,6 +95,7 @@ export function dispatches(
   jobAccess: ReturnType<typeof jobs>["access"],
   deliverCancel: ReturnType<typeof jobs>["deliverCancel"],
   files: ReturnType<typeof jobFiles>,
+  closePortsTo: ReturnType<typeof machinePorts>["closeTo"],
 ) {
   const { store, policy } = ports;
   const authorize = Effect.fn("ComputeController.authorize")(function* (
@@ -403,7 +405,10 @@ export function dispatches(
         : mutation
           ? unknownOutcome(store, operationId)
           : Effect.void;
-    const result = yield* worker.request(request).pipe(
+    // Its job is stored by now, so a port that opens from here on counts it too.
+    const ready = "jobId" in command ? closePortsTo(threadId, target) : Effect.void;
+    const result = yield* ready.pipe(
+      Effect.andThen(worker.request(request)),
       Effect.onInterrupt(() => abandoned.pipe(Effect.ignore)),
       Effect.catch((error) => {
         if (mutation && refused(error))

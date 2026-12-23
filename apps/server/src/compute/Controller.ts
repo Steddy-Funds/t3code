@@ -53,11 +53,12 @@ function makeAll(
     arrivals,
   );
   const lending = hub(ports, { reserveCreate, provide, recoverCreate });
+  const { openPorts, closeTo, ...machinePort } = machinePorts(ports);
   const {
     dispatch,
     offload,
     started: startedJob,
-  } = dispatches(ports, access, deliverCancel, files);
+  } = dispatches(ports, access, deliverCancel, files, closeTo);
   const saved = snapshots(ports, access, files, { dispatch, started: startedJob });
   const { emptyLater, emptyUnused } = emptying(ports, saved.capture);
   const { leave, left, mayLeave, startFromParent, moveTo, ...bound } = bindings(
@@ -96,7 +97,6 @@ function makeAll(
   );
   const administered = administration(ports, deliverCancel, saved.capture, files.keepAll, lending);
   const switched = switches(ports, { ...bound, leave }, { settled }, sandboxes, running, saved);
-  const { openPorts, ...machinePort } = machinePorts(ports);
   const binding = Effect.fn("ComputeController.binding")(function* (
     actor: ComputeActor,
     input: ComputeThreadInput,

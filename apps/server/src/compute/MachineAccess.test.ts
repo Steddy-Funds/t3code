@@ -6,8 +6,6 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSessionId,
-  ComputeJobId,
-  ComputeWorkspaceId,
   CommandId,
   EnvironmentId,
   EventId,
@@ -22,8 +20,7 @@ import {
   type ComputeAskMachineInput,
   type ComputeFailure,
   type ComputeOpenPortInput,
-  type ComputeGrantId,
-  type ComputeJob,
+  ComputeGrantId,
   type ComputeStartAccess,
   type TurnItemId,
 } from "@t3tools/contracts";
@@ -63,7 +60,7 @@ import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { makeController, recoverPreparations } from "./Controller.ts";
-import { digest, operationId, threadRoot } from "./Core.ts";
+import { digest, ref, threadRoot } from "./Core.ts";
 import { deployHost } from "./DeployHost.ts";
 import {
   answerMachine,
@@ -850,42 +847,19 @@ it.live("carries a machine's port into the sandbox while the thread may use the 
       if (!row) return assert.fail();
       yield* store.targets.replace({ ...sandbox.value, ...(docker && { docker }) }, row.version);
     });
-    const kept = Effect.gen(function* () {
-      assert.deepEqual(yield* open(more[0]), { ...opened, ...more[0] });
-      yield* setDocker(true);
-      assert.isNull(yield* exchange(localPort, sent));
-      assert.equal(yield* refusal(more[1]), "busy workspace");
-      yield* setDocker();
-      yield* service.closePort(agent, { threadId, localPort });
-    });
-    // It works elsewhere and only has a command there.
-    const job: ComputeJob = {
-      jobId: ComputeJobId.make("visiting"),
-      threadId: other,
-      target: binding.target,
-      bindingRevision: 0,
-      workspaceId: ComputeWorkspaceId.make("visiting"),
-      holdId: null,
-      operationId: operationId(),
-      kind: "exec",
-      state: "running",
-      handle: "visiting",
-      startedAtMs: 1,
-      expiresAtMs: 2,
-      exit: null,
-    };
-    yield* store.jobs.insert(job);
-    yield* kept;
-    const exit = { kind: "exited", confirmedAtMs: 2, exitCode: 0, signal: null } as const;
-    yield* store.jobs.replace({ ...job, state: "succeeded", exit }, 1);
-    assert.deepEqual(yield* open(), opened);
+    const revision = 1;
     yield* store.bindings.insert({
       threadId: other,
-      revision: 1,
-      binding: { ...binding, threadId: other, revision: 1, roots: ["/home/t3-other/project"] },
+      revision,
+      binding: { ...binding, threadId: other, revision, roots: ["/home/t3-other/project"] },
     });
-    yield* kept;
+    assert.deepEqual(yield* open(more[0]), { ...opened, ...more[0] });
+    yield* setDocker(true);
+    assert.isNull(yield* exchange(localPort, sent));
+    assert.equal(yield* refusal(more[1]), "busy workspace");
+    yield* store.bindings.replace({ threadId: other, revision: 2, binding: null }, 1);
     assert.deepEqual(yield* open(), opened);
+    yield* setDocker();
 
     // An agent started this thread, so the user's limit holds unless a person gives it the machine.
     const settings = yield* ServerSettings.ServerSettingsService;
@@ -898,6 +872,67 @@ it.live("carries a machine's port into the sandbox while the thread may use the 
     yield* answer(administrator, card.id, "allow");
     assert.deepEqual(yield* open(), opened);
     assert.isTrue((yield* exchange(localPort, sent))?.equals(sent));
+
+    // Another thread that works elsewhere may still send commands into this folder.
+    const visitor = ThreadId.make("thread:visitor");
+    const visiting = { kind: "thread", threadId: visitor } as const;
+    yield* threads.dispatch({
+      type: "thread.create",
+      createdBy: "agent",
+      creationSource: "mcp",
+      commandId: CommandId.make("create visitor"),
+      threadId: visitor,
+      projectId: ProjectId.make("project"),
+      title: "Visitor",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+    });
+    const grant = (yield* store.grants.forThread(threadId)).find(
+      ({ value }) => value.scope.kind === "sandbox",
+    )?.value;
+    const elsewhere = (yield* store.targets.all()).find(
+      ({ value }) => value.targetId !== binding.target.targetId,
+    );
+    const [cwd] = binding.roots;
+    if (grant?.scope.kind !== "sandbox" || !elsewhere || !cwd) return assert.fail();
+    const target = ref(elsewhere.value);
+    for (const to of [target, binding.target])
+      yield* store.grants.insert({
+        ...grant,
+        grantId: ComputeGrantId.make(`visitor ${to.targetId}`),
+        threadId: visitor,
+        scope: { ...grant.scope, target: to },
+      });
+    yield* store.bindings.insert({
+      threadId: visitor,
+      revision: 1,
+      binding: { ...binding, threadId: visitor, revision: 1, target },
+    });
+    const visit = (clientRequestId: string, command: string, detached = false) =>
+      service.dispatch(visiting, {
+        threadId: visitor,
+        bindingRevision: 1,
+        clientRequestId,
+        target: binding.target,
+        operation: { kind: "exec", cwd, command, detached },
+      });
+    const reach = `const c = require("net").connect(${localPort}, "127.0.0.1", () => c.write("hi"));
+      c.on("data", (d) => { console.log(String(d)); process.exit(); }).on("error", () => {});`;
+    const tried = yield* visit("try", `'${process.execPath}' -e '${reach}'`);
+    assert.equal(tried.kind === "job" && tried.output?.stdout, "");
+    assert.isUndefined(yield* ports);
+    assert.deepEqual(yield* open(), opened);
+    const stays = yield* visit("stay", "exec sleep 60", true);
+    assert.equal(yield* refusal(), "denied workspace");
+    yield* setDocker(true);
+    assert.equal(yield* refusal(), "busy workspace");
+    yield* setDocker();
+    if (stays.kind !== "job") return assert.fail();
+    yield* service.cancel(visiting, { threadId: visitor, jobId: stays.job.jobId });
+    assert.deepEqual(yield* open(), opened);
 
     yield* threads.dispatch({
       type: "thread.runtime-mode.set",

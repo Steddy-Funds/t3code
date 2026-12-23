@@ -29,6 +29,7 @@ import {
   readBinding,
   ref,
   sameTarget,
+  sandboxScope,
 } from "./Core.ts";
 import { joinConnections } from "./JoinedConnections.ts";
 import { machineRight } from "./MachineRight.ts";
@@ -52,7 +53,7 @@ const MOST_REFUSALS = 18;
 interface Held {
   view: ComputeOpenPort;
   environmentId: EnvironmentId;
-  readonly bindingRevision: number;
+  readonly binding: ComputeBinding;
   readonly holding: Fiber.Fiber<void>;
   /** Absent once the port is closed. */
   carrying?: Fiber.Fiber<void>;
@@ -91,13 +92,17 @@ export function machinePorts(ports: ControllerPorts) {
     );
     // A thread that works elsewhere can have a job there too.
     const visiting = yield* Effect.forEach(
-      yield* store.jobs.forTarget(targetId),
-      ({ value: { threadId, target, workspaceId } }) =>
-        Effect.map(store.workspaces.get(workspaceId), (held) => ({
-          threadId,
-          target,
-          roots: held?.value.roots ?? [],
-        })),
+      (yield* store.jobs.forTarget(targetId)).filter(
+        ({ value }) => value.threadId !== binding.threadId,
+      ),
+      Effect.fnUntraced(function* ({ value: { threadId, target, workspaceId } }) {
+        const workspace = yield* store.workspaces.get(workspaceId);
+        if (workspace) return { threadId, target, roots: workspace.value.roots };
+        // A command sent there leaves no record of its folder. The right it ran by names it.
+        const authority = yield* policy.resolve({ kind: "thread", threadId }, threadId);
+        const roots = sandboxScope(authority, target, "exec")?.roots ?? binding.roots;
+        return { threadId, target, roots };
+      }),
     );
     for (const other of [...bound, ...visiting]) {
       const { threadId } = other;
@@ -116,6 +121,12 @@ export function machinePorts(ports: ControllerPorts) {
           ),
         );
     }
+  });
+
+  const stopCarrying = Effect.fnUntraced(function* (open: Held, carrying: Fiber.Fiber<void>) {
+    yield* Fiber.interrupt(carrying);
+    // One that was closed before it began doesn't do this itself.
+    if (open.carrying === carrying) delete open.carrying;
   });
 
   const openPort = Effect.fn("ComputeService.openPort")(function* (
@@ -177,6 +188,7 @@ export function machinePorts(ports: ControllerPorts) {
     const hold = Effect.fn("ComputeController.holdPort")(function* (
       view: ComputeOpenPort,
       environmentId: EnvironmentId,
+      binding: ComputeBinding,
     ) {
       const listening = yield* Deferred.make<boolean, ComputeFailure>();
       const listen = inSandbox({ kind: "listen", port: localPort }, Stream.empty).pipe(
@@ -223,7 +235,7 @@ export function machinePorts(ports: ControllerPorts) {
         ),
       );
       if (!open) return yield* failure("busy", "job");
-      const entry: Held = { view, environmentId, bindingRevision, holding };
+      const entry: Held = { view, environmentId, binding, holding };
       held.set(key, entry);
       return entry;
     });
@@ -278,7 +290,7 @@ export function machinePorts(ports: ControllerPorts) {
       machine = environmentId;
       const view: ComputeOpenPort = { localPort, machine: name, port };
       const before = held.get(key);
-      const kept = before?.bindingRevision === bindingRevision ? before : undefined;
+      const kept = before?.binding.revision === bindingRevision ? before : undefined;
       if (kept?.carrying) {
         if (kept.environmentId !== environmentId || kept.view.port !== port)
           return yield* failure("busy", "job");
@@ -304,7 +316,7 @@ export function machinePorts(ports: ControllerPorts) {
       );
       if (Option.isNone(answer)) return yield* failure("unavailable", "link");
       if (!Option.exists(answer.value, isOpened)) return yield* failure("unavailable", "job");
-      const entry = kept ?? (yield* hold(view, environmentId));
+      const entry = kept ?? (yield* hold(view, environmentId, checked.binding));
       entry.view = view;
       entry.environmentId = environmentId;
       const carrying = yield* carry.pipe(
@@ -337,10 +349,22 @@ export function machinePorts(ports: ControllerPorts) {
         placeOf(threadId, open.environmentId, open.view.port),
         yield* policy.lastWritten(threadId),
       );
-    yield* Fiber.interrupt(carrying);
-    // One that was closed before it began doesn't do this itself.
-    if (open.carrying === carrying) delete open.carrying;
+    yield* stopCarrying(open, carrying);
   }, publicResult);
+
+  /** Before a command of another thread starts there: closes the ports it would reach without the right. */
+  const closeTo = Effect.fn("ComputeController.closePortsTo")(function* (
+    threadId: ThreadId,
+    target: ComputeTargetRef,
+  ) {
+    for (const open of held.values()) {
+      const { binding, environmentId, carrying } = open;
+      if (carrying && binding.threadId !== threadId && sameTarget(binding.target, target))
+        yield* checkSharers(binding, environmentId).pipe(
+          Effect.catch(() => stopCarrying(open, carrying)),
+        );
+    }
+  });
 
   /** The thread's open ports, for its status. */
   const openPorts = (threadId: ThreadId) =>
@@ -348,5 +372,5 @@ export function machinePorts(ports: ControllerPorts) {
       carrying && key === keyOf({ threadId, localPort: view.localPort }) ? [view] : [],
     );
 
-  return { openPort, closePort, openPorts };
+  return { openPort, closePort, closeTo, openPorts };
 }

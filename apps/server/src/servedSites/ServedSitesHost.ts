@@ -21,6 +21,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
@@ -99,7 +100,12 @@ export type HookRun =
       readonly stderr: string;
     }
   | { readonly _tag: "timed-out" }
+  /** Its stdout passed `maxOutputChars`, so it was stopped. */
+  | { readonly _tag: "output-too-long" }
   | { readonly _tag: "spawn-failed"; readonly detail: string };
+
+/** Added to this server's own environment; `undefined` takes a variable out of it. */
+export type HookEnv = Readonly<Record<string, string | undefined>>;
 
 export class SiteHookRunner extends Context.Service<
   SiteHookRunner,
@@ -107,9 +113,11 @@ export class SiteHookRunner extends Context.Service<
     /** Runs argv without a shell. On timeout: SIGTERM, then SIGKILL 5 s later. */
     readonly run: (input: {
       readonly argv: ReadonlyArray<string>;
-      readonly env: Readonly<Record<string, string>>;
+      readonly env: HookEnv;
       readonly cwd: string;
       readonly timeout: Duration.Duration;
+      /** Stops a hook whose stdout grows past this. Without it, stdout is cut at 64K characters. */
+      readonly maxOutputChars?: number;
     }) => Effect.Effect<HookRun>;
   }
 >()("t3/servedSites/ServedSitesHost/SiteHookRunner") {}
@@ -126,6 +134,20 @@ const collectText = <E>(stream: Stream.Stream<Uint8Array, E>) =>
     Stream.runFold(
       () => "",
       (text, chunk) => (text.length >= HOOK_MAX_OUTPUT_CHARS ? text : text + chunk),
+    ),
+  );
+
+class HookOutputTooLong extends Schema.TaggedError<HookOutputTooLong>()("HookOutputTooLong", {}) {}
+
+const collectAtMost = <E>(stream: Stream.Stream<Uint8Array, E>, maxChars: number) =>
+  stream.pipe(
+    Stream.decodeText(),
+    Stream.runFoldEffect(
+      () => "",
+      (text, chunk) =>
+        text.length + chunk.length > maxChars
+          ? Effect.fail(new HookOutputTooLong())
+          : Effect.succeed(text + chunk),
     ),
   );
 
@@ -150,7 +172,13 @@ export const layerHookRunner = Layer.effect(
             }),
           );
           const [stdout, stderr, code] = yield* Effect.all(
-            [collectText(child.stdout), collectText(child.stderr), child.exitCode],
+            [
+              input.maxOutputChars === undefined
+                ? collectText(child.stdout)
+                : collectAtMost(child.stdout, input.maxOutputChars),
+              collectText(child.stderr),
+              child.exitCode,
+            ],
             { concurrency: "unbounded" },
           );
           return { _tag: "exited", code: Number(code), stdout, stderr } satisfies HookRun;
@@ -158,6 +186,9 @@ export const layerHookRunner = Layer.effect(
           Effect.scoped,
           Effect.timeoutOption(input.timeout),
           Effect.map(Option.getOrElse((): HookRun => ({ _tag: "timed-out" }))),
+          Effect.catchTags({
+            HookOutputTooLong: () => Effect.succeed<HookRun>({ _tag: "output-too-long" }),
+          }),
           Effect.catch((cause) => Effect.succeed(spawnFailed(cause))),
           // Synchronous spawn throws arrive as defects.
           Effect.catchDefect((cause) => Effect.succeed(spawnFailed(cause))),

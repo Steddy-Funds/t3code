@@ -15,8 +15,11 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as PortScanner from "../preview/PortScanner.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -173,6 +176,7 @@ export const layerFromProjectStore: Layer.Layer<
   | ServerSettings.ServerSettingsService
   | WorkspaceFolders.WorkspaceFolders
   | AgentSourceControlEnvironment.AgentSourceControlEnvironment
+  | ServerEnvironment.ServerEnvironmentIdentity
 > = Layer.effect(
   RuntimePolicyV2,
   Effect.gen(function* () {
@@ -185,6 +189,11 @@ export const layerFromProjectStore: Layer.Layer<
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const { managedPolicy } = serverSettings;
     const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
+    const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
+    // Every adapter adds the thread's own id beside this.
+    const ownEnvironment = {
+      [PortScanner.AGENT_ENVIRONMENT_ENV]: Redacted.make(yield* identity.getEnvironmentId),
+    };
     return RuntimePolicyV2.of({
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
         yield* refuseAboveCeiling(managedPolicy, input.thread);
@@ -232,6 +241,7 @@ export const layerFromProjectStore: Layer.Layer<
             runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
             interactionMode: input.thread.interactionMode,
             ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
+            environment: ownEnvironment,
           });
         const cwd =
           input.thread.worktreePath ??
@@ -288,11 +298,11 @@ export const layerFromProjectStore: Layer.Layer<
           ),
           Effect.orElseSucceed(() => false),
         );
-        const environment = instanceSetsToken ? {} : yield* agentEnvironment.forCheckout(cwd);
+        const forgeEnvironment = instanceSetsToken ? {} : yield* agentEnvironment.forCheckout(cwd);
         return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           ...policy,
           ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
-          ...(Object.keys(environment).length === 0 ? {} : { environment }),
+          environment: { ...forgeEnvironment, ...ownEnvironment },
         });
       }),
     });

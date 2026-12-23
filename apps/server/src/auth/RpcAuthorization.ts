@@ -290,6 +290,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.servedSitesSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.servedSitesStop]: AuthTerminalOperateScope,
   [WS_METHODS.servedSitesDismiss]: AuthTerminalOperateScope,
+  [WS_METHODS.servedSitesTakeDown]: AuthTerminalOperateScope,
   [WS_METHODS.subscribePreviewEvents]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeHtmlPreviewTheme]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeDiscoveredLocalServers]: AuthOrchestrationReadScope,

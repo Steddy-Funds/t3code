@@ -69,7 +69,21 @@ export type ServedSite = typeof ServedSite.Type;
 export const isServedSiteTearingDown = (site: Pick<ServedSite, "status" | "removedReason">) =>
   site.removedReason !== null && site.status !== "removed" && site.status !== "failed";
 
-export const ServedSitesSnapshot = Schema.Struct({ sites: Schema.Array(ServedSite) });
+/** A page or pod on the user's own host, published by the hook or by a tool outside T3 Code. */
+export const HostedSite = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  threadId: ThreadId,
+  kind: Schema.Literals(["page", "pod"]),
+  url: TrimmedNonEmptyString,
+  status: Schema.Literals(["live", "asleep", "starting", "gone"]),
+});
+export type HostedSite = typeof HostedSite.Type;
+
+export const ServedSitesSnapshot = Schema.Struct({
+  sites: Schema.Array(ServedSite),
+  /** Absent on older servers, without a hosted command, and until its first list. */
+  hosted: Schema.optionalKey(Schema.Array(HostedSite)),
+});
 export type ServedSitesSnapshot = typeof ServedSitesSnapshot.Type;
 
 export const ServedSiteStopInput = Schema.Struct({
@@ -81,6 +95,13 @@ export type ServedSiteStopInput = typeof ServedSiteStopInput.Type;
 
 export const ServedSiteDismissInput = Schema.Struct({ siteId: ServedSiteId });
 export type ServedSiteDismissInput = typeof ServedSiteDismissInput.Type;
+
+/** Takes a page down. `threadId` is the thread whose sites the user clicked in. */
+export const HostedSiteTakeDownInput = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  threadId: ThreadId,
+});
+export type HostedSiteTakeDownInput = typeof HostedSiteTakeDownInput.Type;
 
 /** What this server can publish to: a tailnet via `tailscale serve`, the internet via its hook. */
 export const ServedSitesCapability = Schema.Struct({

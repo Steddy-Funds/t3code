@@ -3075,6 +3075,9 @@
   "2839fda8f264bc95": "영문자, 숫자, 밑줄을 사용하고 숫자로 시작하지 마세요.",
   "a25bd35d23a77e9a": "명령에서 이미 사용하는 이름입니다. 다른 이름을 선택하세요.",
   "9be7fe1b4a4908ea": [["min"], "~", ["max"], "자를 입력하세요."],
+  "919ef6f81dd41eb6": "잠자는 중",
+  "af454b4f598cd40d": "시작 중",
+  "da9506e74dac8d21": "사라짐",
   "90164b8a5bf68c9f": [
     "서버가 t3@",
     ["version"],
@@ -23157,6 +23160,8 @@
   "af1ff96dc76cb2de": "Sites",
   "fa4adafe43f0c461": "Public URLs need servedSites.publicExposeCommand in the server's settings.json.",
   "59e5d2811cc6d5c8": "Force stop",
+  "2d3b9cf8724b9664": "Pod",
+  "416e944a2c3d6026": "게시 중단",
   "d41a3dde48850362": ["Copy ", ["url"]],
   "203505f945abe562": "Stop retrying; the public or tailnet route may stay up.",
   "0d004eb297932008": "Run the agent's stop command?",

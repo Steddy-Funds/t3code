@@ -1,6 +1,7 @@
 import type { MessageResolver } from "~/i18n/messages";
 import { msg, useGT, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
+import { hostedSiteStatusLabel } from "@t3tools/client-runtime/state/servedSites";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -8,18 +9,18 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   type EnvironmentId,
+  type HostedSite,
   isServedSiteTearingDown,
   type ServedSite,
-  type ServedSiteId,
   type ThreadId,
 } from "@t3tools/contracts";
 import { CheckIcon, CopyIcon, GlobeIcon } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { cn } from "../../lib/utils";
 import { useEnvironment } from "../../state/environments";
-import { servedSitesEnvironment, siteUrl, useThreadServedSites } from "../../state/servedSites";
+import { servedSitesEnvironment, siteUrl, useThreadSites } from "../../state/servedSites";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
   AlertDialog,
@@ -93,11 +94,13 @@ function siteStatus(site: ServedSite, m: MessageResolver): SiteStatus | null {
   }
 }
 
-/** Sites this thread's agent published. Hidden while it has none. */
+const hostedSiteKey = (site: HostedSite) => `${site.kind}:${site.name}`;
+
+/** Sites this thread's agent published, and its pod. Hidden while it has none. */
 export function ThreadSitesPanel(props: ThreadSitesPanelProps) {
   const gt = useGT();
 
-  const sites = useThreadServedSites(props);
+  const { served: sites, hosted } = useThreadSites(props);
   const publicEnabled =
     useEnvironment(props.environmentId)?.serverConfig?.environment.capabilities.servedSites
       ?.public === true;
@@ -105,28 +108,34 @@ export function ThreadSitesPanel(props: ThreadSitesPanelProps) {
   const canDismiss = useAtomValue(
     servedSitesEnvironment.dismiss.permissionAtom(props.environmentId),
   );
+  const canTakeDown = useAtomValue(
+    servedSitesEnvironment.takeDown.permissionAtom(props.environmentId),
+  );
   const stopSite = useAtomCommand(servedSitesEnvironment.stop, { label: "served site stop" });
   const dismissSite = useAtomCommand(servedSitesEnvironment.dismiss, {
     label: "served site dismiss",
   });
-  const [busyIds, setBusyIds] = useState<ReadonlySet<ServedSiteId>>(new Set());
+  const takeDownSite = useAtomCommand(servedSitesEnvironment.takeDown, {
+    label: "hosted page take down",
+  });
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
 
-  if (sites.length === 0) return null;
+  if (sites.length + hosted.length === 0) return null;
   const showPublicHint =
     !publicEnabled &&
     sites.some((site) => site.visibility === "public" && site.status === "failed");
 
   const run = async (
-    site: ServedSite,
+    id: string,
     title: string,
     action: () => Promise<AtomCommandResult<unknown, unknown>>,
   ) => {
-    if (busyIds.has(site.id)) return;
-    setBusyIds((current) => new Set(current).add(site.id));
+    if (busyIds.has(id)) return;
+    setBusyIds((current) => new Set(current).add(id));
     const result = await action();
     setBusyIds((current) => {
       const next = new Set(current);
-      next.delete(site.id);
+      next.delete(id);
       return next;
     });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
@@ -142,15 +151,22 @@ export function ThreadSitesPanel(props: ThreadSitesPanelProps) {
   };
 
   const stop = (site: ServedSite, force: boolean) =>
-    run(site, "Could not stop site", () =>
+    run(site.id, "Could not stop site", () =>
       stopSite({
         environmentId: props.environmentId,
         input: force ? { siteId: site.id, force } : { siteId: site.id },
       }),
     );
   const dismiss = (site: ServedSite) =>
-    run(site, "Could not dismiss site", () =>
+    run(site.id, "Could not dismiss site", () =>
       dismissSite({ environmentId: props.environmentId, input: { siteId: site.id } }),
+    );
+  const takeDown = (page: HostedSite) =>
+    run(hostedSiteKey(page), "Could not take down page", () =>
+      takeDownSite({
+        environmentId: props.environmentId,
+        input: { name: page.name, threadId: page.threadId },
+      }),
     );
 
   return (
@@ -166,6 +182,16 @@ export function ThreadSitesPanel(props: ThreadSitesPanelProps) {
             canDismiss={canDismiss}
             onStop={(force) => void stop(site, force)}
             onDismiss={() => void dismiss(site)}
+          />
+        ))}
+        {hosted.map((site, index) => (
+          <HostedSiteRow
+            key={hostedSiteKey(site)}
+            site={site}
+            overflow={sites.length + index >= SITE_FITTING_ROWS}
+            busy={busyIds.has(hostedSiteKey(site))}
+            canTakeDown={canTakeDown}
+            onTakeDown={() => void takeDown(site)}
           />
         ))}
       </ul>
@@ -218,29 +244,9 @@ function SiteRow(props: SiteRowProps) {
     >
       <div className="flex h-6 min-w-0 items-center gap-1.5">
         <GlobeIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              url === null ? (
-                <span className="min-w-0 truncate text-sm font-medium leading-4 text-foreground/85" />
-              ) : (
-                <a
-                  href={url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="min-w-0 truncate text-sm font-medium leading-4 text-foreground/85 underline-offset-2 hover:underline"
-                />
-              )
-            }
-          >
-            {site.name}
-          </TooltipTrigger>
-          <TooltipPopup side="top">
-            <span className="block font-medium">{site.name}</span>
-            {url === null ? null : <span className="block">{url}</span>}
-            <span className="block">{pidLabel(site)}</span>
-          </TooltipPopup>
-        </Tooltip>
+        <SiteName name={site.name} url={url}>
+          <span className="block">{pidLabel(site)}</span>
+        </SiteName>
         {site.visibility === "public" && !ended ? (
           <Badge size="sm" variant="info">
             {gt`Public`}
@@ -269,6 +275,87 @@ function SiteRow(props: SiteRowProps) {
         </div>
       ) : null}
     </li>
+  );
+}
+
+interface HostedSiteRowProps {
+  readonly site: HostedSite;
+  readonly overflow: boolean;
+  readonly busy: boolean;
+  readonly canTakeDown: boolean;
+  readonly onTakeDown: () => void;
+}
+
+/** A pod has no action: it ends with its work, outside T3 Code. */
+function HostedSiteRow(props: HostedSiteRowProps) {
+  const gt = useGT();
+  const m = useMessages();
+
+  const { site } = props;
+  const gone = site.status === "gone";
+  const url = gone ? null : site.url;
+  const status = hostedSiteStatusLabel(site, m);
+  return (
+    <li
+      data-thread-details-site-overflow={props.overflow || undefined}
+      className={cn("flex h-8 min-w-0 items-center gap-1.5 rounded-lg px-2", gone && "opacity-64")}
+    >
+      <GlobeIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+      <SiteName name={site.name} url={url} />
+      {site.kind === "pod" ? (
+        <Badge size="sm" variant="secondary">
+          {gt({ context: "badge on a development machine in a thread's list of sites" })`Pod`}
+        </Badge>
+      ) : null}
+      {url === null ? null : <CopySiteUrl url={url} />}
+      <span className="flex-1" />
+      {status === null ? null : <StatusLabel status={{ label: status, detail: null }} />}
+      {site.kind === "page" && !gone && props.canTakeDown ? (
+        <ThreadDetailsControl
+          size="xs"
+          variant="ghost"
+          part="meta"
+          tone="destructive"
+          disabled={props.busy}
+          onClick={props.onTakeDown}
+        >
+          {gt({ context: "button, takes a published page offline" })`Take down`}
+        </ThreadDetailsControl>
+      ) : null}
+    </li>
+  );
+}
+
+/** Opens in a tab; a hosted page refuses to load in a frame. */
+function SiteName(props: {
+  readonly name: string;
+  readonly url: string | null;
+  readonly children?: ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          props.url === null ? (
+            <span className="min-w-0 truncate text-sm font-medium leading-4 text-foreground/85" />
+          ) : (
+            <a
+              href={props.url}
+              target="_blank"
+              rel="noreferrer"
+              className="min-w-0 truncate text-sm font-medium leading-4 text-foreground/85 underline-offset-2 hover:underline"
+            />
+          )
+        }
+      >
+        {props.name}
+      </TooltipTrigger>
+      <TooltipPopup side="top">
+        <span className="block font-medium">{props.name}</span>
+        {props.url === null ? null : <span className="block">{props.url}</span>}
+        {props.children}
+      </TooltipPopup>
+    </Tooltip>
   );
 }
 

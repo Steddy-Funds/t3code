@@ -138,6 +138,8 @@ import * as DeviceService from "./device/DeviceService.ts";
 import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
+import * as HostedSiteComments from "./servedSites/HostedSiteComments.ts";
+import * as HostedSites from "./servedSites/HostedSites.ts";
 import * as ServedSites from "./servedSites/ServedSites.ts";
 import * as PreviewTunnel from "./preview/PreviewTunnel.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
@@ -958,11 +960,13 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ReplayMarkers.layer,
   ElsewhereCommands.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
-  ServedSites.layer.pipe(
-    Layer.provide(layerNativeTelemetry),
-    Layer.provide(ProcessRunner.layer),
-    Layer.provide(layerServerEnvironment),
-  ),
+  Layer.mergeAll(
+    ServedSites.layer.pipe(
+      Layer.provide(layerNativeTelemetry),
+      Layer.provideMerge(HostedSites.layer),
+    ),
+    HostedSiteComments.layer,
+  ).pipe(Layer.provide(ProcessRunner.layer), Layer.provide(layerServerEnvironment)),
   Layer.effectDiscard(
     Effect.gen(function* () {
       const settings = yield* ServerSettings.ServerSettingsService;

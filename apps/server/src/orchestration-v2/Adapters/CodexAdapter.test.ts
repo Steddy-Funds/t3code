@@ -47,6 +47,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
@@ -621,10 +622,12 @@ const CODEX_TEST_RUNTIME_POLICY = ProviderAdapter.ProviderAdapterRuntimePolicy.m
   cwd: "/workspace",
 });
 const T3_THREAD_ENV_KEY = "shell_environment_policy.set.T3CODE_THREAD_ID";
-const threadEnvOf = (params: unknown) =>
-  Predicate.hasProperty(params, "config") && Predicate.hasProperty(params.config, T3_THREAD_ENV_KEY)
-    ? params.config[T3_THREAD_ENV_KEY]
+const T3_ENVIRONMENT_ENV_KEY = "shell_environment_policy.set.T3CODE_ENVIRONMENT_ID";
+const configOf = (params: unknown, key: string) =>
+  Predicate.hasProperty(params, "config") && Predicate.hasProperty(params.config, key)
+    ? params.config[key]
     : undefined;
+const threadEnvOf = (params: unknown) => configOf(params, T3_THREAD_ENV_KEY);
 
 const makeSourceTurn = (input: {
   readonly id: string;
@@ -3168,9 +3171,13 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
 
   it.effect("resumes a provider thread without requesting history and reports startup phases", () =>
     Effect.gen(function* () {
+      const ownEnvironment = {
+        environment: { T3CODE_ENVIRONMENT_ID: Redacted.make("environment-own") },
+      };
       const { harness, thread, controller, nativeThreadId, servedThreads } =
         yield* openCodexHarness({
           scenario: "codex-resume-metadata",
+          runtimePolicy: ownEnvironment,
           client: {
             onRequest: (method, params, _ctrl, fallback) =>
               method === "thread/resume"
@@ -3187,14 +3194,14 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
       yield* harness.session.resumeThread({
         providerThread: { ...thread.currentProviderThread(), appThreadId: null },
         modelSelection: CODEX_TEST_MODEL_SELECTION,
-        runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+        runtimePolicy: { ...CODEX_TEST_RUNTIME_POLICY, ...ownEnvironment },
       });
       const explicitThreadId = ThreadId.make("thread-resume-explicit");
       yield* harness.session.resumeThread({
         threadId: explicitThreadId,
         providerThread: thread.currentProviderThread(),
         modelSelection: CODEX_TEST_MODEL_SELECTION,
-        runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+        runtimePolicy: { ...CODEX_TEST_RUNTIME_POLICY, ...ownEnvironment },
       });
       assert.equal(resumed.nativeThreadRef?.nativeId, nativeThreadId());
       assert.equal(resumed.status, "idle");
@@ -3203,6 +3210,13 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
       assert.deepEqual(
         resumeRequests.map((r) => threadEnvOf(r.params)),
         [thread.threadId, undefined, explicitThreadId],
+      );
+      assert.deepEqual(
+        [
+          ...controller.requests().filter((r) => r.method === "thread/start"),
+          ...resumeRequests,
+        ].map((r) => configOf(r.params, T3_ENVIRONMENT_ENV_KEY)),
+        ["environment-own", "environment-own", undefined, "environment-own"],
       );
       assert.isTrue(
         resumeRequests.every((r) => (r.params as { readonly excludeTurns?: boolean }).excludeTurns),

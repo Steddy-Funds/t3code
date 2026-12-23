@@ -4108,6 +4108,9 @@
   "2839fda8f264bc95": "Użyj liter, cyfr i podkreśleń i nie zaczynaj od cyfry.",
   "a25bd35d23a77e9a": "Polecenie już używa tej nazwy. Wybierz inną.",
   "9be7fe1b4a4908ea": ["Wpisz od ", ["min"], " do ", ["max"], " znaków."],
+  "919ef6f81dd41eb6": "Uśpiony",
+  "af454b4f598cd40d": "Uruchamianie",
+  "da9506e74dac8d21": "Usunięto",
   "90164b8a5bf68c9f": [
     "Nie udało się potwierdzić, że serwer wznowił działanie na t3@",
     ["version"],
@@ -26082,6 +26085,8 @@
   "af1ff96dc76cb2de": "Sites",
   "fa4adafe43f0c461": "Public URLs need servedSites.publicExposeCommand in the server's settings.json.",
   "59e5d2811cc6d5c8": "Force stop",
+  "2d3b9cf8724b9664": "Pod",
+  "416e944a2c3d6026": "Usuń",
   "d41a3dde48850362": ["Copy ", ["url"]],
   "203505f945abe562": "Stop retrying; the public or tailnet route may stay up.",
   "0d004eb297932008": "Run the agent's stop command?",

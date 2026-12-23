@@ -177,6 +177,40 @@ Names are unique per T3 server, not per machine, so a hook shared by several
 servers should key on `T3_ENVIRONMENT_ID` and the name. Exposed routes stay up
 while T3 Code is stopped and are cleaned up when it starts again.
 
+#### Pages from your own host
+
+An agent can also publish a folder as a page that stays up with no server behind
+it, on a host of your own. Set `servedSites.hostedCommand` in the server's
+`settings.json` to the command's argv, such as `["/usr/local/bin/site-host"]`.
+Pages, and development machines the command reports for a thread, show under
+**Sites** wherever they were published from. A page has **Take down**. Opening one
+uses a new tab.
+
+When your command reports comments on a page, T3 Code sends each one to the
+thread that published it, marked as coming from the page. It waits while the
+agent works, and while the thread has a question or an approval open for you.
+
+T3 Code runs the command with these arguments and reads JSON from its output,
+where a site is
+`{"name", "threadId", "kind": "page" | "pod", "url", "status": "live" | "asleep" | "starting" | "gone"}`
+and `url` starts with `https://`:
+
+- `publish <name> <folder>` prints the site. `T3_SITE_THREAD_ID` and
+  `T3_SITE_PROJECT_CWD` name the thread and its project.
+- `list` prints an array of the sites of every thread of this server, named by
+  `T3_ENVIRONMENT_ID`.
+- `remove <name>` takes a page down. `T3_SITE_BY=user` is set when you clicked
+  **Take down**. Without it an agent asks, and `T3_SITE_THREAD_ID` names its
+  thread. An agent can change its own thread's pages, and those of a thread it
+  works for or that works for it.
+- `events [--after <position>] [--wait <seconds>]` prints
+  `{"messages": [{"key", "site", "url", "threads", "text"}], "last": <position>}`:
+  the comments since that position, which T3 Code has saved. Without `--after` it
+  prints only `last`. While T3 Code keeps asking, the command delivers nothing
+  itself; once T3 Code stops, it takes over from that position. It leaves out of
+  a later answer what it delivered itself, so no comment arrives twice. An agent
+  reads each comment under a line that says it came from the page, not from you.
+
 ## Desktop-managed SSH
 
 In the desktop app, open **Settings → Environments → Add environment → SSH** and enter a host or SSH alias (e.g. `user@example.com`). T3 Code downloads its runtime to `~/.t3/runtime` on the Linux or Apple Silicon macOS host, starts or reuses a server, and manages port forwarding automatically.

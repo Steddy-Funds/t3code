@@ -79,6 +79,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -1393,6 +1394,9 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           environment: { CLAUDE_CONFIG_DIR: configDir },
           title: "Claude identity title",
           query: { sessionId: "native-session-identity" },
+          runtimePolicy: {
+            environment: { T3CODE_ENVIRONMENT_ID: Redacted.make("environment-own") },
+          },
         });
         const providerThread =
           imported === undefined
@@ -1426,6 +1430,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
         const opened = h.claude.latestOptions();
         assert.equal(opened?.resume, expectedResume);
         assert.equal(opened?.sessionId, expectedSessionId);
+        assert.equal(opened?.env?.T3CODE_ENVIRONMENT_ID, "environment-own");
         if (imported === undefined) assert.equal(opened?.title, "Claude identity title");
       }).pipe(Effect.provide(layerAdapterTest)),
   );

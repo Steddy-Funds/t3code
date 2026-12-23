@@ -51,7 +51,7 @@ import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import { descriptorOf, layerLinkingEnvironment } from "../peer/PeerLinks.testkit.ts";
 import * as AuthSessions from "../persistence/AuthSessions.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
-import { AGENT_THREAD_ENV } from "../preview/PortScanner.ts";
+import { AGENT_ENVIRONMENT_ENV, AGENT_THREAD_ENV } from "../preview/PortScanner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
@@ -159,7 +159,7 @@ const setup = Effect.gen(function* () {
   const sink = yield* EventSink.EventSinkV2;
   const supervisor = yield* makeSupervisor({
     target: null,
-    threadVariable: AGENT_THREAD_ENV,
+    identity: (id) => ({ [AGENT_THREAD_ENV]: id, [AGENT_ENVIRONMENT_ENV]: "environment-own" }),
     environment: {
       PATH: (yield* HostProcess.Environment).PATH,
       HOME: home,
@@ -447,11 +447,11 @@ it.live(
         });
       const shown = yield* run(
         "env",
-        'echo "$T3CODE_THREAD_ID $HOME $XDG_RUNTIME_DIR ${ANTHROPIC_API_KEY-none} ${T3CODE_HOME-none}"',
+        'echo "$T3CODE_THREAD_ID $T3CODE_ENVIRONMENT_ID $HOME $XDG_RUNTIME_DIR ${ANTHROPIC_API_KEY-none} ${T3CODE_HOME-none}"',
       );
       assert.equal(
         shown.kind === "job" && shown.output?.stdout,
-        `${threadId} ${home} /run/user/test none none\n`,
+        `${threadId} environment-own ${home} /run/user/test none none\n`,
       );
 
       yield* run("pipe", "mkfifo ends");

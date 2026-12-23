@@ -39,6 +39,7 @@ import {
 import type { jobs } from "./Jobs.ts";
 import { isQuiet, ownJobs } from "./Reclaim.ts";
 import { awaitConnection, type ControllerPorts } from "./Routing.ts";
+import { secondFor } from "./Sharing.ts";
 import type { ComputeStartFailure, starts } from "./Start.ts";
 import { wasShown } from "./workspace/Manifest.ts";
 import { checkBound, isGone, isTaken } from "./WorkspaceAccess.ts";
@@ -232,7 +233,11 @@ export function moves(
   ) {
     const { target, workspaceId } = left;
     const others = yield* store.bindings.forTarget(target.targetId);
-    if (others.some(({ value }) => value.binding?.workspaceId !== workspaceId))
+    const second = yield* secondFor(store, target);
+    if (
+      others.some(({ value }) => value.binding?.workspaceId !== workspaceId) ||
+      second.some((id) => id !== threadId)
+    )
       return yield* emptyLater(left);
     yield* stop(
       { kind: "t3", threadId },

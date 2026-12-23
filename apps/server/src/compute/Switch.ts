@@ -26,6 +26,7 @@ import {
   publicResult,
   publicStatus,
   readBinding,
+  sameTarget,
   ref,
   required,
   written,
@@ -34,6 +35,7 @@ import type { jobs } from "./Jobs.ts";
 import type { moves } from "./Moves.ts";
 import { isSpare } from "./Reclaim.ts";
 import { awaitConnection, type ControllerPorts } from "./Routing.ts";
+import { secondOf } from "./Sharing.ts";
 import { isGone, workspaceAccess } from "./WorkspaceAccess.ts";
 
 type Reason = ComputeSwitchProblem["reason"];
@@ -246,7 +248,7 @@ export function switches(
   const stopOld = Effect.fn("ComputeSwitch.stopOld")(function* ({
     threadId,
     target,
-  }: ComputeBinding) {
+  }: Pick<ComputeBinding, "threadId" | "target">) {
     if (!(yield* isSpare(store, target))) return;
     yield* stop(
       { kind: "t3", threadId },
@@ -278,7 +280,14 @@ export function switches(
     let withheldCount = 0;
     let lost: ComputeOnMachine["lost"];
     let isLast = false;
+    const second = yield* secondOf(store, threadId);
     if (yield* isGone(store, binding)) {
+      const elsewhere = (yield* store.jobs.forThread(threadId)).filter(
+        ({ value }) => !sameTarget(value.target, binding.target),
+      );
+      if (elsewhere.length) onJobsEnded();
+      // One that still runs keeps the thread from leaving below.
+      yield* endJobs(elsewhere).pipe(Effect.ignore);
       const { changedSinceSave, leftOut } = yield* read(actor, { threadId });
       const { snapshotDigest } = binding;
       const last = snapshotDigest && (yield* store.snapshots.get(snapshotDigest))?.value;
@@ -348,12 +357,19 @@ export function switches(
         times: 10,
       }),
     );
-    yield* stopOld(binding).pipe(
-      Effect.catch((error) =>
-        Effect.logInfo("The sandbox a thread switched out of was not stopped", { threadId, error }),
-      ),
-      Effect.forkDetach,
-    );
+    yield* Effect.forEach(
+      [binding.target, ...(second ? [second] : [])],
+      (target) =>
+        stopOld({ threadId, target }).pipe(
+          Effect.catch((error) =>
+            Effect.logInfo("A sandbox a thread switched out of was not stopped", {
+              threadId,
+              error,
+            }),
+          ),
+        ),
+      { concurrency: 2, discard: true },
+    ).pipe(Effect.forkDetach);
     return null;
   });
 

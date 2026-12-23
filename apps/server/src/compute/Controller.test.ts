@@ -6728,9 +6728,9 @@ const sender = (
   id: ThreadId,
 ) => {
   const actor: ComputeActor = { kind: "thread", threadId: id };
-  const send = Effect.fnUntraced(function* (clientRequestId: string) {
+  const send = Effect.fnUntraced(function* (clientRequestId: string, ...savedValues: string[]) {
     const { revision: bindingRevision } = yield* service.binding(actor, { threadId: id });
-    const operation = { kind: "test", cwd: threadRoot(id), command: "test" } as const;
+    const operation = { kind: "test", cwd: threadRoot(id), command: "test", savedValues } as const;
     const sent = yield* service.offload(actor, {
       threadId: id,
       bindingRevision,
@@ -6764,6 +6764,10 @@ it.effect("sends a thread's jobs to one second sandbox, and makes that only once
     assert.equal(sent.job.target.targetId, "box 2");
     assert.equal(sent.job.sourceSnapshotDigest, sent.snapshot?.digest);
     assert.equal((yield* send("three").pipe(Effect.flip)).reason, "job");
+    // A person who stops it is told whose job still runs there.
+    const stop = { clientRequestId: "stop", target: sent.job.target };
+    const asks = yield* service.stopSandbox(admin, stop).pipe(Effect.flip);
+    assert.deepInclude(asks, { reason: "unsaved", unsaved: [{ threadId }] });
     yield* end(sent.job.jobId);
     const next = yield* send("three");
     assert.deepEqual(next.job.target, sent.job.target);
@@ -6781,6 +6785,78 @@ it.effect("sends a thread's jobs to one second sandbox, and makes that only once
     assert.deepEqual(yield* Effect.forEach(tasks, start), ["box 1", "box 2"]);
     assert.equal(calls.filter((call) => call === "create").length, 2);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect("starts no sandbox for a refused job, and one alone for a call that is made again", () =>
+  Effect.gen(function* () {
+    const made = yield* roomy;
+    const { start, state, calls } = made;
+    const creates = () => calls.filter((call) => call === "create").length;
+    state.inTurn = true;
+    yield* start(threadId);
+    const { send } = sender(made, threadId);
+    assert.equal((yield* send("no such value", "NONE").pipe(Effect.flip)).reason, "saved_value");
+    assert.equal(creates(), 1);
+
+    const { whileCreating } = state;
+    const creating = yield* Deferred.make<void>();
+    const answer = yield* Deferred.make<void>();
+    state.whileCreating = Deferred.succeed(creating, undefined).pipe(
+      Effect.andThen(Deferred.await(answer)),
+      Effect.andThen(whileCreating),
+    );
+    // The user writes meanwhile, or the connection drops.
+    const dropped = yield* Effect.forkChild(send("job"));
+    yield* Deferred.await(creating);
+    yield* Fiber.interrupt(dropped);
+    const again = yield* Effect.forkChild(send("job"));
+    yield* Deferred.succeed(answer, undefined);
+    assert.equal((yield* Fiber.join(again)).job.target.targetId, "box 2");
+    assert.equal(creates(), 2);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  ["runs", "nobody"],
+  ["runs", "another thread"],
+  ["is gone", "nobody"],
+] as const)(
+  "goes to the machine while its own sandbox %s, and leaves the second to %s",
+  ([own, user]) =>
+    Effect.gen(function* () {
+      const made = yield* roomy;
+      const { service, start, state, store } = made;
+      state.inTurn = true;
+      state.stops = true;
+      yield* start(threadId);
+      const { job } = yield* sender(made, threadId).send("job");
+      if (user === "another thread") {
+        yield* start(thirdId);
+        const other = sender(made, thirdId);
+        const sent = yield* other.send("theirs");
+        assert.deepEqual(sent.job.target, job.target);
+        yield* other.end(sent.job.jobId);
+      }
+      if (own === "is gone") {
+        state.targets = state.targets.filter(({ targetId }) => targetId !== "box 1");
+        yield* service.list(owner, { threadId });
+      }
+      state.inTurn = false;
+      const { revision: bindingRevision } = yield* service.binding(owner, { threadId });
+      yield* service.switchTo(admin, {
+        threadId,
+        bindingRevision,
+        clientRequestId: "there",
+        to: "machine",
+      });
+      assert.isNotNull(yield* service.applySwitch(threadId));
+      assert.equal((yield* store.jobs.get(job.jobId))?.value.state, "failed");
+      const second = Effect.map(store.targets.get(job.target.targetId), (row) => row?.value.status);
+      if (user === "nobody")
+        return yield* eventually(Effect.map(second, (status) => status === "stopping"));
+      yield* TestClock.adjust("1 minute");
+      assert.equal(yield* second, "running");
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("sends a job to the emptiest sandbox that runs, and says which limit is in the way", () =>
@@ -6805,9 +6881,11 @@ it.effect("sends a job to the emptiest sandbox that runs, and says which limit i
     yield* store.budget.replace({ ...budget, policy: { ...budget.policy, capMicros } }, version);
     const refused = yield* sender(made, thirdId).send("third").pipe(Effect.flip);
     assert.deepInclude(refused, { code: "budget_exceeded", reason: "cap" });
+    yield* pickProvider(store, threadId, ComputeAdapterId.make("picked"));
+    yield* mine.end(first.job.jobId);
+    assert.equal((yield* mine.send("picked since").pipe(Effect.flip)).code, "no_capacity");
     // One the thread may not use is none to it.
     state.runtimeMode = "approval-required";
-    yield* mine.end(first.job.jobId);
     assert.equal((yield* mine.send("narrow").pipe(Effect.flip)).code, "denied");
     assert.isNotNull(yield* service.binding(owner, { threadId }));
   }).pipe(Effect.provide(layer)),

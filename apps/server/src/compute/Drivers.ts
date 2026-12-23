@@ -38,7 +38,15 @@ import * as ServerConfig from "../config.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import type { ComputeRoute, ComputeTransport, ComputeWorkerChannel } from "./ComputePorts.ts";
 import { ComputeStore } from "./ComputeStore.ts";
-import { digest, endingAt, failure, fingerprint, operationId, sameTarget, STOP_FAILED_MS } from "./Core.ts";
+import {
+  digest,
+  endingAt,
+  failure,
+  fingerprint,
+  operationId,
+  sameTarget,
+  STOP_FAILED_MS,
+} from "./Core.ts";
 import { makeInstances, type ComputeInstances, type InstanceOptions } from "./Instances.ts";
 import type { SandboxRow } from "./SandboxProvider.ts";
 import { BOOT_GUARD, go, NODE, NODE_BUILDS, start, workerPath } from "./worker/Bootstrap.ts";
@@ -497,10 +505,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       ((yield* Fiber.join(brought))
         ? Stream.make(go(0, node?.size))
         : Stream.make(go(bundle.length, node?.size), bundle)
-      ).pipe(
-        Stream.concat(node ? node.bytes : Stream.empty),
-        Stream.concat(bytes),
-      ),
+      ).pipe(Stream.concat(node ? node.bytes : Stream.empty), Stream.concat(bytes)),
     );
     let line: Line | null = null;
     const { channel, closed } = yield* connectWorker({

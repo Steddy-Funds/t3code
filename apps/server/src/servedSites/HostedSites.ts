@@ -22,6 +22,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as HostedCommand from "./HostedCommand.ts";
 import { slugSiteName } from "./rules.ts";
 
@@ -43,6 +44,14 @@ export interface HostedPublishInput {
   readonly name?: string | undefined;
 }
 
+/**
+ * An agent asks with its own thread's rights: that thread's pages, and those of a thread above or
+ * under it. The user, clicking in a client, may take down any page.
+ */
+export interface HostedTakeDownInput extends HostedSiteTakeDownInput {
+  readonly by: "agent" | "user";
+}
+
 export class HostedSites extends Context.Service<
   HostedSites,
   {
@@ -53,11 +62,9 @@ export class HostedSites extends Context.Service<
     readonly changes: Stream.Stream<ReadonlyArray<HostedSite> | null>;
     /** The list as of now, or the last one read when the command fails. Empty when off. */
     readonly list: Effect.Effect<ReadonlyArray<HostedSite>>;
-    /** Publishes a folder, or updates the thread's own page of that name. */
+    /** Publishes a folder for an agent, or updates a page its thread has the rights to. */
     readonly publish: (input: HostedPublishInput) => Effect.Effect<HostedSite, ServedSiteError>;
-    readonly takeDown: (
-      input: HostedSiteTakeDownInput,
-    ) => Effect.Effect<HostedSite, ServedSiteError>;
+    readonly takeDown: (input: HostedTakeDownInput) => Effect.Effect<HostedSite, ServedSiteError>;
   }
 >()("t3/servedSites/HostedSites") {}
 
@@ -77,6 +84,7 @@ const isNamed = (entry: unknown, name: string) =>
 
 const make = Effect.gen(function* () {
   const command = yield* HostedCommand.HostedCommand;
+  const threads = yield* ThreadManagementService.ThreadManagementService;
   const path = yield* Path.Path;
   const scope = yield* Effect.scope;
   const sites = yield* SubscriptionRef.make<ReadonlyArray<HostedSite> | null>(null);
@@ -137,6 +145,38 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  /** Whether `threadId` works, at any depth, for `ancestorId`. Forks and side chats do not. */
+  const isUnder = Effect.fnUntraced(function* (threadId: ThreadId, ancestorId: ThreadId) {
+    const seen = new Set<ThreadId>();
+    let current = threadId;
+    while (!seen.has(current)) {
+      seen.add(current);
+      const thread = yield* threads.getThreadShell(current);
+      if (thread === null || thread.deletedAt !== null) return false;
+      if (current === ancestorId) return true;
+      const { parentThreadId, relationshipToParent } = thread.lineage;
+      if (relationshipToParent !== "subagent" || parentThreadId === null) return false;
+      current = parentThreadId;
+    }
+    return false;
+  });
+
+  // The command judges this too, but an older one goes by the server alone.
+  const agentMayChange = (site: HostedSite, threadId: ThreadId) =>
+    site.threadId === threadId
+      ? Effect.succeed(true)
+      : Effect.all([isUnder(site.threadId, threadId), isUnder(threadId, site.threadId)]).pipe(
+          Effect.map(([under, above]) => under || above),
+          Effect.tapError((cause) => Effect.logWarning("a page's thread was not read", { cause })),
+          Effect.mapError(
+            () =>
+              new ServedSiteError({
+                reason: "failed",
+                detail: `Could not check whose page ${site.name} is.`,
+              }),
+          ),
+        );
+
   const publishNow = Effect.fn("HostedSites.publish")(function* (input: HostedPublishInput) {
     const prefix = yield* configured;
     const folder = path.resolve(input.projectCwd, input.folder);
@@ -146,8 +186,11 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const listed = (yield* read(prefix)).find((entry) => isNamed(entry, name));
         // The command would update another thread's page in place.
-        if (listed !== undefined && shownSites([listed])[0]?.threadId !== input.threadId) {
-          return yield* invalid(`${name} is another thread's page. Pick another \`name\`.`);
+        if (listed !== undefined) {
+          const [existing] = shownSites([listed]);
+          if (existing === undefined || !(yield* agentMayChange(existing, input.threadId))) {
+            return yield* invalid(`${name} is another thread's page. Pick another \`name\`.`);
+          }
         }
         const site = yield* command.call(HostedSite, {
           prefix,
@@ -162,16 +205,22 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const takeDownNow = Effect.fn("HostedSites.takeDown")(function* (input: HostedSiteTakeDownInput) {
+  const takeDownNow = Effect.fn("HostedSites.takeDown")(function* (input: HostedTakeDownInput) {
     const prefix = yield* configured;
     return yield* names.withLock(
       input.name,
       Effect.gen(function* () {
         const site = shownSites(yield* read(prefix)).find((each) => each.name === input.name);
-        if (site === undefined || site.threadId !== input.threadId) {
+        if (
+          site === undefined ||
+          (input.by === "agent" && !(yield* agentMayChange(site, input.threadId)))
+        ) {
           return yield* new ServedSiteError({
             reason: "not-found",
-            detail: `This thread has no page ${input.name}.`,
+            detail:
+              input.by === "agent"
+                ? `This thread has no page ${input.name}.`
+                : `There is no page ${input.name}.`,
           });
         }
         if (site.kind !== "page") {
@@ -181,7 +230,8 @@ const make = Effect.gen(function* () {
           prefix,
           args: ["remove", site.name],
           timeout: REMOVE_TIMEOUT,
-          threadId: site.threadId,
+          threadId: input.threadId,
+          byUser: input.by === "user",
         });
         yield* refresh(prefix);
         return { ...site, status: "gone" as const };

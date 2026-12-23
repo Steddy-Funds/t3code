@@ -22,7 +22,7 @@ export const servedSitesHandlers = Effect.gen(function* () {
       ),
     [WS_METHODS.servedSitesTakeDown]: (input) =>
       Effect.annotateCurrentSpan({ "hosted_site.name": input.name }).pipe(
-        Effect.andThen(hostedSites.takeDown(input)),
+        Effect.andThen(hostedSites.takeDown({ ...input, by: "user" })),
         Effect.asVoid,
       ),
   });

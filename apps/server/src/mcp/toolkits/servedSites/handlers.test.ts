@@ -102,7 +102,7 @@ const harness = (
         }),
       takeDown: (input) =>
         Effect.sync(() => {
-          calls.push(`take down ${input.name}`);
+          calls.push(`take down ${input.name} as ${input.by} of ${input.threadId}`);
           return page(input.name, input.threadId);
         }),
     }),
@@ -200,7 +200,29 @@ it.effect("publishes a folder and takes it down again by its name", () =>
       .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
     expect(published.at(-1)?.result).toEqual(page("report", threadId));
     expect(removed.at(-1)?.result).toMatchObject({ name: "report" });
-    expect(calls).toEqual(["publish out from /worktree", "take down report"]);
+    expect(calls).toEqual([
+      "publish out from /worktree",
+      `take down report as agent of ${threadId}`,
+    ]);
+  }),
+);
+
+it.effect("an agent cannot name another thread, or the user, as the one that asks", () =>
+  Effect.gen(function* () {
+    const { calls, dependencies, toolkit } = harness();
+    const kit = yield* toolkit;
+    const posing = { by: "user", threadId: otherThreadId, T3_SITE_BY: "user" };
+    const published = yield* kit
+      .handle("t3_site_publish", { folder: "out", name: "secret", ...posing })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+    yield* kit
+      .handle("t3_site_stop", { siteId: ServedSiteId.make("secret"), ...posing })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+    expect(published.at(-1)?.result).toMatchObject({ threadId });
+    expect(calls).toEqual([
+      "publish out from /worktree",
+      `take down secret as agent of ${threadId}`,
+    ]);
   }),
 );
 

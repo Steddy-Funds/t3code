@@ -96,7 +96,7 @@ export type ServedSiteStopInput = typeof ServedSiteStopInput.Type;
 export const ServedSiteDismissInput = Schema.Struct({ siteId: ServedSiteId });
 export type ServedSiteDismissInput = typeof ServedSiteDismissInput.Type;
 
-/** Takes a page down. Names its thread, so a page another thread has since taken over stays up. */
+/** Takes a page down. `threadId` is the thread whose sites the user clicked in. */
 export const HostedSiteTakeDownInput = Schema.Struct({
   name: TrimmedNonEmptyString,
   threadId: ThreadId,

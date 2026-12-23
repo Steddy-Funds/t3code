@@ -109,7 +109,7 @@ export const layer = McpToolAccess.toLayer(
           // An id holds an underscore, which a page's name (a DNS label) cannot.
           if (site === undefined && !input.siteId.includes("_")) {
             return yield* hosted
-              .takeDown({ name: input.siteId, threadId })
+              .takeDown({ name: input.siteId, threadId, by: "agent" })
               .pipe(Effect.mapError(siteFailure));
           }
           if (site === undefined || site.threadId !== threadId) {

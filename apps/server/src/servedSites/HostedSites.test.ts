@@ -1,7 +1,8 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { type HostedSite, ThreadId } from "@t3tools/contracts";
+import { type HostedSite, type OrchestrationV2ThreadShell, ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -12,12 +13,40 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as StandIn from "../../testkit/HostedCommandStandIn.ts";
+import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { hostedPage, printed, refused } from "../../testkit/HostedCommandStandIn.ts";
 import * as HostedSites from "./HostedSites.ts";
 import * as Host from "./ServedSitesHost.ts";
 
 const mine = ThreadId.make("thread:mine");
 const theirs = ThreadId.make("thread:theirs");
+const parent = ThreadId.make("thread:parent");
+const child = ThreadId.make("thread:child");
+const grandchild = ThreadId.make("thread:grandchild");
+const fork = ThreadId.make("thread:fork");
+const deleted = ThreadId.make("thread:deleted");
+
+const lineage = (
+  parentThreadId: ThreadId,
+  relationshipToParent: "subagent" | "fork",
+): OrchestrationV2ThreadShell["lineage"] => ({
+  rootThreadId: parent,
+  parentThreadId,
+  relationshipToParent,
+});
+const threads = new Map<ThreadId, Partial<OrchestrationV2ThreadShell>>([
+  [parent, {}],
+  [theirs, {}],
+  [mine, { lineage: lineage(parent, "subagent") }],
+  [child, { lineage: lineage(mine, "subagent") }],
+  [grandchild, { lineage: lineage(child, "subagent") }],
+  [fork, { lineage: lineage(mine, "fork") }],
+  [
+    deleted,
+    { lineage: lineage(mine, "subagent"), deletedAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z") },
+  ],
+]);
 
 /** Keeps pages the way `orch site` does; `answer` replaces what one action prints. */
 const harness = Effect.fnUntraced(function* (
@@ -46,13 +75,29 @@ const harness = Effect.fnUntraced(function* (
         if (action === "remove") {
           return Effect.succeed(printed({ removed: state.pages.delete(name) }));
         }
-        const page = hostedPage({ name, threadId: ThreadId.make(env.T3_SITE_THREAD_ID ?? "") });
+        // A page keeps the thread that first published it.
+        const page = hostedPage({
+          name,
+          threadId: state.pages.get(name)?.threadId ?? ThreadId.make(env.T3_SITE_THREAD_ID ?? ""),
+        });
         state.pages.set(name, page);
         return Effect.succeed(printed(page));
       }).pipe(Effect.ensuring(args[0] === "list" ? Queue.offer(listed, undefined) : Effect.void)),
   });
   const context = yield* Layer.build(
-    HostedSites.layerWith.pipe(Layer.provide(command.layer), Layer.provide(NodeServices.layer)),
+    HostedSites.layerWith.pipe(
+      Layer.provide(command.layer),
+      Layer.provide(
+        Layer.succeed(ThreadManagementService.ThreadManagementService, {
+          getThreadShell: (id: ThreadId) =>
+            Effect.sync(() => {
+              const thread = threads.get(id);
+              return thread === undefined ? null : { ...liveThreadShell(id), ...thread };
+            }),
+        } as unknown as ThreadManagementService.ThreadManagementService["Service"]),
+      ),
+      Layer.provide(NodeServices.layer),
+    ),
   );
   return {
     sites: Context.get(context, HostedSites.HostedSites),
@@ -89,22 +134,57 @@ describe("HostedSites", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("never publishes over, or takes down, what is not the thread's own page", () =>
+  it.effect.each([theirs, fork, deleted, ThreadId.make("thread:unknown")])(
+    "an agent neither publishes over nor takes down the page of %s, and the user may",
+    (owner) =>
+      Effect.gen(function* () {
+        const { sites, calls, envs } = yield* harness({
+          pages: [hostedPage({ name: "report", threadId: owner })],
+        });
+        const page = { name: "report", threadId: mine };
+        expect(yield* Effect.flip(sites.publish(publish()))).toMatchObject({ reason: "invalid" });
+        expect(yield* Effect.flip(sites.takeDown({ ...page, by: "agent" }))).toMatchObject({
+          reason: "not-found",
+        });
+        expect(calls).toEqual(["list", "list"]);
+        yield* sites.takeDown({ ...page, by: "user" });
+        expect(calls.slice(2)).toEqual(["list", "remove report", "list"]);
+        expect(envs[3]).toMatchObject({ T3_SITE_THREAD_ID: mine, T3_SITE_BY: "user" });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([parent, child, grandchild])(
+    "an agent publishes over and takes down the page of %s, above or under its thread",
+    (owner) =>
+      Effect.gen(function* () {
+        const { sites, calls, envs } = yield* harness({
+          pages: [hostedPage({ name: "report", threadId: owner })],
+        });
+        yield* sites.publish(publish());
+        yield* sites.takeDown({ name: "report", threadId: mine, by: "agent" });
+        expect(calls).toEqual([
+          "list",
+          "publish report /repo/out",
+          "list",
+          "list",
+          "remove report",
+          "list",
+        ]);
+        expect(envs.some((env) => "T3_SITE_BY" in env)).toBe(false);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("takes no pod down, whoever asks", () =>
     Effect.gen(function* () {
       const { sites, calls } = yield* harness({
-        pages: [
-          hostedPage({ name: "report", threadId: theirs }),
-          hostedPage({ name: "app", threadId: mine, kind: "pod" }),
-        ],
+        pages: [hostedPage({ name: "app", threadId: mine, kind: "pod" })],
       });
-      expect(yield* Effect.flip(sites.publish(publish()))).toMatchObject({ reason: "invalid" });
-      expect(yield* Effect.flip(sites.takeDown({ name: "report", threadId: mine }))).toMatchObject({
-        reason: "not-found",
-      });
-      expect(yield* Effect.flip(sites.takeDown({ name: "app", threadId: mine }))).toMatchObject({
-        reason: "invalid",
-      });
-      expect(calls).toEqual(["list", "list", "list"]);
+      for (const by of ["agent", "user"] as const) {
+        expect(
+          yield* Effect.flip(sites.takeDown({ name: "app", threadId: mine, by })),
+        ).toMatchObject({ reason: "invalid" });
+      }
+      expect(calls).toEqual(["list", "list"]);
     }).pipe(Effect.scoped),
   );
 
@@ -113,7 +193,7 @@ describe("HostedSites", () => {
       const { sites, calls } = yield* harness({
         pages: [hostedPage({ name: "report", threadId: mine })],
       });
-      expect(yield* sites.takeDown({ name: "report", threadId: mine })).toMatchObject({
+      expect(yield* sites.takeDown({ name: "report", threadId: mine, by: "agent" })).toMatchObject({
         status: "gone",
       });
       expect(calls).toEqual(["list", "remove report", "list"]);
@@ -121,9 +201,16 @@ describe("HostedSites", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("passes on why the command refused a folder", () =>
+  it.effect("passes on why the command refused, and keeps the list", () =>
     Effect.gen(function* () {
-      const { sites, state } = yield* harness();
+      const page = hostedPage({ name: "report", threadId: mine });
+      const { sites, state } = yield* harness({ pages: [page] });
+      state.answer = (action) =>
+        action === "remove" ? Effect.succeed(refused("report is not this thread's")) : undefined;
+      expect(
+        yield* Effect.flip(sites.takeDown({ name: "report", threadId: mine, by: "user" })),
+      ).toMatchObject({ reason: "invalid", detail: "report is not this thread's" });
+      expect(yield* sites.list).toEqual([page]);
       state.answer = (action) =>
         action === "publish" ? Effect.succeed(refused("video.mp4 is over 95 MB")) : undefined;
       expect(yield* Effect.flip(sites.publish(publish()))).toMatchObject({

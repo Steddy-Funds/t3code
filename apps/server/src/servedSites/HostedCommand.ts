@@ -25,7 +25,10 @@ export interface HostedCall {
   readonly prefix: HostedPrefix;
   readonly args: readonly [action: string, ...rest: ReadonlyArray<string>];
   readonly timeout: Duration.Duration;
+  /** The thread that asks. */
   readonly threadId?: ThreadId;
+  /** The user asks, in a signed-in client. Without it an agent does, with its thread's rights. */
+  readonly byUser?: boolean;
   readonly projectCwd?: string;
 }
 
@@ -82,6 +85,7 @@ const make = Effect.gen(function* () {
           T3CODE_HOME: config.baseDir,
           T3_ENVIRONMENT_ID: environmentId,
           ...(input.threadId === undefined ? {} : { T3_SITE_THREAD_ID: input.threadId }),
+          ...(input.byUser === true ? { T3_SITE_BY: "user" } : {}),
           ...(input.projectCwd === undefined ? {} : { T3_SITE_PROJECT_CWD: input.projectCwd }),
         },
         cwd: config.baseDir,

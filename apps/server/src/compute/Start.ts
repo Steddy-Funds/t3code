@@ -320,7 +320,7 @@ export function starts(
     leave,
   }: Pick<ReturnType<typeof bindings>, "bind" | "startFromParent" | "replace" | "leave">,
   { makeRoom }: Pick<ReturnType<typeof reclaim>, "makeRoom">,
-  { choose, opened, arrived }: ReturnType<typeof sharing>,
+  { choose, opened, arrived, staysIn }: ReturnType<typeof sharing>,
   { keepAll }: Pick<ReturnType<typeof jobFiles>, "keepAll">,
 ) {
   const { store, policy } = ports;
@@ -918,11 +918,16 @@ export function starts(
     return yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const before = yield* restore(earlier(threadId, {}, isOther));
-        const found = before.target ? null : yield* restore(joined);
+        // Others can have filled the one it made since then, or it ends soon.
+        const own =
+          before.target &&
+          (yield* staysIn(threadId, before.target).pipe(Effect.orElseSucceed(() => true)))
+            ? before.target
+            : null;
+        const found = own ? null : yield* restore(joined);
         if (found) return found;
         const input = { threadId, onProgress: () => Effect.void, rights, ...(only && { only }) };
-        const target =
-          before.target ?? (yield* makeOrEnd(input, {}, before.silent, restore)).target;
+        const target = own ?? (yield* makeOrEnd(input, {}, before.silent, restore)).target;
         yield* restore(reach(target)).pipe(Effect.onError(() => endLater(threadId, target)));
         yield* opened(threadId, target);
         return ref(target);
@@ -953,5 +958,14 @@ export function starts(
     );
   }, publicResult);
 
-  return { startPlace, startSandbox, dropSandbox, makeBeside, addSandbox, endLater, giveUp };
+  return {
+    startPlace,
+    startSandbox,
+    dropSandbox,
+    makeBeside,
+    addSandbox,
+    connect,
+    endLater,
+    giveUp,
+  };
 }

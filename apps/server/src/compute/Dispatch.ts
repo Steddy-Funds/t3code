@@ -12,6 +12,7 @@ import {
   type ComputeWorkerCommand,
   type ComputeWorkerRequest,
   type ComputeWorkerResult,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -62,6 +63,31 @@ const waitedFor = (operation: ComputeProcessOperation) =>
   operation.kind === "exec"
     ? !operation.detached
     : operation.kind === "test" || operation.kind === "git";
+
+/** What a person saved for the project. Only a thread's own commands get it. */
+export const valuesFor = (
+  { workspaces }: Pick<ControllerPorts, "workspaces">,
+  actor: ComputeActor,
+  threadId: ThreadId,
+) => (actor.kind === "thread" ? workspaces.savedValues(threadId) : Effect.succeed([]));
+
+/** The saved values that a command names, or why it can't have them. */
+export const environmentOf = Effect.fn("ComputeDispatch.environmentOf")(function* (
+  operation: ComputeOperation,
+  values: Effect.Success<ReturnType<typeof valuesFor>>,
+  { foreign, orphaned, narrowed }: ComputeAuthority,
+  raw = false,
+) {
+  const environment: Record<string, string> = {};
+  for (const name of new Set(savedValuesOf(operation))) {
+    const saved = values.find((value) => value.name === name);
+    if (orphaned) return yield* failure("denied", "origin_gone");
+    if (narrowed && !raw) return yield* failure("denied", "narrower_task");
+    if (raw || foreign || !saved?.enabled) return yield* failure("denied", "saved_value");
+    environment[name] = saved.value;
+  }
+  return environment;
+});
 
 /** An offload that was refused over something that ends, before anything was sent. */
 export const canRetryOffload = (
@@ -171,25 +197,9 @@ export function dispatches(
       (yield* ports.workspaces.skillDisabled(threadId, operation.name))
     )
       return yield* failure("denied", "skill_bundle");
-    const readValues =
-      actor.kind === "thread" ? ports.workspaces.savedValues(threadId) : Effect.succeed([]);
+    const readValues = valuesFor(ports, actor, threadId);
     let values = yield* readValues;
-    const environmentOf = Effect.fnUntraced(function* ({
-      foreign,
-      orphaned,
-      narrowed,
-    }: ComputeAuthority) {
-      const environment: Record<string, string> = {};
-      for (const name of new Set(savedValuesOf(operation))) {
-        const saved = values.find((value) => value.name === name);
-        if (orphaned) return yield* failure("denied", "origin_gone");
-        if (narrowed && !raw) return yield* failure("denied", "narrower_task");
-        if (raw || foreign || !saved?.enabled) return yield* failure("denied", "saved_value");
-        environment[name] = saved.value;
-      }
-      return environment;
-    });
-    yield* environmentOf(authority);
+    yield* environmentOf(operation, values, authority, raw !== null);
     const shown = (result: ComputeDispatchResult) =>
       hideSavedValues(values).result(result, operation);
     const old = retried ? null : yield* replay(store, receipt);
@@ -250,7 +260,7 @@ export function dispatches(
           const allocation = raw ? null : yield* allocate(input, live);
           // One can be switched off, replaced or removed while the sandbox is made ready.
           values = yield* readValues;
-          const environment = yield* environmentOf(live.authority);
+          const environment = yield* environmentOf(operation, values, live.authority, raw !== null);
           const names = Object.keys(environment);
           const jobId = ComputeJobId.make(operationId);
           const now = yield* Clock.currentTimeMillis;

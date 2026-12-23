@@ -327,6 +327,8 @@ export const ComputeStartChoice = Schema.Struct({
   /** What its start may cost besides, once the plan has none left. */
   maxStartMicros: Schema.optionalKey(PositiveInt),
   ttlSeconds: PositiveInt,
+  /** While it is in use it gets more time after `ttlSeconds`, and costs more then. */
+  runsOn: Schema.optionalKey(Schema.Literal(true)),
   /** What it gets, as far as limits leave room. */
   size: Schema.optionalKey(Schema.Struct({ cpuMillicores: PositiveInt, memoryBytes: PositiveInt })),
 });
@@ -1045,6 +1047,8 @@ export const ComputeBindingStatus = Schema.Struct({
   saveProblem: Schema.optionalKey(ComputeSaveProblem),
   /** What only saves by T3 itself have left out, so a person may not know. Never returned. */
   untold: Schema.optionalKey(Schema.Struct({ sinceMs: NonNegativeInt, leftOut: ComputeLeftOut })),
+  /** When a person last committed there, which no run or job tells of. Never returned. */
+  committedAtMs: Schema.optionalKey(NonNegativeInt),
   /** The thread went on here after its last sandbox ended. Its agent is told once. */
   continued: Schema.optionalKey(ComputeContinued),
   move: Schema.optionalKey(ComputeMove),

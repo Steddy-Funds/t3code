@@ -16024,6 +16024,15 @@
     ["provider"],
     " sont gardés pour vos propres fils"
   ],
+  "12d451918451a707": [
+    ["provider"],
+    " n’indique pas quand il y en aura d’autres. Les tâches, même planifiées, pourront démarrer plus tôt si des démarrages supplémentaires peuvent y être payés."
+  ],
+  "fbc18dab2c5965f0": [
+    "Les tâches, même planifiées, pourront redémarrer à ",
+    ["time"],
+    " au plus tard, ou plus tôt si des démarrages supplémentaires peuvent y être payés."
+  ],
   "ace73a1bb8e254aa": [["provider"], " n’indique pas quand il y en aura d’autres."],
   "9871e7e2c4466030": [
     "Les tâches, même planifiées, pourront redémarrer à ",
@@ -16427,6 +16436,20 @@
   "c56e785c4113d6ed": [["cost"], " pour le bac à sable"],
   "7a2f3c01c674b630": "Journal de l’agent",
   "18c3e61535380907": ["Bac à sable · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Jusqu’à ",
+    ["price"],
+    " pour les premières ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " heure"],
+        "other": [["count"], " heures"]
+      }
+    ],
+    ", plus tant qu’il est utilisé"
+  ],
   "f109cc3aef13d280": "Impossible de relancer : ses fichiers ont été supprimés.",
   "672685c2763f1515": "Les commandes et modifications de fichiers de l’agent ainsi que les terminaux de ce fil passent dans le bac à sable. La conversation reste ici.",
   "fbef88b9aac20aa4": "Dossiers",
@@ -16503,6 +16526,7 @@
   "9543493432101abc": "Gratuit",
   "2652b66160997e5d": "Configuration en cours",
   "94bc15c79340d20d": "Aucune taille activée",
+  "8441339d55f4e824": ["Limite atteinte · ", ["spent"], " sur ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " dépensés"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " sur ", ["cap"]],
   "2dcfbbbd9ee49aa7": [
@@ -16773,6 +16797,8 @@
   "7d78550a67f82540": "Pas arrêté : une partie du travail de ce bac à sable n’a pas pu être enregistrée. Un arrêt sans enregistrer la fait perdre.",
   "3fe90907c73fcf26": [["provider"], " (supprimé)"],
   "d0585e172d2900d1": "Ne prête rien pour le moment",
+  "34df4cf270dbaf98": ["De gratuit à ", ["price"], " par heure"],
+  "9cf65426fb7cadb5": ["De ", ["low"], " à ", ["high"], " par heure"],
   "7c36d8e222819bc2": "Pas encore autorisée là-bas",
   "8e7d2778e922e4a0": "N’est plus associé",
   "cb25955b13a0cdf1": "Associé de nouveau, pas encore confirmé",

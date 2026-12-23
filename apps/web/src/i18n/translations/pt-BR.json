@@ -19066,6 +19066,7 @@
   "efb19324bb4104ae": ["Referência de ", ["label"]],
   "7b4a7b001b62dc5e": ["Verificar ", ["label"]],
   "5207923ffaa3ba45": ["Voz · ", ["provider"]],
+  "b1971e2d2e0d17d5": "Registros de threads · Cloudflare",
   "f4c41486b4a774b1": "Nenhum provedor de segredos configurado.",
   "64f4418aeb64d5dc": "Adicione uma conta do 1Password e escolha-a como origem de uma variável de provedor.",
   "89f807b5e63060fe": "Alternar visibilidade da conta",
@@ -20821,6 +20822,23 @@
   "fa7d4ad3c25e571f": "Escolha o que o cartão de detalhes da conversa mostra. No cartão, clique com o botão direito para ver esta lista ou arraste um item para movê-lo.",
   "924e03e2b25540c1": "Redefinir os detalhes da thread para o padrão",
   "6376ba05eace0f70": ["Detalhes da thread: ", ["enabled"], " de ", ["total"], " ativados"],
+  "c0a511e1ad249832": "Escolha um ambiente para configurar os registros de threads dele.",
+  "1e086bf83ea2be3c": "Manter um registro de cada thread",
+  "63cf69e035a64014": "O T3 Code anota o que você pediu, o que está pronto e o que você decidiu, para que os agentes possam conferir. Usa seu plano do Claude, ou Antigravity, Cursor ou Codex quando o Claude atinge o limite.",
+  "b015f0d4e85f837c": "ID da conta Cloudflare",
+  "6eabba3dfd4108b8": "Também salva cada registro e seu histórico em um repositório próprio do Cloudflare Artifacts. Opcional.",
+  "dea78cfb0f4aeabd": "Digite o ID da conta de 32 caracteres do painel da Cloudflare.",
+  "00b0d7d8defa1eed": "Token de API da Cloudflare",
+  "b163b6ac52668a4c": "Um token com as permissões Artifacts Read e Edit.",
+  "795f6b613f378165": "Remover",
+  "af251d473332c310": "Remover tudo o que foi guardado desta thread? O registro, as notas e todas as versões anteriores são excluídos desta máquina e da Cloudflare e não podem ser recuperados. Um novo registro começa a partir de agora.",
+  "edfb141ca677f953": "Remover o registro de uma thread",
+  "2d62a91fce7f716d": "Os agentes podem ler versões anteriores de um registro. Se algo privado foi parar em um, cole o link da thread para excluir o registro e o histórico para sempre.",
+  "f471d18a902162d5": "Não foi possível remover o registro. Verifique se a thread tem um e se a Cloudflare ainda está conectada e tente de novo.",
+  "90e150407589d176": "Removido aqui, mas uma conta da Cloudflare que não está conectada ainda tem uma cópia. Informe acima o ID e o token dela e remova o registro de novo.",
+  "f38d103b7e6e9ab1": "Registro removido.",
+  "e809d1363ba12a5d": "Cole o link de uma thread desta máquina.",
+  "41db5e5c2d7aa34e": "Link da thread",
   "101fae6e491fcc9e": "Acrescentado ao prompt de títulos de threads novos e regenerados.",
   "c8d5543577ecec87": "Redefinir as instruções de título da thread para o padrão",
   "4a1a459e284d0d3e": "Mantenha os títulos com poucas palavras. Comece pelo assunto principal.",
@@ -21359,6 +21377,8 @@
   "ad9c3407cab83d7a": "workflow histórico retenção excluir antigas execuções ignoradas webhook history retention skipped runs",
   "ab8f35e31aabf233": "beta compactar compactação contexto janela de contexto resumir pausa codex claude pi opencode",
   "d2f2aa0fd4e21fc9": "tab complete autocompletar completar prever próximo prompt mensagem claude codex texto fantasma",
+  "c07565dc0d205da6": "Registros de threads",
+  "766881cfdcdd1ab7": "pedidos decisões rastreador memória notas objetivos Cloudflare Artifacts conta token",
   "c6fcc247fc1ddb08": "Redefinir a sugestão do próximo prompt para o padrão",
   "68cb5aca87d53d1d": "beta mcp servidor gateway login entrar oauth token claude codex conector proxy",
   "6c09c8eca7fa5da8": "Hosts de dispositivos Simlock (alfa)",
@@ -25362,6 +25382,20 @@
   "0cbf17448762f387": "Outra máquina",
   "5737875718619901": "Sandbox",
   "18c3e61535380907": ["Sandbox · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Até ",
+    ["price"],
+    " pelas primeiras ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hora"],
+        "other": [["count"], " horas"]
+      }
+    ],
+    ", mais enquanto estiver em uso"
+  ],
   "ed8a4521c09af687": "Só é possível mostrar os arquivos de texto do sandbox.",
   "1e49d200deca1618": "Esse arquivo não existe no sandbox.",
   "0cb5783755999c85": "Este arquivo está no sandbox. Você vê o primeiro megabyte e não pode editá-lo aqui.",
@@ -26015,6 +26049,15 @@
     "Os últimos inícios de hoje do ",
     ["provider"],
     " ficam guardados para as suas próprias threads"
+  ],
+  "12d451918451a707": [
+    ["provider"],
+    " não informa quando haverá mais. Tarefas, inclusive as agendadas, podem iniciar antes se for possível pagar por inícios extras ali."
+  ],
+  "fbc18dab2c5965f0": [
+    "Tarefas, inclusive as agendadas, podem voltar a iniciar até ",
+    ["time"],
+    ", ou antes se for possível pagar por inícios extras ali."
   ],
   "ace73a1bb8e254aa": [["provider"], " não informa quando haverá mais."],
   "9871e7e2c4466030": [
@@ -26790,7 +26833,7 @@
   "d253b9898166cedc": "Alterar",
   "f7d14c96c5d91e13": "Salvar",
   "b15992010c4b43b6": "Usar inicializações extras que custam dinheiro",
-  "4a0ba2ad5147fc4c": "Quando o plano não tem mais inicializações, os novos sandboxes são pagos com o saldo desta conta.",
+  "65f926785e418cc2": "Quando o plano não tem mais inicializações, os novos sandboxes são pagos com o saldo desta conta. Enquanto isso for possível, as tarefas dos agentes também usam as últimas inicializações do dia, que o T3 Code normalmente guarda para as suas próprias threads.",
   "45a082cf9b1b7d25": [["used"], " de ", ["cap"], " gastos neste mês"],
   "bff6fd32338d47dc": [["used"], " gastos neste mês"],
   "512617d484c474c4": "Máximo por inicialização",
@@ -26815,11 +26858,18 @@
   "9f474e86422d0d00": ["As threads rodam em ", ["machine"], "."],
   "fce902e315d66dac": "O Docker Sandboxes está instalado.",
   "23b292c2d7668656": ["Limites para tudo em ", ["machine"]],
+  "93a9d0b4cf554809": [
+    ["cpu"],
+    " CPU · ",
+    ["memory"],
+    " GB em uso. Não há espaço para outro sandbox."
+  ],
   "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB em uso"],
   "29acba70a10f0d09": "Digite um número maior que 0",
   "58f46a36b3d8d908": "Em uso no total",
   "794c049bf3ac60c1": "Memória, GB",
   "13b22287749dc4a5": "Disco, GB",
+  "8c94c667d5a7d917": "O que resta não basta para outro sandbox pago.",
   "64346e96037cbfd4": ["Terminou em ", ["day"], ". Nenhum novo sandbox."],
   "af7057fe104f6a11": [["spent"], " gastos ou reservados · recomeça em ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " gastos ou reservados"],
@@ -26830,6 +26880,7 @@
   "54ec02b457afd686": "Para criar um, primeiro adicione um provedor de computação.",
   "9543493432101abc": "Grátis",
   "94bc15c79340d20d": "Nenhum tamanho ativado",
+  "8441339d55f4e824": ["Limite atingido · ", ["spent"], " de ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " gastos"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " de ", ["cap"]],
   "8b5b465a07d7cc99": [
@@ -27004,6 +27055,8 @@
   "fd22687cbd3524a3": "Não permitida",
   "23ddf84cc3a9ccbe": "Adicione um provedor primeiro.",
   "d0585e172d2900d1": "Não empresta nada no momento",
+  "34df4cf270dbaf98": ["De grátis a ", ["price"], " por hora"],
+  "9cf65426fb7cadb5": ["De ", ["low"], " a ", ["high"], " por hora"],
   "7c36d8e222819bc2": "Ainda não permitida lá",
   "8e7d2778e922e4a0": "Não está mais vinculado",
   "cb25955b13a0cdf1": "Vinculado de novo, ainda não confirmado",

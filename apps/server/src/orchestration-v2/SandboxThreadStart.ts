@@ -103,8 +103,8 @@ export interface SandboxPreparation {
   readonly projectId: ProjectId;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
   readonly startedBy?: Person | undefined;
-  /** No person wrote the message, so the turn doesn't take a second lost sandbox in a row. */
-  readonly byItself?: boolean | undefined;
+  /** Set where no person wrote the message: whether one waits for the thread since. */
+  readonly personWaits?: Effect.Effect<boolean> | undefined;
 }
 
 interface SandboxPlace {
@@ -552,7 +552,8 @@ export const make = Effect.gen(function* () {
             ? null
             : yield* fromRun ?? fromCommit,
         fresh: fromRun !== null || (strategy.type === "worktree" && strategy.newSandbox === true),
-        byItself: preparation.byItself === true && preparation.startedBy === undefined,
+        ...(preparation.personWaits &&
+          !preparation.startedBy && { personWaits: preparation.personWaits }),
         onProgress: Effect.fnUntraced(function* (stage, sandbox) {
           yield* show(sandbox);
           if (stage === "create") return;

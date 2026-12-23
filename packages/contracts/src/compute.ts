@@ -354,7 +354,7 @@ export const ComputeSandboxStart = Schema.Struct({
   continues: Schema.optionalKey(Schema.Literal(true)),
   /** The earlier one doesn't answer. T3 waits for it a while before it makes another. */
   silent: Schema.optionalKey(Schema.Literal(true)),
-  /** It was the second in a row, so another one takes a person. */
+  /** It was the second in a row, so another one takes a person, or an hour. */
   silentAgain: Schema.optionalKey(Schema.Literal(true)),
   /** How many of the thread's commands and services may still run in that one. */
   stillRuns: Schema.optionalKey(NonNegativeInt),

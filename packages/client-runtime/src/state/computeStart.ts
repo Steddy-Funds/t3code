@@ -286,7 +286,8 @@ export function sandboxStageLabel(
 ): string {
   switch (id) {
     case "fetch":
-      if (sandbox?.silentAgain) return resolve(msg("The sandbox doesn’t answer"));
+      if (sandbox?.silentAgain)
+        return `${resolve(msg("The sandbox doesn’t answer"))} · ${resolve(LOST_AGAIN)}`;
       return sandbox?.silent
         ? resolve(
             msg("The sandbox doesn’t answer · T3 Code goes on in another one if it stays silent"),

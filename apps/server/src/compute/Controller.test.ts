@@ -2604,7 +2604,10 @@ it.effect("goes on in another sandbox once T3 gave up one that stays silent", ()
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("leaves the second silent sandbox in a row to a person, for an hour", () =>
+it.effect.each([
+  ["a person writes", "20 minutes"],
+  ["the hour is over", "59 minutes"],
+] as const)("waits after the second lost sandbox in a row until %s", ([until, waits]) =>
   Effect.gen(function* () {
     const { service, ports, state, status, find, goOn } = yield* silenced;
     yield* find({ connection: "lost", silentSinceMs: now });
@@ -2628,10 +2631,27 @@ it.effect("leaves the second silent sandbox in a row to a person, for an hour", 
     });
 
     state.createdName = "third";
-    const start = { threadId, source: null, onProgress: () => Effect.void };
-    const refused = yield* service.startSandbox({ ...start, byItself: true }).pipe(Effect.flip);
-    assert.deepInclude(refused.start, { silentAgain: true, problem: { reason: "no_answer" } });
-    assert.equal((yield* service.startSandbox(start)).targetName, "third");
+    yield* silence({ connection: "lost", silentSinceMs: now });
+    // One that has ended since was still lost.
+    if (until === "the hour is over") {
+      state.targets = [];
+      yield* service.list(owner, { threadId });
+    }
+    const shown: ComputeSandboxStart[] = [];
+    let written = false;
+    const going = yield* service
+      .startSandbox({
+        threadId,
+        source: null,
+        personWaits: Effect.sync(() => written),
+        onProgress: (_, sandbox) => Effect.sync(() => void shown.push(sandbox)),
+      })
+      .pipe(Effect.forkChild);
+    yield* TestClock.adjust(waits);
+    assert.deepEqual(shown, [{ silentAgain: true }]);
+    if (until === "a person writes") written = true;
+    yield* TestClock.adjust("1 minute");
+    assert.equal((yield* Fiber.join(going)).targetName, "third");
   }).pipe(Effect.provide(layer)),
 );
 

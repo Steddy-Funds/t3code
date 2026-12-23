@@ -70,7 +70,7 @@ import {
 } from "./Core.ts";
 import { withoutByUser } from "./Jobs.ts";
 import type { jobFiles } from "./OffloadWork.ts";
-import { isLostAgain } from "./Ended.ts";
+import { isLost, isLostAgain } from "./Ended.ts";
 import { connectionOf, dimensions, hasEnded, isGivenUp } from "./Placement.ts";
 import type { reclaim } from "./Reclaim.ts";
 import { awaitConnection, relinked, transport, waitOut, type ControllerPorts } from "./Routing.ts";
@@ -258,8 +258,11 @@ export interface ComputeStartInput {
   readonly only?: ComputeAdapterId;
   /** The person asked for a new one, so it joins none that runs. */
   readonly fresh?: boolean;
-  /** T3 starts a turn again by itself. That replaces no second silent sandbox in a row. */
-  readonly byItself?: boolean;
+  /**
+   * Set where no person asked for the turn: whether one waits for the thread since. Until then, a
+   * second lost sandbox in a row is not replaced for an hour.
+   */
+  readonly personWaits?: Effect.Effect<boolean>;
   readonly onProgress: (
     stage: "create" | "copy",
     start: ComputeSandboxStart,
@@ -795,19 +798,28 @@ export function starts(
       : null;
   }, publicResult);
 
-  /** Whether the thread's sandbox doesn't answer, or not yet, and would be the second in a row. */
-  const silentAgain = Effect.fn("ComputeStart.silentAgain")(function* (threadId: ThreadId) {
-    const { status } = yield* readBinding(store, threadId);
-    const bound = status.binding?.target;
-    const target = bound && (yield* store.targets.get(bound.targetId))?.value;
-    const now = yield* Clock.currentTimeMillis;
-    return (
-      bound !== undefined &&
-      target !== undefined &&
-      (isGivenUp(target, now) || connectionOf(target, bound, now) !== "stopped") &&
-      isLostAgain(status.continued, target, now)
-    );
+  /** Whether the thread's sandbox is the second in a row to be lost, or would be. */
+  const secondLost = Effect.fn("ComputeStart.secondLost")(function* (threadId: ThreadId) {
+    const { binding, continued } = (yield* readBinding(store, threadId)).status;
+    if (!binding || binding.emptiedAtMs !== undefined) return null;
+    const target = (yield* store.targets.get(binding.target.targetId))?.value;
+    if (!isLostAgain(continued, target, yield* Clock.currentTimeMillis)) return null;
+    return (yield* isLost(store, binding)) ? "lost" : "would_be";
   }, publicResult);
+
+  /** Waits after a second lost sandbox until a person writes, it answers, or the hour is over. */
+  const waitForPerson = Effect.fn("ComputeStart.waitForPerson")(function* (
+    threadId: ThreadId,
+    personWaits: Effect.Effect<boolean>,
+    onWait: Effect.Effect<void>,
+  ) {
+    let waits = false;
+    while ((yield* secondLost(threadId)) === "lost" && !(yield* personWaits)) {
+      if (!waits) yield* onWait;
+      waits = true;
+      yield* Effect.sleep("2 seconds");
+    }
+  });
 
   const enter = Effect.fn("ComputeStart.enter")(function* (
     input: ComputeStartInput,
@@ -880,7 +892,7 @@ export function starts(
 
   const startSandbox = Effect.fn("ComputeService.startSandbox")(
     function* (input: ComputeStartInput) {
-      const { threadId, source, onProgress } = input;
+      const { threadId, source, personWaits, onProgress } = input;
       const only = yield* store
         .transaction(
           Effect.gen(function* () {
@@ -904,8 +916,9 @@ export function starts(
       return yield* Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
           const second =
-            input.byItself === true &&
-            (yield* restore(silentAgain(threadId).pipe(Effect.mapError(other))));
+            personWaits !== undefined &&
+            !(yield* personWaits) &&
+            (yield* secondLost(threadId).pipe(Effect.mapError(other))) !== null;
           const waiting: ComputeSandboxStart = {
             ...commit,
             silent: true,
@@ -920,7 +933,17 @@ export function starts(
           );
           const current = yield* there;
           if (current) return current;
-          if (second && !before.target) return yield* cannotStart({ reason: "no_answer" }, waiting);
+          if (personWaits && !before.target) {
+            yield* restore(
+              waitForPerson(
+                threadId,
+                personWaits,
+                onProgress("create", { ...commit, silentAgain: true }),
+              ).pipe(Effect.mapError(other)),
+            );
+            const answers = yield* there;
+            if (answers) return answers;
+          }
           if (!before.target && !input.fresh) {
             const joined = yield* restore(join(input, commit, only));
             if (joined) return joined;

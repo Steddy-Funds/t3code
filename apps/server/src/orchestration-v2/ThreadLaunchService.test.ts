@@ -1113,16 +1113,21 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
   }).pipe(Effect.provide(harness.layer));
 });
 
-it.effect(
-  "starts anew for a person who writes behind a run that got none of the kept starts",
-  () => {
+it.effect.each([
+  ["got none of the kept starts", { reason: "no_starts", startsKept: true }, {}],
+  ["lost its second sandbox in a row", { reason: "no_answer" }, { silentAgain: true }],
+] as const)(
+  "starts anew for a person who writes behind a run that %s",
+  ([, problem, refused]) => {
     const asking = [Deferred.makeUnsafe<void>(), Deferred.makeUnsafe<void>()];
     const written = Deferred.makeUnsafe<void>();
     let store: ProjectionStore.ProjectionStoreV2["Service"] | null = null;
     const asked: boolean[] = [];
-    const compute = layerStarts(({ threadId }) =>
+    const compute = layerStarts(({ threadId, personWaits = Effect.succeed(false) }) =>
       Effect.gen(function* () {
-        const persons = yield* isPersons(store!, threadId, true).pipe(Effect.orDie);
+        const persons = yield* "silentAgain" in refused
+          ? personWaits
+          : isPersons(store!, threadId, true).pipe(Effect.orDie);
         asked.push(persons);
         if (persons) return { adapterName: "Boat" };
         // The second one is refused only after the person has written.
@@ -1130,7 +1135,7 @@ it.effect(
         if (now) yield* Deferred.succeed(now, undefined);
         asking.splice(0, asking.length, ...later);
         if (asking.length === 0) yield* Deferred.await(written);
-        return yield* cannotStart({ reason: "no_starts", startsKept: true });
+        return yield* cannotStart(problem, refused);
       }),
     );
     const second = asking[1]!;

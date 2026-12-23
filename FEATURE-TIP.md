@@ -150,6 +150,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | A push or return that the connection cut off says it may have worked; phone details. Changes native code of the Nitro app: needs a new build, no iOS or Android build made yet (built on #168)   | #245                                                             | 14a04cd |
 | Access to a sandbox that a person gives leads to a folder of the thread's own there (built on #169)                                                                                              | #258                                                             | 1ed9ddf |
 | A call that hangs on a sandbox T3 has given up ends at once; the live repeat follows (built on #249)                                                                                             | #259                                                             | 6e070c7 |
+| An agent's screenshots go into its pull request, also from a sandbox (built on #206)                                                                                                             | #221                                                             | 5203636 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

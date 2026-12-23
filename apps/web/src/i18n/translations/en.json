@@ -17405,6 +17405,7 @@
   "e68042d4609a7f5f": "This thread has no access to a sandbox or another machine. An administrator can give it access.",
   "ac53c91bb3569854": "It was cut off before it ended.",
   "60ad93e19a1901b3": "It didn’t start: no answer came about the new sandbox. That one may be running.",
+  "1ca1f35f75d6711f": "It didn’t start: its new sandbox wasn’t made, or is already gone.",
   "e5a4b71b21a9083a": "The answer was lost, so nobody knows whether it ran.",
   "0abbe10c37927656": "It was cut off because its time there or this thread’s access to the place ended.",
   "9cb96f3cc4c994f1": "It was cut off because T3 Code restarted or lost the connection.",

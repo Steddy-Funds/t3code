@@ -17692,6 +17692,7 @@
   "e68042d4609a7f5f": "Dieser Thread hat keinen Zugriff auf eine Sandbox oder einen anderen Rechner. Ein Admin kann ihm Zugriff geben.",
   "ac53c91bb3569854": "Er wurde abgebrochen, bevor er fertig war.",
   "60ad93e19a1901b3": "Er ist nicht gestartet: Zur neuen Sandbox kam keine Antwort. Sie läuft möglicherweise.",
+  "1ca1f35f75d6711f": "Er ist nicht gestartet: Seine neue Sandbox wurde nicht erstellt oder ist schon wieder weg.",
   "e5a4b71b21a9083a": "Die Antwort ging verloren, deshalb weiß niemand, ob er lief.",
   "0abbe10c37927656": "Er wurde abgebrochen, weil seine Zeit dort oder der Zugriff dieses Threads auf den Ort endete.",
   "9cb96f3cc4c994f1": "Er wurde abgebrochen, weil T3 Code neu gestartet wurde oder die Verbindung verlor.",

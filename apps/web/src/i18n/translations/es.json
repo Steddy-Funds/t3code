@@ -17604,6 +17604,7 @@
   "e68042d4609a7f5f": "Este hilo no tiene acceso a ningún sandbox ni a otra máquina. Un administrador puede darle acceso.",
   "ac53c91bb3569854": "Se interrumpió antes de terminar.",
   "60ad93e19a1901b3": "No se inició: no llegó respuesta sobre el sandbox nuevo. Es posible que esté en marcha.",
+  "1ca1f35f75d6711f": "No se inició: su sandbox nuevo no se creó o ya no existe.",
   "e5a4b71b21a9083a": "Se perdió la respuesta, así que no se sabe si se ejecutó.",
   "0abbe10c37927656": "Se interrumpió porque terminó su tiempo allí o el acceso de este hilo a ese lugar.",
   "9cb96f3cc4c994f1": "Se interrumpió porque T3 Code se reinició o perdió la conexión.",

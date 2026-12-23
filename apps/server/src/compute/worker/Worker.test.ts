@@ -479,7 +479,7 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
 
       const closing = yield* run({ kind: "terminal", cwd: root, columns: 80, rows: 24 });
       const jobEvents = events(closing.jobId);
-      const typed = "trap 'echo hung-up; exit' HUP; echo rea''dy\n";
+      const typed = `sh -c 'trap "sleep 0.2; echo cleaned > up; exit" HUP; echo rea""dy; while :; do sleep 0.1; done'\n`;
       yield* channel.request(
         message({
           kind: "terminal",
@@ -493,7 +493,14 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         Stream.runDrain,
       );
       yield* channel.request(message({ kind: "cancel", jobId: closing.jobId }));
-      assert.match(text(yield* Stream.runCollect(jobEvents)), /\nhung-up/);
+      yield* Stream.runDrain(jobEvents);
+      const { status } = yield* run({
+        kind: "exec",
+        command: "cat up",
+        cwd: root,
+        detached: false,
+      });
+      assert.nestedPropertyVal(status, "output.stdout", "cleaned\n");
     }),
   );
 

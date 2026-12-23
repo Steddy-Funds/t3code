@@ -232,6 +232,10 @@ const saveProblems = {
   size: "because more than 2 GB has changed. Let Git ignore what can be made again, or delete it.",
 };
 
+/** Said with each file changed while Git still lists conflicts. */
+export const changedInMerge =
+  "T3 can't save this sandbox while a merge, rebase, cherry-pick or stash is unfinished, so this change is lost if the sandbox ends first. If you leave that unfinished, say in your reply that this work isn't saved.";
+
 /** Said once for each cause. */
 function saveProblemText({ saveProblem, savedAtMs }: ComputeSessionContext) {
   if (!saveProblem || saveProblem.reason === "other") return "";

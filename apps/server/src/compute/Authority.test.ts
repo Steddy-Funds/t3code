@@ -64,7 +64,7 @@ import { ComputeService } from "./ComputeService.ts";
 import { layerStub, sandboxBinding } from "./ComputeService.testkit.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { failure, fingerprint, operationId, ref, sandboxScope, threadRoot } from "./Core.ts";
-import { notQueued } from "./Launch.ts";
+import { changedInMerge, notQueued } from "./Launch.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
 import { rawHost } from "./RawHost.ts";
 import { refusal } from "./Refusals.ts";
@@ -1708,6 +1708,42 @@ it.effect("takes a switch back when nothing could go on there", () => {
     ),
   );
 });
+
+it.effect.each([
+  { state: "a merge is open", reason: "merge" as const, note: { note: changedInMerge } },
+  { state: "too much has changed", reason: "size" as const, note: {} },
+  { state: "its state can't be read", reason: null, note: {} },
+])("says that a file is changed when $state", ({ reason, note }) =>
+  Effect.gen(function* () {
+    const write = computeTools.find(({ name }) => name === "compute_write")!;
+    const answer = yield* write.invoke(
+      yield* ComputeService,
+      { kind: "thread", threadId: owner },
+      { bindingRevision: 1, clientRequestId: "write", path: "a", content: "", encoding: "utf8" },
+      {
+        next: () => Effect.succeed(false),
+        ask: () => Effect.void,
+        move: () => Effect.succeed(null),
+      },
+    );
+    assert.deepEqual(answer, { kind: "changed", paths: ["a"], ...note });
+  }).pipe(
+    Effect.provide(
+      layerStub({
+        dispatch: () => Effect.succeed({ kind: "changed", paths: ["a"] }),
+        binding: (_, { threadId }) =>
+          reason
+            ? Effect.succeed({
+                threadId,
+                revision: 1,
+                binding: sandboxBinding(owner),
+                saveProblem: { reason, sinceMs: 1 },
+              })
+            : Effect.fail(failure("unavailable", "channel")),
+      }),
+    ),
+  ),
+);
 
 it("tells an agent to stop where only the user can help, and what still fits where not", () => {
   const gib = 2 ** 30;

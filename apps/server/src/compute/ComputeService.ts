@@ -232,7 +232,11 @@ export class ComputeService extends Context.Service<
     readonly create: Call<ComputeCreateInput, ComputeSandboxTarget>;
     readonly lease: Call<ComputeLeaseInput, ComputeHold>;
     readonly release: Call<ComputeReleaseInput, ComputeHold>;
-    readonly stop: Call<ComputeStopInput, void>;
+    /** Goes through although files of the asking thread's own last job there can't be saved. */
+    readonly stop: Call<
+      ComputeStopInput,
+      { readonly unsaved?: Pick<ComputeJob, "jobId"> & { readonly folders: ReadonlyArray<string> } }
+    >;
     /** Saves what it can and stops the sandbox, whoever uses it. Goes on if the caller leaves. */
     readonly stopSandbox: Call<ComputeStopSandboxInput, void>;
     readonly dispatch: Call<ComputeDispatchInput, ComputeDispatchResult>;

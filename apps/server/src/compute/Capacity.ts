@@ -8,7 +8,7 @@ import {
   ComputeHoldId,
   type ComputeLeaseInput,
   type ComputeListInput,
-  type ComputeOperationId,
+  ComputeOperationId,
   type ComputePlaceInput,
   type ComputeProvision,
   type ComputeReleaseInput,
@@ -69,7 +69,7 @@ import {
 } from "./Core.ts";
 import { latestEnd } from "./Extension.ts";
 import { closeTarget, type jobs } from "./Jobs.ts";
-import type { jobFiles } from "./OffloadWork.ts";
+import { lastJobs, type jobFiles } from "./OffloadWork.ts";
 import { budgetQuote, dimensions, includedQuote, mapResources, placements } from "./Placement.ts";
 import {
   getAdapter,
@@ -657,6 +657,8 @@ export function capacity(
     // Whoever asked for the stop gets it, also where files of its own job can't be saved.
     if (by === "t3" && lost.length > 0) return yield* failure("busy", "unsaved");
     const others = lost.filter((id) => id !== threadId);
+    const own = lost.includes(threadId) && (yield* lastJobs(store, target)).get(threadId);
+    const left = own && (yield* store.workspaces.get(own.workspaceId))?.value;
     const over = yield* notRunning(yield* store.jobs.forTarget(target.targetId));
     const state = yield* store.transaction(
       Effect.gen(function* () {
@@ -681,19 +683,26 @@ export function capacity(
           // A child that has finished keeps its binding, but uses the sandbox no longer.
           if (!child || (yield* store.runs.active(row.threadId))) bound.push(row.threadId);
         }
+        const running = (yield* store.jobs.forTarget(target.targetId)).flatMap(({ value: job }) =>
+          over.has(job.jobId) ? [] : [job],
+        );
         if (
           (yield* store.holds.forTarget(target.targetId)).some(
             ({ value: hold }) => hold.threadId !== threadId,
           ) ||
-          (yield* store.jobs.forTarget(target.targetId)).some(
-            ({ value: job }) => !over.has(job.jobId),
-          ) ||
           // After a person's stop they get another one.
           (by !== "client" && isExpecting(arrivals, target, threadId)) ||
-          bound.length ||
+          [...bound, ...running.map((job) => job.threadId)].some((id) => id !== threadId) ||
           (by !== "client" && others.length > 0)
         )
           return yield* failure("busy", "lease");
+        if (bound.length) return yield* failure("busy", by === "thread" ? "workspace" : "lease");
+        if (running[0])
+          return yield* new ComputeFailure({
+            code: "busy",
+            reason: "job",
+            operationId: ComputeOperationId.make(running[0].jobId),
+          });
         if (!others.every((id) => withoutSaving.includes(id)))
           return yield* new ComputeFailure({
             code: "approval_required",
@@ -706,7 +715,9 @@ export function capacity(
         return route(adapter, authority, receipt.operationId);
       }),
     );
-    if (state) yield* stopTarget(ports, state, target);
+    if (!state) return {};
+    yield* stopTarget(ports, state, target);
+    return own && left ? { unsaved: { jobId: own.jobId, folders: left.roots } } : {};
   }, publicResult);
 
   const stop = Effect.fn("ComputeService.stop")(function* (
@@ -718,7 +729,7 @@ export function capacity(
       if (!sandboxScope(authority, input.target, "stop")) return yield* failure("denied", "grant");
       return authority;
     });
-    yield* stopAs(input, allowed, actor.kind);
+    return yield* stopAs(input, allowed, actor.kind);
   });
 
   /** T3 ends one it made for the thread by itself, whatever the thread may still do. */

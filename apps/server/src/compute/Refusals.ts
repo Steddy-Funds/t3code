@@ -373,6 +373,21 @@ const NO_SWITCH: Record<string, string> = {
     "This thread did not come here from a sandbox, so there is none to go back to. Go on here.",
 };
 
+function explainStop({ code, reason, operationId }: Refused) {
+  switch (`${code} ${reason}`) {
+    case "busy workspace":
+      return forAgent(
+        "This thread works in that sandbox itself, and a stop would cut it off, so nothing was stopped. T3 saves the work and stops the sandbox by itself some time after the work there is over. Tell the user so if they asked for the stop.",
+      );
+    case "busy job":
+      return forAgent(
+        `This thread's own job${operationId ? ` ${operationId}` : ""} still runs there, so nothing was stopped. Wait for it, or end it with compute_cancel. Then call again.`,
+      );
+    default:
+      return null;
+  }
+}
+
 function message(tool: string, failure: Refused, mode?: Mode) {
   const noSwitch = failure.reason === "workspace" && NO_SWITCH[tool];
   if (noSwitch && failure.code === "invalid_request") return noSwitch;
@@ -383,7 +398,9 @@ function message(tool: string, failure: Refused, mode?: Mode) {
       ? explainDeploy(failure)
       : tool === "request_machine_access"
         ? explainAsk(failure)
-        : null;
+        : tool === "stop_compute"
+          ? explainStop(failure)
+          : null;
   const { what, stop } = byMode ? forUser(byMode) : (own ?? explain(failure));
   // An offload can go again under its request id. Other commands only get the old refusal back.
   if (tool === "offload_compute" && failure.code === "busy" && failure.reason === "job")
@@ -461,6 +478,14 @@ function noMoreTime({ reason }: ComputeStartProblem) {
       return `Raising a limit in Settings, Compute, doesn't help: it reaches 7 days, the most for any sandbox, or its provider refused more time, or the access the user gave ends then. ${BY_ITSELF}, and asks a provider that refused again.`;
   }
 }
+
+export const otherPullRequest = (branches: ReadonlyArray<string>) =>
+  [
+    branches.length
+      ? `A thread in a sandbox only reaches the pull requests of its own branches: ${branches.join(", ")}. Leave out number and repository to use the first one's.`
+      : "A thread in a sandbox only reaches the pull request of its own branch, and this one has none yet.",
+    "Any other needs `gh` on the user's machine. If you have switch_to_machine, call it now, without asking first, and go on there. Only if the user told you to stay off the machine, ask them.",
+  ].join(" ");
 
 /**
  * A thread's sandbox as its agent reads it: with words for what keeps it from running longer, and

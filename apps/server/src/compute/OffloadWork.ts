@@ -64,7 +64,7 @@ interface JobSave {
 }
 
 /** The last job of each thread in a sandbox, whose files are still in the thread's folder there. */
-const lastJobs = Effect.fnUntraced(function* (store: Store, target: ComputeTargetRef) {
+export const lastJobs = Effect.fnUntraced(function* (store: Store, target: ComputeTargetRef) {
   const last = new Map<ThreadId, ComputeJob>();
   for (const { value: job } of yield* store.jobs.offloaded(target.targetId))
     if (sameTarget(job.target, target) && !last.has(job.threadId)) last.set(job.threadId, job);

@@ -1,6 +1,4 @@
 import {
-  SANDBOX_DOCKER_NOTE,
-  SANDBOX_DOCKER_TITLE,
   SANDBOX_SIZE_NOTE,
   SANDBOX_SIZE_TITLE,
   sandboxSizeChoices,
@@ -567,35 +565,11 @@ function SandboxRows() {
   const m = useMessages();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const mixedDocker = useScopedSettingsMixed(["sandboxDocker"]);
   const mixedSize = useScopedSettingsMixed(["sandboxSize"]);
   const sizes = sandboxSizeChoices(m);
 
   return (
     <>
-      <SettingsRow
-        serverScoped
-        settingKeys={["sandboxDocker"]}
-        mixed={mixedDocker}
-        {...searchableSetting("sandbox-docker")}
-        description={m(SANDBOX_DOCKER_NOTE)}
-        resetAction={
-          settings.sandboxDocker ? (
-            <SettingResetButton
-              ariaLabel={gt`Reset Docker in sandboxes to default`}
-              onClick={() => updateSettings({ sandboxDocker: false })}
-            />
-          ) : null
-        }
-        control={
-          <Switch
-            aria-label={m(SANDBOX_DOCKER_TITLE)}
-            mixed={mixedDocker}
-            checked={mixedDocker ? false : settings.sandboxDocker}
-            onCheckedChange={(enabled) => updateSettings({ sandboxDocker: enabled })}
-          />
-        }
-      />
       <SettingsRow
         serverScoped
         settingKeys={["sandboxSize"]}

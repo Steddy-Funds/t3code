@@ -18125,7 +18125,6 @@
   "2d16a9e7dc76fa4f": "Standard-Merge-Methode für Pull Requests",
   "6654edf7c3238f59": "Zuletzt ausgewählt",
   "f91691c493aa551b": "Startort neuer Threads auf Standard zurücksetzen",
-  "c90e3962b7d3c9f6": "Docker in Sandboxes auf Standard zurücksetzen",
   "806cff6e9746ae8e": "Sandbox-Größe auf Standard zurücksetzen",
   "79f4de2e5f7f5a95": "Wie neue Worktrees in diesem Projekt Git-Submodule befüllen.",
   "f57d3bd76279358a": "Wie neue Worktrees Git-Submodule befüllen. Projekte und ihre t3.json können das überschreiben.",
@@ -21503,7 +21502,6 @@
   "97da9f198299a802": "ausgewogen leistung akku sparen erweitert git fetch anbieter zustand aktualisieren host energie überwachen inaktiv richtlinie",
   "14f12987e95915a4": "standard sandbox rechner ort wo threads laufen",
   "2daed4667c7dad3b": "standard arbeitsbereich modus entwurf lokal worktree",
-  "7b5106f9fe82c7cd": "sandbox docker compose container datenbank pod",
   "cc37be0ab0955158": "sandbox cpu arbeitsspeicher festplatte ressourcen größer",
   "bc2c491bd598d957": "Submodule",
   "8eebb69fcd317398": "git submodule init rekursiv oberste ebene keine worktree t3.json",
@@ -25368,8 +25366,6 @@
       }
     ]
   ],
-  "5be9979a169c490f": "Docker in Sandboxes",
-  "0a37868469e2e5e8": "Neue Sandboxes können Docker und Docker Compose ausführen. Jede wird nur von einem Thread und seinen Subagenten verwendet.",
   "74633a9dd0d1c31d": "Sandbox-Größe",
   "19af69955c333564": "Was die neue Sandbox eines Threads bekommt. Eine größere verbraucht mehr von den Limits und kann mehr kosten.",
   "0fe5d3853d3ecbba": "Wird vorbereitet",
@@ -26134,7 +26130,7 @@
     " GB für alle Sandboxes zusammen."
   ],
   "9d6dacfb99f14a80": "Sie ist größer, als die Limits oder die Anbieter zulassen. Wähle in den Projekteinstellungen eine kleinere Größe oder erhöhe die Limits.",
-  "41cb7cc789193b69": "Schalte „Docker in Sandboxes“ in den Projekteinstellungen aus oder aktualisiere T3 Code auf dem Rechner, auf dem die Sandboxes laufen.",
+  "d111142583b13ac6": "Dieses Projekt verlangt eine mit Docker. Aktualisiere T3 Code auf dem Rechner, auf dem dieser Thread läuft. Danach startet es eine ohne.",
   "e49d5d5a797e3149": [
     ["used"],
     " von ",
@@ -26614,7 +26610,7 @@
   "ecbe1d22c00cc6cf": "Nicht mit mehreren Repositorys",
   "655716f840c37b98": "Gerade ist kein Platz. T3 Code versucht, welchen zu schaffen, wenn du eine Nachricht sendest.",
   "44e48f2bee56fafc": "Die Sandbox-Größe dieses Projekts passt nicht",
-  "e7b988e6cd750bb2": "Kein Anbieter hier kann Docker in einer Sandbox ausführen",
+  "b19c37d9c9e06008": "Sandboxes haben kein Docker",
   "facb8dffcc1c485d": "In eine andere Sandbox umgezogen",
   "99b09728cd0f4bc6": "Die Dateien sind mitgekommen. Befehle und Terminals in der alten Sandbox wurden beendet.",
   "fec2c48214bc50ec": "Der Thread ist nicht umgezogen",

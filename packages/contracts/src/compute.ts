@@ -397,8 +397,6 @@ export const ComputeAdapter = Schema.Struct({
   account: Schema.optionalKey(ComputeAccount),
   /** Kept for the names of its old sandboxes, and so that no other provider gets its id. */
   removed: Schema.optionalKey(Schema.Literal(true)),
-  /** It can make sandboxes with Docker. A server from before that ignores `docker` in a create. */
-  docker: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ComputeAdapter = typeof ComputeAdapter.Type;
 
@@ -648,6 +646,7 @@ export const ComputeCreateRequest = Schema.Struct({
   adapterId: ComputeAdapterId,
   product: Id,
   resources: ComputeResourceRequest,
+  /** T3 made these until Dec 2026. Asking for one is refused. */
   docker: Schema.optionalKey(Schema.Literal(true)),
   ttlSeconds: PositiveInt,
   maxCostMicros: NonNegativeInt,

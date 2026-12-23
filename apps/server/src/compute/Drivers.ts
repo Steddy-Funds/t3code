@@ -808,7 +808,6 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
         name: driver.label,
         enabled: true,
         capabilities,
-        ...(driver.docker && { docker: true as const }),
       } satisfies ComputeAdapter;
     }),
 
@@ -902,7 +901,6 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
         );
       return yield* adopt(route, options.worker, row, {
         product: input.product,
-        ...(input.docker && { docker: true as const }),
         expiresAtMs,
         cost,
       });

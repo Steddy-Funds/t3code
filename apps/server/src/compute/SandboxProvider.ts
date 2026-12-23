@@ -52,8 +52,6 @@ export type PayStart = (none: NoStarts, reserve: boolean) => Effect.Effect<void,
 
 export interface SandboxProvider {
   readonly label: string;
-  /** Whether `create` can give a sandbox a Docker of its own. */
-  readonly docker: boolean;
   /** Its sandboxes run on this host, so sending one a file is faster than having it download it. */
   readonly local: boolean;
   /** Memory of each sandbox that jobs must leave free, whatever is free when its worker starts. */

@@ -86,8 +86,6 @@ export interface ComputeAdvice {
         readonly startUsd?: number;
         readonly maxStartMicros?: number;
         readonly note?: string;
-        /** Its project has Docker in the sandboxes T3 makes. */
-        readonly docker?: true;
       };
 }
 
@@ -195,7 +193,7 @@ export function advice(
     if (!next) return running;
     if ("problem" in next)
       return { ...running, new: { problem: cannotStart(next.problem).message } };
-    const { adapter, rate, plan, docker } = next;
+    const { adapter, rate, plan } = next;
     const { resources, ttlSeconds, maxCostMicros } = plan;
     return {
       ...running,
@@ -207,7 +205,6 @@ export function advice(
         ttlSeconds,
         hourlyUsd: usd(rate.hourlyMicros),
         maxCostMicros,
-        ...(docker && { docker: true as const }),
         ...(next.startMicros !== undefined && {
           startUsd: usd(next.startMicros),
           maxStartMicros: next.startMicros,

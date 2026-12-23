@@ -1167,14 +1167,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("default workspace mode draft local worktree")],
   },
   {
-    id: "sandbox-docker",
-    title: msg("Docker in sandboxes"),
-    to: "/settings/threads",
-    scope: "project-defaults",
-    sandboxesOnly: true,
-    searchTerms: [msg("sandbox docker compose container database pod")],
-  },
-  {
     id: "sandbox-size",
     title: msg("Sandbox size"),
     to: "/settings/threads",

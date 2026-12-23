@@ -109,7 +109,7 @@ import {
   takenBackText,
 } from "./Launch.ts";
 import { closeEnded, recordStatus } from "./Jobs.ts";
-import { SHARED_SIZES } from "./Limits.ts";
+import { OWN_SIZE, SHARED_SIZES, SHARING } from "./Limits.ts";
 import { rawTarget } from "./Policy.ts";
 import { mapResources } from "./Placement.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";
@@ -1713,6 +1713,25 @@ it.effect(
           .targetName,
       );
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("gives each thread and each task a sandbox of its own while sharing is off", () =>
+  Effect.gen(function* () {
+    SHARING.on = false;
+    yield* Effect.addFinalizer(() => Effect.sync(() => void (SHARING.on = true)));
+    const { start, state, store } = yield* roomy;
+    state.sizedAsAsked = true;
+    const names = yield* Effect.forEach([threadId, thirdId], start, { concurrency: "unbounded" });
+    assert.sameMembers(names, ["box 1", "box 2"]);
+    const task = ThreadId.make("task");
+    state.tasks.set(task, threadId);
+    yield* store.delegations.insert(childOf(threadId, task));
+    assert.equal(yield* start(task), "box 3");
+    // Later ones find them running, with room.
+    assert.equal(yield* start(fourthId), "box 4");
+    for (const { value } of yield* store.operations.provisions(now))
+      assert.deepInclude(value.quote?.resources, OWN_SIZE);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 const childOf = (parentThreadId: ThreadId, child: ThreadId) => ({

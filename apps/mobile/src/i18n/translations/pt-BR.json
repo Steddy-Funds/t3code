@@ -15773,7 +15773,10 @@
   "781a2676312853ca": [["row"], " · nenhum dos arquivos foi salvo"],
   "01aac8d85409915b": [["row"], " · as alterações depois de ", ["time"], " foram perdidas"],
   "f0dddaa1b903a4f2": "O sandbox parou de responder · sua próxima mensagem inicia um novo sem os arquivos dele",
-  "6057be6d66cbf797": ["O sandbox parou de responder · sua próxima mensagem inicia um novo com os arquivos de ", ["time"]],
+  "6057be6d66cbf797": [
+    "O sandbox parou de responder · sua próxima mensagem inicia um novo com os arquivos de ",
+    ["time"]
+  ],
   "d5d3e5edf9bca8d7": "O sandbox foi encerrado · o provedor está desativado ou foi removido",
   "527c9815aa870c0d": ["Próximo sandbox: ", ["sandbox"]],
   "905bb67ff00ce3ee": "O provedor escolhido está desativado ou foi removido",
@@ -15799,7 +15802,11 @@
     ["time"]
   ],
   "d947726d10a549b7": ["O sandbox foi encerrado · os arquivos dele estão salvos até ", ["time"]],
-  "af8d57b5a754b657": ["Sem resposta desde ", ["time"], ". Ele ainda pode estar em execução e ter arquivos mais recentes."],
+  "af8d57b5a754b657": [
+    "Sem resposta desde ",
+    ["time"],
+    ". Ele ainda pode estar em execução e ter arquivos mais recentes."
+  ],
   "1f817b97337cbb80": "O T3 Code não o parou.",
   "b9c9b7fe0602fb16": ["Parado em ", ["time"], " ao atingir o limite de tempo."],
   "921fc5ec4c3fb92d": ["Parado em ", ["time"], " porque ninguém o usava."],
@@ -15898,7 +15905,14 @@
   "f39cd41fb306c90f": ["Copiar ", ["branch"]],
   "d0fc55816c85150e": [["provider"], " · provavelmente baixando uma nova imagem"],
   "6f47c5c7a8de67d2": "o anterior parou de responder e pode ter arquivos mais recentes",
-  "827bda78f051ad24": ["o anterior parou de responder e pode ter arquivos mais recentes e ", ["count", "plural", {"one": [["count"], " comando em execução"], "other": [["count"], " comandos em execução"]}]],
+  "827bda78f051ad24": [
+    "o anterior parou de responder e pode ter arquivos mais recentes e ",
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " comando em execução"], "other": [["count"], " comandos em execução"] }
+    ]
+  ],
   "fd9f22f821fc72e3": ["Novo sandbox pronto · arquivos de ", ["time"]],
   "19e6e5fe96684911": "Novo sandbox pronto · com os últimos commits",
   "10e1f71186a33649": "Novo sandbox pronto · o trabalho não salvo foi perdido",

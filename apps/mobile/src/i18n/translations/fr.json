@@ -15843,7 +15843,10 @@
   "781a2676312853ca": [["row"], " · aucun de ses fichiers n’a été enregistré"],
   "01aac8d85409915b": [["row"], " · les modifications faites après ", ["time"], " sont perdues"],
   "f0dddaa1b903a4f2": "Le bac à sable ne répond plus · votre prochain message en démarre un nouveau sans ses fichiers",
-  "6057be6d66cbf797": ["Le bac à sable ne répond plus · votre prochain message en démarre un nouveau avec les fichiers de ", ["time"]],
+  "6057be6d66cbf797": [
+    "Le bac à sable ne répond plus · votre prochain message en démarre un nouveau avec les fichiers de ",
+    ["time"]
+  ],
   "d5d3e5edf9bca8d7": "Bac à sable terminé · son fournisseur est désactivé ou supprimé",
   "527c9815aa870c0d": ["Prochain bac à sable : ", ["sandbox"]],
   "905bb67ff00ce3ee": "Le fournisseur choisi est désactivé ou supprimé",
@@ -15869,7 +15872,11 @@
     ["time"]
   ],
   "d947726d10a549b7": ["Bac à sable terminé · ses fichiers sont enregistrés jusqu’à ", ["time"]],
-  "af8d57b5a754b657": ["Aucune réponse depuis ", ["time"], ". Il fonctionne peut-être encore et contient peut-être des fichiers plus récents."],
+  "af8d57b5a754b657": [
+    "Aucune réponse depuis ",
+    ["time"],
+    ". Il fonctionne peut-être encore et contient peut-être des fichiers plus récents."
+  ],
   "1f817b97337cbb80": "T3 Code ne l’a pas arrêté.",
   "b9c9b7fe0602fb16": ["Arrêté le ", ["time"], ", à sa limite de temps."],
   "921fc5ec4c3fb92d": ["Arrêté le ", ["time"], ", car personne ne l’utilisait."],
@@ -15968,7 +15975,14 @@
   "f39cd41fb306c90f": ["Copier ", ["branch"]],
   "d0fc55816c85150e": [["provider"], " · télécharge probablement une nouvelle image"],
   "6f47c5c7a8de67d2": "l’ancien ne répond plus et contient peut-être des fichiers plus récents",
-  "827bda78f051ad24": ["l’ancien ne répond plus et contient peut-être des fichiers plus récents et ", ["count", "plural", {"one": [["count"], " commande en cours"], "other": [["count"], " commandes en cours"]}]],
+  "827bda78f051ad24": [
+    "l’ancien ne répond plus et contient peut-être des fichiers plus récents et ",
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " commande en cours"], "other": [["count"], " commandes en cours"] }
+    ]
+  ],
   "fd9f22f821fc72e3": ["Nouveau bac à sable prêt · fichiers de ", ["time"]],
   "19e6e5fe96684911": "Nouveau bac à sable prêt · avec les derniers commits",
   "10e1f71186a33649": "Nouveau bac à sable prêt · le travail non enregistré est perdu",

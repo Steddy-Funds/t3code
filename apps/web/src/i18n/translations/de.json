@@ -25857,7 +25857,10 @@
   "781a2676312853ca": [["row"], " · keine ihrer Dateien wurde gespeichert"],
   "01aac8d85409915b": [["row"], " · Änderungen nach ", ["time"], " sind verloren"],
   "f0dddaa1b903a4f2": "Die Sandbox antwortet nicht mehr · deine nächste Nachricht startet eine neue ohne ihre Dateien",
-  "6057be6d66cbf797": ["Die Sandbox antwortet nicht mehr · deine nächste Nachricht startet eine neue mit den Dateien von ", ["time"]],
+  "6057be6d66cbf797": [
+    "Die Sandbox antwortet nicht mehr · deine nächste Nachricht startet eine neue mit den Dateien von ",
+    ["time"]
+  ],
   "d5d3e5edf9bca8d7": "Sandbox beendet · ihr Anbieter ist ausgeschaltet oder entfernt",
   "527c9815aa870c0d": ["Nächste Sandbox: ", ["sandbox"]],
   "905bb67ff00ce3ee": "Der gewählte Anbieter ist ausgeschaltet oder entfernt",
@@ -25927,7 +25930,11 @@
     ["time"]
   ],
   "d947726d10a549b7": ["Sandbox beendet · ihre Dateien sind bis ", ["time"], " gespeichert"],
-  "af8d57b5a754b657": ["Keine Antwort seit ", ["time"], ". Sie läuft vielleicht noch und hat neuere Dateien."],
+  "af8d57b5a754b657": [
+    "Keine Antwort seit ",
+    ["time"],
+    ". Sie läuft vielleicht noch und hat neuere Dateien."
+  ],
   "1f817b97337cbb80": "T3 Code hat sie nicht beendet.",
   "b9c9b7fe0602fb16": [["time"], " an ihrem Zeitlimit beendet."],
   "921fc5ec4c3fb92d": [["time"], " beendet, weil niemand sie benutzt hat."],
@@ -26024,7 +26031,14 @@
   "f39cd41fb306c90f": [["branch"], " kopieren"],
   "d0fc55816c85150e": [["provider"], " · lädt wahrscheinlich ein neues Image herunter"],
   "6f47c5c7a8de67d2": "die alte antwortet nicht mehr und hat vielleicht neuere Dateien",
-  "827bda78f051ad24": ["die alte antwortet nicht mehr und hat vielleicht neuere Dateien und ", ["count", "plural", {"one": [["count"], " laufenden Befehl"], "other": [["count"], " laufende Befehle"]}]],
+  "827bda78f051ad24": [
+    "die alte antwortet nicht mehr und hat vielleicht neuere Dateien und ",
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " laufenden Befehl"], "other": [["count"], " laufende Befehle"] }
+    ]
+  ],
   "fd9f22f821fc72e3": ["Neue Sandbox bereit · Dateien von ", ["time"]],
   "19e6e5fe96684911": "Neue Sandbox bereit · mit den letzten Commits",
   "10e1f71186a33649": "Neue Sandbox bereit · nicht gesicherte Arbeit ist verloren",

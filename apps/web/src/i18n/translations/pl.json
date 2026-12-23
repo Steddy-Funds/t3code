@@ -27521,7 +27521,10 @@
   "781a2676312853ca": [["row"], " · nie zapisano żadnych jej plików"],
   "01aac8d85409915b": [["row"], " · zmiany po ", ["time"], " zostały utracone"],
   "f0dddaa1b903a4f2": "Piaskownica przestała odpowiadać · następna wiadomość uruchomi nową bez jej plików",
-  "6057be6d66cbf797": ["Piaskownica przestała odpowiadać · następna wiadomość uruchomi nową z plikami z ", ["time"]],
+  "6057be6d66cbf797": [
+    "Piaskownica przestała odpowiadać · następna wiadomość uruchomi nową z plikami z ",
+    ["time"]
+  ],
   "d5d3e5edf9bca8d7": "Piaskownica zakończyła działanie · jej dostawca jest wyłączony lub usunięty",
   "527c9815aa870c0d": ["Następna piaskownica: ", ["sandbox"]],
   "905bb67ff00ce3ee": "Wybrany dostawca jest wyłączony lub usunięty",
@@ -27591,7 +27594,11 @@
     ["time"]
   ],
   "d947726d10a549b7": ["Piaskownica zakończyła działanie · jej pliki są zapisane do ", ["time"]],
-  "af8d57b5a754b657": ["Brak odpowiedzi od ", ["time"], ". Może nadal działać i mieć nowsze pliki."],
+  "af8d57b5a754b657": [
+    "Brak odpowiedzi od ",
+    ["time"],
+    ". Może nadal działać i mieć nowsze pliki."
+  ],
   "1f817b97337cbb80": "T3 Code jej nie zatrzymał.",
   "b9c9b7fe0602fb16": ["Zatrzymano ", ["time"], " po osiągnięciu limitu czasu."],
   "921fc5ec4c3fb92d": ["Zatrzymano ", ["time"], ", bo nikt jej nie używał."],
@@ -27694,7 +27701,19 @@
   "f39cd41fb306c90f": ["Skopiuj ", ["branch"]],
   "d0fc55816c85150e": [["provider"], " · prawdopodobnie pobiera nowy obraz"],
   "6f47c5c7a8de67d2": "poprzednia przestała odpowiadać i może mieć nowsze pliki",
-  "827bda78f051ad24": ["poprzednia przestała odpowiadać i może mieć nowsze pliki oraz ", ["count", "plural", {"few": [["count"], " działające polecenia"], "many": [["count"], " działających poleceń"], "one": [["count"], " działające polecenie"], "other": [["count"], " działających poleceń"]}]],
+  "827bda78f051ad24": [
+    "poprzednia przestała odpowiadać i może mieć nowsze pliki oraz ",
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " działające polecenia"],
+        "many": [["count"], " działających poleceń"],
+        "one": [["count"], " działające polecenie"],
+        "other": [["count"], " działających poleceń"]
+      }
+    ]
+  ],
   "fd9f22f821fc72e3": ["Nowa piaskownica gotowa · pliki z ", ["time"]],
   "19e6e5fe96684911": "Nowa piaskownica gotowa · z ostatnimi commitami",
   "10e1f71186a33649": "Nowa piaskownica gotowa · niezapisana praca przepadła",

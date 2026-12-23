@@ -7,13 +7,20 @@ import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   type ComputeElsewhereCommand,
+  EventId,
+  MessageId,
+  NodeId,
+  type OrchestrationV2Run,
   type OrchestrationV2ServerCommand,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -22,10 +29,12 @@ import * as Scope from "effect/Scope";
 
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderRuntimeRecovery from "../orchestration-v2/ProviderRuntimeRecoveryService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { encodeThreadHistoryCursor } from "../orchestration-v2/threadHistoryPaging.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
@@ -58,25 +67,27 @@ const makeThreadsLayer = () => {
   );
 };
 
+const createThread = {
+  type: "thread.create",
+  commandId: CommandId.make("create"),
+  threadId,
+  projectId: ProjectId.make("project"),
+  title: "Person",
+  modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+  runtimeMode: "full-access",
+  interactionMode: "default",
+  branch: null,
+  worktreePath: null,
+  createdBy: "user",
+  creationSource: "web",
+} satisfies OrchestrationV2ServerCommand;
+
 /** Real workers and one real thread. Each `start` is the server after a restart. */
 const makeServer = Effect.gen(function* () {
   const workers = yield* makeWorkers;
   const orchestration = yield* Layer.build(makeThreadsLayer());
   const threads = Context.get(orchestration, ThreadManagement.ThreadManagementService);
-  yield* threads.dispatch({
-    type: "thread.create",
-    commandId: CommandId.make("create"),
-    threadId,
-    projectId: ProjectId.make("project"),
-    title: "Person",
-    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
-    runtimeMode: "full-access",
-    interactionMode: "default",
-    branch: null,
-    worktreePath: null,
-    createdBy: "user",
-    creationSource: "web",
-  });
+  yield* threads.dispatch(createThread);
   const { reconcile } = Context.get(
     orchestration,
     ProviderRuntimeRecovery.ProviderRuntimeRecoveryService,
@@ -226,4 +237,131 @@ it.live("after a restart a person's command is followed to its end, and an unsen
     const ended = yield* next(row, over);
     assert.deepInclude(ended, { status: "completed", exitCode: 0, output: "before\nafter\n" });
   }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a person's command stands after what the thread showed when it began, and stays there",
+  () =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const sink = yield* EventSink.EventSinkV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      yield* threads.dispatch(createThread);
+      const at = yield* DateTime.now;
+      let writes = 0;
+      const common = () => ({
+        id: EventId.make(`event ${++writes}`),
+        threadId,
+        providerInstanceId: createThread.modelSelection.instanceId,
+        driver: ProviderDriverKind.make("codex"),
+        occurredAt: at,
+      });
+      const run = (ordinal: number, status: OrchestrationV2Run["status"]) =>
+        sink.write({
+          events: [
+            {
+              ...common(),
+              type: "run.updated",
+              payload: {
+                id: RunId.make(`run ${ordinal}`),
+                threadId,
+                ordinal,
+                providerInstanceId: createThread.modelSelection.instanceId,
+                modelSelection: createThread.modelSelection,
+                providerThreadId: null,
+                userMessageId: MessageId.make(`message ${ordinal}`),
+                rootNodeId: NodeId.make(`node ${ordinal}`),
+                activeAttemptId: null,
+                status,
+                requestedAt: at,
+                startedAt: at,
+                completedAt: null,
+                checkpointId: null,
+                contextHandoffId: null,
+              },
+            },
+          ],
+        });
+      const says = (ordinal: number, text: string) =>
+        sink.write({
+          events: [
+            {
+              ...common(),
+              type: "turn-item.updated",
+              payload: {
+                id: TurnItemId.make(text),
+                threadId,
+                runId: RunId.make(`run ${ordinal}`),
+                nodeId: null,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 1,
+                status: "completed",
+                title: null,
+                startedAt: at,
+                completedAt: at,
+                updatedAt: at,
+                type: "assistant_message",
+                messageId: MessageId.make(text),
+                text,
+                streaming: false,
+              },
+            },
+          ],
+        });
+      const command = (name: string, status: "running" | "completed") =>
+        threads.dispatch({
+          type: "elsewhere_command.record",
+          commandId: CommandId.make(`${name} ${status}`),
+          threadId,
+          turnItemId: TurnItemId.make(name),
+          command: "true",
+          elsewhere: { place: "worker-b" },
+          status,
+        });
+      yield* command("before any turn", "running");
+      yield* run(1, "running");
+      yield* says(1, "first turn");
+      yield* run(2, "queued");
+      yield* command("in the first turn", "running");
+      yield* says(1, "first turn goes on");
+      yield* run(1, "completed");
+      yield* command("after the first turn", "running");
+      yield* run(2, "running");
+      yield* says(2, "second turn");
+      yield* command("in the first turn", "completed");
+      yield* command("before any turn", "completed");
+      yield* command("in the second turn", "running");
+
+      const order = [
+        "before any turn",
+        "first turn",
+        "in the first turn",
+        "first turn goes on",
+        "after the first turn",
+        "second turn",
+        "in the second turn",
+      ];
+      const { projection, snapshotSequence } = yield* projections.getThreadSnapshot(threadId);
+      const shown = projection.visibleTurnItems;
+      assert.deepEqual<string[]>(
+        shown.map(({ item }) => item.id),
+        order,
+      );
+      const page = yield* projections.getThreadHistoryPage(
+        threadId,
+        encodeThreadHistoryCursor({
+          snapshotSequence,
+          sourceThreadId: threadId,
+          sourceItemId: "second turn",
+          position: shown[5]!.position,
+        }),
+      );
+      assert.deepEqual<string[]>(
+        page.items.map(({ item }) => item.id),
+        order.slice(0, 5),
+      );
+    }).pipe(Effect.provide(Layer.unwrap(Effect.sync(makeThreadsLayer)))),
 );

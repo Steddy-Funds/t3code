@@ -91,10 +91,10 @@ export const NO_DISK = "t3-disk none";
  */
 const makeOwnDisk = (docker: boolean) => {
   const image = `${OWN_DISK}.img`;
-  return `(
-flock 9
-# Who can read the image can read every thread's files.
+  return `# Who can read the image can read every thread's files, and who can read the lock can hold it.
 umask 077
+(
+flock 9
 if [ ! -e ${STATE} ]; then
   mkdir -p -m 0755 ${OWN_DISK}
   grep -q " ${OWN_DISK} " /proc/mounts || {
@@ -140,8 +140,8 @@ export const start = (
     /** The digest of its archive. */
     readonly worker: ComputeDigest;
   },
-) => `umask 022
-${ownDisk ? makeOwnDisk(docker) : ""}mkdir -p -m 0700 ${STATE}
+) => `${ownDisk ? makeOwnDisk(docker) : ""}umask 022
+mkdir -p -m 0700 ${STATE}
 echo ${owner} > ${STATE}/owner
 for group in ${WORKER_GROUP} ${JOB_GROUPS}; do
   [ -d $group ] || continue

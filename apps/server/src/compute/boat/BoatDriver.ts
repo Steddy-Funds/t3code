@@ -22,6 +22,7 @@ import { failure } from "../Core.ts";
 import { BOATS_OWN_MEMORY } from "../Limits.ts";
 import {
   isInstalled,
+  type KeptStarts,
   type NoStarts,
   sandboxName,
   type SandboxProvider,
@@ -174,25 +175,26 @@ const startsMissing = (plan: typeof Limits.Type, keep: number) => {
 };
 
 /**
- * What a start past the plan costs, if Boat surely takes it from the wallet. With anything missing or
- * another way to pay it could end up on an invoice, and then there is none.
+ * Whether Boat surely takes that much from the wallet. With anything missing or another way to pay it
+ * could end up on an invoice.
  */
+const paysFromWallet = ({ canStart, keepGoing, wallet }: typeof Limits.Type, dollars: number) =>
+  canStart !== false &&
+  keepGoing?.mode === "wallet" &&
+  keepGoing.enabled === false &&
+  (wallet?.balanceDollars ?? -1) >= dollars;
+
+/** How many to keep: none while a person's own start could be paid for after the plan's last. */
+const keepOf = (plan: typeof Limits.Type, { keepStarts = 0, paidStartMicros }: KeptStarts) =>
+  paidStartMicros && paysFromWallet(plan, paidStartMicros / 1_000_000) ? 0 : keepStarts;
+
+/** What a start past the plan costs if it comes from the wallet, and none otherwise. */
 const extraStartOf = (
   plan: typeof Limits.Type,
   keep: number,
 ): Required<Pick<NoStarts, "extraStart">> | null => {
-  const { nextStartDollars: dollars, canStart, keepGoing, wallet, starts } = plan;
-  const balance = wallet?.balanceDollars;
-  if (
-    dollars === null ||
-    !(dollars > 0) ||
-    canStart === false ||
-    keepGoing?.mode !== "wallet" ||
-    keepGoing.enabled !== false ||
-    typeof balance !== "number" ||
-    balance < dollars
-  )
-    return null;
+  const { nextStartDollars: dollars, starts } = plan;
+  if (dollars === null || !(dollars > 0) || !paysFromWallet(plan, dollars)) return null;
   // While the day has starts left, Boat could take one of those that are kept.
   const left = starts?.day?.remaining;
   if (keep > 0 && !starts?.unlimited) {
@@ -410,9 +412,9 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
     check,
     room: (checked) => (checked ? (checked.canStart ?? Infinity) : 0),
     list,
-    noStarts: Effect.fnUntraced(function* (keep) {
+    noStarts: Effect.fnUntraced(function* (kept) {
       const [rows, plan] = yield* Effect.all([list, limits], { concurrency: 2 });
-      const none = noStartsOf(plan, rows, keep, yield* Clock.currentTimeMillis);
+      const none = noStartsOf(plan, rows, keepOf(plan, kept), yield* Clock.currentTimeMillis);
       const { maxActiveSandboxes: most, activeSandboxes } = plan;
       const full = typeof most === "number" && (activeSandboxes ?? 0) >= most;
       // Stopping one there frees a place.
@@ -436,7 +438,7 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
     }),
     mark: (operationId) => operationId,
     create: Effect.fn("BoatDriver.create")(function* (input, ttlSeconds, claim, pay) {
-      const { operationId, product, keepStarts = 0 } = input;
+      const { operationId, product } = input;
       const isOurs = (row: SandboxRow) => row.claim === operationId;
       const send = runner
         .run({
@@ -466,14 +468,15 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
         const [before, plan] = yield* Effect.all([list, limits], { concurrency: 2 });
         if (before.some(isOurs)) return yield* failure("request_conflict", "idempotency");
         const now = yield* Clock.currentTimeMillis;
-        const none = noStartsOf(plan, before, keepStarts, now);
+        const keep = keepOf(plan, input);
+        const none = noStartsOf(plan, before, keep, now);
         if (none) {
           if (!none.extraStart || !pay) return yield* noStarts(none);
           // Before it waits for others, so that a refusal never does.
           yield* pay(none, alone);
           const waitMs = (none.startsAgainAtMs ?? Infinity) - now;
           if (!alone) return waitMs > SOON_MS ? {} : { waitMs: Math.max(0, waitMs) + 1000 };
-        } else if (!alone && isTight(plan, keepStarts)) return {};
+        } else if (!alone && isTight(plan, keep)) return {};
         yield* claim(operationId);
         return { answer: yield* send };
       });

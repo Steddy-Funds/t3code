@@ -143,6 +143,8 @@ registration under the Linux process launcher, so #117 stays reverted.
 | Linked machines: use their sandbox providers under one spending limit, and let their threads work in a sandbox here (built on #166)                                                              | #196, #212                                                       | 781da15 |
 | Fixes where these pieces meet, and a steadier driver test                                                                                                                                        | #211, #239                                                       | 43a2bd1 |
 | A large copy into a sandbox survives calls that hang: a second try runs beside the first (built on #146)                                                                                         | #246                                                             | 2498f20 |
+| A record of what the user asked for, decided and said in each thread, with its history; off until turned on per machine                                                                          | #181                                                             | d62ecc5 |
+| Threads go on in another sandbox when theirs has not answered for 5 minutes; live round running (built on #150)                                                                                  | #249                                                             | ac74fea |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

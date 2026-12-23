@@ -1,4 +1,5 @@
 import {
+  COMPUTE_MACHINE,
   type ComputeBinding,
   type ComputeBindingStatus,
   type ComputeBudget,
@@ -548,7 +549,7 @@ const LEASE_DELAY_SECONDS = 20;
 
 /** The longest reservation the server takes at `nowMs`, and one that lasts until the sandbox stops. */
 export function computeLeaseSeconds(
-  { cost, expiresAtMs }: Pick<ComputeEligibleTarget, "cost" | "expiresAtMs">,
+  { cost, expiresAtMs, provider }: Pick<ComputeEligibleTarget, "cost" | "expiresAtMs" | "provider">,
   budget: Pick<ComputeBudget, "policy" | "monthlyFromMs"> | undefined,
   nowMs: number,
 ): { readonly max: number; readonly untilStop: number | null } {
@@ -557,7 +558,8 @@ export function computeLeaseSeconds(
   const limits =
     cost.kind === "included"
       ? [cost.maxTtlSeconds]
-      : budget
+      : // The limits here are for what this server pays, which isn't what a linked machine lends.
+        budget && provider !== COMPUTE_MACHINE
         ? [
             budget.policy.maxTtlSeconds,
             // What runs on after a month counts in the next one.
@@ -750,7 +752,14 @@ export type ComputeConnection = NonNullable<ComputeBindingStatus["connection"]>;
 
 type SandboxStatus = Pick<
   ComputeBindingStatus,
-  "connection" | "continues" | "cannotContinue" | "savedAtMs" | "changedSinceSave" | "leftOut"
+  | "connection"
+  | "continues"
+  | "continuesIfSilent"
+  | "cannotContinue"
+  | "ended"
+  | "savedAtMs"
+  | "changedSinceSave"
+  | "leftOut"
 >;
 
 /** Whether a person should look: not while it reconnects, nor after an end that saved every file. */
@@ -805,6 +814,7 @@ export function computeConnectionNote(
   const { connection, savedAtMs, leftOut } = status;
   if (state !== "bound" && !(state === "blocked" && connection === "stopped")) return null;
   const time = savedAtMs === undefined ? null : formatTime(savedAtMs);
+  const silent = status.ended?.silentSinceMs !== undefined;
   switch (connection) {
     case "connecting":
       return {
@@ -820,10 +830,12 @@ export function computeConnectionNote(
             : endedDetail(status, time, resolve),
         };
       return {
-        title: resolve(msg("Sandbox ended")),
+        title: silent
+          ? resolve(msg("This sandbox stopped answering"))
+          : resolve(msg("Sandbox ended")),
         detail: [
           endedDetail(status, time, resolve),
-          ...(leftOut ? [computeLostLabel(leftOut, resolve)] : []),
+          ...(leftOut ? [computeLostLabel(leftOut, status.ended, resolve)] : []),
         ].join(" "),
       };
     case "unreachable":
@@ -833,6 +845,9 @@ export function computeConnectionNote(
           time === null
             ? resolve(msg("It may still be running. None of its files are saved."))
             : resolve(msg`It may still be running. Its files are saved up to ${{ time }}.`),
+          ...(status.continuesIfSilent
+            ? [resolve(msg("If it stays silent, T3 Code goes on in another one."))]
+            : []),
           ...(leftOut ? [computeLeftOutLabel(leftOut, resolve)] : []),
         ].join(" "),
       };
@@ -888,7 +903,7 @@ function endedDetail(
 }
 
 function savedDetail(
-  { continues, changedSinceSave, leftOut }: SandboxStatus,
+  { continues, changedSinceSave, ended, leftOut }: SandboxStatus,
   time: string | null,
   resolve: M,
 ): string {
@@ -903,7 +918,7 @@ function savedDetail(
   if (continues)
     return resolve(msg`Your next message starts a new one with the files of ${{ time }}.`);
   // `changedSinceSave` says no more than that then.
-  return leftOut
+  return leftOut || ended?.silentSinceMs !== undefined
     ? resolve(msg`Its files are saved up to ${{ time }}.`)
     : resolve(msg`Its files are saved up to ${{ time }}. Later changes are lost.`);
 }
@@ -933,20 +948,43 @@ function blockedRow({ reason }: ComputeStartProblem, resolve: M): string {
  */
 export function computeSandboxRow(
   { state }: Pick<ComputeBinding, "state">,
-  { connection, continues, cannotContinue, savedAtMs, changedSinceSave }: SandboxStatus,
+  {
+    connection,
+    continues,
+    continuesIfSilent,
+    cannotContinue,
+    ended,
+    savedAtMs,
+    changedSinceSave,
+  }: SandboxStatus,
   formatTime: (atMs: number) => string,
   resolve: M,
 ): string | null {
   if (state === "bound" && connection === "unreachable")
-    return resolve(msg("The sandbox doesn’t answer"));
+    return continuesIfSilent
+      ? resolve(
+          msg("The sandbox doesn’t answer · T3 Code goes on in another one if it stays silent"),
+        )
+      : resolve(msg("The sandbox doesn’t answer"));
   if (connection !== "stopped" || (state !== "bound" && state !== "blocked")) return null;
   if (cannotContinue) {
     const row = blockedRow(cannotContinue, resolve);
-    if (!changedSinceSave) return row;
+    if (!changedSinceSave || (ended?.silentSinceMs !== undefined && savedAtMs !== undefined))
+      return row;
     return savedAtMs === undefined
       ? resolve(msg`${{ row }} · none of its files were saved`)
       : resolve(msg`${{ row }} · changes after ${{ time: formatTime(savedAtMs) }} are lost`);
   }
+  if (continues && ended?.silentSinceMs !== undefined)
+    return savedAtMs === undefined
+      ? resolve(
+          msg(
+            "The sandbox stopped answering · your next message starts a new one without its files",
+          ),
+        )
+      : resolve(
+          msg`The sandbox stopped answering · your next message starts a new one with the files of ${{ time: formatTime(savedAtMs) }}`,
+        );
   if (!changedSinceSave)
     return continues
       ? resolve(msg("Sandbox ended · your next message starts a new one"))
@@ -963,10 +1001,14 @@ export function computeSandboxRow(
 
 /** Why the sandbox ended, or null when that isn't known. */
 export function computeEndReason(
-  { reason, atMs }: NonNullable<ComputeBindingStatus["ended"]>,
+  { reason, atMs, silentSinceMs }: NonNullable<ComputeBindingStatus["ended"]>,
   formatTime: (atMs: number) => string,
   resolve: M,
 ): string | null {
+  if (silentSinceMs !== undefined)
+    return resolve(
+      msg`No answer since ${{ time: formatTime(silentSinceMs) }}. It may still run and have newer files.`,
+    );
   if (reason === "gone") return resolve(msg("T3 Code didn’t stop it."));
   if (atMs === undefined) return null;
   const time = formatTime(atMs);
@@ -1162,9 +1204,15 @@ export const computeMoveLeavesLabel = (
 export const computeLeftOutLabel = (leftOut: ComputeLeftOut, resolve: M) =>
   resolve(msg`Not saved: ${{ files: computeLeftOutNames(leftOut, resolve) }}`);
 
-/** The same files, once their sandbox has ended. */
-export const computeLostLabel = (leftOut: ComputeLeftOut, resolve: M) =>
-  resolve(msg`Lost: ${{ files: computeLeftOutNames(leftOut, resolve) }}`);
+/** The same files, once their sandbox has ended. One that only stopped answering still has them. */
+export const computeLostLabel = (
+  leftOut: ComputeLeftOut,
+  ended: ComputeBindingStatus["ended"],
+  resolve: M,
+) =>
+  ended?.silentSinceMs === undefined
+    ? resolve(msg`Lost: ${{ files: computeLeftOutNames(leftOut, resolve) }}`)
+    : computeLeftOutLabel(leftOut, resolve);
 /** What the machine kept of the changes that went into the sandbox with the thread. */
 export const computeStayedLabel = (stayed: ComputeLeftOut, machine: string, resolve: M) =>
   resolve(msg`Stayed on ${{ machine }}: ${{ files: computeLeftOutNames(stayed, resolve) }}`);
@@ -1487,7 +1535,10 @@ export function createThreadSandboxAtoms(options: {
     const unsettled = Atom.make((get) =>
       Option.exists(
         AsyncResult.value(get(binding)),
-        (status) => status.connection === "connecting" || computeMoving(status),
+        (status) =>
+          status.connection === "connecting" ||
+          status.connection === "unreachable" ||
+          computeMoving(status),
       ),
     );
     const rereadUnsettled = Atom.make((get) =>

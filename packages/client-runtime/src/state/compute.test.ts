@@ -51,6 +51,7 @@ import {
   createThreadSandboxAtoms,
   formatMicros,
 } from "./compute.ts";
+import { computeCapUsedUp, computeLentLabel } from "./computeProviders.ts";
 import { createSandboxFleetAtom, fleetUnsavedNote } from "./computeFleet.ts";
 import { computeAmount, computeAmountReading } from "./computeProviders.ts";
 import { revisionedQuery } from "./revisionedQuery.ts";
@@ -162,6 +163,16 @@ it("says above the composer what the next message does, and nothing while the sa
   expect(row({ connection: "connecting" })).toBeNull();
   expect(row(ended, "replacing")).toBeNull();
   expect(row({ connection: "unreachable" })).toBe("The sandbox doesn’t answer");
+  expect(row({ connection: "unreachable", continuesIfSilent: true })).toContain(
+    "goes on in another one if it stays silent",
+  );
+  const silent = { reason: "gone", silentSinceMs: 1 } as const;
+  expect(row({ ...lost, ended: silent, continues: true })).toBe(
+    "The sandbox stopped answering · your next message starts a new one with the files of 14:20",
+  );
+  const full = { reason: "no_starts" } as const;
+  expect(row({ ...lost, cannotContinue: full })).toContain("are lost");
+  expect(row({ ...lost, ended: silent, cannotContinue: full })).not.toContain("lost");
   expect(row({ ...ended, continues: true })).toBe(
     "Sandbox ended · your next message starts a new one",
   );
@@ -475,6 +486,35 @@ it("never shows a small price as free, and rounds a stay up as the server charge
   expect(computeCostMicros(1_000_000, 1)).toBe(278);
 });
 
+it("calls a limit used up once no sandbox with a price fits, as the server reserves it whole", () => {
+  const prices = [{ hourlyMicros: 0 }, { hourlyMicros: 50_000 }, { hourlyMicros: 100_000 }];
+  const day = 24 * 60 * 60;
+  expect(computeCapUsedUp(200_000, prices, day)).toBe(false);
+  expect(computeCapUsedUp(199_999, prices, day)).toBe(true);
+  expect(computeCapUsedUp(0, [{ hourlyMicros: 0 }], day)).toBe(false);
+});
+
+it("shows the span of what a linked machine lends, not only that one of it is free", () => {
+  const lent = (...prices: number[]) => ({
+    link: "link",
+    allowed: true,
+    providers: prices.map((hourlyMicros) => ({
+      provider: "boat" as const,
+      name: "Boat",
+      enabled: true,
+      state: "ready" as const,
+      hourlyMicros,
+      room: 1,
+      idle: false,
+    })),
+  });
+  expect(computeLentLabel(lent(0, 70_000), mSource)).toBe("Boat, Boat · Free to $0.070 an hour");
+  expect(computeLentLabel(lent(50_000, 100_000), mSource)).toBe(
+    "Boat, Boat · $0.050 to $0.10 an hour",
+  );
+  expect(computeLentLabel(lent(0), mSource)).toBe("Boat · Free");
+});
+
 it("reserves a sandbox until it stops, also when the server answers late", () => {
   const minute = 60_000;
   const expiresAtMs = 42 * minute;
@@ -484,7 +524,8 @@ it("reserves a sandbox until it stops, also when the server answers late", () =>
     hourlyMicros: 500_000,
     validUntilMs: expiresAtMs,
   };
-  const { max, untilStop } = computeLeaseSeconds({ expiresAtMs, cost }, undefined, 0);
+  const sandbox = { expiresAtMs, cost, provider: "boat" };
+  const { max, untilStop } = computeLeaseSeconds(sandbox, undefined, 0);
   expect(max).toBe(untilStop);
   expect(15_000 + max * 1000).toBeLessThanOrEqual(expiresAtMs);
   expect(max * 1000).toBeGreaterThan(expiresAtMs - minute / 2);

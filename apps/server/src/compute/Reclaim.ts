@@ -2,6 +2,7 @@ import {
   COMPUTE_MACHINE,
   type ComputeAdapter,
   type ComputeBinding,
+  type ComputeBindingStatus,
   type ComputeJobId,
   type ComputeQuotaUse,
   type ComputeSandboxTarget,
@@ -44,7 +45,7 @@ import {
 import type { jobFiles } from "./OffloadWork.ts";
 import { extension, refusalKey, type Refusals } from "./Extension.ts";
 import { doneIdleAfter, drainIdleAfter, idleAfter, retryAfter, settledAfter } from "./Limits.ts";
-import { dimensions } from "./Placement.ts";
+import { dimensions, isGivenUp } from "./Placement.ts";
 import { getAdapter, route, type ControllerPorts } from "./Routing.ts";
 import { isExpecting, type Arrivals } from "./Sharing.ts";
 import { isTold, RECLAIM, saveAll } from "./workspace/AutoCapture.ts";
@@ -197,6 +198,48 @@ export const isQuiet = Effect.fn("ComputeReclaim.isQuiet")(function* (
   return sinceMs === undefined || (yield* ownJobs(store, binding)).length === 0;
 });
 
+/** The home of an account that only one thread's commands run as. */
+const OWN_HOME = /^\/home\/t3-[0-9a-f]{8}\//;
+
+/**
+ * What a save would find new in a bound thread's files. `unsure` where something may write there
+ * that T3 hears nothing of, or where the last save lacks something.
+ */
+export const sinceSave = Effect.fn("ComputeReclaim.sinceSave")(
+  function* (
+    ports: Pick<ControllerPorts, "store" | "policy">,
+    binding: ComputeBinding,
+    status: ComputeBindingStatus,
+  ) {
+    const { store } = ports;
+    const { workspaceId, roots } = binding;
+    const { targetId } = binding.target;
+    const saved = yield* lastSave(store, status);
+    if (!saved) return "changed" as const;
+    const committed = (yield* store.bindings.forTarget(targetId)).some(
+      ({ value }) =>
+        value.binding?.workspaceId === workspaceId && (value.committedAtMs ?? 0) >= saved.atMs,
+    );
+    const jobs = yield* store.jobs.forTarget(targetId);
+    if (
+      committed ||
+      jobs.some(({ value }) => value.workspaceId === workspaceId) ||
+      (yield* store.lastEnded(targetId, workspaceId)) > saved.atMs ||
+      !(yield* isQuiet(ports, binding, saved.atMs))
+    )
+      return "changed" as const;
+    const sure =
+      status.savedAtMs !== undefined &&
+      !status.saveProblem &&
+      !saved.partly &&
+      // A container goes on after the command that started it.
+      !(yield* store.targets.get(targetId))?.value.docker &&
+      roots.every((root) => OWN_HOME.test(root));
+    return sure ? ("nothing" as const) : ("unsure" as const);
+  },
+  Effect.orElseSucceed(() => "unsure" as const),
+);
+
 /** When the last run or job in a sandbox ended, or null while it is in use or if none ever ran. */
 export const idleSince = Effect.fn("ComputeReclaim.idleSince")(function* (
   store: Store,
@@ -329,13 +372,17 @@ export function reclaim(
     },
   );
 
-  /** What this server created and still runs. A linked server's own are listed here too. */
+  /**
+   * What this server created and still runs. A linked server's own are listed here too. One that was
+   * given up can hold newer files, so it gets no more time and ends when that is over, not before.
+   */
   const running = Effect.fn("ComputeReclaim.running")(function* (now: number) {
     const found = [];
     for (const { value: receipt } of yield* store.operations.provisions(now)) {
       const { target: created, threadId } = receipt;
       const target = created && (yield* store.targets.get(created.targetId))?.value;
-      if (target && sameTarget(target, created) && target.status === "running" && threadId)
+      if (!target || (isGivenUp(target, now) && target.expiresAtMs !== null)) continue;
+      if (sameTarget(target, created) && target.status === "running" && threadId)
         found.push({ target, receipt: { ...receipt, threadId } });
     }
     return found;

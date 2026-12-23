@@ -20,9 +20,9 @@ import { moves } from "./Moves.ts";
 import { holdsJobFiles, jobFiles } from "./OffloadWork.ts";
 import { connectionOf } from "./Placement.ts";
 import { providers } from "./Providers.ts";
-import { reclaim, watchPreview, type Previews } from "./Reclaim.ts";
+import { reclaim, sinceSave, watchPreview, type Previews } from "./Reclaim.ts";
 import { returns } from "./Return.ts";
-import { refresh, type ControllerPorts } from "./Routing.ts";
+import { refresh, waitOut, type ControllerPorts } from "./Routing.ts";
 import { emptying } from "./Emptying.ts";
 import { runs } from "./Runs.ts";
 import { sharing, type Arrivals } from "./Sharing.ts";
@@ -99,6 +99,9 @@ function makeAll(
     ...sandboxes,
     ...advice(ports, sandboxes.list, shared),
     ...bound,
+    outwait: Effect.fn("ComputeController.outwait")((threadId) =>
+      waitOut(ports.store, threadId, Effect.void),
+    ),
     thisMachine: ports.policy.thisMachine,
     startPlace,
     linkState: lending.linkState,
@@ -289,7 +292,9 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
         Effect.forever,
         Effect.forkScoped,
       );
-      yield* captureUnattended(ports.store, controller.capture).pipe(Effect.forkScoped);
+      yield* captureUnattended(ports.store, controller.capture, (binding, status) =>
+        sinceSave(ports, binding, status),
+      ).pipe(Effect.forkScoped);
       yield* stopUnused.pipe(Effect.forkScoped);
       yield* emptyUnused.pipe(Effect.forkScoped);
       yield* stopLeft.pipe(Effect.forkScoped);

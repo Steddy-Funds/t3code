@@ -584,6 +584,43 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
     }),
   );
 
+  it.effect("gives one up that stays silent for five minutes, until it answers after all", () =>
+    Effect.gen(function* () {
+      const { attach, write, folder, before, called, dropPipe } = yield* interrupted();
+      yield* write("stuck", "");
+      const { drivers, route, channel } = yield* attach;
+      yield* called("installed", before);
+      const clock = yield* Clock.Clock;
+      const look = (minute: number) => {
+        const at = () => clock.currentTimeMillisUnsafe() + minute * 60_000;
+        return Effect.map(
+          drivers.inventory(route).pipe(
+            Effect.provideService(Clock.Clock, {
+              currentTimeMillisUnsafe: at,
+              currentTimeMillis: Effect.sync(at),
+              currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+              currentTimeNanos: clock.currentTimeNanos,
+              monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+              monotonicTimeNanos: clock.monotonicTimeNanos,
+              sleep: (duration) => clock.sleep(duration),
+            }),
+          ),
+          ([row]) => row?.connection,
+        );
+      };
+      // Nobody looked between the fourth minute and the eighth, so it counts from there again.
+      const seen = yield* Effect.forEach([0, 1, 2, 3, 4, 8, 9, 10, 11, 12, 13.1], look);
+      assert.deepEqual(seen, ["connecting", ...Array(9).fill("unreachable"), "lost"]);
+
+      yield* Effect.promise(() => NodeFSP.rm(NodePath.join(folder, "stuck")));
+      yield* dropPipe;
+      yield* channel;
+      const [row] = yield* drivers.inventory(route);
+      assert.equal(row?.connection, "ready");
+      assert.notProperty(row, "silentSinceMs");
+    }),
+  );
+
   it.effect("never wakes a sandbox that stopped, nor uses one that was started again", () =>
     Effect.gen(function* () {
       const asleep = yield* interrupted();
@@ -1163,6 +1200,19 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       assert.deepEqual(yield* attempt({ limit: 40, remaining: 20 }), kept(madeAt(23) + day));
       assert.equal(yield* attempt({ limit: 1408, remaining: 101 }), "made");
       assert.equal(yield* attempt({ limit: 1408, remaining: 1 }, {}), "made");
+      const last = { limit: 1408, remaining: 99 };
+      const wallet = { mode: "wallet", enabled: false };
+      const paid = (balanceDollars: number, keepGoing: object = wallet) =>
+        attempt(
+          last,
+          { keepStarts: 100, paidStartMicros: 70_000 },
+          { keepGoing, wallet: { balanceDollars } },
+        );
+      assert.equal(yield* paid(0.07), "made");
+      const mayBePaid = { keepGoing: wallet, wallet: { balanceDollars: 0.07 } };
+      assert.deepEqual(yield* attempt(last, undefined, mayBePaid), kept(madeAt(5) + day));
+      for (const left of [paid(0.06), paid(5, { mode: "invoice", enabled: true })])
+        assert.deepEqual(yield* left, kept(madeAt(5) + day));
       const changed = { planIncluded: "none", last24hUsageSeconds: "1", canStart: "yes" };
       assert.equal(yield* attempt({ limit: 1408, remaining: "many" }, undefined, changed), "made");
     }),

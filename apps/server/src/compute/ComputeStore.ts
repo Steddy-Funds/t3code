@@ -122,8 +122,11 @@ export class ComputeStore extends Context.Service<
       /** Its create and its stops, the newest first. */
       readonly ofTarget: (targetId: ComputeTargetId) => Rows<ComputeReceipt>;
     };
-    /** When the last run or job on a sandbox ended. Zero when none has. */
-    readonly lastEnded: (targetId: ComputeTargetId) => Effect.Effect<number, PersistenceSqlError>;
+    /** When the last run or job on a sandbox, or in one workspace there, ended. Zero when none has. */
+    readonly lastEnded: (
+      targetId: ComputeTargetId,
+      workspaceId?: ComputeWorkspaceId,
+    ) => Effect.Effect<number, PersistenceSqlError>;
     readonly holds: Mutable<ComputeHoldId, ComputeHold> &
       Active<ComputeHold> & {
         readonly expired: (nowMs: number) => Rows<ComputeHold>;
@@ -133,6 +136,8 @@ export class ComputeStore extends Context.Service<
         readonly forHold: (holdId: ComputeHoldId) => Rows<ComputeJob>;
         /** What was cut off since the last run that reached the thread's agent began. */
         readonly cutOff: (threadId: ThreadId) => Rows<ComputeJob>;
+        /** Those of a sandbox that ended, or that T3 took as ended, from then on. */
+        readonly closedSince: (targetId: ComputeTargetId, atMs: number) => Rows<ComputeJob>;
         readonly forGrant: (grantId: ComputeGrantId) => Rows<ComputeJob>;
         /** Those sent there with a copy of a thread's files, ended ones too, the newest first. */
         readonly offloaded: (targetId: ComputeTargetId, threadId?: ThreadId) => Rows<ComputeJob>;
@@ -420,14 +425,18 @@ export const make = Effect.gen(function* () {
         verb IN ('create', 'stop') AND json_extract(record_json, '$.target.targetId') = ${id}
         ORDER BY json_extract(record_json, '$.updatedAtMs') DESC`),
     },
-    lastEnded: Effect.fn("ComputeStore.lastEnded")(function* (targetId) {
+    lastEnded: Effect.fn("ComputeStore.lastEnded")(function* (targetId, workspaceId) {
+      const there =
+        workspaceId === undefined
+          ? sql`1`
+          : sql`json_extract(record_json, '$.workspaceId') = ${workspaceId}`;
       const [row] = yield* sql<{ readonly at: number }>`
         SELECT coalesce(max(at), 0) AS at FROM (
           SELECT json_extract(record_json, '$.endedAtMs') AS at FROM compute_runs
-          WHERE json_extract(record_json, '$.target.targetId') = ${targetId}
+          WHERE json_extract(record_json, '$.target.targetId') = ${targetId} AND ${there}
           UNION ALL
           SELECT json_extract(record_json, '$.exit.confirmedAtMs') FROM compute_jobs
-          WHERE target_id = ${targetId}
+          WHERE target_id = ${targetId} AND ${there}
         )
       `.pipe(NodeSqliteClient.readOnly, Effect.mapError(toPersistenceSqlError("compute_jobs")));
       return row?.at ?? 0;
@@ -460,6 +469,9 @@ export const make = Effect.gen(function* () {
             SELECT max(json_extract(record_json, '$.startedAtMs')) FROM compute_runs
             WHERE json_extract(record_json, '$.threadId') = ${id} AND ${reachedAgent})
           ORDER BY json_extract(record_json, '$.exit.confirmedAtMs') DESC LIMIT 20`),
+      closedSince: (id, atMs) =>
+        jobs.select(sql`target_id = ${id} AND active = 0
+          AND json_extract(record_json, '$.exit.confirmedAtMs') >= ${atMs}`),
       forGrant: (id) =>
         jobs.select(sql`active = 1 AND operation_id IN (
           SELECT operation_id FROM compute_operations

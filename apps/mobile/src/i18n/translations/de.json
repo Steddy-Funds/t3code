@@ -15791,6 +15791,7 @@
   "6d5c7dd4a5067865": "Eine Nachricht, die du jetzt sendest, wartet einen Moment darauf.",
   "2128d4379cae7cfc": "Der Ordner dieses Threads wurde geleert",
   "d4db931e295c3be4": "Seine Dateien sind gesichert, und deine nächste Nachricht macht damit weiter.",
+  "99c3452a4afa301e": "Diese Sandbox antwortet nicht mehr",
   "123db36a7facd2a8": "Sandbox beendet",
   "81988266c964a2e5": "Diese Sandbox antwortet nicht",
   "ef1f320b38dfa694": "Sie läuft möglicherweise noch. Keine ihrer Dateien ist gespeichert.",
@@ -15799,6 +15800,7 @@
     ["time"],
     " gesichert."
   ],
+  "a3bccb7bba9cec39": "Bleibt sie stumm, macht T3 Code in einer anderen weiter.",
   "7d761d9c26b5742e": "Ausgabenlimits abgelaufen",
   "d341b987aa7f64d2": "Kein Platz für eine weitere Sandbox",
   "1917eb2be237fefe": "Ausgabenlimit erreicht",
@@ -15830,6 +15832,11 @@
   "8638f0282525a90b": "Dieser Thread kann keine neue bekommen.",
   "781a2676312853ca": [["row"], " · keine ihrer Dateien wurde gespeichert"],
   "01aac8d85409915b": [["row"], " · Änderungen nach ", ["time"], " sind verloren"],
+  "f0dddaa1b903a4f2": "Die Sandbox antwortet nicht mehr · deine nächste Nachricht startet eine neue ohne ihre Dateien",
+  "6057be6d66cbf797": [
+    "Die Sandbox antwortet nicht mehr · deine nächste Nachricht startet eine neue mit den Dateien von ",
+    ["time"]
+  ],
   "d5d3e5edf9bca8d7": "Sandbox beendet · ihr Anbieter ist ausgeschaltet oder entfernt",
   "527c9815aa870c0d": ["Nächste Sandbox: ", ["sandbox"]],
   "905bb67ff00ce3ee": "Der gewählte Anbieter ist ausgeschaltet oder entfernt",
@@ -15846,6 +15853,7 @@
   "1571cdbd139708bd": "Sandbox beendet · Ausgabenlimit erreicht",
   "b1f02b4075307538": "Sandbox beendet · ihr Anbieter nimmt keine neuen an",
   "e6ddb8a5ae0608e8": "Sandbox beendet · dieser Thread kann keine neue bekommen",
+  "0cf1e2b6c621b3ec": "Die Sandbox antwortet nicht · bleibt sie stumm, macht T3 Code in einer anderen weiter",
   "57c0851097293634": "Sandbox beendet · deine nächste Nachricht startet eine neue",
   "b7e784a1d85ea324": "Sandbox beendet · deine nächste Nachricht startet eine neue ohne ihre Änderungen",
   "4cc8fddceaa79fea": "Sandbox beendet · keine ihrer Dateien wurde gespeichert",
@@ -15854,6 +15862,11 @@
     ["time"]
   ],
   "d947726d10a549b7": ["Sandbox beendet · ihre Dateien sind bis ", ["time"], " gespeichert"],
+  "af8d57b5a754b657": [
+    "Keine Antwort seit ",
+    ["time"],
+    ". Sie läuft vielleicht noch und hat neuere Dateien."
+  ],
   "1f817b97337cbb80": "T3 Code hat sie nicht beendet.",
   "b9c9b7fe0602fb16": [["time"], " an ihrem Zeitlimit beendet."],
   "921fc5ec4c3fb92d": [["time"], " beendet, weil niemand sie benutzt hat."],
@@ -15951,8 +15964,19 @@
   "1c1f6a7782fe141d": "Projekt kopieren",
   "f39cd41fb306c90f": [["branch"], " kopieren"],
   "d0fc55816c85150e": [["provider"], " · lädt wahrscheinlich ein neues Image herunter"],
+  "6f47c5c7a8de67d2": "die alte antwortet nicht mehr und hat vielleicht neuere Dateien",
+  "827bda78f051ad24": [
+    "die alte antwortet nicht mehr und hat vielleicht neuere Dateien und ",
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " laufenden Befehl"], "other": [["count"], " laufende Befehle"] }
+    ]
+  ],
   "fd9f22f821fc72e3": ["Neue Sandbox bereit · Dateien von ", ["time"]],
+  "19e6e5fe96684911": "Neue Sandbox bereit · mit den letzten Commits",
   "10e1f71186a33649": "Neue Sandbox bereit · nicht gesicherte Arbeit ist verloren",
+  "24360e07801dc8cb": "Neue Sandbox bereit · ohne die Arbeit der alten",
   "0b9356f3d96dddc2": "Neue Sandbox bereit · die Arbeit der alten ist verloren",
   "85084a869b90f29c": "Sandbox bereit",
   "fb859805b81676bd": "Startet in einer Sandbox",
@@ -15989,6 +16013,15 @@
     "Die letzten Starts von ",
     ["provider"],
     " heute sind für deine eigenen Threads reserviert"
+  ],
+  "12d451918451a707": [
+    ["provider"],
+    " sagt nicht, wann es wieder mehr gibt. Aufgaben, auch geplante, können früher starten, wenn zusätzliche Starts dort bezahlt werden können."
+  ],
+  "fbc18dab2c5965f0": [
+    "Aufgaben, auch geplante, können spätestens um ",
+    ["time"],
+    " wieder starten, oder früher, wenn zusätzliche Starts dort bezahlt werden können."
   ],
   "ace73a1bb8e254aa": [["provider"], " sagt nicht, wann es wieder mehr gibt."],
   "9871e7e2c4466030": [
@@ -16391,6 +16424,20 @@
   "c56e785c4113d6ed": [["cost"], " für die Sandbox"],
   "7a2f3c01c674b630": "Protokoll des Agenten",
   "18c3e61535380907": ["Sandbox · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Bis zu ",
+    ["price"],
+    " für die ersten ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Stunde"],
+        "other": [["count"], " Stunden"]
+      }
+    ],
+    ", mehr bei weiterer Nutzung"
+  ],
   "f109cc3aef13d280": "Erneut ausführen geht nicht: Die Dateien wurden entfernt.",
   "672685c2763f1515": "Die Befehle und Dateiänderungen des Agenten und die Terminals dieses Threads ziehen in die Sandbox um. Die Unterhaltung bleibt hier.",
   "fbef88b9aac20aa4": "Ordner",
@@ -16467,6 +16514,7 @@
   "9543493432101abc": "Kostenlos",
   "2652b66160997e5d": "Wird eingerichtet",
   "94bc15c79340d20d": "Keine Größe eingeschaltet",
+  "8441339d55f4e824": ["Limit erreicht · ", ["spent"], " von ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " ausgegeben"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " von ", ["cap"]],
   "2dcfbbbd9ee49aa7": [
@@ -16741,6 +16789,8 @@
   "7d78550a67f82540": "Nicht gestoppt: Ein Teil der Arbeit in dieser Sandbox konnte nicht gespeichert werden. Beim Stoppen ohne Speichern geht er verloren.",
   "3fe90907c73fcf26": [["provider"], " (entfernt)"],
   "d0585e172d2900d1": "Stellt gerade nichts bereit",
+  "34df4cf270dbaf98": ["Kostenlos bis ", ["price"], " pro Stunde"],
+  "9cf65426fb7cadb5": [["low"], " bis ", ["high"], " pro Stunde"],
   "7c36d8e222819bc2": "Dort noch nicht erlaubt",
   "8e7d2778e922e4a0": "Nicht mehr verknüpft",
   "cb25955b13a0cdf1": "Erneut verknüpft, noch nicht bestätigt",

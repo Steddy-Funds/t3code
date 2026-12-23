@@ -79,7 +79,14 @@ import {
   type CommitImport,
 } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
-import { copyBytes, hasPacked, importChanges, importFolder, importRevision, readAuthor } from "./Import.ts";
+import {
+  copyBytes,
+  hasPacked,
+  importChanges,
+  importFolder,
+  importRevision,
+  readAuthor,
+} from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
 import { readProjectTools } from "./ProjectTools.ts";
 import {

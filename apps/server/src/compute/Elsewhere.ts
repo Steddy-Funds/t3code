@@ -249,7 +249,9 @@ export function elsewhere(
     const rights = grants.flatMap(({ scope }) =>
       scope.kind === "create" && scope.adapterId === adapterId ? [scope] : [],
     );
-    const next = rights.length ? yield* nextSandbox(ports, threadId, { rights, alone: true }) : null;
+    const next = rights.length
+      ? yield* nextSandbox(ports, threadId, { rights, alone: true })
+      : null;
     if (!next) return yield* failure("denied", "grant");
     if ("problem" in next) {
       const quota = "quota" in next.problem ? next.problem.quota : undefined;

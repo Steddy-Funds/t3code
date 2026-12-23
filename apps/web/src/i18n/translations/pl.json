@@ -27719,6 +27719,8 @@
     ["provider"],
     " są zachowane dla Twoich własnych wątków"
   ],
+  "12d451918451a707": [["provider"], " nie podaje, kiedy będzie ich więcej. Zadania, także zaplanowane, mogą ruszyć wcześniej, jeśli można tam opłacić dodatkowe uruchomienia."],
+  "fbc18dab2c5965f0": ["Zadania, także zaplanowane, będą mogły ruszyć najpóźniej o ", ["time"], " lub wcześniej, jeśli można tam opłacić dodatkowe uruchomienia."],
   "ace73a1bb8e254aa": [["provider"], " nie podaje, kiedy będzie ich więcej."],
   "9871e7e2c4466030": [
     "Zadania, także zaplanowane, będą mogły ruszyć najpóźniej o ",
@@ -28542,7 +28544,7 @@
   "d253b9898166cedc": "Zmień",
   "f7d14c96c5d91e13": "Zapisz",
   "b15992010c4b43b6": "Używaj dodatkowych płatnych uruchomień",
-  "4a0ba2ad5147fc4c": "Gdy w planie nie ma już uruchomień, nowe piaskownice są opłacane z portfela tego konta.",
+  "65f926785e418cc2": "Gdy w planie nie ma już uruchomień, nowe piaskownice są opłacane z portfela tego konta. Dopóki jest to możliwe, zadania agentów korzystają też z ostatnich uruchomień dnia, które T3 Code w innym razie zachowuje dla Twoich własnych wątków.",
   "45a082cf9b1b7d25": ["Wydano ", ["used"], " z ", ["cap"], " w tym miesiącu"],
   "bff6fd32338d47dc": ["Wydano ", ["used"], " w tym miesiącu"],
   "512617d484c474c4": "Limit na jedno uruchomienie",

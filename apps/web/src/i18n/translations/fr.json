@@ -26105,6 +26105,8 @@
     ["provider"],
     " sont gardés pour vos propres fils"
   ],
+  "12d451918451a707": [["provider"], " n’indique pas quand il y en aura d’autres. Les tâches, même planifiées, pourront démarrer plus tôt si des démarrages supplémentaires peuvent y être payés."],
+  "fbc18dab2c5965f0": ["Les tâches, même planifiées, pourront redémarrer à ", ["time"], " au plus tard, ou plus tôt si des démarrages supplémentaires peuvent y être payés."],
   "ace73a1bb8e254aa": [["provider"], " n’indique pas quand il y en aura d’autres."],
   "9871e7e2c4466030": [
     "Les tâches, même planifiées, pourront redémarrer à ",
@@ -26888,7 +26890,7 @@
   "d253b9898166cedc": "Modifier",
   "f7d14c96c5d91e13": "Enregistrer",
   "b15992010c4b43b6": "Utiliser des démarrages supplémentaires payants",
-  "4a0ba2ad5147fc4c": "Quand le forfait n’a plus de démarrages, les nouveaux bacs à sable sont payés avec le solde de ce compte.",
+  "65f926785e418cc2": "Quand le forfait n’a plus de démarrages, les nouveaux bacs à sable sont payés avec le solde de ce compte. Tant que c’est possible, les tâches des agents utilisent aussi les derniers démarrages du jour, que T3 Code garde sinon pour vos propres fils.",
   "45a082cf9b1b7d25": [["used"], " sur ", ["cap"], " dépensés ce mois-ci"],
   "bff6fd32338d47dc": [["used"], " dépensés ce mois-ci"],
   "512617d484c474c4": "Maximum par démarrage",

@@ -15930,6 +15930,8 @@
     ["provider"],
     " ficam guardados para as suas próprias threads"
   ],
+  "12d451918451a707": [["provider"], " não informa quando haverá mais. Tarefas, inclusive as agendadas, podem iniciar antes se for possível pagar por inícios extras ali."],
+  "fbc18dab2c5965f0": ["Tarefas, inclusive as agendadas, podem voltar a iniciar até ", ["time"], ", ou antes se for possível pagar por inícios extras ali."],
   "ace73a1bb8e254aa": [["provider"], " não informa quando haverá mais."],
   "9871e7e2c4466030": [
     "Tarefas, inclusive as agendadas, podem voltar a iniciar até ",

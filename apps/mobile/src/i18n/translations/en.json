@@ -15647,6 +15647,8 @@
   "54cb42617a374258": [["provider"], " is signed out"],
   "ccf58550e32a948e": ["Sign in to ", ["provider"], " on ", ["machine"], "."],
   "18df38bcaa1e2e2a": [["provider"], "’s last starts today are kept for your own threads"],
+  "12d451918451a707": [["provider"], " doesn’t say when there are more. Tasks and schedules can start sooner if extra starts there can be paid for."],
+  "fbc18dab2c5965f0": ["Tasks and schedules can start again by ", ["time"], ", or sooner if extra starts there can be paid for."],
   "ace73a1bb8e254aa": [["provider"], " doesn’t say when there are more."],
   "9871e7e2c4466030": ["Tasks and schedules can start again by ", ["time"], "."],
   "025a19ff3bac49c1": [["provider"], " isn’t running"],

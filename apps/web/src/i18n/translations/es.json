@@ -25982,6 +25982,8 @@
     ["provider"],
     " se guardan para tus propios hilos"
   ],
+  "12d451918451a707": [["provider"], " no indica cuándo habrá más. Las tareas, también las programadas, pueden iniciarse antes si allí se pueden pagar inicios adicionales."],
+  "fbc18dab2c5965f0": ["Las tareas, también las programadas, pueden volver a iniciarse a las ", ["time"], " como muy tarde, o antes si allí se pueden pagar inicios adicionales."],
   "ace73a1bb8e254aa": [["provider"], " no indica cuándo habrá más."],
   "9871e7e2c4466030": [
     "Las tareas, también las programadas, pueden volver a iniciarse a las ",
@@ -26749,7 +26751,7 @@
   "d253b9898166cedc": "Cambiar",
   "f7d14c96c5d91e13": "Guardar",
   "b15992010c4b43b6": "Usar inicios adicionales que cuestan dinero",
-  "4a0ba2ad5147fc4c": "Cuando al plan no le quedan inicios, los nuevos sandboxes se pagan con el saldo de esta cuenta.",
+  "65f926785e418cc2": "Cuando al plan no le quedan inicios, los nuevos sandboxes se pagan con el saldo de esta cuenta. Mientras eso sea posible, las tareas de los agentes también usan los últimos inicios del día, que T3 Code guarda si no para tus propios hilos.",
   "45a082cf9b1b7d25": [["used"], " de ", ["cap"], " gastados este mes"],
   "bff6fd32338d47dc": [["used"], " gastados este mes"],
   "512617d484c474c4": "Máximo por inicio",

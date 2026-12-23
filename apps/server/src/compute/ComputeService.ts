@@ -102,6 +102,7 @@ import type {
 } from "./ComputePorts.ts";
 import type { ComputeAdvice } from "./Advice.ts";
 import type { NoWayBack } from "./Allowance.ts";
+import type { ComputePublishedFileInput } from "./PublishedFile.ts";
 import type {
   ComputeRunFileInput,
   ComputeRunOpened,
@@ -287,6 +288,11 @@ export class ComputeService extends Context.Service<
      * the child has no sandbox of its own.
      */
     readonly bringChildWork: Call<ComputeChildWorkInput, ComputeChildWork | null>;
+    /**
+     * A file of the bound thread's folders as it is, to publish beside its commits: only for who may
+     * push those, and never one with a saved value.
+     */
+    readonly readToPublish: Call<ComputePublishedFileInput, Uint8Array>;
     /** Brings the files an offloaded job of the thread changed to a branch where the thread works. */
     readonly bringOffloadWork: Call<ComputeJobInput, ComputeOffloadWork>;
     /** Each comes from the sandbox, or from the last save when that ended or does not answer. */

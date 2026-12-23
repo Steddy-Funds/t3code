@@ -20,6 +20,7 @@ import { moves } from "./Moves.ts";
 import { holdsJobFiles, jobFiles } from "./OffloadWork.ts";
 import { connectionOf } from "./Placement.ts";
 import { providers } from "./Providers.ts";
+import { publishedFiles } from "./PublishedFile.ts";
 import { reclaim, sinceSave, watchPreview, type Previews } from "./Reclaim.ts";
 import { returns } from "./Return.ts";
 import { refresh, waitOut, type ControllerPorts } from "./Routing.ts";
@@ -112,6 +113,7 @@ function makeAll(
     ...switched,
     turnStopped,
     ...saved,
+    ...publishedFiles(ports),
     ...threadFiles(ports),
     returnToMachine: returns(ports, { leave, left, mayLeave }, saved),
     ...runs(ports),

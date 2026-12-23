@@ -805,6 +805,14 @@ const UpdateNames = Schema.Array(TrimmedNonEmptyString).check(
   Schema.isMaxLength(25),
 );
 
+export const PullRequestImages = Schema.Array(
+  Schema.Struct({
+    path: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
+    caption: TrimmedNonEmptyString.check(Schema.isMaxLength(300)),
+  }),
+).check(Schema.isMaxLength(3));
+export type PullRequestImages = typeof PullRequestImages.Type;
+
 const CreatePullRequestTool = Tool.make("pull_request_create", {
   description:
     "Push this thread's branch, or `head` when you work in another worktree, then open its PR and link it, or return its open PR.",
@@ -823,6 +831,10 @@ const CreatePullRequestTool = Tool.make("pull_request_create", {
     stack: Schema.optional(Schema.Boolean).annotate({
       description: "false: don't join the base PR's stack.",
     }),
+    images: Schema.optional(PullRequestImages).annotate({
+      description:
+        "Screenshots of a visible change, left uncommitted in this thread's folder: PNG, JPEG or WebP, 5 MB each. They go at the end of body, or where it has {{image 1}}. GitHub only.",
+    }),
   }),
   success: CreatePullRequestResult,
   failure: PullRequestToolError,
@@ -837,7 +849,7 @@ const CreatePullRequestTool = Tool.make("pull_request_create", {
 
 const UpdatePullRequestTool = Tool.make("pull_request_update", {
   description:
-    "Edit a PR's title, body, labels, or reviewers, close or reopen it, or set ready (false: back to draft).",
+    "Edit a PR's title, body, images, labels, or reviewers, close or reopen it, or set ready (false: back to draft).",
   parameters: Schema.Struct({
     ...ThreadPullRequestInput.fields,
     title: Schema.optional(TrimmedNonEmptyString),
@@ -849,8 +861,11 @@ const UpdatePullRequestTool = Tool.make("pull_request_update", {
     requestReviewers: Schema.optional(
       UpdateNames.annotate({ description: "Logins, or org/team for a team." }),
     ),
+    images: Schema.optional(PullRequestImages).annotate({
+      description: "As in pull_request_create. Replaces all earlier ones.",
+    }),
   }),
-  success: Schema.Struct(PullRequestIdentity),
+  success: Schema.Struct({ ...PullRequestIdentity, note: Schema.optional(Schema.String) }),
   failure: PullRequestToolError,
   dependencies: forgeDependencies,
 })

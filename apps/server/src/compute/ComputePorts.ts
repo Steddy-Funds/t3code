@@ -261,6 +261,7 @@ type ReadWorkspace = {
     ComputeInlineOperation,
     { kind: "read" | "list" | "search" | "skill" }
   >;
+  readonly toPublish?: boolean;
 };
 
 export type ComputeGuestWorkspaceRequest = Omit<ComputeWorkerRequest, "command"> & {

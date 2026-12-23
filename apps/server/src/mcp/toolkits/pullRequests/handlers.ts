@@ -5,6 +5,7 @@ import {
   NonNegativeInt,
   PositiveInt,
   type ProviderApprovalPushHooks,
+  type ComputeFailure,
   type PullRequestActivity,
   type PullRequestDetail,
   PullRequestListCursors,
@@ -22,6 +23,7 @@ import {
   type ThreadPullRequestLink,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -34,6 +36,8 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as GitManager from "../../../git/GitManager.ts";
+import { openMediaFile } from "../../../assets/MediaFile.ts";
+import { ComputeService } from "../../../compute/ComputeService.ts";
 import { ComputeStore } from "../../../compute/ComputeStore.ts";
 import { ownBranches } from "../../../compute/Core.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
@@ -43,6 +47,14 @@ import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchS
 import { resolveTarget, type ResolvedTarget } from "../../../pullRequest/pullRequestTarget.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
+import {
+  MAX_PICTURE_BYTES,
+  pictureExtension,
+  PicturesNotPushedError,
+  placePictures,
+  pushPictures,
+  withoutPlaces,
+} from "../../../pullRequest/pullRequestPictures.ts";
 import { reviewPositionInPatch } from "../../../pullRequest/pullRequestReviewPosition.ts";
 import {
   ownPullRequestRepositories,
@@ -58,6 +70,8 @@ import {
   visibleThreadPullRequests,
 } from "../../../sourceControl/threadPullRequests.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
+import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
+import { isWithinRoot } from "../../../workspace/KnownWorkspaces.ts";
 import * as TaskFolders from "../../../workspace/TaskFolders.ts";
 import * as WorkspaceFolders from "../../../workspace/WorkspaceFolders.ts";
 import * as McpClientInput from "../../McpClientInput.ts";
@@ -70,6 +84,7 @@ import {
   PullRequestBranchHasNoneError,
   PullRequestCursorInvalidError,
   PullRequestForgeError,
+  type PullRequestImages,
   type PullRequestLocalFailure,
   PullRequestNothingToDoError,
   type PullRequestReadSection,
@@ -374,6 +389,19 @@ const LABELS_NOT_ADDED =
 const PUSH_HOOKS_SKIPPED =
   "The repository's push hooks were not run, because this client cannot ask a person to approve them.";
 
+const pictureTooLarge = (file: string) => `${file} is larger than 5 MB.`;
+const pictureOutside = (file: string) =>
+  `${file} is not a file in this thread's folder. Copy it there first, without committing it.`;
+/** Why a picture can't be read from the thread's sandbox. */
+const pictureUnread = (file: string, { code, reason }: ComputeFailure) => {
+  if (code === "not_found") return `${file} is not there.`;
+  if (reason === "quota") return pictureTooLarge(file);
+  if (reason === "saved_value")
+    return `${file} holds a saved value of this project, and T3 Code never takes one out of a sandbox.`;
+  if (reason === "roots" || reason === "withheld") return pictureOutside(file);
+  return "The sandbox did not answer.";
+};
+
 const pushHooksRefused = (answer: "declined" | "unconfirmed") =>
   answer === "declined"
     ? new PullRequestForgeError({ local: "push-hooks-declined", detail: PUSH_HOOKS_DECLINED })
@@ -450,6 +478,8 @@ const make = Effect.gen(function* () {
   const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
   const git = yield* GitManager.GitManager;
   const { bindings } = yield* ComputeStore;
+  const compute = yield* ComputeService;
+  const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -1100,6 +1130,162 @@ const make = Effect.gen(function* () {
       .pipe(Effect.catchCause(dispatchFailure(PullRequestLinkFailedError)));
   });
 
+  const readPicture = Effect.fn("PullRequestsToolkit.readPicture")(function* (
+    threadId: ThreadId,
+    folder: string,
+    file: string,
+  ) {
+    const fail = (detail: string, retry = true) => new PicturesNotPushedError({ detail, retry });
+    const scope = yield* McpInvocationContext.McpInvocationContext;
+    if (McpInvocationContext.isComputeBound(scope.compute)) {
+      return yield* compute
+        .readToPublish(
+          { kind: "thread", threadId },
+          { threadId, path: file, maxBytes: MAX_PICTURE_BYTES },
+        )
+        .pipe(
+          Effect.mapError((error) =>
+            error.code === "denied" && (error.reason === "grant" || error.reason === "permission")
+              ? fail("This thread may not push from its sandbox, so it can't add pictures.", false)
+              : fail(pictureUnread(file, error)),
+          ),
+        );
+    }
+    const missing = () => fail(`${file} is not there.`);
+    const root = yield* fileSystem.realPath(folder).pipe(Effect.mapError(missing));
+    const real = yield* fileSystem
+      .realPath(path.resolve(folder, file))
+      .pipe(Effect.mapError(missing));
+    if (!isWithinRoot(path, real, root)) return yield* fail(pictureOutside(file));
+    // What is checked is what is read, also when another file takes its place meanwhile.
+    return yield* openMediaFile(real).pipe(
+      Effect.mapError(missing),
+      Effect.flatMap((opened) => {
+        if (opened === null) return Effect.fail(fail(pictureOutside(file)));
+        const { handle, info } = opened;
+        if (info.size > MAX_PICTURE_BYTES) return Effect.fail(fail(pictureTooLarge(file)));
+        return Effect.tryPromise({
+          try: async () => {
+            const bytes = new Uint8Array(Number(info.size));
+            let at = 0;
+            while (at < bytes.length) {
+              const { bytesRead } = await handle.read(bytes, at, bytes.length - at, at);
+              if (bytesRead === 0) break;
+              at += bytesRead;
+            }
+            return bytes.subarray(0, at);
+          },
+          catch: () => fail(`${file} could not be read.`),
+        });
+      }),
+      Effect.scoped,
+    );
+  });
+
+  /** Whether the thread opened the pull request or has its branch, so that its pictures are its own. */
+  const isOwnPullRequest = (thread: OrchestrationV2ThreadShell, target: ResolvedTarget) =>
+    (thread.branchPullRequest?.number === target.number &&
+      thread.branchPullRequest.repository.toLowerCase() === target.repository.toLowerCase()) ||
+    threadPullRequestsOf(thread).some(
+      (link) => link.source === "created" && threadPullRequestKeysEqual(link, target),
+    );
+
+  const pictureLocks = yield* KeyedLock.make<string>();
+  /** One edit of a pull request's text at a time, so that no two sets of pictures mix. */
+  const editingText = <A, E, R>(target: ResolvedTarget, edit: Effect.Effect<A, E, R>) =>
+    pictureLocks.withLock(threadPullRequestKeyOf(target), edit);
+
+  const pushedPictures = Effect.fn("PullRequestsToolkit.pushedPictures")(function* (
+    thread: OrchestrationV2ThreadShell,
+    project: OrchestrationProjectShell,
+    target: ResolvedTarget,
+    images: PullRequestImages,
+  ) {
+    const identity = project.repositoryIdentity;
+    if (target.host.toLowerCase() !== "github.com" && identity?.provider !== "github")
+      return yield* new PicturesNotPushedError({
+        detail: "T3 Code can add pictures only to a pull request on GitHub.",
+        retry: false,
+      });
+    const read = yield* Effect.forEach(images, ({ path: file, caption }) =>
+      readPicture(thread.id, thread.worktreePath ?? project.workspaceRoot, file).pipe(
+        Effect.flatMap((bytes) => {
+          const extension = pictureExtension(bytes);
+          return extension === null
+            ? Effect.fail(
+                new PicturesNotPushedError({
+                  detail: `${file} is not a PNG, JPEG or WebP picture.`,
+                  retry: true,
+                }),
+              )
+            : Effect.succeed({ caption, extension, bytes });
+        }),
+        Effect.result,
+      ),
+    );
+    const problems = read.flatMap((file) => (Result.isFailure(file) ? [file.failure] : []));
+    if (problems.length > 0)
+      return yield* new PicturesNotPushedError({
+        detail: [...new Set(problems.map(({ detail }) => detail))].join(" "),
+        retry: problems.every(({ retry }) => retry),
+      });
+    const pictures = read.flatMap((file) => (Result.isSuccess(file) ? [file.success] : []));
+    const cwd = yield* pullRequestCwd(thread, project).pipe(
+      Effect.mapError(
+        (cause) => new PicturesNotPushedError({ detail: cause.message, retry: false, cause }),
+      ),
+    );
+    yield* pushPictures(gitDriver, { cwd, pullRequest: target, identity, files: pictures });
+    return pictures;
+  });
+
+  /**
+   * Pushes the pictures, all of them or none, and puts them into the text the pull request has by
+   * then. `given` is the text this call wrote, with its places. The pull request stays whatever
+   * happens, so a failure is a note.
+   */
+  const addPictures = Effect.fn("PullRequestsToolkit.addPictures")(
+    function* (
+      thread: OrchestrationV2ThreadShell,
+      project: OrchestrationProjectShell,
+      target: ResolvedTarget,
+      images: PullRequestImages,
+      given: string | undefined,
+    ) {
+      const pictures = yield* pushedPictures(thread, project, target, images);
+      const { host, repository, number } = target;
+      const ref: PullRequestRef = { projectId: project.id, host, repository, number };
+      return yield* Effect.gen(function* () {
+        // The push can take minutes, and an earlier read is kept for as long.
+        yield* pullRequests.invalidate({ reference: ref });
+        const { body } = yield* pullRequests.detail({ ...ref, allowStale: false });
+        const plain = (text: string) => text.replaceAll("\r\n", "\n").trim();
+        const unchanged = given !== undefined && plain(body) === plain(withoutPlaces(given));
+        yield* pullRequests.update({
+          ...ref,
+          body: placePictures(unchanged ? given : body, target, pictures),
+        });
+        return null;
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.succeed(
+            `Its pictures are pushed, but its text doesn't show them yet: ${error.message} Pass the same images to pull_request_update with number ${number}, and body too if it has places for them.`,
+          ),
+        ),
+      );
+    },
+    // The number, since without one an update means the newest branch's pull request.
+    (effect, _thread, _project, { number }) =>
+      effect.pipe(
+        Effect.catchTags({
+          PicturesNotPushedError: ({ detail, retry }) =>
+            Effect.succeed(
+              `Its pictures were not added: ${detail}${retry ? ` Pass all of them to pull_request_update with number ${number} to try again.` : ""}`,
+            ),
+        }),
+      ),
+  );
+
   return {
     link_pull_request: writesThread((input) =>
       Effect.gen(function* () {
@@ -1464,6 +1650,7 @@ const make = Effect.gen(function* () {
             detail: `A thread in a sandbox opens its pull requests from its own branches, as push_compute_commits pushed them: ${own.join(", ")}. Leave out private, and leave out head for the first of them.`,
           });
         }
+        const images = input.images?.length ? input.images : undefined;
         const create = (
           pushHooks?: Parameters<
             GitManager.GitManager["Service"]["createPullRequest"]
@@ -1475,7 +1662,7 @@ const make = Effect.gen(function* () {
               ...(pushedBranch === undefined ? { headBranch: input.head } : { pushedBranch }),
               projectId: project.id,
               title: input.title,
-              body: input.body,
+              body: images ? withoutPlaces(input.body) : input.body,
               baseBranch: input.base,
               draft: input.draft,
               private: input.private,
@@ -1552,7 +1739,7 @@ const make = Effect.gen(function* () {
           : createOnceApproved;
         if (created.url === undefined) {
           return yield* new PullRequestForgeError({
-            detail: `The host accepted the PR but does not list it yet. Find it with pull_request_list.${created.notDrafted === undefined ? "" : " It was not made a draft."}`,
+            detail: `The host accepted the PR but does not list it yet. Find it with pull_request_list.${created.notDrafted === undefined ? "" : " It was not made a draft."}${images === undefined ? "" : " Its pictures were not added."}`,
           });
         }
         const target = yield* resolveTarget({ url: created.url }, project);
@@ -1570,12 +1757,18 @@ const make = Effect.gen(function* () {
                 })
                 .pipe(Effect.result);
         const stack = stacked !== null && Result.isSuccess(stacked) ? stacked.success : null;
+        // A pull request that was open before keeps its body.
+        const given = created.status === "created" ? input.body : undefined;
+        const pictures =
+          images &&
+          (yield* editingText(target, addPictures(thread, project, target, images, given)));
         const notes = [
           ...(stacked !== null && Result.isFailure(stacked)
             ? [`It is open, but not in a native stack: ${stacked.failure.message}`]
             : []),
           ...(hooksSkipped ? [PUSH_HOOKS_SKIPPED] : []),
           ...(created.labelsAdded === false ? [LABELS_NOT_ADDED] : []),
+          ...(pictures ? [pictures] : []),
           ...(created.notDrafted === undefined
             ? []
             : [
@@ -1604,9 +1797,11 @@ const make = Effect.gen(function* () {
     ),
     pull_request_update: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
+        const images = input.images?.length ? input.images : undefined;
         if (
           input.title === undefined &&
           input.body === undefined &&
+          images === undefined &&
           input.ready === undefined &&
           input.state === undefined &&
           input.addLabels === undefined &&
@@ -1614,19 +1809,37 @@ const make = Effect.gen(function* () {
           input.requestReviewers === undefined
         ) {
           return yield* new PullRequestNothingToDoError({
-            detail: "Pass title, body, ready, state, addLabels, removeLabels, or requestReviewers.",
+            detail:
+              "Pass title, body, images, ready, state, addLabels, removeLabels, or requestReviewers.",
           });
         }
-        const { target, ref } = yield* locate(input);
-        if (input.title !== undefined || input.body !== undefined) {
-          yield* pullRequests
-            .update({
-              ...ref,
-              ...(input.title === undefined ? {} : { title: input.title }),
-              ...(input.body === undefined ? {} : { body: input.body }),
-            })
-            .pipe(Effect.mapError(forgeFailure));
+        const { thread, project, target, ref } = yield* locate(input);
+        // A sandbox's thread reaches no other.
+        const { compute: access } = yield* McpInvocationContext.McpInvocationContext;
+        if (
+          images !== undefined &&
+          !McpInvocationContext.isComputeBound(access) &&
+          !isOwnPullRequest(thread, target)
+        ) {
+          return yield* new PullRequestForgeError({
+            detail: `Pictures only go into a PR this thread opened or whose branch it has, and #${target.number} is neither. Nothing was changed.`,
+          });
         }
+        const editText = Effect.gen(function* () {
+          if (input.title !== undefined || input.body !== undefined) {
+            yield* pullRequests
+              .update({
+                ...ref,
+                ...(input.title === undefined ? {} : { title: input.title }),
+                ...(input.body === undefined
+                  ? {}
+                  : { body: images ? withoutPlaces(input.body) : input.body }),
+              })
+              .pipe(Effect.mapError(forgeFailure));
+          }
+          return images && (yield* addPictures(thread, project, target, images, input.body));
+        });
+        const note = yield* editingText(target, editText);
         for (const [labels, applied] of [
           [input.addLabels, true],
           [input.removeLabels, false],
@@ -1655,7 +1868,7 @@ const make = Effect.gen(function* () {
             .runAction({ ...ref, action: input.state === "closed" ? "close" : "reopen" })
             .pipe(Effect.mapError(forgeFailure));
         }
-        return identityOf(target);
+        return { ...identityOf(target), ...(note ? { note } : {}) };
       }),
     ),
     pull_request_respond: McpToolAccess.writesWithCapability((input) =>

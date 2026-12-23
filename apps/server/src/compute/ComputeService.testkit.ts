@@ -103,6 +103,7 @@ const untouched: ComputeService["Service"] = {
   commitChanges: unexpected,
   returnToMachine: unexpected,
   bringChildWork: unexpected,
+  readToPublish: unexpected,
   bringOffloadWork: unexpected,
   snapshot: unexpected,
   offload: unexpected,

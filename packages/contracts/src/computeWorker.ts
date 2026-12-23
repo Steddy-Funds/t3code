@@ -165,7 +165,12 @@ export type ComputeWorkspaceCommand = typeof ComputeWorkspaceCommand.Type;
 
 export const ComputeWorkerCommand = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("sample") }),
-  Schema.Struct({ kind: Schema.Literal("dispatch"), operation: ComputeInlineOperation }),
+  Schema.Struct({
+    kind: Schema.Literal("dispatch"),
+    operation: ComputeInlineOperation,
+    /** What it reads leaves the sandbox: only from the roots, and no file T3 keeps back. */
+    toPublish: Schema.optionalKey(Schema.Boolean),
+  }),
   Schema.Struct({
     kind: Schema.Literal("dispatch"),
     operation: ComputeProcessOperation,

@@ -26130,7 +26130,10 @@
     [
       "count",
       "plural",
-      { "one": [["count"], " laufenden Befehl"], "other": [["count"], " laufende Befehle"] }
+      {
+        "one": [["count"], " laufenden Befehl"],
+        "other": [["count"], " laufende Befehle"]
+      }
     ]
   ],
   "fd9f22f821fc72e3": ["Neue Sandbox bereit · Dateien von ", ["time"]],
@@ -26499,7 +26502,6 @@
     ["machine"],
     " weiter. In der Sandbox gemachte Änderungen kommen nicht mit."
   ],
-  "5af3cce488d3f75c": "Diese Sandbox läuft für einen anderen Thread. Jeder Thread hat seinen eigenen Ordner, aber Threads in derselben Sandbox können die Dateien der anderen lesen und ändern.",
   "29bdcddd899ad270": ["Von einem Thread reserviert bis ", ["until"]],
   "d8d73d1a96f8b7c2": ["Hätte um ", ["time"], " stoppen sollen"],
   "04278b7bc6735998": "Diese Sandbox endet gleich.",
@@ -26520,6 +26522,8 @@
   "8664629518d1d573": "Limits ändern",
   "4613958e305723c0": [["more"], " weitere"],
   "71b92dfc83a9577d": [["title"], " und ", ["others"], " weitere"],
+  "31b87996cd01b9bb": "Diese Sandbox läuft für einen anderen Thread. Jeder Thread hat seinen eigenen Ordner, aber Threads in derselben Sandbox können die Dateien der anderen lesen und ändern.",
+  "525c9e132b99a9db": "Diese Sandbox läuft für einen anderen Thread. Jeder Thread hat seinen eigenen Ordner und sein eigenes Konto, sodass die anderen seine Dateien nicht lesen oder ändern können. CPU, Arbeitsspeicher, Netzwerk und lokale Server teilen sie sich.",
   "74e10e966c378336": "Sandbox",
   "e04aca799b09967b": ["T3 Code installiert docker/tap/sbx auf ", ["machine"], " mit Homebrew."],
   "8a4219ff3a957f97": [

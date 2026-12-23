@@ -25867,7 +25867,10 @@
     [
       "count",
       "plural",
-      { "one": [["count"], " kommando som körs"], "other": [["count"], " kommandon som körs"] }
+      {
+        "one": [["count"], " kommando som körs"],
+        "other": [["count"], " kommandon som körs"]
+      }
     ]
   ],
   "fd9f22f821fc72e3": ["Ny sandlåda klar · filer från ", ["time"]],
@@ -26210,7 +26213,6 @@
     ["machine"],
     ". Ändringar som gjorts i sandlådan följer inte med."
   ],
-  "5af3cce488d3f75c": "Den här sandlådan körs för en annan tråd. Varje tråd har en egen mapp, men trådar i samma sandlåda kan läsa och ändra varandras filer.",
   "29bdcddd899ad270": ["Reserverad av en tråd till ", ["until"]],
   "d8d73d1a96f8b7c2": ["Skulle ha stoppats ", ["time"]],
   "04278b7bc6735998": "Den sandlådan stoppas strax.",
@@ -26231,6 +26233,8 @@
   "8664629518d1d573": "Ändra gränser",
   "4613958e305723c0": [["more"], " till"],
   "71b92dfc83a9577d": [["title"], " och ", ["others"], " till"],
+  "31b87996cd01b9bb": "Den här sandlådan körs för en annan tråd. Varje tråd har en egen mapp, men trådar i samma sandlåda kan läsa och ändra varandras filer.",
+  "525c9e132b99a9db": "Den här sandlådan körs för en annan tråd. Varje tråd har en egen mapp och ett eget konto, så de andra kan inte läsa eller ändra dess filer. De delar processor, minne, nätverk och lokala servrar.",
   "74e10e966c378336": "Sandlåda",
   "e04aca799b09967b": ["T3 Code installerar docker/tap/sbx på ", ["machine"], " med Homebrew."],
   "8a4219ff3a957f97": [

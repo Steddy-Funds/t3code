@@ -3957,6 +3957,7 @@
   "5737875718619901": "Bac à sable",
   "e5392e17260c6c81": "Créez-en un ou donnez accès à ce fil sur le web ou l’ordinateur.",
   "31b87996cd01b9bb": "Ce bac à sable tourne pour un autre fil. Chaque fil a son propre dossier, mais les fils d’un même bac à sable peuvent lire et modifier les fichiers des autres.",
+  "525c9e132b99a9db": "Ce bac à sable tourne pour un autre fil. Chaque fil a son propre dossier et son propre compte : les autres ne peuvent donc ni lire ni modifier ses fichiers. Ils partagent le processeur, la mémoire, le réseau et les serveurs locaux.",
   "a5d2a75e2d91a7f2": "Partir du commit actuel du projet",
   "35982e94b93330d6": "Partir d’un autre commit",
   "ab273d734159cd94": "Partir d’un commit",
@@ -16013,7 +16014,10 @@
     [
       "count",
       "plural",
-      { "one": [["count"], " commande en cours"], "other": [["count"], " commandes en cours"] }
+      {
+        "one": [["count"], " commande en cours"],
+        "other": [["count"], " commandes en cours"]
+      }
     ]
   ],
   "fd9f22f821fc72e3": ["Nouveau bac à sable prêt · fichiers de ", ["time"]],
@@ -16499,7 +16503,6 @@
   "bfa5124be12107ff": "Dernier instantané",
   "4382ef22379bd6f1": "La branche actuelle est transférée, avec ses 100 derniers commits. Les autres branches locales et les stashs le sont aussi.",
   "c44244265efa491d": "Créez-en un ou donnez accès à ce fil sur le web ou l’ordinateur.",
-  "5af3cce488d3f75c": "Ce bac à sable tourne pour un autre fil. Chaque fil a son propre dossier, mais les fils d’un même bac à sable peuvent lire et modifier les fichiers des autres.",
   "8fedcc748d6b02a4": "Les modifications non commitées ne sont pas incluses.",
   "1272acf24550e47a": "Les fichiers que ce fil a laissés dans le bac à sable sont déplacés dans un dossier à côté des nouveaux.",
   "98c4241702fd8c7f": "Pendant",

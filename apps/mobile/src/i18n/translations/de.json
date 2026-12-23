@@ -3918,6 +3918,7 @@
   "5737875718619901": "Sandbox",
   "e5392e17260c6c81": "Erstelle eine oder gib diesem Thread Zugriff, im Web oder auf dem Desktop.",
   "31b87996cd01b9bb": "Diese Sandbox läuft für einen anderen Thread. Jeder Thread hat seinen eigenen Ordner, aber Threads in derselben Sandbox können die Dateien der anderen lesen und ändern.",
+  "525c9e132b99a9db": "Diese Sandbox läuft für einen anderen Thread. Jeder Thread hat seinen eigenen Ordner und sein eigenes Konto, sodass die anderen seine Dateien nicht lesen oder ändern können. CPU, Arbeitsspeicher, Netzwerk und lokale Server teilen sie sich.",
   "a5d2a75e2d91a7f2": "Mit dem aktuellen Commit des Projekts beginnen",
   "35982e94b93330d6": "Mit einem anderen Commit beginnen",
   "ab273d734159cd94": "Mit einem Commit beginnen",
@@ -16003,7 +16004,10 @@
     [
       "count",
       "plural",
-      { "one": [["count"], " laufenden Befehl"], "other": [["count"], " laufende Befehle"] }
+      {
+        "one": [["count"], " laufenden Befehl"],
+        "other": [["count"], " laufende Befehle"]
+      }
     ]
   ],
   "fd9f22f821fc72e3": ["Neue Sandbox bereit · Dateien von ", ["time"]],
@@ -16487,7 +16491,6 @@
   "bfa5124be12107ff": "Letzter Snapshot",
   "4382ef22379bd6f1": "Der aktuelle Branch kommt mit, mit seinen letzten 100 Commits. Andere lokale Branches und Stashes kommen auch mit.",
   "c44244265efa491d": "Erstelle eine oder gib diesem Thread Zugriff, im Web oder auf dem Desktop.",
-  "5af3cce488d3f75c": "Diese Sandbox läuft für einen anderen Thread. Jeder Thread hat seinen eigenen Ordner, aber Threads in derselben Sandbox können die Dateien der anderen lesen und ändern.",
   "8fedcc748d6b02a4": "Nicht committete Änderungen werden nicht übernommen.",
   "1272acf24550e47a": "Dateien, die dieser Thread in der Sandbox zurückgelassen hat, kommen in einen Ordner neben den neuen.",
   "98c4241702fd8c7f": "Für",

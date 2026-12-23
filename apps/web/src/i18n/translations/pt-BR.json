@@ -26066,7 +26066,10 @@
     [
       "count",
       "plural",
-      { "one": [["count"], " comando em execução"], "other": [["count"], " comandos em execução"] }
+      {
+        "one": [["count"], " comando em execução"],
+        "other": [["count"], " comandos em execução"]
+      }
     ]
   ],
   "fd9f22f821fc72e3": ["Novo sandbox pronto · arquivos de ", ["time"]],
@@ -26431,7 +26434,6 @@
     ["machine"],
     ". As alterações feitas no sandbox não vão junto."
   ],
-  "5af3cce488d3f75c": "Este sandbox está rodando para outra thread. Cada thread tem sua própria pasta, mas as threads em um mesmo sandbox podem ler e alterar os arquivos umas das outras.",
   "29bdcddd899ad270": ["Reservado por um thread até ", ["until"]],
   "d8d73d1a96f8b7c2": ["Deveria ter parado: ", ["time"]],
   "04278b7bc6735998": "Esse sandbox está prestes a parar.",
@@ -26452,6 +26454,8 @@
   "8664629518d1d573": "Alterar limites",
   "4613958e305723c0": ["mais ", ["more"]],
   "71b92dfc83a9577d": [["title"], " e mais ", ["others"]],
+  "31b87996cd01b9bb": "Este sandbox está rodando para outra thread. Cada thread tem sua própria pasta, mas as threads em um mesmo sandbox podem ler e alterar os arquivos umas das outras.",
+  "525c9e132b99a9db": "Este sandbox está rodando para outra thread. Cada thread tem sua própria pasta e sua própria conta, então as outras não podem ler nem alterar os arquivos dela. Elas compartilham CPU, memória, rede e servidores locais.",
   "74e10e966c378336": "Sandbox",
   "e04aca799b09967b": ["O T3 Code instala docker/tap/sbx em ", ["machine"], " com o Homebrew."],
   "8a4219ff3a957f97": [

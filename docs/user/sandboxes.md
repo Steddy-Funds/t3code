@@ -126,8 +126,6 @@ A container can mount files from the project's folder. It doesn't see what the a
 
 ## Threads that share a sandbox
 
-For now, T3 Code makes a sandbox with 2 CPU and 4 GB for each thread and each task, and nothing joins one that runs. The rest of this section describes sharing, which comes back in a later version.
-
 T3 Code starts one large sandbox rather than several small ones, so that a project's threads and their subagents pay for few starts. It has 8 CPU and 16 GB of memory. With Docker Sandboxes that is room for eight threads that work at the same time. Boat takes about 1.5 GB for itself, which leaves room for seven. A thread that waits for you counts as a quarter, and a finished task doesn't count.
 
 T3 Code takes the next smaller size, 4 CPU and 8 GB and then 2 CPU and 4 GB, in these cases:

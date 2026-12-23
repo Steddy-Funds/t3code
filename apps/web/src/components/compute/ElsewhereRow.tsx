@@ -61,6 +61,13 @@ function problemOf({ failure, jobId }: OrchestrationV2CommandElsewhere, resolve:
     return resolve(
       msg("It didn’t start: no answer came about the new sandbox. That one may be running."),
     );
+  // Only the lookup of a new sandbox says these before there is a job.
+  if (
+    code === "not_found" &&
+    jobId === undefined &&
+    (reason === "provider" || reason === "expired" || reason === "storage")
+  )
+    return resolve(msg("It didn’t start: its new sandbox wasn’t made, or is already gone."));
   if (code === "outcome_unknown")
     return resolve(msg("The answer was lost, so nobody knows whether it ran."));
   if (code === "denied" && jobId !== undefined)

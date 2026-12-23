@@ -773,7 +773,7 @@ const sandboxWords = (
   const goesOnIn = mock.$sandboxSilent;
   if (goesOnIn === "itself" || goesOnIn === "task" || goesOnIn === "user") {
     const goesOn = goesOnIn === "user" ? undefined : goesOnIn;
-    const refused = silentRefusal(mock.$cutOff === true, goesOn);
+    const refused = silentRefusal(mock.$cutOff === true, role === "top", goesOn);
     return { mock, failed: JSON.stringify(refused) };
   }
   if (isRecord(mock.$sandboxStopped)) {

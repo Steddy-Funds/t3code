@@ -512,15 +512,27 @@ const LOST_AGAIN =
  * What takes a thread out of a silent sandbox: T3, a task's next message, or what the agent had
  * asked for earlier in the turn.
  */
+/** Whose message makes a thread go on. For an hour after a second lost sandbox, only a person's. */
+const goesOnOnce = (own: boolean, again = false) =>
+  own
+    ? "Once the user writes again, this thread goes on"
+    : again
+      ? "Once the user writes to this task, or anyone after an hour, it goes on"
+      : "The next message to you goes on";
+const stopHere = (own: boolean) =>
+  own
+    ? "Stop here and tell the user."
+    : "Stop here and tell the thread or user that gave you this task what is left to do.";
+
 type GoesOn = "itself" | "task" | "asked";
 const ASKED =
   "What you asked for earlier in this turn still happens when it ends. End it now, without further work.";
 
 /**
  * After a call that found the sandbox silent, before it is clear whether that answers again.
- * Without `goesOn` it is the second in a row.
+ * Without `goesOn` it is the second in a row. `own` is one of the user's own threads.
  */
-export const silentRefusal = (cutOff: boolean, goesOn?: GoesOn) => ({
+export const silentRefusal = (cutOff: boolean, own: boolean, goesOn?: GoesOn) => ({
   code: "unavailable",
   reason: "channel",
   message: `This thread's sandbox doesn't answer. What ran in it may still run there. ${
@@ -533,7 +545,7 @@ export const silentRefusal = (cutOff: boolean, goesOn?: GoesOn) => ({
       : goesOn === "itself"
         ? "T3 goes on by itself as soon as this turn ends: there if the sandbox answers again, or else in another one with the files saved last. The user doesn't have to send anything for that. End your turn now with one sentence that says so."
         : goesOn === undefined
-          ? `${LOST_AGAIN} Once the user writes again, this thread goes on: there if the sandbox answers again, or else in another one with the files saved last. Stop here and tell the user.`
+          ? `${LOST_AGAIN} ${goesOnOnce(own, true)}: there if the sandbox answers again, or else in another one with the files saved last. ${stopHere(own)}`
           : "This task goes on with its next message: there if the sandbox answers again, or else in another one with the files saved last. End your turn now. Say in your answer that the sandbox doesn't answer, what is done and what is left."
   }`,
 });
@@ -576,17 +588,15 @@ export const stoppedRefusal = (
       ? "the commits that were brought out of it, or else from where the thread began"
       : "what was saved";
   const wait = continues
-    ? `Once the user writes again, this thread goes on in a new sandbox with ${files}.`
+    ? `${goesOnOnce(own, ended?.again)} in another sandbox with ${files}.`
     : cannotContinue
       ? `This thread can't get a new one yet: ${cannotStart(cannotContinue).message}`
       : "The user chooses where this thread goes on, with Sandbox… in its menu.";
   // T3 itself takes a thread out of a silent one, unless a person stopped the turn meanwhile.
-  const waits = !mayGoOn(status) || (silent && own);
+  const waits = !own || !mayGoOn(status) || silent;
   const next = waits
-    ? `Calling again won't help. ${ended?.again ? `${LOST_AGAIN} ` : ""}${wait} Stop here and tell the user.`
-    : own
-      ? `Call switch_to_sandbox with what is left to do, then end your turn. You go on in another sandbox with ${files}.`
-      : `Calling again won't help. Stop here and tell the thread or user that gave you this task what is left to do. The next message to you goes on in another sandbox with ${files}.`;
+    ? `Calling again won't help. ${ended?.again ? `${LOST_AGAIN} ` : ""}${wait} ${stopHere(own)}`
+    : `Call switch_to_sandbox with what is left to do, then end your turn. You go on in another sandbox with ${files}.`;
   const end = {
     asked: ASKED,
     itself:

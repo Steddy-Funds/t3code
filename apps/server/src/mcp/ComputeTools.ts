@@ -266,9 +266,9 @@ export const registrations = Effect.fnUntraced(function* ({
                         : undefined;
                     }),
                   );
-                  if (stopped)
-                    return stoppedRefusal(status, cutOff, current.compute !== "bound", by);
-                  if (by || again) return silentRefusal(cutOff, by);
+                  const own = current.compute !== "bound";
+                  if (stopped) return stoppedRefusal(status, cutOff, own, by);
+                  if (by || again) return silentRefusal(cutOff, own, by);
                 }
               }
               const bound = current.thread?.computeRevision !== undefined;

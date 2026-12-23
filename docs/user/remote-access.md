@@ -199,7 +199,10 @@ and `url` starts with `https://`:
   `T3_SITE_PROJECT_CWD` name the thread and its project.
 - `list` prints an array of the sites of every thread of this server, named by
   `T3_ENVIRONMENT_ID`.
-- `remove <name>` takes a page down.
+- `remove <name>` takes a page down. `T3_SITE_BY=user` is set when you clicked
+  **Take down**. Without it an agent asks, and `T3_SITE_THREAD_ID` names its
+  thread. An agent can change its own thread's pages, and those of a thread it
+  works for or that works for it.
 - `events [--after <position>] [--wait <seconds>]` prints
   `{"messages": [{"key", "site", "url", "threads", "text"}], "last": <position>}`:
   the comments since that position, which T3 Code has saved. Without `--after` it

@@ -37,7 +37,7 @@ import {
   written,
 } from "./Core.ts";
 import type { jobs } from "./Jobs.ts";
-import { isQuiet, ownJobs } from "./Reclaim.ts";
+import { isQuiet, ownJobs, spareOf } from "./Reclaim.ts";
 import { awaitConnection, type ControllerPorts } from "./Routing.ts";
 import type { ComputeStartFailure, starts } from "./Start.ts";
 import { wasShown } from "./workspace/Manifest.ts";
@@ -80,7 +80,7 @@ export function moves(
   ports: ControllerPorts,
   { makeBeside, endLater, giveUp }: ReturnType<typeof starts>,
   { moveTo }: Pick<ReturnType<typeof bindings>, "moveTo">,
-  { stop }: Pick<ReturnType<typeof capacity>, "stop">,
+  { stop, discard }: Pick<ReturnType<typeof capacity>, "stop" | "discard">,
   { endJobs }: Pick<ReturnType<typeof jobs>, "endJobs">,
   capture: ComputeService["Service"]["capture"],
   emptyLater: (left: ComputeBinding) => Effect.Effect<void>,
@@ -234,6 +234,9 @@ export function moves(
     const others = yield* store.bindings.forTarget(target.targetId);
     if (others.some(({ value }) => value.binding?.workspaceId !== workspaceId))
       return yield* emptyLater(left);
+    // It can have been made for a thread that left before.
+    const maker = yield* spareOf(store, target);
+    if (maker) return yield* discard(maker, ref(target), threadId);
     yield* stop(
       { kind: "t3", threadId },
       { threadId, target: ref(target), clientRequestId: operationId() },

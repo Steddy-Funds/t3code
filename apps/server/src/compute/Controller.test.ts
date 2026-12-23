@@ -2944,7 +2944,7 @@ it.effect.each([
 
 /** A switch of `movable`'s thread, asked for by its agent. */
 const switchTo = (
-  { service, status }: Effect.Success<typeof movable>,
+  { service, status }: Pick<Effect.Success<typeof movable>, "service" | "status">,
   to: "machine" | "sandbox" | null,
   clientRequestId: string,
 ) =>
@@ -3007,6 +3007,62 @@ it.effect("works on the machine from the next turn, and back in a sandbox with b
     const news = newsText((yield* service.session(owner, { threadId }))!);
     assert.include(news, "The commits made on Workshop are on `t3-machine/thread` here");
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["switches to the machine", "moves", "leaves while its maker comes back"] as const)(
+  "stops a sandbox once the last thread is gone that shared it, also one made for another: %s",
+  (how) =>
+    Effect.gen(function* () {
+      const { service, state, store } = yield* roomy;
+      const { policy } = (yield* store.budget.get(1))!.value;
+      const adapterIds = [docker.adapterId, boat.adapterId];
+      const rates = adapterIds.map((adapterId) => ({ ...policy.rates[0]!, adapterId }));
+      yield* service.setBudget(admin, {
+        clientRequestId: "both",
+        expectedRevision: 2,
+        policy: { ...policy, revision: 3, rates, createWithoutAsking: adapterIds },
+      });
+      state.stops = true;
+      const start = (id: ThreadId, onProgress: (step: string) => Effect.Effect<void>) =>
+        service.startSandbox({ threadId: id, source: { commit: "a".repeat(40) }, onProgress });
+      yield* start(threadId, () => Effect.void);
+      yield* start(thirdId, () => Effect.void);
+      const made = { service, status: service.binding(owner, { threadId }) };
+      const { target } = (yield* made.status).binding!;
+      const old = Effect.map(store.targets.get(target.targetId), (row) => row?.value.status);
+      const third: ComputeActor = { kind: "thread", threadId: thirdId };
+      const { binding: shared } = yield* service.binding(third, { threadId: thirdId });
+      assert.deepEqual(shared?.target, target);
+      yield* switchTo(made, "machine", "there");
+      assert.isNotNull(yield* service.applySwitch(threadId));
+      assert.equal(yield* old, "running");
+
+      const leaves = {
+        threadId: thirdId,
+        bindingRevision: shared!.revision,
+        clientRequestId: "third",
+      };
+      if (how === "moves")
+        yield* service.move(admin, { ...leaves, to: { kind: "new", adapterId: boat.adapterId } });
+      else {
+        yield* service.switchTo(third, { ...leaves, to: "machine", reason: "Needs Docker" });
+        if (how === "leaves while its maker comes back") {
+          const copying = yield* Deferred.make<void>();
+          yield* switchTo(made, "sandbox", "back");
+          yield* start(threadId, (step) =>
+            step === "copy"
+              ? Effect.andThen(Deferred.succeed(copying, undefined), Effect.never)
+              : Effect.void,
+          ).pipe(Effect.forkScoped);
+          yield* Deferred.await(copying);
+        }
+        assert.isNotNull(yield* service.applySwitch(thirdId));
+      }
+      if (how === "leaves while its maker comes back") {
+        yield* TestClock.adjust("1 second");
+        assert.equal(yield* old, "running");
+      } else yield* eventually(Effect.map(old, (status) => status === "stopping"));
+    }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.effect("works on the machine from its second turn when the first had nothing to bring", () =>

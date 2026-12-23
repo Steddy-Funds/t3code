@@ -1000,6 +1000,22 @@ while True:
         );
         return as;
       });
+      const free = Effect.gen(function* () {
+        const sampled = yield* channel.request(other.message({ kind: "sample" }));
+        assert(sampled.kind === "sample");
+        return sampled.sample.available.diskBytes;
+      });
+      const before = yield* free;
+      for (const [fill, undo] of [
+        ["head -c 1G /dev/zero > ../full", "rm ../full"],
+        ["mkdir ../many; for i in $(seq 9000); do : > ../many/$i || break; done", "rm -r ../many"],
+      ] as const) {
+        assert.include(yield* output(other, fill), "No space left on device");
+        assert.isBelow(yield* free, 1024 ** 2, fill);
+        yield* output(other, undo);
+        assert.isAbove(yield* free, before / 2, undo);
+      }
+
       const empty = { kind: "empty", saved: null } as const;
       yield* output(other, "rm -rf ../project");
       const unused = yield* copied("unused");
@@ -1024,22 +1040,6 @@ while True: libc.renameat2(-100, b"${other.root}", -100, b"${OWN_DISK}/home/t3-0
       // What it deletes can be swapped for a link to another thread's files at any moment.
       yield* channel.request(other.message(empty, swapping)).pipe(Effect.retry({ times: 5 }));
       assert.equal(yield* output(one, "cat a.txt /tmp/x"), "secret\nx\n");
-
-      const free = Effect.gen(function* () {
-        const sampled = yield* channel.request(other.message({ kind: "sample" }));
-        assert(sampled.kind === "sample");
-        return sampled.sample.available.diskBytes;
-      });
-      const before = yield* free;
-      for (const [fill, undo] of [
-        ["head -c 1G /dev/zero > ../full", "rm ../full"],
-        ["mkdir ../many; for i in $(seq 9000); do : > ../many/$i || break; done", "rm -r ../many"],
-      ] as const) {
-        assert.include(yield* output(other, fill), "No space left on device");
-        assert.isBelow(yield* free, 1024 ** 2, fill);
-        yield* output(other, undo);
-        assert.isAbove(yield* free, before / 2, undo);
-      }
     }),
   );
 });

@@ -1918,10 +1918,12 @@ it.effect.each([
   const bound = { threadId: owner, revision: 1, binding: sandboxBinding(owner) };
   let switching: ComputeSwitch | undefined;
   let atWork: ReadonlyArray<string> = [];
-  const status = () => ({
+  const status = (): ComputeBindingStatus => ({
     ...bound,
-    connection: "unreachable" as const,
-    continuesIfSilent: true,
+    // The last call decides too once T3 has given the sandbox up.
+    ...(calls.length === 3
+      ? { connection: "stopped", ended: { reason: "gone", silentSinceMs: 1 }, continues: true }
+      : { connection: "unreachable", continuesIfSilent: true }),
     ...(switching && { switching }),
   });
   return Effect.gen(function* () {
@@ -1950,7 +1952,7 @@ it.effect.each([
     // What the agent hears last is what happens.
     const last = answers.at(-1)!;
     if (left !== null && calls.at(-1) === "silent")
-      assert.match(last, left === "switch" ? /asked for earlier/ : /T3 goes on by itself/);
+      assert.match(last, left === "switch" ? /asked for earlier/ : /by itself as soon as/);
     if (calls.at(-1) === "held") assert.match(last, /still happens/);
   }).pipe(
     Effect.provide(

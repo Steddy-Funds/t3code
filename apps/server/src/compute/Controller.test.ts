@@ -2539,6 +2539,16 @@ it.effect("goes on in another sandbox once T3 gave up one that stays silent", ()
       byUser: true,
     });
     yield* store.jobs.insert(person);
+    // Someone asked for a stop once, whose answer was lost. The sandbox ran on.
+    const { jobId: _jobId, ...stop } = sent;
+    yield* store.operations.insert({
+      ...stop,
+      verb: "stop",
+      operationId: ComputeOperationId.make("old stop"),
+      clientRequestId: ComputeClientRequestId.make("old stop"),
+      state: "unknown",
+      updatedAtMs: now - 5 * 60_000,
+    });
     assert.isFalse(yield* service.elsewhereMayGoOn(person));
     assert.isTrue((yield* status).continuesIfSilent);
     const going = yield* Effect.forkChild(goOn);

@@ -503,7 +503,7 @@ export const silentRefusal = (cutOff: boolean, goesOn: "itself" | "task") => ({
       : "This call did nothing."
   } Calling again won't help. ${
     goesOn === "itself"
-      ? "T3 goes on by itself as soon as this turn ends: there if the sandbox answers again, or else in another one with the files saved last. End your turn now with one sentence that says so."
+      ? "T3 goes on by itself as soon as this turn ends: there if the sandbox answers again, or else in another one with the files saved last. The user doesn't have to send anything for that. End your turn now with one sentence that says so."
       : "This task goes on with its next message: there if the sandbox answers again, or else in another one with the files saved last. End your turn now. Say in your answer that the sandbox doesn't answer, what is done and what is left."
   }`,
 });
@@ -538,7 +538,7 @@ export const stoppedRefusal = (
     ? "stopped answering, so T3 gave it up. What ran in it may still run there."
     : `${ENDED[ended?.reason ?? "gone"]}. Everything that ran in it ended too.`;
   const call = cutOff
-    ? "This call was cut off. Its command may have run until then and changed files."
+    ? `This call was cut off. Its command may have run ${silent ? "" : "until then "}and changed files.`
     : "This call did nothing.";
   const next = continues
     ? "Once the user writes again, this thread goes on in a new sandbox with what was saved."
@@ -547,7 +547,7 @@ export const stoppedRefusal = (
       : "The user chooses where this thread goes on, with Sandbox… in its menu.";
   const end = {
     itself:
-      "T3 goes on in another sandbox by itself as soon as this turn ends, and says then what is missing. End your turn now with one sentence that says so.",
+      "T3 goes on in another sandbox by itself as soon as this turn ends, and says then what is missing. The user doesn't have to send anything for that. End your turn now with one sentence that says so.",
     task: "This task goes on in another sandbox with its next message. End your turn now. Say in your answer that the sandbox stopped answering, what is done and what is left.",
   };
   return {

@@ -1396,6 +1396,11 @@ it.effect(
         assert.isTrue(permitted("bound", "tools/call", name));
         assert.isFalse(permitted(undefined, "tools/list", name));
       }
+      for (const access of ["bound", "bound_ask", "bound_root"] as const) {
+        for (const name of ["t3_record_read", "t3_record_history", "t3_record_note"])
+          assert.isTrue(permitted(access, "tools/call", name));
+        assert.isFalse(permitted(access, "tools/call", "t3_record_list"));
+      }
       for (const name of [
         "tool_call",
         "tool_search",

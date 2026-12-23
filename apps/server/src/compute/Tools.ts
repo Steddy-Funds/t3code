@@ -910,6 +910,9 @@ const ownBranch = new Set([
   "ci_logs",
 ]);
 export const isOwnBranchTool = (name: string) => ownBranch.has(name);
+/** Their handlers keep a thread in a sandbox to its own record, and at full access its parents'. */
+const ownRecord = new Set(["t3_record_read", "t3_record_history", "t3_record_note"]);
+export const isOwnRecordTool = (name: string) => ownRecord.has(name);
 /** In a sandbox they show the pages it serves, and no other `preview_` tool is offered. */
 const ownPage = new Set(["preview_open", "preview_snapshot"]);
 const ownThread = new Set([
@@ -933,4 +936,5 @@ export const isBoundTool = (name: string, own: boolean) =>
   // It only reads, and `delegate_task` takes its providers and models from there.
   name === "orchestrator_capabilities" ||
   ownPage.has(name) ||
+  isOwnRecordTool(name) ||
   (own && ownThread.has(name));

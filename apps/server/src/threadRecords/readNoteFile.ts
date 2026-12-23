@@ -18,7 +18,7 @@ import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 
 /** Holds 200,000 characters in any script. */
-const MAX_BYTES = 600_000;
+export const MAX_NOTE_BYTES = 600_000;
 
 export class NoteFileError extends Schema.TaggedError<NoteFileError>()("NoteFileError", {
   path: Schema.String,
@@ -43,7 +43,7 @@ export class NoteFileError extends Schema.TaggedError<NoteFileError>()("NoteFile
       case "linked":
         return `\`${this.path}\` has a second hard link, which may be outside this thread's checkout. Save a copy of it.`;
       case "tooLarge":
-        return `\`${this.path}\` is too large: a note holds ${MAX_BYTES / 1000} KB.`;
+        return `\`${this.path}\` is too large: a note holds ${MAX_NOTE_BYTES / 1000} KB.`;
       case "binary":
         return `\`${this.path}\` is a binary file. A note holds UTF-8 text.`;
       case "empty":
@@ -51,6 +51,15 @@ export class NoteFileError extends Schema.TaggedError<NoteFileError>()("NoteFile
     }
   }
 }
+
+/** A file's text, or why a note can't hold it. */
+export const noteText = (path: string, bytes: Uint8Array): Effect.Effect<string, NoteFileError> => {
+  if (bytes.length === 0) return Effect.fail(new NoteFileError({ path, reason: "empty" }));
+  const { text, invalidUtf8 } = decodeUtf8(bytes);
+  return invalidUtf8 || text.includes("\0")
+    ? Effect.fail(new NoteFileError({ path, reason: "binary" }))
+    : Effect.succeed(text);
+};
 
 const DESCRIPTORS = "/proc/self/fd";
 const knowsDescriptorPaths = NodeFS.existsSync(DESCRIPTORS);
@@ -122,10 +131,9 @@ export const readNoteFile = Effect.fn("readNoteFile")(function* (input: {
     if (opened.info.nlink !== 1n) return yield* fail("linked");
   }
   const { size } = opened.info;
-  if (size > BigInt(MAX_BYTES)) return yield* fail("tooLarge");
+  if (size > BigInt(MAX_NOTE_BYTES)) return yield* fail("tooLarge");
   const content = streamMediaFile(opened, 0n, size);
   if (content === null) return yield* fail("empty");
   const bytes = yield* Stream.mkUint8Array(content).pipe(Effect.mapError(() => fail("missing")));
-  const { text, invalidUtf8 } = decodeUtf8(bytes);
-  return invalidUtf8 || text.includes("\0") ? yield* fail("binary") : text;
+  return yield* noteText(input.path, bytes);
 }, Effect.scoped);

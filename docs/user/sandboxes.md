@@ -243,6 +243,7 @@ When a thread goes on to a linked machine, only its commits come along. If its s
 - **A copy of the Git history.** It holds at most the last 100 commits of a branch and has no remote, so the agent can't fetch or look further back.
 - **A separate browser on the web.** On the web, each browser tab of a thread in a sandbox starts signed out, whatever profile you pick. It opens the sandbox's pages and public sites, but no files from your machine and no sites on your private network. Everything it loads goes through the sandbox, so your Docker Sandboxes network policy applies to it too, and public sites can load more slowly. If the sandbox runs on a linked machine, public sites open only once T3 Code is up to date there too. Moving a thread into or out of a sandbox closes the browser tabs it has open on the T3 Code server.
 - **A restart of T3 Code ends running commands.** So does a lost connection. Files and commits stay, but commands, dev servers, and terminals in the sandbox end. The agent hears about it with your next message and can start them again. Docker Sandboxes also stops a sandbox about 30 seconds after T3 Code quits.
+- **Its own record only.** The agent can read this thread's [record](./thread-records.md) and save notes and designs from the sandbox to it, so they last when the sandbox ends. Other threads' records stay closed to it.
 - **No rewind.** A thread in a sandbox can't go back to an earlier message.
 
 ## Give commands a login or key

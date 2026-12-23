@@ -35,6 +35,9 @@ An agent reads the record of its own thread and of the threads that started it. 
 can also search and read the records of your other threads. An agent can save notes, such as a checklist,
 beside its own thread's record.
 
+In a [sandbox](./sandboxes.md), an agent reads and adds to its own thread's record. With full access
+it also reads the records of the threads that started it. It can't read any other thread's.
+
 ## Keep designs
 
 Ask an agent to save its design files to the record, for example "save the feature files to the record".

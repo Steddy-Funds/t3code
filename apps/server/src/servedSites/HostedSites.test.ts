@@ -232,17 +232,22 @@ describe("HostedSites", () => {
     Effect.gen(function* () {
       const page = hostedPage({ name: "report", threadId: mine });
       const { sites, state } = yield* harness({ pages: [page] });
+      const notYours =
+        "orch site t3-hook: report belongs to T3 thread thread:theirs (build, on devbox); t3-server may not change it";
       state.answer = (action) =>
-        action === "remove" ? Effect.succeed(refused("report is not this thread's")) : undefined;
+        action === "remove" ? Effect.succeed(refused(notYours)) : undefined;
       expect(
         yield* Effect.flip(sites.takeDown({ name: "report", threadId: mine, by: "user" })),
-      ).toMatchObject({ reason: "invalid", detail: "report is not this thread's" });
+      ).toMatchObject({ reason: "invalid", detail: notYours });
       expect(yield* sites.list).toEqual([page]);
+      const reserved = "orch site t3-hook: site name 'report' is reserved";
       state.answer = (action) =>
-        action === "publish" ? Effect.succeed(refused("video.mp4 is over 95 MB")) : undefined;
+        action === "publish"
+          ? Effect.succeed({ _tag: "exited", code: 2, stdout: "", stderr: `${reserved}\n` })
+          : undefined;
       expect(yield* Effect.flip(sites.publish(publish()))).toMatchObject({
-        reason: "invalid",
-        detail: "video.mp4 is over 95 MB",
+        reason: "failed",
+        detail: `Hosted pages: \`publish\` exited 2: ${reserved}`,
       });
     }).pipe(Effect.scoped),
   );

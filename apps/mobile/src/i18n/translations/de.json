@@ -7831,6 +7831,7 @@
   "8e6db45b8ff7512f": "Docker Sandboxes",
   "afe70ccdd3e2d5f0": "Boat",
   "aa6264e104264833": "Keine Zusatzkosten",
+  "aba03e852e41e4b9": [["price"], " pro Stunde, bezahlt von ", ["machine"]],
   "6d4ba75fa556904d": [["price"], " pro Stunde"],
   "563850c207aad291": "Kosten unbekannt",
   "6b8b195eb78e5a12": "Der Tarif des Anbieters erlaubt gerade keinen Start",

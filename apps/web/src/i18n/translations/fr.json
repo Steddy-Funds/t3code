@@ -25328,6 +25328,7 @@
   "8e6db45b8ff7512f": "Docker Sandboxes",
   "afe70ccdd3e2d5f0": "Boat",
   "aa6264e104264833": "Sans coût supplémentaire",
+  "aba03e852e41e4b9": [["price"], " par heure, payé par ", ["machine"]],
   "6d4ba75fa556904d": [["price"], " par heure"],
   "563850c207aad291": "Coût inconnu",
   "6b8b195eb78e5a12": "Le forfait du fournisseur ne permet aucun démarrage pour l’instant",

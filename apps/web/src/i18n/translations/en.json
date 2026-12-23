@@ -24909,6 +24909,7 @@
   "8e6db45b8ff7512f": "Docker Sandboxes",
   "afe70ccdd3e2d5f0": "Boat",
   "aa6264e104264833": "No extra cost",
+  "aba03e852e41e4b9": [["price"], " an hour, paid by ", ["machine"]],
   "6d4ba75fa556904d": [["price"], " an hour"],
   "563850c207aad291": "Cost unknown",
   "6b8b195eb78e5a12": "The provider’s plan allows no start right now",

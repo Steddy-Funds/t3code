@@ -210,7 +210,9 @@ export function ComputeProviderRow({
         <span className="flex w-full min-w-0 flex-wrap gap-x-4 ps-6 text-sm text-muted-foreground empty:hidden @min-[34rem]/provider:w-auto @min-[34rem]/provider:flex-1 @min-[34rem]/provider:flex-nowrap @min-[34rem]/provider:ps-0">
           {setup ? (
             <span className="min-w-0 @min-[34rem]/provider:flex-1 @min-[34rem]/provider:truncate">
-              {entry.lent ? computeLentLabel(entry.lent, entry.name, m) : computeProviderCost(setup, m)}
+              {entry.lent
+                ? computeLentLabel(entry.lent, entry.name, m)
+                : computeProviderCost(setup, m)}
             </span>
           ) : null}
           <span className="shrink-0 truncate empty:hidden @min-[34rem]/provider:w-24 @min-[34rem]/provider:empty:block">

@@ -647,7 +647,9 @@ describe("GuestWorkspace", () => {
         );
       });
       const list = NodePath.join(state, "workspaces", digest("work-a"), "known.json");
-      const edit = (change: (path: string, leaf: { object: string; value: { digest: string } }) => void) => {
+      const edit = (
+        change: (path: string, leaf: { object: string; value: { digest: string } }) => void,
+      ) => {
         const known = JSON.parse(NodeFS.readFileSync(list, "utf8"));
         for (const [path, leaf] of known.files) {
           // The files are too new to count as quiet when they were read.

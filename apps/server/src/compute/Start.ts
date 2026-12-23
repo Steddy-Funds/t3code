@@ -71,7 +71,7 @@ import {
 import { withoutByUser } from "./Jobs.ts";
 import type { jobFiles } from "./OffloadWork.ts";
 import { isLost, isLostAgain } from "./Ended.ts";
-import { connectionOf, dimensions, hasEnded, isGivenUp } from "./Placement.ts";
+import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
 import type { reclaim } from "./Reclaim.ts";
 import { awaitConnection, relinked, transport, waitOut, type ControllerPorts } from "./Routing.ts";
 import { CLOSE_BROWSER } from "./sbx/SbxDriver.ts";
@@ -893,7 +893,7 @@ export function starts(
   const startSandbox = Effect.fn("ComputeService.startSandbox")(
     function* (input: ComputeStartInput) {
       const { threadId, source, personWaits, onProgress } = input;
-      const only = yield* store
+      let only = yield* store
         .transaction(
           Effect.gen(function* () {
             // A person may have picked another one after the first start failed.
@@ -943,6 +943,8 @@ export function starts(
             );
             const answers = yield* there;
             if (answers) return answers;
+            // A person can pick another provider meanwhile.
+            only = (yield* pickedProvider(store, threadId).pipe(Effect.mapError(other))) ?? only;
           }
           if (!before.target && !input.fresh) {
             const joined = yield* restore(join(input, commit, only));

@@ -2609,7 +2609,7 @@ it.effect.each([
   ["the hour is over", "59 minutes"],
 ] as const)("waits after the second lost sandbox in a row until %s", ([until, waits]) =>
   Effect.gen(function* () {
-    const { service, ports, state, status, find, goOn } = yield* silenced;
+    const { service, ports, store, state, status, find, goOn } = yield* silenced;
     yield* find({ connection: "lost", silentSinceMs: now });
     yield* goOn;
     const silence = Effect.fnUntraced(function* (what: Partial<ComputeSandboxTarget>) {
@@ -2649,9 +2649,16 @@ it.effect.each([
       .pipe(Effect.forkChild);
     yield* TestClock.adjust(waits);
     assert.deepEqual(shown, [{ silentAgain: true }]);
-    if (until === "a person writes") written = true;
+    if (until === "a person writes") {
+      const { version, value } = (yield* store.bindings.get(threadId))!;
+      yield* store.bindings.replace({ ...value, pickedAdapterId: boat.adapterId }, version);
+      written = true;
+    }
     yield* TestClock.adjust("1 minute");
-    assert.equal((yield* Fiber.join(going)).targetName, "third");
+    assert.deepInclude(yield* Fiber.join(going), {
+      targetName: "third",
+      provider: written ? "boat" : "sbx",
+    });
   }).pipe(Effect.provide(layer)),
 );
 

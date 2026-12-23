@@ -1,3 +1,4 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   ChatImageAttachment,
@@ -1445,6 +1446,126 @@ it.effect(
       ),
     );
   },
+);
+
+it.effect("saves a design file as it is, from where the thread may read, and finds it again", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+    const checkout = path.join(root, "checkout");
+    yield* fs.makeDirectory(path.join(checkout, "ux"), { recursive: true });
+    const write = (file: string, content: string | Uint8Array) =>
+      typeof content === "string"
+        ? fs.writeFileString(path.join(root, file), content)
+        : fs.writeFile(path.join(root, file), content);
+    const feature = "\uFEFFFeature: Unlink a bank\r\n\r\n  Scenario: The quokka stays  \r\n";
+    const tsp = `// ${"é".repeat(200_000)}\nstruct Link {\n  accessToken: AccessToken,\n}`;
+    yield* write("checkout/ux/link.feature", feature);
+    yield* write("checkout/link.tsp", tsp);
+    yield* write("checkout/leak.md", "Mail someone@example.com");
+    yield* write("checkout/empty.md", "");
+    yield* write("checkout/image.png", new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+    yield* write("checkout/nul.txt", "a\0b");
+    yield* write("checkout/huge.md", "a ".repeat(300_001));
+    yield* write("outside.md", "Outside");
+    yield* fs.symlink(path.join(root, "outside.md"), path.join(checkout, "linked.md"));
+    yield* fs.symlink(root, path.join(checkout, "up"));
+    yield* fs.link(path.join(root, "outside.md"), path.join(checkout, "hard.md"));
+
+    const own = ThreadId.make("design-own");
+    const shell = (id: ThreadId, runtimeMode: "auto" | "full-access") => ({
+      ...McpToolAccessTestkit.liveThreadShell(id, {
+        runtimeMode,
+        activeRunId: RunId.make(`run:${id}`),
+      }),
+      worktreePath: checkout,
+    });
+    yield* Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const config = yield* ServerConfig.ServerConfig;
+      const call = (name: string, args: Record<string, unknown>, caller: ThreadId = own) =>
+        server.callTool({ name, arguments: args }).pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, {
+            ...scope,
+            thread: { ...scope.thread!, threadId: caller },
+          }),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+      const save = (file: string, caller?: ThreadId) =>
+        call("t3_record_note", { name: "taken", path: file }, caller);
+
+      const files = [
+        ["unlink/link.feature", "ux/link.feature", feature],
+        ["unlink/link.tsp", path.join(checkout, "link.tsp"), tsp],
+      ] as const;
+      for (const [name, file, text] of files) {
+        const saved = yield* call("t3_record_note", { name, path: file });
+        expect(saved.isError).toBe(false);
+        expect(saved.structuredContent).not.toHaveProperty("warning");
+        const read = yield* call("t3_record_read", { note: name });
+        expect((read.structuredContent as { readonly text: string }).text === text).toBe(true);
+      }
+
+      const refusals = [
+        ["../outside.md", "capability_denied", "outside"],
+        ["../nowhere.md", "capability_denied", "outside"],
+        [path.join(root, "outside.md"), "capability_denied", "outside"],
+        ["linked.md", "capability_denied", "outside"],
+        ["up/outside.md", "capability_denied", "outside"],
+        ["hard.md", "invalid_request", "hard link"],
+        ["nowhere.md", "invalid_request", "No file"],
+        ["ux", "invalid_request", "No file"],
+        ["image.png", "invalid_request", "binary"],
+        ["nul.txt", "invalid_request", "binary"],
+        ["huge.md", "invalid_request", "too large"],
+        ["empty.md", "invalid_request", "empty"],
+      ] as const;
+      for (const [file, code, reason] of refusals) {
+        expect(declaredFailure(yield* save(file)), file).toMatchObject({
+          code,
+          message: expect.stringContaining(reason),
+        });
+      }
+      for (const args of [{}, { text: "a", path: "link.tsp" }]) {
+        const failed = yield* call("t3_record_note", { name: "taken", ...args });
+        expect(declaredFailure(failed)).toMatchObject({ code: "invalid_request" });
+      }
+      const listed = (query: string) => call("t3_record_list", { query }, fullAccessThreadId);
+      expect((yield* listed("Outside")).structuredContent).toMatchObject({ records: [] });
+      expect((yield* listed("QUOKKA")).structuredContent).toMatchObject({
+        records: [{ threadId: own, matchedNotes: ["unlink/link.feature"] }],
+      });
+      expect((yield* listed("unlink/link")).structuredContent).toMatchObject({
+        records: [{ threadId: own, matchedNotes: ["unlink/link.feature", "unlink/link.tsp"] }],
+      });
+
+      expect((yield* save("leak.md")).structuredContent).toMatchObject({
+        notes: ["taken", "unlink/link.feature", "unlink/link.tsp"],
+        warning: expect.stringContaining("replaced"),
+      });
+      expect((yield* save("../outside.md", fullAccessThreadId)).isError).toBe(false);
+      const key = path.join(config.secretsDir, "key");
+      yield* fs.makeDirectory(config.secretsDir, { recursive: true });
+      yield* fs.writeFileString(key, "Private");
+      expect(declaredFailure(yield* save(key, fullAccessThreadId))).toMatchObject({
+        code: "capability_denied",
+      });
+    }).pipe(
+      Effect.provide(
+        McpHttpServer.layerThreadRecordToolkit.pipe(
+          Layer.provide(ServerSettings.layerTest({ threadRecords: { enabled: true } })),
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provideMerge(
+            layerCoreSupport({
+              prefix: "t3-mcp-design-",
+              seedThreads: [shell(own, "auto"), shell(fullAccessThreadId, "full-access")],
+            }),
+          ),
+        ),
+      ),
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("replays an attachment send after the client loses the reply", () => {

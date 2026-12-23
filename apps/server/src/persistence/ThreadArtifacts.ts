@@ -79,10 +79,11 @@ export interface ThreadArtifactSnapshot {
 const StoredListing = Schema.Struct({
   threadId: ThreadId,
   title: Schema.String,
-  record: Schema.String,
+  record: Schema.NullOr(Schema.String),
+  matchedNotes: Schema.fromJsonString(Schema.Array(Schema.String)),
   updatedAt: Schema.String,
 });
-type ListedArtifact = Omit<typeof StoredListing.Type, "record"> & { readonly record: ThreadRecord };
+type ListedArtifact = Omit<typeof StoredListing.Type, "record"> & Pick<ThreadArtifact, "record">;
 
 export class ThreadArtifacts extends Context.Service<
   ThreadArtifacts,
@@ -93,7 +94,7 @@ export class ThreadArtifacts extends Context.Service<
     readonly notes: (
       threadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<ThreadArtifactNote>, ThreadArtifactsError>;
-    /** Records of threads that still exist, last changed first. */
+    /** Records and notes of threads that still exist, last changed first. */
     readonly list: (input: {
       readonly query: string | undefined;
       readonly offset: number;
@@ -204,7 +205,9 @@ const toError = (operation: string) => (cause: unknown) =>
     : new PersistenceSqlError({ operation, cause });
 
 const decodeRecord = Schema.decodeEffect(Schema.fromJsonString(ThreadRecord));
-const decodeArtifact = Effect.fnUntraced(function* (row: typeof StoredArtifact.Type) {
+const decodeArtifact = Effect.fnUntraced(function* <Row extends { readonly record: string | null }>(
+  row: Row,
+) {
   return { ...row, record: row.record === null ? null : yield* decodeRecord(row.record) };
 });
 /** The rows that decode; a damaged one is logged and left as it is. */
@@ -347,13 +350,23 @@ const make = Effect.gen(function* () {
     Request: Schema.Struct({ query: Schema.String, offset: Schema.Int, limit: Schema.Int }),
     Result: StoredListing,
     execute: ({ query, offset, limit }) => sql`
+      WITH matched AS (
+        SELECT thread_id, json_group_array(name) AS names FROM thread_artifact_notes
+        WHERE ${query} <> '' AND (instr(name, ${query}) > 0 OR instr(lower(text), ${query}) > 0)
+        GROUP BY thread_id
+      )
       SELECT artifact.thread_id AS "threadId", thread.title AS "title",
-        artifact.record_json AS "record", artifact.updated_at AS "updatedAt"
+        artifact.record_json AS "record", COALESCE(matched.names, '[]') AS "matchedNotes",
+        artifact.updated_at AS "updatedAt"
       FROM thread_artifacts AS artifact
       JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = artifact.thread_id
-      WHERE artifact.record_json IS NOT NULL AND thread.deleted_at IS NULL
+      LEFT JOIN matched ON matched.thread_id = artifact.thread_id
+      WHERE thread.deleted_at IS NULL
+        AND (artifact.record_json IS NOT NULL OR EXISTS (
+          SELECT 1 FROM thread_artifact_notes AS note WHERE note.thread_id = artifact.thread_id
+        ))
         AND (${query} = '' OR instr(lower(thread.title), ${query}) > 0
-          OR instr(lower(artifact.record_json), ${query}) > 0)
+          OR instr(lower(artifact.record_json), ${query}) > 0 OR matched.names IS NOT NULL)
       ORDER BY artifact.updated_at DESC
       LIMIT ${limit} OFFSET ${offset}
     `,
@@ -378,9 +391,7 @@ const make = Effect.gen(function* () {
           offset,
           limit,
         });
-        return yield* readable(rows, (row) =>
-          decodeRecord(row.record).pipe(Effect.map((record) => ({ ...row, record }))),
-        );
+        return yield* readable(rows, decodeArtifact);
       },
       Effect.mapError(toError("ThreadArtifacts.list")),
     ),

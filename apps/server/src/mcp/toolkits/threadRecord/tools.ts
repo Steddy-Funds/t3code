@@ -5,10 +5,10 @@ import {
   ThreadRecordListInput,
   ThreadRecordListResult,
   ThreadRecordNoteInput,
+  ThreadRecordNoteResult,
   ThreadRecordReadInput,
   ThreadRecordReadResult,
 } from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -36,7 +36,7 @@ const ThreadRecordReadTool = Tool.make("t3_record_read", {
 const ThreadRecordListTool = Tool.make("t3_record_list", {
   ...shared,
   description:
-    "Find other threads' records, last changed first, to learn what the user asked for or decided elsewhere. Needs full access.",
+    "Find other threads' records and saved designs, last changed first. `matchedNotes` are for `t3_record_read`. Needs full access.",
   parameters: ThreadRecordListInput,
   success: ThreadRecordListResult,
 })
@@ -56,9 +56,9 @@ const ThreadRecordHistoryTool = Tool.make("t3_record_history", {
 const ThreadRecordNoteTool = Tool.make("t3_record_note", {
   ...shared,
   description:
-    "Save a working note beside this thread's record, such as a design or a checklist, so it outlives your context and this machine. No secrets or customer data. Earlier versions stay readable, so never save such text to delete it later. T3 keeps the asks and decisions itself.",
+    "Save a note or a design file beside this thread's record, so it outlives your context and this machine. A file: `path`, never its text typed out. Save it again when it changes. No secrets or customer data. Earlier versions stay readable, so never save such text to delete it later. T3 keeps the asks and decisions itself.",
   parameters: ThreadRecordNoteInput,
-  success: Schema.Struct({ notes: Schema.Array(Schema.String) }),
+  success: ThreadRecordNoteResult,
 })
   .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);

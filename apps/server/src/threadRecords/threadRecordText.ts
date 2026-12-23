@@ -1,9 +1,11 @@
-import type {
-  ThreadRecord,
-  ThreadRecordAsk,
-  ThreadRecordAskStatus,
-  ThreadRecordChanges,
+import {
+  type ThreadRecord,
+  type ThreadRecordAsk,
+  type ThreadRecordAskStatus,
+  type ThreadRecordChanges,
+  ThreadRecordNoteName,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 
 import { scrubSecrets } from "../feedback/scrubFeedback.ts";
 import { ownWords } from "./userWords.ts";
@@ -41,6 +43,7 @@ export const EMPTY_RECORD: ThreadRecord = {
 };
 
 const MAX_QUOTE_CHARS = 500;
+const isNoteName = Schema.is(ThreadRecordNoteName);
 const isUser = (kind: RecordEntry["kind"]) => kind === "user" || kind === "user answered";
 const oneLine = (text: string) => text.replace(/\s+/gu, " ").trim();
 const comparable = (text: string) =>
@@ -196,6 +199,20 @@ const ASK_SECTIONS: ReadonlyArray<readonly [ThreadRecordAskStatus, string]> = [
 const day = (at: string) => at.slice(0, 10);
 const quoted = (quote: string | null) => (quote === null ? "" : ` “${quote}”`);
 
+export const NOTES_DIR = "notes";
+
+/** Where a note lies in the record's folder. One with a folder in its name keeps its file type. */
+export const noteFile = (name: string) =>
+  `${NOTES_DIR}/${name.includes("/") ? name : `${name}.md`}`;
+
+/** The note a file in the record's folder holds, or null when no note is stored there. */
+export const noteNameOf = (file: string) => {
+  if (!file.startsWith(`${NOTES_DIR}/`)) return null;
+  const inNotes = file.slice(NOTES_DIR.length + 1);
+  const name = inNotes.includes("/") ? inNotes : inNotes.replace(/\.md$/u, "");
+  return isNoteName(name) && noteFile(name) === file ? name : null;
+};
+
 export function renderRecord(
   title: string,
   record: ThreadRecord,
@@ -251,7 +268,7 @@ export function renderRecord(
     ),
     ...section(
       "## Notes",
-      notes.map((name) => `- [${name}](notes/${name}.md)`),
+      notes.map((name) => `- [${name}](${noteFile(name)})`),
     ),
   ]
     .join("\n")

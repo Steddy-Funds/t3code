@@ -18,11 +18,10 @@ import type {
 } from "../persistence/ThreadArtifacts.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import type { ArtifactsRemote } from "./CloudflareArtifacts.ts";
-import { EMPTY_RECORD, renderRecord } from "./threadRecordText.ts";
+import { EMPTY_RECORD, NOTES_DIR, noteFile, noteNameOf, renderRecord } from "./threadRecordText.ts";
 
 const RECORD_FILE = "RECORD.md";
 const DATA_FILE = "record.json";
-const NOTES_DIR = "notes";
 /** Where this folder last left Cloudflare, to notice a database that went back in time. */
 const PUSHED_REF = "refs/t3/pushed";
 const VERSION = /^[0-9a-f]{7,40}$/u;
@@ -168,13 +167,20 @@ const make = Effect.gen(function* () {
           GIT_COMMITTER_NAME: "T3 Code",
           GIT_COMMITTER_EMAIL: "t3-code@localhost",
           ...(at === undefined ? {} : { GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at }),
+          // Git reads the user's ignore and attributes files even without their config. They could
+          // keep a note out of the history or change its line endings.
+          GIT_ATTR_NOSYSTEM: "1",
+          GIT_CONFIG_COUNT: remote === undefined ? "2" : "3",
+          GIT_CONFIG_KEY_0: "core.excludesFile",
+          GIT_CONFIG_VALUE_0: NO_FILE,
+          GIT_CONFIG_KEY_1: "core.attributesFile",
+          GIT_CONFIG_VALUE_1: NO_FILE,
           // In the environment, because every user of the machine can read a command line.
           ...(remote === undefined
-            ? { GIT_CONFIG_COUNT: "0" }
+            ? {}
             : {
-                GIT_CONFIG_COUNT: "1",
-                GIT_CONFIG_KEY_0: `http.${remote.url}.extraHeader`,
-                GIT_CONFIG_VALUE_0: `Authorization: Bearer ${remote.token}`,
+                GIT_CONFIG_KEY_2: `http.${remote.url}.extraHeader`,
+                GIT_CONFIG_VALUE_2: `Authorization: Bearer ${remote.token}`,
               }),
         },
       })
@@ -230,7 +236,11 @@ const make = Effect.gen(function* () {
       const folder = yield* folderOf(threadId);
       const notesDir = path.join(folder, NOTES_DIR);
       const dataFile = path.join(folder, DATA_FILE);
-      const noteFile = (name: string) => path.join(notesDir, `${name}.md`);
+      const placeNote = Effect.fnUntraced(function* (name: string, text: string) {
+        const file = path.join(folder, noteFile(name));
+        yield* fileSystem.makeDirectory(path.dirname(file), { recursive: true });
+        yield* fileSystem.writeFileString(file, text);
+      });
       yield* fileSystem.makeDirectory(folder, { recursive: true });
       yield* unlock(folder);
       // Leaves a repository that is there as it is, and completes one whose start was cut short.
@@ -240,9 +250,9 @@ const make = Effect.gen(function* () {
       yield* mustGit("commit", folder, ["clean", "--quiet", "-dfx", "--", NOTES_DIR]);
       yield* fileSystem.makeDirectory(notesDir, { recursive: true });
       const place = Effect.fnUntraced(function* (record: ThreadRecord | null, revision: number) {
-        const names = (yield* fileSystem.readDirectory(notesDir))
-          .filter((file) => file.endsWith(".md"))
-          .map((file) => file.slice(0, -".md".length))
+        const names = (yield* fileSystem.readDirectory(notesDir, { recursive: true }))
+          .map((file) => noteNameOf(`${NOTES_DIR}/${file.replaceAll(path.sep, "/")}`))
+          .filter((name) => name !== null)
           .toSorted();
         const data = { format: 1 as const, threadId, title, revision, record };
         yield* fileSystem.writeFileString(dataFile, yield* encodeSaved(data));
@@ -259,8 +269,9 @@ const make = Effect.gen(function* () {
       );
       for (const { note, content, revision, summary, at } of versions) {
         if (note === null) record = content === null ? null : yield* decodeRecord(content);
-        else if (content === null) yield* fileSystem.remove(noteFile(note), { force: true });
-        else yield* fileSystem.writeFileString(noteFile(note), content);
+        else if (content === null)
+          yield* fileSystem.remove(path.join(folder, noteFile(note)), { force: true });
+        else yield* placeNote(note, content);
         yield* place(record, revision);
         yield* commit(folder, summary, at);
       }
@@ -268,7 +279,7 @@ const make = Effect.gen(function* () {
       // The same as the last version, except after joining a copy from Cloudflare.
       yield* fileSystem.remove(notesDir, { recursive: true, force: true });
       yield* fileSystem.makeDirectory(notesDir, { recursive: true });
-      for (const { name, text } of notes) yield* fileSystem.writeFileString(noteFile(name), text);
+      for (const { name, text } of notes) yield* placeNote(name, text);
       yield* place(artifact.record, artifact.revision);
       yield* commit(folder, "brought up to date");
       return { commit: (yield* mustGit("commit", folder, ["rev-parse", "HEAD"])).trim() };
@@ -289,7 +300,7 @@ const make = Effect.gen(function* () {
         `--skip=${offset}`,
         `--max-count=${limit}`,
         "--",
-        ...(note === undefined ? [] : [`${NOTES_DIR}/${note}.md`]),
+        ...(note === undefined ? [] : [noteFile(note)]),
       ]);
       return output
         .split("\n")
@@ -307,7 +318,7 @@ const make = Effect.gen(function* () {
     const folder = yield* folderOf(threadId);
     const known = VERSION.test(version) && (yield* contains(folder, version));
     if (!known) return Option.none();
-    const file = note === undefined ? RECORD_FILE : `${NOTES_DIR}/${note}.md`;
+    const file = note === undefined ? RECORD_FILE : noteFile(note);
     const shown = yield* git("history", folder, ["show", `${version}:${file}`]);
     return shown.ok ? Option.some(shown.stdout) : Option.none();
   });
@@ -322,12 +333,12 @@ const make = Effect.gen(function* () {
       copy,
       `${NOTES_DIR}/`,
     ]);
-    const notes = yield* Effect.forEach(
-      listed.split("\n").filter((file) => file.endsWith(".md")),
-      (file) =>
-        show(file).pipe(
-          Effect.map((text) => ({ name: file.slice(NOTES_DIR.length + 1, -".md".length), text })),
-        ),
+    const names = listed
+      .split("\n")
+      .map(noteNameOf)
+      .filter((name) => name !== null);
+    const notes = yield* Effect.forEach(names, (name) =>
+      show(noteFile(name)).pipe(Effect.map((text) => ({ name, text }))),
     );
     return {
       _tag: "Newer" as const,

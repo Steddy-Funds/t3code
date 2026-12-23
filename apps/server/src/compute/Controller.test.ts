@@ -2025,6 +2025,34 @@ it.effect("keeps a thread that wants a sandbox of its own apart, in its later on
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("keeps a thread that made its sandbox apart later too, until it joins a shared one", () =>
+  Effect.gen(function* () {
+    const { service, start, state } = yield* roomy;
+    assert.equal(yield* start(thirdId), "box 1");
+    const shared = state.targets.find(({ name }) => name === "box 1")!;
+    const bindTo = Effect.fnUntraced(function* (target: ComputeSandboxTarget) {
+      const { revision: expectedRevision } = yield* service.binding(owner, { threadId });
+      const clientRequestId = `into ${target.name}`;
+      const source = { kind: "revision", commit: "a".repeat(40) } as const;
+      const to = { threadId, expectedRevision, clientRequestId, target: ref(target), source };
+      yield* service.bind(owner, to);
+    });
+    const end = Effect.fnUntraced(function* (name: string) {
+      state.targets = state.targets.filter((row) => row.name !== name);
+      yield* service.list(owner, { threadId });
+    });
+    const input = { ...create, maxCostMicros: 100, ttlSeconds: 4 * 3600 };
+    yield* bindTo(yield* service.create(owner, input));
+    yield* end("box 2");
+    assert.equal(yield* start(threadId), "box 3");
+    yield* end("box 3");
+    yield* bindTo(shared);
+    yield* end("box 1");
+    assert.equal(yield* start(threadId), "box 4");
+    assert.equal(yield* start(thirdId), "box 4");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each(["comes back", "stays away", "had no room"] as const)(
   "has a thread that starts right after a restart wait for a shared sandbox: one that %s",
   (how) =>

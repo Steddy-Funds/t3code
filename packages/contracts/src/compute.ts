@@ -1126,8 +1126,9 @@ export const ComputeBindingStatus = Schema.Struct({
    */
   pickedAdapterId: Schema.optionalKey(ComputeAdapterId),
   /**
-   * Its agent asked for a sandbox that no other work shares, so T3 makes all of its sandboxes
-   * `unshared`. A fork or child starts with its parent's wish.
+   * Its agent asked for a sandbox that no other work shares, or made one and moved in, so T3 makes
+   * all of its sandboxes `unshared`. Moving into a shared one by name ends that. A fork or child
+   * starts with its parent's wish.
    */
   ownSandbox: Schema.optionalKey(Schema.Literal(true)),
   /** Only `compute.binding` returns what the sandbox is doing. `stopped` also covers one that is gone. */

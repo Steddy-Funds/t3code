@@ -305,7 +305,7 @@ const make = Effect.gen(function* () {
   const machines = Effect.fn("ComputePolicy.machines")(function* (authority: ComputeAuthority) {
     const thread = yield* readThread(threads, authority.threadId);
     const found = (yield* rawTargets).map((target): ComputeMachine => {
-      const access = authority.grants
+      const [access, ...others] = authority.grants
         .flatMap(({ scope, expiresAtMs }) =>
           scope.kind === "raw" && sameTarget(scope.target, target)
             ? [
@@ -320,14 +320,19 @@ const make = Effect.gen(function* () {
         )
         .toSorted(
           (left, right) =>
+            Number("deploy" in left) - Number("deploy" in right) ||
             Number(right.operations.includes("exec")) - Number(left.operations.includes("exec")) ||
             right.expiresAtMs - left.expiresAtMs,
-        )[0];
+        );
+      const alsoDeploysTo = others.flatMap(({ deploy, folders, expiresAtMs }) =>
+        deploy ? folders.map((folder) => ({ folder, ...deploy, expiresAtMs })) : [],
+      );
       const { environmentId, targetId, generation, name } = target;
       return {
         environmentId,
         name,
         access: access ? { target: { targetId, generation }, ...access } : null,
+        ...(alsoDeploysTo.length && { alsoDeploysTo }),
       };
     });
     const mayAsk = yield* mayHoldRaw(thread);

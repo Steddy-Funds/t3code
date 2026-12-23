@@ -709,6 +709,16 @@ export const ComputeMachine = Schema.Struct({
       expiresAtMs: PositiveInt,
     }),
   ),
+  /** Folders that rights beside `access` let it fill with compute_deploy, without asking again. */
+  alsoDeploysTo: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        folder: ComputePath,
+        ...ComputeDeployRight.fields,
+        expiresAtMs: PositiveInt,
+      }),
+    ),
+  ),
 });
 export type ComputeMachine = typeof ComputeMachine.Type;
 

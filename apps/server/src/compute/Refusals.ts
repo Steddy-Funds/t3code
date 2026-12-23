@@ -493,26 +493,70 @@ const ENDED: Record<NonNullable<ComputeBindingStatus["ended"]>["reason"], string
   gone: "has ended, and T3 can't tell why",
 };
 
-/** For a call to a sandbox that has ended. One that was `cutOff` had already been sent there. */
-export const stoppedRefusal = (status: ComputeBindingStatus, cutOff: boolean) => {
+/** What a thread says to itself when T3 takes it out of a sandbox that no longer answers. */
+export const SILENT_NEXT =
+  "This thread's sandbox stopped answering during the last turn. Go on with that turn's work where it was cut off, in the sandbox you have now.";
+
+/** After a call that found the sandbox silent, before it is clear whether that answers again. */
+export const silentRefusal = (cutOff: boolean, goesOn: "itself" | "task") => ({
+  code: "unavailable",
+  reason: "channel",
+  message: `This thread's sandbox doesn't answer. What ran in it may still run there. ${
+    cutOff
+      ? "This call was cut off. Its command may have run and changed files."
+      : "This call did nothing."
+  } Calling again won't help. ${
+    goesOn === "itself"
+      ? "T3 goes on by itself as soon as this turn ends: there if the sandbox answers again, or else in another one with the files saved last. The user doesn't have to send anything for that. End your turn now with one sentence that says so."
+      : "This task goes on with its next message: there if the sandbox answers again, or else in another one with the files saved last. End your turn now. Say in your answer that the sandbox doesn't answer, what is done and what is left."
+  }`,
+});
+
+/** After a call that found the sandbox silent, once that answers again. */
+export const answersAgain = ({ code, operationId }: Refused) => ({
+  code,
+  reason: "channel" as const,
+  operationId,
+  message:
+    "The sandbox did not answer for a while. It does again now, and this thread goes on in it. This call may have run: check that first if it changes anything. If it did not, call again, with a new clientRequestId if the tool takes one.",
+});
+
+/**
+ * For a call to a sandbox that has ended or was given up. One that was `cutOff` had already been
+ * sent there. `goesOn` says who takes the thread out of a silent one: T3, or a task's next message.
+ */
+export const stoppedRefusal = (
+  status: ComputeBindingStatus,
+  cutOff: boolean,
+  goesOn?: "itself" | "task",
+) => {
   const { ended, savedAtMs, changedSinceSave, continues, cannotContinue } = status;
+  const silent = ended?.silentSinceMs !== undefined;
   const saved =
     savedAtMs === undefined
       ? "None of its files were saved."
       : changedSinceSave
-        ? `Its files are saved as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. Anything changed after that is gone.`
+        ? `Its files are saved as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. Anything changed after that ${silent ? "stayed there" : "is gone"}.`
         : "All of its files are saved.";
+  const what = silent
+    ? "stopped answering, so T3 gave it up. What ran in it may still run there."
+    : `${ENDED[ended?.reason ?? "gone"]}. Everything that ran in it ended too.`;
   const call = cutOff
-    ? "This call was cut off. Its command may have run until then and changed files."
+    ? `This call was cut off. Its command may have run ${silent ? "" : "until then "}and changed files.`
     : "This call did nothing.";
   const next = continues
     ? "Once the user writes again, this thread goes on in a new sandbox with what was saved."
     : cannotContinue
       ? `This thread can't get a new one yet: ${cannotStart(cannotContinue).message}`
       : "The user chooses where this thread goes on, with Sandbox… in its menu.";
+  const end = {
+    itself:
+      "T3 goes on in another sandbox by itself as soon as this turn ends, and says then what is missing. The user doesn't have to send anything for that. End your turn now with one sentence that says so.",
+    task: "This task goes on in another sandbox with its next message. End your turn now. Say in your answer that the sandbox stopped answering, what is done and what is left.",
+  };
   return {
     code: "unavailable",
     reason: "generation",
-    message: `This thread's sandbox ${ENDED[ended?.reason ?? "gone"]}. Everything that ran in it ended too. ${call} ${saved} Calling again won't help. ${next} Stop here and tell the user.`,
+    message: `This thread's sandbox ${what} ${call} ${saved} Calling again won't help. ${goesOn ? end[goesOn] : `${next} Stop here and tell the user.`}`,
   };
 };

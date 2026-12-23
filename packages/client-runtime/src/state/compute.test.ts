@@ -163,6 +163,16 @@ it("says above the composer what the next message does, and nothing while the sa
   expect(row({ connection: "connecting" })).toBeNull();
   expect(row(ended, "replacing")).toBeNull();
   expect(row({ connection: "unreachable" })).toBe("The sandbox doesn’t answer");
+  expect(row({ connection: "unreachable", continuesIfSilent: true })).toContain(
+    "goes on in another one if it stays silent",
+  );
+  const silent = { reason: "gone", silentSinceMs: 1 } as const;
+  expect(row({ ...lost, ended: silent, continues: true })).toBe(
+    "The sandbox stopped answering · your next message starts a new one with the files of 14:20",
+  );
+  const full = { reason: "no_starts" } as const;
+  expect(row({ ...lost, cannotContinue: full })).toContain("are lost");
+  expect(row({ ...lost, ended: silent, cannotContinue: full })).not.toContain("lost");
   expect(row({ ...ended, continues: true })).toBe(
     "Sandbox ended · your next message starts a new one",
   );

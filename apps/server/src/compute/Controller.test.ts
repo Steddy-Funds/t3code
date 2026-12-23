@@ -101,7 +101,7 @@ import {
   ref,
   threadRoot,
 } from "./Core.ts";
-import type { Refusals } from "./Extension.ts";
+import { extension, type Refusals } from "./Extension.ts";
 import { emptying } from "./Emptying.ts";
 import {
   computeInstructions,
@@ -463,6 +463,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
             : row,
         );
         if (state.unknown) return yield* failure("unavailable", "link");
+        return validUntilMs;
       }),
     channel: () =>
       Effect.gen(function* () {
@@ -8335,15 +8336,17 @@ it.effect("lends its providers to a linked machine that a person allows, and to 
         assert.deepEqual(asks, { link, name: "Laptop", allowed: true, running: 0 });
 
         yield* startWith(spoke);
-        const { binding, revision } = yield* spoke.binding(owner, { threadId });
+        const { binding, revision, hourlyMicros, paidBy } = yield* spoke.binding(owner, {
+          threadId,
+        });
         if (!binding) return assert.fail("the thread has its sandbox");
+        assert.deepEqual([hourlyMicros, paidBy], [2, "Workshop"]);
         const { target } = binding;
         const kept = Effect.map(store.targets.get(target.targetId), (row) => row?.value);
         assert.deepInclude(yield* kept, {
           provider: COMPUTE_MACHINE,
           via: { provider: "sbx", name: "sbx" },
         });
-        assert.equal((yield* kept)?.cost.kind, "metered");
         assert.isNotNull(yield* spoke.session(owner, { threadId }));
         yield* spoke.dispatch(owner, {
           threadId,
@@ -8416,6 +8419,99 @@ it.effect("lends its providers to a linked machine that a person allows, and to 
         assert.include(hub.calls, "stop");
       }),
     );
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("gives a sandbox it lends more time by its own limits, and pays for it once", () =>
+  Effect.gen(function* () {
+    const { hub, ports, portsWith, store, link, save, spent } = yield* lending();
+    const service = makeController(ports);
+    const spokePorts = portsWith(service);
+    const spoke = makeController(spokePorts);
+    const allow = (allowed: boolean) =>
+      service.allowLink(admin, { clientRequestId: `${allowed}`, link, allowed });
+    yield* spoke.saveProvider(admin, save);
+    yield* allow(true);
+    yield* startWith(spoke);
+    const { binding } = yield* spoke.binding(owner, { threadId });
+    if (!binding) return assert.fail("the thread has its sandbox");
+    const { target } = binding;
+    const hour = 3_600_000;
+    const limit = (capMicros: number, hours: number) =>
+      Effect.flatMap(hub.store.budget.get(1), (row) =>
+        hub.store.budget.replace(
+          {
+            ...row!.value,
+            policy: {
+              ...row!.value.policy,
+              capMicros,
+              endsAtMs: now + 30 * hour,
+              maxTtlSeconds: hours * 3600,
+            },
+          },
+          row!.version,
+        ),
+      );
+    const route = {
+      adapter: (yield* store.adapters.all())[0]!.value,
+      operationId: operationId(),
+      namespace: "a",
+      runtimeMode: "full-access" as const,
+      interactionMode: "default" as const,
+    };
+    const ask = (hours: number, from = link) =>
+      service.lender.transport(from).extend(route, target, now + hours * hour);
+    const refusal = (hours: number, from?: string) =>
+      ask(hours, from).pipe(
+        Effect.flip,
+        Effect.map(({ code, reason }) => [code, reason]),
+      );
+
+    yield* TestClock.adjust("2 hours");
+    assert.deepEqual(yield* refusal(5), ["budget_exceeded", "ttl"]);
+    yield* limit(12, 24);
+    assert.equal((yield* refusal(5, "other"))[0], "not_found");
+    assert.equal(yield* ask(5), now + 5 * hour);
+    // Its answer was lost, so the machine asks for the same again.
+    assert.equal(yield* ask(5), now + 5 * hour);
+    // Nor does it sell more while enough is left.
+    assert.equal(yield* ask(100), now + 5 * hour);
+    assert.equal(yield* spent(hub.store), 10);
+    yield* TestClock.adjust("1 hour");
+    yield* limit(10, 24);
+    assert.deepEqual(yield* refusal(6), ["budget_exceeded", "cap"]);
+    yield* limit(12, 24);
+    assert.equal(yield* ask(100), now + 6 * hour);
+    assert.equal(yield* spent(hub.store), 12);
+    assert.deepEqual(
+      hub.calls.filter((call) => call.startsWith("extend")),
+      ["extend 5", "extend 6"],
+    );
+
+    const refusals: Refusals = new Map();
+    const lengthen = extension(spokePorts, refusals);
+    const told = makeController(spokePorts, undefined, refusals).binding(owner, { threadId });
+    const inUse = Effect.gen(function* () {
+      const lastPingAtMs = yield* Clock.currentTimeMillis;
+      const [receipt] = yield* store.operations.ofTarget(target.targetId);
+      const { value } = (yield* store.targets.get(target.targetId))!;
+      yield* lengthen({ ...value, lastPingAtMs }, receipt!.value);
+      // Past the wait after a refusal.
+      yield* TestClock.adjust("6 minutes");
+      return (yield* store.targets.get(target.targetId))!.value.expiresAtMs;
+    });
+    // Given before, which it hears of now.
+    assert.equal(yield* inUse, now + 6 * hour);
+    yield* TestClock.adjust("2 hours");
+    assert.equal(yield* inUse, now + 6 * hour);
+    assert.deepEqual((yield* told).cannotExtend, { reason: "spending_cap", machine: "Workshop" });
+    yield* limit(100, 24);
+    assert.equal(yield* inUse, now + 7 * hour);
+    assert.notProperty(yield* told, "cannotExtend");
+    assert.deepEqual([yield* spent(store), yield* spent(hub.store)], [0, 14]);
+    yield* allow(false);
+    assert.deepEqual(yield* refusal(8), ["denied", "grant"]);
+    assert.equal(yield* spent(hub.store), 14);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

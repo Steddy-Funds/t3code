@@ -30,6 +30,7 @@ import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import {
   failure,
   fingerprint,
+  isLent,
   lentAdapterId,
   newReceipt,
   publicResult,
@@ -40,6 +41,7 @@ import {
   sameTarget,
   written,
 } from "./Core.ts";
+import { lengthening } from "./Extension.ts";
 import { SHARED_SIZES } from "./Limits.ts";
 import { recent, stateOf } from "./Providers.ts";
 import { getAdapter, refresh, route, takesNew, type ControllerPorts } from "./Routing.ts";
@@ -50,22 +52,28 @@ const LEAST_SECONDS = 60;
 const modes = { runtimeMode: "full-access", interactionMode: "default" } as const;
 const running = ["starting", "running", "unknown"];
 
-/** Whether a linked machine asked for it. A thread that came over a link has its files here. */
-const isLent = ({ link, threadId }: ComputeReceipt) => link !== undefined && threadId === null;
-
 /** Who asks, and whose requests and sandboxes are theirs. */
 interface Borrower {
   readonly link: string;
   readonly namespace: ComputeDigest;
 }
 
-/** What it lends gets no more time yet. The machine that uses it says so. */
-const extend = () => Effect.fail(failure("unsupported_surface", "protocol"));
-
-const refusalOf = ({ reason, quota }: ComputeStartProblem) =>
-  quota
-    ? new ComputeFailure({ code: "budget_exceeded", reason: "quota", quota })
-    : failure("budget_exceeded", reason === "spending_cap" ? "cap" : "ttl");
+/** The machine reads these again as the reason. */
+const refusalOf = ({ reason, quota }: ComputeStartProblem) => {
+  if (quota) return new ComputeFailure({ code: "budget_exceeded", reason: "quota", quota });
+  switch (reason) {
+    case "spending_cap":
+      return failure("budget_exceeded", "cap");
+    case "limits_ended":
+      return failure("budget_exceeded", "expired");
+    case "time_limit":
+      return failure("budget_exceeded", "ttl");
+    case "not_allowed":
+      return failure("denied", "grant");
+    default:
+      return failure("budget_exceeded");
+  }
+};
 
 export function hub(
   ports: ControllerPorts,
@@ -76,6 +84,7 @@ export function hub(
   }: Pick<ReturnType<typeof capacity>, "reserveCreate" | "provide" | "recoverCreate">,
 ) {
   const { store, providers, drivers, environmentId } = ports;
+  const lengthen = lengthening(ports);
   const adapterId = lentAdapterId(environmentId);
   /** When each machine last asked for anything. */
   const heard = new Map<string, number>();
@@ -84,6 +93,7 @@ export function hub(
   /** Those entered since the machine's last list. Its next one may have been made before that. */
   const entered = new Set<string>();
   const creating = new Map<ComputeOperationId, Fiber.Fiber<ComputeSandboxTarget, ComputeFailure>>();
+  const extending = new Map<string, Fiber.Fiber<number, ComputeFailure>>();
 
   const isSaved = (target: ComputeTargetRef) => {
     const known = saved.get(target.targetId);
@@ -336,6 +346,33 @@ export function hub(
     if (sent) yield* stopTarget(ports, sent, ref(target));
   }, publicResult);
 
+  /** We pay for the time and decide how much there is. The machine only says that it is in use. */
+  const extend = Effect.fn("ComputeHub.extend")(function* (
+    from: Borrower,
+    target: ComputeTargetRef,
+    validUntilMs: number,
+  ) {
+    const key = fingerprint(ref(target));
+    const { value } = yield* owned(from, target);
+    if (!running.includes(value.status)) return yield* failure("not_found", "provider");
+    const receipt = yield* creatorOf(target);
+    if (!receipt) return yield* failure("not_found", "provider");
+    const under = extending.get(key);
+    if (under) return yield* Fiber.join(under);
+    // Once paid for it is asked for to the end, whether or not the machine still waits.
+    const fiber = yield* lengthen(value, receipt, validUntilMs).pipe(
+      Effect.flatMap((given) =>
+        given && "endsAtMs" in given
+          ? Effect.succeed(given.endsAtMs)
+          : Effect.fail(given ? refusalOf(given.problem) : failure("denied", "policy")),
+      ),
+      Effect.ensuring(Effect.sync(() => extending.delete(key))),
+      Effect.forkDetach,
+    );
+    extending.set(key, fiber);
+    return yield* Fiber.join(fiber);
+  }, publicResult);
+
   const hear = (link: string) =>
     Effect.map(Clock.currentTimeMillis, (now) => void heard.set(link, now));
 
@@ -388,7 +425,7 @@ export function hub(
         return yield* lentTarget(yield* recover(from, id, none), yield* isAllowed(link));
       }, publicResult),
       stop: (asked, target) => stop(from, target, asked.operationId),
-      extend,
+      extend: (_, target, validUntilMs) => extend(from, target, validUntilMs),
       channel: Effect.fn("ComputeHub.channel")(function* (asked, target) {
         yield* heardNow;
         const { value } = yield* owned(from, target);
@@ -443,7 +480,7 @@ export function hub(
           ? stop(from, target, asked.operationId)
           : drivers.stop(asked, target);
       }, publicResult),
-      extend,
+      extend: (_, target, validUntilMs) => extend(from, target, validUntilMs),
       channel: Effect.fn("ComputeHub.olderChannel")(function* (asked, target) {
         yield* hear(link);
         if (yield* isMine(target)) enter(target);

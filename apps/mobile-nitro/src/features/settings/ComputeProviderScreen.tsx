@@ -201,7 +201,7 @@ function ProviderEditor({ setup, ...props }: EditorProps) {
       {lending ? (
         entry.lent?.allowed ? (
           <GroupedSection title={m(msg("Providers"))}>
-            <TextBlock lines={[computeLentLabel(entry.lent, m)]} />
+            <TextBlock lines={[computeLentLabel(entry.lent, entry.name, m)]} />
           </GroupedSection>
         ) : null
       ) : (

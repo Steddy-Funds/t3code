@@ -1,4 +1,5 @@
 import {
+  computeCostLabel,
   computeCostMicros,
   computeFailureCopy,
   computeOutcomeUnknown,
@@ -116,8 +117,9 @@ export function ReserveSandboxForm({
           durations={durations}
         />
       )}
-      {cost.kind !== "metered" || choice === undefined ? null : choice === UNTIL_STOP &&
-        expiresAtMs !== null ? (
+      {cost.kind !== "metered" || choice === undefined ? null : cost.paidBy ? (
+        <p className="wrap-anywhere">{computeCostLabel(cost, m)}</p>
+      ) : choice === UNTIL_STOP && expiresAtMs !== null ? (
         <p className="tabular-nums">
           {computePriceLabel(
             cost.hourlyMicros,

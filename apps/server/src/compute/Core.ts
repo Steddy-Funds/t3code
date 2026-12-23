@@ -286,6 +286,10 @@ export const pickProvider = Effect.fn("ComputeController.pickProvider")(function
   return next;
 });
 
+/** Whether a linked machine asked for it. A thread that came over a link has its files here. */
+export const isLent = ({ link, threadId }: ComputeReceipt) =>
+  link !== undefined && threadId === null;
+
 /** Whether T3 or an agent made a sandbox. Then each of its threads goes on in a new one by itself. */
 export const madeByThread = ({ namespace, threadId }: ComputeReceipt) =>
   threadId !== null && namespace === fingerprint(["thread", threadId]);

@@ -1506,7 +1506,7 @@ export const withPriorRefusals = (sample: Sample) => {
     const refused =
       call.result === "default"
         ? productRefusal(sample, call.tool, call.input)
-        : sandboxWords(call.tool, call.result, call.input).failed;
+        : sandboxWords(call.tool, call.result, call.input, sample.testCase.setup.role).failed;
     if (refused === undefined) continue;
     sample.priorResults.set(call, refused);
     sample.priorErrors.add(call);

@@ -286,6 +286,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     narrowed: false,
     refsLeft: 0,
     leftOut: [] as ComputeLeftOut["files"],
+    agentFiles: [] as string[],
     file: null as string | null,
     arrival: { kind: "clash", files: [], diverged: true } as ComputeArrival,
     revision: 1,
@@ -669,7 +670,10 @@ const fixture = Effect.fn("compute.fixture")(function* (
             ],
             ...(state.refsLeft && { refsLeft: state.refsLeft }),
             ...leftOutFields(state.leftOut),
-            withheld: Array.from({ length: 101 }, (_, i) => ({ root: 0, path: `.env.${i}` })),
+            withheld: [
+              ...state.agentFiles,
+              ...Array.from({ length: 101 }, (_, i) => `.env.${i}`),
+            ].map((path) => ({ root: 0, path })),
             withheldCount: 5000,
             verifiedAtMs: now,
           },
@@ -2991,7 +2995,7 @@ it.effect.each([
 
 /** A switch of `movable`'s thread, asked for by its agent. */
 const switchTo = (
-  { service, status }: Effect.Success<typeof movable>,
+  { service, status }: Pick<Effect.Success<typeof movable>, "service" | "status">,
   to: "machine" | "sandbox" | null,
   clientRequestId: string,
 ) =>
@@ -3098,6 +3102,62 @@ it.effect("moves a thread that never had a sandbox into one once its agent asks"
     const news = newsText((yield* service.session(owner, { threadId }))!);
     assert.include(news, "moved from the user's machine Workshop into a sandbox");
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["switches to the machine", "moves", "leaves while its maker comes back"] as const)(
+  "stops a sandbox once the last thread is gone that shared it, also one made for another: %s",
+  (how) =>
+    Effect.gen(function* () {
+      const { service, state, store } = yield* roomy;
+      const { policy } = (yield* store.budget.get(1))!.value;
+      const adapterIds = [docker.adapterId, boat.adapterId];
+      const rates = adapterIds.map((adapterId) => ({ ...policy.rates[0]!, adapterId }));
+      yield* service.setBudget(admin, {
+        clientRequestId: "both",
+        expectedRevision: 2,
+        policy: { ...policy, revision: 3, rates, createWithoutAsking: adapterIds },
+      });
+      state.stops = true;
+      const start = (id: ThreadId, onProgress: (step: string) => Effect.Effect<void>) =>
+        service.startSandbox({ threadId: id, source: { commit: "a".repeat(40) }, onProgress });
+      yield* start(threadId, () => Effect.void);
+      yield* start(thirdId, () => Effect.void);
+      const made = { service, status: service.binding(owner, { threadId }) };
+      const { target } = (yield* made.status).binding!;
+      const old = Effect.map(store.targets.get(target.targetId), (row) => row?.value.status);
+      const third: ComputeActor = { kind: "thread", threadId: thirdId };
+      const { binding: shared } = yield* service.binding(third, { threadId: thirdId });
+      assert.deepEqual(shared?.target, target);
+      yield* switchTo(made, "machine", "there");
+      assert.isNotNull(yield* service.applySwitch(threadId));
+      assert.equal(yield* old, "running");
+
+      const leaves = {
+        threadId: thirdId,
+        bindingRevision: shared!.revision,
+        clientRequestId: "third",
+      };
+      if (how === "moves")
+        yield* service.move(admin, { ...leaves, to: { kind: "new", adapterId: boat.adapterId } });
+      else {
+        yield* service.switchTo(third, { ...leaves, to: "machine", reason: "Needs Docker" });
+        if (how === "leaves while its maker comes back") {
+          const copying = yield* Deferred.make<void>();
+          yield* switchTo(made, "sandbox", "back");
+          yield* start(threadId, (step) =>
+            step === "copy"
+              ? Effect.andThen(Deferred.succeed(copying, undefined), Effect.never)
+              : Effect.void,
+          ).pipe(Effect.forkScoped);
+          yield* Deferred.await(copying);
+        }
+        assert.isNotNull(yield* service.applySwitch(thirdId));
+      }
+      if (how === "leaves while its maker comes back") {
+        yield* TestClock.adjust("1 second");
+        assert.equal(yield* old, "running");
+      } else yield* eventually(Effect.map(old, (status) => status === "stopping"));
+    }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.effect("works on the machine from its second turn when the first had nothing to bring", () =>
@@ -6524,10 +6584,12 @@ it.effect("says what a save left out to the thread, its agent and who stops or m
     const news = Effect.map(service.session(owner, { threadId }), (now) => newsText(now!));
     const model = { root: 0, path: "model.bin", reason: "size", sizeBytes: 48e6 } as const;
     state.leftOut = [model];
+    state.agentFiles = [".claude/settings.json"];
     yield* save("first");
     const shown = yield* status;
     assert.deepInclude(shown, { leftOut: { count: 1, files: [model] }, changedSinceSave: true });
     assert.match(yield* news, /in the save.*\n- \S+\/model\.bin \(46 MB\).*\nCommit a file/);
+    assert.include(yield* news, "don't apply here: .claude/settings.json. If the work");
 
     const context = (yield* service.session(owner, { threadId }))!;
     const attempt = { id: RunAttemptId.make("told"), runId: RunId.make("told") };
@@ -6539,10 +6601,12 @@ it.effect("says what a save left out to the thread, its agent and who stops or m
     assert.equal(yield* news, "");
     const link = { root: 0, path: "out", reason: "link" } as const;
     state.leftOut = [model, link];
+    state.agentFiles.push("app/.codex/config.toml");
     yield* save("second");
     const second = yield* news;
     assert.include(second, "/out: a symbolic link");
     assert.notMatch(second, /model\.bin|Commit a file/);
+    assert.include(second, "don't apply here: app/.codex/config.toml. If the work");
 
     const stop = service.stopSandbox(admin, { clientRequestId: "stop", target: binding.target });
     const [unsaved] = (yield* Effect.flip(stop)).unsaved ?? [];
@@ -7692,6 +7756,74 @@ it.effect(
       assert.notInclude(calls, "stop");
       yield* service.stop(admin, { ...stop, withoutSaving: [threadId] });
       assert.include(calls, "stop");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect.each(["away for now", "revoked"] as const)(
+  "gives up a task's job files with its right to a shared sandbox only once that is over: %s",
+  (right) =>
+    Effect.gen(function* () {
+      const { ports, start, store, state, grant } = yield* roomy;
+      const { capture } = ports.workspaces;
+      const service = makeController({
+        ...ports,
+        workspaces: {
+          ...ports.workspaces,
+          // As a save does, which asks the worker with the thread's rights.
+          capture: (access, options) =>
+            Effect.andThen(
+              access.request({ kind: "capture", revision: 1 }),
+              capture(access, options),
+            ),
+        },
+      });
+      assert.equal(yield* start(threadId), "box 1");
+      const target = (yield* service.binding(owner, { threadId })).binding!.target;
+      yield* store.delegations.insert(childOf(threadId, otherId));
+      const roots = [threadRoot(otherId)];
+      const operations = ["bind", "capture", "offload"] as const;
+      const own = grant("boat", { kind: "sandbox", target: ref(boat), operations, roots });
+      yield* store.grants.insert({ ...own, threadId: otherId });
+      state.targets = [...state.targets, boat];
+      yield* service.list(other, { threadId: otherId });
+      const { revision: bindingRevision } = yield* service.bind(other, {
+        ...bind,
+        threadId: otherId,
+        target: ref(boat),
+      });
+      const bound = { threadId: otherId, bindingRevision };
+      const captured = yield* service.capture(other, { ...bound, clientRequestId: "files" });
+      if (captured.kind !== "captured") return assert.fail("expected verified snapshot");
+      const sent = yield* service.offload(other, {
+        ...bound,
+        clientRequestId: "job",
+        target,
+        snapshotDigest: captured.snapshot.digest,
+        operation: { kind: "test", cwd: roots[0]!, command: "test" },
+      });
+      if (sent.kind !== "job") return assert.fail("offload needs a tracked job");
+      yield* recordStatus(store, sent.job.jobId, { state: "exited", exit: terminated });
+
+      const { policy } = (yield* store.budget.get(1))!.value;
+      yield* service.setBudget(admin, {
+        clientRequestId: "none by itself",
+        expectedRevision: 2,
+        policy: { ...policy, revision: 3, createWithoutAsking: [] },
+      });
+      if (right === "revoked") {
+        const [made] = yield* store.grants.bySetting(now);
+        const { grantId, revision: expectedRevision } = made!.value;
+        const input = { threadId, grantId, expectedRevision, clientRequestId: "revoke" };
+        yield* service.revoke(admin, input);
+      }
+      const lost = yield* service.stopSandbox(admin, { clientRequestId: "stop", target }).pipe(
+        Effect.as([]),
+        Effect.catch(({ unsaved = [] }) => Effect.succeed(unsaved)),
+      );
+      assert.equal(
+        lost.some((work) => work.threadId === otherId),
+        right === "away for now",
+      );
     }).pipe(Effect.provide(layer)),
 );
 

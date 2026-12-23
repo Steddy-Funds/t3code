@@ -34,7 +34,7 @@ import {
 } from "./Core.ts";
 import { isSending, withoutByUser, type jobs } from "./Jobs.ts";
 import type { moves } from "./Moves.ts";
-import { isSpare } from "./Reclaim.ts";
+import { spareOf } from "./Reclaim.ts";
 import { awaitConnection, type ControllerPorts } from "./Routing.ts";
 import { isGone, workspaceAccess } from "./WorkspaceAccess.ts";
 import { untouchedFiles } from "./workspace/Commits.ts";
@@ -153,7 +153,7 @@ export function switches(
   ports: ControllerPorts,
   { leave, binding: read }: Pick<ReturnType<typeof bindings>, "leave" | "binding">,
   { settled }: Pick<ReturnType<typeof moves>, "settled">,
-  { stop }: Pick<ReturnType<typeof capacity>, "stop">,
+  { discard }: Pick<ReturnType<typeof capacity>, "discard">,
   { endJobs }: Pick<ReturnType<typeof jobs>, "endJobs">,
   { capture, commits, bringCommits }: Pick<Service, "capture" | "commits" | "bringCommits">,
 ) {
@@ -306,11 +306,8 @@ export function switches(
     threadId,
     target,
   }: ComputeBinding) {
-    if (!(yield* isSpare(store, target))) return;
-    yield* stop(
-      { kind: "t3", threadId },
-      { threadId, target: ref(target), clientRequestId: operationId() },
-    );
+    const maker = yield* spareOf(store, target);
+    if (maker) yield* discard(maker, ref(target), threadId);
   });
 
   /** Everything the sandbox has, or why not all of it can be kept. */

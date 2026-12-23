@@ -87,13 +87,13 @@ function makeAll(
     ports,
     started,
     { moveTo },
-    sandboxes,
+    { ...sandboxes, discard },
     running,
     saved.capture,
     emptyLater,
   );
   const administered = administration(ports, deliverCancel, saved.capture, files.keepAll, lending);
-  const switched = switches(ports, { ...bound, leave }, { settled }, sandboxes, running, saved);
+  const switched = switches(ports, { ...bound, leave }, { settled }, { discard }, running, saved);
   const controller = ComputeService.of({
     ...administered,
     ...providers(ports, administered.stopSandbox, saved.capture, files.keepAll, lending),

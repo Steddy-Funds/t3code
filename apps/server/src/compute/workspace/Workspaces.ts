@@ -68,6 +68,7 @@ import {
   isRefused,
   skillIndex,
 } from "../skills/Bundle.ts";
+import { projectSkillIndex, projectSkills } from "../skills/Project.ts";
 import { CopyMoved } from "../WorkspaceAccess.ts";
 import { sandboxAttachmentPath } from "./Attach.ts";
 import { hashFile, openBlobs } from "./Blobs.ts";
@@ -94,6 +95,7 @@ import {
   readAuthor,
 } from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
+import { staysInSandbox } from "./Policy.ts";
 import { readProjectTools } from "./ProjectTools.ts";
 import {
   baseBytes,
@@ -139,6 +141,11 @@ interface Turns {
   /** The last one failed. */
   failed: boolean;
 }
+
+const skillContents = ({ digest, files }: ComputeSkillBundle) => [
+  digest,
+  ...files.map((file) => file.digest),
+];
 
 const isTaken = (rule: ComputeCommitProblem["rule"]) =>
   rule === "diverged" || rule === "checked_out";
@@ -434,7 +441,7 @@ const make = Effect.gen(function* () {
     if (!root || roots.length > 1) return yield* failure("unsupported_surface", "roots");
     const cwd = yield* projectFolder(threadId);
     const filledAtMs = yield* Clock.currentTimeMillis;
-    const { base, snapshot, entries, leftOut } = yield* inTurn(
+    const sendFiles = inTurn(
       access,
       Effect.fnUntraced(function* (turns) {
         const earlier = yield* packThere(access, cwd, turns).pipe(Effect.orElseSucceed(() => null));
@@ -462,6 +469,11 @@ const make = Effect.gen(function* () {
         turns.pack = base.pack;
         return { base, snapshot, entries, ...leftOutFields(stayed) };
       }),
+    );
+    // `context` sends what is missing then, so here a failure stops nothing.
+    const [{ base, snapshot, entries, leftOut }] = yield* Effect.all(
+      [sendFiles, Effect.ignore(sendSkills(access))],
+      { concurrency: 2 },
     );
     const changesFolder = entries.length ? yield* ownWorktree(threadId) : undefined;
     const workspace = yield* unpack(access, snapshot);
@@ -694,7 +706,8 @@ const make = Effect.gen(function* () {
     const saved = yield* storage(store.snapshots.get(save));
     if (worktreePath !== folder || !saved) return undefined;
     const files = yield* attempt(() => unchangedIn(folder, started));
-    return { files, changed: changedSince(started, saved.value.entries) };
+    const later = saved.value.entries.filter((entry) => !staysInSandbox(entry));
+    return { files, changed: changedSince(started, later) };
   });
 
   /** Of what a commit in the sandbox would take, the files that get a saved value with it. */
@@ -1030,7 +1043,7 @@ const make = Effect.gen(function* () {
       changesFolder === folder &&
       parentSnapshot &&
       (yield* storage(store.snapshots.get(parentSnapshot)));
-    const entries = changes ? snapshot.entries : [];
+    const entries = changes ? snapshot.entries.filter((entry) => !staysInSandbox(entry)) : [];
     const started = first ? first.value.entries : [];
     const files = yield* inFolder(attempt(() => arrive({ folder, head, entries, started }, blobs)));
     if (files === null) return { ...clash, diverged: true };
@@ -1053,7 +1066,7 @@ const make = Effect.gen(function* () {
     "ComputeWorkspaces.machineCommits",
   )(function* (threadId, commits) {
     const cwd = yield* projectFolder(threadId);
-    return yield* attempt(() => exportCommits({ cwd }, commits, blobs));
+    return yield* attempt(() => exportCommits({ cwd }, { ...commits, toSandbox: true }, blobs));
   });
   const pack = Effect.fn("ComputeWorkspaces.pack")(function* (
     access: ComputeWorkspaceAccess,
@@ -1261,13 +1274,23 @@ const make = Effect.gen(function* () {
       // The worker checks what it has installed first, and only then asks for content.
       Effect.catchIf(
         (error) => error.code === "snapshot_mismatch",
-        () =>
-          uploadMany(access, [bundle.digest, ...bundle.files.map((file) => file.digest)]).pipe(
-            Effect.andThen(install),
-          ),
+        () => uploadMany(access, skillContents(bundle)).pipe(Effect.andThen(install)),
       ),
     );
     if (result.kind !== "ack") return yield* failure("snapshot_mismatch", "skill_bundle");
+  });
+
+  /** Sends the thread's skills ahead to a new sandbox, for `context` to install. */
+  const sendSkills = Effect.fn("ComputeWorkspaces.sendSkills")(function* (
+    access: ComputeWorkspaceAccess,
+  ) {
+    const { threadId, target, skills } = access;
+    if (!skills) return;
+    const bound = yield* storage(store.bindings.forTarget(target.targetId));
+    // With other threads there, it most likely has them.
+    if (bound.some(({ value }) => value.threadId !== threadId)) return;
+    const bundle = yield* skillBundle(threadId, skills, yield* disabledSkills(threadId), null);
+    yield* uploadMany(access, skillContents(bundle));
   });
 
   // Files stay until their folder is emptied, and who comes back after that has a new workspace.
@@ -1327,8 +1350,12 @@ const make = Effect.gen(function* () {
       .join("\n\n");
     // A run record names these by digest, so the text has to outlive the worker.
     if (instructions) yield* attempt(() => blobs.put(Buffer.from(instructions, "utf8")));
-    if (!access.skills) return { instructions, projects, skillIndex: "", skillDigest: null };
+    const found = yield* projectSkills(access, text);
+    if (!access.skills && !found.length)
+      return { instructions, projects, skillIndex: "", skillDigest: null };
     const disabled = yield* disabledSkills(access.threadId);
+    const ownIndex = text(projectSkillIndex(found, disabled));
+    if (!access.skills) return { instructions, projects, skillIndex: ownIndex, skillDigest: null };
     const bundle = yield* skillBundle(
       access.threadId,
       access.skills,
@@ -1337,7 +1364,8 @@ const make = Effect.gen(function* () {
     );
     yield* installSkills(access, bundle);
     const index = yield* attempt(() => skillIndex(bundle, disabled, blobs));
-    return { instructions, projects, skillIndex: index, skillDigest: bundle.digest };
+    const both = [index, ownIndex].filter(Boolean).join("\n\n");
+    return { instructions, projects, skillIndex: both, skillDigest: bundle.digest };
   });
 
   const keptBytes = (snapshot: ComputeSnapshotManifest) =>

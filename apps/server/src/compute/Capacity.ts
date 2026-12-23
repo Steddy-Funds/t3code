@@ -652,6 +652,7 @@ export function capacity(
     input: ComputeStopInput,
     allowed: Effect.Effect<Parameters<typeof route>[1], ComputeFailure>,
     by: ComputeActor["kind"],
+    leaving = input.threadId,
   ) {
     const { threadId, target, withoutSaving = [] } = input;
     yield* allowed;
@@ -693,7 +694,7 @@ export function capacity(
             ({ value: hold }) => hold.threadId !== threadId,
           ) ||
           // After a person's stop they get another one.
-          (by !== "client" && isExpecting(arrivals, target, threadId)) ||
+          (by !== "client" && isExpecting(arrivals, target, leaving)) ||
           [...bound, ...running.map((job) => job.threadId)].some((id) => id !== threadId) ||
           (by !== "client" && others.length > 0)
         )
@@ -734,10 +735,14 @@ export function capacity(
     return yield* stopAs(input, allowed, actor.kind);
   });
 
-  /** T3 ends one it made for the thread by itself, whatever the thread may still do. */
+  /**
+   * T3 ends one it made for the thread by itself, whatever the thread may still do. Another one can be
+   * the last that was `leaving`.
+   */
   const discard = Effect.fn("ComputeController.discard")(function* (
     threadId: ThreadId,
     target: ComputeTargetRef,
+    leaving?: ThreadId,
   ) {
     const rights = {
       namespace: fingerprint(["thread", threadId]),
@@ -748,6 +753,7 @@ export function capacity(
       { threadId, target, clientRequestId: operationId() },
       Effect.succeed(rights),
       "t3",
+      leaving,
     );
   });
 

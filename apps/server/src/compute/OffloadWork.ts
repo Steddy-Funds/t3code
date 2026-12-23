@@ -11,6 +11,7 @@ import type {
   ComputeTargetRef,
   ComputeWorkspace,
   ComputeWorkspaceId,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";

@@ -476,7 +476,10 @@ export function starts(
     rights?: MakeInput["rights"],
   ) {
     const wanted = yield* wantedFor(ports, threadId);
-    return { ...wanted, found: yield* readChoices(ports, wanted, rights ?? (yield* linkRights(ports, threadId))) };
+    return {
+      ...wanted,
+      found: yield* readChoices(ports, wanted, rights ?? (yield* linkRights(ports, threadId))),
+    };
   }, publicResult);
 
   const make = Effect.fn("ComputeStart.make")(function* (

@@ -392,7 +392,13 @@ const make = Effect.gen(function* () {
           WHERE NOT EXISTS (
             SELECT 1 FROM form
             WHERE form.word = word.key AND (instr(lower(thread.title), form.text) > 0
-              OR instr(lower(COALESCE(artifact.record_json, '')), form.text) > 0)
+              OR EXISTS (
+                SELECT 1 FROM json_tree(
+                  CASE WHEN json_valid(artifact.record_json) THEN artifact.record_json END
+                ) AS part
+                WHERE part.key IN ('goal', 'summary', 'quote', 'note', 'text', 'answer')
+                  AND instr(lower(part.atom), form.text) > 0
+              ))
           )
           AND NOT EXISTS (
             SELECT 1 FROM held

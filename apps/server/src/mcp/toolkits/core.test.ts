@@ -28,6 +28,7 @@ import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import { FetchHttpClient } from "effect/http";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -53,6 +54,7 @@ import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import { EMPTY_RECORD } from "../../threadRecords/threadRecordText.ts";
 import * as McpHttpServer from "../McpHttpServer.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "../McpToolAccess.testkit.ts";
@@ -1549,12 +1551,18 @@ it.effect("saves a design file as it is, from where the thread may read, and fin
           ),
         );
       const [featureNote, tspNote] = [files[0][0], files[1][0]];
+      const sql = yield* SqlClient.SqlClient;
+      const record = JSON.stringify({ ...EMPTY_RECORD, goal: 'Move "vault" links' });
+      yield* sql`UPDATE thread_artifacts SET record_json = ${record} WHERE thread_id = ${own}`;
       const searches = [
         ["Outside", []],
         ["QUOKKA", [[own, featureNote]]],
         ["Écran", [[own, featureNote]]],
         ["ÉCRAN", [[own, featureNote]]],
         ["quokka nowhere", []],
+        // The record's words count, the names of its fields don't.
+        ['"vault" quokka', [[own, featureNote]]],
+        ["cursor quokka", []],
         // One word is only in the title, the other only in a note.
         ["design-own quokka", [[own, featureNote]]],
         ["plaid unlink", [[own, featureNote, tspNote]]],

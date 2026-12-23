@@ -219,7 +219,7 @@ export const make = Effect.gen(function* () {
       Effect.mapError(() => failure("unavailable", "storage")),
     );
     const place = yield* compute.startPlace(
-      { size: saved.sandboxSize, docker: saved.sandboxDocker },
+      { size: saved.sandboxSize },
       input.linkOrigin !== undefined,
     );
     if (!place) return null;

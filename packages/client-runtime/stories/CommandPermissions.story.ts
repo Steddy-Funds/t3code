@@ -76,10 +76,6 @@ describe("Spec: Command Permissions and Scope Enforcement", () => {
           scopes: [AuthSettingsWriteScope, AuthProvidersManageScope],
         },
         {
-          method: WS_METHODS.machineNodePower,
-          scopes: [AuthEnvironmentMaintainScope, AuthOrchestrationReadScope],
-        },
-        {
           method: ORCHESTRATION_V2_WS_METHODS.getTurnDiffFileContents,
           scopes: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
         },

@@ -59,8 +59,8 @@ export function ClusterTotal() {
   };
 
   const { cpu, memory, reporting, missing, pending } = total;
-  const all = reporting + missing.unreachable + missing.asleep + missing.unmeasured;
-  const { asleep, unreachable } = missing;
+  const all = reporting + missing.unreachable + missing.unmeasured;
+  const { unreachable } = missing;
   return (
     <FleetSection
       title={gt({ context: "all machines together" })`Cluster`}
@@ -74,7 +74,6 @@ export function ClusterTotal() {
               // The page's header has it as a badge where there is room.
               <span className="md:hidden">{` · ${gt`${{ unreachable }} unreachable`}`}</span>
             ) : null}
-            {asleep > 0 ? ` · ${gt({ context: "machines" })`${{ asleep }} asleep`}` : null}
           </span>
         )
       }

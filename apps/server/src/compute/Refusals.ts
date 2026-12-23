@@ -11,7 +11,6 @@ import { LINK_CLIENT_NAME_PREFIX } from "../peer/PeerLinks.ts";
 import { priceOf } from "./Allowance.ts";
 import type { ComputeAuthority, ComputeLinkState } from "./ComputePorts.ts";
 import { sameTarget } from "./Core.ts";
-import { DOCKER_BY_USER } from "./Launch.ts";
 import { cannotStart, noStartsText } from "./Start.ts";
 
 /** Refused calls here leave the thread where it is, where its other tools still work. */
@@ -153,13 +152,9 @@ function explain(failure: Refused) {
           );
         case "submodule":
           return forAgent("Nothing was saved: T3 can't save a project with a changed submodule.");
-        case "generation":
-          return forAgent(
-            `Nothing was created or charged: this thread already works in a sandbox, and can't go into a second one by itself. ${DOCKER_BY_USER}`,
-          );
         case "docker":
-          return forUser(
-            "That provider can't give a sandbox Docker, or T3 Code on the machine that runs its sandboxes is too old for it. Nothing was created or charged.",
+          return forAgent(
+            "Sandboxes have no Docker, so nothing was created or charged. Do the work that needs it on the user's machine.",
           );
         default:
           return forAgent("That does not work in a sandbox.");

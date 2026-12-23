@@ -154,24 +154,6 @@ export function hub(
   });
   const made = () => Effect.map(booked(), (all) => all.filter((one) => one.lent));
 
-  const hasDocker = ({ adapterId: id }: Pick<ComputeAdapter, "adapterId">) =>
-    drivers.enrolled(environmentId, id).pipe(
-      Effect.map((adapter) => adapter.docker === true),
-      Effect.orElseSucceed(() => false),
-    );
-
-  /** Whether one of those it lends now can make sandboxes with Docker. */
-  const lendsDocker = Effect.gen(function* () {
-    const lends = (yield* currentBudget(store))?.value.policy.createWithoutAsking;
-    const own = (yield* store.adapters.all()).filter(
-      ({ value }) =>
-        value.environmentId === environmentId &&
-        takesNew(value) &&
-        lends?.includes(value.adapterId),
-    );
-    return (yield* Effect.forEach(own, ({ value }) => hasDocker(value))).includes(true);
-  });
-
   /** The requests for one create, each to the next provider. Only the last can have made something. */
   const attempts = Effect.fn("ComputeHub.attempts")(function* (
     { namespace }: Borrower,
@@ -196,6 +178,8 @@ export function hub(
     { resources, docker, ttlSeconds, validUntilMs, keepStarts, whole }: ComputeProvision,
     only?: Pick<ComputeProvision, "adapterId" | "product">,
   ) {
+    // Only a T3 Code from before Dec 2026 asks for it.
+    if (docker) return yield* failure("unsupported_surface", "docker");
     const { link, namespace } = from;
     // Unless someone chose the size, it can be smaller here as it can there.
     const smaller = SHARED_SIZES.filter((one) => one.cpuMillicores < resources.cpuMillicores);
@@ -217,10 +201,6 @@ export function hub(
     let count = 0;
     for (const choice of own) {
       const { adapter } = choice;
-      if (docker && !(yield* hasDocker(adapter))) {
-        first ??= failure("unsupported_surface", "docker");
-        continue;
-      }
       const budget = (yield* required(yield* currentBudget(store), "policy")).value;
       const allowed = yield* allowance(store, wanted, budget, choice);
       if ("problem" in allowed) {
@@ -235,7 +215,6 @@ export function hub(
         adapterId: adapter.adapterId,
         product: allowed.rate.product,
         ttlSeconds: seconds,
-        ...(docker && { docker }),
         ...(keepStarts && { keepStarts }),
       };
       const receipt: ComputeReceipt = {
@@ -394,7 +373,7 @@ export function hub(
       enrolled: Effect.fn("ComputeHub.enrolled")(function* (_, id) {
         if (id !== adapterId) return yield* failure("not_found", "provider");
         yield* heardNow;
-        return { ...enrolled, ...((yield* lendsDocker) && { docker: true as const }) };
+        return enrolled;
       }, publicResult),
       inventory: Effect.fn("ComputeHub.inventory")(function* (asked, nowSaved) {
         yield* heardNow;

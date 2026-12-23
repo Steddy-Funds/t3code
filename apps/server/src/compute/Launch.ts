@@ -80,10 +80,6 @@ const startChangesText = {
   run: "This sandbox started with the files an earlier run started with, uncommitted changes included, so `git status` lists those too. If your work needs them, commit them first, as a commit of their own, and say so in your reply. If not, leave them out of your commits.",
 };
 
-/** For a thread in a sandbox without Docker. */
-export const DOCKER_BY_USER =
-  "For work that needs Docker, tell the user to turn on Docker in sandboxes for this project in Settings, Threads, and then to choose New sandbox… under Sandbox… in this thread's menu. Until then, do the work that needs none.";
-
 const stayedText = (stayed: ComputeLeftOut | undefined) =>
   stayed
     ? `These uncommitted files stayed on the user's machine, so this sandbox doesn't have them as they are there. If your work needs one, say so in your reply:\n${leftList(stayed, [])}`
@@ -120,7 +116,7 @@ export function computeInstructions(context: ComputeSessionContext) {
     savedValues,
   };
   return [
-    `This thread works in a T3 sandbox. There is no sudo or apt${docker ? "" : " or Docker"} in it: install packages with npm, pip and the like, into the project or the home folder.${docker ? "" : ` ${DOCKER_BY_USER}`} A move to another sandbox leaves behind what Git ignores, such as node_modules.`,
+    `This thread works in a T3 sandbox. There is no sudo or apt${docker ? "" : " or Docker"} in it: install packages with npm, pip and the like, into the project or the home folder.${docker ? "" : " Work that needs Docker is for the user's machine: if you can't get there, do the rest here and say in your reply what is left."} A move to another sandbox leaves behind what Git ignores, such as node_modules.`,
     docker
       ? "Docker and Docker Compose work here. compute_cancel and a restart of T3 end your command, not the containers it started: stop those with `docker compose down`. Keep a database in a named volume, not in a folder of the project, where its files would belong to another user. Mount files into a container only from your project's folder. It doesn't see your /tmp: a folder mounted from there lacks your files, and a file becomes an empty folder, without an error. Containers, images and volumes are gone after a move and when the sandbox ends."
       : "",
@@ -139,8 +135,8 @@ export function computeInstructions(context: ComputeSessionContext) {
       ? "`machines` below are the user's own, outside this sandbox. In this thread's mode you can only put files on them, and only in a folder the user allows: call request_machine_access with `deploy` for that folder, then compute_deploy once they said yes. Go on with the rest until the answer comes."
       : machines?.some(({ access }) => !access || access.deploy)
         ? maySwitch
-          ? "`machines` below are the user's own, outside this sandbox. When the work needs what only one of them has, such as a login, `gh` or `orch`, or the user asks for it, call switch_to_machine: the whole thread goes on there, without asking the user. If the task needs it throughout, switch before you start any of it. Work that a sandbox can do stays here. To put there only what you built, stay here and call compute_deploy, which needs no request. If a command has to run there after each copy, ask for just that with request_machine_access and `deploy`. For one with `access`, you can also pass its target to a compute tool until that expires, except where the `access` has `deploy`: that is only for compute_deploy, in that one folder."
-          : "`machines` below are the user's own, outside this sandbox. When the work needs what only one of them has, such as a login, `gh` or `orch`, call request_machine_access and go on with the rest until the answer comes: this thread goes to none by itself. To put there only what you built, ask with `deploy` for that folder, then call compute_deploy once they said yes. One with `access` is yours to use until that expires: pass its target to a compute tool, except where the `access` has `deploy`: that is only for compute_deploy, in that one folder."
+          ? `\`machines\` below are the user's own, outside this sandbox. When the work needs what only one of them has, such as ${docker ? "" : "Docker, "}a login, \`gh\` or \`orch\`, or the user asks for it, call switch_to_machine: the whole thread goes on there, without asking the user. If the task needs it throughout, switch before you start any of it. Work that a sandbox can do stays here. To put there only what you built, stay here and call compute_deploy, which needs no request. If a command has to run there after each copy, ask for just that with request_machine_access and \`deploy\`. For one with \`access\`, you can also pass its target to a compute tool until that expires, except where the \`access\` has \`deploy\`: that is only for compute_deploy, in that one folder.`
+          : `\`machines\` below are the user's own, outside this sandbox. When the work needs what only one of them has, such as ${docker ? "" : "Docker, "}a login, \`gh\` or \`orch\`, call request_machine_access and go on with the rest until the answer comes: this thread goes to none by itself. To put there only what you built, ask with \`deploy\` for that folder, then call compute_deploy once they said yes. One with \`access\` is yours to use until that expires: pass its target to a compute tool, except where the \`access\` has \`deploy\`: that is only for compute_deploy, in that one folder.`
         : machines?.length
           ? "`machines` below are the user's own, outside this sandbox, and this thread may use them until its access expires: pass one's target to a compute tool."
           : "",

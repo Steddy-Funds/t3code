@@ -20,7 +20,6 @@ import { CrossMachineCounts } from "./crossMachine/CrossMachineList";
 import { FleetActivity, MachineActivity } from "./crossMachine/FleetActivity";
 import { CrossMachineView } from "./CrossMachineView";
 import { TaskManagerView } from "./TaskManagerView";
-import { WorkersButton } from "./WorkersButton";
 
 /** `/machines` lists every machine; `/machines/$environmentId` is one machine's task manager. */
 export function MachinesPage({ environmentId }: { readonly environmentId?: EnvironmentId }) {
@@ -57,7 +56,6 @@ export function MachinesPage({ environmentId }: { readonly environmentId?: Envir
             <>
               <CrossMachineCounts />
               <div className="ms-auto flex shrink-0 items-center gap-2">
-                <WorkersButton />
                 <div className="max-[30rem]:hidden">
                   <FleetActivity />
                 </div>

@@ -438,11 +438,10 @@ export function sandboxStartCopy(
         ),
       });
     case "no_docker":
-      return copy(resolve(msg("No provider here can run Docker in a sandbox")), {
-        fix: "settings",
+      return copy(resolve(msg("Sandboxes have no Docker")), {
         line: resolve(
           msg(
-            "Turn off Docker in sandboxes in the project’s settings, or update T3 Code on the machine that runs the sandboxes.",
+            "This project asks for one with Docker. Update T3 Code on the machine that runs this thread, and it starts one without.",
           ),
         ),
       });

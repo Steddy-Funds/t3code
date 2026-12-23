@@ -112,7 +112,6 @@ export interface ComputeAuthority {
 }
 
 export interface ProjectSandbox {
-  readonly docker: boolean;
   readonly size: SandboxSize;
 }
 

@@ -279,7 +279,6 @@ export function elsewhere(
           clientRequestId: requestId(input, "create"),
           adapterId,
           product,
-          ...(next.docker && { docker: true as const }),
           ...(maxStartMicros && { maxStartMicros }),
         },
         true,

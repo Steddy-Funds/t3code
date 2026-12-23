@@ -52,8 +52,6 @@ import {
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { AutoSettleSettingsRows } from "./ThreadSettingsSections";
 import {
-  SANDBOX_DOCKER_NOTE,
-  SANDBOX_DOCKER_TITLE,
   SANDBOX_SIZE_NOTE,
   SANDBOX_SIZE_TITLE,
   sandboxSizeChoices,
@@ -79,7 +77,6 @@ const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettin
   threads: [
     "newThreadPlace",
     "defaultThreadEnvMode",
-    "sandboxDocker",
     "sandboxSize",
     "defaultRuntimeMode",
     "responseStreamingMode",
@@ -437,16 +434,6 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                 </SettingsSection>
                 {hasSandboxes ? (
                   <>
-                    <SettingsSection title={gt`Sandboxes`}>
-                      <SettingsSwitchRow
-                        icon="cube"
-                        label={m(SANDBOX_DOCKER_TITLE)}
-                        subtitle={managedSubtitle("sandboxDocker", m(SANDBOX_DOCKER_NOTE))}
-                        value={uniform("sandboxDocker")}
-                        disabled={disabledFor("sandboxDocker")}
-                        onValueChange={(value) => write({ sandboxDocker: value })}
-                      />
-                    </SettingsSection>
                     <SettingsSection
                       title={m(SANDBOX_SIZE_TITLE)}
                       footer={managed("sandboxSize") ?? m(SANDBOX_SIZE_NOTE)}

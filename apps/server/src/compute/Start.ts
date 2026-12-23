@@ -115,8 +115,7 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
   limits_ended: "The spending limits for sandboxes have ended.",
   no_room: "There is no room for another sandbox.",
   size: "The sandbox size of this project is larger than the limits or any sandbox provider allow.",
-  no_docker:
-    "No sandbox provider here can give a sandbox Docker, or T3 Code on the machine that runs the sandboxes is too old for it.",
+  no_docker: "Sandboxes have no Docker.",
   spending_cap: "The spending limit for sandboxes is reached.",
   signed_out: "The sandbox provider is signed out.",
   no_starts: "The sandbox provider's plan allows no start right now.",
@@ -328,7 +327,6 @@ const createProblem = (
     return { reason: "needs_setting", command: CLOSE_BROWSER };
   if (code === "unsupported_surface" && reason === "provider") return { reason: "not_running" };
   if (code === "unsupported_surface" && reason === "protocol") return { reason: "host_version" };
-  if (code === "unsupported_surface" && reason === "docker") return { reason: "no_docker" };
   if (reason === "signed_out") return { reason: "signed_out" };
   if (code === "busy" && reason === "rate")
     return {
@@ -366,7 +364,7 @@ export function starts(
   const actorOf = (threadId: ThreadId) => ({ kind: "thread", threadId }) as const;
 
   const startPlace = Effect.fn("ComputeService.startPlace")(function* (
-    project: ProjectSandbox = { size: "standard", docker: false },
+    project: ProjectSandbox = { size: "standard" },
     ownOnly = false,
   ) {
     const wanted = sizesFor(project);
@@ -571,7 +569,6 @@ export function starts(
               clientRequestId: `${START}${earlier.length}`,
               adapterId,
               product: rate.product,
-              ...(wanted.docker && { docker: true }),
               ...plan,
               ...(maxStartMicros !== undefined && { maxStartMicros }),
             }).pipe(
@@ -662,14 +659,13 @@ export function starts(
     if (ending) yield* Fiber.await(ending);
     endings.delete(threadId);
     const find = Effect.gen(function* () {
-      const { least, docker } = yield* wants(threadId);
+      const { least } = yield* wants(threadId);
       const { binding } = (yield* readBinding(store, threadId)).status;
       // Made for an earlier start or move, so its project may have asked for something else then.
       const asWanted = (made: ComputeSandboxTarget, has: ComputeResources) =>
         (binding !== null && sameTarget(binding.target, made)) ||
-        ((made.docker === true) === docker &&
-          (!least ||
-            (has.cpuMillicores >= least.cpuMillicores && has.memoryBytes >= least.memoryBytes)));
+        !least ||
+        (has.cpuMillicores >= least.cpuMillicores && has.memoryBytes >= least.memoryBytes);
       // The thread's own files would take the place of what its jobs do or left there.
       const isFree = Effect.fnUntraced(function* (made: ComputeSandboxTarget) {
         if (binding && sameTarget(binding.target, made)) return true;

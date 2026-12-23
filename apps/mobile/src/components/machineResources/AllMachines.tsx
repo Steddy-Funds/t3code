@@ -46,7 +46,6 @@ import {
 } from "./machineSheetState";
 import { SandboxCard } from "./SandboxCard";
 import { SandboxSheet } from "./SandboxSheet";
-import { WorkersButton } from "./WorkersButton";
 
 const NO_PROCESSES: Atom.Atom<AsyncResult.AsyncResult<MachineProcessTable, unknown>> = Atom.make(
   AsyncResult.initial(),
@@ -70,7 +69,6 @@ export function AllMachines(props: {
   const count = sandboxes.length;
   return (
     <>
-      <WorkersButton />
       <ClusterTotal onSelect={props.onSelect} />
       {MACHINE_GROUPS.map((group) => {
         const members = machines.filter((machine) => machine.group === group);

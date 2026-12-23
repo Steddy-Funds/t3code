@@ -18,6 +18,7 @@ import {
 import { type M, msg, part, plural } from "gt-i18n";
 
 import {
+  computeCostLabel,
   computeFailureCopy,
   computeFailureOf,
   computeGiB,
@@ -566,13 +567,23 @@ export const computeSizePrice = (hourlyMicros: number, resolve: M): string =>
     ? resolve(msg({ context: "price of a sandbox" })`Free`)
     : resolve(msg`${{ price: formatHourly(hourlyMicros) }} an hour`);
 
-/** What a linked machine lends now, and its lowest price. */
-export function computeLentLabel({ providers }: ComputeLentProviders, resolve: M): string {
+/** The price of what `machine` lends, which it pays. */
+export const computeLentPrice = (hourlyMicros: number, machine: string, resolve: M): string =>
+  hourlyMicros === 0
+    ? computeSizePrice(0, resolve)
+    : computeCostLabel({ kind: "metered", hourlyMicros, paidBy: machine }, resolve);
+
+/** What `machine` lends now, and its lowest price. */
+export function computeLentLabel(
+  { providers }: ComputeLentProviders,
+  machine: string,
+  resolve: M,
+): string {
   const usable = providers.filter(({ enabled, state }) => enabled && state === "ready");
   if (usable.length === 0) return resolve(msg("Lends nothing right now"));
   const names = usable.map((one) => computeProviderTitle(one, resolve)).join(", ");
   const price = Math.min(...usable.map(({ hourlyMicros }) => hourlyMicros));
-  return `${names} · ${computeSizePrice(price, resolve)}`;
+  return `${names} · ${computeLentPrice(price, machine, resolve)}`;
 }
 
 /** Whether T3 Code is setting this kind up on its machine right now, so nothing else may add it. */
@@ -723,7 +734,7 @@ export function computeProviderLine(entry: ComputeProviderEntry, resolve: M): st
   if (trouble !== null) return trouble;
   const facts = [
     entry.lent
-      ? computeLentLabel(entry.lent, resolve)
+      ? computeLentLabel(entry.lent, entry.name, resolve)
       : setup
         ? computeProviderCost(setup, resolve)
         : enabled

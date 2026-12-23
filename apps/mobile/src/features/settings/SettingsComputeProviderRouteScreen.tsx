@@ -214,7 +214,7 @@ function ProviderEditor({ setup, ...props }: EditorProps) {
       {lending ? (
         entry.lent?.allowed ? (
           <SettingsSection title={gt`Providers`}>
-            <ListRowLayout label={computeLentLabel(entry.lent, m)} />
+            <ListRowLayout label={computeLentLabel(entry.lent, entry.name, m)} />
           </SettingsSection>
         ) : null
       ) : (

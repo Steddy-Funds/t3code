@@ -2,6 +2,7 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import {
   computeActions,
+  computeCostLabel,
   computeErrorMessage,
   computeMoveLeavesLabel,
   computeOutcomeUnknown,
@@ -714,14 +715,18 @@ function ReserveFirst({
   };
   const priced =
     cost.kind === "metered" && choice !== undefined
-      ? `${computePriceLabel(
-          cost.hourlyMicros,
-          price,
-          choice === UNTIL_STOP && expiresAtMs !== null
-            ? { until: savedAtLabel(expiresAtMs) }
-            : { duration: computeDurationLabel(seconds, m) },
-          m,
-        )}. `
+      ? `${
+          cost.paidBy
+            ? computeCostLabel(cost, m)
+            : computePriceLabel(
+                cost.hourlyMicros,
+                price,
+                choice === UNTIL_STOP && expiresAtMs !== null
+                  ? { until: savedAtLabel(expiresAtMs) }
+                  : { duration: computeDurationLabel(seconds, m) },
+                m,
+              )
+        }. `
       : "";
   return (
     <>

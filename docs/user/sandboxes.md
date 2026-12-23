@@ -60,7 +60,7 @@ What a sandbox may reach on your computer and local network is decided by your D
 
 ## Use another machine's providers
 
-A machine can use the providers of one it is [linked](./remote-access.md) to, so that keys, prices and one spending limit stay in one place. Any access level of the link is enough. The other machine never shows its keys, and each linked machine sees only its own sandboxes there. For a linked machine it uses only starts that its plans include, never extra ones that cost money.
+A machine can use the providers of one it is [linked](./remote-access.md) to, so that keys, prices and one spending limit stay in one place. Any access level of the link is enough. The other machine never shows its keys, and each linked machine sees only its own sandboxes there. The machine that lends pays for them: the other one still shows the hourly price and says who pays, and its own spending limit doesn't count it. For a linked machine it uses only starts that its plans include, never extra ones that cost money.
 
 1. On the machine whose threads need sandboxes, open **Settings → Compute**, choose **Add provider**, and pick the other machine.
 2. On the other machine, an administrator allows it in **Settings → Compute**, under **Used by**. The section appears once a provider is added there, and only providers with **Create without asking** on can be used. If the first machine is to replace providers of its own, allow it before you finish adding: until then **Add** is refused and changes nothing.

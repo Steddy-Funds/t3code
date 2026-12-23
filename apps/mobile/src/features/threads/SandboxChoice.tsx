@@ -4,6 +4,7 @@ import { toServerClock } from "@t3tools/client-runtime/clock";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   computeActions,
+  computeCostLabel,
   computeMoveLeavesLabel,
   computeOutcomeUnknown,
   computeShortName,
@@ -720,14 +721,16 @@ function ReserveFirst({
       <Text className="text-sm text-foreground">
         {cost.kind === "metered" && choice !== undefined ? (
           <>
-            {computePriceLabel(
-              cost.hourlyMicros,
-              price,
-              choice === UNTIL_STOP && expiresAtMs !== null
-                ? { until: savedAtLabel(expiresAtMs) }
-                : { duration: computeDurationLabel(seconds, m) },
-              m,
-            )}
+            {cost.paidBy
+              ? computeCostLabel(cost, m)
+              : computePriceLabel(
+                  cost.hourlyMicros,
+                  price,
+                  choice === UNTIL_STOP && expiresAtMs !== null
+                    ? { until: savedAtLabel(expiresAtMs) }
+                    : { duration: computeDurationLabel(seconds, m) },
+                  m,
+                )}
             {". "}
           </>
         ) : null}

@@ -575,14 +575,22 @@ export function computeLeaseSeconds(
 export function computeCostLabel(
   cost:
     | { readonly kind: Exclude<ComputeReuseCost["kind"], "metered"> }
-    | { readonly kind: "metered"; readonly hourlyMicros: number },
+    | {
+        readonly kind: "metered";
+        readonly hourlyMicros: number;
+        readonly paidBy?: string | undefined;
+      },
   resolve: M,
 ): string {
   switch (cost.kind) {
     case "included":
       return resolve(msg({ context: "sandbox that adds no cost" })`No extra cost`);
-    case "metered":
-      return resolve(msg`${{ price: formatHourly(cost.hourlyMicros) }} an hour`);
+    case "metered": {
+      const price = formatHourly(cost.hourlyMicros);
+      return cost.paidBy
+        ? resolve(msg`${{ price }} an hour, paid by ${{ machine: cost.paidBy }}`)
+        : resolve(msg`${{ price }} an hour`);
+    }
     case "unknown":
       return resolve(msg("Cost unknown"));
   }

@@ -443,6 +443,8 @@ export const ComputeReuseQuote = Schema.Union([
     rateRevision: PositiveInt,
     hourlyMicros: PositiveInt,
     validUntilMs: PositiveInt,
+    /** The linked machine that lends the sandbox and pays for it. Absent: this machine pays. */
+    paidBy: Schema.optionalKey(Id),
   }),
 ]);
 export type ComputeReuseQuote = typeof ComputeReuseQuote.Type;
@@ -1068,6 +1070,8 @@ export const ComputeBindingStatus = Schema.Struct({
   adapterName: Schema.optionalKey(Id),
   /** What the sandbox costs an hour, 0 where it adds nothing. Absent when nobody knows. */
   hourlyMicros: Schema.optionalKey(NonNegativeInt),
+  /** The linked machine that pays that. Absent: this machine does. */
+  paidBy: Schema.optionalKey(Id),
   /** What the last save had to leave out. It is still in the sandbox, unless that has ended. */
   leftOut: Schema.optionalKey(ComputeLeftOut),
   /** Uncommitted changes that stayed on the machine when it took the others along. */

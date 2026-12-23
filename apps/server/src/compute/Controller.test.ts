@@ -7703,15 +7703,17 @@ it.effect("lends its providers to a linked machine that a person allows, and to 
         assert.deepEqual(asks, { link, name: "Laptop", allowed: true, running: 0 });
 
         yield* startWith(spoke);
-        const { binding, revision } = yield* spoke.binding(owner, { threadId });
+        const { binding, revision, hourlyMicros, paidBy } = yield* spoke.binding(owner, {
+          threadId,
+        });
         if (!binding) return assert.fail("the thread has its sandbox");
+        assert.deepEqual([hourlyMicros, paidBy], [2, "Workshop"]);
         const { target } = binding;
         const kept = Effect.map(store.targets.get(target.targetId), (row) => row?.value);
         assert.deepInclude(yield* kept, {
           provider: COMPUTE_MACHINE,
           via: { provider: "sbx", name: "sbx" },
         });
-        assert.equal((yield* kept)?.cost.kind, "metered");
         assert.isNotNull(yield* spoke.session(owner, { threadId }));
         yield* spoke.dispatch(owner, {
           threadId,

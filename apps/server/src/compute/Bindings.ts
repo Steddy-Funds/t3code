@@ -331,6 +331,8 @@ export function bindings(
         target.cost.kind !== "unknown" && {
           hourlyMicros: target.cost.kind === "metered" ? target.cost.hourlyMicros : 0,
         }),
+      ...(target?.cost.kind === "metered" &&
+        target.cost.paidBy && { paidBy: target.cost.paidBy }),
       ...(adapter && { adapterName: target?.via?.name ?? adapter.name }),
       ...(target?.expiresAtMs && { expiresAtMs: target.expiresAtMs - STOP_AHEAD_MS }),
       ...(cannotExtend && { cannotExtend }),

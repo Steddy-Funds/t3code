@@ -92,16 +92,24 @@ function Choice({
   readonly children: ReactNode;
 }) {
   const m = useMessages();
+  const isLent = cost.kind === "metered" && cost.paidBy !== undefined;
   return (
     <label className="flex items-start gap-2.5">
       <Radio className="mt-0.5" value={value} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-center gap-2">
           <span className="flex min-w-0 font-medium">{name}</span>
-          <Badge variant={cost.kind === "included" ? "secondary" : "warning"} size="sm">
-            {computeCostLabel(cost, m)}
-          </Badge>
+          {isLent ? null : (
+            <Badge variant={cost.kind === "included" ? "secondary" : "warning"} size="sm">
+              {computeCostLabel(cost, m)}
+            </Badge>
+          )}
         </span>
+        {isLent ? (
+          <span className="text-muted-foreground text-xs wrap-anywhere">
+            {computeCostLabel(cost, m)}
+          </span>
+        ) : null}
         {children}
       </span>
     </label>

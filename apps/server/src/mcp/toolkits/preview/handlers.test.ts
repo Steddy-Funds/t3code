@@ -17,6 +17,7 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import { createPendingAttachmentId } from "../../../attachmentStore.ts";
+import { layerUnbound } from "../../../compute/ComputeService.testkit.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -39,7 +40,7 @@ const withPreviewScope = flow(
     issuedAt: 1,
   }),
   Effect.provide(
-    Layer.mergeAll(PreviewAutomationBroker.layer, liveThreadsLayer).pipe(
+    Layer.mergeAll(PreviewAutomationBroker.layer, liveThreadsLayer, layerUnbound).pipe(
       Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     ),
   ),

@@ -1,5 +1,7 @@
+import { normalizePreviewUrl } from "@t3tools/shared/preview";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import {
@@ -30,7 +32,9 @@ import {
   toSafeThreadAttachmentSegment,
 } from "../../../attachmentStore.ts";
 import { resolveAttachmentRelativePath } from "../../../attachmentPaths.ts";
+import { ComputeService } from "../../../compute/ComputeService.ts";
 import * as ServerConfig from "../../../config.ts";
+import * as PreviewManager from "../../../preview/Manager.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
@@ -189,6 +193,44 @@ export const claimPreviewRecording = Effect.fn("PreviewToolkit.claimRecording")(
   return { ...recording, id: finalId, path: finalPath };
 });
 
+const refused = (message: string) =>
+  Effect.fail(new OrchestratorMcpFailure({ code: "invalid_request", message }));
+
+const isSandboxed = McpInvocationContext.McpInvocationContext.pipe(
+  Effect.map(({ compute }) => McpInvocationContext.isComputeBound(compute)),
+);
+
+const servedHere = (url: string) =>
+  Option.exists(
+    Option.liftThrowable(normalizePreviewUrl)(url),
+    (page) => PreviewManager.loopbackUrl(page) !== null,
+  );
+
+/** What a sandbox's agent reads of a page. A picture of one can still show a saved value. */
+const withoutSavedValues = Effect.fn("PreviewToolkit.withoutSavedValues")(function* <A>(shown: A) {
+  const { thread } = yield* McpInvocationContext.requireThreadMcpCapability("preview");
+  const compute = yield* ComputeService;
+  return yield* compute
+    .hideSavedValues(thread.threadId, shown)
+    .pipe(Effect.catch(() => refused("T3 couldn't read the page's text. Try again.")));
+});
+
+/** `preview_open` in a sandbox: its own pages only, and nothing of the machine the browser is on. */
+const openSandboxPage = Effect.fn("PreviewToolkit.openSandboxPage")(function* (
+  input: PreviewAutomationOpenInput,
+) {
+  if (input.url !== undefined && !servedHere(input.url))
+    return yield* refused(
+      "In a sandbox, preview_open shows only what the sandbox serves on localhost. Start it with compute_service and pass its port as `target`.",
+    );
+  const status = yield* invokeTargeted<PreviewAutomationStatus>(
+    "open",
+    normalizePreviewOpenInput(input),
+  );
+  const { downloads: _paths, profiles: _names, defaultProfileId: _default, ...shown } = status;
+  return yield* withoutSavedValues(shown);
+});
+
 const handlers = {
   preview_dialog: McpToolAccess.actsAsCaller((input) =>
     invokeTargeted<PreviewAutomationStatus>("dialog", input),
@@ -199,6 +241,10 @@ const handlers = {
   // Models often pass a dev server as both `url` and `target`; the target knows the environment.
   preview_open: McpToolAccess.actsAsCaller(({ target, url, ...input }) =>
     Effect.gen(function* () {
+      if (yield* isSandboxed) {
+        const page = target === undefined ? url : PreviewManager.localPageUrl(target);
+        return yield* openSandboxPage({ ...input, ...(page === undefined ? {} : { url: page }) });
+      }
       const opened = yield* invokeTargeted<PreviewAutomationStatus>(
         "open",
         normalizePreviewOpenInput(
@@ -221,18 +267,26 @@ const handlers = {
   preview_set_appearance: McpToolAccess.actsAsCaller((input) =>
     invokeTargeted<PreviewAutomationSetColorSchemeResult>("setColorScheme", input),
   ),
-  preview_snapshot: McpToolAccess.readsAsCaller((input) => {
-    const { includeImage, save, ...operationInput } = input ?? {};
-    // The saved file is for people, so it keeps the resolution the agent's image is capped below.
-    return invokeTargeted<PreviewAutomationSnapshot | PreviewAutomationSnapshotMetadata>(
-      "snapshot",
-      {
+  preview_snapshot: McpToolAccess.readsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { includeImage, save, ...operationInput } = input ?? {};
+      if (save === true && (yield* isSandboxed))
+        return yield* refused(
+          "A sandbox can't read a saved screenshot. Pass includeImage=true without save to see the page. The user sees it in the thread's browser panel.",
+        );
+      // The saved file is for people, so it keeps the resolution the agent's image is capped below.
+      const seen = yield* invokeTargeted<
+        PreviewAutomationSnapshot | PreviewAutomationSnapshotMetadata
+      >("snapshot", {
         ...operationInput,
         ...(save === true ? { fullScreenshot: true } : {}),
         ...(includeImage === true || save === true ? {} : { pixelsRequired: false }),
-      },
-    );
-  }),
+      });
+      if (!(yield* isSandboxed)) return seen;
+      const { screenshot, ...texts } = seen;
+      return { ...(yield* withoutSavedValues(texts)), screenshot };
+    }),
+  ),
   preview_act: McpToolAccess.actsAsCaller(({ action, ...input }) =>
     // The flat schema offers modifiers to every action; decoding would silently drop them.
     (input.modifiers !== undefined && !("modifiers" in PreviewAutomationActInputs[action].fields)

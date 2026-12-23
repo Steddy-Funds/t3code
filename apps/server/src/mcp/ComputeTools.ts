@@ -28,13 +28,16 @@ import * as Invocation from "./McpInvocationContext.ts";
 type Access = Invocation.McpInvocationScope["compute"];
 type Boundary = Pick<Invocation.McpInvocationScope, "compute" | "machines">;
 
+/** Gives more on a machine than to fill one folder there. */
+const isRaw = ({ scope }: ComputeGrant) => scope.kind === "raw" && !scope.deploy;
+
 /** The raw machines an ancestor can use, now or after its user changes its mode back. */
 const rawHeld = Effect.fn("ComputeTools.rawHeld")(function* (
   service: ComputeService["Service"],
   threadId: ThreadId,
   live: readonly ComputeGrant[],
 ) {
-  const raw = live.filter(({ scope }) => scope.kind === "raw");
+  const raw = live.filter(isRaw);
   if (!raw.length) return raw;
   const authority = yield* service.authority({ kind: "thread", threadId }, { threadId }).pipe(
     Effect.catchIf(
@@ -80,8 +83,9 @@ const boundary = Effect.fn("ComputeTools.boundary")(function* (
     const machines = yield* service
       .machines(caller, { threadId })
       .pipe(Effect.orElseSucceed(() => []));
+    const maySwitch = yield* service.maySwitch(threadId).pipe(Effect.orElseSucceed(() => false));
     return {
-      compute: "bound_root",
+      compute: maySwitch ? "bound_root" : "bound_ask",
       machines: machines.map(({ environmentId }) => environmentId),
     };
   }
@@ -119,7 +123,7 @@ const boundary = Effect.fn("ComputeTools.boundary")(function* (
     return { compute: grants.length ? "granted" : "restricted" };
   if (!grants.length) return yield* readsRuns(store, service, threadId);
   if (grants.every(({ issuer }) => issuer === "setting")) return { compute: "offered" };
-  return mayRunInSandbox(authority) && grants.every(({ scope }) => scope.kind !== "raw")
+  return mayRunInSandbox(authority) && !grants.some(isRaw)
     ? { compute: "open" }
     : { compute: "granted" };
 }, publicResult);
@@ -141,7 +145,7 @@ export const permitted = (access: Access, method: string, name: string) => {
   if (!Invocation.isComputeConfined(access)) return true;
   if (method !== "tools/list" && method !== "tools/call") return false;
   if (access === "restricted") return isDelegationTool(name);
-  if (access !== "granted") return isBoundTool(name, access === "bound_root");
+  if (access !== "granted") return isBoundTool(name, access !== "bound");
   // Remote forwarding and indirect launches do not carry the compute delegation edge.
   return !/^(?:t3_thread_(?:send|launch|handoff|fork)|create_threads|t3_environment_link|schedule_task|workflow_|t3_workflow_|tool_call)/.test(
     name,
@@ -188,8 +192,8 @@ export const registrations = Effect.fnUntraced(function* ({
           ),
         ),
       );
-  return yield* Effect.forEach(computeTools, ({ name, description, inputSchema, invoke }) =>
-    decodeTool({ name, description, inputSchema, ...toolMeta(name) }).pipe(
+  return yield* Effect.forEach(computeTools, ({ name, description, inputSchema, hints, invoke }) =>
+    decodeTool({ name, description, inputSchema, annotations: hints, ...toolMeta(name) }).pipe(
       Effect.orDie,
       Effect.map((tool) => ({
         tool,

@@ -2,7 +2,9 @@ import {
   ComputeAdapterId,
   type ComputeBinding,
   type ComputeBindingStatus,
+  type ComputeEligibility,
   type ComputeInventory,
+  type ComputeThreadStart,
   OrchestrationV2ProviderFailure,
   type OrchestrationV2Run,
   RunId,
@@ -19,12 +21,17 @@ import {
   sandboxStartRun,
 } from "../worktreeSetup.ts";
 import {
+  computeChoiceRows,
+  computeMoveAnswer,
+  computeMoveChoice,
+  computeMoveState,
+} from "./computeChoice.ts";
+import {
   computeActivityLabel,
   computeMostCost,
   computeNextLabel,
   computePlace,
   scheduledTaskPlace,
-  computeSandboxesLeft,
   computeSwitchCost,
   computeSwitchNote,
   newSandboxes,
@@ -90,11 +97,59 @@ it("keeps a scheduled task in the sandbox chosen for it, also while none can sta
   expect(scheduledTaskPlace(null, "machine", false)).toBeUndefined();
 });
 
-it("counts the default sandboxes that fit by whichever runs out first", () => {
-  const limit = { cpuMillicores: 8000, memoryBytes: 8 * GiB };
-  expect(computeSandboxesLeft(limit, { cpuMillicores: 0, memoryBytes: 0 })).toBe(1);
-  expect(computeSandboxesLeft(limit, { cpuMillicores: 7000, memoryBytes: 0 })).toBe(0);
-  expect(computeSandboxesLeft(limit, { cpuMillicores: 9000, memoryBytes: 0 })).toBe(0);
+it("moves a thread to a new sandbox from the server's offer alone", () => {
+  const offer = {
+    default: "machine",
+    choices: [
+      {
+        adapterId: ComputeAdapterId.make("boat:here"),
+        provider: "boat",
+        name: "Boat",
+        maxCostMicros: 277_779,
+        ttlSeconds: 10_000,
+        size: { cpuMillicores: 2000, memoryBytes: 4 * GiB },
+      },
+    ],
+  } as const;
+  const binding = { threadId: "thread", revision: 1, state: "bound" } as unknown as ComputeBinding;
+  const choose = (start: ComputeThreadStart) =>
+    computeMoveChoice(
+      binding,
+      { connection: "ready" },
+      start,
+      { chosen: undefined, gone: false },
+      { picked: null, accepted: false, wanted: { size: "standard", isTask: false } },
+    );
+  const { fresh, move } = choose(offer);
+  expect(move?.to).toEqual({ kind: "new", adapterId: "boat:here" });
+  expect(computeChoiceRows(fresh, [], () => "host", mSource)[0]?.detail).toBe(
+    "$0.10 an hour · 2 CPU · 4 GB · Boat",
+  );
+  expect(choose({ ...offer, problem: { reason: "limits_ended" } })).toMatchObject({
+    fresh: [],
+    move: null,
+  });
+});
+
+it("asks again what a move may lose once the sandbox's state or its last save is another", () => {
+  const save = (snapshotDigest: string) => ({ snapshotDigest }) as ComputeBinding;
+  const state = computeMoveState(save("a"), { connection: "unreachable" });
+  const choice = { chosen: {} as ComputeEligibility, gone: false, picked: "target" };
+  const answer = (now: string) => computeMoveAnswer(now, { state, accepted: true }, choice);
+  expect(answer(state)).toMatchObject({ accepted: true, picked: "target", choice });
+  for (const now of [
+    computeMoveState(save("b"), { connection: "unreachable" }),
+    computeMoveState(save("a"), { connection: "stopped" }),
+  ])
+    expect(answer(now)).toMatchObject({
+      accepted: false,
+      picked: "",
+      choice: { chosen: undefined },
+    });
+  // A save while the sandbox answers, or a short reconnect, changes nothing that is asked.
+  expect(computeMoveState(save("a"), { connection: "connecting" })).toBe(
+    computeMoveState(save("b"), {}),
+  );
 });
 
 it("prices a new sandbox by the size its thread gets, not by the cheapest one", () => {
@@ -124,6 +179,55 @@ it("prices a new sandbox by the size its thread gets, not by the cheapest one", 
   ]);
   // It doesn't say how large its products are.
   expect(newSandboxes(older, { ...thread, size: "standard" })[0]).not.toHaveProperty("size");
+});
+
+it("goes on in a running sandbox before a new one, and gives up unsaved work only when told", () => {
+  const adapter = { enabled: true, capabilities: ["create"] };
+  const inventory = {
+    adapters: [
+      { ...adapter, adapterId: "cheap" },
+      { ...adapter, adapterId: "own" },
+    ],
+    budget: {
+      policy: {
+        createWithoutAsking: ["cheap", "own"],
+        rates: [
+          { adapterId: "cheap", product: "small", hourlyMicros: 1 },
+          { adapterId: "own", product: "small", hourlyMicros: 2 },
+        ],
+      },
+    },
+  } as unknown as ComputeInventory;
+  const binding = { state: "bound", revision: 3, snapshotDigest: "saved" } as ComputeBinding;
+  const target = { targetId: "running", generation: 1 };
+  const chosen = { target } as ComputeEligibility;
+  const choose = (
+    status: Parameters<typeof computeMoveChoice>[1],
+    running: ComputeEligibility | undefined,
+    picked: string | null = null,
+    accepted = false,
+  ) =>
+    computeMoveChoice(
+      binding,
+      status,
+      inventory,
+      { chosen: running, gone: false },
+      { picked, accepted, wanted: { size: "standard", isTask: false } },
+    );
+  const own = { pickedAdapterId: ComputeAdapterId.make("own") };
+  const ready = { ...own, connection: "ready" } as const;
+  expect(choose(ready, chosen).move?.to).toEqual({ kind: "sandbox", target });
+  expect(choose(ready, undefined).move?.to).toEqual({ kind: "new", adapterId: "own" });
+  expect(choose({ connection: "ready" }, undefined).move?.to).toEqual({
+    kind: "new",
+    adapterId: "cheap",
+  });
+  expect(choose(ready, undefined, "new:cheap").move?.to).toMatchObject({ adapterId: "cheap" });
+  const nothing = { move: null, replace: null };
+  expect(choose({ ...own, connection: "connecting" }, chosen, null, true)).toMatchObject(nothing);
+  const ended = { ...own, connection: "stopped" } as const;
+  expect(choose(ended, chosen)).toMatchObject(nothing);
+  expect(choose(ended, chosen, null, true)).toMatchObject({ move: null, replace: { target } });
 });
 
 const problem = { reason: "no_room" } as const;
@@ -196,11 +300,15 @@ it("counts how long a sandbox is idle in whole minutes", () => {
   expect(idle(60_000)).toBe("Idle 1 min");
 });
 
-it("says before a switch what an ended sandbox takes with it", () => {
+it("says before a switch what becomes of the sandbox's files", () => {
   const cost = (status: Parameters<typeof computeSwitchCost>[0]) =>
     computeSwitchCost(status, "Workshop", String, mSource);
   expect(cost({ connection: "ready", changedSinceSave: true })).toBe(
     "The next message runs on Workshop. The sandbox is saved for when the thread goes back.",
+  );
+  // It stays in a sandbox that can't be saved.
+  expect(cost({ connection: "unreachable", savedAtMs: 7 })).toBe(
+    "The thread can switch once the sandbox answers. Its files are saved up to 7, later changes aren’t.",
   );
   expect(cost({ connection: "stopped", changedSinceSave: true })).toBe(
     "The next message runs on Workshop. Its sandbox ended before anything was saved, so its files are lost.",

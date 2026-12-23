@@ -27,6 +27,7 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
+import { ComputeService } from "../../../compute/ComputeService.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 
@@ -35,6 +36,8 @@ const dependencies = [
   ThreadManagementService.ThreadManagementService,
   PreviewAutomationBroker.PreviewAutomationBroker,
 ];
+/** A sandbox's agent reads pages without the project's saved values. */
+const pageDependencies = [...dependencies, ComputeService];
 
 const PreviewToolFailure = Schema.Union([PreviewAutomationError, OrchestratorMcpFailure]);
 
@@ -84,7 +87,7 @@ const PreviewOpenTool = browserTool(
     ),
     success: PreviewAutomationStatus,
     failure: PreviewToolFailure,
-    dependencies,
+    dependencies: pageDependencies,
   })
     .annotate(Tool.Title, "Open browser preview")
     .annotate(Tool.Destructive, false),
@@ -161,7 +164,7 @@ export const PreviewSnapshotTool = safeBrowserTool(
     }),
     success: Schema.Union([PreviewAutomationSnapshot, PreviewAutomationSnapshotMetadata]),
     failure: PreviewToolFailure,
-    dependencies,
+    dependencies: pageDependencies,
   }).annotate(Tool.Title, "Inspect browser page"),
 );
 

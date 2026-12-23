@@ -18,6 +18,7 @@ import { IssueScreen } from "../features/issues/IssueScreen.tsx";
 import { NewChatBranchScreen } from "../features/newChat/NewChatBranchScreen.tsx";
 import { NewChatEnvironmentScreen } from "../features/newChat/NewChatEnvironmentScreen.tsx";
 import { NewChatProjectScreen } from "../features/newChat/NewChatProjectScreen.tsx";
+import { NewChatMachineAccessScreen } from "../features/newChat/NewChatMachineAccessScreen.tsx";
 import { NewChatRepositoriesScreen } from "../features/newChat/NewChatRepositoriesScreen.tsx";
 import { NewChatScreen } from "../features/newChat/NewChatScreen.tsx";
 import { ThreadWorkspaceFolderScreen } from "../features/projects/AddProjectScreens.tsx";
@@ -48,6 +49,7 @@ import { ThreadAgentsScreen } from "../features/thread/ThreadAgentsScreen.tsx";
 import { ThreadBackgroundWorkScreen } from "../features/thread/ThreadBackgroundWorkScreen.tsx";
 import { NativeChildWorkSheet } from "../features/thread/NativeChildWorkSheet.tsx";
 import { RunDetailsSheet } from "../features/thread/RunDetailsSheet.tsx";
+import { SandboxChoiceSheet } from "../features/thread/SandboxChoice.tsx";
 import { SandboxSheet } from "../features/thread/SandboxSheet.tsx";
 import { ThreadGuestShareScreen } from "../features/thread/ThreadGuestShareScreen.tsx";
 import { ThreadHandoffSheet } from "../features/thread/ThreadHandoffSheet.tsx";
@@ -87,6 +89,11 @@ export function detailScreens(m: MessageResolver) {
         name="NewChatRepositories"
         component={NewChatRepositoriesScreen}
         options={{ title: m(msg("Repositories")) }}
+      />
+      <DetailStack.Screen
+        name="NewChatMachineAccess"
+        component={NewChatMachineAccessScreen}
+        options={{ title: m(msg("Machine access")) }}
       />
       <DetailStack.Screen
         name="NewChatProject"
@@ -342,9 +349,14 @@ export function detailScreens(m: MessageResolver) {
           title:
             params.step === "commits"
               ? m(msg("Commits from the sandbox"))
-              : params.step === "new"
-                ? m(msg("Go on in a new sandbox?"))
-                : m(msg`Return to ${{ machine: params.machine }}?`),
+              : m(msg("Leave the sandbox?")),
+        })}
+      />
+      <DetailStack.Screen
+        name="ThreadSandboxChoice"
+        component={SandboxChoiceSheet}
+        options={({ route: { params } }) => ({
+          title: params.bound ? m(msg("Move to another sandbox")) : m(msg("Run in a sandbox")),
         })}
       />
       <DetailStack.Screen

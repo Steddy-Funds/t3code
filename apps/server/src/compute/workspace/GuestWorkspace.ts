@@ -23,10 +23,18 @@ import { installSkills, skillFolder } from "../skills/Install.ts";
 import { files, inside, resolvePath, rootDirectory } from "../worker/Files.ts";
 import { placeAttachment } from "./Attach.ts";
 import { exportBase, refsBeside } from "./Base.ts";
-import { isMissing, openBlobs, workspaceFolder, type Blobs } from "./Blobs.ts";
-import { exportCommits, receiveCommits } from "./Commits.ts";
+import {
+  besidePack,
+  isMissing,
+  linkFile,
+  openBlobs,
+  workspaceFolder,
+  type Blobs,
+} from "./Blobs.ts";
+import { changesOfCommit, workspaceChanges } from "./Changes.ts";
+import { commitAll, exportCommits, receiveCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
-import { indexOf, runTo, type JobUser } from "./Git.ts";
+import { runTo, type JobUser } from "./Git.ts";
 import {
   baseBytes,
   captureExceptions,
@@ -42,6 +50,7 @@ import {
   WorkspaceBase,
 } from "./Manifest.ts";
 import { checkReplaceable, clearStaging, occupied, stageRoot, type StagedRoot } from "./Restore.ts";
+import { pack } from "./Pack.ts";
 import { readRoot, saveChanges, type LeafCache, type LeftFile, type RootState } from "./Tree.ts";
 import { checkWhole } from "./Whole.ts";
 
@@ -187,6 +196,14 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     };
   };
 
+  const checkOwn = async ({ roots, workspaceId }: ComputeWorkerContext) => {
+    for (const root of roots) {
+      const claim = await readRecord(claimPath(root), readClaim);
+      if (claim?.workspaceId !== workspaceId || !(await occupied(root)))
+        throw failure("not_found", "roots");
+    }
+  };
+
   const captureOnce = async (
     context: ComputeWorkerContext,
     command: Command<"capture">,
@@ -195,7 +212,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     user: JobUser | undefined,
   ): Promise<ComputeWorkerResult> => {
     const { roots } = context;
-    const { start = null, twoPacks = false, approved = [], leaveOut } = command;
+    const { start = null, twoPacks = false, approved = [], leaveOut, unmerged } = command;
     const approvals = new Map<string, Set<string>>();
     const keyOf = ({ root, path }: { readonly root: number; readonly path: string }) =>
       `${root}\0${path}`;
@@ -207,7 +224,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       for (const [at, root] of roots.entries()) {
         const large = (path: string) =>
           leaveOut === "unapproved" && !approvals.has(keyOf({ root: at, path }));
-        const found = await readRoot(root, user, cache, leaveOut && { large });
+        const found = await readRoot(root, user, cache, leaveOut && { large, unmerged });
         const refs = found.git ? await refsBeside({ cwd: root, user }, found.commit, start) : [];
         result.push({ root, state: found, refs });
       }
@@ -259,6 +276,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           base.pack &&
           base.commit === commit &&
           base.beside?.found === wanted &&
+          (!start || base.start === start) &&
           (twoPacks || !base.added),
       );
       const earlier = (twoPacks && previous.bases[at]?.pack) || null;
@@ -301,7 +319,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       new Set([
         manifest,
         ...treeDigests,
-        ...bases.flatMap(packsOf).flatMap(({ digest }) => [digest, indexOf(digest)]),
+        ...bases.flatMap(packsOf).map(({ digest }) => digest),
         ...entryBlobs({ entries }),
       ]),
     );
@@ -473,18 +491,51 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     return { kind: "ack" };
   };
 
+  /**
+   * Shares what another workspace of the project has. No file is ever changed, and each workspace
+   * deletes its own name for it, so the content goes with the last one. Other projects are not
+   * looked at, so that no thread can tell from a quick start what those have.
+   */
+  const reuseBlob = async (
+    context: ComputeWorkerContext,
+    { digest: id, project }: Command<"reuseBlob">,
+  ) => {
+    await loadState(context);
+    const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
+    await NodeFSP.writeFile(NodePath.join(folder(context), "project"), project, { mode: 0o600 });
+    if ((await blobs.size(id)) !== null) return;
+    const workspaces = NodePath.join(stateDir, "workspaces");
+    for (const name of await NodeFSP.readdir(workspaces)) {
+      const other = NodePath.join(workspaces, name);
+      const from = NodePath.join(other, "blobs", id);
+      try {
+        if ((await NodeFSP.readFile(NodePath.join(other, "project"), "utf8")) !== project) continue;
+        await linkFile(from, blobs.path(id));
+      } catch (error) {
+        if (isMissing(error)) continue;
+        throw error;
+      }
+      const [index, own] = [besidePack(from).index, besidePack(blobs.path(id)).index];
+      return linkFile(index, own).catch(() => undefined);
+    }
+    throw failure("not_found", "digest");
+  };
+
   const run = async (
     { context, command }: ComputeGuestWorkspaceRequest,
     user: JobUser | undefined,
+    signal: AbortSignal,
   ): Promise<ComputeWorkerResult> => {
     checkRoots(context.roots);
     switch (command.kind) {
       case "capture":
         return inAccount(user, async () => {
+          if (command.unreplaced) await checkOwn(context);
           for (const root of context.roots) await rootDirectory([root], root);
           return capture(context, command, user);
         });
       case "commits":
+      case "commit":
       case "receive":
         return inAccount(user, async () => {
           const [root, ...others] = context.roots;
@@ -494,8 +545,23 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
           const repository = { cwd: root, user };
           if (command.kind === "commits") return exportCommits(repository, command, blobs);
+          if (command.kind === "commit")
+            return { kind: "committed", head: await commitAll(repository, command) };
           return { kind: "received", branch: await receiveCommits(repository, command, blobs) };
         });
+      case "changes": {
+        const [root, ...others] = context.roots;
+        if (!root || others.length) throw failure("unsupported_surface", "roots");
+        await rootDirectory([root], root);
+        await loadState(context);
+        // Not exclusive: a save can take minutes, and this only reads.
+        const repository = { cwd: root, user, signal };
+        if (command.commit) {
+          const { changes, ...commit } = await changesOfCommit(repository, command.commit);
+          return { kind: "changes", changes, commit };
+        }
+        return { kind: "changes", changes: await workspaceChanges(repository, command.start) };
+      }
       case "restore":
         return inAccount(user, () => restore(context, command, user));
       case "empty":
@@ -508,6 +574,13 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           await exclusive("skills", () => installSkills(skillsDir, command.manifest, blobs));
           await writeRecord(statePath(context), { ...state, skills: command.manifest });
           return { kind: "ack" };
+        });
+      case "pack":
+        // A capture clears the store, so the two must not overlap.
+        return inAccount(user, async () => {
+          await loadState(context);
+          const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
+          return { kind: "packed", ...(await pack(context.roots, command.path, blobs, user)) };
         });
       case "attach": {
         await loadState(context);
@@ -523,6 +596,9 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         const { bytes, ...rest } = await blobs.chunk(id, offset);
         return { kind: "blob", digest: id, offset, base64: bytes.toString("base64"), ...rest };
       }
+      case "reuseBlob":
+        await reuseBlob(context, command);
+        return { kind: "ack" };
       case "stageBlob": {
         await loadState(context);
         const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
@@ -533,7 +609,8 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     }
   };
 
-  const workspace: ComputeGuestWorkspace = (request, user) => attempt(() => run(request, user));
+  const workspace: ComputeGuestWorkspace = (request, user) =>
+    attempt((signal) => run(request, user, signal));
 
   /** Serves `skill` operations from the bundle installed for this workspace. */
   const skill = Effect.fn("GuestWorkspace.skill")(function* (

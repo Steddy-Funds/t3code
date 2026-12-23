@@ -7032,6 +7032,7 @@
   "0f8bee1d8602ddf7": "Połącz ponownie",
   "42ca532c7d78db39": "Nie można zmienić rozmiaru viewportu przeglądarki",
   "1559aff73eae2b24": "Nie udało się wczytać zapisanych ustawień przeglądarki.",
+  "3c9926a06238b6ac": "Dopóki ten wątek jest w piaskownicy, jego przeglądarka nie może otwierać plików z Twojego komputera.",
   "34c59c18996e6305": "Zintegrowana przeglądarka jest niedostępna w tym środowisku uruchomieniowym.",
   "1045cbe6ba1ca0f2": "Otwieranie linków jest niedostępne.",
   "d59edc0d2a9000c6": [
@@ -7288,6 +7289,8 @@
   "51739a26cade1165": "Nie można powiązać pull requesta",
   "18d85c7136c84604": "Nie można odwiązać pull requesta",
   "4a2528bddfc4b083": "Żądanie nie powiodło się.",
+  "5db444c5824d8e43": "Wybrana piaskownica zakończyła działanie lub nie można już jej używać. Wybierz inną.",
+  "d6b6e91336ab03ec": "Żadna inna piaskownica nie jest gotowa dla tego wątku.",
   "89345e9a975112a8": "Diagram Mermaid",
   "075797c48575b7e8": "Pokaż źródło Markdown",
   "20df453ecfaeffbd": "Pokaż wyrenderowany Markdown",
@@ -13522,6 +13525,7 @@
   "2a318dcf1e4415f9": [["error"], " Kliknij, aby ponowić próbę."],
   "2610f6db57c5e312": ["Pliki ", ["projectName"]],
   "bb60a3700a8053c6": "Dostępnych jest więcej wyników. Doprecyzuj wyszukiwanie.",
+  "2f623f564fe8fe7d": "Jeden z folderów zawiera więcej plików, niż pokazuje lista.",
   "ffe1f2305d0a274d": "Wczytywanie plików…",
   "723d88a5fa7e2fdd": "Brak pasujących plików.",
   "4f35510f82831e79": "Eksplorator plików",
@@ -14703,6 +14707,8 @@
   "a15d8f497c773044": "Nie znaleziono adresu DNS",
   "e56ce431ecd565b8": "Połączenie odrzucone",
   "eda8db4e1c5c3623": "Nie można uzyskać dostępu do tego portu w środowisku",
+  "1ee5b4426760ce47": "Piaskownica nie mogła połączyć się z tą witryną",
+  "2cdb9d5a4a2f5dbb": "Zaktualizuj T3 Code na powiązanym komputerze, na którym działa ta piaskownica",
   "745e5f986ecdbf3d": "Połączenie zostało zresetowane",
   "97ba8746cc9e95ad": "Połączenie zostało zamknięte",
   "aa2bccb8210fafaa": "Przekroczono limit czasu połączenia",
@@ -18087,7 +18093,7 @@
   "7bc4713b617218c1": "serwer",
   "a6fb12d3c1a0859c": "Ponów aktualizację",
   "72dea87608e4858d": ["Zaktualizuj do ", ["version"]],
-  "8989a7161d9ee018": "Pozwala innym urządzeniom otwierać lokalne serwery tego komputera: karty przeglądarki wczytane na urządzeniu, Otwórz na tym urządzeniu i przekierowanie portów. Wyłączone: karty przeglądarki streamują z tego komputera.",
+  "539ce1021db8a3f5": "Pozwala innym urządzeniom otwierać lokalne serwery tego komputera: karty przeglądarki wczytane na urządzeniu, Otwórz na tym urządzeniu i przekierowanie portów. Wyłączone: karty przeglądarki streamują z tego komputera, a strony piaskownicy się nie otwierają.",
   "5eb790ca0f90e09a": "Zezwól na tunel podglądu",
   "a353886ba6693ab7": "Autoryzowani klienci",
   "320abbac2c297ca3": "Włączyć dostęp do sieci?",
@@ -26178,6 +26184,7 @@
   "3f225cccb28ff1cd": "wstrzymano",
   "f26673643fcdec9c": "Spróbuj teraz",
   "166d7e9f9693261d": "Ustawienia eksperymentalne",
+  "19a7b6f8762a68e7": "Opuść piaskownicę…",
   "c6e0ba2b44246ba1": "⌘/Ctrl Shift Enter",
   "3c1b66a2c683daa3": "Send",
   "8952c7b5414527c2": "Add to message",
@@ -26940,7 +26947,46 @@
   "6e08f19e9577bcc0": ["Plan ", ["provider"], " nie pozwala teraz na uruchomienie"],
   "6d4b9f13541464a6": ["W planie dostawcy nie ma więcej uruchomień do ", ["time"]],
   "2bb698ac0cc15e41": ["W planie ", ["provider"], " nie ma więcej uruchomień do ", ["time"]],
+  "c7aa915f5c673e91": ["Do ", ["price"], " za uruchomienie, jeśli w planie nie ma już uruchomień"],
+  "4235d1a56df17965": ["Następne uruchomienie kosztuje ", ["price"], "."],
+  "e5620d605b6531a8": [
+    "Następne uruchomienie kosztuje ",
+    ["price"],
+    ", a limit na jedno wynosi ",
+    ["most"],
+    "."
+  ],
+  "b8c340b7acbc0377": [
+    "Następne uruchomienie kosztuje ",
+    ["price"],
+    ". W tym miesiącu na dodatkowe uruchomienia wydano ",
+    ["used"],
+    " z ",
+    ["most"],
+    "."
+  ],
+  "abdc042d0769bc77": [
+    "Następne uruchomienie kosztuje ",
+    ["price"],
+    ". Wydano lub zarezerwowano ",
+    ["used"],
+    " z ",
+    ["most"],
+    "."
+  ],
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB pamięci · ", ["disk"], " GB dysku"],
+  "8bbc9797e639d142": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " niezacommitowana zmiana zostanie przeniesiona"],
+        "few": [["shown"], " niezacommitowane zmiany zostaną przeniesione"],
+        "many": [["shown"], " niezacommitowanych zmian zostanie przeniesionych"],
+        "other": [["shown"], " niezacommitowanej zmiany zostanie przeniesione"]
+      }
+    ]
+  ],
   "5be9979a169c490f": "Docker w piaskownicach",
   "0a37868469e2e5e8": "Nowe piaskownice mogą uruchamiać Dockera i Docker Compose. Z każdej korzysta tylko jeden wątek i jego podagenci.",
   "74633a9dd0d1c31d": "Rozmiar piaskownicy",
@@ -26992,7 +27038,10 @@
   "7d88f241238273b2": "Ta piaskownica ma za mało wolnego CPU, pamięci lub dysku.",
   "8eb23ae337df4f44": "Ta piaskownica zatrzyma się wcześniej. Wybierz krótszy czas.",
   "e9126b5898ae73a6": "Żadna działająca piaskownica nie ma miejsca.",
+  "6589c488037af854": "Git nie mógł zmienić worktree wątku. Część pracy może już w nim być.",
+  "94080c06096dcd23": "Coś poszło nie tak w piaskownicy. Spróbuj ponownie.",
   "14ed568fe04bc717": "Nie można połączyć się z piaskownicą.",
+  "b1d4ba4967c3c897": "Ta piaskownica została uruchomiona przed aktualizacją i nie może pokazać, co zmienił pojedynczy commit.",
   "4ebc9c1e94089f19": "Ten agent nie może działać w piaskownicy. Przełącz wątek na Codex lub Claude.",
   "98fb5afec156ce31": "To nie działa w piaskownicy.",
   "123bea1f28ffe878": "Piaskownica wątku zmieniła się w międzyczasie. Sprawdź ją i spróbuj ponownie.",
@@ -27007,9 +27056,10 @@
   "31c298ab0227d43d": "W piaskownicy nadal coś działa. Najpierw to zatrzymaj.",
   "42533f0c8982170a": "Wątki nadal używają tej piaskownicy.",
   "b0e6a3f41db36fc2": "Trwa inna zmiana piaskownicy. Spróbuj ponownie za chwilę.",
+  "3dbcfd7ae32bab5a": "Nie można wyświetlić zmian: commit, od którego zaczął się ten wątek, nie został zapisany z jego plikami.",
+  "15d9609f0f761c59": "Nie można pokazać, co zmienił ten commit, ponieważ brakuje poprzedniego commita.",
   "6275f3b4d0a1be3c": "To już nie istnieje.",
   "ca525ade4402ab9c": "Serwer odrzucił te wartości.",
-  "cf66581e95952b35": "Dopóki ten wątek jest w piaskownicy, jego przeglądarka działa tylko w aplikacji desktopowej i mobilnej.",
   "6a779efbb1b26851": [
     "localhost:",
     ["port"],
@@ -27039,6 +27089,9 @@
   "1e49d200deca1618": "W piaskownicy nie ma takiego pliku.",
   "0cb5783755999c85": "Ten plik jest w piaskownicy. Widzisz jego pierwszy megabajt i nie możesz go tu edytować.",
   "23651cfb1f57ec45": "Ten plik jest w piaskownicy. Nie możesz go tu edytować.",
+  "0ad6e26fba455611": "Zmienione pliki",
+  "203cce80de2f9441": "Od uruchomienia tej piaskownicy nic się nie zmieniło.",
+  "475244c6df9d6132": "Zapisane pliki",
   "a37b291e95377c9a": ["Nie udało się odczytać piaskownic: ", ["reason"]],
   "171154da713a0ed3": ["Wydano lub zarezerwowano ", ["spent"], " z ", ["cap"]],
   "00aa2be94be95913": ["CPU ", ["used"], " z ", ["total"]],
@@ -27086,6 +27139,7 @@
   ],
   "aa11731d51928f83": "Utwórz piaskownicę",
   "a9f909a90c4ce91e": "Karta przeglądarki na serwerze została zamknięta",
+  "27c75ba92f38cbe4": "Przeniesienie wątku do piaskownicy zamyka jego karty na serwerze.",
   "537f89799a952b5b": ["Utwórz za ", ["price"]],
   "26aee86fba60817a": "Rodzaj piaskownicy",
   "db26d851da457c37": "Żaden inny wątek nie może jej używać, dopóki nie minie czas albo jej nie zwolnisz.",
@@ -27117,9 +27171,16 @@
   "e5af8050272decd4": "Piaskownica…",
   "9ea20e3d3433f19a": "Czego może używać ten wątek",
   "1ccaa54d7ccba326": ["Nowe piaskownice: ", ["products"]],
+  "4db60111b64b0c98": "Umieszcza pliki w jednym folderze, niczego nie uruchamia",
+  "65e7a4498d58627c": "Umieszcza pliki w jednym folderze i uruchamia tam jedno polecenie",
   "d80f51442a078aa8": "Uruchamia polecenia na całym komputerze",
   "43041d776fb50b9e": "Odczytuje i zmienia pliki, niczego nie uruchamia",
   "fb6e551e3e821845": "Odczytuje pliki, niczego nie uruchamia",
+  "6174bc8ebbdb8f59": [
+    "Cofnąć dostęp do ",
+    ["name"],
+    "?\nPolecenie zakończy się, jeśli jeszcze działa. Program, który pozostawiło uruchomiony, działa dalej, dopóki nie zatrzymasz go na tym komputerze."
+  ],
   "86790c44300086cf": [
     "Cofnąć dostęp do ",
     ["name"],
@@ -27147,27 +27208,24 @@
   "5bc2d24a95a4f0ca": "Daj dostęp…",
   "0f94bc680024ab17": "Brak piaskownic i innych komputerów.",
   "2978d4520f6f6087": "Cofnij",
-  "eb213dee3b48a2b3": "Odczyt plików",
-  "50ec331e2d73329a": "Odczyt i zmiana plików",
-  "2a5527fa01dcbda7": "Uruchamianie poleceń",
   "100a3d7dc2048761": "Cały komputer",
-  "24dd2427e0a82bdf": "To nie może uruchomić żadnego polecenia.",
   "e413815bcc0195a8": "Wysyłanie tam testów podczas pracy gdzie indziej",
   "84be72734307d12f": "Rezerwowanie, co może kosztować",
   "c2e0ca785847f277": "Zatrzymywanie",
   "32960d3c4af89549": "Używaj umiejętności z repozytorium",
   "866cecc561d501f9": "Commit, pełny hash",
   "ba0d621ecf6c2e7c": "Umiejętności i potrzebne im pliki, po jednym w wierszu",
+  "0dca8b60ddd19a51": "Commit scalający, porównany z pierwszym rodzicem",
   "9fd54c29e5b693b2": "Interfejs API schowka jest niedostępny podczas kopiowania nazwy piaskownicy.",
   "ccfd0a44b154efd4": "Nie udało się skopiować nazwy piaskownicy do schowka.",
   "1985556666eb4e8a": "Uruchom w piaskownicy",
   "c2e60f56d82c0c52": "Żadna piaskownica nie działa.",
+  "36b31ab8d3fc677a": "Ten wątek nie ma dostępnej innej działającej piaskownicy. Administrator musi ją skonfigurować lub dać mu dostęp.",
   "7e7c36c9d3a8ee40": "Ten wątek nie ma dostępnej działającej piaskownicy. Administrator musi ją skonfigurować lub dać mu dostęp.",
   "9f82e3aaa086c191": "Działają, bez dostępu",
   "597a2dbab28dc273": ["Daj dostęp do ", ["sandbox"]],
   "349a0ac3761b5717": "Uruchamiane piaskownice",
   "ee4780e75f6d2869": ["Zarezerwowano do ", ["until"], " za najwyżej ", ["price"]],
-  "4c43b68c424d1ff1": ["Wróć na ", ["machine"], "…"],
   "23829f350745ecd0": [
     "Następna wiadomość zostanie wykonana na ",
     ["machine"],
@@ -27196,8 +27254,97 @@
   "2de369b3318ad385": ["Zatrzymać ", ["sandbox"], "?"],
   "e817682762f1387d": "Zapisać też te pliki?",
   "9e8cbc760cea2b39": "Przenieś do wybranej piaskownicy",
-  "a24ebe6d3068cc24": ["Wrócić na ", ["machine"], "?"],
-  "556e58b8567a34ff": ["Wróć na ", ["machine"]],
+  "ad27d45160da8c66": "Opuścić piaskownicę?",
+  "a96549720425000f": "Opuść piaskownicę",
+  "60bf9f175ada8d1f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " plik z danymi logowania"],
+        "few": [["count"], " pliki z danymi logowania"],
+        "many": [["count"], " plików z danymi logowania"],
+        "other": [["count"], " pliku z danymi logowania"]
+      }
+    ]
+  ],
+  "04606c2db807e1d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " plik został w piaskownicy"],
+        "few": [["count"], " pliki zostały w piaskownicy"],
+        "many": [["count"], " plików zostało w piaskownicy"],
+        "other": [["count"], " pliku zostało w piaskownicy"]
+      }
+    ]
+  ],
+  "794ff79e07ca8623": "Worktree wątku ma commity, których nie ma w piaskownicy",
+  "e32c5b223f8a5e0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " plik w worktree wątku stoi na przeszkodzie"],
+        "few": [["count"], " pliki w worktree wątku stoją na przeszkodzie"],
+        "many": [["count"], " plików w worktree wątku stoi na przeszkodzie"],
+        "other": [["count"], " pliku w worktree wątku stoi na przeszkodzie"]
+      }
+    ]
+  ],
+  "b61300825efa284a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit trafi do worktree wątku."],
+        "few": [["count"], " commity trafią do worktree wątku."],
+        "many": [["count"], " commitów trafi do worktree wątku."],
+        "other": [["count"], " commita trafi do worktree wątku."]
+      }
+    ]
+  ],
+  "5c4d5600895a5981": ["Wątek działa dalej w swoim worktree na ", ["machine"], "."],
+  "e9d0c825a94b4afb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " niezacommitowany plik zostanie tam zastąpiony wersją z wątku."],
+        "few": [["count"], " niezacommitowane pliki zostaną tam zastąpione wersją z wątku."],
+        "many": [["count"], " niezacommitowanych plików zostanie tam zastąpionych wersją z wątku."],
+        "other": [["count"], " niezacommitowanego pliku zostanie tam zastąpione wersją z wątku."]
+      }
+    ]
+  ],
+  "0460e34f4daff626": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit trafi na ", ["branch"], " w nowym worktree."],
+        "few": [["count"], " commity trafią na ", ["branch"], " w nowym worktree."],
+        "many": [["count"], " commitów trafi na ", ["branch"], " w nowym worktree."],
+        "other": [["count"], " commita trafi na ", ["branch"], " w nowym worktree."]
+      }
+    ]
+  ],
+  "b2bdf64645894fa4": ["Wątek działa dalej na ", ["branch"], " w nowym worktree."],
+  "96fba5956b3c8f0a": ["Wątek działa dalej na ", ["machine"], "."],
+  "ed358f58864443b7": ["Wątek działa dalej na swoich plikach na ", ["machine"], "."],
+  "305cb836fcf31772": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zabierz ", ["count"], " niezacommitowany plik"],
+        "few": ["Zabierz ", ["count"], " niezacommitowane pliki"],
+        "many": ["Zabierz ", ["count"], " niezacommitowanych plików"],
+        "other": ["Zabierz ", ["count"], " niezacommitowanego pliku"]
+      }
+    ]
+  ],
   "672685c2763f1515": "Polecenia i zmiany plików agenta oraz terminale tego wątku przenoszą się do piaskownicy. Rozmowa zostaje tutaj.",
   "88839b88ef94c075": "Dostęp",
   "fd2ebf595561d0f1": "Użyj tej piaskownicy",
@@ -27215,12 +27362,25 @@
   "c0bf8d98471d1971": "Potem żaden wątek nie będzie mógł jej używać. Nie można jej stąd ponownie uruchomić.",
   "ee737d4e270428ca": "Zapisz",
   "1193d16f4eb0caf2": "Przenieś",
-  "c93d97f6fb31d9f1": "Żadna inna piaskownica nie jest gotowa dla tego wątku.",
-  "86a08e8d5a67fad3": "Ten wątek nie ma dostępnej innej działającej piaskownicy. Administrator musi ją skonfigurować lub dać mu dostęp.",
   "37bb99fa0438f465": "Pliki zapisane",
   "d991e2c413f80d6e": "Niezapisane, więc te przepadają:",
   "57b19d739297b46b": ["Zezwolono na ", ["machine"]],
   "a32f5dc685d8f177": ["Zezwolono na ", ["machine"], " do ", ["time"]],
+  "d57f8737cd361636": [["agent"], " prosi o możliwość umieszczania plików na ", ["machine"]],
+  "c7e769e4d55487e2": [
+    ["agent"],
+    " prosi o możliwość umieszczania plików na ",
+    ["machine"],
+    " i uruchamiania tam polecenia"
+  ],
+  "072a6bf82104ea84": "Może zastępować zawartość tego folderu tyle razy, ile potrzebuje:",
+  "7878de104e72eb90": "Niczego nie może tam uruchomić.",
+  "deb83e7513bc9645": [
+    "Za każdym razem w tym folderze uruchamia się potem to polecenie. Działa jako użytkownik, na którym T3 Code działa na ",
+    ["machine"],
+    ", a ono i wszystko, co uruchomi, ma dostęp do wszystkiego, do czego ma on dostęp:"
+  ],
+  "1721bf64efa6321b": "Agent może zmieniać działanie polecenia przez pliki, które tam umieszcza, i czyta jego wynik. To, co polecenie uruchomi, działa, dopóki tego nie zatrzymasz.",
   "d33e80c428053b38": [["agent"], " prosi o możliwość wykonywania poleceń na ", ["machine"]],
   "21889300c6d5d2bd": [
     "Polecenia działają jako użytkownik, na którym T3 Code działa na ",
@@ -27267,6 +27427,7 @@
   ],
   "c7226e5e0f36916e": ["Może na to zezwolić tylko administrator ", ["machine"], "."],
   "150096d4e4d9e941": "Ta prośba nie jest już otwarta.",
+  "8691d06d110dedf3": "Tryb tego wątku już na to nie pozwala. Przywróć go i spróbuj ponownie.",
   "2df8816af84c97ae": "Ten wątek nie ma już Pełnego dostępu. Przywróć go i spróbuj ponownie.",
   "a6015569ea3c515b": [
     [
@@ -27277,6 +27438,30 @@
         "other": [["shown"], " niezacommitowanej zmiany zostaje"],
         "few": [["shown"], " niezacommitowane zmiany zostają"],
         "many": [["shown"], " niezacommitowanych zmian zostaje"]
+      }
+    ]
+  ],
+  "91da2a39bcde4a7d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zabierz ", ["count"], " niezacommitowaną zmianę"],
+        "few": ["Zabierz ", ["shown"], " niezacommitowane zmiany"],
+        "many": ["Zabierz ", ["shown"], " niezacommitowanych zmian"],
+        "other": ["Zabierz ", ["shown"], " niezacommitowanej zmiany"]
+      }
+    ]
+  ],
+  "1e8cf9d56f0215d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " zostanie przeniesiona"],
+        "few": [["shown"], " zostaną przeniesione"],
+        "many": [["shown"], " zostanie przeniesionych"],
+        "other": [["shown"], " zostanie przeniesione"]
       }
     ]
   ],
@@ -27293,6 +27478,7 @@
     ]
   ],
   "6c9406b241807a97": ["i jeszcze ", ["rest"]],
+  "9874524ff8e97104": "Tutaj zostają: nowe pliki większe niż 32 MB, pliki, których nazwa wskazuje na dane logowania, twarde dowiązania, dowiązania poza projekt i repozytoria Git w jego wnętrzu.",
   "7b3629da2f6dd16d": "Zacommituj je, aby je zabrać.",
   "8a9fc4a9a34e452f": "Wyczyszczono",
   "12a2866108b77a09": "Zakończona",
@@ -27339,6 +27525,7 @@
     ["machine"],
     ". Zmiany z piaskownicy nie zostaną przeniesione. Piaskownica wkrótce potem się zatrzyma i wtedy zostaną utracone."
   ],
+  "363745826d82ba19": "Opuść bez nich",
   "f8652658724bcda4": "Użyj innego dostawcy",
   "910a8dde637e0064": "Okres limitów wydatków się skończył.",
   "c3ef4d843c1b2116": "Osiągnięto limit wydatków.",
@@ -27352,6 +27539,50 @@
   "905bb67ff00ce3ee": "Wybrany dostawca jest wyłączony lub usunięty",
   "83e401c9b32fed14": [["provider"], ": wyłączony lub usunięty"],
   "ae1a5cc22a134689": "Piaskownice tego wątku powstają tam, dopóki nie wybierzesz innego dostawcy.",
+  "887d50da43cfadef": "Jeśli instalacja pakietu docker-sbx została przerwana, T3 Code ją dokończy.",
+  "db9e6bdf8cb878e3": [
+    "T3 Code odświeża listy pakietów na ",
+    ["machine"],
+    " i instaluje pakiet docker-sbx. Jeśli brakuje tam źródła pakietów Dockera, najpierw doda je skrypt z get.docker.com, razem z pakietami ca-certificates i curl."
+  ],
+  "cb669bcf6c9f7208": [
+    "Jeśli Twój użytkownik na ",
+    ["machine"],
+    " nie może jeszcze uruchamiać maszyn wirtualnych, T3 Code doda go do grupy kvm i da mu dostęp do /dev/kvm."
+  ],
+  "79c6022045a13418": "To działa z uprawnieniami administratora. Jeśli Twój użytkownik ma je tam bez hasła, T3 Code o nie nie pyta. W przeciwnym razie pokaże Ci polecenie do uruchomienia.",
+  "357d5a56272a8a42": [
+    "Strona Dockera musi pokazywać kod ",
+    ["code"],
+    ". Może się też otworzyć na ",
+    ["machine"],
+    ". Po zalogowaniu wszystko potoczy się tu dalej samo."
+  ],
+  "66cc9e516594368a": [
+    "Strona Dockera może się też otworzyć na ",
+    ["machine"],
+    ". Po zalogowaniu wszystko potoczy się tu dalej samo."
+  ],
+  "72e71b960dcd00ba": [
+    "Uruchom to w terminalu na ",
+    ["machine"],
+    ", a potem wybierz „Sprawdź ponownie”. Jeśli docker-sbx nie zostanie znaleziony, popraw źródło pakietów Dockera w ",
+    ["file"],
+    " i uruchom to jeszcze raz."
+  ],
+  "14a3fffb94e8fe4b": ["Inna instalacja na ", ["machine"], " nie jest dokończona"],
+  "3e04185750b41bb9": [
+    "Najpierw trzeba ją dokończyć, a T3 Code nie robi tego sam. Uruchom to w terminalu na ",
+    ["machine"],
+    ", a potem wybierz „Sprawdź ponownie”."
+  ],
+  "bccb553506585bfc": ["Źródło pakietów Dockera na ", ["machine"], " nie zawiera docker-sbx"],
+  "aed814ee5f167656": [
+    "Jest w ",
+    ["file"],
+    ". Popraw je albo usuń, żeby T3 Code dodał źródło Dockera, a potem wybierz „Sprawdź ponownie”."
+  ],
+  "6bc04c43ab6319af": "Każda piaskownica jest maszyną wirtualną. Jeśli ten Mac sam jest maszyną wirtualną, jego host musi zezwalać na wirtualizację zagnieżdżoną. Potem wybierz „Sprawdź ponownie”.",
   "4c7c059742f373f9": "Dostawca wybrany dla tego wątku nie tworzy już piaskownic bez pytania.",
   "5e4e9d19c50b5d99": [
     ["provider"],
@@ -27399,7 +27630,7 @@
   "e542a04199695cda": ["Wspólna z: ", ["title"], " i ", ["more"], " innymi"],
   "e953b05bfec4827f": "Brak umiejętności w tej piaskownicy",
   "94eb25cf803e7007": "Nie z piaskownicy",
-  "14c421ee1606635d": "Użyte zostałyby pliki z komputera wątku, a nie te z jego piaskownicy. Aby kontynuować, najpierw przywróć wątek na ten komputer. Pliki zmienione w piaskownicy zostają w piaskownicy.",
+  "5a4fd3bd3bacbf4e": "Użyłoby to plików na komputerze wątku, a nie tych w jego piaskownicy. Aby kontynuować, najpierw opuść piaskownicę. Wątek może zabrać swoje commity i zmiany.",
   "e097e8fb5337e02d": [
     "Brak na nią miejsca. Wszystkie piaskownice razem mogą używać ",
     ["limit"],
@@ -27410,6 +27641,7 @@
     "."
   ],
   "2d5a8f8892eb78be": "W tej piaskownicy są już pliki innego wątku.",
+  "bb23253eb8b9565a": "Zadanie tego wątku zostawiło w tej piaskownicy pliki, których nie udało się zapisać. Wybierz inną piaskownicę.",
   "ae2f6df44eb584eb": "Nowa piaskownica",
   "a0491ce8042bddfc": [
     "Do ",
@@ -27470,6 +27702,7 @@
   "16e73dea6ac14140": "Przywróć pliki",
   "1c1f6a7782fe141d": "Skopiuj projekt",
   "f39cd41fb306c90f": ["Skopiuj ", ["branch"]],
+  "d0fc55816c85150e": [["provider"], " · prawdopodobnie pobiera nowy obraz"],
   "fd9f22f821fc72e3": ["Nowa piaskownica gotowa · pliki z ", ["time"]],
   "10e1f71186a33649": "Nowa piaskownica gotowa · niezapisana praca przepadła",
   "0b9356f3d96dddc2": "Nowa piaskownica gotowa · praca z poprzedniej przepadła",
@@ -27539,6 +27772,12 @@
   "933b66a83d91e2cc": "Bezczynna",
   "6520d0d272ea69a0": ["Bezczynna ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Bezczynna ", ["hours"], " godz."],
+  "2d58747db8497334": "Wątek będzie można przełączyć, gdy piaskownica odpowie. Na razie żaden z jej plików nie jest zapisany.",
+  "059cf059e2bd03ad": [
+    "Wątek będzie można przełączyć, gdy piaskownica odpowie. Jej pliki są zapisane do ",
+    ["time"],
+    ", późniejsze zmiany nie."
+  ],
   "e62ff54c9be8630a": ["Następna wiadomość zostanie wykonana na ", ["machine"], "."],
   "edda36a31fc90429": ["Wątek nie przełączył się na ", ["machine"]],
   "80ced7e823ef8b38": "Wątek nie wrócił do piaskownicy",
@@ -27614,6 +27853,31 @@
       }
     ]
   ],
+  "2bb2cedd9b9f7fb5": "Pliki ignorowane przez Git, inne gałęzie i stashe przepadną, gdy piaskownica się zatrzyma.",
+  "2f8304c9228b6536": "Jeśli opuścisz piaskownicę bez jej pracy, przepadnie",
+  "18beeb53ddd1833a": "To połączenie nie może zmieniać kontroli wersji, więc pracy z piaskownicy nie da się zabrać.",
+  "d16295b74aca1bcc": "Piaskownica znów odpowiada, więc jej pliki zostaną najpierw ponownie zapisane.",
+  "14f76841d51a6017": [
+    "Z ostatnio zapisanych plików (",
+    ["time"],
+    "). Późniejsze zmiany przepadną."
+  ],
+  "e6b7152efc124781": "Nie wiadomo, ile tego jest.",
+  "ff839a68d278b15b": "W piaskownicy nie ma commitów ani zmienionych plików, które mogłyby przepaść",
+  "cadf46e69d84674b": "Jeśli wyjdziesz bez nich, przepadną, gdy piaskownica się zatrzyma",
+  "2c316ae29d4972f5": "Jej commity. Nie wiadomo ile.",
+  "c7a5ce82a5328a00": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit"],
+        "few": [["count"], " commity"],
+        "many": [["count"], " commitów"],
+        "other": [["count"], " commita"]
+      }
+    ]
+  ],
   "f90ab3275e5ea0c5": [
     [
       "count",
@@ -27625,6 +27889,37 @@
         "many": [["count"], " niezacommitowanych plików"]
       }
     ]
+  ],
+  "1af2cdba0b9ce106": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " plik nie może trafić do nowego worktree"],
+        "few": [["count"], " pliki nie mogą trafić do nowego worktree"],
+        "many": [["count"], " plików nie może trafić do nowego worktree"],
+        "other": [["count"], " pliku nie może trafić do nowego worktree"]
+      }
+    ]
+  ],
+  "71f59fa4b99e3b03": ["„", ["title"], "” pracuje w worktree wątku"],
+  "1df3b42363f35c4f": ["git ", ["command"], " nie zostało dokończone w worktree wątku"],
+  "c448ad1f7e2b56a0": [
+    "Worktree wątku nie jest teraz na żadnej gałęzi. Wcześniej: ",
+    ["before"],
+    "."
+  ],
+  "2fdb706bc4adc1f5": [
+    "Worktree wątku jest teraz na gałęzi ",
+    ["now"],
+    ". Wcześniej nie był na żadnej."
+  ],
+  "cbfadc34725ac43a": [
+    "Worktree wątku jest teraz na gałęzi ",
+    ["now"],
+    ". Wcześniej: ",
+    ["before"],
+    "."
   ],
   "20bf98d0d72fad93": "Commity z piaskownicy",
   "515e2f0c2463f4c6": [
@@ -27640,13 +27935,41 @@
     ]
   ],
   "6a9b0023221920d3": "Wczytywanie commitów",
+  "abd97531f23366a6": ["Zacommituj i pobierz na ", ["machine"]],
   "a58daaf61fb23163": ["Pobierz na ", ["machine"]],
+  "7764a5efa1b959c0": ["Zacommituj i wypchnij do ", ["git"]],
   "8681280df55ea9d4": ["Wypchnij do ", ["git"]],
   "183f730e10aa2148": ["Z ostatnio zapisanych plików (", ["time"], ")"],
+  "1213e9018023ac0c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " niezacommitowany plik przepadnie, gdy piaskownica się zatrzyma."],
+        "few": [["count"], " niezacommitowane pliki przepadną, gdy piaskownica się zatrzyma."],
+        "many": [["count"], " niezacommitowanych plików przepadnie, gdy piaskownica się zatrzyma."],
+        "other": [["count"], " niezacommitowanego pliku przepadnie, gdy piaskownica się zatrzyma."]
+      }
+    ]
+  ],
+  "7526be85991bf68c": "Ten commit nie zmienia żadnych plików.",
   "4aac3df10e042338": "Wszystko jest wypchnięte.",
   "0767caf4e3351687": ["Wszystko jest na ", ["machine"], "."],
   "dfa4280847af3996": "W piaskownicy nie ma nowych commitów.",
   "a85b47a3f605095c": "Commity",
+  "203099b256231358": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " niezacommitowany plik trafi do commita"],
+        "few": [["count"], " niezacommitowane pliki trafią do jednego commita"],
+        "many": [["count"], " niezacommitowanych plików trafi do jednego commita"],
+        "other": [["count"], " niezacommitowanego pliku trafi do jednego commita"]
+      }
+    ]
+  ],
+  "53158875ff4da837": ["Na ", ["machine"]],
   "7b41e8631090473c": [
     [
       "count",
@@ -27659,6 +27982,7 @@
       }
     ]
   ],
+  "ee97d9388a5da031": "Opis commita",
   "240350cb4788fb61": ["Nie udało się wypchnąć ", ["branch"]],
   "e33bd2957b95b10e": ["Nie udało się pobrać ", ["branch"]],
   "8edf502f870f3691": "Poproś o pull request",
@@ -27708,6 +28032,7 @@
       }
     ]
   ],
+  "085eed4a320c20a6": "Zacommituj…",
   "331f1df296094ced": "Poproś agenta o commit",
   "ce1c953e4161d880": "Poproś o pull request",
   "8e6085787a409721": "Nie udało się odczytać commitów",
@@ -27746,14 +28071,85 @@
   "d8d73d1a96f8b7c2": ["Powinna była się zatrzymać: ", ["time"]],
   "04278b7bc6735998": "Ta piaskownica zaraz się zatrzyma.",
   "528118b3d676901f": ["Najwyżej ", ["total"], ": ", ["hourly"], " za godzinę do ", ["until"]],
+  "3bfdfcaa06d3a172": [
+    "Najwyżej ",
+    ["total"],
+    ": ",
+    ["hourly"],
+    " za godzinę przez ",
+    ["duration"],
+    " oraz do ",
+    ["start"],
+    " za uruchomienie, jeśli w planie nie ma już uruchomień"
+  ],
   "478c57c99bcac1a1": "Przygotowanie piaskownicy",
   "52a9e566676cab87": ["Uruchom na ", ["machine"]],
   "8664629518d1d573": "Zmień limity",
   "4613958e305723c0": ["jeszcze ", ["more"]],
   "71b92dfc83a9577d": [["title"], " i jeszcze ", ["others"]],
   "74e10e966c378336": "Piaskownica",
+  "e04aca799b09967b": ["T3 Code instaluje docker/tap/sbx na ", ["machine"], " za pomocą Homebrew."],
+  "8a4219ff3a957f97": [
+    "T3 Code instaluje Docker.sbx na ",
+    ["machine"],
+    " za pomocą winget, dla Twojego użytkownika."
+  ],
+  "e4c89b63d3849a57": [
+    "Logujesz się na konto Docker, chyba że ",
+    ["machine"],
+    " jest już zalogowana."
+  ],
+  "99d043827d20b07e": "Piaskownice dostają reguły sieciowe Dockera „balanced”, chyba że masz ustawione inne.",
+  "3cfb5b36f2689637": "Skonfiguruj ponownie",
+  "25de99c50ccb5035": "Zatrzyma się po zakończeniu tego kroku…",
+  "3f70473ad527f1ad": ["Sprawdzanie, co jest na ", ["machine"], "…"],
+  "1f4030e8b9ed7bdb": ["Instalowanie Docker Sandboxes na ", ["machine"], "…"],
+  "4f3c22ce48b62014": "To może potrwać kilka minut. Trwa dalej, gdy opuścisz tę stronę.",
+  "1ba37e8bb4ac8ad2": ["Zezwalanie na maszyny wirtualne na ", ["machine"], "…"],
+  "9c61cbeb0db00c05": "Zaloguj się do Dockera",
+  "92762617287a3454": "Proszenie Dockera o logowanie…",
+  "6a1e0626288ad42a": ["Docker nie obsługuje ", ["machine"]],
+  "5c16bada1a878f72": "Jeden krok wymaga hasła administratora",
+  "48828e3aa6bf3cd8": [
+    "Uruchom to w terminalu na ",
+    ["machine"],
+    ", a potem wybierz „Sprawdź ponownie”. T3 Code zrobi resztę."
+  ],
+  "96c0ac9e641f4b5d": ["Zainstaluj Homebrew na ", ["machine"]],
+  "7753bd675a06cc54": "Docker Sandboxes instaluje się tam przez Homebrew. Zainstaluj go, a potem wybierz „Sprawdź ponownie”.",
+  "8cad6910b441d4bd": ["Zainstaluj winget na ", ["machine"]],
+  "62016693009d0874": "Docker Sandboxes instaluje się tam przez winget. Zainstaluj „Instalator aplikacji” ze sklepu Microsoft Store, a potem wybierz „Sprawdź ponownie”.",
+  "85ab5191b606f32d": [["machine"], " nie może uruchamiać maszyn wirtualnych"],
+  "329d99000b354c2a": "Każda piaskownica jest maszyną wirtualną. Włącz wirtualizację w ustawieniach BIOS lub UEFI. Jeśli to też jest maszyna wirtualna, jej host musi zezwalać na wirtualizację zagnieżdżoną. Potem wybierz „Sprawdź ponownie”.",
+  "3256b428196e9fcf": "Włącz platformę funkcji hypervisor systemu Windows",
+  "5dc61146180cd4bc": [
+    "Uruchom to w PowerShell jako administrator na ",
+    ["machine"],
+    ". Uruchom ponownie Windows, jeśli o to poprosi, a potem wybierz „Sprawdź ponownie”."
+  ],
+  "1d72663ef3ced636": ["Zaloguj się ponownie na ", ["machine"]],
+  "d5ab6585cc8328d6": [
+    "Twój użytkownik będzie mógł uruchamiać maszyny wirtualne od następnego logowania. Uruchom ponownie ",
+    ["machine"],
+    " albo wyloguj się tam i zaloguj, a potem uruchom ponownie T3 Code. Następnie wybierz „Sprawdź ponownie”."
+  ],
+  "f15996e8f1e2979c": "Nie zalogowano jeszcze do Dockera",
+  "2262cbb5d6274c3d": "Logowanie wygasło lub zostało odrzucone. Wybierz „Sprawdź ponownie”, aby dostać nowe.",
+  "de4e59219fb53bef": ["Docker Sandboxes jeszcze nie działa na ", ["machine"]],
+  "73571e6acdf1471e": ["Nie udało się zainstalować Docker Sandboxes na ", ["machine"]],
+  "766fc3a78a03f3ad": "Logowanie do Dockera się nie rozpoczęło",
+  "869fc7ac71770051": "Nie udało się włączyć Docker Sandboxes",
+  "c1694ad21c5eca05": "Logując się, akceptujesz Subscription Service Agreement firmy Docker.",
+  "211c419ccf8bbdf5": "Pobierz",
+  "2652b66160997e5d": "Trwa konfiguracja",
+  "d86c5f3d03ef9308": ["Bezpłatnie. T3 Code zainstaluje to na ", ["machine"], "."],
+  "99e00aff7b61d9b0": "Zainstaluj i dodaj",
+  "de6259dd5e7616ed": "Zainstaluj i włącz",
+  "5e2b2536b1954501": "Zainstaluj ponownie",
+  "31a0fca76981e5d3": "Docker Sandboxes wymaga Ubuntu 24.04 lub nowszego, macOS 14 lub nowszego na procesorze Apple albo Windows 11 na procesorze Intel lub AMD.",
   "4c89a9ddba480a85": "Rezerwacja się skończyła, więc wiadomości nie są tu wykonywane.",
   "257b4a9584cc008f": "Po włączeniu nowe wątki uruchamiają się w piaskownicy.",
+  "930a95fff6bc3e5f": "T3 Code może zainstalować tam Docker Sandboxes z wersji webowej lub komputerowej.",
   "18ed00f55215e6c6": "Jeszcze nie zapisano",
   "4929e8e54a447d3d": "Zapisz teraz",
   "ceb835e7cecd2eab": "Dostawca",
@@ -27765,6 +28161,11 @@
   "faf237b54074b663": ["Piaskownica na ", ["host"]],
   "4d412d5b56660278": "Nie udało się odczytać piaskownicy",
   "1a92f659204eb689": ["Pliki zapisane: ", ["time"]],
+  "55f1c79aeee5a68a": "To zmienił wątek. Wszystkie inne pliki są takie jak w commicie, od którego zaczął.",
+  "ccec8ea1345d32db": "Nic jeszcze nie zapisano.",
+  "d96b5895f9db2e98": "Te zostają w piaskownicy",
+  "217a52bd13c1d836": "Nic się nie zmieniło.",
+  "58a56cb3f0905132": "Pokaż więcej",
   "000484be9e4ee623": "Wątek, który nie jest tu wczytany",
   "b640ef8bf9d50222": "Wybierz piaskownicę…",
   "2733a9f1c29c513b": "Nowa piaskownica…",
@@ -27815,6 +28216,11 @@
   "441e9e95d412c9c9": "Wątek kontynuuje z ostatnio zapisanymi plikami. Przenoszona jest bieżąca gałąź z ostatnimi 100 commitami. Inne lokalne gałęzie i stashe też.",
   "3f569994b3adf505": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Ta piaskownica działa dalej, dopóki używają jej inne wątki.",
   "334c7e4f8021db21": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Przepadną, gdy ta piaskownica zatrzyma się po przeniesieniu.",
+  "aa6259452b23c975": "Nie można przenieść pracy z piaskownicy",
+  "0020ecd80f39f857": "Zobacz dlaczego",
+  "b51cd3bbc970bded": "Nic nie zostało zmienione. Nowy worktree zachowa jedno i drugie.",
+  "d3cdfb87d690de50": "Pliki ignorowane przez Git, inne gałęzie i stashe nie są przenoszone. Przepadną, gdy piaskownica się zatrzyma.",
+  "775f55eefafab661": "Te pliki też nie są przenoszone:",
   "09f8b9ac3c89668c": "Dostawca jest opróżniany i nie przyjmuje nowych piaskownic.",
   "41b8518bb202867b": "Opróżnianie",
   "1d943aa083cb9b14": "Dostawca jest opróżniany",
@@ -27886,11 +28292,41 @@
   "b066d67b87703dff": "nadal działa",
   "108bcb413c1b129a": "Tworzenie piaskownic",
   "2e996df5ebce8e2b": "Używanie innej piaskownicy",
+  "43449437575e80d2": ["Umieszczanie plików na ", ["machine"]],
+  "fe227bd14ebc8435": ["Umieszczanie plików na ", ["machine"], " i uruchamianie tam polecenia"],
   "7eb938ecdb5dee8c": ["Uruchamianie poleceń na ", ["machine"]],
   "33e48e039832e607": ["Odczyt i zmiana plików na ", ["machine"]],
   "8b49f164b0d03301": ["Odczyt plików na ", ["machine"]],
   "0628d7688f4e3ef4": ["Commit ", ["commit"]],
   "350b431c88cee2fc": ["Zapisano: ", ["time"]],
+  "0581c1496edac18d": "Niektóre zmiany są zbyt duże, aby je pokazać.",
+  "862626c67f55eb9d": [
+    [
+      "withheld",
+      "plural",
+      {
+        "few": [["withheld"], " zmienione pliki z danymi logowania zostają w piaskownicy."],
+        "many": [["withheld"], " zmienionych plików z danymi logowania zostaje w piaskownicy."],
+        "one": [["withheld"], " zmieniony plik z danymi logowania zostaje w piaskownicy."],
+        "other": [["withheld"], " zmienionych plików z danymi logowania zostaje w piaskownicy."]
+      }
+    ]
+  ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "few": [["leftOut"], " plików nie ma w ostatnim zapisie, więc nie są porównywane."],
+        "many": [["leftOut"], " plików nie ma w ostatnim zapisie, więc nie są porównywane."],
+        "one": [["leftOut"], " pliku nie ma w ostatnim zapisie, więc nie jest porównywany."],
+        "other": [["leftOut"], " pliku nie ma w ostatnim zapisie, więc nie jest porównywany."]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Plików z danymi logowania nie ma w ostatnim zapisie, więc nie są porównywane.",
+  "4d0f5ba31dba7824": [["path"], " (usunięty)"],
+  "7b735cdc1c24c6dd": [["path"], " (dowiązanie)"],
   "1d162d656bd3dbc8": [
     [
       "count",
@@ -27933,7 +28369,10 @@
   "2ae0552a98ff6f63": [["path"], " (repozytorium Git)"],
   "fb92f9a8a382751e": [["path"], " (należy do innego użytkownika w piaskownicy)"],
   "e529ba0c9beace3e": [["named"], " i jeszcze ", ["rest"]],
+  "5d5f7196b220bdbe": "Nie zapisano ich, więc zostaną w tej piaskownicy:",
+  "00d612a3a3227def": "Nie zapisano ich, więc zostaną tutaj i przepadną, gdy ta piaskownica zatrzyma się po przeniesieniu:",
   "8399de6a2107ddae": ["Niezapisane: ", ["files"]],
+  "286ab4766c2af1ea": ["Zostało na ", ["machine"], ": ", ["files"]],
   "28f8d4235d16305e": "Duży plik jest zapisywany także po późniejszych zmianach. Każdy inny plik jest zapisywany tylko w obecnej postaci.",
   "58f04cd10c2f65f4": "Niezapisane",
   "fa7a39a18dfb8a18": "Nic jeszcze nie zapisano.",
@@ -27942,7 +28381,8 @@
   "f59da688682937ad": "Projekt zawiera podmoduł.",
   "6ccebdb1e3937eaf": "Zmieniło się ponad 2 GB.",
   "3a553710af340ba5": "Zapisywanie ciągle się nie udaje.",
-  "f154d53a81b76a58": "W przeglądarce lub na komputerze wątek można kontynuować w innej piaskownicy z zapisanymi plikami. Po powrocie nie będzie to już możliwe.",
+  "5a07946845b947d8": "Wątek można też kontynuować w innej piaskownicy z zapisanymi plikami. Po powrocie nie będzie to już możliwe.",
+  "e9eae1e098996ec3": ["do ", ["time"]],
   "c8d4315ff2c615c6": [
     [
       "count",
@@ -27979,7 +28419,6 @@
   ],
   "d442b19b5b1051d0": ["Pozostałoby na miejscu: ", ["files"], "."],
   "03026405cab70e81": "Teraz wszystko jest zapisane. Możesz spróbować ponownie.",
-  "a64356a7bd1f1a4d": "Niezapisane, więc też nie zostaną przeniesione:",
   "48d0946c736b25b0": "Zapisz też…",
   "48bc523e91a89e88": "Oczekiwanie na piaskownicę",
   "75d13466f5e7b20b": "Przenieś mimo to",
@@ -28031,6 +28470,7 @@
       }
     ]
   ],
+  "2d945a3607082a2f": ["następne uruchomienie kosztuje ", ["price"]],
   "d5cf3f6d1054309e": [
     [
       "hours",
@@ -28118,6 +28558,12 @@
   "44b35526644a4fe0": "Zastąp",
   "d253b9898166cedc": "Zmień",
   "f7d14c96c5d91e13": "Zapisz",
+  "b15992010c4b43b6": "Używaj dodatkowych płatnych uruchomień",
+  "4a0ba2ad5147fc4c": "Gdy w planie nie ma już uruchomień, nowe piaskownice są opłacane z portfela tego konta.",
+  "45a082cf9b1b7d25": ["Wydano ", ["used"], " z ", ["cap"], " w tym miesiącu"],
+  "bff6fd32338d47dc": ["Wydano ", ["used"], " w tym miesiącu"],
+  "512617d484c474c4": "Limit na jedno uruchomienie",
+  "276003a6b0f2b4cb": "Limit na miesiąc",
   "40e725e1215be625": ["do ", ["day"]],
   "8ef3aa554a1e2330": "razem z całością",
   "b9c3a5637be6f951": "Usuń…",
@@ -28222,5 +28668,50 @@
     "Piaskownice na ",
     ["machine"],
     " nie będą już mogły otwierać stron w jej przeglądarce, także te, które tworzysz samodzielnie."
-  ]
+  ],
+  "2c7ed4241d278fa7": "Docker Sandboxes nie jest tam jeszcze skonfigurowany. Kontynuuj w wersji webowej lub komputerowej.",
+  "dbc2cdfdaafc5a58": "Połączenie zerwało się, zanim to się zakończyło. Zmiana mogła mimo to wejść w życie.",
+  "94505880fdc31b8f": "Gotowy",
+  "f519495f9431e9ee": "Odczyt i zmiana plików",
+  "a50810e722b2aefc": "Uruchamianie poleceń",
+  "8221aa7c2381772d": "Rozpocznij bez dostępu",
+  "648c8b91fbe776bf": "Zaczyna się razem z wątkiem i od tej chwili liczy się czas.",
+  "d2d4964ed8dddda7": "Usuń dostęp",
+  "3f40642ec2959169": "Foldery z pełną ścieżką, po jednym w wierszu",
+  "1282bad97364c04f": "To nie może uruchomić żadnego polecenia.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "few": [["days"], " dni"],
+        "many": [["days"], " dni"],
+        "one": [["days"], " dzień"],
+        "other": [["days"], " dnia"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "few": [["hours"], " godz."],
+        "many": [["hours"], " godz."],
+        "one": [["hours"], " godz."],
+        "other": [["hours"], " godz."]
+      }
+    ]
+  ],
+  "c8378318a0bad9bb": ["Odczytano jako ", ["amount"], ", nie ", ["other"]],
+  "f4fa03ae9deda09c": "Wyłączony",
+  "6ab8ad23d0e3aee2": ["Na ", ["duration"], " od rozpoczęcia"],
+  "805e6f047ba03724": ["Ten wątek miał się rozpocząć z dostępem do ", ["machine"]],
+  "b28b88e1adafa241": "Nie ma go. Nadal możesz na to zezwolić.",
+  "161f06c68e1bffd2": [["agent"], " prosi o możliwość zmiany plików na ", ["machine"]],
+  "80cc64d9358a8857": "Może czytać i zmieniać te foldery, ale niczego nie uruchomi:",
+  "936e77801abf5aeb": "Bez dostępu do komputera",
+  "5b232c2672f5cc7a": [["machine"], " nie jest już powiązane"],
+  "be9c5f3a5dcc14dd": "Tylko z jednym modelem",
+  "95cc03ba702ece06": ["Dostęp do ", ["machine"]]
 }

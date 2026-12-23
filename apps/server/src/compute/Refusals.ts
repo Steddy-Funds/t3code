@@ -2,12 +2,15 @@ import type {
   ComputeBindingStatus,
   ComputeFailure,
   ComputeResources,
+  ComputeStartProblem,
   OrchestrationV2LinkOrigin,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { LINK_CLIENT_NAME_PREFIX } from "../peer/PeerLinks.ts";
+import { priceOf } from "./Allowance.ts";
 import type { ComputeAuthority } from "./ComputePorts.ts";
+import { sameTarget } from "./Core.ts";
 import { DOCKER_BY_USER } from "./Launch.ts";
 import { cannotStart, noStartsText } from "./Start.ts";
 
@@ -25,7 +28,7 @@ export const NOT_A_SANDBOX =
 
 type Refused = Pick<
   ComputeFailure,
-  "code" | "reason" | "quota" | "operationId" | "startsAgainAtMs" | "startsKept"
+  "code" | "reason" | "quota" | "operationId" | "startsAgainAtMs" | "startsKept" | "extraStart"
 >;
 
 /** Only the user can change what is in the way. */
@@ -186,19 +189,29 @@ function explain(failure: Refused) {
         ? forAgent("A job still runs in the sandbox. Wait for it, or end it with compute_cancel.")
         : reason === "lease"
           ? forAgent("Other threads still use that sandbox.")
-          : reason === "roots"
+          : reason === "unsaved"
             ? forAgent(
-                "That folder holds another thread's files, and T3 does not replace them. To work on those files, bind with source kind `worker`. For files of its own, this thread needs another sandbox: see list_compute.",
+                "An earlier job of this thread left files in its folder there, and T3 can't save them, so nothing took their place. bring_offload_work for that job says why. Fix that there, using compute_exec with that `target`, or use another sandbox.",
               )
-            : reason === "rate"
+            : reason === "roots"
               ? forAgent(
-                  `${noStartsText(failure)} Call list_compute again. If its \`new\` now names another provider, create one there. If not, stop here and tell the user. Do not do the work on this machine instead, unless they say so: ${NOT_A_SANDBOX}.`,
+                  "That folder holds another thread's files, and T3 does not replace them. To work on those files, bind with source kind `worker`. For files of its own, this thread needs another sandbox: see list_compute.",
                 )
-              : forAgent("Another change to the sandbox is under way. Try again in a moment.");
+              : reason === "rate"
+                ? forAgent(
+                    priceOf(failure) !== undefined
+                      ? `${noStartsText(failure)} Nothing was created. Call list_compute again. Use a sandbox there that has room, or else pass the values of its \`new\` with \`maxStartMicros\`, which accepts that price.`
+                      : `${noStartsText(failure)} ${failure.extraStart ? "The user sets that in Settings, Compute. " : ""}Call list_compute again. If its \`new\` now names another provider, create one there. If not, stop here and tell the user. Do not do the work on this machine instead, unless they say so: ${NOT_A_SANDBOX}.`,
+                  )
+                : forAgent("Another change to the sandbox is under way. Try again in a moment.");
     case "not_found":
       if (reason === "link")
         return forAgent(
           "No machine of that name is linked here with full access. get_compute_binding lists those this thread can use.",
+        );
+      if (reason === "roots")
+        return forAgent(
+          "That job's files are gone: its sandbox ended, a later job of this thread took their place, a command removed them, or T3 no longer keeps them after so many later jobs. If you need them, run the job again.",
         );
       return forAgent("That does not exist, or no longer.");
     case "invalid_request":
@@ -207,6 +220,127 @@ function explain(failure: Refused) {
           "Name the folders as absolute paths. Folders that hold logins, such as .ssh, can't be given.",
         );
       return forAgent("T3 refused these arguments. Check them against the tool's schema.");
+  }
+}
+
+/** A request for a machine. One to deploy there is checked on that machine before the user sees it. */
+function explainAsk(failure: Refused) {
+  switch (`${failure.code} ${failure.reason}`) {
+    case "denied policy":
+      return forAgent(
+        "Only a top-level thread with full access can get a machine. In Auto and Auto-accept edits it can ask for `deploy`, which only puts files there and runs one command. Do the rest in a thread with full access, or tell the user.",
+      );
+    case "invalid_request grant":
+      return forAgent(
+        "This thread needs no permission to put files there. Call compute_deploy. Ask for `deploy` only if a command has to run there after it.",
+      );
+    case "invalid_request roots":
+      return forAgent(
+        "Name the folders as absolute paths. Folders that hold logins, such as .ssh, can't be given. `deploy` takes exactly one folder, by its full path or from ~/, and access `run`. That folder can't be one for settings either, such as .config, and not ~/bin or Library/LaunchAgents.",
+      );
+    case "busy roots":
+      return forAgent(
+        "The user was not asked. That folder holds files that compute_deploy did not put there, and T3 does not replace them. Ask for a folder that does not exist yet.",
+      );
+    case "not_found link":
+    case "unavailable storage":
+      return null;
+    default:
+      return explainDeploy(failure);
+  }
+}
+
+const ASK_FOR_FOLDER =
+  "Call request_machine_access with this machine, the folder in `folders`, access `run` and `deploy`. If a program has to be started or restarted after each copy, name that command in `deploy`. Call compute_deploy again once the user has said yes.";
+
+/** Two places take part in a delivery, so these say which one it was. */
+function explainDeploy({ code, reason, operationId }: Refused) {
+  switch (`${code} ${reason}`) {
+    case "busy job":
+      return forAgent(
+        `Nothing was changed. The command of an earlier deploy still runs in that folder. Wait until it has ended, or end it with compute_cancel${operationId ? ` and jobId ${operationId}` : ""}. Then call again. If another thread started it, tell the user.`,
+      );
+    case "approval_required grant":
+      return forAgent(
+        `In this thread's mode the user has to allow each folder first, and nothing was changed. ${ASK_FOR_FOLDER}`,
+      );
+    case "approval_required task_limit":
+      return forAgent(
+        `The user limits agents' tasks on a machine to less than Full access, in Settings, Threads. An agent started this thread, so the user has to allow each folder first, and nothing was changed. ${ASK_FOR_FOLDER}`,
+      );
+    case "outcome_unknown undefined":
+    case "outcome_unknown idempotency":
+      return forAgent(
+        "The files are there, but no answer came back from the command, so it may have run. Call again with the same clientRequestId: that copies nothing, and says what became of it. If it gives this answer again, T3 lost track of the command and it may still run there: tell the user, who can look on that machine.",
+      );
+    case "unsupported_surface protocol":
+      return forUser(
+        "T3 Code on that machine, or on the one that runs the sandbox, is too old for this. The user has to update it.",
+      );
+    case "unsupported_surface policy":
+      return forUser("T3 can't put files on a Windows machine yet.");
+    case "denied policy":
+      return forUser(
+        "This thread may not use that machine. A thread that does a task can only use the machines the user gave the thread above it.",
+      );
+    case "denied workspace":
+      return forAgent(
+        "Nothing was changed on the machine. A symbolic link in there leads out of the folder or to nothing, or there is something else than files, folders and links. Replace it with a copy, or leave it out, and call again.",
+      );
+    case "denied storage":
+      return forUser(
+        "The user that T3 Code runs as on that machine can't write there, so nothing was changed.",
+      );
+    case "busy roots":
+      return forAgent(
+        "Nothing was changed. That folder holds files that compute_deploy did not put there, and T3 does not replace them. Use a folder that does not exist yet. If it has to be this one, tell the user to move it away first.",
+      );
+    case "busy workspace":
+      return forAgent(
+        "Files changed while T3 packed them. Stop what still writes there and call again.",
+      );
+    case "invalid_request roots":
+      return forAgent(
+        "Name the folder on the machine by its full path or from ~/, without symbolic links in it. T3 fills no folder for logins or settings such as .ssh, .config or .local, not ~/bin or Library/LaunchAgents, and none of its own.",
+      );
+    case "invalid_request workspace":
+      return forAgent(
+        "Nothing was changed on the machine. Its disk takes upper and lower case for the same, and two names in there differ only in that. Rename one and call again.",
+      );
+    case "snapshot_mismatch workspace":
+      return forAgent(
+        "Another deploy to that folder came in between, so nothing of this one was put there. Call again if it still should be.",
+      );
+    case "outcome_unknown roots":
+      return forUser(
+        "The files are not there. Someone filled that folder while T3 replaced it, and what it held before is now beside it, with .before- and the time in its name.",
+      );
+    case "snapshot_mismatch digest":
+      return forAgent("The copy did not arrive whole, so nothing was changed. Call again.");
+    case "invalid_request quota":
+      return forAgent(
+        "That is over 2 GB or 200,000 files. Deploy only what the machine needs to run it.",
+      );
+    case "no_capacity quota":
+      return forUser("That machine's disk has no room for this, so nothing was changed there.");
+    case "not_found link":
+      return forAgent(
+        "No machine of that name is linked here with full access. get_compute_binding lists those there are.",
+      );
+    case "not_found workspace":
+      return forAgent("There is no such file or folder in the sandbox. Build it first.");
+    case "unavailable link":
+      return forUser(
+        "That machine did not answer, so nothing was changed there. Trying once more is fine.",
+      );
+    case "unavailable storage":
+      return forUser("The files could not be put there. Trying once more is fine.");
+    case "outcome_unknown link":
+      return forAgent(
+        "No answer came back, so the files may be there. Call again with the same arguments: that puts the same files there again.",
+      );
+    default:
+      return null;
   }
 }
 
@@ -244,7 +378,16 @@ function message(tool: string, failure: Refused, mode?: Mode) {
   if (noSwitch && failure.code === "invalid_request") return noSwitch;
   const byMode =
     mode && failure.code === "denied" && failure.reason === "grant" ? narrowed(mode) : null;
-  const { what, stop } = byMode ? forUser(byMode) : explain(failure);
+  const own =
+    tool === "compute_deploy"
+      ? explainDeploy(failure)
+      : tool === "request_machine_access"
+        ? explainAsk(failure)
+        : null;
+  const { what, stop } = byMode ? forUser(byMode) : (own ?? explain(failure));
+  // An offload can go again under its request id. Other commands only get the old refusal back.
+  if (tool === "offload_compute" && failure.code === "busy" && failure.reason === "job")
+    return `${what} Then call again with the same clientRequestId and the same input.`;
   if (!stop) return what;
   if (outside.has(tool))
     return `${what} Stop here and tell the user. Do not do the work on this machine instead, unless they say so: ${NOT_A_SANDBOX}.`;
@@ -252,6 +395,12 @@ function message(tool: string, failure: Refused, mode?: Mode) {
     ? `${what} Do what the mode allows, and tell the user what is left and why.`
     : `${what} Stop here and tell the user.`;
 }
+
+/** Why the command that was approved with a deploy did not run. */
+export const notStarted = ({ code, reason }: Refused) =>
+  code === "denied"
+    ? "The files are there, but the command did not run: the user's permission has ended. If it still has to run, ask again with request_machine_access, then deploy with a new clientRequestId."
+    : `The files are there, but that machine did not run the command (${code}${reason ? ` ${reason}` : ""}). To try again, deploy with a new clientRequestId.`;
 
 /** What an agent reads when its compute tool was refused: why, and what to do now. */
 export const refusal = (tool: string, failure: Refused, mode?: Mode) => ({
@@ -278,6 +427,51 @@ export const linkRefusal = (
       ? `This thread was started from ${link}, so it can't use the sandboxes on ${machine}.`
       : `Threads started from ${link} can't use the sandboxes on ${machine}.`;
   return `${why} A thread started on ${machine} can. The user can also give a single thread access with Sandbox… in its menu.`;
+};
+
+const BY_ITSELF =
+  "T3 gives a sandbox more time by itself while an agent works or a command runs in it (a service alone doesn't count)";
+const runsOnIf = (what: string) =>
+  `${BY_ITSELF}, so this one runs on if the user ${what} in Settings, Compute, before it ends.`;
+const LATER_COMMANDS =
+  "A command that already runs still stops at the old end. One started after the change can run longer.";
+
+function noMoreTime({ reason }: ComputeStartProblem) {
+  switch (reason) {
+    case "spending_cap":
+      return `The user's spending limit has no room for more time. ${runsOnIf("raises it")}`;
+    case "limits_ended":
+      return `The user's spending limits end then. ${runsOnIf("sets a later last day")} ${LATER_COMMANDS}`;
+    case "time_limit":
+      return `It reaches the longest time the user lets a sandbox run. ${runsOnIf("raises Longest run")} ${LATER_COMMANDS}`;
+    case "signed_out":
+      return `T3 is signed out at its provider. ${runsOnIf("signs in there again")}`;
+    default:
+      return `Raising a limit in Settings, Compute, doesn't help: it reaches 7 days, the most for any sandbox, or its provider refused more time, or the access the user gave ends then. ${BY_ITSELF}, and asks a provider that refused again.`;
+  }
+}
+
+/**
+ * A thread's sandbox as its agent reads it: with words for what keeps it from running longer, and
+ * with one end, when T3 stops its commands. The provider's own is a little later.
+ */
+export const statusForAgent = (status: ComputeBindingStatus) => {
+  const { binding, expiresAtMs, cannotExtend, holds } = status;
+  return {
+    ...status,
+    ...(cannotExtend && {
+      cannotExtend: { ...cannotExtend, message: noMoreTime(cannotExtend) },
+    }),
+    ...(binding &&
+      expiresAtMs &&
+      holds && {
+        holds: holds.map((hold) =>
+          sameTarget(hold.target, binding.target)
+            ? { ...hold, expiresAtMs: Math.min(hold.expiresAtMs, expiresAtMs) }
+            : hold,
+        ),
+      }),
+  };
 };
 
 const ENDED: Record<NonNullable<ComputeBindingStatus["ended"]>["reason"], string> = {

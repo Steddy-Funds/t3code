@@ -43,6 +43,7 @@ import {
   type Store,
 } from "./Core.ts";
 import { requestCancel, type jobs } from "./Jobs.ts";
+import type { jobFiles } from "./OffloadWork.ts";
 import { inventoryView, sandboxesView } from "./Placement.ts";
 import { idleSince, ownJobs } from "./Reclaim.ts";
 import { getAdapter, refresh, route, transport, type ControllerPorts } from "./Routing.ts";
@@ -155,6 +156,7 @@ export const withPolicy = Effect.fn("ComputeController.withPolicy")(function* (
 export const unsavedWork = Effect.fn("ComputeController.unsavedWork")(function* (
   store: Store,
   capture: ComputeService["Service"]["capture"],
+  keepAll: ReturnType<typeof jobFiles>["keepAll"],
   target: ComputeTargetRef,
   id: string,
   withoutSaving: readonly ThreadId[],
@@ -179,6 +181,8 @@ export const unsavedWork = Effect.fn("ComputeController.unsavedWork")(function* 
       ...(last?.leftOut && { leftOut: last.leftOut }),
     });
   }
+  for (const threadId of yield* keepAll(target))
+    if (!unsaved.some((one) => one.threadId === threadId)) unsaved.push({ threadId });
   return unsaved;
 });
 
@@ -186,6 +190,7 @@ export function administration(
   ports: ControllerPorts,
   deliverCancel: ReturnType<typeof jobs>["deliverCancel"],
   capture: ComputeService["Service"]["capture"],
+  keepAll: ReturnType<typeof jobFiles>["keepAll"],
 ) {
   const { store, policy } = ports;
   const authenticate = (actor: ComputeActor) => administrator(ports, actor);
@@ -445,7 +450,14 @@ export function administration(
       return ["starting", "running", "unknown"].includes(row.value.status) ? row : null;
     });
     const save = Effect.gen(function* () {
-      const unsaved = yield* unsavedWork(store, capture, target, clientRequestId, withoutSaving);
+      const unsaved = yield* unsavedWork(
+        store,
+        capture,
+        keepAll,
+        target,
+        clientRequestId,
+        withoutSaving,
+      );
       if (!unsaved.every(({ threadId }) => withoutSaving.includes(threadId)))
         return yield* new ComputeFailure({ code: "approval_required", reason: "unsaved", unsaved });
     });

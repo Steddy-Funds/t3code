@@ -16,8 +16,8 @@ import * as Semaphore from "effect/Semaphore";
 import { observe } from "./Accounting.ts";
 import { nextSandbox, wantedFor } from "./Allowance.ts";
 import type { ComputeAuthority } from "./ComputePorts.ts";
-import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import {
+  admits,
   isShared,
   lineage,
   pickedProvider,
@@ -29,9 +29,16 @@ import {
   taskParent,
   threadRoot,
 } from "./Core.ts";
-import { BOATS_OWN_MEMORY, IDLE_SHARE, LASTS, LEAST, SPARE_DISK } from "./Limits.ts";
-import { dimensions, isFresh, placements, roomIn } from "./Placement.ts";
-import type { ControllerPorts } from "./Routing.ts";
+import { BOATS_OWN_MEMORY, IDLE_SHARE, LASTS, LEAST, OWN_SIZE, SPARE_DISK } from "./Limits.ts";
+import {
+  connectionOf,
+  dimensions,
+  isFresh,
+  placements,
+  roomIn,
+  type Observation,
+} from "./Placement.ts";
+import { awaitConnection, CONNECTION_WAIT_MS, type ControllerPorts } from "./Routing.ts";
 import { isTaken } from "./WorkspaceAccess.ts";
 
 const GIB = 1024 ** 3;
@@ -72,20 +79,25 @@ const shortage = (
 };
 export type Shortage = NonNullable<ReturnType<typeof shortage>>;
 
-type Wanted = Pick<Effect.Success<ReturnType<typeof wantedFor>>, "size" | "docker" | "whole">;
-/** Whether one is what the thread needs, whatever is free there. */
-const suits = (
-  target: Pick<ComputeSandboxTarget, "adapterId" | "docker">,
-  { quote }: ComputeReceipt,
-  { size, docker, whole }: Wanted,
-  only: ComputeAdapterId | null | undefined,
-) =>
-  (!only || target.adapterId === only) &&
-  (!docker || target.docker === true) &&
-  (!whole ||
-    (quote !== undefined &&
-      quote.resources.cpuMillicores >= size.cpuMillicores &&
-      quote.resources.memoryBytes >= size.memoryBytes));
+type Wanted = Pick<Effect.Success<ReturnType<typeof wantedFor>>, "least" | "docker">;
+
+/** As if those T3 is still connecting to were back, with the room they had when last measured. */
+const onceConnected = (observation: Observation): Observation => {
+  const { now, targets } = observation;
+  return {
+    ...observation,
+    targets: targets.map((target) =>
+      target.sample && connectionOf(target, target, now) === "connecting"
+        ? {
+            ...target,
+            channelReady: true,
+            lastPingAtMs: now,
+            sample: { ...target.sample, receivedAtMs: now },
+          }
+        : target,
+    ),
+  };
+};
 
 /** Finds the sandbox a new thread shares with others of its project, each in an account of its own. */
 export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
@@ -139,6 +151,25 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
     return [...shares.values()].reduce((sum, share) => sum + share, arriving.size);
   });
 
+  /** Whether one is what the thread needs, whatever is free there. */
+  const suits = Effect.fn("ComputeSharing.suits")(function* (
+    target: Pick<ComputeSandboxTarget, "targetId" | "generation" | "adapterId" | "docker">,
+    { docker, least }: Wanted,
+    only: ComputeAdapterId | null | undefined,
+  ) {
+    if ((only && target.adapterId !== only) || (docker && !target.docker)) return false;
+    if (!least) return true;
+    return (yield* store.operations.ofTarget(target.targetId)).some(
+      ({ value: { verb, target: made, quote } }) =>
+        verb === "create" &&
+        made &&
+        sameTarget(made, target) &&
+        quote &&
+        quote.resources.cpuMillicores >= least.cpuMillicores &&
+        quote.resources.memoryBytes >= least.memoryBytes,
+    );
+  });
+
   /** Those T3 started for a thread of this project and lets others join. */
   const startedFor = Effect.fn("ComputeSharing.startedFor")(function* (
     { grants }: ComputeAuthority,
@@ -147,7 +178,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
     const shared = grants.flatMap((grant) =>
       isShared(grant) && grant.scope.kind === "sandbox" ? [grant.scope.target] : [],
     );
-    const started: { readonly target: ComputeTargetRef; readonly by: ComputeReceipt }[] = [];
+    const started: ComputeTargetRef[] = [];
     if (!shared.length || project === null) return started;
     const made = yield* store.operations.provisions(yield* Clock.currentTimeMillis);
     for (const { value: by } of made) {
@@ -158,7 +189,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
         by.clientRequestId.startsWith(START) &&
         (yield* policy.projectOf(by.threadId)) === project
       )
-        started.push({ target, by });
+        started.push(target);
     }
     return started;
   });
@@ -179,12 +210,12 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
     const wanted = yield* wantedFor(ports, threadId);
     const only = yield* pickedProvider(store, threadId);
     const now = yield* Clock.currentTimeMillis;
-    for (const { target: to, by } of started) {
+    for (const to of started) {
       const target = (yield* store.targets.get(to.targetId))?.value;
       if (
         !target ||
         !sameTarget(target, to) ||
-        !suits(target, by, wanted, only) ||
+        !(yield* suits(target, wanted, only)) ||
         (besides && sameTarget(besides, to)) ||
         target.status !== "running" ||
         !isFresh(target, now)
@@ -196,7 +227,22 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
     return found;
   });
 
-  /** A task goes to its parent's if that has room, any other to the fullest, so that few run. */
+  /**
+   * The sandboxes a task goes to before any other of its project, also one that an agent made itself.
+   * The first with room takes it.
+   */
+  const parentsOf = Effect.fn("ComputeSharing.parentsOf")(function* ({
+    threadId,
+    narrowed,
+  }: ComputeAuthority) {
+    // With fewer rights than its parent it has none there.
+    if (narrowed) return [];
+    const parent = yield* taskParent(store, threadId);
+    const home = parent && (yield* readBinding(store, parent)).status.binding?.target;
+    return home ? [home] : [];
+  });
+
+  /** A task goes to its parent's if one has room, any other to the fullest, so that few run. */
   const findRoom = Effect.fn("ComputeSharing.findRoom")(function* (
     threadId: ThreadId,
     project: ProjectId | null,
@@ -204,33 +250,34 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
     wanted: Wanted,
     copyBytes: number,
     failed: ReadonlyArray<ComputeTargetRef>,
+    connecting = false,
   ) {
     const authority = yield* policy.resolve({ kind: "thread", threadId }, threadId);
-    const started = yield* startedFor(authority, project);
-    if (!started.length) return null;
+    const parents = yield* parentsOf(authority);
+    const joined = [...parents, ...(yield* startedFor(authority, project))];
+    if (!joined.length) return null;
+    const holders = yield* lineage(store, threadId);
     const now = yield* Clock.currentTimeMillis;
-    const observation = yield* observe(store);
+    const observed = yield* observe(store);
+    const observation = connecting ? onceConnected(observed) : observed;
     const { candidates } = placements(observation, {
       authority,
-      holders: yield* lineage(store, threadId),
+      holders,
       current: null,
       exclusive: false,
       listing: true,
       ttlSeconds: 1,
     });
-    const parent = yield* taskParent(store, threadId);
-    const home = parent && (yield* readBinding(store, parent)).status.binding?.target;
     let best: { readonly target: ComputeTargetRef; readonly rank: number } | null = null;
     for (const { eligibility } of candidates) {
       const { target } = eligibility;
       const here = (row: { readonly target: ComputeTargetRef }) => sameTarget(row.target, target);
-      const by = started.find(here)?.by;
       if (
-        !by ||
+        !joined.some((other) => sameTarget(other, target)) ||
         failed.some((other) => sameTarget(other, target)) ||
-        !suits(target, by, wanted, only) ||
+        !(yield* suits(target, wanted, only)) ||
         (target.expiresAtMs !== null && target.expiresAtMs - now < LASTS) ||
-        observation.holds.some((hold) => here(hold) && hold.operationId !== by.operationId) ||
+        observation.holds.some((hold) => here(hold) && !admits(hold, holders, authority.grants)) ||
         // Its sandbox has to run on until its time is up, and can't make room for others.
         observation.bindings.some(
           ({ binding, saveProblem }) => binding && here(binding) && saveProblem,
@@ -240,14 +287,38 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
         continue;
       const threads = yield* load(target);
       if (shortage(target, threads, copyBytes)) continue;
+      const place = parents.findIndex((home) => sameTarget(home, target));
       const rank =
-        home && sameTarget(home, target)
-          ? -1
-          : roomFor(target.sample.total, target.provider) - threads;
+        place < 0
+          ? roomFor(target.sample.total, target.provider) - threads
+          : place - parents.length;
       if (!best || rank < best.rank) best = { target: ref(target), rank };
     }
     return best?.target ?? null;
   });
+
+  /**
+   * While no sandbox has room, waits for those that `find` would name once they are connected, as
+   * after a restart of T3. Together they get the time that a thread in one of them gives it.
+   */
+  const awaitRoom = Effect.fn("ComputeSharing.awaitRoom")(function* <E>(
+    threadId: ThreadId,
+    find: (
+      besides: ReadonlyArray<ComputeTargetRef>,
+      connecting: boolean,
+    ) => Effect.Effect<ComputeTargetRef | null, E>,
+  ) {
+    const authority = yield* policy.resolve({ kind: "thread", threadId }, threadId);
+    while (!(yield* find([], false))) {
+      const coming: ComputeTargetRef[] = [];
+      for (let next = yield* find(coming, true); next; next = yield* find(coming, true))
+        coming.push(next);
+      if (!coming.length) return;
+      yield* Effect.raceAllFirst(
+        coming.map((target) => awaitConnection(ports, authority, target).pipe(Effect.ignore)),
+      );
+    }
+  }, Effect.timeoutOption(CONNECTION_WAIT_MS));
 
   /**
    * Where the thread goes, or null when it has to make a sandbox. Threads that start together wait
@@ -263,12 +334,14 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
     const project = yield* policy.projectOf(threadId);
     const wanted = yield* wantedFor(ports, threadId);
     const copyBytes = looks ? yield* copySize(threadId) : 0;
+    const find = (besides: ReadonlyArray<ComputeTargetRef>, connecting: boolean) =>
+      findRoom(threadId, project, only, wanted, copyBytes, besides, connecting);
+    // Once for each start, so that one that stays away holds it up no second time.
+    if (!failed.length) yield* awaitRoom(threadId, find);
     while (true) {
       const choice = yield* choosing.withPermit(
         Effect.gen(function* () {
-          const target = looks
-            ? yield* findRoom(threadId, project, only, wanted, copyBytes, failed)
-            : null;
+          const target = looks ? yield* find(failed, false) : null;
           if (target) {
             arrivals.set(threadId, target);
             return { target };
@@ -292,7 +365,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
           const room =
             next && "plan" in next
               ? roomFor(next.plan.resources, next.adapter.provider)
-              : roomFor(wanted.size);
+              : roomFor(OWN_SIZE);
           opening.set(threadId, {
             project,
             only,

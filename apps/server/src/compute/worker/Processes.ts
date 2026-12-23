@@ -4,8 +4,9 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
-import type { ComputeSample } from "@t3tools/contracts";
+import type { ComputeOutOfMemory, ComputeSample } from "@t3tools/contracts";
 
+import { LEAST } from "../Limits.ts";
 import { attachmentsDirectory } from "../workspace/Attach.ts";
 
 // Inherited by every descendant, so one that leaves the process group is still found.
@@ -95,26 +96,69 @@ export interface JobGroup {
   readonly processes: () => Promise<number[]>;
   /** Kills every process at once, so none can fork its way out. */
   readonly kill: () => Promise<void>;
-  readonly ranOutOfMemory: () => Promise<boolean>;
+  /** Null unless the kernel ended something in it for lack of memory. */
+  readonly outOfMemory: () => Promise<ComputeOutOfMemory | null>;
   readonly remove: () => Promise<void>;
 }
 
+const divide = async (path: string) => {
+  const control = `${path}/cgroup.subtree_control`;
+  await NodeFSP.writeFile(control, "+memory");
+  // A kernel without it shares the cores between processes, not accounts.
+  await NodeFSP.writeFile(control, "+cpu").catch(() => undefined);
+};
+
 /**
- * Prepares the parent of all job groups. Its limit holds as long as the worker runs, so it comes from
+ * Prepares the parent of all accounts' groups. Its limit holds as long as the worker runs, so it comes from
  * the total: what is free right now depends on what the provider happens to do. Half is for jobs
  * even in the smallest sandbox.
  */
 export async function prepareJobGroups(ownMemoryBytes: number) {
   const total = NodeOS.totalmem();
   const forJobs = Math.max(total - ownMemoryBytes, total / 2);
-  await NodeFSP.writeFile(`${CONTROL_GROUPS}/cgroup.subtree_control`, "+memory");
+  await divide(CONTROL_GROUPS);
   await NodeFSP.mkdir(JOB_GROUPS);
-  await NodeFSP.writeFile(`${JOB_GROUPS}/cgroup.subtree_control`, "+memory");
+  await divide(JOB_GROUPS);
   await NodeFSP.writeFile(`${JOB_GROUPS}/memory.max`, String(Math.floor(forJobs)));
 }
 
-export async function makeJobGroup(name: string, memoryBytes: number): Promise<JobGroup> {
-  const path = NodePath.join(JOB_GROUPS, name);
+/**
+ * The parent of one account's job groups. All have the same weight, so those that are busy at once
+ * get equal parts of the CPU however many processes they run, and one alone gets all of it. The
+ * files that others read don't push what a thread counts for out of memory.
+ */
+export async function prepareAccountGroup(account: string) {
+  const path = NodePath.join(JOB_GROUPS, account);
+  await NodeFSP.mkdir(path, { recursive: true });
+  await divide(path);
+  await NodeFSP.writeFile(`${path}/memory.low`, String(LEAST.memoryBytes));
+}
+
+/** What the kernel's log says of the job it ended. Its line names the limit and the process. */
+async function killedFor(name: string) {
+  const { stdout } = await exec("dmesg", [], { timeout: 5_000, maxBuffer: 16 * 1024 * 1024 });
+  const said = stdout.split("\n").findLast((line) => line.includes(`/${name},task=`)) ?? "";
+  const [, group, picked] =
+    /,(?:oom_memcg=([^,]+)|global_oom),task_memcg=[^,]+,task=(.*),pid=\d+,uid=\d+$/.exec(said) ??
+    [];
+  if (picked === undefined) return null;
+  const of =
+    group === undefined
+      ? ("sandbox" as const)
+      : group.endsWith(`/${name}`)
+        ? ("job" as const)
+        : group.endsWith(`/${NodePath.basename(JOB_GROUPS)}`)
+          ? ("jobs" as const)
+          : undefined;
+  return { of, process: picked.trim() };
+}
+
+export async function makeJobGroup(
+  account: string,
+  name: string,
+  memoryBytes: number,
+): Promise<JobGroup> {
+  const path = NodePath.join(JOB_GROUPS, account, name);
   const set = (file: string, value: string) => NodeFSP.writeFile(`${path}/${file}`, value);
   const remove = () => NodeFSP.rmdir(path);
   await NodeFSP.mkdir(path);
@@ -137,8 +181,23 @@ export async function makeJobGroup(name: string, memoryBytes: number): Promise<J
     processes: async () =>
       lines(await NodeFSP.readFile(`${path}/cgroup.procs`, "utf8")).map(Number),
     kill: () => set("cgroup.kill", "1"),
-    ranOutOfMemory: async () =>
-      /^oom_kill [1-9]/m.test(await NodeFSP.readFile(`${path}/memory.events`, "utf8")),
+    outOfMemory: async () => {
+      const events = await NodeFSP.readFile(`${path}/memory.events`, "utf8");
+      if (!/^oom_kill [1-9]/m.test(events)) return null;
+      const said = await killedFor(name).catch(() => null);
+      // The group counts only its own limit here, so this much is known without the log.
+      const of = said?.of ?? (/^oom [1-9]/m.test(events) ? "job" : undefined);
+      const bytes =
+        of === "jobs"
+          ? Number(await read(`${JOB_GROUPS}/memory.max`))
+          : of === "job"
+            ? memoryBytes
+            : NodeOS.totalmem();
+      return {
+        ...(of && bytes > 0 && { limit: { of, bytes } }),
+        ...(said?.process && { process: said.process }),
+      };
+    },
     remove,
   };
 }
@@ -212,6 +271,22 @@ export async function limited(
     "--",
     ...command,
   ];
+}
+
+/** The Node on the image's own path. That path is not trusted, so root doesn't run it. */
+export async function imageNode(path: string): Promise<string | undefined> {
+  const nobody = { name: "nobody", uid: 65534, gid: 65534, home: "/", path, temporary: null };
+  const [file, ...args] = asAccount(nobody, ["env", `PATH=${path}`, "node", "--version"]);
+  try {
+    const { stdout } = await exec(file, args, {
+      cwd: "/",
+      timeout: 5_000,
+      killSignal: "SIGKILL",
+    });
+    return /^v(\d+\.\d+\.\d+)\s*$/.exec(stdout)?.[1];
+  } catch {
+    return undefined;
+  }
 }
 
 export async function takeSample(path: string, now: number): Promise<ComputeSample> {

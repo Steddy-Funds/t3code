@@ -32,6 +32,7 @@ import {
   written,
   type Store,
 } from "./Core.ts";
+import type { jobFiles } from "./OffloadWork.ts";
 import { extension, refusalKey, type Refusals } from "./Extension.ts";
 import { doneIdleAfter, drainIdleAfter, idleAfter, retryAfter, settledAfter } from "./Limits.ts";
 import { dimensions } from "./Placement.ts";
@@ -218,13 +219,15 @@ const settledSince = Effect.fn("ComputeReclaim.settledSince")(function* (
 
 /**
  * Gives up sandboxes that no thread needs now. A thread goes on in a new one, so first comes a last
- * snapshot of every workspace in them. One that can't be saved runs on to its deadline.
+ * snapshot of every workspace in them, and of what jobs left there. One that can't be saved runs on
+ * to its deadline.
  */
 export function reclaim(
   ports: ControllerPorts,
   previews: Previews,
   arrivals: Arrivals,
   capture: ComputeService["Service"]["capture"],
+  keepAll: ReturnType<typeof jobFiles>["keepAll"],
   refusals: Refusals = new Map(),
 ) {
   const { store, policy } = ports;
@@ -298,6 +301,7 @@ export function reclaim(
         else open.add(workspaceId);
       }
       if ([...open].some((id) => !complete.has(id))) return false;
+      if ((yield* keepAll(target)).length > 0) return false;
       return yield* stop(target, creator, reason, now);
     },
     (effect, target, _creator, _reason, now) => {
@@ -348,8 +352,8 @@ export function reclaim(
   ) {
     for (const user of users) {
       const picked = yield* pickedProvider(store, user);
-      const { size } = yield* wantedFor(ports, user);
-      const choices = (yield* readChoices(ports, size))?.choices ?? [];
+      const wanted = yield* wantedFor(ports, user);
+      const choices = (yield* readChoices(ports, wanted))?.choices ?? [];
       const found = yield* Effect.findFirst(choices, ({ adapter }) =>
         picked && adapter.adapterId !== picked
           ? Effect.succeed(false)

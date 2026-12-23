@@ -103,6 +103,8 @@ export class ComputeStore extends Context.Service<
       readonly forThread: (threadId: ThreadId) => Rows<ComputeGrant>;
       /** Those to the sandboxes the setting made, until they end. */
       readonly bySetting: (nowMs: number) => Rows<ComputeGrant>;
+      /** Those given with a start (`MachineAccess.startWithMachine`) whose run still waits for it. */
+      readonly beforeStart: () => Rows<ComputeGrant>;
     };
     readonly budget: Mutable<1, ComputeBudget>;
     readonly operations: Mutable<ComputeOperationId, ComputeReceipt> & {
@@ -110,6 +112,8 @@ export class ComputeStore extends Context.Service<
       readonly pending: () => Rows<ComputeReceipt>;
       /** Creates whose sandboxes may still run. */
       readonly provisions: (nowMs: number) => Rows<ComputeReceipt>;
+      /** Creates since then whose start cost money beyond the plan. */
+      readonly paidStarts: (adapterId: ComputeAdapterId, sinceMs: number) => Rows<ComputeReceipt>;
       readonly unsettled: () => Rows<ComputeReceipt>;
       /** Creates that came over a link, whose sandboxes may still run. */
       readonly lent: (adapterId: ComputeAdapterId, nowMs: number) => Rows<ComputeReceipt>;
@@ -130,6 +134,8 @@ export class ComputeStore extends Context.Service<
         /** What was cut off since the last run that reached the thread's agent began. */
         readonly cutOff: (threadId: ThreadId) => Rows<ComputeJob>;
         readonly forGrant: (grantId: ComputeGrantId) => Rows<ComputeJob>;
+        /** Those sent there with a copy of a thread's files, ended ones too, the newest first. */
+        readonly offloaded: (targetId: ComputeTargetId, threadId?: ThreadId) => Rows<ComputeJob>;
       };
     readonly settlements: Mutable<ThreadId, ComputeSettlement>;
     readonly workspaces: Mutable<ComputeWorkspaceId, ComputeWorkspace>;
@@ -164,6 +170,12 @@ export class ComputeStore extends Context.Service<
     };
   }
 >()("t3/compute/ComputeStore") {}
+
+/**
+ * Of how many offloaded jobs that may have changed files a thread's last saves are kept. Those of a
+ * job that left nothing stay only while it is one of the last so many jobs of any kind.
+ */
+export const OFFLOADS_KEPT = 10;
 
 export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -260,6 +272,8 @@ export const make = Effect.gen(function* () {
     (w) => w.workspaceId,
   );
   const snapshots = table("compute_snapshots", "digest", ComputeSnapshotManifest, (s) => s.digest);
+  const leftNothing = sql`(json_extract(job.record_json, '$.exit') IS NULL
+    OR json_extract(workspace.record_json, '$.unchanged') IS NOT NULL)`;
   const boundSnapshots = sql`SELECT json_extract(record_json, '$.binding.snapshotDigest')
     FROM compute_bindings
     WHERE json_extract(record_json, '$.binding.snapshotDigest') IS NOT NULL
@@ -269,13 +283,35 @@ export const make = Effect.gen(function* () {
     UNION SELECT json_extract(workspace.record_json, '$.parentSnapshot')
     FROM compute_bindings AS bound JOIN compute_workspaces AS workspace
       ON workspace.workspace_id = json_extract(bound.record_json, '$.binding.workspaceId')
-    WHERE json_extract(workspace.record_json, '$.parentSnapshot') IS NOT NULL`;
+    WHERE json_extract(workspace.record_json, '$.parentSnapshot') IS NOT NULL
+    UNION SELECT named.value
+    FROM (
+      SELECT job.active, json_array(json_extract(job.record_json, '$.sourceSnapshotDigest'),
+          json_extract(workspace.record_json, '$.snapshotDigest')) AS digests,
+        -- A job that never started or changed nothing takes no place from the others.
+        iif(${leftNothing}, row_number() OVER newest,
+          count(*) FILTER (WHERE NOT ${leftNothing}) OVER newest) AS place
+      FROM compute_jobs AS job JOIN compute_targets AS target ON target.target_id = job.target_id
+        LEFT JOIN compute_workspaces AS workspace
+          ON workspace.workspace_id = json_extract(job.record_json, '$.workspaceId')
+      WHERE json_extract(job.record_json, '$.sourceSnapshotDigest') IS NOT NULL
+        AND target.status NOT IN ('stopped', 'deleted')
+        AND json_extract(target.record_json, '$.generation')
+          = json_extract(job.record_json, '$.target.generation')
+        AND job.thread_id NOT IN (
+          SELECT thread_id FROM orchestration_v2_projection_threads WHERE deleted_at IS NOT NULL)
+      WINDOW newest AS (PARTITION BY job.thread_id
+        ORDER BY json_extract(job.record_json, '$.startedAtMs') DESC, job.rowid DESC)
+    ) AS left_behind JOIN json_each(left_behind.digests) AS named
+    WHERE named.value IS NOT NULL AND (place <= ${OFFLOADS_KEPT} OR active = 1)`;
   const runSnapshots = sql`SELECT named.value
     FROM compute_runs, json_tree(compute_runs.record_json) AS named
     WHERE named.key = 'snapshotDigest' AND named.value IS NOT NULL`;
   const inThread = sql`json_extract(compute_runs.record_json, '$.threadId') NOT IN (
     SELECT thread_id FROM orchestration_v2_projection_threads WHERE deleted_at IS NOT NULL)`;
   const reachedAgent = sql`json_extract(record_json, '$.outcome') NOT IN ('admitted', 'denied')`;
+  const sent = (path: string) => sql`(SELECT json_extract(record_json, ${path})
+    FROM compute_operations WHERE operation_id = compute_jobs.operation_id)`;
   const skills = table("compute_skill_bundles", "digest", ComputeSkillBundle, (b) => b.digest);
   // What an attempt was admitted with is fixed; only its progress may change.
   const admitted = (json: string | Statement.Fragment) => sql`json_remove(${json},
@@ -333,10 +369,17 @@ export const make = Effect.gen(function* () {
     },
     grants: {
       ...grants.mutable,
-      forThread: (id) => grants.select(sql`thread_id = ${id}`),
+      forThread: (id) => grants.select(sql`thread_id = ${id} ORDER BY rowid`),
       bySetting: (now) =>
         grants.select(sql`json_extract(record_json, '$.issuer') = 'setting'
           AND json_extract(record_json, '$.expiresAtMs') > ${now}`),
+      beforeStart: () =>
+        grants.select(sql`json_extract(record_json, '$.revokedAtMs') IS NULL AND grant_id IN (
+          SELECT json_extract(given.record_json, '$.grantId') FROM compute_operations AS given
+          JOIN orchestration_v2_projection_turn_items AS card
+            ON card.turn_item_id = 'turn-item:machine-request:' || given.request_id
+          JOIN orchestration_v2_projection_runs AS run ON run.run_id = card.run_id
+          WHERE given.verb = 'grant' AND run.status = 'preparing')`),
     },
     budget: budget.mutable,
     operations: {
@@ -353,6 +396,10 @@ export const make = Effect.gen(function* () {
         AND json_extract(record_json, '$.peerSession') IS NULL
         AND (json_extract(record_json, '$.quote.validUntilMs') > ${now}
           OR json_extract(record_json, '$.unsettled') = 1)`),
+      paidStarts: (id, sinceMs) =>
+        operations.select(sql`
+        verb = 'create' AND json_extract(record_json, '$.adapterId') = ${id}
+        AND json_extract(record_json, '$.quote.start.atMs') >= ${sinceMs}`),
       unsettled: () => operations.select(sql`json_extract(record_json, '$.unsettled') = 1`),
       lent: (id, now) =>
         operations.select(sql`
@@ -398,12 +445,15 @@ export const make = Effect.gen(function* () {
       forThread: (id) => jobs.select(sql`thread_id = ${id} AND active = 1`),
       forTarget: (id) => jobs.select(sql`target_id = ${id} AND active = 1`),
       forHold: (id) => jobs.select(sql`hold_id = ${id} AND active = 1`),
+      // A command that failed while the last turn still ran had given its result there.
       cutOff: (id) =>
         jobs.select(sql`thread_id = ${id}
-          AND (state = 'failed' OR state = 'cancelled' AND EXISTS (
-            SELECT 1 FROM compute_operations AS sent
-            WHERE sent.operation_id = compute_jobs.operation_id
-              AND json_extract(sent.record_json, '$.endedWithTurn')))
+          AND (state = 'failed' AND (${sent("$.foreground")} IS NULL
+              OR json_extract(record_json, '$.exit.confirmedAtMs') > coalesce((
+                SELECT json_extract(record_json, '$.endedAtMs') FROM compute_runs
+                WHERE json_extract(record_json, '$.threadId') = ${id} AND ${reachedAgent}
+                ORDER BY json_extract(record_json, '$.startedAtMs') DESC LIMIT 1), 0))
+            OR state = 'cancelled' AND ${sent("$.endedWithTurn")})
           AND json_extract(record_json, '$.kind') <> 'terminal'
           AND json_extract(record_json, '$.exit.kind') = 'terminated'
           AND json_extract(record_json, '$.exit.confirmedAtMs') > (
@@ -414,6 +464,11 @@ export const make = Effect.gen(function* () {
         jobs.select(sql`active = 1 AND operation_id IN (
           SELECT operation_id FROM compute_operations
           WHERE json_extract(record_json, '$.grantId') = ${id})`),
+      offloaded: (targetId, threadId) =>
+        jobs.select(sql`target_id = ${targetId}
+          AND ${threadId === undefined ? sql`1` : sql`thread_id = ${threadId}`}
+          AND json_extract(record_json, '$.sourceSnapshotDigest') IS NOT NULL
+          ORDER BY json_extract(record_json, '$.startedAtMs') DESC, rowid DESC`),
     },
     settlements: settlements.mutable,
     workspaces: workspaces.mutable,

@@ -20,11 +20,13 @@ import {
   ThreadId,
   type ComputeBudget,
   type ComputeGrant,
+  type ComputeHold,
   type ComputeOperation,
   type ComputeProcessOperation,
   type ComputeRawPeerRequest,
   type ComputeSandboxPermission,
   type ComputeSandboxTarget,
+  type ComputeSwitchInput,
   type OrchestrationV2AppThread,
   type OrchestrationV2Run,
 } from "@t3tools/contracts";
@@ -45,11 +47,18 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
-import { childrenAtWork, delegation, effectiveAuthority, isPersons } from "./Authority.ts";
+import {
+  atWorkIn,
+  childrenAtWork,
+  delegation,
+  effectiveAuthority,
+  isPersons,
+} from "./Authority.ts";
 import { ComputeService } from "./ComputeService.ts";
-import { layerStub } from "./ComputeService.testkit.ts";
+import { layerStub, sandboxBinding } from "./ComputeService.testkit.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { failure, fingerprint, operationId, ref, sandboxScope, threadRoot } from "./Core.ts";
+import { notQueued } from "./Launch.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
 import { rawHost } from "./RawHost.ts";
 import { refusal } from "./Refusals.ts";
@@ -309,11 +318,15 @@ const family = Effect.gen(function* () {
       ],
     });
   });
+  /** The user limits agents' tasks on the machine, and an agent started these threads. */
+  let limited = false;
+  const limit = () => (limited = true);
   const boundary = yield* makeBoundary.pipe(
     Effect.provide(
       layerStub({
         authority: (actor, { threadId }) => effectiveAuthority(store, threads, actor, threadId),
         machines: () => Effect.succeed([{ environmentId, name: "Workshop", access: null }]),
+        maySwitch: () => Effect.sync(() => !limited),
       }),
     ),
   );
@@ -326,7 +339,7 @@ const family = Effect.gen(function* () {
     });
   const access = (threadId: ThreadId) =>
     boundaryOf(threadId).pipe(Effect.map(({ compute }) => compute));
-  return { access, begin, boundaryOf, create, remove, resolve, store, threads };
+  return { access, begin, boundaryOf, create, limit, remove, resolve, store, threads };
 });
 
 const commands: ComputeProcessOperation[] = [
@@ -372,7 +385,7 @@ it.effect(
 
 it.effect("a subagent, fork or side chat starts in its source's sandbox at its revision", () =>
   Effect.gen(function* () {
-    const { boundaryOf, create, remove, resolve, store } = yield* family;
+    const { boundaryOf, create, limit, remove, resolve, store } = yield* family;
     const scope = {
       kind: "sandbox" as const,
       target: ref(target),
@@ -441,6 +454,11 @@ it.effect("a subagent, fork or side chat starts in its source's sandbox at its r
     // The user's own thread may start others, on the machines it may switch to. Its helpers may not.
     assert.deepEqual(yield* boundaryOf(owner, 3), {
       compute: "bound_root",
+      machines: [environmentId],
+    });
+    limit();
+    assert.deepEqual(yield* boundaryOf(owner, 3), {
+      compute: "bound_ask",
       machines: [environmentId],
     });
     assert.deepEqual(yield* boundaryOf(ThreadId.make("side"), 3), { compute: "bound" });
@@ -562,6 +580,12 @@ it.effect(
       yield* start("in a worktree", owner, { worktreePath: "/worktree" });
       assert.isNull(yield* store.bindings.get(onMachine));
       assert.deepEqual(yield* atWork, ["on the machine"]);
+      // One it started counts as its own, and the thread itself never as another.
+      const at = (threadId: ThreadId) => atWorkIn(store, threads, threadId, "/worktree");
+      const inWorktree = { threadId: ThreadId.make("in a worktree"), title: "in a worktree" };
+      assert.deepEqual(yield* at(owner), { ...inWorktree, own: true });
+      assert.deepEqual(yield* at(onMachine), { ...inWorktree, own: false });
+      assert.isNull(yield* at(inWorktree.threadId));
     }).pipe(Effect.provide(layer)),
 );
 
@@ -1084,6 +1108,44 @@ it.effect("lets any top-level thread of this server hold a machine, and no other
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("keeps the right to deploy to a thread that may edit, and from what it hands out", () =>
+  Effect.gen(function* () {
+    const { access, create, resolve, store } = yield* family;
+    const deploys = Effect.fnUntraced(function* (
+      name: string,
+      mode: Partial<OrchestrationV2AppThread>,
+    ) {
+      const threadId = ThreadId.make(name);
+      yield* create(threadId, null, true, mode);
+      const deploy: ComputeGrant = {
+        ...grant,
+        threadId,
+        grantId: ComputeGrantId.make(name),
+        scope: { kind: "raw", target, roots, operations: ["read"], deploy: { command: "make" } },
+      };
+      yield* store.grants.insert(deploy);
+      const authority = yield* resolve(threadId);
+      for (const operation of [...commands, { kind: "read" as const, path: "/work/a" }])
+        assert.equal(
+          (yield* authorizeOperation(authority, target, operation).pipe(Effect.flip)).reason,
+          "grant",
+        );
+      return authority.grants.length === 1;
+    });
+    assert.isTrue(yield* deploys("full", {}));
+    assert.isTrue(yield* deploys("auto", { runtimeMode: "auto" }));
+    assert.isFalse(yield* deploys("supervised", { runtimeMode: "approval-required" }));
+    assert.isFalse(yield* deploys("plan", { interactionMode: "plan" }));
+    for (const parent of ["full", "auto"]) {
+      const task = ThreadId.make(`task of ${parent}`);
+      yield* create(task, ThreadId.make(parent), parent === "full");
+      assert.deepEqual((yield* resolve(task)).grants, []);
+      // It never needed a machine, so it keeps its other tools.
+      assert.isUndefined(yield* access(task));
+    }
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("rejects a new link incarnation, unrelated grants and grant expiry", () =>
   Effect.gen(function* () {
     const { resolve, store } = yield* family;
@@ -1228,7 +1290,8 @@ it.effect(
         "create_threads",
         "schedule_task",
         "t3_thread_handoff",
-        "preview_open",
+        "preview_status",
+        "preview_act",
         "device_open",
         "request_secret",
         "link_pull_request",
@@ -1245,10 +1308,13 @@ it.effect(
         }
         for (const access of [undefined, "open", "offered"] as const)
           assert.isTrue(permitted(access, "tools/call", name));
-        assert.equal(
-          permitted("bound_root", "tools/call", name),
-          ["t3_thread_send", "t3_thread_launch", "create_threads", "schedule_task"].includes(name),
-        );
+        for (const access of ["bound_root", "bound_ask"] as const)
+          assert.equal(
+            permitted(access, "tools/call", name),
+            ["t3_thread_send", "t3_thread_launch", "create_threads", "schedule_task"].includes(
+              name,
+            ),
+          );
       }
       for (const name of [
         "pull_request_create",
@@ -1256,6 +1322,8 @@ it.effect(
         "pull_request_update",
         "pull_request_respond",
         "ci_logs",
+        "preview_open",
+        "preview_snapshot",
       ]) {
         assert.isTrue(permitted("bound", "tools/call", name));
         assert.isFalse(permitted("restricted", "tools/call", name));
@@ -1272,10 +1340,11 @@ it.effect(
       assert.isTrue(permitted("offered", "tools/list", "create_compute"));
       assert.isFalse(permitted("offered", "tools/list", "compute_exec"));
       const listed = (name: string) =>
-        (["bound", "bound_root", "switched", "open", "offered"] as const).filter((access) =>
-          permitted(access, "tools/list", name),
+        (["bound", "bound_root", "bound_ask", "switched", "open", "offered"] as const).filter(
+          (access) => permitted(access, "tools/list", name),
         );
       assert.deepEqual(listed("switch_to_machine"), ["bound_root"]);
+      assert.include(listed("request_machine_access"), "bound_ask");
       assert.deepEqual(listed("switch_to_sandbox"), ["switched"]);
       const all = [...new Set([...T3_MCP_TOOL_NAMES, ...names])];
       const ordinary = all.filter((name) => permitted(undefined, "tools/list", name));
@@ -1298,6 +1367,73 @@ it.effect(
       assert.isTrue(permitted("bound", "tools/call", "orchestrator_capabilities"));
       assert.isFalse(names.has("compute_grant"));
     }),
+);
+
+it.effect.each(["spending_cap", "limits_ended", "time_limit", "signed_out", "other"] as const)(
+  "tells an agent what holds its sandbox's end, and one end: %s",
+  Effect.fnUntraced(
+    function* (reason) {
+      const read = computeTools.find(({ name }) => name === "get_compute_binding")!;
+      const { status } = (yield* read.invoke(
+        yield* ComputeService,
+        { kind: "thread", threadId: owner },
+        {},
+        {
+          next: () => Effect.succeed(false),
+          ask: () => Effect.void,
+          move: () => Effect.succeed(null),
+        },
+      )) as {
+        readonly status: {
+          readonly expiresAtMs: number;
+          readonly cannotExtend: { readonly reason: string; readonly message: string };
+          readonly holds: ReadonlyArray<ComputeHold>;
+        };
+      };
+      const { message } = status.cannotExtend;
+      assert.equal(status.cannotExtend.reason, reason);
+      assert.include(message, "Settings, Compute");
+      assert.include(message, "more time by itself");
+      assert.equal(message.includes("runs on if the user"), reason !== "other");
+      // The second hold is on another sandbox, whose end is its own.
+      assert.deepEqual(
+        [status.expiresAtMs, ...status.holds.map((hold) => hold.expiresAtMs)],
+        [880_000, 880_000, 1_000_000],
+      );
+    },
+    (effect, reason) => {
+      const binding = sandboxBinding(owner);
+      const hold: ComputeHold = {
+        holdId: ComputeHoldId.make("own"),
+        threadId: owner,
+        target: binding.target,
+        kind: "exclusive",
+        state: "consumed",
+        resources: { cpuMillicores: 1000, memoryBytes: 1, diskBytes: 1 },
+        reservedMicros: 0,
+        operationId: operationId(),
+        createdAtMs: 0,
+        expiresAtMs: 1_000_000,
+      };
+      return Effect.provide(
+        effect,
+        layerStub({
+          binding: () =>
+            Effect.succeed({
+              threadId: owner,
+              revision: 1,
+              binding,
+              expiresAtMs: 880_000,
+              cannotExtend: { reason },
+              holds: [hold, { ...hold, holdId: ComputeHoldId.make("else"), target: ref(target) }],
+            }),
+          authorized: () => Effect.succeed([]),
+          savedValues: () => Effect.succeed([]),
+          machines: () => Effect.succeed([]),
+        }),
+      );
+    },
+  ),
 );
 
 it.effect.each([{ connection: "stopped" }, { connection: "ready" }] as const)(
@@ -1335,6 +1471,39 @@ it.effect.each([{ connection: "stopped" }, { connection: "ready" }] as const)(
       ),
   ),
 );
+
+it.effect("takes a switch back when nothing could go on there", () => {
+  const asked: Array<ComputeSwitchInput["to"]> = [];
+  const back = computeTools.find(({ name }) => name === "switch_to_sandbox")!;
+  return Effect.gen(function* () {
+    const answer = yield* back.invoke(
+      yield* ComputeService,
+      { kind: "thread", threadId: owner },
+      { clientRequestId: "back", continuationPrompt: "Go on" },
+      {
+        next: () => Effect.succeed(false),
+        ask: () => Effect.void,
+        move: () => Effect.succeed(null),
+      },
+    );
+    assert.deepEqual(answer, { switched: false, problem: notQueued });
+    assert.deepEqual(asked, ["sandbox", null]);
+  }).pipe(
+    Effect.provide(
+      layerStub({
+        childrenAtWork: () => Effect.succeed([]),
+        returned: () => Effect.succeed({ machine: "Workshop" }),
+        binding: (_, { threadId }) => Effect.succeed({ threadId, revision: 1, binding: null }),
+        switchTo: (_, { threadId, clientRequestId, to }) =>
+          Effect.sync(() => {
+            asked.push(to);
+            const switching = to && { clientRequestId, to, requestedAtMs: 1 };
+            return { threadId, revision: 1, binding: null, ...(switching && { switching }) };
+          }),
+      }),
+    ),
+  );
+});
 
 it("tells an agent to stop where only the user can help, and what still fits where not", () => {
   const gib = 2 ** 30;

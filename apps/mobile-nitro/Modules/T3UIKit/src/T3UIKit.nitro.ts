@@ -214,13 +214,15 @@ export declare class T3UIKit extends HybridObject {
 
   /**
    * A sheet with an inline date and time picker starting at `initialIso`, no earlier than
-   * `minimumIso`; resolves the chosen time as ISO 8601, or undefined when cancelled.
+   * `minimumIso`; resolves the chosen time as ISO 8601, or undefined when cancelled. With
+   * `dateOnly` it asks for no time, and resolves some time on the chosen local day.
    */
   pickDate(
     title: string,
     confirmTitle: string,
     initialIso: string,
     minimumIso: string,
+    dateOnly: boolean,
   ): Promise<string | undefined>;
 
   /**

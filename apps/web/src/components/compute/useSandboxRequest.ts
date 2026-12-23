@@ -1,9 +1,5 @@
-import { computeErrorMessage } from "@t3tools/client-runtime/state/compute";
-import {
-  type AtomCommandResult,
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+import { computeRequestError } from "@t3tools/client-runtime/state/compute";
+import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import type { ComputeBinding, ComputeCaptureExceptions, ScopedThreadRef } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
 import { useState } from "react";
@@ -28,10 +24,7 @@ export function useSandboxRequest(copy?: (error: unknown) => string | null) {
     const result = await request;
     setPending(false);
     if (result._tag === "Success") onDone?.(result.value);
-    else if (!isAtomCommandInterrupted(result)) {
-      const failure = squashAtomCommandFailure(result);
-      setError(copy?.(failure) ?? computeErrorMessage(failure, m));
-    }
+    else setError(computeRequestError(result, m, copy));
     return result;
   };
   return { pending, error, send, clear: () => setError(null) };

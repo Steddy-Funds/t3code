@@ -393,3 +393,10 @@ export const OrchestrationMessageContext = Schema.Struct({
     ),
 });
 export type OrchestrationMessageContext = typeof OrchestrationMessageContext.Type;
+
+/** For text the sender only approved, such as a message from an MCP app. */
+export const UNTYPED_MESSAGE_CONTEXT: OrchestrationMessageContext = {
+  version: 1,
+  typedLength: 0,
+  records: [],
+};

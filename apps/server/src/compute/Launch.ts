@@ -16,6 +16,7 @@ import type { ComputeService } from "./ComputeService.ts";
 import { ComputeStore } from "./ComputeStore.ts";
 import { failure, publicResult, sameTarget } from "./Core.ts";
 import { hasEnded } from "./Placement.ts";
+import { projectToolsText } from "./workspace/ProjectTools.ts";
 
 export const launchBinding = Effect.gen(function* () {
   const { bindings } = yield* ComputeStore;
@@ -72,6 +73,8 @@ export const threadInSandbox = (
 const startChangesText = {
   parent:
     "This sandbox started with all files of the thread that gave you the task, its uncommitted changes included, so `git status` lists those too. They are not yours: add only your own changes to a commit, by name.",
+  machine:
+    "This sandbox started with the uncommitted changes the user had on their machine, so `git status` lists those too. They are the user's. If your work needs them, commit them first, as a commit of their own, and say so in your reply. If not, leave them out of your commits.",
   run: "This sandbox started with the files an earlier run started with, uncommitted changes included, so `git status` lists those too. If your work needs them, commit them first, as a commit of their own, and say so in your reply. If not, leave them out of your commits.",
 };
 
@@ -79,9 +82,15 @@ const startChangesText = {
 export const DOCKER_BY_USER =
   "For work that needs Docker, tell the user to turn on Docker in sandboxes for this project in Settings, Threads, and then to choose New sandbox… under Sandbox… in this thread's menu. Until then, do the work that needs none.";
 
+const stayedText = (stayed: ComputeLeftOut | undefined) =>
+  stayed
+    ? `These uncommitted files of the user stayed on their machine, so this sandbox doesn't have them as they are there. If your work needs one, say so in your reply:\n${leftList(stayed, [])}`
+    : "";
+
 export function computeInstructions(context: ComputeSessionContext) {
   const {
     startChanges,
+    stayed,
     binding,
     grants,
     instructions,
@@ -90,7 +99,10 @@ export function computeInstructions(context: ComputeSessionContext) {
     docker,
     hostName,
     machines,
+    maySwitch,
     savedValues,
+    machinesForDeploy,
+    tools,
   } = context;
   const location = {
     provider: binding.provider,
@@ -108,23 +120,33 @@ export function computeInstructions(context: ComputeSessionContext) {
   return [
     `This thread works in a T3 sandbox. There is no sudo or apt${docker ? "" : " or Docker"} in it: install packages with npm, pip and the like, into the project or the home folder.${docker ? "" : ` ${DOCKER_BY_USER}`} A move to another sandbox leaves behind what Git ignores, such as node_modules.`,
     docker
-      ? "Docker and Docker Compose work here. compute_cancel and a restart of T3 end your command, not the containers it started: stop those with `docker compose down`. Keep a database in a named volume, not in a folder of the project, where its files would belong to another user. Containers, images and volumes are gone after a move and when the sandbox ends."
+      ? "Docker and Docker Compose work here. compute_cancel and a restart of T3 end your command, not the containers it started: stop those with `docker compose down`. Keep a database in a named volume, not in a folder of the project, where its files would belong to another user. Mount files into a container only from your project's folder. It doesn't see your /tmp: a folder mounted from there lacks your files, and a file becomes an empty folder, without an error. Containers, images and volumes are gone after a move and when the sandbox ends."
       : "",
     "Use T3 compute tools for every workspace operation. A target override applies to one call. Keep the same clientRequestId on retry.",
     "If the worker is unavailable, report the failure and stop. An authorized raw exec runs with the host user’s full shell privileges. File roots constrain file tools only.",
+    "A running command holds up nothing in the sandbox, but a call you make after one that you wait for starts only when that one is done. Start anything longer than a few seconds with `detached`, and go on reading, searching and using Git. Writes happen in the order you make them.",
     `${docker ? "Only this thread and its subagents can work in this sandbox." : "Other threads can work in this sandbox too."} Keep to your own \`roots\`, and stop only processes you started. All share its ports: when one is taken, use another.`,
     "A restart of T3 or of the sandbox ends every running job and service. Files and commits stay.",
+    "To look at a page you serve here, start its server with compute_service, call preview_open with that port as `target`, then preview_snapshot with includeImage=true. The user sees the same tab. It opens only this sandbox's localhost, and `save` and preview_status do not work here.",
     "Read a file attached to a message with compute_read, at the path the message gives, even outside the roots. Before you change files in a subfolder, read its own AGENTS.md or CLAUDE.md: only those of the roots are below.",
-    "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `git push`, `gh` and any other login do not work here.",
-    machines?.some(({ access }) => !access)
-      ? "`machines` below are the user's own, outside this sandbox. When the work needs what only one of them has, such as a login, `gh` or `orch`, or the user asks for it, call switch_to_machine: the whole thread goes on there, without asking the user. If the task needs it throughout, switch before you start any of it. Work that a sandbox can do stays here. For one with `access`, you can also pass its target to a compute tool until that expires."
-      : machines?.length
-        ? "`machines` below are the user's own, outside this sandbox, and this thread may use them until its access expires: pass one's target to a compute tool."
-        : "",
+    "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `gh` may be installed, but nothing here is signed in, so it and `git push` fail.",
+    `The pull_request_* tools and ci_logs work without a login, but only for the pull requests of this thread's own branches: read and edit them, answer their comments, see their checks. ${machines?.length && !machinesForDeploy ? "Any other needs `gh` on one of the `machines` below." : "Tell the user if the work needs any other."}`,
+    "The Git history here is a copy of at most the last 100 commits, without a remote on purpose: `git fetch`, `git pull` and `origin/…` don't work, and `git log`, `git blame` and merge bases end at its oldest commit. For an earlier one Git says `bad object` or `unknown revision`: nothing is damaged.",
+    projectToolsText(tools),
+    machinesForDeploy && machines?.length
+      ? "`machines` below are the user's own, outside this sandbox. In this thread's mode you can only put files on them, and only in a folder the user allows: call request_machine_access with `deploy` for that folder, then compute_deploy once they said yes. Go on with the rest until the answer comes."
+      : machines?.some(({ access }) => !access || access.deploy)
+        ? maySwitch
+          ? "`machines` below are the user's own, outside this sandbox. When the work needs what only one of them has, such as a login, `gh` or `orch`, or the user asks for it, call switch_to_machine: the whole thread goes on there, without asking the user. If the task needs it throughout, switch before you start any of it. Work that a sandbox can do stays here. To put there only what you built, stay here and call compute_deploy, which needs no request. If a command has to run there after each copy, ask for just that with request_machine_access and `deploy`. For one with `access`, you can also pass its target to a compute tool until that expires, except where the `access` has `deploy`: that is only for compute_deploy, in that one folder."
+          : "`machines` below are the user's own, outside this sandbox. When the work needs what only one of them has, such as a login, `gh` or `orch`, call request_machine_access and go on with the rest until the answer comes: this thread goes to none by itself. To put there only what you built, ask with `deploy` for that folder, then call compute_deploy once they said yes. One with `access` is yours to use until that expires: pass its target to a compute tool, except where the `access` has `deploy`: that is only for compute_deploy, in that one folder."
+        : machines?.length
+          ? "`machines` below are the user's own, outside this sandbox, and this thread may use them until its access expires: pass one's target to a compute tool."
+          : "",
     savedValues?.length
       ? "`savedValues` below are the names of logins and keys the user saved for this project. A command that needs one gets it only if you name it in `savedValues` of compute_exec, compute_test or compute_service, as an environment variable of that name. Have the program read the variable: in `.npmrc`, for example, write `${NPM_TOKEN}` as it is. T3 shows `***` where a value would appear in what you read. It neither saves nor pushes a file that holds one, so put no value in a file of the project."
       : "",
     startChanges ? startChangesText[startChanges] : "",
+    stayedText(stayed),
     JSON.stringify(location),
     instructions,
     skillIndex ? "Available skills\n" + skillIndex : "",
@@ -300,6 +322,10 @@ function cameBackText({ cameBack, binding }: ComputeSessionContext) {
 export const childrenProblem = (children: ReadonlyArray<string>, tool: string) =>
   `Threads you started are still at work in the same files: ${children.map((title) => `"${title}"`).join(", ")}. What they change after you leave would not come along. Wait until they are done, or stop them with task_cancel, then call ${tool} again if you still need to.`;
 
+/** Why a switch was not asked for after all: nothing would have gone on in the other place. */
+export const notQueued =
+  "T3 could not queue your `continuationPrompt`, so this thread does not switch and still works where it did. Call this tool once more. If that fails too, do what can be done here, and tell the user what is left undone.";
+
 const noSandbox = {
   not_allowed: "T3 may not make a sandbox without asking here",
   limits_ended: "The time that the user's limits allow sandboxes for is over",
@@ -452,7 +478,15 @@ export const returnedText = (
   /** Its own worktree, or one that it got for this turn. Null in the project's folder. */
   worktree: "own" | "new" | null,
 ) => {
-  const { machine, branch, switched } = returned;
+  const { machine, branch, cameAlong, switched } = returned;
+  const here = [
+    cameAlong?.commits && "the commits, which are on the branch checked out here",
+    !cameAlong?.commits &&
+      branch &&
+      `the commits that were already brought to the branch ${branch} of this repository`,
+    cameAlong?.uncommitted &&
+      `the ${cameAlong.uncommitted === 1 ? "1 uncommitted file, which is" : `${cameAlong.uncommitted} uncommitted files, which are`} here too, still uncommitted`,
+  ].filter(Boolean);
   return [
     `This thread no longer works in a sandbox. It works on the user's machine ${machine} now, in ${cwd ?? "the project's folder"}.`,
     switched?.commitsLeft
@@ -460,7 +494,7 @@ export const returnedText = (
       : "",
     switched?.lost
       ? lostText(switched)
-      : `Files, commits, branches and stashes changed in the sandbox stayed there${branch ? `, except the commits that were already brought to the branch ${branch} of this repository` : ""}.`,
+      : `Files, commits, branches and stashes changed in the sandbox stayed there${here.length ? `, except ${here.join(", and ")}` : ""}.`,
     ...(switched ? switchedText(switched, returned, worktree) : []),
     "Its paths, commands and services are not here either. Before you go on, compare `git status` and `git log` with what you remember.",
   ]
@@ -468,12 +502,12 @@ export const returnedText = (
     .join(" ");
 };
 
-/** Said once, on the first turn after they ended. The agent may still count on them. */
+/** Said once, on the next turn. The agent may still count on them. */
 function endedJobsText({ endedJobs }: ComputeSessionContext) {
   if (!endedJobs?.length) return "";
   const jobs = endedJobs.map(
     ({ jobId, kind, endedAtMs }) =>
       `- ${kind} ${jobId}, ${DateTime.formatIso(DateTime.makeUnsafe(endedAtMs))}`,
   );
-  return `These jobs have ended since your last turn, because the turn was stopped, T3 or the sandbox restarted, the thread moved or their time was up. Nothing started them again. Start those you still need.\n${jobs.join("\n")}`;
+  return `These jobs have ended since your last turn began, because the turn was stopped, T3 or the sandbox restarted, the thread moved or their time was up. Nothing started them again. Start those you still need.\n${jobs.join("\n")}`;
 }

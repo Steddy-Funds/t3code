@@ -1,5 +1,9 @@
 import { type M, msg, part, plural } from "gt-i18n";
-import type { ComputeMachineRequest, OrchestrationV2TurnItem } from "@t3tools/contracts";
+import {
+  computeMachineLevel,
+  type ComputeMachineRequest,
+  type OrchestrationV2TurnItem,
+} from "@t3tools/contracts";
 
 import { computeErrorMessage, computeFailureOf } from "./state/compute.ts";
 
@@ -42,23 +46,73 @@ export function machineRequestDisplay(
   }
 }
 
-/** Who asks for what on which machine, and what a yes gives. */
+/**
+ * Who asks for what on which machine and why, and what a yes gives. A machine chosen for the
+ * thread's start waits here only when the start went wrong. `runs` comes after the folders.
+ */
 export function machineRequestCopy(
-  { access, machineName: machine }: ComputeMachineRequest,
+  request: ComputeMachineRequest,
   agent: string,
   resolve: M,
-): { readonly title: string; readonly reach: string } {
-  return access === "run"
-    ? {
+): {
+  readonly title: string;
+  readonly reason: string;
+  readonly reach: string;
+  readonly runs?: { readonly note: string; readonly command?: string; readonly after?: string };
+} {
+  const { deploy, machineName: machine } = request;
+  if (deploy)
+    return {
+      title:
+        deploy.command === undefined
+          ? resolve(msg`${{ agent }} asks to put files on ${{ machine }}`)
+          : resolve(msg`${{ agent }} asks to put files on ${{ machine }} and run a command there`),
+      reason: request.reason,
+      reach: resolve(msg("It can replace what is in this folder, as often as it needs:")),
+      runs:
+        deploy.command === undefined
+          ? { note: resolve(msg("It can run nothing there.")) }
+          : {
+              note: resolve(
+                msg`Each time, this command then runs in that folder. It runs as the user T3 Code runs as on ${{ machine }}, and it and what it starts reach everything that user can:`,
+              ),
+              command: deploy.command,
+              after: resolve(
+                msg(
+                  "The agent can change what the command does through the files it puts there, and reads its output. What the command starts keeps running until you stop it.",
+                ),
+              ),
+            },
+    };
+  const chosen = request.atStart && {
+    title: resolve(msg`This thread was to start with access to ${{ machine }}`),
+    reason: resolve(msg("It doesn’t have it. You can still allow it.")),
+  };
+  switch (computeMachineLevel(request)) {
+    case "run":
+      return {
         title: resolve(msg`${{ agent }} asks to run commands on ${{ machine }}`),
+        reason: request.reason,
+        ...chosen,
         reach: resolve(
           msg`Commands run as the user T3 Code runs as on ${{ machine }}, and reach everything that user can. They start in:`,
         ),
-      }
-    : {
+      };
+    case "write":
+      return {
+        title: resolve(msg`${{ agent }} asks to change files on ${{ machine }}`),
+        reason: request.reason,
+        ...chosen,
+        reach: resolve(msg("It can read and change these folders, and run nothing:")),
+      };
+    case "read":
+      return {
         title: resolve(msg`${{ agent }} asks to read files on ${{ machine }}`),
+        reason: request.reason,
+        ...chosen,
         reach: resolve(msg("It can read these folders, change nothing and run nothing:")),
       };
+  }
 }
 
 export function machineRequestAllowLabel({ durationMs }: ComputeMachineRequest, resolve: M) {
@@ -82,10 +136,16 @@ export function machineRequestAllowLabel({ durationMs }: ComputeMachineRequest, 
 export const machineRequestAdministratorLabel = (machine: string, resolve: M) =>
   resolve(msg`Only an administrator of ${{ machine }} can allow this.`);
 
-export function machineRequestFailureMessage(error: unknown, resolve: M): string {
+export function machineRequestFailureMessage(
+  error: unknown,
+  { deploy }: ComputeMachineRequest,
+  resolve: M,
+): string {
   const failure = computeFailureOf(error);
   if (failure?.code === "request_conflict") return resolve(msg("This request is no longer open."));
   if (failure?.code === "denied" && failure.reason === "permission")
-    return resolve(msg("This thread is no longer in Full access. Switch it back and try again."));
+    return deploy
+      ? resolve(msg("This thread's mode no longer allows this. Switch it back and try again."))
+      : resolve(msg("This thread is no longer in Full access. Switch it back and try again."));
   return computeErrorMessage(error, resolve);
 }

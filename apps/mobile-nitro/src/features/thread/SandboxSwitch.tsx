@@ -17,7 +17,7 @@ import { useState } from "react";
 import { type ColorValue, Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
-import { computeEnvironment, computeSwitchAtom } from "../../state/compute.ts";
+import { computeEnvironment, computeReturnAtom, computeSwitchAtom } from "../../state/compute.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { Button } from "../../ui/Button.tsx";
@@ -123,6 +123,31 @@ export function SandboxSwitch({ threadRef, status }: SwitchProps) {
           ) : null}
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/** For a sandbox that ended and that T3 Code doesn’t replace by itself, since a person made it. */
+export function StartSandboxAgain({ threadRef, status }: SwitchProps) {
+  const theme = useTheme();
+  const m = useMessages();
+  const { allowed, pending, error, switchTo } = useSwitch({ threadRef, status });
+  const startsAgain = useAtomValue(computeReturnAtom(threadRef.environmentId));
+  const asked = status.switching?.to === "sandbox";
+  if (!allowed || !startsAgain || status.connection !== "stopped") return null;
+  if (!asked && (status.continues || status.cannotContinue)) return null;
+  return (
+    <View>
+      {error ? <Line color={theme.danger}>{error}</Line> : null}
+      <View layout={{ flexDirection: "row", marginLeft: -20 }}>
+        <Button
+          label={asked ? m(msg("Cancel")) : m(msg("Start again"))}
+          tone="text"
+          compact
+          disabled={pending}
+          onPress={() => void switchTo(asked ? null : "sandbox")}
+        />
+      </View>
     </View>
   );
 }

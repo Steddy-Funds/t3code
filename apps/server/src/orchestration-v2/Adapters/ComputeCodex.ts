@@ -119,8 +119,13 @@ export const connect = Effect.fn("ComputeCodex.connect")(
           onFailure: () => refused,
           onSuccess: (result) => ({
             success: result.isError !== true,
-            contentItems: result.content.flatMap((item) =>
-              item.type === "text" ? [{ type: "inputText" as const, text: item.text }] : [],
+            contentItems: result.content.flatMap(
+              (item): CodexSchema.DynamicToolCallResponse["contentItems"][number][] => {
+                if (item.type === "text") return [{ type: "inputText", text: item.text }];
+                if (item.type !== "image") return [];
+                const data = Buffer.from(item.data).toString("base64");
+                return [{ type: "inputImage", imageUrl: `data:${item.mimeType};base64,${data}` }];
+              },
             ),
           }),
         }),
@@ -209,9 +214,11 @@ export const keepLog = (client: CodexClient.CodexAppServerClient["Service"], log
     Stream.runForEach(({ params }) => log.append([params])),
   );
 
-export const turnContext = (context: ComputeSessionContext) => ({
-  t3_compute: {
-    kind: "application" as const,
-    value: [computeInstructions(context), newsText(context)].filter(Boolean).join("\n\n"),
-  },
-});
+/** Codex sends an entry again only when it changed, so what is said once has its own. */
+export const turnContext = (context: ComputeSessionContext) => {
+  const news = newsText(context);
+  return {
+    t3_compute: { kind: "application" as const, value: computeInstructions(context) },
+    ...(news && { t3_compute_news: { kind: "application" as const, value: news } }),
+  };
+};

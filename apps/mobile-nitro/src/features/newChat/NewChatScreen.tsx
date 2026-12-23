@@ -11,6 +11,7 @@ import {
   computePlaceNote,
 } from "@t3tools/client-runtime/state/compute-start";
 import { computeRunAgainLabel } from "@t3tools/client-runtime/state/compute-run";
+import { computeAccessLabel } from "@t3tools/client-runtime/state/compute-start-access";
 import {
   computeUncommitted,
   computeUncommittedDetail,
@@ -73,7 +74,7 @@ import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useIOSChromePosture } from "../../ui/chromePosture.ts";
 import { useTheme } from "../../ui/theme.ts";
-import { alert, dismissKeyboard } from "../../ui/uikit.ts";
+import { alert, confirmAlert, dismissKeyboard } from "../../ui/uikit.ts";
 import { ENVIRONMENT_MACHINE_SYMBOLS } from "../home/ThreadListRow.tsx";
 import { changeRequestTermKind } from "../pull-requests/pullRequestPresentation.ts";
 import { Composer } from "../thread/Composer.tsx";
@@ -150,13 +151,16 @@ function WorkspaceIcon(props: { readonly worktree: boolean }) {
   );
 }
 
-/** Said before sending: a sandbox starts from a commit, so edits in the checkout stay behind. */
+/** Said before sending: a sandbox starts from a commit, so edits in the checkout come along only if asked. */
 function UncommittedNote(props: {
   readonly project: EnvironmentProject;
   readonly base: string | null;
+  readonly offered: boolean;
+  readonly taken: boolean;
 }) {
   const theme = useTheme();
   const m = useMessages();
+  const { offered, taken } = props;
   const { environmentId, workspaceRoot } = props.project;
   const status = useOptionalAtomValue(
     workspaceRoot === ""
@@ -168,14 +172,18 @@ function UncommittedNote(props: {
     props.base,
   );
   if (uncommitted === null) return null;
+  const color = taken ? theme.muted : theme.warningForeground;
+  const ask = async () => {
+    const title = computeUncommittedLabel(uncommitted.count, m, taken);
+    const detail = computeUncommittedDetail(uncommitted, m, offered).join("\n");
+    if (!offered) return alert(title, detail);
+    const confirmTitle = taken ? m(msg("Leave them behind")) : m(msg("Take them along"));
+    if (await confirmAlert({ title, message: detail, confirmTitle }))
+      updateNewChat({ uncommitted: !taken });
+  };
   return (
     <Pressable
-      onPress={() =>
-        alert(
-          computeUncommittedLabel(uncommitted.count, m),
-          computeUncommittedDetail(uncommitted, m).join("\n"),
-        )
-      }
+      onPress={() => void ask()}
       layout={{
         flexDirection: "row",
         alignItems: "center",
@@ -185,15 +193,13 @@ function UncommittedNote(props: {
         paddingRight: 8,
       }}
     >
-      <Icon name="exclamationmark.triangle" size={14} color={theme.warningForeground} />
-      <Text
-        fontSize={14}
-        fontWeight="medium"
-        color={theme.warningForeground}
-        numberOfLines={1}
-        iosRenderer="label"
-      >
-        {computeUncommittedShortLabel(uncommitted.count, m)}
+      <Icon
+        name={taken ? "checkmark.circle" : "exclamationmark.triangle"}
+        size={14}
+        color={color}
+      />
+      <Text fontSize={14} fontWeight="medium" color={color} numberOfLines={1} iosRenderer="label">
+        {computeUncommittedShortLabel(uncommitted.count, m, taken)}
       </Text>
     </Pressable>
   );
@@ -243,7 +249,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
   } = context;
   const { branchesResult, branchList, isGitRepo, currentBranch, workspaceMode, baseBranch } =
     context;
-  const { place, placeOffer, placeBlocked } = context;
+  const { place, placeOffer, placeBlocked, accessChoice } = context;
   const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const clone = useAtomValue(projectCloneAtom(environmentId, project?.id ?? null));
   const cloning = clone !== null && clone !== "pending" && clone.phase !== "done";
@@ -371,7 +377,12 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     });
   };
   const openPicker = (
-    screen: "NewChatBranch" | "NewChatEnvironment" | "NewChatProject" | "NewChatRepositories",
+    screen:
+      | "NewChatBranch"
+      | "NewChatEnvironment"
+      | "NewChatProject"
+      | "NewChatRepositories"
+      | "NewChatMachineAccess",
   ) => {
     dismissKeyboard();
     navigation.push(screen, undefined);
@@ -406,6 +417,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         currentBranch,
         isGitRepo: isScratchDraft ? false : branchList === null && !ready ? null : isGitRepo,
         tracksGitRepositories: context.tracksGitRepositories,
+        machineAccess: accessChoice?.given,
       });
       if (result.failure !== null) {
         setSubmitting(false);
@@ -527,6 +539,16 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
       ? m(msg("New worktree"))
       : m(msg("Current checkout"));
   const workspaceIcon = inSandbox ? "cube" : <WorkspaceIcon worktree={worktree} />;
+  const accessControl = accessChoice ? (
+    <InlineControl
+      icon="desktopcomputer"
+      label={computeAccessLabel(accessChoice, context.accessMachineName, context.runtimeMode, m)}
+      {...(accessChoice.problem === undefined || accessChoice.chosen
+        ? { onPress: () => openPicker("NewChatMachineAccess") }
+        : {})}
+      chevron
+    />
+  ) : null;
   const workspaceControls = (
     <View layout={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 2 }}>
       {placeOffer === null && !fromRun ? (
@@ -624,8 +646,14 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
           chevron
         />
       )}
+      {accessControl}
       {inSandbox && !fromRun && project !== null ? (
-        <UncommittedNote project={project} base={baseBranch} />
+        <UncommittedNote
+          project={project}
+          base={baseBranch}
+          offered={placeOffer?.takesUncommitted === true}
+          taken={placeOffer?.takesUncommitted === true && draft.uncommitted === true}
+        />
       ) : null}
     </View>
   );
@@ -634,7 +662,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
       // The composer stacks this 6pt above the bar; apps/mobile leaves 4.
       <View layout={{ paddingLeft: 7, paddingRight: 7, marginBottom: -2 }}>
         {editing ? contextControls : null}
-        {isScratchDraft ? null : workspaceControls}
+        {isScratchDraft ? accessControl : workspaceControls}
       </View>
     );
   const headingText = { fontSize: 24, fontWeight: "medium", color: theme.foreground } as const;

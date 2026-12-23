@@ -16,6 +16,7 @@ import {
   type ComputeRemoveProviderInput,
   type ComputeSandboxTarget,
   type ComputeSaveProviderInput,
+  type ComputeSetUpProviderInput,
   type ComputeTargetId,
   type ComputeTestProviderInput,
   type ComputeUnsaved,
@@ -30,7 +31,7 @@ import * as Struct from "effect/Struct";
 
 import { currentBudget, quotaUse, settleEnded, SILENT_MS } from "./Accounting.ts";
 import { administrator, monthStart, unsavedWork, withPolicy } from "./Administration.ts";
-import { renewalOf } from "./Allowance.ts";
+import { extraStartsSpent, limitExtraStart, priceOf, renewalOf, sellsStarts } from "./Allowance.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import type { ComputeStoreError, Stored } from "./ComputeStore.ts";
@@ -47,6 +48,7 @@ import {
   sameTarget,
   written,
 } from "./Core.ts";
+import type { jobFiles } from "./OffloadWork.ts";
 import { providerBudgets } from "./Placement.ts";
 import { refreshAdapter, transport, type ControllerPorts } from "./Routing.ts";
 import { CLOSE_BROWSER } from "./sbx/SbxDriver.ts";
@@ -70,6 +72,7 @@ export function providers(
   ports: ControllerPorts,
   stopSandbox: ComputeService["Service"]["stopSandbox"],
   capture: ComputeService["Service"]["capture"],
+  keepAll: ReturnType<typeof jobFiles>["keepAll"],
 ) {
   const { store, providers: local, environmentId } = ports;
   const isOwn = (adapter: ComputeAdapter) => adapter.environmentId === environmentId;
@@ -201,9 +204,12 @@ export function providers(
     const checked = yield* checkOf(adapter, recent).pipe(Effect.result);
     const check = Result.isSuccess(checked) ? checked.success : null;
     const startsAgainAtMs = check?.startsAgainAtMs;
+    const sells = isOwn(adapter) && sellsStarts(provider);
+    const micros = sells ? check?.extraStartMicros : undefined;
+    const paid = micros && (yield* limitExtraStart(store, adapterId, { extraStart: { micros } }));
     const state = Result.isFailure(checked)
       ? stateOf(checked.failure, adapter)
-      : startsAgainAtMs === undefined
+      : startsAgainAtMs === undefined || (paid && priceOf(paid) !== undefined)
         ? "ready"
         : "no_starts";
     const accountName = check?.account ?? account.name;
@@ -217,7 +223,7 @@ export function providers(
       name,
       enabled: adapter.enabled && !adapter.draining && !adapter.off,
       state,
-      ...(typeof startsAgainAtMs === "number" && { startsAgainAtMs }),
+      ...(state === "no_starts" && typeof startsAgainAtMs === "number" && { startsAgainAtMs }),
       ...(state === "needs_setting" && { command: CLOSE_BROWSER }),
       running: count,
       ...(overdue.length > 0 && { overdue: overdue.length }),
@@ -235,6 +241,12 @@ export function providers(
           ...(own?.monthlyFromMs !== undefined && {
             monthlyFromMs: own.monthlyFromMs,
             ...(renewsAtMs !== null && { renewsAtMs }),
+          }),
+          ...(sells && {
+            extraStarts: {
+              limits: own?.extraStarts ?? null,
+              usedMicros: yield* extraStartsSpent(store, adapterId),
+            },
           }),
         },
       }),
@@ -293,20 +305,26 @@ export function providers(
           budget,
           inUse: (yield* quotaUse(store, observedAtMs)).inUse,
           kinds: yield* kindsOf(entries),
+          docker: yield* local.setup.look,
         },
       }),
     };
     return view;
   });
 
-  const subscribeProviders = (actor: ComputeActor) =>
-    Stream.fromEffect(
-      Effect.gen(function* () {
-        if (actor.kind !== "client") return yield* failure("denied", "permission");
-        yield* ports.verifyClient(actor);
-        return yield* read(actor.scopes.includes("compute:admin"));
-      }).pipe(publicResult),
-    ).pipe(Stream.repeat(Schedule.spaced("30 seconds")));
+  const subscribeProviders = (actor: ComputeActor) => {
+    const forAdmin = actor.kind === "client" && actor.scopes.includes("compute:admin");
+    const now = Effect.gen(function* () {
+      if (actor.kind !== "client") return yield* failure("denied", "permission");
+      yield* ports.verifyClient(actor);
+      return yield* read(forAdmin);
+    }).pipe(publicResult);
+    return Stream.succeed(undefined).pipe(
+      Stream.repeat(Schedule.spaced("30 seconds")),
+      Stream.merge(forAdmin ? Stream.map(local.setup.changes, () => undefined) : Stream.empty),
+      Stream.mapEffect(() => now),
+    );
+  };
 
   const testProvider = Effect.fn("ComputeService.testProvider")(function* (
     actor: ComputeActor,
@@ -396,6 +414,8 @@ export function providers(
     if (existing && (existing.value.removed || existing.value.provider !== provider))
       return yield* failure("not_found", "provider");
     if (existing && given && !isOwn(existing.value))
+      return yield* failure("invalid_request", "provider");
+    if (input.extraStarts && !(sellsStarts(provider) && (!existing || isOwn(existing.value))))
       return yield* failure("invalid_request", "provider");
 
     if (input.closeBrowser) yield* local.closeBrowser(provider);
@@ -507,7 +527,9 @@ export function providers(
           ...changed,
           providers: providerBudgets(spent, yield* added).map((one) => {
             if (one.adapterId !== adapterId) return one;
-            const { capMicros: _cap, monthlyFromMs: _month, ...counted } = one;
+            const { capMicros: _cap, monthlyFromMs: _month, extraStarts: had, ...rest } = one;
+            const extraStarts = input.extraStarts === undefined ? had : input.extraStarts;
+            const counted = { ...rest, ...(extraStarts && { extraStarts }) };
             if (capMicros === undefined) return counted;
             return { ...counted, capMicros, ...(monthlyFromMs !== undefined && { monthlyFromMs }) };
           }),
@@ -519,6 +541,29 @@ export function providers(
         if (account) yield* local.use(instanceId, provider, account);
       }),
     );
+    return yield* read(true);
+  }, publicResult);
+
+  let asked: Omit<ComputeSaveProviderInput, "clientRequestId"> | null = null;
+  const setUpProvider = Effect.fn("ComputeService.setUpProvider")(function* (
+    actor: ComputeActor,
+    { clientRequestId, save = asked ?? undefined }: ComputeSetUpProviderInput,
+  ) {
+    yield* administrator(ports, actor);
+    if (!save) return yield* failure("not_found", "provider");
+    if (save.provider !== "sbx") return yield* failure("unsupported_surface", "provider");
+    asked = save;
+    const saved = saveProvider(actor, { ...save, clientRequestId });
+    const { adapterId } = save;
+    // What it said before it was ready may still be remembered.
+    const anew = adapterId ? Effect.ignore(local.check(adapterId)) : Effect.void;
+    yield* local.setup.start(Effect.andThen(anew, saved));
+    return yield* read(true);
+  }, publicResult);
+
+  const cancelSetUp = Effect.fn("ComputeService.cancelSetUp")(function* (actor: ComputeActor) {
+    yield* administrator(ports, actor);
+    yield* local.setup.cancel;
     return yield* read(true);
   }, publicResult);
 
@@ -579,7 +624,12 @@ export function providers(
             },
             // What it spent stays part of the total, so its entry stays too.
             providers: providerBudgets(budget.value, [row.value, ...(yield* added)]).map((one) => {
-              const { capMicros: _cap, monthlyFromMs: _month, ...counted } = one;
+              const {
+                capMicros: _cap,
+                monthlyFromMs: _month,
+                extraStarts: _extra,
+                ...counted
+              } = one;
               return one.adapterId === adapterId ? counted : one;
             }),
           });
@@ -599,7 +649,8 @@ export function providers(
     // All are asked about before anything changes, so that a person can still leave it as it is.
     const unsaved = yield* Effect.forEach(
       targets.filter(({ status }) => status !== "stopping"),
-      (target) => unsavedWork(store, capture, ref(target), idFor(target, "ask"), withoutSaving),
+      (target) =>
+        unsavedWork(store, capture, keepAll, ref(target), idFor(target, "ask"), withoutSaving),
       { concurrency: 4 },
     ).pipe(Effect.map((all) => all.flat()));
     if (!unsaved.every(({ threadId }) => withoutSaving.includes(threadId)))
@@ -677,5 +728,13 @@ export function providers(
     return yield* read(true);
   }, publicResult);
 
-  return { subscribeProviders, testProvider, saveProvider, removeProvider, orderProviders };
+  return {
+    subscribeProviders,
+    testProvider,
+    saveProvider,
+    setUpProvider,
+    cancelSetUp,
+    removeProvider,
+    orderProviders,
+  };
 }

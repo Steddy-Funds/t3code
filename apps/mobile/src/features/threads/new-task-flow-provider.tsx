@@ -11,6 +11,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import React, { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type {
+  ComputeStartAccess,
   ComputeStartPlace,
   ComputeThreadStart,
   EnvironmentId,
@@ -72,7 +73,7 @@ import {
   rememberModelOptions,
   withRememberedModelOptions,
 } from "../../state/use-model-option-memory";
-import { useNewThreadPlace } from "../../state/compute";
+import { useNewThreadPlace, useStartMachines } from "../../state/compute";
 import { useBranches, usePaginatedBranches } from "../../state/queries";
 import { vcsEnvironment } from "../../state/vcs";
 import { type QueuedThreadMessage } from "../../state/thread-outbox";
@@ -84,6 +85,10 @@ import {
 import { computeUncommitted } from "@t3tools/client-runtime/state/compute";
 import type { DraftFromRun } from "@t3tools/client-runtime/state/compute-run";
 import { computePlace, computePlaceBlocked } from "@t3tools/client-runtime/state/compute-start";
+import {
+  type ComputeAccessChoice,
+  computeAccessChoice,
+} from "@t3tools/client-runtime/state/compute-start-access";
 import { availableScratchWorkspaceRoot } from "@t3tools/client-runtime/operations/projects";
 import {
   isAtomCommandInterrupted,
@@ -168,8 +173,14 @@ type NewTaskFlowContextValue = {
   readonly placeBlocked: ReturnType<typeof computePlaceBlocked>;
   /** The sandbox run the thread starts from, in place of a branch. */
   readonly fromRun: DraftFromRun | undefined;
-  /** What of the checkout a sandbox starts without. */
+  /** What of the checkout a sandbox gets only if asked. */
   readonly uncommitted: ReturnType<typeof computeUncommitted>;
+  readonly takesUncommitted: boolean;
+  readonly setTakesUncommitted: (value: boolean) => void;
+  /** The machine the thread is given at its start; null where this person can give none. */
+  readonly accessChoice: ComputeAccessChoice | null;
+  readonly accessMachineName: string;
+  readonly setMachineAccess: (access: ComputeStartAccess | undefined) => void;
   readonly isGitRepo: boolean;
   readonly isGitRepoKnown: boolean;
   /** The project tracks a Git folder, so a worktree is possible without a Git project folder. */
@@ -628,6 +639,44 @@ export function NewTaskFlowProvider(
     place === "sandbox" && !fromRun
       ? computeUncommitted(projectGitStatus.data, selectedBranchName)
       : null;
+  // The checkout can be on another branch since. Nothing of that one was offered.
+  const takesUncommitted =
+    place === "sandbox" &&
+    !fromRun &&
+    placeOffer?.takesUncommitted === true &&
+    selectedProjectDraft.workspaceSelection?.uncommitted === true &&
+    (projectGitStatus.data === null || uncommitted !== null);
+
+  const startMachines = useStartMachines(
+    selectedProject
+      ? {
+          environmentId: selectedProject.environmentId,
+          projectId: selectedProject.id,
+          runtimeMode,
+          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+        }
+      : null,
+  );
+  const accessOf = (chosen: ComputeStartAccess | undefined, place: ComputeStartPlace | undefined) =>
+    selectedProject
+      ? computeAccessChoice({
+          environmentId: selectedProject.environmentId,
+          place,
+          offer: startMachines,
+          chosen,
+        })
+      : null;
+  const accessChoice = accessOf(selectedProjectDraft.machineAccess, place);
+  const chosenMachineId = accessChoice?.chosen?.environmentId;
+  const accessMachineName =
+    accessChoice?.machines.find(({ environmentId }) => environmentId === chosenMachineId)?.name ??
+    (chosenMachineId && linkedEnvironments.get(chosenMachineId)) ??
+    messages(msg("Another machine"));
+  const setMachineAccess = (machineAccess: ComputeStartAccess | undefined) => {
+    if (selectedProjectDraftKey) {
+      updateComposerDraftSettings(selectedProjectDraftKey, { machineAccess });
+    }
+  };
 
   const setPrompt = (value: string) => {
     if (!selectedProjectDraftKey) {
@@ -860,6 +909,19 @@ export function NewTaskFlowProvider(
     });
   };
 
+  const setTakesUncommitted = (value: boolean) => {
+    if (!selectedProjectDraftKey) {
+      return;
+    }
+    const stored = selectedProjectDraft.workspaceSelection;
+    updateComposerDraftSettings(selectedProjectDraftKey, {
+      workspaceSelection: {
+        ...(stored ?? { mode: "worktree", branch: null, worktreePath: null }),
+        uncommitted: value,
+      },
+    });
+  };
+
   const setWorktreeRepositories = (repositoryPaths: ReadonlyArray<string>) => {
     if (!selectedProjectDraftKey) {
       return;
@@ -933,6 +995,7 @@ export function NewTaskFlowProvider(
     const workspaceSelection = resolveWorkspaceSelection(draft.workspaceSelection);
     const mode = workspaceSelection.mode;
     const place = placeOf(draft.workspaceSelection);
+    const machineAccess = accessOf(draft.machineAccess, place)?.given;
     return {
       environmentId: selectedProject.environmentId,
       threadId: ThreadId.make(metadata.threadId),
@@ -955,6 +1018,7 @@ export function NewTaskFlowProvider(
         workspaceMode: mode,
         ...(place ? { place } : {}),
         ...(workspaceSelection.fromRun ? { fromRun: workspaceSelection.fromRun } : {}),
+        ...(takesUncommitted ? { uncommitted: true } : {}),
         ...(mode === "worktree" && workspaceSelection?.pullRequestReference
           ? { pullRequestReference: workspaceSelection.pullRequestReference }
           : {}),
@@ -971,6 +1035,7 @@ export function NewTaskFlowProvider(
           ? { startFromOrigin: true }
           : {}),
         ...(mode === "worktree" ? worktreeCreation(workspaceSelection.repositories) : {}),
+        ...(machineAccess ? { machineAccess } : {}),
       },
       createdAt: metadata.createdAt,
     };
@@ -1075,6 +1140,11 @@ export function NewTaskFlowProvider(
     placeBlocked,
     fromRun,
     uncommitted,
+    takesUncommitted,
+    setTakesUncommitted,
+    accessChoice,
+    accessMachineName,
+    setMachineAccess,
     isGitRepo,
     isGitRepoKnown: knownIsGitRepo !== null,
     tracksGitRepositories,

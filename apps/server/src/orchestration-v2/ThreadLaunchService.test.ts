@@ -4,10 +4,13 @@ import {
   AuthSessionId,
   CommandId,
   type ComputeAdapterId,
+  type ComputeBindingStatus,
   type ComputeDigest,
+  EnvironmentId,
   EventId,
   GitCommandError,
   MessageId,
+  type OrchestrationV2ThreadProjection,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -17,6 +20,7 @@ import {
 } from "@t3tools/contracts";
 import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Cause from "effect/Cause";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -25,6 +29,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -34,12 +39,16 @@ import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import { isPersons } from "../compute/Authority.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { layerStub, layerUnbound, sandboxBinding } from "../compute/ComputeService.testkit.ts";
+import * as ComputeStore from "../compute/ComputeStore.ts";
 import { failure } from "../compute/Core.ts";
 import { linkRefusal } from "../compute/Refusals.ts";
 import { cannotStart } from "../compute/Start.ts";
 import { nextMessageIds, switchAs, switchRequestId } from "../compute/SwitchMessage.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
+import { registrations } from "../mcp/ComputeTools.ts";
+import { McpInvocationContext } from "../mcp/McpInvocationContext.ts";
+import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
@@ -108,6 +117,9 @@ interface LaunchFixtureOptions {
   readonly providers?: ReadonlyArray<ServerProvider>;
   readonly refreshedProviders?: ReadonlyArray<ServerProvider>;
   readonly startsTurns?: boolean;
+  /** A server that starts again on what an earlier one wrote there. */
+  readonly databaseLayer?: ReturnType<typeof Sqlite.layerFromPath>;
+  readonly recoverOnStartup?: boolean;
   readonly resolveSandboxPolicy?: RuntimePolicy.RuntimePolicyV2Shape["resolve"];
 }
 
@@ -140,6 +152,10 @@ const makeLaunchFixture = (options: LaunchFixtureOptions) => {
     ...(options.compute && options.resolveSandboxPolicy
       ? { sandbox: { compute: options.compute, resolve: options.resolveSandboxPolicy } }
       : {}),
+    ...(options.databaseLayer && {
+      databaseLayer: options.databaseLayer.pipe(Layer.provide(NodeServices.layer)),
+    }),
+    recoverOnStartup: options.recoverOnStartup ?? false,
     providerRegistry: ProviderRegistryMock.layer(options.providers, options.refreshedProviders),
     ...(options.serverSettings === undefined ? {} : { settings: options.serverSettings }),
   });
@@ -971,6 +987,7 @@ const layerStarts = (
   runSource: ComputeService["Service"]["runSource"] = () => Effect.die("unexpected run"),
   startPlace: ComputeService["Service"]["startPlace"] = () =>
     Effect.succeed({ default: "sandbox" }),
+  more: Partial<ComputeService["Service"]> = {},
 ) => {
   const dropSandbox = vi.fn(() => Effect.void);
   const layer = layerStub({
@@ -981,6 +998,7 @@ const layerStarts = (
     runSource,
     startSandbox,
     dropSandbox,
+    ...more,
   });
   return { dropSandbox, layer };
 };
@@ -1003,8 +1021,8 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
   const sandboxAdapterId = "adapter:docker" as ComputeAdapterId;
   const picked: Array<unknown> = [];
   const compute = layerStarts(
-    ({ source, only }) => {
-      sources.push(source);
+    ({ source, only, fresh }) => {
+      sources.push({ ...source, fresh });
       picked.push(only);
       return sources.length === 1
         ? Effect.fail(cannotStart({ reason: "no_answer" }, { adapterName: "Docker Sandboxes" }))
@@ -1028,7 +1046,7 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
         command: "command:launch:sandbox",
         thread: "thread:launch:sandbox",
         message: "First message",
-        workspace: { type: "worktree", baseRef: "main", sandboxAdapterId },
+        workspace: { type: "worktree", baseRef: "main", sandboxAdapterId, newSandbox: true },
       }),
       place: "sandbox",
     });
@@ -1062,8 +1080,8 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
     assert.equal(started.runs[0]?.id, failed?.id);
     assert.isUndefined(started.runs[0]?.workspacePreparation);
     assert.deepEqual(sources, [
-      { commit: "a".repeat(40), branch: "main" },
-      { commit: "a".repeat(40), branch: "main" },
+      { commit: "a".repeat(40), branch: "main", fresh: true },
+      { commit: "a".repeat(40), branch: "main", fresh: true },
     ]);
     assert.deepEqual(picked, [sandboxAdapterId, sandboxAdapterId]);
     assert.isNull(started.thread.worktreePath);
@@ -1084,7 +1102,7 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
       place: "sandbox",
     });
     yield* awaitRunStatus(onCommit.threadId, "starting");
-    assert.deepEqual(sources.at(-1), { commit: "a".repeat(40) });
+    assert.deepEqual(sources.at(-1), { commit: "a".repeat(40), fresh: false });
   }).pipe(Effect.provide(harness.layer));
 });
 
@@ -1154,6 +1172,88 @@ it.effect(
     }).pipe(Effect.provide(harness.layer));
   },
 );
+
+it.effect("asks for a chosen machine once the sandbox is ready, also when they try again", () => {
+  const person = (id: string) =>
+    ({ kind: "client", sessionId: AuthSessionId.make(id), scopes: [] }) as const;
+  const chosenBy = person("person");
+  const access = {
+    environmentId: EnvironmentId.make("workshop"),
+    level: "read",
+    folders: ["/work"],
+    durationMs: 60_000,
+  } as const;
+  let ready = false;
+  const asked: Array<{ readonly ready: boolean; readonly actor: unknown }> = [];
+  const compute = layerStarts(
+    () =>
+      Effect.suspend(() =>
+        ready
+          ? Effect.succeed({ adapterName: "Docker Sandboxes" })
+          : Effect.fail(cannotStart({ reason: "no_answer" })),
+      ),
+    undefined,
+    undefined,
+    undefined,
+    {
+      startRequest: ({ environmentId, folders, durationMs }) =>
+        Effect.succeed({
+          environmentId,
+          machineName: "Workshop",
+          reason: "Chosen when this thread was started.",
+          access: "read",
+          folders,
+          durationMs,
+          atStart: true,
+        }),
+      grant: (actor) =>
+        Effect.suspend(() => {
+          asked.push({ ready, actor });
+          return Effect.fail(failure("denied", "link"));
+        }),
+    },
+  );
+  const harness = makeSandboxFixture({
+    adapters: [{ ...codexAdapter, computeV1: true }],
+    compute: compute.layer,
+    git: sandboxGit,
+  });
+  const cards = (projection: OrchestrationV2ThreadProjection) =>
+    projection.turnItems.flatMap((item) =>
+      item.type === "machine_request" ? [item.machineStatus] : [],
+    );
+  const tryAgain = Effect.fn(function* (id: string, startedBy: typeof chosenBy) {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    ready = false;
+    const { threadId } = yield* launches.launch({
+      ...launchInput({
+        command: `command:launch:machine:${id}`,
+        thread: `thread:launch:machine:${id}`,
+        message: "First message",
+        workspace: { type: "worktree", baseRef: "main" },
+      }),
+      place: "sandbox",
+      machineAccess: { access, chosenBy },
+    });
+    const failed = yield* awaitRunStatus(threadId, "failed");
+    assert.deepEqual([asked, cards(failed)], [[], []]);
+    ready = true;
+    yield* launches.retryPreparation({
+      commandId: CommandId.make(`command:retry:machine:${id}`),
+      threadId,
+      runId: failed.runs[0]!.id,
+      startedBy,
+    });
+    // It starts without a machine that can't be given any more, and the card stays to answer.
+    assert.deepEqual(cards(yield* awaitRunStatus(threadId, "starting")), ["pending"]);
+  });
+  return Effect.gen(function* () {
+    yield* tryAgain("other", person("other"));
+    assert.deepEqual(asked, []);
+    yield* tryAgain("same", chosenBy);
+    assert.deepEqual(asked, [{ ready: true, actor: chosenBy }]);
+  }).pipe(Effect.provide(harness.layer));
+});
 
 it.effect("starts a thread with what a run started with, or says before it that it can't", () => {
   const digest = "d".repeat(64) as ComputeDigest;
@@ -1476,6 +1576,32 @@ it.effect.each([
   }).pipe(Effect.provide(harness.layer));
 });
 
+/** A turn's start reads the project itself, not the service that these fixtures stand in for. */
+const storeProject = Effect.fn(function* (workspaceRoot: string) {
+  const at = "2026-06-20T00:00:00.000Z";
+  yield* (yield* ProjectStore.ProjectStoreV2).apply({
+    aggregateKind: "project",
+    aggregateId: projectId,
+    sequence: 1,
+    occurredAt: at,
+    eventId: EventId.make("event:launch:project"),
+    commandId: null,
+    causationEventId: null,
+    correlationId: null,
+    metadata: {},
+    type: "project.created",
+    payload: {
+      projectId,
+      title: "Project",
+      workspaceRoot,
+      defaultModelSelection: null,
+      scripts: [],
+      createdAt: at,
+      updatedAt: at,
+    },
+  });
+}, Effect.provide(ProjectStore.layer));
+
 /** A thread that left its sandbox for this machine, where new threads start in a worktree. */
 const makeSwitchedFixture = (
   start: { readonly commit: string; readonly branch?: string },
@@ -1538,37 +1664,230 @@ const makeSwitchedFixture = (
     });
   });
   const launch = Effect.gen(function* () {
-    const at = "2026-06-20T00:00:00.000Z";
-    // A turn's start reads the project itself, not the service this fixture stands in for.
-    yield* (yield* ProjectStore.ProjectStoreV2).apply({
-      aggregateKind: "project",
-      aggregateId: projectId,
-      sequence: 1,
-      occurredAt: at,
-      eventId: EventId.make("event:launch:project"),
-      commandId: null,
-      causationEventId: null,
-      correlationId: null,
-      metadata: {},
-      type: "project.created",
-      payload: {
-        projectId,
-        title: "Project",
-        workspaceRoot: options.workspaceRoot ?? process.cwd(),
-        defaultModelSelection: null,
-        scripts: [],
-        createdAt: at,
-        updatedAt: at,
-      },
-    });
+    yield* storeProject(options.workspaceRoot ?? process.cwd());
     const launches = yield* ThreadLaunch.ThreadLaunchService;
     yield* launches.launch({
       ...launchInput({ command: "command:launch:switched", thread: threadId }),
       place: "machine",
     });
-  }).pipe(Effect.provide(ProjectStore.layer));
+  });
   return { state, layer, threadId, say, launch };
 };
+
+it.live.each([
+  { to: "machine", restarts: false },
+  { to: "machine", restarts: true },
+  { to: "sandbox", restarts: false },
+  { to: "sandbox", restarts: true },
+] as const)(
+  "an agent that switches to a $to goes on there by itself (restart between: $restarts)",
+  ({ to, restarts }) =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("thread:launch:switched");
+      const from = to === "machine" ? "sandbox" : "machine";
+      const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "launch-switches-" });
+      const databaseLayer = Sqlite.layerFromPath(`${directory}/state.sqlite`);
+      const built = yield* Layer.build(ComputeStore.layer.pipe(Layer.provide(databaseLayer)));
+      const store = Context.get(built, ComputeStore.ComputeStore);
+      const sandbox = sandboxBinding(threadId);
+      const { workspaceId, target, roots } = sandbox;
+      const workspace = { workspaceId, target, roots, revision: 1, snapshotDigest: null };
+      yield* store.workspaces.insert(workspace);
+      yield* store.bindings.insert({
+        threadId,
+        revision: 1,
+        binding: from === "sandbox" ? sandbox : null,
+      });
+      const row = store.bindings.get(threadId).pipe(
+        Effect.orDie,
+        Effect.map((found) => found!),
+      );
+      const read = Effect.map(row, ({ value }) => value);
+      const write = Effect.fn(function* (
+        change: Pick<ComputeBindingStatus, "switching"> & Partial<ComputeBindingStatus>,
+      ) {
+        const { value, version } = yield* row;
+        const { switching: _, ...rest } = value;
+        const next = { ...rest, ...change };
+        yield* store.bindings.replace(next, version).pipe(Effect.orDie);
+        return next;
+      });
+      const switchReached = yield* Deferred.make<void>();
+      /** The first of two servers ends here: its turn is over, and the next has not begun. */
+      const moveTo = Effect.fn(function* (place: "machine" | "sandbox") {
+        if (restarts && (yield* Deferred.succeed(switchReached, undefined)))
+          return yield* Effect.never;
+        yield* write({ binding: place === "sandbox" ? sandbox : null });
+      });
+      const compute = layerStub({
+        startPlace: () => Effect.succeed({ default: "sandbox" }),
+        binding: () => read,
+        bound: () => Effect.map(read, ({ binding }) => binding !== null),
+        settled: () => Effect.void,
+        returned: () => Effect.succeed({ machine: "Laptop" }),
+        returning: () => Effect.map(read, ({ switching }) => switching?.to === "sandbox"),
+        applySwitch: Effect.fnUntraced(function* () {
+          if ((yield* read).switching?.to !== "machine") return null;
+          yield* moveTo("machine");
+          return { machine: "Laptop", asked: true };
+        }),
+        parentFiles: () => Effect.succeed(null),
+        startSandbox: () => moveTo("sandbox").pipe(Effect.as({ adapterName: "Docker Sandboxes" })),
+        onBindingChange: () => Effect.void,
+        turnStopped: () => Effect.void,
+        working: () => Effect.succeed(false),
+        maySwitch: () => Effect.succeed(true),
+        childrenAtWork: () => Effect.succeed([]),
+        stranded: () => Effect.succeed(null),
+        machines: () =>
+          Effect.succeed([
+            { environmentId: EnvironmentId.make("main"), name: "Laptop", access: null },
+          ]),
+        switchTo: (_, { clientRequestId, to }) =>
+          write(to ? { switching: { clientRequestId, to, requestedAtMs: 1, byAgent: true } } : {}),
+      });
+      const server = (recoverOnStartup: boolean) =>
+        makeSandboxFixture({
+          adapters: [
+            {
+              ...McpToolkitSupport.makeScriptedProviderAdapter({
+                ...codexAdapter,
+                model: modelSelection.model,
+                cwd: process.cwd(),
+                capabilities: CodexProviderCapabilities,
+                turns,
+              }),
+              computeV1: true,
+            },
+          ],
+          compute,
+          git: sandboxGit,
+          startsTurns: true,
+          databaseLayer,
+          recoverOnStartup,
+          resolveSandboxPolicy: ({ thread: { runtimeMode, interactionMode } }) =>
+            Effect.map(read, ({ binding }) => ({
+              runtimeMode,
+              interactionMode,
+              cwd: binding ? null : process.cwd(),
+              ...(binding && {
+                compute: { binding, grants: [], instructions: "", skillIndex: "" },
+              }),
+            })),
+        }).layer.pipe(Layer.fresh);
+      const started = Effect.fnUntraced(function* (count: number) {
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        yield* threads.streamStoredEventsFrom({ threadId }).pipe(
+          Stream.filter(
+            ({ event }) =>
+              turns.length === count &&
+              event.type === "provider-turn.updated" &&
+              event.payload.status === "running",
+          ),
+          Stream.runHead,
+        );
+        const { turn, events } = turns.at(-1)!;
+        const place = turn.runtimePolicy.compute ? "sandbox" : "machine";
+        return { turn, events, place };
+      });
+
+      const goesOn = Effect.gen(function* () {
+        const { turn, place } = yield* started(2);
+        assert.equal(place, to);
+        assert.include(turn.message.text, "Finish it there");
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const { turnItems, runs } = yield* threads.getThreadProjection(threadId);
+        assert.lengthOf(runs, 2);
+        const [shown] = turnItems.filter(
+          ({ runId, type }) => runId === turn.runId && type === "notification",
+        );
+        assert.equal(
+          shown?.type === "notification" && shown.summary,
+          to === "machine" ? "Switch to Laptop" : "Back to a sandbox",
+        );
+      });
+
+      yield* Effect.gen(function* () {
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        yield* storeProject(process.cwd());
+        yield* launches.launch({
+          ...launchInput({ command: "command:launch:switched", thread: threadId }),
+          place: "machine",
+        });
+        yield* threads.sendToThread({
+          projectId,
+          commandId: CommandId.make("command:launch:switched:first"),
+          threadId,
+          messageId: MessageId.make("message:launch:switched:first"),
+          text: "Do the work",
+          attachments: [],
+          mode: "auto",
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const first = yield* started(1);
+        assert.equal(first.place, from);
+
+        const tools = yield* registrations({ propose: () => Effect.die("another machine") }).pipe(
+          Effect.provide(compute),
+        );
+        const answer = yield* tools
+          .find(({ tool }) => tool.name === `switch_to_${to}`)!
+          .handle({
+            clientRequestId: "switch",
+            ...(to === "machine" && { reason: "It needs a login" }),
+            continuationPrompt: "Finish it there",
+          })
+          .pipe(
+            Effect.provideService(McpInvocationContext, {
+              environmentId: EnvironmentId.make("main"),
+              requestNamespace: "launch",
+              thread: {
+                threadId,
+                providerSessionId: "launch",
+                providerInstanceId: modelSelection.instanceId,
+              },
+              client: undefined,
+              capabilities: new Set(["orchestration"] as const),
+              issuedAt: 1,
+              compute: to === "machine" ? "bound_root" : "switched",
+            }),
+          );
+        assert.include(JSON.stringify(answer.content), '\\"continues\\":true');
+
+        const [providerTurn] = (yield* threads.getThreadProjection(threadId)).providerTurns;
+        const { driver } = codexAdapter;
+        yield* Queue.offerAll(first.events, [
+          {
+            type: "provider_turn.updated",
+            driver,
+            providerTurn: {
+              ...providerTurn!,
+              status: "completed",
+              completedAt: yield* DateTime.now,
+            },
+          },
+          {
+            type: "turn.terminal",
+            driver,
+            providerThreadId: providerTurn!.providerThreadId,
+            providerTurnId: providerTurn!.id,
+            runOrdinal: first.turn.runOrdinal,
+            status: "completed",
+            failure: null,
+            threadDisposition: "reusable",
+          },
+        ]);
+        if (!restarts) return yield* goesOn;
+        yield* Deferred.await(switchReached);
+        yield* (yield* ProviderRuntimeRecovery.make).reconcile("shutdown");
+      }).pipe(Effect.provide(server(false)));
+      if (restarts) yield* goesOn.pipe(Effect.provide(server(true)));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
 
 it.live.each(["the branch it was picked from", "a detached HEAD"] as const)(
   "a switched thread's worktree starts where its sandbox did, on %s",

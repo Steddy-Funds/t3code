@@ -1031,7 +1031,7 @@ function threadCreateInitialMessage(
   command: Extract<OrchestrationV2Command, { readonly type: "thread.create" }>,
 ): Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }> | undefined {
   if (command.initialMessage === undefined) return undefined;
-  const { workspaceStrategy, place, ...message } = command.initialMessage;
+  const { workspaceStrategy, place, machineAccess, ...message } = command.initialMessage;
   return {
     ...message,
     type: "message.dispatch",
@@ -1041,7 +1041,12 @@ function threadCreateInitialMessage(
     dispatchMode:
       workspaceStrategy === undefined
         ? { type: "start_immediately" }
-        : { type: "defer_start", workspaceStrategy, ...(place && { place }) },
+        : {
+            type: "defer_start",
+            workspaceStrategy,
+            ...(place && { place }),
+            ...(machineAccess && { machineAccess }),
+          },
     createdBy: command.createdBy,
     creationSource: command.creationSource,
   };
@@ -9224,7 +9229,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (
       command.notification !== undefined &&
       (command.createdBy !== "agent" ||
-        (command.creationSource !== "server" && command.creationSource !== "provider") ||
+        // `mcp`: what an agent that changes places goes on with, which its user sees as a summary.
+        (command.creationSource !== "server" &&
+          command.creationSource !== "provider" &&
+          command.creationSource !== "mcp") ||
         (dispatchMode.type !== "queue_after_active" &&
           !(
             command.restartContinuationOfRunId !== undefined &&
@@ -9234,7 +9242,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: "Notifications must be server- or provider-created queued messages.",
+        cause: "Notifications must be queued messages from the server, a provider or a tool.",
       });
     }
     let delegatedCompletion: OrchestrationV2ConversationMessage["delegatedCompletion"] | undefined;
@@ -10239,6 +10247,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? {
               workspacePreparation: dispatchMode.workspaceStrategy,
               ...(dispatchMode.place && { place: dispatchMode.place }),
+              ...(dispatchMode.machineAccess && { machineAccess: dispatchMode.machineAccess }),
             }
           : {}),
         ...(yield* sandboxMark(
@@ -13916,7 +13925,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
           const reply = formatQuestionReplyText(question, answer);
           replies.push(`${question.question}\n${reply}`);
-          typedLength = reply.length;
+          // So is an option's label, except for what was typed after it.
+          const entries = [answer].flat();
+          const lastPicked = entries.findLastIndex((entry) =>
+            question.options.some(({ label, value }) => entry === label || entry === value),
+          );
+          typedLength = entries
+            .slice(lastPicked + 1)
+            .join(", ")
+            .trim().length;
         }
         if (replies.length === 0) {
           return yield* new OrchestratorDispatchError({

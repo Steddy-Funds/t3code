@@ -21,6 +21,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Result from "effect/Result";
+import * as Struct from "effect/Struct";
 
 import {
   charge,
@@ -33,7 +34,7 @@ import {
   releaseAllocation,
   reserve,
 } from "./Accounting.ts";
-import { keptStarts, productSize } from "./Allowance.ts";
+import { keptStarts, limitExtraStart, productSize } from "./Allowance.ts";
 import type { ComputeActor, ComputeAuthority, ComputeRoute } from "./ComputePorts.ts";
 import {
   askedForDocker,
@@ -63,6 +64,7 @@ import {
 } from "./Core.ts";
 import { latestEnd } from "./Extension.ts";
 import { closeTarget, type jobs } from "./Jobs.ts";
+import type { jobFiles } from "./OffloadWork.ts";
 import { budgetQuote, dimensions, mapResources, placements } from "./Placement.ts";
 import {
   getAdapter,
@@ -73,6 +75,7 @@ import {
   transport,
   type ControllerPorts,
 } from "./Routing.ts";
+import type { PayStart } from "./SandboxProvider.ts";
 import { isExpecting, type Arrivals } from "./Sharing.ts";
 import { isGone } from "./WorkspaceAccess.ts";
 
@@ -140,6 +143,7 @@ export const stopTarget = Effect.fn("ComputeController.stopTarget")(function* (
 export function capacity(
   ports: ControllerPorts,
   notRunning: ReturnType<typeof jobs>["notRunning"],
+  keepAll: ReturnType<typeof jobFiles>["keepAll"],
   arrivals: Arrivals = new Map(),
 ) {
   const { store, policy } = ports;
@@ -352,9 +356,41 @@ export function capacity(
     return target;
   });
 
-  /** Frees the quota and the money of a create that made nothing. One that has ended counts in full. */
+  /**
+   * Reserves the price of a start beyond the plan, at most `most`, as part of its request. The price
+   * was read a moment ago, and in one transaction no two starts take the same money.
+   */
+  const payStart = (id: ComputeOperationId, most: number): PayStart =>
+    Effect.fn("ComputeController.payStart")(function* (none, reserve) {
+      yield* store.transaction(
+        Effect.gen(function* () {
+          const { value, version } = yield* required(
+            yield* store.operations.get(id),
+            "idempotency",
+          );
+          const { quote, adapterId } = value;
+          const over = value.state !== "dispatched" || value.givenUp;
+          if (over || !quote || quote.start || !adapterId) return yield* failure("busy", "storage");
+          const asked = yield* limitExtraStart(store, adapterId, none);
+          const { micros = 0, limit } = asked.extraStart ?? {};
+          if (micros === 0 || limit || micros > most)
+            return yield* new ComputeFailure({ code: "busy", reason: "rate", ...asked });
+          if (!reserve) return;
+          yield* charge(store, adapterId, micros);
+          const start = { micros, atMs: yield* Clock.currentTimeMillis };
+          const reservedMicros = quote.reservedMicros + micros;
+          const paid = { ...value, quote: { ...quote, reservedMicros, start } };
+          yield* written(yield* store.operations.replace(paid, version));
+        }),
+      );
+    }, publicResult);
+
+  /**
+   * Frees the quota and the money of a create that made nothing. One that has ended counts in full.
+   * One that is only not listed can still turn up, and then its start was paid.
+   */
   const createFailed = Effect.fn("ComputeController.createFailed")(function* (
-    { operationId, maxCostMicros }: ComputeProvision,
+    { operationId }: ComputeProvision,
     error: ComputeFailure,
   ) {
     if (!refused(error)) return yield* unknownOutcome(store, operationId);
@@ -362,9 +398,21 @@ export function capacity(
       Effect.gen(function* () {
         const receipt = yield* waiting(operationId);
         if (!receipt) return;
-        const ended = error.code === "not_found" && error.reason === "expired";
-        yield* conclude(store, receipt, ended ? maxCostMicros : 0);
-        yield* updateReceipt(store, operationId, { state: "failed", failure: error });
+        const { reservedMicros = 0, start } = receipt.quote ?? {};
+        const spent =
+          error.code !== "not_found" || error.reason === "storage"
+            ? 0
+            : error.reason === "expired"
+              ? reservedMicros
+              : (start?.micros ?? 0);
+        yield* conclude(store, receipt, spent);
+        yield* updateReceipt(store, operationId, {
+          state: "failed",
+          failure: error,
+          // Only those that were paid count for the month.
+          ...(receipt.quote?.start &&
+            spent === 0 && { quote: Struct.omit(receipt.quote, ["start"]) }),
+        });
       }),
     );
     return yield* error;
@@ -393,9 +441,10 @@ export function capacity(
     threadId: ThreadId,
     route: ComputeRoute,
     provision: ComputeProvision,
+    maxStartMicros = 0,
   ) {
     const target = yield* transport(ports, route.adapter.environmentId)
-      .create(route, provision)
+      .create(route, provision, payStart(provision.operationId, maxStartMicros))
       .pipe(
         Effect.catchIf(
           (error) => !refused(error),
@@ -500,7 +549,8 @@ export function capacity(
       Effect.gen(function* () {
         const sent = yield* dispatch;
         if (sent.existing) return sent.existing;
-        const fiber = yield* provide(actor, threadId, sent.route, sent.provision).pipe(
+        const { route, provision } = sent;
+        const fiber = yield* provide(actor, threadId, route, provision, input.maxStartMicros).pipe(
           Effect.forkDetach,
         );
         return yield* restore(Fiber.join(fiber));
@@ -556,10 +606,14 @@ export function capacity(
   const stopAs = Effect.fnUntraced(function* (
     input: ComputeStopInput,
     allowed: Effect.Effect<Parameters<typeof route>[1], ComputeFailure>,
-    byPerson = false,
+    by: ComputeActor["kind"],
   ) {
-    const { threadId, target } = input;
+    const { threadId, target, withoutSaving = [] } = input;
     yield* allowed;
+    const lost = yield* keepAll(target);
+    // Whoever asked for the stop gets it, also where files of its own job can't be saved.
+    if (by === "t3" && lost.length > 0) return yield* failure("busy", "unsaved");
+    const others = lost.filter((id) => id !== threadId);
     const over = yield* notRunning(yield* store.jobs.forTarget(target.targetId));
     const state = yield* store.transaction(
       Effect.gen(function* () {
@@ -592,10 +646,17 @@ export function capacity(
             ({ value: job }) => !over.has(job.jobId),
           ) ||
           // After a person's stop they get another one.
-          (!byPerson && isExpecting(arrivals, target, threadId)) ||
-          bound.length
+          (by !== "client" && isExpecting(arrivals, target, threadId)) ||
+          bound.length ||
+          (by !== "client" && others.length > 0)
         )
           return yield* failure("busy", "lease");
+        if (!others.every((id) => withoutSaving.includes(id)))
+          return yield* new ComputeFailure({
+            code: "approval_required",
+            reason: "unsaved",
+            unsaved: others.map((id) => ({ threadId: id })),
+          });
         const stopping = { ...value, status: "stopping" as const, channelReady: false };
         yield* written(yield* store.targets.replace(stopping, version));
         yield* written(yield* store.operations.insert({ ...receipt, state: "dispatched", target }));
@@ -614,7 +675,7 @@ export function capacity(
       if (!sandboxScope(authority, input.target, "stop")) return yield* failure("denied", "grant");
       return authority;
     });
-    yield* stopAs(input, allowed, actor.kind === "client");
+    yield* stopAs(input, allowed, actor.kind);
   });
 
   /** T3 ends one it made for the thread by itself, whatever the thread may still do. */
@@ -627,7 +688,11 @@ export function capacity(
       runtimeMode: "full-access",
       interactionMode: "default",
     } as const;
-    yield* stopAs({ threadId, target, clientRequestId: operationId() }, Effect.succeed(rights));
+    yield* stopAs(
+      { threadId, target, clientRequestId: operationId() },
+      Effect.succeed(rights),
+      "t3",
+    );
   });
 
   return { list, place: allocate, lease: allocate, release, create, recoverCreate, stop, discard };

@@ -1,12 +1,16 @@
 import type {
   ComputeBudget,
+  ComputeBudgetPolicy,
+  ComputeExtraStartLimits,
   ComputeProvider,
   ComputeProviderCheck,
   ComputeProviderEntry,
   ComputeProviders,
+  ComputeRemoveProviderInput,
   ComputeSaveProviderInput,
   ComputeSize,
   ComputeStrategy,
+  EnvironmentId,
 } from "@t3tools/contracts";
 import { type M, msg, part, plural } from "gt-i18n";
 
@@ -17,7 +21,9 @@ import {
   computeGiB,
   computeLinkedOf,
   computeNoStartsLabel,
+  type computeOverdueOf,
   computeProviderName,
+  type computeUnsavedOf,
   formatHourly,
   formatMicros,
 } from "./compute.ts";
@@ -30,25 +36,140 @@ export type ComputeProviderSave = Omit<ComputeSaveProviderInput, "clientRequestI
 
 /** A new sign-in on its way to the server, which never gives a key back. */
 export type ComputeSignIn = NonNullable<ComputeProviderSave["account"]>;
+export const COMPUTE_EMPTY_KEY: ComputeSignIn = { by: "key", key: "" };
+export const computeSignInReady = (signIn: ComputeSignIn) =>
+  signIn.by === "machine" || signIn.key.trim() !== "";
+
+/** Where a person gets a key, and how they install a provider's command. */
+export const COMPUTE_KEY_PAGES: Partial<Record<ComputeProvider, string>> = {
+  boat: "https://boat.dev/dashboard",
+};
+export const COMPUTE_INSTALL_PAGES: Partial<Record<ComputeProvider, string>> = {
+  sbx: "https://docs.docker.com/ai/sandboxes/get-started/",
+  boat: "https://docs.boat.dev/quickstart",
+};
+
+const HOUR_SECONDS = 3600;
+
+/** When the day a person picked as the last one is over, in their time zone. */
+export const computeEndOfDay = (day: Date): number =>
+  // oxlint-disable-next-line effecttsgo/global-date -- the device's local calendar, outside any Effect.
+  new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime();
+
+/** The last day before an end, such as "Dec 27", with its year unless that is this one. */
+export function computeLastDay(
+  endsAtMs: number,
+  nowMs: number,
+  locale: string | undefined,
+): string {
+  // oxlint-disable-next-line effecttsgo/global-date -- the device's local calendar, outside any Effect.
+  const [end, now] = [new Date(endsAtMs - 1), new Date(nowMs)];
+  return new Intl.DateTimeFormat(locale, {
+    month: "short",
+    day: "numeric",
+    ...(end.getFullYear() !== now.getFullYear() && { year: "numeric" }),
+  }).format(end);
+}
+
+const decimalMark = (locale: string | undefined) =>
+  new Intl.NumberFormat(locale).format(1.5).includes(",") ? "," : ".";
+
+/** A number as `computeAmount` reads it back: without grouping, and with the person's own decimal mark. */
+export const computeAmountText = (value: number, locale: string | undefined): string =>
+  String(value).replace(".", decimalMark(locale));
+
+const GROUPED = /^\d{1,3}(?:([.,])\d{3})(?:\1\d{3})*$/;
+/** "1,000" and "1.000" are a thousand to some and one to others. "0.125" is never grouped. */
+const EITHER_WAY = /^[1-9]\d{0,2}[.,]\d{3}$/;
+
+/** A number as typed: grouped or not, with either decimal mark. The person's own decides "1,000". */
+function readNumber(typed: string, mark: "," | "."): number | null {
+  const text = typed.trim().replace(/(\d)[\s'’](?=\d{3}(?!\d))/g, "$1");
+  const last = Math.max(text.lastIndexOf(","), text.lastIndexOf("."));
+  const grouped = EITHER_WAY.test(text)
+    ? text[last] !== mark
+    : text.indexOf(text[last] ?? "") !== last;
+  const whole = grouped || last === -1 ? text : text.slice(0, last);
+  const fraction = grouped || last === -1 ? "" : text.slice(last + 1);
+  if (/[.,]/.test(whole) && !GROUPED.test(whole)) return null;
+  const digits = whole.replace(/[.,]/g, "");
+  return /^\d*$/.test(digits + fraction) && digits + fraction !== ""
+    ? Number(`${digits || "0"}.${fraction || "0"}`)
+    : null;
+}
+
+/** An amount of `unit`s as typed, in the whole base units the server takes. Zero only if `min` is 0. */
+export function computeAmount(
+  text: string,
+  locale: string | undefined,
+  unit: number,
+  min: 0 | 1 = 1,
+): number | null {
+  const value = readNumber(text, decimalMark(locale));
+  if (value === null) return null;
+  const amount = Math.round(value * unit);
+  return Number.isSafeInteger(amount) && amount >= min ? amount : null;
+}
+
+/** Said before an amount is saved that people of another language read otherwise. Null for any other. */
+export function computeAmountReading(
+  text: string,
+  locale: string | undefined,
+  resolve: M,
+): string | null {
+  if (!EITHER_WAY.test(text.trim())) return null;
+  const mark = decimalMark(locale);
+  const [read, other] = [mark, mark === "," ? "." : ","] as const;
+  const shown = (by: "," | ".") => computeAmountText(readNumber(text, by) ?? 0, locale);
+  return resolve(msg`Read as ${{ amount: shown(read) }}, not ${{ other: shown(other) }}`);
+}
+
+/** When the money counts from: a new period starts when the old one ended, and none in the future. */
+export function computePeriodStart(
+  current: Pick<ComputeBudgetPolicy, "startsAtMs" | "endsAtMs"> | undefined,
+  nowMs: number,
+): number {
+  // On the hour, so a retry sends the same request.
+  const hourMs = HOUR_SECONDS * 1000;
+  const hour = Math.floor(nowMs / hourMs) * hourMs;
+  return current && nowMs < current.endsAtMs
+    ? Math.min(current.startsAtMs, hour)
+    : Math.max(current?.endsAtMs ?? 0, hour);
+}
+
+/** The limits with something changed, as the server takes them. */
+export const computeLimitChange = (
+  policy: ComputeBudgetPolicy,
+  change: Partial<ComputeBudgetPolicy>,
+) => ({
+  expectedRevision: policy.revision,
+  policy: { ...policy, ...change, revision: policy.revision + 1 },
+});
 
 /** What everything may use together when the first provider is added. */
-export const computeFirstLimits = (nowMs: number): NonNullable<ComputeProviderSave["limits"]> => ({
+const computeFirstLimits = (nowMs: number): NonNullable<ComputeProviderSave["limits"]> => ({
   capMicros: 10 * COMPUTE_MICROS,
   endsAtMs: nowMs + 30 * 86_400_000,
   // One in use gets more time an hour at a time, and a quiet one stops.
-  maxTtlSeconds: 7 * 24 * 3600,
+  maxTtlSeconds: 7 * 24 * HOUR_SECONDS,
   quota: { cpuMillicores: 8000, memoryBytes: 16 * 1024 ** 3, diskBytes: 80 * 1024 ** 3 },
 });
 
+/** What starts past a provider's plan may cost when they are turned on. */
+export const COMPUTE_FIRST_EXTRA_STARTS: ComputeExtraStartLimits = {
+  maxMicros: 50_000,
+  capMicros: 10 * COMPUTE_MICROS,
+};
+
 /** The limits for everything, which end for good or start again every month. */
-type Limits = Pick<ComputeBudget, "policy" | "monthlyFromMs">;
+export type ComputeLimits = Pick<ComputeBudget, "policy" | "monthlyFromMs">;
 
 /** Limits that start again every month never end. */
-export const computeLimitsEnded = ({ policy, monthlyFromMs }: Limits, nowMs: number) =>
+export const computeLimitsEnded = ({ policy, monthlyFromMs }: ComputeLimits, nowMs: number) =>
   monthlyFromMs === undefined && policy.endsAtMs <= nowMs;
 
 /** From when spending set to start again every month does so: now, or since the last period ended. */
-export function computeMonthStart(limits: Limits, nowMs: number): number {
+export function computeMonthStart(limits: ComputeLimits, nowMs: number): number {
   // On the hour, so a retry sends the same request.
   const hour = Math.floor(nowMs / 3_600_000) * 3_600_000;
   return computeLimitsEnded(limits, nowMs) ? Math.max(hour, limits.policy.endsAtMs) : hour;
@@ -62,7 +183,7 @@ export const computeRenewalDay = (
 
 /** The limit for everything that a provider's own limit needs, while the one there is too low or over. */
 export function computeNewTotal(
-  limits: Limits | undefined,
+  limits: ComputeLimits | undefined,
   capMicros: number | null,
   nowMs: number,
 ): ComputeProviderSave["total"] {
@@ -77,16 +198,18 @@ export function computeNewTotal(
   };
 }
 
-/** Beside a provider's own limit: what everything may spend, or will once this is saved. */
+/** Beside a provider's own limit: what everything may spend, or will once a change to `total` is saved. */
 export function computeCapNote(
-  { policy, monthlyFromMs }: Limits,
+  limits: ComputeLimits,
   total: ComputeProviderSave["total"],
+  nowMs: number,
   formatLastDay: (endsAtMs: number) => string,
   resolve: M,
   /** When the provider's limit starts again, if it has a month of its own. */
   ownRenewsAtMs?: number,
 ): string {
-  const monthly = monthlyFromMs !== undefined;
+  const { policy } = limits;
+  const monthly = limits.monthlyFromMs !== undefined;
   const cap = formatMicros((total ?? policy).capMicros);
   const last = formatLastDay((total ?? policy).endsAtMs);
   if (total)
@@ -94,6 +217,8 @@ export function computeCapNote(
       ? resolve(msg`Sets the limit for everything to ${{ cap }} a month`)
       : resolve(msg`Sets the limit for everything to ${{ cap }}, until ${{ day: last }}`);
   const renewsAtMs = ownRenewsAtMs ?? (monthly ? policy.endsAtMs : undefined);
+  if (computeLimitsEnded(limits, nowMs))
+    return resolve(msg`Ended ${{ day: last }}. No new sandboxes.`);
   if (renewsAtMs === undefined)
     return resolve(msg`Until ${{ day: last }}, inside the ${{ cap }} for everything`);
   const day = computeRenewalDay(renewsAtMs, formatLastDay);
@@ -124,13 +249,11 @@ export const computeSizeChoices = (
     };
   });
 
-/** The size T3 makes for several threads. */
-const SHARED = { cpuMillicores: 4000, memoryBytes: 8 * 1024 ** 3 };
+/** The largest T3 makes for several threads. */
+const SHARED = { cpuMillicores: 8000, memoryBytes: 16 * 1024 ** 3 };
 
 /** A new provider starts with its smallest size, and with each up to the one several threads share. */
-export const computeFirstSizes = (
-  offered: readonly ComputeSize[],
-): readonly ComputeSizeChoice[] => {
+const computeFirstSizes = (offered: readonly ComputeSize[]): readonly ComputeSizeChoice[] => {
   const [first, ...others] = offered.flatMap(({ product, size, hourlyMicros, unavailable }) =>
     hourlyMicros === null || unavailable ? [] : [{ product, size, hourlyMicros }],
   );
@@ -154,38 +277,139 @@ export const computeChosenSizes = (
     on ? [{ product, ...(typedMicros !== null && { hourlyMicros: typedMicros }) }] : [],
   );
 
-/** Said wherever Docker Sandboxes is turned on, since `computeNewProvider` asks for it. */
+/** Said wherever Docker Sandboxes is turned on, since `computeDraftSave` asks for it. */
 export const computeClosesBrowser = (machine: string, resolve: M) =>
   resolve(
     msg`Sandboxes on ${{ machine }} can then no longer open pages in its browser, including those you make yourself.`,
   );
 
-/** A new provider, as the server takes it. The first one brings the limits for everything. */
-export function computeNewProvider(
-  kind: Pick<Kind, "provider" | "accounts">,
-  input: Pick<ComputeProviderSave, "name" | "createWithoutAsking"> & {
-    readonly sizes: readonly ComputeSizeChoice[];
-    readonly signIn: ComputeSignIn;
-    readonly capMicros: number | null;
-    readonly total?: ComputeProviderSave["total"] | undefined;
-  },
-  hasLimits: boolean,
+/** A provider about to be added, as the form holds it. */
+export interface ComputeProviderDraft {
+  readonly name: string;
+  readonly signIn: ComputeSignIn;
+  readonly sizes: readonly ComputeSizeChoice[];
+  readonly createWithoutAsking: boolean;
+  /** Dollars, as typed. Empty for no limit of its own. */
+  readonly cap: string;
+}
+
+export function computeProviderDraft(
+  { provider, sizes }: Pick<Kind, "provider" | "sizes">,
+  { providers, setup }: Pick<ComputeProviders, "providers" | "setup">,
   nowMs: number,
-): ComputeProviderSave {
-  const { name, createWithoutAsking, sizes, signIn, capMicros, total } = input;
-  const first = computeFirstLimits(nowMs);
+  locale: string | undefined,
+  resolve: M,
+): ComputeProviderDraft {
+  const budget = setup?.budget;
+  // A total of $0 leaves nothing to suggest, and the provider could never start anything.
+  const left = budget?.policy.capMicros
+    ? Math.max(0, budget.policy.capMicros - budget.committedMicros - budget.reservedMicros)
+    : computeFirstLimits(nowMs).capMicros;
   return {
-    expectedRevision: 0,
-    provider: kind.provider,
-    name: name.trim(),
-    enabled: true,
-    ...(kind.accounts && { account: signIn }),
-    sizes: computeChosenSizes(sizes),
-    createWithoutAsking,
-    ...(kind.provider === "sbx" && { closeBrowser: true as const }),
-    ...(capMicros !== null && { capMicros }),
-    ...(total && { total }),
-    ...(!hasLimits && { limits: { ...first, capMicros: capMicros ?? first.capMicros } }),
+    name: computeProviderNewName(provider, providers, resolve),
+    signIn: COMPUTE_EMPTY_KEY,
+    sizes: computeFirstSizes(sizes),
+    createWithoutAsking: true,
+    cap: computeAmountText(Math.floor(left / 10_000) / 100, locale),
+  };
+}
+
+export const computeIsPaid = (sizes: readonly Pick<ComputeSize, "hourlyMicros">[]) =>
+  sizes.some(({ hourlyMicros }) => hourlyMicros !== 0);
+
+/** What the form would save, or null while something is missing. The first provider brings the limits. */
+export function computeDraftSave(
+  { provider, accounts, sizes }: Pick<Kind, "provider" | "accounts" | "sizes">,
+  draft: ComputeProviderDraft,
+  limits: ComputeLimits | undefined,
+  nowMs: number,
+  locale: string | undefined,
+) {
+  const paid = computeIsPaid(sizes);
+  const none = draft.cap.trim() === "";
+  const capMicros = paid && !none ? computeAmount(draft.cap, locale, COMPUTE_MICROS, 0) : null;
+  const capInvalid = paid && (none ? limits === undefined : capMicros === null);
+  const total = computeNewTotal(limits, capMicros, nowMs);
+  const chosen = computeChosenSizes(draft.sizes);
+  const name = draft.name.trim();
+  const ready =
+    name !== "" &&
+    !capInvalid &&
+    chosen.length > 0 &&
+    (!accounts || computeSignInReady(draft.signIn));
+  const first = computeFirstLimits(nowMs);
+  const save: ComputeProviderSave | null = ready
+    ? {
+        expectedRevision: 0,
+        provider,
+        name,
+        enabled: true,
+        ...(accounts && { account: draft.signIn }),
+        sizes: chosen,
+        createWithoutAsking: draft.createWithoutAsking,
+        ...(provider === "sbx" && { closeBrowser: true as const }),
+        ...(capMicros !== null && { capMicros }),
+        ...(total && { total }),
+        ...(!limits && { limits: { ...first, capMicros: capMicros ?? first.capMicros } }),
+      }
+    : null;
+  return { capInvalid, total, save };
+}
+
+/** Turns a kind on as it is on this machine, with nothing to fill in. */
+export const computeTurnOn = (
+  kind: Kind,
+  compute: Pick<ComputeProviders, "providers" | "setup">,
+  nowMs: number,
+  resolve: M,
+) =>
+  computeDraftSave(
+    kind,
+    {
+      ...computeProviderDraft(kind, compute, nowMs, undefined, resolve),
+      signIn: { by: "machine" },
+    },
+    compute.setup?.budget ?? undefined,
+    nowMs,
+    undefined,
+  ).save;
+
+/**
+ * Docker Sandboxes on a machine without providers, as phones offer it: `kind` once a press turns it
+ * on, and what to know first. Only the web and desktop install it and go on with a set-up.
+ */
+export function computeDockerOffer(
+  setup: ComputeProviders["setup"],
+  machine: string,
+  resolve: M,
+): { readonly kind: Kind | null; readonly notes: readonly string[] } {
+  const kind = setup?.kinds.find(({ provider }) => provider === "sbx");
+  if (setup?.docker?.state)
+    return {
+      kind: null,
+      notes: [
+        resolve(
+          msg("Docker Sandboxes isn’t set up there yet. Go on with it on the web or desktop."),
+        ),
+      ],
+    };
+  if (kind && kind.problem === undefined)
+    return {
+      kind,
+      notes: [
+        resolve(msg("Docker Sandboxes is installed.")),
+        computeClosesBrowser(machine, resolve),
+        ...(setup?.budget?.policy.startInSandbox === false
+          ? []
+          : [resolve(msg("Once it is on, new threads start in a sandbox."))]),
+      ],
+    };
+  return {
+    kind: null,
+    notes:
+      kind?.problem === "not_installed" && setup?.docker?.installer
+        ? [resolve(msg("T3 Code can install Docker Sandboxes there from the web or desktop."))]
+        : [],
   };
 }
 
@@ -204,7 +428,13 @@ export function computeProviderChange(
   change: Partial<
     Pick<
       ComputeProviderSave,
-      "name" | "enabled" | "account" | "sizes" | "createWithoutAsking" | "monthlyFromMs"
+      | "name"
+      | "enabled"
+      | "account"
+      | "sizes"
+      | "createWithoutAsking"
+      | "monthlyFromMs"
+      | "extraStarts"
     >
   > & {
     readonly capMicros?: number | null;
@@ -236,7 +466,7 @@ export function computeProviderTitle(
 }
 
 /** The first free name for another provider of a kind: "Boat", then "Boat 2". */
-export function computeProviderNewName(
+function computeProviderNewName(
   provider: ComputeProvider,
   providers: readonly Pick<ComputeProviderEntry, "name">[],
   resolve: M,
@@ -267,6 +497,130 @@ export const computeSizePrice = (hourlyMicros: number, resolve: M): string =>
   hourlyMicros === 0
     ? resolve(msg({ context: "price of a sandbox" })`Free`)
     : resolve(msg`${{ price: formatHourly(hourlyMicros) }} an hour`);
+
+/** Whether T3 Code is setting this kind up on its machine right now, so nothing else may add it. */
+export const computeKindBusy = (
+  { provider }: Pick<Kind, "provider">,
+  docker: NonNullable<ComputeProviders["setup"]>["docker"],
+): boolean => provider === "sbx" && docker?.state?.kind === "running";
+
+/** A set-up saves the provider as it was at the press, so nothing else may change it meanwhile. */
+export const computeSetUpHolds = (
+  { provider, environmentId }: Pick<ComputeProviderEntry, "provider" | "environmentId">,
+  asked: EnvironmentId,
+  { setup }: Pick<ComputeProviders, "setup">,
+): boolean => provider === "sbx" && environmentId === asked && Boolean(setup?.docker?.state);
+
+/** Beside a kind on offer: what it costs, or why it can't be added. */
+export const computeKindNote = (
+  { provider, problem, sizes }: Pick<Kind, "provider" | "problem" | "sizes">,
+  docker: NonNullable<ComputeProviders["setup"]>["docker"],
+  machine: string,
+  resolve: M,
+): string =>
+  computeKindBusy({ provider }, docker)
+    ? resolve(msg("Being set up"))
+    : problem === "not_installed"
+      ? resolve(msg`Not installed on ${{ machine }}`)
+      : problem === "added"
+        ? resolve(msg("Already added"))
+        : computeIsPaid(sizes)
+          ? resolve(msg("Paid by the hour"))
+          : resolve(msg`Free, runs on ${{ machine }}`);
+
+/** What an account answered to a test. */
+export function computeCheckLabel(
+  check: ComputeProviderCheck,
+  formatDay: (atMs: number) => string,
+  resolve: M,
+): string {
+  const { account, canStart } = check;
+  return [
+    account === undefined ? resolve(msg("It works")) : resolve(msg`Signed in as ${{ account }}`),
+    canStart === null
+      ? null
+      : resolve(
+          msg`${plural({ canStart }, { one: part`${{ canStart }} more sandbox can start`, other: part`${{ canStart }} more sandboxes can start` })}`,
+        ),
+    computePlanLeft(check, formatDay, resolve),
+  ]
+    .filter((line) => line !== null)
+    .join(" · ");
+}
+
+/** Who a provider is signed in as, and by which of the two ways. */
+export const computeAccountLabel = ({ account }: Pick<Setup, "account">, resolve: M): string =>
+  [
+    account?.name,
+    account?.by === "key" ? resolve(msg("API key saved")) : resolve(msg("This machine's sign-in")),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+/** What removing a provider means, said before it is done. */
+export const computeRemoveNote = (
+  { running, setup }: Pick<ComputeProviderEntry, "running" | "setup">,
+  machine: string,
+  resolve: M,
+): string =>
+  running > 0
+    ? resolve(
+        msg`${plural({ count: running }, { one: part`${{ count: running }} sandbox still runs there.`, other: part`${{ count: running }} sandboxes still run there.` })}`,
+      )
+    : setup?.account?.by === "key"
+      ? resolve(msg`Its API key is deleted from ${{ machine }}.`)
+      : resolve(msg("You can add it again at any time."));
+
+type Overdue = NonNullable<ReturnType<typeof computeOverdueOf>>;
+
+/** Said before a provider goes whose sandboxes, past their time, weren't seen to stop. */
+export function computeOverdueNote(overdue: Overdue, provider: string, resolve: M): string {
+  const sandboxes = overdue.map(({ name }) => name).join(", ");
+  return overdue.some(({ listed }) => listed)
+    ? resolve(
+        msg`${{ provider }} still lists ${{ sandboxes }} as running, although its time is up. Stop it there first. After this, T3 Code can’t stop it.`,
+      )
+    : resolve(
+        msg`T3 Code couldn’t see that these sandboxes have stopped: ${{ sandboxes }}. Check at ${{ provider }} that none of them runs. After this, T3 Code can’t stop them.`,
+      );
+}
+
+export const computeOverdueConfirm = (overdue: Overdue, resolve: M): string =>
+  overdue.some(({ listed }) => listed)
+    ? resolve(msg("Remove anyway"))
+    : resolve(msg("None runs, remove"));
+
+export type ComputeRemoveAnswers = Pick<
+  ComputeRemoveProviderInput,
+  "withoutSaving" | "overdueGone"
+>;
+
+/** What a removal goes on with after a yes to what the server asked. The earlier answers stay. */
+export const computeRemoveAnswers = (
+  agreed: ComputeRemoveAnswers,
+  unsaved: ReturnType<typeof computeUnsavedOf>,
+  overdue: Overdue | null,
+): ComputeRemoveAnswers => ({
+  ...agreed,
+  ...(unsaved && { withoutSaving: unsaved.map(({ threadId }) => threadId) }),
+  ...(overdue && {
+    overdueGone: [...(agreed.overdueGone ?? []), ...overdue.map(({ targetId }) => targetId)],
+  }),
+});
+
+/** What is gone of the limit for everything, and when a monthly one starts again. */
+export function computeSpentLabel(
+  { policy, committedMicros, reservedMicros, monthlyFromMs }: ComputeBudget,
+  formatLastDay: (endsAtMs: number) => string,
+  resolve: M,
+): string {
+  const spent = formatMicros(committedMicros + reservedMicros);
+  return monthlyFromMs === undefined
+    ? resolve(msg`${{ spent }} spent or reserved`)
+    : resolve(
+        msg`${{ spent }} spent or reserved · starts again ${{ day: computeRenewalDay(policy.endsAtMs, formatLastDay) }}`,
+      );
+}
 
 /** What a provider costs: its lowest price, and how much of its own limit is gone. */
 export function computeProviderCost(
@@ -310,6 +664,37 @@ export const computeQuotaUsedUp = (
   quota.memoryBytes - inUse.memoryBytes < 2 * 1024 ** 3 ||
   quota.diskBytes - inUse.diskBytes < 1024 ** 3;
 
+/** One line under a provider's name. Without `setup` it says only what state the provider is in. */
+export function computeProviderLine(entry: ComputeProviderEntry, resolve: M): string {
+  const { enabled, running, setup } = entry;
+  const trouble = computeProviderTrouble(entry, resolve) ?? computeOverdueLabel(entry, resolve);
+  if (trouble !== null) return trouble;
+  const facts = [
+    setup
+      ? computeProviderCost(setup, resolve)
+      : enabled
+        ? null
+        : resolve(msg({ context: "a provider of sandboxes that is not used" })`Off`),
+    running > 0 ? resolve(msg`${{ count: running }} running`) : null,
+  ].filter((fact) => fact !== null);
+  return facts.length > 0
+    ? facts.join(" · ")
+    : resolve(msg({ context: "a provider of sandboxes that works" })`Ready`);
+}
+
+/** The providers' ids with one moved to where another is. */
+export function computeMoveProvider(
+  providers: ComputeProviders["providers"],
+  adapterId: string,
+  toAdapterId: string,
+) {
+  const ids = providers.map((entry) => entry.adapterId);
+  const from = ids.findIndex((id) => id === adapterId);
+  const to = ids.findIndex((id) => id === toAdapterId);
+  if (from !== -1 && to !== -1) ids.splice(to, 0, ...ids.splice(from, 1));
+  return ids;
+}
+
 /** Whether a provider may give new threads a sandbox unasked, which starting them in one needs. */
 export const computeCreatesUnasked = ({ providers }: Pick<ComputeProviders, "providers">) =>
   providers.some(({ enabled, setup }) => enabled && setup?.createWithoutAsking);
@@ -336,7 +721,13 @@ export const computeOverdueLabel = (
 
 /** What is left of an account's plan, or null where it has none. */
 export function computePlanLeft(
-  { startsLeft, hoursLeft, hoursRunOutAtMs, hoursRenewAtMs }: ComputeProviderCheck,
+  {
+    startsLeft,
+    extraStartMicros,
+    hoursLeft,
+    hoursRunOutAtMs,
+    hoursRenewAtMs,
+  }: ComputeProviderCheck,
   formatDay: (atMs: number) => string,
   resolve: M,
 ): string | null {
@@ -347,6 +738,9 @@ export function computePlanLeft(
       : resolve(
           msg`${plural({ startsLeft }, { one: part`${{ startsLeft }} start left today`, other: part`${{ startsLeft }} starts left today` })}`,
         ),
+    extraStartMicros === undefined
+      ? null
+      : resolve(msg`the next start costs ${{ price: formatMicros(extraStartMicros) }}`),
     hours === null
       ? null
       : resolve(

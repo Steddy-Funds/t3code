@@ -406,8 +406,12 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
 
   it.effect("fences a thread's older bindings but still lets them stop their jobs", () =>
     Effect.gen(function* () {
-      const { channel, message, root, exec } = yield* worker;
-      const { jobId } = yield* exec("sleep 60", { detached: true });
+      const { channel, message, root, exec, events } = yield* worker;
+      const { jobId } = yield* exec("echo started; sleep 60", { detached: true });
+      yield* events(jobId).pipe(Stream.take(1), Stream.runDrain);
+      const inspected = yield* channel.request(message({ kind: "inspect", jobId, output: 8_000 }));
+      assert(inspected.kind === "job" && inspected.status.state === "running");
+      assert.equal(inspected.status.output?.stdout, "started\n");
       const list = { kind: "dispatch", operation: { kind: "list", path: root } } as const;
       yield* channel.request(message(list, { bindingRevision: 2, policyRevision: 9 }));
       // A policy revision is a hash, so a newer one can be the lower number.
@@ -460,7 +464,7 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
     }),
   );
 
-  it.effect("tunnels only to the reserved port of the running service", () =>
+  it.effect("tunnels only to the reserved port of the running service and to public hosts", () =>
     Effect.gen(function* () {
       const { channel, message, root, run } = yield* worker;
       const port = yield* freePort;
@@ -481,6 +485,10 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.equal(bytes.subarray(0, 4).toString(), "ping");
       assert.equal(bytes.length, 3_000_004);
       assert.deepInclude(yield* open(port + 1).pipe(Effect.flip), { code: "denied" });
+      for (const host of ["127.0.0.1", "::1", "localhost", "169.254.169.254", "10.0.0.1"]) {
+        const visit = channel.tunnel(message({ kind: "connect", host, port }), Stream.never);
+        assert.deepInclude(yield* visit.pipe(Stream.runDrain, Effect.flip), { code: "denied" });
+      }
       const taken = yield* run({ kind: "service", command: serve, cwd: root, port }).pipe(
         Effect.flip,
       );
@@ -547,26 +555,32 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       );
       const main = NodePath.join(import.meta.dirname, "main.ts");
       const start = `echo $$ > ${root}/pid; exec ${process.execPath} ${main} files target-a 1`;
-      const request = yield* makeFileHelper({
+      const { request, tunnel } = yield* makeFileHelper({
         target,
         command: ["sh", "-c", start],
         environment: { PATH: "/usr/bin:/bin" },
       });
-      const { message } = client(
-        { request, events: () => Stream.empty, tunnel: () => Stream.empty },
-        root,
-      );
+      const { message } = client({ request, events: () => Stream.empty, tunnel }, root);
       const list = message({ kind: "dispatch", operation: { kind: "list", path: root } });
       const pid = () =>
         Effect.promise(async () => Number(await NodeFSP.readFile(`${root}/pid`, "utf8")));
       assert.equal((yield* request(list)).kind, "entries");
-      const first = yield* pid();
-      process.kill(first, "SIGSTOP");
-      const stuck = yield* request(list).pipe(Effect.flip, Effect.forkScoped);
-      yield* TestClock.adjust("15 seconds");
-      assert.equal((yield* Fiber.join(stuck)).code, "unavailable");
-      while ((yield* pid()) === first) yield* TestClock.adjust("10 millis");
-      assert.equal((yield* request(list)).kind, "entries");
+      const local = message({ kind: "connect", host: "127.0.0.1", port: 80 });
+      const visit = tunnel(local, Stream.never).pipe(Stream.runDrain, Effect.flip);
+      assert.deepInclude(yield* visit, { code: "denied", reason: "permission" });
+      const connecting = tunnel(
+        message({ kind: "connect", host: "127.0.0.1", port: 80 }),
+        Stream.never,
+      );
+      for (const call of [request(list), connecting.pipe(Stream.runDrain)]) {
+        const first = yield* pid();
+        process.kill(first, "SIGSTOP");
+        const stuck = yield* call.pipe(Effect.flip, Effect.forkScoped);
+        yield* TestClock.adjust("15 seconds");
+        assert.equal((yield* Fiber.join(stuck)).code, "unavailable");
+        while ((yield* pid()) === first) yield* TestClock.adjust("10 millis");
+        assert.equal((yield* request(list)).kind, "entries");
+      }
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   );
 
@@ -589,7 +603,13 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         `4321:4321\n4321\n4321\n${ACCOUNT}\n`,
       );
       // Root starts every job with the real `choom`, not the one on the job's PATH.
-      assert.equal(yield* output("echo $PATH; choom"), `${JOB_PATH}\nran as 4321\n`);
+      assert.equal(
+        yield* output("echo $PATH; choom"),
+        `${ACCOUNT}/.local/bin:${JOB_PATH}\nran as 4321\n`,
+      );
+      const sampled = yield* channel.request(message({ kind: "sample" }));
+      assert(sampled.kind === "sample");
+      assert.equal(`v${sampled.sample.node}\n`, yield* output("node --version"));
       assert.equal(yield* output("cat /proc/self/oom_score_adj"), "1000\n");
       assert.notMatch(yield* output("env"), /GH_TOKEN|BASH_ENV|host-only/);
       assert.equal(yield* output("/opt/t3-compute/skills/run.sh"), "skill ran as 4321\n");
@@ -663,8 +683,13 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.deepInclude(shared.status.exit, { kind: "exited", exitCode: 0 });
       assert.equal(late.status.exit.kind, "terminated");
       assert.equal(large.status.exit.kind, "terminated");
-      assert.include(large.status.output?.stderr, "more memory than it is allowed");
-      assert.equal(yield* output("ls -d /sys/fs/cgroup/t3-compute/*/ | wc -l"), "1\n");
+      assert.deepEqual(large.status.exit.outOfMemory?.limit, {
+        of: "job",
+        bytes: 64 * 1024 * 1024,
+      });
+      assert.include(large.status.output?.stderr, "more than the 0.1 GB of memory it may use");
+      assert.isUndefined(late.status.exit.outOfMemory);
+      assert.equal(yield* output("ls -d /sys/fs/cgroup/t3-compute/*/*/ | wc -l"), "1\n");
 
       const first = (name: string) => {
         const fresh = `${ACCOUNT}/fresh/${name}`;
@@ -816,6 +841,14 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.equal(
         yield* output(one, `cat ${folders.map((at) => `${at}/x`).join(" ")}`),
         "x\nx\nx\n",
+      );
+      const groups = "/sys/fs/cgroup/t3-compute";
+      assert.equal(
+        yield* output(
+          other,
+          `grep -ow cpu ${groups}/cgroup.subtree_control; cat ${groups}/t3-*/cpu.weight; cat ${groups}/t3-*/*/cgroup.procs | grep -xc ${pid}`,
+        ),
+        "cpu\n100\n100\n1\n",
       );
       const inspect = one.message({ kind: "inspect", jobId: running.jobId });
       assert.nestedPropertyVal(yield* channel.request(inspect), "status.state", "running");

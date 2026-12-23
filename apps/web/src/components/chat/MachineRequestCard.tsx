@@ -73,7 +73,7 @@ function PendingMachineRequest({
   const send = useAtomCommand(computeEnvironment.answerMachine, { reportFailure: false });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { title, reach } = machineRequestCopy(request, agent, m);
+  const { title, reason, reach, runs } = machineRequestCopy(request, agent, m);
   const answer = async (choice: "allow" | "decline") => {
     setPending(true);
     setError(null);
@@ -83,7 +83,7 @@ function PendingMachineRequest({
     });
     setPending(false);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
-      setError(machineRequestFailureMessage(squashAtomCommandFailure(result), m));
+      setError(machineRequestFailureMessage(squashAtomCommandFailure(result), request, m));
   };
   return (
     <section
@@ -96,7 +96,7 @@ function PendingMachineRequest({
           <MonitorIcon className="size-3.5 shrink-0 text-icon-muted" aria-hidden />
           <span className="min-w-0 wrap-anywhere">{title}</span>
         </h3>
-        <p className="text-sm wrap-anywhere text-foreground">{request.reason}</p>
+        <p className="text-sm wrap-anywhere text-foreground">{reason}</p>
       </div>
       <div className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
         <p>{reach}</p>
@@ -107,6 +107,16 @@ function PendingMachineRequest({
             </li>
           ))}
         </ul>
+        {runs ? <p>{runs.note}</p> : null}
+        {runs?.command === undefined ? null : (
+          <pre
+            dir="ltr"
+            className="rounded-md bg-muted px-2 py-1.5 font-mono whitespace-pre-wrap wrap-anywhere text-foreground"
+          >
+            {runs.command}
+          </pre>
+        )}
+        {runs?.after === undefined ? null : <p>{runs.after}</p>}
       </div>
       {error !== null ? (
         <p role="alert" className="text-xs text-destructive">

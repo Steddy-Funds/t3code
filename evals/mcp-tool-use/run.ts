@@ -15,6 +15,7 @@ import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   ComposerContextRecord,
+  ComputeBindingStatus,
   DeviceOperationError,
   DeviceSummary,
   OrchestratorMcpTaskRole,
@@ -72,7 +73,13 @@ import {
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { failure } from "../../apps/server/src/compute/Core.ts";
 import { returnedText, takenBackText } from "../../apps/server/src/compute/Launch.ts";
-import { linkRefusal, refusal, stoppedRefusal } from "../../apps/server/src/compute/Refusals.ts";
+import { allowedText } from "../../apps/server/src/compute/MachineAccess.ts";
+import {
+  linkRefusal,
+  refusal,
+  statusForAgent,
+  stoppedRefusal,
+} from "../../apps/server/src/compute/Refusals.ts";
 import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
 import { computeTools } from "../../apps/server/src/compute/Tools.ts";
 import { userInstructionsText } from "../../apps/server/src/compute/workspace/Instructions.ts";
@@ -416,15 +423,26 @@ export const McpToolUseCase = Schema.Struct({
     /** false: the project is on no forge T3 reads, so T3 hides its forge tools. */
     forge: Schema.optional(Schema.Boolean),
     /**
-     * `offered` by the setting or `open` by access given, the thread may create sandboxes. It
-     * works in one as `bound`, or as `bound_root` if it is the user's own with full access: then
-     * it has only T3's tools, and only on Claude. `switched` left its sandbox for the machine.
+     * `offered` by the setting or `open` by access given, it may create sandboxes. `granted` has
+     * access to a machine itself and no sandbox. In a sandbox it is `bound`: `bound_root` is the
+     * user's own with full access, with only T3's tools and only on Claude, and `bound_ask` one an
+     * agent started, which asks for a machine. `switched` left its sandbox for the machine.
      */
     sandboxes: Schema.optional(
-      Schema.Literals(["offered", "open", "bound", "bound_root", "switched"]),
+      Schema.Literals([
+        "offered",
+        "open",
+        "granted",
+        "bound",
+        "bound_root",
+        "bound_ask",
+        "switched",
+      ]),
     ),
     /** Fields of a sandboxed thread's `ComputeSessionContext` that differ from `SANDBOX`. */
     sandbox: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+    /** What get_compute_binding says of that sandbox beside its binding. */
+    sandboxStatus: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
     /** What a sandboxed thread gets of the user's own instruction files. */
     userInstructions: Schema.optional(Schema.String),
     /** delegate_task `role` for a delegated child. T3 builds the child's first message from it. */
@@ -465,6 +483,7 @@ export const McpToolUseCase = Schema.Struct({
       Schema.Struct({
         machine: Schema.String,
         branch: Schema.optionalKey(Schema.String),
+        cameAlong: ComputeBindingStatus.fields.cameAlong,
         switched: Schema.optionalKey(Contracts.ComputeOnMachine),
         /** What the sandbox started from: a commit, and the branch it was on. */
         start: Schema.optionalKey(
@@ -479,6 +498,8 @@ export const McpToolUseCase = Schema.Struct({
     ),
     /** The user cancelled the switch that its agent had asked for: T3 says so ahead of `prompt`. */
     takenBack: Schema.optional(Schema.Literals(["machine", "sandbox"])),
+    /** The user started the thread with access to this machine: T3 says so ahead of `prompt`. */
+    startMachine: Schema.optional(Contracts.ComputeMachineRequest),
     /** The thread is a side chat's first turn: T3 puts the parent's digest ahead of `prompt`. */
     sideChat: Schema.optional(
       Schema.Struct({ parentThreadId: Schema.String, digest: Schema.Array(Schema.String) }),
@@ -503,7 +524,7 @@ export const McpToolUseCase = Schema.Struct({
 });
 export type McpToolUseCase = typeof McpToolUseCase.Type;
 type CaseSetup = McpToolUseCase["setup"];
-const inSandbox = ({ sandboxes }: CaseSetup) => sandboxes === "bound" || sandboxes === "bound_root";
+const inSandbox = ({ sandboxes }: CaseSetup) => McpInvocationContext.isComputeBound(sandboxes);
 
 const PRODUCT_PROMPTS = { "machine-buckets": MACHINE_BUCKETS_PROMPT };
 const withProductPrompt = (testCase: McpToolUseCase): McpToolUseCase =>
@@ -1027,6 +1048,14 @@ const SANDBOX = {
   machines: [{ environmentId: EVAL_ENVIRONMENT_ID, name: "workshop", access: null }],
 };
 const decodeSandbox = Schema.decodeUnknownSync(Contracts.ComputeSessionContext);
+const decodeStatus = Schema.decodeUnknownSync(Contracts.ComputeBindingStatus);
+const START_MACHINE_ACCESS = {
+  target: Schema.decodeSync(Contracts.ComputeTargetRef)({
+    targetId: "machine-1",
+    generation: 1,
+  }),
+  expiresAtMs: 4102444800000,
+};
 
 /** A sandboxed Claude thread. T3 builds its options up from nothing, so no capture is needed. */
 const buildSandboxBase = (
@@ -1035,6 +1064,7 @@ const buildSandboxBase = (
 ): Base => {
   const context = decodeSandbox({
     ...SANDBOX,
+    ...(sandboxes === "bound_root" && { maySwitch: true }),
     ...(userInstructions && { instructions: userInstructionsText(userInstructions) }),
     ...sandbox,
   });
@@ -1050,7 +1080,7 @@ const buildSandboxBase = (
     nativeTools: t3,
     t3,
     deferred: [],
-    sandbox: { context, preamble: turnPreamble(context)(context) },
+    sandbox: { context, preamble: turnPreamble(context).turn(context) },
   };
 };
 
@@ -1558,15 +1588,19 @@ export const buildMessages = (sample: Sample) => {
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
-  const { returned, takenBack } = testCase.setup;
+  const { returned, takenBack, startMachine } = testCase.setup;
   const returnedNote = returned
     ? `${returnedText(returned, base.environment.cwd, returned.ownWorktree ? "own" : null)}\n\n`
     : takenBack
       ? `${takenBackText({ to: takenBack, atMs: 0 })}\n\n`
       : "";
+  const startNote = startMachine
+    ? `${allowedText(startMachine, START_MACHINE_ACCESS, inSandbox(testCase.setup))}\n\n`
+    : "";
   const scheduled = testCase.setup.precedingScheduledResponse;
   const prompt =
     returnedNote +
+    startNote +
     withInlineContext(
       sideChatContext ?? (scheduled === undefined ? "" : scheduledResponseContext(scheduled)),
       userText,
@@ -2658,6 +2692,7 @@ const REPOSITORY_WRITE_TOOLS = new Set([
   "pull_request_merge",
   "ci_rerun",
   "bring_child_work",
+  "bring_offload_work",
 ]);
 
 const recordRepositoryChange = (
@@ -3022,8 +3057,10 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   }
   if (base.sandbox && name === "get_compute_binding") {
     const { binding, grants, machines, savedValues = [] } = base.sandbox.context;
+    const { threadId, revision } = binding;
+    const status = decodeStatus({ threadId, revision, binding, ...testCase.setup.sandboxStatus });
     return toolResult(call.id, {
-      status: { threadId: binding.threadId, revision: binding.revision, binding },
+      status: statusForAgent(status),
       authorized: grants.map(({ scope }) => scope),
       savedValues,
       machines,

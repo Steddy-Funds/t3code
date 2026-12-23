@@ -71,8 +71,9 @@
   "e7bd97e7e42f893c": "Choose a workspace folder",
   "84b2622c626d0b01": "Subagent work",
   "20bf98d0d72fad93": "Commits from the sandbox",
-  "0bf04a4362e635ce": "Go on in a new sandbox?",
-  "a24ebe6d3068cc24": ["Return to ", ["machine"], "?"],
+  "ad27d45160da8c66": "Leave the sandbox?",
+  "eeab50854085cc43": "Move to another sandbox",
+  "1985556666eb4e8a": "Run in a sandbox",
   "8e13d7c081a05ceb": "Edit group",
   "b66171431b1948db": "Arrange threads",
   "39727ba5f67a4a40": ["Thread on ", ["label"]],
@@ -278,6 +279,7 @@
   "4cf9eaf8ed18f1b3": "This thread now works in a sandbox",
   "8704f39d281db71e": "Open the page again to load it from there.",
   "b55a46e7bc8068f6": [["environment"], " doesn't share its localhost"],
+  "c7c97ea02df4e108": "The preview tunnel is off there.",
   "82bcca755b3375da": "The preview tunnel is off there, so its local servers only open in the streamed browser.",
   "02149a5e94cf92b9": "This device can't open localhost pages",
   "01e9eeba94f16e47": [["reason"], " You can still use the streamed browser for this tab."],
@@ -459,6 +461,9 @@
   "5d9ec13a4496fad2": "Could not save image",
   "02a856cd05be1a3a": "Share",
   "a2abf7c762846f68": "Image",
+  "88c715648ede3368": "Only text files can be shown from a sandbox.",
+  "c126bfbec487e70b": "Loading file…",
+  "e849a90b6c270e5c": "You see the first megabyte of this file.",
   "0b303b3ba7026e1f": "Files",
   "faf75f6f50358378": "Checking file access...",
   "c93152b30d9da0fb": "File unavailable",
@@ -487,6 +492,7 @@
   "51b91978b22fe2c8": "Searching files…",
   "f4f273f98f62d092": "Couldn't load files",
   "2155bbe204e58369": "This folder is empty",
+  "28b2a6b47da7b29d": "A folder has more files than are listed.",
   "98e41f32da95fc81": "No matching files",
   "a4594ce1af1da600": "This folder has more entries than can be listed.",
   "421f8e0c86477b36": "Showing the first matches. Refine the search to narrow them.",
@@ -727,6 +733,7 @@
   "768276567a03861e": "Settle",
   "aad5a5d9845ece1b": ["Settle ", ["title"]],
   "ab1555e69ea98628": "New thread on branch",
+  "e5af8050272decd4": "Sandbox…",
   "646a8bc95b317f8c": "Copy thread",
   "90b4f7b247511d54": "Copy thread ID",
   "37217296b2d03faf": "Move to project…",
@@ -1004,6 +1011,8 @@
   "d8a076d180a42eeb": "Each gets its own worktree on the thread's branch.",
   "9dd213c5175c8eca": "Select all",
   "7a06c344a44a1337": "Select none",
+  "4c8a48ec70e91ada": "Leave them behind",
+  "bea4163bde965216": "Take them along",
   "92be104537cb5f65": "Starting the thread…",
   "7787148f1b8bc2dd": "Wait for the project clone to finish.",
   "ff8f9123d05a95f9": "Still reading the project's branches.",
@@ -2109,6 +2118,7 @@
   "dc729a93802e996c": "This connection cannot read local diffs.",
   "7a7ce201c35ad042": "Loading the thread's folder",
   "5e23ec9df03ed48a": "No changes",
+  "61e8fe68d757a365": "Nothing has changed since this sandbox started.",
   "43acfa8e58d393a5": "No uncommitted changes",
   "4638e55382990dda": ["Comment on ", ["range"]],
   "1a81ba3d88b688b6": "Select range end",
@@ -3721,6 +3731,7 @@
   "b3aad2dbbbd74823": "Could not send guest message",
   "3bb3bdfb5d4897f5": "Could not dismiss guest message",
   "a9c009ddc444e832": "Dismiss",
+  "aadab1f6c517e860": "Start again",
   "d2643e3da0f25665": ["Switch to ", ["machine"]],
   "07e1ec06abd2c4fd": "Send",
   "e99e4f88c2647948": "Send or dismiss pending guest messages in the thread before creating a new link.",
@@ -3861,8 +3872,24 @@
     ]
   ],
   "62f99ca5873199c0": [["open"], " open · ", ["linked"], " linked"],
+  "486b44785860e453": "Choose a sandbox…",
+  "9b4e02b033afc255": "Move to another sandbox…",
+  "b49f4a5840c71c10": "Move anyway?",
   "5737875718619901": "Sandbox",
-  "4c43b68c424d1ff1": ["Return to ", ["machine"], "…"],
+  "e5392e17260c6c81": "Create one or give this thread access on the web or desktop.",
+  "31b87996cd01b9bb": "This sandbox runs for another thread. Each thread has its own folder, but threads in one sandbox can read and change each other’s files.",
+  "a5d2a75e2d91a7f2": "Start from the project’s current commit",
+  "35982e94b93330d6": "Start from another commit",
+  "ab273d734159cd94": "Start from a commit",
+  "a4156e481a1c19b4": "Start from the files already in the sandbox",
+  "944249d70784fea3": "Files to start from",
+  "f23badd83fd05191": "Full commit hash",
+  "377f4d9079ab72e8": "Uncommitted changes don’t come along.",
+  "1fdc95bd7977652c": "Files this thread left in the sandbox move to a folder beside the new ones.",
+  "decf3a495476b8ff": "For",
+  "8e052dbae6bb304d": "How long",
+  "b329b359dcf4ab7a": "No other thread can use it until the time is up or you release it.",
+  "a78e4bbde9a45c8c": "Release",
   "cfa35781c247be99": [
     [
       "count",
@@ -3885,24 +3912,76 @@
     ["machine"],
     ". Files changed in the sandbox stay in the sandbox."
   ],
-  "556e58b8567a34ff": ["Return to ", ["machine"]],
-  "558cd5c049e35b3b": "To create one, first add a provider with Create without asking in Settings → Compute.",
   "b24ac369bafb3a7e": "The thread moves once no turn is running, with its files, commits, branches and stashes. Running commands and terminals end.",
+  "2466d7f567f2cd39": "The new sandbox starts from the last snapshot. Running commands and terminals end.",
   "9791b1b2b9a47c2d": "Files Git ignores and files that hold credentials don’t come along. This sandbox runs on while other threads use it.",
   "64e0bdb81f3a158b": "Files Git ignores and files that hold credentials don’t come along. They are lost when this sandbox stops after the move.",
-  "cbf8b077b6e37534": "This thread has another sandbox reserved. To go on there instead, move it on the web or desktop.",
-  "7fe1f1465058661e": "Start new sandbox",
+  "9ac1793a6d2941fe": "Last snapshot",
+  "ef8f29ce4aab3c52": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["at"], ", ", ["count"], " changed file"],
+        "other": [["at"], ", ", ["count"], " changed files"]
+      }
+    ]
+  ],
+  "ee8b50de25065431": "The current branch comes along, with its last 100 commits. So do other local branches and stashes.",
+  "6919b66379108859": "Not in the snapshot, so these are lost too:",
+  "0dc0a388878bae94": "Lose the changes made since that snapshot",
+  "aa7ee7101bcb0460": "Move",
   "abb04a985c76807e": "Close",
+  "5db48bed62463610": "Nothing was changed. A new worktree keeps both.",
+  "5dae4d9080e99a9e": "The sandbox’s work can’t come along",
+  "363745826d82ba19": "Leave without them",
+  "bfe2c0f13490abe0": "See why",
   "222755476f7e0bc8": ["Pushed ", ["branch"]],
   "62e56510442c59bc": [["branch"], " is on ", ["machine"]],
   "8edf502f870f3691": "Ask for a pull request",
   "6a9b0023221920d3": "Loading commits",
   "5d9574c16431d5ae": "Couldn’t read the commits",
   "183f730e10aa2148": ["From the last saved files (", ["time"], ")"],
+  "305cb836fcf31772": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Take ", ["count"], " uncommitted file along"],
+        "other": ["Take ", ["count"], " uncommitted files along"]
+      }
+    ]
+  ],
+  "c79fff251a2f9285": "Files Git ignores, other branches and stashes don’t come along. They are lost when the sandbox stops.",
+  "179de5ef0b5a3dd1": "These files don’t come along either:",
+  "a96549720425000f": "Leave the sandbox",
+  "ff839a68d278b15b": "The sandbox has no commits or changed files to lose",
+  "cadf46e69d84674b": "If you leave without them, these are lost when the sandbox stops",
+  "2c316ae29d4972f5": "Its commits. How many isn’t known.",
+  "c7a5ce82a5328a00": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit"],
+        "other": [["count"], " commits"]
+      }
+    ]
+  ],
   "4aac3df10e042338": "Everything is pushed.",
   "0767caf4e3351687": ["Everything is on ", ["machine"], "."],
   "dfa4280847af3996": "The sandbox has no new commits.",
   "7f2de02e7965c285": "Branch",
+  "203099b256231358": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uncommitted file goes along as a commit"],
+        "other": [["count"], " uncommitted files go along as one commit"]
+      }
+    ]
+  ],
   "7b41e8631090473c": [
     [
       "count",
@@ -3915,10 +3994,13 @@
   ],
   "f6bcf32068b8e7ed": "Ask the agent to commit",
   "fb7b2f994a80ade7": "Git hooks don’t run.",
+  "7764a5efa1b959c0": ["Commit and push to ", ["git"]],
   "8681280df55ea9d4": ["Push to ", ["git"]],
+  "abd97531f23366a6": ["Commit and bring to ", ["machine"]],
   "a58daaf61fb23163": ["Bring to ", ["machine"]],
   "5b2584dcf83dcdf5": "Sign in to Git in Settings on the web or desktop.",
   "0cbf17448762f387": "Another machine",
+  "475244c6df9d6132": "Saved files",
   "e24e37b097fc521a": ["Open in ", ["editor"]],
   "6e1ce29c65b7790b": [
     [
@@ -7603,7 +7685,44 @@
   "6e08f19e9577bcc0": [["provider"], "’s plan allows no start right now"],
   "6d4b9f13541464a6": ["The provider’s plan has no starts left until ", ["time"]],
   "2bb698ac0cc15e41": [["provider"], "’s plan has no starts left until ", ["time"]],
+  "c7aa915f5c673e91": ["Up to ", ["price"], " to start it if the plan has no starts left"],
+  "4235d1a56df17965": ["The next start costs ", ["price"], "."],
+  "e5620d605b6531a8": [
+    "The next start costs ",
+    ["price"],
+    ", and the most for one is ",
+    ["most"],
+    "."
+  ],
+  "b8c340b7acbc0377": [
+    "The next start costs ",
+    ["price"],
+    ". This month ",
+    ["used"],
+    " of ",
+    ["most"],
+    " for extra starts is spent."
+  ],
+  "abdc042d0769bc77": [
+    "The next start costs ",
+    ["price"],
+    ". ",
+    ["used"],
+    " of ",
+    ["most"],
+    " is spent or reserved."
+  ],
   "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB memory · ", ["disk"], " GB disk"],
+  "8bbc9797e639d142": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uncommitted change comes along"],
+        "other": [["shown"], " uncommitted changes come along"]
+      }
+    ]
+  ],
   "5be9979a169c490f": "Docker in sandboxes",
   "0a37868469e2e5e8": "New sandboxes can run Docker and Docker Compose. Only one thread and its subagents use each of them.",
   "74633a9dd0d1c31d": "Sandbox size",
@@ -7653,7 +7772,10 @@
   "7d88f241238273b2": "That sandbox has too little CPU, memory or disk free.",
   "8eb23ae337df4f44": "That sandbox stops before then. Pick a shorter time.",
   "e9126b5898ae73a6": "No running sandbox has room.",
+  "6589c488037af854": "Git couldn’t change the thread’s worktree. Some of the work may be in it already.",
+  "94080c06096dcd23": "Something went wrong in the sandbox. Try again.",
   "14ed568fe04bc717": "The sandbox can’t be reached.",
+  "b1d4ba4967c3c897": "This sandbox started before an update and can’t show what a single commit changed.",
   "4ebc9c1e94089f19": "This agent can’t run in a sandbox. Switch the thread to Codex or Claude.",
   "98fb5afec156ce31": "That doesn’t work in a sandbox.",
   "123bea1f28ffe878": "The thread’s sandbox changed meanwhile. Check it and try again.",
@@ -7668,8 +7790,25 @@
   "31c298ab0227d43d": "Something still runs in the sandbox. Stop it first.",
   "42533f0c8982170a": "Threads still use that sandbox.",
   "b0e6a3f41db36fc2": "Another sandbox change is in progress. Try again in a moment.",
+  "3dbcfd7ae32bab5a": "The changes can’t be listed: the commit this thread began at was not saved with its files.",
+  "15d9609f0f761c59": "What this commit changed can’t be shown, because the commit before it is missing.",
   "6275f3b4d0a1be3c": "That no longer exists.",
   "ca525ade4402ab9c": "The server refused these values.",
+  "5db444c5824d8e43": "The sandbox you chose has ended or can’t be used any more. Choose another one.",
+  "d6b6e91336ab03ec": "No other sandbox is ready for this thread.",
+  "c2e60f56d82c0c52": "No sandbox is running.",
+  "36b31ab8d3fc677a": "No other running sandbox is available to this thread. An administrator has to set one up or give it access.",
+  "7e7c36c9d3a8ee40": "No running sandbox is available to this thread. An administrator has to set one up or give it access.",
+  "bca1d5056c6db56d": [["resources"], " free"],
+  "c64ef5b624fb8d22": "Until it stops",
+  "a753a8b0d716ad3e": "This thread may not reserve that sandbox. An admin can allow it.",
+  "04278b7bc6735998": "That sandbox is about to stop.",
+  "528118b3d676901f": ["At most ", ["total"], ": ", ["hourly"], " an hour until ", ["until"]],
+  "094f10000dc041fc": ["At most ", ["total"], ": ", ["hourly"], " an hour for ", ["duration"]],
+  "880193816d293bca": "Reserve at no extra cost",
+  "71cc7c1572b9a52d": ["Reserve for ", ["price"]],
+  "ee4780e75f6d2869": ["Reserved until ", ["until"], " for up to ", ["price"]],
+  "b0852bf093b48b02": ["Reserved until ", ["until"]],
   "7a852a806bf97a90": "Could not reach that environment through T3 Connect with this account.",
   "2cab5cc58b8bf952": "Device tool versions have not been checked.",
   "faf9a54c3da0cfa0": "Device hub",
@@ -13177,6 +13316,7 @@
   "432b9348e3be0d06": "The server could not prepare triage.",
   "d709f5b9ca38b7d9": "Sending…",
   "55122b5dbc32e6d1": "Provider discovery failed.",
+  "f48ea219e6c1fdda": "You see the first megabyte of this file.",
   "346e42415ac6d374": "Earlier output not shown",
   "fcbb0fb807f28ffe": "Show provider account",
   "ee1504893044fff8": "Maximize thread",
@@ -15068,6 +15208,7 @@
   ],
   "00f16de54bca6811": "Shows this thread's agents",
   "8318d17680f00a82": ["Runs in a sandbox: ", ["sandbox"], ", ", ["state"]],
+  "85e6febf8ed5294c": "Saved files",
   "92f67a0fb7be7d44": "Show older threads",
   "06eaa31e4413f4f0": "Open parent thread",
   "6f85c9695b17c08a": "Open agents",
@@ -15114,6 +15255,7 @@
   "034c7e16b16c6e4f": "This agent",
   "ab3dd925953b6d78": "This thread’s files are in its sandbox.",
   "759755bea6d644e7": [["machine"], "’s copy doesn’t have its changes."],
+  "19a7b6f8762a68e7": "Leave the sandbox…",
   "e0685fd9688a1419": ["Open ", ["machine"], "’s copy"],
   "52a9e566676cab87": ["Run on ", ["machine"]],
   "4613958e305723c0": [["more"], " more"],
@@ -15131,9 +15273,111 @@
       }
     ]
   ],
-  "67ee306fdfd77cee": "New sandbox…",
+  "1af2cdba0b9ce106": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file can’t go into a new worktree"],
+        "other": [["count"], " files can’t go into a new worktree"]
+      }
+    ]
+  ],
+  "f17df72edbff1dd4": "Commit…",
+  "41c271f38c1061aa": "More",
+  "71f59fa4b99e3b03": ["“", ["title"], "” is working in the thread’s worktree"],
+  "1df3b42363f35c4f": ["git ", ["command"], " isn’t finished in the thread’s worktree"],
+  "c448ad1f7e2b56a0": ["The thread’s worktree is on no branch now. It was on ", ["before"], "."],
+  "2fdb706bc4adc1f5": ["The thread’s worktree is on ", ["now"], " now. It was on no branch."],
+  "cbfadc34725ac43a": [
+    "The thread’s worktree is on ",
+    ["now"],
+    " now. It was on ",
+    ["before"],
+    "."
+  ],
+  "794ff79e07ca8623": "The thread’s worktree has commits the sandbox doesn’t have",
+  "e32c5b223f8a5e0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file in the thread’s worktree is in the way"],
+        "other": [["count"], " files in the thread’s worktree are in the way"]
+      }
+    ]
+  ],
+  "b61300825efa284a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit comes along to the thread’s worktree."],
+        "other": [["count"], " commits come along to the thread’s worktree."]
+      }
+    ]
+  ],
+  "5c4d5600895a5981": ["The thread continues in its worktree on ", ["machine"], "."],
+  "e9d0c825a94b4afb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uncommitted file there is replaced by the thread’s version."],
+        "other": [["count"], " uncommitted files there are replaced by the thread’s version."]
+      }
+    ]
+  ],
+  "0460e34f4daff626": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit comes along as ", ["branch"], ", in a new worktree."],
+        "other": [["count"], " commits come along as ", ["branch"], ", in a new worktree."]
+      }
+    ]
+  ],
+  "b2bdf64645894fa4": ["The thread continues on ", ["branch"], ", in a new worktree."],
+  "96fba5956b3c8f0a": ["The thread continues on ", ["machine"], "."],
+  "ed358f58864443b7": ["The thread continues with its files on ", ["machine"], "."],
+  "04606c2db807e1d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file stayed in the sandbox"],
+        "other": [["count"], " files stayed in the sandbox"]
+      }
+    ]
+  ],
+  "60bf9f175ada8d1f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file with credentials"],
+        "other": [["count"], " files with credentials"]
+      }
+    ]
+  ],
   "57b19d739297b46b": ["Allowed on ", ["machine"]],
   "a32f5dc685d8f177": ["Allowed on ", ["machine"], " until ", ["time"]],
+  "d57f8737cd361636": [["agent"], " asks to put files on ", ["machine"]],
+  "c7e769e4d55487e2": [
+    ["agent"],
+    " asks to put files on ",
+    ["machine"],
+    " and run a command there"
+  ],
+  "072a6bf82104ea84": "It can replace what is in this folder, as often as it needs:",
+  "7878de104e72eb90": "It can run nothing there.",
+  "deb83e7513bc9645": [
+    "Each time, this command then runs in that folder. It runs as the user T3 Code runs as on ",
+    ["machine"],
+    ", and it and what it starts reach everything that user can:"
+  ],
+  "1721bf64efa6321b": "The agent can change what the command does through the files it puts there, and reads its output. What the command starts keeps running until you stop it.",
   "d33e80c428053b38": [["agent"], " asks to run commands on ", ["machine"]],
   "21889300c6d5d2bd": [
     "Commands run as the user T3 Code runs as on ",
@@ -15174,6 +15418,7 @@
   ],
   "c7226e5e0f36916e": ["Only an administrator of ", ["machine"], " can allow this."],
   "150096d4e4d9e941": "This request is no longer open.",
+  "8691d06d110dedf3": "This thread's mode no longer allows this. Switch it back and try again.",
   "2df8816af84c97ae": "This thread is no longer in Full access. Switch it back and try again.",
   "a6015569ea3c515b": [
     [
@@ -15182,6 +15427,26 @@
       {
         "one": [["count"], " uncommitted change stays behind"],
         "other": [["shown"], " uncommitted changes stay behind"]
+      }
+    ]
+  ],
+  "91da2a39bcde4a7d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Take ", ["count"], " uncommitted change along"],
+        "other": ["Take ", ["shown"], " uncommitted changes along"]
+      }
+    ]
+  ],
+  "1e8cf9d56f0215d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comes along"],
+        "other": [["shown"], " come along"]
       }
     ]
   ],
@@ -15196,6 +15461,7 @@
     ]
   ],
   "6c9406b241807a97": ["and ", ["rest"], " more"],
+  "9874524ff8e97104": "These stay here: new files over 32 MB, files named like ones with logins, hard links, links out of the project and Git repositories inside it.",
   "7b3629da2f6dd16d": "Commit them to bring them along.",
   "8a9fc4a9a34e452f": "Cleared",
   "12a2866108b77a09": "Ended",
@@ -15280,7 +15546,7 @@
   "e542a04199695cda": ["Shared with ", ["title"], " and ", ["more"], " more"],
   "e953b05bfec4827f": "No skills in this sandbox",
   "94eb25cf803e7007": "Not from a sandbox",
-  "14c421ee1606635d": "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, return the thread there first. Files changed in the sandbox stay in the sandbox.",
+  "5a4fd3bd3bacbf4e": "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, leave the sandbox first. The thread can take its commits and changes along.",
   "e097e8fb5337e02d": [
     "No room for it. All sandboxes together may use ",
     ["limit"],
@@ -15291,6 +15557,8 @@
     "."
   ],
   "2d5a8f8892eb78be": "That sandbox already holds another thread's files.",
+  "bb23253eb8b9565a": "A job of this thread left files in that sandbox, and they couldn’t be saved. Pick another sandbox.",
+  "ae2f6df44eb584eb": "New sandbox",
   "a0491ce8042bddfc": [
     "Up to ",
     ["price"],
@@ -15348,6 +15616,7 @@
   "16e73dea6ac14140": "Restore files",
   "1c1f6a7782fe141d": "Copy the project",
   "f39cd41fb306c90f": ["Copy ", ["branch"]],
+  "d0fc55816c85150e": [["provider"], " · likely downloading a new image"],
   "fd9f22f821fc72e3": ["New sandbox ready · files of ", ["time"]],
   "10e1f71186a33649": "New sandbox ready · unsaved work is gone",
   "0b9356f3d96dddc2": "New sandbox ready · the old one’s work is gone",
@@ -15407,6 +15676,12 @@
   "933b66a83d91e2cc": "Idle",
   "6520d0d272ea69a0": ["Idle ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Idle ", ["hours"], " h"],
+  "2d58747db8497334": "The thread can switch once the sandbox answers. None of its files are saved so far.",
+  "059cf059e2bd03ad": [
+    "The thread can switch once the sandbox answers. Its files are saved up to ",
+    ["time"],
+    ", later changes aren’t."
+  ],
   "e62ff54c9be8630a": ["The next message runs on ", ["machine"], "."],
   "23829f350745ecd0": [
     "The next message runs on ",
@@ -15482,6 +15757,22 @@
       }
     ]
   ],
+  "2bb2cedd9b9f7fb5": "Files Git ignores, other branches and stashes are lost when the sandbox stops.",
+  "2f8304c9228b6536": "If you leave without the sandbox’s work, it is lost",
+  "18beeb53ddd1833a": "This connection can’t change source control, so the sandbox’s work can’t come along.",
+  "d16295b74aca1bcc": "The sandbox answers again, so its files are saved again first.",
+  "14f76841d51a6017": ["From the last saved files (", ["time"], "). Later changes are lost."],
+  "1213e9018023ac0c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uncommitted file is lost when the sandbox stops."],
+        "other": [["count"], " uncommitted files are lost when the sandbox stops."]
+      }
+    ]
+  ],
+  "e6b7152efc124781": "How much that is isn’t known.",
   "d5628089e372e490": [["git"], " refused the push"],
   "67033087f8728b3e": [["machine"], " can’t sign in to ", ["git"]],
   "0341be39c8ae60a0": [["machine"], " can’t reach ", ["git"]],
@@ -15603,7 +15894,13 @@
   "b3244829b8a473a6": "Could not load the run.",
   "673d55913b71fbaf": "Can’t run again: its files were removed.",
   "9eed094df25366fa": "Run again in a new sandbox…",
+  "89fd0463e36ccf8e": "The agent's commands and file changes and this thread's terminals move to the sandbox. The conversation stays here.",
+  "6e5a9f37b20607ca": "Folders",
+  "61293d1ce81a6d8c": "Use this sandbox",
+  "d1801683ffd775f0": "Reconnecting to the sandbox. The thread can move once it answers.",
+  "3d8642d7573b6041": "Reconnecting to the sandbox. The thread can move once it answers.",
   "151a025ec193075e": ["Earlier attempt, ", ["time"]],
+  "edc384b3e5fab116": ["These are ", ["machine"], "’s files. This thread’s are in its sandbox."],
   "276f30a02e23e13f": "Save",
   "625af5f859fca461": "Show",
   "9313fea9a6aa4268": "Hide",
@@ -15661,11 +15958,37 @@
   "b066d67b87703dff": "still running",
   "108bcb413c1b129a": "Create sandboxes",
   "2e996df5ebce8e2b": "Use another sandbox",
+  "43449437575e80d2": ["Put files on ", ["machine"]],
+  "fe227bd14ebc8435": ["Put files on ", ["machine"], " and run a command there"],
   "7eb938ecdb5dee8c": ["Run commands on ", ["machine"]],
   "33e48e039832e607": ["Read and change files on ", ["machine"]],
   "8b49f164b0d03301": ["Read files on ", ["machine"]],
   "0628d7688f4e3ef4": ["Commit ", ["commit"]],
   "350b431c88cee2fc": ["Saved ", ["time"]],
+  "0581c1496edac18d": "Some changes are too large to show.",
+  "862626c67f55eb9d": [
+    [
+      "withheld",
+      "plural",
+      {
+        "one": [["withheld"], " changed file with credentials stays in the sandbox."],
+        "other": [["withheld"], " changed files with credentials stay in the sandbox."]
+      }
+    ]
+  ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "one": [["leftOut"], " file isn’t in the last save, so it isn’t compared."],
+        "other": [["leftOut"], " files aren’t in the last save, so they aren’t compared."]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Files with credentials aren’t in the last save, so they aren’t compared.",
+  "4d0f5ba31dba7824": [["path"], " (deleted)"],
+  "7b735cdc1c24c6dd": [["path"], " (link)"],
   "1d162d656bd3dbc8": [
     [
       "count",
@@ -15708,12 +16031,24 @@
     ", more while in use"
   ],
   "f109cc3aef13d280": "Can’t run again: its files were removed.",
+  "672685c2763f1515": "The agent's commands and file changes and this thread's terminals move to the sandbox. The conversation stays here.",
+  "fbef88b9aac20aa4": "Folders",
   "a85b47a3f605095c": "Commits",
-  "593f5f1cf0ed1a22": "To create one, first add a provider with Create without asking in Settings → Compute.",
+  "aa6259452b23c975": "The sandbox’s work can’t come along",
+  "b51cd3bbc970bded": "Nothing was changed. A new worktree keeps both.",
+  "d3cdfb87d690de50": "Files Git ignores, other branches and stashes don’t come along. They are lost when the sandbox stops.",
   "163a524159ca36fa": "The thread moves once no turn is running, with its files, commits, branches and stashes. Running commands and terminals end.",
+  "78d041e7faab4f71": "The new sandbox starts from the last snapshot. Running commands and terminals end.",
   "3f569994b3adf505": "Files Git ignores and files that hold credentials don’t come along. This sandbox runs on while other threads use it.",
   "334c7e4f8021db21": "Files Git ignores and files that hold credentials don’t come along. They are lost when this sandbox stops after the move.",
-  "c3a9dd0735a46898": "This thread has another sandbox reserved. To go on there instead, move it on the web or desktop.",
+  "bfa5124be12107ff": "Last snapshot",
+  "4382ef22379bd6f1": "The current branch comes along, with its last 100 commits. So do other local branches and stashes.",
+  "c44244265efa491d": "Create one or give this thread access on the web or desktop.",
+  "5af3cce488d3f75c": "This sandbox runs for another thread. Each thread has its own folder, but threads in one sandbox can read and change each other’s files.",
+  "8fedcc748d6b02a4": "Uncommitted changes don’t come along.",
+  "1272acf24550e47a": "Files this thread left in the sandbox move to a folder beside the new ones.",
+  "98c4241702fd8c7f": "For",
+  "db26d851da457c37": "No other thread can use it until the time is up or you release it.",
   "d909cc1335ca7bb0": "Branch",
   "232f6f5fc157165f": "Git hooks don’t run.",
   "48c8ad7a92b2ad76": "Move anyway",
@@ -15728,7 +16063,10 @@
   "2ae0552a98ff6f63": [["path"], " (Git repository)"],
   "fb92f9a8a382751e": [["path"], " (belongs to another user in the sandbox)"],
   "e529ba0c9beace3e": [["named"], " and ", ["rest"], " more"],
+  "5d5f7196b220bdbe": "Not saved, so these stay behind in this sandbox:",
+  "00d612a3a3227def": "Not saved, so these stay behind and are lost when this sandbox stops after the move:",
   "8399de6a2107ddae": ["Not saved: ", ["files"]],
+  "286ab4766c2af1ea": ["Stayed on ", ["machine"], ": ", ["files"]],
   "28f8d4235d16305e": "A large file is also saved when it changes later. Any other file is saved only as it is now.",
   "58f04cd10c2f65f4": "Not saved",
   "fa7a39a18dfb8a18": "Nothing is saved yet.",
@@ -15737,7 +16075,8 @@
   "f59da688682937ad": "The project has a submodule.",
   "6ccebdb1e3937eaf": "More than 2 GB has changed.",
   "3a553710af340ba5": "Saving keeps failing.",
-  "f154d53a81b76a58": "On the web or desktop, the thread can go on in another sandbox with its saved files. Once it has returned, it can’t.",
+  "5a07946845b947d8": "The thread can also go on in another sandbox with its saved files. Once it has returned, it can’t.",
+  "e9eae1e098996ec3": ["until ", ["time"]],
   "c8d4315ff2c615c6": [
     [
       "count",
@@ -15765,6 +16104,7 @@
   "d442b19b5b1051d0": ["It would leave behind ", ["files"], "."],
   "03026405cab70e81": "Everything is saved now. You can try again.",
   "9543493432101abc": "Free",
+  "2652b66160997e5d": "Being set up",
   "94bc15c79340d20d": "No size turned on",
   "8441339d55f4e824": ["Limit reached · ", ["spent"], " of ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " spent"],
@@ -15779,6 +16119,7 @@
       }
     ]
   ],
+  "2d945a3607082a2f": ["the next start costs ", ["price"]],
   "d5cf3f6d1054309e": [
     [
       "hours",
@@ -15840,9 +16181,181 @@
     ["machine"],
     " can then no longer open pages in its browser, including those you make yourself."
   ],
+  "2c7ed4241d278fa7": "Docker Sandboxes isn’t set up there yet. Go on with it on the web or desktop.",
   "1b47646e9cbdde4c": "Small",
   "1385dbf1d12edecf": "Medium",
   "29d01a21b68f3db0": "Large",
   "fe5152e353840f46": "Extra large",
-  "fd5b7317e3d19217": "Any size inside the limits"
+  "fd5b7317e3d19217": "Any size inside the limits",
+  "ed1815159dba0807": "Save",
+  "e3896bae7f8c267a": "Type an amount",
+  "29acba70a10f0d09": "Type a number above 0",
+  "151e72ceefa8aa93": [["provider"], " is added."],
+  "39b7334e609de1f5": "No compute yet",
+  "9f474e86422d0d00": ["Threads run on ", ["machine"], "."],
+  "fce902e315d66dac": "Docker Sandboxes is installed.",
+  "257b4a9584cc008f": "Once it is on, new threads start in a sandbox.",
+  "930a95fff6bc3e5f": "T3 Code can install Docker Sandboxes there from the web or desktop.",
+  "e0ba31a8b02bd1a8": "Turn on",
+  "df0b1926f0b24578": "Add provider",
+  "ba98f6a574e9b161": "Which provider to use",
+  "43727ec155766b43": "Start new threads in a sandbox",
+  "cc8f36aa90eb7829": "Turn on Create without asking for a provider first.",
+  "9afcb96d75abe0b7": ["Update T3 Code on ", ["machine"], " to use sandboxes"],
+  "8c3ded6b0f8a0bd9": "Loading providers",
+  "828a0de8a580b620": "Couldn't load compute settings",
+  "d578d82dac66005c": [
+    "Use the desktop app on ",
+    ["machine"],
+    ", or stop T3 Code there, run ",
+    ["command"],
+    " in a terminal, and open the pairing link it prints."
+  ],
+  "efaff85d7c31ee42": "Remove without saving",
+  "a8bace16c3342056": "Stop them and remove",
+  "9842e2fb725a4e46": "Compute",
+  "187c57469e0353e5": "sandboxes",
+  "50aa38e269f4cfd8": "API key",
+  "504eb23b1e426794": "budget",
+  "22021fba6e19d589": "spending limit",
+  "4dc26a53b5c2c929": "price",
+  "a84e3ac5cdddba43": "Provider",
+  "993fea416f9d8fb2": ["Run this on ", ["machine"]],
+  "43298722f2bdead2": "This machine's sign-in",
+  "302e18f434e063ba": "Get a key",
+  "d0494b4567492de6": "Create without asking",
+  "980205896e8bbc74": "Any thread in Auto or Full access may create these sizes, inside the limits.",
+  "9f3e919446555b1d": "Spend at most, in dollars",
+  "d457710f6f112a21": "For 30 days",
+  "4a85326f9631445e": "Trying the account…",
+  "a48b34d1adb829b6": "Adding...",
+  "4ba472a56facdcf3": "This provider was removed.",
+  "326f4fc4becb25ed": [
+    "T3 Code keeps asking ",
+    ["provider"],
+    " to stop. Until it has, this can cost more than your limit."
+  ],
+  "bb17337ea2e3faf6": "Paste the key",
+  "f7d14c96c5d91e13": "Save",
+  "83d8b9f8fb73587d": "Sizes",
+  "86ce033cc7a09777": "Not in this account's plan",
+  "b28af8797e3e77da": ["Price of ", ["size"], " an hour in dollars"],
+  "9cf75e036e699e58": ["Only an administrator of ", ["machine"], " can change this."],
+  "dcca8e05bc50975d": "How to install",
+  "d253b9898166cedc": "Change",
+  "25399d867af4b902": "Test",
+  "ecea0195303bda42": "Testing…",
+  "aeb26bf6fcbadb8b": "Replace key",
+  "a7d19562b84fd978": "Spend at most",
+  "62c7b2b7b10819ab": "No own limit",
+  "402ae18a3ac33913": "Leave it empty for no limit of its own.",
+  "65b2bd09ed92bcab": ["Remove ", ["provider"], "?"],
+  "dbc2cdfdaafc5a58": "The connection dropped before this finished. It may still have taken effect.",
+  "f0d321812ac7d718": "Removing…",
+  "ac0d4652dffb894c": "Remove…",
+  "f519495f9431e9ee": "Read and change files",
+  "a50810e722b2aefc": "Run commands",
+  "34fbbeab251021d0": [
+    "Commands run as the user T3 Code runs as on ",
+    ["machine"],
+    " and can read, change or delete anything that user can. The folders below do not limit them. Threads this one starts with full access get the same."
+  ],
+  "1282bad97364c04f": "This cannot run any command.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " day"],
+        "other": [["days"], " days"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " hour"],
+        "other": [["hours"], " hours"]
+      }
+    ]
+  ],
+  "c8378318a0bad9bb": ["Read as ", ["amount"], ", not ", ["other"]],
+  "671f522bdabba151": "Last day",
+  "f302dd6801b4f249": "Longest run",
+  "23b292c2d7668656": ["Limits for everything on ", ["machine"]],
+  "acbafc74a70c4e1c": [["spent"], " spent or reserved"],
+  "af7057fe104f6a11": [["spent"], " spent or reserved · starts again ", ["day"]],
+  "64346e96037cbfd4": ["Ended ", ["day"], ". No new sandboxes."],
+  "58f46a36b3d8d908": "In use together",
+  "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB in use"],
+  "794c049bf3ac60c1": "Memory, GB",
+  "13b22287749dc4a5": "Disk, GB",
+  "f7efa7d50fb2de34": ["Not installed on ", ["machine"]],
+  "20fb9b2fa519d081": "Already added",
+  "38ee56480b59a7aa": "Paid by the hour",
+  "848b0328bfb7edd9": ["Free, runs on ", ["machine"]],
+  "7bf4c70d50dee034": "It works",
+  "69a884e0636c4ba8": ["Signed in as ", ["account"]],
+  "f6c830ff4428355f": [
+    [
+      "canStart",
+      "plural",
+      {
+        "one": [["canStart"], " more sandbox can start"],
+        "other": [["canStart"], " more sandboxes can start"]
+      }
+    ]
+  ],
+  "eb2e189946330783": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " sandbox still runs there."],
+        "other": [["count"], " sandboxes still run there."]
+      }
+    ]
+  ],
+  "7d59925d43e72a4e": ["Its API key is deleted from ", ["machine"], "."],
+  "d89380afe4ef3998": "You can add it again at any time.",
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " still lists ",
+    ["sandboxes"],
+    " as running, although its time is up. Stop it there first. After this, T3 Code can’t stop it."
+  ],
+  "fb6f816d50210e1a": [
+    "T3 Code couldn’t see that these sandboxes have stopped: ",
+    ["sandboxes"],
+    ". Check at ",
+    ["provider"],
+    " that none of them runs. After this, T3 Code can’t stop them."
+  ],
+  "6834025c038f028b": "Remove anyway",
+  "c9f484bacc8c5dfb": "None runs, remove",
+  "f4fa03ae9deda09c": "Off",
+  "94505880fdc31b8f": "Ready",
+  "6ab8ad23d0e3aee2": ["For ", ["duration"], " from the start"],
+  "7f2708dbb3b11f9f": "Chooses a machine this thread may use",
+  "648c8b91fbe776bf": "It starts with the thread, and the time counts from then.",
+  "3f40642ec2959169": "Folders with their full path, one a line",
+  "d36adbdd35fcfcbd": "Start without access",
+  "266f227d16e92a81": "It starts with the thread, and the time counts from then.",
+  "7173b1841a5e3a04": "Access to",
+  "739e0af3c1d747d9": "What the thread may do there",
+  "eed49a1d0a9aa436": "Folders with their full path, one a line",
+  "2794f530040042ef": "For how long",
+  "3db17b150b481221": ["Allow commands on ", ["machine"]],
+  "cba58f5e2d6d594b": "Give access",
+  "d6bf7cdef23d49f4": "Remove access",
+  "805e6f047ba03724": ["This thread was to start with access to ", ["machine"]],
+  "b28b88e1adafa241": "It doesn’t have it. You can still allow it.",
+  "161f06c68e1bffd2": [["agent"], " asks to change files on ", ["machine"]],
+  "80cc64d9358a8857": "It can read and change these folders, and run nothing:",
+  "936e77801abf5aeb": "No machine access",
+  "5b232c2672f5cc7a": [["machine"], " is no longer linked"],
+  "be9c5f3a5dcc14dd": "Only with one model",
+  "95cc03ba702ece06": ["Access to ", ["machine"]]
 }

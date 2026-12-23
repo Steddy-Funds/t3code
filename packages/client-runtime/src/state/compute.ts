@@ -3,27 +3,35 @@ import {
   type ComputeBindingStatus,
   type ComputeBudget,
   type ComputeCaptureExceptions,
+  type ComputeChanges,
+  type ComputeChangesInput,
   type ComputeEligibleTarget,
+  type ComputeExtraStart,
   ComputeFailure,
   ComputeFailureCode,
   ComputeFailureReason,
+  type ComputeFiles,
   type ComputeHold,
   type ComputeInventory,
   type ComputeLeftOut,
   type ComputeProvider,
   type ComputeProviders,
   type ComputeResources,
+  type ComputeReturnInput,
   type ComputeReuseCost,
   type ComputeSandboxes,
   type ComputeSandboxRow,
   type ComputeSandboxTarget,
   type ComputeSaveProblem,
+  type ComputeSnapshotEntry,
   type ComputeStartProblem,
+  type ComputeStartMachinesInput,
   type ComputeTargetRef,
   type ComputeThreadStartInput,
   type EnvironmentId,
   type ExecutionEnvironmentCapabilities,
   type OrchestrationV2Run,
+  type ProjectEntry,
   SANDBOX_SIZES,
   SandboxSize,
   type ScopedThreadRef,
@@ -31,6 +39,7 @@ import {
   type VcsStatusResult,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { sha256 } from "@noble/hashes/sha2";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { type M, msg, part, plural } from "gt-i18n";
 import * as Cause from "effect/Cause";
@@ -41,22 +50,31 @@ import * as Schema from "effect/Schema";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import type { EnvironmentSupervisor } from "../connection/supervisor.ts";
 import { parseScopedThreadKey, scopedThreadKey } from "../environment/scoped.ts";
 import { errorDisplayMessage } from "../errors/translatable.ts";
+import { resendAfterSocketLoss } from "../operations/commands.ts";
 import {
+  type EnvironmentRpcFailure,
   type EnvironmentRpcInput,
   type EnvironmentRpcSuccess,
+  type EnvironmentRpcUnavailableError,
   type EnvironmentUnaryRpcTag,
   isLostTransportCause,
+  requestGuarded,
 } from "../rpc/client.ts";
 import { ACTIVE_RUN, threadInSandbox } from "../worktreeSetup.ts";
 import { createCommandPermissions } from "./commandPermissions.ts";
 import { formatGiB } from "./machineFormat.ts";
+import { revisionedQuery } from "./revisionedQuery.ts";
 import {
+  type AtomCommandResult,
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
   createGuardedEnvironmentRpcQueryAtomFamily,
+  isAtomCommandOutcomeUnknown,
+  squashAtomCommandFailure,
 } from "./runtime.ts";
 
 const isComputeFailure = Schema.is(ComputeFailure);
@@ -68,6 +86,9 @@ const carriesComputeFailure = Schema.is(
   }),
 );
 const requestKey = (...parts: readonly unknown[]) => JSON.stringify(parts);
+/** An unsettled request is remembered while the app runs, so not by its text, which can hold a key. */
+const requestDigest = (...parts: readonly unknown[]) =>
+  sha256(new TextEncoder().encode(requestKey(...parts))).join();
 
 /** The first attempt may have been applied, so only the same request id is safe to send again. */
 export function computeOutcomeUnknown(cause: Cause.Cause<unknown>): boolean {
@@ -81,21 +102,63 @@ export function computeOutcomeUnknown(cause: Cause.Cause<unknown>): boolean {
 
 /**
  * Gives each request its id. One whose outcome is unknown keeps its id, so sending the same input
- * again asks about the first attempt instead of creating, leasing or binding twice.
+ * again asks about the first attempt instead of creating, leasing or binding twice. In a `series`
+ * only until another request of it succeeds: the same input then undoes that one.
  */
 export function createComputeRequestIds(newId: () => string) {
   const unsettled = new Map<string, string>();
+  /** The unsettled ones that ended without an answer, each with its series. */
+  const cutOff = new Map<string, string>();
   return {
     idFor(key: string): string {
       const id = unsettled.get(key) ?? newId();
       unsettled.set(key, id);
+      cutOff.delete(key);
       return id;
     },
-    settled(key: string, exit: Exit.Exit<unknown, unknown>) {
-      if (exit._tag === "Success" || !computeOutcomeUnknown(exit.cause)) unsettled.delete(key);
+    settled(key: string, exit: Exit.Exit<unknown, unknown>, series = key) {
+      if (exit._tag === "Failure" && computeOutcomeUnknown(exit.cause)) {
+        cutOff.set(key, series);
+        return;
+      }
+      unsettled.delete(key);
+      if (exit._tag === "Failure") return;
+      for (const [other, itsSeries] of cutOff)
+        if (itsSeries === series) {
+          unsettled.delete(other);
+          cutOff.delete(other);
+        }
     },
   };
 }
+
+/**
+ * The server finishes a return also when the line drops. Once the thread has left its sandbox, the
+ * same request only reads what stayed there. Before that it could run beside the first one.
+ */
+const returnOnce = (input: ComputeReturnInput) => {
+  const { threadId, bindingRevision } = input;
+  const request = requestGuarded(WS_METHODS.computeReturn, input);
+  const unknown = Effect.fail(new ComputeFailure({ code: "outcome_unknown" }));
+  let sent = false;
+  return resendAfterSocketLoss(
+    Effect.suspend(() => {
+      if (sent)
+        return requestGuarded(WS_METHODS.computeBinding, { threadId }).pipe(
+          Effect.flatMap(({ binding }) =>
+            binding?.revision === bindingRevision ? unknown : request,
+          ),
+        );
+      sent = true;
+      return request;
+    }),
+  ).pipe(
+    Effect.catchCauseIf(
+      (cause) => isLostTransportCause(cause),
+      () => unknown,
+    ),
+  );
+};
 
 type WithoutRequestId<Input> = Input extends unknown ? Omit<Input, "clientRequestId"> : never;
 interface Target<Input> {
@@ -121,6 +184,12 @@ export function createComputeEnvironmentAtoms<R, E>(
   const threadStart = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
     label: "compute:thread-start",
     tag: WS_METHODS.computeThreadStart,
+    staleTimeMs: 5_000,
+    refreshIntervalMs: 60_000,
+  });
+  const startMachines = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:start-machines",
+    tag: WS_METHODS.computeStartMachines,
     staleTimeMs: 5_000,
     refreshIntervalMs: 60_000,
   });
@@ -154,13 +223,87 @@ export function createComputeEnvironmentAtoms<R, E>(
     staleTimeMs: 0,
     idleTtlMs: 0,
   });
-  // The server records no reads, so every one may carry the same request id.
-  const readFile = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
-    label: "compute:read-file",
-    tag: WS_METHODS.computeDispatch,
+  // Read when shown and when the thread did something, never on a timer: that would keep a sandbox
+  // awake.
+  const files = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:files",
+    tag: WS_METHODS.computeFiles,
     staleTimeMs: 0,
     idleTtlMs: 0,
   });
+  const file = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:file",
+    tag: WS_METHODS.computeFile,
+    staleTimeMs: 0,
+    idleTtlMs: 0,
+  });
+  const changes = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:changes",
+    tag: WS_METHODS.computeChanges,
+    staleTimeMs: 0,
+    idleTtlMs: 0,
+    since: {
+      ask: (input, { digest }) => (digest ? { ...input, known: digest } : input),
+      complete: (answer, previous) => {
+        if (!answer.unchanged) return answer;
+        const { savedAtMs: _, ...same } = previous;
+        return {
+          ...same,
+          ...(answer.savedAtMs !== undefined && { savedAtMs: answer.savedAtMs }),
+        };
+      },
+    },
+  });
+  const commitChanges = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:commit-changes",
+    tag: WS_METHODS.computeCommitChanges,
+    idleTtlMs: 0,
+  });
+  /**
+   * The top folder and the `open` ones of a thread's sandbox as one tree. A new one is read. `top`
+   * has the oldest `savedAtMs` of them all.
+   */
+  const folders = (
+    environmentId: EnvironmentId,
+    sandbox: ComputeChangesInput,
+    open: Iterable<string>,
+    revision: string,
+  ) => {
+    // A folder comes after the one it is in.
+    const reads = ["", ...[...open].sort()].map((path) => ({
+      path,
+      atom: revisionedQuery(files({ environmentId, input: { ...sandbox, path } }), revision),
+    }));
+    return Atom.readable(
+      (get) => {
+        const entries = new Map<string, ProjectEntry>();
+        const loading = new Set<string>();
+        let truncated = false;
+        let failure: Cause.Cause<unknown> | null = null;
+        let top: ComputeFiles | null = null;
+        let oldest = Infinity;
+        for (const { path, atom } of reads) {
+          const result = get(atom);
+          // The folder it is in may no longer have it.
+          if (path !== "" && entries.get(path)?.kind !== "directory") continue;
+          if (result.waiting || AsyncResult.isInitial(result)) loading.add(path);
+          if (AsyncResult.isFailure(result)) failure ??= result.cause;
+          const found = AsyncResult.getOrElse(result, () => null);
+          truncated ||= found?.truncated === true;
+          oldest = Math.min(oldest, found?.savedAtMs ?? Infinity);
+          for (const { name, kind } of found?.entries ?? []) {
+            const at = path === "" ? name : `${path}/${name}`;
+            entries.set(at, { path: at, kind: kind === "directory" ? kind : "file" });
+          }
+          if (path === "") top = found;
+        }
+        // Each folder can come from the last save by itself, and one title speaks for all.
+        if (top !== null && oldest < Infinity) top = { ...top, savedAtMs: oldest };
+        return { top, entries: [...entries.values()], loading, truncated, failure };
+      },
+      (refresh) => reads.forEach(({ atom }) => refresh(atom)),
+    );
+  };
   // Of every thread's sandbox, with the money for administrators, so nothing of it outlives the view.
   const inventory = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
     label: "compute:inventory",
@@ -212,10 +355,18 @@ export function createComputeEnvironmentAtoms<R, E>(
       environmentId: EnvironmentId,
       result: EnvironmentRpcSuccess<TTag>,
     ) => void,
+    execute?: (
+      input: Input,
+    ) => Effect.Effect<
+      EnvironmentRpcSuccess<TTag>,
+      EnvironmentRpcFailure<TTag> | EnvironmentRpcUnavailableError,
+      EnvironmentSupervisor
+    >,
   ) => {
     const base = createEnvironmentRpcCommand<R, E, TTag, Input>(runtime, {
       label: tag,
       tag,
+      ...(execute && { execute }),
       scheduler,
       concurrency: {
         mode: "serial",
@@ -255,13 +406,15 @@ export function createComputeEnvironmentAtoms<R, E>(
     type Request = Target<WithoutRequestId<Input>>;
     const run = (registry: AtomRegistry.AtomRegistry, { environmentId, input }: Request) =>
       Effect.suspend(() => {
-        const key = requestKey(tag, environmentId, input);
+        const key = requestDigest(tag, environmentId, input);
+        // Those that answer with the list of providers can each undo another.
+        const series = onSuccess === undefined ? key : requestKey("providers", environmentId);
         return base
           .run(registry, {
             environmentId,
             input: { ...input, clientRequestId: requestIds.idFor(key) } as unknown as Input,
           })
-          .pipe(Effect.onExit((exit) => Effect.sync(() => requestIds.settled(key, exit))));
+          .pipe(Effect.onExit((exit) => Effect.sync(() => requestIds.settled(key, exit, series))));
       });
     return { label: base.label, run, permissionAtom: base.permissionAtom };
   };
@@ -269,12 +422,22 @@ export function createComputeEnvironmentAtoms<R, E>(
   return {
     binding,
     threadStart,
+    startMachines,
+    /** Whether this connection may give a new thread a machine. */
+    startMachinesPermissionAtom: (environmentId: EnvironmentId | null) =>
+      createCommandPermissions(runtime, WS_METHODS.computeStartMachines).permissionAtom(
+        environmentId,
+      ),
     targets,
     grants,
     snapshot,
     run,
     commits,
-    readFile,
+    files,
+    folders,
+    file,
+    changes,
+    commitChanges,
     inventory: (environmentId: EnvironmentId) => inventory({ environmentId, input: {} }),
     rows: (environmentId: EnvironmentId) => rows({ environmentId, input: {} }),
     rowsPermissionAtom: (environmentId: EnvironmentId) =>
@@ -288,6 +451,7 @@ export function createComputeEnvironmentAtoms<R, E>(
       ),
     bind: command(WS_METHODS.computeBind),
     unbind: command(WS_METHODS.computeUnbind),
+    returnToMachine: command(WS_METHODS.computeReturn, undefined, returnOnce),
     replace: command(WS_METHODS.computeReplace),
     move: command(WS_METHODS.computeMove),
     switch: command(WS_METHODS.computeSwitch),
@@ -310,6 +474,13 @@ export function createComputeEnvironmentAtoms<R, E>(
         Effect.sync(() => registry.refresh(providerFeed({ environmentId, input: {} }))),
     }),
     saveProvider: command(WS_METHODS.computeSaveProvider, showProviders),
+    setUpProvider: command(WS_METHODS.computeSetUpProvider, showProviders),
+    cancelSetUp: createEnvironmentRpcCommand(runtime, {
+      label: WS_METHODS.computeCancelSetUp,
+      tag: WS_METHODS.computeCancelSetUp,
+      onSuccess: ({ environmentId }, registry, result) =>
+        Effect.sync(() => showProviders(registry, environmentId, result)),
+    }),
     removeProvider: command(WS_METHODS.computeRemoveProvider, showProviders),
     orderProviders: command(WS_METHODS.computeOrderProviders, showProviders),
     configureAdapter: command(WS_METHODS.computeConfigureAdapter),
@@ -438,6 +609,29 @@ export function computeNoStartsLabel(
     : resolve(msg`${{ provider }}’s plan has no starts left until ${{ time }}`);
 }
 
+/** Beside a sandbox that is still to be made: the most its start may cost. */
+export const computeStartPriceLabel = (micros: number, resolve: M) =>
+  resolve(msg`Up to ${{ price: formatMicros(micros) }} to start it if the plan has no starts left`);
+
+/** What a start past the plan costs, and which limit is in its way. */
+export function computeExtraStartLabel({ micros, limit }: ComputeExtraStart, resolve: M): string {
+  const price = formatMicros(micros);
+  if (limit === undefined) return resolve(msg`The next start costs ${{ price }}.`);
+  const [used, most] = [formatMicros(limit.usedMicros), formatMicros(limit.limitMicros)];
+  switch (limit.kind) {
+    case "price":
+      return resolve(msg`The next start costs ${{ price }}, and the most for one is ${{ most }}.`);
+    case "month":
+      return resolve(
+        msg`The next start costs ${{ price }}. This month ${{ used }} of ${{ most }} for extra starts is spent.`,
+      );
+    case "spending":
+      return resolve(
+        msg`The next start costs ${{ price }}. ${{ used }} of ${{ most }} is spent or reserved.`,
+      );
+  }
+}
+
 export function computeResourcesLabel(resources: ComputeResources, resolve: M): string {
   return resolve(
     msg`${{ cpu: Number((resources.cpuMillicores / 1000).toFixed(1)) }} CPU · ${{ memory: computeGiB(resources.memoryBytes) }} GB memory · ${{ disk: computeGiB(resources.diskBytes) }} GB disk`,
@@ -460,7 +654,7 @@ export const sandboxSizeChoices = (resolve: M) =>
     label: computeResourcesLabel(SANDBOX_SIZES[size], resolve),
   }));
 
-/** The changed files that stay behind when a sandbox starts from `base`, the checked-out branch. */
+/** The changed files that a sandbox started from `base`, the checked-out branch, gets only if asked. */
 export function computeUncommitted(
   status: Pick<VcsStatusResult, "refName" | "workingTree"> | null,
   base: string | null,
@@ -474,39 +668,73 @@ export function computeUncommitted(
 
 export const computeUncommittedCount = (count: number) => (count > 99 ? "99+" : String(count));
 
-export const computeUncommittedLabel = (count: number, resolve: M) =>
+export const computeUncommittedLabel = (count: number, resolve: M, taken = false) =>
+  resolve(
+    taken
+      ? msg`${plural(
+          { count },
+          {
+            one: part`${{ count }} uncommitted change comes along`,
+            other: part`${{ shown: computeUncommittedCount(count) }} uncommitted changes come along`,
+          },
+        )}`
+      : msg`${plural(
+          { count },
+          {
+            one: part`${{ count }} uncommitted change stays behind`,
+            other: part`${{ shown: computeUncommittedCount(count) }} uncommitted changes stay behind`,
+          },
+        )}`,
+  );
+
+export const computeTakeUncommittedLabel = (count: number, resolve: M) =>
   resolve(
     msg`${plural(
       { count },
       {
-        one: part`${{ count }} uncommitted change stays behind`,
-        other: part`${{ shown: computeUncommittedCount(count) }} uncommitted changes stay behind`,
+        one: part`Take ${{ count }} uncommitted change along`,
+        other: part`Take ${{ shown: computeUncommittedCount(count) }} uncommitted changes along`,
       },
     )}`,
   );
 
 /** `computeUncommittedLabel` where a line is short. */
-export const computeUncommittedShortLabel = (count: number, resolve: M) =>
+export const computeUncommittedShortLabel = (count: number, resolve: M, taken = false) =>
   resolve(
-    msg`${plural(
-      { count },
-      {
-        one: part`${{ count }} stays behind`,
-        other: part`${{ shown: computeUncommittedCount(count) }} stay behind`,
-      },
-    )}`,
+    taken
+      ? msg`${plural(
+          { count },
+          {
+            one: part`${{ count }} comes along`,
+            other: part`${{ shown: computeUncommittedCount(count) }} come along`,
+          },
+        )}`
+      : msg`${plural(
+          { count },
+          {
+            one: part`${{ count }} stays behind`,
+            other: part`${{ shown: computeUncommittedCount(count) }} stay behind`,
+          },
+        )}`,
   );
 
-/** The files that stay behind, one a line, and what brings them along. */
+/** The files, one a line, and what of them can come along. */
 export const computeUncommittedDetail = (
   { count, paths }: { readonly count: number; readonly paths: readonly string[] },
   resolve: M,
+  offered = false,
 ): readonly string[] => [
   ...paths,
   ...(paths.length > 0 && count > paths.length
     ? [resolve(msg`and ${{ rest: count - paths.length }} more`)]
     : []),
-  resolve(msg("Commit them to bring them along.")),
+  resolve(
+    offered
+      ? msg(
+          "These stay here: new files over 32 MB, files named like ones with logins, hard links, links out of the project and Git repositories inside it.",
+        )
+      : msg("Commit them to bring them along."),
+  ),
 ];
 
 /** What the thread's sandbox is doing. A binding alone never says that it still runs. */
@@ -897,12 +1125,41 @@ export function computeLeftOutNames(
   return rest > 0 ? resolve(msg`${{ named }} and ${{ rest }} more`) : named;
 }
 
+/** All the files the server named, each on a line, below their folders where there are several. */
+export const computeLeftOutLines = (
+  { count, files }: LeftOut,
+  roots: readonly string[],
+  resolve: M,
+): readonly string[] => [
+  ...files.map((file) =>
+    computeLeftOutFile(
+      roots.length > 1 ? { ...file, path: `${roots[file.root] ?? file.root}/${file.path}` } : file,
+      resolve,
+    ),
+  ),
+  ...(count > files.length ? [resolve(msg`and ${{ rest: count - files.length }} more`)] : []),
+];
+
+/** Above the files a move gives up. The old sandbox runs on while other threads use it. */
+export const computeMoveLeavesLabel = (
+  { sharedWith }: Pick<ComputeBindingStatus, "sharedWith">,
+  resolve: M,
+) =>
+  sharedWith?.length
+    ? resolve(msg("Not saved, so these stay behind in this sandbox:"))
+    : resolve(
+        msg("Not saved, so these stay behind and are lost when this sandbox stops after the move:"),
+      );
+
 export const computeLeftOutLabel = (leftOut: ComputeLeftOut, resolve: M) =>
   resolve(msg`Not saved: ${{ files: computeLeftOutNames(leftOut, resolve) }}`);
 
 /** The same files, once their sandbox has ended. */
 export const computeLostLabel = (leftOut: ComputeLeftOut, resolve: M) =>
   resolve(msg`Lost: ${{ files: computeLeftOutNames(leftOut, resolve) }}`);
+/** What the machine kept of the changes that went into the sandbox with the thread. */
+export const computeStayedLabel = (stayed: ComputeLeftOut, machine: string, resolve: M) =>
+  resolve(msg`Stayed on ${{ machine }}: ${{ files: computeLeftOutNames(stayed, resolve) }}`);
 
 /** Whether a person can have any of these saved too. */
 export const computeCanSaveToo = ({ files }: ComputeLeftOut) =>
@@ -956,6 +1213,90 @@ function saveProblem(reason: ComputeSaveProblem["reason"], resolve: M): string {
   }
 }
 
+/**
+ * Beside the title of a thread's files or changes: until when they go if they come from the last
+ * save, else when they were last saved.
+ */
+export function computeFilesNote(
+  { savedAtMs: until }: { readonly savedAtMs?: number },
+  { savedAtMs }: ComputeBindingStatus,
+  formatTime: (atMs: number) => string,
+  resolve: M,
+): string | null {
+  if (until !== undefined)
+    return resolve(
+      msg({
+        context: "a thread's files or changes, as they were at that time",
+      })`until ${{ time: formatTime(until) }}`,
+    );
+  return savedAtMs === undefined ? null : resolve(msg`Saved ${{ time: formatTime(savedAtMs) }}`);
+}
+
+/** What the list of changes leaves out, or null when it is complete. */
+export function computeChangesGaps(
+  {
+    truncated,
+    withheld,
+    leftOut = 0,
+    withheldUnknown,
+  }: Pick<ComputeChanges, "truncated" | "withheld" | "leftOut" | "withheldUnknown">,
+  resolve: M,
+): string | null {
+  const gaps = [
+    ...(truncated ? [resolve(msg("Some changes are too large to show."))] : []),
+    ...(withheld > 0
+      ? [
+          resolve(
+            msg`${plural(
+              { withheld },
+              {
+                one: part`${{ withheld }} changed file with credentials stays in the sandbox.`,
+                other: part`${{ withheld }} changed files with credentials stay in the sandbox.`,
+              },
+            )}`,
+          ),
+        ]
+      : []),
+    ...(leftOut > 0
+      ? [
+          resolve(
+            msg`${plural(
+              { leftOut },
+              {
+                one: part`${{ leftOut }} file isn’t in the last save, so it isn’t compared.`,
+                other: part`${{ leftOut }} files aren’t in the last save, so they aren’t compared.`,
+              },
+            )}`,
+          ),
+        ]
+      : []),
+    ...(withheldUnknown
+      ? [resolve(msg("Files with credentials aren’t in the last save, so they aren’t compared."))]
+      : []),
+  ];
+  return gaps.length > 0 ? gaps.join(" ") : null;
+}
+
+export const SAVED_FILES_PAGE = 200;
+
+/** One page of a save's changed files. A file that is staged and changed again counts once. */
+export const computeSavedFiles = (entries: ReadonlyArray<ComputeSnapshotEntry>, resolve: M) =>
+  entries.flatMap(({ root, path, value }, index) => {
+    const next = entries[index + 1];
+    if (next?.root === root && next.path === path) return [];
+    const label =
+      value.kind === "deleted"
+        ? resolve(msg`${{ path }} (deleted)`)
+        : value.kind === "symlink"
+          ? resolve(msg({ context: "a symbolic link" })`${{ path }} (link)`)
+          : `${path} (${formatBytes(value.sizeBytes)})`;
+    return [{ key: `${root}:${path}`, label }];
+  });
+
+/** The revision a view of a thread's files is read under: what the thread did, and where they are. */
+export const computeFilesRevision = (activity: string | null, status: ComputeBindingStatus) =>
+  `${activity ?? ""}:${status.connection ?? ""}`;
+
 export type ComputeAction = "capture" | "move" | "replace" | "unbind";
 
 /** What the server accepts for this binding; anything else is refused there with `stale_binding`. */
@@ -971,7 +1312,7 @@ export function computeActions(
   return actions;
 }
 
-/** What a return to the machine ends: the way on that only the web and desktop offer. */
+/** What a return that brings nothing along ends. */
 export function computeSavedWayOn(
   binding: ComputeBinding,
   { connection, continues }: Pick<ComputeBindingStatus, "connection" | "continues">,
@@ -981,23 +1322,11 @@ export function computeSavedWayOn(
   return lost && !continues && computeActions(binding, connection).has("replace")
     ? resolve(
         msg(
-          "On the web or desktop, the thread can go on in another sandbox with its saved files. Once it has returned, it can’t.",
+          "The thread can also go on in another sandbox with its saved files. Once it has returned, it can’t.",
         ),
       )
     : null;
 }
-
-/** Whether the thread has a sandbox reserved besides the one it is in. */
-export const computeReservesAnother = ({
-  binding,
-  holds = [],
-}: Pick<ComputeBindingStatus, "binding" | "holds">) =>
-  holds.some(
-    ({ kind, state, target }) =>
-      kind === "exclusive" &&
-      (state === "held" || state === "consumed") &&
-      (binding === null || !sameComputeTarget(target, binding.target)),
-  );
 
 /** Whether a move is under way. One that failed waits for a person. */
 export const computeMoving = ({ move }: Pick<ComputeBindingStatus, "move">) =>
@@ -1012,7 +1341,7 @@ export function createThreadSandboxAtoms(options: {
     readonly environment: {
       readonly capabilities: Pick<
         ExecutionEnvironmentCapabilities,
-        "computeV1" | "computeSandboxRows" | "computeSwitch"
+        "computeV1" | "computeSandboxRows" | "computeProviders" | "computeSwitch" | "computeReturn"
       >;
     };
   } | null>;
@@ -1032,8 +1361,33 @@ export function createThreadSandboxAtoms(options: {
     ).pipe(Atom.withLabel(`compute:supported:${environmentId}`)),
   );
 
+  /** Whether its compute settings can be read and changed. Servers with sandboxes had none at first. */
+  const providersSupportedAtom = Atom.family((environmentId: EnvironmentId | null) =>
+    Atom.make(
+      (get) =>
+        environmentId !== null &&
+        get(options.config(environmentId))?.environment.capabilities.computeProviders === true,
+    ).pipe(Atom.withLabel(`compute:providers-supported:${environmentId}`)),
+  );
+
+  /** Whether this connection may choose where threads there work. */
+  const usableAtom = Atom.family((environmentId: EnvironmentId | null) =>
+    Atom.make(
+      (get) => get(supportedAtom(environmentId)) && get(compute.bind.permissionAtom(environmentId)),
+    ).pipe(Atom.withLabel(`compute:usable:${environmentId}`)),
+  );
+
+  /** Whether this connection may give a new thread there a machine. */
+  const mayGiveMachineAtom = Atom.family((environmentId: EnvironmentId | null) =>
+    Atom.make(
+      (get) =>
+        get(supportedAtom(environmentId)) &&
+        get(compute.startMachinesPermissionAtom(environmentId)),
+    ).pipe(Atom.withLabel(`compute:may-give-machine:${environmentId}`)),
+  );
+
   /** Whether this connection administers sandboxes there. */
-  const adminAtom = Atom.family((environmentId: EnvironmentId) =>
+  const adminAtom = Atom.family((environmentId: EnvironmentId | null) =>
     Atom.make(
       (get) => get(supportedAtom(environmentId)) && get(compute.adminAtom(environmentId)),
     ).pipe(Atom.withLabel(`compute:admin:${environmentId}`)),
@@ -1046,6 +1400,13 @@ export function createThreadSandboxAtoms(options: {
         get(options.config(environmentId))?.environment.capabilities.computeSwitch === true &&
         get(compute.switch.permissionAtom(environmentId)),
     ).pipe(Atom.withLabel(`compute:switch-allowed:${environmentId}`)),
+  );
+
+  /** Whether work comes back with a thread there, and an ended sandbox can start again. */
+  const returnAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) => get(options.config(environmentId))?.environment.capabilities.computeReturn === true,
+    ).pipe(Atom.withLabel(`compute:return-supported:${environmentId}`)),
   );
 
   const seesRows = Atom.family((environmentId: EnvironmentId) =>
@@ -1139,8 +1500,11 @@ export function createThreadSandboxAtoms(options: {
   const sandboxedAtom = (ref: ScopedThreadRef | null) => sandboxed(keyOf(ref));
   return {
     supportedAtom,
+    providersSupportedAtom,
+    usableAtom,
     adminAtom,
     switchAtom,
+    returnAtom,
     allAtom,
     /** Whether the thread works in a sandbox, as far as this client has heard. */
     sandboxedAtom,
@@ -1149,6 +1513,10 @@ export function createThreadSandboxAtoms(options: {
     /** Where a new thread like this one may run. */
     startAtom: ({ environmentId, ...input }: ComputeNewThread) =>
       compute.threadStart({ environmentId, input }),
+    mayGiveMachineAtom,
+    /** The machines a new thread like this one can be given. */
+    startMachinesAtom: ({ environmentId, ...input }: ComputeNewThreadModes) =>
+      compute.startMachines({ environmentId, input }),
     read: (ref: ScopedThreadRef) => registry.get(sandboxedAtom(ref)),
     /** `read`, after the server's first answer. Rejects when none comes. */
     confirm: async (ref: ScopedThreadRef) =>
@@ -1157,6 +1525,9 @@ export function createThreadSandboxAtoms(options: {
 }
 
 export type ComputeNewThread = ComputeThreadStartInput & { readonly environmentId: EnvironmentId };
+export type ComputeNewThreadModes = ComputeStartMachinesInput & {
+  readonly environmentId: EnvironmentId;
+};
 
 /** Whether the thread is bound, once the server has said so. Rejects when it gives no answer. */
 export const awaitBound = <E>(
@@ -1181,7 +1552,7 @@ export const NOT_FROM_SANDBOX = msg("Not from a sandbox");
 
 /** Where such an action was opened anyway. */
 export const RETURN_FROM_SANDBOX_FIRST = msg(
-  "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, return the thread there first. Files changed in the sandbox stay in the sandbox.",
+  "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, leave the sandbox first. The thread can take its commits and changes along.",
 );
 
 /** The providers that take nothing new because an administrator is emptying them. */
@@ -1230,7 +1601,8 @@ export function computeFailureCopy(
     reason,
     quota,
     startsAgainAtMs,
-  }: Pick<ComputeFailure, "code" | "reason" | "quota" | "startsAgainAtMs">,
+    extraStart,
+  }: Pick<ComputeFailure, "code" | "reason" | "quota" | "startsAgainAtMs" | "extraStart">,
   resolve: M,
 ): string {
   if (reason === "storage" && (code === "unavailable" || code === "unsupported_surface"))
@@ -1287,9 +1659,21 @@ export function computeFailureCopy(
           return resolve(msg("No running sandbox has room."));
       }
     case "unavailable":
-      return resolve(msg("The sandbox can’t be reached."));
+      return reason === "folder"
+        ? resolve(
+            msg(
+              "Git couldn’t change the thread’s worktree. Some of the work may be in it already.",
+            ),
+          )
+        : reason === "workspace"
+          ? resolve(msg("Something went wrong in the sandbox. Try again."))
+          : resolve(msg("The sandbox can’t be reached."));
     case "unsupported_surface":
       if (reason === "merge" || reason === "submodule") return saveProblem(reason, resolve);
+      if (reason === "outdated")
+        return resolve(
+          msg("This sandbox started before an update and can’t show what a single commit changed."),
+        );
       return reason === "native_tools" || reason === "startup_reads"
         ? resolve(msg("This agent can’t run in a sandbox. Switch the thread to Codex or Claude."))
         : resolve(msg("That doesn’t work in a sandbox."));
@@ -1329,11 +1713,31 @@ export function computeFailureCopy(
           ? resolve(msg("Threads still use that sandbox."))
           : reason === "roots"
             ? resolve(msg("That sandbox already holds another thread's files."))
-            : reason === "rate"
-              ? computeNoStartsLabel(null, startsAgainAtMs, resolve)
-              : resolve(msg("Another sandbox change is in progress. Try again in a moment."));
+            : reason === "unsaved"
+              ? resolve(
+                  msg(
+                    "A job of this thread left files in that sandbox, and they couldn’t be saved. Pick another sandbox.",
+                  ),
+                )
+              : reason === "rate"
+                ? extraStart
+                  ? computeExtraStartLabel(extraStart, resolve)
+                  : computeNoStartsLabel(null, startsAgainAtMs, resolve)
+                : resolve(msg("Another sandbox change is in progress. Try again in a moment."));
     case "not_found":
-      return resolve(msg("That no longer exists."));
+      return reason === "expired"
+        ? resolve(
+            msg(
+              "The changes can’t be listed: the commit this thread began at was not saved with its files.",
+            ),
+          )
+        : reason === "storage"
+          ? resolve(
+              msg(
+                "What this commit changed can’t be shown, because the commit before it is missing.",
+              ),
+            )
+          : resolve(msg("That no longer exists."));
     case "invalid_request":
       return resolve(msg("The server refused these values."));
   }
@@ -1364,4 +1768,18 @@ export function computeErrorMessage(error: unknown, resolve: M): string {
     errorDisplayMessage(error, resolve) ??
     resolve(msg("The request failed."))
   );
+}
+
+/** Why a request failed. `copy` words the reasons its view knows more about. */
+export function computeRequestError(
+  result: Extract<AtomCommandResult<unknown, unknown>, { readonly _tag: "Failure" }>,
+  resolve: M,
+  copy?: (error: unknown) => string | null,
+): string {
+  if (isAtomCommandOutcomeUnknown(result))
+    return resolve(
+      msg("The connection dropped before this finished. It may still have taken effect."),
+    );
+  const error = squashAtomCommandFailure(result);
+  return copy?.(error) ?? computeErrorMessage(error, resolve);
 }

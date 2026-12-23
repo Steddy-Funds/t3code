@@ -25,8 +25,11 @@ import {
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ComputeDispatchInput, computeSandboxPermission } from "./computeOperation.ts";
 import { ComputeAnswerMachineInput, ComputeGrantInput, ComputeCaptureInput } from "./computeRpc.ts";
-import type { ComputeSandboxPermission } from "./compute.ts";
-import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
+import { COMPUTE_LEVEL_OPERATIONS, type ComputeSandboxPermission } from "./compute.ts";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2ThreadLaunchInput,
+} from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
 
 type ComputeScopes = readonly [AuthEnvironmentScope, ...AuthEnvironmentScope[]];
@@ -51,9 +54,15 @@ const computeOperationScopes = {
 const computeRpcScopes = {
   [WS_METHODS.computeBinding]: [AuthOrchestrationReadScope],
   [WS_METHODS.computeThreadStart]: [AuthOrchestrationReadScope],
+  [WS_METHODS.computeStartMachines]: [AuthComputeAdminScope, AuthOrchestrationReadScope],
   [WS_METHODS.computeList]: [AuthOrchestrationReadScope],
   [WS_METHODS.computeBind]: computeOperationScopes.bind,
   [WS_METHODS.computeUnbind]: [AuthOrchestrationOperateScope],
+  [WS_METHODS.computeReturn]: [
+    AuthSourceControlWriteScope,
+    AuthOrchestrationOperateScope,
+    AuthFilesystemReadScope,
+  ],
   [WS_METHODS.computeGrant]: [AuthComputeAdminScope, AuthAccessWriteScope],
   [WS_METHODS.computeGrants]: [AuthComputeAdminScope, AuthOrchestrationReadScope],
   [WS_METHODS.computeRevoke]: [AuthComputeAdminScope, AuthAccessWriteScope],
@@ -65,6 +74,8 @@ const computeRpcScopes = {
   [WS_METHODS.computeSubscribeProviders]: [AuthOrchestrationReadScope],
   [WS_METHODS.computeTestProvider]: [AuthComputeAdminScope, AuthSettingsWriteScope],
   [WS_METHODS.computeSaveProvider]: [AuthComputeAdminScope, AuthSettingsWriteScope],
+  [WS_METHODS.computeSetUpProvider]: [AuthComputeAdminScope, AuthSettingsWriteScope],
+  [WS_METHODS.computeCancelSetUp]: [AuthComputeAdminScope, AuthSettingsWriteScope],
   [WS_METHODS.computeRemoveProvider]: [
     AuthComputeAdminScope,
     AuthSettingsWriteScope,
@@ -89,6 +100,10 @@ const computeRpcScopes = {
     AuthFilesystemReadScope,
   ],
   [WS_METHODS.computeSnapshot]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
+  [WS_METHODS.computeFiles]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
+  [WS_METHODS.computeFile]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
+  [WS_METHODS.computeChanges]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
+  [WS_METHODS.computeCommitChanges]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
   [WS_METHODS.computeRun]: [AuthOrchestrationOperateScope],
   [WS_METHODS.computeReplace]: computeOperationScopes.replace,
   [WS_METHODS.computeMove]: computeOperationScopes.replace,
@@ -227,6 +242,12 @@ const decodeAnswerMachine = Schema.decodeUnknownSync(Schema.toType(ComputeAnswer
 const decodeComputeGrant = Schema.decodeUnknownSync(Schema.toType(ComputeGrantInput));
 const decodeComputeCapture = Schema.decodeUnknownSync(Schema.toType(ComputeCaptureInput));
 
+/** What the holder of a grant can do, whatever `operations` says beside `deploy`. */
+const grantedOperations = (scope: Exclude<ComputeGrantInput["scope"], { kind: "create" }>) => {
+  if (scope.kind !== "raw" || !scope.deploy) return scope.operations;
+  return scope.deploy.command === undefined ? (["write"] as const) : (["write", "exec"] as const);
+};
+
 export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
@@ -239,7 +260,7 @@ export function clientRpcRequiredScopes(
           ...computeRpcScopes[WS_METHODS.computeGrant],
           ...(scope.kind === "create"
             ? [AuthOrchestrationOperateScope]
-            : scope.operations.flatMap((op) => computeOperationScopes[op])),
+            : grantedOperations(scope).flatMap((op) => computeOperationScopes[op])),
         ]),
       ];
     }
@@ -247,6 +268,17 @@ export function clientRpcRequiredScopes(
       if (decodeAnswerMachine(input).answer === "allow")
         return [...computeRpcScopes[WS_METHODS.computeGrant], AuthOrchestrationOperateScope];
       break;
+    case ORCHESTRATION_V2_WS_METHODS.launchThread: {
+      const { machineAccess } = input as OrchestrationV2ThreadLaunchInput;
+      if (!machineAccess) break;
+      return [
+        AuthOrchestrationOperateScope,
+        ...computeRpcScopes[WS_METHODS.computeGrant],
+        ...COMPUTE_LEVEL_OPERATIONS[machineAccess.level].flatMap(
+          (op) => computeOperationScopes[op],
+        ),
+      ];
+    }
     case WS_METHODS.computeDispatch: {
       const permission = computeSandboxPermission(decodeComputeDispatch(input).operation);
       return [AuthOrchestrationReadScope, ...computeOperationScopes[permission]];

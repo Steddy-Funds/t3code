@@ -15,9 +15,11 @@ import type { Refusals } from "./Extension.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
 import { machineAccess } from "./MachineAccess.ts";
 import { moves } from "./Moves.ts";
+import { jobFiles } from "./OffloadWork.ts";
 import { connectionOf } from "./Placement.ts";
 import { providers } from "./Providers.ts";
 import { reclaim, watchPreview, type Previews } from "./Reclaim.ts";
+import { returns } from "./Return.ts";
 import { refresh, type ControllerPorts } from "./Routing.ts";
 import { emptying } from "./Emptying.ts";
 import { runs } from "./Runs.ts";
@@ -25,6 +27,7 @@ import { sharing, type Arrivals } from "./Sharing.ts";
 import { snapshots } from "./Snapshots.ts";
 import { starts } from "./Start.ts";
 import { switches } from "./Switch.ts";
+import { threadFiles } from "./ThreadFiles.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
 
 function makeAll(
@@ -34,24 +37,44 @@ function makeAll(
 ) {
   const running = jobs(ports);
   const { access, deliverCancel, notRunning, turnStopped } = running;
-  const { job, cancel, terminal, jobEvents, tunnel, service } = running;
+  const { job, jobOutput, cancel, terminal, jobEvents, tunnel, connect, service } = running;
+  const files = jobFiles(ports, running.settle);
   const arrivals: Arrivals = new Map();
-  const { recoverCreate, discard, ...sandboxes } = capacity(ports, notRunning, arrivals);
-  const saved = snapshots(ports);
-  const { emptyLater, emptyUnused } = emptying(ports, saved.capture);
-  const { leave, startFromParent, moveTo, ...bound } = bindings(
+  const { recoverCreate, discard, ...sandboxes } = capacity(
     ports,
     notRunning,
+    files.keepAll,
+    arrivals,
+  );
+  const {
+    dispatch,
+    offload,
+    started: startedJob,
+  } = dispatches(ports, access, deliverCancel, files);
+  const saved = snapshots(ports, access, files, { dispatch, started: startedJob });
+  const { emptyLater, emptyUnused } = emptying(ports, saved.capture);
+  const { leave, left, mayLeave, startFromParent, moveTo, ...bound } = bindings(
+    ports,
+    notRunning,
+    files,
     emptyLater,
     refusals,
   );
   const shared = sharing(ports, arrivals);
-  const { makeRoom, stopUnused } = reclaim(ports, previews, arrivals, saved.capture, refusals);
+  const { makeRoom, stopUnused } = reclaim(
+    ports,
+    previews,
+    arrivals,
+    saved.capture,
+    files.keepAll,
+    refusals,
+  );
   const started = starts(
     ports,
     { ...sandboxes, recoverCreate, discard },
     { ...bound, leave, startFromParent },
     { makeRoom },
+    files,
     shared,
   );
   const { startPlace, startSandbox, dropSandbox } = started;
@@ -64,11 +87,11 @@ function makeAll(
     saved.capture,
     emptyLater,
   );
-  const administered = administration(ports, deliverCancel, saved.capture);
+  const administered = administration(ports, deliverCancel, saved.capture, files.keepAll);
   const switched = switches(ports, { ...bound, leave }, { settled }, sandboxes, running, saved);
   const controller = ComputeService.of({
     ...administered,
-    ...providers(ports, administered.stopSandbox, saved.capture),
+    ...providers(ports, administered.stopSandbox, saved.capture, files.keepAll),
     ...sandboxes,
     ...advice(ports, sandboxes.list, shared),
     ...bound,
@@ -81,8 +104,11 @@ function makeAll(
     ...switched,
     turnStopped,
     ...saved,
+    ...threadFiles(ports),
+    returnToMachine: returns(ports, { leave, left, mayLeave }, saved),
     ...runs(ports),
     job,
+    jobOutput,
     cancel,
     terminal,
     jobEvents,
@@ -92,9 +118,11 @@ function makeAll(
           Effect.as(watchPreview(previews, input.serviceJobId), tunnel(actor, input, outgoing)),
         ),
       ),
+    connect,
     service,
     ...machineAccess(ports),
-    ...dispatches(ports, access, deliverCancel),
+    dispatch,
+    offload,
   });
   return { controller, resumeMoves: resume, stopUnused, emptyUnused };
 }
@@ -121,6 +149,12 @@ export const recoverPreparations = Effect.fn("ComputeController.recoverPreparati
     if (receipt.state === "dispatched" && receipt.verb === "stop" && receipt.target)
       yield* notStopping(store, receipt.target, "unknown");
   }
+  // The thread they were given to never started.
+  for (const { value: grant, version } of yield* store.grants.beforeStart())
+    yield* store.grants.replace(
+      { ...grant, revision: grant.revision + 1, revokedAtMs: yield* Clock.currentTimeMillis },
+      version,
+    );
   for (const { value: job } of yield* store.jobs.active())
     if (job.state === "dispatching") yield* recordStatus(store, job.jobId, { state: "unknown" });
   // The lines to the sandboxes ended with the server that held them.
@@ -137,7 +171,8 @@ export const recoverPreparations = Effect.fn("ComputeController.recoverPreparati
 export const recoverCreates = Effect.fn("ComputeController.recoverCreates")(function* (
   ports: ControllerPorts,
 ) {
-  const { recoverCreate, discard } = capacity(ports, jobs(ports).notRunning);
+  const { notRunning, settle } = jobs(ports);
+  const { recoverCreate, discard } = capacity(ports, notRunning, jobFiles(ports, settle).keepAll);
   const creates = yield* ports.store.operations.provisions(yield* Clock.currentTimeMillis);
   yield* Effect.forEach(
     creates.filter(({ value }) => value.state === "unknown"),

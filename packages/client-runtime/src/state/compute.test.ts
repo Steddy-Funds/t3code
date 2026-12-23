@@ -502,11 +502,13 @@ it("shows the span of what a linked machine lends, not only that one of it is fr
       idle: false,
     })),
   });
-  expect(computeLentLabel(lent(0, 70_000), mSource)).toBe("Boat, Boat · Free to $0.070 an hour");
-  expect(computeLentLabel(lent(50_000, 100_000), mSource)).toBe(
-    "Boat, Boat · $0.050 to $0.10 an hour",
+  expect(computeLentLabel(lent(0, 70_000), "Studio", mSource)).toBe(
+    "Boat, Boat · Free to $0.070 an hour, paid by Studio",
   );
-  expect(computeLentLabel(lent(0), mSource)).toBe("Boat · Free");
+  expect(computeLentLabel(lent(50_000, 100_000), "Studio", mSource)).toBe(
+    "Boat, Boat · $0.050 to $0.10 an hour, paid by Studio",
+  );
+  expect(computeLentLabel(lent(0), "Studio", mSource)).toBe("Boat · Free");
 });
 
 it("reserves a sandbox until it stops, also when the server answers late", () => {

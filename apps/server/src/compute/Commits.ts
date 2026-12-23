@@ -6,6 +6,7 @@ import type {
   ComputeWorkspaceId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import type * as Semaphore from "effect/Semaphore";
 
@@ -44,6 +45,20 @@ export function commitsOut(
   const ownBranch = (threadId: ThreadId, work: ComputeWork | undefined, name?: string) =>
     work?.named ? Effect.succeed(work.branch) : workspaces.branchName(threadId, name);
 
+  /** Also after a failure: the sandbox may have made the commit. */
+  const noteCommit = Effect.fn("ComputeController.noteCommit")(function* ({
+    threadId,
+    bindingRevision,
+  }: Bound) {
+    const committedAtMs = yield* Clock.currentTimeMillis;
+    yield* store.transaction(
+      Effect.gen(function* () {
+        const { row, status } = yield* readBinding(store, threadId, bindingRevision);
+        if (row) yield* store.bindings.replace({ ...status, committedAtMs }, row.version);
+      }),
+    );
+  }, Effect.ignore);
+
   const read = Effect.fn("ComputeController.readCommits")(function* (
     actor: ComputeActor,
     input: ComputeCommitsRequest,
@@ -71,6 +86,7 @@ export function commitsOut(
     return yield* lockOf(binding.workspaceId)
       .withPermit(workspaces.commits(access, input))
       .pipe(
+        Effect.ensuring(input.message === undefined ? Effect.void : noteCommit(input)),
         Effect.catchIf(
           // The sandbox may have made the commit. A second one from the save would not build on it.
           (error) =>

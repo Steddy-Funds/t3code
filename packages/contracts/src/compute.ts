@@ -1031,6 +1031,8 @@ export const ComputeBindingStatus = Schema.Struct({
   saveProblem: Schema.optionalKey(ComputeSaveProblem),
   /** What only saves by T3 itself have left out, so a person may not know. Never returned. */
   untold: Schema.optionalKey(Schema.Struct({ sinceMs: NonNegativeInt, leftOut: ComputeLeftOut })),
+  /** When a person last committed there, which no run or job tells of. Never returned. */
+  committedAtMs: Schema.optionalKey(NonNegativeInt),
   /** The thread went on here after its last sandbox ended. Its agent is told once. */
   continued: Schema.optionalKey(ComputeContinued),
   move: Schema.optionalKey(ComputeMove),

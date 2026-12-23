@@ -129,22 +129,25 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
     { places: Semaphore.Semaphore; waiting: Map<ThreadId, "changed" | "unsure"> }
   >();
 
-  const save = Effect.fnUntraced(function* (threadId: ThreadId) {
-    // While it waited, its turn may have saved it, or it moved.
-    const status = (yield* store.bindings.get(threadId))?.value;
-    if (status?.binding?.state !== "bound" || running.has(threadId)) return;
-    const { binding } = status;
-    running.add(threadId);
-    yield* Effect.gen(function* () {
-      yield* liveTarget(store, binding.target);
-      const now = yield* Clock.currentTimeMillis;
-      const result =
-        (yield* sinceSave(binding, status)) === "nothing"
-          ? "saved"
-          : yield* captureQuietly(capture, binding, `${UNATTENDED}${now}`);
-      if (result !== "later") saved.add(threadId);
-    }).pipe(Effect.ensuring(Effect.sync(() => running.delete(threadId))));
-  }, (effect) => Effect.ignore(effect));
+  const save = Effect.fnUntraced(
+    function* (threadId: ThreadId) {
+      // While it waited, its turn may have saved it, or it moved.
+      const status = (yield* store.bindings.get(threadId))?.value;
+      if (status?.binding?.state !== "bound" || running.has(threadId)) return;
+      const { binding } = status;
+      running.add(threadId);
+      yield* Effect.gen(function* () {
+        yield* liveTarget(store, binding.target);
+        const now = yield* Clock.currentTimeMillis;
+        const result =
+          (yield* sinceSave(binding, status)) === "nothing"
+            ? "saved"
+            : yield* captureQuietly(capture, binding, `${UNATTENDED}${now}`);
+        if (result !== "later") saved.add(threadId);
+      }).pipe(Effect.ensuring(Effect.sync(() => running.delete(threadId))));
+    },
+    (effect) => Effect.ignore(effect),
+  );
 
   const pass = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;

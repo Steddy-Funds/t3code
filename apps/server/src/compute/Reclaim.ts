@@ -215,9 +215,14 @@ export const sinceSave = Effect.fn("ComputeReclaim.sinceSave")(
     const { workspaceId, roots } = binding;
     const { targetId } = binding.target;
     const saved = yield* lastSave(store, status);
-    if (!saved || (status.committedAtMs ?? 0) >= saved.atMs) return "changed" as const;
+    if (!saved) return "changed" as const;
+    const committed = (yield* store.bindings.forTarget(targetId)).some(
+      ({ value }) =>
+        value.binding?.workspaceId === workspaceId && (value.committedAtMs ?? 0) >= saved.atMs,
+    );
     const jobs = yield* store.jobs.forTarget(targetId);
     if (
+      committed ||
       jobs.some(({ value }) => value.workspaceId === workspaceId) ||
       (yield* store.lastEnded(targetId, workspaceId)) > saved.atMs ||
       !(yield* isQuiet(ports, binding, saved.atMs))

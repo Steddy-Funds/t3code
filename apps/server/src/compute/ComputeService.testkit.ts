@@ -100,6 +100,7 @@ const untouched: ComputeService["Service"] = {
   files: unexpected,
   file: unexpected,
   changes: unexpected,
+  searchFiles: unexpected,
   commitChanges: unexpected,
   returnToMachine: unexpected,
   bringChildWork: unexpected,

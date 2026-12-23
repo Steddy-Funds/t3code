@@ -8,6 +8,7 @@ import {
   type ComputeCommits,
   type ComputeDigest,
   type ComputeFailure,
+  type ComputeFileSearch,
   type ComputeLeftOut,
   type ComputeRunRecord,
   type ComputeSkillBundle,
@@ -113,7 +114,14 @@ import { forgetRetiredValues } from "./RetiredValues.ts";
 import { arrive, changedSince, unchangedIn } from "./Return.ts";
 import { runLogName, runLogs } from "./RunLogs.ts";
 import { changesOfCommit } from "./Changes.ts";
-import { openSave, savedChanges, savedFile, savedFiles } from "./SavedFiles.ts";
+import {
+  openSave,
+  savedChanges,
+  savedFile,
+  savedFiles,
+  savedPaths,
+  searchSaved,
+} from "./SavedFiles.ts";
 import { makeTransfer, reuse, send } from "./Transfer.ts";
 import { headEntries } from "./Tree.ts";
 
@@ -824,33 +832,57 @@ const make = Effect.gen(function* () {
     return { content, digest, truncated };
   });
 
-  const compared = new Map<string, ComputeChanges>();
-  const comparing = yield* Semaphore.make(1);
-  /** Writes all changed files of a save once more, and never has another result. */
-  const savedChangesOf = (from: ComputeSnapshotManifest, start: string | undefined) => {
-    const key = fingerprint([from.digest, start]);
-    const unlessKnown = (otherwise: typeof compare) =>
-      Effect.suspend(() => {
-        const found = compared.get(key);
-        return found ? Effect.succeed(found) : otherwise;
-      });
-    const compare = fromSave(from, (save) => savedChanges(save, start)).pipe(
-      Effect.tap((found) =>
+  /** Keeps what was read from the last saves, one read at a time: a save never changes. */
+  const kept = <A>() => {
+    const known = new Map<string, A>();
+    const reading = Semaphore.makeUnsafe(1);
+    return (key: string, read: Effect.Effect<A, ReturnType<typeof failure>>) => {
+      const unlessKnown = (otherwise: typeof read) =>
+        Effect.suspend(() => {
+          const found = known.get(key);
+          return found === undefined ? otherwise : Effect.succeed(found);
+        });
+      const fresh = Effect.tap(read, (found) =>
         Effect.sync(() => {
-          compared.set(key, found);
-          for (const oldest of compared.keys()) if (compared.size > 8) compared.delete(oldest);
+          known.set(key, found);
+          for (const oldest of known.keys()) if (known.size > 8) known.delete(oldest);
         }),
-      ),
-    );
-    return unlessKnown(comparing.withPermit(unlessKnown(compare)));
+      );
+      return unlessKnown(reading.withPermit(unlessKnown(fresh)));
+    };
   };
+  const compared = kept<ComputeChanges>();
+  const listed = kept<Awaited<ReturnType<typeof savedPaths>>>();
+
+  const searchFiles = Effect.fn("ComputeWorkspaces.searchFiles")(function* (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+    search: ComputeFileSearch,
+  ) {
+    if (!("request" in from)) {
+      const paths = yield* listed(from.digest, fromSave(from, savedPaths));
+      return yield* attempt(() => searchSaved(paths, search));
+    }
+    yield* root(from);
+    const result = yield* from.request({ kind: "searchFiles", ...search }).pipe(
+      // One that went silent must not hold up what is typed next: the last save has an answer.
+      Effect.timeoutOrElse({
+        duration: "3 seconds",
+        orElse: () => Effect.fail(failure("unavailable", "channel")),
+      }),
+    );
+    if (result.kind !== "foundFiles") return yield* failure("unavailable", "protocol");
+    return result.found;
+  });
 
   const changes = Effect.fn("ComputeWorkspaces.changes")(function* (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
   ) {
     const start = (yield* storage(store.workspaces.get(from.workspaceId)))?.value.startCommit;
     if (!("request" in from)) {
-      const found = yield* savedChangesOf(from, start);
+      const found = yield* compared(
+        fingerprint([from.digest, start]),
+        fromSave(from, (save) => savedChanges(save, start)),
+      );
       return {
         ...found,
         ...(from.leftOut && { leftOut: from.leftOut.count }),
@@ -1315,6 +1347,7 @@ const make = Effect.gen(function* () {
     files,
     file,
     changes,
+    searchFiles,
     commitChanges,
     arrive: arriveIn,
     projectFolder,

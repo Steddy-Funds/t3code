@@ -52,6 +52,7 @@ import {
 import { readKnown, updateKnown, writeKnown } from "./Known.ts";
 import { pack } from "./Pack.ts";
 import { checkReplaceable, clearStaging, occupied, stageRoot, type StagedRoot } from "./Restore.ts";
+import { searchWorkspace } from "./Search.ts";
 import { readRoot, saveChanges, type LeafCache, type LeftFile, type RootState } from "./Tree.ts";
 import { checkWhole } from "./Whole.ts";
 
@@ -582,13 +583,16 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           if (command.kind === "commit") return commitAll(repository, command, blobs);
           return { kind: "received", branch: await receiveCommits(repository, command, blobs) };
         });
-      case "changes": {
+      case "changes":
+      case "searchFiles": {
         const [root, ...others] = context.roots;
         if (!root || others.length) throw failure("unsupported_surface", "roots");
         await rootDirectory([root], root);
         await loadState(context);
-        // Not exclusive: a save can take minutes, and this only reads.
+        // Not exclusive: a save can take minutes, and these only read.
         const repository = { cwd: root, user, signal };
+        if (command.kind === "searchFiles")
+          return { kind: "foundFiles", found: await searchWorkspace(repository, command) };
         if (command.commit) {
           const { changes, ...commit } = await changesOfCommit(repository, command.commit);
           return { kind: "changes", changes, commit };

@@ -26,7 +26,9 @@ import type {
   ComputeFailure,
   ComputeFile,
   ComputeFiles,
+  ComputeFoundFiles,
   ComputeFilesInput,
+  ComputeSearchFilesInput,
   ComputeGrant,
   ComputeGrantInput,
   ComputeGrantScope,
@@ -306,6 +308,7 @@ export class ComputeService extends Context.Service<
     readonly files: Call<ComputeFilesInput, ComputeFiles>;
     readonly file: Call<ComputeFilesInput, ComputeFile>;
     readonly changes: Call<ComputeChangesRequest, ComputeChanges>;
+    readonly searchFiles: Call<ComputeSearchFilesInput, ComputeFoundFiles>;
     readonly commitChanges: Call<ComputeCommitChangesInput, ComputeCommitChanges>;
     readonly snapshot: Call<ComputeSnapshotInput, ComputeSnapshotPage>;
     readonly offload: Call<ComputeOffloadInput, ComputeDispatchResult>;

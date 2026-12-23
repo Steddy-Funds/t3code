@@ -383,6 +383,7 @@ export const makeWorkers = Effect.gen(function* () {
       files: () => Effect.fail(failure("unsupported_surface", "workspace")),
       file: () => Effect.fail(failure("unsupported_surface", "workspace")),
       changes: () => Effect.fail(failure("unsupported_surface", "workspace")),
+      searchFiles: () => Effect.fail(failure("unsupported_surface", "workspace")),
       commitChanges: () => Effect.fail(failure("unsupported_surface", "workspace")),
       projectFolder: () => Effect.succeed(root),
       copyBytes: () => Effect.succeed(0),

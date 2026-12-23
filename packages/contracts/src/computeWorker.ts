@@ -48,6 +48,8 @@ import {
   ComputeCaptureExceptions,
   ComputeChanges,
   ComputeCommitDetails,
+  ComputeFileSearch,
+  ComputeFoundFiles,
 } from "./computeWorkspace.ts";
 
 export const COMPUTE_WORKER_VERSION = 1;
@@ -106,6 +108,8 @@ export const ComputeWorkspaceCommand = Schema.Union([
     /** Only what this commit changed. A worker from before it was added compares all files. */
     commit: Schema.optionalKey(ComputeCommit),
   }),
+  // Only reads.
+  Schema.Struct({ kind: Schema.Literal("searchFiles"), ...ComputeFileSearch.fields }),
   // Commits what is uncommitted, except files T3 never takes out and ones that only another user can
   // read. Fails as `busy` past `expectedHead`.
   Schema.Struct({
@@ -334,6 +338,7 @@ export const ComputeWorkerResult = Schema.Union([
     /** Of the `commit` that was asked for. */
     commit: Schema.optionalKey(ComputeCommitDetails),
   }),
+  Schema.Struct({ kind: Schema.Literal("foundFiles"), found: ComputeFoundFiles }),
   Schema.Struct({
     kind: Schema.Literal("received"),
     /** Null when `HEAD` had them all. */

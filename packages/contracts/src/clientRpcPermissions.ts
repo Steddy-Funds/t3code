@@ -104,6 +104,7 @@ const computeRpcScopes = {
   [WS_METHODS.computeFiles]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
   [WS_METHODS.computeFile]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
   [WS_METHODS.computeChanges]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
+  [WS_METHODS.computeSearchFiles]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
   [WS_METHODS.computeCommitChanges]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
   [WS_METHODS.computeRun]: [AuthOrchestrationOperateScope],
   [WS_METHODS.computeReplace]: computeOperationScopes.replace,

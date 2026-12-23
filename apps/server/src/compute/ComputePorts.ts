@@ -15,6 +15,8 @@ import type {
   ComputeFailure,
   ComputeFile,
   ComputeFiles,
+  ComputeFileSearch,
+  ComputeFoundFiles,
   ComputeGrant,
   ComputeGrantInput,
   ComputeGrantScope,
@@ -438,6 +440,10 @@ export interface ComputeWorkspacePort {
   readonly changes: (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
   ) => Result<ComputeChanges>;
+  readonly searchFiles: (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+    search: ComputeFileSearch,
+  ) => Result<ComputeFoundFiles>;
   readonly commitChanges: (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
     commit: string,

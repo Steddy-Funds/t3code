@@ -260,7 +260,8 @@ export interface ComputeStartInput {
   readonly fresh?: boolean;
   /**
    * Set where no person asked for the turn: whether one waits for the thread since. Until then, a
-   * second lost sandbox in a row is not replaced for an hour.
+   * second lost sandbox in a row is not replaced for an hour. It interrupts the start where what
+   * the person wrote goes first.
    */
   readonly personWaits?: Effect.Effect<boolean>;
   readonly onProgress: (
@@ -917,15 +918,22 @@ export function starts(
         Effect.gen(function* () {
           const second =
             personWaits !== undefined &&
-            !(yield* personWaits) &&
-            (yield* secondLost(threadId).pipe(Effect.mapError(other))) !== null;
+            (yield* secondLost(threadId).pipe(Effect.mapError(other))) !== null &&
+            !(yield* personWaits);
           const waiting: ComputeSandboxStart = {
             ...commit,
             silent: true,
             ...(second && { silentAgain: true }),
           };
+          const outwaited = waitOut(store, threadId, onProgress("create", waiting));
           const isKnown = yield* restore(
-            waitOut(store, threadId, onProgress("create", waiting)).pipe(Effect.mapError(other)),
+            (second
+              ? Effect.raceFirst(
+                  outwaited,
+                  personWaits.pipe(Effect.delay("2 seconds"), Effect.forever),
+                )
+              : outwaited
+            ).pipe(Effect.mapError(other)),
           );
           if (!isKnown) return yield* cannotStart({ reason: "no_answer" }, waiting);
           const before = yield* restore(

@@ -1,9 +1,9 @@
 // oxlint-disable effecttsgo/node-builtin-import -- It reads a checkout as Git names it.
-import type { ComputeLeftOut, ComputeSnapshotEntry } from "@t3tools/contracts";
+import type { ComputeDigest, ComputeLeftOut, ComputeSnapshotEntry } from "@t3tools/contracts";
 import * as NodeFSP from "node:fs/promises";
 
 import { failure, fingerprint } from "../Core.ts";
-import { exportBase } from "./Base.ts";
+import { exportBase, type FullPack } from "./Base.ts";
 import type { Blobs } from "./Blobs.ts";
 import { isFailure } from "./Failure.ts";
 import { gitLine, gitRecords, keptIds, objectSizes, type GitOptions } from "./Git.ts";
@@ -35,6 +35,32 @@ export async function hasPacked(cwd: string, pack: string) {
 }
 
 /**
+ * Each project's newest full pack, for the next new sandbox that needs exactly the same objects.
+ * Which those are follows from the commit, the depth of its history and what stays behind today.
+ */
+export function fullPacks(blobs: Blobs) {
+  const newest = new Map<string, { ids: string; pack: ReturnType<FullPack> }>();
+  const isWhole = async (id: ComputeDigest) =>
+    (await blobs.renew(id)) &&
+    blobs.verify(id).then(
+      () => true,
+      () => false,
+    );
+  return (project: string): FullPack =>
+    (objects, make) => {
+      const ids = fingerprint(objects);
+      const last = newest.get(project);
+      // One that asks meanwhile waits for the same pack.
+      const pack =
+        last?.ids === ids
+          ? last.pack.then(async (made) => ((await isWhole(made.digest)) ? made : make()), make)
+          : make();
+      newest.set(project, { ids, pack });
+      return pack;
+    };
+}
+
+/**
  * Reads Git objects only. The checkout, its index and its config stay out of it. Beside `earlier`,
  * which the sandbox has, only what that lacks is packed.
  */
@@ -44,6 +70,7 @@ export async function importRevision(
   blobs: Blobs,
   name?: string,
   earlier: WorkspaceBase["pack"] = null,
+  full?: FullPack,
 ) {
   const options: GitOptions = { cwd };
   const commit = await commitOf(options, revision);
@@ -56,7 +83,7 @@ export async function importRevision(
     (commit === (await commitOf(options, "HEAD"))
       ? await gitLine(["symbolic-ref", "-q", "--short", "HEAD"], { ...options, allow: [1] })
       : null);
-  const base = await exportBase(options, commit, branch, blobs, { earlier });
+  const base = await exportBase(options, commit, branch, blobs, { earlier, ...(full && { full }) });
   return { base, withheld: withheldPaths((await headEntries(commit, options)).keys()) };
 }
 

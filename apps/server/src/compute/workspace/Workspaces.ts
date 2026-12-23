@@ -86,6 +86,7 @@ import {
 import { attempt, isFailure } from "./Failure.ts";
 import {
   copyBytes,
+  fullPacks,
   hasPacked,
   importChanges,
   importFolder,
@@ -168,6 +169,7 @@ const make = Effect.gen(function* () {
   const logs = runLogs(stateDir);
   const { download, upload, uploadMany } = yield* makeTransfer(blobs);
   const publish = yield* makePublish;
+  const fullPackOf = fullPacks(blobs);
 
   yield* Clock.currentTimeMillis.pipe(
     // Anything newer may belong to a capture or move that is still under way.
@@ -420,8 +422,15 @@ const make = Effect.gen(function* () {
       Effect.fnUntraced(function* (turns) {
         const earlier = yield* packThere(access, cwd, turns).pipe(Effect.orElseSucceed(() => null));
         const { base, withheld } = yield* attempt(() =>
-          importRevision(cwd, source.commit, blobs, source.branch, earlier),
-        );
+          importRevision(
+            cwd,
+            source.commit,
+            blobs,
+            source.branch,
+            earlier,
+            fullPackOf(turns.project),
+          ),
+        ).pipe(Effect.withSpan("ComputeWorkspaces.importRevision"));
         const { entries, stayed } = uncommitted
           ? yield* attempt(() => importChanges(cwd, base.commit, blobs))
           : { entries: [], stayed: [] };

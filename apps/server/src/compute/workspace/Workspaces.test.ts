@@ -54,6 +54,7 @@ import { hideSavedValues } from "../SavedValues.ts";
 import { files } from "../worker/Files.ts";
 import { CopyMoved } from "../WorkspaceAccess.ts";
 import { openBlobs } from "./Blobs.ts";
+import { fullPacks } from "./Import.ts";
 import { problemText } from "./Commits.ts";
 import { baseBytes, manifestBytes, packsOf, readBase } from "./Manifest.ts";
 import { projectToolsText } from "./ProjectTools.ts";
@@ -1057,6 +1058,61 @@ it.effect.each([
       const held = git(joining.root, "cat-file", "--batch-all-objects", "--batch-check");
       assert.strictEqual(held.includes(first.start), how !== "not in the repository");
     }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("sends new sandboxes the pack that was made for the first one", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const { project } = yield* startedFrom(dir, noise(1));
+      const workspaces = yield* ComputeWorkspaces;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const folder = NodePath.join(stateDir, "compute", "blobs");
+      const [ids = ""] = NodeFS.readdirSync(folder).filter((name) => name.endsWith(".ids"));
+      const pack = NodePath.join(folder, NodePath.basename(ids, ".ids"));
+      const start = Effect.fnUntraced(function* (name: string) {
+        const id = ThreadId.make(name);
+        yield* addThread(project, id);
+        const root = NodePath.join(dir, name);
+        const joined = { threadId: id, stateDir: NodePath.join(dir, `${name}-state`) };
+        const { access, state } = sandbox(dir, name, { root, joined });
+        yield* workspaces.prepare(access, { kind: "revision", commit: "HEAD" });
+        assert.strictEqual(git(root, "status", "--porcelain"), "");
+        assert.isAbove(bytesSent(state), 400_000);
+        // A new pack takes the place of one with the same content.
+        return NodeFS.statSync(pack).ino;
+      });
+      const { ino } = NodeFS.statSync(pack);
+      assert.strictEqual(yield* start("second"), ino);
+      const whole = NodeFS.readFileSync(pack);
+      NodeFS.writeFileSync(pack, "damaged");
+      assert.notStrictEqual(yield* start("third"), ino);
+      assert.isTrue(whole.equals(NodeFS.readFileSync(pack)));
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("packs once for starts at one time, and again when a rule keeps another file back", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.promise(async () => {
+      const blobs = await openBlobs(dir);
+      const packs = fullPacks(blobs);
+      let made = 0;
+      const packOf = (project: string, ...objects: string[]) =>
+        packs(project)(objects, () => {
+          made++;
+          return blobs.create((path) => NodeFS.promises.writeFile(path, objects.join()));
+        });
+      const both = [packOf("a", "file", "secret"), packOf("a", "file", "secret")];
+      const [one, two] = await Promise.all(both);
+      assert.deepStrictEqual([one, made], [two, 1]);
+      assert.notDeepEqual(await packOf("a", "file"), one);
+      assert.strictEqual(made, 2);
+      await packOf("b", "file");
+      assert.strictEqual(made, 3);
+    });
   }).pipe(Effect.scoped),
 );
 

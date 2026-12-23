@@ -508,9 +508,10 @@ export const stoppedRefusal = (status: ComputeBindingStatus, cutOff: boolean, ow
       : changedSinceSave
         ? `Its files are saved as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. Anything changed after that is gone.`
         : "All of its files are saved.";
-  const call = cutOff
-    ? "This call was cut off. Its command may have run until then and changed files."
-    : "This call did nothing.";
+  // First, since an agent that reads it later tells the user that the command never ran.
+  const started = cutOff
+    ? "Your command may have run, in part or to its end, and changed files: tell the user so. This call was cut off. "
+    : "";
   const files =
     savedAtMs === undefined
       ? "the commits that were brought out of it, or else from where the thread began"
@@ -528,6 +529,6 @@ export const stoppedRefusal = (status: ComputeBindingStatus, cutOff: boolean, ow
   return {
     code: "unavailable",
     reason: "generation",
-    message: `This thread's sandbox ${ENDED[ended?.reason ?? "gone"]}. Everything that ran in it ended too. ${call} ${saved} ${next}`,
+    message: `${started}This thread's sandbox ${ENDED[ended?.reason ?? "gone"]}. Everything that ran in it ended too. ${cutOff ? "" : "This call did nothing. "}${saved} ${next}`,
   };
 };

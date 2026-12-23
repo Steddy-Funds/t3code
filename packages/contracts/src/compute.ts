@@ -1099,8 +1099,11 @@ export const ComputeBindingStatus = Schema.Struct({
   ),
   /** The sandbox ended, and the thread's next message makes a new one by itself. */
   continues: Schema.optionalKey(Schema.Boolean),
-  /** It is `unreachable`, and the thread goes on in another one by itself if that lasts. */
-  continuesIfSilent: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * It doesn't answer, and the thread goes on in another one by itself if that lasts. False if it
+   * would, but has no start for that now. Absent where a person decides.
+   */
+  continuesIfSilent: Schema.optionalKey(Schema.Boolean),
   /** Where that one is made. */
   next: Schema.optionalKey(ComputeStartChoice),
   /** It would, but for this. A message sent now gives the failed start. */
@@ -1124,7 +1127,6 @@ export const ComputeBindingStatus = Schema.Struct({
   ),
 );
 export type ComputeBindingStatus = typeof ComputeBindingStatus.Type;
-
 
 /** What a project names for its own commands, under the root it is in. */
 export const ComputeProjectTools = Schema.Struct({

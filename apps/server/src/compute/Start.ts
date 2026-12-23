@@ -70,7 +70,7 @@ import {
 import type { jobFiles } from "./OffloadWork.ts";
 import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
 import type { reclaim } from "./Reclaim.ts";
-import { awaitConnection, outwait, relinked, transport, type ControllerPorts } from "./Routing.ts";
+import { awaitConnection, relinked, transport, waitOut, type ControllerPorts } from "./Routing.ts";
 import { CLOSE_BROWSER } from "./sbx/SbxDriver.ts";
 import { sizeOf, type sharing } from "./Sharing.ts";
 import { bringMachineWork } from "./Switch.ts";
@@ -870,7 +870,7 @@ export function starts(
       return yield* Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
           const isKnown = yield* restore(
-            outwait(store, threadId, onProgress("create", waiting)).pipe(Effect.mapError(other)),
+            waitOut(store, threadId, onProgress("create", waiting)).pipe(Effect.mapError(other)),
           );
           if (!isKnown) return yield* cannotStart({ reason: "no_answer" }, waiting);
           const before = yield* restore(
@@ -896,7 +896,7 @@ export function starts(
           return yield* restore(enter(input, target, start, opened(threadId, target))).pipe(
             Effect.onError(() => endLater(threadId, target)),
             Effect.catch((error) =>
-              Effect.flatMap(there, (back) => (back ? Effect.succeed(back) : Effect.fail(error))),
+              there.pipe(Effect.filterOrFail((back) => back !== null, () => error)),
             ),
           );
         }),

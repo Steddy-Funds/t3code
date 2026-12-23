@@ -307,10 +307,11 @@ export function bindings(
       status.binding && connection === "stopped"
         ? yield* readEnded(ports, status.binding, target, status.switching?.to === "sandbox")
         : null;
-    const continuesIfSilent =
+    const ifSilent =
       status.binding?.state === "bound" &&
-      connection === "unreachable" &&
-      (yield* readEnded(ports, status.binding, target, false)).continues === true;
+      (connection === "connecting" || connection === "unreachable")
+        ? yield* readEnded(ports, status.binding, target, false)
+        : null;
     // The last save can still have such a file, so it isn't lost with the sandbox.
     const saved = yield* lastSave(store, connection === "stopped" ? publicStatus(status) : status);
     // T3 stops a sandbox only once everything in it is saved, but for files it said it can't save.
@@ -342,7 +343,8 @@ export function bindings(
       ...(news.continued && { continued: hide.leftOut(news.continued) }),
       ...(connection && { connection }),
       ...ended,
-      ...(continuesIfSilent && { continuesIfSilent }),
+      ...(ifSilent && "continues" in ifSilent && { continuesIfSilent: true }),
+      ...(ifSilent && "cannotContinue" in ifSilent && { continuesIfSilent: false }),
       ...(saved && { savedAtMs: saved.atMs }),
       ...(saved?.leftOut && hide.leftOut({ leftOut: saved.leftOut })),
       ...(workspace?.stayed && { stayed: hide.leftOut({ leftOut: workspace.stayed }).leftOut }),

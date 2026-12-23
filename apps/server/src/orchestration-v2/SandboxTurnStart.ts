@@ -245,11 +245,13 @@ export const make = Effect.gen(function* () {
     ) {
       if (isPrepared(projection, run)) return false;
       const { id: threadId } = projection.thread;
-      const { connection, continues, cannotContinue, ended } = yield* compute
+      const { connection, continues, continuesIfSilent, cannotContinue, ended } = yield* compute
         .binding({ kind: "thread", threadId }, { threadId })
         .pipe(Effect.orElseSucceed((): Partial<ComputeBindingStatus> => ({})));
       const silent =
-        code === "unavailable" && (connection === "connecting" || connection === "unreachable");
+        code === "unavailable" &&
+        (connection === "connecting" || connection === "unreachable") &&
+        continuesIfSilent !== undefined;
       if (!silent && !continues && !cannotContinue) return false;
       if (run.restartContinuationOfRunId && !silent && ended?.silentSinceMs === undefined)
         return false;

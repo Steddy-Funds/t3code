@@ -503,8 +503,8 @@ export const answersAgain = ({ code, operationId }: Refused) => ({
 });
 
 /**
- * For a call to a sandbox that has ended. One that was `cutOff` had already been sent there. `next`
- * says who goes on after one that stopped answering: the thread by itself, or whoever gave a task.
+ * For a call to a sandbox that has ended or was given up. One that was `cutOff` had already been
+ * sent there. `goesOn` says who takes the thread out of a silent one: T3, or a task's next message.
  */
 export const stoppedRefusal = (
   status: ComputeBindingStatus,
@@ -512,38 +512,32 @@ export const stoppedRefusal = (
   goesOn?: "itself" | "task",
 ) => {
   const { ended, savedAtMs, changedSinceSave, continues, cannotContinue } = status;
+  const silent = ended?.silentSinceMs !== undefined;
   const saved =
     savedAtMs === undefined
       ? "None of its files were saved."
       : changedSinceSave
-        ? `Its files are saved as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. Anything changed after that is gone.`
+        ? `Its files are saved as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. Anything changed after that ${silent ? "stayed there" : "is gone"}.`
         : "All of its files are saved.";
+  const what = silent
+    ? "stopped answering, so T3 gave it up. What ran in it may still run there."
+    : `${ENDED[ended?.reason ?? "gone"]}. Everything that ran in it ended too.`;
   const call = cutOff
     ? "This call was cut off. Its command may have run until then and changed files."
     : "This call did nothing.";
-  if (ended?.silentSinceMs !== undefined && goesOn)
-    return {
-      code: "unavailable",
-      reason: "generation",
-      message: [
-        "This thread's sandbox stopped answering, and T3 gave it up. What runs there may go on.",
-        cutOff ? "This call was cut off, and may have run." : "This call did nothing.",
-        savedAtMs === undefined
-          ? "None of its files were saved."
-          : `Its files are saved as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}.`,
-        goesOn === "itself"
-          ? "T3 goes on in another sandbox with those by itself as soon as this turn ends, and tells you then what is missing. End your turn now, with one sentence that says so. Do nothing else first."
-          : "This task goes on in another sandbox with those when it gets its next message. End your turn now: say in your answer that the sandbox stopped answering, what is done and what is left.",
-      ].join(" "),
-    };
   const next = continues
     ? "Once the user writes again, this thread goes on in a new sandbox with what was saved."
     : cannotContinue
       ? `This thread can't get a new one yet: ${cannotStart(cannotContinue).message}`
       : "The user chooses where this thread goes on, with Sandbox… in its menu.";
+  const end = {
+    itself:
+      "T3 goes on in another sandbox by itself as soon as this turn ends, and says then what is missing. End your turn now with one sentence that says so.",
+    task: "This task goes on in another sandbox with its next message. End your turn now. Say in your answer that the sandbox stopped answering, what is done and what is left.",
+  };
   return {
     code: "unavailable",
     reason: "generation",
-    message: `This thread's sandbox ${ENDED[ended?.reason ?? "gone"]}. Everything that ran in it ended too. ${call} ${saved} Calling again won't help. ${next} Stop here and tell the user.`,
+    message: `This thread's sandbox ${what} ${call} ${saved} Calling again won't help. ${goesOn ? end[goesOn] : `${next} Stop here and tell the user.`}`,
   };
 };

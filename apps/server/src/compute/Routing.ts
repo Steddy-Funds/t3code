@@ -348,10 +348,10 @@ const OUTWAIT_MS = GIVEN_UP_AFTER + 2 * 60_000;
  * Waits while a thread's sandbox doesn't answer, until it does or is given up. Answers false if
  * neither came. `onWait` runs once, if there is something to wait for.
  */
-export const outwait = Effect.fn("ComputeController.outwait")(function* (
+export const waitOut = Effect.fn("ComputeController.waitOut")(function* (
   store: Store,
   threadId: ThreadId,
-  onWait: Effect.Effect<void> = Effect.void,
+  onWait: Effect.Effect<void>,
 ) {
   let until: number | null = null;
   while (true) {

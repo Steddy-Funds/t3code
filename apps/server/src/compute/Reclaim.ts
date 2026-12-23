@@ -44,7 +44,7 @@ import {
 import type { jobFiles } from "./OffloadWork.ts";
 import { extension, refusalKey, type Refusals } from "./Extension.ts";
 import { doneIdleAfter, drainIdleAfter, idleAfter, retryAfter, settledAfter } from "./Limits.ts";
-import { dimensions } from "./Placement.ts";
+import { dimensions, isGivenUp } from "./Placement.ts";
 import { getAdapter, route, type ControllerPorts } from "./Routing.ts";
 import { isExpecting, type Arrivals } from "./Sharing.ts";
 import { isTold, RECLAIM, saveAll } from "./workspace/AutoCapture.ts";
@@ -329,13 +329,17 @@ export function reclaim(
     },
   );
 
-  /** What this server created and still runs. A linked server's own are listed here too. */
+  /**
+   * What this server created and still runs. A linked server's own are listed here too. One that was
+   * given up can hold newer files, so it gets no more time and ends when that is over, not before.
+   */
   const running = Effect.fn("ComputeReclaim.running")(function* (now: number) {
     const found = [];
     for (const { value: receipt } of yield* store.operations.provisions(now)) {
       const { target: created, threadId } = receipt;
       const target = created && (yield* store.targets.get(created.targetId))?.value;
-      if (target && sameTarget(target, created) && target.status === "running" && threadId)
+      if (!target || (isGivenUp(target, now) && target.expiresAtMs !== null)) continue;
+      if (sameTarget(target, created) && target.status === "running" && threadId)
         found.push({ target, receipt: { ...receipt, threadId } });
     }
     return found;

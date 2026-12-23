@@ -82,6 +82,7 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { writeTerminalBrowserCommand } from "./browserCommand.ts";
 import {
   mergeProviderInstanceEnvironment,
@@ -1974,6 +1975,7 @@ function createTerminalSpawnEnv(
   platform: NodeJS.Platform,
   home: string,
   threadId: string,
+  environmentId: string | undefined,
   browserCommand: string | undefined,
 ): NodeJS.ProcessEnv {
   const envName = (key: string) => (platform === "win32" ? key.toUpperCase() : key);
@@ -2007,6 +2009,7 @@ function createTerminalSpawnEnv(
     }
   }
   spawnEnv[PortScanner.AGENT_THREAD_ENV] = threadId;
+  if (environmentId !== undefined) spawnEnv[PortScanner.AGENT_ENVIRONMENT_ENV] = environmentId;
   // A BROWSER the user or provider set, even an empty one, wins over T3's browser,
   // and so does a provider instance that removes BROWSER.
   if (
@@ -2056,6 +2059,7 @@ function normalizedRuntimeEnv(
 
 interface TerminalManagerOptions {
   logsDir: string;
+  environmentId?: string;
   historyLineLimit?: number;
   historyByteLimit?: number;
   ptyAdapter: PtyAdapter.PtyAdapter["Service"];
@@ -2172,6 +2176,7 @@ export const make = Effect.fn("TerminalManager.make")(function* (
 ) {
   const config = yield* ServerConfig.ServerConfig;
   const { terminalLogsDir, providerStatusCacheDir, baseDir } = config;
+  const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const ptyAdapter = yield* PtyAdapter.PtyAdapter;
   const portDiscovery = yield* PortScanner.PortDiscovery;
   const nativeTelemetry = yield* NativeTelemetryClient.NativeTelemetryClient;
@@ -2197,6 +2202,7 @@ export const make = Effect.fn("TerminalManager.make")(function* (
   );
   return yield* makeWithOptions({
     logsDir: terminalLogsDir,
+    environmentId: yield* identity.getEnvironmentId,
     ptyAdapter,
     processTable: nativeTelemetry.processTable.pipe(
       Effect.mapError(
@@ -3580,6 +3586,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                   platform,
                   yield* HostProcess.HomeDirectory,
                   session.threadId,
+                  options.environmentId,
                   options.browserCommand,
                 ),
                 ...guard.env(),

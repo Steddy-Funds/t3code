@@ -668,6 +668,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
               runtimeMode: "approval-required",
               interactionMode: "default",
               cwd: workspace,
+              environment: { T3CODE_ENVIRONMENT_ID: Redacted.make("environment-own") },
             });
             const modelSelection = { instanceId: h.instance.instanceId, model: "gemini-test-low" };
             const session = yield* h.instance.orchestrationAdapter.openSession({
@@ -690,6 +691,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         expect(agentLaunches).toHaveLength(2);
         expect(agentLaunches[1]?.environment).toMatchObject({
           T3CODE_THREAD_ID: threadId,
+          T3CODE_ENVIRONMENT_ID: "environment-own",
           T3_ACP_MCP_ENDPOINT: endpoint,
           T3_ACP_MCP_AUTHORIZATION: "Bearer antigravity-thread-token",
           T3_ACP_MCP_NODE: process.execPath,

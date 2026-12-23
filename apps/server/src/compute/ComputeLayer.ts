@@ -16,7 +16,7 @@ import * as PeerComputeRelay from "../peer/PeerComputeRelay.ts";
 import { LINK_CLIENT_NAME_PREFIX } from "../peer/PeerLinks.ts";
 import { PeerMachineRelay } from "../peer/PeerMachineRelay.ts";
 import { AuthSessionRepository } from "../persistence/AuthSessions.ts";
-import { AGENT_THREAD_ENV } from "../preview/PortScanner.ts";
+import { AGENT_ENVIRONMENT_ENV, AGENT_THREAD_ENV } from "../preview/PortScanner.ts";
 import { MachineStatus } from "../resourceTelemetry/MachineStatus.ts";
 import type { ComputePeerPort } from "./ComputePorts.ts";
 import * as ComputeStore from "./ComputeStore.ts";
@@ -75,13 +75,16 @@ const makeLent = Effect.fn("ComputeLayer.makeLent")(function* (peers: ComputePee
 export const layer = Controller.layer(
   Effect.gen(function* () {
     const environment = yield* ServerEnvironment;
+    const environmentId = yield* environment.getEnvironmentId;
     const supervisor = yield* makeSupervisor({
       target: null,
       environment: yield* HostProcess.Environment,
-      threadVariable: AGENT_THREAD_ENV,
+      identity: (threadId) => ({
+        [AGENT_THREAD_ENV]: threadId,
+        [AGENT_ENVIRONMENT_ENV]: environmentId,
+      }),
     });
     const drivers = yield* Drivers.ComputeDrivers;
-    const environmentId = yield* environment.getEnvironmentId;
     const peers = yield* PeerComputeRelay.PeerComputeRelay;
     const sessions = yield* AuthSessionRepository;
     return {

@@ -45,6 +45,7 @@ import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -180,6 +181,10 @@ interface OpenPiOptions {
   readonly promptSuggestions?: Effect.Effect<boolean>;
   readonly setup?: (fake: FakePi) => void;
 }
+
+const OWN_ENVIRONMENT_POLICY = {
+  environment: { T3CODE_ENVIRONMENT_ID: Redacted.make("environment-own") },
+};
 
 const openPiSession = Effect.fn("PiTest.openSession")(function* (options: OpenPiOptions = {}) {
   const fake = options.fake ?? (yield* makeFakePi());
@@ -804,7 +809,7 @@ describe("PiAdapter", () => {
         authorizationHeader: "Bearer secret-pi-token",
         browserToolsAvailable: true,
       });
-      const { fake } = yield* openPiSession();
+      const { fake } = yield* openPiSession({ runtimePolicy: OWN_ENVIRONMENT_POLICY });
       const { args, env } = fake.lastSpawn();
       const extensions = args.flatMap((arg, i) => (arg === "--extension" ? [args[i + 1]] : []));
       assert.isTrue(extensions.some((file) => file?.endsWith("pi-t3-mcp-extension.ts")));
@@ -817,6 +822,7 @@ describe("PiAdapter", () => {
         T3_MCP_BEARER_TOKEN: "secret-pi-token",
         T3_PI_RUNTIME_MODE: "full-access",
         T3CODE_THREAD_ID: THREAD_ID,
+        T3CODE_ENVIRONMENT_ID: "environment-own",
       });
     }),
   );
@@ -825,8 +831,12 @@ describe("PiAdapter", () => {
     "resumes a persisted session at spawn without replacing it or clearing model selection",
     Effect.gen(function* () {
       const persisted = (yield* openPi()).thread.currentProviderThread();
-      const { fake, harness } = yield* openPiSession({ initialNativeThreadId: FAKE_SESSION_FILE });
-      const args = fake.lastSpawn().args;
+      const { fake, harness } = yield* openPiSession({
+        initialNativeThreadId: FAKE_SESSION_FILE,
+        runtimePolicy: OWN_ENVIRONMENT_POLICY,
+      });
+      const { args, env } = fake.lastSpawn();
+      assert.equal(env.T3CODE_ENVIRONMENT_ID, "environment-own");
       assert.equal(args[args.indexOf("--session") + 1], FAKE_SESSION_FILE);
       assert.notInclude(args, "--no-session");
       assert.notInclude(args, "--no-extensions");

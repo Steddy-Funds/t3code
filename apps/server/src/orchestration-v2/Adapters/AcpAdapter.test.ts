@@ -76,6 +76,7 @@ import * as Latch from "effect/Latch";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -330,6 +331,7 @@ interface OpenAcpOptions {
   readonly cwd?: string;
   readonly runtimeMode?: RuntimeMode;
   readonly interactionMode?: "default" | "plan";
+  readonly environment?: ProviderAdapter.ProviderAdapterRuntimePolicy["environment"];
   readonly modelSelection?: ModelSelection;
   readonly initialNativeThreadId?: string;
   readonly clientTerminals?: AcpAdapterOptions["clientTerminals"];
@@ -403,6 +405,9 @@ const openAcpHarness = Effect.fn("openAcpHarness")(function* (options: OpenAcpOp
     modelSelection,
     runtimeMode: runtimePolicy.runtimeMode,
     interactionMode: runtimePolicy.interactionMode,
+    ...(options.environment === undefined
+      ? {}
+      : { runtimePolicy: { environment: options.environment } }),
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
     ...(options.promptSuggestions === undefined
       ? {}
@@ -3976,6 +3981,7 @@ describe("AcpAdapter", () => {
       let sessionEventCount = 0;
       const acp = yield* openAcpHarness({
         instanceId,
+        environment: { T3CODE_ENVIRONMENT_ID: Redacted.make("environment-own") },
         flavor: { onSessionEvent: () => Effect.sync(() => void (sessionEventCount += 1)) },
         runtime: (index) => ({
           onPrompt: Effect.fn("rollback.onPrompt")(function* (_p, _o, ctrl) {
@@ -4022,6 +4028,10 @@ describe("AcpAdapter", () => {
       assert.equal(
         acp.runtimeInputs[1]?.processEnvironment?.T3CODE_THREAD_ID,
         "thread-acp-rollback-session-target",
+      );
+      assert.deepEqual(
+        acp.runtimeInputs.map((input) => input.processEnvironment?.T3CODE_ENVIRONMENT_ID),
+        ["environment-own", "environment-own"],
       );
       const mcp = acp.runtimeInputs[1]?.mcpServers?.[0];
       assert.equal(
@@ -5297,6 +5307,7 @@ describe("AcpAdapter", () => {
         instanceId,
         threadId,
         clientTerminals: {},
+        environment: { T3CODE_ENVIRONMENT_ID: Redacted.make("environment-own") },
       }).pipe(
         Effect.provideService(SpawnExecutableResolution, (command) => {
           lookups += 1;
@@ -5317,7 +5328,7 @@ describe("AcpAdapter", () => {
         command: process.execPath,
         args: [
           "-e",
-          "process.stdout.write(`${process.env.T3CODE_THREAD_ID}|${process.env.T3_ACP_MCP_AUTHORIZATION}`)",
+          "const env = process.env; process.stdout.write([env.T3CODE_THREAD_ID, env.T3CODE_ENVIRONMENT_ID, env.T3_ACP_MCP_AUTHORIZATION].join('|'))",
         ],
       });
       yield* controller.terminalWaitForExit({
@@ -5329,7 +5340,7 @@ describe("AcpAdapter", () => {
           sessionId: SESSION_ID,
           terminalId: terminal.terminalId,
         })).output,
-        `${threadId}|Bearer paths-token`,
+        `${threadId}|environment-own|Bearer paths-token`,
       );
     }).pipe(Effect.provide(layerTest)),
   );

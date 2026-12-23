@@ -92,6 +92,9 @@ export class PortDiscovery extends Context.Service<
  */
 export const AGENT_THREAD_ENV = "T3CODE_THREAD_ID";
 
+/** The server that thread is on, set wherever the thread is: a thread id alone does not say. */
+export const AGENT_ENVIRONMENT_ENV = "T3CODE_ENVIRONMENT_ID";
+
 /**
  * Set next to the thread on a stdio MCP server an agent CLI starts outside its own process group.
  * Whatever the server launches inherits it, in its group or not, so only a group leader the CLI

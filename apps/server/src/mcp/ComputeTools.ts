@@ -264,6 +264,13 @@ export const registrations = Effect.fnUntraced(function* ({
                       ))
                         ? "itself"
                         : undefined;
+                    }).pipe(Effect.uninterruptible),
+                  ).pipe(
+                    // A switch holds it while it asks another machine. Codex gives up on a call
+                    // after 5 minutes, and this one can have waited for most of them.
+                    Effect.timeoutOrElse({
+                      duration: "20 seconds",
+                      orElse: () => Effect.succeed("asked" as const),
                     }),
                   );
                   const own = current.compute !== "bound";

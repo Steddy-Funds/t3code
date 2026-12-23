@@ -23,7 +23,9 @@ import {
   type ServerProviderSkill,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -1056,6 +1058,52 @@ it.effect.each(["project", "parent's files"] as const)(
         assert.isAbove(less?.waited ?? 0, 0);
       }).pipe(Effect.provide(layerMain(dir)));
     }).pipe(Effect.scoped),
+);
+
+it.effect("threads that wait for a copy that gets stuck stay, and the next one sends it", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const { project } = yield* startedFrom(dir, noise(1));
+      const workspaces = yield* ComputeWorkspaces;
+      const stateDir = NodePath.join(dir, "new");
+      const stuck = yield* Deferred.make<void>();
+      const start = Effect.fnUntraced(function* (name: string, moved: Effect.Effect<void>) {
+        const id = ThreadId.make(name);
+        yield* addThread(project, id);
+        const root = NodePath.join(dir, name);
+        const { access } = sandbox(dir, name, { root, joined: { threadId: id, stateDir } });
+        const request: ComputeWorkspaceAccess["request"] = (command) =>
+          name === "stuck" && command.kind === "stageBlob"
+            ? Effect.andThen(Deferred.succeed(stuck, undefined), Effect.never)
+            : access.request(command);
+        yield* workspaces
+          .prepare({ ...access, request }, { kind: "revision", commit: "HEAD" })
+          .pipe(Effect.provideService(CopyMoved, moved));
+        return git(root, "status", "--porcelain");
+      });
+      const first = yield* Effect.forkChild(start("stuck", Effect.void));
+      yield* Deferred.await(stuck);
+      let moves = 0;
+      const waits = yield* Deferred.make<void>();
+      const next = yield* Effect.forkChild(
+        start(
+          "next",
+          Effect.suspend(() => (++moves === 5 ? Deferred.succeed(waits, undefined) : Effect.void)),
+        ),
+      );
+      const minutes = yield* TestClock.adjust("1 minute").pipe(
+        Effect.andThen(Effect.yieldNow),
+        Effect.forever,
+        Effect.forkChild,
+      );
+      yield* Deferred.await(waits);
+      yield* Fiber.interrupt(minutes);
+      assert.isUndefined(next.pollUnsafe());
+      yield* Fiber.interrupt(first);
+      assert.strictEqual(yield* Fiber.join(next), "");
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
 );
 
 it.effect("sends after a commit only what the last full save lacks, and keeps that one", () =>

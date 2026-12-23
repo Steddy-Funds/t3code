@@ -519,7 +519,11 @@ export const makeBoat = Effect.fn("BoatDriver.make")(function* (
         failure("outcome_unknown", "provider"),
       ).pipe(Effect.asVoid),
     put: (resourceId, from, to) =>
-      boat(["files", "put", resourceId, from, to], "2 minutes").pipe(Effect.asVoid),
+      boat(
+        ["files", "put", resourceId, from, to],
+        "2 minutes",
+        failure("outcome_unknown", "provider"),
+      ).pipe(Effect.asVoid),
     shell,
   };
   return provider;

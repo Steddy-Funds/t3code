@@ -21,20 +21,20 @@ const WORKER_GROUP = `${JOB_GROUPS}-worker`;
 
 /** Parts of large files on their way in. The home folder of Boat's user is closed to jobs. */
 const PARTS = "/home/user/.t3-part-";
-export const partPath = (name: string, index: number) => `${PARTS}${name}-${index}`;
+export const partPath = (blob: ComputeDigest, index: number) => `${PARTS}${blob}-${index}`;
 
-/** Makes the parts the start of a blob, as the worker keeps it until its final chunk comes. */
+/** Puts parts of a blob at their place in the file that the worker keeps until its final chunk. */
 export const joinParts = (
   id: ComputeWorkspaceId,
   blob: ComputeDigest,
-  name: string,
-  count: number,
-) => {
-  const parts = Array.from({ length: count }, (_, index) => partPath(name, index)).join(" ");
-  return `umask 077
-trap 'rm -f ${parts}' EXIT
-cat ${parts} > ${STATE}/${partialPath(id, blob)}`;
-};
+  parts: ReadonlyArray<number>,
+  partBytes: number,
+) => `umask 077
+trap 'rm -f ${PARTS}${blob}-*' EXIT
+for index in ${parts.join(" ")}; do
+  dd if=${PARTS}${blob}-$index of=${STATE}/${partialPath(id, blob)} \\
+    bs=${partBytes} seek=$index conv=notrunc 2> /dev/null
+done`;
 
 /** Reports this guest, then waits: a script the host hasn't released must change nothing. */
 export const BOOT_GUARD = `set -eu

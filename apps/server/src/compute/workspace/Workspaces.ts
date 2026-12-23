@@ -23,6 +23,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -114,6 +115,8 @@ interface Turns {
   readonly moved: Set<Effect.Effect<void>>;
   /** The last one sent. Its thread is not bound yet, so nothing else says that it is there. */
   pack: WorkspaceBase["pack"];
+  /** The last one failed. */
+  failed: boolean;
 }
 
 const isTaken = (rule: ComputeCommitProblem["rule"]) =>
@@ -234,15 +237,31 @@ const make = Effect.gen(function* () {
       lock: Semaphore.makeUnsafe(1),
       moved: new Set(),
       pack: null,
+      failed: false,
     };
     turnsOf.set(key, turns);
     const own = yield* CopyMoved;
     const moved = Effect.suspend(() => own);
     const all = Effect.suspend(() => Effect.all([...turns.moved], { discard: true }));
+    const others = Effect.suspend(() =>
+      Effect.all(
+        [...turns.moved].filter((other) => other !== moved),
+        { discard: true },
+      ),
+    );
+    // Where its copy gets stuck, the others don't leave the sandbox with it: the next one tries.
+    const holdOthers = Effect.suspend(() =>
+      turns.failed ? Effect.never : Effect.forever(Effect.delay(others, "1 minute")),
+    );
     turns.moved.add(moved);
-    return yield* turns.lock
-      .withPermit(Effect.provideService(fill(turns), CopyMoved, all))
-      .pipe(Effect.ensuring(Effect.sync(() => turns.moved.delete(moved))));
+    return yield* Effect.andThen(
+      all,
+      Effect.raceFirst(Effect.provideService(fill(turns), CopyMoved, all), holdOthers),
+    ).pipe(
+      Effect.onExit((exit) => Effect.sync(() => void (turns.failed = Exit.isFailure(exit)))),
+      turns.lock.withPermit,
+      Effect.ensuring(Effect.sync(() => turns.moved.delete(moved))),
+    );
   });
 
   const sendSnapshot = Effect.fn("ComputeWorkspaces.sendSnapshot")(function* (

@@ -160,16 +160,22 @@ export const withdrawNext = Effect.fn("SwitchMessage.withdrawNext")(
   Effect.ignore({ log: true }),
 );
 
-/** Takes back the switch that the agent of a stopped turn asked for in it, and tells it later. */
+/**
+ * Takes back the switch that the agent of a stopped turn asked for in it, and tells it later.
+ * Answers whether the thread was to move on to another machine with it.
+ */
 export const stopSwitch = Effect.fn("SwitchMessage.stopSwitch")(
   function* (store: Store, threadId: ThreadId, startedAt: DateTime.Utc, now: DateTime.Utc) {
     const { row, status } = yield* readBinding(store, threadId);
     const { switching, ...rest } = status;
-    if (!row || !switching?.byAgent || switching.problem) return;
+    // Only an agent gives a reason. A move a person accepted has none and stays.
+    const onward = switching?.onwardTo !== undefined && switching.reason !== undefined;
+    if (!row || !switching || switching.problem || !(switching.byAgent || onward)) return false;
     // One asked for before is what this turn itself waited for.
-    if (switching.requestedAtMs < DateTime.toEpochMillis(startedAt)) return;
+    if (switching.requestedAtMs < DateTime.toEpochMillis(startedAt)) return false;
     const takenBack = { to: switching.to, atMs: DateTime.toEpochMillis(now) };
     yield* written(yield* store.bindings.replace({ ...rest, takenBack }, row.version));
+    return onward;
   },
   Effect.retry({ while: (error) => "code" in error && error.code === "busy", times: 3 }),
 );

@@ -3593,12 +3593,15 @@ it.effect("keeps a queued message queued when promoted into a run that Stop reac
   }),
 );
 
+const onwardTo = EnvironmentId.make("workshop");
 it.effect.each([
-  ["in the turn", 1_000],
-  ["before the turn", 999],
+  ["asked for in the turn", { requestedAtMs: 1_000, byAgent: true }, true],
+  ["asked for before the turn", { requestedAtMs: 999, byAgent: true }, false],
+  ["to another machine", { requestedAtMs: 1_000, onwardTo, reason: "It needs a login" }, true],
+  ["to another machine that a person accepted", { requestedAtMs: 1_000, onwardTo }, false],
 ] as const)(
-  "drops what an agent leaves for its next turn once Stop reached this one, with its switch asked for %s",
-  ([asked, requestedAtMs]) =>
+  "drops what an agent leaves for its next turn once Stop reached this one, with its switch %s",
+  ([, asked, takenBack]) =>
     Effect.gen(function* () {
       const { started, layer, startFirstTurn } = yield* nextTurnSelectionHarness("next-after-stop");
       yield* Effect.gen(function* () {
@@ -3610,8 +3613,7 @@ it.effect.each([
         const switching = {
           clientRequestId: ComputeClientRequestId.make("switch"),
           to: "machine",
-          requestedAtMs,
-          byAgent: true,
+          ...asked,
         } as const;
         const binding = sandboxBinding(threadId);
         yield* bindings.insert({ threadId, revision: 1, binding, switching });
@@ -3627,6 +3629,19 @@ it.effect.each([
             creationSource: "mcp",
           });
         yield* leave("before");
+        if ("onwardTo" in asked)
+          yield* orchestrator.dispatch({
+            type: "thread.handoff.update",
+            commandId: CommandId.make("move"),
+            threadId,
+            expected: null,
+            handoff: {
+              state: "pending",
+              handoffId: "move",
+              environmentId: onwardTo,
+              label: "Workshop",
+            },
+          });
         yield* orchestrator.dispatch({
           type: "run.interrupt",
           commandId: CommandId.make("stop"),
@@ -3638,14 +3653,15 @@ it.effect.each([
         yield* worker.drain();
         yield* Effect.flip(leave("after"));
 
-        const { runs } = yield* orchestrator.getThreadProjection(threadId);
+        const { runs, thread } = yield* orchestrator.getThreadProjection(threadId);
         assert.lengthOf(started, 1);
+        assert.equal(thread.handoff !== undefined, "onwardTo" in asked && !takenBack);
         assert.deepEqual(
           runs.slice(1).map(({ status }) => status),
           ["cancelled"],
         );
         const left = (yield* bindings.get(threadId))!.value;
-        if (asked === "in the turn") {
+        if (takenBack) {
           assert.isUndefined(left.switching);
           assert.deepEqual(left.takenBack, { to: "machine", atMs: 1_000 });
         } else assert.deepEqual(left.switching, switching);

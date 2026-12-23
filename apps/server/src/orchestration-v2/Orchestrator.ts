@@ -16192,15 +16192,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: thread,
       });
     }
-    if (latest?.startedAt)
-      yield* stopSwitch(computeStore, thread.id, latest.startedAt, input.now).pipe(
+    const movedOn =
+      latest?.startedAt &&
+      (yield* stopSwitch(computeStore, thread.id, latest.startedAt, input.now).pipe(
         Effect.catch((error) =>
           Effect.logWarning("A switch asked for in a stopped turn stays", {
             threadId: thread.id,
             error,
-          }),
+          }).pipe(Effect.as(false)),
         ),
-      );
+      ));
+    if (movedOn && thread.handoff?.state === "pending") {
+      const { handoff: _, ...stays } = thread;
+      thread = { ...stays, updatedAt: input.now };
+      yield* emitEvent({
+        type: "thread.metadata-updated",
+        threadId: thread.id,
+        occurredAt: input.now,
+        payload: thread,
+      });
+    }
     const queuedRuns = runs.filter((run) => run.status === "queued");
     const queuedMessages =
       queuedRuns.length === 0

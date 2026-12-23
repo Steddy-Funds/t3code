@@ -74,6 +74,7 @@ import {
 import { failure } from "../../apps/server/src/compute/Core.ts";
 import {
   returnedText,
+  returnProblemText,
   subagentsProblem,
   takenBackText,
 } from "../../apps/server/src/compute/Launch.ts";
@@ -507,6 +508,8 @@ export const McpToolUseCase = Schema.Struct({
     ),
     /** The user cancelled the switch that its agent had asked for: T3 says so ahead of `prompt`. */
     takenBack: Schema.optional(Schema.Literals(["machine", "sandbox"])),
+    /** The sandbox its agent had asked for did not start: T3 says why ahead of `prompt`. */
+    startFailed: Schema.optional(Contracts.ComputeStartProblem),
     /** The user started the thread with access to this machine: T3 says so ahead of `prompt`. */
     startMachine: Schema.optional(Contracts.ComputeMachineRequest),
     /** The thread is a side chat's first turn: T3 puts the parent's digest ahead of `prompt`. */
@@ -1653,12 +1656,14 @@ export const buildMessages = (sample: Sample) => {
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
-  const { returned, takenBack, startMachine } = testCase.setup;
+  const { returned, takenBack, startFailed, startMachine } = testCase.setup;
   const returnedNote = returned
     ? `${returnedText(returned, base.environment.cwd, returned.ownWorktree ? "own" : null)}\n\n`
     : takenBack
       ? `${takenBackText({ to: takenBack, atMs: 0 })}\n\n`
-      : "";
+      : startFailed
+        ? `${returnProblemText({ reason: "other", start: startFailed, atMs: 0 })}\n\n`
+        : "";
   const startNote = startMachine
     ? `${allowedText(startMachine, START_MACHINE_ACCESS, inSandbox(testCase.setup))}\n\n`
     : "";

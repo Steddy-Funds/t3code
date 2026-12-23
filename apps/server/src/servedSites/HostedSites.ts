@@ -192,7 +192,7 @@ const make = Effect.gen(function* () {
     ]).pipe(Effect.mapError(() => invalid(`There is no folder ${input.folder}.`)));
     if (!isWithinRoot(path, realFolder, realProject)) {
       return yield* invalid(
-        `${input.folder} is outside this thread's project. Only a full-access thread publishes it.`,
+        `${input.folder} is outside this thread's project folder. Copy it in first. Only a full-access thread publishes from the rest of its git checkout.`,
       );
     }
     return realFolder;

@@ -172,7 +172,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | What a person writes goes before a message that waits for the thread's next sandbox (built on #242, #249)                                                                                        | #277                                                             | 36684d2 |
 | Removed: Docker inside sandboxes, and switching AWS workers on and off (undoes parts of #167 and all of #135)                                                                                    | #276                                                             | f7ca502 |
 | Agents read the record of a deleted thread (built on #181)                                                                                                                                       | #272                                                             | c370abf |
-| Pages an agent publishes and a thread's pod under Sites, and a comment on a page reaches its thread (`servedSites.hostedCommand`, off until set)                                                 | #281                                                             | 9b80801 |
+| Pages an agent publishes and a thread's pod under Sites, and a comment on a page reaches its thread (`servedSites.hostedCommand`, off until set)                                                 | #281, #282                                                       | 9b80801 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

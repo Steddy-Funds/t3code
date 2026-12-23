@@ -53,6 +53,7 @@ interface Plan {
   readonly resources: ComputeResources;
   readonly ttlSeconds: number;
   readonly maxCostMicros: number;
+  readonly runsOn: boolean;
 }
 
 const firstPrice = ({ steps }: ComputeChoice) => steps[0]?.rate.hourlyMicros ?? 0;
@@ -316,7 +317,8 @@ export const longest = (
   now: number,
 ) => {
   // Its own server knows its limits, and answers with them.
-  if (product === COMPUTE_MACHINE) return { ttlSeconds: FIRST_TTL_SECONDS, maxCostMicros: 0 };
+  if (product === COMPUTE_MACHINE)
+    return { ttlSeconds: FIRST_TTL_SECONDS, maxCostMicros: 0, runsOn: false };
   const ttlSeconds = Math.min(
     FIRST_TTL_SECONDS,
     maxTtlSeconds,
@@ -325,7 +327,9 @@ export const longest = (
       ? Math.floor((endsAtMs - now) / 1000) - SPARE_SECONDS
       : FIRST_TTL_SECONDS,
   );
-  return { ttlSeconds, maxCostMicros: Math.ceil((hourlyMicros * ttlSeconds) / 3600) };
+  // Only the first hours keep it that short, so that it gets more while it is in use.
+  const runsOn = ttlSeconds === FIRST_TTL_SECONDS && maxTtlSeconds > ttlSeconds;
+  return { ttlSeconds, maxCostMicros: Math.ceil((hourlyMicros * ttlSeconds) / 3600), runsOn };
 };
 
 /** What T3 would make of this product now, or which limit is in the way. */
@@ -339,9 +343,9 @@ const allowanceFor = Effect.fn("ComputeAllowance.allowanceFor")(function* (
   const { policy: limits } = budget;
   const no = (problem: ComputeStartProblem) => ({ problem });
   const now = yield* Clock.currentTimeMillis;
-  const { ttlSeconds, maxCostMicros } = longest(budget, rate, now);
+  const { ttlSeconds, maxCostMicros, runsOn } = longest(budget, rate, now);
   if (provider === COMPUTE_MACHINE)
-    return { plan: { resources: size, ttlSeconds, maxCostMicros }, leavesEnough: true };
+    return { plan: { resources: size, ttlSeconds, maxCostMicros, runsOn }, leavesEnough: true };
   if (ttlSeconds < 60) return no({ reason: "limits_ended", limitsEndAtMs: limits.endsAtMs });
   // Before the room, because no room that is made helps against it.
   const overCap = capProblem(budget, adapterId, maxCostMicros);
@@ -370,7 +374,7 @@ const allowanceFor = Effect.fn("ComputeAllowance.allowanceFor")(function* (
     (own?.capMicros ?? Infinity) - (own?.usedMicros ?? 0),
   );
   return {
-    plan: { resources, ttlSeconds, maxCostMicros },
+    plan: { resources, ttlSeconds, maxCostMicros, runsOn },
     leavesEnough: holds(beside, OWN_SIZE) && maxCostMicros <= left * MOST_OF_CAP,
   };
 });
@@ -419,12 +423,13 @@ type Next = {
   readonly adapter: ComputeAdapter;
   readonly plan: Pick<ComputeStartChoice, "maxCostMicros" | "ttlSeconds"> & {
     readonly resources: ComputeStartChoice["size"];
+    readonly runsOn: boolean;
   };
   readonly maxStartMicros?: number | undefined;
 };
 export const choiceOf = ({
   adapter: { adapterId, provider, name },
-  plan: { maxCostMicros, ttlSeconds, resources },
+  plan: { maxCostMicros, ttlSeconds, resources, runsOn },
   maxStartMicros,
 }: Next): ComputeStartChoice => ({
   adapterId,
@@ -432,6 +437,7 @@ export const choiceOf = ({
   name,
   maxCostMicros,
   ttlSeconds,
+  ...(runsOn && { runsOn }),
   ...(maxStartMicros && { maxStartMicros }),
   ...(resources && {
     size: { cpuMillicores: resources.cpuMillicores, memoryBytes: resources.memoryBytes },

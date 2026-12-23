@@ -16161,6 +16161,20 @@
   "c56e785c4113d6ed": [["cost"], " för sandlådan"],
   "7a2f3c01c674b630": "Agentens logg",
   "18c3e61535380907": ["Sandlåda · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Upp till ",
+    ["price"],
+    " för de första ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " timme"],
+        "other": [["count"], " timmar"]
+      }
+    ],
+    ", mer så länge den används"
+  ],
   "f109cc3aef13d280": "Kan inte köras igen: filerna har tagits bort.",
   "672685c2763f1515": "Agentens kommandon och filändringar och den här trådens terminaler flyttas till sandlådan. Konversationen stannar här.",
   "fbef88b9aac20aa4": "Mappar",
@@ -16237,6 +16251,7 @@
   "9543493432101abc": "Gratis",
   "2652b66160997e5d": "Konfigureras",
   "94bc15c79340d20d": "Ingen storlek är på",
+  "8441339d55f4e824": ["Gränsen är nådd · ", ["spent"], " av ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " använt"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " av ", ["cap"]],
   "2dcfbbbd9ee49aa7": [
@@ -16498,6 +16513,8 @@
   "7d78550a67f82540": "Inte stoppad: en del av arbetet i den här sandlådan kunde inte sparas. Det går förlorat om du stoppar utan att spara.",
   "3fe90907c73fcf26": [["provider"], " (borttagen)"],
   "d0585e172d2900d1": "Lånar inte ut något just nu",
+  "34df4cf270dbaf98": ["Gratis till ", ["price"], " per timme"],
+  "9cf65426fb7cadb5": [["low"], " till ", ["high"], " per timme"],
   "7c36d8e222819bc2": "Inte tillåten där än",
   "8e7d2778e922e4a0": "Inte länkad längre",
   "cb25955b13a0cdf1": "Länkad igen, inte bekräftad än",

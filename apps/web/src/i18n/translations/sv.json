@@ -25196,6 +25196,20 @@
   "0cbf17448762f387": "En annan dator",
   "5737875718619901": "Sandlåda",
   "18c3e61535380907": ["Sandlåda · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Upp till ",
+    ["price"],
+    " för de första ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " timme"],
+        "other": [["count"], " timmar"]
+      }
+    ],
+    ", mer så länge den används"
+  ],
   "ed8a4521c09af687": "Bara sandlådans textfiler kan visas.",
   "1e49d200deca1618": "Filen finns inte i sandlådan.",
   "0cb5783755999c85": "Filen finns i sandlådan. Du ser dess första megabyte och kan inte redigera den här.",
@@ -26599,11 +26613,18 @@
   "9f474e86422d0d00": ["Trådar körs på ", ["machine"], "."],
   "fce902e315d66dac": "Docker Sandboxes är installerat.",
   "23b292c2d7668656": ["Gränser för allt på ", ["machine"]],
+  "93a9d0b4cf554809": [
+    ["cpu"],
+    " CPU · ",
+    ["memory"],
+    " GB används. Ingen plats för en sandlåda till."
+  ],
   "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB används"],
   "29acba70a10f0d09": "Skriv ett tal över 0",
   "58f46a36b3d8d908": "Används tillsammans",
   "794c049bf3ac60c1": "Minne, GB",
   "13b22287749dc4a5": "Disk, GB",
+  "8c94c667d5a7d917": "Det räcker inte till en betald sandlåda till.",
   "64346e96037cbfd4": ["Slutade ", ["day"], ". Inga nya sandlådor."],
   "af7057fe104f6a11": [["spent"], " använt eller reserverat · börjar om ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " använt eller reserverat"],
@@ -26614,6 +26635,7 @@
   "54ec02b457afd686": "Lägg först till en leverantör av beräkningskraft för att skapa en.",
   "9543493432101abc": "Gratis",
   "94bc15c79340d20d": "Ingen storlek är på",
+  "8441339d55f4e824": ["Gränsen är nådd · ", ["spent"], " av ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " använt"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " av ", ["cap"]],
   "8b5b465a07d7cc99": [
@@ -26781,6 +26803,8 @@
   "fd22687cbd3524a3": "Inte tillåten",
   "23ddf84cc3a9ccbe": "Lägg till en leverantör först.",
   "d0585e172d2900d1": "Lånar inte ut något just nu",
+  "34df4cf270dbaf98": ["Gratis till ", ["price"], " per timme"],
+  "9cf65426fb7cadb5": [["low"], " till ", ["high"], " per timme"],
   "7c36d8e222819bc2": "Inte tillåten där än",
   "8e7d2778e922e4a0": "Inte länkad längre",
   "cb25955b13a0cdf1": "Länkad igen, inte bekräftad än",

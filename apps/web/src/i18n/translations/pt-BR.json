@@ -25382,6 +25382,20 @@
   "0cbf17448762f387": "Outra máquina",
   "5737875718619901": "Sandbox",
   "18c3e61535380907": ["Sandbox · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Até ",
+    ["price"],
+    " pelas primeiras ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hora"],
+        "other": [["count"], " horas"]
+      }
+    ],
+    ", mais enquanto estiver em uso"
+  ],
   "ed8a4521c09af687": "Só é possível mostrar os arquivos de texto do sandbox.",
   "1e49d200deca1618": "Esse arquivo não existe no sandbox.",
   "0cb5783755999c85": "Este arquivo está no sandbox. Você vê o primeiro megabyte e não pode editá-lo aqui.",
@@ -26820,11 +26834,18 @@
   "9f474e86422d0d00": ["As threads rodam em ", ["machine"], "."],
   "fce902e315d66dac": "O Docker Sandboxes está instalado.",
   "23b292c2d7668656": ["Limites para tudo em ", ["machine"]],
+  "93a9d0b4cf554809": [
+    ["cpu"],
+    " CPU · ",
+    ["memory"],
+    " GB em uso. Não há espaço para outro sandbox."
+  ],
   "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB em uso"],
   "29acba70a10f0d09": "Digite um número maior que 0",
   "58f46a36b3d8d908": "Em uso no total",
   "794c049bf3ac60c1": "Memória, GB",
   "13b22287749dc4a5": "Disco, GB",
+  "8c94c667d5a7d917": "O que resta não basta para outro sandbox pago.",
   "64346e96037cbfd4": ["Terminou em ", ["day"], ". Nenhum novo sandbox."],
   "af7057fe104f6a11": [["spent"], " gastos ou reservados · recomeça em ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " gastos ou reservados"],
@@ -26835,6 +26856,7 @@
   "54ec02b457afd686": "Para criar um, primeiro adicione um provedor de computação.",
   "9543493432101abc": "Grátis",
   "94bc15c79340d20d": "Nenhum tamanho ativado",
+  "8441339d55f4e824": ["Limite atingido · ", ["spent"], " de ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " gastos"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " de ", ["cap"]],
   "8b5b465a07d7cc99": [
@@ -27009,6 +27031,8 @@
   "fd22687cbd3524a3": "Não permitida",
   "23ddf84cc3a9ccbe": "Adicione um provedor primeiro.",
   "d0585e172d2900d1": "Não empresta nada no momento",
+  "34df4cf270dbaf98": ["De grátis a ", ["price"], " por hora"],
+  "9cf65426fb7cadb5": ["De ", ["low"], " a ", ["high"], " por hora"],
   "7c36d8e222819bc2": "Ainda não permitida lá",
   "8e7d2778e922e4a0": "Não está mais vinculado",
   "cb25955b13a0cdf1": "Vinculado de novo, ainda não confirmado",

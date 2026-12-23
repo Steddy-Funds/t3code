@@ -27089,6 +27089,22 @@
   "0cbf17448762f387": "Inny komputer",
   "5737875718619901": "Piaskownica",
   "18c3e61535380907": ["Piaskownica · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Do ",
+    ["price"],
+    " za pierwsze ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " godzinę"],
+        "few": [["count"], " godziny"],
+        "many": [["count"], " godzin"],
+        "other": [["count"], " godziny"]
+      }
+    ],
+    ", więcej przy dalszym użyciu"
+  ],
   "ed8a4521c09af687": "Można wyświetlić tylko pliki tekstowe z piaskownicy.",
   "1e49d200deca1618": "W piaskownicy nie ma takiego pliku.",
   "0cb5783755999c85": "Ten plik jest w piaskownicy. Widzisz jego pierwszy megabajt i nie możesz go tu edytować.",
@@ -28596,11 +28612,18 @@
   "9f474e86422d0d00": ["Wątki działają na ", ["machine"], "."],
   "fce902e315d66dac": "Docker Sandboxes jest zainstalowane.",
   "23b292c2d7668656": ["Limity dla wszystkiego na ", ["machine"]],
+  "93a9d0b4cf554809": [
+    ["cpu"],
+    " CPU · ",
+    ["memory"],
+    " GB w użyciu. Brak miejsca na kolejną piaskownicę."
+  ],
   "fd88f7f281e6a255": ["W użyciu: ", ["cpu"], " CPU · ", ["memory"], " GB"],
   "29acba70a10f0d09": "Wpisz liczbę większą od 0",
   "58f46a36b3d8d908": "Łącznie w użyciu",
   "794c049bf3ac60c1": "Pamięć, GB",
   "13b22287749dc4a5": "Dysk, GB",
+  "8c94c667d5a7d917": "Nie wystarczy na kolejną płatną piaskownicę.",
   "64346e96037cbfd4": ["Zakończono ", ["day"], ". Bez nowych piaskownic."],
   "af7057fe104f6a11": ["Wydano lub zarezerwowano ", ["spent"], " · zaczyna się od nowa ", ["day"]],
   "acbafc74a70c4e1c": ["Wydano lub zarezerwowano ", ["spent"]],
@@ -28611,6 +28634,7 @@
   "54ec02b457afd686": "Aby ją utworzyć, najpierw dodaj dostawcę mocy obliczeniowej.",
   "9543493432101abc": "Za darmo",
   "94bc15c79340d20d": "Żaden rozmiar nie jest włączony",
+  "8441339d55f4e824": ["Osiągnięto limit · ", ["spent"], " z ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · wydano ", ["spent"]],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " z ", ["cap"]],
   "8b5b465a07d7cc99": [
@@ -28813,6 +28837,8 @@
   "fd22687cbd3524a3": "Bez zezwolenia",
   "23ddf84cc3a9ccbe": "Najpierw dodaj dostawcę.",
   "d0585e172d2900d1": "Teraz nic nie udostępnia",
+  "34df4cf270dbaf98": ["Od darmowych do ", ["price"], " za godzinę"],
+  "9cf65426fb7cadb5": ["Od ", ["low"], " do ", ["high"], " za godzinę"],
   "7c36d8e222819bc2": "Jeszcze bez zezwolenia",
   "8e7d2778e922e4a0": "Już niepowiązane",
   "cb25955b13a0cdf1": "Powiązano ponownie, jeszcze niepotwierdzone",

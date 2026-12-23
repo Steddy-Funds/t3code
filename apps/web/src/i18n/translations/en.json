@@ -25053,6 +25053,20 @@
   "0cbf17448762f387": "Another machine",
   "5737875718619901": "Sandbox",
   "18c3e61535380907": ["Sandbox · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Up to ",
+    ["price"],
+    " for the first ",
+    [
+      "count",
+      "plural",
+      {
+        "one": "hour",
+        "other": [["count"], " hours"]
+      }
+    ],
+    ", more while in use"
+  ],
   "ed8a4521c09af687": "Only its text files can be shown.",
   "1e49d200deca1618": "The sandbox has no such file.",
   "0cb5783755999c85": "This file is in the sandbox. You see its first megabyte and can’t edit it here.",
@@ -26421,11 +26435,13 @@
   "9f474e86422d0d00": ["Threads run on ", ["machine"], "."],
   "fce902e315d66dac": "Docker Sandboxes is installed.",
   "23b292c2d7668656": ["Limits for everything on ", ["machine"]],
+  "93a9d0b4cf554809": [["cpu"], " CPU · ", ["memory"], " GB in use. No room for another sandbox."],
   "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB in use"],
   "29acba70a10f0d09": "Type a number above 0",
   "58f46a36b3d8d908": "In use together",
   "794c049bf3ac60c1": "Memory, GB",
   "13b22287749dc4a5": "Disk, GB",
+  "8c94c667d5a7d917": "Too little is left for another paid sandbox.",
   "64346e96037cbfd4": ["Ended ", ["day"], ". No new sandboxes."],
   "af7057fe104f6a11": [["spent"], " spent or reserved · starts again ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " spent or reserved"],
@@ -26436,6 +26452,7 @@
   "54ec02b457afd686": "To create one, first add a compute provider.",
   "9543493432101abc": "Free",
   "94bc15c79340d20d": "No size turned on",
+  "8441339d55f4e824": ["Limit reached · ", ["spent"], " of ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " spent"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " of ", ["cap"]],
   "8b5b465a07d7cc99": [
@@ -26616,6 +26633,8 @@
   "fd22687cbd3524a3": "Not allowed",
   "23ddf84cc3a9ccbe": "Add a provider first.",
   "d0585e172d2900d1": "Lends nothing right now",
+  "34df4cf270dbaf98": ["Free to ", ["price"], " an hour"],
+  "9cf65426fb7cadb5": [["low"], " to ", ["high"], " an hour"],
   "7c36d8e222819bc2": "Not allowed there yet",
   "8e7d2778e922e4a0": "Not linked any more",
   "cb25955b13a0cdf1": "Linked again, not confirmed yet",

@@ -1,5 +1,6 @@
 import type {
   ComputeBudget,
+  ComputeBudgetPolicy,
   ComputeExtraStartLimits,
   ComputeProvider,
   ComputeProviderCheck,
@@ -198,7 +199,7 @@ export function computeNewTotal(
 
 /** Beside a provider's own limit: what everything may spend, or will once a change to `total` is saved. */
 export function computeCapNote(
-  { policy, monthlyFromMs }: ComputeLimits,
+  limits: ComputeLimits,
   total: ComputeProviderSave["total"],
   nowMs: number,
   formatLastDay: (endsAtMs: number) => string,
@@ -206,7 +207,8 @@ export function computeCapNote(
   /** When the provider's limit starts again, if it has a month of its own. */
   ownRenewsAtMs?: number,
 ): string {
-  const monthly = monthlyFromMs !== undefined;
+  const { policy } = limits;
+  const monthly = limits.monthlyFromMs !== undefined;
   const cap = formatMicros((total ?? policy).capMicros);
   const last = formatLastDay((total ?? policy).endsAtMs);
   if (total)
@@ -214,7 +216,7 @@ export function computeCapNote(
       ? resolve(msg`Sets the limit for everything to ${{ cap }} a month`)
       : resolve(msg`Sets the limit for everything to ${{ cap }}, until ${{ day: last }}`);
   const renewsAtMs = ownRenewsAtMs ?? (monthly ? policy.endsAtMs : undefined);
-  if (computeLimitsEnded({ policy, monthlyFromMs }, nowMs))
+  if (computeLimitsEnded(limits, nowMs))
     return resolve(msg`Ended ${{ day: last }}. No new sandboxes.`);
   if (renewsAtMs === undefined)
     return resolve(msg`Until ${{ day: last }}, inside the ${{ cap }} for everything`);

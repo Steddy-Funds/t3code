@@ -15950,7 +15950,6 @@
   "dbc0086c962f29f7": "Inte installerad",
   "bcf5d2b8ea0f4f9f": "Behöver en inställning",
   "c39cf12adbdb25a9": ["en som fortfarande skapas (", ["machine"], ")"],
-  "989bb7fc96132d63": ["Stoppa först dessa på datorn som skapade dem: ", ["sandboxes"]],
   "5c28b49792e6fb96": [["provider"], " godtog inte nyckeln."],
   "67dcd19023516c74": [["provider"], " godtog inte inloggningen."],
   "750a5e2194c6d8f4": [["provider"], " använder redan kontot."],
@@ -15959,7 +15958,7 @@
   "2c251a5b230cc4b9": "I den här ordningen",
   "32e74876a2aadd64": "Billigast först",
   "873ccdd1042ae1dd": "Mest plats först",
-  "c41559fcf7726518": "Lediga Machines först",
+  "c41559fcf7726518": "Lediga maskiner först",
   "fbaa14665a8dfcca": ["Sätter gränsen för allt till ", ["cap"], ", till ", ["day"]],
   "9a82e35c026be23f": ["Till ", ["day"], ", inom ", ["cap"], " för allt"],
   "135316d6c3975321": ["Börjar om ", ["day"], ", inom ", ["cap"], " i månaden för allt"],
@@ -15973,5 +15972,41 @@
   "1385dbf1d12edecf": "Medel",
   "29d01a21b68f3db0": "Stor",
   "fe5152e353840f46": "Extra stor",
-  "fd5b7317e3d19217": "Valfri storlek inom gränserna"
+  "fd5b7317e3d19217": "Valfri storlek inom gränserna",
+  "7991c8bd11d405b6": ["Används av ", ["machine"]],
+  "91b896c30acb6b48": ["En leverantör på ", ["machine"], " körs inte"],
+  "bc42e81a0a2431fb": ["En leverantör på ", ["machine"], " behöver en inställning"],
+  "1191fe775916375f": [["provider"], " lånar inte ut något till ", ["machine"], " än"],
+  "021e9d848dd42574": ["Tillåt ", ["machine"], " där, i Inställningar → Beräkningskraft."],
+  "1c2ba7605bde20c2": [["provider"], " lånar inte ut något just nu"],
+  "0fff8c7fe6a2a1af": "Ingen leverantör där har ”Skapa utan att fråga” på.",
+  "6adf51568f767e0a": [
+    "Bara ",
+    ["machine"],
+    " kan spara arbetet i den. Om något inte är sparat än stoppas inte sandlådan, och du bestämmer."
+  ],
+  "7425f30a1ac0eafc": ["En leverantör på ", ["machine"], " är utloggad"],
+  "c919c11e3c94ecb2": "Logga in där, i Inställningar → Beräkningskraft.",
+  "720abaa5b5bd4795": [
+    "Inte stoppad: ",
+    ["machine"],
+    " har arbete i den här sandlådan som inte är sparat, och bara ",
+    ["machine"],
+    " kan spara det. Det kan gå förlorat om du stoppar utan att spara."
+  ],
+  "7d78550a67f82540": "Inte stoppad: en del av arbetet i den här sandlådan kunde inte sparas. Det går förlorat om du stoppar utan att spara.",
+  "3fe90907c73fcf26": [["provider"], " (borttagen)"],
+  "d0585e172d2900d1": "Lånar inte ut något just nu",
+  "7c36d8e222819bc2": "Inte tillåten där än",
+  "8e7d2778e922e4a0": "Inte länkad längre",
+  "cb25955b13a0cdf1": "Länkad igen, inte bekräftad än",
+  "f8c04ba60d19c928": "Inget har ändrats: den maskinen har inte tillåtit den här än. Tillåt den där i Inställningar → Beräkningskraft, under ”Används av”, och försök igen.",
+  "fc0e6bf75fecc019": "Inget har ändrats: det som använts här ryms inte inom den andra maskinens gräns. Sänk gränsen här till det som använts, höj gränsen där med skillnaden och försök igen.",
+  "98136af50f89d07a": "Inget har ändrats: utgiftsgränserna på den maskinen har löpt ut.",
+  "6c7acfe260732be7": "Uppdatera T3 Code på den maskinen först.",
+  "91af52bddebae9ef": "Inget har ändrats: den maskinen svarade inte. Försök igen.",
+  "b673dea00adb5b7d": [
+    "Stoppa de här först, här eller på maskinen som skapade dem: ",
+    ["sandboxes"]
+  ]
 }

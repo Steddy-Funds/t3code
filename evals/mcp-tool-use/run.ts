@@ -662,21 +662,21 @@ const decodeMode = Schema.decodeUnknownOption(
   Schema.Struct({
     runtimeMode: Contracts.RuntimeMode,
     interactionMode: Contracts.ProviderInteractionMode,
-    own: Schema.Boolean,
+    ownModes: Schema.Boolean,
   }),
 );
 /**
- * `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"` (a linked
- * machine) and `$sandboxStopped: {ended}`, with `$cutOff: true` if it had been sent, fail a call.
- * `{"$parentUnsaved": ["path"]}` in a task summary lists parent files that need approval. Others
- * there are `{"$noRoom": <quota>}` and `{"$startsKept": <time>}`, for a task without a sandbox.
+ * Fail a call: `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"`
+ * (`$linkEnded: true` once its link is over), `$sandboxStopped: {ended}` (`$cutOff: true` if sent).
+ * In a task summary: `{"$parentUnsaved": ["path"]}`, `{"$noRoom": <quota>}`, `{"$startsKept": <time>}`.
  */
 const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
   if (!isRecord(mock)) return { mock };
   if (typeof mock.$machineRefused === "string")
     return { mock, failed: machineRefused(mock.$machineRefused).message };
   if (typeof mock.$startedFrom === "string") {
-    const why = linkRefusal({ label: mock.$startedFrom }, "Workshop", "this");
+    const state = mock.$linkEnded === true ? "ended" : "not_allowed";
+    const why = linkRefusal({ label: mock.$startedFrom }, "Workshop", "this", state);
     return { mock, failed: `${why} Nothing was started.` };
   }
   if (isRecord(mock.$computeFailure)) {

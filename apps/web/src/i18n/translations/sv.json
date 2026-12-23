@@ -26179,7 +26179,6 @@
   ],
   "7d59925d43e72a4e": ["Dess API-nyckel raderas från ", ["machine"], "."],
   "d89380afe4ef3998": "Du kan lägga till den igen när som helst.",
-  "5df1ea09c83e12e6": "sandbox sandlåda compute beräkningskraft docker boat api-nyckel api key konto inloggning budget utgifter tak pris gränser",
   "820c3ac983ea2d1f": "API-nyckeln sparades",
   "43298722f2bdead2": "Den här datorns inloggning",
   "ecea0195303bda42": "Testar…",
@@ -26247,7 +26246,6 @@
   "dbc0086c962f29f7": "Inte installerad",
   "bcf5d2b8ea0f4f9f": "Behöver en inställning",
   "c39cf12adbdb25a9": ["en som fortfarande skapas (", ["machine"], ")"],
-  "989bb7fc96132d63": ["Stoppa först dessa på datorn som skapade dem: ", ["sandboxes"]],
   "5c28b49792e6fb96": [["provider"], " godtog inte nyckeln."],
   "67dcd19023516c74": [["provider"], " godtog inte inloggningen."],
   "750a5e2194c6d8f4": [["provider"], " använder redan kontot."],
@@ -26256,7 +26254,7 @@
   "2c251a5b230cc4b9": "I den här ordningen",
   "32e74876a2aadd64": "Billigast först",
   "873ccdd1042ae1dd": "Mest plats först",
-  "c41559fcf7726518": "Lediga Machines först",
+  "c41559fcf7726518": "Lediga maskiner först",
   "fbaa14665a8dfcca": ["Sätter gränsen för allt till ", ["cap"], ", till ", ["day"]],
   "9a82e35c026be23f": ["Till ", ["day"], ", inom ", ["cap"], " för allt"],
   "135316d6c3975321": ["Börjar om ", ["day"], ", inom ", ["cap"], " i månaden för allt"],
@@ -26265,5 +26263,108 @@
     "Sandlådor på ",
     ["machine"],
     " kan då inte längre öppna sidor i dess webbläsare, inte heller de du skapar själv."
-  ]
+  ],
+  "9936611cdb77086c": [
+    "En administratör för ",
+    ["machine"],
+    " måste tillåta den här maskinen: där, i Inställningar → Beräkningskraft, under ”Används av”. Det visas när en leverantör har lagts till där."
+  ],
+  "99dc9c990d0be6bb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " sandlåda där arbetar för trådar här. Om du länkar igen stoppas den, och det som inte är sparat än går förlorat."
+        ],
+        "other": [
+          ["count"],
+          " sandlådor där arbetar för trådar här. Om du länkar igen stoppas de, och det som inte är sparat än går förlorat."
+        ]
+      }
+    ]
+  ],
+  "0733c59366c0ff8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " sandlåda där arbetar för trådar här. Den stoppas, och det som inte är sparat än går förlorat."
+        ],
+        "other": [
+          ["count"],
+          " sandlådor där arbetar för trådar här. De stoppas, och det som inte är sparat än går förlorat."
+        ]
+      }
+    ]
+  ],
+  "39dbf39462276c85": "Bekräfta…",
+  "bf0b3f29084653f0": "sandbox sandlåda compute beräkningskraft docker boat api-nyckel api key konto inloggning budget utgifter tak pris gränser länkad maskin används av",
+  "6adf51568f767e0a": [
+    "Bara ",
+    ["machine"],
+    " kan spara arbetet i den. Om något inte är sparat än stoppas inte sandlådan, och du bestämmer."
+  ],
+  "3fe90907c73fcf26": [["provider"], " (borttagen)"],
+  "7991c8bd11d405b6": ["Används av ", ["machine"]],
+  "91b896c30acb6b48": ["En leverantör på ", ["machine"], " körs inte"],
+  "bc42e81a0a2431fb": ["En leverantör på ", ["machine"], " behöver en inställning"],
+  "1191fe775916375f": [["provider"], " lånar inte ut något till ", ["machine"], " än"],
+  "021e9d848dd42574": ["Tillåt ", ["machine"], " där, i Inställningar → Beräkningskraft."],
+  "1c2ba7605bde20c2": [["provider"], " lånar inte ut något just nu"],
+  "7425f30a1ac0eafc": ["En leverantör på ", ["machine"], " är utloggad"],
+  "c919c11e3c94ecb2": "Logga in där, i Inställningar → Beräkningskraft.",
+  "720abaa5b5bd4795": [
+    "Inte stoppad: ",
+    ["machine"],
+    " har arbete i den här sandlådan som inte är sparat, och bara ",
+    ["machine"],
+    " kan spara det. Det kan gå förlorat om du stoppar utan att spara."
+  ],
+  "7d78550a67f82540": "Inte stoppad: en del av arbetet i den här sandlådan kunde inte sparas. Det går förlorat om du stoppar utan att spara.",
+  "c00765393e8d00bd": "Länkad maskin, använder dess leverantörer och gränser",
+  "d35ba4711d17ed37": "Ersätter",
+  "85491323fb5e3e87": [
+    "Stängs av här. Det som använts följer med och räknas mot gränsen för ",
+    ["machine"],
+    "."
+  ],
+  "89db8a2595768a73": "Används av",
+  "18bc56ba6c6d0cf3": "Är det fortfarande samma maskin?",
+  "5290b71cecfa1b99": [
+    ["machine"],
+    " länkades igen efter att den tidigare länken hade upphört. När du bekräftar skapas nya sandlådor där igen, med en kopia av projektet."
+  ],
+  "cd5c741d08cd08f6": "Använd den nya länken",
+  "10de80333e2a5a33": [
+    "Stänger av ",
+    ["providers"],
+    " här. Det som använts följer med och räknas mot gränsen för ",
+    ["machine"],
+    "."
+  ],
+  "08b6c2cfe79acd94": "Flyttar…",
+  "c34d2e73cca48a46": "Stäng av och flytta",
+  "0fff8c7fe6a2a1af": "Ingen leverantör där har ”Skapa utan att fråga” på.",
+  "2667e47a2ed9f8c6": "Av",
+  "fd22687cbd3524a3": "Inte tillåten",
+  "23ddf84cc3a9ccbe": "Lägg till en leverantör först.",
+  "d0585e172d2900d1": "Lånar inte ut något just nu",
+  "7c36d8e222819bc2": "Inte tillåten där än",
+  "8e7d2778e922e4a0": "Inte länkad längre",
+  "cb25955b13a0cdf1": "Länkad igen, inte bekräftad än",
+  "f8c04ba60d19c928": "Inget har ändrats: den maskinen har inte tillåtit den här än. Tillåt den där i Inställningar → Beräkningskraft, under ”Används av”, och försök igen.",
+  "fc0e6bf75fecc019": "Inget har ändrats: det som använts här ryms inte inom den andra maskinens gräns. Sänk gränsen här till det som använts, höj gränsen där med skillnaden och försök igen.",
+  "98136af50f89d07a": "Inget har ändrats: utgiftsgränserna på den maskinen har löpt ut.",
+  "6c7acfe260732be7": "Uppdatera T3 Code på den maskinen först.",
+  "91af52bddebae9ef": "Inget har ändrats: den maskinen svarade inte. Försök igen.",
+  "b673dea00adb5b7d": [
+    "Stoppa de här först, här eller på maskinen som skapade dem: ",
+    ["sandboxes"]
+  ],
+  "05fc5c3ed3d2a693": "Länkade maskiner som du slår på får sandlådor från leverantörerna här som har ”Skapa utan att fråga” på. Trådarna de startar här får också en, i stället för att arbeta i projektets mapp. Det de använder räknas mot gränserna ovan.",
+  "bb3a49f41b94f7f0": "Alla trådar i ”Auto” eller ”Full åtkomst” får skapa sandlådor där, inom den maskinens gränser."
 }

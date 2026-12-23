@@ -14,12 +14,13 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import { currentBudget, requote } from "./Accounting.ts";
-import { capProblem } from "./Allowance.ts";
+import { capProblem, isLinkAllowed } from "./Allowance.ts";
 import type { ComputeQuote, ComputeReceipt } from "./ComputeReceipt.ts";
 import {
   endingAt,
   failure,
   fingerprint,
+  isUnasked,
   publicResult,
   ref,
   refused,
@@ -77,7 +78,7 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
    */
   const follow = Effect.fn("ComputeExtension.follow")(function* (receipt: ComputeReceipt) {
     const right = yield* store.grants.get(ComputeGrantId.make(receipt.operationId));
-    if (right?.value.issuer !== "setting" || right.value.revokedAtMs !== null) return;
+    if (!right || !isUnasked(right.value) || right.value.revokedAtMs !== null) return;
     const latest = latestEnd((yield* currentBudget(store))?.value, receipt);
     if (latest && right.value.expiresAtMs < latest)
       yield* written(
@@ -99,8 +100,13 @@ export function extension(ports: ControllerPorts, refusals: Refusals) {
       return null;
     // Its money was counted already, so it has ended. One that costs nothing never has the mark.
     if (quote.reservedMicros > 0 && !unsettled) return null;
+    // Nobody may use it any more whose link lost its right.
+    if (receipt.link !== undefined && !(yield* isLinkAllowed(ports, receipt.link)))
+      return { problem: { reason: "other" } as const };
+    // The machine that lends it gives no more time yet, whatever the limits here say.
+    if (quote.source === "included") return { problem: { reason: "other" } as const };
     const grant = right.value;
-    const rightEndsAtMs = grant.issuer === "setting" ? Infinity : grant.expiresAtMs;
+    const rightEndsAtMs = isUnasked(grant) ? Infinity : grant.expiresAtMs;
     const hold = yield* holdOf(receipt);
     const endsAtMs = Math.min(target.expiresAtMs, hold?.value.expiresAtMs ?? Infinity);
     const untilMs = Math.min(endsAtMs + STEP, latest, rightEndsAtMs);

@@ -15821,7 +15821,6 @@
   "dbc0086c962f29f7": "Not installed",
   "bcf5d2b8ea0f4f9f": "Needs one setting",
   "c39cf12adbdb25a9": ["one still being made (", ["machine"], ")"],
-  "989bb7fc96132d63": ["Stop these on the machine that made them first: ", ["sandboxes"]],
   "5c28b49792e6fb96": [["provider"], " didn’t accept this key."],
   "67dcd19023516c74": [["provider"], " didn’t accept this sign-in."],
   "750a5e2194c6d8f4": [["provider"], " already uses this account."],
@@ -15857,5 +15856,38 @@
   "1385dbf1d12edecf": "Medium",
   "29d01a21b68f3db0": "Large",
   "fe5152e353840f46": "Extra large",
-  "fd5b7317e3d19217": "Any size inside the limits"
+  "fd5b7317e3d19217": "Any size inside the limits",
+  "7991c8bd11d405b6": ["Used by ", ["machine"]],
+  "91b896c30acb6b48": ["A provider on ", ["machine"], " isn’t running"],
+  "bc42e81a0a2431fb": ["A provider on ", ["machine"], " needs a setting"],
+  "1191fe775916375f": [["provider"], " doesn’t lend to ", ["machine"], " yet"],
+  "021e9d848dd42574": ["Allow ", ["machine"], " there, in Settings → Compute."],
+  "1c2ba7605bde20c2": [["provider"], " lends nothing right now"],
+  "0fff8c7fe6a2a1af": "None there has Create without asking on.",
+  "6adf51568f767e0a": [
+    "Only ",
+    ["machine"],
+    " can save the work in it. If some isn’t saved yet, the sandbox isn’t stopped and you decide."
+  ],
+  "7425f30a1ac0eafc": ["A provider on ", ["machine"], " is signed out"],
+  "c919c11e3c94ecb2": "Sign in to it there, in Settings → Compute.",
+  "720abaa5b5bd4795": [
+    "Not stopped: ",
+    ["machine"],
+    " has work in this sandbox that isn’t saved, and only ",
+    ["machine"],
+    " can save it. Stopping without saving may lose it."
+  ],
+  "7d78550a67f82540": "Not stopped: some of the work in this sandbox couldn’t be saved. Stopping without saving loses it.",
+  "3fe90907c73fcf26": [["provider"], " (removed)"],
+  "d0585e172d2900d1": "Lends nothing right now",
+  "7c36d8e222819bc2": "Not allowed there yet",
+  "8e7d2778e922e4a0": "Not linked any more",
+  "cb25955b13a0cdf1": "Linked again, not confirmed yet",
+  "f8c04ba60d19c928": "Nothing changed: that machine hasn’t allowed this one yet. Allow it there in Settings → Compute, under Used by, then try again.",
+  "fc0e6bf75fecc019": "Nothing changed: what was spent here doesn’t fit under that machine’s limit. Lower the limit here to what is spent, raise the limit there by the difference, then try again.",
+  "98136af50f89d07a": "Nothing changed: the spending limits on that machine have ended.",
+  "6c7acfe260732be7": "Update T3 Code on that machine first.",
+  "91af52bddebae9ef": "Nothing changed: that machine didn’t answer. Try again.",
+  "b673dea00adb5b7d": ["Stop these first, here or on the machine that made them: ", ["sandboxes"]]
 }

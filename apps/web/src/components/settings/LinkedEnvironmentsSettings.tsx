@@ -32,6 +32,7 @@ import { type ReactNode, useId, useRef, useState } from "react";
 import { textDirection } from "../../textDirection";
 
 import { requestConfirmDialog } from "~/confirmDialog";
+import { readSandboxesAt } from "~/state/compute";
 import { useEnvironment } from "~/state/environments";
 import { mintPairingCodeOn } from "~/state/peerPairingCode";
 import {
@@ -325,6 +326,9 @@ export function LinkEnvironmentDialog({
   ];
   // Null until the user picks; with no other machines known, only an address is left.
   const [choice, setChoice] = useState<string | null>(prefill?.choice ?? null);
+  const links = useEnvironmentQuery(
+    open ? peerLinkEnvironment.list({ environmentId, input: {} }) : null,
+  );
   const [address, setAddress] = useState(prefill?.address ?? "");
   // Kept with the target it was pasted for, so it never goes to another machine or address.
   const [pasted, setPasted] = useState({ key: "", code: "" });
@@ -481,6 +485,33 @@ export function LinkEnvironmentDialog({
     if (inFlight.current || !ready || url === undefined) return;
     inFlight.current = true;
     setBusy(true);
+    const origin = URL.parse(url)?.origin;
+    const linkedThere = links.data?.links.find(
+      ({ urls }) => origin !== undefined && urls.includes(origin),
+    );
+    const peerId =
+      targetId ??
+      prefilledExpected?.environmentId ??
+      prefilledThrough?.environmentId ??
+      linkedThere?.environmentId;
+    const ending = peerId === undefined ? 0 : await readSandboxesAt(environmentId, peerId);
+    const confirmed =
+      ending === 0 ||
+      (await (requestConfirmDialog(
+        gt`${plural(
+          { count: ending },
+          {
+            one: part`${{ count: ending }} sandbox there works for threads here. Linking again stops it, and what isn't saved yet is lost.`,
+            other: part`${{ count: ending }} sandboxes there work for threads here. Linking again stops them, and what isn't saved yet is lost.`,
+          },
+        )}`,
+        { variant: "destructive" },
+      ) ?? Promise.resolve(false)));
+    if (!confirmed) {
+      inFlight.current = false;
+      setBusy(false);
+      return;
+    }
     const throughInput =
       through === null
         ? null
@@ -765,8 +796,22 @@ export function useForgetPeerLink(environmentId: EnvironmentId, link: PeerLinkSu
   const unlink = useAtomCommand(peerLinkEnvironment.unlink, { label: UNLINK_COMMAND_LABEL });
   const [busy, setBusy] = useState(false);
   const forget = async () => {
+    const ending = await readSandboxesAt(environmentId, link.environmentId);
     const confirmed = await (requestConfirmDialog(
-      gt`Forget ${{ label: link.label }}? Agents here stop working there, and their session on ${{ label: link.label }} ends too if it answers.`,
+      [
+        gt`Forget ${{ label: link.label }}? Agents here stop working there, and their session on ${{ label: link.label }} ends too if it answers.`,
+        ...(ending === 0
+          ? []
+          : [
+              gt`${plural(
+                { count: ending },
+                {
+                  one: part`${{ count: ending }} sandbox there works for threads here. It stops, and what isn't saved yet is lost.`,
+                  other: part`${{ count: ending }} sandboxes there work for threads here. They stop, and what isn't saved yet is lost.`,
+                },
+              )}`,
+            ]),
+      ].join(" "),
       { variant: "destructive" },
     ) ?? Promise.resolve(false));
     if (!confirmed) return;

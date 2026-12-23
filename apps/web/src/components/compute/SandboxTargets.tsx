@@ -1,6 +1,7 @@
 import {
   computeCostLabel,
   computeProviderName,
+  computeTargetProvider,
   computeResourcesLabel,
   computeStartPriceLabel,
 } from "@t3tools/client-runtime/state/compute";
@@ -68,7 +69,7 @@ export function SandboxTargets({
           cost={target.cost}
         >
           <span className="text-muted-foreground text-xs wrap-anywhere">
-            {computeProviderName(target.provider, m)} · {hostName(target.environmentId)}
+            {computeTargetProvider(target, m)} · {hostName(target.environmentId)}
           </span>
           <span className="text-muted-foreground text-xs tabular-nums">
             {gt`${{ resources: computeResourcesLabel(available, m) }} free`}

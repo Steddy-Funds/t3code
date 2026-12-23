@@ -18,6 +18,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  type OrchestrationV2LinkOrigin,
   type OrchestrationV2TurnItem,
   OrchestratorMcpFailure,
   type OrchestratorMcpCapabilitiesInput,
@@ -2891,6 +2892,17 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
+  /** The link that keeps a thread from making a sandbox, where that is the reason. */
+  const barringLink = Effect.fnUntraced(function* (linkOrigin?: OrchestrationV2LinkOrigin) {
+    if (!linkOrigin) return null;
+    const state = yield* compute
+      .linkState(linkOrigin.sessionId)
+      .pipe(Effect.orElseSucceed(() => "not_allowed" as const));
+    if (state === "allowed") return null;
+    const refusal = linkRefusal(linkOrigin, yield* compute.thisMachine, "this", state);
+    return { linkOrigin, refusal };
+  });
+
   /** A sandboxed thread may write to work in a sandbox, and answer who wrote to it. */
   const requireReachable = Effect.fn("OrchestratorMcpService.requireReachable")(function* (
     scope: McpInvocationScope,
@@ -3578,13 +3590,8 @@ const make = Effect.gen(function* () {
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
-        if (input.place === "sandbox")
-          return yield* failure(
-            "invalid_request",
-            "A task for a linked machine runs on that machine, not in a sandbox. Omit place. Nothing was started.",
-          );
         // The task's child runs as an ordinary thread there; this thread keeps the task.
-        const { taskId, runtimeModeReason } = yield* remoteDelegation.delegate(scope, {
+        const { taskId, ...started } = yield* remoteDelegation.delegate(scope, {
           ...input,
           ...(title === undefined ? {} : { title }),
           target: { ...input.target, environmentId },
@@ -3592,11 +3599,7 @@ const make = Effect.gen(function* () {
         const task = yield* input.mode === "wait"
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
           : readTask(scope, taskId, false, true);
-        return {
-          ...task,
-          place: "machine" as const,
-          ...(runtimeModeReason && { runtimeModeReason }),
-        };
+        return { ...task, ...started };
       }
       const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
       if (
@@ -3684,6 +3687,9 @@ const make = Effect.gen(function* () {
       } else if (isolation === "worktree" && !isRetryOfAcceptedDelegation) {
         workspaceStrategy = yield* parentCommitStrategy(parent);
       }
+      const mayCreate =
+        workspaceStrategy === undefined || (yield* mayCreateSandbox(parent.thread.id));
+      const barred = mayCreate ? null : yield* barringLink(parent.thread.linkOrigin);
       // A child in its parent's folder stays there. Only separate work gets the default.
       const limit = yield* taskLimit(providers, target.modelSelection);
       const inDocker =
@@ -3705,13 +3711,13 @@ const make = Effect.gen(function* () {
                 workspaceStrategy,
                 place: input.place ?? (sandboxed ? "sandbox" : undefined),
                 initialMessage: {},
+                // Then only this machine's own providers count as set up.
+                ...(barred && { linkOrigin: barred.linkOrigin }),
               },
               limit,
-              (yield* mayCreateSandbox(parent.thread.id))
+              mayCreate
                 ? undefined
-                : parent.thread.linkOrigin
-                  ? linkRefusal(parent.thread.linkOrigin, yield* compute.thisMachine, "this")
-                  : "This thread may not make a sandbox for a task.",
+                : (barred?.refusal ?? "This thread may not make a sandbox for a task."),
             ).pipe(
               Effect.mapError((error) =>
                 sandboxed && mayShare(runtimeMode)

@@ -1,12 +1,13 @@
-import type {
-  ComputeAdapter,
-  ComputeCreateGrant,
-  ComputeEligibility,
-  ComputeFailure,
-  ComputeListInput,
-  ComputeProvider,
-  ComputeResources,
-  ComputeTargetRef,
+import {
+  COMPUTE_MACHINE,
+  type ComputeAdapter,
+  type ComputeCreateGrant,
+  type ComputeEligibility,
+  type ComputeFailure,
+  type ComputeListInput,
+  type ComputeProvider,
+  type ComputeResources,
+  type ComputeTargetRef,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -15,7 +16,15 @@ import { observe } from "./Accounting.ts";
 import { nextSandbox, productSize, startProblem } from "./Allowance.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
-import { pickedProvider, publicResult, readBinding, ref, sameTarget, type Store } from "./Core.ts";
+import {
+  isUnasked,
+  pickedProvider,
+  publicResult,
+  readBinding,
+  ref,
+  sameTarget,
+  type Store,
+} from "./Core.ts";
 import { STOP_AHEAD_MS } from "./Drivers.ts";
 import { dimensions, fits, inventoryView } from "./Placement.ts";
 import type { ControllerPorts } from "./Routing.ts";
@@ -89,11 +98,13 @@ const holding = Effect.fn("ComputeAdvice.holding")(function* (
   needed: ComputeResources,
 ) {
   const quota = (yield* store.budget.get(1))?.value.policy.quota;
-  if (quota && !fits(needed, quota)) return [];
   const able = yield* Effect.forEach(rights, (right) =>
     Effect.map(store.adapters.get(right.adapterId), (adapter) => ({
       ...right,
       products: right.products.filter((product) => {
+        // Its own server knows its limits.
+        if (adapter?.value.provider === COMPUTE_MACHINE) return true;
+        if (quota && !fits(needed, quota)) return false;
         const size = adapter && productSize(adapter.value.provider, product);
         return !size || fits(needed, { ...needed, ...size });
       }),
@@ -159,9 +170,10 @@ export function advice(
       };
     });
     const picked = yield* pickedProvider(store, threadId);
-    const rights = authority.grants.flatMap(({ issuer, scope }) =>
-      scope.kind === "create" && (issuer !== "setting" || !picked || scope.adapterId === picked)
-        ? [scope]
+    const rights = authority.grants.flatMap((grant) =>
+      grant.scope.kind === "create" &&
+      (!isUnasked(grant) || !picked || grant.scope.adapterId === picked)
+        ? [grant.scope]
         : [],
     );
     const running = { sandboxes, ...(full.length && { full }) };

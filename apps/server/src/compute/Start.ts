@@ -1,4 +1,5 @@
 import {
+  COMPUTE_MACHINE,
   type ComputeAdapter,
   type ComputeAdapterId,
   type ComputeBindingStatus,
@@ -15,6 +16,8 @@ import {
   type ComputeStartProblem,
   type ComputeTargetRef,
   type ComputeThreadStart,
+  type ComputeThreadStartInput,
+  isRuntimeModeAbove,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -30,6 +33,7 @@ import {
   allowance,
   capProblem,
   choiceOf,
+  linkRights,
   longest,
   mayStart,
   mostForStart,
@@ -64,9 +68,9 @@ import {
 } from "./Core.ts";
 import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
 import type { reclaim } from "./Reclaim.ts";
-import { awaitConnection, transport, type ControllerPorts } from "./Routing.ts";
+import { awaitConnection, relinked, transport, type ControllerPorts } from "./Routing.ts";
 import { CLOSE_BROWSER } from "./sbx/SbxDriver.ts";
-import type { sharing } from "./Sharing.ts";
+import { sizeOf, type sharing } from "./Sharing.ts";
 import { bringMachineWork } from "./Switch.ts";
 import { CopyMoved, isTaken } from "./WorkspaceAccess.ts";
 
@@ -77,6 +81,17 @@ export const AMOUNT = {
   diskBytes: toGib,
 };
 export const UNIT = { cpuMillicores: "CPUs", memoryBytes: "GB of memory", diskBytes: "GB of disk" };
+
+/** Why a thread in these modes gets no new sandbox, whatever else is in the way. */
+export const modeProblem = ({
+  runtimeMode,
+  interactionMode,
+}: Pick<ComputeThreadStartInput, "runtimeMode" | "interactionMode">): ComputeStartProblem | null =>
+  isRuntimeModeAbove("auto", runtimeMode)
+    ? { reason: "access_mode" }
+    : interactionMode !== "default"
+      ? { reason: "interaction_mode" }
+      : null;
 
 // For apps that don't know the reasons. The others word them themselves.
 const TEXT: Record<ComputeStartProblem["reason"], string> = {
@@ -104,6 +119,8 @@ const TEXT: Record<ComputeStartProblem["reason"], string> = {
   no_answer: "The sandbox provider didn't answer.",
   host_version: "The machine that would run the sandbox needs a newer T3 Code.",
   needs_setting: "The sandbox provider needs a setting.",
+  not_allowed: "That machine doesn't let this one use its sandbox providers.",
+  not_lent: "That machine has no sandbox provider that may be used without asking.",
   copy: "The project couldn't be copied to the sandbox.",
   provider_off: "The provider picked for this thread's sandboxes is switched off or removed.",
   provider_asks:
@@ -271,12 +288,18 @@ const logged =
 
 const createProblem = (
   error: ComputeFailure,
-  { provider, adapterId }: ComputeAdapter,
+  { provider, adapterId, linkId }: ComputeAdapter,
   budget: ComputeBudget,
   costMicros: number,
 ): ComputeStartProblem => {
   const { code, reason, quota, startsAgainAtMs, startsKept, extraStart } = error;
   if (quota) return { reason: "no_room", quota };
+  if (provider === COMPUTE_MACHINE && code === "budget_exceeded")
+    return { reason: reason === "cap" ? "spending_cap" : "limits_ended" };
+  if (linkId !== null) {
+    if (code === "denied" && reason === "grant") return { reason: "not_allowed" };
+    if (code === "no_capacity" && reason === "provider") return { reason: "not_lent" };
+  }
   const overCap = reason === "cap" ? capProblem(budget, adapterId, costMicros) : null;
   if (overCap) return overCap;
   if (code === "denied" && reason === "provider")
@@ -321,14 +344,16 @@ export function starts(
 
   const startPlace = Effect.fn("ComputeService.startPlace")(function* (
     project: ProjectSandbox = { size: "standard", docker: false },
+    ownOnly = false,
   ) {
     const wanted = sizesFor(project);
-    const found = yield* readChoices(ports, wanted);
+    const found = yield* readChoices(ports, wanted, undefined, ownOnly);
     const now = yield* Clock.currentTimeMillis;
     if (!found || now < found.budget.policy.startsAtMs) return null;
     const { startInSandbox, endsAtMs } = found.budget.policy;
+    const lent = found.choices.some(({ adapter }) => adapter.provider === COMPUTE_MACHINE);
     const problem: ComputeStartProblem | null =
-      now >= endsAtMs
+      now >= endsAtMs && !lent
         ? { reason: "limits_ended", limitsEndAtMs: endsAtMs }
         : found.choices.length
           ? null
@@ -395,7 +420,7 @@ export function starts(
         made.value &&
         made.value.status !== "stopping" &&
         !hasEnded(made.value, made.value, now) &&
-        (!quote || usable(made.value, quote.resources)) &&
+        (!quote || usable(made.value, sizeOf(made.value, quote.resources))) &&
         !(yield* isTaken(store, threadId, made.value, roots))
       )
         target = made.value;
@@ -430,7 +455,8 @@ export function starts(
 
   const wants = Effect.fn("ComputeStart.wants")(function* (threadId: ThreadId) {
     const wanted = yield* wantedFor(ports, threadId);
-    return { ...wanted, found: yield* readChoices(ports, wanted) };
+    const rights = yield* linkRights(ports, threadId);
+    return { ...wanted, found: yield* readChoices(ports, wanted, rights) };
   }, publicResult);
 
   const make = Effect.fn("ComputeStart.make")(function* (
@@ -457,8 +483,7 @@ export function starts(
       });
     }
     let firstRefusal: ComputeStartFailure | null = null;
-    let full: ComputeQuotaUse | undefined;
-    const fullFor: ComputeAdapter[] = [];
+    const full: { readonly quota: ComputeQuotaUse; readonly adapter: ComputeAdapter }[] = [];
     /** Those without an included start whose next one may be paid for. */
     const payable = new Set<ComputeAdapterId>();
     const tryAll = Effect.fnUntraced(function* (paying: boolean) {
@@ -478,8 +503,8 @@ export function starts(
           Effect.mapError(() => no({ reason: "other" })),
         );
         if ("problem" in allowed) {
-          full ??= allowed.problem.quota;
-          if (allowed.problem.quota) fullFor.push(adapter);
+          const { quota } = allowed.problem;
+          if (quota) full.push({ quota, adapter });
           firstRefusal ??= no(allowed.problem);
           continue;
         }
@@ -489,38 +514,39 @@ export function starts(
           Effect.mapError(() => no({ reason: "other" })),
         );
         // One that sleeps costs a moment here, where nothing is reserved yet.
-        const made = yield* transport(ports, adapter.environmentId)
-          .enrolled(adapter.environmentId, adapterId)
-          .pipe(
-            Effect.timeoutOrElse({
-              duration: "5 seconds",
-              orElse: () => Effect.fail(failure("unavailable", "link")),
+        const made = yield* relinked(ports, adapter).pipe(
+          Effect.andThen(
+            transport(ports, adapter.environmentId).enrolled(adapter.environmentId, adapterId),
+          ),
+          Effect.timeoutOrElse({
+            duration: "5 seconds",
+            orElse: () => Effect.fail(failure("unavailable", "link")),
+          }),
+          Effect.filterOrFail(
+            () => !stopped(),
+            () => failure("busy", "provider"),
+          ),
+          Effect.andThen(
+            create(actorOf(threadId), {
+              threadId,
+              clientRequestId: `${START}${earlier.length}`,
+              adapterId,
+              product: rate.product,
+              ...(wanted.docker && { docker: true }),
+              ...plan,
+              ...(maxStartMicros !== undefined && { maxStartMicros }),
             }),
-            Effect.filterOrFail(
-              () => !stopped(),
-              () => failure("busy", "provider"),
-            ),
-            Effect.andThen(
-              create(actorOf(threadId), {
-                threadId,
-                clientRequestId: `${START}${earlier.length}`,
-                adapterId,
-                product: rate.product,
-                ...(wanted.docker && { docker: true }),
-                ...plan,
-                ...(maxStartMicros !== undefined && { maxStartMicros }),
-              }),
-            ),
-            logged(threadId, "create"),
-            Effect.result,
-          );
+          ),
+          logged(threadId, "create"),
+          Effect.result,
+        );
         if (Result.isSuccess(made)) return { target: made.success, start: here };
         // TODO(#169): out of starts, join a running sandbox that gets tighter, before the next provider.
         // No room is made for the full size where a smaller one does as well.
-        if (!choice.steps.some(({ size }) => size.cpuMillicores < plan.resources.cpuMillicores)) {
-          full ??= made.failure.quota;
-          if (made.failure.quota) fullFor.push(adapter);
-        }
+        const { quota } = made.failure;
+        const { cpuMillicores } = plan.resources;
+        if (quota && !choice.steps.some(({ size }) => size.cpuMillicores < cpuMillicores))
+          full.push({ quota, adapter });
         if (priceOf(made.failure) !== undefined) payable.add(adapterId);
         firstRefusal ??= no(createProblem(made.failure, adapter, found.budget, plan.maxCostMicros));
       }
@@ -529,8 +555,14 @@ export function starts(
     const made = yield* tryAll(false);
     if (made) return made;
     // No thread loses its sandbox for a start that is known to be refused.
-    const possible = Effect.findFirst(fullFor, (adapter) => mayStart(ports, threadId, adapter));
-    if (full && !stopped() && Option.isSome(yield* possible) && (yield* makeRoom(threadId, full))) {
+    const possible = yield* Effect.findFirst(full, ({ adapter }) =>
+      mayStart(ports, threadId, adapter),
+    );
+    if (
+      Option.isSome(possible) &&
+      !stopped() &&
+      (yield* makeRoom(threadId, possible.value.quota, possible.value.adapter))
+    ) {
       firstRefusal = null;
       const again = yield* tryAll(false);
       if (again) return again;

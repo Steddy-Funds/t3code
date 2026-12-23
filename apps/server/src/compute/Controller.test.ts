@@ -2812,7 +2812,7 @@ it.effect("moves a thread that never had a sandbox into one once its agent asks"
     yield* service.dropSandbox(threadId);
     assert.isFalse(yield* service.returning(threadId));
     const { problem } = yield* service.returned(threadId);
-    assert.match(returnProblemText(problem!), /didn't answer.*If you chose the sandbox yourself/);
+    assert.match(returnProblemText(problem!), /didn't answer.*stop now.*Only if you chose the sandbox yourself/);
 
     // What a person asks for again waits for them, and starts from what the agent had named.
     yield* ask(admin, "again");

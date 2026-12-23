@@ -497,8 +497,15 @@ const ENDED: Record<NonNullable<ComputeBindingStatus["ended"]>["reason"], string
 export const SILENT_NEXT =
   "This thread's sandbox stopped answering during the last turn. Go on with that turn's work where it was cut off, in the sandbox you have now.";
 
-/** After a call that found the sandbox silent, before it is clear whether that answers again. */
-export const silentRefusal = (cutOff: boolean, goesOn: "itself" | "task") => ({
+/** Why T3 leaves it to the user to go on, and asks the agent to stop. */
+const SILENT_AGAIN =
+  "The one before it failed too, less than an hour earlier, so T3 doesn't go on by itself.";
+
+/**
+ * After a call that found the sandbox silent, before it is clear whether that answers again.
+ * Without `goesOn` it is the second in a row.
+ */
+export const silentRefusal = (cutOff: boolean, goesOn?: "itself" | "task") => ({
   code: "unavailable",
   reason: "channel",
   message: `This thread's sandbox doesn't answer. What ran in it may still run there. ${
@@ -508,7 +515,9 @@ export const silentRefusal = (cutOff: boolean, goesOn: "itself" | "task") => ({
   } Calling again won't help. ${
     goesOn === "itself"
       ? "T3 goes on by itself as soon as this turn ends: there if the sandbox answers again, or else in another one with the files saved last. The user doesn't have to send anything for that. End your turn now with one sentence that says so."
-      : "This task goes on with its next message: there if the sandbox answers again, or else in another one with the files saved last. End your turn now. Say in your answer that the sandbox doesn't answer, what is done and what is left."
+      : goesOn === undefined
+        ? `${SILENT_AGAIN} Once the user writes again, this thread goes on: there if the sandbox answers again, or else in another one with the files saved last. Stop here and tell the user.`
+        : "This task goes on with its next message: there if the sandbox answers again, or else in another one with the files saved last. End your turn now. Say in your answer that the sandbox doesn't answer, what is done and what is left."
   }`,
 });
 
@@ -557,6 +566,6 @@ export const stoppedRefusal = (
   return {
     code: "unavailable",
     reason: "generation",
-    message: `This thread's sandbox ${what} ${call} ${saved} Calling again won't help. ${goesOn ? end[goesOn] : `${next} Stop here and tell the user.`}`,
+    message: `This thread's sandbox ${what} ${call} ${saved} Calling again won't help. ${goesOn ? end[goesOn] : `${ended?.again ? `${SILENT_AGAIN} ` : ""}${next} Stop here and tell the user.`}`,
   };
 };

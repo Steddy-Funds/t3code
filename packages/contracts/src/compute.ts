@@ -170,6 +170,11 @@ export const ComputeLeftOut = Schema.Struct({
        * have saved either: a peer from before this field couldn't read a new reason.
        */
       unreadable: Schema.optionalKey(Schema.Literal(true)),
+      /**
+       * A change to a skill or command of the project, which T3 takes out of no sandbox. The reason
+       * is `size` then, without one: a peer from before this field shows the path alone.
+       */
+      projectSkill: Schema.optionalKey(Schema.Literal(true)),
       sizeBytes: Schema.optionalKey(NonNegativeInt),
       /** The saved value found in it. Nobody can have such a file saved, whatever `reason` says. */
       savedValue: Schema.optionalKey(TrimmedNonEmptyString),
@@ -1191,6 +1196,8 @@ export const ComputeSessionContext = Schema.Struct({
   tools: Schema.optionalKey(
     Schema.Struct({ node: Schema.String, projects: Schema.Array(ComputeProjectTools) }),
   ),
+  /** Agent settings of the project that T3 kept out of the sandbox since the thread's last run. */
+  agentFilesLeft: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Set until the thread's first run in the new sandbox. */
   continued: Schema.optionalKey(ComputeContinued),
   /** Jobs that were cut off since the thread's last run, which its agent may still count on. */

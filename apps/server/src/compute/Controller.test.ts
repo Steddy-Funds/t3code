@@ -286,6 +286,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     narrowed: false,
     refsLeft: 0,
     leftOut: [] as ComputeLeftOut["files"],
+    agentFiles: [] as string[],
     file: null as string | null,
     arrival: { kind: "clash", files: [], diverged: true } as ComputeArrival,
     revision: 1,
@@ -668,7 +669,10 @@ const fixture = Effect.fn("compute.fixture")(function* (
             ],
             ...(state.refsLeft && { refsLeft: state.refsLeft }),
             ...leftOutFields(state.leftOut),
-            withheld: Array.from({ length: 101 }, (_, i) => ({ root: 0, path: `.env.${i}` })),
+            withheld: [
+              ...state.agentFiles,
+              ...Array.from({ length: 101 }, (_, i) => `.env.${i}`),
+            ].map((path) => ({ root: 0, path })),
             withheldCount: 5000,
             verifiedAtMs: now,
           },
@@ -6433,10 +6437,12 @@ it.effect("says what a save left out to the thread, its agent and who stops or m
     const news = Effect.map(service.session(owner, { threadId }), (now) => newsText(now!));
     const model = { root: 0, path: "model.bin", reason: "size", sizeBytes: 48e6 } as const;
     state.leftOut = [model];
+    state.agentFiles = [".claude/settings.json"];
     yield* save("first");
     const shown = yield* status;
     assert.deepInclude(shown, { leftOut: { count: 1, files: [model] }, changedSinceSave: true });
     assert.match(yield* news, /in the save.*\n- \S+\/model\.bin \(46 MB\).*\nCommit a file/);
+    assert.include(yield* news, "don't apply here: .claude/settings.json. If the work");
 
     const context = (yield* service.session(owner, { threadId }))!;
     const attempt = { id: RunAttemptId.make("told"), runId: RunId.make("told") };
@@ -6448,10 +6454,12 @@ it.effect("says what a save left out to the thread, its agent and who stops or m
     assert.equal(yield* news, "");
     const link = { root: 0, path: "out", reason: "link" } as const;
     state.leftOut = [model, link];
+    state.agentFiles.push("app/.codex/config.toml");
     yield* save("second");
     const second = yield* news;
     assert.include(second, "/out: a symbolic link");
     assert.notMatch(second, /model\.bin|Commit a file/);
+    assert.include(second, "don't apply here: app/.codex/config.toml. If the work");
 
     const stop = service.stopSandbox(admin, { clientRequestId: "stop", target: binding.target });
     const [unsaved] = (yield* Effect.flip(stop)).unsaved ?? [];

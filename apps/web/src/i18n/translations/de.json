@@ -26763,6 +26763,7 @@
   "7188d9b0cf44d096": [["path"], " (Link aus dem Projekt heraus)"],
   "2ae0552a98ff6f63": [["path"], " (Git-Repository)"],
   "fb92f9a8a382751e": [["path"], " (gehört einem anderen Benutzer in der Sandbox)"],
+  "9e28f927f68b28fb": [["path"], " (Skill oder Befehl des Projekts: außerhalb der Sandbox ändern)"],
   "e529ba0c9beace3e": [["named"], " und ", ["rest"], " weitere"],
   "5d5f7196b220bdbe": "Nicht gespeichert, daher bleiben diese in dieser Sandbox zurück:",
   "00d612a3a3227def": "Nicht gespeichert, daher bleiben diese zurück und gehen verloren, wenn diese Sandbox nach dem Umzug stoppt:",

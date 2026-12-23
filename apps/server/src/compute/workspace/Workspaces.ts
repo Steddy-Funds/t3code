@@ -66,6 +66,7 @@ import {
   isRefused,
   skillIndex,
 } from "../skills/Bundle.ts";
+import { projectSkillIndex, projectSkills } from "../skills/Project.ts";
 import { CopyMoved } from "../WorkspaceAccess.ts";
 import { sandboxAttachmentPath } from "./Attach.ts";
 import { hashFile, openBlobs } from "./Blobs.ts";
@@ -92,6 +93,7 @@ import {
   readAuthor,
 } from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
+import { staysInSandbox } from "./Policy.ts";
 import { readProjectTools } from "./ProjectTools.ts";
 import {
   baseBytes,
@@ -664,7 +666,8 @@ const make = Effect.gen(function* () {
     const saved = yield* storage(store.snapshots.get(save));
     if (worktreePath !== folder || !saved) return undefined;
     const files = yield* attempt(() => unchangedIn(folder, started));
-    return { files, changed: changedSince(started, saved.value.entries) };
+    const later = saved.value.entries.filter((entry) => !staysInSandbox(entry));
+    return { files, changed: changedSince(started, later) };
   });
 
   /** Of what a commit in the sandbox would take, the files that get a saved value with it. */
@@ -991,7 +994,7 @@ const make = Effect.gen(function* () {
       changesFolder === folder &&
       parentSnapshot &&
       (yield* storage(store.snapshots.get(parentSnapshot)));
-    const entries = changes ? snapshot.entries : [];
+    const entries = changes ? snapshot.entries.filter((entry) => !staysInSandbox(entry)) : [];
     const started = first ? first.value.entries : [];
     const files = yield* inFolder(attempt(() => arrive({ folder, head, entries, started }, blobs)));
     if (files === null) return { ...clash, diverged: true };
@@ -1014,7 +1017,7 @@ const make = Effect.gen(function* () {
     "ComputeWorkspaces.machineCommits",
   )(function* (threadId, commits) {
     const cwd = yield* projectFolder(threadId);
-    return yield* attempt(() => exportCommits({ cwd }, commits, blobs));
+    return yield* attempt(() => exportCommits({ cwd }, { ...commits, toSandbox: true }, blobs));
   });
   const pack = Effect.fn("ComputeWorkspaces.pack")(function* (
     access: ComputeWorkspaceAccess,
@@ -1288,8 +1291,12 @@ const make = Effect.gen(function* () {
       .join("\n\n");
     // A run record names these by digest, so the text has to outlive the worker.
     if (instructions) yield* attempt(() => blobs.put(Buffer.from(instructions, "utf8")));
-    if (!access.skills) return { instructions, projects, skillIndex: "", skillDigest: null };
+    const found = yield* projectSkills(access, text);
+    if (!access.skills && !found.length)
+      return { instructions, projects, skillIndex: "", skillDigest: null };
     const disabled = yield* disabledSkills(access.threadId);
+    const ownIndex = text(projectSkillIndex(found, disabled));
+    if (!access.skills) return { instructions, skillIndex: ownIndex, skillDigest: null };
     const bundle = yield* skillBundle(
       access.threadId,
       access.skills,
@@ -1298,7 +1305,8 @@ const make = Effect.gen(function* () {
     );
     yield* installSkills(access, bundle);
     const index = yield* attempt(() => skillIndex(bundle, disabled, blobs));
-    return { instructions, projects, skillIndex: index, skillDigest: bundle.digest };
+    const both = [index, ownIndex].filter(Boolean).join("\n\n");
+    return { instructions, projects, skillIndex: both, skillDigest: bundle.digest };
   });
 
   const keptBytes = (snapshot: ComputeSnapshotManifest) =>

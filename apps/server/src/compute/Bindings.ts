@@ -176,6 +176,23 @@ const continuedNews = Effect.fn("ComputeController.continuedNews")(function* (
   return (lastRun?.startedAtMs ?? 0) < continued.atMs ? { continued } : {};
 });
 
+/** What the project tells or sets for its agents in `.claude` or `.codex`, which stays behind. */
+const agentFilesNews = Effect.fn("ComputeController.agentFilesNews")(function* (
+  store: Store,
+  { threadId, binding }: ComputeBindingStatus,
+) {
+  const files = Effect.fnUntraced(function* (digest: string | null | undefined) {
+    const snapshot = digest ? (yield* store.snapshots.get(digest))?.value : undefined;
+    return (snapshot?.withheld ?? []).flatMap(({ path }) =>
+      /(?:^|\/)\.(?:claude|codex)\//.test(path) ? [path] : [],
+    );
+  });
+  const now = yield* files(binding?.snapshotDigest);
+  if (!now.length) return [];
+  const known = yield* files((yield* store.runs.latest(threadId))?.value.snapshotDigest);
+  return now.filter((path) => !known.includes(path));
+});
+
 const switchNews = Effect.fn("ComputeController.switchNews")(function* (
   store: Store,
   { threadId, cameBack, switching, takenBack }: ComputeBindingStatus,
@@ -433,6 +450,7 @@ export function bindings(
     const names = yield* usableValues(live);
     const hide = hideSavedValues(yield* ports.workspaces.savedValues(threadId));
     const news = yield* continuedNews(store, status);
+    const agentFiles = yield* agentFilesNews(store, status);
     const sandbox = (yield* store.targets.get(current.target.targetId))?.value;
     const host = machines.find(({ environmentId }) => environmentId === current.environmentId);
     return {
@@ -458,6 +476,7 @@ export function bindings(
       ...(news.continued && { continued: hide.leftOut(news.continued) }),
       ...(yield* switchNews(store, status)),
       ...hide.leftOut(yield* saveNews(store, status)),
+      ...(agentFiles.length && { agentFilesLeft: agentFiles.map((path) => hide.text(path)) }),
       binding: { ...current, policyRevision: live.policyRevision },
       grants: ownGrants(live.grants, current.target).map(({ grantId, revision, scope }) => ({
         grantId,

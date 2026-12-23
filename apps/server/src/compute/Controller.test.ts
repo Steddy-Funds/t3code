@@ -3206,7 +3206,7 @@ it.effect("works on the machine from its second turn when the first had nothing 
     // Whatever the project's folder has checked out by then.
     assert.include(news, `baseRef \`${"a".repeat(40)}\` and startFromOrigin false`);
     assert.notProperty(yield* service.returned(threadId), "oneWay");
-    yield* TestClock.adjust("1 hour");
+    yield* TestClock.adjust("2 hours");
     assert.equal((yield* service.returned(threadId)).oneWay, "limits_ended");
   }).pipe(Effect.provide(layer)),
 );

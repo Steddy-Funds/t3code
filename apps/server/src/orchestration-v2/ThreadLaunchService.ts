@@ -2114,7 +2114,7 @@ const make = Effect.gen(function* () {
         commandId: input.commandId,
         startedBy: input.startedBy,
         ...(!(message && sentByPerson(message)) && {
-          personWaits: isByPerson(threads, run).pipe(
+          personWaits: isByPerson(projections, run).pipe(
             Effect.flatMap((written) =>
               written ? Effect.succeed(true) : personQueued(input.threadId),
             ),

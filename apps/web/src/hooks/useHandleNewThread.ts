@@ -325,7 +325,9 @@ export function createNewThreadHandler(router: AnyRouter) {
         if (workspaceContext) {
           setDraftThreadContext(emptyStoredDraftThread.draftId, {
             ...workspaceContext,
-            ...(!isDraftAlreadyOpen ? { runtimeMode: defaultRuntimeMode } : {}),
+            ...(!isDraftAlreadyOpen
+              ? { runtimeMode: defaultRuntimeMode, machineAccess: null }
+              : {}),
             ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
           });
         }

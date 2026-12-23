@@ -78,11 +78,11 @@ const CODEX_THREAD_SOURCE = {
   generateReviewGuide: "review_guide",
   generateTranscriptionPostProcessing: "transcription_post_processing",
 } as const satisfies Record<TextGenerationOperations.Operation, string>;
-// These describe a checkout, so they may look at it. The others have all they need in the prompt.
-const CODEX_CHECKOUT_OPERATIONS = new Set<TextGenerationOperations.Operation>([
-  "generatePrContent",
-  "generateReviewGuide",
-]);
+// Codex could not turn its image tool off before.
+const CODEX_VIEW_IMAGE_OFF_SINCE = "0.147.0";
+// Codex adds the file of a skill a message names as `$name`; the word joiner stops it.
+const escapeSkillMentions = (text: string) => text.replace(/\$(?=[\w:-])/gu, "$\u2060");
+const restoreSkillMentions = (text: string) => text.replace(/\$(?:\u2060|\\u2060)/gu, "$");
 // Without it `codex exec` tags these threads "user", like a user's own chat. Codex 0.150 added it.
 const codexThreadSourceArgs = (
   snapshot: CodexTextGenerationSnapshot,
@@ -267,7 +267,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
 
   const runCodexJson = Effect.fn("runCodexJson")(function* <S extends Schema.Top>({
     operation,
-    cwd,
+    cwd: requestedCwd,
     prompt,
     outputSchema: outputSchemaJson,
     modelSelection,
@@ -339,6 +339,21 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
             }
           : {}),
       };
+      const isReviewGuide = operation === "generateReviewGuide";
+      // Codex opens AGENTS.md, skills and settings of its folder by itself, links included, so a
+      // guide's run starts in an empty one and knows the checkout only from its prompt.
+      const cwd = isReviewGuide
+        ? yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3code-codex-guide-" }).pipe(
+            Effect.mapError(
+              (cause) =>
+                new TextGenerationError({
+                  operation,
+                  detail: "Failed to create a folder for Codex.",
+                  cause,
+                }),
+            ),
+          )
+        : requestedCwd;
       const enabledMcpServers = yield* listEnabledMcpServers({
         operation,
         binary,
@@ -352,23 +367,32 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       // before Codex 0.161. Probe the executable because discovery may predate a CLI replacement.
       // Unknown versions leave the key unset.
       const strictConfig = execLaunchArgs.includes("--strict-config");
-      const strictConfigVersion = strictConfig
-        ? yield* probeCodexCliVersion({ binaryPath: binary, cwd, environment: env })
-        : null;
-      const acceptsKeySince = (version: string) =>
-        !strictConfig ||
-        (strictConfigVersion != null &&
-          parseSemver(strictConfigVersion) !== null &&
-          compareSemverVersions(strictConfigVersion, version) >= 0);
+      const probedVersion =
+        strictConfig || isReviewGuide
+          ? yield* probeCodexCliVersion({ binaryPath: binary, cwd, environment: env })
+          : null;
+      const isAtLeast = (version: string) =>
+        probedVersion != null &&
+        parseSemver(probedVersion) !== null &&
+        compareSemverVersions(probedVersion, version) >= 0;
+      if (isReviewGuide && !isAtLeast(CODEX_VIEW_IMAGE_OFF_SINCE)) {
+        return yield* new TextGenerationError({
+          operation,
+          detail: `Codex ${probedVersion ?? "in this version"} can't be limited to the pull request's checkout, which a review guide needs. Update Codex to ${CODEX_VIEW_IMAGE_OFF_SINCE} or newer, or choose Claude as the review guide model in Settings → Source control & issues.`,
+        });
+      }
+      const acceptsKeySince = (version: string) => !strictConfig || isAtLeast(version);
       const disableDaybreak = acceptsKeySince("0.161.0");
-      const toolsOff = CODEX_CHECKOUT_OPERATIONS.has(operation)
-        ? []
-        : [
-            "shell_tool",
-            // Codex could not turn this one off before 0.147.
-            ...(acceptsKeySince("0.147.0") ? ["view_image"] : []),
-            "multi_agent",
-          ];
+      // PR content describes the user's own checkout, so it may look at it. The others have all
+      // they need in the prompt.
+      const toolsOff =
+        operation === "generatePrContent"
+          ? []
+          : [
+              "shell_tool",
+              ...(acceptsKeySince(CODEX_VIEW_IMAGE_OFF_SINCE) ? ["view_image"] : []),
+              "multi_agent",
+            ];
       // A launch-arg mcp_servers={...} table replaces ours and can re-enable dotted names.
       const launchArgsSetMcpTable = execLaunchArgs.some((arg) => /\bmcp_servers\s*=/.test(arg));
       const spawnCommand = yield* resolveSpawnCommand(
@@ -398,6 +422,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           "--config",
           "features.hooks=false",
           ...toolsOff.flatMap((feature) => ["--config", `features.${feature}=false`]),
+          ...(isReviewGuide ? ["--config", 'web_search="disabled"'] : []),
           ...(disableDaybreak ? ["--config", "daybreak=false"] : []),
           ...(serviceTier ? ["--config", `service_tier="${serviceTier}"`] : []),
           "--output-schema",
@@ -414,7 +439,9 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         cwd,
         shell: spawnCommand.shell,
         stdin: {
-          stream: Stream.encodeText(Stream.make(prompt)),
+          stream: Stream.encodeText(
+            Stream.make(isReviewGuide ? escapeSkillMentions(prompt) : prompt),
+          ),
         },
         forceKillAfter: "1 second",
       });
@@ -484,6 +511,9 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
               cause,
             }),
         ),
+        Effect.map((output) =>
+          operation === "generateReviewGuide" ? restoreSkillMentions(output) : output,
+        ),
         Effect.flatMap(decodeOutput),
         Effect.catchTags({
           SchemaError: (cause) =>
@@ -501,5 +531,6 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
 
   return TextGenerationOperations.fromRunner("CodexTextGeneration", runCodexJson, {
     enforcesOutputSchema: true,
+    reviewGuideWithoutTools: true,
   });
 });

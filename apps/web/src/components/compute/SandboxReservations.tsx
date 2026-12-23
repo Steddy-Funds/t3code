@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
+import { computeShortName, sameComputeTarget } from "@t3tools/client-runtime/state/compute";
 import {
-  computeShortName,
-  formatMicros,
-  sameComputeTarget,
-} from "@t3tools/client-runtime/state/compute";
+  computeReservations,
+  computeReservedLabel,
+} from "@t3tools/client-runtime/state/compute-choice";
 import type {
   ComputeBinding,
   ComputeBindingStatus,
@@ -11,7 +11,7 @@ import type {
   ComputeHold,
   ScopedThreadRef,
 } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
@@ -28,12 +28,6 @@ export function useTargets({ environmentId, threadId }: ScopedThreadRef) {
   return useEnvironmentQuery(computeEnvironment.targets({ environmentId, input: { threadId } }));
 }
 
-/** One given up while a job runs lets that job end, and nothing new start. */
-const reserved = ({ holds = [] }: ComputeBindingStatus) =>
-  holds.filter(
-    ({ kind, state }) => kind === "exclusive" && state !== "released" && state !== "draining",
-  );
-
 /** Everything the thread has reserved, also a sandbox it left or may no longer use. */
 export function Reservations({
   threadRef,
@@ -43,7 +37,7 @@ export function Reservations({
   readonly status: ComputeBindingStatus;
 }) {
   const here = status.binding?.target;
-  const holds = reserved(status);
+  const holds = computeReservations(status);
   const own = here && holds.find(({ target }) => sameComputeTarget(target, here));
   const others = holds.filter((hold) => hold !== own);
   return (
@@ -99,6 +93,7 @@ function Reservation({
   readonly needed: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const [asking, setAsking] = useState(false);
   const allowed = useAtomValue(computeEnvironment.release.permissionAtom(environmentId));
   const format = useClientSettings((settings) => settings.timestampFormat);
@@ -117,9 +112,7 @@ function Reservation({
           {name === undefined ? null : (
             <span className="block truncate font-medium">{computeShortName(name)}</span>
           )}
-          {hold.reservedMicros > 0
-            ? gt`Reserved until ${{ until }} for up to ${{ price: formatMicros(hold.reservedMicros) }}`
-            : gt`Reserved until ${{ until }}`}
+          {computeReservedLabel(hold, until, m)}
         </span>
         {allowed && !asking ? (
           <Button
@@ -173,7 +166,7 @@ interface NotReservedProps {
 export function NotReserved(props: NotReservedProps) {
   const { status, binding } = props;
   const now = useNowMinuteMs();
-  const covered = reserved(status).some(
+  const covered = computeReservations(status).some(
     ({ target, expiresAtMs }) => expiresAtMs > now && sameComputeTarget(target, binding.target),
   );
   return binding.state === "bound" &&

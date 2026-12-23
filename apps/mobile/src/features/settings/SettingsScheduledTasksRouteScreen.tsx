@@ -54,7 +54,7 @@ import {
   type LoadConditionDraft,
 } from "@t3tools/client-runtime/scheduled-task-schedule";
 import {
-  computeNewSandboxLabel,
+  computeSandboxLabel,
   computePlaceReason,
   scheduledTaskPlace,
 } from "@t3tools/client-runtime/state/compute-start";
@@ -1190,7 +1190,7 @@ function TaskForm({
             label={gt`Run in`}
             value={
               inSandbox
-                ? computeNewSandboxLabel(m)
+                ? computeSandboxLabel(m)
                 : draft.workspace === "worktree"
                   ? gt`New worktree`
                   : draft.workspace === "root"
@@ -1202,7 +1202,7 @@ function TaskForm({
                 ? [
                     {
                       id: "sandbox",
-                      title: computeNewSandboxLabel(m),
+                      title: computeSandboxLabel(m),
                       state: inSandbox ? ("on" as const) : undefined,
                       ...(placeOffer?.problem && {
                         subtitle: computePlaceReason(placeOffer.problem, runtimeMode, m),

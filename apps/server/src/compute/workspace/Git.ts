@@ -9,10 +9,15 @@ import * as NodeStream from "node:stream";
 import * as NodeStreamPromises from "node:stream/promises";
 
 import { failure } from "../Core.ts";
+import { besidePack, linkFile } from "./Blobs.ts";
 
 export interface JobUser {
   readonly uid: number;
   readonly gid: number;
+  /** As in `JobAccount`. */
+  readonly home?: string;
+  /** As in `JobAccount`. */
+  readonly temporary?: string | null;
 }
 
 export interface GitOptions {
@@ -46,6 +51,22 @@ const environment = {
   GIT_TERMINAL_PROMPT: "0",
 };
 
+/**
+ * Enters a folder that jobs can swap for a link, with only the rights of whoever runs this. Started
+ * in `/`: a process that root starts in a folder got there with root's rights, and keeps it.
+ */
+export const inFolder = (
+  folder: string,
+  command: readonly [string, ...string[]],
+): [string, ...string[]] => [
+  "sh",
+  "-c",
+  // No caller allows this code, so it never reads as an answer of the command.
+  'cd -- "$0" && [ "$(pwd -P)" = "$0" ] || exit 126; exec "$@"',
+  folder,
+  ...command,
+];
+
 type RunOptions = Omit<GitOptions, "gitDir">;
 
 export async function runTo(
@@ -63,8 +84,9 @@ export async function runTo(
   }: RunOptions,
   output: NodeStream.Writable,
 ): Promise<number> {
-  const child = NodeChildProcess.spawn(command, args, {
-    cwd,
+  const [file, ...rest] = user ? inFolder(cwd, [command, ...args]) : [command, ...args];
+  const child = NodeChildProcess.spawn(file, rest, {
+    cwd: user ? "/" : cwd,
     env,
     stdio: "pipe",
     timeout: timeoutMs,
@@ -280,10 +302,10 @@ export async function gitBlobs(
 
 /**
  * Indexes a pack outside any repository. A large one takes many seconds to go through, so the index
- * stays beside it, at `indexOf`.
+ * stays beside it, as `besidePack` names it.
  */
 export async function indexPack(pack: string, objectFormat: "sha1" | "sha256") {
-  const index = indexOf(pack);
+  const { index } = besidePack(pack);
   if (NodeFS.existsSync(index)) return index;
   const made = `${pack}.${NodeCrypto.randomUUID()}.idx`;
   const args = ["index-pack", `--object-format=${objectFormat}`, "-o", made, pack];
@@ -292,16 +314,48 @@ export async function indexPack(pack: string, objectFormat: "sha1" | "sha256") {
   return index;
 }
 
+export async function keepIds(pack: string, ids: Iterable<string>) {
+  const made = `${pack}.${NodeCrypto.randomUUID()}.ids`;
+  await NodeFSP.writeFile(made, [...ids].join("\n"), { mode: 0o600 });
+  await NodeFSP.rename(made, besidePack(pack).ids);
+}
+
+export async function keptIds(pack: string) {
+  const ids = await NodeFSP.readFile(besidePack(pack).ids, "utf8").catch(() => null);
+  return ids === null ? null : new Set(ids.split("\n").filter(Boolean));
+}
+
 /** The ids of what a pack outside any repository holds. */
 export async function packedObjects(pack: string, objectFormat: "sha1" | "sha256") {
+  const kept = await keptIds(pack);
+  if (kept) return kept;
   const options = { cwd: NodePath.dirname(pack) };
   const format = `--object-format=${objectFormat}`;
   const index = await indexPack(pack, objectFormat);
   const input = NodeFS.createReadStream(index);
   const listed = await gitText(["show-index", format], { ...options, input });
-  return new Set((listed ?? "").split("\n").map((line) => line.split(" ", 2)[1] ?? ""));
+  return new Set((listed ?? "").split("\n").flatMap((line) => line.split(" ", 2)[1] ?? []));
 }
-export const indexOf = (pack: string) => `${pack}.idx`;
+
+/** Adds a pack to the repository in `directory`. Its index is made the first time only. */
+export async function addPack(directory: string, pack: string) {
+  const folder = NodePath.join(directory, ".git", "objects", "pack");
+  const { index } = besidePack(pack);
+  if (!NodeFS.existsSync(index)) {
+    const input = NodeFS.createReadStream(pack);
+    const made = await gitLine(["index-pack", "--stdin", "--promisor"], { cwd: directory, input });
+    await linkFile(NodePath.join(folder, `pack-${made?.split("\t")[1]}.idx`), index);
+    return;
+  }
+  // An index ends with the checksum of its pack, which names both, and then its own.
+  const format = await gitLine(["rev-parse", "--show-object-format"], { cwd: directory });
+  const length = format === "sha256" ? 32 : 20;
+  const name = (await NodeFSP.readFile(index)).subarray(-2 * length, -length).toString("hex");
+  const at = NodePath.join(folder, `pack-${name}`);
+  await NodeFSP.writeFile(`${at}.promisor`, "");
+  await linkFile(pack, `${at}.pack`);
+  await linkFile(index, `${at}.idx`);
+}
 
 /** Writes the objects with these ids to `file` as one pack. */
 export async function packObjects(ids: readonly string[], options: GitOptions, file: string) {

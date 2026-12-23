@@ -11,6 +11,7 @@ import * as Schedule from "effect/Schedule";
 
 import type { ComputeService } from "../ComputeService.ts";
 import { publicResult, sameTarget, type Store } from "../Core.ts";
+import { STOP_AHEAD_MS } from "../Drivers.ts";
 import { liveTarget } from "../Routing.ts";
 
 type Capture = ComputeService["Service"]["capture"];
@@ -21,6 +22,7 @@ const lastMinutes = 5 * 60_000;
 /** T3's saves at a turn's end and when a person stops a sandbox, who see what was left out. */
 export const ASKED = /^(turn|stop|stop-again):/;
 export const RECLAIM = "reclaim:";
+export const EMPTY = "empty:";
 export const UNATTENDED = "unattended:";
 /** A list of files from any other save can go unseen, so it counts only once it was there this long. */
 const toldAfter = 60 * 60_000;
@@ -60,6 +62,10 @@ export const captureQuietly = Effect.fn("ComputeSnapshots.captureQuietly")(funct
   );
 });
 
+/** Ends once a sandbox no longer answers. */
+export const silence = (store: Store, target: ComputeTargetRef) =>
+  liveTarget(store, target).pipe(Effect.repeat(Schedule.spaced("5 seconds")), Effect.ignore);
+
 /**
  * Saves every workspace in a sandbox and answers with the threads whose work is not all saved, also
  * the ones in `skip`. A sandbox that stops answering ends the wait.
@@ -75,11 +81,7 @@ export const saveAll = Effect.fn("ComputeSnapshots.saveAll")(function* (
     ({ value: { binding } }) =>
       binding?.state === "bound" && sameTarget(binding.target, target) ? [binding] : [],
   );
-  const silent = liveTarget(store, target).pipe(
-    Effect.repeat(Schedule.spaced("5 seconds")),
-    Effect.ignore,
-    Effect.as("later" as const),
-  );
+  const silent = silence(store, target).pipe(Effect.as("later" as const));
   const results = yield* Effect.forEach(
     bound,
     (binding) =>
@@ -122,9 +124,10 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
         const target = yield* liveTarget(store, binding.target).pipe(Effect.option);
         if (target._tag === "None") return;
         const { expiresAtMs } = target.value.value;
-        const left = expiresAtMs === null ? Infinity : expiresAtMs - now;
+        const left = expiresAtMs === null ? Infinity : expiresAtMs - STOP_AHEAD_MS - now;
         // The longest save has to be done in time too. The ones after it only add what is new.
         const first = `${threadId} ${binding.target.targetId}`;
+        if (left > longestSave) early.delete(first);
         const starts = left <= longestSave && !early.has(first);
         if (running.has(threadId) || (left > lastMinutes && !starts && saved.has(threadId))) return;
         if (starts) early.add(first);

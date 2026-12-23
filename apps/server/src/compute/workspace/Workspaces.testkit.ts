@@ -19,6 +19,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import type { JobUser } from "./Git.ts";
 import { makeGuestWorkspace } from "./GuestWorkspace.ts";
 
 export const scratch = Effect.acquireRelease(
@@ -27,8 +28,8 @@ export const scratch = Effect.acquireRelease(
   ),
   (path) =>
     Effect.sync(() => {
-      // Installed skill folders are read-only, even to their owner.
-      NodeChildProcess.execFileSync("chmod", ["-R", "u+w", path]);
+      // Installed skill folders are read-only, and some folders closed, even to their owner.
+      NodeChildProcess.execFileSync("chmod", ["-R", "u+rwx", path]);
       NodeFS.rmSync(path, { recursive: true, force: true });
     }),
 );
@@ -53,13 +54,12 @@ export function worker(
   roots: readonly string[],
   thread = "thread-a",
   id = "work-a",
-  user?: { uid: number; gid: number },
+  user?: JobUser,
 ) {
   const guest = makeGuestWorkspace({
     stateDir,
     skillsDir: NodePath.join(stateDir, "skills"),
     attachmentsDir: NodePath.join(stateDir, "attachments"),
-    ...(user ? { user } : {}),
   });
   const request = {
     version: 1 as const,
@@ -74,7 +74,7 @@ export function worker(
     },
   };
   return {
-    send: (command: ComputeWorkspaceCommand) => guest.workspace({ ...request, command }),
+    send: (command: ComputeWorkspaceCommand) => guest.workspace({ ...request, command }, user),
     readSkill: (operation: Parameters<typeof guest.skill>[1]) =>
       guest.skill(request.context, operation),
   };

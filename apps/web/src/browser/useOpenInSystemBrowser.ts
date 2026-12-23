@@ -11,7 +11,6 @@ import { msg, useMessages } from "gt-react";
 import { isElectron } from "~/env";
 
 import { readLocalApi } from "~/localApi";
-import { isPreviewAvailableFor, SANDBOX_BROWSER_HINT } from "./previewRuntime";
 import { confirmThreadSandboxed } from "~/state/compute";
 import { environmentPresentations } from "~/state/presentation";
 import {
@@ -73,9 +72,7 @@ export function useOpenInSystemBrowser(
     if (threadRef && (await confirmThreadSandboxed(threadRef)))
       throw new Error(
         m(
-          isPreviewAvailableFor(threadRef)
-            ? msg`localhost:${{ port }} runs in this thread’s sandbox. Open it in the T3 Code browser instead.`
-            : SANDBOX_BROWSER_HINT,
+          msg`localhost:${{ port }} runs in this thread’s sandbox. Open it in the T3 Code browser instead.`,
         ),
       );
     const unreachable = () =>

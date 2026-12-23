@@ -5,11 +5,12 @@ import * as Effect from "effect/Effect";
 import { choiceOf, goesOn, otherChoices } from "./Allowance.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import { madeByThread, pickedProvider, sameTarget, type Store } from "./Core.ts";
+import { STOP_AHEAD_MS } from "./Drivers.ts";
 import { stopReason } from "./Reclaim.ts";
 import type { ControllerPorts } from "./Routing.ts";
 
-/** How late the last answer of a sandbox can be that then ran to its end. */
-const answersWithin = 3 * 60_000;
+/** How long before its time the last answer of a sandbox can be that ran until it was stopped. */
+const answersWithin = STOP_AHEAD_MS + 3 * 60_000;
 /** A provider that keeps losing sandboxes would use up the starts of a thread nobody watches. */
 const AGAIN_WITHIN_MS = 60 * 60_000;
 
@@ -29,7 +30,7 @@ const reasonOf = (
   if (stop) return { reason: stopReason(stop) ?? "stopped", atMs: stop.updatedAtMs };
   const { expiresAtMs = null, lastPingAtMs = null } = target ?? {};
   return expiresAtMs !== null &&
-    expiresAtMs <= now &&
+    expiresAtMs - STOP_AHEAD_MS <= now &&
     (lastPingAtMs ?? 0) >= expiresAtMs - answersWithin
     ? { reason: "time", atMs: expiresAtMs }
     : { reason: "gone" };
@@ -48,14 +49,16 @@ export const isUnexplained = Effect.fn("ComputeController.isUnexplained")(functi
 /** Why a thread's sandbox ended, and whether the thread goes on in a new one by itself. */
 export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
   ports: ControllerPorts,
-  { threadId, continued, switching }: ComputeBindingStatus,
+  { threadId, binding, continued, switching }: ComputeBindingStatus,
   bound: Bound,
   target: ComputeSandboxTarget | undefined,
 ) {
   const { store } = ports;
   const now = yield* Clock.currentTimeMillis;
   const receipts = yield* receiptsOf(store, bound);
-  const end = reasonOf(receipts, target, now);
+  // Its sandbox did not stop, so there is no time when it did.
+  const emptied = binding?.emptiedAtMs !== undefined;
+  const end = emptied ? { reason: "idle" as const } : reasonOf(receipts, target, now);
   const again =
     end.reason === "gone" && continued?.unexplained && now - continued.atMs < AGAIN_WITHIN_MS;
   const ended = { ...end, ...(again && { again }) };
@@ -63,7 +66,8 @@ export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
   const asked = switching?.to === "sandbox";
   // One that a person made is not replaced without them.
   const creator = receipts.find(({ verb }) => verb === "create");
-  const next = asked || (creator && madeByThread(creator)) ? yield* goesOn(ports, threadId) : null;
+  const next =
+    asked || emptied || (creator && madeByThread(creator)) ? yield* goesOn(ports, threadId) : null;
   if (!next) return { ended };
   const fails = "problem" in next;
   const here = fails ? yield* pickedProvider(store, threadId) : next.adapter.adapterId;

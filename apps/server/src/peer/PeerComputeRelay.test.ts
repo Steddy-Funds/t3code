@@ -24,8 +24,8 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ComputeStore from "../compute/ComputeStore.ts";
-import { failure, fingerprint, operationId } from "../compute/Core.ts";
-import type { ComputeAuthority, ComputeTransport } from "../compute/ComputePorts.ts";
+import { failure, fingerprint, lentAdapterId, operationId } from "../compute/Core.ts";
+import type { ComputeAuthority, ComputeLender, ComputeTransport } from "../compute/ComputePorts.ts";
 import { rawTarget } from "../compute/Policy.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as Relay from "./PeerComputeRelay.ts";
@@ -33,8 +33,12 @@ import { routes } from "./computeHttp.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
 
-const box = descriptorOf("adapter-box", "Box", { computeAdapterV1: true });
+const box = descriptorOf("adapter-box", "Box", {
+  computeAdapterV1: true,
+  computeLendsV1: true,
+});
 const { environmentId } = box;
+const targetId = ComputeTargetId.make("worker");
 const adapter: ComputeAdapter = {
   adapterId: ComputeAdapterId.make(`boat:${environmentId}`),
   environmentId,
@@ -44,7 +48,7 @@ const adapter: ComputeAdapter = {
   instanceId: ComputeProviderInstanceId.make("boat"),
   enabled: true,
   revision: 1,
-  capabilities: ["inventory", "create", "stop"],
+  capabilities: ["inventory", "channel", "create", "stop"],
 };
 const made: ComputeSandboxTarget = {
   kind: "sandbox",
@@ -64,7 +68,7 @@ const made: ComputeSandboxTarget = {
   cost: { kind: "metered", rateRevision: 1, hourlyMicros: 1, validUntilMs: 60_000 },
 };
 
-const pair = Effect.gen(function* () {
+const pair = Effect.fn(function* (peerBox = box) {
   const calls: string[] = [];
   const finished = yield* Deferred.make<void>();
   const hub = yield* Deferred.make<ComputeStore.ComputeStore["Service"]>();
@@ -87,10 +91,31 @@ const pair = Effect.gen(function* () {
         : Effect.sync(() => {
             calls.push("stop");
           }).pipe(Effect.andThen(Deferred.await(finished))),
-    channel: () => Effect.die("unexpected worker access"),
+    extend: (_, { targetId }, validUntilMs) =>
+      Effect.sync(() => {
+        calls.push(`extend ${targetId} ${validUntilMs}`);
+      }),
+    channel: () =>
+      Effect.succeed({
+        request: ({ command }) =>
+          command.kind === "pack"
+            ? Effect.fail(failure("unsupported_surface"))
+            : Effect.die("unexpected worker access"),
+        events: () => Stream.die("unexpected worker access"),
+        tunnel: (_request, outgoing) =>
+          Stream.concat(Stream.make(new TextEncoder().encode("connected ")), outgoing),
+      }),
+  };
+  const lender: ComputeLender = {
+    transport: () => ({
+      ...drivers,
+      enrolled: () => Effect.succeed({ ...adapter, adapterId: lentAdapterId(environmentId) }),
+    }),
+    older: () => drivers,
+    lent: (link) => Effect.succeed({ link, allowed: false, providers: [] }),
   };
   const peer = yield* servePeer(
-    box,
+    peerBox,
     Layer.empty,
     routes(
       Effect.gen(function* () {
@@ -99,11 +124,11 @@ const pair = Effect.gen(function* () {
         return {
           environmentId,
           store,
-          drivers,
+          lender,
           raw: () =>
             Effect.succeed({
               request: ({ command }) => {
-                calls.push(command.kind);
+                calls.push("output" in command ? "output" : command.kind);
                 return command.kind === "inspect"
                   ? Effect.succeed({
                       kind: "job",
@@ -140,7 +165,7 @@ it.effect(
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const { peer, calls, finished, store: peerStore, links, relay } = yield* pair;
+        const { peer, calls, finished, store: peerStore, links, relay } = yield* pair();
         yield* linkTo(links, peer, "full-access");
         const enrolled = yield* relay.enrolled(environmentId, adapter.adapterId);
         assert.isString(enrolled.linkId);
@@ -153,23 +178,71 @@ it.effect(
         };
         assert.deepEqual(yield* relay.inventory(route), []);
         assert.deepEqual(calls, ["list"]);
+        // An older server can't read this request, so it isn't sent there.
+        const refused = yield* relay
+          .extend(route, { targetId, generation: 1 }, 5)
+          .pipe(Effect.flip);
+        assert.equal(refused.code, "unsupported_surface");
         const stop = { ...route, operationId: operationId() };
-        const target = { targetId: ComputeTargetId.make("worker"), generation: 1 };
+        const target = { targetId, generation: 1 };
+        const sandbox = yield* relay.channel(route, target);
+        const visit = (host: string) =>
+          sandbox
+            .tunnel(
+              {
+                version: 1,
+                operationId: operationId(),
+                target,
+                context: {
+                  threadId: ThreadId.make("thread"),
+                  bindingRevision: 1,
+                  policyRevision: 1,
+                  workspaceId: ComputeWorkspaceId.make("workspace"),
+                  roots: ["/work"],
+                },
+                command: { kind: "connect", host, port: 443 },
+              },
+              Stream.make(new TextEncoder().encode("hello")),
+            )
+            .pipe(Stream.decodeText, Stream.mkString);
+        assert.equal(yield* visit("example.com"), "connected hello");
+        // A peer turns down what it can't read, as an older one does with the whole command.
+        assert.equal((yield* visit("").pipe(Effect.flip)).code, "unsupported_surface");
         // The peer answers at once and sends the result later, however long the provider takes.
         const { url, token } = yield* links.resolve(environmentId);
         const { adapter: _, ...rest } = stop;
-        const early = yield* HttpClientRequest.post(url + Relay.PEER_COMPUTE_PATH).pipe(
-          HttpClientRequest.setHeader("authorization", `Bearer ${token}`),
-          HttpClientRequest.bodyJsonUnsafe({
-            ...rest,
-            version: 1,
-            environmentId,
-            adapterId: adapter.adapterId,
-            command: { kind: "stop", target },
-          }),
-          HttpClient.execute,
-          Effect.provide(FetchHttpClient.layer),
-        );
+        const post = (command: object, more = {}) =>
+          HttpClientRequest.post(url + Relay.PEER_COMPUTE_PATH).pipe(
+            HttpClientRequest.setHeader("authorization", `Bearer ${token}`),
+            HttpClientRequest.bodyJsonUnsafe({
+              ...rest,
+              version: 1,
+              environmentId,
+              adapterId: adapter.adapterId,
+              command,
+              ...more,
+            }),
+            HttpClient.execute,
+            Effect.provide(FetchHttpClient.layer),
+          );
+        // A thread that may edit may have its sandbox packed. This one just can't.
+        const context = {
+          threadId: "thread",
+          bindingRevision: 1,
+          policyRevision: 1,
+          workspaceId: "workspace",
+          roots: ["/work"],
+        };
+        const command = { kind: "pack", path: "/work" };
+        const request = { version: 1, operationId: rest.operationId, target, context, command };
+        for (const [runtimeMode, refusal] of [
+          ["auto", "unsupported_surface"],
+          ["approval-required", "denied"],
+        ] as const) {
+          const packed = yield* post({ kind: "worker", request }, { runtimeMode });
+          assert.include(yield* packed.text, refusal);
+        }
+        const early = yield* post({ kind: "stop", target });
         assert.equal(early.status, 200);
         yield* Deferred.succeed(finished, undefined);
         assert.deepInclude(yield* early.json, { kind: "result", result: { kind: "stopping" } });
@@ -223,6 +296,9 @@ it.effect(
         assert.deepEqual(calls, ["list", "stop", "stop", "create"]);
         assert.lengthOf(yield* store.operations.lent(adapter.adapterId, 0), 1);
         yield* links.unlink(environmentId);
+        // Nothing is there for this machine any more, which isn't the same as no answer.
+        assert.isNull(yield* relay.linkId(environmentId));
+        assert.deepEqual(yield* relay.inventory(route), []);
         yield* linkTo(links, peer, "full-access");
         assert.equal((yield* relay.inventory(route).pipe(Effect.flip)).code, "denied");
         assert.deepEqual(calls, ["list", "stop", "stop", "create"]);
@@ -230,10 +306,34 @@ it.effect(
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+it.effect("gives a sandbox on the peer more time, and only with full access", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const capabilities = { computeAdapterV1: true, computeExtendV1: true };
+      const { peer, calls, links, relay } = yield* pair(
+        descriptorOf("adapter-box", "Box", capabilities),
+      );
+      yield* linkTo(links, peer, "full-access");
+      const route = {
+        adapter: yield* relay.enrolled(environmentId, adapter.adapterId),
+        operationId: operationId(),
+        namespace: fingerprint(["agent"]),
+        runtimeMode: "full-access" as const,
+        interactionMode: "default" as const,
+      };
+      const target = { targetId, generation: 1 };
+      yield* relay.extend(route, target, 5);
+      const planning = { ...route, interactionMode: "plan" as const };
+      assert.equal((yield* relay.extend(planning, target, 6).pipe(Effect.flip)).code, "denied");
+      assert.deepEqual(calls, ["extend worker 5"]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
 it.effect("runs a command on the peer itself until its grant ends, and never opens a tunnel", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const { peer, calls, links, relay } = yield* pair;
+      const { peer, calls, links, relay } = yield* pair();
       yield* linkTo(links, peer, "full-access");
       const { url, token, incarnation } = yield* links.resolve(environmentId);
       const target = rawTarget(environmentId, incarnation ?? "", "Box");
@@ -268,7 +368,8 @@ it.effect("runs a command on the peer itself until its grant ends, and never ope
           workspaceId: ComputeWorkspaceId.make("workspace"),
           roots: ["/work"],
         },
-        command: { kind: "inspect", jobId },
+        // This peer does not say that it takes `output`, and the call works without.
+        command: { kind: "inspect", jobId, output: 8_000 },
       };
       const channel = yield* relay.raw(authority, target);
       assert.deepEqual(yield* channel.request(request), {
@@ -276,6 +377,32 @@ it.effect("runs a command on the peer itself until its grant ends, and never ope
         jobId,
         status: { state: "unknown" },
       });
+      // This peer has not said that it takes files, as an older version doesn't.
+      const deliver = { kind: "deliver" as const, step: "check" as const, folder: "/work" };
+      const old = yield* channel.request({ ...request, command: deliver }).pipe(Effect.flip);
+      assert.equal(`${old.code} ${old.reason}`, "unsupported_surface protocol");
+      // Nor that it holds to the right to fill one folder, which it could take for another one.
+      const deploys: ComputeAuthority = {
+        ...authority,
+        runtimeMode: "auto",
+        grants: authority.grants.map((grant) => ({
+          ...grant,
+          scope: {
+            kind: "raw",
+            target,
+            roots: ["/work"],
+            operations: ["read"],
+            deploy: { command: "make" },
+          },
+        })),
+      };
+      const filling = yield* relay.raw(deploys, target);
+      const refused = yield* filling.request(request).pipe(Effect.flip);
+      assert.equal(`${refused.code} ${refused.reason}`, "unsupported_surface protocol");
+      const packs = yield* relay
+        .packs({ environmentId, adapterId: adapter.adapterId }, "auto")
+        .pipe(Effect.flip);
+      assert.equal(`${packs.code} ${packs.reason}`, "unsupported_surface protocol");
       const message = JSON.stringify(yield* Relay.rawEnvelope(authority, target, request));
       const tunnel = yield* HttpClientRequest.post(url + Relay.PEER_COMPUTE_PATH).pipe(
         HttpClientRequest.setHeader("authorization", `Bearer ${token}`),
@@ -291,16 +418,47 @@ it.effect("runs a command on the peer itself until its grant ends, and never ope
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("rejects an ordinary link before adapter discovery", () =>
+it.effect("lets an ordinary link use what the machine lends, and discover no other adapter", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const { peer, calls, links, relay } = yield* pair;
+      const { peer, calls, links, relay } = yield* pair();
       yield* linkTo(links, peer, "auto");
       assert.equal(
         (yield* relay.enrolled(environmentId, adapter.adapterId).pipe(Effect.flip)).reason,
         "link",
       );
-      assert.deepEqual(calls, []);
+      const lent = yield* relay.enrolled(environmentId, lentAdapterId(environmentId));
+      assert.isFalse((yield* relay.lent(lent)).allowed);
+      const route = {
+        adapter: lent,
+        operationId: operationId(),
+        namespace: fingerprint(["agent"]),
+        runtimeMode: "full-access" as const,
+        interactionMode: "default" as const,
+      };
+      assert.deepEqual(yield* relay.inventory(route), []);
+      assert.deepEqual(calls, ["list"]);
+      const { url, token } = yield* links.resolve(environmentId);
+      const { adapter: _, ...rest } = route;
+      const refused = yield* HttpClientRequest.post(url + Relay.PEER_COMPUTE_PATH).pipe(
+        HttpClientRequest.setHeader("authorization", `Bearer ${token}`),
+        HttpClientRequest.bodyJsonUnsafe({
+          ...rest,
+          version: 1,
+          environmentId,
+          adapterId: adapter.adapterId,
+          command: { kind: "inventory" },
+        }),
+        HttpClient.execute,
+        Effect.provide(FetchHttpClient.layer),
+      );
+      assert.equal(refused.status, 403);
+      assert.deepEqual(calls, ["list"]);
+      const [session] = yield* peer.linkedSessions;
+      yield* peer.auth.revokeSession(session!.sessionId);
+      assert.deepEqual(yield* relay.inventory(route), []);
+      assert.isNull(yield* relay.linkId(environmentId));
+      assert.deepEqual(calls, ["list"]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

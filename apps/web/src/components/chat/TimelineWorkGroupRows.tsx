@@ -402,7 +402,7 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
   const shimmer = isPreparingWorktree || compacting;
   const label = isPreparingWorktree ? (
     sandboxed ? (
-      <T>Creating a sandbox</T>
+      <T>Starting in a sandbox</T>
     ) : (
       <T>Setting up worktree…</T>
     )

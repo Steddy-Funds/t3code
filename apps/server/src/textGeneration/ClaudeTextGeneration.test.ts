@@ -124,6 +124,7 @@ const reviewGuideInput = {
   baseBranch: "main",
   baseCommit: "base",
   settledReview: "",
+  readChange: Effect.die("Claude reads the checkout itself"),
   modelSelection: createModelSelection(
     ProviderInstanceId.make("claudeAgent"),
     SYNTHETIC_CLAUDE_CAPABLE_MODEL,
@@ -436,4 +437,21 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
         }),
     );
   });
+
+  it.effect("lets a review guide's agent read only its checkout", () =>
+    withFakeClaudeEnv(
+      {
+        output: JSON.stringify({ structured_output: { stops: [] } }),
+        argsMustContain:
+          "--allowedTools Read(./**),Bash(git diff:*),Bash(git log:*),Bash(git show:*) ",
+        expectedTools: "Read,Grep,Glob,Bash",
+      },
+      (textGeneration) =>
+        textGeneration.generateReviewGuide({
+          ...reviewGuideInput,
+          cwd: process.cwd(),
+          projectCwd: process.cwd(),
+        }),
+    ),
+  );
 });

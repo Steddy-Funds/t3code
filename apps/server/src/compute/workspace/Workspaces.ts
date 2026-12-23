@@ -24,6 +24,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -49,7 +50,7 @@ import type {
   ComputeWorkspacePort,
 } from "../ComputePorts.ts";
 import { ComputeStore } from "../ComputeStore.ts";
-import { failure, fingerprint, required, written } from "../Core.ts";
+import { failure, fingerprint, required, sameTarget, written } from "../Core.ts";
 import {
   addedSavedValue,
   countSavedValues,
@@ -63,6 +64,7 @@ import {
   isRefused,
   skillIndex,
 } from "../skills/Bundle.ts";
+import { CopyMoved } from "../WorkspaceAccess.ts";
 import { sandboxAttachmentPath } from "./Attach.ts";
 import { hashFile, openBlobs } from "./Blobs.ts";
 import {
@@ -73,13 +75,15 @@ import {
   exportCommits,
   importCommits,
   isCheckedOut,
+  layerTips,
   savedCommits,
   unfinishedIn,
   type CommitImport,
 } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
-import { importChanges, importRevision, readAuthor } from "./Import.ts";
+import { copyBytes, hasPacked, importChanges, importRevision, readAuthor } from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
+import { readProjectTools } from "./ProjectTools.ts";
 import {
   baseBytes,
   checkSize,
@@ -92,6 +96,7 @@ import {
   withheldFields,
   withoutFiles,
   type ManifestContent,
+  type WorkspaceBase,
 } from "./Manifest.ts";
 import { makePublish } from "./Publish.ts";
 import { removeUnused, snapshotContents } from "./Retention.ts";
@@ -100,8 +105,21 @@ import { arrive, changedSince, unchangedIn } from "./Return.ts";
 import { runLogName, runLogs } from "./RunLogs.ts";
 import { changesOfCommit } from "./Changes.ts";
 import { openSave, savedChanges, savedFile, savedFiles } from "./SavedFiles.ts";
-import { makeTransfer, send } from "./Transfer.ts";
+import { makeTransfer, reuse, send } from "./Transfer.ts";
 import { headEntries } from "./Tree.ts";
+
+/** The threads of a project that fill their folders in one sandbox. */
+interface Turns {
+  /** What the sandbox knows the project by. */
+  readonly project: ComputeDigest;
+  readonly lock: Semaphore.Semaphore;
+  /** Tells for each of them that a copy moves, also for those that wait for it. */
+  readonly moved: Set<Effect.Effect<void>>;
+  /** The last one sent. Its thread is not bound yet, so nothing else says that it is there. */
+  pack: WorkspaceBase["pack"];
+  /** The last one failed. */
+  failed: boolean;
+}
 
 const isTaken = (rule: ComputeCommitProblem["rule"]) =>
   rule === "diverged" || rule === "checked_out";
@@ -222,14 +240,70 @@ const make = Effect.gen(function* () {
     return Option.isSome(here) ? { path, branch: here.value.branch } : undefined;
   });
 
-  const restore = Effect.fn("ComputeWorkspaces.restore")(function* (
+  const turnsOf = new Map<string, Turns>();
+
+  /**
+   * Threads that start together need the same pack. One at a time makes and sends what it needs, so
+   * that the others find it there.
+   */
+  const inTurn = Effect.fnUntraced(function* <A, E, R>(
+    { threadId, target }: ComputeWorkspaceAccess,
+    fill: (turns: Turns) => Effect.Effect<A, E, R>,
+  ) {
+    const project = yield* storage(projections.getThread(threadId)).pipe(
+      Effect.map(({ projectId }) => fingerprint(["project", projectId])),
+      // It shares with nobody.
+      Effect.orElseSucceed(() => fingerprint(["thread", threadId])),
+    );
+    const key = [target.targetId, target.generation, project].join("/");
+    const turns = turnsOf.get(key) ?? {
+      project,
+      lock: Semaphore.makeUnsafe(1),
+      moved: new Set(),
+      pack: null,
+      failed: false,
+    };
+    turnsOf.set(key, turns);
+    const own = yield* CopyMoved;
+    const moved = Effect.suspend(() => own);
+    const all = Effect.suspend(() => Effect.all([...turns.moved], { discard: true }));
+    const others = Effect.suspend(() =>
+      Effect.all(
+        [...turns.moved].filter((other) => other !== moved),
+        { discard: true },
+      ),
+    );
+    // Where its copy gets stuck, the others don't leave the sandbox with it: the next one tries.
+    const holdOthers = Effect.suspend(() =>
+      turns.failed ? Effect.never : Effect.forever(Effect.delay(others, "1 minute")),
+    );
+    turns.moved.add(moved);
+    return yield* Effect.andThen(
+      all,
+      Effect.raceFirst(Effect.provideService(fill(turns), CopyMoved, all), holdOthers),
+    ).pipe(
+      Effect.onExit((exit) => Effect.sync(() => void (turns.failed = Exit.isFailure(exit)))),
+      turns.lock.withPermit,
+      Effect.ensuring(Effect.sync(() => turns.moved.delete(moved))),
+    );
+  });
+
+  const sendSnapshot = Effect.fn("ComputeWorkspaces.sendSnapshot")(function* (
+    access: ComputeWorkspaceAccess,
+    snapshot: ComputeSnapshotManifest,
+    { project }: Turns,
+  ) {
+    yield* contents(snapshot, (ids) => upload(access, ids, project));
+    yield* upload(access, [snapshot.digest]);
+  });
+
+  /** Fills the folder from what was sent. */
+  const unpack = Effect.fn("ComputeWorkspaces.unpack")(function* (
     access: ComputeWorkspaceAccess,
     snapshot: ComputeSnapshotManifest,
   ): Effect.fn.Return<ComputeWorkspace, ReturnType<typeof failure>> {
     const { threadId, workspaceId, target, roots } = access;
     const { digest: snapshotDigest, revision } = snapshot;
-    yield* contents(snapshot, (ids) => upload(access, ids));
-    yield* upload(access, [snapshotDigest]);
     // Commits there need an author, but a project without one is no reason to refuse the files.
     const author = yield* projectFolder(threadId).pipe(
       Effect.flatMap((cwd) => attempt(() => readAuthor(cwd))),
@@ -272,6 +346,54 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const restore = Effect.fn("ComputeWorkspaces.restore")(function* (
+    access: ComputeWorkspaceAccess,
+    snapshot: ComputeSnapshotManifest,
+  ): Effect.fn.Return<ComputeWorkspace, ReturnType<typeof failure>> {
+    yield* inTurn(access, (turns) => sendSnapshot(access, snapshot, turns));
+    return yield* unpack(access, snapshot);
+  });
+
+  const projectBytes = Effect.fn("ComputeWorkspaces.projectBytes")(function* (threadId: ThreadId) {
+    const cwd = yield* projectFolder(threadId);
+    return yield* attempt(() => copyBytes(cwd));
+  });
+
+  /**
+   * The pack another thread of the project has in this sandbox, so that nobody makes and sends it
+   * again. It can hold more than the commit needs, but nothing the project's repository hasn't got.
+   */
+  const packThere = Effect.fn("ComputeWorkspaces.packThere")(function* (
+    access: ComputeWorkspaceAccess,
+    cwd: string,
+    { project, pack: last }: Turns,
+  ) {
+    const { threadId, target } = access;
+    const usable = Effect.fnUntraced(function* (pack: WorkspaceBase["pack"]) {
+      if (!pack || !(yield* attempt(() => hasPacked(cwd, blobs.path(pack.digest))))) return null;
+      return (yield* reuse(access, pack.digest, project)) ? pack : null;
+    });
+    const sent = yield* usable(last).pipe(Effect.orElseSucceed(() => null));
+    if (sent) return sent;
+    const { projectId } = yield* storage(projections.getThread(threadId));
+    const packOf = Effect.fnUntraced(function* (binding: ComputeBinding) {
+      const { snapshotDigest } = binding;
+      if (!snapshotDigest || !sameTarget(binding.target, target)) return null;
+      const other = yield* storage(projections.getThread(binding.threadId));
+      if (other.projectId !== projectId) return null;
+      const [base] = (yield* storage(store.snapshots.get(snapshotDigest)))?.value.bases ?? [];
+      if (!base) return null;
+      const { pack } = yield* attempt(async () => readBase(await blobs.read(base.treeDigest)));
+      return yield* usable(pack);
+    });
+    for (const { value } of yield* storage(store.bindings.forTarget(target.targetId))) {
+      if (!value.binding) continue;
+      const pack = yield* packOf(value.binding).pipe(Effect.orElseSucceed(() => null));
+      if (pack) return pack;
+    }
+    return null;
+  });
+
   const prepare = Effect.fn("ComputeWorkspaces.prepare")(function* (
     access: ComputeWorkspaceAccess,
     source: ComputeWorkspaceSource,
@@ -291,29 +413,37 @@ const make = Effect.gen(function* () {
     if (!root || roots.length > 1) return yield* failure("unsupported_surface", "roots");
     const cwd = yield* projectFolder(threadId);
     const filledAtMs = yield* Clock.currentTimeMillis;
-    const { base, withheld } = yield* attempt(() =>
-      importRevision(cwd, source.commit, blobs, source.branch),
+    const { base, snapshot, entries, leftOut } = yield* inTurn(
+      access,
+      Effect.fnUntraced(function* (turns) {
+        const earlier = yield* packThere(access, cwd, turns).pipe(Effect.orElseSucceed(() => null));
+        const { base, withheld } = yield* attempt(() =>
+          importRevision(cwd, source.commit, blobs, source.branch, earlier),
+        );
+        const { entries, stayed } = uncommitted
+          ? yield* attempt(() => importChanges(cwd, base.commit, blobs))
+          : { entries: [], stayed: [] };
+        const treeDigest = yield* attempt(() => blobs.put(baseBytes(base)));
+        const content: ManifestContent = {
+          workspaceId,
+          revision: 1,
+          policyRevision,
+          bases: [{ root, commit: base.commit, treeDigest }],
+          entries,
+          ...withheldFields([withheld]),
+        };
+        const snapshot: ComputeSnapshotManifest = {
+          ...content,
+          digest: yield* attempt(() => blobs.put(manifestBytes(content))),
+          verifiedAtMs: yield* Clock.currentTimeMillis,
+        };
+        yield* sendSnapshot(access, snapshot, turns);
+        turns.pack = base.pack;
+        return { base, snapshot, entries, ...leftOutFields(stayed) };
+      }),
     );
-    const { entries, stayed } = uncommitted
-      ? yield* attempt(() => importChanges(cwd, base.commit, blobs))
-      : { entries: [], stayed: [] };
-    const { leftOut } = leftOutFields(stayed);
     const changesFolder = entries.length ? yield* ownWorktree(threadId) : undefined;
-    const treeDigest = yield* attempt(() => blobs.put(baseBytes(base)));
-    const content: ManifestContent = {
-      workspaceId,
-      revision: 1,
-      policyRevision,
-      bases: [{ root, commit: base.commit, treeDigest }],
-      entries,
-      ...withheldFields([withheld]),
-    };
-    const snapshot: ComputeSnapshotManifest = {
-      ...content,
-      digest: yield* attempt(() => blobs.put(manifestBytes(content))),
-      verifiedAtMs: yield* Clock.currentTimeMillis,
-    };
-    const workspace = yield* restore(access, snapshot);
+    const workspace = yield* unpack(access, snapshot);
     yield* written(yield* storage(store.snapshots.insert(snapshot)));
     const { commit: startCommit, branch: startBranch } = base;
     return {
@@ -350,7 +480,7 @@ const make = Effect.gen(function* () {
     ];
   });
 
-  /** What the files of a sandbox had when it started. Nothing where that can't be read. */
+  /** What a sandbox's files had at its commit and in the changes it started with, where that can be read. */
   const countAtStart = Effect.fn("ComputeWorkspaces.countAtStart")(
     function* (
       threadId: ThreadId,
@@ -358,8 +488,18 @@ const make = Effect.gen(function* () {
       paths: ReadonlySet<string>,
       values: ReadonlyArray<ComputeSavedValue>,
     ) {
-      const start = (yield* storage(store.workspaces.get(workspaceId)))?.value.startCommit;
-      const byPath = new Map<string, SavedValueCounts>();
+      const { startCommit: start, parentSnapshot } =
+        (yield* storage(store.workspaces.get(workspaceId)))?.value ?? {};
+      const byPath = new Map<string, SavedValueCounts[]>();
+      const add = (path: string, counts: SavedValueCounts) =>
+        byPath.set(path, [...(byPath.get(path) ?? []), counts]);
+      const began = parentSnapshot && (yield* storage(store.snapshots.get(parentSnapshot)))?.value;
+      if (began)
+        yield* attempt(async () => {
+          for (const { path, value } of began.entries)
+            if (value.kind === "file" && paths.has(path))
+              add(path, await countSavedValues(blobs.stream(value.digest), values));
+        }).pipe(Effect.ignore);
       if (!start) return byPath;
       const cwd = yield* projectFolder(threadId);
       yield* attempt(async () => {
@@ -371,12 +511,12 @@ const make = Effect.gen(function* () {
         const counts = await countInBlobs(new Set(at.map(({ object }) => object)), { cwd }, values);
         for (const { path, object } of at) {
           const found = counts.get(object);
-          if (found) byPath.set(path, found);
+          if (found) add(path, found);
         }
-      });
+      }).pipe(Effect.ignore);
       return byPath;
     },
-    Effect.orElseSucceed(() => new Map<string, SavedValueCounts>()),
+    Effect.orElseSucceed(() => new Map<string, SavedValueCounts[]>()),
   );
 
   /** For each thread, the files of its last save that held none of these values. */
@@ -410,7 +550,7 @@ const make = Effect.gen(function* () {
     const paths = new Set(holding.map(({ entry }) => entry.path));
     const start = yield* countAtStart(threadId, manifest, paths, values);
     const added = holding.flatMap(({ entry, counts }) => {
-      const value = addedSavedValue(values, counts, [start.get(entry.path)]);
+      const value = addedSavedValue(values, counts, start.get(entry.path) ?? []);
       return value ? [[entry, value] as const] : [];
     });
     return withoutFiles(manifest, new Map(added));
@@ -492,6 +632,7 @@ const make = Effect.gen(function* () {
     asked: ComputeCommitsRequest,
   ) {
     const { threadId, apply, expectedHead, packed, uncommitted, message, replacesWith } = asked;
+    const { branch: named, layers: made = [] } = asked;
     const { value: workspace } = yield* required(
       yield* storage(store.workspaces.get(from.workspaceId)),
       "workspace",
@@ -501,27 +642,38 @@ const make = Effect.gen(function* () {
     if (!start) return yield* failure("unsupported_surface", "workspace");
     const cwd = yield* projectFolder(threadId);
     const tip = yield* attempt(() => branchTip({ cwd }, branch));
+    const layers = yield* attempt(() => layerTips({ cwd }, made));
     const inherited = workspace.parentSnapshot
       ? yield* storage(store.snapshots.get(workspace.parentSnapshot))
       : null;
-    const sent = Effect.fnUntraced(function* (worker: ComputeWorkspaceAccess) {
-      const result = yield* worker.request({ kind: "commits", start, tip });
+    const ask = Effect.fnUntraced(function* (worker: ComputeWorkspaceAccess, since: string) {
+      const result = yield* worker.request({ kind: "commits", start: since, tip });
       if (result.kind !== "commits") return yield* failure("snapshot_mismatch", "protocol");
-      return { ...result, packs: result.pack ? [result.pack] : [], changes: [] };
+      return { ...result, since, packs: result.pack ? [result.pack] : [], changes: [] };
+    });
+    const sent = Effect.fnUntraced(function* (worker: ComputeWorkspaceAccess) {
+      const result = yield* ask(worker, start);
+      // A sandbox that started from an upper layer has the lower ones, which don't build on it.
+      return result.ahead === null && tip && named && made.includes(named)
+        ? yield* ask(worker, tip)
+        : result;
     });
     const result =
       "request" in from
         ? yield* sent(from)
-        : yield* attempt(() =>
-            savedCommits(
-              from,
-              blobs,
-              // Its own changes are work of the thread like any it does in the sandbox.
-              inherited && workspace.changesOwn
-                ? { ...inherited.value, entries: [] }
-                : inherited?.value,
-            ),
-          );
+        : {
+            ...(yield* attempt(() =>
+              savedCommits(
+                from,
+                blobs,
+                // Its own changes are work of the thread like any it does in the sandbox.
+                inherited && workspace.changesOwn
+                  ? { ...inherited.value, entries: [] }
+                  : inherited?.value,
+              ),
+            )),
+            since: start,
+          };
     const { head, packs } = result;
     if (!head) return yield* failure("not_found", "workspace");
     if (expectedHead && expectedHead !== head) return yield* failure("busy", "workspace");
@@ -533,7 +685,18 @@ const make = Effect.gen(function* () {
       replacesWith && changesFolder && inherited
         ? yield* stillInWorktree(threadId, changesFolder, inherited.value.entries, replacesWith)
         : undefined;
-    const input = { cwd, start, branch, tip, apply, packed, received, stillThere };
+    const input = {
+      cwd,
+      start: result.since,
+      branch,
+      tip,
+      named: named !== undefined,
+      layers,
+      apply,
+      packed,
+      received,
+      stillThere,
+    };
     const found = yield* imported(threadId, input);
     return "request" in from ? found : { ...found, savedAtMs: from.verifiedAtMs };
   });
@@ -649,7 +812,7 @@ const make = Effect.gen(function* () {
     }
     const first = yield* commitsTo(input.branch ?? own, from, input);
     const taken = ({ problems: [problem] }: ComputeCommits) =>
-      problem && isTaken(problem.rule) ? problem.rule : null;
+      problem && !problem.layer && isTaken(problem.rule) ? problem.rule : null;
     const reason = taken(first);
     if (!reason) return first;
     // A branch that a person names can have commits that never were in the sandbox.
@@ -737,13 +900,36 @@ const make = Effect.gen(function* () {
     const cwd = yield* projectFolder(threadId);
     return yield* attempt(() => exportCommits({ cwd }, commits, blobs));
   });
+  const pack = Effect.fn("ComputeWorkspaces.pack")(function* (
+    access: ComputeWorkspaceAccess,
+    path: string,
+  ) {
+    const result = yield* access.request({ kind: "pack", path });
+    if (result.kind !== "packed") return yield* failure("snapshot_mismatch", "protocol");
+    const { digest, sizeBytes } = result;
+    yield* download(access, [digest]);
+    if ((yield* attempt(() => blobs.size(digest))) !== sizeBytes)
+      return yield* failure("snapshot_mismatch", "digest");
+    return { digest, sizeBytes };
+  });
+  const sendArchive: ComputeWorkspacePort["send"] = (to, { digest, sizeBytes }) =>
+    send(to, digest, blobs.path(digest), sizeBytes).pipe(
+      // A slow line takes longer than unused content is kept.
+      Effect.raceFirst(
+        attempt(() => blobs.renew(digest)).pipe(
+          Effect.ignore,
+          Effect.repeat(Schedule.spaced("10 minutes")),
+          Effect.andThen(Effect.never),
+        ),
+      ),
+    );
 
   const branchName = Effect.fn("ComputeWorkspaces.branchName")(function* (
     threadId: ThreadId,
     name?: string,
   ) {
     const { title } = yield* storage(projections.getThread(threadId));
-    return yield* publish.freeName(yield* projectFolder(threadId), name ?? title);
+    return yield* publish.freeName(yield* projectFolder(threadId), name ?? title, title);
   });
   const branch = Effect.fnUntraced(function* (threadId: ThreadId, name: string) {
     return yield* publish.branch(yield* projectFolder(threadId), name);
@@ -929,7 +1115,7 @@ const make = Effect.gen(function* () {
     if (result.kind !== "ack") return yield* failure("snapshot_mismatch", "skill_bundle");
   });
 
-  // Files stay for the life of a sandbox, so each is asked about once.
+  // Files stay until their folder is emptied, and who comes back after that has a new workspace.
   const attached = new Set<string>();
 
   const attachFile = Effect.fn("ComputeWorkspaces.attachFile")(function* (
@@ -937,7 +1123,8 @@ const make = Effect.gen(function* () {
     file: string,
     name = path.basename(file),
   ) {
-    const key = [access.target.targetId, access.target.generation, name].join("/");
+    const { targetId, generation } = access.target;
+    const key = [targetId, generation, access.workspaceId, ...access.roots, name].join("/");
     if (attached.has(key)) return;
     const { size } = yield* fileSystem
       .stat(file)
@@ -975,13 +1162,17 @@ const make = Effect.gen(function* () {
     userInstructions = "",
   ) {
     const { text } = hideSavedValues(yield* savedValues(access.threadId));
-    const own = text(yield* readInstructions(access, userInstructions.length));
+    const [read, projects] = yield* Effect.all(
+      [readInstructions(access, userInstructions.length), readProjectTools(access)],
+      { concurrency: "unbounded" },
+    );
+    const own = text(read);
     const instructions = [userInstructions, own && `Workspace instructions\n${own}`]
       .filter(Boolean)
       .join("\n\n");
     // A run record names these by digest, so the text has to outlive the worker.
     if (instructions) yield* attempt(() => blobs.put(Buffer.from(instructions, "utf8")));
-    if (!access.skills) return { instructions, skillIndex: "", skillDigest: null };
+    if (!access.skills) return { instructions, projects, skillIndex: "", skillDigest: null };
     const disabled = yield* disabledSkills(access.threadId);
     const bundle = yield* skillBundle(
       access.threadId,
@@ -991,7 +1182,7 @@ const make = Effect.gen(function* () {
     );
     yield* installSkills(access, bundle);
     const index = yield* attempt(() => skillIndex(bundle, disabled, blobs));
-    return { instructions, skillIndex: index, skillDigest: bundle.digest };
+    return { instructions, projects, skillIndex: index, skillDigest: bundle.digest };
   });
 
   const keptBytes = (snapshot: ComputeSnapshotManifest) =>
@@ -1043,8 +1234,11 @@ const make = Effect.gen(function* () {
     arrive: arriveIn,
     projectFolder,
     ownWorktree,
+    copyBytes: projectBytes,
     receive,
     machineCommits,
+    pack,
+    send: sendArchive,
     branchName,
     branch,
     isCheckedOut: isBranchCheckedOut,

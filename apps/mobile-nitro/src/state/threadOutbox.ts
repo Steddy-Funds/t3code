@@ -14,6 +14,7 @@ import {
   AuthOrchestrationOperateScope,
   type ChatAttachment,
   CommandId,
+  ComputeStartAccess,
   EnvironmentId,
   MessageId,
   ModelSelection,
@@ -84,6 +85,8 @@ const QueuedNewChat = Schema.Struct({
   uncommitted: Schema.optional(Schema.Boolean),
   /** A pull request whose worktree the thread runs in, checked out at its head first. */
   pullRequestReference: Schema.optional(Schema.String),
+  /** The machine a person gives the thread; its time counts from the start, not from the tap. */
+  machineAccess: Schema.optional(ComputeStartAccess),
   /** Context chips the first message carries, such as the pull request it is about. */
   context: Schema.optional(OrchestrationMessageContext),
   createdAt: Schema.String,
@@ -369,6 +372,7 @@ async function deliver(chat: QueuedNewChat) {
               ...(chat.fromRun === undefined
                 ? {}
                 : { fromRun: { threadId: chat.fromRun.threadId, runId: chat.fromRun.runId } }),
+              ...(chat.machineAccess === undefined ? {} : { machineAccess: chat.machineAccess }),
               createdAt: chat.createdAt,
             },
             ...(isWorktree
@@ -508,10 +512,12 @@ export async function enqueueNewChat(
   return { queued };
 }
 
-/** Sends a refused chat again. */
-export function retryQueuedChat(messageId: MessageId): Promise<void> {
+/** Sends a refused chat again, `withoutAccess` to the machine it was refused for. */
+export function retryQueuedChat(messageId: MessageId, withoutAccess = false): Promise<void> {
   attempts.delete(messageId);
-  return replaceChat(messageId, ({ failure: _failure, ...chat }) => chat);
+  return replaceChat(messageId, ({ failure: _failure, machineAccess, ...chat }) =>
+    withoutAccess || machineAccess === undefined ? chat : { ...chat, machineAccess },
+  );
 }
 
 /** Keeps an unsent chat from sending, e.g. while its delete is confirmed; returns the release. */

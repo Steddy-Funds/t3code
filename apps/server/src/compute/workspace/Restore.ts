@@ -300,8 +300,14 @@ export async function stageRoot(
         new NodeStream.PassThrough().resume(),
       ),
     ]);
-    if (base.git) await git(["update-index", "-q", "--refresh"], { cwd: copy, user, allow: [1] });
-    refsLost = await verify(copy, user, base, sorted);
+    // Both read every file. Neither may still run when the copy is discarded.
+    const [refreshed, verified] = await Promise.allSettled([
+      base.git && git(["update-index", "-q", "--refresh"], { cwd: copy, user, allow: [1] }),
+      verify(copy, user, base, sorted),
+    ]);
+    if (refreshed.status === "rejected") throw refreshed.reason;
+    if (verified.status === "rejected") throw verified.reason;
+    refsLost = verified.value;
   } catch (error) {
     await discard();
     throw error;

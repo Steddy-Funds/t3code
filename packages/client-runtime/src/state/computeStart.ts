@@ -37,6 +37,7 @@ import {
   type ComputeSandboxItem,
   computeUsedByLabel,
   formatMicros,
+  LOST_AGAIN,
 } from "./compute.ts";
 import { computeSizeLabel as productSizeLabel } from "./computeProviders.ts";
 
@@ -89,9 +90,13 @@ export const computeStartChoices = ({ choices = [], problem }: ComputeThreadStar
 export const computeSandboxAtLabel = ({ name }: ComputeStartChoice, resolve: M) =>
   resolve(msg({ context: "a sandbox at this provider" })`Sandbox · ${{ provider: name }}`);
 
-/** The most a new sandbox costs, or null where it is free. */
+/** The most a new sandbox costs in its first hours, or null where it is free. */
 export function computeMostCost(
-  { maxCostMicros, ttlSeconds }: Pick<ComputeStartChoice, "maxCostMicros" | "ttlSeconds">,
+  {
+    maxCostMicros,
+    ttlSeconds,
+    runsOn,
+  }: Pick<ComputeStartChoice, "maxCostMicros" | "ttlSeconds" | "runsOn">,
   resolve: M,
 ): string | null {
   if (maxCostMicros === 0) return null;
@@ -99,6 +104,13 @@ export function computeMostCost(
   // Limits that end soon leave a few seconds less than the time they say.
   const minutes = Math.round(ttlSeconds / 60);
   const hours = Math.floor(minutes / 60);
+  if (runsOn)
+    return resolve(
+      msg`Up to ${{ price }} for the first ${plural(
+        { count: hours },
+        { one: "hour", other: part`${{ count: hours }} hours` },
+      )}, more while in use`,
+    );
   return minutes % 60 > 0
     ? hours === 0
       ? resolve(
@@ -274,7 +286,13 @@ export function sandboxStageLabel(
 ): string {
   switch (id) {
     case "fetch":
-      return resolve(msg("Create sandbox"));
+      if (sandbox?.silentAgain)
+        return `${resolve(msg("The sandbox doesn’t answer"))} · ${resolve(LOST_AGAIN)}`;
+      return sandbox?.silent
+        ? resolve(
+            msg("The sandbox doesn’t answer · T3 Code goes on in another one if it stays silent"),
+          )
+        : resolve(msg("Create sandbox"));
     case "checkout":
       if (sandbox?.continues) return resolve(msg("Restore files"));
       return baseRef === null
@@ -302,7 +320,29 @@ export function sandboxStageDetail(
 
 /** `formatTime` writes a time in the reader's format. */
 export function sandboxReadyLabel(
-  { restoredAtMs, startedFrom }: ComputeSandboxStart,
+  start: ComputeSandboxStart,
+  formatTime: (atMs: number) => string,
+  resolve: M,
+): string {
+  const ready = readyLabel(start, formatTime, resolve);
+  if (start.stillRuns === undefined) return ready;
+  const old =
+    start.stillRuns === 0
+      ? resolve(msg("the old one stopped answering and may have newer files"))
+      : resolve(
+          msg`the old one stopped answering and may have newer files and ${plural(
+            { count: start.stillRuns },
+            {
+              one: part`${{ count: start.stillRuns }} running command`,
+              other: part`${{ count: start.stillRuns }} running commands`,
+            },
+          )}`,
+        );
+  return `${ready} · ${old}`;
+}
+
+function readyLabel(
+  { restoredAtMs, startedFrom, silent }: ComputeSandboxStart,
   formatTime: (atMs: number) => string,
   resolve: M,
 ): string {
@@ -310,8 +350,11 @@ export function sandboxReadyLabel(
     return resolve(msg`New sandbox ready · files of ${{ time: formatTime(restoredAtMs) }}`);
   switch (startedFrom) {
     case "branch":
-      return resolve(msg("New sandbox ready · unsaved work is gone"));
+      return silent
+        ? resolve(msg("New sandbox ready · with the last commits"))
+        : resolve(msg("New sandbox ready · unsaved work is gone"));
     case "start":
+      if (silent) return resolve(msg("New sandbox ready · without the old one’s work"));
       return resolve(msg("New sandbox ready · the old one’s work is gone"));
     default:
       return resolve(msg("Sandbox ready"));
@@ -462,7 +505,20 @@ export function sandboxStartCopy(
           line: computeExtraStartLabel(extraStart, resolve),
         });
       if (!startsKept) return copy(computeNoStartsLabel(provider, startsAgainAtMs, resolve));
-      return copy(resolve(msg`${{ provider }}’s last starts today are kept for your own threads`), {
+      const title = resolve(msg`${{ provider }}’s last starts today are kept for your own threads`);
+      if (!isLent)
+        return copy(title, {
+          fix: "settings",
+          line:
+            startsAgainAtMs === undefined
+              ? resolve(
+                  msg`${{ provider }} doesn’t say when there are more. Tasks and schedules can start sooner if extra starts there can be paid for.`,
+                )
+              : resolve(
+                  msg`Tasks and schedules can start again by ${{ time: computeTimeLabel(startsAgainAtMs) }}, or sooner if extra starts there can be paid for.`,
+                ),
+        });
+      return copy(title, {
         line:
           startsAgainAtMs === undefined
             ? resolve(msg`${{ provider }} doesn’t say when there are more.`)
@@ -479,6 +535,10 @@ export function sandboxStartCopy(
         { line: resolve(msg`Start it on ${{ machine: host }}.`) },
       );
     case "no_answer":
+      if (sandbox.silentAgain)
+        return copy(resolve(msg("This sandbox stopped answering")), {
+          line: resolve(LOST_AGAIN),
+        });
       return sandbox.targetName === undefined
         ? copy(resolve(msg`${{ provider }} didn’t answer`))
         : copy(resolve(msg("The new sandbox didn’t answer")), {
@@ -531,6 +591,31 @@ export function sandboxStartCopy(
       return copy(resolve(msg("The sandbox wasn’t created")), {
         line: computePlaceReason(problem, runtimeMode, resolve),
       });
+  }
+}
+
+/** Why there can be no new sandbox now, beside other places to run something. */
+export function computeNewSandboxProblem(
+  problem: ComputeStartProblem,
+  { machine, runtimeMode }: { readonly machine: string; readonly runtimeMode: RuntimeMode },
+  resolve: M,
+): string {
+  switch (problem.reason) {
+    case "no_room":
+    case "spending_cap":
+    case "signed_out":
+    case "not_running":
+    case "no_answer":
+    case "needs_setting": {
+      const { title, line, command } = sandboxStartCopy(
+        { phase: "failed", baseRef: null, error: null, sandbox: { problem } },
+        { machine, agent: "", runtimeMode },
+        resolve,
+      );
+      return `${title}. ${[line, command].filter((part) => part !== null).join(" ")}`.trim();
+    }
+    default:
+      return computePlaceReason(problem, runtimeMode, resolve);
   }
 }
 
@@ -609,15 +694,18 @@ function moveProblem(
       return resolve(msg("A sandbox didn’t answer."));
     case "other":
       return resolve(msg("It goes on in this sandbox."));
-    default: {
-      const { title, line, command } = sandboxStartCopy(
-        { phase: "failed", baseRef: null, error: null, sandbox: { problem } },
-        { machine, agent: resolve(msg("This agent")), runtimeMode: "full-access" },
-        resolve,
-      );
-      return [title, [line, command].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
-    }
+    default:
+      return startProblemText(problem, machine, resolve);
   }
+}
+
+function startProblemText(problem: ComputeStartProblem, machine: string, resolve: M) {
+  const { title, line, command } = sandboxStartCopy(
+    { phase: "failed", baseRef: null, error: null, sandbox: { problem } },
+    { machine, agent: resolve(msg("This agent")), runtimeMode: "full-access" },
+    resolve,
+  );
+  return [title, [line, command].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
 }
 
 /** Whether the thread's next sandbox waits for higher limits, which an administrator can set. */
@@ -758,12 +846,12 @@ export const newSandboxes = (
 
 type SwitchStatus = Pick<
   ComputeBindingStatus,
-  "connection" | "savedAtMs" | "changedSinceSave" | "leftOut" | "oneWay"
+  "connection" | "savedAtMs" | "changedSinceSave" | "leftOut" | "oneWay" | "ended"
 >;
 
 /** What a switch to the machine means for the thread's sandbox, said before a person asks for it. */
 export function computeSwitchCost(
-  { connection, savedAtMs, changedSinceSave, leftOut, oneWay }: SwitchStatus,
+  { connection, savedAtMs, changedSinceSave, leftOut, oneWay, ended }: SwitchStatus,
   machine: string,
   formatTime: (atMs: number) => string,
   resolve: M,
@@ -782,7 +870,12 @@ export function computeSwitchCost(
       : resolve(
           msg`The next message runs on ${{ machine }}. The sandbox is saved for when the thread goes back.`,
         ),
-    loses ? lostWork({ savedAtMs, leftOut }, formatTime, resolve) : null,
+    loses
+      ? ended?.silentSinceMs !== undefined && savedAtMs !== undefined
+        ? // It may still run, and have what is newer.
+          resolve(msg`Its files are saved up to ${{ time: formatTime(savedAtMs) }}.`)
+        : lostWork({ savedAtMs, leftOut }, formatTime, resolve)
+      : null,
     oneWay ? resolve(NO_WAY_BACK) : null,
   ]
     .filter(Boolean)
@@ -839,8 +932,12 @@ export function computeSwitchNote(
         title:
           switching.to === "machine"
             ? resolve(msg`The thread didn’t switch to ${{ machine }}`)
-            : resolve(msg("The thread didn’t go back to a sandbox")),
-        detail: switchProblem(switching.problem, resolve),
+            : onMachine
+              ? resolve(msg("The thread didn’t go back to a sandbox"))
+              : resolve(msg("The thread didn’t go to a sandbox")),
+        detail: switching.problem.start
+          ? `${startProblemText(switching.problem.start, machine, resolve)} · ${resolve(msg`Works on ${{ machine }}`)}`
+          : switchProblem(switching.problem, resolve),
       };
     return switching.to === "machine"
       ? {
@@ -848,11 +945,17 @@ export function computeSwitchNote(
           title: resolve(msg`Works on ${{ machine }} from the next message`),
           detail: resolve(msg("Its sandbox is saved first, for when it goes back.")),
         }
-      : {
-          kind: "waiting",
-          title: resolve(msg("Works in a sandbox again from the next message")),
-          detail: resolve(msg`Commits made on ${{ machine }} come along.`),
-        };
+      : !onMachine
+        ? {
+            kind: "waiting",
+            title: resolve(msg("Works in a sandbox from the next message")),
+            detail: resolve(msg("It gets a copy of the project there.")),
+          }
+        : {
+            kind: "waiting",
+            title: resolve(msg("Works in a sandbox again from the next message")),
+            detail: resolve(msg`Commits made on ${{ machine }} come along.`),
+          };
   }
   if (binding || !onMachine) return null;
   const { savedAtMs, uncommitted = 0, withheldCount = 0, commitsLeft, lost } = onMachine;

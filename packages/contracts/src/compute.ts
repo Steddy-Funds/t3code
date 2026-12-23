@@ -25,6 +25,7 @@ export const ComputeGrantId = Id.pipe(Schema.brand("ComputeGrantId"));
 export type ComputeGrantId = typeof ComputeGrantId.Type;
 export const ComputeJobId = Id.pipe(Schema.brand("ComputeJobId"));
 export type ComputeJobId = typeof ComputeJobId.Type;
+const ComputeJobKind = Schema.Literals(["exec", "test", "git", "terminal", "service"]);
 export const ComputeHoldId = Id.pipe(Schema.brand("ComputeHoldId"));
 export type ComputeHoldId = typeof ComputeHoldId.Type;
 export const ComputeOperationId = Id.pipe(Schema.brand("ComputeOperationId"));
@@ -169,6 +170,11 @@ export const ComputeLeftOut = Schema.Struct({
        * have saved either: a peer from before this field couldn't read a new reason.
        */
       unreadable: Schema.optionalKey(Schema.Literal(true)),
+      /**
+       * A change to a skill or command of the project, which T3 takes out of no sandbox. The reason
+       * is `size` then, without one: a peer from before this field shows the path alone.
+       */
+      projectSkill: Schema.optionalKey(Schema.Literal(true)),
       sizeBytes: Schema.optionalKey(NonNegativeInt),
       /** The saved value found in it. Nobody can have such a file saved, whatever `reason` says. */
       savedValue: Schema.optionalKey(TrimmedNonEmptyString),
@@ -286,6 +292,7 @@ export const ComputeStartProblem = Schema.Struct({
     "provider_off",
     "provider_asks",
     "time_limit",
+    "machine_version",
     "other",
     // A stored thread must stay readable to an app that doesn't know a later reason.
   ]).pipe(Schema.catchDecoding(() => Effect.succeedSome("other" as const))),
@@ -309,6 +316,8 @@ export const ComputeStartProblem = Schema.Struct({
   extraStart: Schema.optionalKey(ComputeExtraStart),
   /** `needs_setting`: what to run on the machine. */
   command: Schema.optionalKey(Id),
+  /** The linked machine whose limits, providers or version it is about. */
+  machine: Schema.optionalKey(Id),
   /**
    * The provider picked for the thread. `provider_off`: it was switched off or removed.
    * `provider_asks`: it is on, but no longer makes sandboxes without someone being asked.
@@ -326,6 +335,8 @@ export const ComputeStartChoice = Schema.Struct({
   /** What its start may cost besides, once the plan has none left. */
   maxStartMicros: Schema.optionalKey(PositiveInt),
   ttlSeconds: PositiveInt,
+  /** While it is in use it gets more time after `ttlSeconds`, and costs more then. */
+  runsOn: Schema.optionalKey(Schema.Literal(true)),
   /** What it gets, as far as limits leave room. */
   size: Schema.optionalKey(Schema.Struct({ cpuMillicores: PositiveInt, memoryBytes: PositiveInt })),
 });
@@ -341,6 +352,12 @@ export const ComputeSandboxStart = Schema.Struct({
   downloadsImage: Schema.optionalKey(Schema.Literal(true)),
   /** The thread's earlier sandbox ended, and it goes on in this one. */
   continues: Schema.optionalKey(Schema.Literal(true)),
+  /** The earlier one doesn't answer. T3 waits for it a while before it makes another. */
+  silent: Schema.optionalKey(Schema.Literal(true)),
+  /** It was the second in a row, so another one takes a person, or an hour. */
+  silentAgain: Schema.optionalKey(Schema.Literal(true)),
+  /** How many of the thread's commands and services may still run in that one. */
+  stillRuns: Schema.optionalKey(NonNegativeInt),
   /** When the files it got were saved. */
   restoredAtMs: Schema.optionalKey(NonNegativeInt),
   /** Nothing was saved, so it got the thread's own branch, or what the thread started from. */
@@ -440,6 +457,8 @@ export const ComputeReuseQuote = Schema.Union([
     rateRevision: PositiveInt,
     hourlyMicros: PositiveInt,
     validUntilMs: PositiveInt,
+    /** The linked machine that lends the sandbox and pays for it. Absent: this machine pays. */
+    paidBy: Schema.optionalKey(Id),
   }),
 ]);
 export type ComputeReuseQuote = typeof ComputeReuseQuote.Type;
@@ -550,6 +569,8 @@ export const ComputeSandboxTarget = Schema.Struct({
   channelReady: Schema.Boolean,
   /** What the machine that runs it knows of the worker there. `lost` is final for a generation. */
   connection: Schema.optionalKey(Schema.Literals(["ready", "connecting", "unreachable", "lost"])),
+  /** Beside `lost`: T3 gave it up because it had not answered since then. It may still run. */
+  silentSinceMs: Schema.optionalKey(NonNegativeInt),
   lastPingAtMs: Schema.NullOr(NonNegativeInt),
   /** When its provider last listed it here. */
   listedAtMs: Schema.optionalKey(NonNegativeInt),
@@ -647,18 +668,29 @@ export const ComputeSkillSource = Schema.Struct({
 });
 export type ComputeSkillSource = typeof ComputeSkillSource.Type;
 
-export const ComputeSandboxGrant = Schema.Struct({
+const SandboxGrantFields = {
   kind: Schema.Literal("sandbox"),
   target: ComputeTargetRef,
   roots: ComputeRoots,
   operations: Schema.Array(ComputeSandboxPermission).check(Schema.isMinLength(1)),
   skills: Schema.optionalKey(ComputeSkillSource),
-}).check(
-  Schema.makeFilter(
-    ({ skills, operations }) => skills === undefined || operations.includes("skills"),
-    { expected: "skills permission for an approved skill source" },
-  ),
+};
+const skillsArePermitted = Schema.makeFilter(
+  ({
+    skills,
+    operations,
+  }: {
+    readonly skills?: ComputeSkillSource;
+    readonly operations: readonly ComputeSandboxPermission[];
+  }) => skills === undefined || operations.includes("skills"),
+  { expected: "skills permission for an approved skill source" },
 );
+export const ComputeSandboxGrant = Schema.Struct(SandboxGrantFields).check(skillsArePermitted);
+/** Without `roots`, the thread gets the folder it works in there, or else one of its own. */
+export const ComputeSandboxScope = Schema.Struct({
+  ...SandboxGrantFields,
+  roots: Schema.optionalKey(ComputeRoots),
+}).check(skillsArePermitted);
 
 export const ComputeCreateGrant = Schema.Struct({
   kind: Schema.Literal("create"),
@@ -888,7 +920,7 @@ export const ComputeWork = Schema.Struct({
 });
 export type ComputeWork = typeof ComputeWork.Type;
 
-const ComputeContinued = Schema.Struct({
+export const ComputeContinued = Schema.Struct({
   atMs: NonNegativeInt,
   /** T3 moved it while the old sandbox still ran, so only files a snapshot leaves out are missing. */
   planned: Schema.optionalKey(Schema.Literal(true)),
@@ -901,14 +933,37 @@ const ComputeContinued = Schema.Struct({
   /** Other branches and stashes that did not fit in it or did not come back. */
   refsLeft: Schema.optionalKey(NonNegativeInt),
   leftOut: Schema.optionalKey(ComputeLeftOut),
+  /** The old one was `gone` when the thread left it, given up as silent or for no known reason. */
+  lost: Schema.optionalKey(Schema.Literal(true)),
   /** The one it left had Docker, and its containers, images and volumes are in no snapshot. */
   docker: Schema.optionalKey(Schema.Literal(true)),
+  /** The one it left did not answer. It may still run, with newer files and these jobs. */
+  silent: Schema.optionalKey(
+    Schema.Struct({
+      jobs: Schema.Array(Schema.Struct({ jobId: ComputeJobId, kind: ComputeJobKind })),
+    }),
+  ),
 });
+export type ComputeContinued = typeof ComputeContinued.Type;
 
 /** What a thread that worked on the machine has in its new sandbox. */
 const ComputeCameBack = Schema.Struct({
   atMs: NonNegativeInt,
   machine: Id,
+  /** It never had a sandbox before, and began in this one with this commit. */
+  started: Schema.optionalKey(
+    Schema.Struct({
+      commit: Id,
+      branch: Schema.optionalKey(Id),
+      /** The branch its folder was on when its agent asked, where that is another one now. */
+      wasOn: Schema.optionalKey(Id),
+      /**
+       * `own`: those of its own worktree came along. `shared`: so did those of a worktree that others
+       * can use too. `stayed`: those of the project's folder didn't. Absent where there were none.
+       */
+      uncommitted: Schema.optionalKey(Schema.Literals(["own", "shared", "stayed"])),
+    }),
+  ),
   /** Branches with the commits made there. */
   branches: Schema.Array(Id),
   /** Changed files there that are in no commit, and stayed. */
@@ -961,6 +1016,8 @@ const ComputeSwitchProblem = Schema.Struct({
   children: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Its commands had been ended for the save that failed. */
   jobsEnded: Schema.optionalKey(Schema.Literal(true)),
+  /** With `other`: the sandbox did not start, and the thread went on on the machine. */
+  start: Schema.optionalKey(ComputeStartProblem),
 });
 export type ComputeSwitchProblem = typeof ComputeSwitchProblem.Type;
 
@@ -978,6 +1035,10 @@ export const ComputeSwitch = Schema.Struct({
   byAgent: Schema.optionalKey(Schema.Literal(true)),
   /** The linked machine the thread moves on to. It leaves the sandbox as part of that move. */
   onwardTo: Schema.optionalKey(EnvironmentId),
+  /** What a thread's first sandbox starts from, where its agent named something else than its folder. */
+  base: Schema.optionalKey(Schema.Struct({ commit: Id, branch: Schema.optionalKey(Id) })),
+  /** Without `base`: the branch that folder was on then. */
+  wasOn: Schema.optionalKey(Id),
   /** A person let it go on although threads it started work in the files it leaves. */
   withChildren: Schema.optionalKey(Schema.Literal(true)),
   /** It failed, and the thread goes on where it was. */
@@ -1004,6 +1065,8 @@ export const ComputeOnMachine = Schema.Struct({
   docker: Schema.optionalKey(Schema.Literal(true)),
   /** Commits that are only in that save, because the project could not take them. */
   commitsLeft: Schema.optionalKey(Schema.Literal(true)),
+  /** The changes it took into the sandbox are still in its own worktree too, as they were then. */
+  copiesStayed: Schema.optionalKey(Schema.Literal(true)),
   /**
    * The sandbox had ended before, and what came after `savedAtMs` is gone. Without that time nothing
    * was ever saved.
@@ -1031,6 +1094,13 @@ export const ComputeBindingStatus = Schema.Struct({
   saveProblem: Schema.optionalKey(ComputeSaveProblem),
   /** What only saves by T3 itself have left out, so a person may not know. Never returned. */
   untold: Schema.optionalKey(Schema.Struct({ sinceMs: NonNegativeInt, leftOut: ComputeLeftOut })),
+  /**
+   * What the last save outside a turn's middle left out, or null for nothing. A later one that T3
+   * made in the middle of a turn may have left out other files. Never returned.
+   */
+  listed: Schema.optionalKey(Schema.NullOr(ComputeLeftOut)),
+  /** When a person last committed there, which no run or job tells of. Never returned. */
+  committedAtMs: Schema.optionalKey(NonNegativeInt),
   /** The thread went on here after its last sandbox ended. Its agent is told once. */
   continued: Schema.optionalKey(ComputeContinued),
   move: Schema.optionalKey(ComputeMove),
@@ -1065,6 +1135,8 @@ export const ComputeBindingStatus = Schema.Struct({
   adapterName: Schema.optionalKey(Id),
   /** What the sandbox costs an hour, 0 where it adds nothing. Absent when nobody knows. */
   hourlyMicros: Schema.optionalKey(NonNegativeInt),
+  /** The linked machine that pays that. Absent: this machine does. */
+  paidBy: Schema.optionalKey(Id),
   /** What the last save had to leave out. It is still in the sandbox, unless that has ended. */
   leftOut: Schema.optionalKey(ComputeLeftOut),
   /** Uncommitted changes that stayed on the machine when it took the others along. */
@@ -1079,10 +1151,24 @@ export const ComputeBindingStatus = Schema.Struct({
     Schema.Struct({
       reason: Schema.Literals(["time", "idle", "settled", "stopped", "gone"]),
       atMs: Schema.optionalKey(NonNegativeInt),
+      /**
+       * `gone`, and so was the one before it less than an hour earlier. For an hour, only a
+       * person's message makes the next one.
+       */
+      again: Schema.optionalKey(Schema.Literal(true)),
+      /** T3 gave it up because it had not answered since then. It may still run. */
+      silentSinceMs: Schema.optionalKey(NonNegativeInt),
     }),
   ),
   /** The sandbox ended, and the thread's next message makes a new one by itself. */
   continues: Schema.optionalKey(Schema.Boolean),
+  /**
+   * It doesn't answer, and the thread goes on in another one by itself if that lasts. False if it
+   * would, but has no start for that now. Absent where a person decides.
+   */
+  continuesIfSilent: Schema.optionalKey(Schema.Boolean),
+  /** Beside it: that would be the second in a row, as in `ended.again`, so it takes a person. */
+  againIfSilent: Schema.optionalKey(Schema.Literal(true)),
   /** Where that one is made. */
   next: Schema.optionalKey(ComputeStartChoice),
   /** It would, but for this. A message sent now gives the failed start. */
@@ -1106,8 +1192,6 @@ export const ComputeBindingStatus = Schema.Struct({
   ),
 );
 export type ComputeBindingStatus = typeof ComputeBindingStatus.Type;
-
-const ComputeJobKind = Schema.Literals(["exec", "test", "git", "terminal", "service"]);
 
 /** What a project names for its own commands, under the root it is in. */
 export const ComputeProjectTools = Schema.Struct({
@@ -1151,6 +1235,8 @@ export const ComputeSessionContext = Schema.Struct({
   tools: Schema.optionalKey(
     Schema.Struct({ node: Schema.String, projects: Schema.Array(ComputeProjectTools) }),
   ),
+  /** Agent settings of the project that T3 kept out of the sandbox since the thread's last run. */
+  agentFilesLeft: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Set until the thread's first run in the new sandbox. */
   continued: Schema.optionalKey(ComputeContinued),
   /** Jobs that were cut off since the thread's last run, which its agent may still count on. */

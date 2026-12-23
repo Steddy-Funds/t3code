@@ -15,6 +15,8 @@ import type {
   ComputeFailure,
   ComputeFile,
   ComputeFiles,
+  ComputeFileSearch,
+  ComputeFoundFiles,
   ComputeGrant,
   ComputeGrantInput,
   ComputeGrantScope,
@@ -217,12 +219,15 @@ export interface ComputeTransport {
    */
   readonly recover: (route: ComputeRoute, input: ComputeProvision) => Result<ComputeSandboxTarget>;
   readonly stop: (route: ComputeRoute, target: ComputeTargetRef) => Result<void>;
-  /** Lets it run until `validUntilMs`, never shorter than before. Safe to ask again. */
+  /**
+   * Lets it run until `validUntilMs`, never shorter than before, and answers until when it runs now.
+   * Whoever lends it may give less. Safe to ask again.
+   */
   readonly extend: (
     route: ComputeRoute,
     target: ComputeTargetRef,
     validUntilMs: number,
-  ) => Result<void>;
+  ) => Result<number>;
   readonly channel: (route: ComputeRoute, target: ComputeTargetRef) => Result<ComputeWorkerChannel>;
 }
 
@@ -261,6 +266,7 @@ type ReadWorkspace = {
     ComputeInlineOperation,
     { kind: "read" | "list" | "search" | "skill" }
   >;
+  readonly toPublish?: boolean;
 };
 
 export type ComputeGuestWorkspaceRequest = Omit<ComputeWorkerRequest, "command"> & {
@@ -286,7 +292,7 @@ export interface ComputeWorkspaceAccess {
 
 export type ComputeCaptureRequest = Pick<
   Extract<ComputeWorkspaceCommand, { kind: "capture" }>,
-  "exceptions" | "approved" | "leaveOut" | "unreplaced" | "unmerged"
+  "exceptions" | "approved" | "leaveOut" | "quick" | "unreplaced" | "unmerged"
 >;
 
 export interface ComputeCommitsRequest extends ComputeCommitsInput {
@@ -404,16 +410,30 @@ export interface ComputeWorkspacePort {
     threadId: ThreadId,
     snapshot: ComputeSnapshotManifest,
   ) => Result<ComputeSnapshotManifest>;
+  /**
+   * The worktree the thread works in, if T3 made it and no thread but those that work for this one
+   * uses it too. What is changed in any other can be someone else's.
+   */
+  readonly ownWorktree: (threadId: ThreadId) => Result<string | undefined>;
   readonly prepare: (
     access: ComputeWorkspaceAccess,
     source: ComputeWorkspaceSource,
-    /** Whether what the project's checkout has beside that commit goes along. */
-    uncommitted?: boolean,
+    /**
+     * What the thread's folder has beside that commit goes along. With `own` it is the thread's own
+     * work, if the folder is its own worktree.
+     */
+    uncommitted?: true | "own",
   ) => Result<ComputeWorkspace>;
   readonly capture: (
     access: ComputeWorkspaceAccess,
     input: ComputeCaptureRequest,
   ) => Result<ComputeSnapshotManifest | ComputeCaptureExceptions>;
+  /** The thread's folder on this machine as it is now, to be put at `root` in a sandbox. */
+  readonly captureHere: (
+    threadId: ThreadId,
+    root: string,
+    policyRevision: number,
+  ) => Result<ComputeSnapshotManifest>;
   /** From a sandbox, or from what one that is gone had saved. */
   readonly commits: (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
@@ -431,6 +451,10 @@ export interface ComputeWorkspacePort {
   readonly changes: (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
   ) => Result<ComputeChanges>;
+  readonly searchFiles: (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+    search: ComputeFileSearch,
+  ) => Result<ComputeFoundFiles>;
   readonly commitChanges: (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
     commit: string,

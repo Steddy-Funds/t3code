@@ -18,6 +18,7 @@ import {
   type ComputeSandboxTarget,
   type ComputeTargetRef,
   type ComputeWork,
+  type ComputeWorkspaceId,
   type EnvironmentId,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -116,6 +117,10 @@ export function outOfMemoryText({ limit, process: picked }: ComputeOutOfMemory) 
 export const newAdapterId = (instanceId: ComputeProviderInstanceId, environmentId: EnvironmentId) =>
   ComputeAdapterId.make(`${instanceId}:${environmentId}`);
 
+/** A folder of its own for a person's command, beside the thread's and so in the same home. */
+export const commandRoot = (root: string, workspaceId: ComputeWorkspaceId) =>
+  `${root}-command-${fingerprint(workspaceId).slice(0, 8)}`;
+
 /** The one adapter that a linked machine knows of all that this one lends. */
 export const lentAdapterId = (environmentId: EnvironmentId) =>
   newAdapterId(ComputeProviderInstanceId.make(COMPUTE_MACHINE), environmentId);
@@ -206,6 +211,8 @@ export const readBinding = Effect.fn("ComputeController.readBinding")(function* 
 /** What anyone but T3 may see of a binding's record. */
 export const publicStatus = ({
   untold: _,
+  committedAtMs: __,
+  listed: ___,
   ...status
 }: ComputeBindingStatus): ComputeBindingStatus => status;
 /**
@@ -279,6 +286,10 @@ export const pickProvider = Effect.fn("ComputeController.pickProvider")(function
   );
   return next;
 });
+
+/** Whether a linked machine asked for it. A thread that came over a link has its files here. */
+export const isLent = ({ link, threadId }: ComputeReceipt) =>
+  link !== undefined && threadId === null;
 
 /** Whether T3 or an agent made a sandbox. Then each of its threads goes on in a new one by itself. */
 export const madeByThread = ({ namespace, threadId }: ComputeReceipt) =>

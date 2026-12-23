@@ -5,6 +5,7 @@ import type {
   ComputeFailure,
   ComputeOnMachine,
   ComputeSwitch,
+  ComputeStartProblem,
   ComputeSwitchInput,
   ComputeSwitchProblem,
   EnvironmentId,
@@ -31,15 +32,32 @@ import {
   required,
   written,
 } from "./Core.ts";
-import type { jobs } from "./Jobs.ts";
+import { isSending, withoutByUser, type jobs } from "./Jobs.ts";
 import type { moves } from "./Moves.ts";
-import { isSpare } from "./Reclaim.ts";
+import { spareOf } from "./Reclaim.ts";
 import { awaitConnection, type ControllerPorts } from "./Routing.ts";
 import { isGone, workspaceAccess } from "./WorkspaceAccess.ts";
 import { untouchedFiles } from "./workspace/Commits.ts";
 
 type Reason = ComputeSwitchProblem["reason"];
 type Service = ComputeService["Service"];
+
+/** What only the server adds to a request for a switch. */
+export interface SwitchOptions {
+  /** Set where the thread moves on to a linked machine. */
+  readonly onwardTo?: EnvironmentId;
+  /** What a thread's first sandbox starts from, in place of its folder's commit. */
+  readonly base?: ComputeSwitch["base"];
+  readonly wasOn?: ComputeSwitch["wasOn"];
+  /** What was asked for before, put back where this one is taken back. */
+  readonly back?: ComputeSwitch;
+}
+
+const whileBusy = {
+  while: (error: ComputeFailure) => error.code === "busy",
+  schedule: Schedule.spaced("1 second"),
+  times: 10,
+};
 
 const reasonOf = (error: ComputeFailure | ComputeStoreError): Reason => {
   if (error._tag !== "ComputeFailure") return "other";
@@ -135,11 +153,11 @@ export function switches(
   ports: ControllerPorts,
   { leave, binding: read }: Pick<ReturnType<typeof bindings>, "leave" | "binding">,
   { settled }: Pick<ReturnType<typeof moves>, "settled">,
-  { stop }: Pick<ReturnType<typeof capacity>, "stop">,
+  { discard }: Pick<ReturnType<typeof capacity>, "discard">,
   { endJobs }: Pick<ReturnType<typeof jobs>, "endJobs">,
   { capture, commits, bringCommits }: Pick<Service, "capture" | "commits" | "bringCommits">,
 ) {
-  const { store, policy } = ports;
+  const { store, policy, workspaces } = ports;
 
   /** A turn that ends later would leave its changes where the thread no longer works. */
   const heldBy = Effect.fn("ComputeSwitch.heldBy")(function* (
@@ -217,7 +235,7 @@ export function switches(
   const switchTo = Effect.fn("ComputeService.switchTo")(function* (
     actor: ComputeActor,
     { threadId, bindingRevision, clientRequestId, to, reason, withChildren }: ComputeSwitchInput,
-    onwardTo?: EnvironmentId,
+    { onwardTo, base, wasOn, back }: SwitchOptions = {},
   ) {
     yield* policy.resolve(actor, threadId);
     if (to && actor.kind !== "client" && !(yield* maySwitch(threadId)))
@@ -237,14 +255,19 @@ export function switches(
         const { switching, takenBack: _, ...rest } = status;
         // One that failed is asked for again, also under its old id.
         const asked = switching?.clientRequestId === clientRequestId && !switching.problem;
-        if (!row || (!to && !switching) || asked) return publicStatus(status);
+        if ((!to && !switching) || asked) return publicStatus(status);
+        // A person can only repeat what its agent asked for.
+        const first = actor.kind === "thread" || switching?.to === "sandbox";
         if (to) {
           yield* openThread(store, threadId);
           const { binding, move, onMachine } = status;
-          if (to === "machine" ? binding?.state !== "bound" : binding ? !again : !onMachine)
+          if (
+            to === "machine" ? binding?.state !== "bound" : binding ? !again : !onMachine && !first
+          )
             return yield* failure("invalid_request", "workspace");
           if (move && !move.problem) return yield* failure("busy", "workspace");
         }
+        const from = actor.kind === "thread" ? { base, wasOn } : { ...switching };
         const next: ComputeBindingStatus = to
           ? {
               ...rest,
@@ -256,17 +279,24 @@ export function switches(
                 // What a move goes on with is its own, and ends with it.
                 ...(actor.kind !== "client" && !onwardTo && { byAgent: true }),
                 ...(onwardTo && { onwardTo }),
+                ...(from.base && { base: from.base }),
+                ...(from.wasOn && { wasOn: from.wasOn }),
                 ...(withChildren && { withChildren }),
                 ...(problem && { problem }),
               },
             }
           : {
               ...rest,
+              ...(back && { switching: back }),
               ...(actor.kind === "client" &&
                 switching?.byAgent &&
                 !switching.problem && { takenBack: { to: switching.to, atMs: requestedAtMs } }),
             };
-        yield* written(yield* store.bindings.replace(next, row.version));
+        yield* written(
+          row
+            ? yield* store.bindings.replace(next, row.version)
+            : yield* store.bindings.insert(next),
+        );
         return publicStatus(next);
       }),
     );
@@ -276,11 +306,8 @@ export function switches(
     threadId,
     target,
   }: ComputeBinding) {
-    if (!(yield* isSpare(store, target))) return;
-    yield* stop(
-      { kind: "t3", threadId },
-      { threadId, target: ref(target), clientRequestId: operationId() },
-    );
+    const maker = yield* spareOf(store, target);
+    if (maker) yield* discard(maker, ref(target), threadId);
   });
 
   /** Everything the sandbox has, or why not all of it can be kept. */
@@ -331,7 +358,13 @@ export function switches(
         ),
       );
       if (first === "unsaved") return first;
-      const running = yield* store.jobs.forThread(threadId);
+      // It couldn't leave while files are being sent, and would have ended its commands for nothing.
+      yield* isSending(store, threadId).pipe(
+        Effect.flatMap((sending) => (sending ? failure("busy", "job") : Effect.void)),
+        publicResult,
+        Effect.retry(whileBusy),
+      );
+      const running = yield* withoutByUser(store, yield* store.jobs.forThread(threadId));
       // Some can have ended where not all of them do.
       if (running.length) onJobsEnded();
       yield* endJobs(running);
@@ -355,6 +388,7 @@ export function switches(
     // One that ended before its first save left nothing to come back to.
     const saved = (yield* readBinding(store, threadId)).status.binding?.snapshotDigest;
     const left = (yield* store.targets.get(binding.target.targetId))?.value;
+    const copies = (yield* store.workspaces.get(binding.workspaceId))?.value.changesFolder;
     // Nothing leads back for them, and the machine has the user's own.
     const uncommitted = (out?.uncommitted ?? 0) - (isLast ? yield* untouchedIn(binding, saved) : 0);
     const record = {
@@ -364,6 +398,7 @@ export function switches(
       ...(withheldCount && { withheldCount }),
       ...(left?.docker && { docker: left.docker }),
       ...(saved && commitsLeft && { commitsLeft: true as const }),
+      ...(copies && { copiesStayed: true as const }),
       ...(lost && { lost }),
       ...(reason && { reason }),
     };
@@ -373,11 +408,7 @@ export function switches(
       { switched: { id: clientRequestId, record } },
     ).pipe(
       // A command that has just ended may still count.
-      Effect.retry({
-        while: (error) => error.code === "busy",
-        schedule: Schedule.spaced("1 second"),
-        times: 10,
-      }),
+      Effect.retry(whileBusy),
     );
     yield* stopOld(binding).pipe(
       Effect.catch((error) =>
@@ -444,12 +475,30 @@ export function switches(
     return held === null;
   }, publicResult);
 
+  /**
+   * The sandbox a thread's next turn waited for did not start. Answers whether its agent had asked
+   * for it, which goes on here and is told why. What a person asked for waits for them.
+   */
+  const startFailed = Effect.fn("ComputeService.startFailed")(function* (
+    threadId: ThreadId,
+    start: ComputeStartProblem,
+  ) {
+    const { binding, switching } = (yield* readBinding(store, threadId)).status;
+    if (binding || switching?.to !== "sandbox" || !switching.byAgent) return false;
+    const atMs = yield* Clock.currentTimeMillis;
+    yield* fail(threadId, switching, { reason: "other", start, atMs });
+    return true;
+  }, publicResult);
+
   return {
     switchTo,
     maySwitch,
     stranded,
     childrenAtWork: policy.childrenAtWork,
+    atWorkIn: policy.atWorkIn,
+    ownWorktree: workspaces.ownWorktree,
     applySwitch,
     returning,
+    startFailed,
   };
 }

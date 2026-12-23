@@ -60,14 +60,18 @@ export function ComposerBannerStack({
   ));
 }
 
+const TITLE = "min-w-0 truncate font-medium leading-7 sm:leading-6";
 const SUBPIXEL_ROUNDING = 0.001;
 
 function NoticeText({
   children,
+  details = children,
   className,
   detailsLabel,
 }: {
   readonly children: ReactNode;
+  /** What the button shows when the text is cut. */
+  readonly details?: ReactNode;
   readonly className: string;
   readonly detailsLabel: string;
 }) {
@@ -158,7 +162,7 @@ function NoticeText({
             side="top"
             className="max-w-[min(30rem,calc(100vw-2rem))] whitespace-normal wrap-anywhere [--inline-button-text-align:start] [--inline-button-white-space:normal] [&_[data-slot=inline-button]]:max-w-full"
           >
-            <ComposerBanner.Scroll>{children}</ComposerBanner.Scroll>
+            <ComposerBanner.Scroll>{details}</ComposerBanner.Scroll>
           </PopoverPopup>
         </Popover>
       ) : null}
@@ -187,18 +191,29 @@ function NoticeCard({
           {item.icon}
         </ComposerBanner.Icon>
         <ComposerBanner.Content className="items-baseline whitespace-nowrap">
-          <NoticeText
-            detailsLabel={
-              typeof item.title === "string"
-                ? gt`Show full title: ${{ title: item.title }}`
-                : gt`Show title details`
-            }
-            className="min-w-0 truncate font-medium leading-7 sm:leading-6"
-          >
-            {item.title}
-          </NoticeText>
+          {item.description ? (
+            // Whenever this is cut, so is the description, whose button shows both.
+            <span className={TITLE}>{item.title}</span>
+          ) : (
+            <NoticeText
+              detailsLabel={
+                typeof item.title === "string"
+                  ? gt`Show full title: ${{ title: item.title }}`
+                  : gt`Show title details`
+              }
+              className={TITLE}
+            >
+              {item.title}
+            </NoticeText>
+          )}
           {item.description ? (
             <NoticeText
+              details={
+                <span className="flex flex-col gap-1">
+                  <span className="font-medium">{item.title}</span>
+                  <span>{item.description}</span>
+                </span>
+              }
               detailsLabel={
                 typeof item.title === "string"
                   ? gt`Show details: ${{ title: item.title }}`

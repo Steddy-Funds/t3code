@@ -5,7 +5,7 @@ import { failure } from "../Core.ts";
 import { historyLimit, present } from "./Base.ts";
 import { git, gitRecords, gitText, runTo, type GitOptions } from "./Git.ts";
 import type { WorkspaceBase } from "./Manifest.ts";
-import { namePolicy } from "./Policy.ts";
+import { sandboxPolicy } from "./Policy.ts";
 import { readFiles } from "./Reader.ts";
 import { headEntries, indexEntries, type RootState } from "./Tree.ts";
 
@@ -17,7 +17,7 @@ const usualSettings =
   /^(?:core\.(?!ignorecase$|excludesfile$)|(?:extensions|user|branch|remote\.withheld)\.)/;
 const savedRefs = /^refs\/(?:heads\/|stash$)/;
 
-const isWithheld = (path: string) => namePolicy(path) === "withheld";
+const isWithheld = (path: string) => sandboxPolicy(path) === "withheld";
 
 async function checkFiles(options: GitOptions, { commit, git, withheld }: RootState) {
   if (!withheld.length) return true;

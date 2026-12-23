@@ -25,6 +25,12 @@ const PARTS = "/home/user/.t3-part-";
 export const partPath = (blob: ComputeDigest, index: number, nth: number) =>
   `${PARTS}${blob}-${index}-${nth}`;
 
+/** Where the worker's archive waits for `start` if the provider's own command brings it. */
+const WORKERS = "/home/user/.t3-worker-";
+export const workerPath = (owner: string) => `${WORKERS}${owner}`;
+/** Only root can change this copy between the check and the unpacking. */
+const WORKER = `${STATE}/worker.tar`;
+
 /** Puts parts of a blob at their place in the file that the worker keeps until its final chunk. */
 export const joinParts = (
   id: ComputeWorkspaceId,
@@ -50,7 +56,10 @@ read -r go worker_bytes node_bytes
 cd /
 `;
 
-/** What `BOOT_GUARD` waits for. The worker and Node follow it, each an uncompressed archive. */
+/**
+ * What `BOOT_GUARD` waits for. The worker and Node follow it, each an uncompressed archive. Without
+ * bytes of the worker, `start` takes it from `workerPath`.
+ */
 export const go = (workerBytes = 0, nodeBytes = 0) =>
   new TextEncoder().encode(`go ${workerBytes} ${nodeBytes}\n`);
 
@@ -86,7 +95,14 @@ export const start = (
     docker,
     local,
     ownMemoryBytes,
-  }: { readonly docker: boolean; readonly local: boolean; readonly ownMemoryBytes: number },
+    worker,
+  }: {
+    readonly docker: boolean;
+    readonly local: boolean;
+    readonly ownMemoryBytes: number;
+    /** The digest of its archive. */
+    readonly worker: ComputeDigest;
+  },
 ) => `umask 022
 mkdir -p -m 0700 ${STATE}
 echo ${owner} > ${STATE}/owner
@@ -130,8 +146,18 @@ elif [ $node_bytes = 0 ]; then
   download_node &
   download=$!
 fi
-# tar would read on past the end of its archive.
-head -c $worker_bytes | tar -xf - --no-same-owner -C ${ROOT}/worker/node_modules
+unpack_worker() {
+  tar "$@" --no-same-owner -C ${ROOT}/worker/node_modules
+}
+if [ $worker_bytes = 0 ]; then
+  cp ${workerPath(owner)} ${WORKER}
+  echo "${worker}  ${WORKER}" | sha256sum -c --status
+  unpack_worker -xf ${WORKER}
+else
+  # tar would read on past the end of its archive.
+  head -c $worker_bytes | unpack_worker -xf -
+fi
+rm -f ${WORKERS}* ${WORKER}
 [ $node_bytes = 0 ] || head -c $node_bytes | unpack_node -xf -
 [ -z "$download" ] || wait $download
 if [ -d ${ROOT}/node.part ]; then
@@ -141,4 +167,4 @@ fi
 # A login shell may start from its own PATH.
 echo 'case ":$PATH:" in *:${NODE_BIN}:*) ;; *) PATH="$PATH:${NODE_BIN}" ;; esac' \\
   > /etc/profile.d/t3-compute.sh
-exec ${NODE_BIN}/node ${ROOT}/worker/node_modules/compute-worker.mjs supervise ${targetId} ${generation} "$image_path:${NODE_BIN}" ${ownMemoryBytes}${docker ? " docker" : ""}`;
+exec ${NODE_BIN}/node --expose-gc ${ROOT}/worker/node_modules/compute-worker.mjs supervise ${targetId} ${generation} "$image_path:${NODE_BIN}" ${ownMemoryBytes}${docker ? " docker" : ""}`;

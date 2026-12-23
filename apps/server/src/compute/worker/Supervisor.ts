@@ -256,9 +256,11 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     const all = [...jobs.values()];
     let excess = all.reduce((sum, { retained }) => sum + retained, 0) - TOTAL_BYTES;
     while (excess > 0) {
-      // Finished jobs are in the order they ended.
+      // Finished jobs are in the order they ended. Those of the thread that prints come first.
+      const finished = all.filter((candidate) => candidate.exit && candidate.retained > 0);
       const from =
-        all.find((candidate) => candidate.exit && candidate.retained > 0) ??
+        finished.find(({ context }) => context.threadId === job.context.threadId) ??
+        finished[0] ??
         all.reduce((most, candidate) => (candidate.retained > most.retained ? candidate : most));
       const before = from.retained;
       trim(from, Math.max(0, before - excess));
@@ -648,10 +650,11 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
             // Served here only by the file helper, which has just a job's rights.
             return yield* (
               home?.helper.request(message) ??
-              files(context.roots, operation, {
-                jobRights: true,
-                attachments: attachmentsDirectory,
-              })
+              files(
+                context.roots,
+                operation,
+                command.toPublish ? {} : { jobRights: true, attachments: attachmentsDirectory },
+              )
             );
           if (!options.skill) return yield* failure("unavailable", "skill_bundle");
           return yield* options.skill(context, operation);

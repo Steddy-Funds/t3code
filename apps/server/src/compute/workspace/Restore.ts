@@ -9,10 +9,18 @@ import { failure } from "../Core.ts";
 import { resolvePath } from "../worker/Files.ts";
 import { importBase, refsBeside } from "./Base.ts";
 import { isMissing, type Blobs } from "./Blobs.ts";
-import { bytesOf, git, gitBlobs, runTo, type GitOptions, type JobUser } from "./Git.ts";
+import {
+  bytesOf,
+  git,
+  gitBlobs,
+  presentFiles,
+  runTo,
+  type GitOptions,
+  type JobUser,
+} from "./Git.ts";
 import { sortEntries, type WorkspaceBase } from "./Manifest.ts";
-import { namePolicy, safeLink } from "./Policy.ts";
-import { headEntries, indexEntries, readRoot } from "./Tree.ts";
+import { mayLack, namePolicy, safeLink, sandboxPolicy } from "./Policy.ts";
+import { headEntries, indexEntries, readRoot, type LeafCache } from "./Tree.ts";
 
 type Entry = ComputeSnapshotEntry;
 
@@ -82,14 +90,19 @@ async function skipWithheld(options: GitOptions, entries: readonly Entry[]) {
   const restored = new Set(entries.map(({ path }) => path));
   const skipped: string[] = [];
   const links = new Map<string, string[]>();
-  for (const [path, { mode, object }] of await indexEntries(options)) {
+  const index = [...(await indexEntries(options))];
+  const unsure = index.flatMap(([path, { object }]) => (mayLack(path) ? [object] : []));
+  const here = await presentFiles(unsure, options);
+  for (const [path, { mode, object }] of index) {
     if (restored.has(path)) continue;
-    if (namePolicy(path) === "withheld") skipped.push(path);
+    if (sandboxPolicy(path) === "withheld" || (mayLack(path) && !here.has(object)))
+      skipped.push(path);
     else if (mode === "120000") links.set(object, [...(links.get(object) ?? []), path]);
   }
   await gitBlobs([...links.keys()], options, async (id, _size, content) => {
     const destination = (await bytesOf(content)).toString("utf8");
-    for (const path of links.get(id) ?? []) if (!safeLink(path, destination)) skipped.push(path);
+    for (const path of links.get(id) ?? [])
+      if (!safeLink(path, destination, true)) skipped.push(path);
   });
   if (skipped.length)
     await git(["update-index", "-z", "--skip-worktree", "--stdin"], {
@@ -203,8 +216,9 @@ async function verify(
   user: JobUser | undefined,
   base: WorkspaceBase,
   entries: readonly Entry[],
+  files: LeafCache,
 ) {
-  const actual = await readRoot(tree, user);
+  const actual = await readRoot(tree, user, files);
   if (
     actual.git !== base.git ||
     actual.branch !== (base.git ? base.branch : null) ||
@@ -232,8 +246,11 @@ async function verify(
   return lost.length;
 }
 
-const run = (args: readonly [string, ...string[]], cwd: string, user: JobUser | undefined) =>
-  runTo(args[0], args.slice(1), { cwd, user }, new NodeStream.PassThrough().resume());
+export const runAs = (
+  args: readonly [string, ...string[]],
+  cwd: string,
+  user: JobUser | undefined,
+) => runTo(args[0], args.slice(1), { cwd, user }, new NodeStream.PassThrough().resume());
 
 async function mountPoints() {
   const mounts = await NodeFSP.readFile("/proc/self/mountinfo", "utf8").catch(() => "");
@@ -252,6 +269,8 @@ export async function checkReplaceable(roots: readonly string[]) {
 export interface StagedRoot {
   /** Other branches and stashes of the snapshot that did not come back. */
   readonly refsLost: number;
+  /** What the proof read, by the paths the files have once published. */
+  readonly files: LeafCache;
   readonly publish: () => Promise<void>;
   readonly discard: () => Promise<void>;
 }
@@ -278,17 +297,18 @@ export async function stageRoot(
   const copy = NodePath.join(staging, name);
   const discard = async () => {
     await NodeFSP.rm(built, { recursive: true, force: true });
-    await run(["rm", "-rf", "--", staging], "/", user);
+    await runAs(["rm", "-rf", "--", staging], "/", user);
   };
   const sorted = sortEntries(entries);
+  const files: LeafCache = new Map();
   let refsLost = 0;
   try {
     const tree = NodePath.join(built, name);
     await NodeFSP.mkdir(tree, { recursive: true, mode: 0o755 });
     await build(tree, base, sorted, blobs, author);
-    await run(["mkdir", "-p", "--", parent], "/", user);
+    await runAs(["mkdir", "-p", "--", parent], "/", user);
     if ((await NodeFSP.realpath(parent)) !== parent) throw failure("denied", "roots");
-    await run(["mkdir", "-m", "700", "--", staging], "/", user);
+    await runAs(["mkdir", "-m", "700", "--", staging], "/", user);
     const archive = new NodeStream.PassThrough();
     await Promise.all([
       runTo("tar", ["-cf", "-", "--", name], { cwd: built }, archive),
@@ -303,7 +323,7 @@ export async function stageRoot(
     // Both read every file. Neither may still run when the copy is discarded.
     const [refreshed, verified] = await Promise.allSettled([
       base.git && git(["update-index", "-q", "--refresh"], { cwd: copy, user, allow: [1] }),
-      verify(copy, user, base, sorted),
+      verify(copy, user, base, sorted, files),
     ]);
     if (refreshed.status === "rejected") throw refreshed.reason;
     if (verified.status === "rejected") throw verified.reason;
@@ -314,11 +334,12 @@ export async function stageRoot(
   }
   return {
     refsLost,
+    files: new Map([...files].map(([path, leaf]) => [root + path.slice(copy.length), leaf])),
     discard,
     publish: async () => {
       if (await occupied(root))
-        await run(["mv", "-T", "--", root, `${root}.t3-previous-${id.slice(0, 8)}`], "/", user);
-      await run(["mv", "-T", "--", copy, root], "/", user);
+        await runAs(["mv", "-T", "--", root, `${root}.t3-previous-${id.slice(0, 8)}`], "/", user);
+      await runAs(["mv", "-T", "--", copy, root], "/", user);
     },
   };
 }
@@ -328,7 +349,7 @@ export async function clearStaging(root: string, user: JobUser | undefined) {
   const parent = NodePath.dirname(root);
   if (!(await NodeFSP.stat(parent).catch(() => null))) return;
   const left = ["-mindepth", "1", "-maxdepth", "1", "-name", `${stagingName}*`];
-  await run(["find", parent, ...left, "-exec", "rm", "-rf", "--", "{}", "+"], "/", user);
+  await runAs(["find", parent, ...left, "-exec", "rm", "-rf", "--", "{}", "+"], "/", user);
 }
 
 export async function occupied(root: string) {

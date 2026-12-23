@@ -23,6 +23,8 @@ import {
   computeAmount,
   computeAmountText,
   computeClosesBrowser,
+  computeCapUsedUp,
+  computeQuotaUsedUp,
   computeCreatesUnasked,
   computeLimitChange,
   computeLimitsEnded,
@@ -382,7 +384,7 @@ function Providers({
             </EmptyContent>
           ) : null}
           {setup ? (
-            <EmptyContent className="flex-row justify-center">
+            <EmptyContent className="flex-row flex-wrap justify-center">
               {docker && offered ? (
                 <Button
                   size="sm"
@@ -483,7 +485,15 @@ function Limits({
         key={JSON.stringify(policy.quota)}
         environmentId={environmentId}
         policy={policy}
-        status={gt`${{ cpu: inUse.cpuMillicores / 1000 }} CPU · ${{ memory: computeGiB(inUse.memoryBytes) }} GB in use`}
+        status={
+          computeQuotaUsedUp(policy.quota, inUse) ? (
+            <span className="text-warning-foreground">
+              {gt`${{ cpu: inUse.cpuMillicores / 1000 }} CPU · ${{ memory: computeGiB(inUse.memoryBytes) }} GB in use. No room for another sandbox.`}
+            </span>
+          ) : (
+            gt`${{ cpu: inUse.cpuMillicores / 1000 }} CPU · ${{ memory: computeGiB(inUse.memoryBytes) }} GB in use`
+          )
+        }
       />
       <SpendRow
         key={`${policy.capMicros}:${policy.endsAtMs}:${budget.monthlyFromMs}`}
@@ -564,6 +574,9 @@ function SaveButton({ next, pending }: { readonly next: boolean; readonly pendin
   );
 }
 
+/** A number and its unit stay on one line. */
+const AMOUNT = "inline-flex items-center gap-2 whitespace-nowrap";
+
 function QuotaRow({
   environmentId,
   policy,
@@ -605,30 +618,36 @@ function QuotaRow({
             if (next) save({ quota: next });
           }}
         >
-          <ComputeAmountInput
-            label="CPU"
-            value={draft.cpu}
-            invalid={cpuMillicores === null}
-            reason={reason}
-            onChange={(cpu) => setDraft((current) => ({ ...current, cpu }))}
-          />
-          CPU
-          <ComputeAmountInput
-            label={gt`Memory, GB`}
-            value={draft.memory}
-            invalid={memoryBytes === null}
-            reason={reason}
-            onChange={(memory) => setDraft((current) => ({ ...current, memory }))}
-          />
-          <T>GB memory</T>
-          <ComputeAmountInput
-            label={gt`Disk, GB`}
-            value={draft.disk}
-            invalid={diskBytes === null}
-            reason={reason}
-            onChange={(disk) => setDraft((current) => ({ ...current, disk }))}
-          />
-          <T>GB disk</T>
+          <span className={AMOUNT}>
+            <ComputeAmountInput
+              label="CPU"
+              value={draft.cpu}
+              invalid={cpuMillicores === null}
+              reason={reason}
+              onChange={(cpu) => setDraft((current) => ({ ...current, cpu }))}
+            />
+            CPU
+          </span>
+          <span className={AMOUNT}>
+            <ComputeAmountInput
+              label={gt`Memory, GB`}
+              value={draft.memory}
+              invalid={memoryBytes === null}
+              reason={reason}
+              onChange={(memory) => setDraft((current) => ({ ...current, memory }))}
+            />
+            <T>GB memory</T>
+          </span>
+          <span className={AMOUNT}>
+            <ComputeAmountInput
+              label={gt`Disk, GB`}
+              value={draft.disk}
+              invalid={diskBytes === null}
+              reason={reason}
+              onChange={(disk) => setDraft((current) => ({ ...current, disk }))}
+            />
+            <T>GB disk</T>
+          </span>
           {changed ? <SaveButton next={next !== null} pending={pending} /> : null}
         </form>
       }
@@ -658,6 +677,11 @@ function SpendRow({
   const capMicros = computeAmount(draft.cap, locale, COMPUTE_MICROS, 0);
   const endsAtMs = endOfDayMs(draft.lastDay);
   const dayInvalid = endsAtMs === null || endsAtMs <= now;
+  const usedUp = computeCapUsedUp(
+    policy.capMicros - budget.committedMicros - budget.reservedMicros,
+    policy.rates,
+    policy.maxTtlSeconds,
+  );
   const changed =
     draft.cap !== saved.cap ||
     draft.monthly !== saved.monthly ||
@@ -682,6 +706,11 @@ function SpendRow({
           <ComputeError>
             {gt`Ended ${{ day: formatLastDay(policy.endsAtMs) }}. No new sandboxes.`}
           </ComputeError>
+        ) : usedUp ? (
+          <span className="flex flex-col text-warning-foreground">
+            <span>{computeSpentLabel(budget, formatLastDay, m)}</span>
+            <span>{gt`Too little is left for another paid sandbox.`}</span>
+          </span>
         ) : (
           computeSpentLabel(budget, formatLastDay, m)
         )

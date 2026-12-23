@@ -19,11 +19,15 @@ import {
   cancelledTurnItemWork,
   delegatedDeliveryFailedBeforePrompt,
   delegatedDeliveryStartRetry,
+  elsewhereCommandsNote,
   isRestartNoteContinuation,
+  pendingElsewhereCommands,
   pendingRestartCancelledBackgroundWork,
   pendingStoppedDelegatedTasks,
   pendingStoppedPullRequestWatches,
   previousTurnInterruptedOnFailure,
+  isAwaitedWork,
+  restartCancelledBackgroundWorkNote,
   restartContinuationNote,
   stoppedDelegatedTasksNote,
   stoppedPullRequestWatchesNote,
@@ -48,6 +52,22 @@ function run(
     ...extra,
   } as OrchestrationV2Run;
 }
+
+it("tells what a move ended apart from what a restart did, and waits for none of it", () => {
+  const moved = {
+    kind: "monitor" as const,
+    label: "vp run dev",
+    awaited: true as const,
+    moved: true as const,
+  };
+  assert.isFalse(isAwaitedWork(moved));
+  const note = restartCancelledBackgroundWorkNote([...lost, moved]);
+  assert.match(
+    note,
+    /server restarted.*\n- subagent: .*\nNote: this still ran.*\n- monitor: vp run dev$/,
+  );
+  assert.notInclude(restartCancelledBackgroundWorkNote([moved]), "restarted");
+});
 
 const turnFor = (source: OrchestrationV2Run) => ({
   runAttemptId: source.activeAttemptId,
@@ -316,6 +336,61 @@ it("tells the next completed turn about pull request watches Stop ended, once", 
   assert.deepEqual(pending([initial, run(2, claudeThread, { requestedAt: at(2) })]), []);
   // Rolling back the only pre-stop run leaves no conversation that knew about the watch.
   assert.deepEqual(pending([{ ...initial, status: "rolled_back" }]), []);
+});
+
+it("tells the agent once, in a line, how each command the user ran elsewhere ended", () => {
+  const at = (seconds: number) => DateTime.makeUnsafe(seconds * 1000);
+  const command = (input: string, extra: object) =>
+    ({
+      type: "command_execution",
+      input,
+      status: "failed",
+      completedAt: at(2),
+      elsewhere: { place: "box", jobId: "job" },
+      output: "long output",
+      ...extra,
+    }) as unknown as OrchestrationV2TurnItem;
+  const items = [
+    command("npm test", { exitCode: 1 }),
+    command("sleep 9", { status: "cancelled" }),
+    command("make", {}),
+    command("ls", { elsewhere: { place: "box", failure: { code: "busy" } } }),
+    command("pwd", {
+      elsewhere: { place: "box", failure: { code: "outcome_unknown", reason: "provider" } },
+    }),
+    command("top", {
+      elsewhere: {
+        place: "box",
+        jobId: "job",
+        failure: { code: "unavailable", reason: "channel" },
+      },
+    }),
+    command("still runs", { status: "running", completedAt: null }),
+    command("the agent's own", { elsewhere: undefined }),
+  ];
+  const pending = (runs: ReadonlyArray<OrchestrationV2Run>) =>
+    pendingElsewhereCommands({
+      runs,
+      providerTurns: runs.map(turnFor),
+      attempts: runs.map((source) => ({ id: source.activeAttemptId!, runId: source.id })),
+      turnItems: items,
+      compactionMessageIds: new Set(),
+    });
+  const before = run(1, claudeThread, { requestedAt: at(1) });
+  assert.deepEqual(
+    elsewhereCommandsNote(pending([before]))
+      .split("\n")
+      .slice(1),
+    [
+      "- npm test (on box): exit code 1",
+      "- sleep 9 (on box): they stopped it",
+      "- make (on box): it was cut off",
+      "- ls (on box): it did not start",
+      "- pwd (on box): it did not start",
+      "- top (on box): nobody knows how it ended",
+    ],
+  );
+  assert.deepEqual(pending([before, run(2, codexThread, { requestedAt: at(3) })]), []);
 });
 
 it("tells the next turn only after a failed run whose turn T3 interrupted", () => {

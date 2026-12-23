@@ -1,4 +1,5 @@
 import type { ComputeFailure, ComputeGrant, ThreadId } from "@t3tools/contracts";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -9,10 +10,17 @@ import { McpSchema } from "effect/ai";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore, type ComputeStoreError } from "../compute/ComputeStore.ts";
 import { isFull } from "../compute/Authority.ts";
-import { failure, isUnasked, mayRunInSandbox, publicResult } from "../compute/Core.ts";
+import { failure, isUnasked, mayRunInSandbox, operationId, publicResult } from "../compute/Core.ts";
 import { askForMachine } from "../compute/MachineAccess.ts";
-import { outside, refusal, stoppedRefusal } from "../compute/Refusals.ts";
-import { nextMessageIds } from "../compute/SwitchMessage.ts";
+import {
+  answersAgain,
+  outside,
+  refusal,
+  SILENT_NEXT,
+  silentRefusal,
+  stoppedRefusal,
+} from "../compute/Refusals.ts";
+import { nextWaits, queueNext, SILENT, withdrawNext } from "../compute/SwitchMessage.ts";
 import {
   computeTools,
   isBoundTool,
@@ -20,7 +28,10 @@ import {
   isDelegationTool,
   isListedTool,
   isRunTool,
+  leavesNext,
 } from "../compute/Tools.ts";
+import { runningWork } from "../orchestration-v2/RunningWork.ts";
+import type { ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import type { ThreadHandoff } from "../peer/handoff/ThreadHandoff.ts";
 import * as Invocation from "./McpInvocationContext.ts";
@@ -50,6 +61,12 @@ const rawHeld = Effect.fn("ComputeTools.rawHeld")(function* (
     ? raw.filter(({ grantId }) => authority.grants.some((g) => g.grantId === grantId))
     : raw;
 });
+
+/**
+ * How long a call may take that waits for a silent sandbox. Codex's calls go through `fetch`, which
+ * gives up after five minutes without an answer. The thread's next turn waits on, without a limit.
+ */
+const HOLD_MS = 4 * 60_000;
 
 /** Reading an earlier run costs nothing, so it needs neither the setting nor a grant. */
 const readsRuns = Effect.fn("ComputeTools.readsRuns")(
@@ -156,42 +173,26 @@ const decodeTool = Schema.decodeUnknownEffect(McpSchema.Tool);
 const annotations = Context.make(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
 /** Claude defers T3's tools, so one asked for a sandbox made up its own before it looked for this. */
 export const toolMeta = (name: string) =>
-  name === "create_compute" ? { _meta: { "anthropic/alwaysLoad": true } } : {};
+  name === "switch_to_sandbox" ? { _meta: { "anthropic/alwaysLoad": true } } : {};
 const content = (value: unknown) => [{ type: "text" as const, text: JSON.stringify(value) }];
 
 // `permitted` replaces the McpToolAccess checks: only the binding and grants decide these tools.
 export const registrations = Effect.fnUntraced(function* ({
   propose,
-}: Pick<ThreadHandoff["Service"], "propose">) {
+  checkMove,
+  projectProblem,
+}: Pick<ThreadHandoff["Service"], "propose"> &
+  Pick<ThreadLaunchService["Service"], "checkMove" | "projectProblem">) {
   const service = yield* ComputeService;
   const threads = yield* ThreadManagementService;
-  const queue = (threadId: ThreadId) => (requestId: string, text: string, summary?: string) =>
-    threads
-      .dispatch({
-        type: "message.dispatch",
-        ...nextMessageIds(threadId, requestId),
-        threadId,
-        text,
-        attachments: [],
-        ...(summary && {
-          notification: {
-            source: { kind: "background_task" as const },
-            outcome: "completed" as const,
-            summary,
-          },
-        }),
-        dispatchMode: { type: "queue_after_active" },
-        createdBy: "agent",
-        creationSource: "mcp",
-      })
-      .pipe(
-        Effect.as(true),
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Could not continue a thread that moves", { threadId, cause }).pipe(
-            Effect.as(false),
-          ),
-        ),
-      );
+  // Each call looks at what the others left for the next turn.
+  const switchLock = yield* KeyedLock.make<ThreadId>();
+  /** The run a thread is in. */
+  const runOf = (threadId: ThreadId) =>
+    threads.getThreadRecords(threadId, ["runs"]).pipe(
+      Effect.map(({ runs }) => runs.find(({ status }) => status === "running")?.id ?? null),
+      Effect.orElseSucceed(() => null),
+    );
   return yield* Effect.forEach(computeTools, ({ name, description, inputSchema, hints, invoke }) =>
     decodeTool({ name, description, inputSchema, annotations: hints, ...toolMeta(name) }).pipe(
       Effect.orDie,
@@ -214,43 +215,117 @@ export const registrations = Effect.fnUntraced(function* ({
             // One with a `target` runs on a machine, whatever became of the sandbox.
             const elsewhere = Predicate.hasProperty(payload, "target");
             const inSandbox = !outside.has(name) && !elsewhere;
-            const explain = Effect.fnUntraced(function* (error: ComputeFailure) {
+            const explain = Effect.fnUntraced(function* (
+              error: ComputeFailure,
+              calledAtMs: number,
+            ) {
               if (inSandbox && (error.code === "unavailable" || error.code === "outcome_unknown")) {
-                const status = yield* service
+                const cutOff = error.code === "outcome_unknown";
+                const read = service
                   .binding(actor, { threadId })
                   .pipe(Effect.orElseSucceed(() => null));
-                if (status?.connection === "stopped") {
-                  return stoppedRefusal(status, error.code === "outcome_unknown");
+                let status = yield* read;
+                const run = yield* runOf(threadId);
+                if (status?.connection === "connecting" || status?.connection === "unreachable") {
+                  const heldMs = (yield* Clock.currentTimeMillis) - calledAtMs;
+                  yield* service
+                    .outwait(threadId)
+                    .pipe(Effect.timeoutOption(Math.max(0, HOLD_MS - heldMs)), Effect.ignore);
+                  status = yield* read;
+                  if (status?.connection === "ready") return answersAgain(error);
+                }
+                const stopped = status?.connection === "stopped";
+                const goesOn = stopped
+                  ? status?.ended?.silentSinceMs !== undefined &&
+                    (status.continues || status.cannotContinue)
+                  : status?.continuesIfSilent !== undefined;
+                if (status && (stopped || goesOn)) {
+                  // A second one in a row is left only when a person writes.
+                  const again = status.ended?.again || status.againIfSilent;
+                  const by = yield* switchLock
+                    .withLock(
+                      threadId,
+                      Effect.gen(function* () {
+                        const asked = (yield* read)?.switching;
+                        const moves = asked && !asked.problem;
+                        const waits = yield* nextWaits(threads, threadId);
+                        if (waits === "agent" || (moves && (asked.byAgent || asked.onwardTo)))
+                          return "asked";
+                        if (!goesOn || again) return;
+                        if (waits) return "itself";
+                        if (current.thread?.subagent) return "task";
+                        // Not where a person moves the thread, or the turn has ended.
+                        if (moves || run === null || run !== (yield* runOf(threadId))) return;
+                        return (yield* queueNext(
+                          threads,
+                          threadId,
+                          `${SILENT}${operationId()}`,
+                          SILENT_NEXT,
+                          "The sandbox stopped answering",
+                        ))
+                          ? "itself"
+                          : undefined;
+                      }).pipe(Effect.uninterruptible),
+                    )
+                    .pipe(
+                      // A switch holds it while it asks another machine. Codex gives up on a call
+                      // after 5 minutes, and this one can have waited for most of them.
+                      Effect.timeoutOrElse({
+                        duration: "20 seconds",
+                        orElse: () => Effect.succeed("asked" as const),
+                      }),
+                    );
+                  const own = current.compute !== "bound";
+                  if (stopped) return stoppedRefusal(status, cutOff, own, by);
+                  if (by || again) return silentRefusal(cutOff, own, by);
                 }
               }
-              if (error.code !== "denied") return refusal(name, error);
+              const bound = current.thread?.computeRevision !== undefined;
+              if (error.code !== "denied") return refusal(name, error, undefined, bound);
               const mode = yield* service
                 .authority(actor, { threadId })
                 .pipe(Effect.orElseSucceed(() => undefined));
-              return refusal(name, error, mode && { ...mode, elsewhere });
+              return refusal(name, error, mode && { ...mode, elsewhere }, bound);
             });
-            return invoke(service, actor, payload, {
-              next: queue(threadId),
+            const invoked = invoke(service, actor, payload, {
+              next: (...message) => queueNext(threads, threadId, ...message),
+              checkMove: (baseRef) => checkMove(threadId, baseRef),
+              projectProblem: projectProblem(threadId),
+              waits: Effect.map(nextWaits(threads, threadId), (by) => by !== null),
+              withdrawNext: withdrawNext(threads, threadId),
+              stillRuns: runningWork(threads, threadId).pipe(
+                Effect.catch((error) =>
+                  Effect.logWarning("Could not read what still runs", { threadId, error }).pipe(
+                    Effect.as([]),
+                  ),
+                ),
+              ),
               ask: (input) => askForMachine(threads, service, actor, input),
               move: (input) =>
                 propose(current, input).pipe(
                   Effect.as(null),
                   Effect.catch(({ message }) => Effect.succeed(message)),
                 ),
-            }).pipe(
-              Effect.matchEffect({
-                onFailure: (error) =>
-                  explain(error).pipe(
-                    Effect.map(
-                      (refused) =>
-                        new McpSchema.CallToolResult({ isError: true, content: content(refused) }),
+            });
+            return Effect.flatMap(Clock.currentTimeMillis, (calledAtMs) =>
+              (leavesNext(name) ? switchLock.withLock(threadId, invoked) : invoked).pipe(
+                Effect.matchEffect({
+                  onFailure: (error) =>
+                    explain(error, calledAtMs).pipe(
+                      Effect.map(
+                        (refused) =>
+                          new McpSchema.CallToolResult({
+                            isError: true,
+                            content: content(refused),
+                          }),
+                      ),
                     ),
-                  ),
-                onSuccess: (result) =>
-                  Effect.succeed(
-                    new McpSchema.CallToolResult({ content: content(result ?? { ok: true }) }),
-                  ),
-              }),
+                  onSuccess: (result) =>
+                    Effect.succeed(
+                      new McpSchema.CallToolResult({ content: content(result ?? { ok: true }) }),
+                    ),
+                }),
+              ),
             );
           }),
       })),

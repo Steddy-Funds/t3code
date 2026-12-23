@@ -47,6 +47,7 @@ import * as DeviceService from "../device/DeviceService.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
+import { ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { ThreadHandoff } from "../peer/handoff/ThreadHandoff.ts";
@@ -2121,6 +2122,12 @@ export const layer = layerMcpTransport(
     layerTools,
     layerToolSearch,
     layerMilestoneEvents,
-    Layer.unwrap(Effect.map(ThreadHandoff, layerComputeTools)),
+    Layer.unwrap(
+      Effect.gen(function* () {
+        const { propose } = yield* ThreadHandoff;
+        const { checkMove, projectProblem } = yield* ThreadLaunchService;
+        return layerComputeTools({ propose, checkMove, projectProblem });
+      }),
+    ),
   ).pipe(Layer.provide(ToolFailures.layer)),
 );

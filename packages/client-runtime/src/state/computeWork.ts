@@ -12,6 +12,7 @@ import {
   computeFailureOf,
   computeLeftOutFile,
   computeLeftOutLabel,
+  computeLeftOutNames,
   computeWithheldLabel,
 } from "./compute.ts";
 
@@ -77,9 +78,12 @@ export function computeCommitsState(
 ) {
   const branch = (typed ?? found?.branch ?? "").trim();
   const taken = found?.problems.some(({ rule }) => isTakenBranch(rule)) ?? false;
-  const message = found?.uncommitted ? typedMessage.trim() : "";
+  const goes = (found?.uncommitted ?? 0) - (found?.leftOut?.count ?? 0);
+  const message = goes > 0 ? typedMessage.trim() : "";
   return {
     branch,
+    /** How many uncommitted files a message commits. */
+    goes,
     /** What is uncommitted goes along as a commit with it, or stays behind without one. */
     message,
     /** The thread keeps the branch its first commits came out on. */
@@ -97,6 +101,13 @@ export function computeCommitsState(
       (found.pushed === true || remote === null || !found.applied),
   };
 }
+
+/** The uncommitted files that no message commits. */
+export const computeCantCommitLabel = (leftOut: ComputeLeftOut, resolve: M) =>
+  resolve(msg`Can’t be committed: ${{ files: computeLeftOutNames(leftOut, resolve) }}`);
+/** The same files, once a message has committed the others. */
+export const computeNotCommittedLabel = (leftOut: ComputeLeftOut, resolve: M) =>
+  resolve(msg`Stayed in the sandbox: ${{ files: computeLeftOutNames(leftOut, resolve) }}`);
 
 export type ComputeReturnRefusal =
   | Exclude<ComputeReturnResult, { readonly kind: "returned" }>

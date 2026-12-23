@@ -799,6 +799,7 @@ const layerBase: Layer.Layer<
                 turnItemId: event.payload.id,
                 runId: event.payload.runId,
                 keepExisting: event.payload.status === "pending",
+                ...TurnItemPositionStore.placementOf(event.payload),
               })
             : undefined;
         // A complete snapshot has no dependent reads, answer merge or outbox work.

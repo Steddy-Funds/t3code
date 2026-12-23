@@ -3,6 +3,7 @@ import type {
   ComputeCommitProblem,
   ComputeCommits,
   ComputeDigest,
+  ComputeLeftOut,
   ComputeSnapshotEntry,
   ComputeSnapshotManifest,
   ComputeWorkerResult,
@@ -33,8 +34,24 @@ import {
   type GitOptions,
 } from "./Git.ts";
 import { readAuthor } from "./Import.ts";
-import { packsOf, readBase, sortEntries } from "./Manifest.ts";
-import { namePolicy, safeLink, validPath } from "./Policy.ts";
+import {
+  leftOutFields,
+  packsOf,
+  readBase,
+  sortEntries,
+  uncommittedBytes,
+  type Uncommitted,
+} from "./Manifest.ts";
+import {
+  mayLack,
+  namePolicy,
+  ownTool,
+  safeLink,
+  sandboxPolicy,
+  staysInSandbox,
+  validPath,
+} from "./Policy.ts";
+import { readFiles } from "./Reader.ts";
 import { applyIndex } from "./Restore.ts";
 import { headEntries, indexEntries } from "./Tree.ts";
 
@@ -149,9 +166,19 @@ export const descends = async (commit: string, from: string, options: GitOptions
   (await git(["merge-base", "--is-ancestor", from, commit], { ...options, allow: [1, 128] })) !==
   null;
 
+/** Those that only another user can read. Git makes no commit with one of them. */
+async function unreadable({ cwd, user }: GitOptions, paths: readonly string[]) {
+  const found = new Set<string>();
+  const requests = paths.map((path) => ({ path, limit: -1 }));
+  await readFiles(cwd, user, requests, async ({ path }, { kind }) => {
+    if (kind === "denied") found.add(path);
+  });
+  return found;
+}
+
 /**
  * Runs where the commits are. Packs what those after `start` and `tip` add, without uncommitted
- * changes and without the content of files T3 never copies.
+ * changes and without the content of files T3 never copies to where they go.
  */
 export async function exportCommits(
   options: GitOptions,
@@ -159,7 +186,13 @@ export async function exportCommits(
     start,
     tip,
     from = "HEAD",
-  }: { readonly start: string; readonly tip: string | null; readonly from?: string },
+    toSandbox = false,
+  }: {
+    readonly start: string;
+    readonly tip: string | null;
+    readonly from?: string;
+    readonly toSandbox?: boolean;
+  },
   blobs: Blobs,
 ): Promise<Extract<ComputeWorkerResult, { kind: "commits" }>> {
   const head = await gitLine(["rev-parse", "-q", "--verify", `${from}^{commit}`], {
@@ -169,10 +202,29 @@ export async function exportCommits(
   const changed = await gitRecords(allChanges, options);
   const mine = changed
     .map((record) => record.slice(3))
-    .filter((path) => namePolicy(path.replace(/\/$/, "")) !== "withheld");
+    .filter((path) => sandboxPolicy(path.replace(/\/$/, "")) !== "withheld");
   const uncommitted = mine.length;
-  const uncommittedFiles = mine.filter((path) => !path.endsWith("/")).slice(0, listLimit);
-  const found = { kind: "commits" as const, head, uncommitted, uncommittedFiles };
+  const policy = toSandbox ? sandboxPolicy : namePolicy;
+  const all = mine.filter((path) => !path.endsWith("/"));
+  const stays = all.filter((path) => policy(path) === "withheld" && validPath(path));
+  const files = all.filter((path) => policy(path) !== "withheld");
+  const closed = await unreadable(options, files);
+  const left = [...closed].filter(validPath);
+  const found = {
+    kind: "commits" as const,
+    head,
+    uncommitted,
+    uncommittedFiles: files.filter((path) => !closed.has(path)).slice(0, listLimit),
+    ...leftOutFields([
+      ...stays.map(ownTool),
+      ...left.map((path) => ({
+        root: 0,
+        path,
+        reason: "link" as const,
+        unreadable: true as const,
+      })),
+    ]),
+  };
   if (!head || !(await descends(head, start, options)))
     return { ...found, ahead: null, pack: null };
   const known = await git(["cat-file", "-e", `${tip ?? start}^{commit}`], {
@@ -188,12 +240,10 @@ export async function exportCommits(
     ["rev-list", "--objects", "--filter=blob:none", "--missing=allow-any", ...range],
     options,
   );
-  const files = (await introduced(commits, options)) ?? [];
+  const added = (await introduced(commits, options)) ?? [];
   const wanted = new Set(
-    files.flatMap(({ path, mode, object }) =>
-      mode === absent || mode === gitlink || (path && namePolicy(path) === "withheld")
-        ? []
-        : [object],
+    added.flatMap(({ path, mode, object }) =>
+      mode === absent || mode === gitlink || (path && policy(path) === "withheld") ? [] : [object],
     ),
   );
   // Asking for a file that was kept back fails here, so ask what there is.
@@ -243,6 +293,7 @@ export interface CommitImport {
     readonly head: string;
     readonly uncommitted: number;
     readonly uncommittedFiles?: readonly string[] | undefined;
+    readonly leftOut?: ComputeLeftOut | undefined;
     readonly ahead: number | null;
     readonly packs: readonly ComputeDigest[];
     /** The packs may lack older commits. */
@@ -384,12 +435,14 @@ export async function savedCommits(
   const { commit: head, shallow } = base;
   const { changes, gone: paths } = ownChanges(snapshot, inherited?.entries ?? []);
   const gone = { since: inherited?.bases[0]?.commit ?? null, paths };
-  const files = [...new Set(changes.map(({ path }) => path))];
-  const uncommitted = files.length;
-  const uncommittedFiles = files.slice(0, listLimit);
+  const uncommitted = new Set(changes.map(({ path }) => path)).size;
+  const files = changes.filter((entry) => !staysInSandbox(entry)).map(({ path }) => path);
+  const uncommittedFiles = [...new Set(files)].slice(0, listLimit);
   const cut = shallow.length > 0;
   const packs = packsOf(base).map(({ digest }) => digest);
-  const found = { head, uncommitted, uncommittedFiles, ahead: 0, packs, cut };
+  const stays = new Set(changes.filter(staysInSandbox).map(({ path }) => path));
+  const left = leftOutFields([...stays].map(ownTool));
+  const found = { head, uncommitted, uncommittedFiles, ...left, ahead: 0, packs, cut };
   return { kind: "commits" as const, ...found, changes, gone };
 }
 
@@ -426,11 +479,41 @@ async function commitChanges(
   return (await gitLine([...identity(author), ...commit, "Uncommitted changes"], options)) ?? head;
 }
 
-/** Runs in the sandbox. What T3 never takes out stays as it is, also if the agent has staged it. */
+/** Copies these files as they are now, for a look at what is in them. */
+async function copyFiles(
+  { cwd, user }: GitOptions,
+  paths: readonly string[],
+  objectAt: (path: string) => string | undefined,
+  blobs: Blobs,
+) {
+  const files: Uncommitted[number][] = [];
+  const requests = paths.map((path) => ({ path }));
+  await readFiles(cwd, user, requests, async ({ path }, found, content) => {
+    if (found.kind !== "file" && found.kind !== "symlink") return;
+    const source = found.kind === "file" ? content : found.destination;
+    const { digest } = await blobs.create((temporary) =>
+      NodeFSP.writeFile(temporary, source, { mode: 0o600 }),
+    );
+    const object = objectAt(path);
+    files.push({ path, digest, ...(object && { object }) });
+  });
+  return blobs.put(uncommittedBytes(files));
+}
+
+/**
+ * Runs in the sandbox. What T3 never takes out stays as it is, also if the agent has staged it, and
+ * so does what the user there can't read.
+ */
 export async function commitAll(
   options: GitOptions,
-  { message, expectedHead }: Extract<ComputeWorkspaceCommand, { kind: "commit" }>,
-) {
+  {
+    message,
+    expectedHead,
+    list,
+    without = [],
+  }: Omit<Extract<ComputeWorkspaceCommand, { kind: "commit" }>, "kind">,
+  blobs: Blobs,
+): Promise<Extract<ComputeWorkerResult, { kind: "committed" | "uncommitted" }>> {
   const headOf = () => gitLine(["rev-parse", "HEAD^{commit}"], options);
   if ((await headOf()) !== expectedHead) throw failure("busy", "workspace");
   // Git makes no commit of chosen files in the middle of either.
@@ -439,14 +522,26 @@ export async function commitAll(
       throw failure("unsupported_surface", "merge");
   await indexEntries(options);
   const changed = await gitRecords(allChanges, options);
-  const files = changed.flatMap((record) => {
+  const stays = new Set(without);
+  const mine = changed.flatMap((record) => {
     const path = record.slice(3);
     // A folder in this list is a repository of its own.
-    return path.endsWith("/") || namePolicy(path) === "withheld"
+    return path.endsWith("/") || namePolicy(path) === "withheld" || stays.has(path)
       ? []
       : [{ path, added: record.startsWith("??") }];
   });
-  if (!files.length) return expectedHead;
+  if (list) {
+    const head = await headEntries(expectedHead, options);
+    const paths = mine.map(({ path }) => path).filter(validPath);
+    const files = await copyFiles(options, paths, (path) => head.get(path)?.object, blobs);
+    return { kind: "uncommitted", files };
+  }
+  const closed = await unreadable(
+    options,
+    mine.map(({ path }) => path),
+  );
+  const files = mine.filter(({ path }) => !closed.has(path));
+  if (!files.length) return { kind: "committed", head: expectedHead };
   const only = (paths: readonly { readonly path: string }[]) => ({
     ...options,
     input: paths.map(({ path }) => `${path}\0`).join(""),
@@ -462,7 +557,7 @@ export async function commitAll(
   // Nothing is left to commit of a file that was staged and then deleted.
   const input = { ...only(files), allow: [1] };
   await git(["--literal-pathspecs", ...identity(author), ...commit, ...listed], input);
-  return (await headOf()) ?? expectedHead;
+  return { kind: "committed", head: (await headOf()) ?? expectedHead };
 }
 
 /** Runs in the sandbox. Only adds a branch or moves one of T3's forward, and checks nothing out. */
@@ -509,7 +604,8 @@ export async function importCommits(
 ): Promise<ComputeCommits & { readonly pack?: ComputeDigest; readonly undone?: UndoneChanges }> {
   const { cwd, scratch, start, branch, tip, named, layers = [], apply } = input;
   const { forCheckout, brought, packed, received, stillThere, values = [] } = input;
-  const { uncommitted, uncommittedFiles, ahead, packs, cut, changes, gone, message } = received;
+  const { uncommitted, uncommittedFiles, leftOut, ahead, packs, cut, gone, message } = received;
+  const changes = received.changes.filter((entry) => !staysInSandbox(entry));
   let { head } = received;
   const project: GitOptions = { cwd };
   const problems: ComputeCommitProblem[] = [];
@@ -522,6 +618,7 @@ export async function importCommits(
     ciFiles: [] as readonly string[],
     uncommitted,
     ...(uncommittedFiles?.length && { uncommittedFiles }),
+    ...(leftOut && { leftOut }),
     problems,
   };
   const refuse = (
@@ -609,7 +706,7 @@ export async function importCommits(
     const made = await gitText(["rev-list", "--objects", head, `^${before}`], view);
     const ids = (made ?? "").replace(/ .*$/gm, "");
     for (const [id, size] of await objectSizes([], { ...view, input: ids })) sizes.set(id, size);
-    Object.assign(outcome, { head, uncommitted: 0, applied: tip === head });
+    Object.assign(outcome, { head, uncommitted: leftOut?.count ?? 0, applied: tip === head });
     delete outcome.uncommittedFiles;
   }
   const known = [start, tip, brought].flatMap((commit) => (commit ? [`^${commit}`] : []));
@@ -624,6 +721,10 @@ export async function importCommits(
     { commit, path }: Introduced,
     value?: ComputeSavedValue,
   ) => problems.push({ rule, commit, ...(path ? { path } : {}), ...(value && heldValue(value)) });
+  // Made here while the thread worked on this machine, and merged in its sandbox since.
+  const ours = files.some(({ path }) => path && mayLack(path))
+    ? await objectSizes([], { ...project, input: commits.map(({ id }) => id).join("\n") })
+    : new Map<string, number>();
   const toRead = new Map<string, Introduced[]>();
   for (const file of files) {
     const { path, mode, before, object } = file;
@@ -631,6 +732,7 @@ export async function importCommits(
       report("submodule", file);
     else if (mode === absent) continue;
     else if (path === null || !validPath(path)) report("invalid_path", file);
+    else if (mayLack(path) && ours.has(file.commit)) continue;
     else if (namePolicy(path) === "withheld") report("withheld_file", file);
     else {
       // The sandbox knows the IDs of files it never got. Naming one would publish that file.
@@ -735,6 +837,9 @@ export async function importCommits(
   return { ...outcome, applied: true };
 }
 
+export const ownToolsStay =
+  "T3 never takes changes to a project's own Claude skills and commands out of a sandbox. Work on them belongs in a thread on the user's machine: tell the user which files these are.";
+
 /** What a branch can't bring, for whoever started the work. */
 export function undoneText({ deleted, restored }: UndoneChanges) {
   const named = (paths: readonly string[]) =>
@@ -772,6 +877,8 @@ export function problemText(
     case "checked_out":
       return `Branch ${branch} is checked out in a folder on the user's machine, so T3 does not move it. The user has to switch that folder to another branch first.`;
     case "withheld_file":
+      if (path && mayLack(path))
+        return `${where} adds or changes ${file}. ${ownToolsStay} Leave the file out. ${rewrite}`;
       if (savedValue && savedValueRetired)
         return `${where} adds or changes ${file}, which holds a saved value that was removed or replaced, ${savedValue}. T3 still never takes it out of a sandbox. Take it out of the file. If it is an ordinary word in this project and no secret, tell the user instead: where T3 lists the refused file, they can say that it wasn't a secret. ${rewrite}`;
       if (savedValue)

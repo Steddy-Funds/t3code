@@ -26,5 +26,9 @@ export function createServedSitesEnvironmentAtoms<R, E>(
       label: "environment-data:served-sites:dismiss",
       tag: WS_METHODS.servedSitesDismiss,
     }),
+    takeDown: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:served-sites:take-down",
+      tag: WS_METHODS.servedSitesTakeDown,
+    }),
   };
 }

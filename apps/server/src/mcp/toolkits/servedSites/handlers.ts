@@ -1,8 +1,9 @@
-import { OrchestratorMcpFailure, type ServedSiteError } from "@t3tools/contracts";
+import { OrchestratorMcpFailure, type ServedSiteError, type ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import * as ProjectService from "../../../project/ProjectService.ts";
+import * as HostedSites from "../../../servedSites/HostedSites.ts";
 import * as ServedSites from "../../../servedSites/ServedSites.ts";
 import { assertNotLinked } from "../../linkOrigin.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -19,10 +20,14 @@ const siteFailure = (error: ServedSiteError) =>
     message: error.detail,
   });
 
+const invalidRequest = (message: string) =>
+  new OrchestratorMcpFailure({ code: "invalid_request", message });
+
 export const layer = McpToolAccess.toLayer(
   ServedSitesToolkit,
   Effect.gen(function* () {
     const sites = yield* ServedSites.ServedSites;
+    const hosted = yield* HostedSites.HostedSites;
     const projects = yield* ProjectService.ProjectService;
 
     const projectCwd = Effect.fn("ServedSitesHandlers.projectCwd")(function* (shell: {
@@ -42,19 +47,37 @@ export const layer = McpToolAccess.toLayer(
           yield* McpInvocationContext.requireThreadScope(caller.scope, "This tool");
           yield* assertNotLinked(caller, "publish this machine's servers");
           if (caller.caller === undefined) return yield* unavailable();
+          const { folder, port } = input;
+          if (folder !== undefined) {
+            if (
+              port !== undefined ||
+              input.pids !== undefined ||
+              input.visibility !== undefined ||
+              input.stopCommand !== undefined
+            ) {
+              return yield* invalidRequest("`folder` takes only `name`.");
+            }
+            return yield* hosted
+              .publish({
+                threadId: caller.caller.id,
+                projectCwd: yield* projectCwd(caller.caller),
+                folder,
+                name: input.name,
+              })
+              .pipe(Effect.mapError(siteFailure));
+          }
+          if (port === undefined) return yield* invalidRequest("Pass `port` or `folder`.");
           // The user's click runs it with no sandbox, so only a thread already unsandboxed sets one.
           if (input.stopCommand !== undefined && caller.caller.runtimeMode !== "full-access") {
-            return yield* new OrchestratorMcpFailure({
-              code: "invalid_request",
-              message:
-                "`stopCommand` needs a full-access thread. Omit it and Stop signals the site's pids.",
-            });
+            return yield* invalidRequest(
+              "`stopCommand` needs a full-access thread. Omit it and Stop signals the site's pids.",
+            );
           }
           return yield* sites
             .publish({
               threadId: caller.caller.id,
               projectCwd: yield* projectCwd(caller.caller),
-              port: input.port,
+              port,
               pids: input.pids,
               name: input.name,
               visibility: input.visibility ?? "tailnet",
@@ -66,10 +89,12 @@ export const layer = McpToolAccess.toLayer(
       t3_site_list: McpToolAccess.reads(() =>
         Effect.gen(function* () {
           const scope = yield* McpInvocationContext.McpInvocationContext;
-          const all = yield* sites.list;
           const threadId = scope.thread?.threadId;
+          const isListed = (site: { readonly threadId: ThreadId }) =>
+            threadId === undefined || site.threadId === threadId;
           return {
-            sites: threadId === undefined ? all : all.filter((site) => site.threadId === threadId),
+            sites: (yield* sites.list).filter(isListed),
+            hosted: (yield* hosted.list).filter(isListed),
           };
         }),
       ),
@@ -78,12 +103,17 @@ export const layer = McpToolAccess.toLayer(
           const caller = yield* loadCaller();
           yield* McpInvocationContext.requireThreadScope(caller.scope, "This tool");
           yield* assertNotLinked(caller, "stop this machine's servers");
+          if (caller.caller === undefined) return yield* unavailable();
+          const threadId = caller.caller.id;
           const site = (yield* sites.list).find((each) => each.id === input.siteId);
-          if (site === undefined || site.threadId !== caller.caller?.id) {
-            return yield* new OrchestratorMcpFailure({
-              code: "invalid_request",
-              message: `No site ${input.siteId} in this thread.`,
-            });
+          // An id holds an underscore, which a page's name (a DNS label) cannot.
+          if (site === undefined && !input.siteId.includes("_")) {
+            return yield* hosted
+              .takeDown({ name: input.siteId, threadId })
+              .pipe(Effect.mapError(siteFailure));
+          }
+          if (site === undefined || site.threadId !== threadId) {
+            return yield* invalidRequest(`No site ${input.siteId} in this thread.`);
           }
           return yield* sites.stop(input).pipe(Effect.mapError(siteFailure));
         }),

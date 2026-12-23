@@ -1531,6 +1531,11 @@ export const ServedSitesSettings = Schema.Struct({
   publicExposeCommand: Schema.Array(Schema.String).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
+  /**
+   * Argv prefix for pages hosted outside this server, run without a shell as
+   * `<prefix> publish <name> <folder>`, `list`, `remove <name>` and `events`. Empty turns them off.
+   */
+  hostedCommand: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type ServedSitesSettings = typeof ServedSitesSettings.Type;
 export const DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT = 500;

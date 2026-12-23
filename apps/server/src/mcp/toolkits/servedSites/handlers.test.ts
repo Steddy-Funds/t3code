@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
   ProviderInstanceId,
+  type HostedSite,
   type RuntimeMode,
   type ServedSite,
   ServedSiteId,
@@ -12,6 +13,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import * as ProjectService from "../../../project/ProjectService.ts";
+import * as HostedSites from "../../../servedSites/HostedSites.ts";
 import * as ServedSites from "../../../servedSites/ServedSites.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -40,6 +42,14 @@ const site = (id: string, owner: ThreadId): ServedSite => ({
   lastError: null,
   createdAt: "2026-01-01T00:00:00.000Z",
   removedAt: null,
+});
+
+const page = (name: string, owner: ThreadId): HostedSite => ({
+  name,
+  threadId: owner,
+  kind: "page",
+  url: `https://${name}.example.dev`,
+  status: "live",
 });
 
 const harness = (
@@ -83,6 +93,19 @@ const harness = (
       list: Effect.succeed([mine, site("theirs", otherThreadId)]),
       stop: () => Effect.sync(() => (calls.push("stop"), mine)),
     }),
+    Layer.mock(HostedSites.HostedSites)({
+      list: Effect.succeed([page("report", threadId), page("secret", otherThreadId)]),
+      publish: (input) =>
+        Effect.sync(() => {
+          calls.push(`publish ${input.folder} from ${input.projectCwd}`);
+          return page(input.name ?? "docs", input.threadId);
+        }),
+      takeDown: (input) =>
+        Effect.sync(() => {
+          calls.push(`take down ${input.name}`);
+          return page(input.name, input.threadId);
+        }),
+    }),
   );
   const toolkit = ServedSitesToolkit.pipe(
     Effect.provide(
@@ -125,7 +148,10 @@ it.effect("publishes from the caller's worktree and lists only the caller's site
       .handle("t3_site_list", {})
       .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
     expect(published.at(-1)?.result).toMatchObject({ projectCwd: "/worktree" });
-    expect(listed.at(-1)?.result).toEqual({ sites: [expect.objectContaining({ id: "mine" })] });
+    expect(listed.at(-1)?.result).toEqual({
+      sites: [expect.objectContaining({ id: "mine" })],
+      hosted: [page("report", threadId)],
+    });
     expect(calls).toEqual(["publish"]);
   }),
 );
@@ -159,5 +185,39 @@ it.effect("takes a stop command only from a full-access thread", () =>
     expect(withCommand.at(-1)?.result).toMatchObject({ code: "invalid_request" });
     expect(without.at(-1)?.result).toMatchObject({ id: "mine" });
     expect(calls).toEqual(["publish"]);
+  }),
+);
+
+it.effect("publishes a folder and takes it down again by its name", () =>
+  Effect.gen(function* () {
+    const { calls, dependencies, toolkit } = harness();
+    const kit = yield* toolkit;
+    const published = yield* kit
+      .handle("t3_site_publish", { folder: "out", name: "report" })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+    const removed = yield* kit
+      .handle("t3_site_stop", { siteId: ServedSiteId.make("report") })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+    expect(published.at(-1)?.result).toEqual(page("report", threadId));
+    expect(removed.at(-1)?.result).toMatchObject({ name: "report" });
+    expect(calls).toEqual(["publish out from /worktree", "take down report"]);
+  }),
+);
+
+it.effect("refuses a publish that names no port or folder, or mixes the two", () =>
+  Effect.gen(function* () {
+    const { calls, dependencies, toolkit } = harness();
+    const kit = yield* toolkit;
+    for (const input of [
+      {},
+      { port: 3000, folder: "out" },
+      { folder: "out", visibility: "public" as const },
+    ]) {
+      const answer = yield* kit
+        .handle("t3_site_publish", input)
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+      expect(answer.at(-1)?.result).toMatchObject({ code: "invalid_request" });
+    }
+    expect(calls).toEqual([]);
   }),
 );

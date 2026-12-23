@@ -573,6 +573,7 @@ import {
   ScheduledTaskMutationResult,
 } from "./scheduledTask.ts";
 import {
+  HostedSiteTakeDownInput,
   ServedSiteDismissInput,
   ServedSiteError,
   ServedSiteStopInput,
@@ -750,6 +751,7 @@ export const WS_METHODS = {
   servedSitesSubscribe: "servedSites.subscribe",
   servedSitesStop: "servedSites.stop",
   servedSitesDismiss: "servedSites.dismiss",
+  servedSitesTakeDown: "servedSites.takeDown",
 
   deviceConfigure: "device.configure",
   deviceList: "device.list",
@@ -2606,6 +2608,11 @@ const WsServedSitesDismissRpc = Rpc.make(WS_METHODS.servedSitesDismiss, {
   error: Schema.Union([ServedSiteError, EnvironmentAuthorizationError]),
 });
 
+const WsServedSitesTakeDownRpc = Rpc.make(WS_METHODS.servedSitesTakeDown, {
+  payload: HostedSiteTakeDownInput,
+  error: Schema.Union([ServedSiteError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeDiscoveredLocalServersRpc = Rpc.make(WS_METHODS.subscribeDiscoveredLocalServers, {
   payload: Schema.Struct({
     configuredUrls: Schema.optional(ConfiguredLocalServerUrls),
@@ -3428,6 +3435,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServedSitesSubscribeRpc,
   WsServedSitesStopRpc,
   WsServedSitesDismissRpc,
+  WsServedSitesTakeDownRpc,
   WsSubscribeDiscoveredLocalServersRpc,
   WsDeviceConfigureRpc,
   WsDeviceListRpc,

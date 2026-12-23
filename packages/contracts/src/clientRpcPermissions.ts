@@ -131,6 +131,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Stopping a site signals its processes or runs its stop command, as stopping a server does.
   [WS_METHODS.servedSitesStop]: AuthTerminalOperateScope,
   [WS_METHODS.servedSitesDismiss]: AuthTerminalOperateScope,
+  [WS_METHODS.servedSitesTakeDown]: AuthTerminalOperateScope,
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
   // Restarts the server, as an update does.
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,

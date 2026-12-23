@@ -629,7 +629,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           Effect.suspend(() =>
             state.merging && !unmerged
               ? Effect.fail(failure("unsupported_surface", "merge"))
-              : state.whileSaving,
+              : Effect.andThen(state.copying?.(access) ?? Effect.void, state.whileSaving),
           ),
           {
             digest: fingerprint([access.workspaceId, state.leftOut, state.file, state.revision]),
@@ -7558,6 +7558,7 @@ it.effect.each(["sandbox", "raw"] as const)(
 /** A linked machine, and what it lacks: the one that lends its providers over `link`. */
 const lending = Effect.fn("compute.lending")(function* (capMicros = 10) {
   const hub = yield* bySetting();
+  hub.state.hourlyMicros = 2;
   yield* hub.service.setBudget(admin, {
     ...nextBudget,
     policy: {
@@ -7685,6 +7686,12 @@ it.effect("lends its providers to a linked machine that a person allows, and to 
         const [asks] = (yield* allow(true)).setup?.links ?? [];
         assert.deepEqual(asks, { link, name: "Laptop", allowed: true, running: 0 });
 
+        let copied = 0;
+        hub.state.copying = (access) =>
+          access.request({ kind: "commits", start: "a".repeat(40), tip: null }).pipe(
+            Effect.orDie,
+            Effect.map(() => void copied++),
+          );
         yield* startWith(spoke);
         const { binding, revision } = yield* spoke.binding(owner, { threadId });
         if (!binding) return assert.fail("the thread has its sandbox");
@@ -7694,13 +7701,21 @@ it.effect("lends its providers to a linked machine that a person allows, and to 
           provider: COMPUTE_MACHINE,
           via: { provider: "sbx", name: "sbx" },
         });
-        assert.deepEqual([yield* spent(store), yield* spent(hub.store)], [0, 8]);
+        assert.equal((yield* kept)?.cost.kind, "metered");
+        assert.isNotNull(yield* spoke.session(owner, { threadId }));
         yield* spoke.dispatch(owner, {
           threadId,
           bindingRevision: revision,
           clientRequestId: "read",
           operation: { kind: "read", path: "file" },
         });
+        yield* spoke.capture(owner, {
+          threadId,
+          bindingRevision: revision,
+          clientRequestId: "save",
+        });
+        assert.equal(copied, 2);
+        assert.deepEqual([yield* spent(store), yield* spent(hub.store)], [0, 8]);
 
         const guest = ThreadId.make("guest");
         assert.deepEqual(

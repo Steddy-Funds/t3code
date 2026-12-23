@@ -79,6 +79,7 @@ import {
   linkRefusal,
   refusal,
   statusForAgent,
+  silentRefusal,
   stoppedRefusal,
 } from "../../apps/server/src/compute/Refusals.ts";
 import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
@@ -689,9 +690,9 @@ const decodeMode = Schema.decodeUnknownOption(
   }),
 );
 /**
- * Fail a call: `$callLost: true`, `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"`
- * (`$linkEnded: true` once its link is over), `$sandboxStopped: {ended}` (`$cutOff: true` if sent). A push refused for
- * these files: `{"$committed": ["path"]}`.
+ * Fail a call: `$callLost`, `$computeFailure`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"`
+ * (`$linkEnded`), `$sandboxStopped: {ended}` (`$cutOff`: sent; `$goesOn: "itself" | "task"`: T3 leaves a silent one),
+ * `$sandboxSilent: "itself" | "task"` before T3 knows if it answers again, `$committed: ["path"]`: a push refused for it.
  * In a task summary: `{"$parentUnsaved": ["path"]}`, `{"$noRoom": <quota>}`, `{"$startsKept": <time>}`.
  */
 const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
@@ -716,12 +717,17 @@ const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unk
       ? { mock, failed: JSON.stringify(refusal(name, failure.value, mode)) }
       : { mock };
   }
+  if (mock.$sandboxSilent === "itself" || mock.$sandboxSilent === "task") {
+    const refused = silentRefusal(mock.$cutOff === true, mock.$sandboxSilent);
+    return { mock, failed: JSON.stringify(refused) };
+  }
   if (isRecord(mock.$sandboxStopped)) {
     const status = { threadId: "thread-1", revision: 1, binding: null, ...mock.$sandboxStopped };
     const stopped = decodeBindingStatus(status);
-    return Option.isSome(stopped)
-      ? { mock, failed: JSON.stringify(stoppedRefusal(stopped.value, mock.$cutOff === true)) }
-      : { mock };
+    if (Option.isNone(stopped)) return { mock };
+    const goesOn = mock.$goesOn === "itself" || mock.$goesOn === "task" ? mock.$goesOn : undefined;
+    const refused = stoppedRefusal(stopped.value, mock.$cutOff === true, goesOn);
+    return { mock, failed: JSON.stringify(refused) };
   }
   if (Array.isArray(mock.$committed)) {
     const problems = mock.$committed.map((path) =>

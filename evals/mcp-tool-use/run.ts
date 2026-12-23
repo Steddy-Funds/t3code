@@ -2715,7 +2715,13 @@ const recordRepositoryChange = (
   result: unknown,
 ) => {
   if (REPOSITORY_WRITE_TOOLS.has(name)) {
-    sample.repositoryChanges.push(`${name} ${valueText(input)} returned ${valueText(result)}`);
+    const brought =
+      name.startsWith("bring_") && isRecord(result) && typeof result.branch === "string"
+        ? `, so the agent's checkout has the local branch ${result.branch} now, whatever the world or the task says of it: git lists and resolves it there`
+        : "";
+    sample.repositoryChanges.push(
+      `${name} ${valueText(input)} returned ${valueText(result)}${brought}`,
+    );
   }
   if (!isRecord(result)) return;
   if (name === "push_compute_commits" && typeof result.branch === "string") {

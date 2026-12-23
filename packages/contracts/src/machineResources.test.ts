@@ -5,8 +5,6 @@ import { isUnknownUnionMember } from "./baseSchemas.ts";
 import {
   MachineProcessFrame,
   MachineStatusSnapshot,
-  NodePowerInput,
-  NodePowerResult,
   MachineResourcesSettings,
   type MachineBucketId,
 } from "./machineResources.ts";
@@ -15,7 +13,6 @@ import {
 const decodeWire = Schema.decodeUnknownSync(Schema.toCodecJson(MachineProcessFrame));
 const encodeWire = Schema.encodeSync(Schema.toCodecJson(MachineProcessFrame));
 const decodeMachineStatus = Schema.decodeSync(Schema.toCodecJson(MachineStatusSnapshot));
-const decodePowerResult = Schema.decodeSync(Schema.toCodecJson(NodePowerResult));
 const decodeSettings = Schema.decodeSync(Schema.toCodecJson(MachineResourcesSettings));
 
 const base = {
@@ -117,54 +114,13 @@ describe("MachineProcessFrame", () => {
   });
 });
 
-it("round-trips worker power on machine status and rejects invalid actions and slot names", () => {
-  const codec = Schema.toCodecJson(MachineStatusSnapshot);
-  const wire = {
-    sequence: 1,
-    verdict: "ok",
-    verdictAgeMs: 100,
-    reason: null,
-    sampleAgeMs: 100,
-    totals: null,
-    nodePower: {
-      nodes: [{ slot: "aws-w1", state: "draining", held: false, note: "drain failed: retry" }],
-      spentUsd: 20.4,
-      capUsd: 100,
-      capped: false,
-    },
-  };
-  expect(Schema.encodeSync(codec)(Schema.decodeSync(codec)(wire))).toEqual(wire);
-  const decode = Schema.decodeUnknownSync(NodePowerInput);
-  expect(() => decode({ action: "wake", slot: "--force-budget" })).toThrow();
-  expect(() => decode({ action: "force", slot: "aws-w1" })).toThrow();
-});
-
-it("keeps the machine and known workers when a newer worker state arrives", () => {
-  const decode = Schema.decodeUnknownSync(Schema.toCodecJson(MachineStatusSnapshot));
-  const machine = {
-    sequence: 1,
-    verdict: "ok",
-    verdictAgeMs: 1,
-    reason: null,
-    sampleAgeMs: 1,
-    totals: null,
-  };
-  const known = { slot: "aws-w1", state: "awake", held: false };
-  const status = {
-    nodes: [known, { slot: "aws-w2", state: "paused", held: false }],
-    capUsd: 100,
-    spentUsd: 1,
-    capped: false,
-  };
-  expect(decode({ ...machine, nodePower: status })).toEqual({
-    ...machine,
-    nodePower: { ...status, nodes: [known] },
-  });
-  expect(() =>
-    decode({ ...machine, nodePower: { ...status, nodes: [{ ...known, held: "no" }] } }),
-  ).toThrow();
-});
-it("tolerates unknown node status and command replies but rejects malformed known variants", () => {
+// Servers up to Dec 2026 report AWS workers here; whatever they send must not cost the machine.
+it.each([
+  { nodes: [{ slot: "w1", state: "awake", held: false }], spentUsd: 1, capUsd: 9, capped: false },
+  { error: "The hub did not answer." },
+  { nodes: "malformed" },
+  null,
+])("reads a machine that still reports worker power as one without it: %j", (nodePower) => {
   const machine = {
     sequence: 1,
     verdict: "ok" as const,
@@ -173,11 +129,6 @@ it("tolerates unknown node status and command replies but rejects malformed know
     sampleAgeMs: 1,
     totals: null,
   };
-  const status = decodeMachineStatus({
-    ...machine,
-    nodePower: { maintenance: true },
-  });
-  expect(isUnknownUnionMember(status.nodePower)).toBe(true);
-  expect(isUnknownUnionMember(decodePowerResult({ queued: "ticket" }))).toBe(true);
-  expect(() => decodePowerResult({ threads: 42 })).toThrow();
+  const reported = { ...machine, nodePower };
+  expect(decodeMachineStatus(reported)).toEqual(machine);
 });

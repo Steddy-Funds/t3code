@@ -1,4 +1,4 @@
-import type { MachineHistory, NodePowerStatus } from "@t3tools/contracts";
+import type { MachineHistory } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -6,7 +6,6 @@ import {
   type ClusterReading,
   type ClusterSource,
   foldCluster,
-  sleepingWorkers,
 } from "./machineCluster.ts";
 
 const GIB = 1024 ** 3;
@@ -75,33 +74,16 @@ describe("foldCluster", () => {
     // An average of percentages would say 75% and 62.5%.
     expect(total.cpu).toEqual({ used: 52, total: 100 });
     expect(total.memory).toEqual({ used: 112 * GIB, total: 400 * GIB });
-    expect(total.missing).toEqual({ unreachable: 0, asleep: 0, unmeasured: 0 });
+    expect(total.missing).toEqual({ unreachable: 0, unmeasured: 0 });
   });
 
-  it("leaves out and counts what it cannot measure, a listed sleeping worker once", () => {
-    const hub: NodePowerStatus = {
-      nodes: [
-        { slot: "aws-w1", state: "awake", held: false },
-        { slot: "aws-w2", state: "asleep", held: false },
-        { slot: "aws-w3", state: "asleep", held: false },
-      ],
-      capUsd: 1,
-      spentUsd: 0,
-      capped: false,
-    };
-    const machines = [
-      { id: "env-1", label: "aws-w1" },
-      { id: "env-2", label: "AWS-W2" },
-    ];
+  it("leaves out and counts what it cannot measure", () => {
     const { total } = foldCluster(null, [
       source("env-1", reading(8, 0.25, 32, 8)),
-      source("env-2", null, { state: "unreachable" }),
       source("laptop", null, { state: "unreachable" }),
       source("starting", reading(16, null, 64, 32)),
-      // Two hubs may name the same worker.
-      ...sleepingWorkers([hub, hub, { error: "stale" }], machines),
     ]);
-    expect(total.missing).toEqual({ unreachable: 1, asleep: 2, unmeasured: 1 });
+    expect(total.missing).toEqual({ unreachable: 1, unmeasured: 1 });
     expect(total.reporting).toBe(1);
     expect(total.cpu).toEqual({ used: 2, total: 8 });
     expect(total.memory).toEqual({ used: 40 * GIB, total: 96 * GIB });

@@ -160,7 +160,6 @@ vi.mock("../../state/machineResources", async () => {
       machineProcesses: (_id: string, input: { intervalMs: number; top?: number }) =>
         tracked(`processes:${input.intervalMs}:${input.top}`, () => harness.processes),
       releaseClaim: { permissionAtom: () => permitted },
-      nodePower: { permissionAtom: () => permitted },
     },
   };
 });
@@ -473,39 +472,6 @@ describe("all machines", () => {
     expect(text).toContain("16.0 / 32.0 GiB");
     // No sandbox: neither its divider nor the note about one.
     expect(text).not.toMatch(/Sandboxes|Docker/);
-  });
-
-  it("counts a hub with two servers once, and lists the threads again under a kept confirm", async () => {
-    const nodePower = {
-      nodes: [
-        { slot: "worker-1", state: "awake", held: false },
-        { slot: "worker-2", state: "draining", held: false, note: "drain failed: no answer" },
-      ],
-      capUsd: 250,
-      spentUsd: 84,
-      capped: false,
-    } as const;
-    setup({}, T3_SERVER, { snapshot: { ...SNAPSHOT, nodePower } });
-    harness.release.mockResolvedValue({
-      _tag: "Success",
-      value: { threads: ["Rebuild index"] },
-    });
-    await using screen = await openAll();
-    const workers = () => screen.container.querySelector('section[aria-label="AWS workers"]');
-    expect(workers()).toBeNull();
-
-    // Both machines are servers of one hub, so both report its workers and its budget.
-    await screen.press("AWS · 1 awake · 1 failed · $84.00");
-    expect(workers()?.textContent).toContain("$84.00 of $250.00 this month");
-    await screen.press("Sleep");
-    expect(workers()?.textContent).toContain("Rebuild index");
-    const close = () => act(async () => workers()!.querySelector("button")!.click());
-    await close();
-    expect(workers()).toBeNull();
-    harness.release.mockResolvedValue({ _tag: "Success", value: { threads: ["Nightly sync"] } });
-    await screen.press("AWS · 1 awake · 1 failed · $84.00");
-    expect(workers()?.textContent).toContain("Nightly sync");
-    expect(workers()?.textContent).not.toContain("Rebuild index");
   });
 });
 

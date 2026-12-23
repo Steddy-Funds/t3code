@@ -59,7 +59,6 @@ vi.mock(import("~/state/machineResources"), async () => {
   return {
     machineIndicator: { machineIndicatorAtom: indicators } as never,
     machineResources: {
-      nodePower: { permissionAtom: () => Atom.make(false) },
       machine: (id: string, input: { intervalMs: number; historyMs: number }) =>
         tracked(`machine:${id}:${input.intervalMs}:${input.historyMs}`, () => ({
           ...SNAPSHOT,
@@ -95,7 +94,6 @@ vi.mock(import("~/state/threads"), async () => {
   return { environmentThreadShells: { environmentThreadsAtom: () => none } as never } as never;
 });
 
-import { WorkersButton } from "../WorkersButton";
 import { ClusterTotal } from "./ClusterTotal";
 import { CrossMachineCounts, CrossMachineList } from "./CrossMachineList";
 
@@ -218,7 +216,6 @@ async function renderList() {
     <RegistryContext value={AtomRegistry.make()}>
       <header>
         <CrossMachineCounts />
-        <WorkersButton />
       </header>
       <ClusterTotal />
       <CrossMachineList />

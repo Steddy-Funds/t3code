@@ -3,7 +3,6 @@ import {
   type Cluster,
   foldCluster,
   machineSource,
-  sleepingWorkers,
 } from "@t3tools/client-runtime/state/machineCluster";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
@@ -11,7 +10,6 @@ import { Atom } from "effect/reactivity";
 import { machineIndicator } from "~/state/machineResources";
 
 import { documentVisibleAtom } from "../documentVisible";
-import { workerHubsAtom } from "../workerHubs";
 import { crossMachineSnapshotAtom } from "./CrossMachineRow";
 import { orderedMachinesAtom } from "./fleetOrder";
 import { sandboxFleetAtom } from "./fleetSandboxes";
@@ -41,9 +39,5 @@ export const fleetClusterAtom = Atom.make((get): Cluster => {
       ),
     ),
     ...fleetSandboxSources(get(sandboxFleetAtom)),
-    ...sleepingWorkers(
-      get(workerHubsAtom).map((hub) => hub.status),
-      listed,
-    ),
   ]);
 }).pipe(Atom.withLabel("web-fleet-cluster"));

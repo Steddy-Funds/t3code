@@ -84,22 +84,22 @@ export function commitsOut(
     const binding = yield* checkBound(ports, authority, bindingRevision);
     const access = workspaceAccess(ports, actor, authority, binding, "capture");
     const found = workspaces.commits(access, input);
-    return yield* lockOf(binding.workspaceId)
-      // Noted under the lock, so a save beside it never writes the same row.
-      .withPermit(
-        input.message === undefined ? found : Effect.ensuring(found, noteCommit(input)),
-      )
-      .pipe(
-        Effect.catchIf(
-          // The sandbox may have made the commit. A second one from the save would not build on it.
-          (error) =>
-            orSaved &&
-            input.message === undefined &&
-            error.code === "unavailable" &&
-            error.reason !== "storage",
-          () => saved(binding.snapshotDigest),
-        ),
-      );
+    return yield* (
+      lockOf(binding.workspaceId)
+        // Noted under the lock, so a save beside it never writes the same row.
+        .withPermit(input.message === undefined ? found : Effect.ensuring(found, noteCommit(input)))
+        .pipe(
+          Effect.catchIf(
+            // The sandbox may have made the commit. A second one from the save would not build on it.
+            (error) =>
+              orSaved &&
+              input.message === undefined &&
+              error.code === "unavailable" &&
+              error.reason !== "storage",
+            () => saved(binding.snapshotDigest),
+          ),
+        )
+    );
   });
 
   const save = Effect.fn("ComputeController.saveWork")(function* (

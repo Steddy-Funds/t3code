@@ -88,7 +88,7 @@ export function machinePorts(ports: ControllerPorts) {
     const { targetId } = binding.target;
     const sandbox = (yield* store.targets.get(targetId))?.value;
     const bound = (yield* store.bindings.forTarget(targetId)).flatMap(({ value }) =>
-      value.binding ? [value.binding] : [],
+      value.binding && value.binding.state !== "blocked" ? [value.binding] : [],
     );
     // A thread that works elsewhere can have a job there too.
     const visiting = yield* Effect.forEach(

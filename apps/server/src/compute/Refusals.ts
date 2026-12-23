@@ -374,7 +374,7 @@ function explainPort({ code, reason }: Refused) {
       );
     case "busy workspace":
       return forAgent(
-        "Threads can't be kept apart in this sandbox, because of Docker, and another one works here too. The port opens once this thread is the only one.",
+        "Threads can't be kept apart in this sandbox, because of Docker, and another one works here too. A task that is done still counts, since a container it started may go on. The port only opens while this thread is the only one here.",
       );
     case "busy quota":
       return forAgent(

@@ -60,7 +60,7 @@ import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { makeController, recoverPreparations } from "./Controller.ts";
-import { digest, ref, threadRoot } from "./Core.ts";
+import { digest, failure, ref, threadRoot } from "./Core.ts";
 import { deployHost } from "./DeployHost.ts";
 import {
   answerMachine,
@@ -857,7 +857,10 @@ it.live("carries a machine's port into the sandbox while the thread may use the 
     yield* setDocker(true);
     assert.isNull(yield* exchange(localPort, sent));
     assert.equal(yield* refusal(more[1]), "busy workspace");
-    yield* store.bindings.replace({ threadId: other, revision: 2, binding: null }, 1);
+    // One that was locked out can't start anything there.
+    const { state: _, ...rest } = { ...binding, threadId: other, revision: 2 };
+    const blocked = { ...rest, state: "blocked" as const, failure: failure("denied", "docker") };
+    yield* store.bindings.replace({ threadId: other, revision: 2, binding: blocked }, 1);
     assert.deepEqual(yield* open(), opened);
     yield* setDocker();
 

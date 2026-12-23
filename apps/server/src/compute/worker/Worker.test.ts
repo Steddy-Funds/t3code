@@ -880,6 +880,9 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
           reason: "roots",
         });
       assert.equal((yield* channel.request(one.message(dispatch))).kind, "content");
+      const publish = { ...dispatch, toPublish: true } as const;
+      assert.deepInclude(yield* channel.request(one.message(publish)), { content: "secret\n" });
+      assert.equal((yield* Effect.flip(channel.request(other.message(publish)))).reason, "roots");
 
       yield* output(other, `ln -s ${one.root}/a.txt link; echo x > b.txt`);
       const at = { workspaceId: ComputeWorkspaceId.make("other") };
@@ -902,6 +905,11 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         channel.request(thread.message({ kind: "dispatch", operation: attached }));
       assert.equal((yield* readAttached(other)).kind, "content");
       assert.equal((yield* Effect.flip(readAttached(one))).code, "not_found");
+      const attachment = { kind: "dispatch", operation: attached, toPublish: true } as const;
+      assert.equal(
+        (yield* Effect.flip(channel.request(other.message(attachment)))).reason,
+        "roots",
+      );
 
       const freeze = `import os, signal
 while True:

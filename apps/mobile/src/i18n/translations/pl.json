@@ -4087,8 +4087,8 @@
       }
     ]
   ],
-  "5cfa3261268ae98a": "Najpierw wypchnij",
-  "e3b48a8f55e6018f": "Najpierw pobierz",
+  "e6f48dd0bf1dc7aa": "Najpierw wypchnij",
+  "ae39098083f76cad": "Najpierw pobierz",
   "375363f10c25d4ae": [
     "Wątek będzie kontynuowany z plikami na komputerze ",
     ["machine"],
@@ -8649,7 +8649,7 @@
   "bb7a26ba59c29ef6": "Ten wątek nie ma dostępu do tej piaskownicy. Administrator może go przyznać.",
   "3f6535c9e48600a1": "Powiązanie z tym komputerem się zmieniło. Powiąż go ponownie w Ustawienia → Środowiska.",
   "3f89b1f80a043a55": "Dostęp wygasł. Administrator może przyznać go ponownie.",
-  "3a99b77070cfba6d": "Jednego z tych folderów nie można użyć. W piaskownicy wybierz foldery wewnątrz /home/t3-job.",
+  "fb4370729d1e5e7d": "Jednego z tych folderów nie można użyć. W piaskownicy wszystkie muszą być w tym samym folderze domowym.",
   "c6e2d07a0c4fd888": "Ta piaskownica już nie istnieje.",
   "3588e10cfa6cf965": "Inny wątek zarezerwował tę piaskownicę.",
   "73a4e89b9bfbd8b8": "Docker Sandboxes może otworzyć przeglądarkę na tym komputerze, więc nic nie utworzono. Uruchom tam „sbx settings set browser.enabled false” i spróbuj ponownie.",
@@ -8683,6 +8683,7 @@
   "15d9609f0f761c59": "Nie można pokazać, co zmienił ten commit, ponieważ brakuje poprzedniego commita.",
   "6275f3b4d0a1be3c": "To już nie istnieje.",
   "ca525ade4402ab9c": "Serwer odrzucił te wartości.",
+  "ae4c604b6b244c4b": "Połączenie zostało przerwane przed zakończeniem, więc operacja mogła się udać. Po ponownym połączeniu sprawdź to, zanim spróbujesz jeszcze raz.",
   "5db444c5824d8e43": "Wybrana piaskownica zakończyła działanie lub nie można już jej używać. Wybierz inną.",
   "d6b6e91336ab03ec": "Żadna inna piaskownica nie jest gotowa dla tego wątku.",
   "c2e60f56d82c0c52": "Żadna piaskownica nie działa.",
@@ -17274,6 +17275,8 @@
       }
     ]
   ],
+  "5fa0862a51b06f70": ["Nie można zacommitować: ", ["files"]],
+  "1c917e01dcc20e16": ["Zostało w piaskownicy: ", ["files"]],
   "2bb2cedd9b9f7fb5": "Pliki ignorowane przez Git, inne gałęzie i stashe przepadną, gdy piaskownica się zatrzyma.",
   "2f8304c9228b6536": "Jeśli opuścisz piaskownicę bez jej pracy, przepadnie",
   "18beeb53ddd1833a": "To połączenie nie może zmieniać kontroli wersji, więc pracy z piaskownicy nie da się zabrać.",
@@ -17814,7 +17817,6 @@
   "62c7b2b7b10819ab": "Brak własnego limitu",
   "402ae18a3ac33913": "Zostaw puste, aby nie ustawiać własnego limitu.",
   "65b2bd09ed92bcab": ["Usunąć ", ["provider"], "?"],
-  "dbc2cdfdaafc5a58": "Połączenie zerwało się, zanim to się zakończyło. Zmiana mogła mimo to wejść w życie.",
   "f0d321812ac7d718": "Usuwanie…",
   "ac0d4652dffb894c": "Usuń…",
   "f519495f9431e9ee": "Odczyt i zmiana plików",

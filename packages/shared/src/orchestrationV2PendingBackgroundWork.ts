@@ -174,6 +174,7 @@ type PendingBackgroundWorkTurnItem = {
   } | null;
   readonly input?: unknown;
   readonly monitor?: boolean | undefined;
+  readonly elsewhere?: unknown;
   readonly prompt?: string | undefined;
   readonly childThreadId?: ThreadId | null;
   readonly remoteChild?: { readonly environmentId: string; readonly threadId: string } | undefined;
@@ -280,6 +281,8 @@ export function pendingBackgroundTurnItems<Item extends PendingBackgroundWorkTur
     (item) =>
       BACKGROUND_TURN_ITEM_TYPES.has(item.type) &&
       isOrchestrationV2WorkActive(item.status) &&
+      // A person's own command is not the agent's work: nothing waits for it, and Stop leaves it.
+      item.elsewhere === undefined &&
       !(item.type === "dynamic_tool" && isPersistentDynamicToolInput(item.input)) &&
       (item.runId === undefined ||
         item.runId === null ||

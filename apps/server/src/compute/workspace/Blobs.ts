@@ -11,6 +11,8 @@ import { digest, failure } from "../Core.ts";
 export const sizeLimit = 2 * 1024 ** 3;
 /** Raw bytes per frame: base64 of this stays within COMPUTE_CHUNK_MAX_BASE64. */
 export const chunkBytes = 192 * 1024;
+/** Small blobs in one. Both sides hold a few of these in memory, and a cut line costs no more. */
+export const joinedLimit = { count: 2_000, bytes: 8 * 1024 ** 2 };
 
 export interface Blobs {
   readonly path: (id: ComputeDigest) => string;
@@ -26,8 +28,12 @@ export interface Blobs {
   /** Reads and verifies the whole blob. */
   readonly read: (id: ComputeDigest) => Promise<Buffer>;
   readonly verify: (id: ComputeDigest) => Promise<void>;
-  /** Cuts a blob into blobs of these sizes. They are not safe from a crash of the machine. */
-  readonly split: (id: ComputeDigest, sizes: readonly number[]) => Promise<void>;
+  /** Cuts a blob into blobs of these sizes. Only `synced` ones are safe from a crash of the machine. */
+  readonly split: (id: ComputeDigest, sizes: readonly number[], how?: "synced") => Promise<void>;
+  /** One blob of the small ones among `ids`, as far as it has room. The size of any other is null. */
+  readonly join: (
+    ids: readonly ComputeDigest[],
+  ) => Promise<{ digest: ComputeDigest; sizes: Array<number | null> }>;
   readonly stream: (id: ComputeDigest) => AsyncIterable<Buffer>;
   readonly chunk: (
     id: ComputeDigest,
@@ -166,6 +172,12 @@ export async function openBlobs(directory: string): Promise<Blobs> {
     if (!bytes || digest(bytes) !== id) throw failure("snapshot_mismatch", "digest");
     return bytes;
   };
+  const put: Blobs["put"] = async (bytes) => {
+    const id = digest(bytes);
+    if (!(await renew(id)))
+      await create((temporary) => NodeFSP.writeFile(temporary, bytes, { mode: 0o600 }), id);
+    return id;
+  };
   return {
     path,
     size,
@@ -173,25 +185,37 @@ export async function openBlobs(directory: string): Promise<Blobs> {
     read,
     verify,
     create,
-    split: async (id, sizes) => {
+    split: async (id, sizes, how) => {
       const whole = await read(id);
       let end = 0;
-      for (const length of sizes) {
-        const piece = whole.subarray(end, (end += length));
-        const temporary = NodePath.join(directory, `${NodeCrypto.randomUUID()}.part`);
-        // Not synced, since hundreds of small files would each wait for the disk.
-        await NodeFSP.writeFile(temporary, piece, { mode: 0o600 });
-        await NodeFSP.rename(temporary, path(digest(piece)));
-      }
+      const pieces = sizes.map((length) => whole.subarray(end, (end += length)));
       if (end !== whole.length) throw failure("invalid_request", "digest");
+      const write = async (piece: Buffer) => {
+        const temporary = NodePath.join(directory, `${NodeCrypto.randomUUID()}.part`);
+        await NodeFSP.writeFile(temporary, piece, { mode: 0o600 });
+        // Synced, thousands of small files each wait for the disk.
+        if (how === "synced") await publish(temporary, digest(piece));
+        else await NodeFSP.rename(temporary, path(digest(piece)));
+      };
+      for (let at = 0; at < pieces.length; at += 16)
+        await Promise.all(pieces.slice(at, at + 16).map(write));
+    },
+    join: async (ids) => {
+      const pieces: Buffer[] = [];
+      const sizes: Array<number | null> = [];
+      let left = joinedLimit.bytes;
+      for (const id of ids) {
+        const length = await size(id);
+        const fits = length !== null && length <= Math.min(chunkBytes, left);
+        sizes.push(fits ? length : null);
+        if (!fits) continue;
+        pieces.push(await read(id));
+        left -= length;
+      }
+      return { digest: await put(Buffer.concat(pieces)), sizes };
     },
     stream: (id) => NodeFS.createReadStream(path(id)),
-    put: async (bytes) => {
-      const id = digest(bytes);
-      if (!(await renew(id)))
-        await create((temporary) => NodeFSP.writeFile(temporary, bytes, { mode: 0o600 }), id);
-      return id;
-    },
+    put,
     chunk: async (id, offset) => {
       const total = await size(id);
       if (total === null || offset > total) throw failure("not_found", "digest");

@@ -2550,7 +2550,16 @@ it.effect("goes on in another sandbox once T3 gave up one that stays silent", ()
       state: "unknown",
       updatedAtMs: now - 5 * 60_000,
     });
-    assert.isFalse(yield* service.elsewhereMayGoOn(person));
+    const cutOff = (confirmedAtMs: number) =>
+      service
+        .elsewhereCutOff({
+          ...person,
+          state: "failed",
+          exit: { kind: "terminated", confirmedAtMs, exitCode: null, signal: "SIGKILL" },
+        })
+        .pipe(Effect.map(({ reason }) => reason));
+    assert.equal(yield* cutOff(person.expiresAtMs - 1), "generation");
+    assert.equal(yield* cutOff(person.expiresAtMs), "expired");
     assert.isTrue((yield* status).continuesIfSilent);
     const going = yield* Effect.forkChild(goOn);
     yield* TestClock.adjust("4 minutes");
@@ -2573,7 +2582,7 @@ it.effect("goes on in another sandbox once T3 gave up one that stays silent", ()
     const session = (yield* service.session(owner, { threadId }))!;
     assert.notProperty(session, "endedJobs");
     assert.include(newsText(session), `may go on in the old sandbox: service ${jobId}`);
-    assert.isTrue(yield* service.elsewhereMayGoOn(person));
+    assert.equal(yield* cutOff(person.expiresAtMs - 1), "channel");
 
     // It has newer files, so it isn't stopped. What pays for it counts until its time is up.
     assert.equal(yield* old, "running");

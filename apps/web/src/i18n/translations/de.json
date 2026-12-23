@@ -17694,6 +17694,7 @@
   "60ad93e19a1901b3": "Er ist nicht gestartet: Zur neuen Sandbox kam keine Antwort. Sie läuft möglicherweise.",
   "e5a4b71b21a9083a": "Die Antwort ging verloren, deshalb weiß niemand, ob er lief.",
   "0abbe10c37927656": "Er wurde abgebrochen, weil seine Zeit dort oder der Zugriff dieses Threads auf den Ort endete.",
+  "9cb96f3cc4c994f1": "Er wurde abgebrochen, weil T3 Code neu gestartet wurde oder die Verbindung verlor.",
   "c48067f9a26ef339": "Er ist nicht gestartet.",
   "80f1b14aa8e5b363": ["Er ist nicht gestartet. ", ["why"]],
   "0b9e866f0a8c1fd6": ["Niemand weiß, wie er endete. ", ["why"]],

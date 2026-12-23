@@ -121,7 +121,7 @@ const untouched: ComputeService["Service"] = {
   elsewherePlace: unexpected,
   startElsewhere: unexpected,
   elsewhereJob: unexpected,
-  elsewhereMayGoOn: unexpected,
+  elsewhereCutOff: unexpected,
   clearElsewhere: unexpected,
   settled: unexpected,
   turnStopped: unexpected,

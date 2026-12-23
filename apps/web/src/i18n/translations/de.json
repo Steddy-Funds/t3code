@@ -26888,17 +26888,8 @@
   "58f46a36b3d8d908": "Zusammen in Verwendung",
   "794c049bf3ac60c1": "Arbeitsspeicher, GB",
   "13b22287749dc4a5": "Speicherplatz, GB",
+  "8c94c667d5a7d917": "Für eine weitere bezahlte Sandbox reicht es nicht mehr.",
   "64346e96037cbfd4": ["Beendet am ", ["day"], ". Keine neuen Sandboxes."],
-  "653af4c523307f18": [
-    ["spent"],
-    " ausgegeben oder reserviert. Für eine weitere bezahlte Sandbox reicht es bis ",
-    ["day"],
-    " nicht mehr."
-  ],
-  "2bc66459f2535ba1": [
-    ["spent"],
-    " ausgegeben oder reserviert. Für eine weitere bezahlte Sandbox reicht es nicht mehr."
-  ],
   "af7057fe104f6a11": [["spent"], " ausgegeben oder reserviert · beginnt neu am ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " ausgegeben oder reserviert"],
   "3f34c8337997114b": "bis",

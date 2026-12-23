@@ -26943,17 +26943,8 @@
   "58f46a36b3d8d908": "Utilisé au total",
   "794c049bf3ac60c1": "Mémoire, Go",
   "13b22287749dc4a5": "Disque, Go",
+  "8c94c667d5a7d917": "Il ne reste pas assez pour un autre bac à sable payant.",
   "64346e96037cbfd4": ["Terminé le ", ["day"], ". Aucun nouveau bac à sable."],
-  "653af4c523307f18": [
-    ["spent"],
-    " dépensés ou réservés. Il ne reste pas assez pour un autre bac à sable payant avant le ",
-    ["day"],
-    "."
-  ],
-  "2bc66459f2535ba1": [
-    ["spent"],
-    " dépensés ou réservés. Il ne reste pas assez pour un autre bac à sable payant."
-  ],
   "af7057fe104f6a11": [["spent"], " dépensés ou réservés · repart à zéro le ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " dépensés ou réservés"],
   "3f34c8337997114b": "jusqu’au",

@@ -26596,17 +26596,8 @@
   "58f46a36b3d8d908": "Används tillsammans",
   "794c049bf3ac60c1": "Minne, GB",
   "13b22287749dc4a5": "Disk, GB",
+  "8c94c667d5a7d917": "Det räcker inte till en betald sandlåda till.",
   "64346e96037cbfd4": ["Slutade ", ["day"], ". Inga nya sandlådor."],
-  "653af4c523307f18": [
-    ["spent"],
-    " använt eller reserverat. Det räcker inte till en betald sandlåda till förrän ",
-    ["day"],
-    "."
-  ],
-  "2bc66459f2535ba1": [
-    ["spent"],
-    " använt eller reserverat. Det räcker inte till en betald sandlåda till."
-  ],
   "af7057fe104f6a11": [["spent"], " använt eller reserverat · börjar om ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " använt eller reserverat"],
   "3f34c8337997114b": "till",

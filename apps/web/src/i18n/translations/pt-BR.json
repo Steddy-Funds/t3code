@@ -26817,17 +26817,8 @@
   "58f46a36b3d8d908": "Em uso no total",
   "794c049bf3ac60c1": "Memória, GB",
   "13b22287749dc4a5": "Disco, GB",
+  "8c94c667d5a7d917": "O que resta não basta para outro sandbox pago.",
   "64346e96037cbfd4": ["Terminou em ", ["day"], ". Nenhum novo sandbox."],
-  "653af4c523307f18": [
-    ["spent"],
-    " gastos ou reservados. O que resta não basta para outro sandbox pago até ",
-    ["day"],
-    "."
-  ],
-  "2bc66459f2535ba1": [
-    ["spent"],
-    " gastos ou reservados. O que resta não basta para outro sandbox pago."
-  ],
   "af7057fe104f6a11": [["spent"], " gastos ou reservados · recomeça em ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " gastos ou reservados"],
   "3f34c8337997114b": "até",

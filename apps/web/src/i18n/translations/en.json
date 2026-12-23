@@ -26413,17 +26413,8 @@
   "58f46a36b3d8d908": "In use together",
   "794c049bf3ac60c1": "Memory, GB",
   "13b22287749dc4a5": "Disk, GB",
+  "8c94c667d5a7d917": "Too little is left for another paid sandbox.",
   "64346e96037cbfd4": ["Ended ", ["day"], ". No new sandboxes."],
-  "653af4c523307f18": [
-    ["spent"],
-    " spent or reserved. Too little is left for another paid sandbox until ",
-    ["day"],
-    "."
-  ],
-  "2bc66459f2535ba1": [
-    ["spent"],
-    " spent or reserved. Too little is left for another paid sandbox."
-  ],
   "af7057fe104f6a11": [["spent"], " spent or reserved · starts again ", ["day"]],
   "acbafc74a70c4e1c": [["spent"], " spent or reserved"],
   "3f34c8337997114b": "until",

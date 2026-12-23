@@ -28595,17 +28595,8 @@
   "58f46a36b3d8d908": "Łącznie w użyciu",
   "794c049bf3ac60c1": "Pamięć, GB",
   "13b22287749dc4a5": "Dysk, GB",
+  "8c94c667d5a7d917": "Nie wystarczy na kolejną płatną piaskownicę.",
   "64346e96037cbfd4": ["Zakończono ", ["day"], ". Bez nowych piaskownic."],
-  "653af4c523307f18": [
-    ["spent"],
-    " wydane lub zarezerwowane. Do ",
-    ["day"],
-    " nie wystarczy na kolejną płatną piaskownicę."
-  ],
-  "2bc66459f2535ba1": [
-    ["spent"],
-    " wydane lub zarezerwowane. Nie wystarczy na kolejną płatną piaskownicę."
-  ],
   "af7057fe104f6a11": ["Wydano lub zarezerwowano ", ["spent"], " · zaczyna się od nowa ", ["day"]],
   "acbafc74a70c4e1c": ["Wydano lub zarezerwowano ", ["spent"]],
   "3f34c8337997114b": "do",

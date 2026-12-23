@@ -17606,6 +17606,7 @@
   "60ad93e19a1901b3": "No se inició: no llegó respuesta sobre el sandbox nuevo. Es posible que esté en marcha.",
   "e5a4b71b21a9083a": "Se perdió la respuesta, así que no se sabe si se ejecutó.",
   "0abbe10c37927656": "Se interrumpió porque terminó su tiempo allí o el acceso de este hilo a ese lugar.",
+  "9cb96f3cc4c994f1": "Se interrumpió porque T3 Code se reinició o perdió la conexión.",
   "c48067f9a26ef339": "No se inició.",
   "80f1b14aa8e5b363": ["No se inició. ", ["why"]],
   "0b9e866f0a8c1fd6": ["No se sabe cómo terminó. ", ["why"]],

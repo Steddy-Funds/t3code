@@ -627,12 +627,13 @@ export const stoppedRefusal = (
       : changedSinceSave
         ? `Its files are saved as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. Anything changed after that ${silent ? "stayed there" : "is gone"}.`
         : "All of its files are saved.";
+  // First, since an agent that reads it later tells the user that the command never ran.
+  const started = cutOff
+    ? "Your command may have run, in part or to its end, and changed files: tell the user so. This call was cut off. "
+    : "";
   const what = silent
     ? "stopped answering, so T3 gave it up. What ran in it may still run there."
     : `${ENDED[ended?.reason ?? "gone"]}. Everything that ran in it ended too.`;
-  const call = cutOff
-    ? `This call was cut off. Its command may have run ${silent ? "" : "until then "}and changed files.`
-    : "This call did nothing.";
   const files =
     savedAtMs === undefined
       ? "the commits that were brought out of it, or else from where the thread began"
@@ -656,6 +657,6 @@ export const stoppedRefusal = (
   return {
     code: "unavailable",
     reason: "generation",
-    message: `This thread's sandbox ${what} ${call} ${saved} ${goesOn ? `Calling again won't help. ${end[goesOn]}` : next}`,
+    message: `${started}This thread's sandbox ${what} ${cutOff ? "" : "This call did nothing. "}${saved} ${goesOn ? `Calling again won't help. ${end[goesOn]}` : next}`,
   };
 };

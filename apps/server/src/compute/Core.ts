@@ -228,8 +228,7 @@ const HOMES = { main: "/home", own: `${OWN_DISK}/home` };
 export const threadRoot = (
   threadId: ThreadId,
   { ownDisk }: Pick<ComputeSandboxTarget, "ownDisk"> = {},
-) =>
-  `${ownDisk ? HOMES.own : HOMES.main}/t3-${fingerprint(threadId).slice(0, 8)}/project`;
+) => `${ownDisk ? HOMES.own : HOMES.main}/t3-${fingerprint(threadId).slice(0, 8)}/project`;
 
 /**
  * The account whose home a path is in. Sandboxes from before threads had one each have `t3-job` for

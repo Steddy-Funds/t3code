@@ -744,8 +744,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
   ) => {
     const { targetId, generation, adapterId, resourceId, product, docker, ownDisk } = sandbox;
     const { expiresAtMs, cost } = sandbox;
-    return
-    {
+    return {
       kind: "sandbox",
       targetId,
       generation,

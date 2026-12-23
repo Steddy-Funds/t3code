@@ -192,7 +192,7 @@ A sandbox that runs for another thread is marked, and is never chosen for you: t
 
 The command goes on when you close the window, and its result is there when you come back. A restart of T3 Code can end it, and the conversation then says how it ended. The agent hears with your next message which command you ran and how it ended, but not its output.
 
-This is on the web and desktop, for people who may work in the thread. The thread needs **Full access** or **Auto**, and can't be in Plan mode. In **Auto**, the command can't run on a machine or in a sandbox that other threads share.
+This is on the web and desktop, for people who may work in the thread. The thread needs **Full access** or **Auto**, and can't be in Plan mode. In **Auto**, the command can't run on a machine or in a sandbox that runs for another thread.
 
 ## Let agents move themselves
 

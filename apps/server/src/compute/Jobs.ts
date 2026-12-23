@@ -188,6 +188,19 @@ export const withoutByUser = (store: Store, rows: readonly Stored<ComputeJob>[])
     Effect.map(store.operations.get(value.operationId), (sent) => sent?.value.byUser !== true),
   );
 
+/** Whether a job's files or its start are still on the way. The job has no record until then. */
+export const isSending = (store: Store, threadId: ThreadId) =>
+  Effect.map(store.operations.pending(), (ops) =>
+    ops.some(
+      ({ value }) =>
+        !value.peerSession &&
+        value.threadId === threadId &&
+        !value.jobId &&
+        value.state !== "unknown" &&
+        (value.verb === "dispatch" || value.verb === "offload"),
+    ),
+  );
+
 export function jobs(ports: ControllerPorts) {
   const { store, policy } = ports;
   const owned = Effect.fn("ComputeController.ownedJob")(function* (

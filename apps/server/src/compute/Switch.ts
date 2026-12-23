@@ -31,7 +31,7 @@ import {
   required,
   written,
 } from "./Core.ts";
-import { withoutByUser, type jobs } from "./Jobs.ts";
+import { isSending, withoutByUser, type jobs } from "./Jobs.ts";
 import type { moves } from "./Moves.ts";
 import { isSpare } from "./Reclaim.ts";
 import { awaitConnection, type ControllerPorts } from "./Routing.ts";
@@ -40,6 +40,12 @@ import { untouchedFiles } from "./workspace/Commits.ts";
 
 type Reason = ComputeSwitchProblem["reason"];
 type Service = ComputeService["Service"];
+
+const whileBusy = {
+  while: (error: ComputeFailure) => error.code === "busy",
+  schedule: Schedule.spaced("1 second"),
+  times: 10,
+};
 
 const reasonOf = (error: ComputeFailure | ComputeStoreError): Reason => {
   if (error._tag !== "ComputeFailure") return "other";
@@ -331,6 +337,12 @@ export function switches(
         ),
       );
       if (first === "unsaved") return first;
+      // It couldn't leave while files are being sent, and would have ended its commands for nothing.
+      yield* isSending(store, threadId).pipe(
+        Effect.flatMap((sending) => (sending ? failure("busy", "job") : Effect.void)),
+        publicResult,
+        Effect.retry(whileBusy),
+      );
       const running = yield* withoutByUser(store, yield* store.jobs.forThread(threadId));
       // Some can have ended where not all of them do.
       if (running.length) onJobsEnded();
@@ -373,11 +385,7 @@ export function switches(
       { switched: { id: clientRequestId, record } },
     ).pipe(
       // A command that has just ended may still count.
-      Effect.retry({
-        while: (error) => error.code === "busy",
-        schedule: Schedule.spaced("1 second"),
-        times: 10,
-      }),
+      Effect.retry(whileBusy),
     );
     yield* stopOld(binding).pipe(
       Effect.catch((error) =>

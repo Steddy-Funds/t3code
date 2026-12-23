@@ -2667,14 +2667,31 @@ it.effect.each(["moved", "switched to the machine", "returned"] as const)(
             yield* switchTo({ ...made, service }, "machine", "there");
             assert.isNotNull(yield* service.applySwitch(threadId));
           }
+          const emptied = () =>
+            requests.flatMap(({ command, context, target }) =>
+              command.kind === "empty" ? [{ target, workspaceId: context.workspaceId }] : [],
+            );
+          if (how === "switched to the machine") {
+            // A person's command there uses the caches that go too.
+            const { jobId } = yield* service.startElsewhere(admin, {
+              input: {
+                threadId,
+                clientRequestId: "person",
+                place: { kind: "sandbox", target: ref(binding.target) },
+                command: "npm test",
+              },
+              onStep: () => Effect.void,
+            });
+            yield* pass(2);
+            assert.deepEqual(emptied(), []);
+            yield* recordStatus(store, jobId, { state: "exited", exit: terminated });
+            yield* pass(5);
+          }
           yield* pass(2);
           assert.equal((yield* status).binding?.provider, how === "moved" ? "boat" : undefined);
           assert.equal(yield* old, "running");
-          const emptied = requests.flatMap(({ command, context, target }) =>
-            command.kind === "empty" ? [{ target, workspaceId: context.workspaceId }] : [],
-          );
           const { target, workspaceId } = binding;
-          assert.deepEqual(emptied, how === "returned" ? [] : [{ target, workspaceId }]);
+          assert.deepEqual(emptied(), how === "returned" ? [] : [{ target, workspaceId }]);
         }),
       );
     }).pipe(Effect.provide(layer)),
@@ -6248,6 +6265,7 @@ it.effect("copies the newest save to a sandbox made for a person's command, or s
       state.leftOut = [{ root: 0, path: "out", reason: "link" }];
     });
     const { workspaceId } = yield* start("runs");
+    assert.isFalse(yield* service.working(threadId));
     const copied = (yield* store.workspaces.get(workspaceId))?.value.parentSnapshot;
     assert.equal(copied, (yield* status).binding?.snapshotDigest);
     assert.equal(yield* next, "running");
@@ -6260,6 +6278,65 @@ it.effect("copies the newest save to a sandbox made for a person's command, or s
     assert.equal((yield* start("refused").pipe(Effect.flip)).code, "no_capacity");
     assert.equal(calls.filter((call) => call === "stop").length, 1);
     assert.equal(yield* next, "running");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("ends nothing for a switch that waits for the files of a person's command", () =>
+  Effect.gen(function* () {
+    const made = yield* movable;
+    const { service, state, status, send } = made;
+    const server = yield* send("server");
+    const { new: fresh } = yield* service.elsewherePlaces(admin, { threadId });
+    if (!fresh || "problem" in fresh) return assert.fail("the thread may have a new sandbox");
+    const { adapterId, product, maxCostMicros } = fresh;
+    const copying = yield* Deferred.make<void>();
+    const copied = yield* Deferred.make<void>();
+    state.whileRestoring = Deferred.succeed(copying, undefined).pipe(
+      Effect.andThen(Deferred.await(copied)),
+    );
+    const command = yield* service
+      .startElsewhere(admin, {
+        input: {
+          threadId,
+          clientRequestId: "person",
+          place: { kind: "new", adapterId, product, maxCostMicros },
+          command: "npm test",
+        },
+        onStep: () => Effect.void,
+      })
+      .pipe(Effect.forkChild);
+    yield* eventually(Deferred.isDone(copying));
+    yield* switchTo(made, "machine", "during the copy");
+    const held = yield* Effect.forkChild(service.applySwitch(threadId));
+    yield* eventually(Effect.sync(() => held.pollUnsafe() !== undefined));
+    assert.isNull(yield* Fiber.join(held));
+    const { problem } = (yield* status).switching!;
+    assert.isDefined(problem);
+    assert.notProperty(problem, "jobsEnded");
+    if (server.kind !== "job") return assert.fail("a service must have a tracked job");
+    const { jobId } = server.job;
+    assert.equal((yield* made.store.jobs.get(jobId))?.value.state, "running");
+
+    yield* Deferred.succeed(copied, undefined);
+    yield* Fiber.join(command);
+    yield* switchTo(made, "machine", "after it");
+    assert.isNotNull(yield* service.applySwitch(threadId));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("offers a person's command no sandbox where it would take the agent's reservation", () =>
+  Effect.gen(function* () {
+    const { service, store } = yield* fixture([
+      {
+        ...docker,
+        cost: { kind: "metered", rateRevision: 1, hourlyMicros: 1, validUntilMs: now + 60_000 },
+      },
+    ]);
+    yield* service.setBudget(admin, { ...budget, policy: { ...budget.policy, capMicros: 100 } });
+    const { holdId } = yield* service.place(owner, request);
+    const { sandboxes } = yield* service.elsewherePlaces(admin, { threadId });
+    assert.isEmpty(sandboxes);
+    assert.equal((yield* store.holds.get(holdId))?.value.state, "held");
   }).pipe(Effect.provide(layer)),
 );
 

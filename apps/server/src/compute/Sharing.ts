@@ -29,6 +29,7 @@ import {
   taskParent,
   threadRoot,
 } from "./Core.ts";
+import { withoutByUser } from "./Jobs.ts";
 import { BOATS_OWN_MEMORY, IDLE_SHARE, LASTS, LEAST, OWN_SIZE, SPARE_DISK } from "./Limits.ts";
 import {
   connectionOf,
@@ -152,7 +153,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
         arriving.delete(threadId) ||
         binding.state !== "bound" ||
         (yield* policy.inTurn(threadId)) ||
-        (yield* store.jobs.forThread(threadId)).some(
+        (yield* withoutByUser(store, yield* store.jobs.forThread(threadId))).some(
           ({ value: job }) => job.kind !== "service" && job.kind !== "terminal",
         );
       const over =

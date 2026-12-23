@@ -106,7 +106,10 @@ export function elsewhere(
       (binding && sameTarget(binding.target, target))
     )
       return yield* failure("denied", "grant");
-    yield* verifyAccess(ports, authority, target);
+    const { target: live, hold } = yield* verifyAccess(ports, authority, target);
+    // A command would use up a place that the agent reserved for a job of its own.
+    if (live.cost.kind !== "included" && hold?.value.kind !== "exclusive")
+      return yield* failure("no_capacity", "lease");
     return root;
   });
 

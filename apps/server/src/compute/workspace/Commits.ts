@@ -217,7 +217,12 @@ export async function exportCommits(
     uncommittedFiles: files.filter((path) => !closed.has(path)).slice(0, listLimit),
     ...leftOutFields([
       ...stays.map(ownTool),
-      ...left.map((path) => ({ root: 0, path, reason: "link" as const, unreadable: true as const })),
+      ...left.map((path) => ({
+        root: 0,
+        path,
+        reason: "link" as const,
+        unreadable: true as const,
+      })),
     ]),
   };
   if (!head || !(await descends(head, start, options)))

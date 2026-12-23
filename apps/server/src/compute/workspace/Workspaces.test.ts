@@ -1390,9 +1390,7 @@ it.effect("gives a child's commits to its parent's sandbox, also what it left un
       const all = yield* give(true);
       assert.deepEqual(all.leftOut, {
         count: 1,
-        files: [
-          { root: 0, path: ".claude/commands/look.md", reason: "size", projectSkill: true },
-        ],
+        files: [{ root: 0, path: ".claude/commands/look.md", reason: "size", projectSkill: true }],
       });
       assert.strictEqual(all.branch, own);
       assert.strictEqual(git(parent.root, "rev-parse", `${own}~1`).trim(), head);

@@ -16235,6 +16235,7 @@
   "7188d9b0cf44d096": [["path"], " (länk ut ur projektet)"],
   "2ae0552a98ff6f63": [["path"], " (Git-repo)"],
   "fb92f9a8a382751e": [["path"], " (tillhör en annan användare i sandlådan)"],
+  "9e28f927f68b28fb": [["path"], " (projektets färdighet eller kommando: ändra utanför sandlådan)"],
   "e529ba0c9beace3e": [["named"], " och ", ["rest"], " till"],
   "5d5f7196b220bdbe": "Inte sparade, så de här stannar i den här sandlådan:",
   "00d612a3a3227def": "Inte sparade, så de här stannar kvar och går förlorade när den här sandlådan stoppas efter flytten:",

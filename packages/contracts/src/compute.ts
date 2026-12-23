@@ -292,6 +292,7 @@ export const ComputeStartProblem = Schema.Struct({
     "provider_off",
     "provider_asks",
     "time_limit",
+    "machine_version",
     "other",
     // A stored thread must stay readable to an app that doesn't know a later reason.
   ]).pipe(Schema.catchDecoding(() => Effect.succeedSome("other" as const))),
@@ -315,6 +316,8 @@ export const ComputeStartProblem = Schema.Struct({
   extraStart: Schema.optionalKey(ComputeExtraStart),
   /** `needs_setting`: what to run on the machine. */
   command: Schema.optionalKey(Id),
+  /** The linked machine whose limits, providers or version it is about. */
+  machine: Schema.optionalKey(Id),
   /**
    * The provider picked for the thread. `provider_off`: it was switched off or removed.
    * `provider_asks`: it is on, but no longer makes sandboxes without someone being asked.
@@ -454,6 +457,8 @@ export const ComputeReuseQuote = Schema.Union([
     rateRevision: PositiveInt,
     hourlyMicros: PositiveInt,
     validUntilMs: PositiveInt,
+    /** The linked machine that lends the sandbox and pays for it. Absent: this machine pays. */
+    paidBy: Schema.optionalKey(Id),
   }),
 ]);
 export type ComputeReuseQuote = typeof ComputeReuseQuote.Type;
@@ -1125,6 +1130,8 @@ export const ComputeBindingStatus = Schema.Struct({
   adapterName: Schema.optionalKey(Id),
   /** What the sandbox costs an hour, 0 where it adds nothing. Absent when nobody knows. */
   hourlyMicros: Schema.optionalKey(NonNegativeInt),
+  /** The linked machine that pays that. Absent: this machine does. */
+  paidBy: Schema.optionalKey(Id),
   /** What the last save had to leave out. It is still in the sandbox, unless that has ended. */
   leftOut: Schema.optionalKey(ComputeLeftOut),
   /** Uncommitted changes that stayed on the machine when it took the others along. */

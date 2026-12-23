@@ -214,7 +214,9 @@ export const recordAttempt = Effect.fn("ComputeRuns.recordAttempt")(function* (
       cost?.kind === "included"
         ? 0
         : cost?.kind === "metered"
-          ? Math.ceil((cost.hourlyMicros * (endedAtMs - record.startedAtMs)) / 3_600_000)
+          ? cost.paidBy
+            ? 0
+            : Math.ceil((cost.hourlyMicros * (endedAtMs - record.startedAtMs)) / 3_600_000)
           : null;
     return { endedAtMs, costMicros, ...(!unstarted && { outcome: outcomes[status] }) };
   });

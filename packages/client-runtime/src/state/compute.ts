@@ -591,17 +591,27 @@ export function computeLeaseSeconds(
   };
 }
 
+/** A `price` that a linked machine pays. */
+export const computePaidBy = (price: string, machine: string, resolve: M): string =>
+  resolve(msg`${{ price }}, paid by ${{ machine }}`);
+
 export function computeCostLabel(
   cost:
     | { readonly kind: Exclude<ComputeReuseCost["kind"], "metered"> }
-    | { readonly kind: "metered"; readonly hourlyMicros: number },
+    | {
+        readonly kind: "metered";
+        readonly hourlyMicros: number;
+        readonly paidBy?: string | undefined;
+      },
   resolve: M,
 ): string {
   switch (cost.kind) {
     case "included":
       return resolve(msg({ context: "sandbox that adds no cost" })`No extra cost`);
-    case "metered":
-      return resolve(msg`${{ price: formatHourly(cost.hourlyMicros) }} an hour`);
+    case "metered": {
+      const price = resolve(msg`${{ price: formatHourly(cost.hourlyMicros) }} an hour`);
+      return cost.paidBy ? computePaidBy(price, cost.paidBy, resolve) : price;
+    }
     case "unknown":
       return resolve(msg("Cost unknown"));
   }
@@ -1066,7 +1076,42 @@ const SOON_MS = 15 * 60_000;
 /** Work there would otherwise go on, so its end comes as a surprise. */
 const CUT_SHORT_MS = 60 * 60_000;
 
-function cannotExtendDetail({ reason }: ComputeStartProblem, resolve: M): string {
+/** For a sandbox that a linked machine lends, whose limits and providers are there. */
+function cannotExtendThere(
+  reason: ComputeStartProblem["reason"],
+  machine: string,
+  resolve: M,
+): string {
+  switch (reason) {
+    case "spending_cap":
+      return resolve(
+        msg`It can’t run longer because the spending limit on ${{ machine }} is reached.`,
+      );
+    case "limits_ended":
+      return resolve(
+        msg`It can’t run longer because the spending limits on ${{ machine }} end then.`,
+      );
+    case "time_limit":
+      return resolve(
+        msg`It reaches its time limit then. Raise the limit in the sandbox settings of ${{ machine }}, and it runs on.`,
+      );
+    case "signed_out":
+      return resolve(
+        msg`It can’t run longer because its provider on ${{ machine }} is signed out.`,
+      );
+    case "not_allowed":
+      return resolve(
+        msg`It can’t run longer because ${{ machine }} no longer lends to this machine.`,
+      );
+    case "machine_version":
+      return resolve(msg`It can’t run longer until T3 Code is updated on ${{ machine }}.`);
+    default:
+      return resolve(msg("It can’t run longer."));
+  }
+}
+
+function cannotExtendDetail({ reason, machine }: ComputeStartProblem, resolve: M): string {
+  if (machine !== undefined) return cannotExtendThere(reason, machine, resolve);
   switch (reason) {
     case "spending_cap":
       return resolve(msg("It can’t run longer because the spending limit is reached."));

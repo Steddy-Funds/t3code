@@ -346,7 +346,7 @@ function elsewhereOutcome({ status, exitCode, elsewhere }: ElsewhereCommand): st
 export function elsewhereCommandsNote(items: ReadonlyArray<ElsewhereCommand>): string {
   const omitted = items.length - MAX_NOTE_ENTRIES;
   return [
-    "Note: the user ran these commands themselves, each in the place named. Files they changed there are not in your folder:",
+    "Note: the user ran these commands themselves, each in the place named. Files they changed there are not in your folder, and a sandbox deletes them when the command ends:",
     ...items
       .slice(-MAX_NOTE_ENTRIES)
       .map(

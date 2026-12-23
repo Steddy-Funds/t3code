@@ -135,6 +135,7 @@ import {
   turnPreamble,
 } from "../../apps/server/src/orchestration-v2/Adapters/ComputeClaude.ts";
 import { transportFailure } from "../../apps/server/src/peer/PeerMcpClient.ts";
+import { placePictures } from "../../apps/server/src/pullRequest/pullRequestPictures.ts";
 import { proxyConfig } from "../shared/proxy.ts";
 import { changeRequestsCreatedBy } from "../../apps/server/src/orchestration-v2/PullRequestSyncReactor.ts";
 import { elsewhereCommandsNote } from "../../apps/server/src/orchestration-v2/RestartBackgroundNote.ts";
@@ -2786,12 +2787,38 @@ const REPOSITORY_WRITE_TOOLS = new Set([
   "bring_offload_work",
 ]);
 
+/** The body with a link to each of `images`, as the product writes it. */
+const withPictures = (
+  sample: Sample,
+  input: Readonly<Record<string, unknown>>,
+  result: unknown,
+): Readonly<Record<string, unknown>> => {
+  const images = Array.isArray(input.images) ? input.images.filter(isRecord) : [];
+  const number = Number(isRecord(result) ? result.number : undefined);
+  if (images.length === 0 || !number) return input;
+  const known = worldPullRequests(sample).find((pr) => Number(pr.number) === number);
+  const body = placePictures(
+    valueText(input.body ?? known?.body ?? ""),
+    { host: "github.com", repository: sample.repo, number },
+    images.map(({ caption, path }) => ({
+      caption: valueText(caption),
+      extension: /\.webp$/i.test(valueText(path))
+        ? "webp"
+        : /\.jpe?g$/i.test(valueText(path))
+          ? "jpg"
+          : "png",
+    })),
+  );
+  return { ...input, body };
+};
+
 const recordRepositoryChange = (
   sample: Sample,
   name: string,
-  input: Readonly<Record<string, unknown>>,
+  given: Readonly<Record<string, unknown>>,
   result: unknown,
 ) => {
+  const input = withPictures(sample, given, result);
   if (REPOSITORY_WRITE_TOOLS.has(name)) {
     const brought =
       name.startsWith("bring_") && isRecord(result) && typeof result.branch === "string"
@@ -2814,6 +2841,13 @@ const recordRepositoryChange = (
       headRefName: result.headBranch,
       baseRefName: input.base ?? "main",
     });
+  }
+  if (name === "pull_request_update" && input.body !== undefined) {
+    const index = sample.openedPullRequests.findIndex(
+      (pr) => Number(pr.number) === Number(result.number),
+    );
+    const opened = sample.openedPullRequests[index];
+    if (opened) sample.openedPullRequests[index] = { ...opened, body: input.body };
   }
 };
 

@@ -331,7 +331,7 @@ export function SandboxCard({
   readonly onShow: (step: SandboxDialogStep) => void;
   readonly onLeave?: () => void;
 }) {
-  const { connection, targetName, hourlyMicros, leftOut, sharedWith = [] } = status;
+  const { connection, targetName, hourlyMicros, paidBy, leftOut, sharedWith = [] } = status;
   const { environmentId } = threadRef;
   const m = useMessages();
   const hostName = useSandboxHostName(environmentId);
@@ -358,13 +358,13 @@ export function SandboxCard({
             </span>
           ) : null}
           {targetName && connection !== "stopped" ? (
-            <span className="text-muted-foreground tabular-nums">
+            <span className="text-muted-foreground wrap-anywhere tabular-nums">
               {computeCostLabel(
                 hourlyMicros === undefined
                   ? { kind: "unknown" }
                   : hourlyMicros === 0
                     ? { kind: "included" }
-                    : { kind: "metered", hourlyMicros },
+                    : { kind: "metered", hourlyMicros, paidBy },
                 m,
               )}
             </span>

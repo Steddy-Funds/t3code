@@ -196,12 +196,12 @@ it("says above the composer what the next message does, and nothing while the sa
 
 it("says earlier that a sandbox in use ends, and why, when it can't get more time", () => {
   const minutes = 60_000;
-  const left = (min: number, reason?: ComputeStartProblem["reason"]) =>
+  const left = (min: number, reason?: ComputeStartProblem["reason"], machine?: string) =>
     computeTimeLeft(
       {
         connection: "ready",
         expiresAtMs: min * minutes,
-        ...(reason && { cannotExtend: { reason } }),
+        ...(reason && { cannotExtend: { reason, ...(machine && { machine }) } }),
       },
       0,
       mSource,
@@ -213,6 +213,10 @@ it("says earlier that a sandbox in use ends, and why, when it can't get more tim
     reason: "It can’t run longer because the spending limit is reached.",
   });
   expect(left(90, "other")?.soon).toBe(false);
+  // The limits of this machine don't count for what another one lends.
+  expect(left(50, "time_limit", "Workshop")?.reason).toBe(
+    "It reaches its time limit then. Raise the limit in the sandbox settings of Workshop, and it runs on.",
+  );
 });
 
 it("never calls a sandbox ready from its binding alone", () => {
@@ -561,11 +565,13 @@ it("shows the span of what a linked machine lends, not only that one of it is fr
       idle: false,
     })),
   });
-  expect(computeLentLabel(lent(0, 70_000), mSource)).toBe("Boat, Boat · Free to $0.070 an hour");
-  expect(computeLentLabel(lent(50_000, 100_000), mSource)).toBe(
-    "Boat, Boat · $0.050 to $0.10 an hour",
+  expect(computeLentLabel(lent(0, 70_000), "Studio", mSource)).toBe(
+    "Boat, Boat · Free to $0.070 an hour, paid by Studio",
   );
-  expect(computeLentLabel(lent(0), mSource)).toBe("Boat · Free");
+  expect(computeLentLabel(lent(50_000, 100_000), "Studio", mSource)).toBe(
+    "Boat, Boat · $0.050 to $0.10 an hour, paid by Studio",
+  );
+  expect(computeLentLabel(lent(0), "Studio", mSource)).toBe("Boat · Free");
 });
 
 it("reserves a sandbox until it stops, also when the server answers late", () => {

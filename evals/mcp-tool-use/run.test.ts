@@ -548,14 +548,18 @@ it.effect("a pull request from a sandbox opens from the pushed branch and reads 
       }).pipe(Effect.map(({ content }) => JSON.parse(String(content))));
     };
     yield* call("push_compute_commits", {});
-    const { number, headBranch } = yield* call("pull_request_create", { title: "A", body: "One." });
+    const { number, headBranch } = yield* call("pull_request_create", {
+      title: "A",
+      body: "One. {{image 1}}",
+      images: [{ path: "shots/page.png", caption: "The page" }],
+    });
     assert.strictEqual(headBranch, "t3/a");
     yield* call("push_compute_commits", { branch: "b" });
     const second = yield* call("pull_request_create", { title: "B", body: "Two.", base: "t3/a" });
     assert.notStrictEqual(second.number, number);
     assert.include(yield* call("pull_request_read", { number, include: ["body"] }), {
       title: "A",
-      body: "One.",
+      body: `One. ![The page](https://github.com/${sample.repo}/blob/pr-images/${number}/1.png?raw=true)`,
       headBranch: "t3/a",
       baseBranch: "main",
       headSha: "a1",

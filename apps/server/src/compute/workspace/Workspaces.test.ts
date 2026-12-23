@@ -67,6 +67,7 @@ import {
   git,
   repository,
   runOf,
+  sandboxBinding,
   scratch,
   status,
   text,
@@ -2809,6 +2810,38 @@ describe("ComputeWorkspaces context", () => {
         const { skillIndex } = yield* workspaces.context(moved.access, boundTo(moved.access, null));
         assert.notInclude(skillIndex, "- deploy");
         assert.include(skillIndex, "- ops:check");
+      }).pipe(Effect.provide(layerMain(dir)));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("sends the skills along with the files to a sandbox no other thread uses", () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      const project = NodePath.join(dir, "project");
+      repository(project);
+      const checkout = NodePath.join(dir, "skills");
+      const commit = skillRepository(checkout);
+      const skills = { repository: remote, commit, selection: ["build"] };
+      yield* Effect.gen(function* () {
+        const workspaces = yield* ComputeWorkspaces;
+        const store = yield* ComputeStore.ComputeStore;
+        yield* addThread(project);
+        yield* addProject("skills", checkout);
+        const start = Effect.fnUntraced(function* (name: string) {
+          const { access, state } = sandbox(dir, name, {
+            root: NodePath.join(dir, "guests", name),
+            skills,
+          });
+          yield* workspaces.prepare(access, { kind: "revision", commit: "HEAD" });
+          const { length } = state.sent;
+          yield* workspaces.context(access, boundTo(access, null));
+          return state.sent.slice(length).map(({ kind }) => kind);
+        });
+        const alone = yield* start("work-a");
+        assert.include(alone, "installSkills");
+        assert.notInclude(alone, "stageBlob");
+        yield* store.bindings.insert(sandboxBinding(ThreadId.make("thread-b")));
+        assert.include(yield* start("work-b"), "stageBlob");
       }).pipe(Effect.provide(layerMain(dir)));
     }).pipe(Effect.scoped),
   );

@@ -35,7 +35,7 @@ import {
 } from "../orchestration-v2/ThreadManagementService.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeService, StartMachinesInput } from "./ComputeService.ts";
-import { failure, operationId, publicResult, readBinding, ref } from "./Core.ts";
+import { failure, operationId, publicResult, readBinding, ref, required } from "./Core.ts";
 import { mayNameFolder, validGrantRoot } from "./Policy.ts";
 import { rawChannel, type ControllerPorts } from "./Routing.ts";
 import { workspaceId } from "./WorkspaceAccess.ts";
@@ -209,8 +209,13 @@ export function machineAccess(ports: ControllerPorts) {
       const target = yield* policy.machineTarget(machine.environmentId);
       if (!target) return yield* failure("not_found", "link");
       const { binding } = (yield* readBinding(store, input.threadId)).status;
-      if (binding && binding.environmentId !== environmentId)
-        yield* ports.peers.packs(binding.environmentId, authority.runtimeMode);
+      if (binding && binding.environmentId !== environmentId) {
+        const { value } = yield* required(
+          yield* store.targets.get(binding.target.targetId),
+          "provider",
+        );
+        yield* ports.peers.packs(value, authority.runtimeMode);
+      }
       const tell = yield* machineFolder(ports, authority, {
         target,
         folder,

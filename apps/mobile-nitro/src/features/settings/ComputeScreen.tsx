@@ -4,7 +4,6 @@ import {
 } from "@t3tools/client-runtime/state/compute-choice";
 import {
   COMPUTE_MICROS,
-  COMPUTE_STRATEGIES,
   COMPUTE_STRATEGY_LABELS,
   computeCreatesUnasked,
   computeDockerOffer,
@@ -17,15 +16,18 @@ import {
   computeProviderLine,
   computeProviderTitle,
   computeSpentLabel,
+  computeOwnLimits,
   computeStartsInSandbox,
+  computeStrategies,
   computeTurnOn,
 } from "@t3tools/client-runtime/state/compute-providers";
 import { computeGiB, formatMicros } from "@t3tools/client-runtime/state/compute";
-import type {
-  ComputeBudget,
-  ComputeBudgetPolicy,
-  ComputeProviders,
-  EnvironmentId,
+import {
+  COMPUTE_MACHINE,
+  type ComputeBudget,
+  type ComputeBudgetPolicy,
+  type ComputeProviders,
+  type EnvironmentId,
 } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 import { useNavigation } from "nitro-ui-navigation";
@@ -107,6 +109,7 @@ function MachineCompute({ environmentId, machine }: MachineProps) {
     );
   const { providers, setup } = compute;
   const budget = setup?.budget;
+  const limits = computeOwnLimits(compute);
   // One page block, so it spaces its own sections like SettingsPage does.
   return (
     <View layout={{ gap: SETTINGS_SECTION_GAP }}>
@@ -124,11 +127,11 @@ function MachineCompute({ environmentId, machine }: MachineProps) {
         <NewThreads environmentId={environmentId} compute={compute} policy={budget.policy} />
       ) : null}
       <Providers environmentId={environmentId} machine={machine} compute={compute} />
-      {budget && setup ? (
+      {limits && setup ? (
         <Limits
           environmentId={environmentId}
           machine={machine}
-          budget={budget}
+          budget={limits}
           inUse={setup.inUse}
         />
       ) : null}
@@ -256,7 +259,7 @@ function Providers({
       {error === null ? null : <Note tone="danger">{error}</Note>}
       {several ? (
         <GroupedSection title={m(msg("Which provider to use"))}>
-          {COMPUTE_STRATEGIES.map((value) => (
+          {computeStrategies(setup).map((value) => (
             <ChoiceRow
               key={value}
               title={m(COMPUTE_STRATEGY_LABELS[value])}
@@ -297,7 +300,7 @@ function ProviderRow({
         <GroupedRow
           {...(!move && { icon: "cube" })}
           title={
-            entry.environmentId === environmentId
+            entry.environmentId === environmentId || entry.provider === COMPUTE_MACHINE
               ? name
               : m(msg`${{ provider: name }} on ${{ machine: host }}`)
           }

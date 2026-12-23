@@ -28534,7 +28534,6 @@
   ],
   "7d59925d43e72a4e": ["Jego klucz API zostanie usunięty z ", ["machine"], "."],
   "d89380afe4ef3998": "Możesz go w każdej chwili dodać ponownie.",
-  "5df1ea09c83e12e6": "sandbox piaskownica compute moc obliczeniowa docker boat klucz api api key konto logowanie budżet wydatki limit cena",
   "820c3ac983ea2d1f": "Klucz API zapisany",
   "43298722f2bdead2": "Logowanie tego komputera",
   "ecea0195303bda42": "Testowanie…",
@@ -28604,7 +28603,6 @@
   "dbc0086c962f29f7": "Nie zainstalowano",
   "bcf5d2b8ea0f4f9f": "Wymaga jednego ustawienia",
   "c39cf12adbdb25a9": ["jedna w trakcie tworzenia (", ["machine"], ")"],
-  "989bb7fc96132d63": ["Najpierw zatrzymaj te na komputerze, który je utworzył: ", ["sandboxes"]],
   "5c28b49792e6fb96": [["provider"], ": klucz odrzucony."],
   "67dcd19023516c74": [["provider"], ": logowanie odrzucone."],
   "750a5e2194c6d8f4": [["provider"], " już używa tego konta."],
@@ -28613,7 +28611,7 @@
   "2c251a5b230cc4b9": "W tej kolejności",
   "32e74876a2aadd64": "Najpierw najtańszy",
   "873ccdd1042ae1dd": "Najpierw z największą ilością miejsca",
-  "c41559fcf7726518": "Najpierw bezczynne Machines",
+  "c41559fcf7726518": "Najpierw bezczynne komputery",
   "fbaa14665a8dfcca": ["Ustawia limit dla wszystkiego na ", ["cap"], ", do ", ["day"]],
   "9a82e35c026be23f": ["Do ", ["day"], ", w ramach ", ["cap"], " na wszystko"],
   "135316d6c3975321": [
@@ -28680,5 +28678,124 @@
   "936e77801abf5aeb": "Bez dostępu do komputera",
   "5b232c2672f5cc7a": [["machine"], " nie jest już powiązane"],
   "be9c5f3a5dcc14dd": "Tylko z jednym modelem",
-  "95cc03ba702ece06": ["Dostęp do ", ["machine"]]
+  "95cc03ba702ece06": ["Dostęp do ", ["machine"]],
+  "9936611cdb77086c": [
+    "Administrator ",
+    ["machine"],
+    " musi zezwolić na ten komputer: tam, w Ustawienia → Moc obliczeniowa, w sekcji „Używane przez”. Sekcja pojawia się, gdy zostanie tam dodany dostawca."
+  ],
+  "99dc9c990d0be6bb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " piaskownica tam pracuje dla wątków stąd. Ponowne powiązanie ją zatrzyma, a to, co nie jest jeszcze zapisane, przepadnie."
+        ],
+        "few": [
+          ["count"],
+          " piaskownice tam pracują dla wątków stąd. Ponowne powiązanie je zatrzyma, a to, co nie jest jeszcze zapisane, przepadnie."
+        ],
+        "many": [
+          ["count"],
+          " piaskownic tam pracuje dla wątków stąd. Ponowne powiązanie je zatrzyma, a to, co nie jest jeszcze zapisane, przepadnie."
+        ],
+        "other": [
+          ["count"],
+          " piaskownicy tam pracuje dla wątków stąd. Ponowne powiązanie je zatrzyma, a to, co nie jest jeszcze zapisane, przepadnie."
+        ]
+      }
+    ]
+  ],
+  "0733c59366c0ff8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " piaskownica tam pracuje dla wątków stąd. Zatrzyma się, a to, co nie jest jeszcze zapisane, przepadnie."
+        ],
+        "few": [
+          ["count"],
+          " piaskownice tam pracują dla wątków stąd. Zatrzymają się, a to, co nie jest jeszcze zapisane, przepadnie."
+        ],
+        "many": [
+          ["count"],
+          " piaskownic tam pracuje dla wątków stąd. Zatrzymają się, a to, co nie jest jeszcze zapisane, przepadnie."
+        ],
+        "other": [
+          ["count"],
+          " piaskownicy tam pracuje dla wątków stąd. Zatrzymają się, a to, co nie jest jeszcze zapisane, przepadnie."
+        ]
+      }
+    ]
+  ],
+  "39dbf39462276c85": "Potwierdź…",
+  "bf0b3f29084653f0": "sandbox piaskownica compute moc obliczeniowa docker boat klucz api api key konto logowanie budżet wydatki limit cena powiązany komputer używane przez",
+  "6adf51568f767e0a": [
+    "Tylko ",
+    ["machine"],
+    " może zapisać pracę, która w niej jest. Jeśli coś nie jest jeszcze zapisane, piaskownica nie zostanie zatrzymana i zdecydujesz, co dalej."
+  ],
+  "3fe90907c73fcf26": [["provider"], " (usunięty)"],
+  "7991c8bd11d405b6": ["Używane przez ", ["machine"]],
+  "91b896c30acb6b48": ["Dostawca na ", ["machine"], " nie działa"],
+  "bc42e81a0a2431fb": ["Dostawca na ", ["machine"], " wymaga ustawienia"],
+  "1191fe775916375f": [["provider"], " jeszcze nic nie udostępnia dla ", ["machine"]],
+  "021e9d848dd42574": ["Zezwól tam na ", ["machine"], " w Ustawienia → Moc obliczeniowa."],
+  "1c2ba7605bde20c2": [["provider"], " niczego teraz nie udostępnia"],
+  "7425f30a1ac0eafc": ["Dostawca na ", ["machine"], ": wylogowano"],
+  "c919c11e3c94ecb2": "Zaloguj się tam, w Ustawienia → Moc obliczeniowa.",
+  "720abaa5b5bd4795": [
+    "Nie zatrzymano: ",
+    ["machine"],
+    " ma w tej piaskownicy niezapisaną pracę i tylko ",
+    ["machine"],
+    " może ją zapisać. Zatrzymanie bez zapisywania może oznaczać jej utratę."
+  ],
+  "7d78550a67f82540": "Nie zatrzymano: części pracy w tej piaskownicy nie udało się zapisać. Zatrzymanie bez zapisywania oznacza jej utratę.",
+  "c00765393e8d00bd": "Powiązany komputer, używa jego dostawców i limitów",
+  "d35ba4711d17ed37": "Zastępuje",
+  "85491323fb5e3e87": [
+    "Tutaj zostaną wyłączeni. Wydana kwota przechodzi razem z nimi i liczy się do limitu ",
+    ["machine"],
+    "."
+  ],
+  "89db8a2595768a73": "Używane przez",
+  "18bc56ba6c6d0cf3": "Czy to nadal ten sam komputer?",
+  "5290b71cecfa1b99": [
+    ["machine"],
+    ": powiązano ponownie po zakończeniu poprzedniego powiązania. Po potwierdzeniu znów będą tam tworzone nowe piaskownice, z kopią projektu."
+  ],
+  "cd5c741d08cd08f6": "Użyj nowego powiązania",
+  "10de80333e2a5a33": [
+    "Wyłącza tutaj: ",
+    ["providers"],
+    ". Wydana kwota przechodzi razem i liczy się do limitu ",
+    ["machine"],
+    "."
+  ],
+  "08b6c2cfe79acd94": "Przenoszenie…",
+  "c34d2e73cca48a46": "Wyłącz i przenieś",
+  "0fff8c7fe6a2a1af": "Żaden dostawca nie ma tam włączonego „Tworzenia bez pytania”.",
+  "2667e47a2ed9f8c6": "Wył.",
+  "fd22687cbd3524a3": "Bez zezwolenia",
+  "23ddf84cc3a9ccbe": "Najpierw dodaj dostawcę.",
+  "d0585e172d2900d1": "Teraz nic nie udostępnia",
+  "7c36d8e222819bc2": "Jeszcze bez zezwolenia",
+  "8e7d2778e922e4a0": "Już niepowiązane",
+  "cb25955b13a0cdf1": "Powiązano ponownie, jeszcze niepotwierdzone",
+  "f8c04ba60d19c928": "Nic się nie zmieniło: tamten komputer jeszcze nie zezwolił na ten. Zezwól na niego tam, w Ustawienia → Moc obliczeniowa, w sekcji „Używane przez”, i spróbuj ponownie.",
+  "fc0e6bf75fecc019": "Nic się nie zmieniło: kwota wydana tutaj nie mieści się w limicie tamtego komputera. Obniż tutejszy limit do wydanej kwoty, podnieś tamten o różnicę i spróbuj ponownie.",
+  "98136af50f89d07a": "Nic się nie zmieniło: limity wydatków na tamtym komputerze wygasły.",
+  "6c7acfe260732be7": "Najpierw zaktualizuj T3 Code na tamtym komputerze.",
+  "91af52bddebae9ef": "Nic się nie zmieniło: tamten komputer nie odpowiedział. Spróbuj ponownie.",
+  "b673dea00adb5b7d": [
+    "Najpierw zatrzymaj te, tutaj lub na komputerze, który je utworzył: ",
+    ["sandboxes"]
+  ],
+  "05fc5c3ed3d2a693": "Powiązane komputery, które włączysz, dostają piaskownice od tutejszych dostawców z włączonym „Tworzeniem bez pytania”. Wątki, które tu uruchamiają, też dostają piaskownicę, zamiast pracować w folderze projektu. Ich użycie liczy się do limitów powyżej.",
+  "bb3a49f41b94f7f0": "Każdy wątek w trybie „Auto” lub „Pełny dostęp” może tworzyć tam piaskownice w ramach limitów tamtego komputera."
 }

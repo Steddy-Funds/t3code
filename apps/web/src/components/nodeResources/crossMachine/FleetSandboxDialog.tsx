@@ -1,8 +1,9 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import {
-  computeProviderName,
+  computeTargetProvider,
   computeShortName,
   computeUnsavedOf,
+  type ComputeUnsavedWork,
 } from "@t3tools/client-runtime/state/compute";
 import {
   type FleetSandbox,
@@ -12,7 +13,7 @@ import {
   fleetSandboxUse,
 } from "@t3tools/client-runtime/state/compute-fleet";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { ComputeFailure, ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
@@ -60,16 +61,20 @@ function Sandbox({
   const time = useUpcomingTime();
   const { target, environmentId, threadIds, state } = sandbox;
   const hostName = useSandboxHostName(environmentId)(target.environmentId);
-  const mayStop = useAtomValue(computeEnvironment.stopSandbox.permissionAtom(environmentId));
+  const stopAt = sandbox.stopAt ?? sandbox;
+  const mayStop = useAtomValue(computeEnvironment.stopSandbox.permissionAtom(stopAt.environmentId));
   const stop = useAtomCommand(computeEnvironment.stopSandbox, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
-  const [unsaved, setUnsaved] = useState<ComputeFailure["unsaved"] | null>(null);
+  const [unsaved, setUnsaved] = useState<ComputeUnsavedWork | null>(null);
   const stops = mayStop && state !== "ended";
   const request = async (choice: { readonly withoutSaving?: readonly ThreadId[] }) => {
     setUnsaved(null);
-    const { targetId, generation } = target;
+    const { targetId, generation } = stopAt.target;
     const result = await send(
-      stop({ environmentId, input: { target: { targetId, generation }, ...choice } }),
+      stop({
+        environmentId: stopAt.environmentId,
+        input: { target: { targetId, generation }, ...choice },
+      }),
       onClose,
     );
     if (result._tag === "Failure") setUnsaved(computeUnsavedOf(squashAtomCommandFailure(result)));
@@ -77,7 +82,7 @@ function Sandbox({
   return (
     <SandboxView
       title={computeShortName(target.name)}
-      description={`${computeProviderName(target.provider, m)} · ${fleetSandboxLabel(sandbox, hostName, m)}`}
+      description={`${computeTargetProvider(target, m)} · ${fleetSandboxLabel(sandbox, hostName, m)}`}
       error={unsaved ? null : error}
       footer={
         <>
@@ -116,12 +121,12 @@ function Sandbox({
       </div>
       {stops && unsaved ? (
         <div className="flex flex-col items-start gap-2">
-          <UnsavedThreads environmentId={environmentId} unsaved={unsaved} />
+          <UnsavedThreads environmentId={stopAt.environmentId} unsaved={unsaved} />
           <Button
             variant="destructive-outline"
             size="sm"
             onClick={() =>
-              void request({ withoutSaving: unsaved.map((thread) => thread.threadId) })
+              void request({ withoutSaving: unsaved.threads.map((thread) => thread.threadId) })
             }
           >
             <T>Stop without saving</T>

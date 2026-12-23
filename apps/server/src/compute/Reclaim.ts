@@ -1,18 +1,27 @@
-import type {
-  ComputeBinding,
-  ComputeJobId,
-  ComputeQuotaUse,
-  ComputeSandboxTarget,
-  ComputeTargetRef,
-  ComputeWorkspaceId,
-  ThreadId,
+import {
+  COMPUTE_MACHINE,
+  type ComputeAdapter,
+  type ComputeBinding,
+  type ComputeJobId,
+  type ComputeQuotaUse,
+  type ComputeSandboxTarget,
+  type ComputeTargetRef,
+  type ComputeWorkspaceId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 
-import { goesOn, mayStart, readChoices, wantedFor } from "./Allowance.ts";
+import {
+  goesOn,
+  isLinkAllowed,
+  linkRights,
+  mayStart,
+  readChoices,
+  wantedFor,
+} from "./Allowance.ts";
 import { hasChanged, lastSave } from "./Bindings.ts";
 import { stopTarget } from "./Capacity.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
@@ -353,7 +362,8 @@ export function reclaim(
     for (const user of users) {
       const picked = yield* pickedProvider(store, user);
       const wanted = yield* wantedFor(ports, user);
-      const choices = (yield* readChoices(ports, wanted))?.choices ?? [];
+      const rights = yield* linkRights(ports, user);
+      const choices = (yield* readChoices(ports, wanted, rights))?.choices ?? [];
       const found = yield* Effect.findFirst(choices, ({ adapter }) =>
         picked && adapter.adapterId !== picked
           ? Effect.succeed(false)
@@ -405,7 +415,7 @@ export function reclaim(
     receipt: ComputeReceipt & { readonly threadId: ThreadId },
     now: number,
   ) {
-    const { threadId: creator, clientRequestId } = receipt;
+    const { threadId: creator, clientRequestId, link } = receipt;
     const { cost } = target;
     const started = clientRequestId.startsWith(START);
     const key = fingerprint(ref(target));
@@ -413,8 +423,11 @@ export function reclaim(
     const bound = threads.length > 0;
     if (bound || !lastBound.has(key)) lastBound.set(key, now);
     const leaving =
-      (yield* store.adapters.get(target.adapterId))?.value.draining === true &&
-      (yield* allGoOn(receipt, threads));
+      // Its threads get no other one, but what they did there is saved first.
+      (link !== undefined && !(yield* isLinkAllowed(ports, link))) ||
+      ((target.leaving === true ||
+        (yield* store.adapters.get(target.adapterId))?.value.draining === true) &&
+        (yield* allGoOn(receipt, threads)));
     const after = leaving
       ? drainIdleAfter
       : started && (yield* isTasksAlone(target))
@@ -459,12 +472,22 @@ export function reclaim(
    * longest first. Answers false, and stops none, where that is not enough.
    */
   const makeRoom = Effect.fn("ComputeReclaim.makeRoom")(
-    function* (threadId: ThreadId, { asked, inUse, limit }: ComputeQuotaUse) {
+    function* (
+      threadId: ThreadId,
+      { asked, inUse, limit }: ComputeQuotaUse,
+      { provider, adapterId }: ComputeAdapter,
+    ) {
       const now = yield* Clock.currentTimeMillis;
       const quiet = [];
       for (const { target, receipt } of yield* running(now)) {
         const users = yield* usersOf(target);
+        // A linked machine has limits of its own, so only what runs there makes room there.
+        const elsewhere =
+          provider === COMPUTE_MACHINE
+            ? target.adapterId !== adapterId
+            : target.provider === COMPUTE_MACHINE;
         if (
+          elsewhere ||
           !receipt.clientRequestId.startsWith(START) ||
           stopping.has(fingerprint(ref(target))) ||
           users.includes(threadId) ||

@@ -1,6 +1,7 @@
 import type {
   ChatAttachment,
   ComputeAdapter,
+  ComputeAllowLinkInput,
   ComputeAskMachineInput,
   ComputeBindInput,
   ComputeBindingStatus,
@@ -92,6 +93,8 @@ import type {
   ComputeBringRequest,
   ComputeChildWork,
   ComputeChildWorkInput,
+  ComputeLender,
+  ComputeLinkState,
   ComputeOffloadWork,
   ComputeReturnPlaces,
   ComputeRunRequest,
@@ -212,6 +215,9 @@ export class ComputeService extends Context.Service<
     readonly cancelSetUp: (actor: ComputeActor) => Effect.Effect<ComputeProviders, ComputeFailure>;
     readonly removeProvider: Call<ComputeRemoveProviderInput, ComputeProviders>;
     readonly orderProviders: Call<ComputeOrderProvidersInput, ComputeProviders>;
+    readonly allowLink: Call<ComputeAllowLinkInput, ComputeProviders>;
+    /** What linked machines use of this one's own providers. */
+    readonly lender: ComputeLender;
     readonly inventory: (actor: ComputeActor) => Effect.Effect<ComputeInventory, ComputeFailure>;
     readonly subscribeInventory: (
       actor: ComputeActor,
@@ -341,11 +347,14 @@ export class ComputeService extends Context.Service<
     readonly thisMachine: Effect.Effect<string>;
     /**
      * Where new threads of such a project start, and what a sandbox costs them. Null where none can be
-     * made without asking.
+     * made without asking. `ownOnly` leaves out what linked machines lend.
      */
     readonly startPlace: (
       project?: ProjectSandbox,
+      ownOnly?: boolean,
     ) => Effect.Effect<ComputeThreadStart | null, ComputeFailure>;
+    /** Only threads that came over an allowed link may start in a sandbox. */
+    readonly linkState: (link: string) => Effect.Effect<ComputeLinkState, ComputeFailure>;
     /**
      * Saves what a sandboxed thread's task starts from: that thread's files as they are now. Null
      * where the task starts from a commit or has files already.

@@ -35,6 +35,9 @@ export const sandboxBinding = (threadId: ThreadId): ComputeBinding => ({
 
 const unexpected = () => Effect.die("unexpected compute call");
 const unexpectedStream = () => Stream.die("unexpected compute call");
+const unexpectedTransport = () => {
+  throw new Error("unexpected compute call");
+};
 const untouched: ComputeService["Service"] = {
   binding: unexpected,
   bound: unexpected,
@@ -71,6 +74,8 @@ const untouched: ComputeService["Service"] = {
   cancelSetUp: unexpected,
   removeProvider: unexpected,
   orderProviders: unexpected,
+  allowLink: unexpected,
+  lender: { transport: unexpectedTransport, older: unexpectedTransport, lent: unexpected },
   inventory: unexpected,
   subscribeInventory: unexpectedStream,
   subscribeSandboxes: unexpectedStream,
@@ -114,6 +119,7 @@ const untouched: ComputeService["Service"] = {
   parentFiles: unexpected,
   thisMachine: Effect.succeed("Workshop"),
   startPlace: unexpected,
+  linkState: unexpected,
   startSandbox: unexpected,
   dropSandbox: unexpected,
   run: unexpected,
@@ -146,6 +152,7 @@ export const layerBound = (sandboxed: ReadonlySet<ThreadId>) =>
       bringChildWork: () => Effect.succeed(null),
       onBindingChange: () => Effect.void,
       startPlace: () => Effect.succeed(null),
+      linkState: () => Effect.succeed("not_allowed"),
       authority: () => Effect.fail(failure("denied")),
     }),
     layerEmptyStore,

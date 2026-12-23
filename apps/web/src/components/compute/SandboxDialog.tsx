@@ -6,7 +6,7 @@ import {
   computeLeftOutFile,
   computeMoveLeavesLabel,
   computeMoving,
-  computeProviderName,
+  computeTargetProvider,
   computeShortName,
   computeUnsavedOf,
   grantableTargets,
@@ -51,7 +51,6 @@ import {
   type ComputeBindingStatus,
   type ComputeCaptureExceptions,
   type ComputeEligibility,
-  type ComputeFailure,
   type ComputeInventory,
   type ComputeReturnResult,
   type ComputeSandboxTarget,
@@ -571,7 +570,7 @@ function SandboxPlace({
     <span className="flex min-w-0 flex-1 flex-col text-muted-foreground">
       <SandboxName name={target.name} />
       <span className="truncate text-xs">
-        {computeProviderName(target.provider, m)} · {hostName(target.environmentId)}
+        {computeTargetProvider(target, m)} · {hostName(target.environmentId)}
       </span>
     </span>
   );
@@ -779,7 +778,7 @@ function StopSandbox({
   const gt = useGT();
   const stop = useAtomCommand(computeEnvironment.stop, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
-  const [unsaved, setUnsaved] = useState<ComputeFailure["unsaved"] | null>(null);
+  const [unsaved, setUnsaved] = useState<ReturnType<typeof computeUnsavedOf>>(null);
   const request = async (choice: { readonly withoutSaving?: readonly ThreadId[] }) => {
     setUnsaved(null);
     const { targetId, generation } = target;
@@ -810,7 +809,7 @@ function StopSandbox({
             variant="destructive-outline"
             size="sm"
             onClick={() =>
-              void request({ withoutSaving: unsaved.map((thread) => thread.threadId) })
+              void request({ withoutSaving: unsaved.threads.map((thread) => thread.threadId) })
             }
           >
             <T>Stop without saving</T>

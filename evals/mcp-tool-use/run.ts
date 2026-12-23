@@ -717,9 +717,8 @@ const decodeMode = Schema.decodeUnknownOption(
 /**
  * Fail a call: `$callLost`, `$computeFailure`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"`
  * (`$linkEnded`), `$sandboxStopped: {ended}` (`$cutOff`: sent; `$goesOn: "itself" | "task"`: T3 leaves a silent one), and
- * `$sandboxSilent: "itself" | "task" | "user"` before T3 knows whether it answers again. For a push, `$otherPullRequest: true`
- * is out of a sandbox's reach, and `$committed: ["path"]` a commit that may not come out.
- * In a task summary: `{"$parentUnsaved": ["path"]}`, `{"$noRoom": <quota>}`, `{"$startsKept": <time>}`.
+ * `$sandboxSilent: "itself" | "task" | "user"` before T3 knows whether it answers again. A push: `$otherPullRequest: true`,
+ * `$committed: ["path"]`. In a task summary: `{"$parentUnsaved": ["path"]}`, `{"$noRoom": <quota>}`, `{"$startsKept": <time>}`.
  */
 const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
   if (!isRecord(mock)) return { mock };

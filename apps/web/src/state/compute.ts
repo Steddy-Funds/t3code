@@ -67,6 +67,7 @@ const sandboxes = createThreadSandboxAtoms({
 export const computeAdminAtom = sandboxes.adminAtom;
 export const computeSwitchAtom = sandboxes.switchAtom;
 export const computeReturnAtom = sandboxes.returnAtom;
+export const computeOwnFolderAtom = sandboxes.ownFolderAtom;
 export const allSandboxesAtom = sandboxes.allAtom;
 export const readThreadSandboxed = sandboxes.read;
 export const confirmThreadSandboxed = sandboxes.confirm;

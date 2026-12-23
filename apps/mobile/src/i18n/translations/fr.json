@@ -3979,8 +3979,8 @@
       }
     ]
   ],
-  "5cfa3261268ae98a": "Les pousser d’abord",
-  "e3b48a8f55e6018f": "Les récupérer d’abord",
+  "e6f48dd0bf1dc7aa": "Pousser d’abord",
+  "ae39098083f76cad": "Récupérer d’abord",
   "375363f10c25d4ae": [
     "Le fil continue avec ses fichiers sur ",
     ["machine"],
@@ -7935,6 +7935,7 @@
   "595d9869a41b4e95": "Prêt",
   "a1bd9d4d442fff07": "Bloqué",
   "935239d77b9d9be1": "Déplacement",
+  "baf4d890167dae94": "Le précédent a lui aussi lâché, moins d’une heure plus tôt. T3 Code attend donc votre décision.",
   "dc5e6321a4f44ff9": [
     ["count"],
     " fichiers contenant des identifiants ne sont pas copiés : ",
@@ -7968,7 +7969,7 @@
   "bb7a26ba59c29ef6": "Ce fil n’a pas accès à ce bac à sable. Un administrateur peut le lui accorder.",
   "3f6535c9e48600a1": "Le lien avec cette machine a changé. Associez-la de nouveau dans Paramètres → Environnements.",
   "3f89b1f80a043a55": "L’accès a expiré. Un administrateur peut l’accorder de nouveau.",
-  "3a99b77070cfba6d": "L’un de ces dossiers ne peut pas être utilisé. Dans un bac à sable, choisissez des dossiers sous /home/t3-job.",
+  "fb4370729d1e5e7d": "L’un de ces dossiers ne peut pas être utilisé. Dans un bac à sable, ils doivent tous être dans le même dossier personnel.",
   "c6e2d07a0c4fd888": "Ce bac à sable n’existe plus.",
   "3588e10cfa6cf965": "Un autre fil a réservé ce bac à sable.",
   "73a4e89b9bfbd8b8": "Docker Sandboxes peut ouvrir un navigateur sur cette machine, donc rien n’a été créé. Exécutez-y « sbx settings set browser.enabled false », puis réessayez.",
@@ -8002,6 +8003,7 @@
   "15d9609f0f761c59": "Impossible d’afficher ce que ce commit a modifié, car le commit précédent est manquant.",
   "6275f3b4d0a1be3c": "Cela n’existe plus.",
   "ca525ade4402ab9c": "Le serveur a refusé ces valeurs.",
+  "ae4c604b6b244c4b": "La connexion a été coupée avant la fin, l’opération a donc peut-être réussi. Une fois reconnecté, vérifiez-le avant de réessayer.",
   "5db444c5824d8e43": "Le bac à sable choisi est terminé ou ne peut plus être utilisé. Choisissez-en un autre.",
   "d6b6e91336ab03ec": "Aucun autre bac à sable n’est prêt pour ce fil.",
   "c2e60f56d82c0c52": "Aucun bac à sable n’est actif.",
@@ -16149,6 +16151,8 @@
       }
     ]
   ],
+  "5fa0862a51b06f70": ["Ne peut pas être commité : ", ["files"]],
+  "1c917e01dcc20e16": ["Resté dans le bac à sable : ", ["files"]],
   "2bb2cedd9b9f7fb5": "Les fichiers ignorés par Git, les autres branches et les stashs sont perdus quand le bac à sable s’arrête.",
   "2f8304c9228b6536": "Si vous partez sans le travail du bac à sable, il est perdu",
   "18beeb53ddd1833a": "Cette connexion ne peut pas modifier la gestion de versions, le travail du bac à sable ne peut donc pas suivre.",
@@ -16667,7 +16671,6 @@
   "62c7b2b7b10819ab": "Pas de limite propre",
   "402ae18a3ac33913": "Laissez vide pour ne pas fixer de limite propre.",
   "65b2bd09ed92bcab": ["Retirer ", ["provider"], " ?"],
-  "dbc2cdfdaafc5a58": "La connexion a été interrompue avant la fin. L’opération a peut-être quand même pris effet.",
   "f0d321812ac7d718": "Suppression…",
   "ac0d4652dffb894c": "Retirer…",
   "f519495f9431e9ee": "Lire et modifier des fichiers",

@@ -762,6 +762,7 @@ type SandboxStatus = Pick<
   | "connection"
   | "continues"
   | "continuesIfSilent"
+  | "againIfSilent"
   | "cannotContinue"
   | "ended"
   | "savedAtMs"
@@ -808,6 +809,11 @@ export function computeStateLabel(
   }
 }
 
+/** Why a thread that would go on in another sandbox by itself waits for a person. */
+export const SILENT_AGAIN = msg(
+  "The one before it failed too, less than an hour earlier, so T3 Code waits for you.",
+);
+
 /**
  * What happened to a sandbox that is not ready, and up to when its files are saved. `formatTime`
  * writes a time in the reader's format.
@@ -841,6 +847,7 @@ export function computeConnectionNote(
           ? resolve(msg("This sandbox stopped answering"))
           : resolve(msg("Sandbox ended")),
         detail: [
+          ...(status.ended?.again ? [resolve(SILENT_AGAIN)] : []),
           endedDetail(status, time, resolve),
           ...(leftOut ? [computeLostLabel(leftOut, status.ended, resolve)] : []),
         ].join(" "),
@@ -852,9 +859,11 @@ export function computeConnectionNote(
           time === null
             ? resolve(msg("It may still be running. None of its files are saved."))
             : resolve(msg`It may still be running. Its files are saved up to ${{ time }}.`),
-          ...(status.continuesIfSilent
-            ? [resolve(msg("If it stays silent, T3 Code goes on in another one."))]
-            : []),
+          ...(status.againIfSilent
+            ? [resolve(SILENT_AGAIN)]
+            : status.continuesIfSilent
+              ? [resolve(msg("If it stays silent, T3 Code goes on in another one."))]
+              : []),
           ...(leftOut ? [computeLeftOutLabel(leftOut, resolve)] : []),
         ].join(" "),
       };
@@ -959,6 +968,7 @@ export function computeSandboxRow(
     connection,
     continues,
     continuesIfSilent,
+    againIfSilent,
     cannotContinue,
     ended,
     savedAtMs,
@@ -968,7 +978,7 @@ export function computeSandboxRow(
   resolve: M,
 ): string | null {
   if (state === "bound" && connection === "unreachable")
-    return continuesIfSilent
+    return continuesIfSilent && !againIfSilent
       ? resolve(
           msg("The sandbox doesn’t answer · T3 Code goes on in another one if it stays silent"),
         )
@@ -1413,7 +1423,12 @@ export function createThreadSandboxAtoms(options: {
     readonly environment: {
       readonly capabilities: Pick<
         ExecutionEnvironmentCapabilities,
-        "computeV1" | "computeSandboxRows" | "computeProviders" | "computeSwitch" | "computeReturn"
+        | "computeV1"
+        | "computeSandboxRows"
+        | "computeProviders"
+        | "computeSwitch"
+        | "computeReturn"
+        | "computeOwnFolder"
       >;
     };
   } | null>;
@@ -1479,6 +1494,14 @@ export function createThreadSandboxAtoms(options: {
     Atom.make(
       (get) => get(options.config(environmentId))?.environment.capabilities.computeReturn === true,
     ).pipe(Atom.withLabel(`compute:return-supported:${environmentId}`)),
+  );
+
+  /** Whether access to a sandbox there may name no folder, for one of the thread's own. */
+  const ownFolderAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) =>
+        get(options.config(environmentId))?.environment.capabilities.computeOwnFolder === true,
+    ).pipe(Atom.withLabel(`compute:own-folder:${environmentId}`)),
   );
 
   const seesRows = Atom.family((environmentId: EnvironmentId) =>
@@ -1636,6 +1659,7 @@ export function createThreadSandboxAtoms(options: {
     adminAtom,
     switchAtom,
     returnAtom,
+    ownFolderAtom,
     allAtom,
     /** Whether the thread works in a sandbox, as far as this client has heard. */
     sandboxedAtom,
@@ -1763,7 +1787,7 @@ export function computeFailureCopy(
         case "roots":
           return resolve(
             msg(
-              "One of these folders can’t be used. In a sandbox, pick folders below /home/t3-job.",
+              "One of these folders can’t be used. In a sandbox, all of them have to be in the same home folder.",
             ),
           );
         case "generation":
@@ -1927,7 +1951,9 @@ export function computeRequestError(
 ): string {
   if (isAtomCommandOutcomeUnknown(result))
     return resolve(
-      msg("The connection dropped before this finished. It may still have taken effect."),
+      msg(
+        "The connection dropped before this finished, so it may have worked. Once you’re connected again, check whether it did before you try again.",
+      ),
     );
   const error = squashAtomCommandFailure(result);
   return copy?.(error) ?? computeErrorMessage(error, resolve);

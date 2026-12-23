@@ -29,7 +29,7 @@ import {
   ComputeGrantId,
   ComputeCreateGrant,
   ComputeCreateRequest,
-  ComputeSandboxGrant,
+  ComputeSandboxScope,
   ComputeHold,
   ComputeHoldId,
   ComputeInventory,
@@ -218,7 +218,7 @@ export const ComputeGrantInput = Schema.Struct({
   ...Request,
   expiresAtMs: PositiveInt,
   scope: Schema.Union([
-    ComputeSandboxGrant,
+    ComputeSandboxScope,
     ComputeCreateGrant,
     Schema.Struct({ ...ComputeRawScope.fields, environmentId: EnvironmentId }).check(
       computeDeployStandsAlone,

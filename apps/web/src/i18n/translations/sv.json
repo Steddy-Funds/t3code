@@ -6500,6 +6500,7 @@
   "51739a26cade1165": "Det gick inte att länka pull request",
   "18d85c7136c84604": "Det gick inte att ta bort länken till pull request",
   "4a2528bddfc4b083": "Begäran misslyckades.",
+  "ae4c604b6b244c4b": "Anslutningen bröts innan detta blev klart, så det kan ha lyckats. Kontrollera det när du är ansluten igen, innan du försöker på nytt.",
   "5db444c5824d8e43": "Sandlådan du valde har avslutats eller kan inte längre användas. Välj en annan.",
   "d6b6e91336ab03ec": "Ingen annan sandlåda är redo för den här tråden.",
   "89345e9a975112a8": "Mermaid-diagram",
@@ -24448,10 +24449,7 @@
   "fe0324e210a1089d": "Open public pages in agent browser tabs on Cloudflare's hosted Chrome, logged out. Local and private addresses, and tabs opened with a browser profile, stay on this machine's browser.",
   "626c134e040f07a5": "Save an account ID and an API token to turn this on.",
   "50cba52275bb16d4": "Account ID",
-  "dea78cfb0f4aeabd": "Enter the 32-character account ID from the Cloudflare dashboard.",
-  "b015f0d4e85f837c": "Cloudflare account ID",
   "5ead74de469fa726": "A Cloudflare API token with the Browser Rendering Edit permission.",
-  "00b0d7d8defa1eed": "Cloudflare API token",
   "8231c17eca6f6d68": "Remove API token",
   "4b600395ccdec9fc": "Connection",
   "3ab31a0f85df9efb": "Check connection",
@@ -25039,7 +25037,6 @@
   "63077f8611d432c2": "Since",
   "d07634a4ac85dee3": "Ends when",
   "177fdb5d0e003e7b": "· or thread deleted",
-  "795f6b613f378165": "Remove",
   "61c2535a2f3ed797": "Removing a claim returns its load to Other; it doesn't stop the process.",
   "e74436478082cf49": "This server is older and can't remove claims.",
   "95c79025ae1dbe78": "CPU och belastning",
@@ -25124,6 +25121,7 @@
   "595d9869a41b4e95": "Redo",
   "a1bd9d4d442fff07": "Blockerad",
   "935239d77b9d9be1": "Flyttar",
+  "baf4d890167dae94": "Den före slutade också fungera, mindre än en timme tidigare, så T3 Code väntar på dig.",
   "dc5e6321a4f44ff9": [
     ["count"],
     " filer med inloggningsuppgifter lämnas kvar: ",
@@ -25153,7 +25151,7 @@
   "bb7a26ba59c29ef6": "Den här tråden har inte åtkomst till den sandlådan. En administratör kan ge den.",
   "3f6535c9e48600a1": "Länken till den datorn har ändrats. Länka den igen i Inställningar → Miljöer.",
   "3f89b1f80a043a55": "Åtkomsten har gått ut. En administratör kan ge den igen.",
-  "3a99b77070cfba6d": "En av mapparna kan inte användas. I en sandlåda väljer du mappar under /home/t3-job.",
+  "fb4370729d1e5e7d": "En av mapparna kan inte användas. I en sandlåda måste alla ligga i samma hemmapp.",
   "c6e2d07a0c4fd888": "Den sandlådan finns inte längre.",
   "3588e10cfa6cf965": "En annan tråd har reserverat den sandlådan.",
   "73a4e89b9bfbd8b8": "Docker Sandboxes kan öppna en webbläsare på den datorn, så inget skapades. Kör ”sbx settings set browser.enabled false” där och försök igen.",
@@ -25311,8 +25309,8 @@
     ["machine"],
     " och kan läsa, ändra eller ta bort allt som den användaren kan. Mapparna nedan begränsar dem inte. Trådar som den här startar med full åtkomst får samma sak."
   ],
-  "afb537569a4c256b": ["Mappar under ", ["home"], ", en per rad"],
   "c827aebafc46df29": "Mappar, en per rad",
+  "646052391ebbf042": "En egen mapp för tråden",
   "b3d4e521b8e628a1": "Repo med färdigheterna",
   "81b5b5ceb47304bb": "Inget projekt här har en Git-fjärr",
   "5bc2d24a95a4f0ca": "Ge åtkomst…",
@@ -25939,6 +25937,7 @@
   "034c7e16b16c6e4f": "Den här agenten",
   "a809f494fadae08d": "Startar i en sandlåda",
   "963a6b09890c0169": "Trådar i samma sandlåda kan ändra varandras filer och kommandon som körs.",
+  "c61c7664438d5d71": "Trådar med samma hemmapp kan ändra varandras filer och kommandon som körs.",
   "0b9ef2fedfa06934": ["Pusha ", ["branch"], "…"],
   "01d6f43b17c2aeac": [
     [
@@ -25960,6 +25959,8 @@
       }
     ]
   ],
+  "5fa0862a51b06f70": ["Kan inte committas: ", ["files"]],
+  "1c917e01dcc20e16": ["Stannade i sandlådan: ", ["files"]],
   "2bb2cedd9b9f7fb5": "Filer som Git ignorerar, andra grenar och stashar går förlorade när sandlådan stoppas.",
   "2f8304c9228b6536": "Om du lämnar utan sandlådans arbete går det förlorat",
   "18beeb53ddd1833a": "Den här anslutningen kan inte ändra versionshanteringen, så sandlådans arbete kan inte följa med.",
@@ -26148,8 +26149,6 @@
     ". Ändringar som gjorts i sandlådan följer inte med."
   ],
   "5af3cce488d3f75c": "Den här sandlådan körs för en annan tråd. Varje tråd har en egen mapp, men trådar i samma sandlåda kan läsa och ändra varandras filer.",
-  "d8c3e5c650d93e02": "Pusha dem först",
-  "f5be9300a44952d7": "Hämta dem först",
   "29bdcddd899ad270": ["Reserverad av en tråd till ", ["until"]],
   "d8d73d1a96f8b7c2": ["Skulle ha stoppats ", ["time"]],
   "04278b7bc6735998": "Den sandlådan stoppas strax.",
@@ -26299,6 +26298,8 @@
   "441e9e95d412c9c9": "Tråden fortsätter med de senast sparade filerna. Den aktuella grenen följer med, med sina senaste 100 commits. Det gör även andra lokala grenar och stashar.",
   "3f569994b3adf505": "Filer som Git ignorerar och filer med autentiseringsuppgifter följer inte med. Den här sandlådan fortsätter köra så länge andra trådar använder den.",
   "334c7e4f8021db21": "Filer som Git ignorerar och filer med autentiseringsuppgifter följer inte med. De går förlorade när den här sandlådan stoppas efter flytten.",
+  "0fb3ec7b1900cc02": "Pusha först",
+  "c9fd3af6a8fb361e": "Hämta först",
   "aa6259452b23c975": "Arbetet i sandlådan kan inte följa med",
   "0020ecd80f39f857": "Visa varför",
   "b51cd3bbc970bded": "Inget har ändrats. En ny worktree behåller båda.",
@@ -26698,7 +26699,6 @@
     " kan då inte längre öppna sidor i dess webbläsare, inte heller de du skapar själv."
   ],
   "2c7ed4241d278fa7": "Docker Sandboxes är inte konfigurerat där än. Fortsätt på webben eller datorn.",
-  "dbc2cdfdaafc5a58": "Anslutningen bröts innan det här blev klart. Det kan ändå ha fått effekt.",
   "94505880fdc31b8f": "Redo",
   "f519495f9431e9ee": "Läsa och ändra filer",
   "a50810e722b2aefc": "Köra kommandon",

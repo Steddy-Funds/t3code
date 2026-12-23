@@ -5935,6 +5935,7 @@
   "51739a26cade1165": "无法关联 pull request",
   "18d85c7136c84604": "无法取消关联 pull request",
   "4a2528bddfc4b083": "请求失败。",
+  "ae4c604b6b244c4b": "连接在完成前中断，操作可能已经成功。重新连接后，请先确认结果再重试。",
   "5db444c5824d8e43": "你选择的沙箱已结束或无法再使用。请选择其他沙箱。",
   "d6b6e91336ab03ec": "没有其他沙箱可供此会话使用。",
   "89345e9a975112a8": "Mermaid 图表",
@@ -23000,10 +23001,7 @@
   "fe0324e210a1089d": "Open public pages in agent browser tabs on Cloudflare's hosted Chrome, logged out. Local and private addresses, and tabs opened with a browser profile, stay on this machine's browser.",
   "626c134e040f07a5": "Save an account ID and an API token to turn this on.",
   "50cba52275bb16d4": "Account ID",
-  "dea78cfb0f4aeabd": "Enter the 32-character account ID from the Cloudflare dashboard.",
-  "b015f0d4e85f837c": "Cloudflare account ID",
   "5ead74de469fa726": "A Cloudflare API token with the Browser Rendering Edit permission.",
-  "00b0d7d8defa1eed": "Cloudflare API token",
   "8231c17eca6f6d68": "Remove API token",
   "4b600395ccdec9fc": "Connection",
   "3ab31a0f85df9efb": "Check connection",
@@ -23580,7 +23578,6 @@
   "63077f8611d432c2": "Since",
   "d07634a4ac85dee3": "Ends when",
   "177fdb5d0e003e7b": "· or thread deleted",
-  "795f6b613f378165": "Remove",
   "61c2535a2f3ed797": "Removing a claim returns its load to Other; it doesn't stop the process.",
   "e74436478082cf49": "This server is older and can't remove claims.",
   "95c79025ae1dbe78": "CPU 与负载",
@@ -23654,6 +23651,7 @@
   "595d9869a41b4e95": "就绪",
   "a1bd9d4d442fff07": "已阻止",
   "935239d77b9d9be1": "正在迁移",
+  "baf4d890167dae94": "上一个沙箱在不到一小时前也出了故障，因此 T3 Code 正在等待你的操作。",
   "dc5e6321a4f44ff9": [
     ["count"],
     " 个含凭据的文件不会被复制：",
@@ -23677,7 +23675,7 @@
   "bb7a26ba59c29ef6": "此会话无权访问该沙箱。管理员可以授权。",
   "3f6535c9e48600a1": "与该机器的关联已更改。请在 设置 → 环境 中重新关联。",
   "3f89b1f80a043a55": "访问权限已过期。管理员可以重新授权。",
-  "3a99b77070cfba6d": "其中有文件夹无法使用。在沙箱中，请选择 /home/t3-job 下的文件夹。",
+  "fb4370729d1e5e7d": "其中有文件夹无法使用。在沙箱中，所有文件夹都必须位于同一个主文件夹内。",
   "c6e2d07a0c4fd888": "该沙箱已不存在。",
   "3588e10cfa6cf965": "另一个会话已预留该沙箱。",
   "73a4e89b9bfbd8b8": "Docker Sandboxes 可以在该机器上打开浏览器，因此没有创建任何内容。请在那台机器上运行“sbx settings set browser.enabled false”，然后重试。",
@@ -23832,8 +23830,8 @@
     ["machine"],
     " 上运行 T3 Code 的用户身份执行，可以读取、更改或删除该用户有权访问的任何内容。下面的文件夹不会限制它们。此会话以完全访问权限启动的会话会获得相同权限。"
   ],
-  "afb537569a4c256b": [["home"], " 下的文件夹，每行一个"],
   "c827aebafc46df29": "文件夹，每行一个",
+  "646052391ebbf042": "该会话自己的文件夹",
   "b3d4e521b8e628a1": "包含技能的仓库",
   "81b5b5ceb47304bb": "这里没有带 Git 远程仓库的项目",
   "5bc2d24a95a4f0ca": "授予访问权限…",
@@ -24388,6 +24386,7 @@
   "034c7e16b16c6e4f": "此智能体",
   "a809f494fadae08d": "正在沙箱中启动",
   "963a6b09890c0169": "同一沙箱中的会话可以更改彼此的文件和正在运行的命令。",
+  "c61c7664438d5d71": "使用同一主文件夹的会话可以更改彼此的文件和正在运行的命令。",
   "0b9ef2fedfa06934": ["推送 ", ["branch"], "…"],
   "01d6f43b17c2aeac": [
     [
@@ -24407,6 +24406,8 @@
       }
     ]
   ],
+  "5fa0862a51b06f70": ["无法提交：", ["files"]],
+  "1c917e01dcc20e16": ["留在沙箱中：", ["files"]],
   "2bb2cedd9b9f7fb5": "Git 忽略的文件、其他分支和贮藏会在沙箱停止时丢失。",
   "2f8304c9228b6536": "如果不带走沙箱中的工作就离开，这些工作将会丢失",
   "18beeb53ddd1833a": "此连接无法更改版本控制，因此沙箱中的工作无法一并带回。",
@@ -24570,8 +24571,6 @@
     " 上的文件继续。在沙箱中所做的更改不会一并带来。"
   ],
   "5af3cce488d3f75c": "此沙箱正在为另一个会话运行。每个会话都有自己的文件夹，但同一沙箱中的会话可以读取和更改彼此的文件。",
-  "d8c3e5c650d93e02": "先推送",
-  "f5be9300a44952d7": "先取回",
   "29bdcddd899ad270": ["由一个会话预留至 ", ["until"]],
   "d8d73d1a96f8b7c2": ["本应于 ", ["time"], " 停止"],
   "04278b7bc6735998": "该沙箱即将停止。",
@@ -24712,6 +24711,8 @@
   "441e9e95d412c9c9": "会话会使用上次保存的文件继续。会带上当前分支及其最近 100 个提交。其他本地分支和贮藏也会一并带上。",
   "3f569994b3adf505": "Git 忽略的文件和包含凭据的文件不会一并迁移。只要还有其他会话在使用，此沙箱就会继续运行。",
   "334c7e4f8021db21": "Git 忽略的文件和包含凭据的文件不会一并迁移。迁移后此沙箱停止时，它们会丢失。",
+  "0fb3ec7b1900cc02": "先推送",
+  "c9fd3af6a8fb361e": "先取回",
   "aa6259452b23c975": "沙箱中的工作无法带来",
   "0020ecd80f39f857": "查看原因",
   "b51cd3bbc970bded": "未做任何更改。使用新工作树可以两者都保留。",
@@ -25078,7 +25079,6 @@
     " 上的沙箱将无法再在其浏览器中打开页面，包括你自己创建的沙箱。"
   ],
   "2c7ed4241d278fa7": "那里尚未设置好 Docker Sandboxes。请在网页版或桌面版中继续。",
-  "dbc2cdfdaafc5a58": "操作完成前连接已断开。操作可能仍已生效。",
   "94505880fdc31b8f": "就绪",
   "f519495f9431e9ee": "读取和更改文件",
   "a50810e722b2aefc": "运行命令",

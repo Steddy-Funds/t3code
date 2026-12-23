@@ -259,8 +259,9 @@ export const registrations = Effect.fnUntraced(function* ({
                   : status?.continuesIfSilent !== undefined;
                 if (status && (stopped || goesOn)) {
                   const says = (by?: "itself" | "task") =>
-                    stopped || !by ? stoppedRefusal(status, cutOff, by) : silentRefusal(cutOff, by);
-                  if (!goesOn) return says();
+                    stopped ? stoppedRefusal(status, cutOff, by) : silentRefusal(cutOff, by);
+                  // A second one in a row is left only when a person writes.
+                  if (!goesOn || status.ended?.again || status.againIfSilent) return says();
                   if (current.thread?.subagent) return says("task");
                   // Once for all calls that waited, and not after a person stopped the turn.
                   const queued =

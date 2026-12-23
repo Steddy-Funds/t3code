@@ -6,6 +6,8 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSessionId,
+  ComputeJobId,
+  ComputeWorkspaceId,
   CommandId,
   EnvironmentId,
   EventId,
@@ -21,6 +23,7 @@ import {
   type ComputeFailure,
   type ComputeOpenPortInput,
   type ComputeGrantId,
+  type ComputeJob,
   type ComputeStartAccess,
   type TurnItemId,
 } from "@t3tools/contracts";
@@ -60,7 +63,7 @@ import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { makeController, recoverPreparations } from "./Controller.ts";
-import { digest, threadRoot } from "./Core.ts";
+import { digest, operationId, threadRoot } from "./Core.ts";
 import { deployHost } from "./DeployHost.ts";
 import {
   answerMachine,
@@ -842,18 +845,46 @@ it.live("carries a machine's port into the sandbox while the thread may use the 
     const sandbox = binding && (yield* store.targets.get(binding.target.targetId));
     if (!sandbox) return assert.fail();
     const other = ThreadId.make("thread:other");
+    const setDocker = Effect.fnUntraced(function* (docker?: true) {
+      const row = yield* store.targets.get(sandbox.value.targetId);
+      if (!row) return assert.fail();
+      yield* store.targets.replace({ ...sandbox.value, ...(docker && { docker }) }, row.version);
+    });
+    const kept = Effect.gen(function* () {
+      assert.deepEqual(yield* open(more[0]), { ...opened, ...more[0] });
+      yield* setDocker(true);
+      assert.isNull(yield* exchange(localPort, sent));
+      assert.equal(yield* refusal(more[1]), "busy workspace");
+      yield* setDocker();
+      yield* service.closePort(agent, { threadId, localPort });
+    });
+    // It works elsewhere and only has a command there.
+    const job: ComputeJob = {
+      jobId: ComputeJobId.make("visiting"),
+      threadId: other,
+      target: binding.target,
+      bindingRevision: 0,
+      workspaceId: ComputeWorkspaceId.make("visiting"),
+      holdId: null,
+      operationId: operationId(),
+      kind: "exec",
+      state: "running",
+      handle: "visiting",
+      startedAtMs: 1,
+      expiresAtMs: 2,
+      exit: null,
+    };
+    yield* store.jobs.insert(job);
+    yield* kept;
+    const exit = { kind: "exited", confirmedAtMs: 2, exitCode: 0, signal: null } as const;
+    yield* store.jobs.replace({ ...job, state: "succeeded", exit }, 1);
+    assert.deepEqual(yield* open(), opened);
     yield* store.bindings.insert({
       threadId: other,
       revision: 1,
       binding: { ...binding, threadId: other, revision: 1, roots: ["/home/t3-other/project"] },
     });
-    assert.deepEqual(yield* open(more[0]), { ...opened, ...more[0] });
-    yield* store.targets.replace({ ...sandbox.value, docker: true }, sandbox.version);
-    assert.isNull(yield* exchange(localPort, sent));
-    assert.equal(yield* refusal(more[1]), "busy workspace");
-    const row = yield* store.targets.get(sandbox.value.targetId);
-    if (row) yield* store.targets.replace(sandbox.value, row.version);
-    yield* service.closePort(agent, { threadId, localPort });
+    yield* kept;
     assert.deepEqual(yield* open(), opened);
 
     // An agent started this thread, so the user's limit holds unless a person gives it the machine.

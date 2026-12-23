@@ -76,7 +76,7 @@ export function machinePorts(ports: ControllerPorts) {
   const rightTo = (
     actor: ComputeActor,
     input: { readonly threadId: ThreadId; readonly machine: string },
-    { roots }: ComputeBinding,
+    { roots }: Pick<ComputeBinding, "roots">,
   ) => machineRight(ports, actor, input, roots);
 
   /** Whoever works as the same account reaches the port too, so each needs the right. */
@@ -84,11 +84,24 @@ export function machinePorts(ports: ControllerPorts) {
     binding: ComputeBinding,
     machine: string,
   ) {
-    const sandbox = (yield* store.targets.get(binding.target.targetId))?.value;
-    for (const { value } of yield* store.bindings.forTarget(binding.target.targetId)) {
-      const { threadId, binding: other } = value;
-      if (!other || threadId === binding.threadId || !sameTarget(other.target, binding.target))
-        continue;
+    const { targetId } = binding.target;
+    const sandbox = (yield* store.targets.get(targetId))?.value;
+    const bound = (yield* store.bindings.forTarget(targetId)).flatMap(({ value }) =>
+      value.binding ? [value.binding] : [],
+    );
+    // A thread that works elsewhere can have a job there too.
+    const visiting = yield* Effect.forEach(
+      yield* store.jobs.forTarget(targetId),
+      ({ value: { threadId, target, workspaceId } }) =>
+        Effect.map(store.workspaces.get(workspaceId), (held) => ({
+          threadId,
+          target,
+          roots: held?.value.roots ?? [],
+        })),
+    );
+    for (const other of [...bound, ...visiting]) {
+      const { threadId } = other;
+      if (threadId === binding.threadId || !sameTarget(other.target, binding.target)) continue;
       // Any of them can be root there.
       if (sandbox?.docker || sandbox?.unshared) return yield* failure("busy", "workspace");
       if (homeOf(other) !== homeOf(binding)) continue;

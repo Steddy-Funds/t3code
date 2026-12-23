@@ -382,7 +382,7 @@ export const releaseAllocation = Effect.fn("ComputeController.releaseAllocation"
 });
 
 /** Whether a reservation came with the sandbox itself, whose create pays for it. */
-const cameWithSandbox = (store: Store, { operationId }: ComputeHold) =>
+export const cameWithSandbox = (store: Store, { operationId }: ComputeHold) =>
   Effect.map(store.operations.get(operationId), (row) => row?.value.verb === "create");
 
 /** Whether other threads work in a sandbox through the reservation that came with it. */

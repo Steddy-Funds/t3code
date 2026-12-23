@@ -23,7 +23,7 @@ import { providers } from "./Providers.ts";
 import { publishedFiles } from "./PublishedFile.ts";
 import { reclaim, sinceSave, watchPreview, type Previews } from "./Reclaim.ts";
 import { returns } from "./Return.ts";
-import { refresh, type ControllerPorts } from "./Routing.ts";
+import { refresh, waitOut, type ControllerPorts } from "./Routing.ts";
 import { emptying } from "./Emptying.ts";
 import { runs } from "./Runs.ts";
 import { sharing, type Arrivals } from "./Sharing.ts";
@@ -100,6 +100,9 @@ function makeAll(
     ...sandboxes,
     ...advice(ports, sandboxes.list, shared),
     ...bound,
+    outwait: Effect.fn("ComputeController.outwait")((threadId) =>
+      waitOut(ports.store, threadId, Effect.void),
+    ),
     thisMachine: ports.policy.thisMachine,
     startPlace,
     linkState: lending.linkState,

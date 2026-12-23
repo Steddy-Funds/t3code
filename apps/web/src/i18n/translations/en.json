@@ -25426,10 +25426,12 @@
   "6d5c7dd4a5067865": "A message you send now waits a moment for it.",
   "2128d4379cae7cfc": "This thread’s folder was cleared",
   "d4db931e295c3be4": "Its files are saved, and your next message goes on from them.",
+  "99c3452a4afa301e": "This sandbox stopped answering",
   "123db36a7facd2a8": "Sandbox ended",
   "81988266c964a2e5": "This sandbox doesn’t answer",
   "ef1f320b38dfa694": "It may still be running. None of its files are saved.",
   "732f4361f43b4ee6": ["It may still be running. Its files are saved up to ", ["time"], "."],
+  "a3bccb7bba9cec39": "If it stays silent, T3 Code goes on in another one.",
   "7d761d9c26b5742e": "Spending limits ended",
   "d341b987aa7f64d2": "No room for another sandbox",
   "1917eb2be237fefe": "Spending limit reached",
@@ -25471,6 +25473,11 @@
   "8638f0282525a90b": "This thread can’t have a new one.",
   "781a2676312853ca": [["row"], " · none of its files were saved"],
   "01aac8d85409915b": [["row"], " · changes after ", ["time"], " are lost"],
+  "f0dddaa1b903a4f2": "The sandbox stopped answering · your next message starts a new one without its files",
+  "6057be6d66cbf797": [
+    "The sandbox stopped answering · your next message starts a new one with the files of ",
+    ["time"]
+  ],
   "d5d3e5edf9bca8d7": "Sandbox ended · its provider is switched off or removed",
   "527c9815aa870c0d": ["Next sandbox: ", ["sandbox"]],
   "905bb67ff00ce3ee": "The picked provider is switched off or removed",
@@ -25531,6 +25538,7 @@
   "1571cdbd139708bd": "Sandbox ended · spending limit reached",
   "b1f02b4075307538": "Sandbox ended · its provider takes no new ones",
   "e6ddb8a5ae0608e8": "Sandbox ended · this thread can’t have a new one",
+  "0cf1e2b6c621b3ec": "The sandbox doesn’t answer · T3 Code goes on in another one if it stays silent",
   "57c0851097293634": "Sandbox ended · your next message starts a new one",
   "b7e784a1d85ea324": "Sandbox ended · your next message starts a new one without its changes",
   "4cc8fddceaa79fea": "Sandbox ended · none of its files were saved",
@@ -25539,6 +25547,7 @@
     ["time"]
   ],
   "d947726d10a549b7": ["Sandbox ended · its files are saved up to ", ["time"]],
+  "af8d57b5a754b657": ["No answer since ", ["time"], ". It may still run and have newer files."],
   "1f817b97337cbb80": "T3 Code didn’t stop it.",
   "b9c9b7fe0602fb16": ["Stopped ", ["time"], " at its time limit."],
   "921fc5ec4c3fb92d": ["Stopped ", ["time"], " because nobody used it."],
@@ -25634,8 +25643,22 @@
   "1c1f6a7782fe141d": "Copy the project",
   "f39cd41fb306c90f": ["Copy ", ["branch"]],
   "d0fc55816c85150e": [["provider"], " · likely downloading a new image"],
+  "6f47c5c7a8de67d2": "the old one stopped answering and may have newer files",
+  "827bda78f051ad24": [
+    "the old one stopped answering and may have newer files and ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " running command"],
+        "other": [["count"], " running commands"]
+      }
+    ]
+  ],
   "fd9f22f821fc72e3": ["New sandbox ready · files of ", ["time"]],
+  "19e6e5fe96684911": "New sandbox ready · with the last commits",
   "10e1f71186a33649": "New sandbox ready · unsaved work is gone",
+  "24360e07801dc8cb": "New sandbox ready · without the old one’s work",
   "0b9356f3d96dddc2": "New sandbox ready · the old one’s work is gone",
   "85084a869b90f29c": "Sandbox ready",
   "fb859805b81676bd": "Starting in a sandbox",

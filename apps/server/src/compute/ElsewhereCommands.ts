@@ -11,6 +11,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { TERMINAL_OUTPUT_TAIL_CHARS } from "@t3tools/shared/terminalOutput";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -31,6 +32,8 @@ interface Row {
   readonly turnItemId: TurnItemId;
   readonly command: string;
   readonly elsewhere: OrchestrationV2CommandElsewhere;
+  /** What was kept of it when T3 stopped. Its worker sends all of it again, unless that is gone. */
+  readonly output?: string;
 }
 
 interface Live {
@@ -71,10 +74,11 @@ const make = Effect.gen(function* () {
   const outputs = yield* CommandOutputHub;
   const scope = yield* Effect.scope;
   const running = new Map<TurnItemId, Live>();
+  const upSinceMs = yield* Clock.currentTimeMillis;
 
   const record = (
     row: Row,
-    step: "started" | "placed" | "sent" | "ended",
+    step: "started" | "placed" | "sent" | "ended" | `kept:${number}`,
     end: {
       readonly status: "running" | "completed" | "failed" | "cancelled";
       readonly output?: string;
@@ -96,24 +100,21 @@ const make = Effect.gen(function* () {
       ...(output && { output }),
     });
 
-  const settle = (row: Row, job: ComputeJob, output: string) => {
+  const settle = Effect.fnUntraced(function* (row: Row, job: ComputeJob, output: string) {
     const { state, exit } = job;
-    if (state === "not_started") return fail(row, failure("unavailable", "job"), output);
-    // Nobody stopped it, so its sandbox or its time there ended, or the sandbox went silent.
-    if (exit?.kind === "terminated" && state !== "cancelled")
-      return Effect.flatMap(compute.elsewhereMayGoOn(job), (mayGoOn) =>
-        fail(
-          row,
-          mayGoOn ? failure("unavailable", "channel") : failure("denied", "expired"),
-          output,
-        ),
-      );
-    return record(row, "ended", {
+    if (state === "not_started") return yield* fail(row, failure("unavailable", "job"), output);
+    if (exit?.kind === "terminated" && state !== "cancelled") {
+      const why = yield* compute.elsewhereCutOff(job);
+      // T3 was down in between, which may have ended it before its time did. So the row says neither.
+      if (why.code !== "denied" || job.startedAtMs >= upSinceMs)
+        return yield* fail(row, why, output);
+    }
+    yield* record(row, "ended", {
       status: state === "cancelled" ? "cancelled" : state === "succeeded" ? "completed" : "failed",
       ...(output && { output }),
       ...(exit && exit.exitCode !== null && { exitCode: exit.exitCode }),
     });
-  };
+  });
 
   /** `unsure` is why nobody knows whether the job began. It counts when there is none. */
   const follow = Effect.fn("ElsewhereCommands.follow")(function* (
@@ -177,6 +178,17 @@ const make = Effect.gen(function* () {
         onSuccess: (current) => Effect.flatMap(kept, (shown) => settle(row, current, shown)),
         onFailure: (error) => Effect.flatMap(kept, (shown) => fail(row, unsure ?? error, shown)),
       }),
+      // T3 stops. A sandbox's worker may end with it, and what it sent is nowhere else.
+      Effect.onInterrupt(() =>
+        output === ""
+          ? Effect.void
+          : kept.pipe(
+              Effect.flatMap((shown) =>
+                record(row, `kept:${after}`, { status: "running", output: shown }),
+              ),
+              Effect.ignore,
+            ),
+      ),
       Effect.ensuring(outputs.finish({ threadId, itemId })),
     );
     // Only now, when all that is kept of it is saved.
@@ -301,7 +313,13 @@ const make = Effect.gen(function* () {
           continue;
         if (running.has(item.id)) continue;
         const { id: turnItemId, input: command, elsewhere } = item;
-        const row: Row = { threadId, turnItemId, command, elsewhere };
+        const row: Row = {
+          threadId,
+          turnItemId,
+          command,
+          elsewhere,
+          ...(item.output && { output: item.output }),
+        };
         const jobId = elsewhere.jobId ?? null;
         yield* goOn(
           row,

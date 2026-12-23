@@ -7,6 +7,7 @@ import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   type ComputeElsewhereCommand,
+  type ComputeFailure,
   EventId,
   MessageId,
   NodeId,
@@ -26,8 +27,10 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -39,6 +42,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
 import { layerStub } from "./ComputeService.testkit.ts";
+import { failure } from "./Core.ts";
 import * as ElsewhereCommands from "./ElsewhereCommands.ts";
 import { makeWorkers } from "./Workers.testkit.ts";
 
@@ -94,23 +98,27 @@ const makeServer = Effect.gen(function* () {
   );
   const records = yield* Queue.unbounded<RecordCommand>();
   const cleared = yield* Queue.unbounded<void>();
-  /** Whether T3 gives the sandbox up while a command runs there. */
-  const silence = { givenUp: false };
+  /** Why T3 takes a command as ended, and whether its worker is gone with all that it sent. */
+  const cut: { why: ComputeFailure | null; gone: boolean } = { why: null, gone: false };
   const layer = ElsewhereCommands.layer.pipe(
     Layer.provide([
       layerStub({
         ...workers.service,
         job: (actor, input) =>
-          workers.service
-            .job(actor, input)
-            .pipe(
-              Effect.map((job) =>
-                silence.givenUp && job.exit
-                  ? { ...job, state: "failed", exit: { ...job.exit, kind: "terminated" } }
-                  : job,
-              ),
+          workers.service.job(actor, input).pipe(
+            Effect.map((job) =>
+              cut.why && (cut.gone || job.exit)
+                ? {
+                    ...job,
+                    state: "failed",
+                    exit: { kind: "terminated", confirmedAtMs: 1, exitCode: null, signal: null },
+                  }
+                : job,
             ),
-        elsewhereMayGoOn: () => Effect.sync(() => silence.givenUp),
+          ),
+        jobEvents: (actor, input) =>
+          Stream.suspend(() => (cut.gone ? Stream.empty : workers.service.jobEvents(actor, input))),
+        elsewhereCutOff: () => Effect.sync(() => cut.why!),
         clearElsewhere: (input) =>
           workers.service
             .clearElsewhere(input)
@@ -158,7 +166,16 @@ const makeServer = Effect.gen(function* () {
     place: { kind: "sandbox" as const, target: workers.second },
     command,
   });
-  return { ...workers, silence, threads, start, next, request, cleared: Queue.take(cleared) };
+  /** Until T3 has received this output of the row. */
+  const received = (row: ComputeElsewhereCommand, text: string) =>
+    Context.get(orchestration, CommandOutputHub.CommandOutputHub)
+      .subscribe(row)
+      .pipe(
+        Stream.filter((frame) => frame.text.includes(text)),
+        Stream.take(1),
+        Stream.runDrain,
+      );
+  return { ...workers, cut, received, threads, start, next, request, cleared: Queue.take(cleared) };
 }).pipe(Effect.provide(NodePtyAdapter.layer.pipe(Layer.provideMerge(NodeServices.layer))));
 
 const sent = ({ elsewhere }: RecordCommand) => elsewhere.jobId !== undefined;
@@ -166,7 +183,7 @@ const over = ({ status }: RecordCommand) => status !== "running";
 
 it.live("a person's command runs to its end or their Stop while the thread stays unbound", () =>
   Effect.gen(function* () {
-    const { service, client, second, root, state, silence, start, next, request, cleared } =
+    const { service, client, second, root, state, cut, start, next, request, cleared } =
       yield* makeServer;
     const { commands } = yield* start;
     // The app's own way to a job stays closed to a thread without a sandbox.
@@ -205,10 +222,12 @@ it.live("a person's command runs to its end or their Stop while the thread stays
     yield* commands.stop(client, endless);
     assert.equal((yield* next(endless, over)).status, "cancelled");
 
-    silence.givenUp = true;
+    cut.why = failure("unavailable", "channel");
     const silent = yield* commands.run(client, request("silent", "true"));
-    const { failure } = (yield* next(silent, over)).elsewhere;
-    assert.deepInclude(failure, { code: "unavailable", reason: "channel" });
+    assert.deepInclude((yield* next(silent, over)).elsewhere.failure, {
+      code: "unavailable",
+      reason: "channel",
+    });
   }).pipe(Effect.scoped),
 );
 
@@ -236,6 +255,33 @@ it.live("after a restart a person's command is followed to its end, and an unsen
     yield* Effect.promise(() => NodeFSP.writeFile(NodePath.join(NodePath.dirname(root), "go"), ""));
     const ended = yield* next(row, over);
     assert.deepInclude(ended, { status: "completed", exitCode: 0, output: "before\nafter\n" });
+  }).pipe(Effect.scoped),
+);
+
+it.live("a command that ended with a restart keeps its output, and says why where T3 knows", () =>
+  Effect.gen(function* () {
+    const { client, state, cut, received, start, next, request } = yield* makeServer;
+    state.savedValues = [{ name: "KEY", value: "a-saved-value", enabled: true }];
+    const generation = failure("unavailable", "generation");
+    for (const [why, said] of [
+      [generation, generation],
+      // Its time ended too while T3 was down, so either can have been first.
+      [failure("denied", "expired"), undefined],
+    ] as const) {
+      Object.assign(cut, { why: null, gone: false });
+      const before = yield* start;
+      const command = "echo got a-saved-value; sleep 600";
+      const row = yield* before.commands.run(client, request(why.code, command));
+      yield* next(row, sent);
+      yield* received(row, "got");
+      yield* before.quit;
+      Object.assign(cut, { why, gone: true });
+      const after = yield* start;
+      const ended = yield* next(row, over);
+      assert.deepInclude(ended, { status: "failed", output: "got ***\n" });
+      assert.deepEqual(ended.elsewhere.failure, said);
+      yield* after.quit;
+    }
   }).pipe(Effect.scoped),
 );
 

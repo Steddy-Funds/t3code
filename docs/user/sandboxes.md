@@ -203,7 +203,7 @@ In a sandbox, the command gets a copy of the thread's files as they are now, unc
 
 A sandbox that runs for another thread is marked, and is never chosen for you: threads in one sandbox can read each other's files.
 
-The command goes on when you close the window, and its result is there when you come back. A restart of T3 Code can end it, and the conversation then says how it ended. The agent hears with your next message which command you ran and how it ended, but not its output.
+The command goes on when you close the window, and its result is there when you come back. A restart of T3 Code can end it. The conversation then says so and keeps the output up to there. The agent hears with your next message which command you ran and how it ended, but not its output.
 
 This is on the web and desktop, for people who may work in the thread. The thread needs **Full access** or **Auto**, and can't be in Plan mode. In **Auto**, the command can't run on a machine or in a sandbox that runs for another thread.
 

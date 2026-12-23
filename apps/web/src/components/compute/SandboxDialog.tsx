@@ -6,13 +6,16 @@ import {
   computeLeftOutFile,
   computeMoveLeavesLabel,
   computeMoving,
-  computeProviderName,
+  computeTargetProvider,
   computeShortName,
+  computeUnsavedOf,
   grantableTargets,
 } from "@t3tools/client-runtime/state/compute";
 import {
   COMPUTE_CHOICE_GONE,
+  computeMoveAnswer,
   computeMoveChoice,
+  computeMoveState,
   computeNoChoiceLabel,
   computeSandboxChoice,
 } from "@t3tools/client-runtime/state/compute-choice";
@@ -54,6 +57,7 @@ import {
   type ComputeStartChoice,
   type EnvironmentId,
   type ScopedThreadRef,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages, plural, part } from "gt-react";
@@ -95,6 +99,7 @@ import { SandboxStart, useSandboxStart } from "./SandboxStart";
 import { LastSaved, SaveToo, useSandboxSnapshot, Withheld } from "./SandboxStatus";
 import { SandboxTargets } from "./SandboxTargets";
 import { Fact, SandboxFiles, SandboxName, SandboxView } from "./SandboxView";
+import { UnsavedThreads } from "./UnsavedThreads";
 import { useSandboxCapture, useSandboxRequest } from "./useSandboxRequest";
 
 type Step =
@@ -565,7 +570,7 @@ function SandboxPlace({
     <span className="flex min-w-0 flex-1 flex-col text-muted-foreground">
       <SandboxName name={target.name} />
       <span className="truncate text-xs">
-        {computeProviderName(target.provider, m)} · {hostName(target.environmentId)}
+        {computeTargetProvider(target, m)} · {hostName(target.environmentId)}
       </span>
     </span>
   );
@@ -773,29 +778,23 @@ function StopSandbox({
   const gt = useGT();
   const stop = useAtomCommand(computeEnvironment.stop, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
+  const [unsaved, setUnsaved] = useState<ReturnType<typeof computeUnsavedOf>>(null);
+  const request = async (choice: { readonly withoutSaving?: readonly ThreadId[] }) => {
+    setUnsaved(null);
+    const { targetId, generation } = target;
+    const result = await send(
+      stop({ environmentId, input: { threadId, target: { targetId, generation }, ...choice } }),
+      onBack,
+    );
+    if (result._tag === "Failure") setUnsaved(computeUnsavedOf(squashAtomCommandFailure(result)));
+  };
   return (
     <SandboxView
       title={gt`Stop ${{ sandbox: computeShortName(target.name) }}?`}
-      error={error}
+      error={unsaved ? null : error}
       onBack={onBack}
       footer={
-        <Button
-          variant="destructive"
-          size="sm"
-          disabled={pending}
-          onClick={() =>
-            void send(
-              stop({
-                environmentId,
-                input: {
-                  threadId,
-                  target: { targetId: target.targetId, generation: target.generation },
-                },
-              }),
-              onBack,
-            )
-          }
-        >
+        <Button variant="destructive" size="sm" disabled={pending} onClick={() => void request({})}>
           <T>Stop sandbox</T>
         </Button>
       }
@@ -803,6 +802,20 @@ function StopSandbox({
       <p>
         <T>No thread can use it afterwards. It cannot be started again from here.</T>
       </p>
+      {unsaved ? (
+        <div className="flex flex-col items-start gap-2">
+          <UnsavedThreads environmentId={environmentId} unsaved={unsaved} />
+          <Button
+            variant="destructive-outline"
+            size="sm"
+            onClick={() =>
+              void request({ withoutSaving: unsaved.threads.map((thread) => thread.threadId) })
+            }
+          >
+            <T>Stop without saving</T>
+          </Button>
+        </div>
+      ) : null}
     </SandboxView>
   );
 }
@@ -885,7 +898,7 @@ function MoveSandbox({
   const m = useMessages();
   const hostName = useSandboxHostName(environmentId);
   const choice = useSandboxChoice(threadRef, status, created);
-  const { admin, targets, inventory, options, picked, setPicked, starting, reserveFirst } = choice;
+  const { admin, targets, inventory, options, setPicked, starting, reserveFirst } = choice;
   const move = useAtomCommand(computeEnvironment.move, { reportFailure: false });
   const replace = useAtomCommand(computeEnvironment.replace, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
@@ -894,12 +907,10 @@ function MoveSandbox({
   // While the sandbox answers, everything in it comes along. Otherwise only the last save is left.
   const connecting = status.connection === "connecting";
   const unanswered = status.connection === "unreachable";
-  // What was selected and accepted counts only for the state in which it was: another one loses
-  // other work, and may not have the same sandboxes to move to.
-  const state = `${connecting ? "ready" : status.connection}:${unanswered ? snapshotDigest : ""}`;
+  const state = computeMoveState(binding, status);
   const [asked, setAsked] = useState({ state, accepted: false });
-  const current = asked.state === state;
-  const accepted = current && asked.accepted;
+  const answer = computeMoveAnswer(state, asked, choice);
+  const { current, accepted, picked } = answer;
   const wanted = sandboxWanted(
     useEnvironmentSettings(environmentId),
     useQuietThreadShell(threadRef),
@@ -916,9 +927,9 @@ function MoveSandbox({
     binding,
     status,
     inventory,
-    current ? choice : { ...choice, chosen: undefined },
+    answer.choice,
     // The files of a sandbox that has ended are all there is, so nothing is left to give up.
-    { picked: current ? picked : "", accepted: accepted || !unanswered, wanted },
+    { picked, accepted: accepted || !unanswered, wanted },
   );
   return (
     <SandboxView
@@ -949,7 +960,12 @@ function MoveSandbox({
         ) : (
           <Button
             size="sm"
-            disabled={pending || (moveInput === null && replaceInput === null)}
+            disabled={
+              pending ||
+              // The list decides whether a running one is there to go on in.
+              (targets.data === null && targets.error === null) ||
+              (moveInput === null && replaceInput === null)
+            }
             onClick={() => {
               if (moveInput) void send(move({ environmentId, input: moveInput }), onClose);
               else if (replaceInput)
@@ -1111,7 +1127,7 @@ function UnbindSandbox({ threadRef, status, binding, go, onClose }: BoundProps) 
   const count = status.work?.newCommits ?? 0;
   return (
     <SandboxView
-      title={gt`Return to ${{ machine }}?`}
+      title={gt`Leave the sandbox?`}
       error={error}
       onBack={() => go({ kind: "overview" })}
       footer={
@@ -1125,7 +1141,7 @@ function UnbindSandbox({ threadRef, status, binding, go, onClose }: BoundProps) 
             )
           }
         >
-          {gt`Return to ${{ machine }}`}
+          {gt`Leave the sandbox`}
         </Button>
       }
     >
@@ -1206,7 +1222,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
     },
     m,
   );
-  const title = gt`Return to ${{ machine }}?`;
+  const title = gt`Leave the sandbox?`;
 
   const onReturned = (result: ComputeReturnResult) => {
     if (result.kind !== "returned") return setRefused(result);
@@ -1249,7 +1265,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
               disabled={pending}
               onClick={() => void send(unbind({ environmentId, input }), onClose)}
             >
-              <T>Return without them</T>
+              {gt`Leave without them`}
             </Button>
           ) : null}
           {next === "see_why" ? (
@@ -1267,7 +1283,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
               onClick={() => void bringBack()}
             >
               {pending ? <Spinner size="xs" /> : null}
-              {next === "try_again" ? gt`Try again` : gt`Return to ${{ machine }}`}
+              {next === "try_again" ? gt`Try again` : gt`Leave the sandbox`}
             </Button>
           )}
         </>

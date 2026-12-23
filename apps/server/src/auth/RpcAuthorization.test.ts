@@ -67,6 +67,13 @@ describe("RPC authorization scopes", () => {
       AuthFilesystemReadScope,
       AuthTerminalOperateScope,
     ]);
+    const deploys = { ...raw.scope, operations: ["read"], deploy: { command: "make" } };
+    expect(clientRpcRequiredScopes(WS_METHODS.computeGrant, { ...raw, scope: deploys })).toEqual([
+      AuthComputeAdminScope,
+      AuthAccessWriteScope,
+      AuthFilesystemWriteScope,
+      AuthTerminalOperateScope,
+    ]);
     expect(
       clientRpcRequiredScopes(WS_METHODS.computeDispatch, {
         clientRequestId: "op",
@@ -75,6 +82,32 @@ describe("RPC authorization scopes", () => {
         operation: { kind: "git", cwd: "/project", args: ["status"] },
       }),
     ).toEqual([AuthOrchestrationReadScope, AuthSourceControlWriteScope, AuthTerminalOperateScope]);
+  });
+
+  it("lets nobody start a thread with a machine who could not grant it", () => {
+    const launch = {
+      commandId: "launch",
+      machineAccess: { environmentId: "peer", level: "run", folders: ["/work"], durationMs: 1 },
+    };
+    const scopes = clientRpcRequiredScopes(ORCHESTRATION_V2_WS_METHODS.launchThread, launch);
+    for (const scope of [
+      AuthOrchestrationOperateScope,
+      ...clientRpcRequiredScopes(WS_METHODS.computeGrant, {
+        clientRequestId: "grant",
+        threadId: "primary",
+        expiresAtMs: 1000,
+        scope: {
+          kind: "raw",
+          environmentId: "peer",
+          roots: ["/work"],
+          operations: ["read", "write", "exec"],
+        },
+      }),
+    ])
+      expect(scopes).toContain(scope);
+    expect(
+      clientRpcRequiredScopes(ORCHESTRATION_V2_WS_METHODS.launchThread, { commandId: "launch" }),
+    ).toEqual([]);
   });
 
   it("declares exactly one scope for every RPC in the server group", () => {

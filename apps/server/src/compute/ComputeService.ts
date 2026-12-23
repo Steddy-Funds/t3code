@@ -1,6 +1,7 @@
 import type {
   ChatAttachment,
   ComputeAdapter,
+  ComputeAllowLinkInput,
   ComputeAskMachineInput,
   ComputeBindInput,
   ComputeBindingStatus,
@@ -15,6 +16,8 @@ import type {
   ComputeCommitsInput,
   ComputeConfigureAdapterInput,
   ComputeCreateInput,
+  ComputeDeployInput,
+  ComputeDeployment,
   ComputeDispatchInput,
   ComputeDispatchResult,
   ComputeEligibility,
@@ -39,6 +42,9 @@ import type {
   ComputeMachine,
   ComputeMachineRequest,
   ComputeOnMachine,
+  ComputeStartAccess,
+  ComputeStartMachines,
+  ComputeStartMachinesInput,
   ComputeOffloadInput,
   ComputeOrderProvidersInput,
   ComputePlaceInput,
@@ -72,8 +78,8 @@ import type {
   ComputeThreadInput,
   ComputeThreadStart,
   ComputeUnbindInput,
-  PreviewService,
   EnvironmentId,
+  PreviewService,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -87,6 +93,8 @@ import type {
   ComputeBringRequest,
   ComputeChildWork,
   ComputeChildWorkInput,
+  ComputeLender,
+  ComputeLinkState,
   ComputeOffloadWork,
   ComputeReturnPlaces,
   ComputeRunRequest,
@@ -102,6 +110,10 @@ import type {
   ComputeRunSource,
 } from "./Runs.ts";
 import type { ComputeStartFailure, ComputeStartInput } from "./Start.ts";
+
+export interface StartMachinesInput extends Omit<ComputeStartMachinesInput, "projectId"> {
+  readonly projectFolder: string | undefined;
+}
 
 type Call<I, O> = (actor: ComputeActor, input: I) => Effect.Effect<O, ComputeFailure>;
 
@@ -130,6 +142,21 @@ export class ComputeService extends Context.Service<
     readonly machines: Call<ComputeThreadInput, ReadonlyArray<ComputeMachine>>;
     /** What a card would ask the user for. Records nothing and gives nothing. */
     readonly machineRequest: Call<ComputeAskMachineInput, ComputeMachineRequest>;
+    /** What a person can choose from for a new thread. */
+    readonly startMachines: (
+      input: StartMachinesInput,
+    ) => Effect.Effect<ComputeStartMachines, ComputeFailure>;
+    /** Why no thread in these modes could get that choice, however long one waits. */
+    readonly startAccessProblem: (
+      input: Omit<StartMachinesInput, "projectFolder"> & { readonly chosen: ComputeStartAccess },
+    ) => "mode" | "folders" | null;
+    /** That choice as a card asks for it. Records nothing and gives nothing. */
+    readonly startRequest: (
+      chosen: ComputeStartAccess,
+    ) => Effect.Effect<ComputeMachineRequest, ComputeFailure>;
+    readonly isThisMachine: (environmentId: EnvironmentId) => boolean;
+    /** Fills a folder on a machine with what the thread's sandbox built. Asks nobody. */
+    readonly deploy: Call<ComputeDeployInput, ComputeDeployment>;
     readonly session: Call<
       ComputeThreadInput & {
         /** The user's own instructions for every project, from `readUserInstructions`. */
@@ -188,6 +215,9 @@ export class ComputeService extends Context.Service<
     readonly cancelSetUp: (actor: ComputeActor) => Effect.Effect<ComputeProviders, ComputeFailure>;
     readonly removeProvider: Call<ComputeRemoveProviderInput, ComputeProviders>;
     readonly orderProviders: Call<ComputeOrderProvidersInput, ComputeProviders>;
+    readonly allowLink: Call<ComputeAllowLinkInput, ComputeProviders>;
+    /** What linked machines use of this one's own providers. */
+    readonly lender: ComputeLender;
     readonly inventory: (actor: ComputeActor) => Effect.Effect<ComputeInventory, ComputeFailure>;
     readonly subscribeInventory: (
       actor: ComputeActor,
@@ -317,11 +347,14 @@ export class ComputeService extends Context.Service<
     readonly thisMachine: Effect.Effect<string>;
     /**
      * Where new threads of such a project start, and what a sandbox costs them. Null where none can be
-     * made without asking.
+     * made without asking. `ownOnly` leaves out what linked machines lend.
      */
     readonly startPlace: (
       project?: ProjectSandbox,
+      ownOnly?: boolean,
     ) => Effect.Effect<ComputeThreadStart | null, ComputeFailure>;
+    /** Only threads that came over an allowed link may start in a sandbox. */
+    readonly linkState: (link: string) => Effect.Effect<ComputeLinkState, ComputeFailure>;
     /**
      * Saves what a sandboxed thread's task starts from: that thread's files as they are now. Null
      * where the task starts from a commit or has files already.

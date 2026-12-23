@@ -1,18 +1,28 @@
-import type {
-  ComputeBinding,
-  ComputeJobId,
-  ComputeQuotaUse,
-  ComputeSandboxTarget,
-  ComputeTargetRef,
-  ComputeWorkspaceId,
-  ThreadId,
+import {
+  COMPUTE_MACHINE,
+  type ComputeAdapter,
+  type ComputeBinding,
+  type ComputeBindingStatus,
+  type ComputeJobId,
+  type ComputeQuotaUse,
+  type ComputeSandboxTarget,
+  type ComputeTargetRef,
+  type ComputeWorkspaceId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 
-import { goesOn, mayStart, readChoices, wantedFor } from "./Allowance.ts";
+import {
+  goesOn,
+  isLinkAllowed,
+  linkRights,
+  mayStart,
+  readChoices,
+  wantedFor,
+} from "./Allowance.ts";
 import { hasChanged, lastSave } from "./Bindings.ts";
 import { stopTarget } from "./Capacity.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
@@ -188,6 +198,48 @@ export const isQuiet = Effect.fn("ComputeReclaim.isQuiet")(function* (
   return sinceMs === undefined || (yield* ownJobs(store, binding)).length === 0;
 });
 
+/** The home of an account that only one thread's commands run as. */
+const OWN_HOME = /^\/home\/t3-[0-9a-f]{8}\//;
+
+/**
+ * What a save would find new in a bound thread's files. `unsure` where something may write there
+ * that T3 hears nothing of, or where the last save lacks something.
+ */
+export const sinceSave = Effect.fn("ComputeReclaim.sinceSave")(
+  function* (
+    ports: Pick<ControllerPorts, "store" | "policy">,
+    binding: ComputeBinding,
+    status: ComputeBindingStatus,
+  ) {
+    const { store } = ports;
+    const { workspaceId, roots } = binding;
+    const { targetId } = binding.target;
+    const saved = yield* lastSave(store, status);
+    if (!saved) return "changed" as const;
+    const committed = (yield* store.bindings.forTarget(targetId)).some(
+      ({ value }) =>
+        value.binding?.workspaceId === workspaceId && (value.committedAtMs ?? 0) >= saved.atMs,
+    );
+    const jobs = yield* store.jobs.forTarget(targetId);
+    if (
+      committed ||
+      jobs.some(({ value }) => value.workspaceId === workspaceId) ||
+      (yield* store.lastEnded(targetId, workspaceId)) > saved.atMs ||
+      !(yield* isQuiet(ports, binding, saved.atMs))
+    )
+      return "changed" as const;
+    const sure =
+      status.savedAtMs !== undefined &&
+      !status.saveProblem &&
+      !saved.partly &&
+      // A container goes on after the command that started it.
+      !(yield* store.targets.get(targetId))?.value.docker &&
+      roots.every((root) => OWN_HOME.test(root));
+    return sure ? ("nothing" as const) : ("unsure" as const);
+  },
+  Effect.orElseSucceed(() => "unsure" as const),
+);
+
 /** When the last run or job in a sandbox ended, or null while it is in use or if none ever ran. */
 export const idleSince = Effect.fn("ComputeReclaim.idleSince")(function* (
   store: Store,
@@ -353,7 +405,8 @@ export function reclaim(
     for (const user of users) {
       const picked = yield* pickedProvider(store, user);
       const wanted = yield* wantedFor(ports, user);
-      const choices = (yield* readChoices(ports, wanted))?.choices ?? [];
+      const rights = yield* linkRights(ports, user);
+      const choices = (yield* readChoices(ports, wanted, rights))?.choices ?? [];
       const found = yield* Effect.findFirst(choices, ({ adapter }) =>
         picked && adapter.adapterId !== picked
           ? Effect.succeed(false)
@@ -405,7 +458,7 @@ export function reclaim(
     receipt: ComputeReceipt & { readonly threadId: ThreadId },
     now: number,
   ) {
-    const { threadId: creator, clientRequestId } = receipt;
+    const { threadId: creator, clientRequestId, link } = receipt;
     const { cost } = target;
     const started = clientRequestId.startsWith(START);
     const key = fingerprint(ref(target));
@@ -413,8 +466,11 @@ export function reclaim(
     const bound = threads.length > 0;
     if (bound || !lastBound.has(key)) lastBound.set(key, now);
     const leaving =
-      (yield* store.adapters.get(target.adapterId))?.value.draining === true &&
-      (yield* allGoOn(receipt, threads));
+      // Its threads get no other one, but what they did there is saved first.
+      (link !== undefined && !(yield* isLinkAllowed(ports, link))) ||
+      ((target.leaving === true ||
+        (yield* store.adapters.get(target.adapterId))?.value.draining === true) &&
+        (yield* allGoOn(receipt, threads)));
     const after = leaving
       ? drainIdleAfter
       : started && (yield* isTasksAlone(target))
@@ -459,12 +515,22 @@ export function reclaim(
    * longest first. Answers false, and stops none, where that is not enough.
    */
   const makeRoom = Effect.fn("ComputeReclaim.makeRoom")(
-    function* (threadId: ThreadId, { asked, inUse, limit }: ComputeQuotaUse) {
+    function* (
+      threadId: ThreadId,
+      { asked, inUse, limit }: ComputeQuotaUse,
+      { provider, adapterId }: ComputeAdapter,
+    ) {
       const now = yield* Clock.currentTimeMillis;
       const quiet = [];
       for (const { target, receipt } of yield* running(now)) {
         const users = yield* usersOf(target);
+        // A linked machine has limits of its own, so only what runs there makes room there.
+        const elsewhere =
+          provider === COMPUTE_MACHINE
+            ? target.adapterId !== adapterId
+            : target.provider === COMPUTE_MACHINE;
         if (
+          elsewhere ||
           !receipt.clientRequestId.startsWith(START) ||
           stopping.has(fingerprint(ref(target))) ||
           users.includes(threadId) ||

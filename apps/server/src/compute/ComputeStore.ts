@@ -103,6 +103,8 @@ export class ComputeStore extends Context.Service<
       readonly forThread: (threadId: ThreadId) => Rows<ComputeGrant>;
       /** Those to the sandboxes the setting made, until they end. */
       readonly bySetting: (nowMs: number) => Rows<ComputeGrant>;
+      /** Those given with a start (`MachineAccess.startWithMachine`) whose run still waits for it. */
+      readonly beforeStart: () => Rows<ComputeGrant>;
     };
     readonly budget: Mutable<1, ComputeBudget>;
     readonly operations: Mutable<ComputeOperationId, ComputeReceipt> & {
@@ -120,8 +122,11 @@ export class ComputeStore extends Context.Service<
       /** Its create and its stops, the newest first. */
       readonly ofTarget: (targetId: ComputeTargetId) => Rows<ComputeReceipt>;
     };
-    /** When the last run or job on a sandbox ended. Zero when none has. */
-    readonly lastEnded: (targetId: ComputeTargetId) => Effect.Effect<number, PersistenceSqlError>;
+    /** When the last run or job on a sandbox, or in one workspace there, ended. Zero when none has. */
+    readonly lastEnded: (
+      targetId: ComputeTargetId,
+      workspaceId?: ComputeWorkspaceId,
+    ) => Effect.Effect<number, PersistenceSqlError>;
     readonly holds: Mutable<ComputeHoldId, ComputeHold> &
       Active<ComputeHold> & {
         readonly expired: (nowMs: number) => Rows<ComputeHold>;
@@ -367,10 +372,17 @@ export const make = Effect.gen(function* () {
     },
     grants: {
       ...grants.mutable,
-      forThread: (id) => grants.select(sql`thread_id = ${id}`),
+      forThread: (id) => grants.select(sql`thread_id = ${id} ORDER BY rowid`),
       bySetting: (now) =>
         grants.select(sql`json_extract(record_json, '$.issuer') = 'setting'
           AND json_extract(record_json, '$.expiresAtMs') > ${now}`),
+      beforeStart: () =>
+        grants.select(sql`json_extract(record_json, '$.revokedAtMs') IS NULL AND grant_id IN (
+          SELECT json_extract(given.record_json, '$.grantId') FROM compute_operations AS given
+          JOIN orchestration_v2_projection_turn_items AS card
+            ON card.turn_item_id = 'turn-item:machine-request:' || given.request_id
+          JOIN orchestration_v2_projection_runs AS run ON run.run_id = card.run_id
+          WHERE given.verb = 'grant' AND run.status = 'preparing')`),
     },
     budget: budget.mutable,
     operations: {
@@ -411,14 +423,18 @@ export const make = Effect.gen(function* () {
         verb IN ('create', 'stop') AND json_extract(record_json, '$.target.targetId') = ${id}
         ORDER BY json_extract(record_json, '$.updatedAtMs') DESC`),
     },
-    lastEnded: Effect.fn("ComputeStore.lastEnded")(function* (targetId) {
+    lastEnded: Effect.fn("ComputeStore.lastEnded")(function* (targetId, workspaceId) {
+      const there =
+        workspaceId === undefined
+          ? sql`1`
+          : sql`json_extract(record_json, '$.workspaceId') = ${workspaceId}`;
       const [row] = yield* sql<{ readonly at: number }>`
         SELECT coalesce(max(at), 0) AS at FROM (
           SELECT json_extract(record_json, '$.endedAtMs') AS at FROM compute_runs
-          WHERE json_extract(record_json, '$.target.targetId') = ${targetId}
+          WHERE json_extract(record_json, '$.target.targetId') = ${targetId} AND ${there}
           UNION ALL
           SELECT json_extract(record_json, '$.exit.confirmedAtMs') FROM compute_jobs
-          WHERE target_id = ${targetId}
+          WHERE target_id = ${targetId} AND ${there}
         )
       `.pipe(NodeSqliteClient.readOnly, Effect.mapError(toPersistenceSqlError("compute_jobs")));
       return row?.at ?? 0;

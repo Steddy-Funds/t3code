@@ -48,7 +48,7 @@ import type { jobs } from "./Jobs.ts";
 import { readEnded } from "./Ended.ts";
 import type { jobFiles } from "./OffloadWork.ts";
 import { connectionOf } from "./Placement.ts";
-import { isQuiet } from "./Reclaim.ts";
+import { isQuiet, ownJobs } from "./Reclaim.ts";
 import { awaitConnection, refresh, type ControllerPorts } from "./Routing.ts";
 import { hideSavedValues } from "./SavedValues.ts";
 import {
@@ -128,6 +128,21 @@ export const hasChanged = Effect.fn("ComputeController.hasChanged")(function* (
     saved?.partly === true ||
     (yield* store.runs.active(threadId)) !== null ||
     (yield* store.lastEnded(target.targetId)) > (saved?.atMs ?? 0)
+  );
+});
+
+/** Whether everything that a thread has in its sandbox is in its last save. */
+export const isSaved = Effect.fn("ComputeController.isSaved")(function* (
+  store: Store,
+  status: ComputeBindingStatus,
+) {
+  const { binding } = status;
+  if (!binding) return true;
+  const last = yield* lastSave(store, status);
+  return (
+    last !== null &&
+    (yield* ownJobs(store, binding)).length === 0 &&
+    !(yield* hasChanged(store, binding, last))
   );
 });
 
@@ -316,7 +331,7 @@ export function bindings(
         target.cost.kind !== "unknown" && {
           hourlyMicros: target.cost.kind === "metered" ? target.cost.hourlyMicros : 0,
         }),
-      ...(adapter && { adapterName: adapter.name }),
+      ...(adapter && { adapterName: target?.via?.name ?? adapter.name }),
       ...(target?.expiresAtMs && { expiresAtMs: target.expiresAtMs - STOP_AHEAD_MS }),
       ...(cannotExtend && { cannotExtend }),
       ...(holds.length && { holds }),
@@ -383,7 +398,7 @@ export function bindings(
     const workspace = (yield* store.workspaces.get(current.workspaceId))?.value;
     const inherited =
       workspace?.parentSnapshot && (yield* store.snapshots.get(workspace.parentSnapshot))?.value;
-    const { mayAsk, machines } = yield* policy.machines(live);
+    const { mayAsk, maySwitch, mayAskToDeploy, machines } = yield* policy.machines(live);
     const names = yield* usableValues(live);
     const hide = hideSavedValues(yield* ports.workspaces.savedValues(threadId));
     const news = yield* continuedNews(store, status);
@@ -394,7 +409,9 @@ export function bindings(
       ...(sandbox?.docker && { docker: true as const }),
       ...(host && { hostName: host.name }),
       ...(names.length && { savedValues: names }),
-      machines: mayAsk ? machines : machines.filter(({ access }) => access),
+      machines: mayAskToDeploy ? machines : machines.filter(({ access }) => access),
+      ...(maySwitch && { maySwitch: true as const }),
+      ...(mayAskToDeploy && !mayAsk && { machinesForDeploy: true }),
       ...(sandbox?.sample?.node &&
         context.projects?.length && {
           tools: { node: sandbox.sample.node, projects: context.projects },
@@ -688,8 +705,10 @@ export function bindings(
         )
           return yield* failure("snapshot_mismatch", "workspace");
         const context = yield* ports.workspaces.context(access, next);
-        const { parentSnapshot } = "parentSnapshot" in input && !input.own ? input : workspace;
-        const filled = { ...workspace, ...(parentSnapshot && { parentSnapshot }) };
+        const { changesFrom: _, ...rest } = workspace;
+        const parentSnapshot =
+          "parentSnapshot" in input && !input.own ? input.parentSnapshot : undefined;
+        const filled = parentSnapshot ? { ...rest, parentSnapshot } : workspace;
         return yield* store.transaction(publish(actor, state, filled, context.skillDigest));
       }, publicResult),
       (result, exit) => {
@@ -804,8 +823,9 @@ export function bindings(
           const others = (yield* store.bindings.forTarget(status.binding.target.targetId)).some(
             ({ value }) => value.binding?.workspaceId !== workspaceId,
           );
-          // The save stays with the thread, so the threads that go on there get the room.
-          return { result, unneeded: others && (switched || cameAlong) ? status.binding : null };
+          // After a switch the thread keeps its save, so the threads that go on there get the room.
+          // After a return the folder may hold the only copy of what didn't come along.
+          return { result, unneeded: others && switched ? status.binding : null };
         }),
       )
       .pipe(announce(threadId));

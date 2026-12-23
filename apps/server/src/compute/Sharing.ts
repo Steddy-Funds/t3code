@@ -1,12 +1,12 @@
-import type {
-  ComputeAdapterId,
-  ComputeProvider,
-  ComputeResources,
-  ComputeSample,
-  ComputeSandboxTarget,
-  ComputeTargetRef,
-  ProjectId,
-  ThreadId,
+import {
+  COMPUTE_MACHINE,
+  type ComputeAdapterId,
+  type ComputeResources,
+  type ComputeSample,
+  type ComputeSandboxTarget,
+  type ComputeTargetRef,
+  type ProjectId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
@@ -14,7 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 
 import { observe } from "./Accounting.ts";
-import { nextSandbox, wantedFor } from "./Allowance.ts";
+import { holds, nextSandbox, wantedFor } from "./Allowance.ts";
 import type { ComputeAuthority } from "./ComputePorts.ts";
 import {
   admits,
@@ -29,7 +29,15 @@ import {
   taskParent,
   threadRoot,
 } from "./Core.ts";
-import { BOATS_OWN_MEMORY, IDLE_SHARE, LASTS, LEAST, OWN_SIZE, SPARE_DISK } from "./Limits.ts";
+import {
+  BOATS_OWN_MEMORY,
+  IDLE_SHARE,
+  LASTS,
+  LEAST,
+  OWN_SIZE,
+  SHARING,
+  SPARE_DISK,
+} from "./Limits.ts";
 import {
   connectionOf,
   dimensions,
@@ -53,20 +61,37 @@ export const isExpecting = (arrivals: Arrivals, target: ComputeTargetRef, beside
 /** Then a thread stops looking for a shared one, however many run. */
 const MOST_FAILED = 2;
 
-/** How many threads can work there. A sandbox reports a little less memory than it was made with. */
+/** A sandbox reports a little less memory than it was made with. */
+const wholeMemory = (memoryBytes: number) => Math.ceil(memoryBytes / GIB) * GIB;
+
+/** What a sandbox has. A linked machine may have made a smaller one than it was asked for. */
+export const sizeOf = (
+  { provider, sample }: Pick<ComputeSandboxTarget, "provider" | "sample">,
+  asked: ComputeResources,
+): ComputeResources =>
+  provider === COMPUTE_MACHINE && sample
+    ? { ...sample.total, memoryBytes: wholeMemory(sample.total.memoryBytes) }
+    : asked;
+
+/** How many threads can work there. */
 const roomFor = (
   { cpuMillicores, memoryBytes }: Omit<ComputeResources, "diskBytes">,
-  provider?: ComputeProvider,
-) =>
-  Math.min(
+  runner?: Pick<ComputeSandboxTarget, "provider" | "via">,
+) => {
+  const provider = runner?.via?.provider ?? runner?.provider;
+  // Which of its providers a linked machine will take isn't known before.
+  const own = provider === "boat" || provider === COMPUTE_MACHINE ? BOATS_OWN_MEMORY : 0;
+  return Math.min(
     cpuMillicores / LEAST.cpuMillicores,
-    (Math.ceil(memoryBytes / GIB) * GIB - (provider === "boat" ? BOATS_OWN_MEMORY : 0)) /
-      LEAST.memoryBytes,
+    (wholeMemory(memoryBytes) - own) / LEAST.memoryBytes,
   );
+};
 
 /** What keeps one more thread out: a resource that is short, or else those that work there. */
 const shortage = (
-  target: Pick<ComputeSandboxTarget, "provider" | "recentlyFree"> & { sample: ComputeSample },
+  target: Pick<ComputeSandboxTarget, "provider" | "via" | "recentlyFree"> & {
+    sample: ComputeSample;
+  },
   threads: number,
   copyBytes: number,
 ) => {
@@ -75,7 +100,7 @@ const shortage = (
   const { total } = target.sample;
   const short = dimensions.find((key) => free[key] < needs[key]);
   if (short) return { short, free: free[short], total: total[short], needs: needs[short] };
-  return threads + 1 > roomFor(total, target.provider) ? { short: null } : null;
+  return threads + 1 > roomFor(total, target) ? { short: null } : null;
 };
 export type Shortage = NonNullable<ReturnType<typeof shortage>>;
 
@@ -153,7 +178,10 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
 
   /** Whether one is what the thread needs, whatever is free there. */
   const suits = Effect.fn("ComputeSharing.suits")(function* (
-    target: Pick<ComputeSandboxTarget, "targetId" | "generation" | "adapterId" | "docker">,
+    target: Pick<
+      ComputeSandboxTarget,
+      "targetId" | "generation" | "adapterId" | "docker" | "provider" | "sample"
+    >,
     { docker, least }: Wanted,
     only: ComputeAdapterId | null | undefined,
   ) {
@@ -165,8 +193,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
         made &&
         sameTarget(made, target) &&
         quote &&
-        quote.resources.cpuMillicores >= least.cpuMillicores &&
-        quote.resources.memoryBytes >= least.memoryBytes,
+        holds(sizeOf(target, quote.resources), least),
     );
   });
 
@@ -236,7 +263,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
     narrowed,
   }: ComputeAuthority) {
     // With fewer rights than its parent it has none there.
-    if (narrowed) return [];
+    if (narrowed || !SHARING.on) return [];
     const parent = yield* taskParent(store, threadId);
     const home = parent && (yield* readBinding(store, parent)).status.binding?.target;
     return home ? [home] : [];
@@ -289,9 +316,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
       if (shortage(target, threads, copyBytes)) continue;
       const place = parents.findIndex((home) => sameTarget(home, target));
       const rank =
-        place < 0
-          ? roomFor(target.sample.total, target.provider) - threads
-          : place - parents.length;
+        place < 0 ? roomFor(target.sample.total, target) - threads : place - parents.length;
       if (!best || rank < best.rank) best = { target: ref(target), rank };
     }
     return best?.target ?? null;
@@ -348,6 +373,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
           }
           const other = [...opening.values()].find(
             (one) =>
+              SHARING.on &&
               looks &&
               project !== null &&
               one.project === project &&
@@ -363,9 +389,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
           }
           const next = yield* nextSandbox(ports, threadId, { picked: only });
           const room =
-            next && "plan" in next
-              ? roomFor(next.plan.resources, next.adapter.provider)
-              : roomFor(OWN_SIZE);
+            next && "plan" in next ? roomFor(next.plan.resources, next.adapter) : roomFor(OWN_SIZE);
           opening.set(threadId, {
             project,
             only,

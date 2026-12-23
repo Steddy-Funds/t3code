@@ -6,6 +6,8 @@
     "addProjectBaseDirectory": { "value": "", "locked": true },
     "agentFeedback": { "value": { "mode": "off" }, "locked": true },
     "agentReviewNotesEnabled": { "value": false, "locked": true },
+    "agentTaskMachineMode": { "value": "approval-required", "locked": true },
+    "agentTaskSandboxMode": { "value": "auto", "locked": true },
     "autoResumeLimitedThreads": { "value": false, "locked": true },
     "autoUpdateProviders": { "value": false, "locked": true },
     "automaticGitFetchInterval": { "value": 30000, "locked": true },
@@ -193,6 +195,10 @@
     },
     "textGenerators": { "value": {}, "locked": true },
     "threadGroupsEnabled": { "value": false, "locked": true },
+    "threadRecords": {
+      "value": { "enabled": false, "accountId": "", "apiToken": "" },
+      "locked": true
+    },
     "threadTitleInstructions": { "value": "", "locked": true },
     "usageHistoryRetentionDays": { "value": 92, "locked": true },
     "usageLimitSources": { "value": {}, "locked": true },

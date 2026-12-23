@@ -258,10 +258,11 @@ export default function FileBrowserPanel({
   workspaceMutationId,
   sandbox,
   onSavedAt,
-  hostFolder = sandbox !== undefined,
+  hostFolder: isHostFolder,
   answersPanelFind = false,
   projectPane,
 }: FileBrowserPanelProps) {
+  const hostFolder = isHostFolder ?? sandbox !== undefined;
   const panelPath = (relativePath: string) =>
     hostFolder ? joinHostPath(cwd, relativePath) : relativePath;
   const gt = useGT();

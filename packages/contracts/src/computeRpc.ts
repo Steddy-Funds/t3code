@@ -33,9 +33,11 @@ import {
   ComputeHold,
   ComputeHoldId,
   ComputeInventory,
+  type ComputeJob,
   ComputeLeftOut,
   ComputeMachineRequest,
   ComputeMoveTo,
+  ComputePath,
   ComputeProvider,
   ComputeProviderCheck,
   ComputeProviderInstanceId,
@@ -52,8 +54,10 @@ import {
   ComputeSwitch,
   ComputeTargetId,
   ComputeTargetRef,
+  computeDeployStandsAlone,
 } from "./compute.ts";
 import {
+  type ComputeCommandOutput,
   ComputeDispatchInput,
   ComputeDispatchResult,
   ComputeJobInput,
@@ -186,7 +190,12 @@ export type ComputeLeaseInput = typeof ComputeLeaseInput.Type;
 
 export const ComputeReleaseInput = Schema.Struct({ ...Request, holdId: ComputeHoldId });
 export type ComputeReleaseInput = typeof ComputeReleaseInput.Type;
-export const ComputeStopInput = Schema.Struct({ ...Request, target: ComputeTargetRef });
+export const ComputeStopInput = Schema.Struct({
+  ...Request,
+  target: ComputeTargetRef,
+  /** As for `ComputeStopSandboxInput`, but only for what jobs of other threads left. */
+  withoutSaving: Schema.optionalKey(Schema.Array(ThreadId)),
+});
 export type ComputeStopInput = typeof ComputeStopInput.Type;
 
 /** An administrator ends a sandbox, also one that threads still use. */
@@ -196,6 +205,7 @@ export const ComputeStopSandboxInput = Schema.Struct({
   /**
    * A sandbox with work that can't be saved runs on, and the request fails with the reason
    * `unsaved`. These are the threads a person was shown then and gives up. Others are still saved.
+   * One of a linked machine names no threads. Any list, also an empty one, gives up its work.
    */
   withoutSaving: Schema.optionalKey(Schema.Array(ThreadId)),
 });
@@ -208,7 +218,9 @@ export const ComputeGrantInput = Schema.Struct({
   scope: Schema.Union([
     ComputeSandboxGrant,
     ComputeCreateGrant,
-    Schema.Struct({ ...ComputeRawScope.fields, environmentId: EnvironmentId }),
+    Schema.Struct({ ...ComputeRawScope.fields, environmentId: EnvironmentId }).check(
+      computeDeployStandsAlone,
+    ),
   ]),
 });
 export type ComputeGrantInput = typeof ComputeGrantInput.Type;
@@ -229,8 +241,37 @@ export const ComputeAskMachineInput = Schema.Struct({
   access: ComputeMachineRequest.fields.access,
   folders: Schema.optionalKey(ComputeRoots),
   minutes: Schema.optionalKey(PositiveInt),
+  deploy: ComputeMachineRequest.fields.deploy,
 });
 export type ComputeAskMachineInput = typeof ComputeAskMachineInput.Type;
+
+/** Puts what a sandbox built on a machine. */
+export const ComputeDeployInput = Schema.Struct({
+  ...Request,
+  bindingRevision: PositiveInt,
+  /** Its name or environment ID. */
+  machine: TrimmedNonEmptyString,
+  /** A folder or file in the sandbox. */
+  path: ComputePath,
+  /** On the machine, by its full path or from `~/`. It holds exactly what was sent. */
+  folder: ComputePath,
+});
+export type ComputeDeployInput = typeof ComputeDeployInput.Type;
+
+export interface ComputeDeployment {
+  readonly machine: string;
+  readonly folder: string;
+  /** Absent when the call repeats one that had already started the command. */
+  readonly files?: number;
+  readonly sizeBytes?: number;
+  /** Where earlier content is that was changed since, or came from another project. */
+  readonly kept?: ReadonlyArray<string>;
+  /** The command that was approved with the folder. */
+  readonly job?: ComputeJob;
+  readonly output?: ComputeCommandOutput;
+  /** The files are there, but the command did not run. */
+  readonly notStarted?: Pick<ComputeFailure, "code" | "reason">;
+}
 
 /** Answers a `machine_request` card. `allow` makes the grant and needs an administrator. */
 export const ComputeAnswerMachineInput = Schema.Struct({
@@ -288,6 +329,15 @@ export const ComputeSaveProviderInput = Schema.Struct({
   /** 0 for a new one. */
   expectedRevision: NonNegativeInt,
   provider: ComputeProvider,
+  /** Of the linked machine, for the kind `machine`. */
+  environmentId: Schema.optionalKey(EnvironmentId),
+  /** Only puts one in the state `new_link` on the link its machine has now. */
+  newLink: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * For the kind `machine`: own providers it replaces. In one step they go off, what they spent
+   * counts there, and their limit here becomes 0. Without its answer nothing changes.
+   */
+  replaces: Schema.optionalKey(Schema.Array(ComputeAdapterId).check(Schema.isMaxLength(64))),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
   enabled: Schema.Boolean,
   /** Absent: unchanged, or the machine's own for a new one. */
@@ -324,7 +374,10 @@ export const ComputeSaveProviderInput = Schema.Struct({
       endsAtMs: PositiveInt,
     }),
   ),
-  /** The limits for everything, needed while there are none. Ignored after that. */
+  /**
+   * The limits for everything, needed for the first provider with a price. Ignored after that. A
+   * linked machine has its own.
+   */
   limits: Schema.optionalKey(
     Schema.Struct({
       capMicros: NonNegativeInt,
@@ -369,6 +422,14 @@ export const ComputeOrderProvidersInput = Schema.Struct({
 });
 export type ComputeOrderProvidersInput = typeof ComputeOrderProvidersInput.Type;
 
+/** Lets a linked machine create sandboxes here, or no longer. What runs goes on to its end. */
+export const ComputeAllowLinkInput = Schema.Struct({
+  clientRequestId: ComputeClientRequestId,
+  link: TrimmedNonEmptyString,
+  allowed: Schema.Boolean,
+});
+export type ComputeAllowLinkInput = typeof ComputeAllowLinkInput.Type;
+
 export const ComputeThreadStartInput = Schema.Struct({
   projectId: ProjectId,
   providerInstanceId: ProviderInstanceId,
@@ -389,6 +450,29 @@ export const ComputeThreadStart = Schema.Struct({
   takesUncommitted: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ComputeThreadStart = typeof ComputeThreadStart.Type;
+
+export const ComputeStartMachinesInput = Schema.Struct({
+  projectId: ProjectId,
+  runtimeMode: RuntimeMode,
+  interactionMode: ProviderInteractionMode,
+});
+export type ComputeStartMachinesInput = typeof ComputeStartMachinesInput.Type;
+
+/** The machines a new thread can be given at its start. */
+export const ComputeStartMachines = Schema.Struct({
+  machines: Schema.Array(
+    Schema.Struct({
+      environmentId: EnvironmentId,
+      name: TrimmedNonEmptyString,
+      /** Where work on it would begin. Only known for this server's own machine. */
+      folder: Schema.optionalKey(ComputePath),
+    }),
+  ),
+  longestMs: PositiveInt,
+  /** Why a thread in these modes can't have any. */
+  problem: Schema.optionalKey(ComputeStartProblem),
+});
+export type ComputeStartMachines = typeof ComputeStartMachines.Type;
 
 export const ComputeCaptureInput = Schema.Struct({
   ...BoundRequest,
@@ -516,6 +600,7 @@ export type ComputeJobEventsInput = typeof ComputeJobEventsInput.Type;
 export const COMPUTE_WS_METHODS = {
   computeBinding: "compute.binding",
   computeThreadStart: "compute.threadStart",
+  computeStartMachines: "compute.startMachines",
   computeList: "compute.list",
   computeBind: "compute.bind",
   computeUnbind: "compute.unbind",
@@ -534,6 +619,7 @@ export const COMPUTE_WS_METHODS = {
   computeCancelSetUp: "compute.cancelSetUp",
   computeRemoveProvider: "compute.removeProvider",
   computeOrderProviders: "compute.orderProviders",
+  computeAllowLink: "compute.allowLink",
   computeSubscribeSandboxes: "compute.subscribeSandboxes",
   computeCreate: "compute.create",
   computeLease: "compute.lease",
@@ -564,6 +650,11 @@ export const WsComputeRpcs = [
   Rpc.make(M.computeThreadStart, {
     payload: ComputeThreadStartInput,
     success: Schema.NullOr(ComputeThreadStart),
+    error,
+  }),
+  Rpc.make(M.computeStartMachines, {
+    payload: ComputeStartMachinesInput,
+    success: ComputeStartMachines,
     error,
   }),
   Rpc.make(M.computeList, {
@@ -627,6 +718,11 @@ export const WsComputeRpcs = [
   }),
   Rpc.make(M.computeOrderProviders, {
     payload: ComputeOrderProvidersInput,
+    success: ComputeProviders,
+    error,
+  }),
+  Rpc.make(M.computeAllowLink, {
+    payload: ComputeAllowLinkInput,
     success: ComputeProviders,
     error,
   }),

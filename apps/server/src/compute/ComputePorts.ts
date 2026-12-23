@@ -20,7 +20,9 @@ import type {
   ComputeGrantScope,
   ComputeInlineOperation,
   ComputeJobEvent,
+  ComputeLentProviders,
   ComputeMachine,
+  ComputeMovedSpending,
   ComputeOperationId,
   ComputeProjectTools,
   ComputeProvision,
@@ -32,6 +34,8 @@ import type {
   ComputeSandboxTarget,
   ComputeSkillSource,
   ComputeSnapshotManifest,
+  ComputeStartMachinesInput,
+  ComputeStartProblem,
   ComputeTargetRef,
   ComputeWorkerRequest,
   ComputeWorkerResult,
@@ -101,6 +105,8 @@ export interface ComputeAuthority {
   readonly orphaned?: boolean;
   /** It is a task in a narrower mode than the thread that started it, or below such a task. */
   readonly narrowed?: boolean;
+  /** Whether a person sets its modes, and not the thread that started it. */
+  readonly ownModes?: boolean;
 }
 
 export interface ProjectSandbox {
@@ -115,6 +121,9 @@ export interface ComputeRunRequest {
   readonly attachments: number;
   readonly modelSelection: ModelSelection;
 }
+
+/** Whether an administrator lets a link's threads and machine use what is here, or that it is over. */
+export type ComputeLinkState = "allowed" | "not_allowed" | "ended";
 
 export interface ComputePolicyPort {
   /** What the user calls the machine this server runs on. */
@@ -151,8 +160,21 @@ export interface ComputePolicyPort {
     readonly mayAsk: boolean;
     /** Whether its agent may take the whole thread to one. */
     readonly maySwitch: boolean;
+    /** The same for the right to fill one folder there, which holds in more modes. */
+    readonly mayAskToDeploy: boolean;
     readonly machines: ReadonlyArray<ComputeMachine>;
+    readonly projectId: ProjectId;
   }>;
+  /** The machines there are to give, whoever asks. */
+  readonly rawTargets: Result<ReadonlyArray<ComputeRawTarget>>;
+  /** What the user calls a machine, whether or not it can be given now. Its id once it is unlinked. */
+  readonly machineName: (environmentId: EnvironmentId) => Result<string>;
+  /** Why a thread in these modes can't be given a machine itself. */
+  readonly rawProblem: (
+    modes: Pick<ComputeStartMachinesInput, "runtimeMode" | "interactionMode">,
+  ) => ComputeStartProblem | null;
+  /** The machine itself, as a grant names it. Null when it is not linked with full access now. */
+  readonly machineTarget: (environmentId: EnvironmentId) => Result<ComputeRawTarget | null>;
 }
 
 export interface ComputeRoute {
@@ -177,7 +199,11 @@ export interface ComputeTransport {
     environmentId: EnvironmentId,
     adapterId: ComputeAdapterId,
   ) => Result<ComputeAdapter>;
-  readonly inventory: (route: ComputeRoute) => Result<ReadonlyArray<ComputeSandboxTarget>>;
+  /** `saved` tells a linked machine that lends its providers which of them hold no unsaved work. */
+  readonly inventory: (
+    route: ComputeRoute,
+    saved?: ReadonlyArray<ComputeTargetRef>,
+  ) => Result<ReadonlyArray<ComputeSandboxTarget>>;
   /** Only a provider of this machine asks `pay`. A linked one starts nothing that costs extra. */
   readonly create: (
     route: ComputeRoute,
@@ -201,10 +227,32 @@ export interface ComputeTransport {
 }
 
 export interface ComputePeerPort extends ComputeTransport {
+  /** The id of the link to a machine now, which linking again changes. Null once it has ended. */
+  readonly linkId: (environmentId: EnvironmentId) => Result<string | null>;
+  /** Whether a link was made in place of that earlier one while it still counted. */
+  readonly renews: (linkId: string, before: string) => boolean;
+  /** Fails if that server is too old to pack a sandbox's files for a thread in this mode. */
+  readonly packs: (
+    adapter: Pick<ComputeAdapter, "environmentId" | "adapterId">,
+    mode: RuntimeMode,
+  ) => Result<void>;
   readonly raw: (
     authority: ComputeAuthority,
     target: ComputeRawTarget,
   ) => Result<ComputeWorkerChannel>;
+  /** What the machine lends, once it has counted what is `moved` to its budget. */
+  readonly lent: (
+    adapter: Pick<ComputeAdapter, "environmentId" | "linkId">,
+    moved?: ComputeMovedSpending,
+  ) => Result<ComputeLentProviders>;
+}
+
+/** Lends this machine's own providers to one linked machine, named by its link. */
+export interface ComputeLender {
+  readonly transport: (link: string) => ComputeTransport;
+  /** The providers by their own ids, which machines added in an earlier version. */
+  readonly older: (link: string) => ComputeTransport;
+  readonly lent: (link: string, moved?: ComputeMovedSpending) => Result<ComputeLentProviders>;
 }
 
 type ReadWorkspace = {
@@ -238,7 +286,7 @@ export interface ComputeWorkspaceAccess {
 
 export type ComputeCaptureRequest = Pick<
   Extract<ComputeWorkspaceCommand, { kind: "capture" }>,
-  "exceptions" | "approved" | "leaveOut" | "unreplaced" | "unmerged"
+  "exceptions" | "approved" | "leaveOut" | "quick" | "unreplaced" | "unmerged"
 >;
 
 export interface ComputeCommitsRequest extends ComputeCommitsInput {
@@ -332,6 +380,11 @@ export type ComputeArrival =
       readonly diverged: boolean;
     } & Pick<Extract<ComputeReturnResult, { readonly kind: "clash" }>, "branch" | "unfinished">)
   | { readonly kind: "problems"; readonly commits: ComputeCommits };
+
+export interface ComputeArchive {
+  readonly digest: ComputeDigest;
+  readonly sizeBytes: number;
+}
 
 export interface ComputeWorkspacePort {
   /** What a sandbox the thread creates may install. Null when this machine has no approved skills. */
@@ -429,6 +482,12 @@ export interface ComputeWorkspacePort {
     access: ComputeWorkspaceAccess,
     snapshot: ComputeSnapshotManifest,
   ) => Result<ComputeWorkspace>;
+  /** Makes one archive of a folder or file in the sandbox and copies it here. It stays for an hour. */
+  readonly pack: (access: ComputeWorkspaceAccess, path: string) => Result<ComputeArchive>;
+  readonly send: (
+    to: Pick<ComputeWorkspaceAccess, "request">,
+    archive: ComputeArchive,
+  ) => Result<void>;
   /** Puts a file attached to a message where jobs can read it, under `sandboxAttachmentPath`. */
   readonly attach: (access: ComputeWorkspaceAccess, attachment: ChatAttachment) => Result<void>;
   /** Puts what a run left there too. Returns where jobs find it. */

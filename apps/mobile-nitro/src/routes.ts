@@ -64,6 +64,7 @@ export type DetailRoutes = AddProjectRoutes & {
   /** The draft's pickers: branch, the worktree's repository checklist, project and environment. */
   NewChatBranch: undefined;
   NewChatRepositories: undefined;
+  NewChatMachineAccess: undefined;
   NewChatProject: undefined;
   NewChatEnvironment: undefined;
   Thread: {
@@ -363,6 +364,10 @@ export type SettingsRoutes = {
   VoiceModels: { readonly environmentId: EnvironmentId };
   CloudVoice: { readonly environmentId: EnvironmentId };
   Providers: undefined;
+  Compute: undefined;
+  /** One provider of sandboxes. */
+  ComputeProvider: { readonly environmentId: EnvironmentId; readonly adapterId: string };
+  ComputeProviderNew: { readonly environmentId: EnvironmentId };
   ServerSettings: { readonly page: ServerSettingsPage };
   SourceControlProvider: {
     readonly environmentId: EnvironmentId;

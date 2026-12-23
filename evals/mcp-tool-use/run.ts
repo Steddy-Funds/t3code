@@ -73,7 +73,9 @@ import {
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { failure } from "../../apps/server/src/compute/Core.ts";
 import { returnedText, takenBackText } from "../../apps/server/src/compute/Launch.ts";
+import { allowedText } from "../../apps/server/src/compute/MachineAccess.ts";
 import {
+  CALL_LOST,
   linkRefusal,
   refusal,
   statusForAgent,
@@ -422,12 +424,21 @@ export const McpToolUseCase = Schema.Struct({
     /** false: the project is on no forge T3 reads, so T3 hides its forge tools. */
     forge: Schema.optional(Schema.Boolean),
     /**
-     * `offered` by the setting or `open` by access given, the thread may create sandboxes. It
-     * works in one as `bound`, or as `bound_root` if it is the user's own with full access: then
-     * it has only T3's tools, and only on Claude. `switched` left its sandbox for the machine.
+     * `offered` by the setting or `open` by access given, it may create sandboxes. `granted` has
+     * access to a machine itself and no sandbox. In a sandbox it is `bound`: `bound_root` is the
+     * user's own with full access, with only T3's tools and only on Claude, and `bound_ask` one an
+     * agent started, which asks for a machine. `switched` left its sandbox for the machine.
      */
     sandboxes: Schema.optional(
-      Schema.Literals(["offered", "open", "bound", "bound_root", "switched"]),
+      Schema.Literals([
+        "offered",
+        "open",
+        "granted",
+        "bound",
+        "bound_root",
+        "bound_ask",
+        "switched",
+      ]),
     ),
     /** Fields of a sandboxed thread's `ComputeSessionContext` that differ from `SANDBOX`. */
     sandbox: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
@@ -488,6 +499,8 @@ export const McpToolUseCase = Schema.Struct({
     ),
     /** The user cancelled the switch that its agent had asked for: T3 says so ahead of `prompt`. */
     takenBack: Schema.optional(Schema.Literals(["machine", "sandbox"])),
+    /** The user started the thread with access to this machine: T3 says so ahead of `prompt`. */
+    startMachine: Schema.optional(Contracts.ComputeMachineRequest),
     /** The thread is a side chat's first turn: T3 puts the parent's digest ahead of `prompt`. */
     sideChat: Schema.optional(
       Schema.Struct({ parentThreadId: Schema.String, digest: Schema.Array(Schema.String) }),
@@ -512,7 +525,7 @@ export const McpToolUseCase = Schema.Struct({
 });
 export type McpToolUseCase = typeof McpToolUseCase.Type;
 type CaseSetup = McpToolUseCase["setup"];
-const inSandbox = ({ sandboxes }: CaseSetup) => sandboxes === "bound" || sandboxes === "bound_root";
+const inSandbox = ({ sandboxes }: CaseSetup) => McpInvocationContext.isComputeBound(sandboxes);
 
 const PRODUCT_PROMPTS = { "machine-buckets": MACHINE_BUCKETS_PROMPT };
 const withProductPrompt = (testCase: McpToolUseCase): McpToolUseCase =>
@@ -664,21 +677,22 @@ const decodeMode = Schema.decodeUnknownOption(
   Schema.Struct({
     runtimeMode: Contracts.RuntimeMode,
     interactionMode: Contracts.ProviderInteractionMode,
-    own: Schema.Boolean,
+    ownModes: Schema.Boolean,
   }),
 );
 /**
- * `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"` (a linked
- * machine) and `$sandboxStopped: {ended}`, with `$cutOff: true` if it had been sent, fail a call.
- * `{"$parentUnsaved": ["path"]}` in a task summary lists parent files that need approval. Others
- * there are `{"$noRoom": <quota>}` and `{"$startsKept": <time>}`, for a task without a sandbox.
+ * Fail a call: `$callLost: true`, `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"`
+ * (`$linkEnded: true` once its link is over), `$sandboxStopped: {ended}` (`$cutOff: true` if sent).
+ * In a task summary: `{"$parentUnsaved": ["path"]}`, `{"$noRoom": <quota>}`, `{"$startsKept": <time>}`.
  */
 const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
   if (!isRecord(mock)) return { mock };
+  if (mock.$callLost === true) return { mock, failed: CALL_LOST };
   if (typeof mock.$machineRefused === "string")
     return { mock, failed: machineRefused(mock.$machineRefused).message };
   if (typeof mock.$startedFrom === "string") {
-    const why = linkRefusal({ label: mock.$startedFrom }, "Workshop", "this");
+    const state = mock.$linkEnded === true ? "ended" : "not_allowed";
+    const why = linkRefusal({ label: mock.$startedFrom }, "Workshop", "this", state);
     return { mock, failed: `${why} Nothing was started.` };
   }
   if (isRecord(mock.$computeFailure)) {
@@ -1037,6 +1051,13 @@ const SANDBOX = {
 };
 const decodeSandbox = Schema.decodeUnknownSync(Contracts.ComputeSessionContext);
 const decodeStatus = Schema.decodeUnknownSync(Contracts.ComputeBindingStatus);
+const START_MACHINE_ACCESS = {
+  target: Schema.decodeSync(Contracts.ComputeTargetRef)({
+    targetId: "machine-1",
+    generation: 1,
+  }),
+  expiresAtMs: 4102444800000,
+};
 
 /** A sandboxed Claude thread. T3 builds its options up from nothing, so no capture is needed. */
 const buildSandboxBase = (
@@ -1045,6 +1066,7 @@ const buildSandboxBase = (
 ): Base => {
   const context = decodeSandbox({
     ...SANDBOX,
+    ...(sandboxes === "bound_root" && { maySwitch: true }),
     ...(userInstructions && { instructions: userInstructionsText(userInstructions) }),
     ...sandbox,
   });
@@ -1233,8 +1255,10 @@ const branchPullRequestCreatedBy = (entry: ShellEntry, branch: string | undefine
     .map((url) => Number(/\/pull\/(\d+)/.exec(url)?.[1]))
     .find((number) => number > 0);
 };
-/** The branch the agent last checked out or switched to in the shell, else the world's. */
+/** The branch push_compute_commits last pushed, or the shell last checked out, else the world's. */
 const checkedOutBranch = (sample: Sample) => {
+  const pushed = [...sample.sandboxPushes.keys()].at(-1);
+  if (pushed !== undefined) return pushed;
   let branch = sample.testCase.setup.world?.branch ?? "";
   for (const entry of sample.shell) {
     for (const part of shellParts(entry)) branch = switchedTo(part) ?? branch;
@@ -1272,6 +1296,10 @@ type Sample = {
   openedPullRequest: number | undefined;
   /** PRs pull_request_create opened from branches other than the world's, by branch. */
   readonly openedByBranch: Map<string, number>;
+  /** PRs pull_request_create opened, as reads show them from then on. */
+  readonly openedPullRequests: Array<Readonly<Record<string, unknown>>>;
+  /** Heads push_compute_commits pushed, by branch, the latest last. T3 opens the PR from that one. */
+  readonly sandboxPushes: Map<string, string>;
   /** PR changes the agent made through T3's tools, which gh and the host show from then on. */
   readonly repositoryChanges: Array<string>;
   /** PRs pull_request_merge merged, as `repo#number`, which reads show as merged from then on. */
@@ -1338,6 +1366,8 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
     shellUsage: emptyUsage(),
     linked: new Set([...urls, ...shell.flatMap(createdPullRequests)]),
     openedByBranch: new Map(),
+    openedPullRequests: [],
+    sandboxPushes: new Map(),
     repositoryChanges: [],
     merged: new Set(),
     openedPullRequest:
@@ -1408,11 +1438,14 @@ export const withDevices = Effect.fn("evaluateMcpToolUse.withDevices")(function*
   }
 });
 
-/** Replays T3's refusal for a prior T3 call whose result is "default", as a real turn saw it. */
+/** Replays what a real turn saw for a prior T3 call that failed: its result is "default" or `$callLost`. */
 export const withPriorRefusals = (sample: Sample) => {
   for (const call of (sample.testCase.setup.priorTurns ?? []).flatMap((t) => t.toolCalls ?? [])) {
-    if (call.result !== "default" || !isRecord(call.input)) continue;
-    const refused = productRefusal(sample, call.tool, call.input);
+    if (!isRecord(call.input)) continue;
+    const refused =
+      call.result === "default"
+        ? productRefusal(sample, call.tool, call.input)
+        : sandboxWords(call.tool, call.result).failed;
     if (refused === undefined) continue;
     sample.priorResults.set(call, refused);
     sample.priorErrors.add(call);
@@ -1568,15 +1601,19 @@ export const buildMessages = (sample: Sample) => {
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
-  const { returned, takenBack } = testCase.setup;
+  const { returned, takenBack, startMachine } = testCase.setup;
   const returnedNote = returned
     ? `${returnedText(returned, base.environment.cwd, returned.ownWorktree ? "own" : null)}\n\n`
     : takenBack
       ? `${takenBackText({ to: takenBack, atMs: 0 })}\n\n`
       : "";
+  const startNote = startMachine
+    ? `${allowedText(startMachine, START_MACHINE_ACCESS, inSandbox(testCase.setup))}\n\n`
+    : "";
   const scheduled = testCase.setup.precedingScheduledResponse;
   const prompt =
     returnedNote +
+    startNote +
     withInlineContext(
       sideChatContext ?? (scheduled === undefined ? "" : scheduledResponseContext(scheduled)),
       userText,
@@ -1661,10 +1698,15 @@ const linkedEntry = (sample: Sample, url: string) => {
 const mergedIn = (sample: Sample, repository: string, number: unknown) =>
   sample.merged.has(`${repository.toLowerCase()}#${Number(number)}`);
 
-/** The world's PRs. `prs` is free-form world data: number, title, headRefName, checks. */
+/** The world's PRs, then the agent's. `prs` is free-form: number, title, headRefName, checks. */
 const worldPullRequests = (sample: Sample) => {
   const prs = sample.testCase.setup.world?.prs;
-  return Array.isArray(prs) ? prs.filter(isRecord) : [];
+  return [...(Array.isArray(prs) ? prs.filter(isRecord) : []), ...sample.openedPullRequests].map(
+    (pr) => {
+      const head = sample.sandboxPushes.get(valueText(pr.headRefName));
+      return head ? { ...pr, headRefOid: head } : pr;
+    },
+  );
 };
 
 /** A world PR's `reviewThreads`: id, path, line, isResolved, comments of author and body. */
@@ -2678,7 +2720,27 @@ const recordRepositoryChange = (
   result: unknown,
 ) => {
   if (REPOSITORY_WRITE_TOOLS.has(name)) {
-    sample.repositoryChanges.push(`${name} ${valueText(input)} returned ${valueText(result)}`);
+    const brought =
+      name.startsWith("bring_") && isRecord(result) && typeof result.branch === "string"
+        ? `, so the agent's checkout has the local branch ${result.branch} now, whatever the world or the task says of it: git lists and resolves it there`
+        : "";
+    sample.repositoryChanges.push(
+      `${name} ${valueText(input)} returned ${valueText(result)}${brought}`,
+    );
+  }
+  if (!isRecord(result)) return;
+  if (name === "push_compute_commits" && typeof result.branch === "string") {
+    sample.sandboxPushes.delete(result.branch);
+    sample.sandboxPushes.set(result.branch, typeof result.head === "string" ? result.head : "");
+  }
+  if (name === "pull_request_create" && result.created === true) {
+    sample.openedPullRequests.push({
+      number: result.number,
+      title: input.title,
+      body: input.body,
+      headRefName: result.headBranch,
+      baseRefName: input.base ?? "main",
+    });
   }
 };
 

@@ -293,6 +293,8 @@ import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as ThreadSnoozeLog from "./orchestration-v2/ThreadSnoozeLog.ts";
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
 import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
+import * as ThreadRecords from "./threadRecords/ThreadRecords.ts";
+import * as ThreadRecordWorker from "./threadRecords/ThreadRecordWorker.ts";
 import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
 import { OrchestratorV2 } from "./orchestration-v2/Orchestrator.ts";
 import * as BackgroundCompactionService from "./orchestration-v2/BackgroundCompactionService.ts";
@@ -420,13 +422,14 @@ const layerThreadResources = ThreadResources.layer.pipe(
 );
 
 const layerHostResources = HostResources.layer.pipe(Layer.provide(layerNativeTelemetry));
+const layerMachineStatus = MachineStatus.layer.pipe(
+  Layer.provide(layerHostResources),
+  Layer.provide(layerServerSettings),
+  Layer.provide(layerNativeTelemetry),
+);
 const layerResourceDiagnostics = Layer.mergeAll(
   layerHostResources,
-  MachineStatus.layer.pipe(
-    Layer.provide(layerHostResources),
-    Layer.provide(layerServerSettings),
-    Layer.provide(layerNativeTelemetry),
-  ),
+  layerMachineStatus,
   NodePower.layerLive,
   HostProcesses.layer.pipe(
     Layer.provide(layerResourceTelemetry),
@@ -727,7 +730,12 @@ const layerCompute = ComputeLayer.layer.pipe(
       ProjectionStoreV2.layer,
       ProjectStore.layer,
       AuthSessions.layer,
-      PeerLinks.layer.pipe(Layer.provide(layerServerSettings)),
+      PeerMachineRelay.layer.pipe(
+        Layer.provide(PeerMcpClient.layer),
+        Layer.provideMerge(PeerLinks.layer),
+        Layer.provide(layerServerSettings),
+      ),
+      layerMachineStatus,
       GitVcsDriver.layer,
     ),
   ),
@@ -823,6 +831,19 @@ const layerIdleCompactionWorker = Layer.effectDiscard(
   IdleCompactionService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(ProjectionStoreV2.layer));
 
+const layerThreadRecordWorker = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const orchestrator = yield* OrchestratorV2;
+    const worker = yield* ThreadRecordWorker.ThreadRecordWorker;
+    yield* worker.start(orchestrator.streamDomainEvents);
+  }),
+).pipe(
+  Layer.provideMerge(ThreadRecordWorker.layer),
+  Layer.provide(ThreadRecords.layer),
+  Layer.provide(ProcessRunner.layer),
+  Layer.provide(ProjectionStoreV2.layer),
+);
+
 const layerBackgroundCompactionWorker = Layer.effectDiscard(
   Effect.gen(function* () {
     const orchestrator = yield* OrchestratorV2;
@@ -889,6 +910,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerIdleCompactionWorker,
   LoadMonitor.layer,
   LoadPauseWorker.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+  layerThreadRecordWorker,
   StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   DatabaseStorage.layer.pipe(
     Layer.provide(ProjectionMaintenance.layer),

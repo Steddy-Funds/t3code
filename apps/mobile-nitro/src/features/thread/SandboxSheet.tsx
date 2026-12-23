@@ -12,8 +12,10 @@ import {
   COMPUTE_NEW_SAVE,
   COMPUTE_RETURN_DENIED,
   type ComputeCommitsNotice,
+  computeCantCommitLabel,
   computeCommitsNotice,
   computeCommitsState,
+  computeNotCommittedLabel,
   computeLastSaveLabel,
   computeReturnClashTitle,
   computeReturnFailure,
@@ -147,13 +149,12 @@ export function ReturnFromSandbox({
 }: { readonly threadRef: ScopedThreadRef } & Pick<ButtonProps, "tone" | "compact" | "fullWidth">) {
   const m = useMessages();
   const { environmentId } = threadRef;
-  const machine = useThreadMachineName(environmentId);
   return useAtomValue(computeEnvironment.unbind.permissionAtom(environmentId)) ? (
     <SandboxSheetButton
       {...button}
       threadRef={threadRef}
       step="return"
-      label={m(msg`Return to ${{ machine }}…`)}
+      label={m(msg("Leave the sandbox…"))}
     />
   ) : null;
 }
@@ -360,7 +361,7 @@ function ReturnWithWork({
 
   const leave = canLeaveIt ? (
     <Button
-      label={m(msg("Return without them"))}
+      label={m(msg("Leave without them"))}
       fullWidth
       disabled={pending}
       onPress={() =>
@@ -491,7 +492,7 @@ function ReturnWithWork({
       {canLeaveIt ? <ReturnLoss found={found} status={status} page={page} /> : null}
       <Footer error={error}>
         <Button
-          label={next === "try_again" ? m(msg("Try again")) : m(msg`Return to ${{ machine }}`)}
+          label={next === "try_again" ? m(msg("Try again")) : m(msg("Leave the sandbox"))}
           tone="primary"
           fullWidth
           disabled={!allowed || pending || found === null}
@@ -504,7 +505,7 @@ function ReturnWithWork({
   );
 }
 
-/** What `Return without them` gives up. */
+/** What `Leave without them` gives up. */
 function ReturnLoss({
   found,
   status: { leftOut, changedSinceSave },
@@ -680,7 +681,7 @@ function Return({
       {wayOn ? <Line>{wayOn}</Line> : null}
       <Footer error={request.error}>
         <Button
-          label={m(msg`Return to ${{ machine }}`)}
+          label={m(msg("Leave the sandbox"))}
           tone="primary"
           fullWidth
           disabled={request.pending}
@@ -719,14 +720,16 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
   const [refused, setRefused] = useState<ComputeCommits | null>(null);
   const [typed, setTyped] = useState<string | null>(null);
   const [typedMessage, setTypedMessage] = useState("");
-  const [done, setDone] = useState<{ readonly branch: string; readonly push: boolean } | null>(
-    null,
-  );
+  const [done, setDone] = useState<{
+    readonly branch: string;
+    readonly push: boolean;
+    readonly left: string | null;
+  } | null>(null);
   const { pending, send } = request;
 
   const found = refused ?? AsyncResult.getOrElse(result, () => null);
   const remote = work?.remote ?? null;
-  const { branch, fixed, blocked, settled, message } = computeCommitsState(
+  const { branch, fixed, blocked, settled, goes, message } = computeCommitsState(
     found,
     typed,
     work ?? {},
@@ -768,9 +771,11 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
       if (refusal && !navigation.isFocused())
         alert(refusal.title, [refusal.output, ...refusal.lines].filter(Boolean).join("\n"));
     } else {
-      setDone({ branch: brought.value.branch, push });
+      const { branch: at, leftOut } = brought.value;
+      const left = message && leftOut ? computeNotCommittedLabel(leftOut, m) : null;
+      setDone({ branch: at, push, left });
       if (!navigation.isFocused())
-        alert(mNow(msg("Sandbox")), doneLabel(brought.value.branch, push));
+        alert(mNow(msg("Sandbox")), [doneLabel(at, push), left].filter(Boolean).join("\n"));
     }
   };
 
@@ -786,6 +791,7 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
     return (
       <>
         <Line>{doneLabel(done.branch, done.push)}</Line>
+        {done.left === null ? null : <Line color={theme.warningForeground}>{done.left}</Line>}
         <Footer error={request.error}>
           {done.push ? (
             <Button
@@ -872,22 +878,27 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
           <Line>
             {message
               ? m(
-                  msg`${plural({ count: found.uncommitted }, { one: part`${{ count: found.uncommitted }} uncommitted file goes along as a commit`, other: part`${{ count: found.uncommitted }} uncommitted files go along as one commit` })}`,
+                  msg`${plural({ count: goes }, { one: part`${{ count: goes }} uncommitted file goes along as a commit`, other: part`${{ count: goes }} uncommitted files go along as one commit` })}`,
                 )
               : m(
                   msg`${plural({ count: found.uncommitted }, { one: part`${{ count: found.uncommitted }} uncommitted file stays in the sandbox`, other: part`${{ count: found.uncommitted }} uncommitted files stay in the sandbox` })}`,
                 )}
           </Line>
-          <View layout={{ marginLeft: -20 }}>
-            <Button
-              label={m(msg("Ask the agent to commit"))}
-              tone="text"
-              compact
-              disabled={pending}
-              onPress={() => ask(COMMIT_PROMPT)}
-            />
-          </View>
-          {!takesMessage || (blocked && branch !== "") ? null : (
+          {goes === 0 ? null : (
+            <View layout={{ marginLeft: -20 }}>
+              <Button
+                label={m(msg("Ask the agent to commit"))}
+                tone="text"
+                compact
+                disabled={pending}
+                onPress={() => ask(COMMIT_PROMPT)}
+              />
+            </View>
+          )}
+          {found.leftOut ? (
+            <Line color={theme.warningForeground}>{computeCantCommitLabel(found.leftOut, m)}</Line>
+          ) : null}
+          {!takesMessage || goes === 0 || (blocked && branch !== "") ? null : (
             <Field>
               {pending ? (
                 <Line>{message}</Line>
@@ -902,7 +913,7 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
             </Field>
           )}
           {!takesMessage || blocked || !found.uncommittedFiles ? null : (
-            <Files files={found.uncommittedFiles} count={found.uncommitted} color={theme.muted} />
+            <Files files={found.uncommittedFiles} count={goes} color={theme.muted} />
           )}
         </View>
       )}

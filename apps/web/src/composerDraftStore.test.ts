@@ -1169,6 +1169,17 @@ describe("composerDraftStore project draft thread mapping", () => {
       envMode: "worktree",
       startFromOrigin: true,
     });
+    store.setDraftThreadContext(draftId, {
+      machineAccess: {
+        environmentId: TEST_ENVIRONMENT_ID,
+        level: "read",
+        folders: ["/home/user/app"],
+        durationMs: 3_600_000,
+      },
+    });
+    expect(
+      useComposerDraftStore.getState().getDraftThread(draftId)?.machineAccess?.environmentId,
+    ).toBe(TEST_ENVIRONMENT_ID);
 
     store.setLogicalProjectDraftThreadId(scopedProjectKey(projectRef), remoteProjectRef, draftId, {
       threadId,
@@ -1182,6 +1193,7 @@ describe("composerDraftStore project draft thread mapping", () => {
       envMode: "worktree",
       startFromOrigin: true,
     });
+    expect(useComposerDraftStore.getState().getDraftThread(draftId)?.machineAccess).toBeUndefined();
   });
 
   it.each(["setProjectDraftThreadId"] as const)(

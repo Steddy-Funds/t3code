@@ -1031,7 +1031,7 @@ function threadCreateInitialMessage(
   command: Extract<OrchestrationV2Command, { readonly type: "thread.create" }>,
 ): Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }> | undefined {
   if (command.initialMessage === undefined) return undefined;
-  const { workspaceStrategy, place, ...message } = command.initialMessage;
+  const { workspaceStrategy, place, machineAccess, ...message } = command.initialMessage;
   return {
     ...message,
     type: "message.dispatch",
@@ -1041,7 +1041,12 @@ function threadCreateInitialMessage(
     dispatchMode:
       workspaceStrategy === undefined
         ? { type: "start_immediately" }
-        : { type: "defer_start", workspaceStrategy, ...(place && { place }) },
+        : {
+            type: "defer_start",
+            workspaceStrategy,
+            ...(place && { place }),
+            ...(machineAccess && { machineAccess }),
+          },
     createdBy: command.createdBy,
     creationSource: command.creationSource,
   };
@@ -10242,6 +10247,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? {
               workspacePreparation: dispatchMode.workspaceStrategy,
               ...(dispatchMode.place && { place: dispatchMode.place }),
+              ...(dispatchMode.machineAccess && { machineAccess: dispatchMode.machineAccess }),
             }
           : {}),
         ...(yield* sandboxMark(
@@ -14098,6 +14104,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   questionAnswer: {
                     requestId: command.requestId,
                     answers,
+                    ...(command.createdBy === undefined ? {} : { answeredBy: command.createdBy }),
                     attachmentsByQuestionId: command.attachmentsByQuestionId ?? {},
                     questionTextById: Object.fromEntries(
                       approvalTurnItem.questions.map((question) => [

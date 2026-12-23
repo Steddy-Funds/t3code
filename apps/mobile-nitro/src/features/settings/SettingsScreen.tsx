@@ -105,6 +105,10 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
       return "voice";
     case "Providers":
       return "providers";
+    case "Compute":
+    case "ComputeProvider":
+    case "ComputeProviderNew":
+      return "compute";
     case "ServerSettings":
       return typeof detail.params.page === "string" ? detail.params.page : null;
     case "ScheduledTasks":
@@ -382,6 +386,22 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`auth`,
           ],
           open: openPage("Providers"),
+        },
+        {
+          id: "compute",
+          icon: "server.rack",
+          title: m(msg("Compute")),
+          disabled: noServer,
+          terms: [
+            msg({ context: "settings search keyword" })`sandboxes`,
+            "docker",
+            "boat",
+            msg({ context: "settings search keyword" })`API key`,
+            msg({ context: "settings search keyword" })`budget`,
+            msg({ context: "settings search keyword" })`spending limit`,
+            msg({ context: "settings search keyword" })`price`,
+          ],
+          open: openPage("Compute"),
         },
         {
           id: "threads",

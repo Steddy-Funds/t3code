@@ -11,6 +11,7 @@ import {
   ProviderInstanceId,
   ComputeTargetId,
   EnvironmentId,
+  ProjectId,
   ThreadId,
   type ComputeAdapter,
   type ComputeFailure,
@@ -64,6 +65,7 @@ const adapter: ComputeAdapter = {
 export const testProviders = (environmentId: EnvironmentId) => {
   const accounts = new Map<string, string>();
   const room = new Map<string, number>();
+  const idle = new Set<EnvironmentId>();
   /** Accounts whose plan has no more starts, and until when. */
   const used = new Map<string, number>();
   /** What a start past its plan costs an account. */
@@ -116,7 +118,7 @@ export const testProviders = (environmentId: EnvironmentId) => {
       cancel: Effect.void,
     },
     room: (id) => Effect.sync(() => room.get(id) ?? 0),
-    noStarts: (id, keepStarts) =>
+    noStarts: (id, { keepStarts, paidStartMicros }) =>
       Effect.gen(function* () {
         const why = silent.get(id);
         if (why) return yield* why;
@@ -125,7 +127,7 @@ export const testProviders = (environmentId: EnvironmentId) => {
         const micros = prices.get(account);
         if (startsAgainAtMs !== undefined)
           return { startsAgainAtMs, ...(micros && { extraStart: { micros } }) };
-        return keepStarts && kept.has(id) ? { startsKept: true } : null;
+        return keepStarts && !paidStartMicros && kept.has(id) ? { startsKept: true } : null;
       }),
     use: (id, _, account) =>
       Effect.sync(() => {
@@ -136,7 +138,7 @@ export const testProviders = (environmentId: EnvironmentId) => {
         accounts.delete(newAdapterId(id, environmentId));
       }),
   };
-  return { providers, accounts, room, used, prices, kept, silent };
+  return { providers, accounts, room, idle, used, prices, kept, silent };
 };
 
 const pipe = Effect.gen(function* () {
@@ -278,8 +280,19 @@ export const makeWorkers = Effect.gen(function* () {
     store,
     drivers: transport,
     providers: testProviders(environmentId).providers,
-    peers: { ...transport, raw: denied },
+    peers: {
+      ...transport,
+      linkId: () => Effect.succeed(null),
+      renews: () => false,
+      raw: denied,
+      lent: denied,
+      packs: () => Effect.void,
+    },
     machine: denied,
+    isIdle: () => Effect.succeed(false),
+    lent: () => Effect.succeed(null),
+    linkName: () => Effect.succeed(null),
+    openLinks: Effect.succeed([]),
     verifyClient: () => Effect.void,
     policy: {
       resolve: (actor, id) =>
@@ -306,7 +319,18 @@ export const makeWorkers = Effect.gen(function* () {
       isSideChat: () => Effect.succeed(false),
       isPersons: () => Effect.succeed(true),
       thisMachine: Effect.succeed("Workshop"),
-      machines: () => Effect.succeed({ mayAsk: false, maySwitch: false, machines: [] }),
+      machines: () =>
+        Effect.succeed({
+          mayAsk: false,
+          maySwitch: false,
+          mayAskToDeploy: false,
+          machines: [],
+          projectId: ProjectId.make("project"),
+        }),
+      machineTarget: () => Effect.succeed(null),
+      rawTargets: Effect.succeed([]),
+      machineName: Effect.succeed,
+      rawProblem: () => null,
       childrenAtWork: () => Effect.succeed([]),
       atWorkIn: () => Effect.succeed(null),
     },
@@ -318,6 +342,8 @@ export const makeWorkers = Effect.gen(function* () {
       arrive: denied,
       isCheckedOut: () => Effect.succeed(false),
       machineCommits: () => Effect.succeed({ head: null, uncommitted: 0, ahead: null, pack: null }),
+      pack: denied,
+      send: denied,
       commits: () => Effect.fail(failure("unsupported_surface", "workspace")),
       files: () => Effect.fail(failure("unsupported_surface", "workspace")),
       file: () => Effect.fail(failure("unsupported_surface", "workspace")),

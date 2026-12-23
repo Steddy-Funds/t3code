@@ -9,11 +9,12 @@ import type {
   ComputeReplaceInput,
   ComputeSandboxTarget,
   ComputeTargetRef,
+  ComputeThreadStart,
   ComputeWorkspaceSource,
   EnvironmentId,
   ReviewDiffPreviewResult,
 } from "@t3tools/contracts";
-import { type M, msg } from "gt-i18n";
+import { type M, msg, part, plural } from "gt-i18n";
 
 import {
   computeActions,
@@ -112,16 +113,15 @@ export function computeSandboxChoice(
 }
 
 /**
- * Where a thread goes on from the sandbox it is in, and the request for it once there is nothing
- * left to answer. While that sandbox answers, everything in it comes along (`planned`), also to a
- * new one. Otherwise only the last snapshot is left, and `accepted` gives up what came after it.
- * One that is only reconnecting is waited for.
+ * The move or replacement for the chosen sandbox, once nothing is left to answer. While the current
+ * one answers, everything comes along (`planned`). Otherwise only the last save is left, and
+ * `accepted` gives up what came after it. A new one is chosen only where no running one is offered.
  */
 export function computeMoveChoice(
   binding: ComputeBinding,
   status: Pick<ComputeBindingStatus, "connection" | "leftOut" | "move" | "pickedAdapterId">,
-  inventory: ComputeInventory | null,
-  { chosen, hold, gone }: Pick<ReturnType<typeof computeSandboxChoice>, "chosen" | "hold" | "gone">,
+  inventory: ComputeInventory | ComputeThreadStart | null,
+  { chosen, gone }: Pick<ReturnType<typeof computeSandboxChoice>, "chosen" | "gone">,
   {
     picked,
     accepted,
@@ -139,8 +139,10 @@ export function computeMoveChoice(
   // The provider a person picked for the thread comes first, and is its provider again.
   const own = fresh.find(({ adapter }) => adapter.adapterId === status.pickedAdapterId);
   const madeNew =
-    picked === null && hold === undefined
-      ? (own ?? fresh[0])
+    picked === null
+      ? chosen
+        ? undefined
+        : (own ?? fresh[0])
       : fresh.find(({ key }) => key === picked);
   const existing = madeNew ? undefined : chosen;
   const to: ComputeMoveInput["to"] = madeNew
@@ -177,6 +179,33 @@ export function computeMoveChoice(
   };
 }
 
+/** What an answer to a move is given for. A sandbox that reconnects most often answers again. */
+export const computeMoveState = (
+  { snapshotDigest }: Pick<ComputeBinding, "snapshotDigest">,
+  { connection = "ready" }: Pick<ComputeBindingStatus, "connection">,
+) =>
+  `${connection === "connecting" ? "ready" : connection}:${connection === "unreachable" ? snapshotDigest : ""}`;
+
+/**
+ * What was selected and accepted counts only for the `state` in which it was: another one loses
+ * other work, and may not have the same sandboxes to move to.
+ */
+export function computeMoveAnswer<
+  Choice extends Pick<ReturnType<typeof computeSandboxChoice>, "chosen" | "gone">,
+>(
+  state: string,
+  asked: { readonly state: string; readonly accepted: boolean },
+  choice: Choice & { readonly picked: string | null },
+) {
+  const current = asked.state === state;
+  return {
+    current,
+    accepted: current && asked.accepted,
+    picked: current ? choice.picked : "",
+    choice: current ? choice : { ...choice, chosen: undefined },
+  };
+}
+
 /** Said when the chosen sandbox is `gone`. */
 export const COMPUTE_CHOICE_GONE = msg(
   "The sandbox you chose has ended or can’t be used any more. Choose another one.",
@@ -201,7 +230,7 @@ export function computeNoChoiceLabel(bound: boolean, admin: boolean, resolve: M)
       );
 }
 
-/** The new and the running sandboxes in the order they are offered, each with what decides. */
+/** The running and the new sandboxes in the order they are offered, each with what decides. */
 export function computeChoiceRows(
   fresh: readonly NewSandbox[],
   options: readonly ComputeEligibility[],
@@ -209,20 +238,6 @@ export function computeChoiceRows(
   resolve: M,
 ): ReadonlyArray<{ readonly value: string; readonly name: string; readonly detail: string }> {
   return [
-    ...fresh.map(({ key, adapter, hourlyMicros, size, startMicros }) => ({
-      value: key,
-      name: resolve(msg("New sandbox")),
-      detail: [
-        computeCostLabel(
-          hourlyMicros === 0 ? { kind: "included" } : { kind: "metered", hourlyMicros },
-          resolve,
-        ),
-        ...(startMicros ? [computeStartPriceLabel(startMicros, resolve)] : []),
-        ...(size ? [computeSizeLabel({ size }, resolve)] : []),
-        computeProviderName(adapter.provider, resolve, adapter.name),
-        hostName(adapter.environmentId),
-      ].join(" · "),
-    })),
     ...options.map(({ target, available }) => ({
       value: target.targetId,
       name: computeShortName(target.name),
@@ -234,6 +249,20 @@ export function computeChoiceRows(
         ].join(" · "),
         resolve(msg`${{ resources: computeResourcesLabel(available, resolve) }} free`),
       ].join("\n"),
+    })),
+    ...fresh.map(({ key, adapter, hourlyMicros, size, startMicros }) => ({
+      value: key,
+      name: resolve(msg("New sandbox")),
+      detail: [
+        computeCostLabel(
+          hourlyMicros === 0 ? { kind: "included" } : { kind: "metered", hourlyMicros },
+          resolve,
+        ),
+        ...(startMicros ? [computeStartPriceLabel(startMicros, resolve)] : []),
+        ...(size ? [computeSizeLabel({ size }, resolve)] : []),
+        computeProviderName(adapter.provider, resolve, adapter.name),
+        ...(adapter.environmentId ? [hostName(adapter.environmentId)] : []),
+      ].join(" · "),
     })),
   ];
 }
@@ -305,15 +334,18 @@ export const SANDBOX_DURATIONS = [1, 4, 8, 24, 72, 168].map((hours) => hours * H
 /** Among durations: as long as the sandbox itself lasts, which changes every second. */
 export const UNTIL_STOP = 0;
 
-export function computeDurationLabel(
-  seconds: number,
-  locale: string | undefined,
-  resolve: M,
-): string {
+/** In words of our own: on iOS, Hermes has no name for a day. */
+export function computeDurationLabel(seconds: number, resolve: M): string {
   if (seconds === UNTIL_STOP) return resolve(msg("Until it stops"));
   const days = seconds / (24 * HOUR_SECONDS);
-  const [value, unit] = Number.isInteger(days) ? [days, "day"] : [seconds / HOUR_SECONDS, "hour"];
-  return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" }).format(value);
+  if (Number.isInteger(days))
+    return resolve(
+      msg`${plural({ days }, { one: part`${{ days }} day`, other: part`${{ days }} days` })}`,
+    );
+  const hours = Math.round((seconds / HOUR_SECONDS) * 10) / 10;
+  return resolve(
+    msg`${plural({ hours }, { one: part`${{ hours }} hour`, other: part`${{ hours }} hours` })}`,
+  );
 }
 
 /**

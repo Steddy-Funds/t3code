@@ -632,7 +632,8 @@ export function bindings(
           prior && (over || silent) && (yield* store.workspaces.get(prior.workspaceId)) !== null
             ? status
             : null,
-        silent: prior && silent ? { jobs: yield* jobsLeft(store, prior, old?.silentSinceMs) } : null,
+        silent:
+          prior && silent ? { jobs: yield* jobsLeft(store, prior, old?.silentSinceMs) } : null,
         planned: "quietSinceMs" in input,
         fills,
       },

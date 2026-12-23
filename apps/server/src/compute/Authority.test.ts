@@ -1588,78 +1588,75 @@ it.effect.each([
   ["a task tells who gave it", /with its next message.*what is done/, 0],
   ["a person stopped the turn meanwhile", /Once the user writes again/, 0],
   ["it answers again", /does again now.*may have run/, 0],
-] as const)(
-  "waits out a silent sandbox in a tool call: %s",
-  ([what, says, sent]) => {
-    const bound = { threadId: owner, revision: 1, binding: sandboxBinding(owner) };
-    let status: ComputeBindingStatus = { ...bound, connection: "unreachable" };
-    let run = "first";
-    const messages = new Set<string>();
-    let queued = 0;
-    let waiting = 0;
-    const bothWait = Deferred.makeUnsafe<void>();
-    const threads = {
-      getThreadRecords: () => Effect.sync(() => ({ runs: [{ id: run, status: "running" }] })),
-      dispatch: ({ messageId }: { readonly messageId: string }) =>
-        Effect.sync(() => {
-          queued++;
-          messages.add(messageId);
+] as const)("waits out a silent sandbox in a tool call: %s", ([what, says, sent]) => {
+  const bound = { threadId: owner, revision: 1, binding: sandboxBinding(owner) };
+  let status: ComputeBindingStatus = { ...bound, connection: "unreachable" };
+  let run = "first";
+  const messages = new Set<string>();
+  let queued = 0;
+  let waiting = 0;
+  const bothWait = Deferred.makeUnsafe<void>();
+  const threads = {
+    getThreadRecords: () => Effect.sync(() => ({ runs: [{ id: run, status: "running" }] })),
+    dispatch: ({ messageId }: { readonly messageId: string }) =>
+      Effect.sync(() => {
+        queued++;
+        messages.add(messageId);
+      }),
+  };
+  return Effect.gen(function* () {
+    const tools = yield* registrations({ propose: () => Effect.die("another machine") });
+    const read = tools.find(({ tool }) => tool.name === "compute_read")!;
+    const call = (clientRequestId: string) =>
+      read.handle({ bindingRevision: 1, clientRequestId, path: "a" }).pipe(
+        Effect.provideService(McpInvocationContext, {
+          environmentId,
+          requestNamespace: "silent",
+          thread: {
+            threadId: owner,
+            providerSessionId: "silent",
+            providerInstanceId: ProviderInstanceId.make("codex"),
+            subagent: what.startsWith("a task"),
+          },
+          client: undefined,
+          capabilities: new Set(["orchestration"] as const),
+          issuedAt: 1,
+          compute: "bound_root",
         }),
-    };
-    return Effect.gen(function* () {
-      const tools = yield* registrations({ propose: () => Effect.die("another machine") });
-      const read = tools.find(({ tool }) => tool.name === "compute_read")!;
-      const call = (clientRequestId: string) =>
-        read.handle({ bindingRevision: 1, clientRequestId, path: "a" }).pipe(
-          Effect.provideService(McpInvocationContext, {
-            environmentId,
-            requestNamespace: "silent",
-            thread: {
-              threadId: owner,
-              providerSessionId: "silent",
-              providerInstanceId: ProviderInstanceId.make("codex"),
-              subagent: what.startsWith("a task"),
-            },
-            client: undefined,
-            capabilities: new Set(["orchestration"] as const),
-            issuedAt: 1,
-            compute: "bound_root",
+      );
+    const answers = yield* Effect.all([call("a"), call("b")], { concurrency: 2 });
+    for (const { isError, content } of answers) {
+      assert.isTrue(isError);
+      assert.match(JSON.stringify(content), says);
+    }
+    assert.equal(queued, sent);
+    assert.equal(messages.size, sent ? 1 : 0);
+  }).pipe(
+    Effect.provide(
+      Layer.merge(
+        Layer.succeed(ThreadManagementService, threads as never),
+        layerStub({
+          binding: () => Effect.sync(() => status),
+          dispatch: () => Effect.fail(failure("outcome_unknown", "channel")),
+          outwait: Effect.fnUntraced(function* () {
+            if (++waiting === 2) yield* Deferred.succeed(bothWait, undefined);
+            yield* Deferred.await(bothWait);
+            if (what.startsWith("a person")) run = "second";
+            status = what.startsWith("it answers")
+              ? { ...bound, connection: "ready" }
+              : {
+                  ...bound,
+                  connection: "stopped",
+                  ended: { reason: "gone", silentSinceMs: 1 },
+                  continues: true,
+                };
+            return true;
           }),
-        );
-      const answers = yield* Effect.all([call("a"), call("b")], { concurrency: 2 });
-      for (const { isError, content } of answers) {
-        assert.isTrue(isError);
-        assert.match(JSON.stringify(content), says);
-      }
-      assert.equal(queued, sent);
-      assert.equal(messages.size, sent ? 1 : 0);
-    }).pipe(
-      Effect.provide(
-        Layer.merge(
-          Layer.succeed(ThreadManagementService, threads as never),
-          layerStub({
-            binding: () => Effect.sync(() => status),
-            dispatch: () => Effect.fail(failure("outcome_unknown", "channel")),
-            outwait: Effect.fnUntraced(function* () {
-              if (++waiting === 2) yield* Deferred.succeed(bothWait, undefined);
-              yield* Deferred.await(bothWait);
-                if (what.startsWith("a person")) run = "second";
-                status = what.startsWith("it answers")
-                  ? { ...bound, connection: "ready" }
-                  : {
-                      ...bound,
-                      connection: "stopped",
-                      ended: { reason: "gone", silentSinceMs: 1 },
-                      continues: true,
-                    };
-                return true;
-            }),
-          }),
-        ),
+        }),
       ),
-    );
-  },
-);
+    ),
+  );
+});
 
 it.effect("takes a switch back when nothing could go on there", () => {
   const asked: Array<ComputeSwitchInput["to"]> = [];

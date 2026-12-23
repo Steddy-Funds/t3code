@@ -25727,7 +25727,7 @@
   "6d5c7dd4a5067865": "Si envías un mensaje ahora, esperará un momento a que se conecte.",
   "2128d4379cae7cfc": "Se vació la carpeta de este hilo",
   "d4db931e295c3be4": "Sus archivos están guardados y tu próximo mensaje continúa a partir de ellos.",
-  "99c3452a4afa301e": "This sandbox stopped answering",
+  "99c3452a4afa301e": "Este sandbox dejó de responder",
   "123db36a7facd2a8": "El sandbox ha finalizado",
   "81988266c964a2e5": "Este sandbox no responde",
   "ef1f320b38dfa694": "Puede que siga en ejecución. Ninguno de sus archivos está guardado.",
@@ -25736,7 +25736,7 @@
     ["time"],
     "."
   ],
-  "a3bccb7bba9cec39": "If it stays silent, T3 Code goes on in another one.",
+  "a3bccb7bba9cec39": "Si sigue sin responder, T3 Code continúa en otro.",
   "7d761d9c26b5742e": "Los límites de gasto terminaron",
   "d341b987aa7f64d2": "No hay sitio para otro sandbox",
   "1917eb2be237fefe": "Límite de gasto alcanzado",
@@ -25782,11 +25782,8 @@
   "8638f0282525a90b": "Este hilo no puede tener uno nuevo.",
   "781a2676312853ca": [["row"], " · no se guardó ninguno de sus archivos"],
   "01aac8d85409915b": [["row"], " · los cambios posteriores a ", ["time"], " se han perdido"],
-  "f0dddaa1b903a4f2": "The sandbox stopped answering · your next message starts a new one without its files",
-  "6057be6d66cbf797": [
-    "The sandbox stopped answering · your next message starts a new one with the files of ",
-    ["time"]
-  ],
+  "f0dddaa1b903a4f2": "El sandbox dejó de responder · tu próximo mensaje inicia uno nuevo sin sus archivos",
+  "6057be6d66cbf797": ["El sandbox dejó de responder · tu próximo mensaje inicia uno nuevo con los archivos de ", ["time"]],
   "d5d3e5edf9bca8d7": "El sandbox ha finalizado · su proveedor está desactivado o se ha quitado",
   "527c9815aa870c0d": ["Próximo sandbox: ", ["sandbox"]],
   "905bb67ff00ce3ee": "El proveedor elegido está desactivado o se ha quitado",
@@ -25847,7 +25844,7 @@
   "1571cdbd139708bd": "El sandbox ha finalizado · se alcanzó el límite de gasto",
   "b1f02b4075307538": "El sandbox ha finalizado · su proveedor no acepta nuevos",
   "e6ddb8a5ae0608e8": "El sandbox ha finalizado · este hilo no puede tener uno nuevo",
-  "0cf1e2b6c621b3ec": "The sandbox doesn’t answer · T3 Code goes on in another one if it stays silent",
+  "0cf1e2b6c621b3ec": "El sandbox no responde · si sigue así, T3 Code continúa en otro",
   "57c0851097293634": "El sandbox ha finalizado · tu próximo mensaje inicia uno nuevo",
   "b7e784a1d85ea324": "El sandbox ha finalizado · tu próximo mensaje inicia uno nuevo sin sus cambios",
   "4cc8fddceaa79fea": "El sandbox ha finalizado · no se guardó ninguno de sus archivos",
@@ -25856,7 +25853,7 @@
     ["time"]
   ],
   "d947726d10a549b7": ["El sandbox ha finalizado · sus archivos están guardados hasta ", ["time"]],
-  "af8d57b5a754b657": ["No answer since ", ["time"], ". It may still run and have newer files."],
+  "af8d57b5a754b657": ["Sin respuesta desde ", ["time"], ". Puede que siga en marcha y tenga archivos más recientes."],
   "1f817b97337cbb80": "T3 Code no lo detuvo.",
   "b9c9b7fe0602fb16": ["Detenido el ", ["time"], " al llegar a su límite de tiempo."],
   "921fc5ec4c3fb92d": ["Detenido el ", ["time"], " porque nadie lo usaba."],
@@ -25952,22 +25949,12 @@
   "1c1f6a7782fe141d": "Copiar el proyecto",
   "f39cd41fb306c90f": ["Copiar ", ["branch"]],
   "d0fc55816c85150e": [["provider"], " · probablemente descargando una imagen nueva"],
-  "6f47c5c7a8de67d2": "the old one stopped answering and may have newer files",
-  "827bda78f051ad24": [
-    "the old one stopped answering and may have newer files and ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " running command"],
-        "other": [["count"], " running commands"]
-      }
-    ]
-  ],
+  "6f47c5c7a8de67d2": "el anterior dejó de responder y puede tener archivos más recientes",
+  "827bda78f051ad24": ["el anterior dejó de responder y puede tener archivos más recientes y ", ["count", "plural", {"one": [["count"], " comando en ejecución"], "other": [["count"], " comandos en ejecución"]}]],
   "fd9f22f821fc72e3": ["Nuevo sandbox listo · archivos de ", ["time"]],
-  "19e6e5fe96684911": "New sandbox ready · with the last commits",
+  "19e6e5fe96684911": "Nuevo sandbox listo · con los últimos commits",
   "10e1f71186a33649": "Nuevo sandbox listo · se perdió el trabajo sin guardar",
-  "24360e07801dc8cb": "New sandbox ready · without the old one’s work",
+  "24360e07801dc8cb": "Nuevo sandbox listo · sin el trabajo del anterior",
   "0b9356f3d96dddc2": "Nuevo sandbox listo · se perdió el trabajo del anterior",
   "85084a869b90f29c": "Sandbox listo",
   "fb859805b81676bd": "Empezando en un sandbox",

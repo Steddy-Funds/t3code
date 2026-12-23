@@ -681,7 +681,8 @@ const decodeMode = Schema.decodeUnknownOption(
 );
 /**
  * Fail a call: `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"`
- * (`$linkEnded: true` once its link is over), `$sandboxStopped: {ended}` (`$cutOff: true` if sent).
+ * (`$linkEnded: true` once its link is over), `$sandboxStopped: {ended}` (`$cutOff: true` if sent,
+ * `$goesOn: "itself" | "task"` if T3 takes the thread out of a silent one).
  * In a task summary: `{"$parentUnsaved": ["path"]}`, `{"$noRoom": <quota>}`, `{"$startsKept": <time>}`.
  */
 const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
@@ -708,9 +709,10 @@ const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unk
   if (isRecord(mock.$sandboxStopped)) {
     const status = { threadId: "thread-1", revision: 1, binding: null, ...mock.$sandboxStopped };
     const stopped = decodeBindingStatus(status);
-    return Option.isSome(stopped)
-      ? { mock, failed: JSON.stringify(stoppedRefusal(stopped.value, mock.$cutOff === true)) }
-      : { mock };
+    if (Option.isNone(stopped)) return { mock };
+    const goesOn = mock.$goesOn === "itself" || mock.$goesOn === "task" ? mock.$goesOn : undefined;
+    const refused = stoppedRefusal(stopped.value, mock.$cutOff === true, goesOn);
+    return { mock, failed: JSON.stringify(refused) };
   }
   if (!isRecord(mock.summary)) return { mock };
   const quota = decodeComputeQuota(mock.summary.$noRoom);

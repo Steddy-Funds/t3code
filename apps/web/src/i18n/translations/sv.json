@@ -26774,6 +26774,8 @@
   "fd22687cbd3524a3": "Inte tillåten",
   "23ddf84cc3a9ccbe": "Lägg till en leverantör först.",
   "d0585e172d2900d1": "Lånar inte ut något just nu",
+  "34df4cf270dbaf98": ["Gratis till ", ["price"], " per timme"],
+  "9cf65426fb7cadb5": [["low"], " till ", ["high"], " per timme"],
   "7c36d8e222819bc2": "Inte tillåten där än",
   "8e7d2778e922e4a0": "Inte länkad längre",
   "cb25955b13a0cdf1": "Länkad igen, inte bekräftad än",

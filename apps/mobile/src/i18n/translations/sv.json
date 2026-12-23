@@ -16504,6 +16504,8 @@
   "7d78550a67f82540": "Inte stoppad: en del av arbetet i den här sandlådan kunde inte sparas. Det går förlorat om du stoppar utan att spara.",
   "3fe90907c73fcf26": [["provider"], " (borttagen)"],
   "d0585e172d2900d1": "Lånar inte ut något just nu",
+  "34df4cf270dbaf98": ["Gratis till ", ["price"], " per timme"],
+  "9cf65426fb7cadb5": [["low"], " till ", ["high"], " per timme"],
   "7c36d8e222819bc2": "Inte tillåten där än",
   "8e7d2778e922e4a0": "Inte länkad längre",
   "cb25955b13a0cdf1": "Länkad igen, inte bekräftad än",

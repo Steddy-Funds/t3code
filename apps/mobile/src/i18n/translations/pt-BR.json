@@ -16683,6 +16683,8 @@
   "7d78550a67f82540": "Não foi parado: parte do trabalho deste sandbox não pôde ser salva. Parar sem salvar faz com que ela se perca.",
   "3fe90907c73fcf26": [["provider"], " (removido)"],
   "d0585e172d2900d1": "Não empresta nada no momento",
+  "34df4cf270dbaf98": ["De grátis a ", ["price"], " por hora"],
+  "9cf65426fb7cadb5": ["De ", ["low"], " a ", ["high"], " por hora"],
   "7c36d8e222819bc2": "Ainda não permitida lá",
   "8e7d2778e922e4a0": "Não está mais vinculado",
   "cb25955b13a0cdf1": "Vinculado de novo, ainda não confirmado",

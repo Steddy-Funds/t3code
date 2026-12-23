@@ -17912,6 +17912,8 @@
   "7d78550a67f82540": "Nie zatrzymano: części pracy w tej piaskownicy nie udało się zapisać. Zatrzymanie bez zapisywania oznacza jej utratę.",
   "3fe90907c73fcf26": [["provider"], " (usunięty)"],
   "d0585e172d2900d1": "Teraz nic nie udostępnia",
+  "34df4cf270dbaf98": ["Od darmowych do ", ["price"], " za godzinę"],
+  "9cf65426fb7cadb5": ["Od ", ["low"], " do ", ["high"], " za godzinę"],
   "7c36d8e222819bc2": "Jeszcze bez zezwolenia",
   "8e7d2778e922e4a0": "Już niepowiązane",
   "cb25955b13a0cdf1": "Powiązano ponownie, jeszcze niepotwierdzone",

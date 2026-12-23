@@ -27126,6 +27126,8 @@
   "fd22687cbd3524a3": "Non autorisée",
   "23ddf84cc3a9ccbe": "Ajoutez d’abord un fournisseur.",
   "d0585e172d2900d1": "Ne prête rien pour le moment",
+  "34df4cf270dbaf98": ["De gratuit à ", ["price"], " par heure"],
+  "9cf65426fb7cadb5": ["De ", ["low"], " à ", ["high"], " par heure"],
   "7c36d8e222819bc2": "Pas encore autorisée là-bas",
   "8e7d2778e922e4a0": "N’est plus associé",
   "cb25955b13a0cdf1": "Associé de nouveau, pas encore confirmé",

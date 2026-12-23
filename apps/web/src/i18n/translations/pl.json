@@ -28808,6 +28808,8 @@
   "fd22687cbd3524a3": "Bez zezwolenia",
   "23ddf84cc3a9ccbe": "Najpierw dodaj dostawcę.",
   "d0585e172d2900d1": "Teraz nic nie udostępnia",
+  "34df4cf270dbaf98": ["Od darmowych do ", ["price"], " za godzinę"],
+  "9cf65426fb7cadb5": ["Od ", ["low"], " do ", ["high"], " za godzinę"],
   "7c36d8e222819bc2": "Jeszcze bez zezwolenia",
   "8e7d2778e922e4a0": "Już niepowiązane",
   "cb25955b13a0cdf1": "Powiązano ponownie, jeszcze niepotwierdzone",

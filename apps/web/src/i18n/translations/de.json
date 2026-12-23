@@ -27079,6 +27079,8 @@
   "fd22687cbd3524a3": "Nicht erlaubt",
   "23ddf84cc3a9ccbe": "Füge zuerst einen Anbieter hinzu.",
   "d0585e172d2900d1": "Stellt gerade nichts bereit",
+  "34df4cf270dbaf98": ["Kostenlos bis ", ["price"], " pro Stunde"],
+  "9cf65426fb7cadb5": [["low"], " bis ", ["high"], " pro Stunde"],
   "7c36d8e222819bc2": "Dort noch nicht erlaubt",
   "8e7d2778e922e4a0": "Nicht mehr verknüpft",
   "cb25955b13a0cdf1": "Erneut verknüpft, noch nicht bestätigt",

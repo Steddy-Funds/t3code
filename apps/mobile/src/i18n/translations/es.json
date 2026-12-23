@@ -16692,6 +16692,8 @@
   "7d78550a67f82540": "No se detuvo: parte del trabajo de este sandbox no se pudo guardar. Si lo detienes sin guardar, se pierde.",
   "3fe90907c73fcf26": [["provider"], " (eliminado)"],
   "d0585e172d2900d1": "Ahora mismo no presta nada",
+  "34df4cf270dbaf98": ["Gratis hasta ", ["price"], " por hora"],
+  "9cf65426fb7cadb5": ["De ", ["low"], " a ", ["high"], " por hora"],
   "7c36d8e222819bc2": "Aún no permitida allí",
   "8e7d2778e922e4a0": "Ya no está vinculado",
   "cb25955b13a0cdf1": "Vinculado de nuevo, aún sin confirmar",

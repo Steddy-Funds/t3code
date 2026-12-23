@@ -26604,6 +26604,8 @@
   "fd22687cbd3524a3": "Not allowed",
   "23ddf84cc3a9ccbe": "Add a provider first.",
   "d0585e172d2900d1": "Lends nothing right now",
+  "34df4cf270dbaf98": ["Free to ", ["price"], " an hour"],
+  "9cf65426fb7cadb5": [["low"], " to ", ["high"], " an hour"],
   "7c36d8e222819bc2": "Not allowed there yet",
   "8e7d2778e922e4a0": "Not linked any more",
   "cb25955b13a0cdf1": "Linked again, not confirmed yet",

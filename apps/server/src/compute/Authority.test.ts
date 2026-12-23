@@ -33,6 +33,7 @@ import {
   type OrchestrationV2Run,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
@@ -1595,6 +1596,8 @@ it.effect.each([
     let run = "first";
     const messages = new Set<string>();
     let queued = 0;
+    let waiting = 0;
+    const bothWait = Deferred.makeUnsafe<void>();
     const threads = {
       getThreadRecords: () => Effect.sync(() => ({ runs: [{ id: run, status: "running" }] })),
       dispatch: ({ messageId }: { readonly messageId: string }) =>
@@ -1637,8 +1640,9 @@ it.effect.each([
           layerStub({
             binding: () => Effect.sync(() => status),
             dispatch: () => Effect.fail(failure("outcome_unknown", "channel")),
-            outwait: () =>
-              Effect.sync(() => {
+            outwait: Effect.fnUntraced(function* () {
+              if (++waiting === 2) yield* Deferred.succeed(bothWait, undefined);
+              yield* Deferred.await(bothWait);
                 if (what.startsWith("a person")) run = "second";
                 status = what.startsWith("it answers")
                   ? { ...bound, connection: "ready" }
@@ -1649,7 +1653,7 @@ it.effect.each([
                       continues: true,
                     };
                 return true;
-              }),
+            }),
           }),
         ),
       ),

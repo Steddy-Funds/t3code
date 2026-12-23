@@ -152,14 +152,16 @@ export const isSaved = Effect.fn("ComputeController.isSaved")(function* (
 const jobsLeft = Effect.fn("ComputeController.jobsLeft")(function* (
   store: Store,
   { threadId, target }: ComputeBinding,
+  silentSinceMs: number | undefined,
 ) {
+  const { targetId } = target;
   const jobs = [
-    ...(yield* store.jobs.forThread(threadId)),
-    // Those T3 closed when it gave the sandbox up.
-    ...(yield* store.jobs.cutOff(threadId)),
+    ...(yield* store.jobs.forTarget(targetId)),
+    // T3 took them as ended when it gave the sandbox up.
+    ...(silentSinceMs === undefined ? [] : yield* store.jobs.closedSince(targetId, silentSinceMs)),
   ];
-  return jobs.flatMap(({ value: { jobId, kind, target: ranIn } }) =>
-    sameTarget(ranIn, target) ? [{ jobId, kind }] : [],
+  return jobs.flatMap(({ value: { jobId, kind, threadId: by, target: ranIn } }) =>
+    by === threadId && sameTarget(ranIn, target) ? [{ jobId, kind }] : [],
   );
 });
 
@@ -630,7 +632,7 @@ export function bindings(
           prior && (over || silent) && (yield* store.workspaces.get(prior.workspaceId)) !== null
             ? status
             : null,
-        silent: prior && silent ? { jobs: yield* jobsLeft(store, prior) } : null,
+        silent: prior && silent ? { jobs: yield* jobsLeft(store, prior, old?.silentSinceMs) } : null,
         planned: "quietSinceMs" in input,
         fills,
       },

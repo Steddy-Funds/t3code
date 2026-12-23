@@ -115,6 +115,7 @@ import { rawTarget } from "./Policy.ts";
 import { mapResources } from "./Placement.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";
 import { reclaim, sinceSave, type Previews } from "./Reclaim.ts";
+import { refusal } from "./Refusals.ts";
 import { admitRun, recordAttempt } from "./records/RunRecords.ts";
 import { liveTarget, type ControllerPorts } from "./Routing.ts";
 import type { ComputeSavedValue } from "./SavedValues.ts";
@@ -2141,8 +2142,11 @@ it.effect("leaves a sandbox to a thread on its way there, until a person stops i
     const { service, start, calls } = yield* roomy;
     yield* start(threadId);
     const { binding, revision } = yield* service.binding(owner, { threadId });
-    yield* service.unbind(admin, { threadId, bindingRevision: revision, clientRequestId: "leave" });
     const stop = { threadId, target: ref(binding!.target), clientRequestId: "stop" };
+    const inside = { code: "busy", reason: "workspace" } as const;
+    assert.deepInclude(yield* Effect.flip(service.stop(owner, stop)), inside);
+    assert.include(refusal("stop_compute", inside).message, "stops the sandbox by itself");
+    yield* service.unbind(admin, { threadId, bindingRevision: revision, clientRequestId: "leave" });
     let asked = false;
     const { targetName } = yield* service.startSandbox({
       threadId: thirdId,
@@ -7195,6 +7199,11 @@ it.effect(
         operation: { kind: "test", cwd: "/src", command: "test" },
       });
       if (sent.kind !== "job") return assert.fail("offload needs a tracked job");
+      const own = { threadId, clientRequestId: "own stop", target: ref(boat) };
+      assert.deepInclude(yield* Effect.flip(service.stop(admin, own)), {
+        code: "busy",
+        reason: "job",
+      });
       yield* recordStatus(store, sent.job.jobId, { state: "exited", exit: terminated });
       const theirs = grant("theirs", {
         kind: "sandbox",

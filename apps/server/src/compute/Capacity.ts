@@ -682,18 +682,20 @@ export function capacity(
           // A child that has finished keeps its binding, but uses the sandbox no longer.
           if (!child || (yield* store.runs.active(row.threadId))) bound.push(row.threadId);
         }
+        const running = (yield* store.jobs.forTarget(target.targetId)).flatMap(({ value: job }) =>
+          over.has(job.jobId) ? [] : [job.threadId],
+        );
         if (
           (yield* store.holds.forTarget(target.targetId)).some(
             ({ value: hold }) => hold.threadId !== threadId,
           ) ||
-          (yield* store.jobs.forTarget(target.targetId)).some(
-            ({ value: job }) => !over.has(job.jobId),
-          ) ||
           // After a person's stop they get another one.
           (by !== "client" && isExpecting(arrivals, target, threadId)) ||
-          bound.length
+          [...bound, ...running].some((id) => id !== threadId)
         )
           return yield* failure("busy", "lease");
+        if (bound.length) return yield* failure("busy", by === "thread" ? "workspace" : "lease");
+        if (running.length) return yield* failure("busy", "job");
         if (!others.every((id) => withoutSaving.includes(id)))
           return yield* new ComputeFailure({
             code: "approval_required",

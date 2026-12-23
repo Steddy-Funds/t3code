@@ -499,7 +499,7 @@ export const SILENT_NEXT =
 
 /** Why T3 leaves it to the user to go on, and asks the agent to stop. */
 const SILENT_AGAIN =
-  "The one before it stopped answering too, less than an hour earlier, so T3 doesn't go on by itself.";
+  "The one before it failed too, less than an hour earlier, so T3 doesn't go on by itself.";
 
 /**
  * After a call that found the sandbox silent, before it is clear whether that answers again.

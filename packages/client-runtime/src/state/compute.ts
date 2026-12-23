@@ -804,7 +804,7 @@ export function computeStateLabel(
 
 /** Why a thread that would go on in another sandbox by itself waits for a person. */
 export const SILENT_AGAIN = msg(
-  "The one before it stopped answering too, less than an hour earlier, so T3 Code waits for you.",
+  "The one before it failed too, less than an hour earlier, so T3 Code waits for you.",
 );
 
 /**

@@ -182,7 +182,7 @@ export class ComputeStartFailure extends Schema.TaggedError<ComputeStartFailure>
     }
     const { reason = "other", adapterName, ...problem } = this.start.problem ?? {};
     if (this.start.silentAgain)
-      return "The sandbox stopped answering, and so did the one before it, less than an hour earlier. T3 makes no other one by itself: send a message or try again to get one.";
+      return "The sandbox stopped answering, and the one before it failed too, less than an hour earlier. T3 makes no other one by itself: send a message or try again to get one.";
     if (reason === "no_answer" && this.start.targetName)
       return "The new sandbox didn't answer, so it was stopped. Trying again makes another one.";
     if (adapterName && reason === "provider_off")

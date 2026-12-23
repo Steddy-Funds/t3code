@@ -99,7 +99,7 @@ interface Wanted {
  * room. A task can do without the size its project asks for.
  */
 export const sizesFor = ({ size, docker }: ProjectSandbox, isTask = false): Wanted => {
-  if (size === "standard") 
+  if (size === "standard")
     return { sizes: docker || !SHARING.on ? [OWN_SIZE] : SHARED_SIZES, least: null };
   const chosen = SANDBOX_SIZES[size];
   if (!isTask) return { sizes: [chosen], least: chosen };

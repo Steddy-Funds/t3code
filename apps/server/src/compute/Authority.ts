@@ -202,10 +202,7 @@ const sharedGrants = Effect.fn("ComputePolicy.sharedGrants")(function* (
     const operations = scope.operations.filter((op) => !KEPT.has(op));
     const grantId = sharedGrantId(value.grantId);
     const here = bound && sameTarget(bound.target, scope.target);
-    if (
-      !here &&
-      (!SHARING.on || !mayJoin || !scope.roots.includes(threadRoot(value.threadId)))
-    )
+    if (!here && (!SHARING.on || !mayJoin || !scope.roots.includes(threadRoot(value.threadId))))
       return [];
     if (
       !here &&

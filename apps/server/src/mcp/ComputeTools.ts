@@ -233,7 +233,10 @@ export const registrations = Effect.fnUntraced(function* ({
             // One with a `target` runs on a machine, whatever became of the sandbox.
             const elsewhere = Predicate.hasProperty(payload, "target");
             const inSandbox = !outside.has(name) && !elsewhere;
-            const explain = Effect.fnUntraced(function* (error: ComputeFailure, calledAtMs: number) {
+            const explain = Effect.fnUntraced(function* (
+              error: ComputeFailure,
+              calledAtMs: number,
+            ) {
               if (inSandbox && (error.code === "unavailable" || error.code === "outcome_unknown")) {
                 const cutOff = error.code === "outcome_unknown";
                 const read = service
@@ -256,9 +259,7 @@ export const registrations = Effect.fnUntraced(function* ({
                   : status?.continuesIfSilent !== undefined;
                 if (status && (stopped || goesOn)) {
                   const says = (by?: "itself" | "task") =>
-                    stopped || !by
-                      ? stoppedRefusal(status, cutOff, by)
-                      : silentRefusal(cutOff, by);
+                    stopped || !by ? stoppedRefusal(status, cutOff, by) : silentRefusal(cutOff, by);
                   if (!goesOn) return says();
                   if (current.thread?.subagent) return says("task");
                   // Once for all calls that waited, and not after a person stopped the turn.
@@ -281,29 +282,32 @@ export const registrations = Effect.fnUntraced(function* ({
               return refusal(name, error, mode && { ...mode, elsewhere });
             });
             return Effect.flatMap(Clock.currentTimeMillis, (calledAtMs) =>
- invoke(service, actor, payload, {
-              next: queue(threadId),
-              ask: (input) => askForMachine(threads, service, actor, input),
-              move: (input) =>
-                propose(current, input).pipe(
-                  Effect.as(null),
-                  Effect.catch(({ message }) => Effect.succeed(message)),
-                ),
-            }).pipe(
-              Effect.matchEffect({
-                onFailure: (error) =>
-                  explain(error, calledAtMs).pipe(
-                    Effect.map(
-                      (refused) =>
-                        new McpSchema.CallToolResult({ isError: true, content: content(refused) }),
+              invoke(service, actor, payload, {
+                next: queue(threadId),
+                ask: (input) => askForMachine(threads, service, actor, input),
+                move: (input) =>
+                  propose(current, input).pipe(
+                    Effect.as(null),
+                    Effect.catch(({ message }) => Effect.succeed(message)),
+                  ),
+              }).pipe(
+                Effect.matchEffect({
+                  onFailure: (error) =>
+                    explain(error, calledAtMs).pipe(
+                      Effect.map(
+                        (refused) =>
+                          new McpSchema.CallToolResult({
+                            isError: true,
+                            content: content(refused),
+                          }),
+                      ),
                     ),
-                  ),
-                onSuccess: (result) =>
-                  Effect.succeed(
-                    new McpSchema.CallToolResult({ content: content(result ?? { ok: true }) }),
-                  ),
-              }),
-            ),
+                  onSuccess: (result) =>
+                    Effect.succeed(
+                      new McpSchema.CallToolResult({ content: content(result ?? { ok: true }) }),
+                    ),
+                }),
+              ),
             );
           }),
       })),

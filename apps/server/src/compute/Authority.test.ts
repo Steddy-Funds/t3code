@@ -1631,9 +1631,7 @@ it.effect.each([
           compute: "bound_root",
         }),
       );
-    const calls = yield* Effect.forkChild(
-      Effect.all([call("a"), call("b")], { concurrency: 2 }),
-    );
+    const calls = yield* Effect.forkChild(Effect.all([call("a"), call("b")], { concurrency: 2 }));
     yield* Deferred.await(bothWait);
     yield* TestClock.adjust("4 minutes");
     const answers = yield* Fiber.join(calls);

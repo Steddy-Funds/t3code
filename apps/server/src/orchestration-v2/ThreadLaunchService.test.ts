@@ -1183,6 +1183,114 @@ it.effect.each([
   }).pipe(Effect.provide(harness.layer));
 });
 
+it.effect("lets what a person writes go before a message that waits for its next sandbox", () => {
+  let ended = false;
+  const waits = Deferred.makeUnsafe<void>();
+  const compute = layerStub({
+    startPlace: () => Effect.succeed({ default: "sandbox" as const }),
+    binding: (_, { threadId }) =>
+      Effect.sync(() => ({
+        threadId,
+        revision: 1,
+        binding: sandboxBinding(threadId),
+        ...(ended && { ended: { reason: "gone" as const, again: true }, continues: true as const }),
+      })),
+    bound: () => Effect.succeed(true),
+    settled: () => Effect.void,
+    applySwitch: () => Effect.succeed(null),
+    returning: () => Effect.succeed(false),
+    returned: () => Effect.succeed({ machine: "Laptop" }),
+    parentFiles: () => Effect.succeed(null),
+    startSandbox: Effect.fnUntraced(function* ({ personWaits }) {
+      if (personWaits) {
+        yield* Deferred.succeed(waits, undefined);
+        while (!(yield* personWaits)) yield* Effect.yieldNow;
+      }
+      ended = false;
+      return { adapterName: "Docker Sandboxes" };
+    }),
+  });
+  const harness = makeSandboxFixture({
+    adapters: [{ ...codexAdapter, computeV1: true, openSession: () => Effect.never }],
+    compute,
+    git: sandboxGit,
+    startsTurns: true,
+    resolveSandboxPolicy: ({ thread, modelSelection: { instanceId }, openSandbox }) =>
+      Effect.suspend(() =>
+        ended && openSandbox
+          ? Effect.fail(
+              new RuntimePolicy.RuntimePolicyResolveError({
+                projectId: thread.projectId,
+                providerInstanceId: instanceId,
+                computeFailure: "The sandbox has ended.",
+                computeCode: "not_found",
+              }),
+            )
+          : Effect.succeed({
+              cwd: null,
+              runtimeMode: thread.runtimeMode,
+              interactionMode: thread.interactionMode,
+            }),
+      ),
+  });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const { threadId } = yield* launches.launch({
+      ...launchInput({
+        command: "command:launch:behind",
+        thread: "thread:launch:behind",
+        message: "First message",
+      }),
+      place: "sandbox",
+    });
+    const { runs: launched } = yield* awaitRunStatus(threadId, "starting");
+    ended = true;
+    const send = (text: string, by: "agent" | "user") =>
+      threads.sendToThread({
+        projectId,
+        commandId: CommandId.make(`command:launch:behind:${by}`),
+        threadId,
+        messageId: MessageId.make(`message:launch:behind:${by}`),
+        text,
+        attachments: [],
+        mode: "auto",
+        createdBy: by,
+        creationSource: by === "user" ? "web" : "mcp",
+      });
+    yield* send("From the agent", "agent");
+    yield* threads.dispatch({
+      type: "run.interrupt",
+      commandId: CommandId.make("command:launch:behind:stop"),
+      threadId,
+      runId: launched[0]!.id,
+    });
+    yield* Deferred.await(waits);
+    yield* send("From the person", "user");
+    const awaitStart = (ordinal: number) =>
+      threads.streamStoredEventsFrom({ threadId }).pipe(
+        Stream.filter(
+          ({ event }) =>
+            event.type === "run.updated" &&
+            event.payload.status === "starting" &&
+            event.payload.continuesSandbox === true &&
+            event.payload.userMessageId === `message:launch:behind:user` &&
+            event.payload.ordinal >= ordinal,
+        ),
+        Stream.runHead,
+      );
+    yield* awaitStart(1);
+    const { runs, messages } = yield* threads.getThreadProjection(threadId);
+    const left = runs.find((run) => run.userMessageId === "message:launch:behind:agent");
+    assert.deepInclude(left, { status: "queued", queueHeld: false });
+    assert.notProperty(left, "workspacePreparation");
+    assert.lengthOf(
+      messages.filter(({ role }) => role === "user"),
+      3,
+    );
+  }).pipe(Effect.provide(harness.layer));
+});
+
 it.effect("asks for a chosen machine once the sandbox is ready, also when they try again", () => {
   const person = (id: string) =>
     ({ kind: "client", sessionId: AuthSessionId.make(id), scopes: [] }) as const;

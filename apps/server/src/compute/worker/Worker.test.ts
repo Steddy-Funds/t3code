@@ -494,7 +494,12 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       );
       yield* channel.request(message({ kind: "cancel", jobId: closing.jobId }));
       yield* Stream.runDrain(jobEvents);
-      const { status } = yield* run({ kind: "exec", command: "cat up", cwd: root, detached: false });
+      const { status } = yield* run({
+        kind: "exec",
+        command: "cat up",
+        cwd: root,
+        detached: false,
+      });
       assert.nestedPropertyVal(status, "output.stdout", "cleaned\n");
     }),
   );

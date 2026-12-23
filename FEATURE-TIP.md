@@ -151,6 +151,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | Access to a sandbox that a person gives leads to a folder of the thread's own there (built on #169)                                                                                              | #258                                                             | 1ed9ddf |
 | A call that hangs on a sandbox T3 has given up ends at once; the live repeat follows (built on #249)                                                                                             | #259                                                             | 6e070c7 |
 | An agent's screenshots go into its pull request, also from a sandbox (built on #206)                                                                                                             | #221                                                             | 5203636 |
+| The files of a thread's skills go into a sandbox as one, so a thread starts sooner; the first start through the server follows in the live round (built on #146)                                 | #257                                                             | 6b71f1e |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

@@ -89,6 +89,7 @@ function SandboxProgress({ snapshot, sandbox, environmentId, onCancel, onStartAg
             key={stage.id}
             stage={{ ...stage, detail: stage.detail ?? sandboxStageDetail(stage.id, sandbox, m) }}
             label={sandboxStageLabel(stage.id, snapshot, m)}
+            wrapLabel
             setupRunning
             setupEndedAt={null}
           />

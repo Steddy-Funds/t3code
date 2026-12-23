@@ -52,6 +52,7 @@ const EXPOSE_TIMEOUT = Duration.seconds(120);
 const UNEXPOSE_TIMEOUT = Duration.seconds(60);
 const STOP_COMMAND_TIMEOUT = Duration.seconds(60);
 const STOP_EXIT_WAIT_MS = 15_000;
+const SHUTDOWN_TIMEOUT = Duration.seconds(5);
 const STOP_EXIT_POLL = Duration.millis(500);
 
 export const PUBLIC_NOT_CONFIGURED =
@@ -423,7 +424,10 @@ const make = Effect.gen(function* () {
         let localPort = input.port;
         if (server) {
           const held = yield* Scope.fork(scope);
-          localPort = yield* server.listen.pipe(Scope.provide(held));
+          localPort = yield* server.listen.pipe(
+            Scope.provide(held),
+            Effect.onError(() => Scope.close(held, Exit.void)),
+          );
           sandboxed.set(id, { server, scope: held });
         }
         return yield* saveUnlocked({
@@ -704,6 +708,21 @@ const make = Effect.gen(function* () {
       ),
     ),
     Effect.forkScoped,
+  );
+
+  // Their routes lead to ports of this process, which another program can get once it has ended.
+  yield* Effect.addFinalizer(() =>
+    SubscriptionRef.get(sites).pipe(
+      Effect.flatMap((list) =>
+        Effect.forEach(
+          list.filter((site) => sandboxed.has(site.id)),
+          (site) => teardown(site, removedReasonFor(site)),
+          { concurrency: "unbounded", discard: true },
+        ),
+      ),
+      Effect.interruptible,
+      Effect.timeoutOption(SHUTDOWN_TIMEOUT),
+    ),
   );
 
   return ServedSites.of({

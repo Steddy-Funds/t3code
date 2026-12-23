@@ -794,6 +794,21 @@ describe("ServedSites", () => {
     ),
   );
 
+  it.effect("a shutdown takes a sandbox's page down and leaves this machine's sites up", () =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const { state, publish } = yield* harness().pipe(Scope.provide(scope));
+      yield* publish();
+      const page = yield* publish({
+        port: 5173,
+        server: { listen: Effect.succeed(41_000), ended: Effect.never, stop: Effect.void },
+      });
+      yield* Scope.close(scope, Exit.void);
+      expect([...state.routes.keys()]).toEqual([3000]);
+      expect(state.rows.get(page.id)).toMatchObject({ status: "removed" });
+    }),
+  );
+
   it.effect("deletes a removed site an hour after it was removed", () =>
     Effect.scoped(
       Effect.gen(function* () {

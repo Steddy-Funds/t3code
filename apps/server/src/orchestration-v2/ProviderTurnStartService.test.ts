@@ -1302,7 +1302,7 @@ effectIt.effect.each([
     const store = yield* ComputeStore;
     // It stepped back for the message of this turn, and its own turn is still to come.
     const waitingRunId = RunId.make("waiting-run");
-    const said = (runId: RunId) => ({ id: runId, type: "user_message", runId, text: runId });
+    const said = (runId: RunId) => ({ id: runId, type: "user_message", runId, attachments: [] });
     const harness = makeLocalCommandHarness({
       text: "Go on",
       history: ["previous-failed-run", waitingRunId].map((id) => said(RunId.make(id)) as never),
@@ -1351,7 +1351,7 @@ effectIt.effect.each([
     expect(harness.prepareProviderHandoff).toHaveBeenCalledTimes(handoffs);
     expect(harness.startRootRun).toHaveBeenCalledTimes(1 - handoffs);
     for (const [handoff] of harness.prepareProviderHandoff.mock.calls) {
-      expect(handoff.items.map(({ runId }) => runId)).toEqual(["previous-failed-run"]);
+      expect(handoff.items.map(({ id }) => id)).toEqual(["previous-failed-run"]);
       expect(handoff.coveredRunOrdinals).toEqual({ from: 1, to: 1 });
     }
   }).pipe(Effect.provide(layerEmptyStore)),

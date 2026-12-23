@@ -664,7 +664,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       }).pipe(failed, Effect.forkChild({ startImmediately: true }));
       const before = (yield* calls).length;
       const look = yield* looksAt(drivers, route);
-      assert.deepEqual(yield* Effect.forEach([1, 3, 5], look), Array(3).fill("unreachable"));
+      assert.deepEqual(yield* Effect.forEach([1, 2.5, 4, 5.5], look), Array(4).fill("unreachable"));
       assert.isUndefined(command.pollUnsafe());
       assert.equal(yield* look(6.1), "lost");
       assert.deepEqual(yield* Fiber.join(command), { code: "unavailable", reason: "channel" });

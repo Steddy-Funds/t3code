@@ -43,6 +43,7 @@ interface Plan {
   readonly resources: ComputeResources;
   readonly ttlSeconds: number;
   readonly maxCostMicros: number;
+  readonly runsOn: boolean;
 }
 
 const firstPrice = ({ steps }: ComputeChoice) => steps[0]?.rate.hourlyMicros ?? 0;

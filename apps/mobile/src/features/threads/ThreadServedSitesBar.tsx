@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { hostedSiteStatusLabel } from "@t3tools/client-runtime/state/servedSites";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -8,12 +9,12 @@ import {
 import {
   isServedSiteTearingDown,
   type EnvironmentId,
+  type HostedSite,
   type ServedSite,
-  type ServedSiteId,
   type ThreadId,
 } from "@t3tools/contracts";
 import { type M, msg, useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -23,11 +24,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { cn } from "../../lib/cn";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
-import {
-  servedSiteUrl,
-  servedSitesEnvironment,
-  useThreadServedSites,
-} from "../../state/servedSites";
+import { servedSiteUrl, servedSitesEnvironment, useThreadSites } from "../../state/servedSites";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { isEndedServedSite, servedSiteHostLabel, servedSiteStatusLabel } from "./threadServedSites";
 
@@ -38,42 +35,48 @@ function alertOnFailure(m: M, title: string, result: AtomCommandResult<unknown, 
   }
 }
 
-/** Compact strip of sites published by this thread's agent, right above the composer. */
+const hostedSiteKey = (site: HostedSite) => `${site.kind}:${site.name}`;
+
+/** Compact strip of the thread's published sites and its pod, right above the composer. */
 export function ThreadServedSitesBar(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const sites = useThreadServedSites(props);
+  const { served: sites, hosted } = useThreadSites(props);
   const canStop = useAtomValue(servedSitesEnvironment.stop.permissionAtom(props.environmentId));
   const canDismiss = useAtomValue(
     servedSitesEnvironment.dismiss.permissionAtom(props.environmentId),
   );
+  const canTakeDown = useAtomValue(
+    servedSitesEnvironment.takeDown.permissionAtom(props.environmentId),
+  );
   const stopSite = useAtomCommand(servedSitesEnvironment.stop, { reportFailure: false });
   const dismissSite = useAtomCommand(servedSitesEnvironment.dismiss, { reportFailure: false });
-  const [busyIds, setBusyIds] = useState<ReadonlySet<ServedSiteId>>(() => new Set());
+  const takeDownSite = useAtomCommand(servedSitesEnvironment.takeDown, { reportFailure: false });
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(() => new Set());
 
-  if (sites.length === 0) return null;
+  if (sites.length + hosted.length === 0) return null;
 
   const run = async (
-    site: ServedSite,
+    id: string,
     failureTitle: string,
     action: () => Promise<AtomCommandResult<unknown, unknown>>,
   ) => {
-    if (busyIds.has(site.id)) return;
-    setBusyIds((current) => new Set(current).add(site.id));
+    if (busyIds.has(id)) return;
+    setBusyIds((current) => new Set(current).add(id));
     const result = await action();
     setBusyIds((current) => {
       const next = new Set(current);
-      next.delete(site.id);
+      next.delete(id);
       return next;
     });
     alertOnFailure(messages, failureTitle, result);
   };
 
   const stop = (site: ServedSite, force: boolean) =>
-    run(site, gt`Could not stop site`, () =>
+    run(site.id, gt`Could not stop site`, () =>
       stopSite({
         environmentId: props.environmentId,
         input: force ? { siteId: site.id, force } : { siteId: site.id },
@@ -81,8 +84,16 @@ export function ThreadServedSitesBar(props: {
     );
 
   const dismiss = (site: ServedSite) =>
-    run(site, gt`Could not dismiss site`, () =>
+    run(site.id, gt`Could not dismiss site`, () =>
       dismissSite({ environmentId: props.environmentId, input: { siteId: site.id } }),
+    );
+
+  const takeDown = (page: HostedSite) =>
+    run(hostedSiteKey(page), gt`Could not take down page`, () =>
+      takeDownSite({
+        environmentId: props.environmentId,
+        input: { name: page.name, threadId: page.threadId },
+      }),
     );
 
   const confirmCustomStop = (site: ServedSite) => {
@@ -118,7 +129,6 @@ ${{ command: site.stopCommand }}`,
         const ended = isEndedServedSite(site);
         const tearingDown = isServedSiteTearingDown(site);
         const url = site.status === "live" && !tearingDown ? servedSiteUrl(site) : null;
-        const host = servedSiteHostLabel(url);
         const statusLabel = servedSiteStatusLabel(site, messages);
         const error =
           site.status === "live" || site.status === "failed" || tearingDown ? site.lastError : null;
@@ -141,26 +151,7 @@ ${{ command: site.stopCommand }}`,
         return (
           <View key={site.id} className={cn("gap-0.5", ended && "opacity-65")}>
             <View className="flex-row items-center gap-2">
-              <Pressable
-                accessibilityRole={url ? "link" : "text"}
-                accessibilityLabel={host ? gt`${{ name: site.name }}, ${{ host }}` : site.name}
-                accessibilityHint={
-                  url ? gt`Opens the site. Long-press to copy its URL.` : undefined
-                }
-                disabled={url === null}
-                onPress={() => {
-                  if (url) void tryOpenExternalUrl(url);
-                }}
-                onLongPress={() => {
-                  if (url) copyTextWithHaptic(url, { target: "site-url" });
-                }}
-                className="min-w-0 flex-1 flex-row items-center gap-1.5 py-0.5"
-                style={({ pressed }) => ({ opacity: pressed && url !== null ? 0.6 : 1 })}
-              >
-                <SymbolView name="globe" size={12} tintColorClassName="accent-foreground-muted" />
-                <Text className="shrink text-xs font-t3-medium text-foreground" numberOfLines={1}>
-                  {site.name}
-                </Text>
+              <SiteLink name={site.name} url={url} statusLabel={statusLabel}>
                 {site.visibility === "public" && !ended ? (
                   <View className="rounded bg-primary/15 px-1.5 py-0.5">
                     <Text className="text-[10px] font-t3-medium text-primary">
@@ -168,19 +159,7 @@ ${{ command: site.stopCommand }}`,
                     </Text>
                   </View>
                 ) : null}
-                {host ? (
-                  <Text className="min-w-0 flex-1 text-xs text-foreground-muted" numberOfLines={1}>
-                    {host}
-                  </Text>
-                ) : statusLabel ? (
-                  <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-                    {statusLabel}
-                  </Text>
-                ) : null}
-              </Pressable>
-              {statusLabel && host ? (
-                <Text className="text-xs text-foreground-muted">{statusLabel}</Text>
-              ) : null}
+              </SiteLink>
               {showForceStop ? (
                 <Button
                   label={gt`Force stop`}
@@ -221,6 +200,87 @@ ${{ command: site.stopCommand }}`,
           </View>
         );
       })}
+      {hosted.map((site) => {
+        const gone = site.status === "gone";
+        return (
+          <View
+            key={hostedSiteKey(site)}
+            className={cn("flex-row items-center gap-2", gone && "opacity-65")}
+          >
+            <SiteLink
+              name={site.name}
+              url={gone ? null : site.url}
+              statusLabel={hostedSiteStatusLabel(site, messages)}
+            >
+              {site.kind === "pod" ? (
+                <View className="rounded bg-subtle px-1.5 py-0.5">
+                  <Text className="text-[10px] font-t3-medium text-foreground-muted">
+                    {gt({
+                      context: "badge on a development machine in a thread's list of sites",
+                    })`Pod`}
+                  </Text>
+                </View>
+              ) : null}
+            </SiteLink>
+            {site.kind === "page" && canTakeDown ? (
+              <Button
+                label={gt({ context: "button, takes a published page offline" })`Take down`}
+                tone="text"
+                disabled={busyIds.has(hostedSiteKey(site))}
+                onPress={() => void takeDown(site)}
+              />
+            ) : null}
+          </View>
+        );
+      })}
     </View>
+  );
+}
+
+/** Opens in the phone's browser; a hosted page refuses to load in a frame. */
+function SiteLink(props: {
+  readonly name: string;
+  readonly url: string | null;
+  readonly statusLabel: string | null;
+  readonly children?: ReactNode;
+}) {
+  const gt = useGT();
+  const { name, url, statusLabel } = props;
+  const host = servedSiteHostLabel(url);
+  return (
+    <>
+      <Pressable
+        accessibilityRole={url ? "link" : "text"}
+        accessibilityLabel={host ? gt`${{ name }}, ${{ host }}` : name}
+        accessibilityHint={url ? gt`Opens the site. Long-press to copy its URL.` : undefined}
+        disabled={url === null}
+        onPress={() => {
+          if (url) void tryOpenExternalUrl(url);
+        }}
+        onLongPress={() => {
+          if (url) copyTextWithHaptic(url, { target: "site-url" });
+        }}
+        className="min-w-0 flex-1 flex-row items-center gap-1.5 py-0.5"
+        style={({ pressed }) => ({ opacity: pressed && url !== null ? 0.6 : 1 })}
+      >
+        <SymbolView name="globe" size={12} tintColorClassName="accent-foreground-muted" />
+        <Text className="shrink text-xs font-t3-medium text-foreground" numberOfLines={1}>
+          {name}
+        </Text>
+        {props.children}
+        {host ? (
+          <Text className="min-w-0 flex-1 text-xs text-foreground-muted" numberOfLines={1}>
+            {host}
+          </Text>
+        ) : statusLabel ? (
+          <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+            {statusLabel}
+          </Text>
+        ) : null}
+      </Pressable>
+      {statusLabel && host ? (
+        <Text className="text-xs text-foreground-muted">{statusLabel}</Text>
+      ) : null}
+    </>
   );
 }

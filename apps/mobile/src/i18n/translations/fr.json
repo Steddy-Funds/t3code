@@ -8314,6 +8314,9 @@
   "2839fda8f264bc95": "Utilisez des lettres, des chiffres et des tirets bas, sans commencer par un chiffre.",
   "a25bd35d23a77e9a": "Une commande utilise déjà ce nom. Choisissez-en un autre.",
   "9be7fe1b4a4908ea": ["Saisissez entre ", ["min"], " et ", ["max"], " caractères."],
+  "919ef6f81dd41eb6": "En veille",
+  "af454b4f598cd40d": "Démarrage",
+  "da9506e74dac8d21": "Supprimé",
   "90164b8a5bf68c9f": [
     "Impossible de confirmer que le serveur a redémarré sur t3@",
     ["version"],
@@ -15439,6 +15442,7 @@
   "1f094f68d12900ab": "Long press to show it alongside the others",
   "b3a0aff5ace8c2c3": "Could not stop site",
   "dda20172492be5c8": "Could not dismiss site",
+  "00c38a41df998559": "Impossible de retirer la page",
   "0d004eb297932008": "Run the agent's stop command?",
   "dec9e20355ad2a7f": ["It runs on this machine outside the agent's sandbox:\n\n", ["command"]],
   "6067a421b867ab19": "Run and stop",
@@ -15448,6 +15452,8 @@
   "7538571e8b9b14be": "Opens the site. Long-press to copy its URL.",
   "0af45bcea41ea7f0": "Public",
   "4e1158ae8cbe129b": "Stop",
+  "2d3b9cf8724b9664": "Pod",
+  "416e944a2c3d6026": "Retirer",
   "e95f87900296204c": [
     [
       "threads",

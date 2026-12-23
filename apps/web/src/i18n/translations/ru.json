@@ -4031,6 +4031,9 @@
   "2839fda8f264bc95": "Используйте буквы, цифры и подчёркивания и не начинайте с цифры.",
   "a25bd35d23a77e9a": "Команда уже использует это имя. Выберите другое.",
   "9be7fe1b4a4908ea": ["Введите от ", ["min"], " до ", ["max"], " символов."],
+  "919ef6f81dd41eb6": "Спит",
+  "af454b4f598cd40d": "Запускается",
+  "da9506e74dac8d21": "Удалено",
   "90164b8a5bf68c9f": [
     "Не удалось подтвердить, что сервер возобновил работу на t3@",
     ["version"],
@@ -25922,6 +25925,8 @@
   "af1ff96dc76cb2de": "Sites",
   "fa4adafe43f0c461": "Public URLs need servedSites.publicExposeCommand in the server's settings.json.",
   "59e5d2811cc6d5c8": "Force stop",
+  "2d3b9cf8724b9664": "Pod",
+  "416e944a2c3d6026": "Снять с публикации",
   "d41a3dde48850362": ["Copy ", ["url"]],
   "203505f945abe562": "Stop retrying; the public or tailnet route may stay up.",
   "0d004eb297932008": "Run the agent's stop command?",

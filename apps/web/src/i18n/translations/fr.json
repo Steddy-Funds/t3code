@@ -3474,6 +3474,9 @@
   "2839fda8f264bc95": "Utilisez des lettres, des chiffres et des tirets bas, sans commencer par un chiffre.",
   "a25bd35d23a77e9a": "Une commande utilise déjà ce nom. Choisissez-en un autre.",
   "9be7fe1b4a4908ea": ["Saisissez entre ", ["min"], " et ", ["max"], " caractères."],
+  "919ef6f81dd41eb6": "En veille",
+  "af454b4f598cd40d": "Démarrage",
+  "da9506e74dac8d21": "Supprimé",
   "90164b8a5bf68c9f": [
     "Impossible de confirmer que le serveur a redémarré sur t3@",
     ["version"],
@@ -24493,6 +24496,8 @@
   "af1ff96dc76cb2de": "Sites",
   "fa4adafe43f0c461": "Public URLs need servedSites.publicExposeCommand in the server's settings.json.",
   "59e5d2811cc6d5c8": "Force stop",
+  "2d3b9cf8724b9664": "Pod",
+  "416e944a2c3d6026": "Retirer",
   "d41a3dde48850362": ["Copy ", ["url"]],
   "203505f945abe562": "Stop retrying; the public or tailnet route may stay up.",
   "0d004eb297932008": "Run the agent's stop command?",

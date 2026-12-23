@@ -97,6 +97,7 @@ import * as ResourceAttribution from "../resourceTelemetry/ResourceAttribution.t
 import * as ResourceSampler from "../resourceTelemetry/ResourceSampler.ts";
 import * as ResourceTelemetry from "../resourceTelemetry/ResourceTelemetry.ts";
 import * as ThreadResources from "../resourceTelemetry/ThreadResources.ts";
+import * as HostedSites from "../servedSites/HostedSites.ts";
 import * as ServedSites from "../servedSites/ServedSites.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlBuiltInDrivers from "../sourceControl/builtInDrivers.ts";
@@ -331,7 +332,7 @@ const layerPeersAndHandoff = Layer.mergeAll(
 const layerMachineTools = Layer.mergeAll(
   HostProcesses.layer,
   MachineStatus.layer,
-  ServedSites.layer,
+  ServedSites.layer.pipe(Layer.provideMerge(HostedSites.layer)),
   ReviewNotes.layer.pipe(
     Layer.provide(WorkspaceFileSystem.layer),
     Layer.provide([WorkspaceEntries.layer, KnownWorkspaces.layer]),

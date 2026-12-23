@@ -8964,6 +8964,9 @@
   "2839fda8f264bc95": "Используйте буквы, цифры и подчёркивания и не начинайте с цифры.",
   "a25bd35d23a77e9a": "Команда уже использует это имя. Выберите другое.",
   "9be7fe1b4a4908ea": ["Введите от ", ["min"], " до ", ["max"], " символов."],
+  "919ef6f81dd41eb6": "Спит",
+  "af454b4f598cd40d": "Запускается",
+  "da9506e74dac8d21": "Удалено",
   "90164b8a5bf68c9f": [
     "Не удалось подтвердить, что сервер возобновил работу на t3@",
     ["version"],
@@ -16278,6 +16281,7 @@
   "1f094f68d12900ab": "Long press to show it alongside the others",
   "b3a0aff5ace8c2c3": "Could not stop site",
   "dda20172492be5c8": "Could not dismiss site",
+  "00c38a41df998559": "Не удалось снять страницу с публикации",
   "0d004eb297932008": "Run the agent's stop command?",
   "dec9e20355ad2a7f": ["It runs on this machine outside the agent's sandbox:\n\n", ["command"]],
   "6067a421b867ab19": "Run and stop",
@@ -16287,6 +16291,8 @@
   "7538571e8b9b14be": "Opens the site. Long-press to copy its URL.",
   "0af45bcea41ea7f0": "Public",
   "4e1158ae8cbe129b": "Stop",
+  "2d3b9cf8724b9664": "Pod",
+  "416e944a2c3d6026": "Снять с публикации",
   "e95f87900296204c": [
     [
       "threads",

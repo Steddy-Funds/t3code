@@ -8257,6 +8257,9 @@
   "2839fda8f264bc95": "Use letras, dígitos e sublinhados, e não comece com um dígito.",
   "a25bd35d23a77e9a": "Um comando já usa este nome. Escolha outro.",
   "9be7fe1b4a4908ea": ["Digite de ", ["min"], " a ", ["max"], " caracteres."],
+  "919ef6f81dd41eb6": "Em repouso",
+  "af454b4f598cd40d": "Iniciando",
+  "da9506e74dac8d21": "Removido",
   "90164b8a5bf68c9f": [
     "Não foi possível confirmar que o servidor voltou em t3@",
     ["version"],
@@ -15364,6 +15367,7 @@
   "1f094f68d12900ab": "Long press to show it alongside the others",
   "b3a0aff5ace8c2c3": "Could not stop site",
   "dda20172492be5c8": "Could not dismiss site",
+  "00c38a41df998559": "Não foi possível remover a página",
   "0d004eb297932008": "Run the agent's stop command?",
   "dec9e20355ad2a7f": ["It runs on this machine outside the agent's sandbox:\n\n", ["command"]],
   "6067a421b867ab19": "Run and stop",
@@ -15373,6 +15377,8 @@
   "7538571e8b9b14be": "Opens the site. Long-press to copy its URL.",
   "0af45bcea41ea7f0": "Public",
   "4e1158ae8cbe129b": "Stop",
+  "2d3b9cf8724b9664": "Pod",
+  "416e944a2c3d6026": "Remover",
   "e95f87900296204c": [
     [
       "threads",

@@ -285,7 +285,7 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
     assert.isFalse(cut.success);
     assert.match(
       JSON.stringify(cut.contentItems),
-      /reached its time limit.*may have run until then.*saved as of 1970-01-01T00:00:00.000Z.*goes on in a new sandbox/,
+      /reached its time limit.*may have run until then.*saved as of 1970-01-01T00:00:00.000Z.*next message to you goes on in another sandbox/,
     );
     const barred = yield* bridge.call({
       ...call,

@@ -1204,7 +1204,7 @@ it.effect.each([{ connection: "stopped" }, { connection: "ready" }] as const)(
           checkMove: () => Effect.die("no first sandbox"),
           projectProblem: Effect.succeed(null),
           withdraw: Effect.void,
-withdrawNext: Effect.succeed(false),
+          withdrawNext: Effect.succeed(false),
           stillRuns: Effect.succeed([]),
         },
       );
@@ -1244,7 +1244,7 @@ it.effect("takes a switch back when nothing could go on there", () => {
         checkMove: () => Effect.die("no first sandbox"),
         projectProblem: Effect.succeed(null),
         withdraw: Effect.void,
-withdrawNext: Effect.succeed(false),
+        withdrawNext: Effect.succeed(false),
         stillRuns: Effect.succeed([]),
       },
     );

@@ -532,7 +532,7 @@ export const stoppedRefusal = (
       : "The user chooses where this thread goes on, with Sandbox… in its menu.";
   const end = {
     itself:
-      "T3 goes on in another sandbox by itself as soon as this turn ends, and says then what is missing. End your turn now with one sentence that says so.",
+      "T3 goes on in another sandbox by itself as soon as this turn ends, and says then what is missing. The user doesn't have to send anything for that. End your turn now with one sentence that says so.",
     task: "This task goes on in another sandbox with its next message. End your turn now. Say in your answer that the sandbox stopped answering, what is done and what is left.",
   };
   return {

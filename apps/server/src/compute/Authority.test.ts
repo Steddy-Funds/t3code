@@ -2039,6 +2039,11 @@ it.effect.each([
       { bindingRevision: 1, clientRequestId: "write", path: "a", content: "", encoding: "utf8" },
       {
         next: () => Effect.succeed(false),
+        checkMove: () => Effect.succeed({} as never),
+        projectProblem: Effect.succeed(null),
+        waits: Effect.succeed(false),
+        withdrawNext: Effect.void,
+        stillRuns: Effect.succeed([]),
         ask: () => Effect.void,
         move: () => Effect.succeed(null),
       },

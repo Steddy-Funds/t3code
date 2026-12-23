@@ -1,6 +1,7 @@
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 
 import {
+  isRuntimeModeAbove,
   CommandId,
   ProviderDriverKind,
   type RunId,
@@ -17,9 +18,9 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  type OrchestrationV2LinkOrigin,
   type OrchestrationV2TurnItem,
   OrchestratorMcpFailure,
-  SANDBOX_TASK_ISOLATION,
   type OrchestratorMcpCapabilitiesInput,
   type OrchestratorMcpCapabilitiesResult,
   type OrchestratorMcpModelOption,
@@ -73,6 +74,8 @@ import {
   latestProviderTurnForAttempt,
   orchestratorMcpThreadReadOnly,
   resolveProjectProviderInstanceEnabled,
+  type ComputeMachineLevel,
+  computeMachineLevel,
   liveQuestionRequestIds,
   SECRET_REQUEST_UNSAVED_NOTE,
   isBackgroundedThread,
@@ -1341,6 +1344,11 @@ function withoutWebhookSigningSecret(toolInput: unknown): unknown {
 }
 
 const COMMAND_PREFIX = "$ ";
+const MACHINE_LEVEL_TEXT = {
+  read: "read files",
+  write: "read and change files",
+  run: "run commands",
+} satisfies Record<ComputeMachineLevel, string>;
 
 function turnItemText(item: OrchestrationV2TurnItem): string | null {
   switch (item.type) {
@@ -1433,7 +1441,7 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
           : `${item.handoffStatus}, but the move failed: ${item.failure}`
       }`;
     case "machine_request":
-      return `Asked to ${item.request.access === "run" ? "run commands" : "read files"} on ${item.request.machineName}: ${item.machineStatus}.`;
+      return `Asked to ${item.request.deploy ? "put files" : MACHINE_LEVEL_TEXT[computeMachineLevel(item.request)]} on ${item.request.machineName}: ${item.machineStatus}.`;
     case "link_request":
       return item.linkStatus === "linked"
         ? `Linked ${item.linkedLabel ?? item.url ?? "an environment"} (${item.linkedAccess}).`
@@ -2891,6 +2899,17 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
+  /** The link that keeps a thread from making a sandbox, where that is the reason. */
+  const barringLink = Effect.fnUntraced(function* (linkOrigin?: OrchestrationV2LinkOrigin) {
+    if (!linkOrigin) return null;
+    const state = yield* compute
+      .linkState(linkOrigin.sessionId)
+      .pipe(Effect.orElseSucceed(() => "not_allowed" as const));
+    if (state === "allowed") return null;
+    const refusal = linkRefusal(linkOrigin, yield* compute.thisMachine, "this", state);
+    return { linkOrigin, refusal };
+  });
+
   /** A sandboxed thread may write to work in a sandbox, and answer who wrote to it. */
   const requireReachable = Effect.fn("OrchestratorMcpService.requireReachable")(function* (
     scope: McpInvocationScope,
@@ -3536,7 +3555,13 @@ const make = Effect.gen(function* () {
         },
       };
     }),
-    delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
+    delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, given) {
+      const input = given.newSandbox ? { ...given, place: given.place ?? "sandbox" } : given;
+      if (input.newSandbox && input.place === "machine")
+        return yield* failure(
+          "invalid_request",
+          "A task on the machine gets no sandbox. Omit newSandbox or place.",
+        );
       if (input.place === "machine" && !mayUseMachine(callerScope, callerScope.environmentId)) {
         return yield* machineRefused("That task");
       }
@@ -3547,16 +3572,11 @@ const make = Effect.gen(function* () {
       ) {
         return yield* failure(
           "invalid_request",
-          "A task shares this thread's workspace or gets a sandbox of its own. Omit isolation or place.",
+          "A task shares this thread's workspace or gets files of its own in a sandbox. Omit isolation or place.",
         );
       }
       const isolation =
-        input.isolation ??
-        (input.place === "sandbox" || (sandboxed && input.place)
-          ? "worktree"
-          : sandboxed
-            ? SANDBOX_TASK_ISOLATION
-            : "shared");
+        input.isolation ?? (input.place === "sandbox" || sandboxed ? "worktree" : "shared");
       if (
         isComputeConfined(callerScope.compute) &&
         ((isolation === "worktree" && !sandboxed) ||
@@ -3577,13 +3597,8 @@ const make = Effect.gen(function* () {
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
-        if (input.place === "sandbox")
-          return yield* failure(
-            "invalid_request",
-            "A task for a linked machine runs on that machine, not in a sandbox. Omit place. Nothing was started.",
-          );
         // The task's child runs as an ordinary thread there; this thread keeps the task.
-        const { taskId, runtimeModeReason } = yield* remoteDelegation.delegate(scope, {
+        const { taskId, ...started } = yield* remoteDelegation.delegate(scope, {
           ...input,
           ...(title === undefined ? {} : { title }),
           target: { ...input.target, environmentId },
@@ -3591,11 +3606,7 @@ const make = Effect.gen(function* () {
         const task = yield* input.mode === "wait"
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
           : readTask(scope, taskId, false, true);
-        return {
-          ...task,
-          place: "machine" as const,
-          ...(runtimeModeReason && { runtimeModeReason }),
-        };
+        return { ...task, ...started };
       }
       const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
       if (
@@ -3683,8 +3694,16 @@ const make = Effect.gen(function* () {
       } else if (isolation === "worktree" && !isRetryOfAcceptedDelegation) {
         workspaceStrategy = yield* parentCommitStrategy(parent);
       }
+      const mayCreate =
+        workspaceStrategy === undefined || (yield* mayCreateSandbox(parent.thread.id));
+      const barred = mayCreate ? null : yield* barringLink(parent.thread.linkOrigin);
       // A child in its parent's folder stays there. Only separate work gets the default.
       const limit = yield* taskLimit(providers, target.modelSelection);
+      const inDocker =
+        sandboxed &&
+        (yield* compute.hasDocker(parent.thread.id).pipe(Effect.orElseSucceed(() => false)));
+      const mayShare = (mode: RuntimeMode) =>
+        !inDocker || !isRuntimeModeAbove(parent.thread.runtimeMode, mode);
       const start =
         workspaceStrategy === undefined
           ? undefined
@@ -3699,16 +3718,16 @@ const make = Effect.gen(function* () {
                 workspaceStrategy,
                 place: input.place ?? (sandboxed ? "sandbox" : undefined),
                 initialMessage: {},
+                // Then only this machine's own providers count as set up.
+                ...(barred && { linkOrigin: barred.linkOrigin }),
               },
               limit,
-              (yield* mayCreateSandbox(parent.thread.id))
+              mayCreate
                 ? undefined
-                : parent.thread.linkOrigin
-                  ? linkRefusal(parent.thread.linkOrigin, yield* compute.thisMachine, "this")
-                  : "This thread may not make a sandbox for a task.",
+                : (barred?.refusal ?? "This thread may not make a sandbox for a task."),
             ).pipe(
               Effect.mapError((error) =>
-                sandboxed
+                sandboxed && mayShare(runtimeMode)
                   ? failure(
                       error.code,
                       `${error.message} Isolation "shared" runs it in this sandbox.`,
@@ -3725,6 +3744,11 @@ const make = Effect.gen(function* () {
               { runtimeMode, modelSelection: target.modelSelection },
               limit,
             ));
+      if (!start && !isRetryOfAcceptedDelegation && !mayShare(child.runtimeMode))
+        return yield* failure(
+          "invalid_request",
+          "This sandbox has Docker, which makes commands root there, so a task with less access than this thread can't share it. Omit isolation to give it a sandbox of its own. Nothing was started.",
+        );
       const runtimeModeReason = isRetryOfAcceptedDelegation
         ? undefined
         : ((start?.started ?? ("runtimeModeReason" in child ? child : undefined))
@@ -3741,6 +3765,8 @@ const make = Effect.gen(function* () {
         parent.thread.worktreePath === null
       )
         workspaceStrategy = { ...workspaceStrategy, ...(yield* childRepositories()) };
+      if (input.newSandbox && workspaceStrategy?.type === "worktree")
+        workspaceStrategy = { ...workspaceStrategy, newSandbox: true };
       const parentNodeId = parentRun.rootNodeId;
       // The command commits the child's preparing run, which only this call
       // prepares, so a caller that goes away must not stop it in between.

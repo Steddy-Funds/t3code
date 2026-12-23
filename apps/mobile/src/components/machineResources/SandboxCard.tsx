@@ -1,5 +1,5 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { computeProviderName } from "@t3tools/client-runtime/state/compute";
+import { computeTargetProvider } from "@t3tools/client-runtime/state/compute";
 import {
   type FleetSandbox,
   fleetSandboxHeld,
@@ -67,7 +67,7 @@ function Card({
   const m = useMessages();
   const open = useAtomSet(openFleetSandboxAtom);
   const { target, source, environmentId, threadIds, state } = sandbox;
-  const host = useSandboxHostName(environmentId, target.environmentId);
+  const host = useSandboxHostName(environmentId)(target.environmentId);
   const live = state !== "silent" && state !== "ended";
   const totals = live ? (hostTotals ?? source.reading?.totals ?? null) : null;
   const threads = useAtomValue(machineThreadsAtom(environmentId)).filter(
@@ -88,7 +88,7 @@ function Card({
         />
       }
       name={source.label}
-      kind={computeProviderName(target.provider, m)}
+      kind={computeTargetProvider(target, m)}
       state={fleetSandboxLabel(sandbox, host, m)}
       tone={live ? "ok" : "stale"}
       cpu={

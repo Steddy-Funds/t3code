@@ -14,7 +14,7 @@ import { nextLocalHour } from "@t3tools/client-runtime/scheduled-task-time-zone"
 import { scheduledTaskScheduleSummary } from "@t3tools/client-runtime/scheduled-task-schedule";
 import { weekdayShortLabel } from "@t3tools/client-runtime/weekday-label";
 import {
-  computeNewSandboxLabel,
+  computeSandboxLabel,
   computePlaceReason,
   scheduledTaskPlace,
 } from "@t3tools/client-runtime/state/compute-start";
@@ -1023,7 +1023,7 @@ function ScheduledTaskEditor(props: {
           label={m(msg("Run in"))}
           value={
             inSandbox
-              ? computeNewSandboxLabel(m)
+              ? computeSandboxLabel(m)
               : draft.workspace === "worktree"
                 ? m(msg("New worktree"))
                 : draft.workspace === "root"
@@ -1039,7 +1039,7 @@ function ScheduledTaskEditor(props: {
                   ? [
                       {
                         id: "sandbox",
-                        title: computeNewSandboxLabel(m),
+                        title: computeSandboxLabel(m),
                         group: "workspace",
                         on: inSandbox,
                         ...(placeOffer?.problem && {

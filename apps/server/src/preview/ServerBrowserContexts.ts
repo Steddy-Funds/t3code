@@ -92,8 +92,11 @@ interface Options {
   };
 }
 
+// WebRTC would otherwise send UDP, which no proxy carries.
+const PROXIED_ARGS = ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"];
 const REMOTE_CONNECT_TIMEOUT_MS = 10_000;
 const END_TIMEOUT_MS = 3_000;
+const CONTEXT_OPTIONS = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 };
 /** After a failed connection, how long tabs skip the remote browser rather than each waiting on it. */
 const REMOTE_RETRY_MS = 60_000;
 
@@ -271,6 +274,7 @@ export class ServerBrowserContexts {
   private readonly contexts = new Map<string, Promise<BrowserContext>>();
   private readonly clearing = new Map<string, Promise<void>>();
   private readonly local: SharedBrowser;
+  private readonly proxied: SharedBrowser;
   private readonly remote: SharedBrowser;
   private remoteDown = false;
   private closing: Promise<void> | undefined;
@@ -278,6 +282,7 @@ export class ServerBrowserContexts {
   constructor(options: Options) {
     this.options = options;
     this.local = new SharedBrowser(options.idleBrowserMs);
+    this.proxied = new SharedBrowser(options.idleBrowserMs);
     // Disconnecting leaves a hosted browser running, and billed, until it times out.
     this.remote = new SharedBrowser(options.idleBrowserMs, async (browser) => {
       const session = await browser.newBrowserCDPSession();
@@ -327,11 +332,11 @@ export class ServerBrowserContexts {
     }
   }
 
-  private async launchShared() {
+  private async launchShared(extraArgs: ReadonlyArray<string> = []) {
     const { executable, ...options } = await this.launchOptions();
     const chromium = this.chromium();
     const browser = await this.launch(executable, (executablePath) =>
-      chromium.launch({ ...options, executablePath }),
+      chromium.launch({ ...options, args: [...options.args, ...extraArgs], executablePath }),
     );
     stubWorkerBadges(browser);
     return browser;
@@ -402,6 +407,24 @@ export class ServerBrowserContexts {
     return this.remote.owns(context);
   }
 
+  /**
+   * A context of its own whose whole traffic goes through the SOCKS5 proxy on loopback `port`. It
+   * shares neither a profile nor a browser process with contexts that reach this machine.
+   */
+  async proxiedContext(port: number): Promise<BrowserContext> {
+    if (this.closing) throw new Error("The preview browser is closed.");
+    const context = await this.proxied.newContext(
+      // Chromium leaves loopback out of a proxy unless told not to.
+      {
+        ...CONTEXT_OPTIONS,
+        proxy: { server: `socks5://127.0.0.1:${port}`, bypass: "<-loopback>" },
+      },
+      () => this.launchShared(PROXIED_ARGS),
+    );
+    context.on("close", () => this.options.onContextClose?.(context));
+    return context;
+  }
+
   /** `url` is the page a per-tab context opens with; it picks the browser that can reach it. */
   contextFor(profileId: string, isolationKey?: string, url?: string): Promise<BrowserContext> {
     if (this.closing) return Promise.reject(new Error("The preview browser is closed."));
@@ -434,14 +457,13 @@ export class ServerBrowserContexts {
   }
 
   private async createContext(profileId: string, isolationKey?: string, url?: string) {
-    const contextOptions = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 };
     if (isolationKey !== undefined || profileId === INCOGNITO_BROWSER_PROFILE_ID) {
       // A context without a key would be shared by tabs that may need different browsers.
       const remote =
         isolationKey !== undefined && url !== undefined
-          ? await this.remoteContext(contextOptions, url)
+          ? await this.remoteContext(CONTEXT_OPTIONS, url)
           : undefined;
-      return remote ?? this.local.newContext(contextOptions, () => this.launchShared());
+      return remote ?? this.local.newContext(CONTEXT_OPTIONS, () => this.launchShared());
     }
     const directory = this.profileDirectory(profileId);
     await this.fs().mkdir(directory, { recursive: true });
@@ -450,7 +472,7 @@ export class ServerBrowserContexts {
     const context = await this.launch(executable, (executablePath) =>
       chromium.launchPersistentContext(directory, {
         ...options,
-        ...contextOptions,
+        ...CONTEXT_OPTIONS,
         executablePath,
       }),
     );
@@ -523,7 +545,7 @@ export class ServerBrowserContexts {
       ...this.clearing.values(),
       ...[...this.contexts.values()].map(async (pending) => (await pending).close()),
     ]);
-    await Promise.all([this.local.close(), this.remote.close()]);
+    await Promise.all([this.local.close(), this.proxied.close(), this.remote.close()]);
     this.contexts.clear();
   }
 }

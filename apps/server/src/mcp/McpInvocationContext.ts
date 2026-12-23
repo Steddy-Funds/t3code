@@ -165,6 +165,7 @@ export const withRuntimeModeCeiling = (
 export type McpComputeAccess =
   | "bound"
   | "bound_root"
+  | "bound_ask"
   | "granted"
   | "restricted"
   | "open"
@@ -173,9 +174,12 @@ export type McpComputeAccess =
   /** The user's own full-access thread, which may only read what ran in sandboxes. */
   | "runs";
 
-/** Whether it works in a sandbox. `bound_root` is the user's own full-access thread there. */
+/**
+ * Whether it works in a sandbox. `bound_root` is the user's own full-access thread there, and
+ * `bound_ask` one that an agent started, which only a person lets out to a machine.
+ */
 export const isComputeBound = (access: McpComputeAccess | undefined) =>
-  access === "bound" || access === "bound_root";
+  access === "bound" || access === "bound_root" || access === "bound_ask";
 
 export const isComputeConfined = (access: McpComputeAccess | undefined) =>
   isComputeBound(access) || access === "granted" || access === "restricted";
@@ -183,7 +187,7 @@ export const isComputeConfined = (access: McpComputeAccess | undefined) =>
 /** Thread callers default to their own thread; client callers need thread for tools that act as the caller. */
 export interface McpInvocationScope {
   readonly compute?: McpComputeAccess;
-  /** The machines a `bound_root` thread may switch to. It starts nothing on any other. */
+  /** The machines a `bound_root` thread may switch to and a `bound_ask` one asks for. It starts nothing on any other. */
   readonly machines?: ReadonlyArray<EnvironmentId>;
   readonly questionCursor?: string | undefined;
   readonly environmentId: EnvironmentId;

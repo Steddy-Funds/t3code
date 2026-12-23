@@ -339,6 +339,7 @@ it.effect.each(["openrouter", "opencode"] as const)(
         baseBranch: "main",
         baseCommit: "abc",
         settledReview: "",
+        readChange: Effect.succeed(""),
         modelSelection: { instanceId: writerId, model: "some/model" },
       };
       const writers = writer === "opencode" ? [openCode] : [];

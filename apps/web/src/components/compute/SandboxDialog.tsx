@@ -4,22 +4,33 @@ import {
   computeActions,
   computeApprovalFiles,
   computeLeftOutFile,
+  computeMoveLeavesLabel,
   computeMoving,
-  computeProviderName,
+  computeTargetProvider,
   computeShortName,
+  computeUnsavedOf,
   grantableTargets,
-  sameComputeTarget,
 } from "@t3tools/client-runtime/state/compute";
+import {
+  COMPUTE_CHOICE_GONE,
+  computeMoveAnswer,
+  computeMoveChoice,
+  computeMoveState,
+  computeNoChoiceLabel,
+  computeSandboxChoice,
+} from "@t3tools/client-runtime/state/compute-choice";
 import { computeTargetStatusLabel } from "@t3tools/client-runtime/state/compute-fleet";
 import {
   computeChoiceFacts,
   computeChoiceLabel,
   computePlaceReason,
-  newSandboxes,
   sandboxWanted,
   takesNew,
 } from "@t3tools/client-runtime/state/compute-start";
 import {
+  COMPUTE_NEW_SAVE,
+  COMPUTE_RETURN_DENIED,
+  computeLastSaveLabel,
   computeReturnClashTitle,
   computeReturnFailure,
   computeReturnLoss,
@@ -27,24 +38,26 @@ import {
   type ComputeReturnRefusal,
   computeReturnState,
   computeStayedNotice,
+  computeUncommittedLostLabel,
 } from "@t3tools/client-runtime/state/compute-work";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type {
-  ComputeAdapterId,
-  ComputeBinding,
-  ComputeBindingStatus,
-  ComputeCaptureExceptions,
-  ComputeEligibility,
-  ComputeInventory,
-  ComputeMoveTo,
-  ComputeReturnResult,
-  ComputeSandboxTarget,
-  ComputeStartChoice,
-  EnvironmentId,
-  ScopedThreadRef,
+import {
+  AuthSourceControlWriteScope,
+  type ComputeAdapterId,
+  type ComputeBinding,
+  type ComputeBindingStatus,
+  type ComputeCaptureExceptions,
+  type ComputeEligibility,
+  type ComputeInventory,
+  type ComputeReturnResult,
+  type ComputeSandboxTarget,
+  type ComputeStartChoice,
+  type EnvironmentId,
+  type ScopedThreadRef,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages, plural, part } from "gt-react";
@@ -63,6 +76,7 @@ import { useClientSettings, useEnvironmentSettings } from "~/hooks/useSettings";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentQuery, useEnvironmentQueryData } from "~/state/query";
+import { useEnvironmentScopeDenied } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
 import { DialogWindow } from "../DialogWindow";
@@ -85,6 +99,7 @@ import { SandboxStart, useSandboxStart } from "./SandboxStart";
 import { LastSaved, SaveToo, useSandboxSnapshot, Withheld } from "./SandboxStatus";
 import { SandboxTargets } from "./SandboxTargets";
 import { Fact, SandboxFiles, SandboxName, SandboxView } from "./SandboxView";
+import { UnsavedThreads } from "./UnsavedThreads";
 import { useSandboxCapture, useSandboxRequest } from "./useSandboxRequest";
 
 type Step =
@@ -269,29 +284,10 @@ function SandboxStep({
   }
 }
 
-/** Sandboxes that have not answered yet. A new one is known before the inventory lists it. */
-function startingTargets(
-  inventory: ComputeInventory | null,
-  created: ComputeSandboxTarget | null,
-  ready: readonly ComputeEligibility[],
-) {
-  const known = (inventory?.items ?? []).map(({ target }) => target);
-  if (created && !known.some((target) => sameComputeTarget(target, created))) known.push(created);
-  return known.filter(
-    (target) =>
-      (target.status === "starting" ||
-        (target.status === "running" && target.lastPingAtMs === null)) &&
-      !ready.some((option) => sameComputeTarget(option.target, target)),
-  );
-}
-
-/**
- * What the thread may move into, except the sandbox it is in, and which one is chosen. One it
- * reserved comes first, also on the way back from the step that reserved it.
- */
+/** What the thread may move into, asked again until a sandbox that starts has answered. */
 function useSandboxChoice(
   threadRef: ScopedThreadRef,
-  { binding, holds = [] }: ComputeBindingStatus,
+  status: ComputeBindingStatus,
   created: ComputeSandboxTarget | null,
 ) {
   const { environmentId } = threadRef;
@@ -301,44 +297,16 @@ function useSandboxChoice(
     admin ? computeEnvironment.inventory(environmentId) : null,
   );
   const [picked, setPicked] = useState<string | null>(created?.targetId ?? null);
-
-  const options = (targets.data ?? []).filter(
-    ({ target }) => binding === null || !sameComputeTarget(target, binding.target),
-  );
-  const holdOn = (option: ComputeEligibility | undefined) =>
-    holds.find(
-      ({ kind, state, target }) =>
-        kind === "exclusive" &&
-        (state === "held" || state === "consumed") &&
-        option !== undefined &&
-        sameComputeTarget(target, option.target),
-    );
-  const chosen =
-    options.find(({ target }) => target.targetId === picked) ?? options.find(holdOn) ?? options[0];
-  const hold = holdOn(chosen);
-  const starting = startingTargets(inventory, created, targets.data ?? []);
-  const waits = starting.length > 0 && !targets.isPending;
+  const choice = computeSandboxChoice(status, targets.data, inventory, picked, created);
+  const waits = choice.waits && !targets.isPending;
   const checkAgain = useEffectEvent(targets.refresh);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server again until a starting sandbox answers, which nothing announces
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server again until the sandbox that is waited for answers, which nothing announces
   useEffect(() => {
     if (!waits) return;
     const timer = setTimeout(() => checkAgain(), 3000);
     return () => clearTimeout(timer);
   }, [waits]);
-  return {
-    admin,
-    targets,
-    inventory,
-    options,
-    chosen,
-    picked,
-    setPicked,
-    hold,
-    starting,
-    // Using a metered sandbox spends money, so it starts with a reservation whose price was shown.
-    // One made for another thread is paid for already.
-    reserveFirst: chosen?.target.cost.kind === "metered" && !chosen.shared && hold === undefined,
-  };
+  return { ...choice, admin, targets, inventory, picked, setPicked };
 }
 
 function ChooseSandbox({
@@ -350,10 +318,21 @@ function ChooseSandbox({
 }: StepProps & { readonly created: ComputeSandboxTarget | null }) {
   const { environmentId, threadId } = threadRef;
   const gt = useGT();
+  const m = useMessages();
   const canBind = useAtomValue(computeEnvironment.bind.permissionAtom(environmentId));
   const hostName = useSandboxHostName(environmentId);
-  const { admin, targets, inventory, options, chosen, setPicked, hold, starting, reserveFirst } =
-    useSandboxChoice(threadRef, status, created);
+  const {
+    admin,
+    targets,
+    inventory,
+    options,
+    chosen,
+    gone,
+    setPicked,
+    hold,
+    starting,
+    reserveFirst,
+  } = useSandboxChoice(threadRef, status, created);
   const bind = useAtomCommand(computeEnvironment.bind, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
   const others = grantableTargets(
@@ -463,12 +442,9 @@ function ChooseSandbox({
           <SandboxStart {...field} />
         </>
       ) : targets.error === null && others.length === 0 && starting.length === 0 ? (
-        <p>
-          {admin
-            ? gt`No sandbox is running.`
-            : gt`No running sandbox is available to this thread. An administrator has to set one up or give it access.`}
-        </p>
+        <p>{computeNoChoiceLabel(false, admin, m)}</p>
       ) : null}
+      {gone ? <ChoiceGone /> : null}
       <StartingSandboxes starting={starting} hostName={hostName} />
       <Reservations threadRef={threadRef} status={status} />
       {others.length > 0 ? (
@@ -495,6 +471,15 @@ function ChooseSandbox({
         onClose={onClose}
       />
     </SandboxView>
+  );
+}
+
+function ChoiceGone() {
+  const m = useMessages();
+  return (
+    <p role="status" className="text-warning-foreground">
+      {m(COMPUTE_CHOICE_GONE)}
+    </p>
   );
 }
 
@@ -585,7 +570,7 @@ function SandboxPlace({
     <span className="flex min-w-0 flex-1 flex-col text-muted-foreground">
       <SandboxName name={target.name} />
       <span className="truncate text-xs">
-        {computeProviderName(target.provider, m)} · {hostName(target.environmentId)}
+        {computeTargetProvider(target, m)} · {hostName(target.environmentId)}
       </span>
     </span>
   );
@@ -793,29 +778,23 @@ function StopSandbox({
   const gt = useGT();
   const stop = useAtomCommand(computeEnvironment.stop, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
+  const [unsaved, setUnsaved] = useState<ReturnType<typeof computeUnsavedOf>>(null);
+  const request = async (choice: { readonly withoutSaving?: readonly ThreadId[] }) => {
+    setUnsaved(null);
+    const { targetId, generation } = target;
+    const result = await send(
+      stop({ environmentId, input: { threadId, target: { targetId, generation }, ...choice } }),
+      onBack,
+    );
+    if (result._tag === "Failure") setUnsaved(computeUnsavedOf(squashAtomCommandFailure(result)));
+  };
   return (
     <SandboxView
       title={gt`Stop ${{ sandbox: computeShortName(target.name) }}?`}
-      error={error}
+      error={unsaved ? null : error}
       onBack={onBack}
       footer={
-        <Button
-          variant="destructive"
-          size="sm"
-          disabled={pending}
-          onClick={() =>
-            void send(
-              stop({
-                environmentId,
-                input: {
-                  threadId,
-                  target: { targetId: target.targetId, generation: target.generation },
-                },
-              }),
-              onBack,
-            )
-          }
-        >
+        <Button variant="destructive" size="sm" disabled={pending} onClick={() => void request({})}>
           <T>Stop sandbox</T>
         </Button>
       }
@@ -823,6 +802,20 @@ function StopSandbox({
       <p>
         <T>No thread can use it afterwards. It cannot be started again from here.</T>
       </p>
+      {unsaved ? (
+        <div className="flex flex-col items-start gap-2">
+          <UnsavedThreads environmentId={environmentId} unsaved={unsaved} />
+          <Button
+            variant="destructive-outline"
+            size="sm"
+            onClick={() =>
+              void request({ withoutSaving: unsaved.threads.map((thread) => thread.threadId) })
+            }
+          >
+            <T>Stop without saving</T>
+          </Button>
+        </div>
+      ) : null}
     </SandboxView>
   );
 }
@@ -900,72 +893,44 @@ function MoveSandbox({
   onClose,
   created,
 }: BoundProps & { readonly created: ComputeSandboxTarget | null }) {
-  const { environmentId, threadId } = threadRef;
+  const { environmentId } = threadRef;
   const gt = useGT();
+  const m = useMessages();
   const hostName = useSandboxHostName(environmentId);
-  const {
-    admin,
-    targets,
-    inventory,
-    options,
-    chosen,
-    picked,
-    setPicked,
-    hold,
-    starting,
-    reserveFirst,
-  } = useSandboxChoice(threadRef, status, created);
+  const choice = useSandboxChoice(threadRef, status, created);
+  const { admin, targets, inventory, options, setPicked, starting, reserveFirst } = choice;
   const move = useAtomCommand(computeEnvironment.move, { reportFailure: false });
   const replace = useAtomCommand(computeEnvironment.replace, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
-  const { snapshotDigest, revision: bindingRevision } = binding;
+  const { snapshotDigest } = binding;
   const { leftOut } = status;
   // While the sandbox answers, everything in it comes along. Otherwise only the last save is left.
-  const planned = computeActions(binding, status.connection).has("move");
   const connecting = status.connection === "connecting";
   const unanswered = status.connection === "unreachable";
-  // What was selected and accepted counts only for the state in which it was: another one loses
-  // other work, and may not have the same sandboxes to move to.
-  const state = `${connecting ? "ready" : status.connection}:${unanswered ? snapshotDigest : ""}`;
+  const state = computeMoveState(binding, status);
   const [asked, setAsked] = useState({ state, accepted: false });
-  const current = asked.state === state;
-  const accepted = current && asked.accepted;
+  const answer = computeMoveAnswer(state, asked, choice);
+  const { current, accepted, picked } = answer;
   const wanted = sandboxWanted(
     useEnvironmentSettings(environmentId),
     useQuietThreadShell(threadRef),
   );
-  const fresh = planned && inventory ? newSandboxes(inventory, wanted) : [];
-  const madeNew = !current
-    ? undefined
-    : picked === null && hold === undefined
-      ? fresh[0]
-      : fresh.find(({ key }) => key === picked);
-  const existing = madeNew || !current ? undefined : chosen;
-  const target = existing && {
-    targetId: existing.target.targetId,
-    generation: existing.target.generation,
-  };
-  const to: ComputeMoveTo | null = madeNew
-    ? { kind: "new", adapterId: madeNew.adapter.adapterId }
-    : target
-      ? { kind: "sandbox", target }
-      : null;
-  const request = () => {
-    if (planned)
-      return (
-        to &&
-        move({
-          environmentId,
-          input: { threadId, bindingRevision, to, ...(leftOut ? { withoutFiles: leftOut } : {}) },
-        })
-      );
-    return target && snapshotDigest !== null
-      ? replace({
-          environmentId,
-          input: { threadId, bindingRevision, snapshotDigest, target, acceptRecoveryGap: true },
-        })
-      : null;
-  };
+  const {
+    planned,
+    fresh,
+    existing,
+    gone,
+    value,
+    move: moveInput,
+    replace: replaceInput,
+  } = computeMoveChoice(
+    binding,
+    status,
+    inventory,
+    answer.choice,
+    // The files of a sandbox that has ended are all there is, so nothing is left to give up.
+    { picked, accepted: accepted || !unanswered, wanted },
+  );
   return (
     <SandboxView
       title={gt`Move to a sandbox you choose`}
@@ -997,15 +962,14 @@ function MoveSandbox({
             size="sm"
             disabled={
               pending ||
-              connecting ||
-              (unanswered && !accepted) ||
-              (planned
-                ? to === null || computeMoving(status)
-                : target === undefined || snapshotDigest === null)
+              // The list decides whether a running one is there to go on in.
+              (targets.data === null && targets.error === null) ||
+              (moveInput === null && replaceInput === null)
             }
             onClick={() => {
-              const sent = request();
-              if (sent) void send(sent, onClose);
+              if (moveInput) void send(move({ environmentId, input: moveInput }), onClose);
+              else if (replaceInput)
+                void send(replace({ environmentId, input: replaceInput }), onClose);
             }}
           >
             <T context="verb, move the thread to the chosen sandbox">Move</T>
@@ -1020,7 +984,7 @@ function MoveSandbox({
           <SandboxTargets
             options={options}
             fresh={fresh}
-            value={madeNew?.key ?? existing?.target.targetId}
+            value={value}
             onChange={(next) => {
               setPicked(next);
               if (!current) setAsked({ state, accepted: false });
@@ -1030,17 +994,9 @@ function MoveSandbox({
           {existing?.shared ? <SharedSandbox /> : null}
         </>
       ) : targets.error === null && starting.length === 0 ? (
-        <p>
-          {admin ? (
-            <T>No other sandbox is ready for this thread.</T>
-          ) : (
-            <T>
-              No other running sandbox is available to this thread. An administrator has to set one
-              up or give it access.
-            </T>
-          )}
-        </p>
+        <p>{computeNoChoiceLabel(true, admin, m)}</p>
       ) : null}
+      {gone ? <ChoiceGone /> : null}
       <StartingSandboxes starting={starting} hostName={hostName} />
       <CreateSandbox
         environmentId={environmentId}
@@ -1111,15 +1067,14 @@ function StaysBehind({
   go,
   back,
 }: Omit<BoundProps, "onClose"> & { readonly back: Step }) {
+  const m = useMessages();
   const { leftOut } = status;
   return (
     <>
       <LeftBehind threadRef={threadRef} status={status} digest={binding.snapshotDigest} />
       {leftOut ? (
         <div className="flex flex-col items-start gap-1">
-          <p>
-            <T>Not saved, so these don’t come along either:</T>
-          </p>
+          <p>{computeMoveLeavesLabel(status, m)}</p>
           <LeftOutFiles leftOut={leftOut} roots={binding.roots} />
           <SaveToo
             threadRef={threadRef}
@@ -1172,7 +1127,7 @@ function UnbindSandbox({ threadRef, status, binding, go, onClose }: BoundProps) 
   const count = status.work?.newCommits ?? 0;
   return (
     <SandboxView
-      title={gt`Return to ${{ machine }}?`}
+      title={gt`Leave the sandbox?`}
       error={error}
       onBack={() => go({ kind: "overview" })}
       footer={
@@ -1186,7 +1141,7 @@ function UnbindSandbox({ threadRef, status, binding, go, onClose }: BoundProps) 
             )
           }
         >
-          {gt`Return to ${{ machine }}`}
+          {gt`Leave the sandbox`}
         </Button>
       }
     >
@@ -1219,6 +1174,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
   const machine = useSandboxHostName(environmentId)(environmentId);
   const ownWorktree = useQuietThreadShell(threadRef)?.worktreePath != null;
   const allowed = useAtomValue(computeEnvironment.returnToMachine.permissionAtom(environmentId));
+  const denied = useEnvironmentScopeDenied(environmentId, AuthSourceControlWriteScope);
   const unbind = useAtomCommand(computeEnvironment.unbind, { reportFailure: false });
   const returnToMachine = useAtomCommand(computeEnvironment.returnToMachine, {
     reportFailure: false,
@@ -1230,12 +1186,21 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
   const [changes, setChanges] = useState(true);
   const [refused, setRefused] = useState<ComputeReturnRefusal | null>(null);
 
-  const unread = query.error !== null;
-  const { found, clash, next, newWorktree, canLeaveIt } = computeReturnState(
-    query.data,
-    refused,
-    unread,
-  );
+  const [hadLastSave, setHadLastSave] = useState(false);
+
+  const { found, clash, next, newWorktree, canLeaveIt, fromLastSave, outdated } =
+    computeReturnState(query.data, refused, {
+      unread: query.error !== null,
+      denied,
+      connection: status.connection,
+    });
+  if (query.data?.savedAtMs !== undefined && !hadLastSave) setHadLastSave(true);
+  const readAgain = useEffectEvent(query.refresh);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the sandbox stopped answering or answers again, so its files are read again
+  useEffect(() => {
+    if (outdated) readAgain();
+  }, [outdated]);
+  const lost = changes ? 0 : (found?.uncommitted ?? 0);
   const savedAt =
     found?.savedAtMs === undefined
       ? undefined
@@ -1253,14 +1218,15 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
       withheldCount: page?.snapshot.withheldCount,
       withheld: page?.withheld.map(({ path }) => path),
       savedAt,
+      changedSinceSave: status.changedSinceSave,
     },
     m,
   );
-  const title = gt`Return to ${{ machine }}?`;
+  const title = gt`Leave the sandbox?`;
 
   const onReturned = (result: ComputeReturnResult) => {
     if (result.kind !== "returned") return setRefused(result);
-    const stayed = computeStayedNotice(result, m);
+    const stayed = computeStayedNotice(result, lost, m);
     if (stayed)
       toastManager.add(
         stackedThreadToast({ type: "warning", title: stayed.title, description: stayed.detail }),
@@ -1275,7 +1241,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
           ...input,
           changes,
           ...(newWorktree && { newWorktree }),
-          ...(found?.savedAtMs !== undefined && { fromLastSave: true }),
+          ...(fromLastSave && { fromLastSave }),
         },
       }),
       onReturned,
@@ -1299,7 +1265,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
               disabled={pending}
               onClick={() => void send(unbind({ environmentId, input }), onClose)}
             >
-              <T>Return without them</T>
+              {gt`Leave without them`}
             </Button>
           ) : null}
           {next === "see_why" ? (
@@ -1317,7 +1283,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
               onClick={() => void bringBack()}
             >
               {pending ? <Spinner size="xs" /> : null}
-              {next === "try_again" ? gt`Try again` : gt`Return to ${{ machine }}`}
+              {next === "try_again" ? gt`Try again` : gt`Leave the sandbox`}
             </Button>
           )}
         </>
@@ -1348,11 +1314,17 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
               </AlertDescription>
             </Alert>
           ) : null}
-          {savedAt === undefined || canLeaveIt ? null : (
-            <p className="text-muted-foreground">
-              {gt`From the last saved files (${{ time: savedAt }})`}
+          {savedAt !== undefined && !canLeaveIt ? (
+            <p
+              className={
+                status.changedSinceSave ? "text-warning-foreground" : "text-muted-foreground"
+              }
+            >
+              {computeLastSaveLabel(savedAt, status, m)}
             </p>
-          )}
+          ) : savedAt === undefined && hadLastSave && status.connection === "ready" ? (
+            <p role="status">{m(COMPUTE_NEW_SAVE)}</p>
+          ) : null}
           <p>
             {computeReturnNote(
               found,
@@ -1374,6 +1346,9 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
               {gt`${plural({ count: found.uncommitted }, { one: part`Take ${{ count: found.uncommitted }} uncommitted file along`, other: part`Take ${{ count: found.uncommitted }} uncommitted files along` })}`}
             </label>
           ) : null}
+          {lost > 0 ? (
+            <p className="text-warning-foreground">{computeUncommittedLostLabel(lost, m)}</p>
+          ) : null}
           {canLeaveIt ? null : (
             <p className="text-muted-foreground">
               <T>
@@ -1393,6 +1368,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
           ) : null}
         </>
       )}
+      {denied ? <p>{m(COMPUTE_RETURN_DENIED)}</p> : null}
       {canLeaveIt ? (
         <Alert variant="warning">
           <AlertTitle>{loss.title}</AlertTitle>

@@ -83,24 +83,41 @@ export function SandboxWork({
   const work = useThreadCompute(threadRef)?.work;
   if (!work) return null;
   const { uncommitted, branch, branchState } = work;
+  const failed = work.pushFailed
+    ?.filter((name) => name !== branch)
+    .map((name) => (
+      <WorkRow
+        key={name}
+        icon={<GitBranchIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />}
+        action={null}
+      >
+        <SharedTooltipTrigger label={name} render={<span />}>
+          {gt`Couldn’t push ${{ branch: name }}`}
+        </SharedTooltipTrigger>
+      </WorkRow>
+    ));
   const label = computeWorkLabel(work, m);
   if (label !== null)
     return (
-      <Button
-        size="sm"
-        className="w-full"
-        disabled={!allowed}
-        onClick={() => {
-          onLeave?.();
-          openSandboxDialog(threadRef, "commits");
-        }}
-      >
-        <UploadIcon aria-hidden />
-        <span className="min-w-0 truncate">{label}</span>
-      </Button>
+      <>
+        {failed}
+        <Button
+          size="sm"
+          className="w-full"
+          disabled={!allowed}
+          onClick={() => {
+            onLeave?.();
+            openSandboxDialog(threadRef, "commits");
+          }}
+        >
+          <UploadIcon aria-hidden />
+          <span className="min-w-0 truncate">{label}</span>
+        </Button>
+      </>
     );
   return (
     <>
+      {failed}
       {branchState === "none" ? null : (
         <WorkRow
           icon={<GitBranchIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />}

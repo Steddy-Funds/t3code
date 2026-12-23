@@ -42,6 +42,7 @@ import {
   type ComputeProcessOperation,
   type ComputeProvider,
   ComputeProviderInstanceId,
+  type ComputeSandboxStart,
   type ComputeSandboxTarget,
   type ComputeSaveProviderInput,
   type ComputeStrategy,
@@ -2486,6 +2487,141 @@ it.effect.each(["saved", "brought", "unsaved"] as const)(
     }).pipe(Effect.provide(layer)),
 );
 
+/** `movable`, saved, with a server that runs. Its sandbox then no longer answers. */
+const silenced = Effect.gen(function* () {
+  const made = yield* movable;
+  const { service, ports, store, state, binding, send } = made;
+  const { revision: bindingRevision } = binding;
+  const times = { startedAtMs: now - 2, endedAtMs: now - 1, outcome: "succeeded" as const };
+  yield* store.runs.insert({ ...runOf(threadId), ...times, target: binding.target });
+  yield* send("server");
+  const [job] = yield* store.jobs.forThread(threadId);
+  yield* service.capture(owner, { threadId, bindingRevision, clientRequestId: "save" });
+  const answering = state.targets;
+  /** What T3's next look at its sandboxes finds. */
+  const find = Effect.fnUntraced(function* (what: Partial<ComputeSandboxTarget> | "answers") {
+    const at = yield* Clock.currentTimeMillis;
+    state.targets = answering.map(
+      what === "answers"
+        ? answeringAt(at, { ...sample, sampledAtMs: at, receivedAtMs: at })
+        : (row) => ({ ...row, channelReady: false, sample: null, ...what }),
+    );
+    yield* service.list(owner, { threadId });
+    yield* reconcile(ports);
+  });
+  yield* find({ connection: "unreachable" });
+  const shown: ComputeSandboxStart[] = [];
+  const goOn = service.startSandbox({
+    threadId,
+    source: null,
+    onProgress: (_stage, start) => Effect.sync(() => void shown.push(start)),
+  });
+  return { ...made, jobId: job!.value.jobId, find, shown, goOn };
+});
+
+it.effect("goes on in another sandbox once T3 gave up one that stays silent", () =>
+  Effect.gen(function* () {
+    const made = yield* silenced;
+    const { service, store, state, status, binding, jobId, old, next, find, shown, goOn } = made;
+    assert.isTrue((yield* status).continuesIfSilent);
+    const going = yield* Effect.forkChild(goOn);
+    yield* TestClock.adjust("4 minutes");
+    assert.deepEqual(shown, [{ silent: true }]);
+    assert.isUndefined(yield* next);
+
+    yield* find({ connection: "lost", silentSinceMs: now });
+    assert.deepInclude(yield* status, {
+      connection: "stopped",
+      ended: { reason: "gone", silentSinceMs: now },
+      continues: true,
+    });
+    yield* TestClock.adjust("10 seconds");
+    assert.deepInclude(yield* Fiber.join(going), {
+      targetName: "next",
+      restoredAtMs: now,
+      silent: true,
+      stillRuns: 1,
+    });
+    const session = (yield* service.session(owner, { threadId }))!;
+    assert.notProperty(session, "endedJobs");
+    assert.include(newsText(session), `may go on in the old sandbox: service ${jobId}`);
+
+    // It has newer files, so it isn't stopped. What pays for it counts until its time is up.
+    assert.equal(yield* old, "running");
+    const [hold] = yield* store.holds.forTarget(binding.target.targetId);
+    assert.notEqual(hold?.value.state, "released");
+    state.targets = state.targets.map((row) =>
+      row.targetId === binding.target.targetId ? { ...row, connection: "ready" } : row,
+    );
+    yield* service.list(owner, { threadId });
+    assert.equal((yield* status).binding?.target.targetId, "next");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("stays in a silent sandbox that answers again", () =>
+  Effect.gen(function* () {
+    const { status, binding, next, find, goOn } = yield* silenced;
+    const going = yield* Effect.forkChild(goOn);
+    yield* TestClock.adjust("4 minutes");
+    yield* find("answers");
+    yield* TestClock.adjust("10 seconds");
+    assert.notProperty(yield* Fiber.join(going), "silent");
+    assert.equal((yield* status).binding?.target.targetId, binding.target.targetId);
+    assert.isUndefined(yield* next);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("has threads that leave a silent sandbox together share the next one", () =>
+  Effect.gen(function* () {
+    const { service, ports, start, state, calls } = yield* roomy;
+    const { total } = state.createdSample!;
+    const large = mapResources((key) => 2 * total[key]);
+    state.createdSample = { ...state.createdSample!, total: large, available: large };
+    const together = [threadId, thirdId, fourthId];
+    const startAll = Effect.forEach(together, start, { concurrency: "unbounded" });
+    assert.deepEqual(yield* startAll, ["box 1", "box 1", "box 1"]);
+    const find = Effect.fnUntraced(function* (what: Partial<ComputeSandboxTarget>) {
+      state.targets = state.targets.map((row) => ({
+        ...row,
+        channelReady: false,
+        sample: null,
+        ...what,
+      }));
+      yield* service.list(owner, { threadId });
+      yield* reconcile(ports);
+    });
+    yield* find({ connection: "unreachable" });
+    const going = yield* Effect.forkChild(startAll);
+    yield* TestClock.adjust("1 minute");
+    const at = yield* Clock.currentTimeMillis;
+    state.createdSample = { ...state.createdSample, sampledAtMs: at, receivedAtMs: at };
+    yield* find({ connection: "lost", silentSinceMs: now });
+    yield* TestClock.adjust("10 seconds");
+    assert.deepEqual(yield* Fiber.join(going), ["box 2", "box 2", "box 2"]);
+    assert.equal(calls.filter((call) => call === "create").length, 2);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("neither stops a sandbox that was given up nor gives it more time", () =>
+  Effect.gen(function* () {
+    const made = yield* silenced;
+    const { state, binding, old, store, goOn } = made;
+    yield* made.find({ connection: "lost", silentSinceMs: now });
+    yield* goOn;
+    const { expiresAtMs } = (yield* store.targets.get(binding.target.targetId))!.value;
+    const lost = state.targets;
+    yield* overTime(
+      made,
+      Effect.fnUntraced(function* (_service, pass) {
+        yield* pass(Math.floor((expiresAtMs! - now) / 60_000) - 2);
+        assert.equal(yield* old, "running");
+        const row = (yield* store.targets.get(binding.target.targetId))!.value;
+        assert.equal(row.expiresAtMs, lost[0]!.expiresAtMs);
+      }),
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("replaces a sandbox that a person made only when they ask for it", () =>
   Effect.gen(function* () {
     const { service, state, store, grant } = yield* bySetting();
@@ -2505,9 +2641,12 @@ it.effect("replaces a sandbox that a person made only when they ask for it", () 
     const ask = service.switchTo(admin, { ...input, clientRequestId: "again" });
     assert.equal((yield* ask.pipe(Effect.flip)).code, "invalid_request");
 
+    const status = service.binding(admin, { threadId });
+    state.targets = [{ ...docker, channelReady: false, connection: "unreachable" }];
+    yield* service.list(admin, { threadId });
+    assert.notProperty(yield* status, "continuesIfSilent");
     state.targets = [];
     yield* service.list(admin, { threadId });
-    const status = service.binding(admin, { threadId });
     const ended = yield* status;
     assert.equal(ended.connection, "stopped");
     assert.notProperty(ended, "continues");
@@ -7544,6 +7683,60 @@ it.effect("keeps a second sandbox for its thread's next job after a task there i
         assert.equal((yield* store.targets.get(job.target.targetId))?.value.status, "running");
       }),
     );
+  }).pipe(Effect.provide(layer)),
+);
+
+/** A thread with a job in its second sandbox. T3 then gives up one of the two, which no longer answers. */
+const withSilent = Effect.fnUntraced(function* (which: "box 1" | "box 2") {
+  const made = yield* roomy;
+  const { service, start, state } = made;
+  state.inTurn = true;
+  yield* start(threadId);
+  const { revision: bindingRevision } = yield* service.binding(owner, { threadId });
+  yield* service.capture(owner, { threadId, bindingRevision, clientRequestId: "save" });
+  const { send, end } = sender(made, threadId);
+  const { job } = yield* send("job");
+  state.targets = state.targets.map((row) =>
+    row.targetId === which
+      ? { ...row, channelReady: false, sample: null, connection: "lost", silentSinceMs: now }
+      : row,
+  );
+  yield* service.list(owner, { threadId });
+  yield* reconcile(made.ports);
+  return { ...made, send, end, job };
+});
+
+it.effect("leaves a silent sandbox without its job in the second one", () =>
+  Effect.gen(function* () {
+    const { service, start, store, send, end, job, calls } = yield* withSilent("box 1");
+    // The files it brings would take the place of the job's, so it doesn't go there itself.
+    assert.equal(yield* start(threadId), "box 3");
+    assert.equal((yield* store.jobs.get(job.jobId))?.value.state, "running");
+    const session = (yield* service.session(owner, { threadId }))!;
+    assert.deepEqual(session.leftJobs, [{ jobId: job.jobId, saved: true }]);
+    assert.notInclude(newsText(session), `old sandbox: ${job.kind}`);
+    assert.deepInclude((yield* service.binding(owner, { threadId })).second, { name: "box 2" });
+    assert.equal((yield* send("next").pipe(Effect.flip)).reason, "job");
+    yield* end(job.jobId);
+    assert.deepEqual((yield* send("next")).job.target, job.target);
+    assert.equal(calls.filter((call) => call === "create").length, 3);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("sends the next job elsewhere once the second sandbox is silent, and doesn't stop that", () =>
+  Effect.gen(function* () {
+    const { service, store, send, job } = yield* withSilent("box 2");
+    const status = yield* service.binding(owner, { threadId });
+    assert.deepInclude(status, { connection: "ready" });
+    assert.notProperty(status, "second");
+    // Its files may still be there, in no save.
+    const actor: ComputeActor = { kind: "thread", threadId };
+    const byAgent = service.stop(actor, { threadId, clientRequestId: "stop", target: job.target });
+    assert.deepInclude(yield* Effect.flip(byAgent), { code: "unavailable", reason: "channel" });
+    const asks = service.stopSandbox(admin, { clientRequestId: "stop", target: job.target });
+    assert.deepInclude(yield* Effect.flip(asks), { reason: "unsaved", unsaved: [{ threadId }] });
+    assert.equal((yield* send("next")).job.target.targetId, "box 3");
+    assert.equal((yield* store.targets.get(job.target.targetId))?.value.status, "running");
   }).pipe(Effect.provide(layer)),
 );
 

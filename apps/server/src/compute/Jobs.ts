@@ -20,7 +20,13 @@ import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
-import { conclude, finishAllocation, releaseAllocation, settleEnded } from "./Accounting.ts";
+import {
+  cameWithSandbox,
+  conclude,
+  finishAllocation,
+  releaseAllocation,
+  settleEnded,
+} from "./Accounting.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -40,7 +46,7 @@ import {
   written,
   type Store,
 } from "./Core.ts";
-import { hasEnded } from "./Placement.ts";
+import { hasEnded, isGivenUp } from "./Placement.ts";
 import { channel, rawChannel, type ControllerPorts } from "./Routing.ts";
 import { hideSavedValues } from "./SavedValues.ts";
 
@@ -111,8 +117,14 @@ export const closeTarget = Effect.fn("ComputeController.closeTarget")(function* 
         state: "failed",
         failure: failure("outcome_unknown", "workspace"),
       });
-  for (const hold of yield* store.holds.forTarget(targetId))
-    if (sameTarget(hold.value.target, target)) yield* releaseAllocation(store, hold);
+  const made = (yield* store.targets.get(targetId))?.value;
+  const mayAnswer = made !== undefined && isGivenUp(made, yield* Clock.currentTimeMillis);
+  for (const hold of yield* store.holds.forTarget(targetId)) {
+    if (!sameTarget(hold.value.target, target)) continue;
+    // Nobody could work there without it if it answers again.
+    if (mayAnswer && (yield* cameWithSandbox(store, hold.value))) continue;
+    yield* releaseAllocation(store, hold);
+  }
 });
 
 /** The provider's answer never came, and what it was asked for is over. The money may be spent. */

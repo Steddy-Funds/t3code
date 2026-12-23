@@ -283,6 +283,25 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
       `While this thread had nothing to do, T3 saved everything in its folder and then deleted that folder, to make room for other threads. It goes on from that save: its files, commits, local branches and stashes are in ${binding.roots.join(", ")}, uncommitted changes included. No work is lost.`,
       "Files that Git ignores, such as node_modules, are not there, and what you left outside that folder may be gone. Install and start again what you still need.",
     ].join(" ");
+  if (continued.silent) {
+    const { jobs } = continued.silent;
+    return [
+      `This thread's last sandbox stopped answering, so T3 went on in another one. That one may still run, but you can't reach it.`,
+      savedAtMs === undefined
+        ? "None of its files were saved. This one has the thread's own branch, where its commits were already brought out, or else the commit the thread began with."
+        : `This one has its files, commits, local branches and stashes as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. What changed later stayed there.`,
+      `Your files are now in ${binding.roots.join(", ")}, wherever they were before. Files that Git ignores, such as node_modules, and commits on no branch did not come along.`,
+      jobs.length
+        ? `These may go on in the old sandbox: ${jobs.map(({ jobId, kind }) => `${kind} ${jobId}`).join(", ")}. Before you repeat one that changes something elsewhere, such as a push or a deploy, check whether it already happened.`
+        : "",
+      refsText(refsLeft),
+      withheld,
+      left,
+      "Before you go on, compare `git status` and `git log` with what you remember. Redo what is missing and start what you still need.",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
   const files =
     savedAtMs === undefined
       ? "None of its files were saved. This one has the thread's own branch, where its commits were already brought out, or else the commit the thread began with. All other work is gone."
@@ -303,7 +322,7 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
 function leftJobsText({ leftJobs }: Pick<ComputeSessionContext, "leftJobs">, next: string) {
   if (!leftJobs?.length) return "";
   const jobs = leftJobs.map(
-    ({ jobId, saved }) => `- ${jobId}: ${saved ? "T3 has them" : "gone with that sandbox"}`,
+    ({ jobId, saved }) => `- ${jobId}: ${saved ? "T3 has them" : "not saved before that sandbox ended or stopped answering"}`,
   );
   const come = leftJobs.some(({ saved }) => saved) ? ` ${next}` : "";
   return `These jobs of offload_compute left files that bring_offload_work never brought here.${come}\n${jobs.join("\n")}`;
@@ -531,5 +550,5 @@ function endedJobsText({ endedJobs }: ComputeSessionContext) {
     ({ jobId, kind, endedAtMs }) =>
       `- ${kind} ${jobId}, ${DateTime.formatIso(DateTime.makeUnsafe(endedAtMs))}`,
   );
-  return `These jobs have ended since your last turn began, because the turn was stopped, T3 or the sandbox restarted, the thread moved or their time was up. Nothing started them again. Start those you still need.\n${jobs.join("\n")}`;
+  return `These jobs have ended since your last turn began, because the turn was stopped, T3 or the sandbox restarted, the thread moved or their time was up. Nothing started them again. Start those you still need, but first look whether one still runs.\n${jobs.join("\n")}`;
 }

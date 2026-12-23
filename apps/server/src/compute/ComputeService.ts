@@ -128,6 +128,8 @@ export class ComputeService extends Context.Service<
     readonly hasDocker: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
     /** Whether a bound thread has a run or a job that is not over. A finished subagent stays bound. */
     readonly working: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
+    /** Waits while its sandbox doesn't answer. False if it neither answers nor is given up. */
+    readonly outwait: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
     /** Runs after a bind, replace or unbind is saved; that call waits for the listener. */
     readonly onBindingChange: (
       listener: (threadId: ThreadId) => Effect.Effect<void>,

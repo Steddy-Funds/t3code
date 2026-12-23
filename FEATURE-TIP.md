@@ -175,6 +175,8 @@ registration under the Linux process launcher, so #117 stays reverted.
 | Sharing is on: threads and tasks of a project share a sandbox, and a thread can ask for one that no other work joins (built on #169, #223)                                                       | #275                                                             | 8ea8a87 |
 | Threads in Boat's sandboxes work on a disk of their own that Boat's snapshots leave out (built on #169)                                                                                          | #265                                                             | 86e3d71 |
 | A sandbox that answers only for a moment no longer fails the turns that wait for it (built on #249)                                                                                              | #278                                                             | 359cf26 |
+| Threads in a sandbox read their own record and save notes in it (built on #181)                                                                                                                  | #280                                                             | 56d4937 |
+| Programs in a closed sandbox terminal get a second to clean up before they are ended (built on #146)                                                                                             | #279                                                             | 4d21525 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

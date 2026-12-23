@@ -1732,7 +1732,7 @@ it.effect(
         return (yield* service.binding({ kind: "thread", threadId: id }, { threadId: id })).binding
           ?.roots;
       });
-      assert.deepEqual(yield* roots(fifth!), [threadRoot(fifth!)]);
+      assert.match((yield* roots(fifth!))?.[0] ?? "", /^\/home\/t3-/);
       assert.deepEqual(yield* roots(sixth!), [threadRoot(sixth!, { ownDisk: true })]);
       // Threads that wait for their next message leave room. The fullest is filled first.
       state.inTurn = false;

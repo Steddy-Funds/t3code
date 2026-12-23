@@ -89,7 +89,7 @@ export const NO_DISK = "t3-disk none";
  * Puts what threads have on a disk of its own, once: from then on `STATE` is there, and where it
  * leads stays. Without that disk the same folders are on the main one, and the start goes on.
  */
-const makeOwnDisk = (docker: boolean) => {
+export const makeOwnDisk = (docker: boolean) => {
   const image = `${OWN_DISK}.img`;
   return `# Who can read the image can read every thread's files, and who can read the lock can hold it.
 umask 077

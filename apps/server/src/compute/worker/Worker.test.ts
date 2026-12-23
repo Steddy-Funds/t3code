@@ -33,6 +33,7 @@ import * as NodePtyAdapter from "../../terminal/NodePtyAdapter.ts";
 import type { ComputeWorkerChannel } from "../ComputePorts.ts";
 import { OWN_DISK } from "../Core.ts";
 import { readManifest } from "../workspace/Manifest.ts";
+import { makeOwnDisk, NO_DISK } from "./Bootstrap.ts";
 import { makeFileHelper } from "./FileHelper.ts";
 import { files } from "./Files.ts";
 import { encodeFrame } from "./Frames.ts";
@@ -157,11 +158,11 @@ mount --rbind "$1" /opt/tree
 mount --bind "$2" /opt/t3-compute/node/bin
 printf '#!/bin/sh\necho ran as $(id -u)\n' > /opt/image/choom
 chmod 755 /opt/image/choom
-for at in home var/lib var/cache; do mount -t tmpfs t3 /$at; done
-mkdir -p ${OWN_DISK}/home
-mkdir -m 0700 ${OWN_DISK}/state ${OWN_DISK}/tmp
-ln -s ${OWN_DISK}/state /var/lib/t3-compute
-ln -s ${OWN_DISK}/tmp /var/lib/t3-tmp
+for at in home var/lib; do mount -t tmpfs t3 /$at; done
+mount -t tmpfs -o size=256m,nr_inodes=8192 t3 /var/cache
+# Only the machine's own root may mount an image, so threads get the same folders without one.
+{ ${makeOwnDisk(false)}} 2> /var/cache/said
+umask 022
 echo secret > /var/lib/t3-compute/secret
 printf '#!/bin/sh\necho skill ran as $(id -u)\n' > /opt/t3-compute/skills/run.sh
 chmod 755 /opt/t3-compute/skills/run.sh
@@ -872,6 +873,10 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         yield* output(updated, "id -un; echo $HOME; stat -c '%U %a' ~"),
         `t3-0000000a\n${OWN_DISK}/home/t3-0000000a\nt3-0000000a 700\n`,
       );
+      assert.equal(
+        yield* output(other, `grep -x "${NO_DISK}" /var/cache/said; ls /var/cache`),
+        `${NO_DISK}\nsaid\nt3\nt3.lock\n`,
+      );
 
       const service = { kind: "service", cwd: one.root, port: 4311 } as const;
       const command = "echo $$ > pid; exec sleep 60";
@@ -1019,6 +1024,22 @@ while True: libc.renameat2(-100, b"${other.root}", -100, b"${OWN_DISK}/home/t3-0
       // What it deletes can be swapped for a link to another thread's files at any moment.
       yield* channel.request(other.message(empty, swapping)).pipe(Effect.retry({ times: 5 }));
       assert.equal(yield* output(one, "cat a.txt /tmp/x"), "secret\nx\n");
+
+      const free = Effect.gen(function* () {
+        const sampled = yield* channel.request(other.message({ kind: "sample" }));
+        assert(sampled.kind === "sample");
+        return sampled.sample.available.diskBytes;
+      });
+      const before = yield* free;
+      for (const [fill, undo] of [
+        ["head -c 1G /dev/zero > ../full", "rm ../full"],
+        ["mkdir ../many; for i in $(seq 9000); do : > ../many/$i || break; done", "rm -r ../many"],
+      ] as const) {
+        assert.include(yield* output(other, fill), "No space left on device");
+        assert.isBelow(yield* free, 1024 ** 2, fill);
+        yield* output(other, undo);
+        assert.isAbove(yield* free, before / 2, undo);
+      }
     }),
   );
 });

@@ -19,7 +19,7 @@ import {
   decodeData,
   decodeFrames,
   isTunnel,
-  makePortLane,
+  makeLanes,
   sendData,
   WINDOW,
   type FrameSink,
@@ -40,7 +40,7 @@ export const serveWorker = Effect.fn("ComputeWorker.serve")(function* (pipe: {
 }) {
   const { send, target, channel } = pipe;
   const calls = new Map<string, Call>();
-  const lane = yield* makePortLane(send);
+  const lanes = yield* makeLanes(send);
 
   const answer = Effect.fnUntraced(function* (
     request: ComputeWorkerRequest,
@@ -59,7 +59,7 @@ export const serveWorker = Effect.fn("ComputeWorker.serve")(function* (pipe: {
     }
     if (isTunnel(request))
       return yield* sendData(
-        { send, lane },
+        { send, lanes },
         request,
         channel.tunnel(
           request,
@@ -75,8 +75,8 @@ export const serveWorker = Effect.fn("ComputeWorker.serve")(function* (pipe: {
   const receive = Effect.fnUntraced(function* (frame: ComputeWorkerFrame) {
     if (!sameTarget(frame.target, target)) return yield* failure("denied", "generation");
     if (frame.kind === "ready") return yield* failure("invalid_request", "protocol");
-    if (frame.kind === "received") return yield* lane.received(frame);
-    if (frame.kind === "data" && frame.awaited) yield* lane.answer(frame);
+    if (frame.kind === "received") return yield* lanes.received(frame);
+    if (frame.kind === "data" && frame.awaited) yield* lanes.answer(frame);
     const call = calls.get(frame.operationId);
     if (frame.kind === "request") {
       if (call) return yield* failure("invalid_request", "protocol");

@@ -14,7 +14,7 @@ import type { SandboxServer } from "./ServedSites.ts";
 
 const LOOK_EVERY = "5 seconds";
 /** The bytes of a sandbox go through this process, so a crowd on a public page has a limit. */
-const MAX_CONNECTIONS = 256;
+const MAX_CONNECTIONS = 64;
 
 /** Whether the service is over for this thread. A sandbox that did not answer may still run it. */
 const isOver = ({ code, reason }: ComputeFailure) =>

@@ -538,7 +538,11 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
     }),
   );
 
-  it.effect("lets a command wait for only a little of what all ports send", () =>
+  const serviceJobId = ComputeJobId.make("page");
+  it.effect.each<{ kind: "accept" | "tunnel"; most: number }>([
+    { kind: "accept", most: 70_000 },
+    { kind: "tunnel", most: 140_000 },
+  ])("lets a command wait for only a little of what every $kind sends", ({ kind, most }) =>
     Effect.gen(function* () {
       const replies = yield* Queue.unbounded<Uint8Array>();
       const sent = yield* Queue.unbounded<ComputeWorkerFrame>();
@@ -559,7 +563,10 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       });
       for (const port of [1, 2, 3, 4])
         yield* channel
-          .tunnel(message({ kind: "accept", port }), Stream.make(new Uint8Array(200_000)))
+          .tunnel(
+            message(kind === "accept" ? { kind, port } : { kind, port, serviceJobId }),
+            Stream.make(new Uint8Array(200_000)),
+          )
           .pipe(Stream.runDrain, Effect.forkScoped);
       const first = yield* nextData;
       const ahead = [first, yield* nextData, yield* nextData];
@@ -573,7 +580,7 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       );
       assert.isAtMost(
         ahead.map(({ base64 }) => base64.length).reduce((sum, n) => sum + n),
-        70_000,
+        most,
       );
       // One that arrived makes room for one more, though nothing has read it.
       const { version, operationId, sequence } = first;

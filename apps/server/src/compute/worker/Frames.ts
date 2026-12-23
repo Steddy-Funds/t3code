@@ -29,17 +29,22 @@ export const isTunnel = ({ command }: Pick<ComputeWorkerRequest, "command">) =>
 /** How many `event` or `data` frames of one operation may be unanswered. */
 export const WINDOW = 8;
 /**
- * What all ports of a sandbox together may have on its way in one direction. A command waits behind
- * no more than that, about 0.7 seconds on the slowest line that was measured (0.1 MB/s).
+ * What all ports of a sandbox together may have on its way in one direction, and all visitors of its
+ * pages. A command waits behind no more than that, about 0.7 seconds for the ports and 1.3 for the
+ * pages on the slowest line that was measured (0.1 MB/s).
  */
-const PORT_FRAMES = 3;
+const LANE_FRAMES = 3;
 const PORT_BYTES = 16 * 1024;
 const MAX_FRAME_BYTES = 16 * 1024 * 1024;
 const DATA_BYTES = (COMPUTE_CHUNK_MAX_BASE64 / 4) * 3;
 // A page can hold dozens of connections whose other end reads nothing. Each keeps a full window.
-const CONNECT_BYTES = 32 * 1024;
+const PAGE_BYTES = 32 * 1024;
 const bytesIn = (kind: ComputeWorkerCommand["kind"]) =>
-  kind === "accept" ? PORT_BYTES : kind === "connect" ? CONNECT_BYTES : DATA_BYTES;
+  kind === "accept"
+    ? PORT_BYTES
+    : kind === "connect" || kind === "tunnel"
+      ? PAGE_BYTES
+      : DATA_BYTES;
 const broken = () => failure("unavailable", "protocol");
 
 const encode = Schema.encodeEffect(Schema.fromJsonString(ComputeWorkerFrame));
@@ -93,23 +98,30 @@ const frameKey = ({ operationId, sequence }: DataFrame | ReceivedFrame) =>
   `${sequence} ${operationId}`;
 
 /**
- * The part of the pipe that all ports share. A frame leaves it on arrival, not once it is read: a
- * program that stops reading would hold up the other ports.
+ * The parts of the pipe that all ports share, and all visitors of pages. A frame leaves its part on
+ * arrival, not once it is read: a program that stops reading would hold up the others.
  */
-export const makePortLane = Effect.fnUntraced(function* (send: FrameSink) {
+export const makeLanes = Effect.fnUntraced(function* (send: FrameSink) {
   const scope = yield* Effect.scope;
-  const room = yield* Semaphore.make(PORT_FRAMES);
-  const onTheWay = new Set<string>();
-  const answers = yield* Queue.dropping<ReceivedFrame>(PORT_FRAMES);
+  const rooms = {
+    accept: yield* Semaphore.make(LANE_FRAMES),
+    tunnel: yield* Semaphore.make(LANE_FRAMES),
+  };
+  const onTheWay = new Map<string, Semaphore.Semaphore>();
+  const answers = yield* Queue.dropping<ReceivedFrame>(2 * LANE_FRAMES);
   yield* Stream.fromQueue(answers).pipe(Stream.runForEach(send), Effect.ignore, Effect.forkScoped);
   const received = (frame: DataFrame | ReceivedFrame) =>
-    Effect.suspend(() => (onTheWay.delete(frameKey(frame)) ? room.release(1) : Effect.void));
+    Effect.suspend(() => {
+      const room = onTheWay.get(frameKey(frame));
+      onTheWay.delete(frameKey(frame));
+      return room ? room.release(1) : Effect.void;
+    });
   return {
     /** A call that is cut off doesn't wait here. Its frame may be out already, so it keeps its room. */
-    send: (frame: DataFrame) =>
+    send: (kind: keyof typeof rooms) => (frame: DataFrame) =>
       Effect.uninterruptibleMask((restore) =>
-        restore(room.take(1)).pipe(
-          Effect.andThen(Effect.sync(() => onTheWay.add(frameKey(frame)))),
+        restore(rooms[kind].take(1)).pipe(
+          Effect.andThen(Effect.sync(() => onTheWay.set(frameKey(frame), rooms[kind]))),
           Effect.andThen(
             send({ ...frame, awaited: true }).pipe(
               Effect.tapError(() => received(frame)),
@@ -127,17 +139,17 @@ export const makePortLane = Effect.fnUntraced(function* (send: FrameSink) {
         : Effect.fail(broken()),
   };
 });
-export type PortLane = Effect.Success<ReturnType<typeof makePortLane>>;
+export type Lanes = Effect.Success<ReturnType<typeof makeLanes>>;
 
 /** Sends a byte stream as numbered frames, then `end`. Used by both ends of a tunnel. */
 export const sendData = Effect.fn("ComputeWorker.sendData")(function* (
-  pipe: { readonly send: FrameSink; readonly lane: PortLane },
+  pipe: { readonly send: FrameSink; readonly lanes: Lanes },
   message: ComputeWorkerRequest,
   bytes: Bytes,
   credit: Semaphore.Semaphore,
 ) {
   const { kind } = message.command;
-  const send = kind === "accept" ? pipe.lane.send : pipe.send;
+  const send = kind === "accept" || kind === "tunnel" ? pipe.lanes.send(kind) : pipe.send;
   let sequence = 0;
   yield* bytes.pipe(
     Stream.flatMap((chunk) => Stream.fromIterable(pieces(chunk, bytesIn(kind)))),

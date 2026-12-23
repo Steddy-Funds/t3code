@@ -23,7 +23,7 @@ import {
   decodeData,
   decodeFrames,
   encodeFrame,
-  makePortLane,
+  makeLanes,
   sendData,
   WINDOW,
   type Bytes,
@@ -63,7 +63,7 @@ export const connectWorker = Effect.fn("ComputeWorker.connect")(function* (pipe:
   const operations = new Map<string, Queue.Queue<Reply, ComputeFailure>>();
   const ready = yield* Deferred.make<void, ComputeFailure>();
   const closed = yield* Deferred.make<void>();
-  const lane = yield* makePortLane(send);
+  const lanes = yield* makeLanes(send);
   let open = false;
 
   const route = Effect.fnUntraced(function* (frame: ComputeWorkerFrame) {
@@ -75,8 +75,8 @@ export const connectWorker = Effect.fn("ComputeWorker.connect")(function* (pipe:
       return;
     }
     if (!open || frame.kind === "request") return yield* failure("unavailable", "protocol");
-    if (frame.kind === "received") return yield* lane.received(frame);
-    if (frame.kind === "data" && frame.awaited) yield* lane.answer(frame);
+    if (frame.kind === "received") return yield* lanes.received(frame);
+    if (frame.kind === "data" && frame.awaited) yield* lanes.answer(frame);
     // A reply can still be in flight after its caller was interrupted.
     const replies = operations.get(frame.operationId);
     if (!replies) return;
@@ -197,7 +197,7 @@ export const connectWorker = Effect.fn("ComputeWorker.connect")(function* (pipe:
   const tunnel = (message: ComputeWorkerRequest, outgoing: Bytes): Bytes => {
     let expected = 0;
     return replies(message, (_call, credit) =>
-      sendData({ send, lane }, message, outgoing, credit).pipe(Effect.ignore, Effect.forkScoped),
+      sendData({ send, lanes }, message, outgoing, credit).pipe(Effect.ignore, Effect.forkScoped),
     ).pipe(
       Stream.mapEffect((frame) =>
         frame.kind === "data" && frame.sequence === expected++

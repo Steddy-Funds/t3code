@@ -158,6 +158,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | A project's own Claude skills and commands work in a sandbox (built on #146)                                                                                                                     | #225                                                             | f8a53de |
 | The skills go to a new sandbox along with its files, so the first turn starts sooner; the time is measured in the live round (built on #257)                                                     | #262                                                             | ddf837e |
 | Shared sandboxes stop with their last thread, and keep each thread's job files and output (built on #169)                                                                                        | #261                                                             | c0e133e |
+| The machine request card, Stop and saved values say it when the connection cut an answer off (built on #245)                                                                                     | #260                                                             | 37866e2 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

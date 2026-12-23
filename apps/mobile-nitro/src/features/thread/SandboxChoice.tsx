@@ -16,7 +16,9 @@ import {
   computeChoiceRows,
   computeCurrentCommit,
   computeDurationLabel,
+  computeMoveAnswer,
   computeMoveChoice,
+  computeMoveState,
   computeNoChoiceLabel,
   computePriceLabel,
   computeReservation,
@@ -47,12 +49,13 @@ import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import { Text, TextInput, View } from "nitro-ui-renderer";
 
-import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
+import { useMessages } from "../../i18n/messages.ts";
 import { useSecondClock } from "../../lib/useSecondClock.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import {
   computeAdminAtom,
   computeEnvironment,
+  useNewSandboxOffer,
   useSandboxHostName,
   useThreadCompute,
   useThreadComputeFailure,
@@ -152,10 +155,8 @@ export function SandboxChoiceSheet() {
 }
 
 /** What the thread may move into, asked again until a sandbox that starts has answered. */
-function useSandboxChoice(
-  { environmentId, threadId }: ScopedThreadRef,
-  status: ComputeBindingStatus,
-) {
+function useSandboxChoice(threadRef: ScopedThreadRef, status: ComputeBindingStatus) {
+  const { environmentId, threadId } = threadRef;
   const m = useMessages();
   const admin = useAtomValue(computeAdminAtom(environmentId));
   const targetsAtom = computeEnvironment.targets({ environmentId, input: { threadId } });
@@ -167,6 +168,12 @@ function useSandboxChoice(
   const targets = AsyncResult.getOrElse(read, () => null);
   const inventory =
     readInventory === null ? null : AsyncResult.getOrElse(readInventory, () => null);
+  const { binding, connection } = status;
+  const offer = useNewSandboxOffer(
+    !admin && binding !== null && computeActions(binding, connection).has("move")
+      ? threadRef
+      : null,
+  );
   const [picked, setPicked] = useState<string | null>(null);
   const choice = computeSandboxChoice(status, targets, inventory, picked);
   const waits = choice.waits && !read.waiting;
@@ -176,17 +183,19 @@ function useSandboxChoice(
     const timer = setTimeout(() => checkAgain(), 3000);
     return () => clearTimeout(timer);
   }, [waits]);
-  const failure = [read, readInventory].find((result) => result?._tag === "Failure");
+  const failure = [read, readInventory, offer].find((result) => result?._tag === "Failure");
   return {
     ...choice,
     admin,
     targets,
     inventory,
+    offer: offer === null ? null : AsyncResult.getOrElse(offer, () => null),
     error: failure?._tag === "Failure" ? computeErrorMessage(Cause.squash(failure.cause), m) : null,
     failed: targets === null && read._tag === "Failure",
     loading:
       (targets === null && read._tag !== "Failure") ||
-      (admin && inventory === null && readInventory?._tag !== "Failure"),
+      (admin && inventory === null && readInventory?._tag !== "Failure") ||
+      (offer?._tag === "Initial" && offer.waiting),
     refresh,
     picked,
     setPicked,
@@ -294,20 +303,28 @@ function MoveSandbox({
     useAtomValue(environmentPresentations.presentationAtom(environmentId))?.serverConfig?.settings,
     useAtomValue(environmentThreadShells.threadShellAtom(threadRef)),
   );
-  const [accepted, setAccepted] = useState(false);
+  const state = computeMoveState(binding, status);
+  const [asked, setAsked] = useState({ state, accepted: false });
+  const answer = computeMoveAnswer(state, asked, choice);
+  const { current, accepted, picked } = answer;
   const { planned, fresh, existing, gone, value, move, replace } = computeMoveChoice(
     binding,
     status,
-    choice.inventory,
-    choice,
-    { picked: choice.picked, accepted, wanted },
+    choice.inventory ?? choice.offer,
+    answer.choice,
+    { picked, accepted, wanted },
   );
   const page = useSandboxSnapshot(threadRef, binding.snapshotDigest);
   const { leftOut, sharedWith = [] } = status;
-  if (!planned && !computeActions(binding, status.connection).has("replace"))
+  const connecting = status.connection === "connecting";
+  if (connecting || (!planned && !computeActions(binding, status.connection).has("replace")))
     return (
       <>
-        <Line>{computeStateLabel(binding, status.connection, m)}</Line>
+        <Line>
+          {connecting
+            ? m(msg("Reconnecting to the sandbox. The thread can move once it answers."))
+            : computeStateLabel(binding, status.connection, m)}
+        </Line>
         <Button
           label={m(msg({ context: "button that closes the dialog" })`Close`)}
           fullWidth
@@ -354,7 +371,13 @@ function MoveSandbox({
       </Line>
       <Targets
         environmentId={environmentId}
-        choice={choice}
+        choice={{
+          ...choice,
+          setPicked: (next) => {
+            choice.setPicked(next);
+            if (!current) setAsked({ state, accepted: false });
+          },
+        }}
         fresh={fresh}
         value={value}
         existing={existing}
@@ -421,8 +444,8 @@ function MoveSandbox({
           <SwitchLine
             label={m(msg("Lose the changes made since that snapshot"))}
             value={accepted}
-            disabled={request.pending}
-            onChange={setAccepted}
+            disabled={request.pending || !current}
+            onChange={(next) => setAsked({ state, accepted: next })}
           />
         </>
       )}
@@ -664,7 +687,6 @@ function ReserveFirst({
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const locale = useFormattingLocale();
   const allowed = useAtomValue(computeEnvironment.lease.permissionAtom(environmentId));
   const [picked, setPicked] = useState(3600);
   const [sent, setSent] = useState<number | null>(null);
@@ -697,7 +719,7 @@ function ReserveFirst({
           price,
           choice === UNTIL_STOP && expiresAtMs !== null
             ? { until: savedAtLabel(expiresAtMs) }
-            : { duration: computeDurationLabel(seconds, locale, m) },
+            : { duration: computeDurationLabel(seconds, m) },
           m,
         )}. `
       : "";
@@ -709,14 +731,14 @@ function ReserveFirst({
             <Line>{m(msg({ context: "how long something is allowed or reserved" })`For`)}</Line>
           </View>
           <Text fontSize={14} fontWeight="medium" color={theme.primaryText}>
-            {computeDurationLabel(choice, locale, m)}
+            {computeDurationLabel(choice, m)}
           </Text>
           <Icon name="chevron.up.chevron.down" size={12} color={theme.chevron} />
           <MenuOverlay
             accessibilityTitle={m(msg("How long"))}
             items={durations.map((duration) => ({
               id: String(duration),
-              title: computeDurationLabel(duration, locale, m),
+              title: computeDurationLabel(duration, m),
               group: "",
               on: duration === choice,
             }))}

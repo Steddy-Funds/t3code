@@ -46,7 +46,12 @@ function makeAll(
     files.keepAll,
     arrivals,
   );
-  const saved = snapshots(ports, access, files);
+  const {
+    dispatch,
+    offload,
+    started: startedJob,
+  } = dispatches(ports, access, deliverCancel, files);
+  const saved = snapshots(ports, access, files, { dispatch, started: startedJob });
   const { emptyLater, emptyUnused } = emptying(ports, saved.capture);
   const { leave, left, mayLeave, startFromParent, moveTo, ...bound } = bindings(
     ports,
@@ -116,7 +121,8 @@ function makeAll(
     connect,
     service,
     ...machineAccess(ports),
-    ...dispatches(ports, access, deliverCancel, files),
+    dispatch,
+    offload,
   });
   return { controller, resumeMoves: resume, stopUnused, emptyUnused };
 }
@@ -143,6 +149,12 @@ export const recoverPreparations = Effect.fn("ComputeController.recoverPreparati
     if (receipt.state === "dispatched" && receipt.verb === "stop" && receipt.target)
       yield* notStopping(store, receipt.target, "unknown");
   }
+  // The thread they were given to never started.
+  for (const { value: grant, version } of yield* store.grants.beforeStart())
+    yield* store.grants.replace(
+      { ...grant, revision: grant.revision + 1, revokedAtMs: yield* Clock.currentTimeMillis },
+      version,
+    );
   for (const { value: job } of yield* store.jobs.active())
     if (job.state === "dispatching") yield* recordStatus(store, job.jobId, { state: "unknown" });
   // The lines to the sandboxes ended with the server that held them.

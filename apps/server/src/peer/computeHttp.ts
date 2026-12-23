@@ -21,9 +21,11 @@ import * as Stream from "effect/Stream";
 import { EnvironmentAuth } from "../auth/EnvironmentAuth.ts";
 import { ComputeStore } from "../compute/ComputeStore.ts";
 import { failure, fingerprint } from "../compute/Core.ts";
+import { deployHost } from "../compute/DeployHost.ts";
 import { ComputeDrivers } from "../compute/Drivers.ts";
 import { rawHost } from "../compute/RawHost.ts";
 import { makeSupervisor } from "../compute/worker/Supervisor.ts";
+import { ServerConfig } from "../config.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { LINK_EXPIRES_AT_HEADER } from "../mcp/McpInvocationContext.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
@@ -162,7 +164,7 @@ export const layer = routes(
       environmentId: yield* (yield* ServerEnvironment).getEnvironmentId,
       store: yield* ComputeStore,
       drivers: yield* ComputeDrivers,
-      raw: rawHost(processJobs, supervisor.channel),
+      raw: rawHost(processJobs, supervisor.channel, deployHost((yield* ServerConfig).stateDir)),
     };
   }),
 );

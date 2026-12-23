@@ -73,6 +73,8 @@ import {
   latestProviderTurnForAttempt,
   orchestratorMcpThreadReadOnly,
   resolveProjectProviderInstanceEnabled,
+  type ComputeMachineLevel,
+  computeMachineLevel,
   liveQuestionRequestIds,
   SECRET_REQUEST_UNSAVED_NOTE,
   isBackgroundedThread,
@@ -1341,6 +1343,11 @@ function withoutWebhookSigningSecret(toolInput: unknown): unknown {
 }
 
 const COMMAND_PREFIX = "$ ";
+const MACHINE_LEVEL_TEXT = {
+  read: "read files",
+  write: "read and change files",
+  run: "run commands",
+} satisfies Record<ComputeMachineLevel, string>;
 
 function turnItemText(item: OrchestrationV2TurnItem): string | null {
   switch (item.type) {
@@ -1433,7 +1440,7 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
           : `${item.handoffStatus}, but the move failed: ${item.failure}`
       }`;
     case "machine_request":
-      return `Asked to ${item.request.access === "run" ? "run commands" : "read files"} on ${item.request.machineName}: ${item.machineStatus}.`;
+      return `Asked to ${item.request.deploy ? "put files" : MACHINE_LEVEL_TEXT[computeMachineLevel(item.request)]} on ${item.request.machineName}: ${item.machineStatus}.`;
     case "link_request":
       return item.linkStatus === "linked"
         ? `Linked ${item.linkedLabel ?? item.url ?? "an environment"} (${item.linkedAccess}).`

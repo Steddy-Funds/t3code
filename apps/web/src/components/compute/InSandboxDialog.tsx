@@ -3,7 +3,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import type { ReactNode } from "react";
 
-import { openSandboxDialog, useSandboxHostName } from "~/state/compute";
+import { openSandboxDialog } from "~/state/compute";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -26,7 +26,6 @@ export function InSandboxDialog({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const machine = useSandboxHostName(threadRef.environmentId)(threadRef.environmentId);
   return (
     <Dialog
       open
@@ -50,7 +49,7 @@ export function InSandboxDialog({
               openSandboxDialog(threadRef, "return");
             }}
           >
-            {gt`Return to ${{ machine }}…`}
+            {gt`Leave the sandbox…`}
           </Button>
         </DialogFooter>
       </DialogPopup>

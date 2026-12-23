@@ -37,29 +37,6 @@ export function SandboxTargets({
       value={value ?? ""}
       onValueChange={(next) => onChange(String(next))}
     >
-      {fresh.map(({ key, adapter, hourlyMicros, size, startMicros }) => (
-        <Choice
-          key={key}
-          value={key}
-          name={gt`New sandbox`}
-          cost={hourlyMicros === 0 ? { kind: "included" } : { kind: "metered", hourlyMicros }}
-        >
-          <span className="text-muted-foreground text-xs wrap-anywhere">
-            {computeProviderName(adapter.provider, m, adapter.name)} ·{" "}
-            {hostName(adapter.environmentId)}
-          </span>
-          {size ? (
-            <span className="text-muted-foreground text-xs tabular-nums">
-              {computeSizeLabel({ size }, m)}
-            </span>
-          ) : null}
-          {startMicros ? (
-            <span className="text-muted-foreground text-xs">
-              {computeStartPriceLabel(startMicros, m)}
-            </span>
-          ) : null}
-        </Choice>
-      ))}
       {options.map(({ target, available }) => (
         <Choice
           key={target.targetId}
@@ -73,6 +50,29 @@ export function SandboxTargets({
           <span className="text-muted-foreground text-xs tabular-nums">
             {gt`${{ resources: computeResourcesLabel(available, m) }} free`}
           </span>
+        </Choice>
+      ))}
+      {fresh.map(({ key, adapter, hourlyMicros, size, startMicros }) => (
+        <Choice
+          key={key}
+          value={key}
+          name={gt`New sandbox`}
+          cost={hourlyMicros === 0 ? { kind: "included" } : { kind: "metered", hourlyMicros }}
+        >
+          <span className="text-muted-foreground text-xs wrap-anywhere">
+            {computeProviderName(adapter.provider, m, adapter.name)}
+            {adapter.environmentId ? ` · ${hostName(adapter.environmentId)}` : null}
+          </span>
+          {size ? (
+            <span className="text-muted-foreground text-xs tabular-nums">
+              {computeSizeLabel({ size }, m)}
+            </span>
+          ) : null}
+          {startMicros ? (
+            <span className="text-muted-foreground text-xs">
+              {computeStartPriceLabel(startMicros, m)}
+            </span>
+          ) : null}
         </Choice>
       ))}
     </RadioGroup>

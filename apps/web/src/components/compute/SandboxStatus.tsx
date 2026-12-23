@@ -11,7 +11,9 @@ import {
   computeWithheldLabel,
 } from "@t3tools/client-runtime/state/compute";
 import {
+  computeAdministratorLabel,
   computeChoiceLabel,
+  computeLimited,
   computeMoveNote,
   computeMoveWithout,
   computeNextLabel,
@@ -27,11 +29,13 @@ import type {
   ComputeSwitchInput,
   ScopedThreadRef,
 } from "@t3tools/contracts";
+import { Link } from "@tanstack/react-router";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import { BoxIcon, ChevronDownIcon, EllipsisIcon, MonitorIcon } from "lucide-react";
 
 import { useClientSettings } from "~/hooks/useSettings";
 import {
+  computeAdminAtom,
   computeEnvironment,
   computeReturnAtom,
   computeSwitchAtom,
@@ -141,6 +145,7 @@ export function useSandboxBannerItem(
   const formatTime = useSandboxTime();
   const hostName = useSandboxHostName(threadRef?.environmentId ?? null);
   const status = useThreadCompute(threadRef);
+  const admin = useAtomValue(computeAdminAtom(threadRef?.environmentId ?? null));
   if (threadRef === null || status === null) return null;
   const { binding, connection, leftOut } = status;
   const change = computeSwitchNote(status, hostName(threadRef.environmentId), formatTime, m);
@@ -164,6 +169,9 @@ export function useSandboxBannerItem(
     const description = [
       computeNextLabel(status, m),
       leftOut && connection === "stopped" ? computeLostLabel(leftOut, m) : null,
+      computeLimited(status) && !admin
+        ? computeAdministratorLabel(hostName(threadRef.environmentId), m)
+        : null,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -403,8 +411,8 @@ function SandboxWaysOn({ threadRef, status, binding }: BoundProps) {
   const { connection, continues, cannotContinue } = status;
   const gt = useGT();
   const { environmentId } = threadRef;
-  const machine = useSandboxHostName(environmentId)(environmentId);
   const allowed = useAtomValue(computeEnvironment.unbind.permissionAtom(environmentId));
+  const admin = useAtomValue(computeAdminAtom(environmentId));
   const replaces = computeActions(binding, connection).has("replace");
   if (connection === "unreachable")
     return (
@@ -424,7 +432,7 @@ function SandboxWaysOn({ threadRef, status, binding }: BoundProps) {
                 </MenuItem>
               ) : null}
               <MenuItem onClick={() => openSandboxDialog(threadRef, "return")}>
-                {gt`Return to ${{ machine }}…`}
+                {gt`Leave the sandbox…`}
               </MenuItem>
             </MenuPopup>
           </Menu>
@@ -457,8 +465,17 @@ function SandboxWaysOn({ threadRef, status, binding }: BoundProps) {
     <>
       {again}
       {others}
+      {admin && computeLimited(status) ? (
+        <Button
+          size="xs"
+          variant="outline"
+          render={<Link to="/settings/compute" search={{ machine: environmentId }} />}
+        >
+          {gt`Change limits`}
+        </Button>
+      ) : null}
       <Button size="xs" variant="ghost" onClick={() => openSandboxDialog(threadRef, "return")}>
-        {gt`Return to ${{ machine }}…`}
+        {gt`Leave the sandbox…`}
       </Button>
     </>
   );

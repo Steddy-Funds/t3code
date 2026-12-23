@@ -13,22 +13,27 @@ import {
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { SANDBOX_DURATIONS } from "@t3tools/client-runtime/state/compute-choice";
+import {
+  computeDurationLabel,
+  SANDBOX_DURATIONS,
+} from "@t3tools/client-runtime/state/compute-choice";
 import {
   COMPUTE_MICROS,
   COMPUTE_STRATEGIES,
   COMPUTE_STRATEGY_LABELS,
+  computeAmount,
+  computeAmountText,
   computeClosesBrowser,
   computeCreatesUnasked,
-  computeFirstSizes,
+  computeLimitChange,
   computeLimitsEnded,
   computeMonthStart,
-  computeNewProvider,
-  computeProviderNewName,
-  computeRenewalDay,
+  computePeriodStart,
+  computeSpentLabel,
   computeStartsInSandbox,
+  computeTurnOn,
 } from "@t3tools/client-runtime/state/compute-providers";
-import { computeGiB, formatMicros } from "@t3tools/client-runtime/state/compute";
+import { computeGiB } from "@t3tools/client-runtime/state/compute";
 import type {
   ComputeBudget,
   ComputeBudgetPolicy,
@@ -41,11 +46,11 @@ import { T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
-import { useComputeSupported } from "~/state/compute";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
+import { useComputeProvidersSupported } from "~/state/compute";
 import { useComputeProviderRequests, useComputeProviders } from "~/state/computeProviders";
-import { endOfDayMs, lastDayOf, parseAmount, periodStartMs } from "../compute/sandbox.logic";
+import { endOfDayMs, lastDayOf } from "../compute/sandbox.logic";
 import { formatLastDay } from "~/timestampFormat";
-import { useDurationLabel } from "../compute/SandboxView";
 import { useSandboxRequest } from "../compute/useSandboxRequest";
 import { Button } from "../ui/button";
 import {
@@ -83,7 +88,7 @@ export function ComputeSettingsPanel({
   readonly environmentId: EnvironmentId;
   readonly machine: string;
 }) {
-  const supported = useComputeSupported(environmentId);
+  const supported = useComputeProvidersSupported(environmentId);
   const { data: compute, error, refresh } = useComputeProviders(supported ? environmentId : null);
   const budget = compute?.setup?.budget;
   if (!supported) return <NotSupported machine={machine} />;
@@ -178,15 +183,7 @@ function useLimitChange(environmentId: EnvironmentId, policy: ComputeBudgetPolic
       change: Partial<ComputeBudgetPolicy>,
       month: Pick<ComputeSetBudgetInput, "monthlyFromMs"> = {},
     ) => {
-      const revision = policy.revision + 1;
-      if (!pending)
-        void send(
-          setBudget({
-            expectedRevision: policy.revision,
-            policy: { ...policy, ...change, revision },
-            ...month,
-          }),
-        );
+      if (!pending) void send(setBudget({ ...computeLimitChange(policy, change), ...month }));
     },
   };
 }
@@ -381,24 +378,10 @@ function Providers({
                 <Button
                   size="sm"
                   disabled={pending}
-                  onClick={() =>
-                    void send(
-                      (dockerSetup ? setUpProvider : saveProvider)(
-                        computeNewProvider(
-                          docker,
-                          {
-                            name: computeProviderNewName("sbx", [], m),
-                            signIn: { by: "machine" },
-                            sizes: computeFirstSizes(docker.sizes),
-                            createWithoutAsking: true,
-                            capMicros: null,
-                          },
-                          setup.budget !== null,
-                          Date.now(),
-                        ),
-                      ),
-                    )
-                  }
+                  onClick={() => {
+                    const save = computeTurnOn(docker, compute, Date.now(), m);
+                    if (save) void send((dockerSetup ? setUpProvider : saveProvider)(save));
+                  }}
                 >
                   {pending ? (
                     <T>Turning on…</T>
@@ -522,16 +505,17 @@ function QuotaRow({
 }) {
   const gt = useGT();
   const { pending, error, save } = useLimitChange(environmentId, policy);
+  const locale = useFormattingLocale();
   const { quota } = policy;
   const saved = {
-    cpu: String(quota.cpuMillicores / 1000),
-    memory: String(quota.memoryBytes / GIB),
-    disk: String(quota.diskBytes / GIB),
+    cpu: computeAmountText(quota.cpuMillicores / 1000, locale),
+    memory: computeAmountText(quota.memoryBytes / GIB, locale),
+    disk: computeAmountText(quota.diskBytes / GIB, locale),
   };
   const [draft, setDraft] = useState(saved);
-  const cpuMillicores = parseAmount(draft.cpu, 1000);
-  const memoryBytes = parseAmount(draft.memory, GIB);
-  const diskBytes = parseAmount(draft.disk, GIB);
+  const cpuMillicores = computeAmount(draft.cpu, locale, 1000);
+  const memoryBytes = computeAmount(draft.memory, locale, GIB);
+  const diskBytes = computeAmount(draft.disk, locale, GIB);
   const next =
     cpuMillicores !== null && memoryBytes !== null && diskBytes !== null
       ? { cpuMillicores, memoryBytes, diskBytes }
@@ -589,20 +573,21 @@ function SpendRow({
   readonly environmentId: EnvironmentId;
   readonly budget: ComputeBudget;
 }) {
-  const { policy, committedMicros, reservedMicros, monthlyFromMs } = budget;
+  const { policy, monthlyFromMs } = budget;
   const gt = useGT();
+  const m = useMessages();
+  const locale = useFormattingLocale();
   const now = useNowMinuteMs();
   const { pending, error, save } = useLimitChange(environmentId, policy);
   const saved = {
-    cap: String(policy.capMicros / COMPUTE_MICROS),
+    cap: computeAmountText(policy.capMicros / COMPUTE_MICROS, locale),
     lastDay: lastDayOf(policy.endsAtMs),
     monthly: monthlyFromMs !== undefined,
   };
   const [draft, setDraft] = useState(saved);
-  const capMicros = parseAmount(draft.cap, COMPUTE_MICROS, 0);
+  const capMicros = computeAmount(draft.cap, locale, COMPUTE_MICROS, 0);
   const endsAtMs = endOfDayMs(draft.lastDay);
   const dayInvalid = endsAtMs === null || endsAtMs <= now;
-  const spent = formatMicros(committedMicros + reservedMicros);
   const changed =
     draft.cap !== saved.cap ||
     draft.monthly !== saved.monthly ||
@@ -613,7 +598,7 @@ function SpendRow({
       save({ capMicros }, saved.monthly ? {} : { monthlyFromMs: computeMonthStart(budget, now) });
     else if (endsAtMs !== null && !dayInvalid)
       save(
-        { capMicros, endsAtMs, startsAtMs: periodStartMs(policy, now) },
+        { capMicros, endsAtMs, startsAtMs: computePeriodStart(policy, now) },
         saved.monthly ? { monthlyFromMs: null } : {},
       );
   };
@@ -627,10 +612,8 @@ function SpendRow({
           <ComputeError>
             {gt`Ended ${{ day: formatLastDay(policy.endsAtMs) }}. No new sandboxes.`}
           </ComputeError>
-        ) : saved.monthly ? (
-          gt`${{ spent }} spent or reserved · starts again ${{ day: computeRenewalDay(policy.endsAtMs, formatLastDay) }}`
         ) : (
-          gt`${{ spent }} spent or reserved`
+          computeSpentLabel(budget, formatLastDay, m)
         )
       }
       control={
@@ -690,11 +673,11 @@ function LongestRunRow({
   readonly policy: ComputeBudgetPolicy;
 }) {
   const gt = useGT();
-  const duration = useDurationLabel();
+  const m = useMessages();
   const { pending, error, save } = useLimitChange(environmentId, policy);
   const items = [...new Set([...SANDBOX_DURATIONS, policy.maxTtlSeconds])]
     .sort((a, b) => a - b)
-    .map((value) => ({ value, label: duration(value) }));
+    .map((value) => ({ value, label: computeDurationLabel(value, m) }));
   return (
     <SettingsRow
       title={gt`Longest run`}

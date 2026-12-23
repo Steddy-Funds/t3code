@@ -1,7 +1,7 @@
 import { computeStartsInSandbox } from "@t3tools/client-runtime/state/compute-providers";
 import type { EnvironmentId } from "@t3tools/contracts";
 
-import { computeEnvironment, useComputeSupported } from "./compute";
+import { computeEnvironment, useComputeProvidersSupported } from "./compute";
 import { useEnvironmentQuery } from "./query";
 import { useAtomCommand } from "./use-atom-command";
 
@@ -10,7 +10,7 @@ export const useComputeProviders = (environmentId: EnvironmentId | null) =>
 
 /** Whether new threads on a machine start in a sandbox, as far as its administrators can see. */
 export function useStartsInSandbox(environmentId: EnvironmentId | null): boolean {
-  const supported = useComputeSupported(environmentId);
+  const supported = useComputeProvidersSupported(environmentId);
   const { data } = useComputeProviders(supported ? environmentId : null);
   return data !== null && computeStartsInSandbox(data);
 }

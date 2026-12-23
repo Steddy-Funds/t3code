@@ -3,6 +3,7 @@ import { DraftFromRun } from "@t3tools/client-runtime/state/compute-run";
 import {
   COMPOSER_CONTEXT_MAX_RECORDS,
   type ComposerContextRecord,
+  ComputeStartAccess,
   EnvironmentId,
   ModelSelection,
   OrchestrationMessageContext,
@@ -47,6 +48,7 @@ const NewChat = Schema.Struct({
   uncommitted: Schema.optionalKey(Schema.Boolean),
   pullRequestReference: Schema.optionalKey(Schema.String),
   fromRun: Schema.optionalKey(DraftFromRun),
+  machineAccess: Schema.optional(ComputeStartAccess),
 });
 
 // What a new chat's composer holds only in memory: its model and permission picks and its files,

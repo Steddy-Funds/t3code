@@ -33,9 +33,11 @@ import {
   ComputeHold,
   ComputeHoldId,
   ComputeInventory,
+  type ComputeJob,
   ComputeLeftOut,
   ComputeMachineRequest,
   ComputeMoveTo,
+  ComputePath,
   ComputeProvider,
   ComputeProviderCheck,
   ComputeProviderInstanceId,
@@ -52,8 +54,10 @@ import {
   ComputeSwitch,
   ComputeTargetId,
   ComputeTargetRef,
+  computeDeployStandsAlone,
 } from "./compute.ts";
 import {
+  type ComputeCommandOutput,
   ComputeDispatchInput,
   ComputeDispatchResult,
   ComputeJobInput,
@@ -208,7 +212,9 @@ export const ComputeGrantInput = Schema.Struct({
   scope: Schema.Union([
     ComputeSandboxGrant,
     ComputeCreateGrant,
-    Schema.Struct({ ...ComputeRawScope.fields, environmentId: EnvironmentId }),
+    Schema.Struct({ ...ComputeRawScope.fields, environmentId: EnvironmentId }).check(
+      computeDeployStandsAlone,
+    ),
   ]),
 });
 export type ComputeGrantInput = typeof ComputeGrantInput.Type;
@@ -229,8 +235,37 @@ export const ComputeAskMachineInput = Schema.Struct({
   access: ComputeMachineRequest.fields.access,
   folders: Schema.optionalKey(ComputeRoots),
   minutes: Schema.optionalKey(PositiveInt),
+  deploy: ComputeMachineRequest.fields.deploy,
 });
 export type ComputeAskMachineInput = typeof ComputeAskMachineInput.Type;
+
+/** Puts what a sandbox built on a machine. */
+export const ComputeDeployInput = Schema.Struct({
+  ...Request,
+  bindingRevision: PositiveInt,
+  /** Its name or environment ID. */
+  machine: TrimmedNonEmptyString,
+  /** A folder or file in the sandbox. */
+  path: ComputePath,
+  /** On the machine, by its full path or from `~/`. It holds exactly what was sent. */
+  folder: ComputePath,
+});
+export type ComputeDeployInput = typeof ComputeDeployInput.Type;
+
+export interface ComputeDeployment {
+  readonly machine: string;
+  readonly folder: string;
+  /** Absent when the call repeats one that had already started the command. */
+  readonly files?: number;
+  readonly sizeBytes?: number;
+  /** Where earlier content is that was changed since, or came from another project. */
+  readonly kept?: ReadonlyArray<string>;
+  /** The command that was approved with the folder. */
+  readonly job?: ComputeJob;
+  readonly output?: ComputeCommandOutput;
+  /** The files are there, but the command did not run. */
+  readonly notStarted?: Pick<ComputeFailure, "code" | "reason">;
+}
 
 /** Answers a `machine_request` card. `allow` makes the grant and needs an administrator. */
 export const ComputeAnswerMachineInput = Schema.Struct({
@@ -390,6 +425,29 @@ export const ComputeThreadStart = Schema.Struct({
 });
 export type ComputeThreadStart = typeof ComputeThreadStart.Type;
 
+export const ComputeStartMachinesInput = Schema.Struct({
+  projectId: ProjectId,
+  runtimeMode: RuntimeMode,
+  interactionMode: ProviderInteractionMode,
+});
+export type ComputeStartMachinesInput = typeof ComputeStartMachinesInput.Type;
+
+/** The machines a new thread can be given at its start. */
+export const ComputeStartMachines = Schema.Struct({
+  machines: Schema.Array(
+    Schema.Struct({
+      environmentId: EnvironmentId,
+      name: TrimmedNonEmptyString,
+      /** Where work on it would begin. Only known for this server's own machine. */
+      folder: Schema.optionalKey(ComputePath),
+    }),
+  ),
+  longestMs: PositiveInt,
+  /** Why a thread in these modes can't have any. */
+  problem: Schema.optionalKey(ComputeStartProblem),
+});
+export type ComputeStartMachines = typeof ComputeStartMachines.Type;
+
 export const ComputeCaptureInput = Schema.Struct({
   ...BoundRequest,
   exceptions: Schema.optionalKey(ComputeCaptureExceptions),
@@ -516,6 +574,7 @@ export type ComputeJobEventsInput = typeof ComputeJobEventsInput.Type;
 export const COMPUTE_WS_METHODS = {
   computeBinding: "compute.binding",
   computeThreadStart: "compute.threadStart",
+  computeStartMachines: "compute.startMachines",
   computeList: "compute.list",
   computeBind: "compute.bind",
   computeUnbind: "compute.unbind",
@@ -564,6 +623,11 @@ export const WsComputeRpcs = [
   Rpc.make(M.computeThreadStart, {
     payload: ComputeThreadStartInput,
     success: Schema.NullOr(ComputeThreadStart),
+    error,
+  }),
+  Rpc.make(M.computeStartMachines, {
+    payload: ComputeStartMachinesInput,
+    success: ComputeStartMachines,
     error,
   }),
   Rpc.make(M.computeList, {

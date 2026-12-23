@@ -73,6 +73,7 @@ import {
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { failure } from "../../apps/server/src/compute/Core.ts";
 import { returnedText, takenBackText } from "../../apps/server/src/compute/Launch.ts";
+import { allowedText } from "../../apps/server/src/compute/MachineAccess.ts";
 import {
   linkRefusal,
   refusal,
@@ -422,12 +423,21 @@ export const McpToolUseCase = Schema.Struct({
     /** false: the project is on no forge T3 reads, so T3 hides its forge tools. */
     forge: Schema.optional(Schema.Boolean),
     /**
-     * `offered` by the setting or `open` by access given, the thread may create sandboxes. It
-     * works in one as `bound`, or as `bound_root` if it is the user's own with full access: then
-     * it has only T3's tools, and only on Claude. `switched` left its sandbox for the machine.
+     * `offered` by the setting or `open` by access given, it may create sandboxes. `granted` has
+     * access to a machine itself and no sandbox. In a sandbox it is `bound`: `bound_root` is the
+     * user's own with full access, with only T3's tools and only on Claude, and `bound_ask` one an
+     * agent started, which asks for a machine. `switched` left its sandbox for the machine.
      */
     sandboxes: Schema.optional(
-      Schema.Literals(["offered", "open", "bound", "bound_root", "switched"]),
+      Schema.Literals([
+        "offered",
+        "open",
+        "granted",
+        "bound",
+        "bound_root",
+        "bound_ask",
+        "switched",
+      ]),
     ),
     /** Fields of a sandboxed thread's `ComputeSessionContext` that differ from `SANDBOX`. */
     sandbox: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
@@ -488,6 +498,8 @@ export const McpToolUseCase = Schema.Struct({
     ),
     /** The user cancelled the switch that its agent had asked for: T3 says so ahead of `prompt`. */
     takenBack: Schema.optional(Schema.Literals(["machine", "sandbox"])),
+    /** The user started the thread with access to this machine: T3 says so ahead of `prompt`. */
+    startMachine: Schema.optional(Contracts.ComputeMachineRequest),
     /** The thread is a side chat's first turn: T3 puts the parent's digest ahead of `prompt`. */
     sideChat: Schema.optional(
       Schema.Struct({ parentThreadId: Schema.String, digest: Schema.Array(Schema.String) }),
@@ -512,7 +524,7 @@ export const McpToolUseCase = Schema.Struct({
 });
 export type McpToolUseCase = typeof McpToolUseCase.Type;
 type CaseSetup = McpToolUseCase["setup"];
-const inSandbox = ({ sandboxes }: CaseSetup) => sandboxes === "bound" || sandboxes === "bound_root";
+const inSandbox = ({ sandboxes }: CaseSetup) => McpInvocationContext.isComputeBound(sandboxes);
 
 const PRODUCT_PROMPTS = { "machine-buckets": MACHINE_BUCKETS_PROMPT };
 const withProductPrompt = (testCase: McpToolUseCase): McpToolUseCase =>
@@ -1037,6 +1049,13 @@ const SANDBOX = {
 };
 const decodeSandbox = Schema.decodeUnknownSync(Contracts.ComputeSessionContext);
 const decodeStatus = Schema.decodeUnknownSync(Contracts.ComputeBindingStatus);
+const START_MACHINE_ACCESS = {
+  target: Schema.decodeSync(Contracts.ComputeTargetRef)({
+    targetId: "machine-1",
+    generation: 1,
+  }),
+  expiresAtMs: 4102444800000,
+};
 
 /** A sandboxed Claude thread. T3 builds its options up from nothing, so no capture is needed. */
 const buildSandboxBase = (
@@ -1045,6 +1064,7 @@ const buildSandboxBase = (
 ): Base => {
   const context = decodeSandbox({
     ...SANDBOX,
+    ...(sandboxes === "bound_root" && { maySwitch: true }),
     ...(userInstructions && { instructions: userInstructionsText(userInstructions) }),
     ...sandbox,
   });
@@ -1568,15 +1588,19 @@ export const buildMessages = (sample: Sample) => {
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
-  const { returned, takenBack } = testCase.setup;
+  const { returned, takenBack, startMachine } = testCase.setup;
   const returnedNote = returned
     ? `${returnedText(returned, base.environment.cwd, returned.ownWorktree ? "own" : null)}\n\n`
     : takenBack
       ? `${takenBackText({ to: takenBack, atMs: 0 })}\n\n`
       : "";
+  const startNote = startMachine
+    ? `${allowedText(startMachine, START_MACHINE_ACCESS, inSandbox(testCase.setup))}\n\n`
+    : "";
   const scheduled = testCase.setup.precedingScheduledResponse;
   const prompt =
     returnedNote +
+    startNote +
     withInlineContext(
       sideChatContext ?? (scheduled === undefined ? "" : scheduledResponseContext(scheduled)),
       userText,

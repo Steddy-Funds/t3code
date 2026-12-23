@@ -33,7 +33,7 @@ import {
   written,
   type Store,
 } from "../compute/Core.ts";
-import { rawTarget, validGrantRoot } from "../compute/Policy.ts";
+import { inHome, rawTarget, validGrantRoot } from "../compute/Policy.ts";
 import { takesNew } from "../compute/Routing.ts";
 
 export interface Receiver {
@@ -102,6 +102,7 @@ const restrictCommand = (message: ComputePeerRequest, request: ComputeWorkerRequ
     case "fetchBlob":
       return true;
     case "capture":
+    case "pack":
       return edits;
     case "dispatch":
       return (
@@ -120,11 +121,13 @@ export const receiveWorker = Effect.fn("ComputeReceiver.worker")(function* (
 ) {
   if ("scope" in message) {
     const { scope, request, expiresAtMs } = message;
+    const { command } = request;
+    const checks = command.kind === "deliver" && command.step === "check";
     const actual = rawTarget(receiver.environmentId, scope.target.linkId, scope.target.name);
     if (
       scope.target.environmentId !== receiver.environmentId ||
       !sameTarget(actual, request.target) ||
-      !scope.roots.every(validGrantRoot) ||
+      !scope.roots.every((root) => validGrantRoot(checks && inHome(root) ? root.slice(1) : root)) ||
       expiresAtMs <= (yield* Clock.currentTimeMillis)
     )
       return yield* failure("denied", "grant");
@@ -180,11 +183,14 @@ export const receive = Effect.fn("ComputeReceiver.receive")(function* (
     "scope" in message ? { kind: "worker" as const, request: message.request } : message.command;
   const request = command.kind === "worker" ? command.request : null;
   const operation = request?.command;
+  const jobId =
+    operation?.kind === "start" || (operation?.kind === "dispatch" && "jobId" in operation)
+      ? operation.jobId
+      : undefined;
   const mutation =
-    operation?.kind === "dispatch" &&
-    ("jobId" in operation ||
-      operation.operation.kind === "write" ||
-      operation.operation.kind === "patch");
+    jobId !== undefined ||
+    (operation?.kind === "dispatch" &&
+      (operation.operation.kind === "write" || operation.operation.kind === "patch"));
   const id = "scope" in message ? message.request.operationId : message.operationId;
   const peerSession = fingerprint(["peer", session]);
   const receiptId = ComputeOperationId.make(fingerprint([peerSession, id]));
@@ -223,7 +229,7 @@ export const receive = Effect.fn("ComputeReceiver.receive")(function* (
         validUntilMs: command.request.validUntilMs,
       },
     }),
-    ...(operation?.kind === "dispatch" && "jobId" in operation ? { jobId: operation.jobId } : {}),
+    ...(jobId !== undefined && { jobId }),
   };
   const previous = yield* store.transaction(
     Effect.gen(function* () {

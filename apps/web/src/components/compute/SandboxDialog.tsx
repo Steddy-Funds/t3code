@@ -12,7 +12,9 @@ import {
 } from "@t3tools/client-runtime/state/compute";
 import {
   COMPUTE_CHOICE_GONE,
+  computeMoveAnswer,
   computeMoveChoice,
+  computeMoveState,
   computeNoChoiceLabel,
   computeSandboxChoice,
 } from "@t3tools/client-runtime/state/compute-choice";
@@ -885,7 +887,7 @@ function MoveSandbox({
   const m = useMessages();
   const hostName = useSandboxHostName(environmentId);
   const choice = useSandboxChoice(threadRef, status, created);
-  const { admin, targets, inventory, options, picked, setPicked, starting, reserveFirst } = choice;
+  const { admin, targets, inventory, options, setPicked, starting, reserveFirst } = choice;
   const move = useAtomCommand(computeEnvironment.move, { reportFailure: false });
   const replace = useAtomCommand(computeEnvironment.replace, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
@@ -894,12 +896,10 @@ function MoveSandbox({
   // While the sandbox answers, everything in it comes along. Otherwise only the last save is left.
   const connecting = status.connection === "connecting";
   const unanswered = status.connection === "unreachable";
-  // What was selected and accepted counts only for the state in which it was: another one loses
-  // other work, and may not have the same sandboxes to move to.
-  const state = `${connecting ? "ready" : status.connection}:${unanswered ? snapshotDigest : ""}`;
+  const state = computeMoveState(binding, status);
   const [asked, setAsked] = useState({ state, accepted: false });
-  const current = asked.state === state;
-  const accepted = current && asked.accepted;
+  const answer = computeMoveAnswer(state, asked, choice);
+  const { current, accepted, picked } = answer;
   const wanted = sandboxWanted(
     useEnvironmentSettings(environmentId),
     useQuietThreadShell(threadRef),
@@ -916,9 +916,9 @@ function MoveSandbox({
     binding,
     status,
     inventory,
-    current ? choice : { ...choice, chosen: undefined },
+    answer.choice,
     // The files of a sandbox that has ended are all there is, so nothing is left to give up.
-    { picked: current ? picked : "", accepted: accepted || !unanswered, wanted },
+    { picked, accepted: accepted || !unanswered, wanted },
   );
   return (
     <SandboxView
@@ -949,7 +949,12 @@ function MoveSandbox({
         ) : (
           <Button
             size="sm"
-            disabled={pending || (moveInput === null && replaceInput === null)}
+            disabled={
+              pending ||
+              // The list decides whether a running one is there to go on in.
+              (targets.data === null && targets.error === null) ||
+              (moveInput === null && replaceInput === null)
+            }
             onClick={() => {
               if (moveInput) void send(move({ environmentId, input: moveInput }), onClose);
               else if (replaceInput)
@@ -1111,7 +1116,7 @@ function UnbindSandbox({ threadRef, status, binding, go, onClose }: BoundProps) 
   const count = status.work?.newCommits ?? 0;
   return (
     <SandboxView
-      title={gt`Return to ${{ machine }}?`}
+      title={gt`Leave the sandbox?`}
       error={error}
       onBack={() => go({ kind: "overview" })}
       footer={
@@ -1125,7 +1130,7 @@ function UnbindSandbox({ threadRef, status, binding, go, onClose }: BoundProps) 
             )
           }
         >
-          {gt`Return to ${{ machine }}`}
+          {gt`Leave the sandbox`}
         </Button>
       }
     >
@@ -1206,7 +1211,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
     },
     m,
   );
-  const title = gt`Return to ${{ machine }}?`;
+  const title = gt`Leave the sandbox?`;
 
   const onReturned = (result: ComputeReturnResult) => {
     if (result.kind !== "returned") return setRefused(result);
@@ -1249,7 +1254,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
               disabled={pending}
               onClick={() => void send(unbind({ environmentId, input }), onClose)}
             >
-              <T>Return without them</T>
+              {gt`Leave without them`}
             </Button>
           ) : null}
           {next === "see_why" ? (
@@ -1267,7 +1272,7 @@ function LeaveSandbox({ threadRef, status, binding, go, onClose }: BoundProps) {
               onClick={() => void bringBack()}
             >
               {pending ? <Spinner size="xs" /> : null}
-              {next === "try_again" ? gt`Try again` : gt`Return to ${{ machine }}`}
+              {next === "try_again" ? gt`Try again` : gt`Leave the sandbox`}
             </Button>
           )}
         </>

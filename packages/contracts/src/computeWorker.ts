@@ -5,6 +5,7 @@ import {
   NonNegativeInt,
   PortSchema,
   PositiveInt,
+  ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
@@ -28,6 +29,7 @@ import {
   ComputeSandboxTarget,
   ComputeTargetRef,
   ComputeWorkspaceId,
+  computeRawPermissions,
 } from "./compute.ts";
 import {
   ComputeCommandOutput,
@@ -127,6 +129,8 @@ export const ComputeWorkspaceCommand = Schema.Union([
     digest: ComputeDigest,
     sizeBytes: NonNegativeInt,
   }),
+  /** Makes one archive of a folder or file within the roots. */
+  Schema.Struct({ kind: Schema.Literal("pack"), path: ComputePath }),
   Schema.Struct({
     kind: Schema.Literal("fetchBlob"),
     digest: ComputeDigest,
@@ -178,6 +182,41 @@ export const ComputeWorkerCommand = Schema.Union([
     kind: Schema.Literal("connect"),
     host: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
     port: PortSchema,
+  }),
+  // Only for a machine itself: makes a staged archive the whole content of `folder`.
+  /** Whether `folder` can be filled, and where it is. Only here may it start with `~/`. */
+  Schema.Struct({
+    kind: Schema.Literal("deliver"),
+    step: Schema.Literal("check"),
+    folder: ComputePath,
+  }),
+  /** Unpacks beside `folder`, which stays as it is. */
+  Schema.Struct({
+    kind: Schema.Literal("deliver"),
+    step: Schema.Literal("unpack"),
+    folder: ComputePath,
+    digest: ComputeDigest,
+    /** Another project's delivery is kept when this one takes its place. */
+    projectId: ProjectId,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("deliver"),
+    step: Schema.Literal("swap"),
+    folder: ComputePath,
+  }),
+  /** Removes what was sent and not put in place. */
+  Schema.Struct({
+    kind: Schema.Literal("deliver"),
+    step: Schema.Literal("discard"),
+    folder: ComputePath,
+    /** Kept folders that the agent has heard of. Any other is named again next time. */
+    named: Schema.optionalKey(Schema.Array(ComputePath)),
+  }),
+  /** Only for a machine itself: runs the grant's own command, which this does not name. */
+  Schema.Struct({
+    kind: Schema.Literal("start"),
+    jobId: ComputeJobId,
+    expiresAtMs: PositiveInt,
   }),
   ComputeWorkspaceCommand,
 ]);
@@ -234,6 +273,23 @@ export const ComputeWorkerResult = Schema.Union([
     status: ComputeWorkerJobStatus,
   }),
   Schema.Struct({ kind: Schema.Literal("manifest"), digest: ComputeDigest }),
+  Schema.Struct({
+    kind: Schema.Literal("packed"),
+    digest: ComputeDigest,
+    sizeBytes: NonNegativeInt,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("delivered"),
+    files: NonNegativeInt,
+    /** Where earlier content went that nobody else has: changed since, or another project's. */
+    kept: Schema.optionalKey(Schema.Array(ComputePath)),
+  }),
+  /** Where a folder is that can be filled, once the approved command in `running` has ended. */
+  Schema.Struct({
+    kind: Schema.Literal("folder"),
+    path: ComputePath,
+    running: Schema.optionalKey(ComputeJobId),
+  }),
   Schema.Struct({ kind: Schema.Literal("approval"), exceptions: ComputeCaptureExceptions }),
   Schema.Struct({
     kind: Schema.Literal("commits"),
@@ -371,6 +427,10 @@ export const ComputeRawPeerRequest = Schema.Struct({
   Schema.makeFilter(
     ({ scope, request, expiresAtMs }) => {
       const { command, target, context } = request;
+      const allowed = computeRawPermissions(scope);
+      const exec = allowed.includes("exec");
+      const starts = scope.deploy?.command !== undefined;
+      const fills = (exec || scope.deploy !== undefined) && context.roots.length === 1;
       if (
         scope.target.targetId !== target.targetId ||
         scope.target.generation !== target.generation ||
@@ -382,16 +442,25 @@ export const ComputeRawPeerRequest = Schema.Struct({
           const permission = computeRawPermission(command.operation);
           return (
             permission !== null &&
-            scope.operations.includes(permission) &&
+            allowed.includes(permission) &&
             (!("jobId" in command) ||
               (command.resources === null && command.expiresAtMs <= expiresAtMs))
           );
         }
-        case "events":
         case "terminal":
+          return exec;
+        case "events":
         case "cancel":
         case "inspect":
-          return scope.operations.includes("exec");
+          return exec || starts;
+        case "start":
+          return starts && context.roots.length === 1 && command.expiresAtMs <= expiresAtMs;
+        // Files go to one folder, named from the first piece on.
+        case "fetchBlob":
+        case "stageBlob":
+          return fills;
+        case "deliver":
+          return fills && context.roots[0] === command.folder;
         default:
           return false;
       }

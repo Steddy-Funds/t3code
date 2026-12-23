@@ -25,6 +25,7 @@ import {
   type ComputeSaveProblem,
   type ComputeSnapshotEntry,
   type ComputeStartProblem,
+  type ComputeStartMachinesInput,
   type ComputeTargetRef,
   type ComputeThreadStartInput,
   type EnvironmentId,
@@ -38,6 +39,7 @@ import {
   type VcsStatusResult,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { sha256 } from "@noble/hashes/sha2";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { type M, msg, part, plural } from "gt-i18n";
 import * as Cause from "effect/Cause";
@@ -66,10 +68,13 @@ import { createCommandPermissions } from "./commandPermissions.ts";
 import { formatGiB } from "./machineFormat.ts";
 import { revisionedQuery } from "./revisionedQuery.ts";
 import {
+  type AtomCommandResult,
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
   createGuardedEnvironmentRpcQueryAtomFamily,
+  isAtomCommandOutcomeUnknown,
+  squashAtomCommandFailure,
 } from "./runtime.ts";
 
 const isComputeFailure = Schema.is(ComputeFailure);
@@ -81,6 +86,9 @@ const carriesComputeFailure = Schema.is(
   }),
 );
 const requestKey = (...parts: readonly unknown[]) => JSON.stringify(parts);
+/** An unsettled request is remembered while the app runs, so not by its text, which can hold a key. */
+const requestDigest = (...parts: readonly unknown[]) =>
+  sha256(new TextEncoder().encode(requestKey(...parts))).join();
 
 /** The first attempt may have been applied, so only the same request id is safe to send again. */
 export function computeOutcomeUnknown(cause: Cause.Cause<unknown>): boolean {
@@ -94,18 +102,32 @@ export function computeOutcomeUnknown(cause: Cause.Cause<unknown>): boolean {
 
 /**
  * Gives each request its id. One whose outcome is unknown keeps its id, so sending the same input
- * again asks about the first attempt instead of creating, leasing or binding twice.
+ * again asks about the first attempt instead of creating, leasing or binding twice. In a `series`
+ * only until another request of it succeeds: the same input then undoes that one.
  */
 export function createComputeRequestIds(newId: () => string) {
   const unsettled = new Map<string, string>();
+  /** The unsettled ones that ended without an answer, each with its series. */
+  const cutOff = new Map<string, string>();
   return {
     idFor(key: string): string {
       const id = unsettled.get(key) ?? newId();
       unsettled.set(key, id);
+      cutOff.delete(key);
       return id;
     },
-    settled(key: string, exit: Exit.Exit<unknown, unknown>) {
-      if (exit._tag === "Success" || !computeOutcomeUnknown(exit.cause)) unsettled.delete(key);
+    settled(key: string, exit: Exit.Exit<unknown, unknown>, series = key) {
+      if (exit._tag === "Failure" && computeOutcomeUnknown(exit.cause)) {
+        cutOff.set(key, series);
+        return;
+      }
+      unsettled.delete(key);
+      if (exit._tag === "Failure") return;
+      for (const [other, itsSeries] of cutOff)
+        if (itsSeries === series) {
+          unsettled.delete(other);
+          cutOff.delete(other);
+        }
     },
   };
 }
@@ -162,6 +184,12 @@ export function createComputeEnvironmentAtoms<R, E>(
   const threadStart = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
     label: "compute:thread-start",
     tag: WS_METHODS.computeThreadStart,
+    staleTimeMs: 5_000,
+    refreshIntervalMs: 60_000,
+  });
+  const startMachines = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:start-machines",
+    tag: WS_METHODS.computeStartMachines,
     staleTimeMs: 5_000,
     refreshIntervalMs: 60_000,
   });
@@ -378,13 +406,15 @@ export function createComputeEnvironmentAtoms<R, E>(
     type Request = Target<WithoutRequestId<Input>>;
     const run = (registry: AtomRegistry.AtomRegistry, { environmentId, input }: Request) =>
       Effect.suspend(() => {
-        const key = requestKey(tag, environmentId, input);
+        const key = requestDigest(tag, environmentId, input);
+        // Those that answer with the list of providers can each undo another.
+        const series = onSuccess === undefined ? key : requestKey("providers", environmentId);
         return base
           .run(registry, {
             environmentId,
             input: { ...input, clientRequestId: requestIds.idFor(key) } as unknown as Input,
           })
-          .pipe(Effect.onExit((exit) => Effect.sync(() => requestIds.settled(key, exit))));
+          .pipe(Effect.onExit((exit) => Effect.sync(() => requestIds.settled(key, exit, series))));
       });
     return { label: base.label, run, permissionAtom: base.permissionAtom };
   };
@@ -392,6 +422,12 @@ export function createComputeEnvironmentAtoms<R, E>(
   return {
     binding,
     threadStart,
+    startMachines,
+    /** Whether this connection may give a new thread a machine. */
+    startMachinesPermissionAtom: (environmentId: EnvironmentId | null) =>
+      createCommandPermissions(runtime, WS_METHODS.computeStartMachines).permissionAtom(
+        environmentId,
+      ),
     targets,
     grants,
     snapshot,
@@ -1305,7 +1341,7 @@ export function createThreadSandboxAtoms(options: {
     readonly environment: {
       readonly capabilities: Pick<
         ExecutionEnvironmentCapabilities,
-        "computeV1" | "computeSandboxRows" | "computeSwitch" | "computeReturn"
+        "computeV1" | "computeSandboxRows" | "computeProviders" | "computeSwitch" | "computeReturn"
       >;
     };
   } | null>;
@@ -1325,6 +1361,15 @@ export function createThreadSandboxAtoms(options: {
     ).pipe(Atom.withLabel(`compute:supported:${environmentId}`)),
   );
 
+  /** Whether its compute settings can be read and changed. Servers with sandboxes had none at first. */
+  const providersSupportedAtom = Atom.family((environmentId: EnvironmentId | null) =>
+    Atom.make(
+      (get) =>
+        environmentId !== null &&
+        get(options.config(environmentId))?.environment.capabilities.computeProviders === true,
+    ).pipe(Atom.withLabel(`compute:providers-supported:${environmentId}`)),
+  );
+
   /** Whether this connection may choose where threads there work. */
   const usableAtom = Atom.family((environmentId: EnvironmentId | null) =>
     Atom.make(
@@ -1332,8 +1377,17 @@ export function createThreadSandboxAtoms(options: {
     ).pipe(Atom.withLabel(`compute:usable:${environmentId}`)),
   );
 
+  /** Whether this connection may give a new thread there a machine. */
+  const mayGiveMachineAtom = Atom.family((environmentId: EnvironmentId | null) =>
+    Atom.make(
+      (get) =>
+        get(supportedAtom(environmentId)) &&
+        get(compute.startMachinesPermissionAtom(environmentId)),
+    ).pipe(Atom.withLabel(`compute:may-give-machine:${environmentId}`)),
+  );
+
   /** Whether this connection administers sandboxes there. */
-  const adminAtom = Atom.family((environmentId: EnvironmentId) =>
+  const adminAtom = Atom.family((environmentId: EnvironmentId | null) =>
     Atom.make(
       (get) => get(supportedAtom(environmentId)) && get(compute.adminAtom(environmentId)),
     ).pipe(Atom.withLabel(`compute:admin:${environmentId}`)),
@@ -1446,6 +1500,7 @@ export function createThreadSandboxAtoms(options: {
   const sandboxedAtom = (ref: ScopedThreadRef | null) => sandboxed(keyOf(ref));
   return {
     supportedAtom,
+    providersSupportedAtom,
     usableAtom,
     adminAtom,
     switchAtom,
@@ -1458,6 +1513,10 @@ export function createThreadSandboxAtoms(options: {
     /** Where a new thread like this one may run. */
     startAtom: ({ environmentId, ...input }: ComputeNewThread) =>
       compute.threadStart({ environmentId, input }),
+    mayGiveMachineAtom,
+    /** The machines a new thread like this one can be given. */
+    startMachinesAtom: ({ environmentId, ...input }: ComputeNewThreadModes) =>
+      compute.startMachines({ environmentId, input }),
     read: (ref: ScopedThreadRef) => registry.get(sandboxedAtom(ref)),
     /** `read`, after the server's first answer. Rejects when none comes. */
     confirm: async (ref: ScopedThreadRef) =>
@@ -1466,6 +1525,9 @@ export function createThreadSandboxAtoms(options: {
 }
 
 export type ComputeNewThread = ComputeThreadStartInput & { readonly environmentId: EnvironmentId };
+export type ComputeNewThreadModes = ComputeStartMachinesInput & {
+  readonly environmentId: EnvironmentId;
+};
 
 /** Whether the thread is bound, once the server has said so. Rejects when it gives no answer. */
 export const awaitBound = <E>(
@@ -1490,7 +1552,7 @@ export const NOT_FROM_SANDBOX = msg("Not from a sandbox");
 
 /** Where such an action was opened anyway. */
 export const RETURN_FROM_SANDBOX_FIRST = msg(
-  "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, return the thread there first. Files changed in the sandbox stay in the sandbox.",
+  "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, leave the sandbox first. The thread can take its commits and changes along.",
 );
 
 /** The providers that take nothing new because an administrator is emptying them. */
@@ -1706,4 +1768,18 @@ export function computeErrorMessage(error: unknown, resolve: M): string {
     errorDisplayMessage(error, resolve) ??
     resolve(msg("The request failed."))
   );
+}
+
+/** Why a request failed. `copy` words the reasons its view knows more about. */
+export function computeRequestError(
+  result: Extract<AtomCommandResult<unknown, unknown>, { readonly _tag: "Failure" }>,
+  resolve: M,
+  copy?: (error: unknown) => string | null,
+): string {
+  if (isAtomCommandOutcomeUnknown(result))
+    return resolve(
+      msg("The connection dropped before this finished. It may still have taken effect."),
+    );
+  const error = squashAtomCommandFailure(result);
+  return copy?.(error) ?? computeErrorMessage(error, resolve);
 }

@@ -34,6 +34,7 @@ import {
   type ComputeGrantScope,
   type ComputeHoldId,
   type ComputeLeftOut,
+  type ComputeMachine,
   type ComputeOperation,
   type ComputeProcessOperation,
   type ComputeProvider,
@@ -89,7 +90,13 @@ import {
 import { failure, fingerprint, newReceipt, publicResult, ref, threadRoot } from "./Core.ts";
 import type { Refusals } from "./Extension.ts";
 import { emptying } from "./Emptying.ts";
-import { newsText, returnedText, returnProblemText, takenBackText } from "./Launch.ts";
+import {
+  computeInstructions,
+  newsText,
+  returnedText,
+  returnProblemText,
+  takenBackText,
+} from "./Launch.ts";
 import { closeEnded, recordStatus } from "./Jobs.ts";
 import { SHARED_SIZES } from "./Limits.ts";
 import { rawTarget } from "./Policy.ts";
@@ -305,6 +312,9 @@ const fixture = Effect.fn("compute.fixture")(function* (
     atWork: null as Effect.Success<ReturnType<ControllerPorts["policy"]["atWorkIn"]>>,
     committed: true,
     uncommitted: 0,
+    changesFrom: null as "machine" | null,
+    maySwitch: true,
+    machines: [] as ComputeMachine[],
     whileSaving: Effect.void as Effect.Effect<void, ComputeFailure>,
     whileRestoring: Effect.void as Effect.Effect<void, ComputeFailure>,
     whileBringing: Effect.void as Effect.Effect<void, ComputeFailure>,
@@ -484,7 +494,11 @@ const fixture = Effect.fn("compute.fixture")(function* (
     store,
     drivers: transport,
     providers: added.providers,
-    peers: { ...transport, raw: () => Effect.die("no machine is linked") },
+    peers: {
+      ...transport,
+      raw: () => Effect.die("no machine is linked"),
+      packs: () => Effect.void,
+    },
     machine: (authority, target) => {
       namespaces.add(authority.namespace);
       return machine
@@ -553,9 +567,15 @@ const fixture = Effect.fn("compute.fixture")(function* (
       machines: ({ runtimeMode }) =>
         Effect.succeed({
           mayAsk: runtimeMode === "full-access",
-          maySwitch: runtimeMode === "full-access",
-          machines: [],
+          maySwitch: runtimeMode === "full-access" && state.maySwitch,
+          mayAskToDeploy: runtimeMode === "full-access",
+          machines: state.machines,
+          projectId: ProjectId.make("project"),
         }),
+      rawTargets: Effect.succeed([]),
+      machineName: Effect.succeed,
+      rawProblem: () => null,
+      machineTarget: () => Effect.succeed(null),
     },
     workspaces: {
       approvedSkills: () => Effect.sync(() => state.skills),
@@ -583,6 +603,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
             ),
       attach: () => Effect.void,
       attachRunFile: () => Effect.succeed("/attached"),
+      pack: () => Effect.fail(failure("denied", "workspace")),
+      send: () => Effect.fail(failure("denied", "workspace")),
       context: () => Effect.succeed({ instructions: "", skillIndex: "", skillDigest: null }),
       capture: (access, { unmerged }) =>
         Effect.as(
@@ -707,6 +729,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
                 snapshotDigest: manifest.digest,
                 ...(state.onMachine.head && { startCommit: "a".repeat(40) }),
                 ...(state.refsLost && { refsLost: state.refsLost }),
+                ...(state.changesFrom && { changesFrom: state.changesFrom }),
               },
             ),
     },
@@ -2886,9 +2909,24 @@ it.effect.each(["machine", "sandbox"] as const)(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("tells a thread that may not switch to ask for a machine", () =>
+  Effect.gen(function* () {
+    const { service, state } = yield* fixture([docker]);
+    yield* service.bind(owner, bind);
+    state.machines = [{ environmentId, name: "Workshop", access: null }];
+    const text = Effect.map(service.session(owner, { threadId }), (now) =>
+      computeInstructions(now!),
+    );
+    assert.include(yield* text, "call switch_to_machine");
+    state.maySwitch = false;
+    assert.include(yield* text, "call request_machine_access");
+    assert.notInclude(yield* text, "switch_to_machine");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("keeps a sandbox the user made, which its thread leaves only with all committed", () =>
   Effect.gen(function* () {
-    const { service, state, calls } = yield* fixture([docker]);
+    const { service, state, store, calls } = yield* fixture([docker]);
     yield* service.bind(owner, bind);
     const status = service.binding(owner, { threadId });
     const leave = Effect.fnUntraced(function* (clientRequestId: string) {
@@ -2904,7 +2942,25 @@ it.effect("keeps a sandbox the user made, which its thread leaves only with all 
     assert.isNull(yield* leave("early"));
     assert.equal((yield* status).switching?.problem?.reason, "one_way");
 
-    state.uncommitted = 0;
+    // The user's own files that came along are on their machine, until the agent changes them.
+    state.file = "notes.md";
+    const { revision: bindingRevision, binding } = yield* status;
+    const save = { threadId, bindingRevision, clientRequestId: "start" };
+    const began = yield* service.capture(owner, save);
+    if (began.kind !== "captured") return assert.fail("expected a save");
+    const workspace = (yield* store.workspaces.get(binding!.workspaceId))!;
+    yield* store.workspaces.replace(
+      { ...workspace.value, parentSnapshot: began.snapshot.digest, changesFrom: "machine" },
+      workspace.version,
+    );
+    assert.deepEqual(yield* service.stranded(threadId), { ...left, uncommitted: 0 });
+    state.uncommitted = 3;
+    assert.deepEqual(yield* service.stranded(threadId), { ...left, uncommitted: 1 });
+    state.whileSaving = Effect.fail(failure("busy", "workspace"));
+    assert.deepEqual(yield* service.stranded(threadId), { ...left, uncommitted: 3 });
+    state.whileSaving = Effect.void;
+
+    state.uncommitted = 2;
     state.whileBringing = Effect.fail(failure("busy", "workspace"));
     assert.isNull(yield* leave("not brought"));
     assert.equal((yield* status).switching?.problem?.reason, "one_way");
@@ -2912,7 +2968,9 @@ it.effect("keeps a sandbox the user made, which its thread leaves only with all 
     state.whileBringing = Effect.void;
     assert.isNotNull(yield* leave("committed"));
     assert.isNull((yield* status).binding);
-    assert.equal((yield* service.returned(threadId)).oneWay, why);
+    const { oneWay, switched } = yield* service.returned(threadId);
+    assert.equal(oneWay, why);
+    assert.notProperty(switched, "uncommitted");
     yield* TestClock.adjust("10 seconds");
     assert.notInclude(calls, "stop");
   }).pipe(Effect.provide(layer)),
@@ -6184,7 +6242,9 @@ it.effect("starts a task from its parent's files, in a sandbox of what is left",
     }
     assert.deepEqual(sizes, [2000, 1000]);
 
-    // A thread of the user's that starts from a run has the same files, but no parent.
+    // A thread of the user's that starts from a run has the same files, but no parent. The changes
+    // of the run's workspace may have been the user's.
+    state.changesFrom = "machine";
     yield* allow(7000, 14 * GIB);
     state.createdName = "again";
     yield* service.startSandbox({

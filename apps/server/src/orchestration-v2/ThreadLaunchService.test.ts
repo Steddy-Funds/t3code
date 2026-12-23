@@ -10,6 +10,7 @@ import {
   EventId,
   GitCommandError,
   MessageId,
+  type OrchestrationV2ThreadProjection,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -986,6 +987,7 @@ const layerStarts = (
   runSource: ComputeService["Service"]["runSource"] = () => Effect.die("unexpected run"),
   startPlace: ComputeService["Service"]["startPlace"] = () =>
     Effect.succeed({ default: "sandbox" }),
+  more: Partial<ComputeService["Service"]> = {},
 ) => {
   const dropSandbox = vi.fn(() => Effect.void);
   const layer = layerStub({
@@ -996,6 +998,7 @@ const layerStarts = (
     runSource,
     startSandbox,
     dropSandbox,
+    ...more,
   });
   return { dropSandbox, layer };
 };
@@ -1169,6 +1172,88 @@ it.effect(
     }).pipe(Effect.provide(harness.layer));
   },
 );
+
+it.effect("asks for a chosen machine once the sandbox is ready, also when they try again", () => {
+  const person = (id: string) =>
+    ({ kind: "client", sessionId: AuthSessionId.make(id), scopes: [] }) as const;
+  const chosenBy = person("person");
+  const access = {
+    environmentId: EnvironmentId.make("workshop"),
+    level: "read",
+    folders: ["/work"],
+    durationMs: 60_000,
+  } as const;
+  let ready = false;
+  const asked: Array<{ readonly ready: boolean; readonly actor: unknown }> = [];
+  const compute = layerStarts(
+    () =>
+      Effect.suspend(() =>
+        ready
+          ? Effect.succeed({ adapterName: "Docker Sandboxes" })
+          : Effect.fail(cannotStart({ reason: "no_answer" })),
+      ),
+    undefined,
+    undefined,
+    undefined,
+    {
+      startRequest: ({ environmentId, folders, durationMs }) =>
+        Effect.succeed({
+          environmentId,
+          machineName: "Workshop",
+          reason: "Chosen when this thread was started.",
+          access: "read",
+          folders,
+          durationMs,
+          atStart: true,
+        }),
+      grant: (actor) =>
+        Effect.suspend(() => {
+          asked.push({ ready, actor });
+          return Effect.fail(failure("denied", "link"));
+        }),
+    },
+  );
+  const harness = makeSandboxFixture({
+    adapters: [{ ...codexAdapter, computeV1: true }],
+    compute: compute.layer,
+    git: sandboxGit,
+  });
+  const cards = (projection: OrchestrationV2ThreadProjection) =>
+    projection.turnItems.flatMap((item) =>
+      item.type === "machine_request" ? [item.machineStatus] : [],
+    );
+  const tryAgain = Effect.fn(function* (id: string, startedBy: typeof chosenBy) {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    ready = false;
+    const { threadId } = yield* launches.launch({
+      ...launchInput({
+        command: `command:launch:machine:${id}`,
+        thread: `thread:launch:machine:${id}`,
+        message: "First message",
+        workspace: { type: "worktree", baseRef: "main" },
+      }),
+      place: "sandbox",
+      machineAccess: { access, chosenBy },
+    });
+    const failed = yield* awaitRunStatus(threadId, "failed");
+    assert.deepEqual([asked, cards(failed)], [[], []]);
+    ready = true;
+    yield* launches.retryPreparation({
+      commandId: CommandId.make(`command:retry:machine:${id}`),
+      threadId,
+      runId: failed.runs[0]!.id,
+      startedBy,
+    });
+    // It starts without a machine that can't be given any more, and the card stays to answer.
+    assert.deepEqual(cards(yield* awaitRunStatus(threadId, "starting")), ["pending"]);
+  });
+  return Effect.gen(function* () {
+    yield* tryAgain("other", person("other"));
+    assert.deepEqual(asked, []);
+    yield* tryAgain("same", chosenBy);
+    assert.deepEqual(asked, [{ ready: true, actor: chosenBy }]);
+  }).pipe(Effect.provide(harness.layer));
+});
 
 it.effect("starts a thread with what a run started with, or says before it that it can't", () => {
   const digest = "d".repeat(64) as ComputeDigest;

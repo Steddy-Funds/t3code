@@ -16,6 +16,7 @@ import {
   OrchestrationV2CheckpointUnavailableError,
   WS_METHODS,
   type ChatAttachment,
+  type ComputeStartAccess,
   type ComputeStartPlace,
   MessageId,
   type ModelSelection,
@@ -213,6 +214,8 @@ interface StartThreadBootstrap {
     readonly fromRun?: { readonly threadId: ThreadId; readonly runId: RunId } | undefined;
     /** The one provider a sandbox may be made at; absent leaves the choice to the server. */
     readonly sandboxAdapterId?: ComputeAdapterId | undefined;
+    /** The machine a person gives the thread, from its first turn on. */
+    readonly machineAccess?: ComputeStartAccess | undefined;
   };
   /**
    * Avoids a round trip to fetch thread metadata when preparing a worktree for a loaded thread.
@@ -1055,6 +1058,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       workspaceStrategy,
       ...(bootstrap?.group === undefined ? {} : { group: bootstrap.group }),
       ...(bootstrap?.place === undefined ? {} : { place: bootstrap.place }),
+      ...(bootstrap?.machineAccess === undefined ? {} : { machineAccess: bootstrap.machineAccess }),
       initialMessage: {
         messageId: input.message.messageId,
         text: input.message.text,

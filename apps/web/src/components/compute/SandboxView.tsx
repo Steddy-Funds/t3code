@@ -6,7 +6,6 @@ import {
 import { T, useGT, useMessages, Var } from "gt-react";
 import type { ReactNode } from "react";
 
-import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { Button } from "../ui/button";
 import {
   DialogDescription,
@@ -111,13 +110,6 @@ export function SandboxView({
   );
 }
 
-/** Labels that need no translation of their own: the browser names hours and days. */
-export function useDurationLabel() {
-  const locale = useFormattingLocale();
-  const m = useMessages();
-  return (seconds: number) => computeDurationLabel(seconds, locale, m);
-}
-
 export function DurationField({
   value,
   onChange,
@@ -130,11 +122,11 @@ export function DurationField({
   readonly durations?: readonly number[];
 }) {
   const gt = useGT();
-  const label = useDurationLabel();
+  const m = useMessages();
   const offered = durations ?? SANDBOX_DURATIONS.filter((seconds) => seconds <= maxSeconds);
   const items = offered.map((seconds) => ({
     value: seconds,
-    label: label(seconds),
+    label: computeDurationLabel(seconds, m),
   }));
   return (
     <label className="flex items-center justify-between gap-3">

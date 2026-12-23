@@ -41,6 +41,7 @@ import {
   computeCostMicros,
   computeErrorCopy,
   computeLeaseSeconds,
+  computeRequestError,
   computeSandboxRow,
   computeStateLabel,
   computeTimeLeft,
@@ -50,6 +51,7 @@ import {
   formatMicros,
 } from "./compute.ts";
 import { createSandboxFleetAtom } from "./computeFleet.ts";
+import { computeAmount, computeAmountReading } from "./computeProviders.ts";
 import { revisionedQuery } from "./revisionedQuery.ts";
 import { createEnvironmentSessionAtoms } from "./session.ts";
 
@@ -69,6 +71,19 @@ describe("createComputeRequestIds", () => {
     ids.settled("lease a", (ids.idFor("lease a"), exit));
     expect(ids.idFor("lease a")).toBe(expected);
     expect(ids.idFor("lease b")).not.toBe(expected);
+  });
+
+  it("takes a cut-off order asked for again after another one as a new request", () => {
+    let next = 0;
+    const ids = createComputeRequestIds(() => `id-${++next}`);
+    const send = (order: string, exit: Exit.Exit<void, unknown>) => {
+      const id = ids.idFor(order);
+      ids.settled(order, exit, "orders");
+      return id;
+    };
+    expect(send("a, b", Exit.failCause(Cause.interrupt()))).toBe("id-1");
+    expect(send("b, a", Exit.void)).toBe("id-2");
+    expect(send("a, b", Exit.void)).toBe("id-3");
   });
 });
 
@@ -490,6 +505,33 @@ it("explains a sandbox reason under a service's own error, and leaves other erro
   );
   expect(computeErrorCopy({ _tag: "ProjectError", code: "not_found" }, mSource)).toBeNull();
 });
+
+it("says that a request the connection cut off may still have taken effect", () => {
+  expect(
+    computeRequestError(AsyncResult.failure(Cause.interrupt()), mSource, () => "Try another key."),
+  ).toBe("The connection dropped before this finished. It may still have taken effect.");
+});
+
+it.each([
+  ["1,000", "en", 1000, "Read as 1000, not 1"],
+  ["1.000", "en", 1, "Read as 1, not 1000"],
+  ["1.000", "de", 1000, "Read as 1000, not 1"],
+  ["1,250", "de", 1.25, "Read as 1,25, not 1250"],
+  ["10,50", "en", 10.5, null],
+  ["0.125", "de", 0.125, null],
+  ["1.000,50", "en", 1000.5, null],
+  ["1,000,000", "de", 1_000_000, null],
+  ["1 000", "fr", 1000, null],
+  ["1,00,0", "en", null, null],
+  ["ten", "en", null, null],
+])(
+  "reads the amount %s in %s, and says so where it has two readings",
+  (text, locale, value, said) => {
+    const micros = computeAmount(text, locale, 1_000_000);
+    expect(micros === null ? null : micros / 1_000_000).toBe(value);
+    expect(computeAmountReading(text, locale, mSource)).toBe(said);
+  },
+);
 
 it("counts on how long ago a sandbox was seen while its server can't be reached", () => {
   vi.useFakeTimers({ now: 1_000_000 });

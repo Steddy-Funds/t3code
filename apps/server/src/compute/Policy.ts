@@ -4,7 +4,9 @@ import {
   WS_METHODS,
   clientRpcRequiredScopes,
   computeRawPermission,
+  computeRawPermissions,
   computeSandboxPermission,
+  isReadable,
   type ComputeFailure,
   type ComputeGrant,
   type ComputeGrantInput,
@@ -39,12 +41,14 @@ import {
   effectiveAuthority,
   inTurn,
   isPersons,
+  mayEdit,
   ownPrimary,
   readThread,
 } from "./Authority.ts";
 import type { ComputeActor, ComputeAuthority, ComputePolicyPort } from "./ComputePorts.ts";
 import { ComputeStore } from "./ComputeStore.ts";
 import { admin, failure, fingerprint, isFailure, publicResult, sameTarget } from "./Core.ts";
+import { sensitiveName } from "./worker/Files.ts";
 import { getAdapter, getTarget } from "./Routing.ts";
 
 export class ComputePolicy extends Context.Service<ComputePolicy, ComputePolicyPort>()(
@@ -127,7 +131,7 @@ export const authorizeOperation = Effect.fn("ComputePolicy.authorize")(function*
       authority.runtimeMode === "full-access" &&
       authority.interactionMode === "default" &&
       rawPermission &&
-      scope.operations.includes(rawPermission)
+      computeRawPermissions(scope).includes(rawPermission)
     )
       return { grant, roots: scope.roots, raw: scope.target };
   }
@@ -150,6 +154,22 @@ export const validGrantRoot = (root: string) =>
           part.toLowerCase(),
         ),
     );
+
+/** For comparing names: a disk can take another case, or a letter like the long s, for the same. */
+export const foldedPath = (path: string) => path.normalize("NFKC").toLowerCase();
+/** A machine runs or reads some folders by itself, so files that land there act without a yes. */
+export const validDeployFolder = (folder: string) =>
+  validGrantRoot(folder) &&
+  isReadable(folder) &&
+  !foldedPath(folder)
+    .split("/")
+    .some((part) => sensitiveName(part)) &&
+  !/\/library\/launchagents(?:\/|$)/.test(foldedPath(folder));
+/** Only the machine knows where that is. */
+export const inHome = (folder: string) => folder.startsWith("~/");
+/** The same for a folder as an agent names it. */
+export const mayNameFolder = (folder: string) =>
+  validDeployFolder(inHome(folder) ? folder.slice(1) : folder);
 
 const make = Effect.gen(function* () {
   const store = yield* ComputeStore;
@@ -234,35 +254,68 @@ const make = Effect.gen(function* () {
       Effect.mapError(() => failure("unavailable", "storage")),
     );
 
+  const rawProblem: ComputePolicyPort["rawProblem"] = ({ runtimeMode, interactionMode }) =>
+    runtimeMode !== "full-access" || (maxRuntime && maxRuntime !== "full-access")
+      ? { reason: "access_mode" }
+      : interactionMode === "default"
+        ? null
+        : { reason: "interaction_mode" };
+
   const mayHoldRaw = Effect.fn("ComputePolicy.mayHoldRaw")(function* (
     thread: OrchestrationV2AppThread,
+    deploy = false,
   ) {
+    const { runtimeMode, interactionMode } = thread;
     return (
       ownPrimary(thread) &&
-      thread.runtimeMode === "full-access" &&
-      thread.interactionMode === "default" &&
-      (!maxRuntime || maxRuntime === "full-access") &&
+      (deploy
+        ? mayEdit(runtimeMode, interactionMode) && (!maxRuntime || maxRuntime === "full-access")
+        : rawProblem(thread) === null) &&
       !(yield* store.delegations.get(thread.id))
     );
   }, publicResult);
 
-  const machines = Effect.fn("ComputePolicy.machines")(function* (authority: ComputeAuthority) {
-    const thread = yield* readThread(threads, authority.threadId);
+  const rawTargets = Effect.gen(function* () {
     const linked =
       links.disabled === undefined
         ? yield* links.names.pipe(Effect.mapError(() => failure("unavailable", "link")))
         : [];
-    const found: ComputeMachine[] = [];
+    const targets: ComputeRawTarget[] = [];
     for (const environmentId of [
       yield* own.getEnvironmentId,
       ...linked.map((link) => link.environmentId),
     ]) {
       const target = yield* currentRaw(own, links, environmentId);
-      if (!target) continue;
+      if (target) targets.push(target);
+    }
+    return targets;
+  });
+
+  const machineName = Effect.fn("ComputePolicy.machineName")(function* (
+    environmentId: EnvironmentId,
+  ) {
+    const target = yield* currentRaw(own, links, environmentId);
+    if (target) return target.name;
+    const link = yield* links
+      .get(environmentId)
+      .pipe(Effect.mapError(() => failure("unavailable", "link")));
+    return Option.isSome(link) ? link.value.label : environmentId;
+  });
+
+  const machines = Effect.fn("ComputePolicy.machines")(function* (authority: ComputeAuthority) {
+    const thread = yield* readThread(threads, authority.threadId);
+    const found = (yield* rawTargets).map((target): ComputeMachine => {
       const access = authority.grants
         .flatMap(({ scope, expiresAtMs }) =>
           scope.kind === "raw" && sameTarget(scope.target, target)
-            ? [{ operations: scope.operations, folders: scope.roots, expiresAtMs }]
+            ? [
+                {
+                  operations: scope.operations,
+                  folders: scope.roots,
+                  expiresAtMs,
+                  ...(scope.deploy && { deploy: scope.deploy }),
+                },
+              ]
             : [],
         )
         .toSorted(
@@ -270,13 +323,13 @@ const make = Effect.gen(function* () {
             Number(right.operations.includes("exec")) - Number(left.operations.includes("exec")) ||
             right.expiresAtMs - left.expiresAtMs,
         )[0];
-      const { targetId, generation, name } = target;
-      found.push({
+      const { environmentId, targetId, generation, name } = target;
+      return {
         environmentId,
         name,
         access: access ? { target: { targetId, generation }, ...access } : null,
-      });
-    }
+      };
+    });
     const mayAsk = yield* mayHoldRaw(thread);
     // The user's limit for agents' tasks on a machine holds however such a thread gets there.
     const held =
@@ -285,7 +338,13 @@ const make = Effect.gen(function* () {
         Effect.map(({ agentTaskMachineMode }) => agentTaskMachineMode !== "full-access"),
         Effect.orElseSucceed(() => true),
       ));
-    return { mayAsk, maySwitch: mayAsk && !held, machines: found };
+    return {
+      mayAsk,
+      maySwitch: mayAsk && !held,
+      mayAskToDeploy: yield* mayHoldRaw(thread, true),
+      machines: found,
+      projectId: thread.projectId,
+    };
   });
 
   const grantScope = Effect.fn("ComputePolicy.grantScope")(function* (
@@ -306,18 +365,22 @@ const make = Effect.gen(function* () {
       yield* getAdapter(store, scope.adapterId, "create").pipe(publicResult);
       return scope;
     }
-    if (!scope.roots.every(validGrantRoot) || new Set(scope.roots).size !== scope.roots.length)
+    const valid = scope.kind === "raw" && scope.deploy ? validDeployFolder : validGrantRoot;
+    if (!scope.roots.every(valid) || new Set(scope.roots).size !== scope.roots.length)
       return yield* failure("denied", "roots");
     if (scope.kind === "sandbox") {
       const target = yield* getTarget(store, scope.target).pipe(publicResult);
       if (target.status === "deleted") return yield* failure("denied", "generation");
       return scope;
     }
-    if (!(yield* mayHoldRaw(thread))) return yield* failure("denied", "permission");
+    const { deploy, roots, operations } = scope;
+    if (!(yield* mayHoldRaw(thread, deploy !== undefined)))
+      return yield* failure("denied", "permission");
     const target = yield* currentRaw(own, links, scope.environmentId);
     if (!target) return yield* failure("denied", "link");
-    return { kind: "raw", target, roots: scope.roots, operations: scope.operations };
+    return { kind: "raw", target, roots, operations, ...(deploy && { deploy }) };
   });
+  const machineTarget = (environmentId: EnvironmentId) => currentRaw(own, links, environmentId);
   const thisMachine = Effect.map(own.getDescriptor, ({ label }) => label);
   return ComputePolicy.of({
     thisMachine,
@@ -339,6 +402,10 @@ const make = Effect.gen(function* () {
       return yield* isPersons(threads, threadId, own);
     }),
     machines,
+    rawTargets,
+    machineName,
+    rawProblem,
+    machineTarget,
   });
 });
 

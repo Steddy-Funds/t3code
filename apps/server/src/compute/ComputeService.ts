@@ -15,6 +15,8 @@ import type {
   ComputeCommitsInput,
   ComputeConfigureAdapterInput,
   ComputeCreateInput,
+  ComputeDeployInput,
+  ComputeDeployment,
   ComputeDispatchInput,
   ComputeDispatchResult,
   ComputeEligibility,
@@ -39,6 +41,9 @@ import type {
   ComputeMachine,
   ComputeMachineRequest,
   ComputeOnMachine,
+  ComputeStartAccess,
+  ComputeStartMachines,
+  ComputeStartMachinesInput,
   ComputeOffloadInput,
   ComputeOrderProvidersInput,
   ComputePlaceInput,
@@ -72,8 +77,8 @@ import type {
   ComputeThreadInput,
   ComputeThreadStart,
   ComputeUnbindInput,
-  PreviewService,
   EnvironmentId,
+  PreviewService,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -103,6 +108,10 @@ import type {
 } from "./Runs.ts";
 import type { ComputeStartFailure, ComputeStartInput } from "./Start.ts";
 
+export interface StartMachinesInput extends Omit<ComputeStartMachinesInput, "projectId"> {
+  readonly projectFolder: string | undefined;
+}
+
 type Call<I, O> = (actor: ComputeActor, input: I) => Effect.Effect<O, ComputeFailure>;
 
 export class ComputeService extends Context.Service<
@@ -130,6 +139,21 @@ export class ComputeService extends Context.Service<
     readonly machines: Call<ComputeThreadInput, ReadonlyArray<ComputeMachine>>;
     /** What a card would ask the user for. Records nothing and gives nothing. */
     readonly machineRequest: Call<ComputeAskMachineInput, ComputeMachineRequest>;
+    /** What a person can choose from for a new thread. */
+    readonly startMachines: (
+      input: StartMachinesInput,
+    ) => Effect.Effect<ComputeStartMachines, ComputeFailure>;
+    /** Why no thread in these modes could get that choice, however long one waits. */
+    readonly startAccessProblem: (
+      input: Omit<StartMachinesInput, "projectFolder"> & { readonly chosen: ComputeStartAccess },
+    ) => "mode" | "folders" | null;
+    /** That choice as a card asks for it. Records nothing and gives nothing. */
+    readonly startRequest: (
+      chosen: ComputeStartAccess,
+    ) => Effect.Effect<ComputeMachineRequest, ComputeFailure>;
+    readonly isThisMachine: (environmentId: EnvironmentId) => boolean;
+    /** Fills a folder on a machine with what the thread's sandbox built. Asks nobody. */
+    readonly deploy: Call<ComputeDeployInput, ComputeDeployment>;
     readonly session: Call<
       ComputeThreadInput & {
         /** The user's own instructions for every project, from `readUserInstructions`. */

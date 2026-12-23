@@ -24173,6 +24173,7 @@
   "3f225cccb28ff1cd": "paused",
   "f26673643fcdec9c": "Try now",
   "166d7e9f9693261d": "Labs settings",
+  "19a7b6f8762a68e7": "Leave the sandbox…",
   "c6e0ba2b44246ba1": "⌘/Ctrl Shift Enter",
   "3c1b66a2c683daa3": "Send",
   "8952c7b5414527c2": "Add to message",
@@ -25103,9 +25104,16 @@
   "e5af8050272decd4": "Sandbox…",
   "9ea20e3d3433f19a": "What this thread may use",
   "1ccaa54d7ccba326": ["New sandboxes: ", ["products"]],
+  "4db60111b64b0c98": "Puts files in one folder, runs nothing",
+  "65e7a4498d58627c": "Puts files in one folder and runs one command there",
   "d80f51442a078aa8": "Runs commands on the whole machine",
   "43041d776fb50b9e": "Reads and changes files, runs nothing",
   "fb6e551e3e821845": "Reads files, runs nothing",
+  "6174bc8ebbdb8f59": [
+    "Revoke access to ",
+    ["name"],
+    "?\nThe command ends if it still runs. A program it has left running goes on until you stop it on that machine."
+  ],
   "86790c44300086cf": [
     "Revoke access to ",
     ["name"],
@@ -25133,11 +25141,7 @@
   "5bc2d24a95a4f0ca": "Give access…",
   "0f94bc680024ab17": "No sandboxes and no other machines.",
   "2978d4520f6f6087": "Revoke",
-  "eb213dee3b48a2b3": "Read files",
-  "50ec331e2d73329a": "Read and change files",
-  "2a5527fa01dcbda7": "Run commands",
   "100a3d7dc2048761": "Whole machine",
-  "24dd2427e0a82bdf": "This cannot run any command.",
   "e413815bcc0195a8": "Send it test runs while working elsewhere",
   "84be72734307d12f": "Reserve it, which can cost money",
   "c2e0ca785847f277": "Stop it",
@@ -25155,7 +25159,6 @@
   "597a2dbab28dc273": ["Give access to ", ["sandbox"]],
   "349a0ac3761b5717": "Starting sandboxes",
   "ee4780e75f6d2869": ["Reserved until ", ["until"], " for up to ", ["price"]],
-  "4c43b68c424d1ff1": ["Return to ", ["machine"], "…"],
   "23829f350745ecd0": [
     "The next message runs on ",
     ["machine"],
@@ -25182,7 +25185,8 @@
   "2de369b3318ad385": ["Stop ", ["sandbox"], "?"],
   "e817682762f1387d": "Save these files too?",
   "9e8cbc760cea2b39": "Move to a sandbox you choose",
-  "a24ebe6d3068cc24": ["Return to ", ["machine"], "?"],
+  "ad27d45160da8c66": "Leave the sandbox?",
+  "a96549720425000f": "Leave the sandbox",
   "60bf9f175ada8d1f": [
     [
       "count",
@@ -25203,7 +25207,6 @@
       }
     ]
   ],
-  "556e58b8567a34ff": ["Return to ", ["machine"]],
   "794ff79e07ca8623": "The thread’s worktree has commits the sandbox doesn’t have",
   "e32c5b223f8a5e0f": [
     [
@@ -25280,6 +25283,21 @@
   "d991e2c413f80d6e": "Not saved, so these are lost:",
   "57b19d739297b46b": ["Allowed on ", ["machine"]],
   "a32f5dc685d8f177": ["Allowed on ", ["machine"], " until ", ["time"]],
+  "d57f8737cd361636": [["agent"], " asks to put files on ", ["machine"]],
+  "c7e769e4d55487e2": [
+    ["agent"],
+    " asks to put files on ",
+    ["machine"],
+    " and run a command there"
+  ],
+  "072a6bf82104ea84": "It can replace what is in this folder, as often as it needs:",
+  "7878de104e72eb90": "It can run nothing there.",
+  "deb83e7513bc9645": [
+    "Each time, this command then runs in that folder. It runs as the user T3 Code runs as on ",
+    ["machine"],
+    ", and it and what it starts reach everything that user can:"
+  ],
+  "1721bf64efa6321b": "The agent can change what the command does through the files it puts there, and reads its output. What the command starts keeps running until you stop it.",
   "d33e80c428053b38": [["agent"], " asks to run commands on ", ["machine"]],
   "21889300c6d5d2bd": [
     "Commands run as the user T3 Code runs as on ",
@@ -25320,6 +25338,7 @@
   ],
   "c7226e5e0f36916e": ["Only an administrator of ", ["machine"], " can allow this."],
   "150096d4e4d9e941": "This request is no longer open.",
+  "8691d06d110dedf3": "This thread's mode no longer allows this. Switch it back and try again.",
   "2df8816af84c97ae": "This thread is no longer in Full access. Switch it back and try again.",
   "a6015569ea3c515b": [
     [
@@ -25409,6 +25428,7 @@
     ["machine"],
     ". Changes made in the sandbox don’t come along. The sandbox stops soon after, and they are lost then."
   ],
+  "363745826d82ba19": "Leave without them",
   "f8652658724bcda4": "Use another provider",
   "910a8dde637e0064": "The spending limits ended.",
   "c3ef4d843c1b2116": "The spending limit is reached.",
@@ -25511,7 +25531,7 @@
   "e542a04199695cda": ["Shared with ", ["title"], " and ", ["more"], " more"],
   "e953b05bfec4827f": "No skills in this sandbox",
   "94eb25cf803e7007": "Not from a sandbox",
-  "14c421ee1606635d": "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, return the thread there first. Files changed in the sandbox stay in the sandbox.",
+  "5a4fd3bd3bacbf4e": "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, leave the sandbox first. The thread can take its commits and changes along.",
   "e097e8fb5337e02d": [
     "No room for it. All sandboxes together may use ",
     ["limit"],
@@ -25639,6 +25659,12 @@
   "933b66a83d91e2cc": "Idle",
   "6520d0d272ea69a0": ["Idle ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Idle ", ["hours"], " h"],
+  "2d58747db8497334": "The thread can switch once the sandbox answers. None of its files are saved so far.",
+  "059cf059e2bd03ad": [
+    "The thread can switch once the sandbox answers. Its files are saved up to ",
+    ["time"],
+    ", later changes aren’t."
+  ],
   "e62ff54c9be8630a": ["The next message runs on ", ["machine"], "."],
   "edda36a31fc90429": ["The thread didn’t switch to ", ["machine"]],
   "80ced7e823ef8b38": "The thread didn’t go back to a sandbox",
@@ -25707,13 +25733,13 @@
     ]
   ],
   "2bb2cedd9b9f7fb5": "Files Git ignores, other branches and stashes are lost when the sandbox stops.",
+  "2f8304c9228b6536": "If you leave without the sandbox’s work, it is lost",
   "18beeb53ddd1833a": "This connection can’t change source control, so the sandbox’s work can’t come along.",
   "d16295b74aca1bcc": "The sandbox answers again, so its files are saved again first.",
   "14f76841d51a6017": ["From the last saved files (", ["time"], "). Later changes are lost."],
-  "2367d8339a984e15": "If you return without the sandbox’s work, it is lost",
   "e6b7152efc124781": "How much that is isn’t known.",
   "ff839a68d278b15b": "The sandbox has no commits or changed files to lose",
-  "482710c129d4d1c9": "If you return without them, these are lost when the sandbox stops",
+  "cadf46e69d84674b": "If you leave without them, these are lost when the sandbox stops",
   "2c316ae29d4972f5": "Its commits. How many isn’t known.",
   "c7a5ce82a5328a00": [
     [
@@ -25964,6 +25990,7 @@
   "31a0fca76981e5d3": "Docker Sandboxes needs Ubuntu 24.04 or later, macOS 14 or later on Apple silicon, or Windows 11 on an Intel or AMD processor.",
   "4c89a9ddba480a85": "The reservation is over, so messages don’t run here.",
   "257b4a9584cc008f": "Once it is on, new threads start in a sandbox.",
+  "930a95fff6bc3e5f": "T3 Code can install Docker Sandboxes there from the web or desktop.",
   "18ed00f55215e6c6": "Not saved yet",
   "4929e8e54a447d3d": "Save now",
   "ceb835e7cecd2eab": "Provider",
@@ -26030,7 +26057,6 @@
   "441e9e95d412c9c9": "The thread goes on with the files saved last. The current branch comes along with its last 100 commits. So do other local branches and stashes.",
   "3f569994b3adf505": "Files Git ignores and files that hold credentials don’t come along. This sandbox runs on while other threads use it.",
   "334c7e4f8021db21": "Files Git ignores and files that hold credentials don’t come along. They are lost when this sandbox stops after the move.",
-  "4f74c6359e7a50b8": "Return without them",
   "aa6259452b23c975": "The sandbox’s work can’t come along",
   "0020ecd80f39f857": "See why",
   "b51cd3bbc970bded": "Nothing was changed. A new worktree keeps both.",
@@ -26099,6 +26125,8 @@
   "b066d67b87703dff": "still running",
   "108bcb413c1b129a": "Create sandboxes",
   "2e996df5ebce8e2b": "Use another sandbox",
+  "43449437575e80d2": ["Put files on ", ["machine"]],
+  "fe227bd14ebc8435": ["Put files on ", ["machine"], " and run a command there"],
   "7eb938ecdb5dee8c": ["Run commands on ", ["machine"]],
   "33e48e039832e607": ["Read and change files on ", ["machine"]],
   "8b49f164b0d03301": ["Read files on ", ["machine"]],
@@ -26430,5 +26458,46 @@
     "Sandboxes on ",
     ["machine"],
     " can then no longer open pages in its browser, including those you make yourself."
-  ]
+  ],
+  "2c7ed4241d278fa7": "Docker Sandboxes isn’t set up there yet. Go on with it on the web or desktop.",
+  "dbc2cdfdaafc5a58": "The connection dropped before this finished. It may still have taken effect.",
+  "94505880fdc31b8f": "Ready",
+  "f519495f9431e9ee": "Read and change files",
+  "a50810e722b2aefc": "Run commands",
+  "8221aa7c2381772d": "Start without access",
+  "648c8b91fbe776bf": "It starts with the thread, and the time counts from then.",
+  "d2d4964ed8dddda7": "Remove access",
+  "3f40642ec2959169": "Folders with their full path, one a line",
+  "1282bad97364c04f": "This cannot run any command.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " day"],
+        "other": [["days"], " days"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " hour"],
+        "other": [["hours"], " hours"]
+      }
+    ]
+  ],
+  "c8378318a0bad9bb": ["Read as ", ["amount"], ", not ", ["other"]],
+  "f4fa03ae9deda09c": "Off",
+  "6ab8ad23d0e3aee2": ["For ", ["duration"], " from the start"],
+  "805e6f047ba03724": ["This thread was to start with access to ", ["machine"]],
+  "b28b88e1adafa241": "It doesn’t have it. You can still allow it.",
+  "161f06c68e1bffd2": [["agent"], " asks to change files on ", ["machine"]],
+  "80cc64d9358a8857": "It can read and change these folders, and run nothing:",
+  "936e77801abf5aeb": "No machine access",
+  "5b232c2672f5cc7a": [["machine"], " is no longer linked"],
+  "be9c5f3a5dcc14dd": "Only with one model",
+  "95cc03ba702ece06": ["Access to ", ["machine"]]
 }

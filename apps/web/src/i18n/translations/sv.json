@@ -24312,6 +24312,7 @@
   "3f225cccb28ff1cd": "pausad",
   "f26673643fcdec9c": "Försök nu",
   "166d7e9f9693261d": "Labs-inställningar",
+  "19a7b6f8762a68e7": "Lämna sandlådan…",
   "c6e0ba2b44246ba1": "⌘/Ctrl Shift Enter",
   "3c1b66a2c683daa3": "Send",
   "8952c7b5414527c2": "Add to message",
@@ -25246,9 +25247,16 @@
   "e5af8050272decd4": "Sandlåda…",
   "9ea20e3d3433f19a": "Vad den här tråden får använda",
   "1ccaa54d7ccba326": ["Nya sandlådor: ", ["products"]],
+  "4db60111b64b0c98": "Lägger filer i en mapp, kör ingenting",
+  "65e7a4498d58627c": "Lägger filer i en mapp och kör ett kommando där",
   "d80f51442a078aa8": "Kör kommandon på hela datorn",
   "43041d776fb50b9e": "Läser och ändrar filer, kör ingenting",
   "fb6e551e3e821845": "Läser filer, kör ingenting",
+  "6174bc8ebbdb8f59": [
+    "Återkalla åtkomsten till ",
+    ["name"],
+    "?\nKommandot avslutas om det fortfarande körs. Ett program som det har lämnat igång fortsätter tills du stoppar det på den datorn."
+  ],
   "86790c44300086cf": [
     "Återkalla åtkomsten till ",
     ["name"],
@@ -25276,11 +25284,7 @@
   "5bc2d24a95a4f0ca": "Ge åtkomst…",
   "0f94bc680024ab17": "Inga sandlådor och inga andra datorer.",
   "2978d4520f6f6087": "Återkalla",
-  "eb213dee3b48a2b3": "Läsa filer",
-  "50ec331e2d73329a": "Läsa och ändra filer",
-  "2a5527fa01dcbda7": "Köra kommandon",
   "100a3d7dc2048761": "Hela datorn",
-  "24dd2427e0a82bdf": "Det här kan inte köra några kommandon.",
   "e413815bcc0195a8": "Skicka testkörningar dit medan arbetet sker någon annanstans",
   "84be72734307d12f": "Reservera den, vilket kan kosta pengar",
   "c2e0ca785847f277": "Stoppa den",
@@ -25298,7 +25302,6 @@
   "597a2dbab28dc273": ["Ge åtkomst till ", ["sandbox"]],
   "349a0ac3761b5717": "Sandlådor som startar",
   "ee4780e75f6d2869": ["Reserverad till ", ["until"], " för högst ", ["price"]],
-  "4c43b68c424d1ff1": ["Tillbaka till ", ["machine"], "…"],
   "23829f350745ecd0": [
     "Nästa meddelande körs på ",
     ["machine"],
@@ -25325,7 +25328,8 @@
   "2de369b3318ad385": ["Stoppa ", ["sandbox"], "?"],
   "e817682762f1387d": "Spara de här filerna också?",
   "9e8cbc760cea2b39": "Flytta till en sandlåda du väljer",
-  "a24ebe6d3068cc24": ["Tillbaka till ", ["machine"], "?"],
+  "ad27d45160da8c66": "Lämna sandlådan?",
+  "a96549720425000f": "Lämna sandlådan",
   "60bf9f175ada8d1f": [
     [
       "count",
@@ -25346,7 +25350,6 @@
       }
     ]
   ],
-  "556e58b8567a34ff": ["Tillbaka till ", ["machine"]],
   "794ff79e07ca8623": "Trådens worktree har commits som sandlådan saknar",
   "e32c5b223f8a5e0f": [
     [
@@ -25423,6 +25426,21 @@
   "d991e2c413f80d6e": "Inte sparade, så de här går förlorade:",
   "57b19d739297b46b": ["Tillåtet på ", ["machine"]],
   "a32f5dc685d8f177": ["Tillåtet på ", ["machine"], " till ", ["time"]],
+  "d57f8737cd361636": [["agent"], " ber om att få lägga filer på ", ["machine"]],
+  "c7e769e4d55487e2": [
+    ["agent"],
+    " ber om att få lägga filer på ",
+    ["machine"],
+    " och köra ett kommando där"
+  ],
+  "072a6bf82104ea84": "Den kan ersätta innehållet i den här mappen så ofta den behöver:",
+  "7878de104e72eb90": "Den kan inte köra något där.",
+  "deb83e7513bc9645": [
+    "Varje gång körs sedan det här kommandot i mappen. Det körs som användaren som T3 Code körs som på ",
+    ["machine"],
+    ", och det och allt det startar når allt den användaren når:"
+  ],
+  "1721bf64efa6321b": "Agenten kan ändra vad kommandot gör genom filerna den lägger där, och läser dess utdata. Det som kommandot startar fortsätter köras tills du stoppar det.",
   "d33e80c428053b38": [["agent"], " ber om att få köra kommandon på ", ["machine"]],
   "21889300c6d5d2bd": [
     "Kommandon körs som användaren som T3 Code körs som på ",
@@ -25463,6 +25481,7 @@
   ],
   "c7226e5e0f36916e": ["Bara en administratör för ", ["machine"], " kan tillåta detta."],
   "150096d4e4d9e941": "Den här förfrågan är inte längre öppen.",
+  "8691d06d110dedf3": "Trådens läge tillåter inte längre det här. Växla tillbaka och försök igen.",
   "2df8816af84c97ae": "Den här tråden har inte längre Full åtkomst. Växla tillbaka och försök igen.",
   "a6015569ea3c515b": [
     [
@@ -25560,6 +25579,7 @@
     ["machine"],
     ". Ändringar i sandlådan följer inte med. Sandlådan stoppas strax efteråt, och då går de förlorade."
   ],
+  "363745826d82ba19": "Lämna utan dem",
   "f8652658724bcda4": "Använd en annan leverantör",
   "910a8dde637e0064": "Utgiftsgränserna har löpt ut.",
   "c3ef4d843c1b2116": "Utgiftsgränsen är nådd.",
@@ -25665,7 +25685,7 @@
   "e542a04199695cda": ["Delas med ", ["title"], " och ", ["more"], " till"],
   "e953b05bfec4827f": "Inga skills i den här sandlådan",
   "94eb25cf803e7007": "Inte från en sandlåda",
-  "14c421ee1606635d": "Då används filerna på trådens dator, inte de i dess sandlåda. Återför tråden dit först för att fortsätta. Filer som ändrats i sandlådan stannar i sandlådan.",
+  "5a4fd3bd3bacbf4e": "Detta skulle använda filerna på trådens dator, inte de i sandlådan. Lämna sandlådan först för att fortsätta. Tråden kan ta med sig sina commits och ändringar.",
   "e097e8fb5337e02d": [
     "Det finns inte plats för den. Alla sandlådor tillsammans får använda ",
     ["limit"],
@@ -25800,6 +25820,12 @@
   "933b66a83d91e2cc": "Inaktiv",
   "6520d0d272ea69a0": ["Inaktiv ", ["minutes"], " min"],
   "85ee2e4146b2f510": ["Inaktiv ", ["hours"], " h"],
+  "2d58747db8497334": "Tråden kan byta när sandlådan svarar. Hittills är inga av dess filer sparade.",
+  "059cf059e2bd03ad": [
+    "Tråden kan byta när sandlådan svarar. Dess filer är sparade fram till ",
+    ["time"],
+    ", senare ändringar är det inte."
+  ],
   "e62ff54c9be8630a": ["Nästa meddelande körs på ", ["machine"], "."],
   "edda36a31fc90429": ["Tråden bytte inte till ", ["machine"]],
   "80ced7e823ef8b38": "Tråden gick inte tillbaka till en sandlåda",
@@ -25868,6 +25894,7 @@
     ]
   ],
   "2bb2cedd9b9f7fb5": "Filer som Git ignorerar, andra grenar och stashar går förlorade när sandlådan stoppas.",
+  "2f8304c9228b6536": "Om du lämnar utan sandlådans arbete går det förlorat",
   "18beeb53ddd1833a": "Den här anslutningen kan inte ändra versionshanteringen, så sandlådans arbete kan inte följa med.",
   "d16295b74aca1bcc": "Sandlådan svarar igen, så dess filer sparas på nytt först.",
   "14f76841d51a6017": [
@@ -25875,10 +25902,9 @@
     ["time"],
     "). Senare ändringar går förlorade."
   ],
-  "2367d8339a984e15": "Om du återvänder utan sandlådans arbete går det förlorat",
   "e6b7152efc124781": "Hur mycket det är går inte att säga.",
   "ff839a68d278b15b": "Sandlådan har inga commits eller ändrade filer att förlora",
-  "482710c129d4d1c9": "Om du återvänder utan dem går det här förlorat när sandlådan stoppas",
+  "cadf46e69d84674b": "Om du lämnar utan dem går detta förlorat när sandlådan stoppas",
   "2c316ae29d4972f5": "Dess commits. Hur många går inte att säga.",
   "c7a5ce82a5328a00": [
     [
@@ -26139,6 +26165,7 @@
   "31a0fca76981e5d3": "Docker Sandboxes kräver Ubuntu 24.04 eller senare, macOS 14 eller senare på Apple-chip eller Windows 11 på en Intel- eller AMD-processor.",
   "4c89a9ddba480a85": "Reservationen är slut, så meddelanden körs inte här.",
   "257b4a9584cc008f": "När det är på startar nya trådar i en sandlåda.",
+  "930a95fff6bc3e5f": "T3 Code kan installera Docker Sandboxes där från webben eller datorn.",
   "18ed00f55215e6c6": "Inte sparat än",
   "4929e8e54a447d3d": "Spara nu",
   "ceb835e7cecd2eab": "Leverantör",
@@ -26205,7 +26232,6 @@
   "441e9e95d412c9c9": "Tråden fortsätter med de senast sparade filerna. Den aktuella grenen följer med, med sina senaste 100 commits. Det gör även andra lokala grenar och stashar.",
   "3f569994b3adf505": "Filer som Git ignorerar och filer med autentiseringsuppgifter följer inte med. Den här sandlådan fortsätter köra så länge andra trådar använder den.",
   "334c7e4f8021db21": "Filer som Git ignorerar och filer med autentiseringsuppgifter följer inte med. De går förlorade när den här sandlådan stoppas efter flytten.",
-  "4f74c6359e7a50b8": "Återvänd utan dem",
   "aa6259452b23c975": "Arbetet i sandlådan kan inte följa med",
   "0020ecd80f39f857": "Visa varför",
   "b51cd3bbc970bded": "Inget har ändrats. En ny worktree behåller båda.",
@@ -26274,6 +26300,8 @@
   "b066d67b87703dff": "körs fortfarande",
   "108bcb413c1b129a": "Skapa sandlådor",
   "2e996df5ebce8e2b": "Använda en annan sandlåda",
+  "43449437575e80d2": ["Lägga filer på ", ["machine"]],
+  "fe227bd14ebc8435": ["Lägga filer på ", ["machine"], " och köra ett kommando där"],
   "7eb938ecdb5dee8c": ["Köra kommandon på ", ["machine"]],
   "33e48e039832e607": ["Läsa och ändra filer på ", ["machine"]],
   "8b49f164b0d03301": ["Läsa filer på ", ["machine"]],
@@ -26595,5 +26623,46 @@
     "Sandlådor på ",
     ["machine"],
     " kan då inte längre öppna sidor i dess webbläsare, inte heller de du skapar själv."
-  ]
+  ],
+  "2c7ed4241d278fa7": "Docker Sandboxes är inte konfigurerat där än. Fortsätt på webben eller datorn.",
+  "dbc2cdfdaafc5a58": "Anslutningen bröts innan det här blev klart. Det kan ändå ha fått effekt.",
+  "94505880fdc31b8f": "Redo",
+  "f519495f9431e9ee": "Läsa och ändra filer",
+  "a50810e722b2aefc": "Köra kommandon",
+  "8221aa7c2381772d": "Starta utan åtkomst",
+  "648c8b91fbe776bf": "Den börjar med tråden, och tiden räknas från då.",
+  "d2d4964ed8dddda7": "Ta bort åtkomst",
+  "3f40642ec2959169": "Mappar med fullständig sökväg, en per rad",
+  "1282bad97364c04f": "Det här kan inte köra några kommandon.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "one": [["days"], " dag"],
+        "other": [["days"], " dagar"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": [["hours"], " timme"],
+        "other": [["hours"], " timmar"]
+      }
+    ]
+  ],
+  "c8378318a0bad9bb": ["Läst som ", ["amount"], ", inte ", ["other"]],
+  "f4fa03ae9deda09c": "Av",
+  "6ab8ad23d0e3aee2": ["I ", ["duration"], " från start"],
+  "805e6f047ba03724": ["Den här tråden skulle starta med åtkomst till ", ["machine"]],
+  "b28b88e1adafa241": "Den har den inte. Du kan fortfarande tillåta den.",
+  "161f06c68e1bffd2": [["agent"], " ber om att få ändra filer på ", ["machine"]],
+  "80cc64d9358a8857": "Den kan läsa och ändra de här mapparna, men inte köra något:",
+  "936e77801abf5aeb": "Ingen datoråtkomst",
+  "5b232c2672f5cc7a": [["machine"], " är inte längre länkad"],
+  "be9c5f3a5dcc14dd": "Endast med en modell",
+  "95cc03ba702ece06": ["Åtkomst till ", ["machine"]]
 }

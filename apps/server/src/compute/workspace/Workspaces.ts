@@ -431,7 +431,7 @@ const make = Effect.gen(function* () {
     ];
   });
 
-  /** What the files of a sandbox had when it started. Nothing where that can't be read. */
+  /** What a sandbox's files had at its commit and in the changes it started with, where that can be read. */
   const countAtStart = Effect.fn("ComputeWorkspaces.countAtStart")(
     function* (
       threadId: ThreadId,
@@ -439,8 +439,18 @@ const make = Effect.gen(function* () {
       paths: ReadonlySet<string>,
       values: ReadonlyArray<ComputeSavedValue>,
     ) {
-      const start = (yield* storage(store.workspaces.get(workspaceId)))?.value.startCommit;
-      const byPath = new Map<string, SavedValueCounts>();
+      const { startCommit: start, parentSnapshot } =
+        (yield* storage(store.workspaces.get(workspaceId)))?.value ?? {};
+      const byPath = new Map<string, SavedValueCounts[]>();
+      const add = (path: string, counts: SavedValueCounts) =>
+        byPath.set(path, [...(byPath.get(path) ?? []), counts]);
+      const began = parentSnapshot && (yield* storage(store.snapshots.get(parentSnapshot)))?.value;
+      if (began)
+        yield* attempt(async () => {
+          for (const { path, value } of began.entries)
+            if (value.kind === "file" && paths.has(path))
+              add(path, await countSavedValues(blobs.stream(value.digest), values));
+        }).pipe(Effect.ignore);
       if (!start) return byPath;
       const cwd = yield* projectFolder(threadId);
       yield* attempt(async () => {
@@ -452,12 +462,12 @@ const make = Effect.gen(function* () {
         const counts = await countInBlobs(new Set(at.map(({ object }) => object)), { cwd }, values);
         for (const { path, object } of at) {
           const found = counts.get(object);
-          if (found) byPath.set(path, found);
+          if (found) add(path, found);
         }
-      });
+      }).pipe(Effect.ignore);
       return byPath;
     },
-    Effect.orElseSucceed(() => new Map<string, SavedValueCounts>()),
+    Effect.orElseSucceed(() => new Map<string, SavedValueCounts[]>()),
   );
 
   /** For each thread, the files of its last save that held none of these values. */
@@ -491,7 +501,7 @@ const make = Effect.gen(function* () {
     const paths = new Set(holding.map(({ entry }) => entry.path));
     const start = yield* countAtStart(threadId, manifest, paths, values);
     const added = holding.flatMap(({ entry, counts }) => {
-      const value = addedSavedValue(values, counts, [start.get(entry.path)]);
+      const value = addedSavedValue(values, counts, start.get(entry.path) ?? []);
       return value ? [[entry, value] as const] : [];
     });
     return withoutFiles(manifest, new Map(added));
@@ -832,6 +842,29 @@ const make = Effect.gen(function* () {
     const cwd = yield* projectFolder(threadId);
     return yield* attempt(() => exportCommits({ cwd }, commits, blobs));
   });
+  const pack = Effect.fn("ComputeWorkspaces.pack")(function* (
+    access: ComputeWorkspaceAccess,
+    path: string,
+  ) {
+    const result = yield* access.request({ kind: "pack", path });
+    if (result.kind !== "packed") return yield* failure("snapshot_mismatch", "protocol");
+    const { digest, sizeBytes } = result;
+    yield* download(access, [digest]);
+    if ((yield* attempt(() => blobs.size(digest))) !== sizeBytes)
+      return yield* failure("snapshot_mismatch", "digest");
+    return { digest, sizeBytes };
+  });
+  const sendArchive: ComputeWorkspacePort["send"] = (to, { digest, sizeBytes }) =>
+    send(to, digest, blobs.path(digest), sizeBytes).pipe(
+      // A slow line takes longer than unused content is kept.
+      Effect.raceFirst(
+        attempt(() => blobs.renew(digest)).pipe(
+          Effect.ignore,
+          Effect.repeat(Schedule.spaced("10 minutes")),
+          Effect.andThen(Effect.never),
+        ),
+      ),
+    );
 
   const branchName = Effect.fn("ComputeWorkspaces.branchName")(function* (
     threadId: ThreadId,
@@ -1145,6 +1178,8 @@ const make = Effect.gen(function* () {
     copyBytes: projectBytes,
     receive,
     machineCommits,
+    pack,
+    send: sendArchive,
     branchName,
     branch,
     isCheckedOut: isBranchCheckedOut,

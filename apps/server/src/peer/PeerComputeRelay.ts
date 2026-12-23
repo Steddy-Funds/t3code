@@ -2,6 +2,7 @@ import {
   ComputePeerResponse,
   ComputeWorkerFrame,
   computeRawPermission,
+  computeRawPermissions,
   type ComputeAdapterCommand,
   type ComputeFailure,
   type ComputePeerMessage,
@@ -11,6 +12,7 @@ import {
   type ComputeWorkerRequest,
   type EnvironmentId,
   type ExecutionEnvironmentCapabilities,
+  type RuntimeMode,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -70,17 +72,20 @@ export const rawEnvelope = Effect.fn("PeerComputeRelay.rawEnvelope")(function* (
 ) {
   const { command } = request;
   const required = command.kind === "dispatch" ? computeRawPermission(command.operation) : "exec";
+  const full = authority.runtimeMode === "full-access";
   const grant = authority.grants.find(
-    (g) =>
-      g.scope.kind === "raw" &&
-      sameTarget(g.scope.target, target) &&
-      g.scope.target.linkId === target.linkId &&
+    ({ scope }) =>
+      scope.kind === "raw" &&
+      sameTarget(scope.target, target) &&
+      scope.target.linkId === target.linkId &&
       required &&
-      g.scope.operations.includes(required) &&
-      request.context.roots.every((root) => g.scope.kind === "raw" && g.scope.roots.includes(root)),
+      (scope.deploy
+        ? command.kind !== "dispatch"
+        : full && computeRawPermissions(scope).includes(required)) &&
+      request.context.roots.every((root) => scope.roots.includes(root)),
   );
   if (
-    authority.runtimeMode !== "full-access" ||
+    authority.runtimeMode === "approval-required" ||
     authority.interactionMode !== "default" ||
     !grant ||
     grant.scope.kind !== "raw" ||
@@ -96,6 +101,23 @@ export const rawEnvelope = Effect.fn("PeerComputeRelay.rawEnvelope")(function* (
     request,
   } satisfies ComputeRawPeerRequest;
 });
+
+/** Below full access, a sandbox's machine packs its files only since threads there may deploy. */
+const canPack = (capabilities: ExecutionEnvironmentCapabilities, mode: RuntimeMode) =>
+  mode === "full-access" ? capabilities.computeDeployV1 : capabilities.computeDeployGrantV1;
+
+/** Whether a server is from before what a message asks for. */
+const isTooOld = (capabilities: ExecutionEnvironmentCapabilities, message: ComputePeerMessage) => {
+  if (!("scope" in message))
+    return (
+      message.command.kind === "worker" &&
+      message.command.request.command.kind === "pack" &&
+      !canPack(capabilities, message.runtimeMode)
+    );
+  if (message.scope.deploy) return !capabilities.computeDeployGrantV1;
+  const delivery = ["fetchBlob", "stageBlob", "deliver"].includes(message.request.command.kind);
+  return delivery && !capabilities.computeDeployV1;
+};
 
 /** The request as the peer knows it. An older one gives a job's output only once it ended. */
 function understood(
@@ -138,6 +160,8 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
   ) {
     const { environmentId } = "scope" in message ? message.scope.target : message;
     const peer = yield* resolve(environmentId, linkId);
+    if (isTooOld(peer.capabilities, message))
+      return yield* failure("unsupported_surface", "protocol");
     const post = HttpClientRequest.post(peer.url + PEER_COMPUTE_PATH).pipe(
       HttpClientRequest.setHeader("authorization", `Bearer ${peer.token}`),
     );
@@ -226,6 +250,10 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
     );
 
   const port: ComputePeerPort = {
+    packs: Effect.fn("PeerComputeRelay.packs")(function* (environmentId, mode) {
+      if (!canPack((yield* resolve(environmentId)).capabilities, mode))
+        return yield* failure("unsupported_surface", "protocol");
+    }),
     enrolled: Effect.fn("PeerComputeRelay.enrolled")(function* (environmentId, adapterId) {
       const peer = yield* resolve(environmentId);
       const result = yield* call(

@@ -11,6 +11,7 @@ import {
   computePlaceNote,
 } from "@t3tools/client-runtime/state/compute-start";
 import { computeRunAgainLabel } from "@t3tools/client-runtime/state/compute-run";
+import { computeAccessLabel } from "@t3tools/client-runtime/state/compute-start-access";
 import {
   computeUncommitted,
   computeUncommittedDetail,
@@ -248,7 +249,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
   } = context;
   const { branchesResult, branchList, isGitRepo, currentBranch, workspaceMode, baseBranch } =
     context;
-  const { place, placeOffer, placeBlocked } = context;
+  const { place, placeOffer, placeBlocked, accessChoice } = context;
   const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const clone = useAtomValue(projectCloneAtom(environmentId, project?.id ?? null));
   const cloning = clone !== null && clone !== "pending" && clone.phase !== "done";
@@ -376,7 +377,12 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     });
   };
   const openPicker = (
-    screen: "NewChatBranch" | "NewChatEnvironment" | "NewChatProject" | "NewChatRepositories",
+    screen:
+      | "NewChatBranch"
+      | "NewChatEnvironment"
+      | "NewChatProject"
+      | "NewChatRepositories"
+      | "NewChatMachineAccess",
   ) => {
     dismissKeyboard();
     navigation.push(screen, undefined);
@@ -411,6 +417,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         currentBranch,
         isGitRepo: isScratchDraft ? false : branchList === null && !ready ? null : isGitRepo,
         tracksGitRepositories: context.tracksGitRepositories,
+        machineAccess: accessChoice?.given,
       });
       if (result.failure !== null) {
         setSubmitting(false);
@@ -532,6 +539,16 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
       ? m(msg("New worktree"))
       : m(msg("Current checkout"));
   const workspaceIcon = inSandbox ? "cube" : <WorkspaceIcon worktree={worktree} />;
+  const accessControl = accessChoice ? (
+    <InlineControl
+      icon="desktopcomputer"
+      label={computeAccessLabel(accessChoice, context.accessMachineName, context.runtimeMode, m)}
+      {...(accessChoice.problem === undefined || accessChoice.chosen
+        ? { onPress: () => openPicker("NewChatMachineAccess") }
+        : {})}
+      chevron
+    />
+  ) : null;
   const workspaceControls = (
     <View layout={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 2 }}>
       {placeOffer === null && !fromRun ? (
@@ -629,6 +646,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
           chevron
         />
       )}
+      {accessControl}
       {inSandbox && !fromRun && project !== null ? (
         <UncommittedNote
           project={project}
@@ -644,7 +662,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
       // The composer stacks this 6pt above the bar; apps/mobile leaves 4.
       <View layout={{ paddingLeft: 7, paddingRight: 7, marginBottom: -2 }}>
         {editing ? contextControls : null}
-        {isScratchDraft ? null : workspaceControls}
+        {isScratchDraft ? accessControl : workspaceControls}
       </View>
     );
   const headingText = { fontSize: 24, fontWeight: "medium", color: theme.foreground } as const;

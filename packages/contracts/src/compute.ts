@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 import {
+  AuthSessionId,
   EnvironmentId,
   NonBlankString,
   NonNegativeInt,
@@ -105,6 +106,8 @@ export const ComputeFailureReason = Schema.Literals([
   "folder",
   /** The task runs in a narrower mode than the thread that started it. */
   "narrower_task",
+  /** The user's limit for agents' tasks on a machine is below full access. */
+  "task_limit",
 ]);
 export type ComputeFailureReason = typeof ComputeFailureReason.Type;
 
@@ -640,15 +643,50 @@ export const ComputeCreateGrant = Schema.Struct({
   products: Schema.Array(Id).check(Schema.isMinLength(1), Schema.isMaxLength(256)),
 });
 
+const UNSEEN = /(?! )[\p{Cc}\p{Cf}\p{Cs}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/u;
+/** Whether a person who reads it sees all of it: nothing is invisible, reorders it or only looks like a space. */
+export const isReadable = (text: string) => !UNSEEN.test(text);
+
+/** A person approves the command by reading it. */
+const ReadableCommand = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(4096),
+  // Not a pattern: agents get those as JSON Schema, where `\p` has another meaning.
+  Schema.makeFilter((command: string) => isReadable(command.replace(/[\t\n]/g, "")), {
+    expected: "a command without invisible characters",
+  }),
+);
+
+/** Fills one folder with what a sandbox built and starts this command there. Nothing else. */
+export const ComputeDeployRight = Schema.Struct({ command: Schema.optionalKey(ReadableCommand) });
+export type ComputeDeployRight = typeof ComputeDeployRight.Type;
+
 export const ComputeRawScope = Schema.Struct({
   kind: Schema.Literal("raw"),
   roots: ComputeRoots,
   operations: Schema.Array(ComputeRawPermission).check(Schema.isMinLength(1)),
+  /**
+   * Replaces `operations`, which then only says what a T3 from before it takes the grant for: one
+   * that reads this folder. Ask `computeRawPermissions` what a scope allows.
+   */
+  deploy: Schema.optionalKey(ComputeDeployRight),
 });
+type RawRights = Pick<typeof ComputeRawScope.Type, "roots" | "operations" | "deploy">;
+export const computeDeployStandsAlone = Schema.makeFilter(
+  ({ roots, operations, deploy }: RawRights) =>
+    deploy === undefined ||
+    (roots.length === 1 && operations.length === 1 && operations[0] === "read"),
+  { expected: "one folder and no other right for a deploy" },
+);
+export const computeRawPermissions = ({
+  operations,
+  deploy,
+}: Pick<RawRights, "operations" | "deploy">): readonly ComputeRawPermission[] =>
+  deploy ? [] : operations;
+
 export const ComputeRawGrant = Schema.Struct({
   ...ComputeRawScope.fields,
   target: ComputeRawTarget,
-});
+}).check(computeDeployStandsAlone);
 export type ComputeRawGrant = typeof ComputeRawGrant.Type;
 
 export const ComputeGrantScope = Schema.Union([
@@ -666,6 +704,7 @@ export const ComputeMachine = Schema.Struct({
     Schema.Struct({
       target: ComputeTargetRef,
       operations: ComputeRawScope.fields.operations,
+      deploy: ComputeRawScope.fields.deploy,
       folders: ComputeRoots,
       expiresAtMs: PositiveInt,
     }),
@@ -685,8 +724,48 @@ export const ComputeMachineRequest = Schema.Struct({
   /** The only folders `read` opens. `run` starts in them and can leave them. */
   folders: ComputeRoots,
   durationMs: PositiveInt,
+  /**
+   * With `run`: reads and changes files in `folders`, without commands. An app that doesn't know
+   * this shows more than the thread gets, never less.
+   */
+  filesOnly: Schema.optionalKey(Schema.Literal(true)),
+  /** A person chose it for the thread's start. `reason` is then only for apps that don't know this. */
+  atStart: Schema.optionalKey(Schema.Literal(true)),
+  /** Asks for this alone. `access` is then `run`, which is how an older app shows it. */
+  deploy: Schema.optionalKey(ComputeDeployRight),
 });
 export type ComputeMachineRequest = typeof ComputeMachineRequest.Type;
+
+export const ComputeMachineLevel = Schema.Literals(["read", "write", "run"]);
+export type ComputeMachineLevel = typeof ComputeMachineLevel.Type;
+export const computeMachineLevel = ({
+  access,
+  filesOnly,
+}: Pick<ComputeMachineRequest, "access" | "filesOnly">): ComputeMachineLevel =>
+  access === "run" && filesOnly ? "write" : access;
+
+export const COMPUTE_LEVEL_OPERATIONS = {
+  read: ["read"],
+  write: ["read", "write"],
+  run: ["read", "write", "exec"],
+} as const satisfies Record<ComputeMachineLevel, readonly ComputeRawPermission[]>;
+
+/** What a person lets a new thread do on a machine, counted from the start of its first turn. */
+export const ComputeStartAccess = Schema.Struct({
+  environmentId: EnvironmentId,
+  level: ComputeMachineLevel,
+  folders: ComputeRoots,
+  durationMs: PositiveInt,
+});
+export type ComputeStartAccess = typeof ComputeStartAccess.Type;
+
+/** That choice as its run keeps it. It gives nothing: the thread's `machine_request` does. */
+export const ComputeChosenAccess = Schema.Struct({
+  ...ComputeStartAccess.fields,
+  /** Only this session gives it with a start, the first one or one tried again. */
+  chosenBy: AuthSessionId,
+});
+export type ComputeChosenAccess = typeof ComputeChosenAccess.Type;
 
 export const ComputeMachineRequestStatus = Schema.Literals([
   "pending",
@@ -1031,6 +1110,10 @@ export const ComputeSessionContext = Schema.Struct({
   hostName: Schema.optionalKey(Id),
   /** Those the thread may use now, and those it may ask for. */
   machines: Schema.optionalKey(Schema.Array(ComputeMachine)),
+  /** It goes to one of them without asking. */
+  maySwitch: Schema.optionalKey(Schema.Literal(true)),
+  /** The thread's mode lets it ask only to put files on them. */
+  machinesForDeploy: Schema.optionalKey(Schema.Boolean),
   /** The Node the sandbox came with, and what the projects in it ask for. */
   tools: Schema.optionalKey(
     Schema.Struct({ node: Schema.String, projects: Schema.Array(ComputeProjectTools) }),

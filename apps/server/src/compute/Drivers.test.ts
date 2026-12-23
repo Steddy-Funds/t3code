@@ -644,9 +644,11 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
 
   it.effect("lets go of a call that waits on the open line of one it gives up", () =>
     Effect.gen(function* () {
-      const { attach, folder, target, calls, called } = yield* interrupted();
+      const { attach, write, folder, target, calls, called } = yield* interrupted();
       const { drivers, route, channel } = yield* attach;
       const { request } = yield* channel;
+      // A new connection that worked would replace the silent one by itself.
+      yield* Effect.promise(() => NodeFSP.rm(NodePath.join(folder, "boot")));
       const pid = yield* Effect.promise(() => NodeFSP.readFile(NodePath.join(folder, "pid")));
       process.kill(Number(pid), "SIGSTOP");
       const command = yield* request({
@@ -669,6 +671,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       assert.equal(yield* look(6.1), "lost");
       assert.deepEqual(yield* Fiber.join(command), { code: "unavailable", reason: "channel" });
 
+      yield* write("boot", bootOf("7"));
       yield* called("installed", before);
       yield* channel;
       const [row] = yield* drivers.inventory(route);

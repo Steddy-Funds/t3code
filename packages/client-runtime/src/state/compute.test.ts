@@ -484,7 +484,8 @@ it("reserves a sandbox until it stops, also when the server answers late", () =>
     hourlyMicros: 500_000,
     validUntilMs: expiresAtMs,
   };
-  const { max, untilStop } = computeLeaseSeconds({ expiresAtMs, cost }, undefined, 0);
+  const sandbox = { expiresAtMs, cost, provider: "boat" };
+  const { max, untilStop } = computeLeaseSeconds(sandbox, undefined, 0);
   expect(max).toBe(untilStop);
   expect(15_000 + max * 1000).toBeLessThanOrEqual(expiresAtMs);
   expect(max * 1000).toBeGreaterThan(expiresAtMs - minute / 2);

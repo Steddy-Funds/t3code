@@ -232,7 +232,7 @@ export const registrations = Effect.fnUntraced(function* ({
                   return stoppedRefusal(
                     status,
                     error.code === "outcome_unknown",
-                    current.compute === "bound_root",
+                    current.compute !== "bound",
                   );
                 }
               }

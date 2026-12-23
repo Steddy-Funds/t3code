@@ -12,6 +12,7 @@ import {
   serializeAssistantCitation,
   withAssistantCitationComment,
 } from "@t3tools/shared/assistantCitations";
+import { breakMentions } from "@t3tools/shared/String";
 import { detectComposerTrigger, type ComposerTrigger } from "@t3tools/shared/composerTrigger";
 import {
   splitPromptIntoComposerSegments,
@@ -85,7 +86,7 @@ export function formatReplyQuote(text: string, richText: boolean): string | null
   // Every line keeps the same "> " prefix, or the composer splits the quote in two. Plain
   // Markdown needs a blank line to end the quote; the rich editor writes that line itself, and
   // a second break there would leave an empty paragraph between the quote and the caret.
-  return `${quoted
+  return `${breakMentions(quoted)
     .split("\n")
     .map((line) => `> ${line}`)
     .join("\n")}${richText ? "\n" : "\n\n"}`;

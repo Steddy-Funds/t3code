@@ -220,12 +220,16 @@ export async function promptSecret(input: {
   return values?.[0];
 }
 
-/** A date and time picker sheet; resolves the chosen ISO time, or undefined when cancelled. */
+/**
+ * A date and time picker sheet; resolves the chosen ISO time, or undefined when cancelled.
+ * With `dateOnly` only the local day of that time means anything.
+ */
 export function pickDate(input: {
   readonly title: string;
   readonly confirmText: string;
   readonly initial: Date;
   readonly minimum: Date;
+  readonly dateOnly?: boolean;
 }): Promise<string | undefined> {
   native ??= new T3UIKit();
   return native.pickDate(
@@ -233,6 +237,7 @@ export function pickDate(input: {
     input.confirmText,
     input.initial.toISOString(),
     input.minimum.toISOString(),
+    input.dateOnly ?? false,
   );
 }
 

@@ -41,7 +41,7 @@ export const applySettlement = Effect.fn("ComputeController.applySettlement")(fu
     // Nobody can stop its jobs or return it any more, and both would keep the sandbox occupied.
     for (const job of yield* store.jobs.forThread(threadId)) yield* requestCancel(store, job);
     const { row, status } = yield* readBinding(store, threadId);
-    if (row && status.binding)
+    if (row && (status.binding || status.onMachine))
       yield* written(
         yield* store.bindings.replace(
           { threadId, revision: status.revision + 1, binding: null },

@@ -51,6 +51,7 @@ import {
   type ThreadStatusLineModel,
 } from "./thread-context-divider";
 import {
+  ThreadFromRunDivider,
   ThreadHandoffDivider,
   ThreadMovedDivider,
   ThreadHandoffRow,
@@ -5432,6 +5433,17 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               <ThreadContextDivider
                 label={gt`New session`}
                 icon="arrow.clockwise"
+                iconColor={iconSubtleColor}
+              />
+            ) : null}
+            {info.item.type === "message" &&
+            info.item.message.projectedItem?.item.type === "user_message" &&
+            info.item.message.projectedItem.item.fromRun ? (
+              <ThreadFromRunDivider
+                source={scopeThreadRef(
+                  props.environmentId,
+                  info.item.message.projectedItem.item.fromRun.threadId,
+                )}
                 iconColor={iconSubtleColor}
               />
             ) : null}

@@ -87,7 +87,7 @@ vi.mock(import("~/assets/assetUrls"), async (original) => ({
 }));
 vi.mock(import("~/browser/previewRuntime"), async (original) => ({
   ...(await original()),
-  usePreviewAvailable: () => true,
+  useFilePreviewAvailable: () => true,
 }));
 vi.mock(import("~/state/environments"), async (original) => ({
   ...(await original()),

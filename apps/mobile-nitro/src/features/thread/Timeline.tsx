@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -103,7 +104,7 @@ import {
 } from "./AssistantCitationSheet.tsx";
 import { ForkButton } from "./ForkButton.tsx";
 import { GuestBubbleTint, GuestMessageName } from "./guestMessageStyle.tsx";
-import { MessageMarkdown, useThreadLinkPress } from "./MessageMarkdown.tsx";
+import { MessageMarkdown, openThreadLink, useThreadLinkPress } from "./MessageMarkdown.tsx";
 import { useLinkedThreadReach } from "./ThreadAgentsScreen.tsx";
 import { useThreadInspectorPreviewOpener } from "./threadInspectorContext.ts";
 import { userMessageMarkdown } from "./userMessageText.ts";
@@ -114,6 +115,7 @@ import { useMcpSignIn } from "./McpSignInSheet.tsx";
 import { ThreadGuestPendingMessage } from "./ThreadGuestShareBar.tsx";
 import {
   ContextDividerLabel,
+  ThreadFromRunDivider,
   ThreadHandoffRow,
   ThreadModelSwitchDivider,
   ThreadMovedDivider,
@@ -736,6 +738,10 @@ const UserMessage = memo(function UserMessage(props: {
     message.projectedItem?.item.type === "user_message"
       ? message.projectedItem.item.modelSwitch
       : undefined;
+  const fromRun =
+    message.projectedItem?.item.type === "user_message"
+      ? message.projectedItem.item.fromRun
+      : undefined;
   const presentation = resolveUserMessagePresentation(message);
   const body = splitUserMessageFileQuotes(
     withoutVoiceReferences(presentation.text, message.context, message.attachments ?? []),
@@ -780,6 +786,17 @@ const UserMessage = memo(function UserMessage(props: {
     bubbleAttachments.every((attachment) => voiceMessageDuration(attachment) !== null);
   return (
     <View>
+      {fromRun ? (
+        <ThreadFromRunDivider
+          source={scopeThreadRef(threadRef.environmentId, fromRun.threadId)}
+          onOpen={() =>
+            openThreadLink(navigation, threadRef, {
+              environmentId: threadRef.environmentId,
+              threadId: fromRun.threadId,
+            })
+          }
+        />
+      ) : null}
       {modelSwitch ? (
         <ThreadModelSwitchDivider
           environmentId={threadRef.environmentId}

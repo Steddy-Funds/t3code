@@ -1,13 +1,14 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Packs are streamed between Git and the content store.
-import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import { failure, fingerprint } from "../Core.ts";
 import { sizeLimit, type Blobs } from "./Blobs.ts";
 import {
+  addPack,
   git,
   gitText,
+  keepIds,
   objectSizes,
   packedObjects,
   packObjects,
@@ -19,7 +20,7 @@ import { mayLack, sandboxPolicy, validPath } from "./Policy.ts";
 import { headEntries } from "./Tree.ts";
 
 // Enough history for log, blame and local commits without shipping a whole repository.
-const historyLimit = 100;
+export const historyLimit = 100;
 /** What other branches and stashes may add, in all. They share a pack with `HEAD`. */
 const besideLimit = { refs: 50, commits: 200, sizeBytes: 32 * 1024 * 1024 };
 const stashRef = "refs/stash";
@@ -123,7 +124,7 @@ export async function refsBeside(
   ];
 }
 
-async function present(ids: readonly (string | null)[], options: GitOptions) {
+export async function present(ids: readonly (string | null)[], options: GitOptions) {
   const found: string[] = [];
   for (const id of ids)
     if (
@@ -164,8 +165,11 @@ async function packFor(
   earlier: WorkspaceBase["pack"],
 ): Promise<Pick<WorkspaceBase, "pack" | "added">> {
   if (!objects.length) return { pack: null };
-  const create = (ids: readonly string[]) =>
-    blobs.create((temporary) => packObjects(ids, options, temporary));
+  const create = async (ids: readonly string[]) => {
+    const pack = await blobs.create((temporary) => packObjects(ids, options, temporary));
+    await keepIds(blobs.path(pack.digest), ids);
+    return pack;
+  };
   const format = objects[0]?.length === 64 ? "sha256" : "sha1";
   const held =
     earlier && (await packedObjects(blobs.path(earlier.digest), format).catch(() => null));
@@ -181,9 +185,9 @@ async function packFor(
 }
 
 /**
- * Packs a commit with recent history, and as many of `refs` as fit. Files that only exist under
- * withheld names stay behind, so a committed credential never travels. Their names and IDs do,
- * which keeps every commit ID intact.
+ * Packs a commit with recent history, the commit `start`, and as many of `refs` as fit. Files that
+ * only exist under withheld names stay behind, so a committed credential never travels. Their names
+ * and IDs do, which keeps every commit ID intact.
  */
 export async function exportBase(
   options: GitOptions,
@@ -202,7 +206,7 @@ export async function exportBase(
 ): Promise<WorkspaceBase> {
   const required = new Set(commit ? (await contentOf(commit, options)).required : []);
   const withheld = new Set<string>();
-  const reached = refs.length ? await present([commit, start], options) : [];
+  const reached = await present([commit, start], options);
   const kept: Ref[] = [];
   let [commits, sizeBytes] = [0, 0];
   for (const ref of refs) {
@@ -227,17 +231,19 @@ export async function exportBase(
     ? await parentsOf([...recent, commit], options)
     : new Map<string, string[]>();
   const listed = commit ? await objectsOf([...recent, commit], options) : [];
+  // What the thread changed is compared with it, and other branches began there too.
+  const first =
+    start && reached.includes(start) && !history.has(start)
+      ? await parentsOf(["--max-count=1", start], options)
+      : new Map<string, string[]>();
   const beside = new Map<string, readonly string[]>();
   if (kept.length) {
     const tips = kept.map((ref) => ref.commit);
     for (const [id, before] of await parentsOf([...tips, "--not", ...reached], options))
       beside.set(id, before);
-    // The other branches began there too, so their commits can still come out after a switch.
-    if (start && reached.includes(start) && !history.has(start))
-      for (const [id, before] of await parentsOf(["--max-count=1", start], options))
-        beside.set(id, before);
-    if (beside.size) listed.push(...(await objectsOf(["--no-walk", ...beside.keys()], options)));
   }
+  const single = [...first.keys(), ...beside.keys()];
+  if (single.length) listed.push(...(await objectsOf(["--no-walk", ...single], options)));
   const objects = new Set<string>();
   const hidden: string[] = [];
   for (const { id, path } of listed)
@@ -248,15 +254,17 @@ export async function exportBase(
   // Git can't read a commit without the listing of every folder in it.
   for (const [id, size] of await objectSizes([], { ...options, input: `${hidden.join("\n")}\n` }))
     if (size < 0) objects.add(id);
+  const own = new Map([...history, ...first]);
   const base = {
     git: true,
     branch,
     commit,
-    shallow: await shallowOf(history, history, options),
+    ...(start && { start }),
+    shallow: await shallowOf(own, own, options),
     ...(await packFor([...objects], options, blobs, earlier)),
   };
   if (!refs.length) return base;
-  const shallow = await shallowOf(beside, new Map([...history, ...beside]), options);
+  const shallow = await shallowOf(beside, new Map([...own, ...beside]), options);
   const left = refs.length - kept.length;
   return {
     ...base,
@@ -279,10 +287,7 @@ export async function importBase(directory: string, base: WorkspaceBase, blobs: 
   if (!commit && !refs.length) return;
   if (!packs.length) throw failure("snapshot_mismatch", "protocol");
   for (const { digest } of packs) await blobs.verify(digest);
-  for (const { digest } of packs) {
-    const input = NodeFS.createReadStream(blobs.path(digest));
-    await git(["index-pack", "--stdin", "--promisor"], { ...options, input });
-  }
+  for (const { digest } of packs) await addPack(directory, blobs.path(digest));
   const shallow = new Set([...base.shallow, ...(beside?.shallow ?? [])]);
   if (shallow.size)
     await NodeFSP.writeFile(

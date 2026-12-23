@@ -104,6 +104,7 @@ import {
   missingWorkspacePath,
   WORKSPACE_MISSING_ERROR_CODE,
   type AssistantCitation,
+  type ComputeThreadStart,
   type ResponseContextRecord,
   type ChatFileAttachment,
   type EnvironmentId,
@@ -119,6 +120,7 @@ import {
   ProviderInteractionMode,
   resolveIdleCompaction,
   RuntimeMode,
+  UNTYPED_MESSAGE_CONTEXT,
 } from "@t3tools/contracts";
 import {
   canResumeThread,
@@ -229,7 +231,7 @@ import {
   withoutConversationSurfaces,
   useRightPanelStore,
 } from "../rightPanelStore";
-import { isPreviewSupportedInRuntime } from "../previewStateStore";
+import { usePreviewAvailable } from "../browser/previewRuntime";
 import { ThreadPreviewMiniPlayerHost } from "./preview/ThreadPreviewMiniPlayerHost";
 import { useThreadPreviewCanvasSource } from "./preview/threadPreviewMiniPlayerState";
 import {
@@ -312,9 +314,14 @@ import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
-import { computePlace, computePlaceBlocked } from "@t3tools/client-runtime/state/compute-start";
+import {
+  computePlace,
+  computePlaceBlocked,
+  computeStartChoices,
+} from "@t3tools/client-runtime/state/compute-start";
 import { sandboxStartRun } from "@t3tools/client-runtime/worktree-setup";
-import { useNewThreadPlace, useOpenThreadSandboxed } from "../state/compute";
+import { computeAccessChoice } from "@t3tools/client-runtime/state/compute-start-access";
+import { useNewThreadPlace, useOpenThreadSandboxed, useStartMachines } from "../state/compute";
 import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query";
 import { filesystemEnvironment } from "../state/filesystem";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
@@ -499,6 +506,7 @@ import {
 } from "./ChatView.logic";
 
 const EMPTY_PROVIDERS: ServerProvider[] = [];
+const NO_START_OFFER: ComputeThreadStart = { default: "machine" };
 const ACTIVE_RUN_STATUSES: ReadonlySet<string> = new Set([
   "preparing",
   "queued",
@@ -1339,8 +1347,7 @@ export default function ChatView(props: ChatViewProps) {
   const activeEnvironmentServerBrowser = useEnvironmentSupportsServerBrowser(
     activeThreadRef?.environmentId ?? null,
   );
-  const browserAvailable =
-    isPreviewSupportedInRuntime() || (activeEnvironmentServerBrowser && !sandboxed);
+  const browserAvailable = usePreviewAvailable(activeThreadRef);
   const activeThreadShell = serverThread;
   const limitRecoveryRun =
     serverRuntime?.status === "failed" && serverRuntime.lastErrorClass === "usage_limit"
@@ -1698,6 +1705,8 @@ export default function ChatView(props: ChatViewProps) {
     clientSettingsHydrated &&
     canAutoBalanceDraft &&
     draftThread?.environmentSelection !== "manual" &&
+    // A provider belongs to the machine it was picked on.
+    !draftThread?.sandboxAdapterId &&
     (!composerHasAttachments || Boolean(draftThread?.loadBalancedEnvironmentId)) &&
     (!draftThread?.branch || draftThread.environmentSelection === "auto") &&
     !draftThread?.worktreePath,
@@ -2385,7 +2394,13 @@ export default function ChatView(props: ChatViewProps) {
       environmentId,
       input: {
         threadId: activeThreadId,
-        message: { messageId: newMessageId(), role: "user", text, attachments: [] },
+        message: {
+          messageId: newMessageId(),
+          role: "user",
+          text,
+          attachments: [],
+          context: UNTYPED_MESSAGE_CONTEXT,
+        },
         runtimeMode,
         interactionMode: DEFAULT_INTERACTION_MODE,
         dispatchMode: "queue",
@@ -2812,7 +2827,7 @@ export default function ChatView(props: ChatViewProps) {
       setPendingServerThreadBranchEntry({ threadId: pendingBranchThreadId, branch });
     }
   };
-  const placeOffer = useNewThreadPlace(
+  const readOffer = useNewThreadPlace(
     isLocalDraftThread && draftThread && activeProviderInstanceId !== null
       ? {
           environmentId,
@@ -2825,12 +2840,44 @@ export default function ChatView(props: ChatViewProps) {
   );
   // Several models start from a branch each.
   const fromRun = multipleModelSelections === null ? draftThread?.fromRun : undefined;
+  const pickedAdapterId =
+    isLocalDraftThread && activeWorktreePath === null && !fromRun
+      ? draftThread?.sandboxAdapterId
+      : undefined;
+  // The pick is sent also while the offer isn't there: without it the server may start elsewhere.
+  const placeOffer = readOffer ?? (pickedAdapterId ? NO_START_OFFER : null);
   // A run's files are only in its sandbox, so where none can start the server says why.
   const place = fromRun
     ? "sandbox"
     : placeOffer
-      ? computePlace(placeOffer, draftThread?.place, activeWorktreePath !== null)
+      ? computePlace(
+          placeOffer,
+          draftThread?.place,
+          activeWorktreePath !== null,
+          pickedAdapterId !== undefined,
+        )
       : undefined;
+  const startMachines = useStartMachines(
+    isLocalDraftThread && draftThread
+      ? {
+          environmentId,
+          projectId: draftThread.projectId,
+          runtimeMode,
+          interactionMode: DEFAULT_INTERACTION_MODE,
+        }
+      : null,
+  );
+  const accessChoice =
+    isLocalDraftThread && draftThread
+      ? computeAccessChoice({
+          environmentId,
+          place,
+          offer: startMachines,
+          chosen: draftThread.machineAccess,
+          several: multipleModelSelections !== null,
+        })
+      : null;
+  const draftAccess = accessChoice ? { choice: accessChoice, runtimeMode } : undefined;
   // A sandbox starts from a base branch and leaves the checkout alone, as a new worktree does.
   const envMode: DraftThreadEnvMode =
     place === "sandbox" && fromRun === undefined
@@ -2842,6 +2889,7 @@ export default function ChatView(props: ChatViewProps) {
     canOverrideServerThreadEnvMode && pendingServerThreadBranchEntryForThread !== null
       ? pendingServerThreadBranchEntryForThread.branch
       : (activeThread?.branch ?? null);
+  const placeChoices = placeOffer && !fromRun ? computeStartChoices(placeOffer) : [];
   const draftPlace =
     placeOffer && place
       ? {
@@ -2852,8 +2900,21 @@ export default function ChatView(props: ChatViewProps) {
           chosen: draftThread?.place !== undefined,
           base: activeThreadBranch,
           fromRun,
+          choices: placeChoices,
+          pickedId: pickedAdapterId,
+          picked: placeOffer.choices?.find(({ adapterId }) => adapterId === pickedAdapterId),
+          uncommitted: draftThread?.uncommitted === true,
         }
       : undefined;
+  // The checkout can be on another branch since. Nothing of that one was offered.
+  const takesUncommitted =
+    draftPlace?.uncommitted === true &&
+    place === "sandbox" &&
+    fromRun === undefined &&
+    placeOffer?.takesUncommitted === true &&
+    (gitStatusQuery.data === null ||
+      (gitStatusQuery.data.hasWorkingTreeChanges &&
+        (activeThreadBranch === null || activeThreadBranch === gitStatusQuery.data.refName)));
   const startFromOrigin = isLocalDraftThread
     ? (draftThread?.startFromOrigin ?? false)
     : canOverrideServerThreadEnvMode
@@ -3259,7 +3320,8 @@ export default function ChatView(props: ChatViewProps) {
   });
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
   const sandboxBannerItem = useSandboxBannerItem(
-    sandboxed && !sandboxStartShown ? activeThreadRef : null,
+    isServerThread && !sandboxStartShown ? activeThreadRef : null,
+    isWorking,
   );
   const composerBannerItems = (() => {
     const sandboxItems = sandboxBannerItem === null ? [] : [sandboxBannerItem];
@@ -3751,6 +3813,9 @@ export default function ChatView(props: ChatViewProps) {
     // With several models the server decides for each: not every agent works in a sandbox.
     place: multipleModelSelections !== null && place === "sandbox" ? draftThread?.place : place,
     fromRun,
+    sandboxAdapterId: pickedAdapterId,
+    takesUncommitted,
+    machineAccess: accessChoice?.given,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
@@ -4816,6 +4881,7 @@ export default function ChatView(props: ChatViewProps) {
                                   onStartFromOriginChange={onStartFromOriginChange}
                                   envMode={envMode}
                                   draftPlace={draftPlace}
+                                  draftAccess={draftAccess}
                                   {...(canOverrideServerThreadEnvMode
                                     ? {
                                         activeThreadBranchOverride: activeThreadBranch,
@@ -4955,6 +5021,7 @@ export default function ChatView(props: ChatViewProps) {
                   onEnvModeChange={onEnvModeChangeStable}
                   envMode={envMode}
                   draftPlace={draftPlace}
+                  draftAccess={draftAccess}
                   {...(canOverrideServerThreadEnvMode
                     ? {
                         activeThreadBranchOverride: activeThreadBranch,

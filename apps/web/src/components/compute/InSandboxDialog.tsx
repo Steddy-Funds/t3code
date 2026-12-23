@@ -46,10 +46,10 @@ export function InSandboxDialog({
             size="sm"
             onClick={() => {
               onClose();
-              openSandboxDialog(threadRef);
+              openSandboxDialog(threadRef, "return");
             }}
           >
-            {gt`Sandbox…`}
+            {gt`Leave the sandbox…`}
           </Button>
         </DialogFooter>
       </DialogPopup>

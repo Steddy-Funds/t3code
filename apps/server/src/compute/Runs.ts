@@ -7,14 +7,16 @@ import type {
   ComputeRunRecord,
   ComputeSnapshotManifest,
   RunAttemptId,
+  RunId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import type { ComputeActor } from "./ComputePorts.ts";
-import { failure, lineage, publicResult, required, sameTarget } from "./Core.ts";
+import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
+import { failure, lineage, publicResult, readBinding, required, sameTarget } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
+import { checkBound, isAmongOthers, workspaceAccess } from "./WorkspaceAccess.ts";
 
 /** How many runs an agent's list holds at a time. */
 export const RUNS_AT_A_TIME = 50;
@@ -33,7 +35,18 @@ export interface ComputeRunFileInput {
 
 export type ComputeRunSource =
   | { readonly commit: string }
-  | { readonly snapshotDigest: ComputeDigest };
+  | { readonly snapshotDigest: ComputeDigest }
+  /** The files are no longer kept. They were changes on this commit. */
+  | { readonly removedFrom: string };
+
+export interface ComputeRunOpenInput extends ComputeRunFileInput {
+  readonly runId: RunId;
+}
+
+/** Where the agent that asked can read the file, or why it can't. */
+export type ComputeRunOpened =
+  | { readonly path: string }
+  | { readonly problem: "rights" | "running" | "removed" | "shared" };
 
 /** A sandbox's first snapshot is made from the project's commit. Later ones count up from it. */
 const importedCommit = ({ revision, bases }: ComputeSnapshotManifest) =>
@@ -42,18 +55,33 @@ const importedCommit = ({ revision, bases }: ComputeSnapshotManifest) =>
 const reachedAgent = ({ outcome }: ComputeRunRecord) =>
   outcome !== "admitted" && outcome !== "denied";
 
+/** A child, a guest's thread, a linked server's or one with fewer rights is none. */
+const isOwnFull = (actor: ComputeActor, authority: ComputeAuthority) =>
+  actor.kind === "thread" &&
+  authority.own === true &&
+  authority.runtimeMode === "full-access" &&
+  authority.interactionMode === "default";
+
 /** What ran in sandboxes, for the people who operate the thread and for its own agents. */
-export function runs({ environmentId, store, policy, workspaces }: ControllerPorts) {
-  /** An agent reads the runs of its thread and of the threads that do a task for it. */
+export function runs(ports: ControllerPorts) {
+  const { environmentId, store, policy, workspaces } = ports;
+  /**
+   * An agent reads the runs of its thread and of the threads that do a task for it. One of the
+   * user's own threads with full access reads those of every thread here.
+   */
   const mayRead = Effect.fnUntraced(function* (actor: ComputeActor, threadId: ThreadId) {
     if (actor.kind === "client") {
       if (!actor.scopes.includes("orchestration:operate"))
         return yield* failure("denied", "permission");
       return yield* policy.resolve(actor, threadId);
     }
-    if (!(yield* lineage(store, threadId, "fork")).has(actor.threadId))
+    const authority = yield* policy.resolve(actor, actor.threadId);
+    if (
+      !isOwnFull(actor, authority) &&
+      !(yield* lineage(store, threadId, "fork")).has(actor.threadId)
+    )
       return yield* failure("denied", "permission");
-    return yield* policy.resolve(actor, actor.threadId);
+    return authority;
   });
 
   const kept = (file: { readonly sizeBytes: number } | null): ComputeRunKept =>
@@ -132,6 +160,16 @@ export function runs({ environmentId, store, policy, workspaces }: ControllerPor
       const rows = yield* store.runs.family(threadId, beforeMs, RUNS_AT_A_TIME);
       return rows.map(({ value }) => value);
     }, publicResult),
+    /** What the run was asked, for an agent that reads it or starts from it. */
+    runRequest: Effect.fn("ComputeService.runRequest")(function* (
+      actor: ComputeActor,
+      run: ComputeRunInput,
+    ) {
+      yield* mayRead(actor, run.threadId);
+      if (!(yield* store.runs.attempts(run.threadId, run.runId)).length)
+        return yield* failure("not_found");
+      return yield* policy.runRequest(run);
+    }, publicResult),
     /** What a new sandbox needs to start the way this run last did. */
     runSource: Effect.fn("ComputeService.runSource")(function* ({
       threadId,
@@ -146,7 +184,32 @@ export function runs({ environmentId, store, policy, workspaces }: ControllerPor
       if (snapshot && (yield* workspaces.keptBytes(snapshot)) !== null)
         return { snapshotDigest: snapshot.digest };
       const commit = snapshot && importedCommit(snapshot);
-      return commit ? { commit } : yield* failure("not_found", "digest");
+      if (commit) return { commit };
+      const removedFrom = snapshot?.bases[0]?.commit;
+      return removedFrom ? { removedFrom } : yield* failure("not_found", "digest");
+    }, publicResult),
+    /** Puts a file where the agent that asks can read it. A log may hold a key a command printed. */
+    openRunFile: Effect.fn("ComputeService.openRunFile")(function* (
+      actor: ComputeActor,
+      { threadId, runId, attemptId, file }: ComputeRunOpenInput,
+    ): Effect.fn.Return<ComputeRunOpened, Effect.Error<ReturnType<typeof filesOf>>> {
+      const authority = yield* mayRead(actor, threadId);
+      if (actor.kind !== "thread" || !isOwnFull(actor, authority)) return { problem: "rights" };
+      const { value: record } = yield* required(
+        (yield* store.runs.attempts(threadId, runId)).find(
+          ({ value }) => value.attemptId === attemptId,
+        ) ?? null,
+      );
+      const found = yield* workspaces.runFile(record, file);
+      if (!found) return { problem: "removed" };
+      const { status } = yield* readBinding(store, actor.threadId);
+      if (!status.binding) return { path: found.path };
+      // A name in a sandbox stands for one content, and this one still grows.
+      if (file === "log" && record.endedAtMs === null) return { problem: "running" };
+      const binding = yield* checkBound(ports, authority, status.revision);
+      if (yield* isAmongOthers(store, binding)) return { problem: "shared" };
+      const access = workspaceAccess(ports, actor, authority, binding, "bind");
+      return { path: yield* workspaces.attachRunFile(access, record, file) };
     }, publicResult),
     /** A file to download. Whoever gets its path may read it. */
     runFile: Effect.fn("ComputeService.runFile")(function* (

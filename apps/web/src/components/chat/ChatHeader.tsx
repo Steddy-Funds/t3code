@@ -56,7 +56,7 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { MachineHoverTarget } from "../nodeResources/MachineHoverTarget";
-import { SandboxBadge } from "../compute/SandboxStatus";
+import { SandboxBadge } from "../compute/SandboxCard";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { LOAD_PAUSE_TITLE, useLoadPauseActions } from "./LoadPauseBanner";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";

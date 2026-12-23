@@ -6,6 +6,7 @@ import {
   type ProviderThreadId,
   type RunAttemptId,
   type OrchestrationV2RestartCancelledBackgroundWork,
+  type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   isOrchestrationV2WorkActive,
@@ -19,6 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { isNextMessage } from "../compute/SwitchMessage.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -30,7 +32,10 @@ import {
   restartContinuationRun,
   restartStopRequested,
 } from "./RestartContinuation.ts";
-import { workspacePreparationFailureItem } from "./WorkspacePreparation.ts";
+import {
+  WORKSPACE_PREPARATION_INPUT,
+  workspacePreparationFailureItem,
+} from "./WorkspacePreparation.ts";
 import { isBufferedProviderNotification } from "./NotificationMailbox.ts";
 import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import {
@@ -396,6 +401,22 @@ export const make = Effect.gen(function* () {
           cancelledBackgroundNativeIds.add(rosterTask.taskId);
         }
       };
+      // An agent that changed places left itself this message and ended its turn, so nobody else goes
+      // on. Its start asks for the place again, for which a run that waited for one starts over.
+      const isOwnNext = ({ userMessageId }: Pick<OrchestrationV2Run, "userMessageId">) =>
+        continueAfterRestart && isNextMessage(projection.thread.id, userMessageId);
+      const waited = runs.filter((run) => run.status === "preparing" && isOwnNext(run));
+      runs = runs.map((run) => {
+        if (!waited.includes(run)) return run;
+        const {
+          workspacePreparation: _workspace,
+          place: _place,
+          afterSandbox: _after,
+          continuesSandbox: _continues,
+          ...again
+        } = run;
+        return { ...again, status: "starting" as const };
+      });
       const unstartedRuns = runs.filter(
         (run) =>
           run.status === "starting" &&
@@ -468,7 +489,7 @@ export const make = Effect.gen(function* () {
               (message) =>
                 message.id === run.userMessageId &&
                 !retryableMessageIds.has(message.id) &&
-                message.notification === undefined &&
+                (message.notification === undefined || isOwnNext(run)) &&
                 message.delegatedCompletion === undefined &&
                 (message.scheduledTaskId !== undefined || message.creationSource === "mcp"),
             ),
@@ -527,6 +548,25 @@ export const make = Effect.gen(function* () {
           providerInstanceId: run.providerInstanceId,
           occurredAt: now,
           payload: run,
+        });
+      }
+      // The wait of such a run is over, and it isn't work its agent lost.
+      const endedWaits = projection.turnItems.filter(
+        (item) =>
+          item.type === "command_execution" &&
+          item.input === WORKSPACE_PREPARATION_INPUT &&
+          isNonterminalTurnItemStatus(item.status) &&
+          resentRuns.some((run) => run.id === item.runId),
+      );
+      for (const item of endedWaits) {
+        events.push({
+          id: yield* allocateEventId(),
+          type: "turn-item.updated",
+          threadId: projection.thread.id,
+          ...(item.runId === null ? {} : { runId: item.runId }),
+          ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
+          occurredAt: now,
+          payload: cancelledItem(item, now),
         });
       }
       // A run that opens with several messages carries queued agent messages merged into its
@@ -596,7 +636,11 @@ export const make = Effect.gen(function* () {
           },
         });
       }
-      runs = runs.filter((run) => !keptRuns.some((kept) => kept.id === run.id));
+      runs = runs
+        .filter((run) => !keptRuns.some((kept) => kept.id === run.id))
+        .map((run) => waited.find(({ id }) => id === run.id) ?? run);
+      // Nothing was cut whose continuation would let it go later, so it starts as it would have.
+      const startsNext = runs.length === 0 && keptRuns.length === 0;
       const heldRuns = [
         ...retryableRuns,
         ...queuedRunsInDeliveryOrder({ runs: queuedRuns, messages: queuedMessages }),
@@ -607,6 +651,7 @@ export const make = Effect.gen(function* () {
           continue;
         }
         if (run.queueHeld === true && retryableRuns.length === 0) continue;
+        if (startsNext && isOwnNext(run)) continue;
         events.push({
           id: yield* allocateEventId(),
           type: "run.updated",
@@ -918,6 +963,7 @@ export const make = Effect.gen(function* () {
         if (item.runId !== null && recoveredNonterminalRunIds.has(item.runId)) {
           continue;
         }
+        if (endedWaits.includes(item)) continue;
         if (!isBackgroundCapableTurnItemType(item.type)) {
           continue;
         }

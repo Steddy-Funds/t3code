@@ -349,6 +349,14 @@ const family = [
         ),
       ),
   ),
+  /** Asks for a run's files beside a type, which only a file that is not type-checked can. */
+  workflow("rerun", { version: 1, payload: Schema.Struct({}), returns: Schema.String }, () => {
+    const workspace = { type: "root" as const, fromRun: { threadId: "t1", runId: "r1" } };
+    return Effect.map(
+      agent("again", { brief: "Again.", project: "p1", workspace: workspace as never }),
+      ({ value }) => value,
+    );
+  }),
   /** Two agents at once, the second with a minute to finish. */
   workflow("pair", { version: 1, payload: Schema.Struct({}), returns: Schema.String }, () =>
     Effect.map(
@@ -1527,6 +1535,10 @@ it.effect("a cancelled run ends, and two steps with one name pause their run", (
         const reserved = yield* workflows.start("reserved", {}, { idempotencyKey: "r1" });
         const refusedName = yield* workflows.waitFor(reserved.runId, status("paused"));
         assert.include(refusedName.detail ?? "", "cleanup step");
+        // An agent's thread works on the machine, and must not look as if it had the run's files.
+        const rerun = yield* workflows.start("rerun", {}, { idempotencyKey: "f1" });
+        const refusedRun = yield* workflows.waitFor(rerun.runId, status("paused"));
+        assert.include(refusedRun.detail ?? "", "cannot start from an earlier sandbox run");
 
         const missing = yield* workflows
           .start("nothing", {}, { idempotencyKey: "n1" })

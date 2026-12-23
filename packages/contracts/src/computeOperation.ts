@@ -209,14 +209,14 @@ export const ComputeCommandOutput = Schema.Struct({
 });
 export type ComputeCommandOutput = typeof ComputeCommandOutput.Type;
 
-export const ComputeDispatchResult = Schema.Union([
-  ComputeFileResult,
-  Schema.Struct({
-    kind: Schema.Literal("job"),
-    job: ComputeJob,
-    output: Schema.optionalKey(ComputeCommandOutput),
-  }),
-]);
+export const ComputeJobResult = Schema.Struct({
+  kind: Schema.Literal("job"),
+  job: ComputeJob,
+  output: Schema.optionalKey(ComputeCommandOutput),
+});
+export type ComputeJobResult = typeof ComputeJobResult.Type;
+
+export const ComputeDispatchResult = Schema.Union([ComputeFileResult, ComputeJobResult]);
 export type ComputeDispatchResult = typeof ComputeDispatchResult.Type;
 
 export const ComputeJobEvent = Schema.Union([

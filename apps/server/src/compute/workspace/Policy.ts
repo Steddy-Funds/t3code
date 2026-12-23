@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The standalone guest and the controller share synchronous path rules.
-import type { ComputeLeftOut } from "@t3tools/contracts";
+import type { ComputeLeftOut, ComputeSnapshotEntry } from "@t3tools/contracts";
 import * as NodePath from "node:path";
 
 import { reviewable, sensitiveParts } from "../worker/Files.ts";
@@ -63,3 +63,8 @@ export function safeLink(path: string, destination: string, inSandbox = false) {
     !sensitiveParts(rest.join("/"), inSandbox).length && policyOf(target, inSandbox) !== "withheld"
   );
 }
+
+/** A save has the project's own skills and commands. None of its changes to them comes to this machine. */
+export const staysInSandbox = ({ path, value }: Pick<ComputeSnapshotEntry, "path" | "value">) =>
+  namePolicy(path) === "withheld" ||
+  (value.kind === "symlink" && !safeLink(path, value.destination));

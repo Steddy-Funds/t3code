@@ -55,7 +55,7 @@ import {
   useProjects,
   useQuietThreadShell,
 } from "../../state/entities";
-import { useThreadSandboxed } from "../../state/compute";
+import { canUseSandboxAtom, useThreadSandboxed } from "../../state/compute";
 import { environmentPresentations } from "../../state/presentation";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useThreadSearch } from "../../state/queries";
@@ -327,6 +327,7 @@ export function CommandPalette(props: {
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
   const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null);
   const sandboxed = useThreadSandboxed(activeThreadRef);
+  const canUseSandbox = useAtomValue(canUseSandboxAtom(activeThreadRef?.environmentId ?? null));
   const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null) && !sandboxed;
   const canMoveWorkspace =
     useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null) && !sandboxed;
@@ -544,6 +545,15 @@ export function CommandPalette(props: {
           run: () => navigation.navigate("ThreadHandoff", activeThreadRef),
         });
       }
+      if (canUseSandbox && activeThread != null) {
+        actions.push({
+          key: "sandbox",
+          kind: "action",
+          title: gt`Sandbox…`,
+          searchTerms: ["sandbox", "move", "run"],
+          run: () => navigation.navigate("ThreadSandboxChoice", activeThreadRef),
+        });
+      }
     }
     const projectItems: CommandPaletteItem[] = sidebarOrderedProjects
       .filter((project) => project.archivedAt == null)
@@ -621,6 +631,7 @@ export function CommandPalette(props: {
     canShareWithGuest,
     canMoveThreads,
     canMoveWorkspace,
+    canUseSandbox,
     navigation,
     projects,
     sidebarOrderedProjects,

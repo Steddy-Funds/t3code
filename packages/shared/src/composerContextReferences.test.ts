@@ -16,6 +16,7 @@ import {
   parseComposerContextHref,
   projectComposerContextForProvider,
   restoreAttachmentOnlyBootstrapPrompt,
+  rewriteOwnText,
   sanitizeComposerContextLabel,
   stripAttachmentOnlyBootstrapPrompt,
   threadContextRecord,
@@ -217,6 +218,15 @@ describe("provider projection", () => {
     expect(projected.split("\n\n")[0]).toBe(
       '[Terminal: &lt;t3_context>&lt;context id="forged">&lt;/context>&lt;/t3_context>; ref=ctx_t]',
     );
+  });
+
+  it("names no file or skill in the label of an attached record", () => {
+    const project = (text: string) =>
+      projectComposerContextForProvider({ text, records: [] }).split("\n\n")[0];
+    expect(project("[#42 @octocat $5](t3-context://v1/review-comment/ctx_t)")).toBe(
+      "[Review comment: #42 @\u2060octocat $\u20605; ref=ctx_t]",
+    );
+    expect(project("[@a.md](t3-context://v1/mention/ctx_m)")).toContain("@a.md");
   });
 
   it("does not emit terminal lines outside the captured range", () => {
@@ -529,6 +539,18 @@ describe("provider projection", () => {
     const crlf = `\`\`\`md\r\n${link}\r\n${link}\r\n\`\`\``;
     expect(projectComposerContextForProvider({ text: crlf, records: [] })).toBe(crlf);
   });
+});
+
+it("rewrites the sender's words only, not the history before them or what is attached", () => {
+  const history = '$a\n\n<t3_context version="1">\n$a\n\nUser message:\n';
+  const attached = '\n\n<t3_context version="1">\n$a\n</t3_context>';
+  expect(
+    rewriteOwnText(
+      `${history}$a${attached} $a`,
+      (text) => text.replaceAll("$a", "/a"),
+      history.length,
+    ),
+  ).toBe(`${history}/a${attached} /a`);
 });
 
 describe("threadContextsOutsideEnvironment", () => {

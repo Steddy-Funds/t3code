@@ -15,7 +15,7 @@ import * as Effect from "effect/Effect";
 
 import type { ComputeService } from "../compute/ComputeService.ts";
 import { mayRunInSandbox } from "../compute/Core.ts";
-import { cannotStart } from "../compute/Start.ts";
+import { cannotStart, modeProblem } from "../compute/Start.ts";
 import type { ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts";
 import {
   providerOptionDescriptors,
@@ -50,6 +50,7 @@ const why = (problem: ComputeStartProblem) => cannotStart(problem).message;
 
 const OBSTACLES = {
   message: "A thread without a first message starts on the machine.",
+  step: "A workflow step starts on the machine.",
   folder: "A sandbox can't use a folder of the machine.",
 } as const;
 
@@ -60,7 +61,7 @@ export const mayUseMachine = (scope: McpInvocationScope, environmentId: Environm
 /** `what` starts the refusal, such as "This thread". */
 export const machineRefused = (what: string) =>
   refused(
-    `${what} runs on the machine, and you work in a sandbox. Call request_machine_access for that machine with access "run", or ask the user. Nothing was changed.`,
+    `${what} runs on the machine, and you work in a sandbox. Only a thread the user started, with full access, can have that. Tell the user. Nothing was changed.`,
   );
 
 /** Where an agent's new thread runs. A place it names but can't have is refused, never replaced. */
@@ -75,8 +76,14 @@ const agentThreadPlace = Effect.fn("mcp.agentThreadPlace")(function* (
   const { place, rule, problem, linkRefusal } = onlyMachine
     ? { place: "machine" as const }
     : yield* launches.placeOf(input);
-  const obstacle =
-    onlyMachine ?? linkRefusal ?? (rule && rule !== "link" ? OBSTACLES[rule] : undefined);
+  const barred = onlyMachine ?? linkRefusal;
+  // First, since the right alone doesn't help a thread in a narrow mode.
+  const mode = barred && modeProblem(input);
+  const obstacle = barred
+    ? `${mode ? `${why(mode)} ` : ""}${barred}`
+    : rule && rule !== "link"
+      ? OBSTACLES[rule]
+      : undefined;
   const threadStart = launches
     .threadStart({ ...input, providerInstanceId: input.modelSelection.instanceId })
     .pipe(Effect.orElseSucceed(() => null));
@@ -91,6 +98,10 @@ const agentThreadPlace = Effect.fn("mcp.agentThreadPlace")(function* (
   if (place === "sandbox") return { place };
   if (!mayUseMachine(scope, scope.environmentId))
     return yield* machineRefused(problem ? `${why(problem)} So the thread` : "That thread");
+  if (problem && !asked && isComputeBound(scope.compute))
+    return yield* refused(
+      `${why(problem)} Nothing was started. If the work needs the user's machine, name place "machine". Otherwise tell the user.`,
+    );
   // A folder or place that was named needs no reason.
   if (asked || rule === "folder") return { place };
   if (problem) return { place, placeReason: why(problem) };

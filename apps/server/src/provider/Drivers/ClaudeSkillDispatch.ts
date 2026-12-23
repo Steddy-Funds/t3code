@@ -8,12 +8,6 @@ import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
  * https://github.com/anthropics/claude-code/issues/87113
  */
 
-/**
- * Claude opens a file named as `@path` before the agent reads the text; the word joiner stops it.
- * Which signs may stand before the `@` differs by version, so only one inside a word stays as it is.
- */
-export const escapeClaudeFileReferences = (text: string) => text.replace(/(?<!\w)@/gu, "@\u2060");
-
 /** Older versions ignore `client_composed` and open the files a message names. */
 export const honorsClaudeComposedMark = (version: string | null | undefined) =>
   version != null &&

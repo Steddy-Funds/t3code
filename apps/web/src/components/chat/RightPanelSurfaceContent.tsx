@@ -151,7 +151,12 @@ export function RightPanelSurfaceContent(props: {
     case "diff":
       return (
         <Suspense fallback={null}>
-          <SandboxCopyGate threadRef={props.serverThreadRef}>
+          <SandboxCopyGate
+            threadRef={props.serverThreadRef}
+            view="changes"
+            activity={props.workspaceRevision}
+            onOpenFile={props.files.onOpenFile}
+          >
             <DiffPanel
               key={scopedThreadKey(threadRef)}
               mode="embedded"
@@ -401,7 +406,14 @@ export function RightPanelSurfaceContent(props: {
           ) : attachment ? (
             panel
           ) : (
-            <SandboxCopyGate threadRef={props.serverThreadRef}>{panel}</SandboxCopyGate>
+            <SandboxCopyGate
+              threadRef={props.serverThreadRef}
+              view="files"
+              activity={props.workspaceMutationId}
+              onOpenFile={files.onOpenFile}
+            >
+              {panel}
+            </SandboxCopyGate>
           )}
         </Suspense>
       );

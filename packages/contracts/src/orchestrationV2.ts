@@ -54,10 +54,13 @@ import { AuthMcpClientAccess } from "./auth.ts";
 import { AssetImageDimensions } from "./assets.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
 import {
+  ComputeAdapterId,
+  ComputeChosenAccess,
   ComputeGrantId,
   ComputeMachineRequest,
   ComputeMachineRequestStatus,
   ComputeSandboxStart,
+  ComputeStartAccess,
   ComputeStartPlace,
 } from "./compute.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
@@ -977,11 +980,19 @@ export const OrchestrationV2RunBackgroundWorkCancelled = Schema.Struct({
 export type OrchestrationV2RunBackgroundWorkCancelled =
   typeof OrchestrationV2RunBackgroundWorkCancelled.Type;
 
+/** Only for a sandbox: it is made at this provider and at no other. */
+const sandboxAdapterId = Schema.optional(ComputeAdapterId);
+
 const WorktreeLaunchStrategy = Schema.Struct({
   type: Schema.Literal("worktree"),
   baseRef: GitRefName,
   branch: Schema.optional(GitRefName),
   startFromOrigin: Schema.optional(Schema.Boolean),
+  /**
+   * Only for a sandbox, and only while `baseRef` is what the project's checkout is on: it starts
+   * from that checkout, never from the remote, with its uncommitted changes.
+   */
+  uncommitted: Schema.optional(Schema.Literal(true)),
   repositories: Schema.optional(
     Schema.Array(Schema.Struct({ path: TrimmedNonEmptyString }))
       .check(Schema.isMaxLength(PROJECT_TRACKED_FOLDERS_MAX))
@@ -991,6 +1002,11 @@ const WorktreeLaunchStrategy = Schema.Struct({
   ),
   /** `repositories` were picked for an agent that could not name them: a discovered one that fails is skipped. */
   discoveredOptional: Schema.optional(Schema.Boolean),
+  /** The branch its pull request goes to, where `baseRef` names a commit. */
+  mergesInto: Schema.optional(GitRefName),
+  sandboxAdapterId,
+  /** Only for a sandbox: it joins none that runs. */
+  newSandbox: Schema.optional(Schema.Literal(true)),
 });
 
 const ExistingWorkspaceLaunchStrategies = [
@@ -999,6 +1015,7 @@ const ExistingWorkspaceLaunchStrategies = [
     branch: Schema.optional(GitRefName),
     /** Only for a sandbox: it gets the files and skills this run of the same project started with. */
     fromRun: Schema.optional(Schema.Struct({ threadId: ThreadId, runId: RunId })),
+    sandboxAdapterId,
   }),
   Schema.Struct({
     type: Schema.Literal("existing_worktree"),
@@ -1069,6 +1086,12 @@ export const OrchestrationV2Run = Schema.Struct({
    * Once it is ready, `workspacePreparation` is gone and this stays.
    */
   place: Schema.optional(Schema.Literal("sandbox")),
+  /**
+   * It waits for the worktree of a thread that left its sandbox. One that ends without it keeps no
+   * later message waiting: that one asks again, here or in a sandbox.
+   */
+  afterSandbox: Schema.optional(Schema.Literal(true)),
+  machineAccess: Schema.optional(ComputeChosenAccess),
   /** It ran in a sandbox, or was refused one. `compute.run` tells how. */
   inSandbox: Schema.optional(Schema.Literal(true)),
   /** That sandbox takes the place of the thread's last one, which ended. */
@@ -2368,6 +2391,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
       workflowScript: OrchestrationV2ConversationMessage.fields.workflowScript,
       freshContext: OrchestrationV2Run.fields.freshContext,
+      /** The run whose files and skills this thread started with. */
+      fromRun: Schema.optional(Schema.Struct({ threadId: ThreadId, runId: RunId })),
       inputIntent: OrchestrationV2UserMessageInputIntent,
       text: Schema.String,
       /** Same as the text of message `messageId`. */
@@ -3776,6 +3801,7 @@ export const OrchestrationV2Command = Schema.Union([
         outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
         workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
         place: Schema.optional(Schema.Literal("sandbox")),
+        machineAccess: Schema.optional(ComputeChosenAccess),
       }),
     ),
   }),
@@ -4106,6 +4132,7 @@ export const OrchestrationV2Command = Schema.Union([
         type: Schema.Literal("defer_start"),
         workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
         place: Schema.optional(Schema.Literal("sandbox")),
+        machineAccess: Schema.optional(ComputeChosenAccess),
       }),
       Schema.Struct({ type: Schema.Literal("steer_active"), targetRunId: RunId }),
       Schema.Struct({ type: Schema.Literal("restart_active"), targetRunId: RunId }),
@@ -4812,6 +4839,8 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   ]),
   /** Absent: the server's default. A sandbox takes only its commit from `workspaceStrategy`. */
   place: Schema.optional(ComputeStartPlace),
+  /** Needs the rights of `compute.grant` and an `initialMessage`. Given once that turn starts. */
+  machineAccess: Schema.optional(ComputeStartAccess),
   /** The group a new thread starts in. Ignored for an existing thread or while Thread groups is off. */
   group: Schema.optional(ThreadGroup),
   initialMessage: Schema.optional(

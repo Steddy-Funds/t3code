@@ -40,6 +40,7 @@ import { isComputeTool } from "../compute/Tools.ts";
 import * as PendingUploadOwners from "../assets/PendingUploadOwners.ts";
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
+import { ComputeService } from "../compute/ComputeService.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceService from "../device/DeviceService.ts";
@@ -48,6 +49,7 @@ import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { ThreadHandoff } from "../peer/handoff/ThreadHandoff.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -90,6 +92,9 @@ import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
 import { ServedSitesToolkit } from "./toolkits/servedSites/tools.ts";
 import * as ServedSitesHandlers from "./toolkits/servedSites/handlers.ts";
+import { ThreadRecordToolkit } from "./toolkits/threadRecord/tools.ts";
+import * as ThreadRecordHandlers from "./toolkits/threadRecord/handlers.ts";
+import * as ThreadRecords from "../threadRecords/ThreadRecords.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { HomeWidgetToolkit } from "./toolkits/homeWidgets/tools.ts";
@@ -735,13 +740,17 @@ const MAX_ARGUMENT_NAME_CHARS = 64;
  * the advertised schema merges tagged unions, so strict decoding would reject keys agents were shown.
  */
 const advertisedArgumentsOnly = (tool: Tool.Any) => {
-  const { properties } = advertisedJsonSchema(tool);
+  const advertised = advertisedJsonSchema(tool);
+  const { properties } = advertised;
   const accepted = new Set(Predicate.isObject(properties) ? Object.keys(properties) : []);
   const acceptedText = [...accepted].join(", ") || "none";
   return Schema.Record(Schema.String, Schema.Unknown).check(
     Schema.makeFilter((input) => {
       const unknown = Object.keys(input).filter((key) => !accepted.has(key));
-      if (unknown.length === 0) return undefined;
+      if (unknown.length === 0)
+        return losesRun(input, advertised)
+          ? "fromRun works only in the workspaceStrategy of t3_thread_launch, which starts one thread from an earlier run. Nothing was started."
+          : undefined;
       const named = unknown
         .slice(0, MAX_NAMED_ARGUMENTS)
         .map((key) => JSON.stringify(cutText(key, MAX_ARGUMENT_NAME_CHARS)));
@@ -749,6 +758,22 @@ const advertisedArgumentsOnly = (tool: Tool.Any) => {
         unknown.length > named.length ? ` and ${unknown.length - named.length} more` : "";
       return `Unknown argument${unknown.length === 1 ? "" : "s"} ${named.join(", ")}${more}. Accepted arguments: ${acceptedText}.`;
     }),
+  );
+};
+
+/**
+ * Whether `input` names an earlier run where the tool takes none. Decoding would drop it, and the
+ * agent would say that its thread started from that run.
+ */
+const losesRun = (input: unknown, schema: unknown): boolean => {
+  if (!Predicate.isObject(schema)) return false;
+  if (Array.isArray(input)) return input.some((item) => losesRun(item, schema.items));
+  const { properties } = schema;
+  if (!Predicate.isObject(input) || !Predicate.isObject(properties)) return false;
+  return Object.entries(input).some(([key, value]) =>
+    Object.hasOwn(properties, key)
+      ? losesRun(value, properties[key])
+      : key === "fromRun" || (Predicate.isObject(value) && "fromRun" in value),
   );
 };
 
@@ -820,6 +845,7 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
   const server = yield* McpServer.McpServer;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const threads = yield* ThreadManagementService.ThreadManagementService;
+  const compute = yield* ComputeService;
   const saveServices = yield* Effect.context<
     ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path | SecureRandom.SecureRandom
   >();
@@ -854,6 +880,7 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
           Effect.flatMap(Effect.fromOption),
           Effect.provideService(PreviewAutomationBroker.PreviewAutomationBroker, broker),
           Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+          Effect.provideService(ComputeService, compute),
           Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
           Effect.flatMap(({ encodedResult }) =>
             Effect.gen(function* () {
@@ -1710,6 +1737,11 @@ export const layerAttachmentToolkit = servedToolkitRegistration(
   AttachmentHandlers.layer,
 ).pipe(Layer.provide(PendingUploadOwners.layer));
 
+export const layerThreadRecordToolkit = servedToolkitRegistration(
+  ThreadRecordToolkit,
+  ThreadRecordHandlers.layer,
+).pipe(Layer.provide(ThreadRecords.layer));
+
 export const layerPullRequestsToolkit = servedToolkitRegistration(
   PullRequestsToolkit,
   PullRequestsHandlers.layer,
@@ -1766,6 +1798,7 @@ export const layerTools = Layer.mergeAll(
   layerPreviewToolkit,
   layerOrchestratorToolkit,
   layerThreadToolkit,
+  layerThreadRecordToolkit,
   layerWorkflowToolkit,
   layerAttachmentToolkit,
   layerProjectRegistration,
@@ -2074,16 +2107,20 @@ export const layerMilestoneEvents = Layer.effectDiscard(
   Layer.provide(layerWebhookTransport),
 );
 
-export const layerComputeTools = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const server = yield* McpServer.McpServer;
-    for (const registration of yield* ComputeTools.registrations)
-      yield* server.addTool(registration);
-  }),
-);
+export const layerComputeTools = (...handoffs: Parameters<typeof ComputeTools.registrations>) =>
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      for (const registration of yield* ComputeTools.registrations(...handoffs))
+        yield* server.addTool(registration);
+    }),
+  );
 
 export const layer = layerMcpTransport(
-  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents, layerComputeTools).pipe(
-    Layer.provide(ToolFailures.layer),
-  ),
+  Layer.mergeAll(
+    layerTools,
+    layerToolSearch,
+    layerMilestoneEvents,
+    Layer.unwrap(Effect.map(ThreadHandoff, layerComputeTools)),
+  ).pipe(Layer.provide(ToolFailures.layer)),
 );

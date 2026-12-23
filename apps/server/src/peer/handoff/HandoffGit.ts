@@ -68,6 +68,8 @@ export interface HandoffPackage {
 export interface HandoffExtra {
   readonly branch: string;
   readonly cwd?: string;
+  /** The branch here that travels as `branch`, where it has another name. */
+  readonly from?: string;
   readonly commit: string | null;
   readonly uncommitted: boolean;
   /** Work outside the main thread's history that the peer can fetch from the remote. */
@@ -175,7 +177,7 @@ export class HandoffGit extends Context.Service<
       readonly outDir: string;
       readonly trackedFolders?: ReadonlyArray<{ readonly path: string; readonly name: string }>;
       /** A new subagent checkout, or a branch carried by a previous move. */
-      readonly extras?: ReadonlyArray<Pick<HandoffExtra, "branch" | "cwd">>;
+      readonly extras?: ReadonlyArray<Pick<HandoffExtra, "branch" | "cwd" | "from">>;
     }) => Effect.Effect<HandoffPackage, HandoffGitError>;
     /**
      * Applies a package in `repoRoot`: a new worktree at `worktreePath` on its
@@ -1269,18 +1271,23 @@ const make = Effect.gen(function* () {
       readonly snapshot: string;
       readonly remote: string | null;
     },
-    extra: Pick<HandoffExtra, "branch" | "cwd">,
+    extra: Pick<HandoffExtra, "branch" | "cwd" | "from">,
     indexName: string,
   ) {
     const nothing: HandoffExtra = { ...extra, commit: null, uncommitted: false };
-    const { cwd, branch } = extra;
+    const { cwd, branch, from } = extra;
     if (cwd === undefined) {
-      const ref = `refs/heads/${branch}`;
+      const ref = `refs/heads/${from ?? branch}`;
       const found = yield* git(main.topLevel, ["rev-parse", "--verify", "--quiet", ref], {
         allowNonZeroExit: true,
       });
       if (found.exitCode !== 0) return { ...nothing, left: "The branch no longer exists here." };
       const commit = found.stdout.trim();
+      if (
+        from &&
+        (yield* ok(main.topLevel, ["merge-base", "--is-ancestor", commit, main.snapshot]))
+      )
+        return nothing;
       const lfs = yield* requireLfsOnRemote(main.topLevel, commit, main.remote, [commit]);
       return { ...nothing, commit, lfs };
     }

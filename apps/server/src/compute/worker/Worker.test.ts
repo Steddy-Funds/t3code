@@ -479,7 +479,7 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
 
       const closing = yield* run({ kind: "terminal", cwd: root, columns: 80, rows: 24 });
       const jobEvents = events(closing.jobId);
-      const typed = "trap 'echo hung-up; exit' HUP; echo rea''dy\n";
+      const typed = `sh -c 'trap "sleep 0.2; echo hung-up; exit" HUP; echo rea""dy; while :; do sleep 0.1; done'\n`;
       yield* channel.request(
         message({
           kind: "terminal",

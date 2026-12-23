@@ -172,9 +172,7 @@ export function AddComputeProviderDialog({
     });
   };
   // A machine that was just added is no longer among those to choose from.
-  const title = kind
-    ? computeProviderName(kind.provider, m)
-    : (lender?.name ?? added?.name ?? "");
+  const title = kind ? computeProviderName(kind.provider, m) : (lender?.name ?? added?.name ?? "");
 
   return (
     <Dialog

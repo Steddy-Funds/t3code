@@ -3623,7 +3623,7 @@
   ],
   "522b0a03d2b2eae6": "Qué pueden hacer allí los agentes de aquí",
   "0f07629ec19e8b16": "No hay ningún proyecto disponible en esta máquina.",
-  "08b6c2cfe79acd94": "Moviendo…",
+  "08b6c2cfe79acd94": "Trasladando…",
   "ecda9fcf706022e0": "Añadir proyecto y mover",
   "d9923c1b9b9b32f5": "Mover",
   "5876a5055aedbd50": "Vincular y mover",
@@ -4221,6 +4221,8 @@
   "5d3ec9d6b326fe06": "No se pudo iniciar el análisis",
   "38f9abb166d8185b": [["message"], " Ejecuta ", ["command"], " en una terminal de esa máquina."],
   "53aa3165c34a2082": "Copiar comando",
+  "cd5c741d08cd08f6": "Usar el vínculo nuevo",
+  "bb3a49f41b94f7f0": "Cualquier hilo en «Automático» o «Acceso completo» puede crear sandboxes allí, dentro de los límites de esa máquina.",
   "6e01e12de3f3f856": "Esta máquina no puede iniciar hilos sin un proyecto.",
   "94a98eaedcb11fe4": "El servidor no pudo prepararlo.",
   "00820760aab71c06": "Restablecimiento aplicado. Tus ventanas se han vaciado.",
@@ -16443,7 +16445,6 @@
   "dbc0086c962f29f7": "No instalado",
   "bcf5d2b8ea0f4f9f": "Necesita un ajuste",
   "c39cf12adbdb25a9": ["uno que aún se está creando (", ["machine"], ")"],
-  "989bb7fc96132d63": ["Detén primero estos en la máquina que los creó: ", ["sandboxes"]],
   "5c28b49792e6fb96": [["provider"], " no aceptó esta clave."],
   "67dcd19023516c74": [["provider"], " no aceptó este inicio de sesión."],
   "750a5e2194c6d8f4": [["provider"], " ya usa esta cuenta."],
@@ -16452,7 +16453,7 @@
   "2c251a5b230cc4b9": "En este orden",
   "32e74876a2aadd64": "Primero el más barato",
   "873ccdd1042ae1dd": "Primero el que tenga más espacio",
-  "c41559fcf7726518": "Primero las Machines inactivas",
+  "c41559fcf7726518": "Primero las máquinas inactivas",
   "fbaa14665a8dfcca": ["Fija el límite para todo en ", ["cap"], ", hasta el ", ["day"]],
   "9a82e35c026be23f": ["Hasta el ", ["day"], ", dentro de los ", ["cap"], " para todo"],
   "135316d6c3975321": [
@@ -16651,5 +16652,47 @@
   "936e77801abf5aeb": "Sin acceso a máquinas",
   "5b232c2672f5cc7a": [["machine"], " ya no está vinculado"],
   "be9c5f3a5dcc14dd": "Solo con un modelo",
-  "95cc03ba702ece06": ["Acceso a ", ["machine"]]
+  "95cc03ba702ece06": ["Acceso a ", ["machine"]],
+  "7991c8bd11d405b6": ["Usado por ", ["machine"]],
+  "91b896c30acb6b48": ["Un proveedor de ", ["machine"], " no está en marcha"],
+  "bc42e81a0a2431fb": ["Un proveedor de ", ["machine"], " necesita un ajuste"],
+  "1191fe775916375f": [["provider"], " aún no presta nada a ", ["machine"]],
+  "021e9d848dd42574": ["Permite ", ["machine"], " allí, en Ajustes → Cómputo."],
+  "1c2ba7605bde20c2": [["provider"], " no presta nada ahora mismo"],
+  "0fff8c7fe6a2a1af": "Ningún proveedor de allí tiene activado «Crear sin preguntar».",
+  "6adf51568f767e0a": [
+    "Solo ",
+    ["machine"],
+    " puede guardar el trabajo que contiene. Si queda algo sin guardar, el sandbox no se detiene y decides tú."
+  ],
+  "7425f30a1ac0eafc": ["Un proveedor de ", ["machine"], " no tiene la sesión iniciada"],
+  "c919c11e3c94ecb2": "Inicia sesión allí, en Ajustes → Cómputo.",
+  "720abaa5b5bd4795": [
+    "No se detuvo: ",
+    ["machine"],
+    " tiene trabajo sin guardar en este sandbox y solo ",
+    ["machine"],
+    " puede guardarlo. Si lo detienes sin guardar, puede perderse."
+  ],
+  "7d78550a67f82540": "No se detuvo: parte del trabajo de este sandbox no se pudo guardar. Si lo detienes sin guardar, se pierde.",
+  "3fe90907c73fcf26": [["provider"], " (eliminado)"],
+  "d0585e172d2900d1": "Ahora mismo no presta nada",
+  "7c36d8e222819bc2": "Aún no permitida allí",
+  "8e7d2778e922e4a0": "Ya no está vinculado",
+  "cb25955b13a0cdf1": "Vinculado de nuevo, aún sin confirmar",
+  "9936611cdb77086c": [
+    "Un administrador de ",
+    ["machine"],
+    " tiene que permitir esta máquina: allí, en Ajustes → Cómputo, en «Usado por». Aparece en cuanto se añade allí un proveedor."
+  ],
+  "5290b71cecfa1b99": [
+    ["machine"],
+    " se vinculó de nuevo después de que terminara su vínculo anterior. En cuanto lo confirmes, se volverán a crear allí sandboxes nuevos, con una copia del proyecto."
+  ],
+  "f8c04ba60d19c928": "No ha cambiado nada: esa máquina aún no ha permitido esta. Permítela allí en Ajustes → Cómputo, en «Usado por», y vuelve a intentarlo.",
+  "fc0e6bf75fecc019": "No ha cambiado nada: lo gastado aquí no cabe en el límite de esa máquina. Baja el límite de aquí a lo gastado, sube el de allí en la diferencia y vuelve a intentarlo.",
+  "98136af50f89d07a": "No ha cambiado nada: los límites de gasto de esa máquina han terminado.",
+  "6c7acfe260732be7": "Actualiza primero T3 Code en esa máquina.",
+  "91af52bddebae9ef": "No ha cambiado nada: esa máquina no ha respondido. Inténtalo de nuevo.",
+  "b673dea00adb5b7d": ["Detén primero estos, aquí o en la máquina que los creó: ", ["sandboxes"]]
 }

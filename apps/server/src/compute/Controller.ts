@@ -1,3 +1,4 @@
+import { COMPUTE_MACHINE } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -6,17 +7,18 @@ import * as Stream from "effect/Stream";
 import { reconcileHolds } from "./Accounting.ts";
 import { administration } from "./Administration.ts";
 import { advice } from "./Advice.ts";
-import { abandon, bindings } from "./Bindings.ts";
+import { abandon, bindings, isSaved } from "./Bindings.ts";
 import { capacity, notStopping } from "./Capacity.ts";
 import { ComputeService } from "./ComputeService.ts";
 import { failure, fingerprint, publicResult, ref, updateReceipt, type Store } from "./Core.ts";
 import { dispatches } from "./Dispatch.ts";
 import { elsewhere } from "./Elsewhere.ts";
 import type { Refusals } from "./Extension.ts";
+import { hub } from "./Hub.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
 import { machineAccess } from "./MachineAccess.ts";
 import { moves } from "./Moves.ts";
-import { jobFiles } from "./OffloadWork.ts";
+import { holdsJobFiles, jobFiles } from "./OffloadWork.ts";
 import { connectionOf } from "./Placement.ts";
 import { providers } from "./Providers.ts";
 import { reclaim, watchPreview, type Previews } from "./Reclaim.ts";
@@ -41,12 +43,13 @@ function makeAll(
   const { job, jobOutput, cancel, terminal, jobEvents, tunnel, connect, service } = running;
   const files = jobFiles(ports, running.settle);
   const arrivals: Arrivals = new Map();
-  const { recoverCreate, discard, ...sandboxes } = capacity(
+  const { recoverCreate, discard, reserveCreate, provide, ...sandboxes } = capacity(
     ports,
     notRunning,
     files.keepAll,
     arrivals,
   );
+  const lending = hub(ports, { reserveCreate, provide, recoverCreate });
   const {
     dispatch,
     offload,
@@ -88,16 +91,18 @@ function makeAll(
     saved.capture,
     emptyLater,
   );
-  const administered = administration(ports, deliverCancel, saved.capture, files.keepAll);
+  const administered = administration(ports, deliverCancel, saved.capture, files.keepAll, lending);
   const switched = switches(ports, { ...bound, leave }, { settled }, sandboxes, running, saved);
   const controller = ComputeService.of({
     ...administered,
-    ...providers(ports, administered.stopSandbox, saved.capture, files.keepAll),
+    ...providers(ports, administered.stopSandbox, saved.capture, files.keepAll, lending),
+    lender: lending.lender,
     ...sandboxes,
     ...advice(ports, sandboxes.list, shared),
     ...bound,
     thisMachine: ports.policy.thisMachine,
     startPlace,
+    linkState: lending.linkState,
     startSandbox,
     dropSandbox,
     move,
@@ -132,7 +137,13 @@ function makeAll(
       dispatch,
     }),
   });
-  return { controller, resumeMoves: resume, stopUnused, emptyUnused };
+  return {
+    controller,
+    resumeMoves: resume,
+    stopUnused,
+    emptyUnused,
+    stopLeft: lending.stopLeft,
+  };
 }
 
 export const makeController = (ports: ControllerPorts, previews?: Previews, refusals?: Refusals) =>
@@ -195,6 +206,23 @@ export const recoverCreates = Effect.fn("ComputeController.recoverCreates")(func
   );
 }, publicResult);
 
+/** The sandboxes of linked machines in which everything is saved, so that those may stop them. */
+const savedTargets = Effect.fn("ComputeController.savedTargets")(function* (store: Store) {
+  const saved = [];
+  for (const { value: adapter } of yield* store.adapters.all()) {
+    if (adapter.provider !== COMPUTE_MACHINE) continue;
+    for (const { value: target } of yield* store.targets.forAdapter(adapter.adapterId)) {
+      if (target.status !== "running") continue;
+      const there = yield* store.bindings.forTarget(target.targetId);
+      const unsaved = yield* Effect.filter(there, (row) =>
+        Effect.map(isSaved(store, row.value), (all) => !all),
+      );
+      if (!unsaved.length && !(yield* holdsJobFiles(store, target))) saved.push(ref(target));
+    }
+  }
+  return saved;
+});
+
 /** Answers whether a sandbox in use is still connecting, so that the next look comes soon. */
 export const reconcile = Effect.fn("ComputeController.reconcile")(function* (
   ports: ControllerPorts,
@@ -209,11 +237,16 @@ export const reconcile = Effect.fn("ComputeController.reconcile")(function* (
   const unsettled = yield* store.operations.unsettled();
   const used = active.length + bound.length + holds.length + unsettled.length > 0;
   if (used)
-    yield* refresh(ports, {
-      namespace: fingerprint(["compute-monitor", ports.environmentId]),
-      runtimeMode: "approval-required",
-      interactionMode: "plan",
-    });
+    yield* refresh(
+      ports,
+      {
+        namespace: fingerprint(["compute-monitor", ports.environmentId]),
+        runtimeMode: "approval-required",
+        interactionMode: "plan",
+      },
+      undefined,
+      yield* savedTargets(store),
+    );
   yield* closeEnded(store);
   yield* Effect.forEach(
     active,
@@ -242,7 +275,7 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
           }),
         ),
       );
-      const { controller, resumeMoves, stopUnused, emptyUnused } = makeAll(ports);
+      const { controller, resumeMoves, stopUnused, emptyUnused, stopLeft } = makeAll(ports);
       yield* resumeMoves.pipe(
         Effect.catch((error) =>
           Effect.logWarning("Moves to other sandboxes not resumed", { code: error.code }),
@@ -267,6 +300,7 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
       yield* captureUnattended(ports.store, controller.capture).pipe(Effect.forkScoped);
       yield* stopUnused.pipe(Effect.forkScoped);
       yield* emptyUnused.pipe(Effect.forkScoped);
+      yield* stopLeft.pipe(Effect.forkScoped);
       return controller;
     }),
   );

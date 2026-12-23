@@ -1,5 +1,5 @@
 import {
-  computeProviderName,
+  computeTargetProvider,
   computeShortName,
   grantableTargets,
   sameComputeTarget,
@@ -289,7 +289,7 @@ export function GrantForm({
   const items = [
     ...sandboxes.map(({ target }) => ({
       value: target.targetId as string,
-      label: `${computeShortName(target.name)} · ${computeProviderName(target.provider, m)} · ${hostName(target.environmentId)}`,
+      label: `${computeShortName(target.name)} · ${computeTargetProvider(target, m)} · ${hostName(target.environmentId)}`,
     })),
     ...products.map((rate) => ({
       value: createKey(rate),

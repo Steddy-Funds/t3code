@@ -41,6 +41,7 @@ import {
 import type { ByUser } from "./Dispatch.ts";
 import { complete } from "./Jobs.ts";
 import { awaitConnection, type ControllerPorts } from "./Routing.ts";
+import { modeProblem } from "./Start.ts";
 import { verifyAccess, workspaceAccess, workspaceId } from "./WorkspaceAccess.ts";
 
 /** A snapshot has to name a folder. Every copy of it has a path of its own. */
@@ -131,7 +132,7 @@ export function elsewhere(
 
   /** The new sandbox T3 would make now, of the thread's own rights. */
   const planNew = Effect.fnUntraced(function* (authority: ComputeAuthority) {
-    const { threadId, grants, interactionMode, runtimeMode } = authority;
+    const { threadId, grants } = authority;
     const picked = yield* pickedProvider(store, threadId);
     // First where a person had the thread's own sandboxes made.
     const rights = grants
@@ -144,9 +145,8 @@ export function elsewhere(
         startProblem(ports, threadId, adapter).pipe(Effect.orElseSucceed(() => null)),
     });
     if (!next || rights.length) return next;
-    if (interactionMode === "plan") return { problem: { reason: "interaction_mode" } as const };
-    if (runtimeMode !== "full-access") return { problem: { reason: "access_mode" } as const };
-    return null;
+    const problem = modeProblem(authority);
+    return problem && { problem };
   });
 
   const elsewherePlaces = Effect.fn("ComputeService.elsewherePlaces")(function* (
@@ -174,6 +174,7 @@ export function elsewhere(
         ...plan,
         adapterId: adapter.adapterId,
         provider: adapter.provider,
+        name: adapter.name,
         product: rate.product,
         hourlyMicros: rate.hourlyMicros,
         ...(next.startMicros && { maxStartMicros: next.startMicros }),

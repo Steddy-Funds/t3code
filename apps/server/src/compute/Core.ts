@@ -1,4 +1,5 @@
 import {
+  COMPUTE_MACHINE,
   ComputeAdapterId,
   ComputeFailure,
   ComputeGrantId,
@@ -12,7 +13,7 @@ import {
   type ComputeGrantScope,
   type ComputeHold,
   type ComputeOutOfMemory,
-  type ComputeProviderInstanceId,
+  ComputeProviderInstanceId,
   type ComputeSandboxPermission,
   type ComputeSandboxTarget,
   type ComputeTargetRef,
@@ -120,6 +121,17 @@ export const newAdapterId = (instanceId: ComputeProviderInstanceId, environmentI
 export const commandRoot = (root: string, workspaceId: ComputeWorkspaceId) =>
   `${root}-command-${fingerprint(workspaceId).slice(0, 8)}`;
 
+/** The one adapter that a linked machine knows of all that this one lends. */
+export const lentAdapterId = (environmentId: EnvironmentId) =>
+  newAdapterId(ComputeProviderInstanceId.make(COMPUTE_MACHINE), environmentId);
+
+/** A link that a person has to confirm before what was added over the earlier one uses it. */
+export const isOtherLink = (
+  now: string,
+  before: string,
+  renews: (now: string, before: string) => boolean,
+) => now !== before && !renews(now, before);
+
 export const operationId = () => ComputeOperationId.make(NodeCrypto.randomUUID());
 
 export const sandboxScope = (
@@ -147,6 +159,17 @@ const SHARED = "shared:";
 export const sharedGrantId = (createdBy: string) => ComputeGrantId.make(SHARED + createdBy);
 /** Whether a right is to a sandbox that the setting made for another thread. It is never stored. */
 export const isShared = ({ grantId }: Pick<ComputeGrant, "grantId">) => grantId.startsWith(SHARED);
+
+/** Gives a right by the setting. */
+export const SETTING = "setting";
+const LINKED = "link:";
+/** Gives the same to a thread that came over a link, for as long as that link is allowed. */
+export const linkIssuer = (link: string) => LINKED + link;
+export const linkOfIssuer = ({ issuer }: Pick<ComputeGrant, "issuer">) =>
+  issuer.startsWith(LINKED) ? issuer.slice(LINKED.length) : null;
+/** Whether nobody was asked for a right. */
+export const isUnasked = (grant: Pick<ComputeGrant, "issuer">) =>
+  grant.issuer === SETTING || linkOfIssuer(grant) !== null;
 
 /** The stored right behind one to a shared sandbox: that of the thread it was made for. */
 export const storedGrantId = (id: ComputeGrantId) =>

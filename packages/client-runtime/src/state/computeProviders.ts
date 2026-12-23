@@ -1,16 +1,19 @@
-import type {
-  ComputeBudget,
-  ComputeBudgetPolicy,
-  ComputeExtraStartLimits,
-  ComputeProvider,
-  ComputeProviderCheck,
-  ComputeProviderEntry,
-  ComputeProviders,
-  ComputeRemoveProviderInput,
-  ComputeSaveProviderInput,
-  ComputeSize,
-  ComputeStrategy,
-  EnvironmentId,
+import {
+  COMPUTE_MACHINE,
+  type ComputeAdapterId,
+  type ComputeBudget,
+  type ComputeBudgetPolicy,
+  type ComputeExtraStartLimits,
+  type ComputeLentProviders,
+  type ComputeProvider,
+  type ComputeProviderCheck,
+  type ComputeProviderEntry,
+  type ComputeProviders,
+  type ComputeRemoveProviderInput,
+  type ComputeSaveProviderInput,
+  type ComputeSize,
+  type ComputeStrategy,
+  type EnvironmentId,
 } from "@t3tools/contracts";
 import { type M, msg, part, plural } from "gt-i18n";
 
@@ -175,7 +178,7 @@ export function computeMonthStart(limits: ComputeLimits, nowMs: number): number 
 }
 
 /** The day on which spending starts again. `formatLastDay` names the last day before an end. */
-export const computeRenewalDay = (
+const computeRenewalDay = (
   renewsAtMs: number,
   formatLastDay: (endsAtMs: number) => string,
 ): string => formatLastDay(renewsAtMs + 1);
@@ -294,18 +297,18 @@ export interface ComputeProviderDraft {
 
 export function computeProviderDraft(
   { provider, sizes }: Pick<Kind, "provider" | "sizes">,
-  { providers, setup }: Pick<ComputeProviders, "providers" | "setup">,
+  compute: Pick<ComputeProviders, "providers" | "setup">,
   nowMs: number,
   locale: string | undefined,
   resolve: M,
 ): ComputeProviderDraft {
-  const budget = setup?.budget;
+  const budget = computeOwnLimits(compute);
   // A total of $0 leaves nothing to suggest, and the provider could never start anything.
   const left = budget?.policy.capMicros
     ? Math.max(0, budget.policy.capMicros - budget.committedMicros - budget.reservedMicros)
     : computeFirstLimits(nowMs).capMicros;
   return {
-    name: computeProviderNewName(provider, providers, resolve),
+    name: computeProviderNewName(provider, compute.providers, resolve),
     signIn: COMPUTE_EMPTY_KEY,
     sizes: computeFirstSizes(sizes),
     createWithoutAsking: true,
@@ -368,7 +371,7 @@ export const computeTurnOn = (
       ...computeProviderDraft(kind, compute, nowMs, undefined, resolve),
       signIn: { by: "machine" },
     },
-    compute.setup?.budget ?? undefined,
+    computeOwnLimits(compute) ?? undefined,
     nowMs,
     undefined,
   ).save;
@@ -412,6 +415,69 @@ export function computeDockerOffer(
   };
 }
 
+/** The limits of this machine's own providers, or null while only a linked machine's count. */
+export const computeOwnLimits = ({ setup }: Pick<ComputeProviders, "setup">) => {
+  const budget = setup?.budget;
+  return budget && (budget.policy.rates.length > 0 || budget.policy.capMicros > 0) ? budget : null;
+};
+
+/**
+ * What a linked machine can take over: the own providers that cost money, those of that machine
+ * that an earlier version linked one by one, and removed ones whose spending still counts here.
+ */
+export const computeReplaceable = (
+  { providers, setup: page }: Pick<ComputeProviders, "providers" | "setup">,
+  own: EnvironmentId,
+  machine: { readonly environmentId: EnvironmentId; readonly name: string },
+  resolve: M,
+): readonly { readonly adapterId: ComputeAdapterId; readonly title: string }[] => [
+  ...providers.flatMap((entry) => {
+    const { adapterId, environmentId, provider, enabled, setup } = entry;
+    const isOwn = environmentId === own;
+    if (!isOwn && (environmentId !== machine.environmentId || provider === COMPUTE_MACHINE))
+      return [];
+    if (setup === undefined || setup.movedAway) return [];
+    if (
+      setup.usedMicros === 0 &&
+      !(enabled && setup.sizes.some(({ hourlyMicros }) => hourlyMicros > 0))
+    )
+      return [];
+    const title = computeProviderTitle(entry, resolve);
+    return [
+      {
+        adapterId,
+        title: isOwn ? title : resolve(msg`${{ provider: title }} on ${{ machine: machine.name }}`),
+      },
+    ];
+  }),
+  ...(page?.removed ?? []).flatMap((one) => {
+    if (one.environmentId !== undefined && one.environmentId !== machine.environmentId) return [];
+    const kind = computeProviderTitle(one, resolve);
+    const provider =
+      one.environmentId === undefined
+        ? kind
+        : resolve(msg`${{ provider: kind }} on ${{ machine: machine.name }}`);
+    return [{ adapterId: one.adapterId, title: resolve(msg`${{ provider }} (removed)`) }];
+  }),
+];
+
+/** A linked machine as a provider. Its sizes, prices and limits are its own. */
+export const computeNewMachine = (
+  environmentId: EnvironmentId,
+  input: Pick<ComputeProviderSave, "name" | "createWithoutAsking"> & {
+    readonly replaces: readonly ComputeAdapterId[];
+  },
+): ComputeProviderSave => ({
+  expectedRevision: 0,
+  provider: COMPUTE_MACHINE,
+  environmentId,
+  name: input.name.trim(),
+  enabled: true,
+  sizes: [],
+  createWithoutAsking: input.createWithoutAsking,
+  ...(input.replaces.length > 0 && { replaces: input.replaces }),
+});
+
 /** What a provider offers: as it last said, or as its kind does while it doesn't answer. */
 export const computeOfferedSizes = (
   { provider, setup }: ComputeProviderEntry,
@@ -433,6 +499,8 @@ export function computeProviderChange(
       | "sizes"
       | "createWithoutAsking"
       | "monthlyFromMs"
+      | "replaces"
+      | "newLink"
       | "extraStarts"
     >
   > & {
@@ -445,6 +513,7 @@ export function computeProviderChange(
     adapterId: entry.adapterId,
     expectedRevision: setup.revision,
     provider: entry.provider,
+    ...(entry.provider === COMPUTE_MACHINE && { environmentId: entry.environmentId }),
     name: entry.name,
     enabled: entry.enabled,
     sizes: computeChosenSizes(computeSizeChoices(offered, setup.sizes)),
@@ -496,6 +565,15 @@ export const computeSizePrice = (hourlyMicros: number, resolve: M): string =>
   hourlyMicros === 0
     ? resolve(msg({ context: "price of a sandbox" })`Free`)
     : resolve(msg`${{ price: formatHourly(hourlyMicros) }} an hour`);
+
+/** What a linked machine lends now, and its lowest price. */
+export function computeLentLabel({ providers }: ComputeLentProviders, resolve: M): string {
+  const usable = providers.filter(({ enabled, state }) => enabled && state === "ready");
+  if (usable.length === 0) return resolve(msg("Lends nothing right now"));
+  const names = usable.map((one) => computeProviderTitle(one, resolve)).join(", ");
+  const price = Math.min(...usable.map(({ hourlyMicros }) => hourlyMicros));
+  return `${names} · ${computeSizePrice(price, resolve)}`;
+}
 
 /** Whether T3 Code is setting this kind up on its machine right now, so nothing else may add it. */
 export const computeKindBusy = (
@@ -601,7 +679,7 @@ export const computeRemoveAnswers = (
   overdue: Overdue | null,
 ): ComputeRemoveAnswers => ({
   ...agreed,
-  ...(unsaved && { withoutSaving: unsaved.map(({ threadId }) => threadId) }),
+  ...(unsaved && { withoutSaving: unsaved.threads.map(({ threadId }) => threadId) }),
   ...(overdue && {
     overdueGone: [...(agreed.overdueGone ?? []), ...overdue.map(({ targetId }) => targetId)],
   }),
@@ -644,11 +722,13 @@ export function computeProviderLine(entry: ComputeProviderEntry, resolve: M): st
   const trouble = computeProviderTrouble(entry, resolve) ?? computeOverdueLabel(entry, resolve);
   if (trouble !== null) return trouble;
   const facts = [
-    setup
-      ? computeProviderCost(setup, resolve)
-      : enabled
-        ? null
-        : resolve(msg({ context: "a provider of sandboxes that is not used" })`Off`),
+    entry.lent
+      ? computeLentLabel(entry.lent, resolve)
+      : setup
+        ? computeProviderCost(setup, resolve)
+        : enabled
+          ? null
+          : resolve(msg({ context: "a provider of sandboxes that is not used" })`Off`),
     running > 0 ? resolve(msg`${{ count: running }} running`) : null,
   ].filter((fact) => fact !== null);
   return facts.length > 0
@@ -756,7 +836,50 @@ export function computeProviderTrouble(
       return resolve(msg({ context: "a program on the machine" })`Not installed`);
     case "needs_setting":
       return resolve(msg("Needs one setting"));
+    case "not_allowed":
+      return resolve(msg("Not allowed there yet"));
+    case "not_linked":
+      return resolve(msg("Not linked any more"));
+    case "new_link":
+      return resolve(msg("Linked again, not confirmed yet"));
   }
+}
+
+/** What is left to do on a linked machine before it lends anything. */
+export const computeNotAllowedNote = (machine: string, resolve: M): string =>
+  resolve(
+    msg`An administrator of ${{ machine }} has to allow this machine: there, in Settings → Compute, under Used by. That appears once a provider is added there.`,
+  );
+
+/** What confirming a machine that was linked again does. */
+export const computeNewLinkNote = (machine: string, resolve: M): string =>
+  resolve(
+    msg`${{ machine }} was linked again after its earlier link had ended. Once you confirm, new sandboxes are made there again, with a copy of the project.`,
+  );
+
+/** Why a linked machine wasn't added, or didn't take over what was spent here. */
+function lentFailureCopy(
+  { code, reason }: NonNullable<ReturnType<typeof computeFailureOf>>,
+  resolve: M,
+): string | null {
+  if (code === "denied" && reason === "grant")
+    return resolve(
+      msg(
+        "Nothing changed: that machine hasn’t allowed this one yet. Allow it there in Settings → Compute, under Used by, then try again.",
+      ),
+    );
+  if (code === "budget_exceeded")
+    return reason === "cap"
+      ? resolve(
+          msg(
+            "Nothing changed: what was spent here doesn’t fit under that machine’s limit. Lower the limit here to what is spent, raise the limit there by the difference, then try again.",
+          ),
+        )
+      : resolve(msg("Nothing changed: the spending limits on that machine have ended."));
+  if (code === "unsupported_surface") return resolve(msg("Update T3 Code on that machine first."));
+  if (code === "unavailable")
+    return resolve(msg("Nothing changed: that machine didn’t answer. Try again."));
+  return null;
 }
 
 /** Why a provider wasn't saved or tested, or null for an error about something else. */
@@ -778,7 +901,11 @@ export function computeProviderFailureCopy(
           : `${name} (${machine})`,
       )
       .join(", ");
-    return resolve(msg`Stop these on the machine that made them first: ${{ sandboxes }}`);
+    return resolve(msg`Stop these first, here or on the machine that made them: ${{ sandboxes }}`);
+  }
+  if (provider === COMPUTE_MACHINE) {
+    const text = lentFailureCopy(failure, resolve);
+    if (text !== null) return text;
   }
   const name = computeProviderName(provider, resolve);
   switch (failure.reason) {
@@ -810,4 +937,8 @@ export const COMPUTE_STRATEGY_LABELS = {
 } satisfies Record<ComputeStrategy, string>;
 
 /** Those a person can choose. */
-export const COMPUTE_STRATEGIES: readonly ComputeStrategy[] = ["order", "cheapest", "room"];
+const COMPUTE_STRATEGIES: readonly ComputeStrategy[] = ["order", "cheapest", "room", "idle"];
+
+/** A server from before linked machines could be providers doesn't know the idle ones. */
+export const computeStrategies = (setup: ComputeProviders["setup"]) =>
+  COMPUTE_STRATEGIES.filter((value) => value !== "idle" || setup?.links !== undefined);

@@ -20,7 +20,9 @@ import type {
   ComputeGrantScope,
   ComputeInlineOperation,
   ComputeJobEvent,
+  ComputeLentProviders,
   ComputeMachine,
+  ComputeMovedSpending,
   ComputeOperationId,
   ComputeProjectTools,
   ComputeProvision,
@@ -103,6 +105,8 @@ export interface ComputeAuthority {
   readonly orphaned?: boolean;
   /** It is a task in a narrower mode than the thread that started it, or below such a task. */
   readonly narrowed?: boolean;
+  /** Whether a person sets its modes, and not the thread that started it. */
+  readonly ownModes?: boolean;
 }
 
 export interface ProjectSandbox {
@@ -117,6 +121,9 @@ export interface ComputeRunRequest {
   readonly attachments: number;
   readonly modelSelection: ModelSelection;
 }
+
+/** Whether an administrator lets a link's threads and machine use what is here, or that it is over. */
+export type ComputeLinkState = "allowed" | "not_allowed" | "ended";
 
 export interface ComputePolicyPort {
   /** What the user calls the machine this server runs on. */
@@ -192,7 +199,11 @@ export interface ComputeTransport {
     environmentId: EnvironmentId,
     adapterId: ComputeAdapterId,
   ) => Result<ComputeAdapter>;
-  readonly inventory: (route: ComputeRoute) => Result<ReadonlyArray<ComputeSandboxTarget>>;
+  /** `saved` tells a linked machine that lends its providers which of them hold no unsaved work. */
+  readonly inventory: (
+    route: ComputeRoute,
+    saved?: ReadonlyArray<ComputeTargetRef>,
+  ) => Result<ReadonlyArray<ComputeSandboxTarget>>;
   /** Only a provider of this machine asks `pay`. A linked one starts nothing that costs extra. */
   readonly create: (
     route: ComputeRoute,
@@ -216,12 +227,32 @@ export interface ComputeTransport {
 }
 
 export interface ComputePeerPort extends ComputeTransport {
+  /** The id of the link to a machine now, which linking again changes. Null once it has ended. */
+  readonly linkId: (environmentId: EnvironmentId) => Result<string | null>;
+  /** Whether a link was made in place of that earlier one while it still counted. */
+  readonly renews: (linkId: string, before: string) => boolean;
   /** Fails if that server is too old to pack a sandbox's files for a thread in this mode. */
-  readonly packs: (environmentId: EnvironmentId, mode: RuntimeMode) => Result<void>;
+  readonly packs: (
+    adapter: Pick<ComputeAdapter, "environmentId" | "adapterId">,
+    mode: RuntimeMode,
+  ) => Result<void>;
   readonly raw: (
     authority: ComputeAuthority,
     target: ComputeRawTarget,
   ) => Result<ComputeWorkerChannel>;
+  /** What the machine lends, once it has counted what is `moved` to its budget. */
+  readonly lent: (
+    adapter: Pick<ComputeAdapter, "environmentId" | "linkId">,
+    moved?: ComputeMovedSpending,
+  ) => Result<ComputeLentProviders>;
+}
+
+/** Lends this machine's own providers to one linked machine, named by its link. */
+export interface ComputeLender {
+  readonly transport: (link: string) => ComputeTransport;
+  /** The providers by their own ids, which machines added in an earlier version. */
+  readonly older: (link: string) => ComputeTransport;
+  readonly lent: (link: string, moved?: ComputeMovedSpending) => Result<ComputeLentProviders>;
 }
 
 type ReadWorkspace = {

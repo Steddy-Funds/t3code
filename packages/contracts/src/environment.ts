@@ -261,6 +261,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   computeJobOutput: Schema.optionalKey(Schema.Boolean),
   /** Takes the adapter command `extend`, which older servers can't read. */
   computeExtendV1: Schema.optionalKey(Schema.Boolean),
+  /** Lends its own compute providers to a linked machine that its administrator allows. */
+  computeLendsV1: Schema.optionalKey(Schema.Boolean),
   /** Serves `compute.subscribeSandboxes`; on older servers only administrators see all sandboxes. */
   computeSandboxRows: Schema.optionalKey(Schema.Boolean),
   /** Serves `compute.subscribeProviders` and what the Compute settings send; `computeV1` came first. */

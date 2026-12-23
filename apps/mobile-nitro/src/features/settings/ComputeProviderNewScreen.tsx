@@ -13,6 +13,7 @@ import {
   computeKindBusy,
   computeKindNote,
   computeLastDay,
+  computeOwnLimits,
   computeProviderDraft,
   computeProviderFailureCopy,
 } from "@t3tools/client-runtime/state/compute-providers";
@@ -166,7 +167,7 @@ function ProviderForm({
   );
   const change = (next: Partial<ComputeProviderDraft>) =>
     setDraft((current) => ({ ...current, ...next }));
-  const limits = compute.setup?.budget ?? undefined;
+  const limits = computeOwnLimits(compute) ?? undefined;
   const byKey = draft.signIn.by === "key";
   const saveWith = (signIn: ComputeSignIn) =>
     computeDraftSave(kind, { ...draft, signIn }, limits, now, locale);

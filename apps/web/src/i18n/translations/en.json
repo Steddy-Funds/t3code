@@ -26389,7 +26389,6 @@
   ],
   "7d59925d43e72a4e": ["Its API key is deleted from ", ["machine"], "."],
   "d89380afe4ef3998": "You can add it again at any time.",
-  "5df1ea09c83e12e6": "sandbox compute docker boat api key account sign in budget spending cap price rates limits",
   "820c3ac983ea2d1f": "API key saved",
   "43298722f2bdead2": "This machine's sign-in",
   "ecea0195303bda42": "Testing…",
@@ -26457,7 +26456,6 @@
   "dbc0086c962f29f7": "Not installed",
   "bcf5d2b8ea0f4f9f": "Needs one setting",
   "c39cf12adbdb25a9": ["one still being made (", ["machine"], ")"],
-  "989bb7fc96132d63": ["Stop these on the machine that made them first: ", ["sandboxes"]],
   "5c28b49792e6fb96": [["provider"], " didn’t accept this key."],
   "67dcd19023516c74": [["provider"], " didn’t accept this sign-in."],
   "750a5e2194c6d8f4": [["provider"], " already uses this account."],
@@ -26529,5 +26527,105 @@
   "936e77801abf5aeb": "No machine access",
   "5b232c2672f5cc7a": [["machine"], " is no longer linked"],
   "be9c5f3a5dcc14dd": "Only with one model",
-  "95cc03ba702ece06": ["Access to ", ["machine"]]
+  "95cc03ba702ece06": ["Access to ", ["machine"]],
+  "9936611cdb77086c": [
+    "An administrator of ",
+    ["machine"],
+    " has to allow this machine: there, in Settings → Compute, under Used by. That appears once a provider is added there."
+  ],
+  "99dc9c990d0be6bb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " sandbox there works for threads here. Linking again stops it, and what isn't saved yet is lost."
+        ],
+        "other": [
+          ["count"],
+          " sandboxes there work for threads here. Linking again stops them, and what isn't saved yet is lost."
+        ]
+      }
+    ]
+  ],
+  "0733c59366c0ff8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " sandbox there works for threads here. It stops, and what isn't saved yet is lost."
+        ],
+        "other": [
+          ["count"],
+          " sandboxes there work for threads here. They stop, and what isn't saved yet is lost."
+        ]
+      }
+    ]
+  ],
+  "39dbf39462276c85": "Confirm…",
+  "bf0b3f29084653f0": "sandbox compute docker boat api key account sign in budget spending cap price rates limits linked machine used by",
+  "6adf51568f767e0a": [
+    "Only ",
+    ["machine"],
+    " can save the work in it. If some isn’t saved yet, the sandbox isn’t stopped and you decide."
+  ],
+  "3fe90907c73fcf26": [["provider"], " (removed)"],
+  "7991c8bd11d405b6": ["Used by ", ["machine"]],
+  "91b896c30acb6b48": ["A provider on ", ["machine"], " isn’t running"],
+  "bc42e81a0a2431fb": ["A provider on ", ["machine"], " needs a setting"],
+  "1191fe775916375f": [["provider"], " doesn’t lend to ", ["machine"], " yet"],
+  "021e9d848dd42574": ["Allow ", ["machine"], " there, in Settings → Compute."],
+  "1c2ba7605bde20c2": [["provider"], " lends nothing right now"],
+  "7425f30a1ac0eafc": ["A provider on ", ["machine"], " is signed out"],
+  "c919c11e3c94ecb2": "Sign in to it there, in Settings → Compute.",
+  "720abaa5b5bd4795": [
+    "Not stopped: ",
+    ["machine"],
+    " has work in this sandbox that isn’t saved, and only ",
+    ["machine"],
+    " can save it. Stopping without saving may lose it."
+  ],
+  "7d78550a67f82540": "Not stopped: some of the work in this sandbox couldn’t be saved. Stopping without saving loses it.",
+  "c00765393e8d00bd": "Linked machine, uses its providers and limits",
+  "d35ba4711d17ed37": "Replaces",
+  "85491323fb5e3e87": [
+    "Turned off here. What was spent moves along and counts under the limit of ",
+    ["machine"],
+    "."
+  ],
+  "89db8a2595768a73": "Used by",
+  "18bc56ba6c6d0cf3": "Is this still the same machine?",
+  "5290b71cecfa1b99": [
+    ["machine"],
+    " was linked again after its earlier link had ended. Once you confirm, new sandboxes are made there again, with a copy of the project."
+  ],
+  "cd5c741d08cd08f6": "Use the new link",
+  "10de80333e2a5a33": [
+    "Turns off ",
+    ["providers"],
+    " here. What was spent moves along and counts under the limit of ",
+    ["machine"],
+    "."
+  ],
+  "08b6c2cfe79acd94": "Moving…",
+  "c34d2e73cca48a46": "Turn off and move",
+  "0fff8c7fe6a2a1af": "None there has Create without asking on.",
+  "2667e47a2ed9f8c6": "Off",
+  "fd22687cbd3524a3": "Not allowed",
+  "23ddf84cc3a9ccbe": "Add a provider first.",
+  "d0585e172d2900d1": "Lends nothing right now",
+  "7c36d8e222819bc2": "Not allowed there yet",
+  "8e7d2778e922e4a0": "Not linked any more",
+  "cb25955b13a0cdf1": "Linked again, not confirmed yet",
+  "f8c04ba60d19c928": "Nothing changed: that machine hasn’t allowed this one yet. Allow it there in Settings → Compute, under Used by, then try again.",
+  "fc0e6bf75fecc019": "Nothing changed: what was spent here doesn’t fit under that machine’s limit. Lower the limit here to what is spent, raise the limit there by the difference, then try again.",
+  "98136af50f89d07a": "Nothing changed: the spending limits on that machine have ended.",
+  "6c7acfe260732be7": "Update T3 Code on that machine first.",
+  "91af52bddebae9ef": "Nothing changed: that machine didn’t answer. Try again.",
+  "b673dea00adb5b7d": ["Stop these first, here or on the machine that made them: ", ["sandboxes"]],
+  "05fc5c3ed3d2a693": "Linked machines you turn on get sandboxes from the providers here that have Create without asking on. The threads they start here get one too, instead of working in the project’s folder. What they use counts under the limits above.",
+  "bb3a49f41b94f7f0": "Any thread in Auto or Full access may create sandboxes there, inside that machine's limits."
 }

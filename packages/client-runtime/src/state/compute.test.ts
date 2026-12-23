@@ -45,12 +45,13 @@ import {
   computeSandboxRow,
   computeStateLabel,
   computeTimeLeft,
+  computeUnsavedOf,
   createComputeEnvironmentAtoms,
   createComputeRequestIds,
   createThreadSandboxAtoms,
   formatMicros,
 } from "./compute.ts";
-import { createSandboxFleetAtom } from "./computeFleet.ts";
+import { createSandboxFleetAtom, fleetUnsavedNote } from "./computeFleet.ts";
 import { computeAmount, computeAmountReading } from "./computeProviders.ts";
 import { revisionedQuery } from "./revisionedQuery.ts";
 import { createEnvironmentSessionAtoms } from "./session.ts";
@@ -532,6 +533,76 @@ it.each([
     expect(computeAmountReading(text, locale, mSource)).toBe(said);
   },
 );
+
+it("offers to stop a sandbox without saving when only a linked machine can save it", () => {
+  const refused = new ComputeFailure({
+    code: "approval_required",
+    reason: "unsaved",
+    unsaved: [],
+    linked: [{ machine: "Laptop", name: "sandbox" }],
+  });
+  const unsaved = computeUnsavedOf(refused);
+  expect(unsaved).toEqual({ threads: [], machine: "Laptop" });
+  expect(unsaved && fleetUnsavedNote(unsaved, mSource)).toContain("only Laptop can save it");
+  expect(computeUnsavedOf(new ComputeFailure({ code: "busy" }))).toBeNull();
+});
+
+it("shows a sandbox at a linked machine's provider once, from the server that can save it", () => {
+  const [borrower, lender] = [EnvironmentId.make("laptop"), EnvironmentId.make("workshop")];
+  const row = (more: object) =>
+    AsyncResult.success({
+      observedAtMs: 5_000,
+      items: [
+        {
+          target: {
+            targetId: "sandbox",
+            environmentId: lender,
+            provider: "sbx",
+            name: "sandbox",
+            status: "running",
+            lastPingAtMs: 5_000,
+            sample: null,
+          },
+          holds: [],
+          threadIds: [],
+          activeJobs: 0,
+          ...more,
+        },
+      ],
+      adapters: [],
+      budget: null,
+    } as unknown as ComputeInventory);
+  const registry = AtomRegistry.make();
+  try {
+    const away = Atom.make(false);
+    const listed = {
+      [borrower]: Atom.make(row({ threadIds: ["thread"] })),
+      [lender]: Atom.make(row({ usedBy: "Laptop" })),
+    };
+    const fleet = createSandboxFleetAtom({
+      serversAtom: Atom.make([
+        { environmentId: borrower, label: "Laptop" },
+        { environmentId: lender, label: "Workshop" },
+      ]),
+      unreachable: (id) => (id === borrower ? away : Atom.make(false)),
+      sandboxes: (id) => listed[id]!,
+    });
+    registry.mount(fleet);
+    const shown = () =>
+      registry.get(fleet).sandboxes.map(({ environmentId, state }) => [environmentId, state]);
+    expect(shown()).toEqual([[borrower, "running"]]);
+    expect(registry.get(fleet).sandboxes[0]?.stopAt).toBeUndefined();
+    // Without administrator access there, the machine that pays stops it.
+    const { budget: _, ...sandboxes } = row({ threadIds: ["thread"] }).value;
+    registry.set(listed[borrower]!, AsyncResult.success(sandboxes as ComputeInventory));
+    expect(shown()).toEqual([[borrower, "running"]]);
+    expect(registry.get(fleet).sandboxes[0]?.stopAt?.environmentId).toBe(lender);
+    registry.set(away, true);
+    expect(shown()).toEqual([[lender, "running"]]);
+  } finally {
+    registry.dispose();
+  }
+});
 
 it("counts on how long ago a sandbox was seen while its server can't be reached", () => {
   vi.useFakeTimers({ now: 1_000_000 });

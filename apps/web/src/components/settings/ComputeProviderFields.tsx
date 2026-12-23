@@ -9,14 +9,19 @@ import {
   computeAmountReading,
   computeAmountText,
   computeCheckLabel,
+  computeNotAllowedNote,
   computeSignInReady,
   computeSizeLabel,
   computeSizeName,
   computeSizePrice,
 } from "@t3tools/client-runtime/state/compute-providers";
 import { computeProviderName } from "@t3tools/client-runtime/state/compute";
-import type { ComputeProvider, ComputeProviderCheck } from "@t3tools/contracts";
-import { BoxIcon, ContainerIcon, ExternalLinkIcon, SailboatIcon } from "lucide-react";
+import {
+  COMPUTE_MACHINE,
+  type ComputeProvider,
+  type ComputeProviderCheck,
+} from "@t3tools/contracts";
+import { BoxIcon, ContainerIcon, ExternalLinkIcon, SailboatIcon, ServerIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, type ReactNode, useId, useState } from "react";
 
@@ -56,8 +61,20 @@ export function ComputeProviderIcon({
   provider,
   ...props
 }: { readonly provider: ComputeProvider } & ComponentProps<typeof BoxIcon>) {
-  const Icon = provider === "sbx" ? ContainerIcon : provider === "boat" ? SailboatIcon : BoxIcon;
+  const Icon =
+    provider === "sbx"
+      ? ContainerIcon
+      : provider === "boat"
+        ? SailboatIcon
+        : provider === COMPUTE_MACHINE
+          ? ServerIcon
+          : BoxIcon;
   return <Icon aria-hidden {...props} />;
+}
+
+export function ComputeNotAllowed({ machine }: { readonly machine: string }) {
+  const m = useMessages();
+  return <p className="text-sm text-muted-foreground">{computeNotAllowedNote(machine, m)}</p>;
 }
 
 /** The two ways to an account: a key, or the one this machine's own command is signed in to. */

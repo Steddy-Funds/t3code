@@ -24,7 +24,7 @@ import * as Struct from "effect/Struct";
 
 import { currentBudget, monthAt, observe, reconcileHolds, reservedSince } from "./Accounting.ts";
 import { productSize } from "./Allowance.ts";
-import { hasChanged, lastSave } from "./Bindings.ts";
+import { isSaved, lastSave } from "./Bindings.ts";
 import { stopTarget } from "./Capacity.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -42,11 +42,19 @@ import {
   written,
   type Store,
 } from "./Core.ts";
+import type { hub } from "./Hub.ts";
 import { requestCancel, type jobs } from "./Jobs.ts";
 import type { jobFiles } from "./OffloadWork.ts";
 import { inventoryView, sandboxesView } from "./Placement.ts";
-import { idleSince, ownJobs } from "./Reclaim.ts";
-import { getAdapter, refresh, route, transport, type ControllerPorts } from "./Routing.ts";
+import { idleSince } from "./Reclaim.ts";
+import {
+  afterLink,
+  getAdapter,
+  refresh,
+  route,
+  transport,
+  type ControllerPorts,
+} from "./Routing.ts";
 import { saveAll } from "./workspace/AutoCapture.ts";
 
 /** What a thread still does while a save takes longer than this gets one more. */
@@ -111,7 +119,7 @@ export const withPolicy = Effect.fn("ComputeController.withPolicy")(function* (
 ) {
   const now = yield* Clock.currentTimeMillis;
   const before: Partial<ComputeBudget> = budget ?? {};
-  const { providers, monthlyFromMs: had, ...rest } = before;
+  const { providers, moved, monthlyFromMs: had, ...rest } = before;
   const isAhead = ({ countsFromMs = 0 }: Pick<ComputeBudget, "countsFromMs">) => countsFromMs > now;
   const monthlyFromMs = yield* monthStart(month === undefined ? had : (month ?? undefined), had);
   const from = isAhead(rest) ? Math.min(asked.startsAtMs, now) : orNow(asked.startsAtMs, now);
@@ -130,8 +138,11 @@ export const withPolicy = Effect.fn("ComputeController.withPolicy")(function* (
   const committedMicros = isOver ? 0 : (rest.committedMicros ?? 0);
   if (policy.capMicros < reservedMicros + committedMicros)
     return yield* failure("budget_exceeded", "cap");
+  const movedStart = budget !== undefined && policy.startsAtMs !== budget.policy.startsAtMs;
   const next: ComputeBudget = {
     ...(counts ? { ...Struct.omit(rest, ["countsFromMs"]), ...countsFrom } : rest),
+    // What linked machines had spent counts in its own period only.
+    ...(moved && !isOver && { moved }),
     policy,
     reservedMicros,
     committedMicros,
@@ -139,7 +150,9 @@ export const withPolicy = Effect.fn("ComputeController.withPolicy")(function* (
     ...(providers && {
       providers: providers.map((one) => {
         const follows = isOver && one.monthlyFromMs === undefined;
-        if (!follows && !isAhead(one)) return one;
+        if (!follows && !isAhead(one))
+          // Another start with the same spending isn't another period.
+          return movedStart ? { countsFromMs: budget.policy.startsAtMs, ...one } : one;
         const own = follows ? { countsFromMs: endedAtMs } : {};
         const usedMicros = reservedFrom(own.countsFromMs, one.adapterId);
         return { ...Struct.omit(one, ["countsFromMs"]), ...own, usedMicros };
@@ -172,9 +185,9 @@ export const unsavedWork = Effect.fn("ComputeController.unsavedWork")(function* 
   const unsaved: ComputeUnsaved[] = [];
   for (const binding of left) {
     const { threadId } = binding;
-    const last = yield* lastSave(store, (yield* readBinding(store, threadId)).status);
-    const busy = (yield* ownJobs(store, binding)).length > 0;
-    if (last && !busy && !(yield* hasChanged(store, binding, last))) continue;
+    const { status } = yield* readBinding(store, threadId);
+    if (yield* isSaved(store, status)) continue;
+    const last = yield* lastSave(store, status);
     unsaved.push({
       threadId,
       ...(last && { savedAtMs: last.atMs }),
@@ -191,6 +204,7 @@ export function administration(
   deliverCancel: ReturnType<typeof jobs>["deliverCancel"],
   capture: ComputeService["Service"]["capture"],
   keepAll: ReturnType<typeof jobFiles>["keepAll"],
+  { waitsFor, borrowerOf }: Pick<ReturnType<typeof hub>, "waitsFor" | "borrowerOf">,
 ) {
   const { store, policy } = ports;
   const authenticate = (actor: ComputeActor) => administrator(ports, actor);
@@ -214,7 +228,7 @@ export function administration(
     yield* allowed;
     yield* asked;
     yield* allowed;
-    return yield* store.transaction(
+    const view = yield* store.transaction(
       Effect.gen(function* () {
         yield* reconcileHolds(store);
         const view = inventoryView(yield* observe(store));
@@ -233,6 +247,12 @@ export function administration(
         return { ...view, items, sizes };
       }),
     );
+    const items = yield* Effect.forEach(view.items, (item) =>
+      item.target.status === "deleted"
+        ? Effect.succeed(item)
+        : Effect.map(borrowerOf(item.target), (usedBy) => ({ ...item, ...(usedBy && { usedBy }) })),
+    );
+    return { ...view, items };
   }, publicResult);
 
   const inventory = (actor: ComputeActor) => look(authenticate(actor), askProviders);
@@ -309,10 +329,9 @@ export function administration(
           yield* written(
             yield* store.targets.replace(
               {
-                ...row.value,
+                ...(relinked ? afterLink(next.provider, row.value) : row.value),
                 channelReady: false,
                 ...(row.value.connection !== "lost" && { connection: "unreachable" }),
-                generation: row.value.generation + (relinked ? 1 : 0),
               },
               row.version,
             ),
@@ -450,6 +469,17 @@ export function administration(
       return ["starting", "running", "unknown"].includes(row.value.status) ? row : null;
     });
     const save = Effect.gen(function* () {
+      const machine = input.withoutSaving ? null : yield* waitsFor(target);
+      if (machine !== null) {
+        const { name } = (yield* required(yield* store.targets.get(target.targetId), "provider"))
+          .value;
+        return yield* new ComputeFailure({
+          code: "approval_required",
+          reason: "unsaved",
+          unsaved: [],
+          linked: [{ machine, name }],
+        });
+      }
       const unsaved = yield* unsavedWork(
         store,
         capture,

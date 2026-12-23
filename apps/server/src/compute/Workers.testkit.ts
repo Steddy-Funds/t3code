@@ -66,6 +66,7 @@ const adapter: ComputeAdapter = {
 export const testProviders = (environmentId: EnvironmentId) => {
   const accounts = new Map<string, string>();
   const room = new Map<string, number>();
+  const idle = new Set<EnvironmentId>();
   /** Accounts whose plan has no more starts, and until when. */
   const used = new Map<string, number>();
   /** What a start past its plan costs an account. */
@@ -138,7 +139,7 @@ export const testProviders = (environmentId: EnvironmentId) => {
         accounts.delete(newAdapterId(id, environmentId));
       }),
   };
-  return { providers, accounts, room, used, prices, kept, silent };
+  return { providers, accounts, room, idle, used, prices, kept, silent };
 };
 
 const pipe = Effect.gen(function* () {
@@ -314,8 +315,19 @@ export const makeWorkers = Effect.gen(function* () {
     store,
     drivers: transport,
     providers: testProviders(environmentId).providers,
-    peers: { ...transport, raw: denied, packs: () => Effect.void },
+    peers: {
+      ...transport,
+      linkId: () => Effect.succeed(null),
+      renews: () => false,
+      raw: denied,
+      lent: denied,
+      packs: () => Effect.void,
+    },
     machine: denied,
+    isIdle: () => Effect.succeed(false),
+    lent: () => Effect.succeed(null),
+    linkName: () => Effect.succeed(null),
+    openLinks: Effect.succeed([]),
     verifyClient: () => Effect.void,
     policy: {
       resolve: (actor, id) =>

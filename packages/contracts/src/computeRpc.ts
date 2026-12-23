@@ -206,6 +206,7 @@ export const ComputeStopSandboxInput = Schema.Struct({
   /**
    * A sandbox with work that can't be saved runs on, and the request fails with the reason
    * `unsaved`. These are the threads a person was shown then and gives up. Others are still saved.
+   * One of a linked machine names no threads. Any list, also an empty one, gives up its work.
    */
   withoutSaving: Schema.optionalKey(Schema.Array(ThreadId)),
 });
@@ -329,6 +330,15 @@ export const ComputeSaveProviderInput = Schema.Struct({
   /** 0 for a new one. */
   expectedRevision: NonNegativeInt,
   provider: ComputeProvider,
+  /** Of the linked machine, for the kind `machine`. */
+  environmentId: Schema.optionalKey(EnvironmentId),
+  /** Only puts one in the state `new_link` on the link its machine has now. */
+  newLink: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * For the kind `machine`: own providers it replaces. In one step they go off, what they spent
+   * counts there, and their limit here becomes 0. Without its answer nothing changes.
+   */
+  replaces: Schema.optionalKey(Schema.Array(ComputeAdapterId).check(Schema.isMaxLength(64))),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
   enabled: Schema.Boolean,
   /** Absent: unchanged, or the machine's own for a new one. */
@@ -365,7 +375,10 @@ export const ComputeSaveProviderInput = Schema.Struct({
       endsAtMs: PositiveInt,
     }),
   ),
-  /** The limits for everything, needed while there are none. Ignored after that. */
+  /**
+   * The limits for everything, needed for the first provider with a price. Ignored after that. A
+   * linked machine has its own.
+   */
   limits: Schema.optionalKey(
     Schema.Struct({
       capMicros: NonNegativeInt,
@@ -409,6 +422,14 @@ export const ComputeOrderProvidersInput = Schema.Struct({
   strategy: ComputeStrategy,
 });
 export type ComputeOrderProvidersInput = typeof ComputeOrderProvidersInput.Type;
+
+/** Lets a linked machine create sandboxes here, or no longer. What runs goes on to its end. */
+export const ComputeAllowLinkInput = Schema.Struct({
+  clientRequestId: ComputeClientRequestId,
+  link: TrimmedNonEmptyString,
+  allowed: Schema.Boolean,
+});
+export type ComputeAllowLinkInput = typeof ComputeAllowLinkInput.Type;
 
 export const ComputeThreadStartInput = Schema.Struct({
   projectId: ProjectId,
@@ -588,6 +609,7 @@ export const ComputeElsewherePlaces = Schema.Struct({
       Schema.Struct({
         ...ComputeCreateRequest.fields,
         provider: ComputeProvider,
+        name: TrimmedNonEmptyString,
         hourlyMicros: NonNegativeInt,
         /** What its start costs besides, where the plan has none left. */
         maxStartMicros: Schema.optionalKey(PositiveInt),
@@ -645,6 +667,7 @@ export const COMPUTE_WS_METHODS = {
   computeCancelSetUp: "compute.cancelSetUp",
   computeRemoveProvider: "compute.removeProvider",
   computeOrderProviders: "compute.orderProviders",
+  computeAllowLink: "compute.allowLink",
   computeSubscribeSandboxes: "compute.subscribeSandboxes",
   computeCreate: "compute.create",
   computeLease: "compute.lease",
@@ -746,6 +769,11 @@ export const WsComputeRpcs = [
   }),
   Rpc.make(M.computeOrderProviders, {
     payload: ComputeOrderProvidersInput,
+    success: ComputeProviders,
+    error,
+  }),
+  Rpc.make(M.computeAllowLink, {
+    payload: ComputeAllowLinkInput,
     success: ComputeProviders,
     error,
   }),

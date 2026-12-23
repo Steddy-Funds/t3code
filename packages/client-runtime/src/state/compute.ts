@@ -28,6 +28,7 @@ import {
   type ComputeStartMachinesInput,
   type ComputeTargetRef,
   type ComputeThreadStartInput,
+  type ComputeUnsaved,
   type EnvironmentId,
   type ExecutionEnvironmentCapabilities,
   type OrchestrationV2Run,
@@ -490,6 +491,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     }),
     removeProvider: command(WS_METHODS.computeRemoveProvider, showProviders),
     orderProviders: command(WS_METHODS.computeOrderProviders, showProviders),
+    allowLink: command(WS_METHODS.computeAllowLink, showProviders),
     configureAdapter: command(WS_METHODS.computeConfigureAdapter),
     runElsewhere: command(WS_METHODS.computeRunElsewhere),
     stopElsewhere: createEnvironmentRpcCommand(runtime, {
@@ -521,6 +523,12 @@ export function computeProviderName(
       return adapterName;
   }
 }
+
+/** Who runs a sandbox, also where that provider belongs to a linked machine. */
+export const computeTargetProvider = (
+  { provider, via }: Pick<ComputeSandboxTarget, "provider" | "via">,
+  resolve: M,
+) => computeProviderName(via?.provider ?? provider, resolve, via?.name);
 
 /** Whole micros of a dollar; amounts under a cent keep their digits so none reads as free. */
 export function formatMicros(micros: number): string {
@@ -1571,6 +1579,10 @@ export const RETURN_FROM_SANDBOX_FIRST = msg(
 const emptiedAdapters = ({ adapters }: Pick<ComputeInventory, "adapters">) =>
   new Set(adapters.flatMap(({ adapterId, draining }) => (draining ? [adapterId] : [])));
 
+/** Beside a sandbox that a linked machine made here. Only that one knows what runs in it. */
+export const computeUsedByLabel = (machine: string, resolve: M) =>
+  resolve(msg`Used by ${{ machine }}`);
+
 /** A sandbox as either stream shows it: only administrators hear what it costs and reserves. */
 export interface ComputeSandboxItem extends Omit<ComputeSandboxRow, "target"> {
   readonly target: ComputeSandboxRow["target"] &
@@ -1758,11 +1770,19 @@ export function computeFailureCopy(
 /** The sandbox reason inside any error, or null when the error is about something else. */
 export const computeFailureOf = (error: unknown) => (carriesComputeFailure(error) ? error : null);
 
-/** The threads whose work kept a sandbox from being stopped, or null for any other error. */
-export const computeUnsavedOf = (error: unknown) =>
-  isComputeFailure(error) && error.unsaved?.length ? error.unsaved : null;
+/** Whose work kept a sandbox from being stopped: that of threads here, or a linked machine's. */
+export interface ComputeUnsavedWork {
+  readonly threads: readonly ComputeUnsaved[];
+  readonly machine?: string | undefined;
+}
 
-/** The sandboxes only a linked machine can stop, or null for any other error. */
+/** Null for any other error. Without threads it can still be stopped without saving. */
+export const computeUnsavedOf = (error: unknown): ComputeUnsavedWork | null =>
+  isComputeFailure(error) && error.unsaved
+    ? { threads: error.unsaved, machine: error.linked?.[0]?.machine }
+    : null;
+
+/** The sandboxes only a linked machine can save, or null for any other error. */
 export const computeLinkedOf = (error: unknown) =>
   isComputeFailure(error) && error.linked?.length ? error.linked : null;
 

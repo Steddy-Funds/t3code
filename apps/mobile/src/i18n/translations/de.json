@@ -3598,7 +3598,7 @@
   ],
   "522b0a03d2b2eae6": "Was Agenten von hier dort tun dürfen",
   "0f07629ec19e8b16": "Auf diesem Rechner ist kein Projekt verfügbar.",
-  "08b6c2cfe79acd94": "Wird verschoben…",
+  "08b6c2cfe79acd94": "Wird übertragen…",
   "ecda9fcf706022e0": "Projekt hinzufügen und verschieben",
   "d9923c1b9b9b32f5": "Verschieben",
   "5876a5055aedbd50": "Verknüpfen und verschieben",
@@ -4198,6 +4198,8 @@
     " in einem Terminal auf diesem Rechner aus."
   ],
   "53aa3165c34a2082": "Befehl kopieren",
+  "cd5c741d08cd08f6": "Neue Verknüpfung verwenden",
+  "bb3a49f41b94f7f0": "Jeder Thread in „Auto“ oder „Vollzugriff“ darf dort Sandboxes erstellen, innerhalb der Limits dieses Rechners.",
   "6e01e12de3f3f856": "Dieser Rechner kann keine Threads ohne Projekt starten.",
   "94a98eaedcb11fe4": "Der Server konnte es nicht vorbereiten.",
   "00820760aab71c06": "Zurücksetzung angewendet. Deine Zeitfenster wurden geleert.",
@@ -16507,10 +16509,6 @@
   "dbc0086c962f29f7": "Nicht installiert",
   "bcf5d2b8ea0f4f9f": "Eine Einstellung fehlt",
   "c39cf12adbdb25a9": ["eine, die gerade erstellt wird (", ["machine"], ")"],
-  "989bb7fc96132d63": [
-    "Stoppe diese zuerst auf dem Rechner, der sie erstellt hat: ",
-    ["sandboxes"]
-  ],
   "5c28b49792e6fb96": [["provider"], " hat diesen Schlüssel nicht akzeptiert."],
   "67dcd19023516c74": [["provider"], " hat diese Anmeldung nicht akzeptiert."],
   "750a5e2194c6d8f4": [["provider"], " nutzt dieses Konto bereits."],
@@ -16519,7 +16517,7 @@
   "2c251a5b230cc4b9": "In dieser Reihenfolge",
   "32e74876a2aadd64": "Günstigste zuerst",
   "873ccdd1042ae1dd": "Meiste Kapazität zuerst",
-  "c41559fcf7726518": "Freie Machines zuerst",
+  "c41559fcf7726518": "Freie Rechner zuerst",
   "fbaa14665a8dfcca": ["Setzt das Limit für alles auf ", ["cap"], ", bis ", ["day"]],
   "9a82e35c026be23f": ["Bis ", ["day"], ", innerhalb der ", ["cap"], " für alles"],
   "135316d6c3975321": [
@@ -16718,5 +16716,50 @@
   "936e77801abf5aeb": "Kein Rechnerzugriff",
   "5b232c2672f5cc7a": [["machine"], " ist nicht mehr verknüpft"],
   "be9c5f3a5dcc14dd": "Nur mit einem Modell",
-  "95cc03ba702ece06": ["Zugriff auf ", ["machine"]]
+  "95cc03ba702ece06": ["Zugriff auf ", ["machine"]],
+  "7991c8bd11d405b6": ["Genutzt von ", ["machine"]],
+  "91b896c30acb6b48": ["Ein Anbieter auf ", ["machine"], " läuft nicht"],
+  "bc42e81a0a2431fb": ["Ein Anbieter auf ", ["machine"], " braucht eine Einstellung"],
+  "1191fe775916375f": [["provider"], " stellt ", ["machine"], " noch nichts bereit"],
+  "021e9d848dd42574": ["Erlaube ", ["machine"], " dort unter Einstellungen → Rechenleistung."],
+  "1c2ba7605bde20c2": [["provider"], " stellt gerade nichts bereit"],
+  "0fff8c7fe6a2a1af": "Dort ist bei keinem Anbieter „Ohne Nachfrage erstellen“ eingeschaltet.",
+  "6adf51568f767e0a": [
+    "Nur ",
+    ["machine"],
+    " kann die Arbeit darin speichern. Ist etwas noch nicht gespeichert, wird die Sandbox nicht gestoppt und du entscheidest."
+  ],
+  "7425f30a1ac0eafc": ["Ein Anbieter auf ", ["machine"], " ist abgemeldet"],
+  "c919c11e3c94ecb2": "Melde dich dort unter Einstellungen → Rechenleistung an.",
+  "720abaa5b5bd4795": [
+    "Nicht gestoppt: ",
+    ["machine"],
+    " hat in dieser Sandbox Arbeit, die nicht gespeichert ist, und nur ",
+    ["machine"],
+    " kann sie speichern. Beim Stoppen ohne Speichern kann sie verloren gehen."
+  ],
+  "7d78550a67f82540": "Nicht gestoppt: Ein Teil der Arbeit in dieser Sandbox konnte nicht gespeichert werden. Beim Stoppen ohne Speichern geht er verloren.",
+  "3fe90907c73fcf26": [["provider"], " (entfernt)"],
+  "d0585e172d2900d1": "Stellt gerade nichts bereit",
+  "7c36d8e222819bc2": "Dort noch nicht erlaubt",
+  "8e7d2778e922e4a0": "Nicht mehr verknüpft",
+  "cb25955b13a0cdf1": "Erneut verknüpft, noch nicht bestätigt",
+  "9936611cdb77086c": [
+    "Ein Administrator von ",
+    ["machine"],
+    " muss diesen Rechner erlauben: dort unter Einstellungen → Rechenleistung, bei „Genutzt von“. Das erscheint, sobald dort ein Anbieter hinzugefügt ist."
+  ],
+  "5290b71cecfa1b99": [
+    ["machine"],
+    " wurde erneut verknüpft, nachdem die frühere Verknüpfung geendet hatte. Sobald du bestätigst, werden dort wieder neue Sandboxes erstellt, mit einer Kopie des Projekts."
+  ],
+  "f8c04ba60d19c928": "Nichts geändert: Der andere Rechner hat diesen noch nicht erlaubt. Erlaube ihn dort unter Einstellungen → Rechenleistung, bei „Genutzt von“, und versuche es dann erneut.",
+  "fc0e6bf75fecc019": "Nichts geändert: Was hier ausgegeben wurde, passt nicht unter das Limit des anderen Rechners. Senke das Limit hier auf den ausgegebenen Betrag, erhöhe das Limit dort um die Differenz und versuche es dann erneut.",
+  "98136af50f89d07a": "Nichts geändert: Die Ausgabenlimits auf dem anderen Rechner sind abgelaufen.",
+  "6c7acfe260732be7": "Aktualisiere zuerst T3 Code auf dem anderen Rechner.",
+  "91af52bddebae9ef": "Nichts geändert: Der andere Rechner hat nicht geantwortet. Versuche es erneut.",
+  "b673dea00adb5b7d": [
+    "Stoppe zuerst diese, hier oder auf dem Rechner, der sie erstellt hat: ",
+    ["sandboxes"]
+  ]
 }

@@ -26910,7 +26910,6 @@
   ],
   "7d59925d43e72a4e": ["Sa clé API est supprimée de ", ["machine"], "."],
   "d89380afe4ef3998": "Vous pouvez l’ajouter à nouveau à tout moment.",
-  "5df1ea09c83e12e6": "sandbox bac à sable compute calcul docker boat clé api api key compte connexion budget dépenses plafond prix limites",
   "820c3ac983ea2d1f": "Clé d’API enregistrée",
   "43298722f2bdead2": "Connexion de cette machine",
   "ecea0195303bda42": "Test en cours…",
@@ -26982,7 +26981,6 @@
   "dbc0086c962f29f7": "Non installé",
   "bcf5d2b8ea0f4f9f": "Un réglage est nécessaire",
   "c39cf12adbdb25a9": ["un en cours de création (", ["machine"], ")"],
-  "989bb7fc96132d63": ["Arrêtez d’abord ceux-ci sur la machine qui les a créés : ", ["sandboxes"]],
   "5c28b49792e6fb96": [["provider"], " n’a pas accepté cette clé."],
   "67dcd19023516c74": [["provider"], " n’a pas accepté cette connexion."],
   "750a5e2194c6d8f4": [["provider"], " utilise déjà ce compte."],
@@ -26991,7 +26989,7 @@
   "2c251a5b230cc4b9": "Dans cet ordre",
   "32e74876a2aadd64": "Le moins cher d’abord",
   "873ccdd1042ae1dd": "Le plus de place d’abord",
-  "c41559fcf7726518": "Les Machines inactives d’abord",
+  "c41559fcf7726518": "Les machines inactives d’abord",
   "fbaa14665a8dfcca": ["Fixe la limite pour tout à ", ["cap"], ", jusqu’au ", ["day"]],
   "9a82e35c026be23f": ["Jusqu’au ", ["day"], ", dans les ", ["cap"], " pour tout"],
   "135316d6c3975321": ["Repart à zéro le ", ["day"], ", dans les ", ["cap"], " par mois pour tout"],
@@ -27048,5 +27046,106 @@
   "936e77801abf5aeb": "Aucun accès à une machine",
   "5b232c2672f5cc7a": [["machine"], " n’est plus associé"],
   "be9c5f3a5dcc14dd": "Seulement avec un seul modèle",
-  "95cc03ba702ece06": ["Accès à ", ["machine"]]
+  "95cc03ba702ece06": ["Accès à ", ["machine"]],
+  "9936611cdb77086c": [
+    "Un administrateur de ",
+    ["machine"],
+    " doit autoriser cette machine : là-bas, dans Paramètres → Calcul, sous « Utilisé par ». Cela apparaît dès qu’un fournisseur y est ajouté."
+  ],
+  "99dc9c990d0be6bb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " bac à sable y travaille pour des fils d’ici. Une nouvelle association l’arrête, et ce qui n’est pas encore enregistré est perdu."
+        ],
+        "other": [
+          ["count"],
+          " bacs à sable y travaillent pour des fils d’ici. Une nouvelle association les arrête, et ce qui n’est pas encore enregistré est perdu."
+        ]
+      }
+    ]
+  ],
+  "0733c59366c0ff8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " bac à sable y travaille pour des fils d’ici. Il s’arrête, et ce qui n’est pas encore enregistré est perdu."
+        ],
+        "other": [
+          ["count"],
+          " bacs à sable y travaillent pour des fils d’ici. Ils s’arrêtent, et ce qui n’est pas encore enregistré est perdu."
+        ]
+      }
+    ]
+  ],
+  "39dbf39462276c85": "Confirmer…",
+  "bf0b3f29084653f0": "sandbox bac à sable compute calcul docker boat clé api api key compte connexion budget dépenses plafond prix limites machine associée utilisé par",
+  "6adf51568f767e0a": [
+    "Seule la machine ",
+    ["machine"],
+    " peut enregistrer le travail qu’il contient. S’il en reste à enregistrer, le bac à sable n’est pas arrêté et vous décidez."
+  ],
+  "3fe90907c73fcf26": [["provider"], " (supprimé)"],
+  "7991c8bd11d405b6": ["Utilisé par ", ["machine"]],
+  "91b896c30acb6b48": ["Un fournisseur sur ", ["machine"], " n’est pas en cours d’exécution"],
+  "bc42e81a0a2431fb": ["Un fournisseur sur ", ["machine"], " a besoin d’un réglage"],
+  "1191fe775916375f": [["provider"], " ne prête encore rien à ", ["machine"]],
+  "021e9d848dd42574": ["Autorisez ", ["machine"], " là-bas, dans Paramètres → Calcul."],
+  "1c2ba7605bde20c2": [["provider"], " ne prête rien pour le moment"],
+  "7425f30a1ac0eafc": ["Un fournisseur sur ", ["machine"], " est déconnecté"],
+  "c919c11e3c94ecb2": "Connectez-vous-y là-bas, dans Paramètres → Calcul.",
+  "720abaa5b5bd4795": [
+    "Pas arrêté : ",
+    ["machine"],
+    " a du travail non enregistré dans ce bac à sable, et seule cette machine peut l’enregistrer. Un arrêt sans enregistrer peut le faire perdre."
+  ],
+  "7d78550a67f82540": "Pas arrêté : une partie du travail de ce bac à sable n’a pas pu être enregistrée. Un arrêt sans enregistrer la fait perdre.",
+  "c00765393e8d00bd": "Machine associée, utilise ses fournisseurs et ses limites",
+  "d35ba4711d17ed37": "Remplace",
+  "85491323fb5e3e87": [
+    "Désactivés ici. Ce qui a été dépensé est transféré et compte dans la limite de ",
+    ["machine"],
+    "."
+  ],
+  "89db8a2595768a73": "Utilisé par",
+  "18bc56ba6c6d0cf3": "Est-ce toujours la même machine ?",
+  "5290b71cecfa1b99": [
+    ["machine"],
+    " a été associée de nouveau après la fin de l’association précédente. Dès que vous confirmez, de nouveaux bacs à sable y sont de nouveau créés, avec une copie du projet."
+  ],
+  "cd5c741d08cd08f6": "Utiliser la nouvelle association",
+  "10de80333e2a5a33": [
+    "Désactive ",
+    ["providers"],
+    " ici. Ce qui a été dépensé est transféré et compte dans la limite de ",
+    ["machine"],
+    "."
+  ],
+  "08b6c2cfe79acd94": "Transfert…",
+  "c34d2e73cca48a46": "Désactiver et transférer",
+  "0fff8c7fe6a2a1af": "Aucun fournisseur n’y a « Créer sans demander » activé.",
+  "2667e47a2ed9f8c6": "Désactivé",
+  "fd22687cbd3524a3": "Non autorisée",
+  "23ddf84cc3a9ccbe": "Ajoutez d’abord un fournisseur.",
+  "d0585e172d2900d1": "Ne prête rien pour le moment",
+  "7c36d8e222819bc2": "Pas encore autorisée là-bas",
+  "8e7d2778e922e4a0": "N’est plus associé",
+  "cb25955b13a0cdf1": "Associé de nouveau, pas encore confirmé",
+  "f8c04ba60d19c928": "Rien n’a changé : cette machine-là n’a pas encore autorisé celle-ci. Autorisez-la là-bas dans Paramètres → Calcul, sous « Utilisé par », puis réessayez.",
+  "fc0e6bf75fecc019": "Rien n’a changé : ce qui a été dépensé ici ne tient pas dans la limite de l’autre machine. Abaissez la limite d’ici à ce qui est dépensé, relevez celle de là-bas de la différence, puis réessayez.",
+  "98136af50f89d07a": "Rien n’a changé : les limites de dépenses de l’autre machine ont pris fin.",
+  "6c7acfe260732be7": "Mettez d’abord à jour T3 Code sur cette machine.",
+  "91af52bddebae9ef": "Rien n’a changé : l’autre machine n’a pas répondu. Réessayez.",
+  "b673dea00adb5b7d": [
+    "Arrêtez d’abord ceux-ci, ici ou sur la machine qui les a créés : ",
+    ["sandboxes"]
+  ],
+  "05fc5c3ed3d2a693": "Les machines associées que vous activez obtiennent des bacs à sable des fournisseurs d’ici pour lesquels « Créer sans demander » est activé. Les fils qu’elles démarrent ici en obtiennent un aussi, au lieu de travailler dans le dossier du projet. Ce qu’elles utilisent compte dans les limites ci-dessus.",
+  "bb3a49f41b94f7f0": "Tout fil en mode « Auto » ou « Accès complet » peut y créer des bacs à sable, dans les limites de cette machine."
 }

@@ -421,13 +421,14 @@ const layerThreadResources = ThreadResources.layer.pipe(
 );
 
 const layerHostResources = HostResources.layer.pipe(Layer.provide(layerNativeTelemetry));
+const layerMachineStatus = MachineStatus.layer.pipe(
+  Layer.provide(layerHostResources),
+  Layer.provide(layerServerSettings),
+  Layer.provide(layerNativeTelemetry),
+);
 const layerResourceDiagnostics = Layer.mergeAll(
   layerHostResources,
-  MachineStatus.layer.pipe(
-    Layer.provide(layerHostResources),
-    Layer.provide(layerServerSettings),
-    Layer.provide(layerNativeTelemetry),
-  ),
+  layerMachineStatus,
   NodePower.layerLive,
   HostProcesses.layer.pipe(
     Layer.provide(layerResourceTelemetry),
@@ -728,7 +729,12 @@ const layerCompute = ComputeLayer.layer.pipe(
       ProjectionStoreV2.layer,
       ProjectStore.layer,
       AuthSessions.layer,
-      PeerLinks.layer.pipe(Layer.provide(layerServerSettings)),
+      PeerMachineRelay.layer.pipe(
+        Layer.provide(PeerMcpClient.layer),
+        Layer.provideMerge(PeerLinks.layer),
+        Layer.provide(layerServerSettings),
+      ),
+      layerMachineStatus,
       GitVcsDriver.layer,
     ),
   ),

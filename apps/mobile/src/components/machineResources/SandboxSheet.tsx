@@ -2,8 +2,9 @@ import { useAtom, useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
   computeErrorMessage,
-  computeProviderName,
+  computeTargetProvider,
   computeUnsavedOf,
+  type ComputeUnsavedWork,
   savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
 import {
@@ -19,7 +20,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ComputeFailure, ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Platform, Pressable, ScrollView, View } from "react-native";
@@ -66,11 +67,12 @@ function Details({
   const { target, source, environmentId, threadIds, state } = sandbox;
   const host = useSandboxHostName(environmentId)(target.environmentId);
   const titles = useAtomValue(machineThreadTitlesAtom(environmentId));
-  const mayStop = useAtomValue(computeEnvironment.stopSandbox.permissionAtom(environmentId));
+  const stopAt = sandbox.stopAt ?? sandbox;
+  const mayStop = useAtomValue(computeEnvironment.stopSandbox.permissionAtom(stopAt.environmentId));
   const stop = useAtomCommand(computeEnvironment.stopSandbox, { reportFailure: false });
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [unsaved, setUnsaved] = useState<ComputeFailure["unsaved"] | null>(null);
+  const [unsaved, setUnsaved] = useState<ComputeUnsavedWork | null>(null);
   const titleOf = (threadId: ThreadId) =>
     titles.get(threadId) ?? gt`Thread ${{ id: threadId.slice(-8) }}`;
   const threads = threadIds.map((threadId) => ({ threadId, title: titleOf(threadId) }));
@@ -78,9 +80,9 @@ function Details({
     setStopping(true);
     setError(null);
     setUnsaved(null);
-    const { targetId, generation } = target;
+    const { targetId, generation } = stopAt.target;
     const result = await stop({
-      environmentId,
+      environmentId: stopAt.environmentId,
       input: { target: { targetId, generation }, ...choice },
     });
     setStopping(false);
@@ -93,15 +95,15 @@ function Details({
   };
   const stops = mayStop && state !== "ended";
   const losses = unsaved && [
-    fleetUnsavedNote(unsaved.length, m),
-    ...unsaved.map(
+    fleetUnsavedNote(unsaved, m),
+    ...unsaved.threads.map(
       (thread) => `${titleOf(thread.threadId)}: ${fleetUnsavedLoss(thread, savedAtLabel, m)}`,
     ),
   ];
   return (
     <Sheet
       title={source.label}
-      subtitle={`${computeProviderName(target.provider, m)} · ${fleetSandboxLabel(sandbox, host, m)}`}
+      subtitle={`${computeTargetProvider(target, m)} · ${fleetSandboxLabel(sandbox, host, m)}`}
       onClose={onClose}
     >
       <ScrollView
@@ -169,7 +171,7 @@ function Details({
                   confirmText: gt`Stop without saving`,
                   destructive: true,
                   onConfirm: () =>
-                    void send({ withoutSaving: unsaved.map((thread) => thread.threadId) }),
+                    void send({ withoutSaving: unsaved.threads.map((thread) => thread.threadId) }),
                 })
               }
             />

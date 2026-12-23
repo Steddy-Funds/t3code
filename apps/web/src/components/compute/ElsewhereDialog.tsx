@@ -229,7 +229,7 @@ function Places({
               }
             >
               <span className="text-muted-foreground text-xs wrap-anywhere">
-                {computeProviderName(fresh.provider, m)} ·{" "}
+                {computeProviderName(fresh.provider, m, fresh.name)} ·{" "}
                 {computeResourcesLabel(fresh.resources, m)}
               </span>
               <span className="text-muted-foreground text-xs tabular-nums">

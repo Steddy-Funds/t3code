@@ -2467,7 +2467,10 @@ describe("ComputeWorkspaces context", () => {
         yield* addThread(project);
         yield* addProject("skills", checkout);
         const start = Effect.fnUntraced(function* (name: string) {
-          const { access, state } = sandbox(dir, name, { root: NodePath.join(dir, "guests", name), skills });
+          const { access, state } = sandbox(dir, name, {
+            root: NodePath.join(dir, "guests", name),
+            skills,
+          });
           yield* workspaces.prepare(access, { kind: "revision", commit: "HEAD" });
           const { length } = state.sent;
           yield* workspaces.context(access, boundTo(access, null));

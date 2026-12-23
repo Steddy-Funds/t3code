@@ -1077,10 +1077,7 @@ const make = Effect.gen(function* () {
       // The worker checks what it has installed first, and only then asks for content.
       Effect.catchIf(
         (error) => error.code === "snapshot_mismatch",
-        () =>
-          uploadMany(access, skillContents(bundle)).pipe(
-            Effect.andThen(install),
-          ),
+        () => uploadMany(access, skillContents(bundle)).pipe(Effect.andThen(install)),
       ),
     );
     if (result.kind !== "ack") return yield* failure("snapshot_mismatch", "skill_bundle");

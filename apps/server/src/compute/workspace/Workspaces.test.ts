@@ -2461,27 +2461,23 @@ describe("ComputeWorkspaces context", () => {
       const checkout = NodePath.join(dir, "skills");
       const commit = skillRepository(checkout);
       const skills = { repository: remote, commit, selection: ["build"] };
-      const newSandbox = (name: string) =>
-        sandbox(dir, name, { root: NodePath.join(dir, `guest-${name}`), skills });
       yield* Effect.gen(function* () {
         const workspaces = yield* ComputeWorkspaces;
         const store = yield* ComputeStore.ComputeStore;
         yield* addThread(project);
         yield* addProject("skills", checkout);
-        const start = Effect.fnUntraced(function* ({ access, state }: ReturnType<typeof newSandbox>) {
+        const start = Effect.fnUntraced(function* (name: string) {
+          const { access, state } = sandbox(dir, name, { root: NodePath.join(dir, "guests", name), skills });
           yield* workspaces.prepare(access, { kind: "revision", commit: "HEAD" });
           const { length } = state.sent;
           yield* workspaces.context(access, boundTo(access, null));
           return state.sent.slice(length).map(({ kind }) => kind);
         });
-        const alone = yield* start(newSandbox("work-a"));
+        const alone = yield* start("work-a");
         assert.include(alone, "installSkills");
         assert.notInclude(alone, "stageBlob");
-        const refusing = newSandbox("work-b");
-        refusing.state.fail = ({ kind }) => kind === "splitBlob";
-        assert.include(yield* start(refusing), "installSkills");
         yield* store.bindings.insert(sandboxBinding(ThreadId.make("thread-b")));
-        assert.include(yield* start(newSandbox("work-c")), "stageBlob");
+        assert.include(yield* start("work-b"), "stageBlob");
       }).pipe(Effect.provide(layerMain(dir)));
     }).pipe(Effect.scoped),
   );

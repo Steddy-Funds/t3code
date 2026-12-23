@@ -38,10 +38,10 @@ import * as ServerConfig from "../config.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import type { ComputeRoute, ComputeTransport, ComputeWorkerChannel } from "./ComputePorts.ts";
 import { ComputeStore } from "./ComputeStore.ts";
-import { endingAt, failure, fingerprint, operationId, sameTarget, STOP_FAILED_MS } from "./Core.ts";
+import { digest, endingAt, failure, fingerprint, operationId, sameTarget, STOP_FAILED_MS } from "./Core.ts";
 import { makeInstances, type ComputeInstances, type InstanceOptions } from "./Instances.ts";
 import type { SandboxRow } from "./SandboxProvider.ts";
-import { BOOT_GUARD, go, NODE, NODE_BUILDS, start } from "./worker/Bootstrap.ts";
+import { BOOT_GUARD, go, NODE, NODE_BUILDS, start, workerPath } from "./worker/Bootstrap.ts";
 import { makeUpload } from "./Upload.ts";
 import { workerBundle, type WorkerBundle } from "./worker/Bundle.ts";
 import { connectWorker, frameStream } from "./worker/Host.ts";
@@ -189,6 +189,11 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
   const clearUploads = (folder: string) =>
     fs.remove(folder, { recursive: true, force: true }).pipe(Effect.ignore);
   yield* clearUploads(uploads);
+  const workerFile = path.join(uploads, "worker.tar");
+  if (options.worker)
+    yield* fs
+      .makeDirectory(uploads, { recursive: true })
+      .pipe(Effect.andThen(fs.writeFile(workerFile, options.worker)), Effect.ignore);
 
   const startedAt = yield* Clock.currentTimeMillis;
   const empty: typeof Saved.Type = { sandboxes: [], claims: [] };
@@ -462,11 +467,17 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     const attempt: Attempt = { step: "reach" };
     session.attempt = attempt;
     const { driver } = yield* instanceOf(sandbox);
-    const script = start(target, operationId(), {
+    const owner = operationId();
+    const script = start(target, owner, {
       docker: sandbox.docker === true,
       local: driver.local,
       ownMemoryBytes: driver.ownMemoryBytes,
+      worker: digest(bundle),
     });
+    // The connection can take ten times as long, so it only brings the worker if this doesn't.
+    const brought = yield* Effect.suspend(
+      () => driver.put?.(sandbox.resourceId, workerFile, workerPath(owner)) ?? Effect.fail(lost),
+    ).pipe(Effect.timeout("10 seconds"), Effect.isSuccess, Effect.forkScoped);
     const { child, guest, answer } = yield* enter(sandbox, script, created, attempt).pipe(
       Effect.catchIf(isBusy, () =>
         enter(sandbox, script, null, attempt).pipe(
@@ -483,7 +494,10 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     const node = yield* nodeFor(sandbox, guest);
     const { bytes, send } = yield* frameStream;
     yield* answer(
-      Stream.make(go(bundle.length, node?.size), bundle).pipe(
+      ((yield* Fiber.join(brought))
+        ? Stream.make(go(0, node?.size))
+        : Stream.make(go(bundle.length, node?.size), bundle)
+      ).pipe(
         Stream.concat(node ? node.bytes : Stream.empty),
         Stream.concat(bytes),
       ),

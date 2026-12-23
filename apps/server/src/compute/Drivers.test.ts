@@ -141,6 +141,7 @@ const host = Effect.fn(function* () {
         [ -e worker.mjs ] || exit 1
         [ -e cut ] && head -c 1000 "$6" > "home$(basename "$7")" && exit 0
         case "$7" in
+          */.t3-worker-*) [ ! -e line ] || exit 1 ;;
           *-1-[1-3])
             [ -e hangs ] && rm hangs && exec sleep 60
             [ -e fails ] && rm fails && exit 1
@@ -156,6 +157,7 @@ const host = Effect.fn(function* () {
           *supervise*)
             cat boot >&2
             read -r line
+            echo "$line" > went
             exec '${process.execPath}' worker.mjs "$4" "$line" ;;
         esac
         mkdir -p bin && printf '#!/bin/sh\nshift; exec "$@"\n' > bin/sudo && chmod +x bin/sudo
@@ -241,6 +243,12 @@ const target = { targetId, generation: Number(generation) };
 const say = (frame) => console.log(JSON.stringify(frame));
 let archives = worker + node;
 let held = "";
+const ready = () => {
+  fs.writeFileSync("pid", String(process.pid));
+  fs.appendFileSync("calls", "installed\\n");
+  if (!fs.existsSync("stuck")) say({ kind: "ready", version: 1, target });
+};
+if (!archives) ready();
 const stage = async ({ workspaceId }, { digest, offset, base64, final }) => {
   const { openBlobs, workspaceFolder } = await import("${import.meta.dirname}/workspace/Blobs.ts");
   const blobs = await openBlobs("guest/" + workspaceFolder(workspaceId) + "/blobs");
@@ -250,10 +258,7 @@ const stage = async ({ workspaceId }, { digest, offset, base64, final }) => {
 process.stdin.on("end", () => process.exit(0)).on("data", (data) => {
   if (archives > 0) {
     archives -= data.length;
-    if (archives > 0) return;
-    fs.writeFileSync("pid", String(process.pid));
-    fs.appendFileSync("calls", "installed\\n");
-    if (!fs.existsSync("stuck")) say({ kind: "ready", version: 1, target });
+    if (archives <= 0) ready();
     return;
   }
   const lines = (held + data).split("\\n");
@@ -1317,6 +1322,25 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
     }),
   );
 
+  it.effect("brings the worker by Boat's own command, and by the connection if that fails", () =>
+    Effect.gen(function* () {
+      const { start, write, calls, called, dropPipe, folder } = yield* host();
+      yield* write("worker.mjs", WORKER);
+      yield* write("boot", bootOf("7"));
+      const went = Effect.promise(() => NodeFSP.readFile(NodePath.join(folder, "went"), "utf8"));
+      const drivers = yield* start;
+      const route = yield* routeTo(drivers, "boat");
+      yield* drivers.create(route, yield* provision("boat"));
+      yield* called("installed");
+      assert.equal(yield* went, "go 0 0\n");
+      yield* write("line", "");
+      const before = (yield* calls).length;
+      yield* dropPipe;
+      yield* called("installed", before);
+      assert.equal(yield* went, "go 6 0\n");
+    }),
+  );
+
   it.effect(
     "sends large files by Boat's own command, and by the connection if they don't arrive",
     () =>
@@ -1386,13 +1410,13 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
           return [puts.length, count(since, "chunk"), count(since, "final"), moves];
         });
         const large = () => NodeCrypto.randomBytes(21 * 1024 ** 2);
-        assert.deepEqual(yield* send(large()), [4, 0, 1, 4]);
+        assert.deepEqual(yield* send(large()), [14, 0, 1, 14]);
         yield* write("fails", "");
-        assert.deepEqual(yield* send(large()), [5, 0, 1, 4]);
+        assert.deepEqual(yield* send(large()), [15, 0, 1, 14]);
         assert.lengthOf(warnings, 0);
         // Only the part that never arrives takes the connection, and each piece of it is a move.
         yield* write("refuses", "");
-        assert.deepEqual(yield* send(large()), [6, 32, 1, 35]);
+        assert.deepEqual(yield* send(large()), [16, 8, 1, 21]);
         assert.lengthOf(warnings, 1);
         yield* Effect.promise(() => NodeFSP.rm(NodePath.join(folder, "refuses")));
 
@@ -1404,7 +1428,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
             bytes,
             workspace,
             Effect.suspend(() =>
-              ++parts === 3 ? Deferred.succeed(others, undefined) : Effect.void,
+              ++parts === 13 ? Deferred.succeed(others, undefined) : Effect.void,
             ),
           ).pipe(Effect.forkChild);
           yield* Deferred.await(others);
@@ -1414,7 +1438,7 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         yield* Effect.gen(function* () {
           const late = yield* hanging(large(), "workspace");
           yield* TestClock.adjust("8 seconds");
-          assert.deepEqual(yield* Fiber.join(late), [5, 0, 1, 4]);
+          assert.deepEqual(yield* Fiber.join(late), [15, 0, 1, 14]);
         }).pipe(Effect.provide(TestClock.layer()));
 
         // What arrived for one that is stopped is there for the next.
@@ -1423,8 +1447,10 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         assert.deepEqual(yield* send(bytes), [1, 0, 1, 1]);
 
         yield* write("cut", "");
-        assert.deepEqual(yield* send(large()), [4, 111, 2, 115]);
+        assert.deepEqual(yield* send(large()), [14, 111, 2, 125]);
+        yield* Effect.promise(() => NodeFSP.rm(NodePath.join(folder, "cut")));
         const small = (size: number) => send(NodeCrypto.randomBytes(size));
+        assert.deepEqual(yield* small(9 * chunkBytes + 1), [2, 0, 1, 2]);
         assert.deepEqual(yield* small(chunkBytes + 1), [0, 1, 1, 1]);
         assert.deepEqual(yield* small(1), [0, 0, 1, 0]);
       }),

@@ -86,5 +86,12 @@ account's ID and token, then remove the record again.
 ## Turn records off
 
 Turn off **Keep a record of each thread** in **Settings → Threads → Thread records**. Nothing
-more is written or sent to Cloudflare, and existing records stay. Deleting a thread hides its record from agents, but does not delete the record from
-the machine or from Cloudflare.
+more is written or sent to Cloudflare, and existing records stay.
+
+## When you delete a thread
+
+Its record stays, with its history, and agents can still find and read it. They see that the thread
+is deleted. T3 Code first adds the last messages to the record, then erases them. That usually takes
+a few minutes, and at most about 30 hours while T3 Code runs. To delete the record too, use
+[Remove a thread's record](#remove-a-threads-record). A full-access agent can give you the link of a
+deleted thread.

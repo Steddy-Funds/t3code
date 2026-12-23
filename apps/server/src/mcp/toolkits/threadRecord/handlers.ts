@@ -47,6 +47,15 @@ const TYPED_CODE = /\.(?:tspx?|ts)$/u;
 const noRecord = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
 
+/** What to call a thread, and when the user deleted it. T3 hides a deleted thread everywhere else. */
+const nameOf = (
+  shell: OrchestrationV2ThreadShell | null,
+  { deletedTitle, deletedAt }: ThreadArtifacts.ThreadArtifact,
+) => ({
+  title: shell?.title ?? deletedTitle ?? "Deleted thread",
+  deletion: shell !== null || deletedAt === null ? {} : { deletedAt },
+});
+
 /** A thread, then those it came from, nearest first. */
 const lineOf = Effect.fnUntraced(function* (
   threads: Caller["threads"],
@@ -61,6 +70,8 @@ const lineOf = Effect.fnUntraced(function* (
       parentId === null
         ? null
         : yield* threads.getThreadShell(parentId).pipe(Effect.mapError(unavailable));
+    // A deleted parent has no shell, but its record stays its children's to read.
+    if (shell === null && parentId !== null && !line.includes(parentId)) line.push(parentId);
   }
   return line;
 });
@@ -100,9 +111,7 @@ const make = Effect.gen(function* () {
   const recorded = Effect.fnUntraced(function* (threadId: ThreadId) {
     const artifact = Option.getOrNull(yield* artifacts.get(threadId));
     const notes = artifact === null ? [] : yield* artifacts.notes(threadId);
-    return artifact === null || (artifact.record === null && artifact.revision === 0)
-      ? null
-      : { artifact, notes };
+    return artifact === null || artifact.revision === 0 ? null : { artifact, notes };
   }, Effect.mapError(unavailable));
 
   /** The record a call may read: the thread it names, else the nearest one in its own line. */
@@ -127,7 +136,7 @@ const make = Effect.gen(function* () {
     const shell = yield* context.threads
       .getThreadShell(threadId)
       .pipe(Effect.mapError(unavailable));
-    if (shell === null || shell.deletedAt !== null) {
+    if (shell === null && (found === null || found.artifact.deletedAt === null)) {
       return yield* threadNotFound(
         context.threads,
         context.scope,
@@ -142,13 +151,16 @@ const make = Effect.gen(function* () {
         "This thread has no record yet. T3 starts one about a minute after the user's second message, or their first when it is long.",
       );
     }
-    return { context, threadId, shell, ...found };
+    const { title, deletion } = nameOf(shell, found.artifact);
+    return { context, threadId, shell, title, deletion, ...found };
   });
 
   return {
     t3_record_read: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
-        const { context, threadId, shell, artifact, notes } = yield* locate(input.threadId);
+        const { context, threadId, shell, title, deletion, artifact, notes } = yield* locate(
+          input.threadId,
+        );
         const note = notes.find(({ name }) => name === input.note);
         if (input.note !== undefined && note === undefined) {
           return yield* noRecord(
@@ -157,6 +169,10 @@ const make = Effect.gen(function* () {
         }
         const names = notes.map(({ name }) => name);
         const { threadRecords } = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+        const gone =
+          "deletedAt" in deletion
+            ? `The user deleted this thread on ${deletion.deletedAt.slice(0, 10)}. Only its record is left.\n\n`
+            : "";
         const stopped = threadRecords.enabled
           ? ""
           : `${RECORDS_OFF} This one covers the thread up to ${artifact.record?.cursor.readThrough ?? "its start"}.\n\n`;
@@ -165,21 +181,25 @@ const make = Effect.gen(function* () {
           const parent = yield* context.threads
             .getThreadShell(parentId)
             .pipe(Effect.mapError(unavailable));
-          if (parent === null || (yield* recorded(parentId)) === null) continue;
+          const record = yield* recorded(parentId);
+          if (record === null || (parent === null && record.artifact.deletedAt === null)) continue;
+          const named = nameOf(parent, record.artifact);
           parents.push({
             threadId: parentId,
-            title: parent.title,
-            link: McpInvocationContext.threadLinkFor(context.scope, parentId, parent.title),
+            title: named.title,
+            link: McpInvocationContext.threadLinkFor(context.scope, parentId, named.title),
+            ...named.deletion,
           });
         }
         return {
           threadId,
-          link: McpInvocationContext.threadLinkFor(context.scope, threadId, shell.title),
+          link: McpInvocationContext.threadLinkFor(context.scope, threadId, title),
+          ...deletion,
           text:
             note?.text ??
             (artifact.record === null
               ? "No record yet, only notes."
-              : `${stopped}${renderRecord(shell.title, artifact.record, names)}`),
+              : `${gone}${stopped}${renderRecord(title, artifact.record, names)}`),
           path: yield* folder.recordPath(threadId, note?.name),
           notes: names,
           parents,
@@ -197,7 +217,7 @@ const make = Effect.gen(function* () {
     ),
     t3_record_history: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
-        const { threadId, artifact } = yield* locate(input.threadId);
+        const { threadId, artifact, deletion } = yield* locate(input.threadId);
         const { note, version } = input;
         const behind = artifact.writtenRevision < artifact.revision;
         if (
@@ -223,7 +243,7 @@ const make = Effect.gen(function* () {
                 : `Version \`${version}\` has no note \`${note}\`. If that version deleted it, read the one before.`,
             );
           }
-          return { threadId, text: text.value, changes: [], nextCursor: null, behind };
+          return { threadId, ...deletion, text: text.value, changes: [], nextCursor: null, behind };
         }
         const offset = input.cursor ?? 0;
         const limit = input.limit ?? DEFAULT_LIMIT;
@@ -232,6 +252,7 @@ const make = Effect.gen(function* () {
           .pipe(failed);
         return {
           threadId,
+          ...deletion,
           changes: changes.slice(0, limit),
           nextCursor: changes.length > limit ? offset + limit : null,
           behind,
@@ -250,7 +271,7 @@ const make = Effect.gen(function* () {
         return {
           records: rows
             .slice(0, limit)
-            .map(({ threadId, title, record, matchedNotes, updatedAt }) => ({
+            .map(({ threadId, title, record, matchedNotes, updatedAt, deletedAt }) => ({
               threadId,
               title,
               link: McpInvocationContext.threadLinkFor(context.scope, threadId, title),
@@ -258,6 +279,7 @@ const make = Effect.gen(function* () {
               unfinishedAsks: record?.asks.filter(isUnfinished).length ?? 0,
               matchedNotes,
               updatedAt,
+              ...(deletedAt === null ? {} : { deletedAt }),
             })),
           nextCursor: rows.length > limit ? offset + limit : null,
         };

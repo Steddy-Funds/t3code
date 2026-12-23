@@ -25,6 +25,7 @@ import {
 } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import { FetchHttpClient } from "effect/http";
@@ -51,6 +52,7 @@ import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapter
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
+import * as ThreadArtifacts from "../../persistence/ThreadArtifacts.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -1400,6 +1402,7 @@ it.effect(
     const parent = ThreadId.make("record-parent");
     const child = ThreadId.make("record-child");
     const other = ThreadId.make("record-other");
+    const gone = ThreadId.make("record-gone");
     const shell = (id: ThreadId, runtimeMode: "auto" | "full-access" = "auto") =>
       McpToolAccessTestkit.liveThreadShell(id, {
         runtimeMode,
@@ -1452,10 +1455,22 @@ it.effect(
         fullAccessThreadId,
       );
       expect(allowed.structuredContent).toMatchObject({ threadId: other, text: "Other" });
+
+      const artifacts = yield* ThreadArtifacts.ThreadArtifacts;
+      const now = "2026-12-23T10:00:00.000Z";
+      yield* artifacts.setNote({ threadId: gone, name: "design", text: "Kept", now });
+      const read = (caller: ThreadId) =>
+        call("t3_record_read", { threadId: gone, note: "design" }, caller);
+      expect((yield* read(fullAccessThreadId)).structuredContent).toMatchObject({
+        text: "Kept",
+        deletedAt: now,
+      });
+      expect(declaredFailure(yield* read(parent))).toMatchObject(denied);
     }).pipe(
       Effect.provide(
         McpHttpServer.layerThreadRecordToolkit.pipe(
           Layer.provide(ServerSettings.layerTest({ threadRecords: { enabled: true } })),
+          Layer.provideMerge(ThreadArtifacts.layer),
           Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
           Layer.provideMerge(
             layerCoreSupport({
@@ -1463,6 +1478,7 @@ it.effect(
               seedThreads: [
                 shell(parent),
                 shell(other),
+                { ...shell(gone), deletedAt: DateTime.makeUnsafe("2026-12-23T10:00:00.000Z") },
                 {
                   ...shell(child),
                   lineage: {

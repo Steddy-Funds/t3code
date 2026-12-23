@@ -216,11 +216,30 @@ export const publicStatus = ({
   ...status
 }: ComputeBindingStatus): ComputeBindingStatus => status;
 /**
+ * Boat's agent walks and stores every new file on the main disk, for minutes after an install and
+ * with gigabytes of memory. It leaves `/var/cache` out, and what is on another disk.
+ */
+export const OWN_DISK = "/var/cache/t3";
+const HOMES = { main: "/home", own: `${OWN_DISK}/home` };
+
+/**
  * Where a thread works in a sandbox that T3 made. The home folder names the account that its
  * commands run as, so no other thread there may have the same.
  */
-export const threadRoot = (threadId: ThreadId) =>
-  `/home/t3-${fingerprint(threadId).slice(0, 8)}/project`;
+export const threadRoot = (
+  threadId: ThreadId,
+  { ownDisk }: Pick<ComputeSandboxTarget, "ownDisk"> = {},
+) => `${ownDisk ? HOMES.own : HOMES.main}/t3-${fingerprint(threadId).slice(0, 8)}/project`;
+
+/**
+ * The account whose home a path is in. Sandboxes from before threads had one each have `t3-job` for
+ * all.
+ */
+export const homeOf = (path: string) => {
+  const [, home, name] =
+    /^((?:\/home|\/var\/cache\/t3\/home)\/(t3-(?:job|[0-9a-f]{8})))\/./.exec(path) ?? [];
+  return home && name ? { home, name, shared: name === "t3-job" } : null;
+};
 
 /** Begins the request id of every sandbox T3 makes for a thread by itself. */
 export const START = "start:";

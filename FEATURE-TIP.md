@@ -148,6 +148,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | The first turn in a new Boat sandbox starts sooner; a whole live thread start follows (built on #146)                                                                                            | #256                                                             | 17d0690 |
 | A person's commit in a sandbox leaves out files that can't come out, and names them (built on #146)                                                                                              | #233                                                             | 6274b9d |
 | A push or return that the connection cut off says it may have worked; phone details. Changes native code of the Nitro app: needs a new build, no iOS or Android build made yet (built on #168)   | #245                                                             | 14a04cd |
+| Access to a sandbox that a person gives leads to a folder of the thread's own there (built on #169)                                                                                              | #258                                                             | 1ed9ddf |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

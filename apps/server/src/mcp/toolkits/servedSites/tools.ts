@@ -25,7 +25,7 @@ const shared = {
 const SitePublishTool = Tool.make("t3_site_publish", {
   ...shared,
   description:
-    "Publish a server you started at an HTTPS tailnet URL (`port`), or a folder of the project as a web page that stays up (`folder`); pass one of them. A folder takes only `name`, and publishing it again under that name updates the page. Comments written on the page arrive in this thread. A server is removed when all its `pids` exit; they default to the port's owner, so pass them for a server no thread started. `visibility: \"public\"` needs this server's public URL hook. `stopCommand` runs with sh in the project when the user stops the site.",
+    'Publish a server you started at an HTTPS tailnet URL (`port`), or a folder in your git checkout (copy others in first) as a page that stays up (`folder`); pass one. A folder takes only `name`; the same name updates it. Comments reach you if the page loads `<script src="/_orch/site.js" data-comments></script>`. A server is removed when all its `pids` exit; they default to the port\'s owner, so pass them for a server no thread started. `visibility: "public"` needs this server\'s public URL hook. `stopCommand` runs with sh in the project on the user\'s stop.',
   parameters: Schema.Struct({
     port: Schema.optionalKey(PortSchema),
     folder: Schema.optionalKey(TrimmedNonEmptyString),
@@ -42,7 +42,7 @@ const SitePublishTool = Tool.make("t3_site_publish", {
 const SiteListTool = Tool.make("t3_site_list", {
   ...shared,
   description:
-    "List this thread's sites with URLs and status: `sites` are servers, `hosted` are pages and pods.",
+    "List this thread's sites with URLs and status: `sites` are servers, `hosted` pages and pods.",
   success: Schema.Struct({
     sites: Schema.Array(ServedSite),
     hosted: Schema.Array(HostedSite),
@@ -55,7 +55,7 @@ const SiteListTool = Tool.make("t3_site_list", {
 const SiteStopTool = Tool.make("t3_site_stop", {
   ...shared,
   description:
-    "Stop a site: runs its `stopCommand`, else signals its pids. `force` always signals. For a hosted page, pass its `name` as `siteId` to take it down.",
+    "Stop a site: runs its `stopCommand`, else signals its pids. `force` always signals. To take down a page, pass its `name` as `siteId`.",
   parameters: Schema.Struct({
     siteId: ServedSiteId,
     force: Schema.optionalKey(Schema.Boolean),

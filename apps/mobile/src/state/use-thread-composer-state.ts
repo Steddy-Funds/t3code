@@ -1,4 +1,5 @@
 import { useComposerAttachmentActions } from "./use-composer-attachment-actions";
+import { parseSideChatPrompt } from "@t3tools/client-runtime/composer-model-mentions";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import * as Effect from "effect/Effect";
 import * as Dialog from "../components/ui/Dialog";
@@ -690,8 +691,11 @@ export function useThreadComposerState(input: {
       return null;
     }
     const serverConfig = selectedEnvironmentRuntime?.serverConfig;
-    const modelSelection =
-      draft.modelSelection ?? resolveThreadModelSelection(serverConfig, thread);
+    const currentModel = draft.modelSelection ?? resolveThreadModelSelection(serverConfig, thread);
+    // A redirect's text answers its approval, so `/side` there is that text, not the command.
+    const sideChatCommand = beforeDispatch === undefined ? parseSideChatCommand(text) : null;
+    const sideChat = sideChatCommand && parseSideChatPrompt(sideChatCommand.prompt, currentModel);
+    const modelSelection = sideChat?.model ?? currentModel;
     const modelUnavailable =
       selectedEnvironmentRuntime?.connectionState === "connected" &&
       isModelSelectionUnavailable(serverConfig, modelSelection, thread.projectId);
@@ -721,13 +725,11 @@ export function useThreadComposerState(input: {
       return null;
     }
 
-    // A redirect's text answers its approval, so `/side` there is that text, not the command.
-    const sideChatCommand = beforeDispatch === undefined ? parseSideChatCommand(text) : null;
-    if (sideChatCommand) {
+    if (sideChat) {
       if (sideChatUnavailableReason !== null) {
         Dialog.alert(resolve(msg("Side chat not started")), sideChatUnavailableReason);
       } else if (
-        sideChatCommand.prompt.length === 0 &&
+        sideChat.prompt.length === 0 &&
         attachments.length === 0 &&
         (draft.context?.records.length ?? 0) === 0
       ) {
@@ -761,16 +763,13 @@ export function useThreadComposerState(input: {
             {
               ...serializeComposerMessageForServer(
                 restoreAttachmentOnlyBootstrapPrompt(
-                  sideChatCommand.prompt,
+                  sideChat.prompt,
                   prepared.attachments.length > 0,
                 ),
                 uploadedComposerContext(draft.context, attachments, prepared.attachments),
               ),
               attachments: prepared.attachments,
-              titleSeed: deriveThreadTitleSeed(
-                { text: sideChatCommand.prompt, attachments },
-                resolve,
-              ),
+              titleSeed: deriveThreadTitleSeed({ text: sideChat.prompt, attachments }, resolve),
             },
             {
               runtimeMode: draft.runtimeMode ?? thread.runtimeMode,

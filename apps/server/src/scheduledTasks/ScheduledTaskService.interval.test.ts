@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import {
+  type ComputeStartPlace,
   EventId,
   ProjectId,
   ProviderInstanceId,
@@ -61,6 +62,48 @@ const input = {
   runtimeMode: "full-access",
   interactionMode: "default",
 };
+
+it.effect("a task saved before there was a place runs here, a new one in the default place", () => {
+  const launched: Array<ComputeStartPlace | undefined> = [];
+  const layer = makeScheduledTaskServiceLayer({
+    decorateLaunch: (real) => ({
+      ...real,
+      placeOf: ({ place }) => Effect.succeed({ place: place ?? "sandbox" }),
+      launch: ({ place }) =>
+        Effect.suspend(() => {
+          launched.push(place);
+          return Effect.die("synthetic dispatch failure");
+        }),
+      isNonGitProject: () => Effect.succeed(false),
+    }),
+  });
+  return Effect.gen(function* () {
+    const service = yield* ScheduledTaskService.ScheduledTaskService;
+    const sql = yield* SqlClient.SqlClient;
+    const fields = yield* decodeInput({
+      ...input,
+      schedule: { type: "interval", everyMs: 60_000 },
+    });
+    const { commandId: _, ...edit } = fields;
+    const { id } = (yield* service.upsert(fields)).task;
+    const place = service
+      .list()
+      .pipe(Effect.map(({ tasks }) => tasks.find((task) => task.id === id)?.place));
+    expect(yield* place).toBe("sandbox");
+    yield* service.runNow({ id });
+
+    yield* sql`UPDATE scheduled_tasks SET workspace_strategy_json = '{"type":"root"}'`;
+    yield* service.upsert({ ...edit, id, title: "Renamed" });
+    expect(yield* place).toBeUndefined();
+    yield* service.runNow({ id });
+
+    yield* service.upsert({ ...edit, id, place: "sandbox" });
+    yield* service.upsert({ ...edit, id, title: "Renamed again" });
+    expect(yield* place).toBe("sandbox");
+    yield* service.runNow({ id });
+    expect(launched).toEqual(["sandbox", "machine", "sandbox"]);
+  }).pipe(Effect.provide(layer), Effect.provideService(ServerActivation, Effect.never));
+});
 
 it.effect.each([
   {

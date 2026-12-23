@@ -9,6 +9,11 @@ import {
 } from "./threadDetailsItems";
 
 describe("thread details items", () => {
+  it("lists each item once, so the chooser shows no row twice", () => {
+    const ids = THREAD_DETAILS_ITEMS.map((item) => item.id);
+    expect(ids).toEqual([...new Set(ids)]);
+  });
+
   it.each([
     {
       legacy: true,
@@ -64,6 +69,14 @@ describe("thread details items", () => {
       "usage",
       "context",
       "machineLoad",
+      "sandbox",
+      "images",
+      "sites",
+      "snoozes",
+      "resources",
+      "priority",
+      "flags",
+      "cost",
       "environment",
       "workspace",
       "openIn",

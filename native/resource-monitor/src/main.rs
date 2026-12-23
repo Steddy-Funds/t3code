@@ -1,3 +1,8 @@
+mod claims;
+mod gpu;
+mod host;
+mod host_protocol;
+
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, BufRead, BufWriter, Write};
@@ -8,7 +13,12 @@ use sysinfo::{
     MINIMUM_CPU_UPDATE_INTERVAL, Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind,
 };
 
-const PROTOCOL_VERSION: u32 = 3;
+use claims::{claimed_identities, identity_map, live_external_processes};
+use gpu::Gpus;
+use host::{HOST_TOTALS_SUPPORTED, HostCollector, HostSampleOutcome, host_totals};
+use host_protocol::{GpuTotalsEvent, HostSampleOptions, HostTotalsEvent};
+
+const PROTOCOL_VERSION: u32 = 4;
 const MIN_SAMPLE_INTERVAL_MS: u64 = 250;
 const MAX_SAMPLE_INTERVAL_MS: u64 = 60_000;
 const PROCESS_START_TIME_PRECISION_MS: u64 = 1_000;
@@ -17,6 +27,7 @@ const MAX_HISTORY_SNAPSHOTS: usize = 3_600;
 const INPUT_QUEUE_CAPACITY: usize = 64;
 const MAX_HISTORY_RETAINED_ENTRIES: usize = 20_000;
 const MAX_HISTORY_RETAINED_BYTES: usize = 64 * 1024 * 1024;
+const MAX_PROCESS_COMMAND_BYTES: usize = 16 * 1_024;
 const MAX_PROCESS_NAME_BYTES: usize = 1_024;
 const MAX_PROCESS_STATUS_BYTES: usize = 256;
 const HISTORY_CHUNK_SNAPSHOTS: usize = 32;
@@ -85,6 +96,30 @@ enum Command {
         request_id: String,
         window_ms: u64,
     },
+    SetClaimedProcesses {
+        version: u32,
+        processes: Vec<ExternalProcess>,
+    },
+    SetHostStreaming {
+        version: u32,
+        interval_ms: u64,
+        #[serde(flatten)]
+        options: HostSampleOptions,
+    },
+    HostSampleNow {
+        version: u32,
+        request_id: String,
+        #[serde(flatten)]
+        options: HostSampleOptions,
+    },
+    HostTotals {
+        version: u32,
+        request_id: String,
+    },
+    GpuTotals {
+        version: u32,
+        request_id: String,
+    },
     MemoryPressure {
         version: u32,
         request_id: String,
@@ -104,6 +139,11 @@ impl Command {
             | Self::SampleNow { version, .. }
             | Self::ProcessTable { version, .. }
             | Self::ReadHistory { version, .. }
+            | Self::SetClaimedProcesses { version, .. }
+            | Self::SetHostStreaming { version, .. }
+            | Self::HostSampleNow { version, .. }
+            | Self::HostTotals { version, .. }
+            | Self::GpuTotals { version, .. }
             | Self::MemoryPressure { version, .. }
             | Self::Shutdown { version } => *version,
         }
@@ -127,6 +167,10 @@ struct Capabilities {
     process_tree: bool,
     process_identities: bool,
     process_footprints: bool,
+    host_processes: bool,
+    gpu_nvidia: bool,
+    gpu_intel: bool,
+    host_totals: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -177,6 +221,8 @@ struct ProcessSample {
     name: String,
     command: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    ownership_command: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     electron_role: Option<ElectronRole>,
     status: String,
     cpu_percent: f32,
@@ -194,6 +240,7 @@ struct ProcessTableEntry {
     pid: u32,
     ppid: u32,
     name: String,
+    start_time_ms: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -349,6 +396,12 @@ struct SnapshotEvent {
     request_id: Option<String>,
     external_processes: Vec<ExternalProcess>,
     processes: Vec<ProcessSample>,
+    /// Present while claims are set; the claimed roots that are still alive.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    claimed_processes: Option<Vec<ExternalProcess>>,
+    /// Every pid in a claimed subtree, so the server can keep those rows out of T3 totals.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    claimed_pids: Option<Vec<u32>>,
 }
 
 impl SnapshotEvent {
@@ -402,6 +455,7 @@ struct CollectorConfig {
     root_pid: u32,
     sample_interval: Option<Duration>,
     external_processes: HashMap<u32, Option<u64>>,
+    claimed_processes: HashMap<u32, Option<u64>>,
 }
 
 #[derive(Default)]
@@ -434,6 +488,16 @@ impl HistoryRecorder {
             .is_some_and(|previous| previous.sampled_at_unix_ms > snapshot.sampled_at_unix_ms);
         let mut retained = snapshot.clone();
         retained.request_id = None;
+        for process in &mut retained.processes {
+            process.ownership_command = None;
+        }
+        // Claimed subtrees belong to their claimants, not to T3's own history.
+        retained.claimed_processes = None;
+        if let Some(claimed_pids) = retained.claimed_pids.take() {
+            retained
+                .processes
+                .retain(|process| claimed_pids.binary_search(&process.pid).is_err());
+        }
         self.retained_entry_count = self
             .retained_entry_count
             .saturating_add(retained.retained_entry_count());
@@ -507,6 +571,8 @@ impl HistoryRecorder {
 
 struct Discovery {
     external_processes: Vec<ExternalProcess>,
+    claimed_processes: Vec<ExternalProcess>,
+    claimed_pids: Option<Vec<u32>>,
     tracked: HashSet<u32>,
     scanned_process_count: usize,
 }
@@ -536,30 +602,35 @@ impl Collector {
             .iter()
             .map(|(pid, _, start_time_ms)| (*pid, *start_time_ms))
             .collect::<HashMap<_, _>>();
-        let external_processes = config
-            .external_processes
-            .iter()
-            .filter_map(|(pid, expected_start_time_ms)| {
-                let actual_start_time_ms = *start_time_ms_by_pid.get(pid)?;
-                matches_external_identity(actual_start_time_ms, *expected_start_time_ms).then_some(
-                    ExternalProcess {
-                        pid: *pid,
-                        start_time_ms: Some(actual_start_time_ms),
-                    },
-                )
-            })
-            .collect::<Vec<_>>();
+        let external_processes =
+            live_external_processes(&start_time_ms_by_pid, &config.external_processes);
+        let claimed_processes =
+            live_external_processes(&start_time_ms_by_pid, &config.claimed_processes);
         let mut roots = external_processes
             .iter()
+            .chain(&claimed_processes)
             .map(|process| process.pid)
             .collect::<HashSet<_>>();
         roots.insert(config.root_pid);
         let tracked = select_tracked_pids(&rows, &roots);
+        let claimed_pids = (!config.claimed_processes.is_empty()).then(|| {
+            let claimed_roots = claimed_processes
+                .iter()
+                .map(|process| process.pid)
+                .collect();
+            let mut pids = select_tracked_pids(&rows, &claimed_roots)
+                .into_iter()
+                .collect::<Vec<_>>();
+            pids.sort_unstable();
+            pids
+        });
         #[cfg(target_os = "windows")]
         self.refresh_tracked_cpu(&tracked);
         self.cpu_baseline_refreshed_at = Some(Instant::now());
         Discovery {
             external_processes,
+            claimed_processes,
+            claimed_pids,
             tracked,
             scanned_process_count,
         }
@@ -598,6 +669,7 @@ impl Collector {
         let mut candidate_roots = config
             .external_processes
             .keys()
+            .chain(config.claimed_processes.keys())
             .copied()
             .collect::<HashSet<_>>();
         candidate_roots.insert(config.root_pid);
@@ -654,82 +726,6 @@ impl Collector {
         }
     }
 
-    // Terminal polling asks for this every second while a shell is open. On
-    // Linux one read of /proc/<pid>/stat has everything; sysinfo also opens
-    // /proc/<pid>/status and builds a full record per process, ~3x the CPU.
-    #[cfg(target_os = "linux")]
-    fn process_table(&self) -> Vec<ProcessTableEntry> {
-        use std::io::Read;
-
-        let Ok(entries) = std::fs::read_dir("/proc") else {
-            return Vec::new();
-        };
-        let mut buffer = Vec::with_capacity(512);
-        let mut processes = entries
-            .filter_map(|entry| {
-                let entry = entry.ok()?;
-                let pid = entry.file_name().to_str()?.parse::<u32>().ok()?;
-                buffer.clear();
-                std::fs::File::open(entry.path().join("stat"))
-                    .ok()?
-                    .read_to_end(&mut buffer)
-                    .ok()?;
-                let (name, ppid) = parse_proc_stat(&buffer)?;
-                Some(ProcessTableEntry { pid, ppid, name })
-            })
-            .collect::<Vec<_>>();
-        processes.sort_by_key(|process| process.pid);
-        processes
-    }
-
-    #[cfg(target_os = "windows")]
-    fn process_table(&self) -> Vec<ProcessTableEntry> {
-        let mut processes = windows_processes::list()
-            .into_iter()
-            // Kernel idle PID 0 would fail the server's positive-PID event schema.
-            .filter(|process| process.pid != 0)
-            .map(|process| ProcessTableEntry {
-                pid: process.pid,
-                ppid: process.ppid,
-                name: truncate_utf8(process.name, MAX_PROCESS_NAME_BYTES),
-            })
-            .collect::<Vec<_>>();
-        processes.sort_by_key(|process| process.pid);
-        processes
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
-    fn process_table(&self) -> Vec<ProcessTableEntry> {
-        // A separate System preserves snapshot CPU baselines.
-        let mut process_table_system = System::new();
-        process_table_system.refresh_processes_specifics(
-            ProcessesToUpdate::All,
-            true,
-            ProcessRefreshKind::nothing().without_tasks(),
-        );
-        let mut processes = process_table_system
-            .processes()
-            .iter()
-            .filter_map(|(pid, process)| {
-                let pid = pid.as_u32();
-                // Kernel idle PID 0 would fail the server's positive-PID event schema.
-                if pid == 0 {
-                    return None;
-                }
-                Some(ProcessTableEntry {
-                    pid,
-                    ppid: process.parent().map(Pid::as_u32).unwrap_or(0),
-                    name: truncate_utf8(
-                        process.name().to_string_lossy().into_owned(),
-                        MAX_PROCESS_NAME_BYTES,
-                    ),
-                })
-            })
-            .collect::<Vec<_>>();
-        processes.sort_by_key(|process| process.pid);
-        processes
-    }
-
     fn sample(&mut self, config: &CollectorConfig, request_id: Option<String>) -> SnapshotEvent {
         if let Some(delay) =
             remaining_cpu_measurement_delay(self.cpu_baseline_refreshed_at.take(), Instant::now())
@@ -739,6 +735,8 @@ impl Collector {
         let collection_started = Instant::now();
         let Discovery {
             external_processes,
+            claimed_processes,
+            claimed_pids,
             tracked,
             scanned_process_count,
         } = self.discover(config);
@@ -794,7 +792,7 @@ impl Collector {
                     process.name().to_string_lossy().into_owned(),
                     MAX_PROCESS_NAME_BYTES,
                 );
-                // Derive labels here so snapshots and history never hold command lines.
+                // Keep ownership arguments separate from the labels that survive into history.
                 let command = script_provider(&name, details.cmd())
                     .map_or_else(|| name.clone(), str::to_owned);
                 let electron_role = electron_role(details.cmd());
@@ -806,6 +804,12 @@ impl Collector {
                     run_time_ms: process.run_time().saturating_mul(1_000),
                     name,
                     command,
+                    ownership_command: (!details.cmd().is_empty()).then(|| {
+                        truncate_utf8(
+                            crate::host::command_line(details),
+                            MAX_PROCESS_COMMAND_BYTES,
+                        )
+                    }),
                     electron_role,
                     status: truncate_utf8(
                         format!("{:?}", process.status()),
@@ -840,6 +844,8 @@ impl Collector {
             request_id,
             external_processes,
             processes,
+            claimed_processes: claimed_pids.is_some().then_some(claimed_processes),
+            claimed_pids,
         }
     }
 }
@@ -966,22 +972,6 @@ fn electron_role(args: &[std::ffi::OsString]) -> Option<ElectronRole> {
 
 /// Name and parent pid from `/proc/<pid>/stat`: `pid (comm) state ppid ...`.
 /// The name may itself contain spaces and parentheses, so it ends at the last `)`.
-#[cfg(any(target_os = "linux", test))]
-fn parse_proc_stat(stat: &[u8]) -> Option<(String, u32)> {
-    let open = stat.iter().position(|&byte| byte == b'(')?;
-    let close = stat.iter().rposition(|&byte| byte == b')')?;
-    let name = stat.get(open + 1..close)?;
-    let mut fields = stat.get(close + 1..)?.split(|&byte| byte == b' ');
-    fields.next()?;
-    fields.next()?;
-    let ppid = std::str::from_utf8(fields.next()?).ok()?.parse().ok()?;
-    let name = truncate_utf8(
-        String::from_utf8_lossy(name).into_owned(),
-        MAX_PROCESS_NAME_BYTES,
-    );
-    Some((name, ppid))
-}
-
 fn inaccessible_process_count(selected: usize, materialized: usize) -> usize {
     selected.saturating_sub(materialized)
 }
@@ -1220,8 +1210,17 @@ fn write_history(
     Ok(())
 }
 
+fn write_host_sample(writer: &mut impl Write, outcome: HostSampleOutcome) -> io::Result<()> {
+    write_event(writer, &outcome.event)?;
+    match outcome.gpus_disabled {
+        Some(message) => write_error(writer, "gpu-unavailable", message, true),
+        None => Ok(()),
+    }
+}
+
 fn main() -> io::Result<()> {
     let mut writer = BufWriter::new(io::stdout().lock());
+    let gpu_capabilities = gpu::capabilities();
     write_event(
         &mut writer,
         &HelloEvent {
@@ -1241,6 +1240,10 @@ fn main() -> io::Result<()> {
                 process_tree: true,
                 process_identities: cfg!(target_os = "macos"),
                 process_footprints: cfg!(target_os = "macos"),
+                host_processes: true,
+                gpu_nvidia: gpu_capabilities.nvidia,
+                gpu_intel: gpu_capabilities.intel,
+                host_totals: HOST_TOTALS_SUPPORTED,
             },
         },
     )?;
@@ -1251,8 +1254,18 @@ fn main() -> io::Result<()> {
     let mut config: Option<CollectorConfig> = None;
     let mut next_sample_at: Option<Instant> = None;
     let mut streaming_enabled = false;
+    let mut host = HostCollector::new();
+    let mut gpus = Gpus::default();
+    let mut next_host_sample_at: Option<Instant> = None;
 
     loop {
+        if next_host_sample_at.is_some_and(|deadline| deadline <= Instant::now()) {
+            let outcome = host.sample(host.streaming_options(), None, &mut gpus);
+            write_host_sample(&mut writer, outcome)?;
+            next_host_sample_at = host.interval().map(|interval| Instant::now() + interval);
+            continue;
+        }
+
         if next_sample_at.is_some_and(|deadline| deadline <= Instant::now()) {
             if let Some(current) = config.as_ref() {
                 if let Some(interval) = current.sample_interval {
@@ -1271,7 +1284,10 @@ fn main() -> io::Result<()> {
             continue;
         }
 
-        let timeout = next_sample_at
+        let timeout = [next_sample_at, next_host_sample_at]
+            .into_iter()
+            .flatten()
+            .min()
             .map(|deadline| deadline.saturating_duration_since(Instant::now()))
             .unwrap_or(Duration::from_secs(60));
 
@@ -1304,10 +1320,11 @@ fn main() -> io::Result<()> {
                         config = Some(CollectorConfig {
                             root_pid,
                             sample_interval,
-                            external_processes: external_processes
-                                .into_iter()
-                                .map(|process| (process.pid, process.start_time_ms))
-                                .collect(),
+                            external_processes: identity_map(external_processes),
+                            claimed_processes: config
+                                .take()
+                                .map(|previous| previous.claimed_processes)
+                                .unwrap_or_default(),
                         });
                         if let Some(current) = config.as_ref() {
                             collector.prime_cpu_usage(current);
@@ -1316,10 +1333,7 @@ fn main() -> io::Result<()> {
                     }
                     Command::SetExternalProcesses { processes, .. } => {
                         if let Some(current) = config.as_mut() {
-                            current.external_processes = processes
-                                .into_iter()
-                                .map(|process| (process.pid, process.start_time_ms))
-                                .collect();
+                            current.external_processes = identity_map(processes);
                         } else {
                             write_error(
                                 &mut writer,
@@ -1396,9 +1410,59 @@ fn main() -> io::Result<()> {
                             version: PROTOCOL_VERSION,
                             event_type: "processTable",
                             request_id: &request_id,
-                            processes: collector.process_table(),
+                            processes: host.process_table(),
                         };
                         write_event(&mut writer, &event)?;
+                    }
+                    Command::SetClaimedProcesses { processes, .. } => {
+                        if let Some(current) = config.as_mut() {
+                            current.claimed_processes = claimed_identities(processes);
+                        } else {
+                            write_error(
+                                &mut writer,
+                                "not-configured",
+                                "configure must be sent before claimed processes",
+                                true,
+                            )?;
+                        }
+                    }
+                    Command::SetHostStreaming {
+                        interval_ms,
+                        options,
+                        ..
+                    } => {
+                        host.set_streaming(interval_ms, options);
+                        next_host_sample_at = host.interval().map(|_| Instant::now());
+                    }
+                    Command::HostSampleNow {
+                        request_id,
+                        options,
+                        ..
+                    } => {
+                        let outcome = host.sample(options, Some(request_id), &mut gpus);
+                        write_host_sample(&mut writer, outcome)?;
+                    }
+                    Command::HostTotals { request_id, .. } => {
+                        let totals = host_totals();
+                        write_event(
+                            &mut writer,
+                            &HostTotalsEvent {
+                                version: PROTOCOL_VERSION,
+                                event_type: "hostTotals",
+                                request_id: &request_id,
+                                memory_pressure: totals.memory_pressure,
+                                memory_available_bytes: totals.memory_available_bytes,
+                                swap_total_bytes: totals.swap_total_bytes,
+                                swap_used_bytes: totals.swap_used_bytes,
+                            },
+                        )?;
+                    }
+                    Command::GpuTotals { request_id, .. } => {
+                        let (event, disabled) = GpuTotalsEvent::reply(&request_id, gpus.totals());
+                        write_event(&mut writer, &event)?;
+                        if let Some(message) = disabled {
+                            write_error(&mut writer, "gpu-unavailable", message, true)?;
+                        }
                     }
                     Command::ReadHistory {
                         request_id,
@@ -1522,6 +1586,7 @@ mod tests {
             root_pid: u32::MAX,
             sample_interval: None,
             external_processes: HashMap::new(),
+            claimed_processes: HashMap::new(),
         };
         assert!(collector.sample(&config, None).processes.is_empty());
 
@@ -1533,8 +1598,13 @@ mod tests {
             .find(|process| process.pid == config.root_pid)
             .expect("selected process");
 
-        assert!(!process.name.is_empty());
-        assert_eq!(process.command, process.name);
+        assert!(!process.command.is_empty());
+        assert!(
+            process
+                .ownership_command
+                .as_ref()
+                .is_some_and(|line| !line.is_empty())
+        );
         assert!(process.resident_bytes > 0);
         assert!(process.cpu_percent.is_finite());
     }
@@ -1547,6 +1617,7 @@ mod tests {
             root_pid: u32::MAX,
             sample_interval: None,
             external_processes: HashMap::new(),
+            claimed_processes: HashMap::new(),
         };
         let snapshot = collector.sample(&config, None);
         let own_pid = std::process::id();
@@ -1561,12 +1632,6 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![Pid::from_u32(own_pid)]
         );
-        assert!(
-            collector
-                .process_table()
-                .iter()
-                .any(|process| process.pid == own_pid && process.ppid != 0)
-        );
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
@@ -1577,6 +1642,7 @@ mod tests {
             root_pid: u32::MAX,
             sample_interval: None,
             external_processes: HashMap::new(),
+            claimed_processes: HashMap::new(),
         };
         assert!(collector.sample(&config, None).processes.is_empty());
 
@@ -1738,6 +1804,8 @@ mod tests {
                     start_time_ms: Some(1_000),
                 }],
                 processes: Vec::new(),
+                claimed_processes: None,
+                claimed_pids: None,
             });
         }
 
@@ -1776,6 +1844,8 @@ mod tests {
             request_id: None,
             external_processes: Vec::new(),
             processes: Vec::new(),
+            claimed_processes: None,
+            claimed_pids: None,
         };
         history.record(&snapshot);
 
@@ -1804,6 +1874,7 @@ mod tests {
             run_time_ms: 0,
             name: "process".to_owned(),
             command,
+            ownership_command: None,
             electron_role: None,
             status: "Run".to_owned(),
             cpu_percent: 0.0,
@@ -1834,6 +1905,8 @@ mod tests {
                         start_time_ms: sequence * 1_000,
                         ..process.clone()
                     }],
+                    claimed_processes: None,
+                    claimed_pids: None,
                 },
                 3,
                 3,
@@ -1870,6 +1943,8 @@ mod tests {
             request_id: None,
             external_processes,
             processes: Vec::new(),
+            claimed_processes: None,
+            claimed_pids: None,
         };
         let snapshot_bytes = snapshot.estimated_history_bytes();
         let snapshot_entries = snapshot.retained_entry_count();
@@ -1903,43 +1978,6 @@ mod tests {
 
         assert!(truncated.len() < MAX_PROCESS_NAME_BYTES);
         assert!(truncated.is_char_boundary(truncated.len()));
-    }
-
-    #[test]
-    fn parses_proc_stat_names_with_spaces_and_parentheses() {
-        assert_eq!(
-            parse_proc_stat(b"4242 (tmux: server) S 1 4242 4242 0 -1 4194560 3101"),
-            Some(("tmux: server".to_owned(), 1))
-        );
-        assert_eq!(
-            parse_proc_stat(b"77 (a) b (c)) R 4242 77 77 34816 77 4194304"),
-            Some(("a) b (c)".to_owned(), 4242))
-        );
-        assert_eq!(parse_proc_stat(b"77 (truncated"), None);
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn linux_process_table_reports_own_process_like_sysinfo() {
-        let collector = Collector::new();
-        let mut system = System::new();
-        system.refresh_processes_specifics(
-            ProcessesToUpdate::All,
-            true,
-            ProcessRefreshKind::nothing().without_tasks(),
-        );
-        let own_pid = std::process::id();
-        let table = collector.process_table();
-        let own = table
-            .iter()
-            .find(|process| process.pid == own_pid)
-            .expect("own process");
-        let expected = system
-            .process(Pid::from_u32(own_pid))
-            .expect("sysinfo own process");
-        assert_eq!(own.ppid, expected.parent().map(Pid::as_u32).unwrap_or(0));
-        assert_eq!(own.name, expected.name().to_string_lossy());
-        assert!(table.windows(2).all(|pair| pair[0].pid < pair[1].pid));
     }
 
     #[test]

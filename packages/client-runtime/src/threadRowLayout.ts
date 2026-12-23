@@ -9,7 +9,7 @@ import {
   type SidebarRowLine,
   type StoredSidebarRowLayout,
 } from "@t3tools/shared/sidebarRowLayout";
-import type { ServerSettings } from "@t3tools/contracts";
+import type { ClientSettings, ServerSettings } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 
 export type {
@@ -81,8 +81,8 @@ function parseToken(stored: string): Omit<SidebarRowToken, "key"> | null {
 export const MOBILE_DEFAULT_STORED_LAYOUT: DefaultStoredSidebarRowLayout = {
   top: ["projectIcon", "title:wrap", "time"],
   middle: [],
-  bottom: ["environment:wide", "spacer", "pullRequest", "agents"],
-  hidden: ["projectName", "branch:wide", "terminals", "subagents", "issues"],
+  bottom: ["environment:wide", "spacer", "subagents", "pullRequest", "agents"],
+  hidden: ["projectName", "branch:wide", "terminals", "issues"],
   keep: ["middle", "bottom"],
 };
 
@@ -261,6 +261,26 @@ export function withoutSidebarRowItem(
   id: SidebarRowItemId,
 ): SidebarRowLayout {
   return moveSidebarRowToken(layout, id, "hidden", Number.POSITIVE_INFINITY);
+}
+
+// The card switches the row layout replaced, by the item each one hid.
+const SWITCHED_ITEMS = { branch: "branch", model: "agents", machine: "environment" } as const;
+
+/** Moves items hidden with the old card switches into the layout's hidden line. */
+export function withSwitchedOffItemsHidden<
+  Settings extends Pick<ClientSettings, "sidebarRowLayout" | "sidebarDetailsItems">,
+>(settings: Settings): Settings {
+  const { branch, model, machine, ...sidebarDetailsItems } = settings.sidebarDetailsItems;
+  const switched = { branch, model, machine };
+  const ids = (["branch", "model", "machine"] as const).filter((id) => switched[id] !== undefined);
+  if (ids.length === 0) return settings;
+  const layout = ids
+    .filter((id) => switched[id] === false)
+    .reduce(
+      (current, id) => withoutSidebarRowItem(current, SWITCHED_ITEMS[id]),
+      resolveSidebarRowLayout(settings.sidebarRowLayout),
+    );
+  return { ...settings, sidebarDetailsItems, sidebarRowLayout: storedSidebarRowLayout(layout) };
 }
 
 export type SidebarRowVisibleLine = Exclude<SidebarRowLine, "hidden">;

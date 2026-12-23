@@ -25,6 +25,7 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { withSwitchedOffItemsHidden } from "@t3tools/client-runtime/thread-row-layout";
 import { ensureLocalApi } from "~/localApi";
 import { subscribeBrowserClientSettingsWrites } from "~/clientPersistenceStorage";
 import {
@@ -80,7 +81,7 @@ function emitClientSettingsHydrationChange() {
   }
 }
 
-function getClientSettingsSnapshot(): ClientSettings {
+export function getClientSettingsSnapshot(): ClientSettings {
   return clientSettingsSnapshot;
 }
 
@@ -121,6 +122,10 @@ export function subscribeClientSettingsHydration(listener: () => void): () => vo
   };
 }
 
+function readPersistedClientSettings(persisted: ClientSettings): ClientSettings {
+  return withSwitchedOffItemsHidden({ ...DEFAULT_CLIENT_SETTINGS, ...persisted });
+}
+
 async function hydrateClientSettings(): Promise<void> {
   if (clientSettingsHydrationStatus === "ready") {
     return;
@@ -142,7 +147,7 @@ async function hydrateClientSettings(): Promise<void> {
         return;
       }
       if (persistedSettings) {
-        replaceClientSettingsSnapshot({ ...DEFAULT_CLIENT_SETTINGS, ...persistedSettings });
+        replaceClientSettingsSnapshot(readPersistedClientSettings(persistedSettings));
       }
       unsubscribeOtherTabClientSettings ??= subscribeBrowserClientSettingsWrites(
         refreshClientSettingsFromOtherTab,
@@ -174,7 +179,7 @@ function refreshClientSettingsFromOtherTab(): void {
   void enqueueClientSettingsPersistence(async () => {
     const persistedSettings = await ensureLocalApi().persistence.getClientSettings();
     if (persistedSettings) {
-      replaceClientSettingsSnapshot({ ...DEFAULT_CLIENT_SETTINGS, ...persistedSettings });
+      replaceClientSettingsSnapshot(readPersistedClientSettings(persistedSettings));
     }
   }).catch((error) => {
     console.error(`${CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE} refresh failed`, {

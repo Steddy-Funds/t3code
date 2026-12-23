@@ -12,6 +12,7 @@ export function appBarMenuItemsFromActions(
       ? {
           id,
           title: action.title,
+          subtitle: action.subtitle,
           icon: action.image,
           items: appBarMenuItemsFromActions(action.subactions, onSelect),
         }
@@ -38,6 +39,7 @@ export function menuActionsFromAppBarItems(items: ReadonlyArray<AppBarMenuItem>)
             {
               id: item.id,
               title: item.title ?? "",
+              subtitle: item.subtitle,
               image: item.icon,
               displayInline: item.inline,
               subactions: menuActionsFromAppBarItems(item.items),

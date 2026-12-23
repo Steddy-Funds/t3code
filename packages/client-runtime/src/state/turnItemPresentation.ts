@@ -9,6 +9,8 @@ import type { ThreadStructureTurnItem } from "./models.ts";
 const WORKSPACE_PREPARATION_INPUT = "Preparing workspace";
 
 export function turnItemIsWorkspacePreparation(item: OrchestrationV2TurnItem): boolean {
+  // The setup card tells how a sandbox start went.
+  if (item.type === "error" && item.failure.sandbox !== undefined) return true;
   return (
     (item.type === "command_execution" && item.input === WORKSPACE_PREPARATION_INPUT) ||
     (item.status === "cancelled" &&
@@ -31,13 +33,14 @@ export function turnItemIsWithdrawnReply(item: OrchestrationV2TurnItem): boolean
 
 export function workspacePreparationRetryRunIds(
   runs: ReadonlyArray<
-    Pick<OrchestrationV2Run, "id" | "status" | "startedAt" | "workspacePreparation">
+    Pick<OrchestrationV2Run, "id" | "status" | "startedAt" | "workspacePreparation" | "place">
   >,
   items: ReadonlyArray<ThreadStructureTurnItem>,
 ): ReadonlySet<OrchestrationV2Run["id"]> {
   const stoppedRuns = new Map<OrchestrationV2Run["id"], "failed" | "interrupted">();
   for (const run of runs) {
-    if (run.workspacePreparation === undefined) continue;
+    // The setup card of a sandbox start has its own way to try again.
+    if (run.workspacePreparation === undefined || run.place === "sandbox") continue;
     if (
       run.status === "failed" ||
       (run.status === "interrupted" &&

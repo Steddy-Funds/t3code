@@ -44,6 +44,11 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import * as ComputeStore from "../compute/ComputeStore.ts";
+import { recordComputeChild } from "../compute/ChildGrants.ts";
+import { recordAttempt } from "../compute/records/RunRecords.ts";
+import { recordSettlement } from "../compute/Settlement.ts";
+import * as ThreadSnoozeLog from "./ThreadSnoozeLog.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 
 export class EventSinkWriteError extends Schema.TaggedError<EventSinkWriteError>()(
@@ -98,6 +103,12 @@ type EffectCancellation = Omit<
   Parameters<EffectOutbox.EffectOutboxV2Shape["cancelUnsettled"]>[0],
   "threadId"
 >;
+
+/** Compute's own records follow the events. They must never keep one from being stored. */
+const computeNeverFailsCommit = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.catchCause((cause) => Effect.logWarning("compute.event_not_recorded", { cause })),
+  );
 
 export interface EventSinkV2Shape {
   /** Items that are not provider snapshots, such as a consumer's own control items, never batch. */
@@ -233,6 +244,8 @@ export interface EventSinkV2Shape {
     readonly cancelUnsettledEffects?: EffectCancellation;
     /** Like writeWithEffects' updateDelegatedCompletionOnly, for this run's run.updated only. */
     readonly updateDelegatedCompletionOnlyRunId?: RunId;
+    /** A thread created here inherits no right to a machine. */
+    readonly withoutMachines?: boolean;
   }) => Effect.Effect<
     {
       readonly receipt: CommandReceiptStore.CommandReceiptV2;
@@ -311,6 +324,8 @@ const layerBase: Layer.Layer<
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const projectStore = yield* ProjectStore.ProjectStoreV2;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
+    yield* ThreadSnoozeLog.ensureThreadSnoozeLogTable.pipe(Effect.orDie);
+    const computeStore = yield* ComputeStore.make;
     const liveEvents = yield* PubSub.unbounded<OrchestrationV2StoredEvent>();
     // Channels per thread, counted rather than set: a released channel can close after its replacement opens.
     const threadChannelCounts = new Map<ThreadId, number>();
@@ -584,8 +599,47 @@ const layerBase: Layer.Layer<
 
     const applyStoredEvents =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
-      Effect.fnUntraced(function* (storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>) {
+      Effect.fnUntraced(function* (
+        storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>,
+        withoutMachines = false,
+      ) {
         yield* projectionStore.applyStoredEvents(storedEvents);
+        yield* ThreadSnoozeLog.recordThreadSnoozeTransitions(storedEvents).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+        for (const stored of storedEvents) {
+          if (
+            stored.event.type === "thread.created" &&
+            (stored.event.payload.lineage.parentThreadId ||
+              stored.event.payload.forkedFrom?.type === "run")
+          )
+            yield* recordComputeChild(
+              stored.event.payload,
+              stored.event.payload.lineage.relationshipToParent === "subagent" &&
+                storedEvents.some(
+                  ({ event }) =>
+                    event.type === "run.created" &&
+                    event.threadId === stored.event.threadId &&
+                    event.payload.workspacePreparation !== undefined,
+                ),
+              withoutMachines,
+            ).pipe(
+              Effect.provideService(ComputeStore.ComputeStore, computeStore),
+              Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore),
+            );
+          if (
+            stored.event.type === "thread.settled" ||
+            stored.event.type === "thread.unsettled" ||
+            stored.event.type === "thread.deleted"
+          )
+            yield* computeStore
+              .transaction(recordSettlement(computeStore, stored))
+              .pipe(computeNeverFailsCommit);
+          if (stored.event.type === "run-attempt.updated")
+            yield* recordAttempt(computeStore, stored.event.payload, stored.event.occurredAt).pipe(
+              computeNeverFailsCommit,
+            );
+        }
         // Read lineage here, on the connection this transaction holds; see makeRunOutcomeRecorder.
         return yield* runOutcomes.prepare(storedEvents);
       });
@@ -1177,7 +1231,7 @@ const layerBase: Layer.Layer<
               new Error(`Command ${input.commandId} produced no orchestration events.`),
             );
           }
-          const outcomes = yield* applyStoredEvents(storedEvents);
+          const outcomes = yield* applyStoredEvents(storedEvents, input.withoutMachines);
           const cancelledEffectIds = yield* cancelUnsettledEffects(
             input.threadId,
             input.cancelUnsettledEffects,

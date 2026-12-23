@@ -1,13 +1,17 @@
 import {
+  AuthComputeAdminScope,
+  AuthStandardClientScopes,
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthAccessWriteScope,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ProviderDriverKind,
+  ORCHESTRATION_V2_WS_METHODS,
   ProviderInstanceId,
   ProjectId,
   IssueTrackerKind,
@@ -19,13 +23,16 @@ import {
   AuthSourceControlWriteScope,
   AuthTerminalReadScope,
   AuthTerminalOperateScope,
+  type CodeIntelError,
   CommandId,
+  type EnvironmentAuthorizationError,
   mcpClientScopes,
   MessageId,
-  ORCHESTRATION_V2_WS_METHODS,
+  RunAttemptId,
   RunId,
   WS_METHODS,
   WsRpcGroup,
+  clientRpcRequiredScopes,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -42,6 +49,67 @@ import {
 import * as RpcAuthorization from "./RpcAuthorization.ts";
 
 describe("RPC authorization scopes", () => {
+  it("requires both the administrative grant and every delegated compute privilege", () => {
+    const raw = {
+      clientRequestId: "grant",
+      threadId: "primary",
+      expiresAtMs: 1000,
+      scope: {
+        kind: "raw",
+        environmentId: "peer",
+        roots: ["/project"],
+        operations: ["read", "exec"],
+      },
+    };
+    expect(clientRpcRequiredScopes(WS_METHODS.computeGrant, raw)).toEqual([
+      AuthComputeAdminScope,
+      AuthAccessWriteScope,
+      AuthFilesystemReadScope,
+      AuthTerminalOperateScope,
+    ]);
+    const deploys = { ...raw.scope, operations: ["read"], deploy: { command: "make" } };
+    expect(clientRpcRequiredScopes(WS_METHODS.computeGrant, { ...raw, scope: deploys })).toEqual([
+      AuthComputeAdminScope,
+      AuthAccessWriteScope,
+      AuthFilesystemWriteScope,
+      AuthTerminalOperateScope,
+    ]);
+    expect(
+      clientRpcRequiredScopes(WS_METHODS.computeDispatch, {
+        clientRequestId: "op",
+        bindingRevision: 1,
+        threadId: "primary",
+        operation: { kind: "git", cwd: "/project", args: ["status"] },
+      }),
+    ).toEqual([AuthOrchestrationReadScope, AuthSourceControlWriteScope, AuthTerminalOperateScope]);
+  });
+
+  it("lets nobody start a thread with a machine who could not grant it", () => {
+    const launch = {
+      commandId: "launch",
+      machineAccess: { environmentId: "peer", level: "run", folders: ["/work"], durationMs: 1 },
+    };
+    const scopes = clientRpcRequiredScopes(ORCHESTRATION_V2_WS_METHODS.launchThread, launch);
+    for (const scope of [
+      AuthOrchestrationOperateScope,
+      ...clientRpcRequiredScopes(WS_METHODS.computeGrant, {
+        clientRequestId: "grant",
+        threadId: "primary",
+        expiresAtMs: 1000,
+        scope: {
+          kind: "raw",
+          environmentId: "peer",
+          roots: ["/work"],
+          operations: ["read", "write", "exec"],
+        },
+      }),
+    ])
+      expect(scopes).toContain(scope);
+    expect(
+      clientRpcRequiredScopes(ORCHESTRATION_V2_WS_METHODS.launchThread, { commandId: "launch" }),
+    ).toEqual([]);
+  });
+
   it("declares exactly one scope for every RPC in the server group", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
   });
@@ -84,6 +152,29 @@ describe("RPC authorization scopes", () => {
     ]) {
       expect(requiredScopeForRpcMethod(method)).toBe(AuthTerminalOperateScope);
     }
+  });
+
+  it("lets any reader see the machine verdict but keeps process tables behind diagnostics", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.subscribeMachine)).toBe(AuthOrchestrationReadScope);
+    expect(requiredScopeForRpcMethod(WS_METHODS.serverGetThreadResources)).toBe(
+      AuthOrchestrationReadScope,
+    );
+    expect(requiredScopeForRpcMethod(WS_METHODS.subscribeMachineProcesses)).toBe(
+      AuthDiagnosticsReadScope,
+    );
+  });
+
+  it("lets thread readers observe and refresh checkout branches", () => {
+    for (const method of [WS_METHODS.subscribeVcsBranch, WS_METHODS.vcsRefreshBranch]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationReadScope);
+    }
+  });
+
+  it("lets file readers see a task folder and takes source control to add a repository to it", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.workspaceTaskFolder)).toBe(AuthFilesystemReadScope);
+    expect(requiredScopeForRpcMethod(WS_METHODS.workspaceAddTaskFolderRepository)).toBe(
+      AuthSourceControlWriteScope,
+    );
   });
 
   it("still lets readers load settings the way installed Swift clients ask", () => {
@@ -134,6 +225,30 @@ it("requires operate permission for tool updates even alongside a read-only chec
 });
 
 describe("RPC scope middleware", () => {
+  it.effect("refuses admin inventory to an ordinary paired client before reading any targets", () =>
+    Effect.gen(function* () {
+      const inventory = WS_METHODS.computeSubscribeInventory;
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof inventory> =>
+            tag !== inventory,
+        ),
+      );
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(inventory, () => Effect.die("inventory handler must not run")),
+            RpcAuthorization.layer(AuthStandardClientScopes),
+          ),
+        ),
+      );
+      expect(yield* client[inventory]({}).pipe(Stream.runDrain, Effect.flip)).toMatchObject({
+        _tag: "EnvironmentAuthorizationError",
+        requiredPermission: AuthComputeAdminScope,
+      });
+    }),
+  );
+
   const tested = [WS_METHODS.serverProbe, WS_METHODS.serverRetryResourceTelemetry] as const;
   const group = WsRpcGroup.omit(
     ...[...WsRpcGroup.requests.keys()].filter(
@@ -174,6 +289,53 @@ describe("RPC scope middleware", () => {
     }),
   );
 });
+
+it.effect.each([
+  { scopes: [], missing: AuthOrchestrationReadScope },
+  { scopes: [AuthOrchestrationReadScope], missing: AuthFilesystemReadScope },
+  { scopes: [AuthFilesystemReadScope], missing: AuthOrchestrationReadScope },
+  { scopes: [AuthOrchestrationReadScope, AuthFilesystemReadScope], missing: undefined },
+])("turn diff file contents with scopes [$scopes] misses $missing", ({ scopes, missing }) =>
+  Effect.gen(function* () {
+    const method = ORCHESTRATION_V2_WS_METHODS.getTurnDiffFileContents;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
+      ),
+    );
+    let handled = 0;
+    const client = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          group.toLayerHandler(method, () =>
+            Effect.sync(() => {
+              handled++;
+              return { oldContents: "", newContents: "" };
+            }),
+          ),
+          RpcAuthorization.layer(scopes),
+        ),
+      ),
+    );
+    const result = yield* client[method]({
+      threadId: ThreadId.make("thread"),
+      fromTurnCount: 0,
+      toTurnCount: 1,
+      path: "file.txt",
+    }).pipe(Effect.exit);
+
+    if (missing === undefined) {
+      expect(result._tag).toBe("Success");
+      expect(handled).toBe(1);
+    } else {
+      expect(yield* Effect.flip(result)).toMatchObject({
+        _tag: "EnvironmentAuthorizationError",
+        requiredPermission: missing,
+      });
+      expect(handled).toBe(0);
+    }
+  }).pipe(Effect.scoped),
+);
 
 it.effect("allows issue reads but requires a source-control grant before commenting", () =>
   Effect.gen(function* () {
@@ -233,6 +395,7 @@ it.effect("reads a linked environment's thread only for a client that may read t
       WS_METHODS.peerLinksThreadHistoryPage,
       WS_METHODS.peerLinksThreadItem,
       WS_METHODS.peerLinksNames,
+      WS_METHODS.peerLinksSubscribeMachine,
     ] as const;
     const group = WsRpcGroup.omit(
       ...[...WsRpcGroup.requests.keys()].filter(
@@ -262,6 +425,11 @@ it.effect("reads a linked environment's thread only for a client that may read t
       // A thread link resolves to the linked environment by its name.
       [WS_METHODS.peerLinksNames]: () =>
         Effect.succeed({ links: [{ environmentId: input.environmentId, label: "Box" }] }),
+      [WS_METHODS.peerLinksSubscribeMachine]: ({ environmentId }) =>
+        Stream.sync(() => {
+          read.push(environmentId);
+          return { type: "unavailable" as const, message: "Box did not answer." };
+        }),
     });
     // Managing links and writing settings here say nothing about reading threads.
     const outsider = yield* RpcTest.makeClient(group).pipe(
@@ -293,6 +461,11 @@ it.effect("reads a linked environment's thread only for a client that may read t
         Effect.flip,
       ),
     ).toMatchObject(refused);
+    expect(
+      yield* outsider[WS_METHODS.peerLinksSubscribeMachine]({
+        environmentId: input.environmentId,
+      }).pipe(Stream.runCollect, Effect.flip),
+    ).toMatchObject(refused);
     expect(read).toEqual([]);
     expect(yield* outsider[WS_METHODS.peerLinksNames]({}).pipe(Effect.flip)).toMatchObject({
       requiredPermission: AuthOrchestrationReadScope,
@@ -305,6 +478,10 @@ it.effect("reads a linked environment's thread only for a client that may read t
       Array.from(yield* reader[WS_METHODS.peerLinksSubscribeThread](input).pipe(Stream.runCollect)),
     ).toEqual([{ kind: "synchronized" }]);
     expect(read).toEqual([input.threadId]);
+    yield* reader[WS_METHODS.peerLinksSubscribeMachine]({
+      environmentId: input.environmentId,
+    }).pipe(Stream.take(1), Stream.runDrain);
+    expect(read).toEqual([input.threadId, input.environmentId]);
     expect((yield* reader[WS_METHODS.peerLinksNames]({})).links).toEqual([
       { environmentId: input.environmentId, label: "Box" },
     ]);
@@ -502,6 +679,12 @@ describe("settings mutation authorization", () => {
       expect(
         yield* client[WS_METHODS.serverUpdateSettings]({
           patch: { secretProviders: { [SecretProviderId.make("personal")]: null } },
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
+      // The pin class catalog is a setting like any other.
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: { pinTags: [] },
         }).pipe(Effect.flip),
       ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
       expect(handled).toBe(2);
@@ -882,6 +1065,16 @@ it.effect("separates host file URLs from readable attachment URLs", () =>
         requiredPermission: AuthFilesystemReadScope,
       });
     }
+    expect(
+      yield* client[WS_METHODS.assetsCreateUrl]({
+        resource: {
+          _tag: "compute-run-file",
+          threadId: ThreadId.make("thread"),
+          attemptId: RunAttemptId.make("attempt"),
+          file: "log",
+        },
+      }).pipe(Effect.flip),
+    ).toMatchObject({ requiredPermission: AuthOrchestrationOperateScope });
     expect(handled).toBe(2);
   }),
 );
@@ -957,5 +1150,381 @@ it.effect("requires provider management to send /logout through chat", () =>
       "kept-attachments-edit",
       "manager",
     ]);
+  }).pipe(Effect.scoped),
+);
+
+describe("code intelligence scopes", () => {
+  const document = { cwd: "/repo", path: "app.py" };
+  const position = { line: 0, character: 0 };
+  const readCalls = {
+    [WS_METHODS.codeIntelStatus]: { cwd: "/repo" },
+    [WS_METHODS.codeIntelDefinition]: { document, position, kind: "definition" },
+    [WS_METHODS.codeIntelReferences]: { document, position, includeDeclaration: true, limit: 10 },
+    [WS_METHODS.codeIntelDocumentHighlights]: { document, position },
+    [WS_METHODS.codeIntelHover]: { document, position },
+    [WS_METHODS.codeIntelDocumentSymbols]: { document },
+    [WS_METHODS.codeIntelWorkspaceSymbols]: { cwd: "/repo", query: "greet", limit: 10 },
+    [WS_METHODS.codeIntelSemanticTokens]: { document },
+    [WS_METHODS.codeIntelRestart]: { cwd: "/repo" },
+    [WS_METHODS.codeIntelCompletion]: { document, position },
+    [WS_METHODS.codeIntelCompletionItem]: { document, listId: "list", index: 0 },
+    [WS_METHODS.codeIntelSignatureHelp]: { document, position, isRetrigger: false },
+    [WS_METHODS.codeIntelDiagnostics]: { document },
+    [WS_METHODS.codeIntelOnTypeFormatting]: {
+      document,
+      position,
+      character: "}",
+      tabSize: 2,
+      insertSpaces: true,
+    },
+    [WS_METHODS.codeIntelFormat]: { document, tabSize: 2, insertSpaces: true },
+    // Any reader may send its unsaved text (the user's call, 2026-12-13).
+    [WS_METHODS.codeIntelSyncBuffer]: {
+      cwd: "/repo",
+      path: "app.py",
+      sync: { _tag: "open", text: "x\n" },
+      revision: "r",
+    },
+    // Text with no file, placed at any workspace path, extends the same "any reader" ruling.
+    [WS_METHODS.codeIntelScopes]: {
+      document: { cwd: "/repo", path: "block.tsp", scratch: true, buffer: "r" },
+      paths: ["shop/pay.tsp"],
+    },
+    [WS_METHODS.codeIntelScopePeek]: { cwd: "/repo", path: "shop/pay.tsp" },
+  } as const;
+  const calls = readCalls;
+
+  it("asks filesystem read scope for every read, a buffer sync and restart, and settings write to install", () => {
+    for (const method of Object.keys(readCalls) as Array<keyof typeof readCalls>) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthFilesystemReadScope);
+    }
+    expect(requiredScopeForRpcMethod(WS_METHODS.codeIntelInstallServer)).toBe(
+      AuthSettingsWriteScope,
+    );
+  });
+
+  it.effect("denies each call before its handler without the scope it needs", () =>
+    Effect.gen(function* () {
+      let handled = 0;
+      const method = (tag: keyof typeof calls) => tag;
+      for (const tag of Object.keys(calls) as Array<keyof typeof calls>) {
+        const group = WsRpcGroup.omit(
+          ...[...WsRpcGroup.requests.keys()].filter(
+            (other): other is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof tag> =>
+              other !== tag,
+          ),
+        );
+        const client = yield* RpcTest.makeClient(group).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              group.toLayerHandler(tag, () =>
+                Effect.sync(() => {
+                  handled++;
+                  return {} as never;
+                }),
+              ),
+              RpcAuthorization.layer([AuthOrchestrationReadScope, AuthSettingsWriteScope]),
+            ),
+          ),
+        );
+        const call = client[method(tag)] as (
+          input: unknown,
+        ) => Effect.Effect<object, EnvironmentAuthorizationError | CodeIntelError>;
+        expect(yield* call(calls[tag]).pipe(Effect.flip)).toMatchObject({
+          requiredPermission: AuthFilesystemReadScope,
+        });
+      }
+      expect(handled).toBe(0);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "lets a client that may only read files sync its unsaved text, a scratch block's too",
+    () =>
+      Effect.gen(function* () {
+        const tag = WS_METHODS.codeIntelSyncBuffer;
+        const group = WsRpcGroup.omit(
+          ...[...WsRpcGroup.requests.keys()].filter(
+            (other): other is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof tag> =>
+              other !== tag,
+          ),
+        );
+        let handled = 0;
+        const client = yield* RpcTest.makeClient(group).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              group.toLayerHandler(tag, () =>
+                Effect.sync(() => {
+                  handled++;
+                  return { revision: "r" };
+                }),
+              ),
+              RpcAuthorization.layer([AuthOrchestrationReadScope, AuthFilesystemReadScope]),
+            ),
+          ),
+        );
+        expect(yield* client[tag](readCalls[tag])).toEqual({ revision: "r" });
+        expect(
+          yield* client[tag]({
+            cwd: "/repo",
+            path: "block.tsp",
+            scratch: true,
+            sync: { _tag: "open", text: "x\n" },
+            revision: "r",
+          }),
+        ).toEqual({ revision: "r" });
+        expect(handled).toBe(2);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("denies installing a server before the handler without settings write scope", () =>
+    Effect.gen(function* () {
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (
+            tag,
+          ): tag is Exclude<
+            keyof typeof RPC_REQUIRED_SCOPES,
+            typeof WS_METHODS.codeIntelInstallServer
+          > => tag !== WS_METHODS.codeIntelInstallServer,
+        ),
+      );
+      let handled = 0;
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(WS_METHODS.codeIntelInstallServer, () =>
+              Effect.sync(() => {
+                handled++;
+                return { state: "stopped" as const };
+              }),
+            ),
+            RpcAuthorization.layer([AuthOrchestrationReadScope, AuthFilesystemReadScope]),
+          ),
+        ),
+      );
+
+      expect(
+        yield* client[WS_METHODS.codeIntelInstallServer]({ languageId: "python" }).pipe(
+          Effect.flip,
+        ),
+      ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
+      expect(handled).toBe(0);
+
+      const allowed = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(WS_METHODS.codeIntelInstallServer, () =>
+              Effect.succeed({ state: "stopped" as const }),
+            ),
+            RpcAuthorization.layer([AuthSettingsWriteScope]),
+          ),
+        ),
+      );
+      expect(yield* allowed[WS_METHODS.codeIntelInstallServer]({ languageId: "python" })).toEqual({
+        state: "stopped",
+      });
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("edit prediction scopes", () => {
+  const document = { cwd: "/repo", path: "app.py" };
+  const prepare = { document, firstLine: "", recentFiles: [] as string[] };
+  const predict = { document, caret: { line: 0, character: 0 }, history: [] as never[] };
+  const threadId = ThreadId.make("thread");
+
+  type EditPredictionTag =
+    | typeof WS_METHODS.editPredictionPrepare
+    | typeof WS_METHODS.editPredictionPredict;
+  const group = WsRpcGroup.omit(
+    ...[...WsRpcGroup.requests.keys()].filter(
+      (other): other is Exclude<keyof typeof RPC_REQUIRED_SCOPES, EditPredictionTag> =>
+        other !== WS_METHODS.editPredictionPrepare && other !== WS_METHODS.editPredictionPredict,
+    ),
+  );
+
+  const clientFor = (
+    scopes: ReadonlyArray<Parameters<typeof RpcAuthorization.layer>[0][number]>,
+    onHandled: () => void,
+  ) =>
+    RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          group.toLayerHandler(WS_METHODS.editPredictionPrepare, () =>
+            Effect.sync(() => {
+              onHandled();
+              return { blocks: [] };
+            }),
+          ),
+          group.toLayerHandler(WS_METHODS.editPredictionPredict, () =>
+            Effect.sync(() => {
+              onHandled();
+              return {
+                id: "p",
+                edits: [],
+                newCursor: { line: 0, character: 0 },
+                revision: "r",
+                timing: { contextMs: 0, totalMs: 0 },
+              };
+            }),
+          ),
+          RpcAuthorization.layer(scopes),
+        ),
+      ),
+    );
+
+  it("asks filesystem write scope to end the shared backoff through status", () => {
+    expect(clientRpcRequiredScopes(WS_METHODS.editPredictionStatus, { retryNow: true })).toEqual([
+      AuthFilesystemWriteScope,
+    ]);
+    expect(clientRpcRequiredScopes(WS_METHODS.editPredictionStatus, {})).toEqual([]);
+  });
+
+  it("asks filesystem write scope to place a scope comment, and the thread grant for its chat", () => {
+    const input = {
+      cwd: "/repo",
+      comment: "where refunds are handled",
+      candidates: [{ path: "src/shop/refunds.tsp", namespace: "shop" }],
+    };
+
+    expect(requiredScopeForRpcMethod(WS_METHODS.editPredictionResolveScope)).toBe(
+      AuthFilesystemWriteScope,
+    );
+    expect(
+      clientRpcRequiredScopes(WS_METHODS.editPredictionResolveScope, { ...input, threadId }),
+    ).toEqual([AuthFilesystemWriteScope, AuthOrchestrationReadScope]);
+    expect(clientRpcRequiredScopes(WS_METHODS.editPredictionResolveScope, input)).toEqual([
+      AuthFilesystemWriteScope,
+    ]);
+  });
+
+  it("asks filesystem write scope for prepare and predict, and read scope for status", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.editPredictionPrepare)).toBe(
+      AuthFilesystemWriteScope,
+    );
+    expect(requiredScopeForRpcMethod(WS_METHODS.editPredictionPredict)).toBe(
+      AuthFilesystemWriteScope,
+    );
+    expect(requiredScopeForRpcMethod(WS_METHODS.editPredictionStatus)).toBe(
+      AuthFilesystemReadScope,
+    );
+  });
+
+  it.effect("denies prepare and predict before the handler with filesystem read scope only", () =>
+    Effect.gen(function* () {
+      let handled = 0;
+      const held = [AuthOrchestrationReadScope, AuthFilesystemReadScope];
+      const client = yield* clientFor(held, () => {
+        handled++;
+      });
+
+      expect(
+        yield* client[WS_METHODS.editPredictionPrepare](prepare).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthFilesystemWriteScope });
+      expect(
+        yield* client[WS_METHODS.editPredictionPredict](predict).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthFilesystemWriteScope });
+      expect(handled).toBe(0);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("lets prepare and predict through with filesystem write scope", () =>
+    Effect.gen(function* () {
+      let handled = 0;
+      const held = [AuthFilesystemWriteScope];
+      const client = yield* clientFor(held, () => {
+        handled++;
+      });
+
+      yield* client[WS_METHODS.editPredictionPrepare](prepare);
+      yield* client[WS_METHODS.editPredictionPredict](predict);
+      expect(handled).toBe(2);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("also asks orchestration read scope when prepare names a thread", () =>
+    Effect.gen(function* () {
+      let handled = 0;
+      const withoutThread = yield* clientFor([AuthFilesystemWriteScope], () => {
+        handled++;
+      });
+
+      // Reading the thread's messages is a second grant: write scope alone is refused.
+      expect(
+        yield* withoutThread[WS_METHODS.editPredictionPrepare]({ ...prepare, threadId }).pipe(
+          Effect.flip,
+        ),
+      ).toMatchObject({ requiredPermission: AuthOrchestrationReadScope });
+      expect(handled).toBe(0);
+
+      // The same grants are enough when no thread is named.
+      yield* withoutThread[WS_METHODS.editPredictionPrepare](prepare);
+      expect(handled).toBe(1);
+
+      const withBoth = yield* clientFor(
+        [AuthFilesystemWriteScope, AuthOrchestrationReadScope],
+        () => {
+          handled++;
+        },
+      );
+      yield* withBoth[WS_METHODS.editPredictionPrepare]({ ...prepare, threadId });
+      expect(handled).toBe(2);
+
+      // Thread read scope does not stand in for writing the filesystem.
+      const readOnly = yield* clientFor(
+        [AuthOrchestrationReadScope, AuthFilesystemReadScope],
+        () => {
+          handled++;
+        },
+      );
+      expect(
+        yield* readOnly[WS_METHODS.editPredictionPrepare]({ ...prepare, threadId }).pipe(
+          Effect.flip,
+        ),
+      ).toMatchObject({ requiredPermission: AuthFilesystemWriteScope });
+      expect(handled).toBe(2);
+    }).pipe(Effect.scoped),
+  );
+});
+
+it.effect.each([
+  { scopes: [AuthOrchestrationReadScope], missing: AuthEnvironmentMaintainScope },
+  { scopes: [AuthEnvironmentMaintainScope], missing: AuthOrchestrationReadScope },
+  { scopes: [AuthEnvironmentMaintainScope, AuthOrchestrationReadScope], missing: undefined },
+])("checks worker power permissions for $scopes before dispatch", ({ scopes, missing }) =>
+  Effect.gen(function* () {
+    const method = WS_METHODS.machineNodePower;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
+      ),
+    );
+    const handled: string[] = [];
+    const client = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          group.toLayerHandler(method, ({ action }) =>
+            Effect.sync(() => {
+              handled.push(action);
+              return { ok: true } as const;
+            }),
+          ),
+          RpcAuthorization.layer(scopes),
+        ),
+      ),
+    );
+    for (const action of ["preview", "sleep", "wake"] as const) {
+      const result = yield* client[method]({ slot: "aws-w1", action }).pipe(Effect.exit);
+      if (missing) {
+        expect(yield* Effect.flip(result)).toMatchObject({
+          _tag: "EnvironmentAuthorizationError",
+          requiredPermission: missing,
+        });
+      } else {
+        expect(result._tag).toBe("Success");
+      }
+    }
+    expect(handled).toEqual(missing ? [] : ["preview", "sleep", "wake"]);
   }).pipe(Effect.scoped),
 );

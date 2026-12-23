@@ -1,3 +1,9 @@
+import {
+  DEFAULT_PIN_TAG,
+  type PinTagDefinition,
+  type PinTagSlug,
+  pinTagSlugs,
+} from "@t3tools/contracts";
 import { effectiveSnoozed, type ThreadSnoozeShell } from "./threadSettled.ts";
 
 // Shared across hook instances so sidebar, header and menu actions invalidate each other.
@@ -47,14 +53,18 @@ export function invalidate(kind: string, threadKey: string) {
 export type ThreadUndoStep =
   | { readonly action: "unsettle"; readonly restoreUnsettledAt?: string | null }
   | { readonly action: "unsnooze" }
-  /** `orderKey: null` restores a pin saved without a manual order; omitted pins at the top. */
-  | { readonly action: "pin"; readonly orderKey?: string | null }
+  | {
+      readonly action: "pin";
+      readonly orderKey?: string | null;
+      readonly pinTags?: ReadonlyArray<PinTagSlug>;
+    }
   | { readonly action: "reorderActive"; readonly orderKey: string }
   | { readonly action: "snooze"; readonly snoozedUntil: string };
 
 export type ThreadUndoPlan = readonly [ThreadUndoStep, ...ThreadUndoStep[]];
 
 export type ThreadUndoSource = {
+  readonly source?: { readonly tags?: ReadonlyArray<string> | undefined };
   readonly pinnedAt?: string | null;
   readonly pinOrderKey?: string | null;
   readonly activeOrderKey?: string | null;
@@ -86,9 +96,13 @@ export function planThreadUndo(
     }
     return [{ action: "unsnooze" }];
   }
+  // The class from before the change: unpin and settle strip it on the server.
+  const pinClass =
+    thread == null ? undefined : pinTagSlugs({ ...thread, tags: thread.source?.tags })[0];
   const pin: ThreadUndoStep = {
     action: "pin",
     ...(thread != null ? { orderKey: thread.pinOrderKey ?? null } : {}),
+    ...(pinClass === undefined ? {} : { pinTags: pinClass === DEFAULT_PIN_TAG ? [] : [pinClass] }),
   };
   // Pinning clears snooze on the server; restore it after restoring pin placement.
   const snooze = snoozedUntil != null ? [{ action: "snooze" as const, snoozedUntil }] : [];
@@ -118,6 +132,36 @@ export function isExpiredSnoozeRestoreFailure(error: unknown, snoozedUntil: stri
         ? String((error as { readonly cause?: unknown }).cause)
         : String(error);
   return /is not in the future/i.test(message);
+}
+
+/**
+ * What an undo `pin` step sends. A thread pinned again meanwhile (on another device) keeps the
+ * class it has now: the step sends no class, which the server reads as keep.
+ */
+export function pinUndoInput(
+  step: Extract<ThreadUndoStep, { readonly action: "pin" }>,
+  current: { readonly pinnedAt?: string | null } | null | undefined,
+): { readonly orderKey?: string | null; readonly pinTags?: ReadonlyArray<PinTagSlug> } {
+  return {
+    ...(step.orderKey === undefined ? {} : { orderKey: step.orderKey }),
+    ...(step.pinTags === undefined || current?.pinnedAt != null ? {} : { pinTags: step.pinTags }),
+  };
+}
+
+/**
+ * The class an undo pins the thread back into, as its catalog reads it, so the list can show it;
+ * null if still pinned. A class the catalog no longer has reads as plain Pin.
+ */
+export function pinUndoRevealedClass(
+  step: Extract<ThreadUndoStep, { readonly action: "pin" }>,
+  current: { readonly pinnedAt?: string | null } | null | undefined,
+  catalog: ReadonlyArray<PinTagDefinition> | null,
+): PinTagSlug | null {
+  if (current?.pinnedAt != null) return null;
+  const slug = step.pinTags?.[0];
+  return slug !== undefined && catalog?.some((definition) => definition.slug === slug)
+    ? slug
+    : DEFAULT_PIN_TAG;
 }
 
 /**

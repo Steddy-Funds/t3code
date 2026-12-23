@@ -1,5 +1,7 @@
+import { pendingThreadOrderAtom } from "./thread-order";
+import { environmentServerConfigsAtom } from "./server";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { BACKGROUNDED_THREAD_TAG, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { Atom } from "effect/reactivity";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -27,6 +29,16 @@ vi.mock("./use-thread-outbox", async () => {
   const { Atom } = await import("effect/reactivity");
   return { queuedThreadKeysAtom: Atom.make(new Set<string>()).pipe(Atom.keepAlive) };
 });
+vi.mock("./preferences", async () => {
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  return {
+    mobilePreferencesAtom: Atom.make(AsyncResult.success({})).pipe(Atom.keepAlive),
+  };
+});
+
+type ServerConfigs = Atom.Type<typeof environmentServerConfigsAtom>;
+type ServerConfig = ServerConfigs extends ReadonlyMap<EnvironmentId, infer Config> ? Config : never;
+const configsAtom = environmentServerConfigsAtom as Atom.Writable<ServerConfigs, ServerConfigs>;
 const shellsAtom = steadyNavigationThreadShellsAtom as Atom.Writable<
   readonly EnvironmentThreadShell[],
   readonly EnvironmentThreadShell[]
@@ -88,5 +100,83 @@ describe("shared mobile pending move", () => {
     move.cancel();
     expect(next.isPending()).toBe(true);
     next.cancel();
+  });
+
+  it("stops remaining writes when a canonical membership change invalidates the move", () => {
+    const { rows, start } = fixture();
+    const move = start();
+    appAtomRegistry.set(shellsAtom, rows.slice(1));
+    expect(move.isPending()).toBe(false);
+    expect(appAtomRegistry.get(pendingThreadOrderAtom)).toBeNull();
+    move.complete();
+    appAtomRegistry.set(shellsAtom, rows);
+    expect(getPendingThreadOrder()).toBeNull();
+  });
+
+  it("retires the hold when a snooze expiry changes the section without a shell event", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-06-01T03:00:00.000Z"));
+      const { rows, start } = fixture();
+      // Only the snooze capability matters to the section filter; afterEach's
+      // registry reset restores the empty configs.
+      const config = { environment: { capabilities: { threadSnooze: true } } } as ServerConfig;
+      appAtomRegistry.set(configsAtom, new Map([[EnvironmentId.make("env"), config]]));
+      const snoozed = makeThreadShellFixture({
+        id: ThreadId.make("c"),
+        environmentId: EnvironmentId.make("env"),
+        createdAt: "2026-06-01T00:00:00.000Z",
+        snoozedUntil: "2026-06-01T03:00:05.000Z",
+      });
+      appAtomRegistry.set(shellsAtom, [...rows, snoozed]);
+      start();
+      expect(getPendingThreadOrder()).not.toBeNull();
+
+      vi.advanceTimersByTime(5_000);
+
+      expect(appAtomRegistry.get(pendingThreadOrderAtom)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ignores backgrounded threads while the backgrounded shelf is enabled", () => {
+    const { rows, start, upsert } = fixture();
+    const base = makeThreadShellFixture({
+      id: ThreadId.make("bg"),
+      environmentId: EnvironmentId.make("env"),
+      createdAt: "2026-06-01T00:00:00.000Z",
+    });
+    const backgrounded: EnvironmentThreadShell = {
+      ...base,
+      source: { ...base.source, tags: [BACKGROUNDED_THREAD_TAG] },
+    };
+    appAtomRegistry.set(shellsAtom, [...rows, backgrounded]);
+    const move = start();
+    move.complete();
+    expect(getPendingThreadOrder()).not.toBeNull();
+    upsert("b", "aa");
+    upsert("a", "bb");
+    expect(getPendingThreadOrder()).toBeNull();
+  });
+
+  it("tears down a superseded hold's clocks when another hold begins", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-06-01T03:00:00.000Z"));
+      const { rows, start } = fixture();
+      const snoozed = makeThreadShellFixture({
+        id: ThreadId.make("c"),
+        environmentId: EnvironmentId.make("env"),
+        createdAt: "2026-06-01T00:00:00.000Z",
+        snoozedUntil: "2026-06-01T04:00:00.000Z",
+      });
+      appAtomRegistry.set(shellsAtom, [...rows, snoozed]);
+      start();
+      start().cancel();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

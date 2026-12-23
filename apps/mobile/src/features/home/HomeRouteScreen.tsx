@@ -5,6 +5,7 @@ import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNavigation } from "@react-navigation/native";
 import { useMemo, useState } from "react";
 import { Platform } from "react-native";
+import { useThreadListShelfPreferences } from "../threads/use-thread-list-shelf-preferences";
 import { useGT, useMessages } from "gt-react-native";
 
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -127,8 +128,12 @@ export function HomeRouteScreen() {
     snoozeThread,
     unsnoozeThread,
     pinThread,
+    pinThreadAs,
     unpinThread,
     setThreadAutoSettle,
+    setThreadBackgrounded,
+    setThreadPriority,
+    setThreadAutonomy,
     moveThread,
     renameThread,
     regenerateThreadTitle,
@@ -137,6 +142,7 @@ export function HomeRouteScreen() {
   const pendingTasks = usePendingNewTasks();
   const { openPendingTask, confirmDeletePendingTask } =
     usePendingTaskListActions(selectThreadRoute);
+  const { createdView, toggleCreatedView } = useThreadListShelfPreferences();
   const machines = useAtomValue(
     threadListEnvironmentsAtom,
     (state) => state.machineByEnvironmentId,
@@ -225,6 +231,16 @@ export function HomeRouteScreen() {
               selectedProjectKey,
               onEnvironmentChange: setSelectedEnvironmentId,
               onProjectChange: setSelectedProjectKey,
+              // iOS toggles the view from the pill row above the list.
+              ...(Platform.OS === "ios"
+                ? {}
+                : {
+                    createdView,
+                    onCreatedViewChange: (next: boolean) => {
+                      if (next !== createdView) toggleCreatedView();
+                    },
+                  }),
+
               ...(hasSelectableThreads && !effectiveSelection.active
                 ? { onSelectThreads: () => setSelection(enterThreadSelection()) }
                 : {}),
@@ -246,6 +262,10 @@ export function HomeRouteScreen() {
         onUnsnoozeThread={unsnoozeThread}
         onUnsettleThread={unsettleThread}
         onPinThread={pinThread}
+        onPinThreadAs={pinThreadAs}
+        onSetThreadBackgrounded={setThreadBackgrounded}
+        onSetThreadPriority={setThreadPriority}
+        onSetThreadAutonomy={setThreadAutonomy}
         onUnpinThread={unpinThread}
         onSetThreadAutoSettle={setThreadAutoSettle}
         onMoveThread={moveThread}
@@ -254,6 +274,7 @@ export function HomeRouteScreen() {
         onEnvironmentChange={setSelectedEnvironmentId}
         onProjectChange={setSelectedProjectKey}
         onOpenSettings={() => selectTab("settings")}
+        onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
         onOpenThread={selectThreadRoute}
         onSearchQueryChange={setSearchQuery}
         onSelectThread={handleSelectThread}

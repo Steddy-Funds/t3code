@@ -22,11 +22,11 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import { AudioPreviewUnmountContext } from "../files/AudioPreview";
 import { ThreadFindTimelineContext } from "./ThreadFindProvider";
-import { MarkdownFindContext } from "./markdownFindContext";
+import { TimelineMarkdownContexts, useTimelineReplies } from "./timelineReplies";
 import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
 import { WorkLogBlock, WorkLogRow } from "./WorkLog";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
-import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
+import type { ComputeStartPlace, WorktreeSetupSnapshot } from "@t3tools/contracts";
 import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
 import {
   type AssistantCitation,
@@ -97,7 +97,9 @@ import {
   rememberTimelinePosition,
 } from "./timelineScrollAnchoring";
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
+import { MessageSwipeReply } from "./MessageSwipeReply";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import { type MessageReply } from "../../composer-logic";
 import type { ShortcutMatchContext } from "~/keybindings";
 import { type AssistantCitationRequest } from "./AssistantCitationSource";
 import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
@@ -120,6 +122,8 @@ import {
 import { type ThreadFindMatch } from "./threadFind";
 import { useThreadFindNavigation } from "./useThreadFindNavigation";
 import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
+import { runsWithDetails } from "@t3tools/client-runtime/state/compute-run";
+import { SandboxStartCard } from "../compute/SandboxStartCard";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
@@ -153,13 +157,16 @@ import { UserMessageRow } from "./TimelineUserMessageRow";
 import {
   AssistantTimelineRow,
   AssistantMetaTimelineRow,
+  RunMetaTimelineRow,
   ProposedPlanTimelineRow,
   HtmlRenderTimelineRow,
+  MachineCardTimelineRow,
   SentMessageTimelineRow,
   HomeWidgetTimelineRow,
   McpAppTimelineRow,
 } from "./TimelineAssistantRows";
 import { V2EventTimelineRow } from "./TimelineV2EventRow";
+import { ReviewNoteCard, ReviewReplyCard } from "./ReviewNoteCard";
 import {
   lastUserMessageRowIndex,
   resolveTimelineOpeningTarget,
@@ -248,6 +255,7 @@ const TIMELINE_MAINTAIN_SCROLL_AT_END = {
   },
 } as const satisfies MaintainScrollAtEndOptions;
 const EMPTY_RUN_IDS: ReadonlySet<RunId> = new Set();
+const NO_DETAIL_RUNS: ReadonlyMap<RunId, string> = new Map();
 const EMPTY_TIMELINE_ENTRIES: ReadonlyArray<TimelineEntry> = [];
 const TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH = {
   ...TIMELINE_MAINTAIN_SCROLL_AT_END,
@@ -277,6 +285,8 @@ interface MessagesTimelineProps {
     citation: AssistantCitation,
     sourceAnchor: AssistantCitationSourceAnchor,
   ) => boolean;
+  /** Absent turns off swipe and button replies, as in the guest view. */
+  onReplyToMessage?: (reply: MessageReply) => boolean;
   getShortcutContext?: (target?: EventTarget | null) => ShortcutMatchContext;
   onAskAssistantTextInSideChat?: (citation: AssistantCitation) => boolean;
   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
@@ -293,8 +303,10 @@ interface MessagesTimelineProps {
   retryableWorkspacePreparationRunIds?: ReadonlySet<RunId>;
   onRetryWorkspacePreparation?: (runId: RunId) => void;
   onWorktreeSetupWorkLocally?: () => void;
+  onStartAgain?: ((place?: ComputeStartPlace) => void) | null;
   onOpenWorktreeSetupTerminal?: (terminalId: string) => void;
   isPreparingWorktree?: boolean;
+  sandboxed?: boolean;
   isCompacting?: boolean;
   awaitingUser?: "approval" | "input" | null;
   /** Which request is waiting, so a second one of the same kind is announced too. */
@@ -317,6 +329,7 @@ interface MessagesTimelineProps {
   /** Off where another region already speaks the thread's status, like a subagent's bar. */
   announceTurnStatus?: boolean;
   onOpenToolDiff?: (target: ToolCallDiffTarget) => void;
+  onOpenTurnDiff?: (runId: RunId, filePath?: string) => void;
   subagentRequests?: TimelineRowSharedState["subagentRequests"];
   onOpenThread: (
     threadId: OrchestrationV2TurnItem["threadId"],
@@ -325,7 +338,9 @@ interface MessagesTimelineProps {
     intent?: SideThreadOpenIntent,
   ) => void;
   renderHtmlRender?: TimelineRowSharedState["renderHtmlRender"];
+  liveMachineCards?: boolean;
   turnItemSource?: TimelineRowSharedState["turnItemSource"];
+  reviewNoteReplies?: TimelineRowSharedState["reviewNoteReplies"];
   /**
    * The thread this one is a subagent or side chat of; `open` is absent when it cannot be
    * opened from here.
@@ -348,7 +363,7 @@ interface MessagesTimelineProps {
   supportsConversationRollback: boolean;
   threadStartCheckpointAvailable?: boolean;
   availableRevertTurnCounts?: ReadonlyMap<RunId | null, number> | undefined;
-  onRevertToTurnCount: (targetTurnCount: number, messageId: MessageId) => void;
+  onRevertToTurnCount: TimelineRowSharedState["onRevertToTurnCount"];
   onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
   onSendAppMessage?: (text: string) => Promise<void>;
   onRunShellCommand?: (command: string) => void;
@@ -423,6 +438,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   citationRequest = null,
   citationHistory = CITED_HISTORY_LOADING,
   onCiteAssistantText,
+  onReplyToMessage,
   getShortcutContext,
   onAskAssistantTextInSideChat,
   onReplyToResponse,
@@ -439,8 +455,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
   retryableWorkspacePreparationRunIds = EMPTY_RUN_IDS,
   onRetryWorkspacePreparation,
   onWorktreeSetupWorkLocally,
+  onStartAgain = null,
   onOpenWorktreeSetupTerminal,
   isPreparingWorktree = false,
+  sandboxed = false,
   isCompacting = false,
   awaitingUser = null,
   awaitingRequestId = null,
@@ -461,10 +479,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
   displayThreadKey,
   announceTurnStatus = true,
   onOpenToolDiff,
+  onOpenTurnDiff,
   onOpenThread,
   subagentRequests,
   renderHtmlRender,
+  liveMachineCards = true,
   turnItemSource,
+  reviewNoteReplies,
   parentThreadLink = null,
   workflowOpening = null,
   onForkFromRun,
@@ -773,6 +794,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const pendingApprovalRequestIds = new Set(
     pendingApprovals.filter(isVisiblePendingApproval).map((approval) => approval.requestId),
   );
+  // Run status/timestamps change per stream event; keep them out of shared row context.
+  const runs = useStableHandoffRuns(runsProp);
+  const detailRuns = canOperateThread ? runsWithDetails(runs) : NO_DETAIL_RUNS;
   const rawRows = useIncrementalTimelineRows(`${listIdentityKey}\0${workspaceRoot ?? ""}`, {
     timelineEntries,
     pendingApprovalRequestIds,
@@ -793,6 +817,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     worktreeSetup,
     toolCallVisibility,
     revealedMessageId,
+    detailRuns,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
   // A long turn can page its user message out; that thread opens at the end like any other.
@@ -874,8 +899,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     (approval) =>
       isVisiblePendingApproval(approval) && !matchedApprovalRequestIds.has(approval.requestId),
   );
-  // Run status/timestamps change per stream event; keep them out of shared row context.
-  const runs = useStableHandoffRuns(runsProp);
   const minimapItems = deriveTimelineMinimapItems(rows);
   const minimapRowIndices = minimapItems.map((item) => item.rowIndex);
   const restoreRowIndex = restoringThreadPosition
@@ -1494,6 +1517,16 @@ const ConversationTimeline = memo(function ConversationTimeline({
     };
   };
 
+  const { replyToMessage, threadDocs } = useTimelineReplies({
+    rows,
+    timelineEntries,
+    threadRef: citationThreadRef,
+    onReplyToMessage,
+    viewport: timelineViewportElement,
+    listRef,
+    navigateTimeline,
+    prefersReducedMotion,
+  });
   // Built from props after the last hook so the compiler can memoize the row context; a map
   // made before a hook would rebuild it, and re-render every row, on each streamed update.
   const pendingApprovalsByRequestId = new Map(
@@ -1518,8 +1551,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
     windowsHost,
     skills,
     runs,
+    detailRuns,
     activeThreadEnvironmentId,
     onRevertToTurnCount,
+    onReplyToMessage: replyToMessage,
     onRunShellCommand,
     findActive,
     onImageExpand,
@@ -1530,10 +1565,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onFileDownload,
     openPullRequest,
     onOpenToolDiff,
+    onOpenTurnDiff,
     onOpenThread,
     subagentRequests,
     renderHtmlRender,
+    liveMachineCards,
     turnItemSource,
+    reviewNoteReplies,
     workflowOpening,
     onForkFromRun,
     onToggleTurnFold,
@@ -1544,6 +1582,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     retryableWorkspacePreparationRunIds,
     onRetryWorkspacePreparation: onRetryWorkspacePreparation ?? null,
     onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocally ?? null,
+    onStartAgain,
     onOpenWorktreeSetupTerminal: onOpenWorktreeSetupTerminal ?? null,
     workGroupViewState,
   };
@@ -1568,6 +1607,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     backgroundWorktreeSetup,
     awaitingUser: awaitingUser !== null,
     isPreparingWorktree,
+    sandboxed,
     providerStartingLabel,
     providerStarting,
     latestRunId: latestRun?.runId ?? null,
@@ -1904,7 +1944,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   return (
     <TooltipProvider>
       {activityAnnouncer}
-      <MarkdownFindContext value={findActive}>
+      <TimelineMarkdownContexts findActive={findActive} threadDocs={threadDocs}>
         <TimelineRowActivityCtx value={activityState}>
           <TooltipScrollDismissArea
             ref={attachTimelineViewportElement}
@@ -1915,6 +1955,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
             // Scopes the find ::highlight rules in index.css to a timeline that is searching.
             data-thread-find-highlights={findActive ? "" : undefined}
           >
+            {replyToMessage ? (
+              <MessageSwipeReply viewport={timelineViewportElement} onReply={replyToMessage} />
+            ) : null}
             {(onCiteAssistantText || onAskAssistantTextInSideChat || readFromHere) &&
             citationThreadRef ? (
               <AssistantSelectionToolbar
@@ -1993,7 +2036,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
             />
           </TooltipScrollDismissArea>
         </TimelineRowActivityCtx>
-      </MarkdownFindContext>
+      </TimelineMarkdownContexts>
     </TooltipProvider>
   );
 });
@@ -2177,10 +2220,13 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
                   row.kind === "event" ||
                   row.kind === "attempt-fold" ||
                   row.kind === "html-render" ||
+                  row.kind === "machine-card" ||
                   row.kind === "sent-message" ||
                   row.kind === "home-widget" ||
                   row.kind === "mcp-app" ||
-                  row.kind === "viewed-images"
+                  row.kind === "viewed-images" ||
+                  row.kind === "review-note" ||
+                  row.kind === "review-reply"
                 ? "pb-2"
                 : "pb-4",
         (row.kind === "message" && row.message.role === "assistant") ||
@@ -2227,12 +2273,16 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
         <AssistantTimelineRow row={row} />
       ) : null}
       {row.kind === "assistant-meta" ? <AssistantMetaTimelineRow row={row} /> : null}
+      {row.kind === "run-meta" ? <RunMetaTimelineRow row={row} /> : null}
       {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}
       {row.kind === "html-render" ? <HtmlRenderTimelineRow row={row} /> : null}
+      {row.kind === "machine-card" ? <MachineCardTimelineRow row={row} /> : null}
       {row.kind === "sent-message" ? <SentMessageTimelineRow row={row} /> : null}
       {row.kind === "home-widget" ? <HomeWidgetTimelineRow /> : null}
       {row.kind === "viewed-images" ? <ViewedImagesTimelineRow row={row} /> : null}
       {row.kind === "mcp-app" ? <McpAppTimelineRow row={row} /> : null}
+      {row.kind === "review-note" ? <ReviewNoteCard note={row.note} /> : null}
+      {row.kind === "review-reply" ? <ReviewReplyCard reply={row.reply} /> : null}
       {row.kind === "working" ? <WorkingTimelineRow row={row} /> : null}
       {row.kind === "worktree-setup" ? <WorktreeSetupTimelineRow row={row} /> : null}
       {row.kind === "event" ? <V2EventTimelineRow row={row} /> : null}
@@ -2246,6 +2296,16 @@ function WorktreeSetupTimelineRow({
   row: Extract<TimelineRow, { kind: "worktree-setup" }>;
 }) {
   const ctx = use(TimelineRowCtx);
+  if (row.snapshot.sandbox)
+    return (
+      <SandboxStartCard
+        snapshot={row.snapshot}
+        sandbox={row.snapshot.sandbox}
+        environmentId={ctx.activeThreadEnvironmentId}
+        onCancel={row.embedded ? null : ctx.onCancelWorktreeSetup}
+        onStartAgain={ctx.canOperateThread ? ctx.onStartAgain : null}
+      />
+    );
   const terminalId = row.snapshot.setupScript?.terminalId ?? null;
   const openTerminal = ctx.onOpenWorktreeSetupTerminal;
   const onOpenTerminal = openTerminal && terminalId ? () => openTerminal(terminalId) : null;

@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   formatComposerModelMention,
+  parseSideChatPrompt,
   type ComposerModelMentionOccurrence,
 } from "@t3tools/client-runtime/composer-model-mentions";
 import {
@@ -1110,7 +1111,9 @@ export const Composer = memo(function Composer(props: {
       });
       return;
     }
-    const sideChat = threadCommand ? parseSideChatCommand(text) : null;
+    const sideChatCommand = threadCommand ? parseSideChatCommand(text) : null;
+    const sideChat =
+      sideChatCommand && parseSideChatPrompt(sideChatCommand.prompt, picks.selection);
     if (sideChat) {
       if (local.sideChatUnavailableReason !== null) {
         void showAlert("Side chat not started", local.sideChatUnavailableReason);
@@ -1224,7 +1227,7 @@ export const Composer = memo(function Composer(props: {
         prompt: restoreAttachmentOnlyBootstrapPrompt(reviewComments.text, references.length > 0),
         attachments: references,
         context: sideRecords.length > 0 ? { version: 1, records: sideRecords } : undefined,
-        modelSelection: picks.selection,
+        modelSelection: sideChat.model ?? picks.selection,
         runtimeMode: picks.runtimeMode,
       });
       if (started._tag === "Failed") {

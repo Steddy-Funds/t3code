@@ -6385,25 +6385,67 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
+    it.effect("reports changes to a file named HEAD", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        yield* writeTextFile(cwd, "HEAD", "first line\n");
+        yield* git(cwd, ["add", "HEAD"]);
+        yield* git(cwd, ["commit", "-m", "add HEAD file"]);
+        yield* writeTextFile(cwd, "HEAD", "first line\nsecond line\n");
+
+        const status = yield* (yield* GitVcsDriver.GitVcsDriver).statusDetails(cwd);
+
+        assert.equal(status.isRepo, true);
+        assert.equal(status.hasWorkingTreeChanges, true);
+        assert.deepInclude(status.workingTree.files, {
+          path: "HEAD",
+          insertions: 1,
+          deletions: 0,
+          change: "modified",
+        });
+      }),
+    );
+
     it.effect("commits renamed and non-ASCII paths with the original message", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();
         yield* initRepoWithCommit(cwd);
         yield* writeTextFile(cwd, "src/old.ts", "one\ntwo\nthree\n");
+        yield* writeTextFile(cwd, "src/gone.ts", "gone\n");
         yield* writeTextFile(cwd, "café notes.md", "draft\n");
+        yield* writeTextFile(cwd, "lib/before.ts", "moved in the worktree\n");
+        yield* writeTextFile(cwd, "lib/briefly.ts", "renamed, then deleted\n");
         yield* git(cwd, ["add", "."]);
         yield* git(cwd, ["commit", "-m", "add files"]);
+        // Renamed in the worktree only: `.R`, which needs the new path known to the index.
+        NodeFS.renameSync(
+          (yield* Path.Path).join(cwd, "lib", "before.ts"),
+          (yield* Path.Path).join(cwd, "lib", "after.ts"),
+        );
+        yield* git(cwd, ["add", "--intent-to-add", "lib/after.ts"]);
+        // Renamed in the index, then the new path deleted: `RD`, listed as the old path's deletion.
+        yield* git(cwd, ["mv", "lib/briefly.ts", "lib/gone-again.ts"]);
+        NodeFS.rmSync((yield* Path.Path).join(cwd, "lib", "gone-again.ts"));
         yield* git(cwd, ["mv", "src/old.ts", "src/new.ts"]);
         yield* writeTextFile(cwd, "src/new.ts", "one\ntwo\nthree\nfour\n");
         yield* writeTextFile(cwd, "café notes.md", "draft\nedit\n");
+        yield* writeTextFile(cwd, "src/staged.ts", "staged\n");
+        yield* git(cwd, ["add", "src/staged.ts"]);
+        NodeFS.rmSync((yield* Path.Path).join(cwd, "src", "gone.ts"));
         const driver = yield* GitVcsDriver.GitVcsDriver;
 
         const status = yield* driver.statusDetails(cwd);
 
         assert.deepEqual(status.workingTree.files, [
-          { path: "café notes.md", insertions: 1, deletions: 0 },
-          { path: "src/new.ts", insertions: 1, deletions: 0 },
-          { path: "src/old.ts", insertions: 0, deletions: 0 },
+          { path: "café notes.md", insertions: 1, deletions: 0, change: "modified" },
+          { path: "lib/after.ts", insertions: 0, deletions: 0, change: "renamed" },
+          { path: "lib/before.ts", insertions: 0, deletions: 0, change: "deleted" },
+          { path: "lib/briefly.ts", insertions: 0, deletions: 1, change: "deleted" },
+          { path: "src/gone.ts", insertions: 0, deletions: 1, change: "deleted" },
+          { path: "src/new.ts", insertions: 1, deletions: 0, change: "renamed" },
+          { path: "src/old.ts", insertions: 0, deletions: 0, change: "deleted" },
+          { path: "src/staged.ts", insertions: 1, deletions: 0, change: "added" },
         ]);
         yield* git(cwd, ["config", "i18n.commitEncoding", "ISO-8859-1"]);
         yield* driver.commit(cwd, "Update café notes", "Résumé", {
@@ -6413,7 +6455,10 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           yield* git(cwd, ["log", "-1", "--encoding=UTF-8", "--format=%B"]),
           "Update café notes\n\nRésumé",
         );
-        assert.equal(yield* git(cwd, ["status", "--porcelain"]), "");
+        // The staged rename destination was deleted before commit. It has no working-tree
+        // change against HEAD and is outside the selection, so Git preserves its index entry.
+        assert.equal(yield* git(cwd, ["status", "--porcelain"]), "AD lib/gone-again.ts");
+        assert.deepEqual((yield* driver.statusDetails(cwd)).workingTree.files, []);
       }),
     );
 
@@ -6436,9 +6481,9 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         const status = yield* driver.statusDetails(nestedCwd);
 
         assert.deepEqual(status.workingTree.files, [
-          { path: "nested/new.txt", insertions: 0, deletions: 0 },
-          { path: "nested/tracked.txt", insertions: 1, deletions: 0 },
-          { path: "README.md", insertions: 1, deletions: 0 },
+          { path: "nested/new.txt", insertions: 0, deletions: 0, change: "untracked" },
+          { path: "nested/tracked.txt", insertions: 1, deletions: 0, change: "modified" },
+          { path: "README.md", insertions: 1, deletions: 0, change: "modified" },
         ]);
         // The root is what the paths above are relative to, not the nested cwd, and it keeps
         // the trailing space so the resolved editor target is the file that exists.
@@ -6451,6 +6496,33 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           stage: { filePaths: ["nested/new.txt", "nested/tracked.txt"] },
         });
         assert.equal(yield* git(cwd, ["status", "--porcelain"]), "M README.md");
+      }),
+    );
+
+    it.effect("reports the linked worktree as the root of a nested directory in it", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const worktreePath = yield* makeTmpDir("git-vcs-driver-linked-");
+        yield* initRepoWithCommit(cwd);
+        yield* writeTextFile(cwd, "nested/tracked.txt", "one\n");
+        yield* git(cwd, ["add", "."]);
+        yield* git(cwd, ["commit", "-m", "add nested file"]);
+        yield* git(cwd, ["worktree", "add", "-b", "feature/linked", worktreePath]);
+        yield* writeTextFile(worktreePath, "nested/tracked.txt", "one\ntwo\n");
+        yield* writeTextFile(worktreePath, "nested/new.txt", "new\n");
+        const nestedCwd = (yield* Path.Path).join(worktreePath, "nested");
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+
+        const status = yield* driver.statusDetails(nestedCwd);
+
+        assert.deepEqual(status.workingTree.files, [
+          { path: "nested/new.txt", insertions: 0, deletions: 0, change: "untracked" },
+          { path: "nested/tracked.txt", insertions: 1, deletions: 0, change: "modified" },
+        ]);
+        assert.equal(
+          NodeFS.realpathSync.native(status.workingTree.rootPath!),
+          NodeFS.realpathSync.native(worktreePath),
+        );
       }),
     );
 

@@ -1,6 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
+  localPreviewEvent,
+  localPreviewSnapshot,
+} from "@t3tools/client-runtime/state/previewTunnel";
+import {
   type DesktopPreviewColorScheme,
   type DesktopPreviewFavicon,
   type PreviewEvent,
@@ -185,7 +189,8 @@ export function readThreadPreviewState(ref: ScopedThreadRef): ThreadPreviewState
   return appAtomRegistry.get(previewStateAtom(scopedThreadKey(ref)));
 }
 
-export function applyPreviewServerEvent(ref: ScopedThreadRef, event: PreviewEvent): void {
+export function applyPreviewServerEvent(ref: ScopedThreadRef, received: PreviewEvent): void {
+  const event = localPreviewEvent(received);
   updateThreadPreviewState(ref, (current) => {
     if (current.serverEpoch !== null && event.serverEpoch !== current.serverEpoch) return current;
     if (event.revision < current.serverRevision) return current;
@@ -257,8 +262,9 @@ export function applyPreviewServerEvent(ref: ScopedThreadRef, event: PreviewEven
 
 export function applyPreviewServerSnapshot(
   ref: ScopedThreadRef,
-  snapshot: PreviewSessionSnapshot | null,
+  received: PreviewSessionSnapshot | null,
 ): void {
+  const snapshot = received && localPreviewSnapshot(received);
   updateThreadPreviewState(ref, (current) => {
     if (!snapshot && current.snapshot === null) return current;
     if (!snapshot) {
@@ -289,8 +295,9 @@ export function applyPreviewServerSnapshot(
 /** Updates background tabs without focusing them. */
 export function updatePreviewServerSnapshot(
   ref: ScopedThreadRef,
-  snapshot: PreviewSessionSnapshot,
+  received: PreviewSessionSnapshot,
 ): void {
+  const snapshot = localPreviewSnapshot(received);
   updateThreadPreviewState(ref, (current) => {
     if (current.suppressedTabIds.has(snapshot.tabId)) return current;
     const existing = current.sessions[snapshot.tabId];
@@ -319,7 +326,7 @@ export function reconcilePreviewServerSessions(
     if (sameServer && result.revision < current.serverRevision) {
       return current;
     }
-    const snapshots = result.sessions;
+    const snapshots = result.sessions.map(localPreviewSnapshot);
     const sessions: Record<string, PreviewSessionSnapshot> = {};
     const currentSuppressedTabIds = sameServer ? current.suppressedTabIds : new Set<string>();
     let recentlySeenUrls = current.recentlySeenUrls;

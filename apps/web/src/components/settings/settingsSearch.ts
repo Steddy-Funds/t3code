@@ -28,8 +28,11 @@ export type SettingsPath =
   | "/settings/keybindings"
   | "/settings/snap-shot"
   | "/settings/providers"
+  | "/settings/compute"
   | "/settings/tools"
   | "/settings/threads"
+  | "/settings/pin-tags"
+  | "/settings/snoozes"
   | "/settings/browser"
   | "/settings/devices"
   | "/settings/scheduled-tasks"
@@ -58,6 +61,8 @@ export interface SettingsSearchItem {
   readonly targetId?: string;
   readonly keybindingCommand?: KeybindingCommand;
   readonly searchTerms?: ReadonlyArray<string | Msg>;
+  /** Of `searchTerms`, the keys bound only in a scope: an exact match there ranks below others. */
+  readonly scopedSearchTerms?: ReadonlyArray<string>;
   readonly scope?: SettingsSearchScope;
   readonly desktopOnly?: boolean;
   readonly macOnly?: boolean;
@@ -75,6 +80,7 @@ export interface SettingsSearchItem {
   readonly wslAvailableOnly?: boolean;
   readonly managedTunnelOnly?: boolean;
   readonly peerLinksOnly?: boolean;
+  readonly sandboxesOnly?: boolean;
   readonly fastWorktreeCheckoutOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
@@ -92,6 +98,7 @@ export interface SettingsSearchAvailability {
   readonly hasThreadAutoSettlement: boolean;
   readonly managedTunnelActive?: boolean;
   readonly hasPeerLinkHost?: boolean;
+  readonly hasSandboxSettings?: boolean;
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
   /** An environment without a provider allow-list, which hides text generators. */
@@ -111,7 +118,10 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/keybindings": msg("Keybindings"),
   "/settings/snap-shot": msg("SnapShots"),
   "/settings/providers": msg("Providers"),
+  "/settings/compute": msg("Compute"),
   "/settings/threads": msg("Threads"),
+  "/settings/pin-tags": msg("Pin tags"),
+  "/settings/snoozes": msg("Snooze history"),
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
@@ -160,8 +170,11 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     heading: msg("Agents"),
     paths: [
       "/settings/providers",
+      "/settings/compute",
       "/settings/tools",
       "/settings/threads",
+      "/settings/pin-tags",
+      "/settings/snoozes",
       "/settings/browser",
       "/settings/devices",
       "/settings/scheduled-tasks",
@@ -213,20 +226,22 @@ export function keybindingSearchAnchorId<Command extends KeybindingCommand>(comm
   return `keybinding-${command}` as const;
 }
 
+const SHORTCUT_MODIFIER_NAME =
+  typeof navigator !== "undefined" && isMacPlatform(navigator.platform) ? "Cmd" : "Ctrl";
 const untranslated = ((message) => message) as MessageResolver;
 
 const KEYBINDING_SEARCH_ITEMS = STATIC_KEYBINDING_COMMANDS.toSorted((left, right) =>
   commandLabel(left).localeCompare(commandLabel(right)),
 ).map((command) => {
-  const defaultKeys = DEFAULT_KEYBINDINGS.filter((binding) => binding.command === command).map(
-    (binding) => binding.key,
-  );
+  const defaults = DEFAULT_KEYBINDINGS.filter((binding) => binding.command === command);
+  const defaultKeys = defaults.map((binding) => binding.key);
   return {
     id: keybindingSearchAnchorId(command),
     title: commandLabel(command, untranslated),
     to: "/settings/keybindings" as const,
     keybindingCommand: command,
     searchTerms: [command, ...defaultKeys],
+    scopedSearchTerms: defaults.flatMap(({ key, when }) => (when === undefined ? [] : [key])),
     secondary: true,
   };
 });
@@ -272,7 +287,7 @@ const SOURCE_CONTROL_HOST_TERMS = sourceControlClients.definitions
   .flatMap((definition) => [definition.label, ...(definition.searchKeywords ?? [])])
   .join(" ");
 
-const SETTINGS_SEARCH_ITEMS = [
+export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "storage-worktree-keep-when",
     targetId: "storage-worktrees",
@@ -372,6 +387,22 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "agent-task-machine-mode",
+    title: msg("Agents’ tasks on the machine"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("subagent child thread limit highest permissions runtime mode")],
+    environmentOnly: true,
+  },
+  {
+    id: "agent-task-sandbox-mode",
+    title: msg("Agents’ tasks in sandboxes"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("subagent child thread limit highest permissions runtime mode")],
+    environmentOnly: true,
+  },
+  {
     id: "color-scheme",
     title: msg("Color scheme"),
     to: "/settings/appearance",
@@ -428,6 +459,12 @@ const SETTINGS_SEARCH_ITEMS = [
         "customize show hide panel card environment editor scripts branch pull request git changes servers automations lineage usage limits 5 hour weekly quota tokens context window",
       ),
     ],
+  },
+  {
+    id: "sidebar-details-items",
+    title: msg("Full agent lineage"),
+    to: "/settings/appearance",
+    searchTerms: ["sidebar thread card idle agents subagents lineage tree badge count"],
   },
   {
     id: "sidebar-row-layout",
@@ -543,6 +580,32 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
   },
   {
+    id: "snooze-reason-prompt",
+    title: msg("Ask why after snoozing"),
+    to: "/settings/threads",
+    searchTerms: ["snooze reason prompt why retrospective adhd"],
+  },
+  {
+    id: "snooze-reasons",
+    title: msg("Snooze reasons"),
+    to: "/settings/threads",
+    searchTerms: ["snooze reason not now later blocked other prompt choices"],
+  },
+  {
+    id: "pin-tags",
+    title: msg("Pin tags"),
+    to: "/settings/pin-tags",
+    searchTerms: [
+      msg("pin class incident focus follow-up urgent alert sound reminder repeat chip priority"),
+    ],
+  },
+  {
+    id: "snooze-history",
+    title: msg("Snooze history"),
+    to: "/settings/snoozes",
+    searchTerms: ["snooze reasons retrospective log export csv json how long why"],
+  },
+  {
     id: "snooze-limited-threads",
     title: msg("Snooze until limits reset"),
     to: "/settings/threads",
@@ -561,10 +624,50 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("hide fold running monitoring threads inbox sidebar shelf")],
   },
   {
+    id: "pull-request-shelf",
+    title: msg("PR review section"),
+    to: "/settings/general",
+    searchTerms: ["pull request watch draft open review sidebar shelf"],
+  },
+  {
+    id: "sidebar-search-bar",
+    title: msg("Sidebar search bar"),
+    to: "/settings/general",
+    searchTerms: [msg("search field always visible pin tags chips header sidebar")],
+  },
+  {
+    id: "backgrounded-shelf",
+    title: msg("Background threads"),
+    to: "/settings/general",
+    searchTerms: ["backgrounded autonomous long running agents hide sidebar shelf"],
+  },
+  {
     id: "boring-sidebar",
     title: msg("Boring sidebar (group by project)"),
     to: "/settings/labs",
     searchTerms: [msg("beta folders project tree classic sidebar")],
+  },
+  {
+    id: "tab-completion",
+    title: msg("Tab completion"),
+    to: "/settings/labs",
+    searchTerms: [msg("beta autocomplete ghost text predict next edit cursor tab luna model tsp")],
+  },
+  {
+    id: "smart-diff",
+    title: msg("Smart Diff"),
+    to: "/settings/labs",
+    searchTerms: ["beta moved code refactor move detection side by side diff purple"],
+  },
+  {
+    id: "native-trackpad-dialogs",
+    title: msg("Native trackpad dialogs (macOS, experimental)"),
+    to: "/settings/labs",
+    searchTerms: [
+      "beta glint native dialog trackpad dial snooze model picker color color helper dialog size mini full demo",
+    ],
+    desktopOnly: true,
+    macOnly: true,
   },
   {
     id: "thread-groups",
@@ -605,6 +708,12 @@ const SETTINGS_SEARCH_ITEMS = [
     desktopOnly: true,
   },
 
+  {
+    id: "gamba-mode",
+    title: msg("Gamba mode"),
+    to: "/settings/labs",
+    searchTerms: ["beta coin sound volume turn finished subagents swarm audio casino"],
+  },
   {
     id: "open-threads-at-last-user-message",
     title: msg("Open threads at your last message"),
@@ -679,6 +788,13 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/labs",
     scope: "environment-defaults",
     searchTerms: [msg("beta mcp server gateway sign in oauth token claude codex connector proxy")],
+  },
+  {
+    id: "agent-review-notes",
+    title: msg("Agent review notes"),
+    to: "/settings/labs",
+    scope: "environment",
+    searchTerms: ["beta flag_for_review agent note question diff lines changed reply"],
   },
   {
     id: "simlock-hosts",
@@ -894,6 +1010,12 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "machine-stressed-notifications",
+    title: msg("Machine becomes stressed"),
+    to: "/settings/general",
+    searchTerms: ["notification alert machine stressed overloaded load memory cpu resources"],
+  },
+  {
     id: "usage-limits-show-used",
     title: msg("Show usage consumed"),
     to: "/settings/general",
@@ -957,6 +1079,12 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Send shortcut"),
     to: "/settings/chat",
     searchTerms: [msg("enter return command ctrl multiline prompt new line composer")],
+  },
+  {
+    id: "swipe-reply-target",
+    title: msg("Swipe to reply"),
+    to: "/settings/chat",
+    searchTerms: ["trackpad two finger gesture reply quote cite section whole message command"],
   },
   {
     id: "resize-image-attachments",
@@ -1024,11 +1152,35 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "new-thread-place",
+    title: msg("Start new threads"),
+    to: "/settings/threads",
+    scope: "project-defaults",
+    sandboxesOnly: true,
+    searchTerms: [msg("default sandbox machine place where threads run")],
+  },
+  {
     id: "new-threads",
     title: msg("New threads"),
     to: "/settings/threads",
     scope: "project-defaults",
     searchTerms: [msg("default workspace mode draft local worktree")],
+  },
+  {
+    id: "sandbox-docker",
+    title: msg("Docker in sandboxes"),
+    to: "/settings/threads",
+    scope: "project-defaults",
+    sandboxesOnly: true,
+    searchTerms: [msg("sandbox docker compose container database pod")],
+  },
+  {
+    id: "sandbox-size",
+    title: msg("Sandbox size"),
+    to: "/settings/threads",
+    scope: "project-defaults",
+    sandboxesOnly: true,
+    searchTerms: [msg("sandbox cpu memory disk resources larger")],
   },
   {
     id: "worktree-submodules",
@@ -1221,6 +1373,18 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Keybindings"),
     to: "/settings/keybindings",
     searchTerms: [msg("keyboard shortcuts hotkeys commands bindings json")],
+  },
+  {
+    id: "shortcut-quick-reference",
+    title: msg`Show shortcuts while ${{ SHORTCUT_MODIFIER_NAME }} is held`,
+    to: "/settings/keybindings",
+    searchTerms: ["quick reference cheat sheet hold command control overlay hints"],
+  },
+  {
+    id: "double-shift-search",
+    title: msg("Double Shift opens the command palette"),
+    to: "/settings/keybindings",
+    searchTerms: ["search everywhere shift shift tap twice jetbrains"],
   },
   ...KEYBINDING_SEARCH_ITEMS,
   {
@@ -1427,6 +1591,14 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("address bar duckduckgo google bing brave kagi ecosia custom url")],
   },
   {
+    id: "browser-cloudflare",
+    title: msg("Cloudflare Browser Run"),
+    to: "/settings/browser",
+    targetId: "browser-cloudflare",
+    scope: "environment",
+    searchTerms: ["hosted remote chrome agent tabs account id api token check connection"],
+  },
+  {
     id: "pull-request-links-open-in-app",
     title: msg("Open pull requests in T3 Code"),
     to: "/settings/diffs",
@@ -1582,6 +1754,14 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("tracked folders multi repo workspace code-workspace rescan add folder")],
   },
   {
+    id: "project-saved-values",
+    title: msg("Saved values"),
+    to: "/settings/projects",
+    searchTerms: [
+      msg("sandbox secret login key token password environment variable npm private registry"),
+    ],
+  },
+  {
     id: "environment-icon",
     title: msg("Environment icon"),
     to: "/settings/access",
@@ -1708,6 +1888,17 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("add pair backend host code ssh config agent tunnel saved t3 connect")],
   },
   {
+    id: "sandboxes",
+    title: msg("Sandboxes"),
+    to: "/settings/compute",
+    sandboxesOnly: true,
+    searchTerms: [
+      msg(
+        "sandbox compute docker boat api key account sign in budget spending cap price rates limits linked machine used by",
+      ),
+    ],
+  },
+  {
     id: "load-balancing",
     title: msg("Load balancing"),
     to: "/settings/connections",
@@ -1716,6 +1907,47 @@ const SETTINGS_SEARCH_ITEMS = [
         "automatic machine environment resources cpu memory capacity preference weight shared projects",
       ),
     ],
+  },
+  {
+    id: "machine-stress-thresholds",
+    title: msg("Stress thresholds"),
+    to: "/settings/access",
+    targetId: "connections-environment",
+    searchTerms: [
+      "machine resources stressed load per core memory ram cpu pressure hold clear hysteresis limit",
+    ],
+  },
+  {
+    id: "machine-load-management",
+    title: msg("Load management"),
+    to: "/settings/access",
+    targetId: "connections-environment",
+    searchTerms: [
+      "load management guard t3 guard pause priority low normal stressed kill hold machine resources",
+    ],
+  },
+  {
+    id: "machine-auto-buckets",
+    title: msg("Auto-buckets"),
+    to: "/settings/access",
+    targetId: "connections-environment",
+    searchTerms: [
+      "auto buckets group unowned unbucketed processes task manager background machine resources",
+    ],
+  },
+  {
+    id: "machine-auto-buckets-model",
+    title: msg("Auto-buckets model"),
+    to: "/settings/access",
+    targetId: "connections-environment",
+    searchTerms: ["auto buckets model provider haiku"],
+  },
+  {
+    id: "machine-process-buckets",
+    title: msg("Process buckets"),
+    to: "/settings/access",
+    targetId: "connections-environment",
+    searchTerms: ["machine resources process owner bucket group rule match exe command cwd pin"],
   },
   {
     id: "pull-request-routing",
@@ -1741,6 +1973,14 @@ const SETTINGS_SEARCH_ITEMS = [
     secretProvidersOnly: true,
   },
   {
+    id: "scheduled-task-load-monitor",
+    title: msg("Load monitor"),
+    to: "/settings/scheduled-tasks",
+    searchTerms: [
+      "when machine is busy stressed load cpu memory gpu scheduled task trigger on load wake",
+    ],
+  },
+  {
     id: "archive",
     title: msg("Archived threads"),
     to: "/settings/archived",
@@ -1763,7 +2003,10 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/snap-shot": null,
   "/settings/keybindings": null,
   "/settings/providers": null,
+  "/settings/compute": null,
   "/settings/threads": null,
+  "/settings/pin-tags": null,
+  "/settings/snoozes": null,
   "/settings/browser": null,
   "/settings/devices": null,
   "/settings/source-control": "environment-defaults",
@@ -1911,6 +2154,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.requiresThreadAutoSettlement || availability.hasThreadAutoSettlement) &&
       (!item.managedTunnelOnly || availability.managedTunnelActive === true) &&
       (!item.peerLinksOnly || availability.hasPeerLinkHost === true) &&
+      (!item.sandboxesOnly || availability.hasSandboxSettings === true) &&
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
@@ -1968,10 +2212,14 @@ export function searchSettings(
       ];
       if (!queryTokens.every((token) => fields.some((field) => field.includes(token)))) return [];
 
+      const scopedTerms = (item.scopedSearchTerms ?? []).map(normalizeSearchText);
+      const exactPhraseField = fields.findIndex(
+        (field) => field.includes(normalizedQuery) && !scopedTerms.includes(field),
+      );
       const rank = Math.max(
         titleMatchRank(title, normalizedQuery, queryTokens),
         titleMatchRank(displayedTitle, normalizedQuery, queryTokens),
-        fields.some((field) => field.includes(normalizedQuery)) ? 1 : 0,
+        exactPhraseField >= 0 ? 1 : 0,
       );
       return [{ item, index, rank }];
     })

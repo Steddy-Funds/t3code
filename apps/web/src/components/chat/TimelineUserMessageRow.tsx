@@ -38,12 +38,14 @@ import {
   isVideoAttachment,
 } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
+import { CurrentMessageIdContext } from "./threadDocContext";
 import {
   ArrowRightIcon,
   CalendarClockIcon,
   ChevronDownIcon,
   DownloadIcon,
   EyeIcon,
+  HistoryIcon,
   type LucideIcon,
   MessagesSquareIcon,
   MonitorUpIcon,
@@ -53,7 +55,7 @@ import {
 } from "lucide-react";
 import { Button, InlineButton } from "../ui/button";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
-import { FreshSessionRow, useModelSwitchNote } from "./V2LifecycleRow";
+import { FreshSessionRow, FromRunRow, useModelSwitchNote } from "./V2LifecycleRow";
 import { useAssetUrlRefresh, useAssetUrls, useAssetUrlState } from "../../assets/assetUrls";
 import { AttachmentImage } from "../media/AttachmentImage";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
@@ -96,10 +98,16 @@ import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { WorkflowOpeningBlock } from "./WorkflowOpeningBlock";
 import { useTallEnoughToFold } from "./useTallEnoughToFold";
-import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
+import {
+  TimelineRowCtx,
+  TimelineRowActivityCtx,
+  type TimelineRevertMode,
+  type TimelineRow,
+} from "./timelineRowContext";
 import {
   MESSAGE_HEADING_LEVEL,
   MessageAuthorHeading,
+  MessageReplyButton,
   OwnerMessageAuthorContext,
   TimelineRowTimestamp,
 } from "./TimelineRowParts";
@@ -411,6 +419,12 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
   return (
     <>
       {item?.type === "user_message" && item.freshContext ? <FreshSessionRow /> : null}
+      {item?.type === "user_message" && item.fromRun ? (
+        <FromRunRow
+          source={scopeThreadRef(ctx.activeThreadEnvironmentId, item.fromRun.threadId)}
+          onOpenThread={ctx.onOpenThread}
+        />
+      ) : null}
       {specialRow ? (
         <>
           {specialRow}
@@ -485,7 +499,7 @@ function AutomationMessageRow({
     text.trim().split(/\r?\n/, 1)[0] ??
     "";
 
-  const revertTurnCount = row.revertTurnCount;
+  const { revertTurnCount, keepTurnCount } = row;
   const promptLink = promptLinkFor(text);
   // Find reads the DOM, so a folded prompt stays mounted but hidden while find is open.
   const bodyMounted = expanded || ctx.findActive;
@@ -500,6 +514,7 @@ function AutomationMessageRow({
         />
       ) : null}
       <div
+        data-swipe-reply-surface
         className={cn(
           "min-w-0 max-w-[80%] rounded-2xl bg-message text-message-foreground",
           BUBBLE_CHIP_CLASS_NAME,
@@ -550,8 +565,19 @@ function AutomationMessageRow({
               alwaysVisible
             />
             <div className="flex items-center gap-0.5">
+              {typeof keepTurnCount === "number" && (
+                <RevertUserMessageButton
+                  turnCount={keepTurnCount}
+                  messageId={row.message.id}
+                  mode="keep"
+                />
+              )}
               {typeof revertTurnCount === "number" && (
-                <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
+                <RevertUserMessageButton
+                  turnCount={revertTurnCount}
+                  messageId={row.message.id}
+                  mode="edit"
+                />
               )}
               <MessageCopyButton text={text} variant="ghost" />
               {promptLink !== null && (
@@ -562,6 +588,7 @@ function AutomationMessageRow({
                   variant="ghost"
                 />
               )}
+              <MessageReplyButton messageId={row.message.id} />
             </div>
           </div>
         </div>
@@ -718,7 +745,7 @@ function UserTimelineRow({
   );
   const isAnnotationScreenshot = (image: { readonly id: string }) =>
     annotationScreenshotIds.has(image.id);
-  const revertTurnCount = row.revertTurnCount;
+  const { revertTurnCount, keepTurnCount } = row;
   const attachmentReferences = collectComposerContextReferences(resolvedContext.text).flatMap(
     (occurrence) => {
       const record = asKnownContextRecord(resolvedContext.recordsById.get(occurrence.contextId));
@@ -806,6 +833,7 @@ function UserTimelineRow({
     otherUserFiles.length > 0;
   const fileCopyMarkdown = (file: ChatFileAttachment) =>
     attachmentReferences.find((reference) => reference.attachmentId === file.id)?.source;
+  const canReply = ctx.onReplyToMessage !== undefined && /\S/.test(resolvedContext.text);
   const plainText = replaceComposerContextReferences(
     resolvedContext.text,
     (reference) => reference.label,
@@ -925,7 +953,9 @@ function UserTimelineRow({
           annotationImage={annotationImage}
           attachment={attachment}
           onExpandImage={(image) => {
-            const preview = buildExpandedImagePreview(userImages, image.id, copySnapshot);
+            const preview = buildExpandedImagePreview(userImages, image.id, copySnapshot, {
+              sent: true,
+            });
             if (preview) onImageExpand(preview);
           }}
           onOpenFile={onFileOpen}
@@ -1001,7 +1031,9 @@ function UserTimelineRow({
                 className="block h-full w-full cursor-zoom-in"
                 aria-label={gt`Preview ${{ label: image.name }}`}
                 onClick={() => {
-                  const preview = buildExpandedImagePreview(regularImages, image.id, copySnapshot);
+                  const preview = buildExpandedImagePreview(regularImages, image.id, copySnapshot, {
+                    sent: true,
+                  });
                   if (!preview) return;
                   ctx.onImageExpand(preview);
                 }}
@@ -1093,8 +1125,19 @@ function UserTimelineRow({
         )}
       </SharedTooltipTrigger>
       <div className={cn("flex items-center gap-0.5", floatActions && "flex-wrap justify-end")}>
+        {typeof keepTurnCount === "number" && (
+          <RevertUserMessageButton
+            turnCount={keepTurnCount}
+            messageId={row.message.id}
+            mode="keep"
+          />
+        )}
         {typeof revertTurnCount === "number" && (
-          <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
+          <RevertUserMessageButton
+            turnCount={revertTurnCount}
+            messageId={row.message.id}
+            mode="edit"
+          />
         )}
         {copyText && (
           <MessageCopyButton
@@ -1117,6 +1160,7 @@ function UserTimelineRow({
             variant="ghost"
           />
         )}
+        {canReply && <MessageReplyButton messageId={row.message.id} />}
       </div>
     </div>
   );
@@ -1181,6 +1225,7 @@ function UserTimelineRow({
         </div>
       ) : null}
       <div
+        data-swipe-reply-surface={canReply || undefined}
         className={cn(
           "relative min-w-0 max-w-[80%] rounded-2xl text-message-foreground",
           (mediaAboveText || filesAboveText || row.groupedWithPrevious) && "rounded-tr-md",
@@ -1349,14 +1394,16 @@ function UserTimelineRow({
               ) : null}
               {fileCardsOnly || audioOnly ? null : (
                 <div onCopyCapture={onBodyCopyCapture}>
-                  <CollapsibleUserMessageBody
-                    text={body.text}
-                    quotes={body.quotes}
-                    renderContextReference={renderContextReference}
-                    skills={ctx.skills}
-                    markdownCwd={ctx.markdownCwd}
-                    collapsible={!folded}
-                  />
+                  <CurrentMessageIdContext value={row.message.id}>
+                    <CollapsibleUserMessageBody
+                      text={body.text}
+                      quotes={body.quotes}
+                      renderContextReference={renderContextReference}
+                      skills={ctx.skills}
+                      markdownCwd={ctx.markdownCwd}
+                      collapsible={!folded}
+                    />
+                  </CurrentMessageIdContext>
                 </div>
               )}
             </div>
@@ -1424,13 +1471,17 @@ function UserMessageIntentMarker({
 function RevertUserMessageButton({
   turnCount,
   messageId,
+  mode,
 }: {
   turnCount: number;
   messageId: MessageId;
+  mode: TimelineRevertMode;
 }) {
   const ctx = use(TimelineRowCtx);
   const activity = use(TimelineRowActivityCtx);
   const gt = useGT();
+  const keep = mode === "keep";
+  const Icon = keep ? HistoryIcon : PencilIcon;
 
   return (
     <SharedTooltipTrigger
@@ -1440,17 +1491,13 @@ function RevertUserMessageButton({
           size="xs"
           variant="ghost"
           disabled={activity.isRevertingCheckpoint || activity.isWorking}
-          onClick={() => ctx.onRevertToTurnCount(turnCount, messageId)}
-          aria-label={gt`Edit from here`}
+          onClick={() => ctx.onRevertToTurnCount(turnCount, messageId, mode)}
+          aria-label={keep ? gt`Revert to here` : gt`Edit from here`}
         />
       }
-      label={
-        <>
-          <T>Edit from here</T>
-        </>
-      }
+      label={keep ? <T>Revert to here</T> : <T>Edit from here</T>}
     >
-      <PencilIcon className="size-3" />
+      <Icon className="size-3" />
     </SharedTooltipTrigger>
   );
 }

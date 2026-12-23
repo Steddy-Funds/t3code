@@ -15,6 +15,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import { layerUnbound } from "../src/compute/ComputeService.testkit.ts";
 import * as SqlitePersistence from "../src/persistence/Sqlite.ts";
 
 import * as ServerSecretStore from "../src/auth/ServerSecretStore.ts";
@@ -134,7 +135,12 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
         ptyAdapter: { spawn: () => Effect.die("unused pty") },
       }),
     ),
-  ).pipe(Layer.provide(ProcessRunner.layer), Layer.provide(layerConfig), Layer.provide(layerNode));
+  ).pipe(
+    Layer.provide(layerUnbound),
+    Layer.provide(ProcessRunner.layer),
+    Layer.provide(layerConfig),
+    Layer.provide(layerNode),
+  );
 
   const layerSecretStore = ServerSecretStore.layer.pipe(
     Layer.provide(layerConfig),
@@ -304,6 +310,7 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
   );
 
   const layerBaseThreadLaunch = ThreadLaunchService.layer.pipe(
+    Layer.provide(layerUnbound),
     Layer.provide(
       Layer.mergeAll(
         layerConfig,
@@ -460,5 +467,8 @@ export function makeStubLaunchResult(
 }
 
 export function makeScheduledTaskServiceLayer(options: ScheduledTaskDepsOptions = {}) {
-  return ScheduledTaskService.layer.pipe(Layer.provideMerge(makeScheduledTaskDepsLayer(options)));
+  return ScheduledTaskService.layer.pipe(
+    Layer.provide(layerUnbound),
+    Layer.provideMerge(makeScheduledTaskDepsLayer(options)),
+  );
 }

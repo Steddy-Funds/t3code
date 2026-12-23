@@ -34,6 +34,10 @@ class T3AgentNotificationsModule : Module() {
       AgentNotifications.setThreadOnScreen(path)
     }
 
+    Function("setThreadsRingingHere") { paths: List<String> ->
+      AgentNotifications.setThreadsRingingHere(paths.toSet())
+    }
+
     Function("openLiveUpdateSettings") {
       val context = appContext.reactContext
       if (context == null || Build.VERSION.SDK_INT < 36) {

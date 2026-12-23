@@ -1,12 +1,14 @@
 import "@t3tools/client-runtime/highlighting-extensions";
+import "@t3tools/client-runtime/tsp-highlighting";
 import {
   getSharedHighlighter,
   type DiffsHighlighter,
   type HighlighterTypes,
   type SupportedLanguages,
+  withEmbeddedLanguages,
 } from "@pierre/diffs";
 
-import { DIFF_THEME_NAMES } from "./diffRendering";
+import { ALL_DIFF_THEME_NAMES } from "./diffRendering";
 
 /**
  * Highlights' hand-written WASM lexers tokenize large files 10-40x faster than
@@ -17,22 +19,31 @@ export const PREFERRED_HIGHLIGHTER: HighlighterTypes = "highlights";
 
 const highlighterPromiseCache = new Map<string, Promise<DiffsHighlighter>>();
 
-export function getSyntaxHighlighterPromise(language: string): Promise<DiffsHighlighter> {
-  const cached = highlighterPromiseCache.get(language);
+/**
+ * A highlighter with `language` loaded. Pass the code too when it may embed other languages
+ * (a TSP `<?python ?>` block): those load only when the code uses them.
+ */
+export function getSyntaxHighlighterPromise(
+  language: string,
+  code?: string,
+): Promise<DiffsHighlighter> {
+  const langs = withEmbeddedLanguages([language], code);
+  const key = langs.join(",");
+  const cached = highlighterPromiseCache.get(key);
   if (cached) return cached;
 
   const promise = getSharedHighlighter({
-    // Both palettes, so switching appearance never needs a new highlighter.
-    themes: Object.values(DIFF_THEME_NAMES),
-    langs: [language as SupportedLanguages],
+    // Every palette, so switching theme or appearance never needs a new highlighter.
+    themes: [...ALL_DIFF_THEME_NAMES],
+    langs: langs as SupportedLanguages[],
     preferredHighlighter: PREFERRED_HIGHLIGHTER,
   }).catch((error) => {
     if (language === "text") {
-      highlighterPromiseCache.delete(language);
+      highlighterPromiseCache.delete(key);
       throw error;
     }
     return getSyntaxHighlighterPromise("text");
   });
-  highlighterPromiseCache.set(language, promise);
+  highlighterPromiseCache.set(key, promise);
   return promise;
 }

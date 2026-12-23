@@ -618,22 +618,43 @@ const refreshOnSignalWhileRead =
     );
   };
 
+const MAX_FAILING_REFRESH_MS = 60_000;
+
+/** Each failure in a row doubles the wait, up to a minute, so a broken query never polls fast. */
 const refreshEveryUntilFinal =
-  <V>(intervalMs: number, isFinal: (value: V) => boolean) =>
-  <A extends V>(self: Atom.Atom<A>): Atom.Atom<A> =>
-    Atom.transform(
+  <V extends AsyncResult.AsyncResult<unknown, unknown>>(
+    intervalMs: number,
+    isFinal: (value: V) => boolean,
+  ) =>
+  <A extends V>(self: Atom.Atom<A>): Atom.Atom<A> => {
+    const failures = new WeakMap<
+      AtomRegistry.AtomRegistry,
+      { readonly last: V; readonly inARow: number }
+    >();
+    return Atom.transform(
       self,
       (get) => {
         const value = get(self);
+        const seen = failures.get(get.registry);
+        if (!value.waiting && !AsyncResult.isFailure(value)) failures.delete(get.registry);
+        if (!value.waiting && AsyncResult.isFailure(value) && seen?.last !== value) {
+          failures.set(get.registry, { last: value, inARow: (seen?.inARow ?? 0) + 1 });
+        }
         if (!isFinal(value)) {
+          const inARow = failures.get(get.registry)?.inARow ?? 0;
+          const delay = Math.min(
+            intervalMs * 2 ** inARow,
+            Math.max(intervalMs, MAX_FAILING_REFRESH_MS),
+          );
           // oxlint-disable-next-line effecttsgo/global-timers -- Mirrors `Atom.withRefresh`, outside an Effect runtime.
-          const handle = setTimeout(() => get.refresh(self), intervalMs);
+          const handle = setTimeout(() => get.refresh(self), delay);
           get.addFinalizer(() => clearTimeout(handle));
         }
         return value;
       },
       { initialValueTarget: self },
     );
+  };
 
 const isStale = (result: AsyncResult.AsyncResult<unknown, unknown>, staleTimeMs: number) => {
   if (result.waiting) return false;
@@ -1084,6 +1105,55 @@ export function createEnvironmentRpcQueryAtomFamily<
       emit: (value: EnvironmentRpcSuccess<TTag>) => Effect.Effect<void>,
       previous: Option.Option<EnvironmentRpcSuccess<TTag>>,
     ) => options.execute?.(input, emit, previous) ?? request(options.tag, input),
+  });
+}
+
+/** A query whose method also needs client scopes: it asks for them as a command does, then reads. */
+export function createGuardedEnvironmentRpcQueryAtomFamily<
+  R,
+  ER,
+  TTag extends EnvironmentUnaryRpcTag & ClientGuardedRpcTag,
+>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
+  options: {
+    readonly label: string;
+    readonly tag: TTag;
+    readonly staleTimeMs?: number;
+    readonly idleTtlMs?: number;
+    readonly refreshIntervalMs?: number;
+    /** For an answer that can leave out what the `previous` one had. */
+    readonly since?: {
+      readonly ask: (
+        input: EnvironmentRpcInput<TTag>,
+        previous: EnvironmentRpcSuccess<TTag>,
+      ) => EnvironmentRpcInput<TTag>;
+      readonly complete: (
+        answer: EnvironmentRpcSuccess<TTag>,
+        previous: EnvironmentRpcSuccess<TTag>,
+      ) => EnvironmentRpcSuccess<TTag>;
+    };
+  },
+) {
+  const { tag, since, ...query } = options;
+  const permissions = createCommandPermissions(runtime, tag);
+  return createEnvironmentQueryAtomFamily(runtime, {
+    ...query,
+    execute: (
+      input: EnvironmentRpcInput<TTag>,
+      _emit: (value: EnvironmentRpcSuccess<TTag>) => Effect.Effect<void>,
+      previous: Option.Option<EnvironmentRpcSuccess<TTag>>,
+    ) => {
+      const known = since && Option.isSome(previous) ? previous.value : undefined;
+      return Effect.flatMap(AtomRegistry.AtomRegistry, (registry) =>
+        requestGuarded(tag, since && known ? since.ask(input, known) : input).pipe(
+          Effect.map((answer) => (since && known ? since.complete(answer, known) : answer)),
+          Effect.provideService(RpcPermissionGuard, {
+            authorize: (environmentId, _method, payload) =>
+              permissions.authorize(registry, environmentId, payload),
+          }),
+        ),
+      );
+    },
   });
 }
 

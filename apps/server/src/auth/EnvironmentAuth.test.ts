@@ -1,6 +1,10 @@
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { AuthAdministrativeClientScopes, connectDeviceVerificationCode } from "@t3tools/contracts";
+import {
+  AuthAdministrativeClientScopes,
+  connectDeviceVerificationCode,
+  guestSessionCookieName,
+} from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -883,6 +887,19 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         expect(otherPort._tag).toBe("ServerAuthInvalidCredentialError");
         const opaque = yield* Effect.flip(upgrade({ origin: "null" }));
         expect(opaque._tag).toBe("ServerAuthInvalidCredentialError");
+
+        // A guest's session only opens the guest routes, under either cookie.
+        for (const cookie of [guestSessionCookieName("share"), sessions.cookieName]) {
+          const guest = serverAuth.authenticateWebSocketUpgrade(
+            {
+              url: "/ws",
+              cookies: { [cookie]: "guest-session" },
+              headers: { host: "192.168.1.50:3773" },
+            } as never,
+            "rpc",
+          );
+          expect((yield* Effect.flip(guest))._tag).toMatch(/^ServerAuth\w*CredentialError$/);
+        }
       }).pipe(
         Effect.provide(
           layerEnvironmentAuth({

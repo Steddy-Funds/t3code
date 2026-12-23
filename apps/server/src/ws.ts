@@ -22,6 +22,7 @@ import { CanRememberProjectApproval } from "./orchestration-v2/CommandPolicy.ts"
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
+import * as PeerMachineRelay from "./peer/PeerMachineRelay.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
 
@@ -130,6 +131,7 @@ import {
   usageLimitSourceCheckStamps,
   type FilesystemBrowseFailure,
   FilesystemBrowseError,
+  AssetWorkspaceAssetNotFoundError,
   AssetWorkspaceContextNotFoundError,
   AssetWorkspaceContextResolutionError,
   SOURCE_CONTROL_MEDIA_ASSET,
@@ -306,6 +308,7 @@ import * as RpcInstrumentation from "./observability/RpcInstrumentation.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
 import * as ProcessResourceMonitor from "./diagnostics/ProcessResourceMonitor.ts";
 import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
+import * as ProcessOwnership from "./resourceTelemetry/ProcessOwnership.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
@@ -325,6 +328,7 @@ import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReact
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
 import * as ThreadRecordWorker from "./threadRecords/ThreadRecordWorker.ts";
 import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
+import * as BrowserRun from "./preview/BrowserRun.ts";
 import * as TextGenerators from "./textGeneration/TextGenerators.ts";
 import * as SourceControlRepositoryService from "./sourceControl/SourceControlRepositoryService.ts";
 import * as SourceControlSignIn from "./sourceControl/SourceControlSignIn.ts";
@@ -351,10 +355,16 @@ import {
   sameUsageLimitCommandCoverage,
   withUsageLimitsCommands,
 } from "@t3tools/shared/usageLimits";
+import { ComputeService } from "./compute/ComputeService.ts";
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
+import { codeIntelHandlers } from "./wsHandlers/codeIntel.ts";
+import { computeActorOf, computeHandlers } from "./wsHandlers/compute.ts";
+import { machineHandlers } from "./wsHandlers/machine.ts";
+import { servedSitesHandlers } from "./wsHandlers/servedSites.ts";
+import { threadHandlers } from "./wsHandlers/threads.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
@@ -1316,6 +1326,7 @@ const SPLIT_WS_RPC_PREFIXES = [
   "issueTrackers",
   "provider",
   "orchestration",
+  "compute",
 ] as const;
 type SplitWsRpc = Extract<
   RemainingWsRpc,
@@ -2268,6 +2279,7 @@ export const layerServerConfigWsRpc = (options: {
       const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
       const eventLoopMonitor = yield* EventLoopMonitor.EventLoopMonitor;
       const hostResources = yield* HostResources.HostResources;
+      const processOwnership = yield* ProcessOwnership.ProcessOwnership;
       const deviceHostContext =
         yield* Effect.context<Effect.Services<ReturnType<typeof remoteSshDeviceHosts>>>();
       const canManageProviders = currentSession.scopes.includes(AuthProvidersManageScope);
@@ -2416,6 +2428,7 @@ export const layerServerConfigWsRpc = (options: {
           shellResumeCompletionMarker: true,
           shellThreadFamilies: true,
           threadLinkMetadata: true,
+          threadOpeningPrompt: true,
           shellOlderSettled: true,
           threadResumeCompletionMarker: true,
           threadSnapshotPagination: true,
@@ -2464,9 +2477,15 @@ export const layerServerConfigWsRpc = (options: {
                 )
               : undefined;
             const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
-            const settings = yield* providerInstanceMutation === undefined
-              ? serverSettings.updateSettings(nextPatch)
-              : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
+            // Bucket entries are stamped with provenance here; a client's own stamp is ignored.
+            const settings = yield* processOwnership.writeSettingsPatch(
+              nextPatch,
+              { type: "user" },
+              (stamped) =>
+                providerInstanceMutation === undefined
+                  ? serverSettings.updateSettings(stamped)
+                  : serverSettings.updateProviderInstance(providerInstanceMutation, stamped),
+            );
             const redacted = ServerSettings.redactServerSettingsForClient(settings, settingsClient);
             return sparseResult === true &&
               settingsDefaultsDigest === SERVER_SETTINGS_DEFAULTS_DIGEST
@@ -3200,7 +3219,10 @@ export const layerOrchestrationDispatchWsRpc = (options: {
               startup
                 .enqueueCommand(
                   (command.type === "prepared-run.retry"
-                    ? threadLaunch.retryPreparation(command)
+                    ? threadLaunch.retryPreparation({
+                        ...command,
+                        startedBy: computeActorOf(currentSession),
+                      })
                     : ThreadMessageIntake.dispatchCommand(
                         ThreadManagementService.withCreationProvenance(command, {
                           createdBy: "user",
@@ -3456,6 +3478,7 @@ const layerWsRpc = (
         const secretCheck = yield* SecretCheck.SecretCheck;
         const threadRecords = yield* ThreadRecordWorker.ThreadRecordWorker;
         const otlpEndpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;
+        const browserRun = yield* BrowserRun.BrowserRun;
         const textGenerators = yield* TextGenerators.TextGenerators;
         const sourceControlRepositories =
           yield* SourceControlRepositoryService.SourceControlRepositoryService;
@@ -3617,7 +3640,13 @@ const layerWsRpc = (
           return yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
         });
 
+        const compute = yield* ComputeService;
         const handlers = RemainingWsRpcGroup.of({
+          ...(yield* threadHandlers),
+          ...(yield* codeIntelHandlers),
+          ...(yield* computeHandlers(currentSession)),
+          ...(yield* machineHandlers(currentSession.scopes)),
+          ...(yield* servedSitesHandlers),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
@@ -3771,10 +3800,26 @@ const layerWsRpc = (
                           : undefined;
                       const workspaceStrategy =
                         yield* threadLaunch.resolveClientWorkspaceStrategy(input);
+                      const { place } = yield* threadLaunch.placeOf({
+                        ...input,
+                        workspaceStrategy,
+                      });
+                      yield* threadLaunch.checkRun({ ...input, workspaceStrategy, place });
+                      const machine =
+                        input.machineAccess &&
+                        (yield* threadLaunch.chooseMachine({
+                          ...input,
+                          place,
+                          chosen: input.machineAccess,
+                        }));
                       yield* threadLaunch.checkWorktreeBase({
                         commandId: input.commandId,
                         projectId: input.projectId,
-                        workspaceStrategy,
+                        // A sandbox makes no branch here that could be taken already.
+                        workspaceStrategy:
+                          place === "sandbox" && workspaceStrategy.type === "worktree"
+                            ? { ...workspaceStrategy, branch: undefined }
+                            : workspaceStrategy,
                       });
                       return yield* ThreadMessageIntake.launchThread({
                         ...(projectCheckStartedAt && { projectCheckStartedAt }),
@@ -3792,6 +3837,13 @@ const layerWsRpc = (
                         runtimeMode: input.runtimeMode,
                         interactionMode: input.interactionMode,
                         workspaceStrategy,
+                        place,
+                        ...(machine && {
+                          machineAccess: {
+                            access: machine,
+                            chosenBy: computeActorOf(currentSession),
+                          },
+                        }),
                         ...(input.group === undefined ? {} : { group: input.group }),
                         ...(input.initialMessage === undefined
                           ? {}
@@ -3861,6 +3913,20 @@ const layerWsRpc = (
                           cause,
                         }),
                       ThreadManagementProviderInstanceDisabledError: (cause) =>
+                        new OrchestrationV2ThreadLaunchError({
+                          commandId: input.commandId,
+                          projectId: input.projectId,
+                          message: cause.message,
+                          cause,
+                        }),
+                      StartAccessError: (cause) =>
+                        new OrchestrationV2ThreadLaunchError({
+                          commandId: input.commandId,
+                          projectId: input.projectId,
+                          message: cause.message,
+                          cause,
+                        }),
+                      SandboxRunError: (cause) =>
                         new OrchestrationV2ThreadLaunchError({
                           commandId: input.commandId,
                           projectId: input.projectId,
@@ -4371,6 +4437,7 @@ const layerWsRpc = (
           [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
           [WS_METHODS.serverRemoveThreadRecord]: ({ threadId }) => threadRecords.remove(threadId),
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
+          [WS_METHODS.serverCheckBrowserRun]: (_input) => browserRun.check,
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
           [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
           [WS_METHODS.serverSignalProcess]: (input) => processDiagnostics.signal(input),
@@ -4734,6 +4801,18 @@ const layerWsRpc = (
                   !isNetworkPath(input.resource.path))
               ) {
                 return yield* issueAssetUrl({ resource: input.resource });
+              }
+              if (input.resource._tag === "compute-run-file") {
+                const { resource } = input;
+                const runFile = yield* compute
+                  .runFile(computeActorOf(currentSession), resource)
+                  .pipe(
+                    Effect.tapError(({ code, reason }) =>
+                      Effect.logInfo("No file of that sandbox run", { code, reason }),
+                    ),
+                    Effect.mapError(() => new AssetWorkspaceAssetNotFoundError({ resource })),
+                  );
+                return yield* issueAssetUrl({ resource, runFile });
               }
               if (input.resource._tag === "draft-workspace-file") {
                 return yield* issueAssetUrl({
@@ -5189,6 +5268,7 @@ export const layer = Layer.unwrap(
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
+    const peerMachineRelay = yield* PeerMachineRelay.PeerMachineRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const sql = yield* SqlClient.SqlClient;
@@ -5229,7 +5309,7 @@ export const layer = Layer.unwrap(
               Layer.provide(
                 Layer.succeed(IssueTrackerConnections.IssueTrackerConnections, issueTrackers),
               ),
-              Layer.provide(OtlpEndpointCheck.layer),
+              Layer.provide(Layer.merge(OtlpEndpointCheck.layer, BrowserRun.layer)),
               Layer.provide(
                 Layer.succeed(
                   PullRequestReviewGuideService.PullRequestReviewGuideService,
@@ -5238,7 +5318,12 @@ export const layer = Layer.unwrap(
               ),
               Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
               Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
-              Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
+              Layer.provide(
+                Layer.merge(
+                  Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay),
+                  Layer.succeed(PeerMachineRelay.PeerMachineRelay, peerMachineRelay),
+                ),
+              ),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
               Layer.provide(

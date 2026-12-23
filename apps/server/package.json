@@ -82,6 +82,7 @@
     "tar": "7.5.22",
     "tldts": "catalog:",
     "transcribe-cpp": "0.6.0",
+    "typescript-lsp": "npm:typescript@7.0.2",
     "undici": "catalog:",
     "yaml": "catalog:",
     "yauzl": "^3.4.0",
@@ -109,7 +110,9 @@
     "effect-acp": "workspace:*",
     "effect-codex-app-server": "workspace:*",
     "graphql": "16.14.1",
-    "vite-plus": "catalog:"
+    "typescript": "~6.0.3",
+    "vite-plus": "catalog:",
+    "vscode-languageserver-protocol": "3.17.5"
   },
   "engines": {
     "node": "^22.16 || ^23.11 || >=24.10"

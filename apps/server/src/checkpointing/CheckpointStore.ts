@@ -9,8 +9,10 @@ import type { CheckpointStoreError } from "./Errors.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import type {
   VcsCaptureCheckpointInput,
+  VcsCheckpointFile,
   VcsCheckpointOps,
   VcsCheckpointRange,
+  VcsReadCheckpointFileInput,
 } from "../vcs/VcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
@@ -114,6 +116,10 @@ export class CheckpointStore extends Context.Service<
     readonly listAuthoredPaths: (
       input: ListAuthoredPathsInput,
     ) => Effect.Effect<ReadonlySet<string> | null, CheckpointStoreError>;
+
+    readonly readCheckpointFile: (
+      input: VcsReadCheckpointFileInput,
+    ) => Effect.Effect<VcsCheckpointFile, CheckpointStoreError>;
 
     readonly deleteCheckpointRefs: (
       input: DeleteCheckpointRefsInput,
@@ -223,6 +229,13 @@ export const make = Effect.gen(function* () {
     return yield* checkpoints.listAuthoredPaths(input);
   });
 
+  const readCheckpointFile: CheckpointStore["Service"]["readCheckpointFile"] = Effect.fn(
+    "readCheckpointFile",
+  )(function* (input) {
+    const checkpoints = yield* resolveCheckpoints(input.cwd);
+    return yield* checkpoints.readCheckpointFile(input);
+  });
+
   const deleteCheckpointRefs: CheckpointStore["Service"]["deleteCheckpointRefs"] = Effect.fn(
     "deleteCheckpointRefs",
   )(function* (input) {
@@ -242,6 +255,7 @@ export const make = Effect.gen(function* () {
     restoreCheckpoint,
     diffCheckpoints,
     listAuthoredPaths,
+    readCheckpointFile,
     deleteCheckpointRefs,
   });
 });

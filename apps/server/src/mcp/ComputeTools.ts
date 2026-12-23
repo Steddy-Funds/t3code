@@ -1,0 +1,259 @@
+import type { ComputeFailure, ComputeGrant, ThreadId } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
+import { McpSchema } from "effect/ai";
+
+import { ComputeService } from "../compute/ComputeService.ts";
+import { ComputeStore, type ComputeStoreError } from "../compute/ComputeStore.ts";
+import { isFull } from "../compute/Authority.ts";
+import { failure, isUnasked, mayRunInSandbox, publicResult } from "../compute/Core.ts";
+import { askForMachine } from "../compute/MachineAccess.ts";
+import { outside, refusal, stoppedRefusal } from "../compute/Refusals.ts";
+import { nextMessageIds } from "../compute/SwitchMessage.ts";
+import {
+  computeTools,
+  isBoundTool,
+  isComputeTool,
+  isDelegationTool,
+  isListedTool,
+  isRunTool,
+} from "../compute/Tools.ts";
+import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
+import type { ThreadHandoff } from "../peer/handoff/ThreadHandoff.ts";
+import * as Invocation from "./McpInvocationContext.ts";
+
+type Access = Invocation.McpInvocationScope["compute"];
+type Boundary = Pick<Invocation.McpInvocationScope, "compute" | "machines">;
+
+/** Gives more on a machine than to fill one folder there. */
+const isRaw = ({ scope }: ComputeGrant) => scope.kind === "raw" && !scope.deploy;
+
+/** The raw machines an ancestor can use, now or after its user changes its mode back. */
+const rawHeld = Effect.fn("ComputeTools.rawHeld")(function* (
+  service: ComputeService["Service"],
+  threadId: ThreadId,
+  live: readonly ComputeGrant[],
+) {
+  const raw = live.filter(isRaw);
+  if (!raw.length) return raw;
+  const authority = yield* service.authority({ kind: "thread", threadId }, { threadId }).pipe(
+    Effect.catchIf(
+      ({ code }) => code === "not_found",
+      () => Effect.succeed(null),
+    ),
+  );
+  if (!authority) return [];
+  return isFull(authority)
+    ? raw.filter(({ grantId }) => authority.grants.some((g) => g.grantId === grantId))
+    : raw;
+});
+
+/** Reading an earlier run costs nothing, so it needs neither the setting nor a grant. */
+const readsRuns = Effect.fn("ComputeTools.readsRuns")(
+  function* (
+    store: ComputeStore["Service"],
+    service: ComputeService["Service"],
+    threadId: ThreadId,
+  ): Effect.fn.Return<Boundary, ComputeFailure | ComputeStoreError> {
+    if (!(yield* store.runs.some())) return {};
+    const authority = yield* service.authority({ kind: "thread", threadId }, { threadId });
+    return authority.own && isFull(authority) ? { compute: "runs" } : {};
+  },
+  // Failing to read it takes no other tool away.
+  Effect.orElseSucceed((): Boundary => ({})),
+);
+
+// A descendant that lacks an ancestor's raw machine must not ask that ancestor to run a command.
+const boundary = Effect.fn("ComputeTools.boundary")(function* (
+  store: ComputeStore["Service"],
+  service: ComputeService["Service"],
+  thread: Invocation.McpThreadCaller,
+): Effect.fn.Return<Boundary, ComputeFailure | ComputeStoreError> {
+  const { threadId, computeRevision } = thread;
+  const caller = { kind: "thread", threadId } as const;
+  const status = (yield* store.bindings.get(threadId))?.value;
+  if (status?.binding) {
+    if (status.revision !== computeRevision || status.binding.state !== "bound")
+      return yield* failure("stale_binding");
+    const authority = yield* service.authority(caller, { threadId });
+    if (!authority.own || !isFull(authority)) return { compute: "bound" };
+    const machines = yield* service
+      .machines(caller, { threadId })
+      .pipe(Effect.orElseSucceed(() => []));
+    const maySwitch = yield* service.maySwitch(threadId).pipe(Effect.orElseSucceed(() => false));
+    return {
+      compute: maySwitch ? "bound_root" : "bound_ask",
+      machines: machines.map(({ environmentId }) => environmentId),
+    };
+  }
+  if (computeRevision !== undefined) return yield* failure("stale_binding");
+  if (status?.onMachine && !(yield* store.delegations.get(threadId)))
+    return { compute: "switched" };
+  const now = yield* Clock.currentTimeMillis;
+  const above: ComputeGrant[] = [];
+  let granted = false;
+  let id: ThreadId | undefined = threadId;
+  const seen = new Set<ThreadId>();
+  while (id !== undefined) {
+    if (seen.has(id)) return yield* failure("denied", "policy");
+    seen.add(id);
+    const live = (yield* store.grants.forThread(id))
+      .map((row) => row.value)
+      .filter((grant) => grant.revokedAtMs === null && grant.expiresAtMs > now);
+    granted ||= live.length > 0;
+    if (id !== threadId) above.push(...(yield* rawHeld(service, id, live)));
+    id = (yield* store.delegations.get(id))?.value.parentThreadId;
+  }
+  if (!granted) {
+    // Only the setting can still offer something. Failing to read it takes no other tool away.
+    const offered = Effect.gen(function* () {
+      if (!(yield* store.budget.get(1))?.value.policy.createWithoutAsking?.length) return false;
+      return (yield* service.authority(caller, { threadId })).grants.length > 0;
+    });
+    return (yield* offered.pipe(Effect.orElseSucceed(() => false)))
+      ? { compute: "offered" }
+      : yield* readsRuns(store, service, threadId);
+  }
+  const authority = yield* service.authority(caller, { threadId });
+  const { grants } = authority;
+  if (above.some(({ grantId }) => !grants.some((own) => own.grantId === grantId)))
+    return { compute: grants.length ? "granted" : "restricted" };
+  if (!grants.length) return yield* readsRuns(store, service, threadId);
+  if (grants.every(isUnasked)) return { compute: "offered" };
+  return mayRunInSandbox(authority) && !grants.some(isRaw)
+    ? { compute: "open" }
+    : { compute: "granted" };
+}, publicResult);
+
+export const makeBoundary = Effect.gen(function* () {
+  const store = yield* ComputeStore;
+  const service = yield* ComputeService;
+  return (thread: Invocation.McpThreadCaller) => boundary(store, service, thread);
+});
+
+export const permitted = (access: Access, method: string, name: string) => {
+  if (isComputeTool(name))
+    return (
+      access !== undefined &&
+      access !== "restricted" &&
+      (access !== "runs" || isRunTool(name)) &&
+      (method !== "tools/list" || isListedTool(access, name))
+    );
+  if (!Invocation.isComputeConfined(access)) return true;
+  if (method !== "tools/list" && method !== "tools/call") return false;
+  if (access === "restricted") return isDelegationTool(name);
+  if (access !== "granted") return isBoundTool(name, access !== "bound");
+  // Remote forwarding and indirect launches do not carry the compute delegation edge.
+  return !/^(?:t3_thread_(?:send|launch|handoff|fork)|create_threads|t3_environment_link|schedule_task|workflow_|t3_workflow_|tool_call)/.test(
+    name,
+  );
+};
+
+const decodeTool = Schema.decodeUnknownEffect(McpSchema.Tool);
+const annotations = Context.make(McpSchema.EnabledWhen, Invocation.hiddenFromOutsideClients);
+/** Claude defers T3's tools, so one asked for a sandbox made up its own before it looked for this. */
+export const toolMeta = (name: string) =>
+  name === "create_compute" ? { _meta: { "anthropic/alwaysLoad": true } } : {};
+const content = (value: unknown) => [{ type: "text" as const, text: JSON.stringify(value) }];
+
+// `permitted` replaces the McpToolAccess checks: only the binding and grants decide these tools.
+export const registrations = Effect.fnUntraced(function* ({
+  propose,
+}: Pick<ThreadHandoff["Service"], "propose">) {
+  const service = yield* ComputeService;
+  const threads = yield* ThreadManagementService;
+  const queue = (threadId: ThreadId) => (requestId: string, text: string, summary?: string) =>
+    threads
+      .dispatch({
+        type: "message.dispatch",
+        ...nextMessageIds(threadId, requestId),
+        threadId,
+        text,
+        attachments: [],
+        ...(summary && {
+          notification: {
+            source: { kind: "background_task" as const },
+            outcome: "completed" as const,
+            summary,
+          },
+        }),
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "agent",
+        creationSource: "mcp",
+      })
+      .pipe(
+        Effect.as(true),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not continue a thread that moves", { threadId, cause }).pipe(
+            Effect.as(false),
+          ),
+        ),
+      );
+  return yield* Effect.forEach(computeTools, ({ name, description, inputSchema, hints, invoke }) =>
+    decodeTool({ name, description, inputSchema, annotations: hints, ...toolMeta(name) }).pipe(
+      Effect.orDie,
+      Effect.map((tool) => ({
+        tool,
+        annotations,
+        handle: (payload: unknown) =>
+          Effect.withFiber<McpSchema.CallToolResult, McpSchema.InvalidParams>((fiber) => {
+            const current = Context.getOrUndefined(fiber.context, Invocation.McpInvocationContext);
+            if (!current?.thread || !permitted(current.compute, "tools/call", name)) {
+              return Effect.fail(
+                new McpSchema.InvalidParams({
+                  message:
+                    "This thread may not use this sandbox tool. If the user asked for a sandbox, stop and tell them.",
+                }),
+              );
+            }
+            const { threadId } = current.thread;
+            const actor = { kind: "thread", threadId } as const;
+            // One with a `target` runs on a machine, whatever became of the sandbox.
+            const elsewhere = Predicate.hasProperty(payload, "target");
+            const inSandbox = !outside.has(name) && !elsewhere;
+            const explain = Effect.fnUntraced(function* (error: ComputeFailure) {
+              if (inSandbox && (error.code === "unavailable" || error.code === "outcome_unknown")) {
+                const status = yield* service
+                  .binding(actor, { threadId })
+                  .pipe(Effect.orElseSucceed(() => null));
+                if (status?.connection === "stopped") {
+                  return stoppedRefusal(status, error.code === "outcome_unknown");
+                }
+              }
+              if (error.code !== "denied") return refusal(name, error);
+              const mode = yield* service
+                .authority(actor, { threadId })
+                .pipe(Effect.orElseSucceed(() => undefined));
+              return refusal(name, error, mode && { ...mode, elsewhere });
+            });
+            return invoke(service, actor, payload, {
+              next: queue(threadId),
+              ask: (input) => askForMachine(threads, service, actor, input),
+              move: (input) =>
+                propose(current, input).pipe(
+                  Effect.as(null),
+                  Effect.catch(({ message }) => Effect.succeed(message)),
+                ),
+            }).pipe(
+              Effect.matchEffect({
+                onFailure: (error) =>
+                  explain(error).pipe(
+                    Effect.map(
+                      (refused) =>
+                        new McpSchema.CallToolResult({ isError: true, content: content(refused) }),
+                    ),
+                  ),
+                onSuccess: (result) =>
+                  Effect.succeed(
+                    new McpSchema.CallToolResult({ content: content(result ?? { ok: true }) }),
+                  ),
+              }),
+            );
+          }),
+      })),
+    ),
+  );
+});

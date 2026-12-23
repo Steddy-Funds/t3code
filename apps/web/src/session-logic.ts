@@ -26,9 +26,17 @@ import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import {
   homeWidgetIdFromToolItem,
   htmlRenderFromToolItem,
+  type MachineCard,
+  machineCardFromToolItem,
   mcpAppFromToolItem,
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
+import {
+  type ReviewNote,
+  reviewNoteFromToolItem,
+  type ReviewReply,
+  reviewReplyFromToolItem,
+} from "@t3tools/shared/reviewNote";
 import {
   contextCompactionLabel,
   workEntryIndicatesToolFailure,
@@ -126,6 +134,27 @@ export type TimelineEntry = (
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly htmlRender: HtmlRenderReference;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "machine-card";
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly machineCard: MachineCard;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "review-note";
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly note: ReviewNote;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "review-reply";
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly reply: ReviewReply;
     }
   | {
       readonly id: string;
@@ -300,6 +329,7 @@ const STANDALONE_V2_ITEM_TYPES = new Set<OrchestrationV2ProjectedTurnItem["item"
   "secret_request",
   "feedback_request",
   "handoff_request",
+  "machine_request",
   "link_request",
   "subagent",
 ]);
@@ -311,6 +341,7 @@ const PERSISTENT_RESOURCE_V2_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"
   "secret_request",
   "feedback_request",
   "handoff_request",
+  "machine_request",
   "link_request",
 ]);
 
@@ -765,10 +796,47 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       continue;
     }
 
-    const htmlRender =
-      item.type === "dynamic_tool" && item.status === "completed"
-        ? htmlRenderFromToolItem(item)
-        : undefined;
+    const completedTool = item.type === "dynamic_tool" && item.status === "completed";
+    const machineCard = completedTool ? machineCardFromToolItem(item) : undefined;
+    if (machineCard !== undefined) {
+      entries.push({
+        id: item.id,
+        kind: "machine-card",
+        createdAt,
+        runId: item.runId,
+        machineCard,
+        ...attemptMetadata,
+      });
+      continue;
+    }
+
+    const reviewNote = item.type === "dynamic_tool" ? reviewNoteFromToolItem(item) : undefined;
+    if (reviewNote !== undefined) {
+      entries.push({
+        id: item.id,
+        kind: "review-note",
+        createdAt,
+        runId: item.runId,
+        note: reviewNote,
+        ...attemptMetadata,
+      });
+      continue;
+    }
+
+    const reviewReply = item.type === "dynamic_tool" ? reviewReplyFromToolItem(item) : undefined;
+    if (reviewReply !== undefined) {
+      entries.push({
+        id: item.id,
+        kind: "review-reply",
+        createdAt,
+        runId: item.runId,
+        reply: reviewReply,
+        ...attemptMetadata,
+      });
+      continue;
+    }
+
+    const htmlRender = completedTool ? htmlRenderFromToolItem(item) : undefined;
     if (htmlRender !== undefined) {
       entries.push({
         id: item.id,
@@ -1192,7 +1260,11 @@ export function deriveTimelineEntriesFromVisibleTurnItemsWithState(
   };
 }
 
-// Run ordinals keep increasing after a rewind; only visible local runs define predecessors.
+/**
+ * `edit` rewinds to before a prompt; `keep` rewinds to just after its run, so the prompt and its
+ * reply stay and every later run (a wake, a compaction, a prompt) goes.
+ * Run ordinals keep increasing after a rewind; only visible local runs define predecessors.
+ */
 export function deriveRevertTurnCountByUserMessageId(input: {
   readonly timelineEntries: ReadonlyArray<TimelineEntry>;
   readonly checkpoints: ReadonlyArray<ThreadCheckpointSummary>;
@@ -1200,7 +1272,10 @@ export function deriveRevertTurnCountByUserMessageId(input: {
   readonly threadStartCheckpointAvailable: boolean;
   readonly availableRevertTurnCounts?: ReadonlyMap<RunId | null, number> | undefined;
   readonly unsettledRunId?: RunId | null;
-}): Map<ChatMessage["id"], number> {
+}): {
+  readonly edit: Map<ChatMessage["id"], number>;
+  readonly keep: Map<ChatMessage["id"], number>;
+} {
   const turnCountByRunId =
     input.availableRevertTurnCounts ??
     new Map(
@@ -1212,7 +1287,10 @@ export function deriveRevertTurnCountByUserMessageId(input: {
   const byUserMessageId = new Map<ChatMessage["id"], number>();
   const historyGaps = input.historyGaps ?? [];
   let nextGap = 0;
+
+  const keepByUserMessageId = new Map<ChatMessage["id"], number>();
   let previousRunId: RunId | null = null;
+  let previousRunPromptId: ChatMessage["id"] | null = null;
   for (const entry of input.timelineEntries) {
     // Inherited history belongs to the source thread, not our checkpoint scope.
     if (entry.kind !== "message" && entry.kind !== "work") continue;
@@ -1227,6 +1305,7 @@ export function deriveRevertTurnCountByUserMessageId(input: {
     ) {
       while (nextGap < historyGaps.length && ordinal >= historyGaps[nextGap]!.ordinal) nextGap += 1;
       previousRunId = null;
+      previousRunPromptId = null;
       targetByRunId.clear();
     }
     const runId =
@@ -1237,26 +1316,30 @@ export function deriveRevertTurnCountByUserMessageId(input: {
           : null;
     if (runId == null) continue;
     if (!targetByRunId.has(runId)) {
-      targetByRunId.set(
-        runId,
+      const target =
         previousRunId === null
           ? nextGap === 0 &&
             input.threadStartCheckpointAvailable &&
             (input.availableRevertTurnCounts?.has(null) ?? true)
             ? 0
             : undefined
-          : turnCountByRunId.get(previousRunId),
-      );
+          : turnCountByRunId.get(previousRunId);
+      targetByRunId.set(runId, target);
+      if (previousRunPromptId !== null && target !== undefined) {
+        keepByUserMessageId.set(previousRunPromptId, target);
+      }
       previousRunId = runId;
+      previousRunPromptId = null;
     }
     if (entry.kind !== "message") continue;
     const { message } = entry;
     if (message.role !== "user" || message.runId === input.unsettledRunId) continue;
     if (message.inputIntent !== "turn_start" && message.inputIntent !== "queued_turn") continue;
+    previousRunPromptId = message.id;
     const target = targetByRunId.get(runId);
     if (target !== undefined) byUserMessageId.set(message.id, target);
   }
-  return byUserMessageId;
+  return { edit: byUserMessageId, keep: keepByUserMessageId };
 }
 
 // A missing or failed snapshot (no git, a side chat, a capture error) still pins a

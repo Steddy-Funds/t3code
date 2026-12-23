@@ -26,11 +26,18 @@ const PROVIDER_GROUPS = [
   [/antigravity|gemini/, "antigravity"],
 ] as const;
 
-export function providerProcessGroup(name: string, command: string) {
+function providerProcessGroup(name: string, command: string) {
   const lowerName = name.toLowerCase();
   // A script provider has a runtime name. For other processes the name alone determines the group.
   const label = SCRIPT_RUNTIME.test(lowerName) ? command.toLowerCase() : lowerName;
   return PROVIDER_GROUPS.find(([pattern]) => pattern.test(label))?.[1];
+}
+
+// A command line is private to attribution. Keying it by the live row keeps arguments out
+// of the enumerable snapshot, history, and RPC payloads, even for a reused PID.
+const ownershipCommands = new WeakMap<ResourceTelemetryProcess, string>();
+export function processOwnershipCommand(process: ResourceTelemetryProcess) {
+  return ownershipCommands.get(process) ?? process.command;
 }
 
 export function macAgentUsage(
@@ -113,6 +120,8 @@ export interface MergeProcessesInput {
   readonly desktopSnapshot: Option.Option<DesktopHostTelemetrySnapshot>;
   readonly electronRootPids?: ReadonlySet<number>;
   readonly electronRootStartTimes?: ReadonlyMap<number, number>;
+  /** `provider-root` / `terminal-root` for registered spawn roots, by process identity key. */
+  readonly rootCategories?: ReadonlyMap<string, ResourceTelemetryProcessCategory>;
   readonly previous: ReadonlyMap<string, ProcessState>;
   readonly counters: TelemetryCounters;
   readonly updatePrevious: boolean;
@@ -444,7 +453,13 @@ function aggregate(
 export function mergeProcesses(input: MergeProcessesInput): MergeProcessesResult {
   const nativeProcesses = Option.match(input.nativeSnapshot, {
     onNone: () => [] as ReadonlyArray<ResourceMonitorProcessSample>,
-    onSome: (snapshot) => snapshot.processes,
+    onSome: (snapshot) => {
+      // Claimed subtrees belong to their claimant, not to T3.
+      const claimed = new Set(snapshot.claimedPids ?? []);
+      return claimed.size === 0
+        ? snapshot.processes
+        : snapshot.processes.filter((process) => !claimed.has(process.pid));
+    },
   });
   const electronMetrics = Option.match(input.desktopSnapshot, {
     onNone: () => [] as ReadonlyArray<DesktopElectronProcessMetric>,
@@ -578,7 +593,7 @@ export function mergeProcesses(input: MergeProcessesInput): MergeProcessesResult
               ? electronCategory(electronMetric)
               : isElectronDescendant(process.pid, processesByPid, electronPids, input.serverPid)
                 ? inferredElectronCategory(process)
-                : "server-child";
+                : (input.rootCategories?.get(identityKey) ?? "server-child");
     const firstSeenAt = previous?.process.firstSeenAt ?? DateTime.makeUnsafe(sampledAtMs);
     const preservePreviousRates = !input.updatePrevious && previous !== undefined;
     const cpuPercent = preservePreviousRates
@@ -632,6 +647,9 @@ export function mergeProcesses(input: MergeProcessesInput): MergeProcessesResult
       firstSeenAt,
       lastSeenAt: DateTime.makeUnsafe(sampledAtMs),
     };
+    if (process.ownershipCommand !== undefined) {
+      ownershipCommands.set(normalizedProcess, process.ownershipCommand);
+    }
     nextPrevious.set(identityKey, {
       process: normalizedProcess,
       sampledAtMs: counterSampledAtMs,

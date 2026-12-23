@@ -98,6 +98,13 @@ export function formatCount(value: number, locale?: string): string {
   return numberFormatter(formatLocale(locale), false).format(Math.round(value));
 }
 
+/** Three significant digits with K, M, B, T, and cents below $10: $0.68, $15.7, $1.57K. */
+export function formatCompactUsd(value: number): string {
+  const sign = value < 0 ? "-" : "";
+  const abs = Math.abs(value);
+  return `${sign}$${abs >= 999.5 ? formatTokens(abs) : trim(abs)}`;
+}
+
 const TOKEN_SUFFIXES = ["K", "M", "B", "T"] as const;
 
 export function formatTokens(value: number, locale?: string): string {

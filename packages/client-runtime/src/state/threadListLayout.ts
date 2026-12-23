@@ -12,7 +12,8 @@ import {
 import type { EnvironmentId, ProjectId, ScopedProjectRef, ThreadGroup } from "@t3tools/contracts";
 import {
   sameThreadGroup,
-  isListedThreadLineage,
+  isBackgroundedThread,
+  isListedAppThread,
   isProviderNativeSubagentThread,
 } from "@t3tools/contracts";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
@@ -21,7 +22,8 @@ import * as Schema from "effect/Schema";
 import { mSource, msg, type M } from "gt-i18n";
 
 import { resolveThreadProviderStack, type EnvironmentThreadShell } from "./models.ts";
-import { createInboxReturnTracker } from "./threadInbox.ts";
+import { threadWatchesPullRequest } from "./threadShelves.ts";
+import { createInboxReturnTracker, isThreadWorking } from "./threadInbox.ts";
 import { canMarkThreadUnread } from "./threadSelection.ts";
 import { threadLimitRecoveryOwnsSnooze } from "./threadExecution.ts";
 import { threadHandoffClosesComposer } from "./peerLinks.ts";
@@ -157,7 +159,7 @@ export function threadTitleDeadline(thread: EnvironmentThreadShell | null) {
 export function threadTitleActions(thread: EnvironmentThreadShell, now: string) {
   if (
     thread.archivedAt !== null ||
-    !isListedThreadLineage(thread.lineage) ||
+    !isListedAppThread(thread, false) ||
     isProviderNativeSubagentThread(thread.source) ||
     threadHandoffClosesComposer(thread.handoff)
   )
@@ -457,12 +459,24 @@ export function getThreadListOrderedSection(input: {
   readonly now: string;
   readonly delegatedUnderParent?: ReadonlySet<string>;
   readonly queuedThreadKeys?: ReadonlySet<string>;
+  readonly reviewShelfEnabled?: boolean;
+  readonly backgroundedShelfEnabled?: boolean;
+  readonly isWorking?: (thread: EnvironmentThreadShell) => boolean;
 }): EnvironmentThreadShell[] {
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
   const visible = filterVisibleThreadListThreads(input.threads, {
     delegatedUnderParent: input.delegatedUnderParent,
   });
   const threads = visible.filter((thread) => {
+    if (input.backgroundedShelfEnabled && isBackgroundedThread(thread.source)) return false;
+    if (
+      input.reviewShelfEnabled &&
+      input.section === "active" &&
+      !thread.group &&
+      (input.isWorking ?? isThreadWorking)(thread) &&
+      threadWatchesPullRequest(thread)
+    )
+      return false;
     const snoozed = effectiveSnoozed(thread, { now: input.now });
     const settled =
       thread.settledOverride === "settled" &&

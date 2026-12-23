@@ -31,6 +31,8 @@ export interface PersistedUiState {
   sidebarProjectScopeKeys?: string[];
   sidebarExcludedEnvironmentIds?: string[];
   pullRequestMergeMethod?: string;
+  pinChipPicked?: string[] | null;
+  pinChipSeen?: Record<string, string[]>;
 }
 
 export interface UiProjectState {
@@ -52,8 +54,16 @@ export interface UiPullRequestState {
   pullRequestMergeMethod: PullRequestMergeMethod;
 }
 
+/** The sidebar's pin chip selection on this client: kept together, so a reload re-adds nothing. */
+export interface UiPinChipState {
+  /** Null until the user clicks a chip; `[]` is collapsed. */
+  pinChipPicked: string[] | null;
+  /** Each chip's entry keys as of the last click. */
+  pinChipSeen: Record<string, string[]>;
+}
+
 export interface UiState
-  extends UiProjectState, UiThreadState, UiEndpointState, UiPullRequestState {}
+  extends UiProjectState, UiThreadState, UiEndpointState, UiPullRequestState, UiPinChipState {}
 
 const initialState: UiState = {
   projectExpandedById: {},
@@ -63,6 +73,8 @@ const initialState: UiState = {
   threadLastVisitedAtById: {},
   defaultAdvertisedEndpointKey: null,
   pullRequestMergeMethod: "merge",
+  pinChipPicked: null,
+  pinChipSeen: {},
 };
 
 const LEGACY_PROJECT_CWD_PREFERENCE_PREFIX = "legacy-project-cwd:";
@@ -91,6 +103,17 @@ function sanitizeBooleanRecord(value: unknown): Record<string, boolean> {
   return Object.fromEntries(
     Object.entries(value).filter(
       (entry): entry is [string, boolean] => entry[0].length > 0 && typeof entry[1] === "boolean",
+    ),
+  );
+}
+
+function sanitizeStringArrayRecord(value: unknown): Record<string, string[]> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return {};
+  }
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, entries]) =>
+      key.length > 0 && Array.isArray(entries) ? [[key, sanitizeStringArray(entries)]] : [],
     ),
   );
 }
@@ -154,6 +177,10 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
     pullRequestMergeMethod: isPullRequestMergeMethod(parsed.pullRequestMergeMethod)
       ? parsed.pullRequestMergeMethod
       : initialState.pullRequestMergeMethod,
+    pinChipPicked: Array.isArray(parsed.pinChipPicked)
+      ? sanitizeStringArray(parsed.pinChipPicked)
+      : null,
+    pinChipSeen: sanitizeStringArrayRecord(parsed.pinChipSeen),
   };
 }
 
@@ -207,6 +234,8 @@ export function persistState(state: UiState): boolean {
             ? (state.sidebarProjectScopeKeys[0] ?? null)
             : null,
         pullRequestMergeMethod: state.pullRequestMergeMethod,
+        pinChipPicked: state.pinChipPicked,
+        pinChipSeen: state.pinChipSeen,
       } satisfies PersistedUiState),
     );
   } catch {
@@ -298,6 +327,25 @@ function setPullRequestMergeMethod(state: UiState, method: PullRequestMergeMetho
     : { ...state, pullRequestMergeMethod: method };
 }
 
+function setPinChipSelection(
+  state: UiState,
+  selection: {
+    readonly picked: readonly string[];
+    readonly seen?: Readonly<Record<string, readonly string[]>>;
+  },
+): UiState {
+  return {
+    ...state,
+    pinChipPicked: [...selection.picked],
+    pinChipSeen:
+      selection.seen === undefined
+        ? state.pinChipSeen
+        : Object.fromEntries(
+            Object.entries(selection.seen).map(([slug, keys]) => [slug, [...keys]]),
+          ),
+  };
+}
+
 export function resolveProjectExpanded(
   projectExpandedById: Readonly<Record<string, boolean>>,
   preferenceKeys: readonly string[],
@@ -371,6 +419,11 @@ interface UiStateStore extends UiState {
   setDefaultAdvertisedEndpointKey: (key: string | null) => void;
   setSidebarProjectScopeKeys: (projectKeys: readonly string[]) => void;
   setPullRequestMergeMethod: (method: PullRequestMergeMethod) => void;
+  /** A chip click writes both; pinning as a class writes only what is picked. */
+  setPinChipSelection: (selection: {
+    readonly picked: readonly string[];
+    readonly seen?: Readonly<Record<string, readonly string[]>>;
+  }) => void;
   setProjectExpanded: (projectIds: string | readonly string[], expanded: boolean) => void;
   reorderProjects: (groups: readonly ProjectOrderGroup[], from: number, to: number) => void;
 }
@@ -427,6 +480,7 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
   setSidebarProjectScopeKeys: (projectKeys) =>
     set((state) => setSidebarProjectScopeKeys(state, projectKeys)),
   setPullRequestMergeMethod: (method) => set((state) => setPullRequestMergeMethod(state, method)),
+  setPinChipSelection: (selection) => set((state) => setPinChipSelection(state, selection)),
   setProjectExpanded: (projectIds, expanded) =>
     set((state) => setProjectExpanded(state, projectIds, expanded)),
   reorderProjects: (groups, from, to) => set((state) => reorderProjects(state, groups, from, to)),

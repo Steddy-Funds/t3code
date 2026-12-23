@@ -57,15 +57,19 @@ export function ThreadInspectorPreview(props: {
       <InspectorContentScope>
         {target.type === "localPreview" && target.url ? (
           <LocalPreviewScreen
-            key={`${target.environmentId}:${target.url}`}
+            key={`${target.environmentId}:${target.service?.serviceJobId ?? ""}:${target.url}`}
             environmentId={EnvironmentId.make(target.environmentId)}
+            threadId={ThreadId.make(target.threadId)}
             url={target.url}
+            service={target.service}
             onClose={props.onClose}
             onMaximize={(url) => {
               props.onOpen({ ...target, url });
               navigation.navigate("ThreadLocalPreview", {
                 environmentId: target.environmentId,
+                threadId: target.threadId,
                 url,
+                service: target.service,
               });
             }}
           />

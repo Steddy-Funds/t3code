@@ -20,21 +20,21 @@ import {
   isImageAttachment,
   isVideoAttachment,
 } from "../../types";
+
 import { EnvironmentContextChip } from "../EnvironmentContextChip";
 import { ThreadContextChip } from "../ThreadContextChip";
+import { ResponseReplyCard } from "./AssistantCitationChip";
+import { MapPinIcon, MessageCircleIcon, MousePointerClickIcon, PaintbrushIcon } from "lucide-react";
+
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
 import { fileToolResultGridClassName, fileToolResultLineNumberClassName } from "./FileToolResult";
 import { HighlightedTokens } from "./HighlightedTokens";
-import {
-  CitationCardTitle,
-  citationCardClassName,
-  ResponseReplyCard,
-} from "./AssistantCitationChip";
+import { CitationCardTitle, citationCardClassName } from "./AssistantCitationChip";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { isFileQuoteReviewComment } from "@t3tools/shared/reviewCommentFormat";
-import { MessageCircleIcon, MousePointerClickIcon, PaintbrushIcon } from "lucide-react";
+
 import type { ComposerContextId, KnownComposerContextRecord } from "@t3tools/contracts";
 import { buildExpandedImagePreview } from "./ExpandedImagePreview";
 import { WorkspaceEntryIcon, WorkspaceEntryTooltip } from "./WorkspaceEntryIcon";
@@ -551,9 +551,11 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
         const label = reviewCommentContextLabel(record, context.m);
         const kindLabel = isPullRequest
           ? pullRequestContextKindLabel(record, context.m)
-          : isFileQuote
-            ? context.m(msg("File excerpt"))
-            : context.m(msg("Review comment"));
+          : record.image
+            ? context.m(msg("Image comment"))
+            : isFileQuote
+              ? context.m(msg("File excerpt"))
+              : context.m(msg("Review comment"));
         const pullRequestState = pullRequestContextDisplayState(record) ?? "unknown";
         if (isPullRequest && record.pullRequest !== undefined) {
           return (
@@ -591,7 +593,15 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
             copyMarkdown={context.copyMarkdown}
             accessibleLabel={accessibleLabel}
             kind={isPullRequest ? PULL_REQUEST_CHIP_KINDS[pullRequestState] : "review-comment"}
-            icon={isPullRequest ? <PullRequestGlyph.pullRequest /> : <MessageCircleIcon />}
+            icon={
+              isPullRequest ? (
+                <PullRequestGlyph.pullRequest />
+              ) : record.image ? (
+                <MapPinIcon />
+              ) : (
+                <MessageCircleIcon />
+              )
+            }
             label={label}
             onPreload={preloadUserMessageReviewCommentCard}
           >

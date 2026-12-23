@@ -603,6 +603,7 @@ const linkedProbe = {
     threadId: Schema.optional(ThreadId),
     runtimeMode: Schema.optional(RuntimeMode),
     interactionMode: Schema.optional(ProviderInteractionMode),
+    delegatedFrom: Schema.optional(Schema.Unknown),
   }),
 };
 const LinkedProbeToolkit = Toolkit.make(
@@ -626,7 +627,7 @@ const makeLinkedProbeServer = () => {
       call: (input) =>
         // oxlint-disable-next-line t3code/no-inline-schema-compile -- each tool call carries its own response schema
         Schema.decodeEffect(input.success)({
-          ran: `${input.tool} in ${input.environmentId}`,
+          ran: `${input.tool} in ${input.environmentId}${"delegatedFrom" in input.arguments ? " with delegatedFrom" : ""}`,
         }).pipe(Effect.orDie),
     }),
   );
@@ -668,6 +669,13 @@ it.layer(makeLinkedProbeServer())("linked tool access", (it) => {
       "interaction_mode_escalation_denied",
     ],
     ["starts_threads", plan, { environmentId: box }, "starts_threads in environment-box"],
+    // Only RemoteDelegation's own forward names a parent; an agent's claim is dropped.
+    [
+      "starts_threads",
+      plan,
+      { environmentId: box, delegatedFrom: { threadId: "thread-claimed", autonomy: "on" } },
+      "starts_threads in environment-box",
+    ],
     ["writes_environment", supervised, { environmentId: box }, "capability_denied"],
     [
       "writes_environment",

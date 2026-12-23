@@ -70,6 +70,40 @@ function makeParentThread(): OrchestrationV2AppThread {
   };
 }
 
+it.each(["provider", "mcp"] as const)(
+  "a %s child keeps autonomy without inheriting pin classes or settlement protections",
+  (creationSource) => {
+    const parentThread = {
+      ...makeParentThread(),
+      promotedAt: parentCreatedAt,
+      pinnedAt: parentCreatedAt,
+      pinOrderKey: "a0",
+      autoSettleDisabledAt: parentCreatedAt,
+      tags: ["autonomy:on", "pin:incident"],
+    };
+    const childThread = makeSubagentChildThread({
+      parentThread,
+      childThreadId: ThreadId.make("child"),
+      parentNodeId: NodeId.make("node:subagent-parent"),
+      activeProviderThreadId: null,
+      providerInstanceId: parentProviderInstanceId,
+      modelSelection: parentModelSelection,
+      title: "Child",
+      now: childCreatedAt,
+      createdBy: "agent",
+      creationSource,
+    });
+
+    assert.equal(parentThread.pinnedAt, parentCreatedAt);
+    assert.equal(parentThread.pinOrderKey, "a0");
+    assert.isNull(childThread.promotedAt);
+    assert.isNull(childThread.pinnedAt);
+    assert.isNull(childThread.pinOrderKey);
+    assert.deepEqual(childThread.tags, ["autonomy:on"]);
+    assert.isNull(childThread.autoSettleDisabledAt);
+  },
+);
+
 function taskFixture() {
   const projection = ProjectionStore.emptyProjection({
     type: "thread.created",

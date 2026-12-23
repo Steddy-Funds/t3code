@@ -118,11 +118,13 @@ import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerClientPairingHttp from "./peer/http.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
+import * as ReviewNotes from "./mcp/ReviewNotes.ts";
 import * as HandoffGit from "./peer/handoff/HandoffGit.ts";
 import * as HandoffImport from "./peer/handoff/HandoffImport.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerMcpClient from "./peer/PeerMcpClient.ts";
+import * as PeerMachineRelay from "./peer/PeerMachineRelay.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as McpSessionRegistry from "./mcp/McpSessionRegistry.ts";
 import * as McpClientOAuth from "./mcp/McpClientOAuth.ts";
@@ -136,12 +138,14 @@ import * as DeviceService from "./device/DeviceService.ts";
 import * as DeviceHubProxy from "./device/DeviceHubProxy.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
+import * as ServedSites from "./servedSites/ServedSites.ts";
 import * as PreviewTunnel from "./preview/PreviewTunnel.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as PreviewAgentActivity from "./preview/PreviewAgentActivity.ts";
 import * as DesktopBrowserChannel from "./preview/DesktopBrowserChannel.ts";
 import * as ServerBrowserStream from "./preview/ServerBrowserStream.ts";
 import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
+import * as BrowserRun from "./preview/BrowserRun.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
@@ -177,6 +181,12 @@ import * as TaskFolders from "./workspace/TaskFolders.ts";
 import * as TaskFolderStore from "./workspace/TaskFolderStore.ts";
 import * as KnownWorkspaces from "./workspace/KnownWorkspaces.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
+import * as CodeIntel from "./codeIntel/CodeIntel.ts";
+import * as EditPrediction from "./editPrediction/EditPrediction.ts";
+import * as LanguageServerBinaries from "./codeIntel/LanguageServerBinaries.ts";
+import * as LanguageServerPool from "./codeIntel/LanguageServerPool.ts";
+import * as PythonEnvironment from "./codeIntel/PythonEnvironment.ts";
+import * as WorkspaceWatcher from "./codeIntel/WorkspaceWatcher.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import * as VcsAutomaticFetchInterval from "./vcs/VcsAutomaticFetchInterval.ts";
@@ -205,6 +215,9 @@ import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as CodexManagedTokenBroker from "./provider/CodexManagedTokenBroker.ts";
 import * as WebhookRoute from "./scheduledTasks/webhookRoute.ts";
 import * as RelayDeliveryProof from "./scheduledTasks/RelayDeliveryProof.ts";
+import * as LoadMonitor from "./scheduledTasks/LoadMonitor.ts";
+import * as LoadPauseDocker from "./orchestration-v2/LoadPauseDocker.ts";
+import * as LoadPauseWorker from "./orchestration-v2/LoadPauseWorker.ts";
 import * as HeldHooksWaker from "./relay/HeldHooksWaker.ts";
 import * as McpOAuth from "./auth/McpOAuth.ts";
 import * as McpOAuthHttp from "./auth/mcpOAuthHttp.ts";
@@ -222,6 +235,7 @@ import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
 import * as CloudHttp from "./cloud/http.ts";
 import * as GuestHttp from "./guest/http.ts";
 import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
+import * as ComputeHttp from "./peer/computeHttp.ts";
 import * as CloudLink from "./cloud/CloudLink.ts";
 import * as HostEnrollment from "./cloud/HostEnrollment.ts";
 import * as ConnectReachability from "./cloud/ConnectReachability.ts";
@@ -237,14 +251,19 @@ import {
   retryManagedTunnelRegistration,
   watchManagedTunnelOrigin,
 } from "./cloud/managedTunnelStartup.ts";
+import * as ComputeLayer from "./compute/ComputeLayer.ts";
+import * as AuthSessions from "./persistence/AuthSessions.ts";
 import * as CloudCliTokenManager from "./cloud/CliTokenManager.ts";
 import * as CloudCliState from "./cloud/CliState.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as DesktopAppUpdate from "./desktopUpdate/DesktopAppUpdate.ts";
 import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
+import * as HostProcesses from "./resourceTelemetry/HostProcesses.ts";
+import * as NodePower from "./resourceTelemetry/NodePower.ts";
 import * as HistoryReads from "./diagnostics/HistoryReads.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
+import * as MachineStatus from "./resourceTelemetry/MachineStatus.ts";
 import * as ProcessResourceMonitor from "./diagnostics/ProcessResourceMonitor.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
@@ -253,11 +272,17 @@ import * as NativeTelemetryClient from "./resourceTelemetry/NativeTelemetryClien
 import * as ResourceAttribution from "./resourceTelemetry/ResourceAttribution.ts";
 import * as ResourceMonitorBinary from "./resourceTelemetry/ResourceMonitorBinary.ts";
 import * as ProcessGroupMetrics from "./resourceTelemetry/ProcessGroupMetrics.ts";
+import * as ProcessOwnership from "./resourceTelemetry/ProcessOwnership.ts";
+import * as LoadGuard from "./resourceTelemetry/LoadGuard.ts";
+import * as ResourceSampler from "./resourceTelemetry/ResourceSampler.ts";
+import * as ThreadResources from "./resourceTelemetry/ThreadResources.ts";
 import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as AntigravityUsage from "./provider/Drivers/AntigravityUsage.ts";
 import * as MuseUsageHome from "@t3tools/provider-muse/server/MuseUsageHome";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
+import * as ThreadUsageService from "./usage/ThreadUsageService.ts";
+import * as TokenBurnRates from "./usage/TokenBurnRates.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
@@ -265,6 +290,7 @@ import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as WorkflowForge from "./workflows/WorkflowForge.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
+import * as ThreadSnoozeLog from "./orchestration-v2/ThreadSnoozeLog.ts";
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
 import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
 import * as ThreadRecords from "./threadRecords/ThreadRecords.ts";
@@ -286,6 +312,7 @@ import * as NetService from "@t3tools/shared/Net";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import { manageTailscaleServe } from "@t3tools/tailscale";
 import * as ServerActivation from "./serverActivation.ts";
+import * as Scheduler from "./scheduling/Scheduler.ts";
 
 // Escaped MCP handoff provenance can exceed find-my-way's 100-character segment default.
 const HTTP_ROUTER_CONFIG = {
@@ -373,8 +400,45 @@ const layerUsage = UsageService.layer.pipe(
   Layer.provide(layerServerSettings),
 );
 
+const layerThreadUsage = ThreadUsageService.layer.pipe(
+  Layer.provide(ProjectionStoreV2.layer),
+  Layer.provideMerge(layerUsage),
+);
+
+const layerProcessOwnership = ProcessOwnership.layer.pipe(
+  Layer.provide(layerNativeTelemetry),
+  Layer.provide(layerServerSettings),
+);
+
+// The one host-wide process sampler; every per-thread and per-view reading derives from it.
+const layerResourceSampler = ResourceSampler.layer.pipe(
+  Layer.provide(layerProcessOwnership),
+  Layer.provide(layerNativeTelemetry),
+);
+
+const layerThreadResources = ThreadResources.layer.pipe(
+  Layer.provide(layerResourceSampler),
+  Layer.provide(ProjectionStoreV2.layer.pipe(Layer.provide(layerServerSettings))),
+);
+
+const layerHostResources = HostResources.layer.pipe(Layer.provide(layerNativeTelemetry));
+const layerMachineStatus = MachineStatus.layer.pipe(
+  Layer.provide(layerHostResources),
+  Layer.provide(layerServerSettings),
+  Layer.provide(layerNativeTelemetry),
+);
 const layerResourceDiagnostics = Layer.mergeAll(
-  HostResources.layer.pipe(Layer.provide(layerNativeTelemetry)),
+  layerHostResources,
+  layerMachineStatus,
+  NodePower.layerLive,
+  HostProcesses.layer.pipe(
+    Layer.provide(layerResourceTelemetry),
+    Layer.provide(layerProcessOwnership),
+    Layer.provide(layerResourceSampler),
+    Layer.provide(layerThreadResources),
+  ),
+  layerProcessOwnership,
+  layerThreadResources,
   layerResourceTelemetry,
   ProcessDiagnostics.layer.pipe(Layer.provide(layerResourceTelemetry)),
   ProcessResourceMonitor.layer.pipe(Layer.provide(layerResourceTelemetry)),
@@ -624,10 +688,21 @@ const layerWorkspaceFileSystem = WorkspaceFileSystem.layer.pipe(
   Layer.provide(layerKnownWorkspaces),
 );
 
+// Building these starts nothing: a language server and its watcher exist only after a request.
+const layerCodeIntel = CodeIntel.layer.pipe(
+  Layer.provide(LanguageServerPool.layer),
+  Layer.provide(WorkspaceWatcher.layer),
+  Layer.provide(Layer.mergeAll(LanguageServerBinaries.layer, PythonEnvironment.layer)),
+  Layer.provide(layerServerSettings),
+  Layer.provide(layerWorkspaceFileSystem),
+  Layer.provide(layerKnownWorkspaces),
+);
+
 const layerWorkspace = Layer.mergeAll(
   WorkspacePaths.layer,
   layerWorkspaceEntries,
   layerWorkspaceFileSystem,
+  layerCodeIntel,
   WorkspaceFolders.layer.pipe(
     Layer.provide(Layer.mergeAll(ProjectStore.layer, TaskFolderStore.layer, GitVcsDriver.layer)),
   ),
@@ -647,6 +722,24 @@ const layerAuth = EnvironmentAuth.layer.pipe(
   Layer.provideMerge(layerPersistence),
   Layer.provide(layerServerEnvironment),
   Layer.provide(ServerSecretStore.layer),
+);
+
+const layerCompute = ComputeLayer.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      ProjectionStoreV2.layer,
+      ProjectStore.layer,
+      AuthSessions.layer,
+      PeerMachineRelay.layer.pipe(
+        Layer.provide(PeerMcpClient.layer),
+        Layer.provideMerge(PeerLinks.layer),
+        Layer.provide(layerServerSettings),
+      ),
+      layerMachineStatus,
+      GitVcsDriver.layer,
+    ),
+  ),
+  Layer.provide(layerServerSettings),
 );
 
 const layerCloudManagedEndpointRuntime = Layer.mergeAll(
@@ -815,6 +908,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   HeldHooksWaker.layer,
   layerThreadSettlementWorker,
   layerIdleCompactionWorker,
+  LoadMonitor.layer,
+  LoadPauseWorker.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   layerThreadRecordWorker,
   StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   DatabaseStorage.layer.pipe(
@@ -824,6 +919,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerThreadPullRequestWorker,
   KeepAwake.layer,
   DelegatedTaskAnalytics.layer,
+  // Sends nothing anywhere until Labs → Tab completion is on and an editor asks.
+  EditPrediction.layer,
   Layer.effectDiscard(
     Effect.gen(function* () {
       const service = yield* PullRequestSyncReactor.PullRequestSyncReactor;
@@ -860,6 +957,11 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ProviderInstallation.layer,
   ReplayMarkers.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
+  ServedSites.layer.pipe(
+    Layer.provide(layerNativeTelemetry),
+    Layer.provide(ProcessRunner.layer),
+    Layer.provide(layerServerEnvironment),
+  ),
   Layer.effectDiscard(
     Effect.gen(function* () {
       const settings = yield* ServerSettings.ServerSettingsService;
@@ -893,17 +995,23 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
   // Settlement registers queued settle scripts in PendingSettleScripts; storage cleanup reads them.
   Layer.provideMerge(
-    Layer.mergeAll(ProjectStore.layer, ThreadSearch.layer, PendingSettleScripts.layer),
+    Layer.mergeAll(
+      ProjectStore.layer,
+      ThreadSearch.layer,
+      ThreadSnoozeLog.layer,
+      PendingSettleScripts.layer,
+    ),
   ),
-  Layer.provideMerge(SecretCheck.layer),
-  Layer.provideMerge(SecretResolver.layer),
+  Layer.provideMerge(SecretCheck.layer.pipe(Layer.provideMerge(SecretResolver.layer))),
   // Above the settings it writes when a theme is applied.
   Layer.provideMerge(Layer.merge(EnvironmentTheme.layer, HomeWidgets.layer)),
   Layer.provideMerge(layerServerSettings),
   Layer.provideMerge(layerSourceControlProviderRegistry),
   Layer.provideMerge(layerGit),
   Layer.provideMerge(layerVcs),
-  Layer.provideMerge(Layer.mergeAll(layerTerminal, layerPreview, layerDevice)),
+  Layer.provideMerge(
+    Layer.mergeAll(layerTerminal, layerPreview, layerDevice).pipe(Layer.provideMerge(layerCompute)),
+  ),
   Layer.provideMerge(HistoryReads.layer.pipe(Layer.provideMerge(layerPersistence))),
   Layer.provideMerge(Layer.mergeAll(Keybindings.layer, UsageLimitSources.layer)),
   Layer.provideMerge(ProviderRegistry.layer),
@@ -913,6 +1021,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       Layer.provide(layerNativeTelemetry),
     ),
   ),
+  Layer.provideMerge(TokenBurnRates.layer),
   // One gate for the server, below hydration so the Claude adapter sees it: layers memoize by
   // reference, so the runtime layer shares it.
   Layer.provideMerge(ProviderInstallationGate.layer),
@@ -977,7 +1086,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
 );
 
 const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
-  Layer.provideMerge(layerUsage),
+  Layer.provideMerge(layerThreadUsage),
   Layer.provideMerge(layerBackground),
   // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.
   Layer.provideMerge(ThreadViewers.layer),
@@ -990,6 +1099,8 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(RemoteOpenTargets.layer.pipe(Layer.provide(ProcessRunner.layer))),
   Layer.provideMerge(DirectEndpoints.layer.pipe(Layer.provide(layerServerEnvironment))),
   Layer.provideMerge(ServerLifecycleEvents.layer),
+  // One Scheduler wakes every source (orchestration workers, HostResources) on one 5 s tick.
+  Layer.provideMerge(Scheduler.layer),
   // GitVcsDriver.layer is memoized and some of its build sites live outside this file, so the
   // fetch interval goes in context here, before the first build captures it.
   Layer.provideMerge(VcsAutomaticFetchInterval.layer.pipe(Layer.provide(layerServerSettings))),
@@ -1027,6 +1138,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
     LinkThreadHttp.layer,
+    ComputeHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
@@ -1070,6 +1182,8 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
   // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
   Layer.provide(PeerLinkRequests.layer),
+  // Notes agents leave on lines they changed, from /mcp.
+  Layer.provide(ReviewNotes.layer),
   // Moving a thread to a linked environment, from Settings, menus and agents,
   // and applying one moved here (t3_thread_import).
   Layer.provide(
@@ -1086,15 +1200,18 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(
     ServerBrowser.layer.pipe(
       Layer.provide(Layer.merge(DesktopBrowserChannel.layer, PreviewAgentActivity.layer)),
+      Layer.provide(BrowserRun.layer.pipe(Layer.provide(SecretResolver.layer))),
     ),
   ),
   Layer.provide(PreviewBrowser.layer),
   // Links to other environments, shared by clients (WebSocket) and agents (/mcp).
   Layer.provide(
-    Layer.mergeAll(PeerForwarding.layer, PeerThreadRelay.layer, PeerClientPairing.layer).pipe(
-      Layer.provideMerge(PeerMcpClient.layer),
-      Layer.provideMerge(PeerLinks.layer),
-    ),
+    Layer.mergeAll(
+      PeerForwarding.layer,
+      PeerThreadRelay.layer,
+      PeerMachineRelay.layer,
+      PeerClientPairing.layer,
+    ).pipe(Layer.provideMerge(PeerMcpClient.layer), Layer.provideMerge(PeerLinks.layer)),
   ),
   // Grouped because `.pipe` is only typed up to 20 steps.
   Layer.provide(
@@ -1123,6 +1240,14 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(layerCommandReadiness),
   Layer.provide(ServerHttp.layerBrowserApiCors),
   Layer.provide(ServerHttp.layerHttpCompression),
+);
+
+// Every spawn site registers into this one registry; the default is a no-op.
+const layerProcessControl = ProcessOwnership.layerRegistry.pipe(
+  // Spawn sites read the guard env at spawn; the default injects nothing.
+  Layer.provideMerge(LoadGuard.layer.pipe(Layer.provide(layerServerSettings))),
+  // One instance, so the pause worker and resume cleanups share its per-container locks.
+  Layer.provideMerge(LoadPauseDocker.layer),
 );
 
 const layerMakeServer = Layer.unwrap(
@@ -1506,6 +1631,7 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(FetchHttpClient.layer),
       Layer.provide(VcsProcess.layer),
       Layer.provideMerge(AgentScopeLive.layer),
+      Layer.provideMerge(layerProcessControl),
       Layer.provideMerge(layerPlatformServices),
       Layer.provideMerge(FeatureFlags.layer),
       Layer.provide(Layer.succeed(HostProcess.InvokedAs, invokedAs)),

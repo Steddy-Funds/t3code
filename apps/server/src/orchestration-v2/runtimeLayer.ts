@@ -1,7 +1,6 @@
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
-import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as Layer from "effect/Layer";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as OrchestrationCommandReceipts from "../persistence/OrchestrationCommandReceipts.ts";
@@ -13,6 +12,7 @@ import * as McpSignInNotices from "../mcp/McpSignInNotices.ts";
 import * as McpSignIn from "../mcpApps/McpSignIn.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import * as TokenBurnRates from "../usage/TokenBurnRates.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as AgentSessionImporter from "../project/AgentSessionImporter.ts";
@@ -21,7 +21,9 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ThreadWorkspaceService from "../project/ThreadWorkspaceService.ts";
+import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
+import * as ComputeStore from "../compute/ComputeStore.ts";
 import * as CheckpointCaptureService from "./CheckpointCaptureService.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
@@ -68,6 +70,7 @@ import * as ThreadImportService from "./ThreadImportService.ts";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as ThreadForkService from "./ThreadForkService.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import * as SandboxTurnStop from "./SandboxTurnStop.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
@@ -150,6 +153,7 @@ const layerContextHandoffServiceProvided = ContextHandoffService.layer.pipe(
 const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      ComputeStore.layer,
       layerEventSink,
       IdAllocator.layer,
       layerProviderEventIngestorProvided,
@@ -173,6 +177,7 @@ const layerRunExecutionServiceProvided = RunExecutionService.layer.pipe(
       layerCheckpointServiceProvided,
       layerEventSink,
       ThreadViewers.layer,
+      TokenBurnRates.layer,
       IdAllocator.layer,
       layerProviderEventIngestorProvided,
       TurnItemPositionStore.layer,
@@ -186,6 +191,7 @@ const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pip
     Layer.mergeAll(
       DelegateLaunches.layer,
       BackgroundCompactionService.layer,
+      ComputeStore.layer,
       layerContextHandoffServiceProvided,
       layerEventSink,
       IdAllocator.layer,
@@ -194,6 +200,7 @@ const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pip
       layerProviderAuthServiceProvided,
       layerRunExecutionServiceProvided,
       TurnItemPositionStore.layer,
+      WorktreeSetupTracker.layer,
     ),
   ),
 );
@@ -209,6 +216,7 @@ const layerRuntimeRequestServiceProvided = RuntimeRequestService.layer.pipe(
 const layerCheckpointRollbackServiceProvided = CheckpointRollbackService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      ComputeStore.layer,
       ProjectStore.layer,
       layerCheckpointServiceProvided,
       layerEventSink,
@@ -221,6 +229,7 @@ const layerCheckpointRollbackServiceProvided = CheckpointRollbackService.layer.p
 const layerCheckpointCaptureServiceProvided = CheckpointCaptureService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      ComputeStore.layer,
       layerCheckpointServiceProvided,
       layerEventSink,
       IdAllocator.layer,
@@ -241,6 +250,7 @@ const layerOrchestratorProvided = Orchestrator.layer.pipe(
       layerStores,
       layerEventSink,
       layerCommandReceiptStoreProvided,
+      ComputeStore.layer,
       layerContextHandoffServiceProvided,
       IdAllocator.layer,
       ProjectStore.layer,
@@ -452,6 +462,7 @@ export const layerProduction = Layer.mergeAll(
   layerSecretRequestsProvided,
   layerFeedbackStoreProvided,
   GuestShareService.layer.pipe(Layer.provide(layerOrchestratorProvided)),
+  SandboxTurnStop.layer.pipe(Layer.provide(layerEventSink)),
   UsageLimitRecoveryWorker.layer.pipe(
     Layer.provide(Layer.merge(layerThreadManagementProvided, layerOrchestratorProvided)),
   ),
@@ -462,6 +473,5 @@ export const layerProduction = Layer.mergeAll(
   Layer.provide(ResourceCleanupService.layer.pipe(Layer.provide(layerScheduledTaskProvided))),
   Layer.provideMerge(layerLeaves),
   Layer.provideMerge(layerProjectService),
-  Layer.provide(Scheduler.layer),
   Layer.provideMerge(layerEventInfrastructure),
 );

@@ -1,3 +1,4 @@
+import { isOrchestrationV2WorkActive } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
@@ -14,12 +15,14 @@ import {
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
 import { deriveProviderSubagentStatus } from "@t3tools/client-runtime/state/thread-execution";
 import {
+  AWAITING_CHILDREN_STATUS,
   deriveThreadRelationshipGraph,
   immediateThreadRelationships,
   isParentThreadRelationship,
   threadRelationshipRowStatus,
   orderWebThreadLineageRows,
   resolveMergeBackTargetThreadId,
+  threadAwaitsChildren,
   selectLatestSubagentsByChildThread,
   type ThreadRelationshipEdge,
   type ThreadRelationshipWalkRow,
@@ -288,6 +291,10 @@ function LineageTooltipContent(props: { readonly title: string; readonly hint: s
   );
 }
 
+/**
+ * A task delegated to a linked environment. It has no thread here, so it opens the thread there:
+ * in place when this client is connected to that environment, else read-only through this one.
+ */
 function LineageSubagentTooltip({
   childRef,
   ...props
@@ -790,7 +797,9 @@ export function ThreadRelationshipsPanel(props: {
         agent.remoteChild === undefined &&
         agent.status === "running",
     ).length ?? 0) +
-    active.filter(({ edge }) => edge.status === "running").length +
+    active.filter(
+      ({ edge }) => edge.status === "running" || edge.status === AWAITING_CHILDREN_STATUS,
+    ).length +
     remoteActive.filter(({ remote }) => remote.status === "running").length;
 
   // A linked environment's agent may have delegated this thread from there.
@@ -953,12 +962,21 @@ export function ThreadRelationshipsPanel(props: {
       projectedAgent === undefined ? undefined : workflowGroupsById.get(projectedAgent.id);
     const agent = workflowGroup
       ? projectedAgent
-      : (reconcileProjectedSubagent(projectedAgent, childThread) ?? undefined);
+      : projectedAgent &&
+          childThread &&
+          !isOrchestrationV2WorkActive(projectedAgent.status) &&
+          !childThread.activityRunStatus &&
+          childThread.status !== "queued" &&
+          threadAwaitsChildren(childThread)
+        ? { ...projectedAgent, status: "waiting" as const, completedAt: null }
+        : (reconcileProjectedSubagent(projectedAgent, childThread) ?? undefined);
     const failed = rowStatus === "failed" || rowStatus === "error";
+    const awaitingChildren = rowStatus === AWAITING_CHILDREN_STATUS;
     // A parked agent is idle but alive; it reads as waiting instead of its finished time.
     const parked = projectedAgent?.parked === true;
     const canStop =
       agent &&
+      !awaitingChildren &&
       (agent.origin === "app_owned" ||
         (agent.origin === "provider_native" &&
           agent.driver === "claudeAgent" &&
@@ -1013,6 +1031,7 @@ export function ThreadRelationshipsPanel(props: {
         driver={providerDriver}
         elapsed={<AgentElapsed agent={agent} />}
         status={parked ? "waiting" : agent.status}
+        awaitingChildren={awaitingChildren}
         result={agent.result}
         progress={agent.progress}
         parentThread={currentThread ?? undefined}
@@ -1045,6 +1064,7 @@ export function ThreadRelationshipsPanel(props: {
         )}
         {agent &&
         !failed &&
+        !awaitingChildren &&
         !parked &&
         (deriveSubagentElapsedMs(agent, 0) !== null || canStopWorkflow) ? (
           <span

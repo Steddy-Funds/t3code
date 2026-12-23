@@ -32,6 +32,8 @@ const RIGHT_PANEL_KINDS = [
   "issue",
   "thread",
   "linked-thread",
+  "machine",
+  "images",
   "workflow-run",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
@@ -60,6 +62,8 @@ export type RightPanelSurface =
       splitDirection?: "horizontal" | "vertical";
     }
   | { id: "diff"; kind: "diff" }
+  /** The thread's images that carry pinned comments. */
+  | { id: "images"; kind: "images" }
   | {
       id: "files";
       kind: "files";
@@ -115,6 +119,13 @@ export type RightPanelSurface =
   | ThreadSurface
   /** A linked environment's thread, read through `viaEnvironmentId`; it has no thread here. */
   | LinkedThreadSurface
+  | {
+      id: `machine:${string}`;
+      kind: "machine";
+      environmentId: EnvironmentId;
+      /** Thread details opens the tab on one thread's lineage; every other opener clears it. */
+      focusThreadId?: ThreadId;
+    }
   /** A run opened on the Workflows page, titled as the run is for its tab. */
   | {
       id: `workflow-run:${string}`;
@@ -213,7 +224,14 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "workflow-run"
+      | "file"
+      | "terminal"
+      | "pull-request"
+      | "issue"
+      | "thread"
+      | "linked-thread"
+      | "machine"
+      | "workflow-run"
     >,
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
@@ -221,6 +239,11 @@ interface RightPanelStoreState {
   openLinkedThread: (ref: ScopedThreadRef, target: LinkedThreadTarget) => void;
   /** Records the title the linked environment gave, so the tab and a reopened one show it. */
   setLinkedThreadTitle: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
+  openMachine: (
+    ref: ScopedThreadRef,
+    environmentId: EnvironmentId,
+    focusThreadId?: ThreadId,
+  ) => void;
   openDevice: (ref: ScopedThreadRef, target: DeviceTabTarget, automatic?: boolean) => void;
   /** Drops a powered-off device's tab from every thread, so an agent can still open it again. */
   closeStoppedDevice: (
@@ -349,6 +372,7 @@ const singletonSurface = (
     | "issue"
     | "thread"
     | "linked-thread"
+    | "machine"
     | "workflow-run"
   >,
 ): RightPanelSurface => {
@@ -363,6 +387,8 @@ const singletonSurface = (
       return { id: "subagents", kind };
     case "device":
       return { id: "device", kind };
+    case "images":
+      return { id: "images", kind };
   }
 };
 
@@ -418,6 +444,20 @@ const terminalSurface = (terminalId: string): RightPanelSurface => ({
   terminalIds: [terminalId],
   activeTerminalId: terminalId,
 });
+
+export type MachineSurface = Extract<RightPanelSurface, { kind: "machine" }>;
+
+export function machineSurface(
+  environmentId: EnvironmentId,
+  focusThreadId?: ThreadId,
+): MachineSurface {
+  return {
+    id: `machine:${environmentId}`,
+    kind: "machine",
+    environmentId,
+    ...(focusThreadId === undefined ? {} : { focusThreadId }),
+  };
+}
 
 export type PullRequestSurface = Extract<RightPanelSurface, { kind: "pull-request" }>;
 
@@ -801,6 +841,21 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                       const decoded = decodeLinkedThreadSurface(surface);
                       return decoded === null ? [] : [decoded];
                     }
+                    if (surface.kind === "machine") {
+                      const environmentId: unknown = surface.environmentId;
+                      const focusThreadId: unknown = surface.focusThreadId;
+                      return typeof environmentId === "string" &&
+                        surface.id === `machine:${environmentId}`
+                        ? [
+                            machineSurface(
+                              EnvironmentId.make(environmentId),
+                              typeof focusThreadId === "string"
+                                ? ThreadId.make(focusThreadId)
+                                : undefined,
+                            ),
+                          ]
+                        : [];
+                    }
                     if (
                       (surface.kind === "file" || surface.kind === "files") &&
                       "folderTrail" in surface &&
@@ -1147,6 +1202,22 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
                 ),
               },
               existing ?? surface,
+            );
+          }),
+        ),
+      openMachine: (ref, environmentId, focusThreadId) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            // Replaced in place, so a new opener's focus (or none) wins over the open tab's.
+            const surface = machineSurface(environmentId, focusThreadId);
+            return upsertSurface(
+              {
+                ...current,
+                surfaces: current.surfaces.map((entry) =>
+                  entry.id === surface.id ? surface : entry,
+                ),
+              },
+              surface,
             );
           }),
         ),
@@ -1806,6 +1877,12 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
           }
         }
       },
+      // Validated on every load, not just on a version bump, so a surface kind this build
+      // doesn't know (or a malformed one) never reaches the panel.
+      merge: (persisted, current) => ({
+        ...current,
+        ...migratePersistedRightPanelState(persisted),
+      }),
     },
   ),
 );
@@ -1869,7 +1946,7 @@ export function isRightPanelOpen(ref: ScopedThreadRef | null): boolean {
   return selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, ref).isOpen;
 }
 
-function selectThreadPanelVisibility(
+export function selectThreadPanelVisibility(
   byThreadKey: Record<string, ThreadPanelVisibility>,
   ref: ScopedThreadRef | null | undefined,
 ): ThreadPanelVisibility {

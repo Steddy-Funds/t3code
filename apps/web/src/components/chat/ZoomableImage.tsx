@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
+import { isGlintDialogOpen } from "../../lib/glint";
 
 import {
   onWindowControlsOverlayGeometryChange,
@@ -19,6 +20,7 @@ import { useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
 import { AttachmentImage } from "../media/AttachmentImage";
 import { cancelDetachedImage } from "../media/cancelDetachedImage";
+import { Button } from "../ui/button";
 import { isPressMove } from "~/lib/pressPointer";
 
 const MAX_ZOOM = 8;
@@ -61,6 +63,8 @@ export function ZoomableImage({
   name,
   mimeType,
   onError,
+  onPin,
+  children,
   overlay,
   ref,
 }: {
@@ -68,6 +72,10 @@ export function ZoomableImage({
   name: string;
   mimeType?: string | undefined;
   onError: () => void;
+  /** Set to drop a pin on click, at fractions of the image; zoom then moves to its control. */
+  onPin?: ((point: { readonly x: number; readonly y: number }) => void) | undefined;
+  /** Drawn over the image and scaled with it: place children by percent. */
+  children?: ReactNode;
   /** Covers the image at its fitted size; zoom and pan are off while it is shown. */
   overlay?: ReactNode;
   ref?: Ref<ZoomableImageHandle>;
@@ -172,7 +180,7 @@ export function ZoomableImage({
     // Trackpad pinch arrives as a ctrlKey wheel; plain wheels pan through native overflow scrolling.
     // React's onWheel is passive and cannot stop the browser's own page zoom.
     const wheel = (event: WheelEvent) => {
-      if (!event.ctrlKey || event.deltaY === 0) return;
+      if (!event.ctrlKey || event.deltaY === 0 || isGlintDialogOpen()) return;
       event.preventDefault();
       const delta =
         event.deltaY *
@@ -189,27 +197,51 @@ export function ZoomableImage({
     };
   };
 
+  const pinAt = (event: { clientX: number; clientY: number; currentTarget: HTMLElement }) => {
+    const image = event.currentTarget.querySelector("img");
+    if (!image || !onPin) return;
+    const bounds = image.getBoundingClientRect();
+    if (bounds.width === 0 || bounds.height === 0) return;
+    const x = (event.clientX - bounds.left) / bounds.width;
+    const y = (event.clientY - bounds.top) / bounds.height;
+    if (x < 0 || x > 1 || y < 0 || y > 1) return;
+    onPin({ x, y });
+  };
+
   return (
     <div className={cn("min-w-0", overlay && "relative")} style={{ marginTop: toolbarOffset }}>
       <div
         ref={attachViewport}
         role="region"
         aria-label={gt`${{ name }}, zoomable image`}
-        aria-description={gt`Click to zoom in or return to fit. Pinch or Ctrl+scroll to zoom, scroll or drag to pan. Use Enter to toggle zoom, plus or minus to zoom, and 0 to fit.`}
+        aria-description={
+          onPin
+            ? gt`Click to pin a comment. Pinch or Ctrl+scroll to zoom, scroll or drag to pan. Use Enter to toggle zoom, plus or minus to zoom, and 0 to fit.`
+            : gt`Click to zoom in or return to fit. Pinch or Ctrl+scroll to zoom, scroll or drag to pan. Use Enter to toggle zoom, plus or minus to zoom, and 0 to fit.`
+        }
         tabIndex={0}
         className="max-w-[var(--media-width)] overflow-auto overscroll-contain rounded-lg bg-background shadow-2xl ring-1 ring-border/70 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring"
         style={{
           width: width || undefined,
           height: height || undefined,
           maxHeight,
-          cursor: zoom > 1 ? (dragging ? "grabbing" : "grab") : "zoom-in",
+          cursor: dragging ? "grabbing" : onPin ? "crosshair" : zoom > 1 ? "grab" : "zoom-in",
         }}
         onClick={(event) => {
           // Pointer capture emits a click after dragging; preserve zoom.
           if (suppressClickRef.current || event.detail > 1) return;
+          if (onPin) {
+            if (event.target instanceof Element && event.target.closest("[data-pin-layer-item]")) {
+              return;
+            }
+            pinAt(event);
+            return;
+          }
           changeZoom(zoom > 1 ? 1 : 2, { x: event.clientX, y: event.clientY });
         }}
         onKeyDown={(event) => {
+          // Keys on a pin or its card belong to them, not to the zoom.
+          if (event.target !== event.currentTarget) return;
           if (event.ctrlKey || event.metaKey || event.altKey) return;
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
@@ -270,27 +302,61 @@ export function ZoomableImage({
           setDragging(false);
         }}
       >
-        <AttachmentImage
-          ref={cancelDetachedImage}
-          name={name}
-          mimeType={mimeType}
-          // A discarded render never attaches the ref that cancels the download.
-          src={mounted ? src : undefined}
-          alt={name}
-          draggable={false}
-          className="block max-w-none select-none"
-          style={
-            naturalSize.width ? { width, height } : { maxWidth: "var(--media-width)", maxHeight }
-          }
-          onLoad={(event) => {
-            setNaturalSize({
-              width: event.currentTarget.naturalWidth,
-              height: event.currentTarget.naturalHeight,
-            });
-          }}
-          onError={onError}
-        />
+        <div className="relative w-fit">
+          <AttachmentImage
+            ref={cancelDetachedImage}
+            name={name}
+            mimeType={mimeType}
+            // A discarded render never attaches the ref that cancels the download.
+            src={mounted ? src : undefined}
+            alt={name}
+            draggable={false}
+            className="block max-w-none select-none"
+            style={
+              naturalSize.width ? { width, height } : { maxWidth: "var(--media-width)", maxHeight }
+            }
+            onLoad={(event) => {
+              setNaturalSize({
+                width: event.currentTarget.naturalWidth,
+                height: event.currentTarget.naturalHeight,
+              });
+            }}
+            onError={onError}
+          />
+          {naturalSize.width ? children : null}
+        </div>
       </div>
+      {onPin ? (
+        // Under the image, not over it: on a small image an overlay would cover where pins go.
+        <div className="mx-auto mt-1.5 flex w-fit items-center gap-0.5 rounded-md bg-black/60 p-0.5 text-white text-xs">
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="overlay"
+            aria-label={gt`Zoom out`}
+            onClick={() => changeZoom(zoom / 1.5)}
+          >
+            −
+          </Button>
+          <button
+            type="button"
+            className="min-w-10 px-1 tabular-nums"
+            aria-label={gt`Fit to window`}
+            onClick={() => changeZoom(1)}
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="overlay"
+            aria-label={gt`Zoom in`}
+            onClick={() => changeZoom(zoom * 1.5)}
+          >
+            +
+          </Button>
+        </div>
+      ) : null}
       <span className="sr-only" aria-live="polite">
         {gt`${{ percent: Math.round(zoom * 100) }}% zoom`}
       </span>

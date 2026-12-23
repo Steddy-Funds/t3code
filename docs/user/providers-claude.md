@@ -37,6 +37,12 @@ Add a second Claude instance in **Settings → Providers** (or **Add Claude acco
   - **Never**: Disables idle compaction prompts.
   - **Scheduled tasks**: A task that continues the same thread sends `/compact` right after its run when its next run comes after the cache expires. **Never** turns this off.
 
+To choose a size for one thread, pick it under **Auto-compact after** in the
+composer's model options. The choice shows for models that always run with a 1M
+context window and beats the provider setting. **Provider setting**, the default, leaves it
+alone. An agent can set the same option, `autoCompactWindow`, on a task it
+delegates or a thread it launches.
+
 ## Steering, usage limits, and tasks
 
 - **Steering**: If Claude hasn't read your message and a shell command or subagent has been running for three seconds, T3 asks Claude to move that work to the background. Claude can then read your message while the work continues. Other tools may need to finish first. If Claude exits or drops the message, T3 queues it for the next turn.

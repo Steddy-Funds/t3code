@@ -16,9 +16,17 @@ import {
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
+import type { ThreadPriorityChoice } from "@t3tools/client-runtime/state/loadPause";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
+import type { SnoozeChoice } from "@t3tools/client-runtime/state/thread-shelves";
+import {
+  type EnvironmentId,
+  type PinTagSlug,
+  type SidebarProjectGroupingMode,
+  type ThreadAutonomy,
+} from "@t3tools/contracts";
 import type { ThreadSelectionState } from "@t3tools/client-runtime/state/thread-selection";
-import { type EnvironmentId, type SidebarProjectGroupingMode } from "@t3tools/contracts";
+
 import { useAtomValue } from "@effect/atom-react";
 import {
   use,
@@ -86,14 +94,25 @@ import { showMoreOlderSettled } from "../../state/olderSettledShelf";
 import { useThreadRowLayout, useThreadSwipes } from "../threads/thread-row-layout";
 import {
   renderThreadListProjectFolderRow,
+  ThreadListBackgroundedShelfHeader,
+  ThreadListDayHeader,
+  ThreadListPinnedRule,
   ThreadListGroupHeader,
   ThreadListPendingRow,
+  ThreadListReviewShelfHeader,
   ThreadListRow,
   ThreadListSettledShelfHeader,
   ThreadListShowMoreRow,
   ThreadListSnoozedShelfHeader,
   ThreadListWorkingShelfHeader,
 } from "../threads/thread-list-items";
+import { ThreadListPinChips } from "../threads/ThreadListPinChips";
+import { ThreadListCreatedViewBar } from "../threads/threadListShelfControls";
+import { ThreadListSkeleton } from "../threads/ThreadListSkeleton";
+import { WorkspaceReconnectCard } from "./WorkspaceConnectionTitle";
+import { pinTagCatalogsAtom } from "../../state/pinTagCatalogs";
+import { nextPinSelection } from "@t3tools/client-runtime/state/pin-chips";
+import { useWorkingShelfBurnRates } from "../../state/tokenBurnRates";
 import { useThreadRowProviderInstanceResolver } from "../threads/thread-provider-instance";
 import { useOpenThreadPullRequests } from "../threads/use-open-thread-pull-requests";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
@@ -166,6 +185,7 @@ interface HomeScreenProps {
   readonly onProjectChange: (projectKey: string | null) => void;
   readonly onAddConnection: () => void;
   readonly onOpenSettings: () => void;
+  readonly onOpenEnvironments: () => void;
   readonly onStartNewTask: () => void;
   readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
   readonly onArchiveThread: (thread: EnvironmentThreadShell) => void;
@@ -174,14 +194,28 @@ interface HomeScreenProps {
   readonly onSnoozeThread: (
     thread: EnvironmentThreadShell,
     snoozedUntil: string,
+    choice?: SnoozeChoice,
   ) => Promise<boolean>;
   readonly onUnsnoozeThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly onUnsettleThread: (thread: EnvironmentThreadShell) => void;
   readonly onPinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
+  readonly onPinThreadAs: (thread: EnvironmentThreadShell, slug: PinTagSlug) => Promise<boolean>;
   readonly onUnpinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly onSetThreadAutoSettle: (
     thread: EnvironmentThreadShell,
     enabled: boolean,
+  ) => Promise<boolean>;
+  readonly onSetThreadBackgrounded: (
+    thread: EnvironmentThreadShell,
+    backgrounded: boolean,
+  ) => Promise<boolean>;
+  readonly onSetThreadPriority: (
+    thread: EnvironmentThreadShell,
+    priority: ThreadPriorityChoice,
+  ) => Promise<boolean>;
+  readonly onSetThreadAutonomy: (
+    thread: EnvironmentThreadShell,
+    autonomy: ThreadAutonomy,
   ) => Promise<boolean>;
   readonly onMoveThread: (
     thread: EnvironmentThreadShell,
@@ -458,9 +492,13 @@ export function HomeScreen(props: HomeScreenProps) {
   const handleSnoozeThread = props.onSnoozeThread;
   const handleUnsnoozeThread = props.onUnsnoozeThread;
   const handlePinThread = props.onPinThread;
+  const handlePinThreadAs = props.onPinThreadAs;
   const handleMoveThread = props.onMoveThread;
   const handleUnpinThread = props.onUnpinThread;
   const handleSetThreadAutoSettle = props.onSetThreadAutoSettle;
+  const handleSetThreadBackgrounded = props.onSetThreadBackgrounded;
+  const handleSetThreadPriority = props.onSetThreadPriority;
+  const handleSetThreadAutonomy = props.onSetThreadAutonomy;
   const handleRegenerateThreadTitle = props.onRegenerateThreadTitle;
   const handleRenameThread = props.onRenameThread;
   const handleDeleteThread = props.onDeleteThread;
@@ -477,14 +515,30 @@ export function HomeScreen(props: HomeScreenProps) {
     setSettledVisibleCount((count) => count + THREAD_LIST_SETTLED_PAGE_COUNT);
   const {
     loaded: shelfPreferencesLoaded,
-    settledShelfExpanded,
-    snoozedShelfExpanded,
+    reviewShelfEnabled,
+    reviewShelfExpanded,
+    reviewShelfFilter,
     workingShelfEnabled,
     workingShelfExpanded,
+    workingShelfSort,
+    snoozedShelfExpanded,
+    backgroundedShelfEnabled,
+    backgroundedShelfExpanded,
+    settledShelfExpanded,
+    agentLineage,
+    createdView,
+    pinChipPicked,
+    pinChipSeen,
+    toggleCreatedView,
+    setReviewFilter,
+    setWorkingSort,
+    setPinChipSelection,
     boringSidebarEnabled,
     collapsedProjectFolderKeys,
     toggledGroupKeys,
     toggleThreadGroup,
+    toggleReviewShelf,
+    toggleBackgroundedShelf,
     toggleSettledShelf,
     toggleSnoozedShelf,
     toggleWorkingShelf,
@@ -492,6 +546,8 @@ export function HomeScreen(props: HomeScreenProps) {
   } = useThreadListShelfPreferences();
   const [readListedThreadGroups] = useState(createListedThreadGroupsCache);
   const listedThreadGroups = readListedThreadGroups(props.threads);
+  const pinTagCatalogs = useAtomValue(pinTagCatalogsAtom);
+  const workingBurnRates = useWorkingShelfBurnRates(workingShelfSort === "burn");
   const {
     projectFolders,
     scopeByKey: folderScopeByKey,
@@ -516,6 +572,7 @@ export function HomeScreen(props: HomeScreenProps) {
     snoozePresetsByEnvironmentId,
     pinningEnvironmentIds,
     autoSettleOptOutEnvironmentIds,
+    loadPriorityEnvironmentIds,
     pinReorderEnvironmentIds,
     activeReorderEnvironmentIds,
     titleRegenerationEnvironmentIds,
@@ -531,6 +588,7 @@ export function HomeScreen(props: HomeScreenProps) {
     contentOnlyThreadKeys,
     olderSettledShelf,
     olderSettledFailed,
+    created,
   } = useThreadList({
     threads: props.threads,
     pendingTasks: props.pendingTasks,
@@ -551,12 +609,23 @@ export function HomeScreen(props: HomeScreenProps) {
     now,
     pendingOrder,
     shelfPreferencesLoaded,
+    reviewShelfEnabled,
+    reviewShelfExpanded,
+    reviewShelfFilter,
     workingShelfEnabled,
     workingShelfExpanded,
+    workingShelfSort,
+    burnRates: workingBurnRates,
+    backgroundedShelfEnabled,
+    backgroundedShelfExpanded,
     projectFolders,
     snoozedShelfExpanded,
     settledShelfExpanded,
     selectedThreadKey,
+    createdView,
+    pinTagCatalogs,
+    pinChipPicked,
+    pinChipSeen,
     toggledGroupKeys,
   });
   // Called as `props.onSelectThread(...)`, the compiler would cache this handler on the whole
@@ -737,12 +806,49 @@ export function HomeScreen(props: HomeScreenProps) {
         pane: sidebarSurface ? "sidebar" : "screen",
       });
     }
+    if (item.type === "list-pin-chips") {
+      return (
+        <ThreadListPinChips
+          chips={item.chips}
+          shown={item.shown}
+          added={item.added}
+          pane={sidebarSurface ? "sidebar" : "screen"}
+          onPick={(slug, multi) =>
+            setPinChipSelection(nextPinSelection(item.shown, item.chips, slug, multi))
+          }
+        />
+      );
+    }
+    if (item.type === "list-pinned-rule") {
+      return <ThreadListPinnedRule pane={sidebarSurface ? "sidebar" : "screen"} />;
+    }
+    if (item.type === "list-day") {
+      return (
+        <ThreadListDayHeader label={item.label} pane={sidebarSurface ? "sidebar" : "screen"} />
+      );
+    }
+    if (item.type === "list-review-shelf") {
+      return (
+        <ThreadListReviewShelfHeader
+          counts={item.counts}
+          disabled={item.disabled}
+          expanded={item.expanded}
+          filter={item.filter}
+          onFilterChange={setReviewFilter}
+          onToggle={toggleReviewShelf}
+          pane={sidebarSurface ? "sidebar" : "screen"}
+        />
+      );
+    }
     if (item.type === "list-working-shelf") {
       return (
         <ThreadListWorkingShelfHeader
           count={item.count}
           disabled={item.disabled}
           expanded={item.expanded}
+          environmentId={props.selectedEnvironmentId}
+          sort={item.sort}
+          onSortChange={setWorkingSort}
           onToggle={toggleWorkingShelf}
           pane={sidebarSurface ? "sidebar" : "screen"}
         />
@@ -755,6 +861,17 @@ export function HomeScreen(props: HomeScreenProps) {
           disabled={item.disabled}
           expanded={item.expanded}
           onToggle={toggleSnoozedShelf}
+          pane={sidebarSurface ? "sidebar" : "screen"}
+        />
+      );
+    }
+    if (item.type === "list-backgrounded-shelf") {
+      return (
+        <ThreadListBackgroundedShelfHeader
+          count={item.count}
+          disabled={item.disabled}
+          expanded={item.expanded}
+          onToggle={toggleBackgroundedShelf}
           pane={sidebarSurface ? "sidebar" : "screen"}
         />
       );
@@ -795,7 +912,10 @@ export function HomeScreen(props: HomeScreenProps) {
         threadGroups={listedThreadGroups}
         hasQueuedMessages={item.hasQueuedMessages}
         snoozed={item.item.snoozed}
+        backgrounded={item.item.backgrounded}
+        backgroundedShelfEnabled={backgroundedShelfEnabled}
         pinned={item.item.pinned}
+        agentLineage={agentLineage}
         wokeAt={item.item.wokeAt}
         snoozePresetMinute={item.snoozePresetMinute}
         resolvedSnoozePresets={
@@ -846,6 +966,7 @@ export function HomeScreen(props: HomeScreenProps) {
         snoozePresets={snoozePresetsByEnvironmentId.get(thread.environmentId)}
         pinningSupported={pinningEnvironmentIds.has(thread.environmentId)}
         autoSettleOptOutSupported={autoSettleOptOutEnvironmentIds.has(thread.environmentId)}
+        loadPrioritySupported={loadPriorityEnvironmentIds.has(thread.environmentId)}
         reorderSupported={item.reorderSupported}
         canMoveUp={item.canMoveUp}
         canMoveDown={item.canMoveDown}
@@ -854,7 +975,12 @@ export function HomeScreen(props: HomeScreenProps) {
         onUnsettleThread={handleUnsettleThread}
         onPinThread={handlePinThread}
         onUnpinThread={handleUnpinThread}
+        pinTagOptions={pinTagCatalogs.get(thread.environmentId)}
+        onPinThreadAs={handlePinThreadAs}
         onSetThreadAutoSettle={handleSetThreadAutoSettle}
+        onSetThreadBackgrounded={handleSetThreadBackgrounded}
+        onSetThreadPriority={handleSetThreadPriority}
+        onSetThreadAutonomy={handleSetThreadAutonomy}
         onMoveThread={handleMoveThread}
         onSwipeableClose={handleSwipeableClose}
         onSwipeableWillOpen={handleSwipeableWillOpen}
@@ -884,12 +1010,17 @@ export function HomeScreen(props: HomeScreenProps) {
     rowPermissionsByEnvironmentId,
     environmentLabelsById,
     searchQuery: props.searchQuery,
+    selectedEnvironmentId: props.selectedEnvironmentId,
     selectedThreadKey,
     selectionMode,
     selectedThreadKeys,
     preferredFolderProjectKey,
     folderScopeByKey,
     threadSearchMatchByKey,
+    workingShelfEnabled,
+    backgroundedShelfEnabled,
+    agentLineage,
+    pinTagCatalogs,
     rowLayout,
     threadSwipes,
   };
@@ -918,6 +1049,8 @@ export function HomeScreen(props: HomeScreenProps) {
     props.projects.length,
     m,
   );
+  const canStartThread =
+    !emptyState.loading && props.catalogState.hasReadyEnvironment && props.projects.length > 0;
   const bottomNotice = (
     <ThreadUndoNotice
       visible={props.visible}
@@ -943,6 +1076,27 @@ export function HomeScreen(props: HomeScreenProps) {
     />
   );
 
+  if (!hasAnyThreads && emptyState.loading && props.catalogState.hasConnections) {
+    return (
+      <View className={containerClassName}>
+        <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
+          <View
+            className={cn("flex-1", Platform.OS !== "android" && contentBackground)}
+            style={{
+              paddingTop: Platform.OS === "ios" ? contentTopInset : emptyTopInset,
+              paddingLeft: contentSideInsets?.left ?? 0,
+              paddingRight: contentSideInsets?.right ?? 0,
+            }}
+          >
+            <ThreadListSkeleton label={emptyState.title} />
+            {recentSearchesOverlay}
+          </View>
+        </ScreenContent>
+        {bottomNotice}
+      </View>
+    );
+  }
+
   if (!hasAnyThreads) {
     return (
       <View className={containerClassName}>
@@ -965,8 +1119,22 @@ export function HomeScreen(props: HomeScreenProps) {
                 <EmptyState
                   title={emptyState.title}
                   detail={emptyState.detail}
-                  actionLabel={emptyState.showsAddEnvironment ? gt`Add environment` : undefined}
-                  onAction={emptyState.showsAddEnvironment ? props.onAddConnection : undefined}
+                  icon={props.catalogState.hasReadyEnvironment ? "text.bubble" : undefined}
+                  actionLabel={
+                    emptyState.showsAddEnvironment
+                      ? gt`Add environment`
+                      : canStartThread
+                        ? gt`New thread`
+                        : undefined
+                  }
+                  actionIcon={canStartThread ? "square.and.pencil" : undefined}
+                  onAction={
+                    emptyState.showsAddEnvironment
+                      ? props.onAddConnection
+                      : canStartThread
+                        ? props.onStartNewTask
+                        : undefined
+                  }
                   action={
                     Platform.OS === "android" && emptyState.showsAddEnvironment ? (
                       <FloatingActionButton
@@ -1019,6 +1187,8 @@ export function HomeScreen(props: HomeScreenProps) {
           selectedProjectKey={props.selectedProjectKey}
           onEnvironmentChange={props.onEnvironmentChange}
           onProjectChange={props.onProjectChange}
+          createdView={createdView}
+          onToggleCreatedView={toggleCreatedView}
           selectionActive={selectionMode}
           onToggleSelectionMode={
             visibleThreads.length > 0 || selectionMode
@@ -1027,6 +1197,14 @@ export function HomeScreen(props: HomeScreenProps) {
           }
         />
       ) : null}
+      {createdView && !hasSearchQuery ? (
+        <ThreadListCreatedViewBar sidebarPane={sidebarSurface} onShowByStatus={toggleCreatedView} />
+      ) : null}
+      <WorkspaceReconnectCard
+        connected={props.catalogState.hasReadyEnvironment}
+        sidebarPane={sidebarSurface}
+        onPress={props.onOpenEnvironments}
+      />
     </>
   );
 
@@ -1049,6 +1227,12 @@ export function HomeScreen(props: HomeScreenProps) {
         detail={gt`No threads matching "${{ query: props.searchQuery }}".`}
         variant={Platform.OS === "android" ? "plain" : undefined}
       />
+    ) : created.hasOlder ? (
+      <EmptyState
+        title={gt`No threads created recently`}
+        detail={gt`Show older threads to read further back.`}
+        variant={Platform.OS === "android" ? "plain" : undefined}
+      />
     ) : scopedProjectGroup !== null ? (
       <EmptyState
         title={gt`No threads in ${{ name: scopedProjectGroup.title }}`}
@@ -1069,7 +1253,7 @@ export function HomeScreen(props: HomeScreenProps) {
       />
     );
 
-  if (Platform.OS === "android" && threadListItems.length === 0) {
+  if (Platform.OS === "android" && threadListItems.length === 0 && !created.hasOlder) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface="screen">
@@ -1126,7 +1310,21 @@ export function HomeScreen(props: HomeScreenProps) {
                 // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
                 ListHeaderComponentStyle={{ zIndex: 1 }}
                 ListFooterComponent={
-                  settledShelfExpanded && threadListLayout.hiddenSettledCount > 0 ? (
+                  created.active ? (
+                    created.hasOlder ? (
+                      <ThreadListShowMoreRow
+                        older
+                        pane={sidebarSurface ? "sidebar" : "screen"}
+                        hiddenCount={0}
+                        {...(created.loading
+                          ? { state: "loading" as const }
+                          : created.failed
+                            ? { state: "failed" as const }
+                            : {})}
+                        onPress={created.showOlder}
+                      />
+                    ) : null
+                  ) : settledShelfExpanded && threadListLayout.hiddenSettledCount > 0 ? (
                     <ThreadListShowMoreRow
                       pane={sidebarSurface ? "sidebar" : "screen"}
                       hiddenCount={threadListLayout.hiddenSettledCount}

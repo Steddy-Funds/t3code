@@ -87,6 +87,7 @@ import {
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
 import { UsageLimitsSection } from "./UsageLimits";
+import { UsageLimitsStrip } from "./UsageLimitsStrip";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
@@ -347,6 +348,7 @@ export function UsagePage() {
     ) {
       setWindowSelection({ days: windowDays, window: nextWindow });
     }
+    setLimitsNow(Date.now());
     refreshingRef.current = true;
     setIsRefreshing(true);
     void refresh(nextWindow).finally(() => {
@@ -543,6 +545,16 @@ export function UsagePage() {
 
         <ScrollArea className="min-h-0 flex-1" observeContent>
           <WorkspacePageContainer width="wide">
+            {showingLimits ||
+            accessPrompts.length > 0 ||
+            selectedEnvironments.length === 0 ? null : (
+              <UsageLimitsStrip
+                selectedEnvironmentIds={selectedEnvironmentIds}
+                hiddenProviders={hiddenProviders}
+                now={limitsNow}
+                onOpenLimits={() => selectMetric("limits")}
+              />
+            )}
             {accessPrompts.length > 0 ? (
               <UsageAccessQuestion prompts={accessPrompts} />
             ) : selectedEnvironments.length === 0 ? (

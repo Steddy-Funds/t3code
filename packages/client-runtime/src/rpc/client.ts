@@ -65,6 +65,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeShell
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeThread
   | typeof WS_METHODS.peerLinksSubscribeThread
+  | typeof WS_METHODS.peerLinksSubscribeMachine
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion
   | typeof ORCHESTRATION_V2_WS_METHODS.searchThreadStream
@@ -81,8 +82,15 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.subscribePreviewEvents
   | typeof WS_METHODS.subscribeHtmlPreviewTheme
   | typeof WS_METHODS.subscribeDiscoveredLocalServers
+  | typeof WS_METHODS.servedSitesSubscribe
   | typeof WS_METHODS.subscribeDeviceState
   | typeof WS_METHODS.subscribeResourceTelemetry
+  | typeof WS_METHODS.subscribeMachine
+  | typeof WS_METHODS.computeSubscribeInventory
+  | typeof WS_METHODS.computeSubscribeProviders
+  | typeof WS_METHODS.computeSubscribeSandboxes
+  | typeof WS_METHODS.subscribeTokenBurnRates
+  | typeof WS_METHODS.subscribeMachineProcesses
   | typeof WS_METHODS.pullRequestsSubscribeRefreshes
   | typeof WS_METHODS.pullRequestsSubscribeLinkedThreadRefreshes
   | typeof WS_METHODS.subscribeVcsStatus

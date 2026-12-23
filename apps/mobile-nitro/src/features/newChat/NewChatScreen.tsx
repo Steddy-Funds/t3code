@@ -5,6 +5,21 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import {
+  computeSandboxLabel,
+  computePlaceBlockedLabel,
+  computePlaceNote,
+} from "@t3tools/client-runtime/state/compute-start";
+import { computeRunAgainLabel } from "@t3tools/client-runtime/state/compute-run";
+import { computeAccessLabel } from "@t3tools/client-runtime/state/compute-start-access";
+import {
+  computeUncommitted,
+  computeUncommittedDetail,
+  computeUncommittedLabel,
+  computeUncommittedShortLabel,
+  savedAtLabel,
+} from "@t3tools/client-runtime/state/compute";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
   AuthFilesystemReadScope,
@@ -12,7 +27,7 @@ import {
   resolveEnvironmentMachineKind,
 } from "@t3tools/contracts";
 import { truncate } from "@t3tools/shared/String";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, part, select } from "gt-i18n";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Platform } from "nitro-ui-core";
@@ -36,6 +51,7 @@ import {
 import { readEnvironmentReady } from "../../state/threadOutbox.ts";
 import {
   type NewChatDraft,
+  chooseNewChatWorkspace,
   newChatDraftAtom,
   newChatReadyAtom,
   resetNewChat,
@@ -45,17 +61,20 @@ import {
 } from "../../state/newChat.ts";
 import { projectCloneAtom } from "../../state/projectClones.ts";
 import { projectEnvironment } from "../../state/projects.ts";
+import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
+import { vcsEnvironment } from "../../state/vcs.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
 import { type ComposerSettings, composerSettingsAtom } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { KeyboardInset } from "../../ui/KeyboardInset.tsx";
+import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useIOSChromePosture } from "../../ui/chromePosture.ts";
 import { useTheme } from "../../ui/theme.ts";
-import { alert, dismissKeyboard } from "../../ui/uikit.ts";
+import { alert, confirmAlert, dismissKeyboard } from "../../ui/uikit.ts";
 import { ENVIRONMENT_MACHINE_SYMBOLS } from "../home/ThreadListRow.tsx";
 import { changeRequestTermKind } from "../pull-requests/pullRequestPresentation.ts";
 import { Composer } from "../thread/Composer.tsx";
@@ -132,6 +151,60 @@ function WorkspaceIcon(props: { readonly worktree: boolean }) {
   );
 }
 
+/** Said before sending: a sandbox starts from a commit, so edits in the checkout come along only if asked. */
+function UncommittedNote(props: {
+  readonly project: EnvironmentProject;
+  readonly base: string | null;
+  readonly offered: boolean;
+  readonly taken: boolean;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const { offered, taken } = props;
+  const { environmentId, workspaceRoot } = props.project;
+  const status = useOptionalAtomValue(
+    workspaceRoot === ""
+      ? null
+      : vcsEnvironment.status({ environmentId, input: { cwd: workspaceRoot } }),
+  );
+  const uncommitted = computeUncommitted(
+    status === null ? null : AsyncResult.getOrElse(status, () => null),
+    props.base,
+  );
+  if (uncommitted === null) return null;
+  const color = taken ? theme.muted : theme.warningForeground;
+  const ask = async () => {
+    const title = computeUncommittedLabel(uncommitted.count, m, taken);
+    const detail = computeUncommittedDetail(uncommitted, m, offered).join("\n");
+    if (!offered) return alert(title, detail);
+    const confirmTitle = taken ? m(msg("Leave them behind")) : m(msg("Take them along"));
+    if (await confirmAlert({ title, message: detail, confirmTitle }))
+      updateNewChat({ uncommitted: !taken });
+  };
+  return (
+    <Pressable
+      onPress={() => void ask()}
+      layout={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        height: 44,
+        paddingLeft: 8,
+        paddingRight: 8,
+      }}
+    >
+      <Icon
+        name={taken ? "checkmark.circle" : "exclamationmark.triangle"}
+        size={14}
+        color={color}
+      />
+      <Text fontSize={14} fontWeight="medium" color={color} numberOfLines={1} iosRenderer="label">
+        {computeUncommittedShortLabel(uncommitted.count, m, taken)}
+      </Text>
+    </Pressable>
+  );
+}
+
 function NewChatContent(props: { readonly draft: NewChatDraft }) {
   const { draft } = props;
   const theme = useTheme();
@@ -176,6 +249,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
   } = context;
   const { branchesResult, branchList, isGitRepo, currentBranch, workspaceMode, baseBranch } =
     context;
+  const { place, placeOffer, placeBlocked, accessChoice } = context;
   const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
   const clone = useAtomValue(projectCloneAtom(environmentId, project?.id ?? null));
   const cloning = clone !== null && clone !== "pending" && clone.phase !== "done";
@@ -252,6 +326,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     projectId: project?.id ?? null,
     workspaceMode,
     baseBranch,
+    place,
   };
   const threadRef = environmentId === null ? null : { environmentId, threadId: draft.threadId };
 
@@ -302,7 +377,12 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     });
   };
   const openPicker = (
-    screen: "NewChatBranch" | "NewChatEnvironment" | "NewChatProject" | "NewChatRepositories",
+    screen:
+      | "NewChatBranch"
+      | "NewChatEnvironment"
+      | "NewChatProject"
+      | "NewChatRepositories"
+      | "NewChatMachineAccess",
   ) => {
     dismissKeyboard();
     navigation.push(screen, undefined);
@@ -337,6 +417,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         currentBranch,
         isGitRepo: isScratchDraft ? false : branchList === null && !ready ? null : isGitRepo,
         tracksGitRepositories: context.tracksGitRepositories,
+        machineAccess: accessChoice?.given,
       });
       if (result.failure !== null) {
         setSubmitting(false);
@@ -448,18 +529,93 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
       />
     </View>
   );
+  const inSandbox = place === "sandbox";
+  const { fromRun } = draft;
+  const workspaceLabel = inSandbox
+    ? fromRun
+      ? computeRunAgainLabel(fromRun.files, savedAtLabel, m)
+      : computeSandboxLabel(m)
+    : worktree
+      ? m(msg("New worktree"))
+      : m(msg("Current checkout"));
+  const workspaceIcon = inSandbox ? "cube" : <WorkspaceIcon worktree={worktree} />;
+  const accessControl = accessChoice ? (
+    <InlineControl
+      icon="desktopcomputer"
+      label={computeAccessLabel(accessChoice, context.accessMachineName, context.runtimeMode, m)}
+      {...(accessChoice.problem === undefined || accessChoice.chosen
+        ? { onPress: () => openPicker("NewChatMachineAccess") }
+        : {})}
+      chevron
+    />
+  ) : null;
   const workspaceControls = (
     <View layout={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 2 }}>
-      <InlineControl
-        icon={<WorkspaceIcon worktree={worktree} />}
-        label={worktree ? m(msg("New worktree")) : m(msg("Current checkout"))}
-        {...(context.canWorktree
-          ? {
-              onPress: () => updateNewChat({ workspaceMode: worktree ? "local" : "worktree" }),
-            }
-          : {})}
-      />
-      {worktree && (context.repositoryChoices?.length ?? 0) > 0 ? (
+      {placeOffer === null && !fromRun ? (
+        <InlineControl
+          icon={workspaceIcon}
+          label={workspaceLabel}
+          {...(context.canWorktree
+            ? {
+                onPress: () => updateNewChat({ workspaceMode: worktree ? "local" : "worktree" }),
+              }
+            : {})}
+        />
+      ) : (
+        <View>
+          <InlineControl icon={workspaceIcon} label={workspaceLabel} onPress={() => {}} chevron />
+          <MenuOverlay
+            accessibilityTitle={m(msg`Workspace: ${{ workspace: workspaceLabel }}`)}
+            items={[
+              {
+                id: "sandbox",
+                title: computeSandboxLabel(m),
+                systemImage: "cube",
+                on: inSandbox,
+                group: "",
+                ...(placeOffer && {
+                  subtitle: computePlaceNote(placeOffer, context.runtimeMode, m),
+                }),
+                ...(placeOffer?.problem ? { disabled: true } : {}),
+              },
+              {
+                id: "local",
+                title: m(msg("Current checkout")),
+                systemImage: "folder",
+                on: !worktree && !inSandbox,
+                group: "",
+              },
+              {
+                id: "worktree",
+                title: m(msg("New worktree")),
+                systemImage: "arrow.triangle.branch",
+                on: worktree && !inSandbox,
+                group: "",
+              },
+            ]}
+            onSelect={(id) => {
+              if (id === "sandbox" || id === "local" || id === "worktree")
+                chooseNewChatWorkspace(id);
+            }}
+          />
+        </View>
+      )}
+      {placeBlocked ? (
+        <View
+          layout={{
+            minHeight: 44,
+            justifyContent: "center",
+            flexShrink: 1,
+            paddingLeft: 8,
+            paddingRight: 8,
+          }}
+        >
+          <Text fontSize={14} color={theme.muted} iosRenderer="label">
+            {computePlaceBlockedLabel(placeBlocked, context.runtimeMode, m)}
+          </Text>
+        </View>
+      ) : null}
+      {worktree && !inSandbox && (context.repositoryChoices?.length ?? 0) > 0 ? (
         <InlineControl
           icon="folder.badge.plus"
           label={context.repositorySelection.label}
@@ -470,7 +626,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
           chevron
         />
       ) : null}
-      {worktree && !gitRepo ? (
+      {fromRun ? null : worktree && !gitRepo ? (
         <View layout={{ height: 44, justifyContent: "center", paddingLeft: 8, paddingRight: 8 }}>
           <Text
             fontSize={14}
@@ -490,6 +646,15 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
           chevron
         />
       )}
+      {accessControl}
+      {inSandbox && !fromRun && project !== null ? (
+        <UncommittedNote
+          project={project}
+          base={baseBranch}
+          offered={placeOffer?.takesUncommitted === true}
+          taken={placeOffer?.takesUncommitted === true && draft.uncommitted === true}
+        />
+      ) : null}
     </View>
   );
   const accessory =
@@ -497,7 +662,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
       // The composer stacks this 6pt above the bar; apps/mobile leaves 4.
       <View layout={{ paddingLeft: 7, paddingRight: 7, marginBottom: -2 }}>
         {editing ? contextControls : null}
-        {isScratchDraft ? null : workspaceControls}
+        {isScratchDraft ? accessControl : workspaceControls}
       </View>
     );
   const headingText = { fontSize: 24, fontWeight: "medium", color: theme.foreground } as const;

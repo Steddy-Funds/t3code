@@ -114,8 +114,16 @@ function stableScopeKey(environmentId: EnvironmentId, scope: BackgroundScope): s
 function scopeForSubscription(
   observation: EnvironmentRpcSubscriptionObservation,
 ): BackgroundScope | null {
-  if (observation.method === WS_METHODS.subscribeResourceTelemetry) {
+  if (
+    observation.method === WS_METHODS.subscribeResourceTelemetry ||
+    observation.method === WS_METHODS.subscribeMachineProcesses
+  ) {
     return { type: "diagnostics" };
+  }
+  // The always-on verdict creates no demand; only live samples for an open view lease.
+  if (observation.method === WS_METHODS.subscribeMachine) {
+    const input = observation.input as { readonly intervalMs?: unknown };
+    return input.intervalMs === undefined ? null : { type: "diagnostics" };
   }
   if (observation.method !== WS_METHODS.subscribeVcsStatus) return null;
   const input = observation.input as { readonly cwd?: unknown; readonly includeRemote?: unknown };
@@ -173,31 +181,37 @@ export function makeBackgroundActivity<R>(options: {
     };
   };
 
+  const retainScope = (environmentId: EnvironmentId, scope: BackgroundScope) => {
+    const key = stableScopeKey(environmentId, scope);
+    const current = retained.get(key);
+    if (current) {
+      current.refCount += 1;
+    } else {
+      retained.set(key, { environmentId, scope, refCount: 1 });
+      notify();
+    }
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const entry = retained.get(key);
+      if (!entry) return;
+      entry.refCount -= 1;
+      if (entry.refCount <= 0) {
+        retained.delete(key);
+        notify();
+      }
+    };
+  };
+
   const observeSubscription = (
     observation: EnvironmentRpcSubscriptionObservation,
   ): Effect.Effect<Effect.Effect<void>> => {
     const scope = scopeForSubscription(observation);
     if (scope === null) return Effect.succeed(Effect.void);
-    return Effect.sync(() => {
-      const environmentId = observation.environmentId as EnvironmentId;
-      const key = stableScopeKey(environmentId, scope);
-      const current = retained.get(key);
-      if (current) {
-        current.refCount += 1;
-      } else {
-        retained.set(key, { environmentId, scope, refCount: 1 });
-        notify();
-      }
-      return Effect.sync(() => {
-        const entry = retained.get(key);
-        if (!entry) return;
-        entry.refCount -= 1;
-        if (entry.refCount <= 0) {
-          retained.delete(key);
-          notify();
-        }
-      });
-    });
+    return Effect.sync(() =>
+      Effect.sync(retainScope(observation.environmentId as EnvironmentId, scope)),
+    );
   };
 
   const layerObserver = Layer.succeed(
@@ -644,6 +658,7 @@ export function makeBackgroundActivity<R>(options: {
   );
 
   return {
+    retainScope,
     layerObserver,
     layerReporter,
     observeSubscription,

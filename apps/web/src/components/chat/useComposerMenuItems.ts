@@ -28,6 +28,7 @@ import {
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 
 import type { ComposerTrigger } from "../../composer-logic";
+import { useClientSettings } from "../../hooks/useSettings";
 import type { DraftId } from "../../composerDraftStore";
 import { basenameOfPath } from "../../pierre-icons";
 import {
@@ -122,6 +123,10 @@ export function useComposerMenuItems({
 }) {
   const gt = useGT();
   const messages = useMessages();
+  // Glint's native color die; there is no web picker to fall back to.
+  const colorPickerAvailable =
+    useClientSettings((settings) => settings.glintEnabled) &&
+    window.desktopBridge?.glint !== undefined;
   // Thread mentions rank by recency as of when the composer mounted.
   const [now] = useState(() => Date.now());
   const composerTriggerKind = composerTrigger?.kind ?? null;
@@ -313,6 +318,17 @@ export function useComposerMenuItems({
                 command: "fork",
                 label: "/fork",
                 description: messages(FORK_COMMAND_DESCRIPTION),
+              },
+            ] as const)
+          : []),
+        ...(colorPickerAvailable
+          ? ([
+              {
+                id: "slash:color",
+                type: "slash-command",
+                command: "color",
+                label: "/color",
+                description: gt`Pick a color and insert its hex code`,
               },
             ] as const)
           : []),

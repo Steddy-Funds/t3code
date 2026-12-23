@@ -32,6 +32,7 @@ export function ComposerContextPermissions(props: {
   /** The one provider this draft sends to and its folder; undefined for a multi-model send. */
   instanceId: ProviderInstanceId | undefined;
   cwd: string | null;
+  sandboxed: boolean;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
 }) {
   const gt = useGT();
@@ -50,6 +51,7 @@ export function ComposerContextPermissions(props: {
     useManagedPolicy(props.environmentId),
     messages,
     useProviderRuntimeModeLimits(limitsFor),
+    props.sandboxed,
   );
   const composerMenuProps = useComposerMenuProps();
   const [open, setOpen] = useComposerMenuState(use(HiddenThreadContext));

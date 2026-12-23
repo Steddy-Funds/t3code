@@ -6,6 +6,7 @@ import { useGT, useMessages } from "gt-react-native";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { cn } from "../../lib/cn";
 import { useDeadlinePassed } from "../../lib/clock";
@@ -173,5 +174,36 @@ export function WorkspaceConnectionTitle(props: {
         </Text>
       </Pressable>
     </StatusFadeIn>
+  );
+}
+
+/** Above the saved threads while no machine answers; the header already names the reason. */
+export function WorkspaceReconnectCard(props: {
+  readonly connected: boolean;
+  readonly sidebarPane: boolean;
+  readonly onPress: () => void;
+}) {
+  const status = use(ConnectionStatusContext);
+  const gt = useGT();
+  if (props.connected || status === null || status.syncing) return null;
+  return (
+    <View
+      className={cn(
+        "mb-2 mt-1 flex-row items-center gap-3 rounded-2xl border border-border bg-card py-2 pl-3.5 pr-2",
+        props.sidebarPane ? "mx-1" : "mx-4",
+      )}
+    >
+      <SymbolView
+        name="wifi.slash"
+        size={17}
+        tintColorClassName="accent-icon-muted"
+        type="monochrome"
+      />
+      <View className="min-w-0 flex-1">
+        <Text className="text-sm font-t3-bold text-foreground">{gt`Showing saved threads`}</Text>
+        <Text className="text-xs text-foreground-muted">{gt`They update once you reconnect.`}</Text>
+      </View>
+      <Button size="compact" label={gt`Machines`} onPress={props.onPress} />
+    </View>
   );
 }

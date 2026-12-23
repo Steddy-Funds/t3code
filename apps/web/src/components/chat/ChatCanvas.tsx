@@ -60,6 +60,8 @@ export function ChatCanvas({
   preview,
   composerOverlayElement,
   detailsCardTopInset = 0,
+  composerDocked = false,
+  composerDockWidth = null,
   rightPanelOpen,
   children,
   ...props
@@ -73,6 +75,9 @@ export function ChatCanvas({
   preview: ChatCanvasPreview | null;
   composerOverlayElement: HTMLElement | null;
   detailsCardTopInset?: number;
+  composerDocked?: boolean;
+  /** The docked composer width chosen this session; null keeps the default. */
+  composerDockWidth?: number | null;
 }) {
   const elementRef = useRef<HTMLDivElement | null>(null);
   const widthProbeRef = useRef<HTMLDivElement | null>(null);
@@ -191,7 +196,8 @@ export function ChatCanvas({
     detailsCardMeasurement,
     threadRef,
     preview,
-    detailsCardInlineOpen,
+    // Beside a docked composer the open card tucks off the edge, so the chat keeps no lane for it.
+    detailsCardInlineOpen: detailsCardInlineOpen && !composerDocked,
   });
   const context = {
     container: model.container,
@@ -223,6 +229,7 @@ export function ChatCanvas({
         {...props}
         ref={elementRef}
         data-chat-canvas
+        data-composer-docked={composerDocked || undefined}
         data-preview-overlaps-chat={layout.overlapsChat || undefined}
         className="relative flex min-h-0 min-w-0 flex-1 flex-col"
         style={
@@ -230,6 +237,10 @@ export function ChatCanvas({
             "--chat-timeline-gutter": `${measurements.timelineGutter}px`,
             "--chat-lane-inset-start": `${layout.chat.insetStart}px`,
             "--chat-lane-inset-end": model.chatLaneInsetEnd,
+            "--chat-composer-dock-size":
+              composerDockWidth === null ? undefined : `${composerDockWidth}px`,
+            "--chat-overscan-start": `${layout.overscan.start}px`,
+            "--chat-overscan-end": `${layout.overscan.end}px`,
             ...htmlPreviewLane,
           } as CSSProperties
         }

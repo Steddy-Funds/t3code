@@ -1,3 +1,4 @@
+import { withRunDetailRows } from "@t3tools/client-runtime/state/compute-run";
 import * as DateTime from "effect/DateTime";
 import { type M, mSource, msg, plural, part } from "gt-react";
 import {
@@ -6,6 +7,7 @@ import {
   type TurnFoldReplyEntry,
 } from "@t3tools/client-runtime/turn-fold-replies";
 import {
+  sandboxStartMessage,
   worktreeSetupAgentStarted,
   worktreeSetupSettledTurn,
 } from "@t3tools/client-runtime/worktree-setup";
@@ -81,9 +83,14 @@ import type { ThreadRunSummary } from "@t3tools/client-runtime/state/shell";
 import type { ThreadHistoryGapSeam } from "@t3tools/client-runtime/state/threads";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
-import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
+import {
+  compactDynamicToolOutput,
+  type MachineCard,
+  machineCardsEqual,
+} from "@t3tools/shared/toolOutput";
 import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { mcpAppReferencesEqual, type McpAppReference } from "@t3tools/shared/mcpApp";
+import type { ReviewNote, ReviewReply } from "@t3tools/shared/reviewNote";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
 import type { MessageResolver } from "../../i18n/messages";
@@ -106,7 +113,10 @@ export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
     entry.kind === "html-render" ||
     entry.kind === "home-widget" ||
     entry.kind === "mcp-app" ||
-    entry.kind === "sent-message"
+    entry.kind === "sent-message" ||
+    entry.kind === "machine-card" ||
+    entry.kind === "review-note" ||
+    entry.kind === "review-reply"
   ) {
     return entry.runId;
   }
@@ -508,6 +518,9 @@ export function resolveTimelineMinimapHasPersistentGutter(sideGutter: number): b
 
 const TIMELINE_MINIMAP_HIT_STRIP_LEFT = 32;
 const TIMELINE_MINIMAP_HIT_STRIP_MAX_WIDTH = 40;
+/** The widest the minimap's hit strip reaches from the timeline's start edge. */
+export const TIMELINE_MINIMAP_HIT_STRIP_END =
+  TIMELINE_MINIMAP_HIT_STRIP_LEFT + TIMELINE_MINIMAP_HIT_STRIP_MAX_WIDTH;
 const TIMELINE_MINIMAP_NAVIGATION_REACH = 14;
 
 export function resolveTimelineMinimapHitStrip(measuredSideGutter: number) {
@@ -710,6 +723,7 @@ type MessagesTimelineRowContent =
       showAssistantCopyButton: boolean;
       assistantCopyStreaming: boolean;
       revertTurnCount?: number | undefined;
+      keepTurnCount?: number | undefined;
       /** Another of your messages follows directly, so the two sit closer together. */
       groupedWithNext?: boolean;
       /** Another of your messages sits directly above, so the joined corners tighten. */
@@ -725,6 +739,13 @@ type MessagesTimelineRowContent =
       message: ChatMessage;
       showAssistantCopyButton: boolean;
       assistantCopyStreaming: boolean;
+    }
+  | {
+      /** Stands in for the footer under a sandbox run that ended without a reply. */
+      kind: "run-meta";
+      id: string;
+      createdAt: string;
+      runId: RunId;
     }
   | {
       kind: "event";
@@ -746,6 +767,25 @@ type MessagesTimelineRowContent =
       id: string;
       createdAt: string;
       htmlRender: HtmlRenderReference;
+    }
+  | {
+      kind: "machine-card";
+      id: string;
+      createdAt: string;
+      runId: RunId | null;
+      machineCard: MachineCard;
+    }
+  | {
+      kind: "review-note";
+      id: string;
+      createdAt: string;
+      note: ReviewNote;
+    }
+  | {
+      kind: "review-reply";
+      id: string;
+      createdAt: string;
+      reply: ReviewReply;
     }
   | {
       kind: "sent-message";
@@ -948,6 +988,9 @@ function deriveSupersededAttemptFolds(
       entry.kind === "html-render" ||
       entry.kind === "home-widget" ||
       entry.kind === "mcp-app" ||
+      entry.kind === "machine-card" ||
+      entry.kind === "review-note" ||
+      entry.kind === "review-reply" ||
       entry.kind === "sent-message" ||
       timelineEntryIsPersistentResourceCard(entry) ||
       liveSubagentEntryIds.has(entry.id) ||
@@ -1942,6 +1985,8 @@ function deriveTimelineTurnFolds(
   });
 }
 
+const NO_DETAIL_RUNS: ReadonlyMap<RunId, string> = new Map();
+
 export function deriveMessagesTimelineRows(
   input: {
     locale?: string;
@@ -1965,6 +2010,8 @@ export function deriveMessagesTimelineRows(
     worktreeSetup?: WorktreeSetupSnapshot | null;
     toolCallVisibility?: ToolCallVisibility;
     revealedMessageId?: MessageId | null;
+    /** Ended runs with details to open, and when each ended. */
+    detailRuns?: ReadonlyMap<RunId, string>;
   },
   resolve: MessageResolver = mSource,
 ): MessagesTimelineRow[] {
@@ -1983,7 +2030,7 @@ export function deriveMessagesTimelineRows(
     );
   };
   const unsettledRunId = deriveUnsettledRunId(input.latestRun ?? null, input.runningRunId ?? null);
-  const revertTurnCountByUserMessageId = input.supportsConversationRollback
+  const revertTurnCounts = input.supportsConversationRollback
     ? deriveRevertTurnCountByUserMessageId({
         timelineEntries: input.timelineEntries,
         checkpoints: input.turnDiffSummaries,
@@ -1992,7 +2039,7 @@ export function deriveMessagesTimelineRows(
         unsettledRunId,
         availableRevertTurnCounts: input.availableRevertTurnCounts,
       })
-    : new Map<MessageId, number>();
+    : null;
   const nextRows: MessagesTimelineRow[] = [];
   const terminalAssistantMessageIds = deriveTerminalAssistantMessageIds(timelineEntries);
   const failedRunIds = failedTimelineRunIds(timelineEntries, input.latestRun ?? null);
@@ -2703,6 +2750,37 @@ export function deriveMessagesTimelineRows(
       continue;
     }
 
+    if (timelineEntry.kind === "machine-card") {
+      nextRows.push({
+        kind: "machine-card",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        runId: timelineEntry.runId,
+        machineCard: timelineEntry.machineCard,
+      });
+      continue;
+    }
+
+    if (timelineEntry.kind === "review-note") {
+      nextRows.push({
+        kind: "review-note",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        note: timelineEntry.note,
+      });
+      continue;
+    }
+
+    if (timelineEntry.kind === "review-reply") {
+      nextRows.push({
+        kind: "review-reply",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        reply: timelineEntry.reply,
+      });
+      continue;
+    }
+
     if (timelineEntry.kind === "home-widget") {
       nextRows.push({
         kind: "home-widget",
@@ -2819,7 +2897,11 @@ export function deriveMessagesTimelineRows(
       assistantCopyStreaming: timelineEntry.message.streaming || assistantResponseStillInProgress,
       revertTurnCount:
         timelineEntry.message.role === "user"
-          ? revertTurnCountByUserMessageId.get(timelineEntry.message.id)
+          ? revertTurnCounts?.edit.get(timelineEntry.message.id)
+          : undefined,
+      keepTurnCount:
+        timelineEntry.message.role === "user"
+          ? revertTurnCounts?.keep.get(timelineEntry.message.id)
           : undefined,
     });
   }
@@ -2852,23 +2934,23 @@ export function deriveMessagesTimelineRows(
         ? [{ index, sentAt: row.createdAt }]
         : [],
     );
-    const firstUserRowIndex = userRows[0]?.index ?? -1;
+    const sentAt = userRows.map((row) => row.sentAt);
+    // Unlike a worktree, a sandbox can be made for a later message.
+    const inSandbox = input.worktreeSetup.sandbox !== undefined;
+    const userRowIndex =
+      userRows[inSandbox ? sandboxStartMessage(input.worktreeSetup, sentAt) : 0]?.index ?? -1;
     const workingRowIndex = setupOwnsWorkingSlot
       ? nextRows.findIndex((row) => row.kind === "working")
       : -1;
     // A background setup that settles after a follow-up belongs at the end of that turn.
-    const lateTurn = setupHandedOff
-      ? worktreeSetupSettledTurn(
-          input.worktreeSetup,
-          userRows.map((row) => row.sentAt),
-        )
-      : -1;
+    const lateTurn =
+      setupHandedOff && !inSandbox ? worktreeSetupSettledTurn(input.worktreeSetup, sentAt) : -1;
     if (lateTurn > 0) {
       nextRows.splice(userRows[lateTurn + 1]?.index ?? nextRows.length, 0, setupRow);
     } else if (workingRowIndex >= 0) {
       nextRows.splice(workingRowIndex + 1, 0, setupRow);
     } else {
-      const insertAt = firstUserRowIndex >= 0 ? firstUserRowIndex + 1 : nextRows.length;
+      const insertAt = userRowIndex >= 0 ? userRowIndex + 1 : nextRows.length;
       nextRows.splice(
         insertAt,
         0,
@@ -2938,8 +3020,27 @@ export function deriveMessagesTimelineRows(
     }
   }
 
-  const result = attachTrailingToolGroupsToAssistant(
-    attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
+  const result = withRunDetailRows<MessagesTimelineRow>(
+    attachTrailingToolGroupsToAssistant(
+      attachCreatedThreadSummaries(nextRows, timelineEntries, collapsedFoldMemberIds),
+    ),
+    input.detailRuns ?? NO_DETAIL_RUNS,
+    {
+      startOf: (row) =>
+        row.kind === "message" && row.message.role === "user"
+          ? (row.message.runId ?? null)
+          : undefined,
+      footerOf: (row) =>
+        row.kind === "assistant-meta" || (row.kind === "message" && row.showAssistantMeta)
+          ? row.message.runId
+          : null,
+      detailRow: (runId, createdAt) => ({
+        kind: "run-meta",
+        id: `run-meta:${runId}`,
+        createdAt,
+        runId,
+      }),
+    },
   );
   return result.map((row, index) => {
     if (timelineRowIsWorkLog(row) && timelineRowIsWorkLog(result[index + 1])) {
@@ -3325,6 +3426,9 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       );
     }
 
+    case "run-meta":
+      return a.createdAt === b.createdAt;
+
     case "attempt-fold":
     case "turn-fold": {
       const bf = b as typeof a;
@@ -3372,6 +3476,23 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       const bh = b as typeof a;
       return a.createdAt === bh.createdAt && htmlRenderReferencesEqual(a.htmlRender, bh.htmlRender);
     }
+
+    case "machine-card": {
+      // Entries rebuild on every tool update; the card is the same while its output is.
+      const bc = b as typeof a;
+      return (
+        a.createdAt === bc.createdAt &&
+        a.runId === bc.runId &&
+        machineCardsEqual(a.machineCard, bc.machineCard)
+      );
+    }
+
+    case "review-note":
+      // The server records a note once and never edits it.
+      return a.note.id === (b as typeof a).note.id;
+
+    case "review-reply":
+      return a.reply.id === (b as typeof a).reply.id;
 
     case "sent-message": {
       const bs = b as typeof a;
@@ -3448,6 +3569,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.showAssistantCopyButton === bm.showAssistantCopyButton &&
         a.assistantCopyStreaming === bm.assistantCopyStreaming &&
         a.revertTurnCount === bm.revertTurnCount &&
+        a.keepTurnCount === bm.keepTurnCount &&
         a.groupedWithNext === bm.groupedWithNext &&
         a.groupedWithPrevious === bm.groupedWithPrevious &&
         a.continuesSteer === bm.continuesSteer
@@ -3460,7 +3582,7 @@ export function handoffRunsSignature(runs: ReadonlyArray<HandoffTimelineRun>): s
   return runs
     .map(
       (run) =>
-        `${run.id}\0${run.providerInstanceId}\0${run.ordinal}\0${run.modelSelection.instanceId}\0${run.modelSelection.model}`,
+        `${run.id}\0${run.providerInstanceId}\0${run.ordinal}\0${run.modelSelection.instanceId}\0${run.modelSelection.model}\0${run.inSandbox === true && run.completedAt != null}`,
     )
     .join("\n");
 }

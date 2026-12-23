@@ -74,6 +74,7 @@ interface ThreadSwipeAction {
   readonly icon: ComponentProps<typeof SymbolView>["name"];
   readonly label: string;
   readonly destructive?: boolean;
+  readonly warning?: boolean;
   readonly menu?: {
     readonly actions: MenuAction[];
     readonly onPressAction: NonNullable<ComponentProps<typeof Menu>["onPressAction"]>;
@@ -635,7 +636,7 @@ function SwipeActionSlot({
 function SwipeActionButton(props: {
   readonly accessibilityLabel: string;
   readonly actionsWidth: number;
-  readonly tone: "primary" | "secondary" | "danger";
+  readonly tone: "primary" | "secondary" | "danger" | "warning";
   readonly compact: boolean;
   readonly entryRange: readonly [number, number];
   readonly fullSwipeThreshold: number;
@@ -766,9 +767,11 @@ function SwipeActionButton(props: {
           className={
             props.tone === "danger"
               ? "bg-danger"
-              : props.tone === "secondary"
-                ? "bg-secondary"
-                : "bg-primary"
+              : props.tone === "warning"
+                ? "bg-warning"
+                : props.tone === "secondary"
+                  ? "bg-secondary"
+                  : "bg-primary"
           }
           style={[
             {
@@ -801,9 +804,11 @@ function SwipeActionButton(props: {
             tintColorClassName={
               props.tone === "danger"
                 ? "accent-danger-foreground"
-                : props.tone === "secondary"
-                  ? "accent-secondary-foreground"
-                  : "accent-primary-foreground"
+                : props.tone === "warning"
+                  ? "accent-warning-foreground"
+                  : props.tone === "secondary"
+                    ? "accent-secondary-foreground"
+                    : "accent-primary-foreground"
             }
             type="monochrome"
           />
@@ -902,7 +907,9 @@ function ThreadSwipeActions(props: {
             ? "secondary"
             : props.primaryAction.destructive === true
               ? "danger"
-              : "primary"
+              : props.primaryAction.warning === true
+                ? "warning"
+                : "primary"
         }
         compact={props.compact}
         entryRange={

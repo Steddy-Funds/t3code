@@ -30,6 +30,7 @@ const ALL_MCP_CAPABILITIES = [
 export type McpCapability = (typeof ALL_MCP_CAPABILITIES)[number];
 
 export interface McpThreadCaller {
+  readonly computeRevision?: number;
   readonly threadId: ThreadId;
   readonly providerSessionId: string;
   readonly providerInstanceId: ProviderInstanceId;
@@ -156,8 +157,38 @@ export const withRuntimeModeCeiling = (
   };
 };
 
+/**
+ * How a sandbox changes what a thread's tools may do. `offered`, `open` and `switched`, which left
+ * its sandbox for this machine, only add tools: such a thread works here anyway. The others also
+ * lose the ways to work outside their limits.
+ */
+export type McpComputeAccess =
+  | "bound"
+  | "bound_root"
+  | "bound_ask"
+  | "granted"
+  | "restricted"
+  | "open"
+  | "switched"
+  | "offered"
+  /** The user's own full-access thread, which may only read what ran in sandboxes. */
+  | "runs";
+
+/**
+ * Whether it works in a sandbox. `bound_root` is the user's own full-access thread there, and
+ * `bound_ask` one that an agent started, which only a person lets out to a machine.
+ */
+export const isComputeBound = (access: McpComputeAccess | undefined) =>
+  access === "bound" || access === "bound_root" || access === "bound_ask";
+
+export const isComputeConfined = (access: McpComputeAccess | undefined) =>
+  isComputeBound(access) || access === "granted" || access === "restricted";
+
 /** Thread callers default to their own thread; client callers need thread for tools that act as the caller. */
 export interface McpInvocationScope {
+  readonly compute?: McpComputeAccess;
+  /** The machines a `bound_root` thread may switch to and a `bound_ask` one asks for. It starts nothing on any other. */
+  readonly machines?: ReadonlyArray<EnvironmentId>;
   readonly questionCursor?: string | undefined;
   readonly environmentId: EnvironmentId;
   readonly capabilities: ReadonlySet<McpCapability>;
@@ -167,6 +198,8 @@ export interface McpInvocationScope {
   readonly client: McpClientCaller | undefined;
   /** False while a managed policy turns links off here. */
   readonly linkedEnvironments?: boolean;
+  /** False while agent review notes are off here; `/mcp` reads it per request. */
+  readonly reviewNotes?: boolean;
   /** The Agent feedback mode here; `/mcp` reads it per request. Unset is off. */
   readonly agentFeedback?: AgentFeedbackMode;
   /** The broadest runtime mode an administrator lets a thread run in here. Unset is full access. */
@@ -263,6 +296,13 @@ export const hiddenWhileLinksOff = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope?.linkedEnvironments !== false;
+};
+
+/** `hiddenFromOutsideClients`, and hidden while review notes are off. */
+export const hiddenWhileReviewNotesOff = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope === undefined || (scope.thread !== undefined && scope.reviewNotes !== false);
 };
 
 /** `McpSchema.EnabledWhen` for thread group tools. Discovery only: the handler refuses the call too. */

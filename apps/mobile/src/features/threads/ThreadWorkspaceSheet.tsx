@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { RETURN_FROM_SANDBOX_FIRST } from "@t3tools/client-runtime/state/compute";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
@@ -16,6 +17,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
+import { useThreadSandboxed } from "../../state/compute";
 import { useProject, useProjects } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
 import { environmentThreadShells } from "../../state/threads";
@@ -38,8 +40,13 @@ export function MissingWorkspaceCard({
   const gt = useGT();
   const navigation = useNavigation();
   const permitted = useCanMoveThreadWorkspace(thread.environmentId);
+  const sandboxed = useThreadSandboxed({
+    environmentId: thread.environmentId,
+    threadId: thread.id,
+  });
   const canMove =
     permitted &&
+    !sandboxed &&
     thread.archivedAt === null &&
     thread.lineage.relationshipToParent !== "subagent" &&
     threadCanStartHandoff(thread.handoff);
@@ -106,6 +113,7 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
   const [error, setError] = useState<string | null>(null);
   const source = thread?.worktreePath ?? current?.workspaceRoot;
   const close = () => navigation.goBack();
+  const sandboxed = useThreadSandboxed({ environmentId, threadId });
   const title = mode === "scratch" ? gt`Continue without project` : gt`Move thread to project`;
   const submit = async () => {
     const target =
@@ -137,13 +145,15 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
       keyboardShouldPersistTaps="handled"
     >
       <Text className="text-sm text-foreground-secondary">
-        {mode === "scratch" ? (
+        {sandboxed ? (
+          m(RETURN_FROM_SANDBOX_FIRST)
+        ) : mode === "scratch" ? (
           <T>This thread will continue in an empty folder. Its conversation stays here.</T>
         ) : (
           <T>The conversation stays with the thread. Files stay in their current folder.</T>
         )}
       </Text>
-      {mode === "project" && source ? (
+      {!sandboxed && mode === "project" && source ? (
         <View className="gap-1">
           <Text className="font-t3-medium">
             <T>Current folder</T>
@@ -151,7 +161,7 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
           <Text className="font-mono text-xs text-foreground-secondary">{source}</Text>
         </View>
       ) : null}
-      {mode === "project" ? (
+      {!sandboxed && mode === "project" ? (
         <View className="gap-2">
           {projects.map((project) => (
             <Pressable
@@ -201,7 +211,7 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
         tone="primary"
         onPress={() => void submit()}
         loading={pending}
-        disabled={mode === "project" && selection === null}
+        disabled={sandboxed || (mode === "project" && selection === null)}
         fullWidth
       />
     </ScrollView>

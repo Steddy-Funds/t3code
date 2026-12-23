@@ -233,6 +233,13 @@ describe("applyShellStreamEvents", () => {
     expect(next.snapshotSequence).toBe(6);
     expect(applyShellStreamEvents(seed, [remove(3, a), update(4, b)])).toBe(seed);
     expect(applyShellStreamEvents(seed, [])).toBe(seed);
+    // A whole row with one change keeps the objects of its other fields, alone or in a batch.
+    const renamed = update(5, { ...a, title: "Renamed", lineage: { ...a.lineage } });
+    for (const events of [[renamed], [renamed, update(6, b)]]) {
+      const [row] = applyShellStreamEvents(seed, events).threads;
+      expect(row?.title).toBe("Renamed");
+      expect(row?.lineage).toBe(a.lineage);
+    }
   });
 
   it("handles cursor heartbeats and sparse thread.patched deltas preserving untouched fields", () => {

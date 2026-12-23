@@ -3,7 +3,7 @@ import {
   type TunnelLoadError,
   type TunnelNavigation,
 } from "app-t3uikit";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, PreviewService } from "@t3tools/contracts";
 import { type Ref, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { registerView, type SharedViewProps, viewPropsSetters } from "nitro-ui-renderer";
 
@@ -70,6 +70,8 @@ export function TunnelWebView(
   props: Pick<SharedViewProps, "layout"> & {
     readonly ref?: Ref<TunnelWebViewRef>;
     readonly environmentId: EnvironmentId;
+    /** Loads that sandbox job's pages, apart from the environment's own and from other jobs'. */
+    readonly service?: PreviewService | undefined;
     readonly url: string;
     readonly onNavigationChange: (navigation: TunnelNavigation) => void;
     readonly onLoadError: (failure: TunnelLoadFailure) => void;
@@ -97,7 +99,8 @@ export function TunnelWebView(
     native.current = view;
     let scrollY = 0;
     view.setOnAccessRequest((requestId) => {
-      void readPreviewTunnelUrl(handlers.current.environmentId).then((tunnelUrl) => {
+      const { environmentId, service } = handlers.current;
+      void readPreviewTunnelUrl(environmentId, service).then((tunnelUrl) => {
         handlers.current.onAccess?.(tunnelUrl !== null);
         view.resolveAccess(requestId, tunnelUrl ?? undefined);
       });
@@ -129,7 +132,9 @@ export function TunnelWebView(
   return (
     <NativeTunnelWebViewHost
       layout={props.layout}
-      environmentId={props.environmentId}
+      environmentId={
+        props.service ? `${props.environmentId}-${props.service.serviceJobId}` : props.environmentId
+      }
       url={props.url}
       topInset={0}
       ref={attach}

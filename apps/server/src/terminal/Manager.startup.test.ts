@@ -13,11 +13,12 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 import { expect } from "vite-plus/test";
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { makeWithOptions } from "./Manager.ts";
 
 const node = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
-const services = Layer.mergeAll(node, ProcessRunner.layer.pipe(Layer.provide(node)));
+const services = Layer.mergeAll(node, layerUnbound, ProcessRunner.layer.pipe(Layer.provide(node)));
 
 function fakePtyProcess(): PtyProcess {
   const exitListeners = new Set<(event: PtyExitEvent) => void>();

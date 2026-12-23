@@ -1,5 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { buildHomeProjectScopes } from "@t3tools/client-runtime/state/home-project-scopes";
+import { computePlace, computePlaceBlocked } from "@t3tools/client-runtime/state/compute-start";
+import { computeAccessChoice } from "@t3tools/client-runtime/state/compute-start-access";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
@@ -7,20 +9,36 @@ import {
   type WorktreeRepositoryChoice,
   worktreeRepositoryChoices,
 } from "@t3tools/client-runtime/state/thread-repositories";
-import { AuthFilesystemReadScope, type EnvironmentId } from "@t3tools/contracts";
+import {
+  AuthFilesystemReadScope,
+  DEFAULT_PROVIDER_INTERACTION_MODE,
+  EnvironmentId,
+} from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { msg } from "gt-i18n";
 import { useMemo } from "react";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { composerDraftsAtom } from "../../state/composerDrafts.ts";
 import { environmentCatalog } from "../../state/environments.ts";
 import { filesystemEnvironment } from "../../state/filesystem.ts";
-import { defaultWorkspaceMode, type NewChatDraft, projectSettingsOf } from "../../state/newChat.ts";
+import { useNewThreadPlace, useStartMachines } from "../../state/compute.ts";
+import {
+  defaultNewThreadModel,
+  defaultNewThreadRuntimeMode,
+  defaultWorkspaceMode,
+  type NewChatDraft,
+  projectSettingsOf,
+} from "../../state/newChat.ts";
 import { preferencesAtom } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import { workspaceConnections } from "../../state/threadList.ts";
-import { environmentProjects, environmentThreadShells } from "../../state/threads.ts";
+import {
+  composerSettingsAtom,
+  environmentProjects,
+  environmentThreadShells,
+} from "../../state/threads.ts";
 import { vcsEnvironment } from "../../state/vcs.ts";
 
 const NO_RESULT = Atom.make(AsyncResult.initial<never>()).pipe(
@@ -176,11 +194,71 @@ export function useNewChatContext(draft: NewChatDraft) {
   const repositories = useWorktreeRepositoryChoices(isScratchDraft ? null : project);
   // A non-Git project folder can still start a worktree of each tracked repository.
   const canWorktree = !isScratchDraft && (isGitRepo || repositories.tracksGitRepositories);
-  const workspaceMode = canWorktree
-    ? (draft.workspaceMode ?? defaultWorkspaceMode(config, project))
-    : "local";
+  const composerSettings = useAtomValue(
+    composerSettingsAtom({
+      environmentId: environmentId ?? EnvironmentId.make(""),
+      threadId: draft.threadId,
+    }),
+  );
+  const model = composerSettings.modelSelection ?? defaultNewThreadModel(config, project);
+  const runtimeMode = composerSettings.runtimeMode ?? defaultNewThreadRuntimeMode(config, project);
+  const placeOffer = useNewThreadPlace(
+    environmentId !== null && project !== null && model !== null && canWorktree
+      ? {
+          environmentId,
+          projectId: project.id,
+          providerInstanceId: model.instanceId,
+          runtimeMode,
+          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+        }
+      : null,
+  );
+  const chosenPlace = draft.place ?? undefined;
+  const picksWorktree = draft.pullRequestReference !== undefined;
+  const { fromRun } = draft;
+  const place = fromRun
+    ? "sandbox"
+    : placeOffer
+      ? computePlace(placeOffer, chosenPlace, picksWorktree)
+      : null;
+  const placeBlocked =
+    placeOffer && !fromRun
+      ? computePlaceBlocked(placeOffer, chosenPlace, picksWorktree)
+      : undefined;
+  const startMachines = useStartMachines(
+    environmentId !== null && project !== null
+      ? {
+          environmentId,
+          projectId: project.id,
+          runtimeMode,
+          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+        }
+      : null,
+  );
+  const accessChoice =
+    environmentId !== null && project !== null
+      ? computeAccessChoice({
+          environmentId,
+          place: place ?? undefined,
+          offer: startMachines,
+          chosen: draft.machineAccess,
+        })
+      : null;
+  const chosenMachineId = accessChoice?.chosen?.environmentId;
+  const accessMachineName =
+    accessChoice?.machines.find((machine) => machine.environmentId === chosenMachineId)?.name ??
+    targets.find((candidate) => candidate.environmentId === chosenMachineId)?.label ??
+    m(msg("Another machine"));
+  // A sandbox starts from a base branch and leaves the checkout alone, as a new worktree does.
+  const workspaceMode = fromRun
+    ? "local"
+    : place === "sandbox"
+      ? "worktree"
+      : canWorktree
+        ? (draft.workspaceMode ?? defaultWorkspaceMode(config, project))
+        : "local";
   // A new worktree starts from the default branch, as apps/mobile's fillNewTaskWorkspaceBranch.
-  const baseBranch = draft.baseBranch ?? defaultBranch ?? currentBranch;
+  const baseBranch = fromRun ? null : (draft.baseBranch ?? defaultBranch ?? currentBranch);
   const startFromOrigin =
     isGitRepo &&
     (draft.startFromOrigin ?? projectSettingsOf(config, project).newWorktreesStartFromOrigin);
@@ -209,6 +287,12 @@ export function useNewChatContext(draft: NewChatDraft) {
     defaultBranch,
     canWorktree,
     workspaceMode,
+    placeOffer,
+    runtimeMode,
+    place,
+    placeBlocked,
+    accessChoice,
+    accessMachineName,
     baseBranch,
     startFromOrigin,
     repositoryChoices: repositories.choices,

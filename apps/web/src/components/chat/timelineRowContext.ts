@@ -1,8 +1,11 @@
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
+import type { DraftId } from "../../composerDraftStore";
+import type { SendReviewComments } from "../diffs/useReviewCommentDrafts";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
 import type {
+  ComputeStartPlace,
   ProviderApprovalDecision,
   ResponseContextRecord,
   RuntimeRequestId,
@@ -32,6 +35,9 @@ import { type MessagesTimelineRow, type WorkGroupScrollAnchor } from "./Messages
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import type { TurnItemDetailSource } from "../../state/queries";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
+
+/** `edit` drops the prompt into the composer; `keep` keeps it and its reply. */
+export type TimelineRevertMode = "edit" | "keep";
 
 /**
  * Where an expanded row reads an item's detail and a command's output. The owner's rows read them
@@ -67,8 +73,16 @@ export interface TimelineRowSharedState {
   windowsHost?: boolean;
   skills: ReadonlyArray<ProviderMentionSkill>;
   runs: ReadonlyArray<HandoffTimelineRun>;
+  /** Ended sandbox runs whose details this person may open. */
+  detailRuns: ReadonlyMap<RunId, string>;
   activeThreadEnvironmentId: EnvironmentId;
-  onRevertToTurnCount: (targetTurnCount: number, messageId: MessageId) => void;
+  onRevertToTurnCount: (
+    targetTurnCount: number,
+    messageId: MessageId,
+    mode: TimelineRevertMode,
+  ) => void;
+  /** Absent hides "Reply", as in the guest view. */
+  onReplyToMessage: ((messageId: MessageId) => void) | undefined;
   onUseArtifactTemplate: (template: CodexArtifactTemplate) => void;
   onSendAppMessage: ((text: string) => Promise<void>) | undefined;
   onAppFullscreenChange: (rowId: string, fullscreen: boolean) => void;
@@ -77,13 +91,24 @@ export interface TimelineRowSharedState {
   onImageExpand: (preview: ExpandedImagePreview) => void;
   displayThreadKey?: string;
   onOpenToolDiff: ((target: ToolCallDiffTarget) => void) | undefined;
+  /** Unset where there is no diff to open, so the timeline shows no "Open diff" button. */
+  onOpenTurnDiff: ((runId: RunId, filePath?: string) => void) | undefined;
   /**
    * Draws a published HTML visual. Unset, the row loads it from the environment; the guest page
    * loads it through its own route.
    */
   renderHtmlRender: ((row: Extract<TimelineRow, { kind: "html-render" }>) => ReactNode) | undefined;
+  /** False where no machine is reachable, as for a guest: machine cards stay snapshots. */
+  liveMachineCards: boolean;
   /** Unset, expanded rows read detail and command output from the environment. */
   turnItemSource: TurnItemSource | undefined;
+  /** Where a reply to a review note goes. Unset where the viewer cannot reply, as a guest. */
+  reviewNoteReplies:
+    | {
+        readonly draftTarget: ScopedThreadRef | DraftId;
+        readonly onSend: SendReviewComments | undefined;
+      }
+    | undefined;
   subagentRequests?: ReadonlyMap<ThreadId, "approval" | "user_input"> | undefined;
   onOpenThread: (
     threadId: OrchestrationV2TurnItem["threadId"],
@@ -107,6 +132,8 @@ export interface TimelineRowSharedState {
   retryableWorkspacePreparationRunIds: ReadonlySet<RunId>;
   onRetryWorkspacePreparation: ((runId: RunId) => void) | null;
   onWorktreeSetupWorkLocally: (() => void) | null;
+  /** Makes the thread's sandbox again, or starts on the machine instead. */
+  onStartAgain: ((place?: ComputeStartPlace) => void) | null;
   onOpenWorktreeSetupTerminal: ((terminalId: string) => void) | null;
   workGroupViewState: WorkGroupViewState;
 }
@@ -117,6 +144,8 @@ export interface TimelineRowActivityState {
   isRevertingCheckpoint: boolean;
   awaitingUser: boolean;
   isPreparingWorktree: boolean;
+  /** What is prepared is a sandbox. */
+  sandboxed: boolean;
   providerStartingLabel: string | null;
   providerStarting: NonNullable<ThreadRunSummary["providerStarting"]> | null;
   latestRunId: RunId | null;

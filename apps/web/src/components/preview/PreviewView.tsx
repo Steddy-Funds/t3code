@@ -93,6 +93,8 @@ import { PreviewFileNotShown, PreviewUnreachable } from "./PreviewUnreachable";
 import type { MessageResolver } from "~/i18n/messages";
 import { revealInFileExplorerLabel } from "./fileExplorerLabel";
 import { Badge } from "~/components/ui/badge";
+import { loopbackWebPort } from "~/browser/useOpenInSystemBrowser";
+import { confirmThreadSandboxed, readThreadSandboxed } from "~/state/compute";
 import { BrowserSurfaceSlot } from "~/browser/BrowserSurfaceSlot";
 import {
   alternatePreviewRuntime,
@@ -300,7 +302,14 @@ export function PreviewView({
       rememberPreviewUrl(threadRef, resolvedUrl);
       return activeProfileId;
     }
-    if (runtimeTabId && previewBridge) {
+    const port = loopbackWebPort(resolvedUrl);
+    // A tab belongs to one sandbox job. The server finds the job behind another port, and decides
+    // from its own records when this client can't read whether the thread is in a sandbox.
+    const needsSandboxTab =
+      port !== null &&
+      port !== snapshot?.service?.port &&
+      (await confirmThreadSandboxed(threadRef).catch(() => true));
+    if (runtimeTabId && previewBridge && !needsSandboxTab) {
       await previewBridge.navigate(runtimeTabId, resolvedUrl);
       rememberPreviewUrl(threadRef, resolvedUrl);
       focusPreviewPage(runtimeTabId);
@@ -311,11 +320,11 @@ export function PreviewView({
       useRightPanelStore.getState().openBrowser(threadRef, result.value.tabId);
     } else if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
-      if (isBrowserSettingsReadError(error)) {
+      if (isBrowserSettingsReadError(error) || readThreadSandboxed(threadRef)) {
         toastManager.add({
           type: "error",
           title: gt`Unable to open browser`,
-          description: error.message,
+          description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
         });
       }
     }
@@ -1017,7 +1026,12 @@ export function PreviewView({
         onRefresh={handleRefresh}
         onStopLoading={handleStopLoading}
         onSubmit={(next) => void handleSubmitUrl(next)}
-        onOpenInBrowser={tabId ? handleOpenInBrowser : undefined}
+        onOpenInBrowser={
+          // Outside this tab, a sandbox's localhost is another machine's.
+          tabId && !(snapshot?.sandboxed && url && loopbackWebPort(url) !== null)
+            ? handleOpenInBrowser
+            : undefined
+        }
         onCapture={previewBridge && tabId && !isServerTab ? handleCapture : undefined}
         captureDisabled={!desktopOverlay || isUnreachable}
         recording={recordingRuntimeTabId !== null}

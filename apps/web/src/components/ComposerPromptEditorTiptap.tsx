@@ -172,6 +172,9 @@ import {
 } from "./composerContextPresentation";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { ComposerCodeBlockNodeView } from "./chat/ComposerCodeBlockNodeView";
+import { ComposerTspIntel } from "./chat/ComposerTspIntel";
+import { ComposerTspGhostExtension, setComposerTspGhost } from "~/composer-tsp-ghost";
+import { ComposerTspIntelExtension } from "~/composer-tsp-intel";
 import {
   findAssistantCitationOccurrence,
   readStoredAssistantCitationComment,
@@ -179,7 +182,14 @@ import {
   writeStoredAssistantCitationComment,
   type AssistantCitationOccurrence,
 } from "./chat/assistantCitationCommentDismissal";
+import {
+  codeBlockIndentUnit,
+  ComposerTspTypingExtension,
+  handleComposerTspKey,
+} from "~/composer-tsp-typing";
 import { composerCodeBlockHighlight } from "./composerCodeBlockHighlight";
+import { composerColorChips } from "./composerColorChips";
+import { getClientSettings } from "../hooks/useSettings";
 import {
   importPastedComposerText,
   type PastedComposerClipboard,
@@ -1162,6 +1172,9 @@ const questionAnswerKey = (draftKey: string) => `${draftKey}\u0000answer`;
 const isPersistentDraftKey = (draftKey: string) =>
   draftKey.length > 0 && !draftKey.endsWith("\u0000answer");
 
+// A ghost belongs to the moment it was asked for, not to the draft that comes back.
+const draftStateToKeep = (state: EditorState) => state.apply(setComposerTspGhost(state, null));
+
 function replaceSkillChips(
   editor: TiptapEditor,
   replacements: ReturnType<typeof skillChipReplacements>,
@@ -1268,6 +1281,8 @@ function createComposerExtensions(richText: boolean) {
     ComposerCitationExtension,
     ComposerContextReferenceExtension,
     ComposerChipSelectionExtension,
+    // `/color` inserts hex codes; their swatches show while Glint's native dialogs are on.
+    composerColorChips({ isEnabled: () => getClientSettings().glintEnabled }),
     ComposerImeSelectAll,
     ...(richText
       ? [
@@ -1276,6 +1291,9 @@ function createComposerExtensions(richText: boolean) {
           ComposerBoldExtension,
           ComposerStrikeExtension,
           ComposerCodeExtension,
+          ComposerTspTypingExtension,
+          ComposerTspIntelExtension,
+          ComposerTspGhostExtension,
           ComposerCodeBlockExtension.extend({
             addNodeView() {
               return ReactNodeViewRenderer(ComposerCodeBlockNodeView, {
@@ -1937,8 +1955,11 @@ function ComposerPromptEditorTiptapInner(
           ) {
             event.preventDefault();
             event.stopPropagation();
-            return indentCodeBlock(view.state, event.shiftKey ? "out" : "in", (tr) =>
-              view.dispatch(tr),
+            return indentCodeBlock(
+              view.state,
+              event.shiftKey ? "out" : "in",
+              (tr) => view.dispatch(tr),
+              codeBlockIndentUnit(view.state),
             );
           }
           if (
@@ -1955,6 +1976,8 @@ function ComposerPromptEditorTiptapInner(
               return (
                 exitCodeBlockOnClosingFence(view.state, dispatch) ||
                 exitCodeBlockOnTrailingBlankLines(view) ||
+                // Shift+Enter stays the plain newline that keeps the indent.
+                (!event.shiftKey && handleComposerTspKey(view, { kind: "enter" })) ||
                 indentedNewlineInCodeBlock(view.state, dispatch) ||
                 newlineInCode(view.state, dispatch)
               );
@@ -2336,9 +2359,12 @@ function ComposerPromptEditorTiptapInner(
         isPersistentDraftKey(previousDraftKey) || keepsLocalSetAside ? "state" : "none",
       );
       if (isPersistentDraftKey(previousDraftKey)) {
-        saveComposerDraftEditorState(previousDraftKey, outgoingState, editorMode);
+        saveComposerDraftEditorState(previousDraftKey, draftStateToKeep(outgoingState), editorMode);
       } else if (keepsLocalSetAside) {
-        draftSetAsideRef.current = { key: previousDraftKey, state: outgoingState };
+        draftSetAsideRef.current = {
+          key: previousDraftKey,
+          state: draftStateToKeep(outgoingState),
+        };
       }
       const restoredState = restoreSavedDraftState(localSetAside);
       if (restoredState) {
@@ -2456,7 +2482,7 @@ function ComposerPromptEditorTiptapInner(
       isPersistentDraftKey(outgoingKey) ? "state" : "none",
     );
     if (isPersistentDraftKey(outgoingKey)) {
-      saveComposerDraftEditorState(outgoingKey, outgoingState, editorMode);
+      saveComposerDraftEditorState(outgoingKey, draftStateToKeep(outgoingState), editorMode);
     }
   });
 
@@ -2717,6 +2743,7 @@ function ComposerPromptEditorTiptapInner(
               onCopyCapture={(event) => handleCopyCut(event, false)}
               onCutCapture={(event) => handleCopyCut(event, true)}
             />
+            {richText ? <ComposerTspIntel editor={editor} editable={!disabled} /> : null}
             {isEmpty && contextRecords.size === 0 && placeholder ? (
               <div
                 dir="auto"

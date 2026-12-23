@@ -6,7 +6,7 @@ import {
   readAloudHighlightRoot,
 } from "../../speech/readAloudHighlight";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
-import { MessageId, type TurnItemId } from "@t3tools/contracts";
+import { MessageId, type RunId, type TurnItemId } from "@t3tools/contracts";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import {
   agentDelegateWorktrees,
@@ -16,24 +16,35 @@ import { T, useGT, useMessages } from "gt-react";
 import { use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
-import { GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
+import { BoxIcon, GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
 import { ProposedPlanCard } from "./ProposedPlanCard";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { McpAppFrame } from "./McpAppFrame";
+import { InlineMachineCard } from "../nodeResources/InlineMachineCard";
+import { EnvironmentId } from "@t3tools/contracts";
 import { readResponseSubagents, useAssistantMessageText } from "../../state/entities";
 import { MessageCopyButton } from "./MessageCopyButton";
-import { AssistantCitationSource } from "./AssistantCitationSource";
+import { MessageCitationSource } from "./MessageCitationSource";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
 import { cn } from "~/lib/utils";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { readEnvironmentThreadsWithFamily, readThreadTurnItems } from "../../state/entities";
+import { runDialog } from "../../state/compute";
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
+import { stripDocFencesToCleanMarkdown } from "@t3tools/shared/docDiff";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
-import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
+import {
+  MESSAGE_HEADING_LEVEL,
+  MessageAuthorHeading,
+  MessageReplyButton,
+} from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+
+const canReplyToAssistantMessage = (message: ChatMessage) =>
+  message.role === "assistant" && !message.streaming && /\S/.test(message.text);
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
@@ -52,7 +63,10 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
 
   return (
     <>
-      <div className="relative min-w-0 px-1 py-0.5">
+      <div
+        className="relative min-w-0 px-1 py-0.5"
+        data-swipe-reply-surface={canReplyToAssistantMessage(row.message) || undefined}
+      >
         <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
         <div
           data-thread-find-text="true"
@@ -65,7 +79,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               void reading.then(() => toastReadAloudError(readAloudId, gt`Could not read aloud`));
           }}
         >
-          <AssistantCitationSource
+          <MessageCitationSource
             messageId={row.message.id}
             {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
             itemKey={row.id}
@@ -73,6 +87,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             listRef={ctx.listRef}
           >
             <ChatMarkdown
+              className="chat-markdown-overscan"
               text={messageText}
               renderInsights
               previewMarkdownFences
@@ -108,7 +123,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               onImageExpand={ctx.onImageExpand}
               mediaSizes={row.message.mediaSizes}
             />
-          </AssistantCitationSource>
+          </MessageCitationSource>
         </div>
         {!row.showAssistantMeta &&
         !row.assistantMetaBelow &&
@@ -163,7 +178,7 @@ export function SentMessageTimelineRow({
     <div className="min-w-0 px-1 py-0.5">
       <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
       {/* Sent messages have no message id; citations name their turn item instead. */}
-      <AssistantCitationSource
+      <MessageCitationSource
         messageId={MessageId.make(row.id)}
         {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
         itemKey={row.id}
@@ -171,6 +186,7 @@ export function SentMessageTimelineRow({
         listRef={ctx.listRef}
       >
         <ChatMarkdown
+          className="chat-markdown-overscan"
           text={row.text}
           previewMarkdownFences
           cwd={ctx.markdownCwd}
@@ -182,7 +198,7 @@ export function SentMessageTimelineRow({
           onRunShellCommand={ctx.onRunShellCommand}
           onImageExpand={ctx.onImageExpand}
         />
-      </AssistantCitationSource>
+      </MessageCitationSource>
     </div>
   );
 }
@@ -272,7 +288,6 @@ function AssistantMessageMeta({
   alwaysVisible?: boolean;
 }) {
   const ctx = use(TimelineRowCtx);
-  const m = useMessages();
 
   return (
     <div
@@ -297,18 +312,64 @@ function AssistantMessageMeta({
       ) : null}
       {!message.streaming && projectedItem ? (
         <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
+      ) : canReplyToAssistantMessage(message) ? (
+        <MessageReplyButton messageId={message.id} />
       ) : null}
       {!copyStreaming && message.text?.trim() && (
         <ReadAloudButton id={`${ctx.routeThreadKey}:${message.id}`} text={message.text} />
       )}
-      {!message.streaming && (
-        <SharedTooltipTrigger
-          render={<p className="text-muted-foreground text-xs tabular-nums" />}
-          label={formatChatTimestampTooltip(message.updatedAt, ctx.timestampFormat, m)}
-        >
-          {formatDayAwareTimestamp(message.updatedAt, ctx.timestampFormat, undefined, undefined, m)}
-        </SharedTooltipTrigger>
-      )}
+      {message.runId && ctx.detailRuns.has(message.runId) ? (
+        <RunDetailsButton runId={message.runId} />
+      ) : null}
+      {!message.streaming && <MetaTime at={message.updatedAt} />}
+    </div>
+  );
+}
+
+function MetaTime({ at }: { readonly at: string }) {
+  const { timestampFormat } = use(TimelineRowCtx);
+  const m = useMessages();
+  return (
+    <SharedTooltipTrigger
+      render={<p className="text-muted-foreground text-xs tabular-nums" />}
+      label={formatChatTimestampTooltip(at, timestampFormat, m)}
+    >
+      {formatDayAwareTimestamp(at, timestampFormat, undefined, undefined, m)}
+    </SharedTooltipTrigger>
+  );
+}
+
+function RunDetailsButton({ runId }: { readonly runId: RunId }) {
+  const { threadRef } = use(TimelineRowCtx);
+  const gt = useGT();
+  if (!threadRef) return null;
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost-muted"
+          onClick={() => runDialog.open(threadRef, runId)}
+          aria-label={gt`Run details`}
+        />
+      }
+      label={<T>Run details</T>}
+    >
+      <BoxIcon className="size-3" />
+    </SharedTooltipTrigger>
+  );
+}
+
+export function RunMetaTimelineRow({
+  row,
+}: {
+  readonly row: Extract<TimelineRow, { kind: "run-meta" }>;
+}) {
+  return (
+    <div className="flex items-center gap-2 px-1">
+      <RunDetailsButton runId={row.runId} />
+      <MetaTime at={row.createdAt} />
     </div>
   );
 }
@@ -380,7 +441,7 @@ function AssistantCopyButton({
   streaming: boolean;
 }) {
   const assistantCopyState = resolveAssistantMessageCopyState({
-    text: message.text ?? null,
+    text: message.text ? stripDocFencesToCleanMarkdown(message.text) : null,
     showCopyButton,
     streaming,
   });
@@ -440,6 +501,27 @@ export function HtmlRenderTimelineRow({
         htmlRender={row.htmlRender}
         threadRef={ctx.threadRef ?? undefined}
         onFullscreenChange={onFullscreenChange}
+      />
+    </div>
+  );
+}
+
+export function MachineCardTimelineRow({
+  row,
+}: {
+  row: Extract<TimelineRow, { kind: "machine-card" }>;
+}) {
+  const ctx = use(TimelineRowCtx);
+  const { latestRunId } = use(TimelineRowActivityCtx);
+  return (
+    <div className="min-w-0 px-1">
+      <InlineMachineCard
+        environmentId={EnvironmentId.make(row.machineCard.environmentId)}
+        snapshot={row.machineCard.snapshot}
+        capturedAt={row.createdAt}
+        timestampFormat={ctx.timestampFormat}
+        current={row.runId !== null && row.runId === latestRunId}
+        guest={!ctx.liveMachineCards}
       />
     </div>
   );

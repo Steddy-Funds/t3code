@@ -1,4 +1,5 @@
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
+import { recordedSandboxStart, sandboxStartRun } from "@t3tools/client-runtime/worktree-setup";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
   resolveThreadWorkingStartedAt,
@@ -9,6 +10,8 @@ import {
   threadCanStartHandoff,
   threadHandoffClosesComposer,
 } from "@t3tools/client-runtime/state/peerLinks";
+import { NOT_FROM_SANDBOX } from "@t3tools/client-runtime/state/compute";
+import { runsWithDetails, withRunDetailRows } from "@t3tools/client-runtime/state/compute-run";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { iosThreadMenuTitle } from "@t3tools/client-runtime/mobile-thread-title";
@@ -33,9 +36,11 @@ import {
   threadRuntimeHasInterruptibleRun,
 } from "@t3tools/client-runtime/state/thread-execution";
 import {
+  threadPromotionAction,
   EMPTY_ENVIRONMENT_THREAD_STATE,
   threadErrorText,
 } from "@t3tools/client-runtime/state/threads";
+import { changeThreadPromotion } from "../home/threadListActions.ts";
 import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/turn-item-presentation";
 import {
   buildThreadFeed,
@@ -170,6 +175,8 @@ import {
   showThreadHostPressureNote,
   useThreadHostPressureNote,
 } from "./ThreadHostPressureIcon.tsx";
+import { canUseSandboxAtom, useOpenThreadSandboxed } from "../../state/compute.ts";
+import { ThreadSandboxBar } from "./ThreadSandboxBar.tsx";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow.tsx";
 import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet.tsx";
 import { useCanMoveThreadWorkspace, useMissingWorkspace } from "./useThreadWorkspace.ts";
@@ -184,6 +191,7 @@ import {
   isAutomationMessage,
   LoadEarlier,
   PendingGuestMessageRow,
+  RunDetailsRow,
   type TimelineActions,
   TimelineContext,
   TimelineEntry,
@@ -198,6 +206,7 @@ import {
   type WorktreeSetupCardProps,
   worktreeSetupHandedOff,
 } from "./WorktreeSetupCard.tsx";
+import { SandboxStartCard } from "./SandboxStartCard.tsx";
 import { resolveWorktreeSetupAnchorIndex } from "./worktreeSetupState.ts";
 
 // UIKit reuses a cell only for items of its type. One type per entry kind hands a scrolled-in
@@ -242,6 +251,7 @@ type Rows = { [Type in EntryCellType]: TimelineRow } & {
   history: { readonly loading: boolean; readonly error: string | null; readonly hasMore: boolean };
   worktreeSetup: { readonly setup: WorktreeSetupCardProps | null; readonly chipCarried: boolean };
   pendingGuest: { readonly guestName: string; readonly message: ThreadGuestMessage };
+  runDetails: { readonly runId: RunId; readonly endedAt: string };
 };
 
 const renderEntry = ({ item }: { readonly item: { readonly data: TimelineRow } }) => (
@@ -254,6 +264,7 @@ const sameEntryRow = (
 ) =>
   left.data.entry === right.data.entry &&
   left.data.showAssistantMeta === right.data.showAssistantMeta &&
+  left.data.runDetails === right.data.runDetails &&
   left.data.compactionActive === right.data.compactionActive &&
   left.data.foldLoadFailed === right.data.foldLoadFailed &&
   left.data.worktreeSetupFold?.snapshot === right.data.worktreeSetupFold?.snapshot &&
@@ -275,6 +286,7 @@ const sameWorktreeSetupRow = (
 ) =>
   left.data.setup?.snapshot === right.data.setup?.snapshot &&
   left.data.setup?.turnStarted === right.data.setup?.turnStarted &&
+  (left.data.setup?.onStartAgain === null) === (right.data.setup?.onStartAgain === null) &&
   left.data.chipCarried === right.data.chipCarried;
 
 const samePendingGuestRow = (
@@ -293,13 +305,20 @@ const renderers = {
   worktreeSetup: ({ item }: { readonly item: { readonly data: Rows["worktreeSetup"] } }) =>
     item.data.setup === null ? (
       <WorktreePreparingHeader />
+    ) : item.data.setup.snapshot.sandbox ? (
+      <SandboxStartCard {...item.data.setup} sandbox={item.data.setup.snapshot.sandbox} />
     ) : (
       <WorktreeSetupCard {...item.data.setup} chipCarried={item.data.chipCarried} />
     ),
   pendingGuest: ({ item }: { readonly item: { readonly data: Rows["pendingGuest"] } }) => (
     <PendingGuestMessageRow guestName={item.data.guestName} message={item.data.message} />
   ),
+  runDetails: ({ item }: { readonly item: { readonly data: Rows["runDetails"] } }) => (
+    <RunDetailsRow {...item.data} />
+  ),
 } satisfies ListRenderers<Rows>;
+
+const NO_DETAIL_RUNS: ReadonlyMap<RunId, string> = new Map();
 
 const MAX_RETAINED_FEED_CACHES = 8;
 const threadFeedCaches = new Map<string, ThreadFeedCache>();
@@ -698,6 +717,17 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     shell.handoff?.state !== "departed" &&
     shell.handoff?.state !== "departing";
 
+  const promotionThread = shell ?? projection?.thread;
+  const promotionSupported = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.environment.capabilities.threadPromotion,
+  );
+  const promotion = promotionThread
+    ? threadPromotionAction(promotionThread, promotionSupported, m)
+    : null;
+  const sandboxed = useOpenThreadSandboxed(threadRef);
+  const canUseSandbox = useAtomValue(canUseSandboxAtom(environmentId));
+  const sandboxRunId = sandboxStartRun(projection?.runs ?? [])?.id ?? null;
   const sideChats = useAtomValue(environmentThreadShells.sideChatsAtom(threadRef));
   const pendingSideChats = sideChats.filter(resolveThreadRequest);
   const backgroundTasks = shell?.pendingBackgroundTasks ?? [];
@@ -741,8 +771,19 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
 
   // apps/mobile reaches these from its command palette and the thread row; Nitro has no palette.
   const threadMenuItems = [
+    ...(promotion
+      ? [
+          {
+            id: promotion.id,
+            title: promotion.label,
+            icon: promotion.id === "promote" ? "arrow.up" : "arrow.down",
+            disabled: !canOperate,
+            onPress: () => void changeThreadPromotion(threadRef, promotion.id),
+          },
+        ]
+      : []),
     ...activityMenuItems,
-    ...(hasDevin && editorCwd !== null
+    ...(hasDevin && editorCwd !== null && !sandboxed
       ? [
           {
             id: "thread-open-in-devin",
@@ -793,7 +834,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             id: "thread-move-workspace",
             title: m(msg("Move to project…")),
             icon: "folder",
-            disabled: !threadRuntimeCanArchive(shell.runtime),
+            ...(sandboxed ? { subtitle: m(NOT_FROM_SANDBOX) } : {}),
+            disabled: sandboxed || !threadRuntimeCanArchive(shell.runtime),
             onPress: () => navigation.push("ThreadWorkspace", { ...threadRef, mode: "project" }),
           },
         ]
@@ -804,8 +846,20 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             id: "thread-handoff",
             title: m(msg("Continue on another machine")),
             icon: "arrow.up.right",
-            disabled: !threadRuntimeCanArchive(shell.runtime),
+            ...(sandboxed ? { subtitle: m(NOT_FROM_SANDBOX) } : {}),
+            disabled: sandboxed || !threadRuntimeCanArchive(shell.runtime),
             onPress: () => navigation.push("ThreadHandoff", threadRef),
+          },
+        ]
+      : []),
+    ...(canUseSandbox
+      ? [
+          {
+            id: "thread-sandbox",
+            title: m(msg("Sandbox…")),
+            icon: "server.rack",
+            onPress: () =>
+              navigation.push("ThreadSandboxChoice", { ...threadRef, bound: sandboxed }),
           },
         ]
       : []),
@@ -835,7 +889,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     previewTarget === null
       ? ""
       : previewTarget.type === "localPreview"
-        ? `local:${previewTarget.environmentId}:${previewTarget.url}`
+        ? `local:${previewTarget.environmentId}:${previewTarget.service?.serviceJobId ?? ""}:${previewTarget.url}`
         : previewTarget.type === "linkedThread"
           ? `linked:${previewTarget.viaEnvironmentId}:${previewTarget.environmentId}:${previewTarget.threadId}:${previewTarget.fromAgents ? "agents" : ""}`
           : `thread:${previewTarget.environmentId}:${previewTarget.threadId}:${previewTarget.fromAgents ? "agents" : ""}`;
@@ -991,15 +1045,19 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                     if (previewTarget.type === "localPreview") {
                       return (
                         <LocalPreviewScreen
-                          key={`${previewTarget.environmentId}:${previewTarget.url}`}
+                          key={`${previewTarget.environmentId}:${previewTarget.service?.serviceJobId ?? ""}:${previewTarget.url}`}
                           inspector={{
                             environmentId: previewTarget.environmentId,
+                            threadId: previewTarget.threadId,
                             url: previewTarget.url,
+                            service: previewTarget.service,
                             onClose: () => split?.hideInspector(),
                             onMaximize: (url) => {
                               navigation.push("ThreadLocalPreview", {
                                 environmentId: previewTarget.environmentId,
+                                threadId: previewTarget.threadId,
                                 url,
+                                service: previewTarget.service,
                               });
                             },
                           }}
@@ -1065,6 +1123,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       };
 
   // apps/mobile shows these beside its floating working control; here they are header buttons.
+  // Files and Git act on the server's own checkout, not on the thread's sandbox.
   const headerActions = [
     ...(inspectorPreview?.onBackToAgents === undefined
       ? []
@@ -1118,14 +1177,18 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     ...(cwd === null || inspectorPreview !== undefined
       ? []
       : [
-          { id: "files", title: m(msg("Files")), systemImage: "folder" },
+          ...(sandboxed ? [] : [{ id: "files", title: m(msg("Files")), systemImage: "folder" }]),
           ...(Platform.OS === "android"
             ? [
-                {
-                  id: "git",
-                  title: m(msg({ context: "screen title" })`Git`),
-                  systemImage: "arrow.triangle.branch",
-                },
+                ...(sandboxed
+                  ? []
+                  : [
+                      {
+                        id: "git",
+                        title: m(msg({ context: "screen title" })`Git`),
+                        systemImage: "arrow.triangle.branch",
+                      },
+                    ]),
                 {
                   id: "terminal",
                   title: m(msg({ context: "screen title" })`Terminal`),
@@ -1246,6 +1309,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           />
         ) : null}
         <ChildThreadApprovals threadRef={threadRef} />
+        <ThreadSandboxBar threadRef={threadRef} startShown={sandboxRunId !== null} />
         {guestShare !== null ? (
           <ThreadGuestShareBar threadRef={threadRef} canOperateThread={canOperate} />
         ) : null}
@@ -1292,6 +1356,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       missingWorkspace,
       openThreadReview,
       runControls.queuedCount,
+      sandboxRunId,
       shell,
       sideChatsShown,
       threadRef,
@@ -1321,7 +1386,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                     id: "git",
                     title: gitMenu.title,
                     icon: "point.topleft.down.curvedto.point.bottomright.up",
-                    items: [...gitMenu.items, ...threadMenuItems],
+                    items: [...(sandboxed ? [] : gitMenu.items), ...threadMenuItems],
                   },
                   ...(terminalMenuItems.length === 0
                     ? []
@@ -1370,6 +1435,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         <ThreadTimelinePane
           threadRef={threadRef}
           projection={projection}
+          sandboxRunId={sandboxRunId}
           guestShare={guestShare}
           shellPreparing={shell?.runtime?.status === "preparing"}
           hasWorktree={shell?.worktreePath != null}
@@ -1466,6 +1532,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
 interface ThreadTimelinePaneProps {
   readonly threadRef: ScopedThreadRef;
   readonly projection: ThreadStructure | null;
+  /** The run whose sandbox is starting or did not start. */
+  readonly sandboxRunId: RunId | null;
   readonly guestShare: ReturnType<typeof useThreadGuestShare>;
   readonly shellPreparing: boolean;
   readonly hasWorktree: boolean;
@@ -1491,6 +1559,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
   const {
     threadRef,
     projection,
+    sandboxRunId,
     guestShare,
     shellPreparing,
     hasWorktree,
@@ -1622,6 +1691,8 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     hasWorktree,
     retryablePreparation,
     runs: projection?.runs ?? [],
+    recorded:
+      projection === null ? null : recordedSandboxStart(projection.runs, projection.turnItems),
     userMessages,
   });
   const setupTurnStarted = latestRun?.startedAt != null;
@@ -1640,8 +1711,17 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
                 { reportFailure: false },
               ),
             onWorkLocally: null,
+            environmentId,
+            onStartAgain:
+              sandboxRunId === null
+                ? null
+                : (place) =>
+                    runAtomCommand(appAtomRegistry, threadEnvironment.retryWorkspacePreparation, {
+                      environmentId,
+                      input: { threadId, runId: sandboxRunId, ...(place ? { place } : {}) },
+                    }),
           },
-    [worktreeSetupSnapshot, setupTurnStarted, environmentId, threadId],
+    [worktreeSetupSnapshot, setupTurnStarted, sandboxRunId, environmentId, threadId],
   );
   const preparingWorktree =
     worktreeSetupProps === null && (latestRun?.status === "preparing" || shellPreparing);
@@ -1649,6 +1729,13 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
   useEffect(() => {
     syncWorktreeSetupDetails(worktreeSetupProps);
   }, [worktreeSetupProps]);
+
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const threadRuns = projection?.runs;
+  const detailRuns = useMemo(
+    () => (canOperate && threadRuns ? runsWithDetails(threadRuns) : NO_DETAIL_RUNS),
+    [canOperate, threadRuns],
+  );
 
   const prewarmedEntriesRef = useRef<{
     readonly environmentId: string;
@@ -1706,9 +1793,8 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       : undefined;
     const setupAnchorIndex = resolveWorktreeSetupAnchorIndex(
       presented,
-      worktreeSetupProps !== null && worktreeSetupHandedOff(worktreeSetupProps)
-        ? worktreeSetupProps.snapshot
-        : null,
+      worktreeSetupProps?.snapshot ?? null,
+      worktreeSetupProps !== null && worktreeSetupHandedOff(worktreeSetupProps),
     );
 
     const toRow = (entry: ThreadFeedEntry): ListItem<Rows> => {
@@ -1733,6 +1819,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
           entry,
           expandedRowIds: expandedIdsForEntry(entry, expandedRows),
           showAssistantMeta,
+          ...(message?.runId && detailRuns.has(message.runId) ? { runDetails: message.runId } : {}),
           compactionActive,
           foldLoadFailed: isRunFoldLoadFailed(entry, failedAnchorsByRun),
           dimmed: syncingMessages,
@@ -1741,17 +1828,32 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       };
     };
 
-    const listed: Array<ListItem<Rows>> = [];
+    const entries: Array<ListItem<Rows>> = [];
     for (let index = 0; index < presented.length; index += 1) {
-      listed.push(toRow(presented[index]!));
+      entries.push(toRow(presented[index]!));
       if (index === setupAnchorIndex && (worktreeSetupProps !== null || preparingWorktree)) {
-        listed.push({
+        entries.push({
           type: "worktreeSetup",
           key: `worktree-setup:${threadId}`,
           data: { setup: worktreeSetupProps, chipCarried: setupFoldRowId !== undefined },
         });
       }
     }
+    const listed = [
+      ...withRunDetailRows<ListItem<Rows>>(entries, detailRuns, {
+        startOf: ({ data }) =>
+          "entry" in data && data.entry.type === "message" && data.entry.message.role === "user"
+            ? data.entry.message.runId
+            : undefined,
+        footerOf: ({ data }) =>
+          "showAssistantMeta" in data && data.showAssistantMeta ? data.runDetails : null,
+        detailRow: (runId, endedAt) => ({
+          type: "runDetails",
+          key: `run-details:${runId}`,
+          data: { runId, endedAt },
+        }),
+      }),
+    ];
     if (setupAnchorIndex < 0 && (worktreeSetupProps !== null || preparingWorktree)) {
       listed.push({
         type: "worktreeSetup",
@@ -1891,6 +1993,8 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
             !samePendingGuestRow(previous, item)
           );
         }
+        // Its key names the run, which has ended.
+        if (previous.type === "runDetails" || item.type === "runDetails") return false;
         return !sameEntryRow(previous, item);
       })
     ) {
@@ -1915,6 +2019,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     };
   }, [
     activeWorkStartedAt,
+    detailRuns,
     embedWidth,
     environmentId,
     expandedGroups,

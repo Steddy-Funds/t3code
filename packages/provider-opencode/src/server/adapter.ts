@@ -1207,6 +1207,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             ...options.environment,
             ...ProviderAdapter.runtimePolicyEnvironment(input.runtimePolicy),
           },
+          threadId: input.threadId,
         });
         const broken = brokenVersionDetail({
           name: "OpenCode",

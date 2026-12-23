@@ -81,6 +81,7 @@ import { HttpRouter, HttpServer } from "effect/http";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
+import { layerUnbound } from "../src/compute/ComputeService.testkit.ts";
 import { eventStreamResponse } from "../src/eventStreamResponse.ts";
 import * as ServerHttp from "../src/http.ts";
 import * as CommandOutputHub from "../src/orchestration-v2/CommandOutputHub.ts";
@@ -905,7 +906,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         processKillGraceMs: 1,
       }).pipe(
         Effect.provideService(SpawnExecutableResolution, (command) => command),
-        Effect.provide(ProcessRunner.layer),
+        Effect.provide([ProcessRunner.layer, layerUnbound]),
       );
 
       const telemetryNowMs = DateTime.toEpochMillis(FIXED_TIME);

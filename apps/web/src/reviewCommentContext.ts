@@ -1,5 +1,9 @@
 import type { FileDiffMetadata, SelectedLineRange, SelectionSide } from "@pierre/diffs";
-import { PullRequestContextMetadata, type PullRequestReviewPosition } from "@t3tools/contracts";
+import {
+  ImageCommentAnchor,
+  PullRequestContextMetadata,
+  type PullRequestReviewPosition,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 import {
@@ -38,6 +42,7 @@ export const ReviewCommentContextSchema = Schema.Struct({
   fenceLanguage: Schema.optional(Schema.String),
   selection: Schema.optional(ReviewCommentSelectionSchema),
   pullRequest: Schema.optional(PullRequestContextMetadata),
+  image: Schema.optional(ImageCommentAnchor),
 });
 
 export interface ReviewCommentContext {
@@ -53,6 +58,8 @@ export interface ReviewCommentContext {
   readonly fenceLanguage?: string | undefined;
   readonly selection?: ReviewCommentSelection | undefined;
   readonly pullRequest?: PullRequestContextMetadata | undefined;
+  /** Set when the comment is a pin on an image rather than on lines. */
+  readonly image?: ImageCommentAnchor | undefined;
 }
 
 export function formatReviewCommentFence(language: string, contents: string): string {
@@ -64,6 +71,10 @@ export function formatReviewCommentFence(language: string, contents: string): st
   return [`${fence}${language}`, contents.trimEnd(), fence].join("\n");
 }
 
+/** The section a comment on a file, rather than on a diff of it, belongs to. */
+export function fileReviewSectionId(filePath: string): string {
+  return `file:${filePath}`;
+}
 export { inferReviewCommentFenceLanguage };
 
 export function buildFileReviewComment(input: {

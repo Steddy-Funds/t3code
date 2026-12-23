@@ -5,6 +5,7 @@ import {
   DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
   ProjectId,
+  REVIEW_NOTE_TOOL_NAME,
   RunId,
   ThreadId,
   TurnItemId,
@@ -50,21 +51,31 @@ const state = vi.hoisted(() => ({
   commits: null as unknown as ResultAtom<ReviewBranchCommitsResult>,
   checkpoints: [] as unknown[],
   checkpointDiff: null as Partial<OrchestrationGetTurnDiffResult> | null,
+  settings: {} as Partial<ClientSettings>,
+  turnItems: [] as ReadonlyArray<{ readonly item: unknown }>,
+  contentsCommand: {},
+  contents: null as { readonly oldContents: string; readonly newContents: string } | null,
+  contentsUnreadable: false,
   checkpointDiffReads: 0,
   turnItemDetailReads: 0,
+  turnItemFollows: 0,
   editorOpens: [] as string[],
 }));
 
-vi.mock("~/state/server", () => ({
-  serverEnvironment: { configValueAtom: () => state.config },
-}));
+vi.mock("~/state/server", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    serverEnvironment: { configValueAtom: () => state.config },
+    primaryServerKeybindingsAtom: Atom.make([]),
+  };
+});
 vi.mock("~/state/review", () => ({
   reviewEnvironment: {
     diffPreview: ({ input }: { input: { baseRef?: string } }) =>
       state.previews.get(input.baseRef ?? null)!,
     branchCommits: () => state.commits,
     diffFilePatch: () => state.patch,
-    diffFileContents: {},
+    diffFileContents: state.contentsCommand,
   },
 }));
 vi.mock("~/state/vcs", () => ({
@@ -82,7 +93,10 @@ vi.mock("~/state/entities", () => ({
       : { projectId: state.thread.projectId, worktreePath: state.thread.worktreePath },
   useProject: () => state.project,
   useThreadCheckpointSummaries: () => state.checkpoints,
-  useQuietThreadVisibleTurnItems: () => [],
+  useQuietThreadVisibleTurnItems: (ref: ScopedThreadRef | null) => {
+    if (ref !== null) state.turnItemFollows += 1;
+    return state.turnItems;
+  },
   useQuietThreadProjection: () => null,
 }));
 vi.mock("~/state/filesystem", () => ({
@@ -91,7 +105,11 @@ vi.mock("~/state/filesystem", () => ({
 }));
 vi.mock("~/hooks/useSettings", () => ({
   useClientSettings: (select: (settings: ClientSettings) => unknown) =>
-    select({ ...DEFAULT_CLIENT_SETTINGS, diffFilesCollapsed: state.diffFilesCollapsed }),
+    select({
+      ...DEFAULT_CLIENT_SETTINGS,
+      diffFilesCollapsed: state.diffFilesCollapsed,
+      ...state.settings,
+    }),
   updateClientSettings: async () => {},
 }));
 vi.mock("~/hooks/useTheme", () => ({
@@ -114,7 +132,15 @@ vi.mock("~/state/queries", () => ({
   },
   useDebouncedValue: <A,>(value: A) => value,
 }));
-vi.mock("~/state/use-atom-command", () => ({ useAtomCommand: () => async () => {} }));
+vi.mock("~/state/use-atom-command", () => ({
+  useAtomCommand: (command: unknown) =>
+    command === state.contentsCommand
+      ? async () => {
+          if (state.contentsUnreadable) throw new Error("The file could not be read.");
+          return { _tag: "Success", value: state.contents };
+        }
+      : async () => {},
+}));
 vi.mock("~/editorPreferences", () => ({
   useOpenInPreferredEditor: () => async (target: string) => {
     state.editorOpens.push(target);
@@ -169,10 +195,20 @@ vi.mock(import("~/assets/assetUrls"), async (original) => ({
 }));
 vi.mock("./diffs/DiffFileTree", () => ({ DiffFileTree: () => null }));
 vi.mock("./DiffFilePathCopyButton", () => ({ DiffFilePathCopyButton: () => null }));
+// Go to Declaration reaches the router and server state this file mocks only in part.
+vi.mock("./diffs/useDiffCodeNavigation", () => ({
+  useDiffCodeNavigation: () => ({
+    onTokenActivate: undefined,
+    onCodeViewTokenActivate: undefined,
+    popup: null,
+  }),
+  useThreadCodeNavigationContext: () => null,
+}));
 
 import DiffPanel from "./DiffPanel";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useDiffPanelSessionStore, useDiffPanelStore } from "~/diffPanelStore";
+import { useReviewNoteRevealStore } from "~/reviewNotes";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 
 const cwd = "/project-worktree";
@@ -225,8 +261,13 @@ function setup(failedBaseRef: string | null) {
   state.toolCallItem = null;
   state.checkpoints = [];
   state.checkpointDiff = null;
+  state.settings = {};
+  state.turnItems = [];
+  state.contents = null;
+  state.contentsUnreadable = false;
   state.checkpointDiffReads = 0;
   state.turnItemDetailReads = 0;
+  state.turnItemFollows = 0;
   state.editorOpens = [];
   const patch = Atom.make<AsyncResult.AsyncResult<ReviewDiffPreviewSource, Error>>(
     AsyncResult.initial(),
@@ -330,7 +371,9 @@ it.each([
       </div>
     </RegistryContext.Provider>,
   );
-  await userEvent.click(screen.getByText(path, { exact: true }));
+  const changedFile = screen.getByText(path, { exact: true });
+  await expect.element(changedFile).toBeVisible();
+  await userEvent.click(changedFile);
   const { activeSurfaceId } = selectThreadRightPanelState(
     useRightPanelStore.getState().byThreadKey,
     context.threadRef,
@@ -529,9 +572,16 @@ it("opens a tool call diff expanded and uses the path its agent recorded", async
       </div>
     </RegistryContext.Provider>,
   );
-  await expect
-    .element(screen.getByRole("button", { name: "Collapse src/a.ts", exact: true }))
-    .toHaveAttribute("aria-expanded", "true");
+  const header = screen.getByRole("button", { name: "Collapse src/a.ts", exact: true });
+  await expect.element(header).toHaveAttribute("aria-expanded", "true");
+  await userEvent.click(screen.getByRole("button", { name: "Show file tree", exact: true }));
+  // The tree stands left of the diff.
+  const tree = screen.getByLabelText("File explorer");
+  await expect.element(tree).toBeInTheDocument();
+  expect(tree.element().getBoundingClientRect().right).toBeLessThanOrEqual(
+    header.element().getBoundingClientRect().left,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Hide file tree", exact: true }));
   await userEvent.click(screen.getByText("src/a.ts", { exact: true }));
   await vi.waitFor(() =>
     expect(
@@ -659,6 +709,8 @@ it("skips diff, patch, status, checkpoint, and ref queries while hidden and load
   await act(() => {
     useDiffPanelStore.getState().selectTurn(context.threadRef, RunId.make("run-1"));
   });
+  // Review notes come from the timeline; a selected tool call follows it even while hidden.
+  expect(state.turnItemFollows).toBe(0);
   await act(() => {
     useDiffPanelStore.getState().selectToolCall(context.threadRef, {
       threadId: context.threadRef.threadId,
@@ -875,4 +927,179 @@ it("preserves unsaved annotation drafts across hide and reopen without reading w
     useDiffPanelStore.getState().selectGitScope(context.threadRef, "unstaged");
   });
   await expect.element(draftBox).not.toBeInTheDocument();
+});
+
+it.each([
+  { name: "while side by side showed, then the panel narrowed", narrowFirst: false },
+  { name: "while the panel was narrow", narrowFirst: true },
+])("opens a note asked for $name, once side by side shows again", async ({ narrowFirst }) => {
+  using context = setup("origin/orphan");
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  // The panel fills the page, so the page's width decides between side by side and stacked.
+  const narrow = () => page.viewport(480, 900);
+  const wide = () => page.viewport(1600, 900);
+  state.settings = { diffSideBySide: true };
+  // Each row its own file: the diff's caches outlive a test.
+  const path = narrowFirst ? "narrow.ts" : "wide.ts";
+  const lines = Array.from({ length: 40 }, (_, index) => `const value${index + 1} = ${index + 1};`);
+  const after = lines.with(9, "const alpha = 1;");
+  state.contents = { oldContents: `${lines.join("\n")}\n`, newContents: `${after.join("\n")}\n` };
+  const noteId = TurnItemId.make("turn-item:review-note:thread:0123456789abcdef0123456789abcdef");
+  state.turnItems = [
+    {
+      item: {
+        id: noteId,
+        type: "dynamic_tool",
+        toolName: REVIEW_NOTE_TOOL_NAME,
+        input: {
+          kind: "review_note",
+          path,
+          startLine: 10,
+          endLine: 10,
+          note: "Alpha replaced value ten.",
+          excerpt: "const alpha = 1;",
+          excerptTruncated: false,
+          contentRevision: "a".repeat(40),
+          runId: RunId.make("run-1"),
+        },
+      },
+    },
+  ];
+  const metadata = preview();
+  const source = {
+    ...metadata.sources[0]!,
+    files: [{ path, previousPath: null, additions: 1, deletions: 1 }],
+  };
+  state.previews.set("main", Atom.make(AsyncResult.success({ ...metadata, sources: [source] })));
+  useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
+  const askForNote = () =>
+    act(() => useReviewNoteRevealStore.getState().request(context.threadRef, noteId));
+
+  await (narrowFirst ? narrow() : wide());
+  await using screen = await render(
+    <RegistryContext.Provider value={context.registry}>
+      <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
+        <DiffPanel
+          threadRef={context.threadRef}
+          composerDraftTarget={context.threadRef}
+          workspaceMutationId={null}
+          visible
+        />
+      </div>
+    </RegistryContext.Provider>,
+  );
+  const stacked = screen.getByRole("button", { name: new RegExp(`^(Expand|Collapse) ${path}$`) });
+  const sideBySide = screen.getByText("Loading file...");
+  if (narrowFirst) {
+    await expect.element(stacked).toBeVisible();
+    await askForNote();
+  } else {
+    await expect.element(sideBySide).toBeVisible();
+    await askForNote();
+    await narrow();
+    await expect.element(stacked).toBeVisible();
+  }
+  await wide();
+  await expect.element(sideBySide).toBeVisible();
+  await act(() =>
+    context.registry.set(
+      context.patch,
+      AsyncResult.success({
+        ...source,
+        diff: `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -7,7 +7,7 @@\n${[
+          " const value7 = 7;",
+          " const value8 = 8;",
+          " const value9 = 9;",
+          "-const value10 = 10;",
+          "+const alpha = 1;",
+          " const value11 = 11;",
+          " const value12 = 12;",
+          " const value13 = 13;",
+        ].join("\n")}\n`,
+      }),
+    ),
+  );
+
+  await expect.element(screen.getByText("Alpha replaced value ten.")).toBeVisible();
+});
+
+it("lists a note side by side cannot show when its whole file could not be loaded", async () => {
+  using context = setup("origin/orphan");
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await page.viewport(1600, 900);
+  state.settings = { diffSideBySide: true };
+  state.contentsUnreadable = true;
+  const path = "unreadable.ts";
+  const noteId = TurnItemId.make("turn-item:review-note:thread:fedcba9876543210fedcba9876543210");
+  state.turnItems = [
+    {
+      item: {
+        id: noteId,
+        type: "dynamic_tool",
+        toolName: REVIEW_NOTE_TOOL_NAME,
+        input: {
+          kind: "review_note",
+          path,
+          startLine: 30,
+          endLine: 30,
+          note: "Thirty is far from the change.",
+          excerpt: "const value30 = 30;",
+          excerptTruncated: false,
+          contentRevision: "a".repeat(40),
+          runId: RunId.make("run-1"),
+        },
+      },
+    },
+  ];
+  const metadata = preview();
+  const source = {
+    ...metadata.sources[0]!,
+    files: [{ path, previousPath: null, additions: 1, deletions: 1 }],
+  };
+  state.previews.set("main", Atom.make(AsyncResult.success({ ...metadata, sources: [source] })));
+  useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
+  await using screen = await render(
+    <RegistryContext.Provider value={context.registry}>
+      <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
+        <DiffPanel
+          threadRef={context.threadRef}
+          composerDraftTarget={context.threadRef}
+          workspaceMutationId={null}
+          visible
+        />
+      </div>
+    </RegistryContext.Provider>,
+  );
+  await expect.element(screen.getByText("Loading file...")).toBeVisible();
+  // The new side is the blob the note was pinned on, so the note anchors as the whole file shows.
+  await act(() =>
+    context.registry.set(
+      context.patch,
+      AsyncResult.success({
+        ...source,
+        diff: `diff --git a/${path} b/${path}\nindex 1111111..aaaaaaa 100644\n--- a/${path}\n+++ b/${path}\n@@ -7,7 +7,7 @@\n${[
+          " const value7 = 7;",
+          " const value8 = 8;",
+          " const value9 = 9;",
+          "-const value10 = 10;",
+          "+const alpha = 1;",
+          " const value11 = 11;",
+          " const value12 = 12;",
+          " const value13 = 13;",
+        ].join("\n")}\n`,
+      }),
+    ),
+  );
+  await expect.element(screen.getByText(/^The whole file could not be loaded\./)).toBeVisible();
+
+  await act(() => useReviewNoteRevealStore.getState().request(context.threadRef, noteId));
+
+  await expect.element(page.getByText("Not placed in this diff")).toBeVisible();
+  await expect.element(page.getByText("Thirty is far from the change.")).toBeVisible();
 });

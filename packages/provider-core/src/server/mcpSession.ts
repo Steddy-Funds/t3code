@@ -79,6 +79,8 @@ export interface McpProviderSessionConfig {
    * Only then should Settings offer sign-in for a failed startup.
    */
   readonly gatewaySignInRequired?: (server: string) => Effect.Effect<boolean>;
+  /** Whether the thread has moved to a sandbox, where none of the host's MCP servers apply. */
+  readonly inSandbox?: Effect.Effect<boolean>;
 }
 
 export function withAgentDeviceEnvironment(

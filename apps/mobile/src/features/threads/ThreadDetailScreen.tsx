@@ -25,9 +25,12 @@ import {
 import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet";
 import type { useMissingWorkspace } from "./useThreadWorkspace";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
+import { LoadPauseCard } from "./LoadPauseCard";
+import { retainMobileBackgroundScope } from "../../connection/background-activity";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { threadHandoffClosesComposer } from "@t3tools/client-runtime/state/peerLinks";
 import { ThreadHandoffCard } from "./ThreadHandoffCard";
-import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
+import { useIsFocused } from "@react-navigation/native";
 import { useAppActive } from "../../lib/appState";
 import {
   effectiveSnoozed,
@@ -51,6 +54,7 @@ import { useKeyboardScrollToEnd } from "@legendapp/list/keyboard";
 import { resolveProviderMentionSkillsForCwd } from "@t3tools/client-runtime/providerSkills";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { NativeLayoutObserver } from "../../native/NativeLayoutObserver";
+import { formatMobileReplyQuote } from "../../native/threadDocContext";
 import {
   deriveBottomControlInsets,
   deriveContentSideInsets,
@@ -255,6 +259,8 @@ import { useThreadHasSubagents, useThreadTurnSubagents } from "./ThreadAgentsShe
 import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
 import { useThreadQueuedCount } from "./ThreadQueueControl";
 import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
+import { ThreadSandboxBar } from "./ThreadSandboxBar";
+import { ThreadServedSitesBar } from "./ThreadServedSitesBar";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
 import { ReadAloudBar } from "../read-aloud/ReadAloudBar";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
@@ -605,6 +611,15 @@ function ThreadDetailBody(
   // Android can lose IME hide callbacks on backgrounding. Quarantine translation on resume unless focused input retained its keyboard.
   const [keyboardStateSuspect, setKeyboardStateSuspect] = useState(false);
   const ownedInputFocusedRef = useRef(false);
+  const focusedThreadId = props.draftMode ? null : props.selectedThread.id;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds the server's focus lease, which exempts this thread from load pauses
+  useEffect(() => {
+    if (focusedThreadId === null) return;
+    return retainMobileBackgroundScope(props.environmentId, {
+      type: "thread",
+      threadId: focusedThreadId,
+    });
+  }, [props.environmentId, focusedThreadId]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to AppState on Android to mark keyboard state suspect when the app resumes
   useEffect(() => {
     if (Platform.OS !== "android") {
@@ -1691,6 +1706,25 @@ function ThreadDetailBody(
     composerEditorRef.current?.focus();
   };
 
+  const handleInsertQuoteText = (rawText: string) => {
+    if (!canCiteAssistantText || props.composerDraftKey === null) return;
+    const formatted = formatMobileReplyQuote(rawText);
+    if (!formatted) return;
+    const target = captureComposerDraftInsertion(props.composerDraftKey);
+    const prefix = target.start > 0 && target.text[target.start - 1] !== "\n" ? "\n" : "";
+    const value = `${prefix}${formatted}`;
+    const text = target.text.slice(0, target.start) + value + target.text.slice(target.end);
+    if (!assistantCitationDraftWithinLimit(text)) {
+      Dialog.alert(
+        gt`Could not add quote`,
+        gt`This quote would make the message too long to send. Shorten the draft or select less text.`,
+      );
+      return;
+    }
+    insertComposerDraftText(props.composerDraftKey, value, target);
+    composerEditorRef.current?.focus();
+  };
+
   const handleUseArtifactTemplate = (template: CodexArtifactTemplate) => {
     const draftMessage =
       props.composerDraftKey === null ? "" : getComposerDraftSnapshot(props.composerDraftKey).text;
@@ -1844,6 +1878,7 @@ function ThreadDetailBody(
     onIsAtEndChange: setIsAtEnd,
     skills: selectedProviderSkills,
     onCiteAssistantText: canCiteAssistantText ? handleCiteAssistantText : undefined,
+    onInsertQuoteText: canCiteAssistantText ? handleInsertQuoteText : undefined,
     onAttachPreviewFile:
       props.canOperateThread &&
       !isProviderSubagent &&
@@ -2060,6 +2095,11 @@ function ThreadDetailBody(
                     >
                       <ThreadHandoffCard thread={props.selectedThread} />
                     </View>
+                    <LoadPauseCard
+                      thread={props.selectedThread}
+                      environmentId={props.environmentId}
+                      serverConfig={props.serverConfig}
+                    />
                     <UsageLimitRecoveryCard
                       key={props.selectedThread.latestRun?.runId}
                       thread={props.selectedThread}
@@ -2069,10 +2109,25 @@ function ThreadDetailBody(
                       threadRef={props.selectedThreadDetailRef}
                       maxHeight={pendingUserInputMaxHeight}
                     />
+                    {props.draftMode || props.selectedThreadDetailRef === null ? null : (
+                      <ThreadSandboxBar
+                        threadRef={props.selectedThreadDetailRef}
+                        startShown={
+                          props.worktreeSetup?.snapshot.sandbox !== undefined &&
+                          props.worktreeSetup.snapshot.phase !== "done"
+                        }
+                      />
+                    )}
                     <ThreadGuestShareBar
                       threadRef={props.selectedThreadDetailRef}
                       canOperateThread={props.canOperateThread}
                     />
+                    {props.draftMode ? null : (
+                      <ThreadServedSitesBar
+                        environmentId={props.environmentId}
+                        threadId={props.selectedThread.id}
+                      />
+                    )}
                     {props.sideChats?.length ? (
                       <ThreadSideChatsRow
                         sideChats={props.sideChats}

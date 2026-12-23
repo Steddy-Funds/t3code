@@ -167,6 +167,7 @@ export function TreeRowBody(
               </View>
             ) : null}
           </View>
+          {props.trailing}
           {props.controls}
         </View>
         {props.footer ? <View className="mt-1">{props.footer}</View> : null}

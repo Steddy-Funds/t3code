@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import type { DatabaseMigrationProgress } from "./server.ts";
+import { PreviewService } from "./preview.ts";
 import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
 
 import { SnapShotSource } from "./chatAttachment.ts";
@@ -362,6 +363,52 @@ export const DesktopCliCommandStateSchema = Schema.Struct({
   wslDistro: Schema.optionalKey(Schema.String),
 });
 export type DesktopCliCommandState = typeof DesktopCliCommandStateSchema.Type;
+
+/**
+ * A Glint native dialog kind, such as `timeFromNow`. The bridge passes kinds, params and values
+ * through untouched; the renderer owns their shapes, so a new kind needs no desktop change.
+ */
+export const DesktopGlintKindSchema = TrimmedNonEmptyString;
+export type DesktopGlintKind = typeof DesktopGlintKindSchema.Type;
+
+/** In the renderer's CSS pixels, relative to the viewport, like `getBoundingClientRect()`. */
+export const DesktopGlintAnchorSchema = Schema.Struct({
+  x: Schema.Finite,
+  y: Schema.Finite,
+  width: Schema.Finite,
+  height: Schema.Finite,
+});
+export type DesktopGlintAnchor = typeof DesktopGlintAnchorSchema.Type;
+
+export const DesktopGlintPresentInputSchema = Schema.Struct({
+  /** Chosen by the renderer, so it can message the dialog while it is open. */
+  id: TrimmedNonEmptyString,
+  kind: DesktopGlintKindSchema,
+  anchor: DesktopGlintAnchorSchema,
+  params: Schema.Unknown,
+  /** T3's own light or dark theme, so the dialog's glass matches it whatever macOS is in. */
+  appearance: Schema.optional(Schema.Literals(["light", "dark"])),
+  /** Keep the dialog on screen as answered after a result, for a dialog that continues it. */
+  chain: Schema.optional(Schema.Boolean),
+  /** A held dialog's id: opens in its panel and place, or at `anchor` once the hold ended. */
+  continues: Schema.optional(TrimmedNonEmptyString),
+});
+export type DesktopGlintPresentInput = typeof DesktopGlintPresentInputSchema.Type;
+
+/** A message to or from an open dialog, such as `update`, `input`, `key`, `dismiss` or `changed`. */
+export const DesktopGlintMessageSchema = Schema.StructWithRest(
+  Schema.Struct({ type: TrimmedNonEmptyString, id: TrimmedNonEmptyString }),
+  [Schema.Record(Schema.String, Schema.Unknown)],
+);
+export type DesktopGlintMessage = typeof DesktopGlintMessageSchema.Type;
+
+/** `unavailable` covers a missing, crashed or failing helper: the caller shows its web UI. */
+export const DesktopGlintOutcomeSchema = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("result"), value: Schema.Unknown }),
+  Schema.Struct({ type: Schema.Literal("cancelled") }),
+  Schema.Struct({ type: Schema.Literal("unavailable"), message: Schema.String }),
+]);
+export type DesktopGlintOutcome = typeof DesktopGlintOutcomeSchema.Type;
 
 export interface DesktopUpdateActionResult {
   accepted: boolean;
@@ -1011,11 +1058,15 @@ export const DesktopPreviewConfigInputSchema = Schema.Struct({
   profileId: Schema.optional(BrowserProfileId),
   /** Carry the partition's loopback traffic to the environment instead of this machine. */
   tunnelLoopback: Schema.optional(Schema.Boolean),
+  service: Schema.optional(PreviewService),
+  /** Refuse localhost, or with `service` send it to that service's sandbox. */
+  sandboxed: Schema.optional(Schema.Boolean),
 });
 
 export interface DesktopPreviewTunnelAccessRequest {
   readonly requestId: string;
   readonly environmentId: EnvironmentId;
+  readonly service?: PreviewService | undefined;
 }
 
 export const DesktopPreviewTunnelAccessResolutionInputSchema = Schema.Struct({
@@ -1292,6 +1343,15 @@ export interface DesktopBridge {
     onRequest: (listener: (request: DesktopAppActivationRequest) => void) => () => void;
   };
   preview: DesktopPreviewBridge;
+  glint: {
+    /** True on macOS when Labs turns native dialogs on and the helper exists. */
+    isAvailable: () => boolean;
+    present: (input: DesktopGlintPresentInput) => Promise<DesktopGlintOutcome>;
+    /** To the open dialog only: false when `message.id` is no longer shown. */
+    send: (message: DesktopGlintMessage) => Promise<boolean>;
+    /** The open dialog's own messages, such as `changed`. Returns an unsubscribe. */
+    onEvent: (id: string, listener: (message: DesktopGlintMessage) => void) => () => void;
+  };
   /** On-device dictation through macOS 26 SpeechAnalyzer; absent in older desktop builds. */
   appleSpeech?: {
     supportedLocales: () => Promise<readonly string[]>;
@@ -1410,6 +1470,8 @@ export interface DesktopPreviewBridge {
     environmentId: EnvironmentId,
     profileId?: string,
     tunnelLoopback?: boolean,
+    service?: PreviewService,
+    sandboxed?: boolean,
   ) => Promise<DesktopPreviewWebviewConfig>;
   /** Main asks for an environment's tunnel URL once per connection a tunnelled page opens. */
   onTunnelAccessRequest: (

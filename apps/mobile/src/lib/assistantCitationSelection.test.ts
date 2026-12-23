@@ -1,5 +1,8 @@
 import { expect, it } from "vite-plus/test";
-import { collectMobileAssistantTextSelectors } from "./assistantCitationSelection";
+import {
+  collectMobileAssistantTextSelectors,
+  findFirstMobileAssistantTextSelector,
+} from "./assistantCitationSelection";
 import {
   findAssistantCitationText,
   serializeAssistantCitation,
@@ -81,4 +84,48 @@ it("offers distinct source choices within a block and maps recursive folds witho
       });
     }
   }
+});
+
+it("rejects unmappable or blank selections instead of inventing a source", () => {
+  expect(collectMobileAssistantTextSelectors("quote quote", "0:0", " ")).toEqual([]);
+  expect(collectMobileAssistantTextSelectors("quote ".repeat(21), "0:0", "quote")).toEqual([]);
+  expect(collectMobileAssistantTextSelectors("quote quote", "0:0", "other")).toEqual([]);
+  expect(collectMobileAssistantTextSelectors("quote quote", "missing", "quote")).toEqual([]);
+});
+
+it("uses the web math representation around a selected passage", () => {
+  for (const formula of ["$x$", "\\(x\\)"]) {
+    const [choice] = collectMobileAssistantTextSelectors(`Before ${formula} after`, "0:0", "after");
+    expect(choice?.selector.prefix).toBe("Before \\(x\\) ");
+    expect(findAssistantCitationText("Before \\(x\\) after", choice!.selector)).toEqual({
+      start: 13,
+      end: 18,
+    });
+  }
+  const [display] = collectMobileAssistantTextSelectors(
+    "Before\n\n$$\nx\n$$\n\nafter",
+    "0:0",
+    "after",
+  );
+  expect(display?.selector.prefix).toBe("Before \\[ x \\] ");
+});
+
+it("resolves formatted revised text inside doc fences while excluding inline before baselines", () => {
+  const markdown = [
+    "Updated the policy:",
+    "",
+    '```doc title="Refund Policy.md"',
+    "<<<before",
+    "Refunds take 14 calendar days.",
+    ">>>",
+    "Refunds take **30 calendar days**.",
+    "```",
+  ].join("\n");
+
+  const found = findFirstMobileAssistantTextSelector(markdown, "30 calendar days");
+  expect(found).not.toBeNull();
+  expect(found!.text).toBe("30 calendar days");
+
+  // Removed-only baseline text is excluded so reply falls back cleanly to a plain quote.
+  expect(findFirstMobileAssistantTextSelector(markdown, "14 calendar days")).toBeNull();
 });

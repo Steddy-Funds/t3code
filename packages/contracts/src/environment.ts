@@ -10,6 +10,7 @@ import {
   TrimmedNonEmptyString,
   TrimmedString,
 } from "./baseSchemas.ts";
+import { ServedSitesCapability } from "./servedSites.ts";
 import { SourceControlProviderKind } from "./sourceControl.ts";
 
 export const ORCHESTRATION_PROTOCOL_VERSION = 2;
@@ -112,6 +113,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   issues: Schema.optionalKey(Schema.Boolean),
   /** Side chats: hidden `lineage.sideChat` forks. Older servers ignore the fork flag. */
   sideChats: Schema.optionalKey(Schema.Boolean),
+  /** Review comments pinned on images: older servers drop the `image` anchor. */
+  imageComments: Schema.optionalKey(Schema.Boolean),
   vcsBranchStatus: Schema.optionalKey(Schema.Boolean),
   /** Every protocol-2 server sends this; older mobile builds still read it. */
   inlineMessageContext: Schema.optionalKey(Schema.Boolean),
@@ -153,6 +156,9 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   usagePriceOverrides: Schema.optionalKey(Schema.Boolean),
   usageModelAliases: Schema.optionalKey(Schema.Boolean),
   threadPinning: Schema.optionalKey(Schema.Boolean),
+  /** Honors `pinTags` on `thread.pin` and serves `pinTags` settings; older servers keep one plain pin. */
+  threadPinTags: Schema.optionalKey(Schema.Boolean),
+  threadPromotion: Schema.optionalKey(Schema.Boolean),
   threadPinReorder: Schema.optionalKey(Schema.Boolean),
   threadActiveReorder: Schema.optionalKey(Schema.Boolean),
   threadAutoSettleOptOut: Schema.optionalKey(Schema.Boolean),
@@ -164,6 +170,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   threadStop: Schema.optionalKey(Schema.Boolean),
   /** Absent on older servers and on Windows hosts, which cannot stop a discovered server. */
   localServerStop: Schema.optionalKey(Schema.Boolean),
+  /** Serves `servedSites.*`; absent on older servers. */
+  servedSites: Schema.optionalKey(ServedSitesCapability),
   /** Honors `enablePreviewTunnel`; hide the switch where absent, since the tunnel stays on there. */
   previewTunnelSetting: Schema.optionalKey(Schema.Boolean),
   threadPullRequests: Schema.optionalKey(Schema.Boolean),
@@ -238,8 +246,52 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   triage: Schema.optionalKey(Schema.Boolean),
   /** Server accepts `{ type: "once" }` scheduled tasks; older servers reject them on save. */
   oneTimeSchedules: Schema.optionalKey(Schema.Boolean),
+  /** Serves `subscribeMachine`; without it clients show the plain icon and never call it. */
+  machineResources: Schema.optionalKey(Schema.Boolean),
+  /** A controller accepts thread bindings. An adapter peer only hosts provider operations. */
+  computeV1: Schema.optionalKey(Schema.Boolean),
+  /** Keeps `savedValues` of a project and gives them to commands in its sandboxes. */
+  savedValues: Schema.optionalKey(Schema.Boolean),
+  computeAdapterV1: Schema.optionalKey(Schema.Boolean),
+  /** Packs what a sandbox built, and takes such files for this machine. */
+  computeDeployV1: Schema.optionalKey(Schema.Boolean),
+  /** Takes files, and starts a command, for a grant that allows only that. */
+  computeDeployGrantV1: Schema.optionalKey(Schema.Boolean),
+  /** Takes a worker's `output` request; an older server refuses the whole call. */
+  computeJobOutput: Schema.optionalKey(Schema.Boolean),
+  /** Takes the adapter command `extend`, which older servers can't read. */
+  computeExtendV1: Schema.optionalKey(Schema.Boolean),
+  /** Lends its own compute providers to a linked machine that its administrator allows. */
+  computeLendsV1: Schema.optionalKey(Schema.Boolean),
+  /** Serves `compute.subscribeSandboxes`; on older servers only administrators see all sandboxes. */
+  computeSandboxRows: Schema.optionalKey(Schema.Boolean),
+  /** Serves `compute.subscribeProviders` and what the Compute settings send; `computeV1` came first. */
+  computeProviders: Schema.optionalKey(Schema.Boolean),
+  /** Serves `compute.switch`; an older server has no answer to it. */
+  computeSwitch: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Serves `compute.return`, commits with the `message` of `compute.bringCommits`, and starts an ended
+   * sandbox again by `compute.switch`. Older servers drop the message silently.
+   */
+  computeReturn: Schema.optionalKey(Schema.Boolean),
+  /** Relays its linked machines' status to its clients (`peerLinks.subscribeMachine`). */
+  linkedMachines: Schema.optionalKey(Schema.Boolean),
+  /** Saves `machineResources.buckets` and releases claims; older servers drop bucket patches silently. */
+  machineOwnership: Schema.optionalKey(Schema.Boolean),
+  /** `serverSignalProcess` accepts SIGTERM and signals host-wide processes; older servers take only INT/KILL. */
+  processSigterm: Schema.optionalKey(Schema.Boolean),
+  /** Saves and runs `load` scheduled tasks; older servers reject the schedule on decode. */
+  loadSchedules: Schema.optionalKey(Schema.Boolean),
+  /** Runs the built-in auto-buckets task and saves `machineResources.autoBuckets`; older servers drop the key. */
+  machineAutoBuckets: Schema.optionalKey(Schema.Boolean),
+  /** Writes guard.json and the `t3 guard` launcher, injects `T3CODE_GUARD`, and saves `machineResources.loadManagement`. */
+  loadGuard: Schema.optionalKey(Schema.Boolean),
+  /** Pauses low-priority threads while the machine is stressed; older servers never pause. */
+  loadPause: Schema.optionalKey(Schema.Boolean),
   /** Server honors `freshContext` on sends; older servers ignore it and keep the old context. */
   freshContext: Schema.optionalKey(Schema.Boolean),
+  /** Serves `subscribeTokenBurnRates`; clients call it only when set. */
+  tokenBurnRates: Schema.optionalKey(Schema.Boolean),
   /** Server saves and runs scheduled task `threadMode`; older servers ignore it. */
   scheduledTaskThreadModes: Schema.optionalKey(Schema.Boolean),
   /** Server stores a scheduled task's `sendMode`; older servers drop it and always queue. */

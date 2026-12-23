@@ -297,6 +297,7 @@ export const CodexDriver: ProviderDriver<
       instanceId,
       driver: DRIVER_KIND,
       checksVersionAtHandshake: true,
+      computeV1: true,
       requiresInstallationWhileRunning: true,
       viewedIdlePolicy: () => codexViewedIdlePolicy(Deferred.await(login.changed)),
       getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
@@ -319,6 +320,7 @@ export const CodexDriver: ProviderDriver<
               Effect.map((value) => value.models),
             ),
             compatibility: installation.compatibility,
+            renewLogin: Effect.suspend(() => checkUsageLimits).pipe(Effect.ignore),
           },
         ),
     });

@@ -14,7 +14,8 @@ import {
   summarizeHostStorage,
 } from "./ThreadDetailsMachineLoad.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
-import { UsageRow, type UsageTone } from "./ThreadDetailsUsage";
+import type { UsageTone } from "../usage/UsageBar";
+import { UsageRow } from "./ThreadDetailsUsage";
 
 const IDLE_HOST_RESOURCES_ATOM = Atom.make(
   AsyncResult.initial<HostResourcesSnapshot, never>(),
@@ -165,6 +166,10 @@ export function ThreadDetailsMachineLoad({
     environmentPresentations.presentationsAtom,
     (presentations) => presentations.get(environmentId)?.connection.phase === "connected",
   );
+  const machineName = useAtomValue(
+    environmentPresentations.presentationsAtom,
+    (presentations) => presentations.get(environmentId)?.entry.target.label ?? null,
+  );
   // A reconnecting query keeps its last sample, also briefly after it reconnects. Live gauges
   // stay hidden until a sample newer than the one held when the connection dropped arrives.
   const sample = result._tag === "Success" ? result.value : null;
@@ -180,9 +185,7 @@ export function ThreadDetailsMachineLoad({
   return (
     <ThreadDetailsSection
       headingId="thread-details-machine-load-heading"
-      title={gt`Machine load`}
-      showHeading={false}
-      data-thread-details-compact-rows
+      title={machineName === null ? gt`Machine load` : gt`Host · ${{ machineName }}`}
     >
       <div className="grid grid-cols-[auto_minmax(1.5rem,1fr)_auto] gap-x-3 text-xs">
         <UsageRow
@@ -190,11 +193,8 @@ export function ThreadDetailsMachineLoad({
           fill={snapshot.cpuUtilization === null ? null : percentOf(snapshot.cpuUtilization)}
           tone={cpuTone}
           muted
-          value={
-            snapshot.cpuUtilization === null
-              ? gt`Unavailable`
-              : `${percentOf(snapshot.cpuUtilization)}%`
-          }
+          value={snapshot.cpuUtilization === null ? "-" : `${percentOf(snapshot.cpuUtilization)}%`}
+          {...(snapshot.cpuUtilization === null ? { ariaValue: gt`Unavailable` } : {})}
           tooltip={
             <span className="text-foreground">
               {cpuTone === null

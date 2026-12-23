@@ -2956,6 +2956,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             ? undefined
             : yield* makeAcpClientTerminals({
                 defaultCwd: input.runtimePolicy.cwd ?? process.cwd(),
+                threadId: input.threadId,
                 // On the base, so a native child session's terminals get them too.
                 environment:
                   Object.keys(workspaceEnvironment).length === 0

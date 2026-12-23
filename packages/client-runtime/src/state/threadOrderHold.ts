@@ -26,6 +26,10 @@ export function createPendingThreadOrderHold(input: {
   readonly serverConfigsAtom: Atom.Atom<ReadonlyMap<EnvironmentId, unknown>>;
   readonly queuedThreadKeysAtom?: Atom.Atom<ReadonlySet<string>>;
   readonly label: string;
+  readonly shelvesAtom?: Atom.Atom<{
+    readonly reviewShelfEnabled: boolean;
+    readonly backgroundedShelfEnabled: boolean;
+  }>;
 }) {
   const { registry } = input;
   const pendingThreadOrderAtom = Atom.make<PendingThreadOrder | null>(null).pipe(
@@ -74,6 +78,7 @@ export function createPendingThreadOrderHold(input: {
       const ordered = getThreadListOrderedSection({
         threads,
         section: current.section,
+        ...(input.shelvesAtom ? registry.get(input.shelvesAtom) : {}),
         now: new Date(nowMs).toISOString(),
         ...(input.queuedThreadKeysAtom
           ? { queuedThreadKeys: registry.get(input.queuedThreadKeysAtom) }
@@ -97,6 +102,7 @@ export function createPendingThreadOrderHold(input: {
       ...(input.queuedThreadKeysAtom
         ? [registry.subscribe(input.queuedThreadKeysAtom, refresh)]
         : []),
+      ...(input.shelvesAtom ? [registry.subscribe(input.shelvesAtom, refresh)] : []),
       minuteTick.subscribe(refresh),
     );
     armWake(nextSnoozeWakeAfter(registry.get(input.threadsAtom), Date.now()));

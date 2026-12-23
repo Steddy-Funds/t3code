@@ -18,6 +18,7 @@ import {
   TurnItemId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadShell,
   type ScheduledTask,
 } from "@t3tools/contracts";
@@ -35,7 +36,6 @@ import { McpSchema, McpServer } from "effect/ai";
 import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
 import * as ServerConfig from "../../config.ts";
-import * as ServerSettings from "../../serverSettings.ts";
 import { CodexProviderCapabilities } from "../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as EffectWorker from "../../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
@@ -51,6 +51,7 @@ import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import * as McpHttpServer from "../McpHttpServer.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "../McpToolAccess.testkit.ts";
@@ -114,6 +115,7 @@ interface CoreSupportOptions {
   readonly adapterRegistry?: Layer.Layer<ProviderAdapterRegistry.ProviderAdapterRegistryV2>;
   readonly prefix?: string;
   readonly seedThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
   readonly wrapThreads?: (
     real: ThreadManagement.ThreadManagementService["Service"],
   ) => Partial<ThreadManagement.ThreadManagementService["Service"]>;
@@ -169,6 +171,7 @@ const seedThreadsLayer = (shells: ReadonlyArray<OrchestrationV2ThreadShell>) =>
 const layerCoreSupport = (options: CoreSupportOptions = {}) => {
   const layerBase = McpToolkitSupport.makeMcpTestBaseLayer({
     ...(options.adapterRegistry ? { adapterRegistry: options.adapterRegistry } : {}),
+    ...(options.settings ? { settings: options.settings } : {}),
     prefix: options.prefix ?? "t3-mcp-core-",
     name: "mcp-core",
     environmentDescriptor: {
@@ -502,6 +505,63 @@ it.effect("snoozes a thread indefinitely when an agent gives no wake time", () =
   );
 });
 
+it.effect("background, set_priority and resume_load_pause dispatch tag and resume commands", () => {
+  const dispatched: Array<OrchestrationV2ServerCommand> = [];
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const organize = (args: Record<string, unknown>) =>
+      server
+        .callTool({ name: "t3_thread_organize", arguments: args })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    for (const args of [
+      { action: "background" },
+      { action: "unbackground" },
+      { action: "set_priority", priority: "low" },
+      { action: "set_priority", priority: "normal" },
+      { action: "set_priority", priority: "default" },
+      { action: "resume_load_pause" },
+    ]) {
+      expect((yield* organize(args)).isError).not.toBe(true);
+    }
+    const tag = (name: string, tagged: boolean) => ({
+      type: "thread.tag.set",
+      threadId,
+      tag: name,
+      tagged,
+    });
+    expect(dispatched).toMatchObject([
+      tag("backgrounded", true),
+      tag("backgrounded", false),
+      tag("priority:low", true),
+      tag("priority:normal", false),
+      tag("priority:low", false),
+      tag("priority:normal", true),
+      tag("priority:low", false),
+      tag("priority:normal", false),
+      { type: "thread.metadata.update", threadId, loadPause: { resume: true } },
+    ]);
+    expect(declaredFailure(yield* organize({ action: "set_priority" }))).toMatchObject({
+      code: "invalid_request",
+    });
+    expect(dispatched).toHaveLength(9);
+  }).pipe(
+    Effect.provide(
+      layerThreadServer({
+        seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId)],
+        wrapThreads: (real) => ({
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push(command);
+            }).pipe(Effect.andThen(real.dispatch(command))),
+        }),
+      }),
+    ),
+  );
+});
+
 it.effect("keeps unexpected handler defects private through the production registration", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
@@ -637,6 +697,102 @@ it.effect(
   },
 );
 
+it.effect("an MCP pin sends its tag to pinThread, and an unknown slug names the catalog", () => {
+  const pinTarget = ThreadId.make("pin-target");
+  const pins: Array<{ readonly threadId: ThreadId; readonly tag?: string | undefined }> = [];
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const pin = (args: Record<string, unknown>) =>
+      server
+        .callTool({
+          name: "t3_thread_organize",
+          arguments: { action: "pin", threadId: pinTarget, ...args },
+        })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+
+    expect((yield* pin({})).structuredContent).toEqual({ sequence: expect.any(Number) });
+    expect((yield* pin({ tag: "incident" })).isError).toBe(false);
+    expect(pins).toMatchObject([
+      { threadId: pinTarget, tag: undefined },
+      { threadId: pinTarget, tag: "incident" },
+    ]);
+
+    expect(declaredFailure(yield* pin({ action: "unpin", tag: "focus" }))).toMatchObject({
+      code: "invalid_request",
+    });
+    expect(pins).toHaveLength(2);
+
+    const unknown = declaredFailure(yield* pin({ tag: "nope" }));
+    expect(unknown).toMatchObject({ code: "invalid_request" });
+    expect(unknown.message).toContain("the closest of its classes: incident, focus, follow-up.");
+  }).pipe(
+    Effect.provide(
+      layerThreadServer({
+        seedThreads: [McpToolAccessTestkit.liveThreadShell(pinTarget, { runtimeMode: "auto" })],
+        wrapThreads: (real) => ({
+          pinThread: (input) =>
+            Effect.sync(() => {
+              pins.push({ threadId: input.threadId, tag: input.tag });
+            }).pipe(Effect.andThen(real.pinThread(input))),
+        }),
+      }),
+    ),
+  );
+});
+
+it.effect("an MCP fork opens a side chat only when asked, and only as a fork", () => {
+  const dispatched: Array<OrchestrationV2ServerCommand> = [];
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const transfer = (args: Record<string, unknown>) =>
+      server
+        .callTool({ name: "t3_thread_transfer", arguments: { threadId: "asked-thread", ...args } })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+
+    expect((yield* transfer({ action: "fork", sideChat: true })).isError).toBe(false);
+    expect(dispatched[0]).toMatchObject({
+      type: "thread.fork",
+      sourceThreadId: "asked-thread",
+      sideChat: true,
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+
+    expect((yield* transfer({ action: "fork" })).isError).toBe(false);
+    expect(dispatched[1]).not.toHaveProperty("sideChat");
+
+    const mergeBack = yield* transfer({
+      action: "merge_back",
+      targetThreadId: "other-thread",
+      sideChat: true,
+    });
+    expect(declaredFailure(mergeBack)).toMatchObject({ code: "invalid_request" });
+    expect(dispatched).toHaveLength(2);
+  }).pipe(
+    Effect.provide(
+      layerThreadServer({
+        seedThreads: ["asked-thread", "other-thread"].map((id) =>
+          McpToolAccessTestkit.liveThreadShell(ThreadId.make(id), { runtimeMode: "auto" }),
+        ),
+        // The source has no turn to fork from, so the command is recorded, not run.
+        wrapThreads: () => ({
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push(command);
+              return { sequence: dispatched.length, storedEvents: [] };
+            }),
+        }),
+      }),
+    ),
+  );
+});
+
 it.effect("a read-only client reads threads and is refused every write before it runs", () => {
   const otherThreadId = ThreadId.make("other-project-thread");
   const dispatched: Array<string> = [];
@@ -692,17 +848,77 @@ it.effect("a read-only client reads threads and is refused every write before it
   );
 });
 
-it.effect("only a full-access client may change a thread's own agent mode", () => {
+it.effect("an MCP fork is held to the user's limit for agents' tasks", () => {
+  const source = ThreadId.make("source-thread");
+  const dispatched: Array<OrchestrationV2ServerCommand> = [];
+  const effort = { id: "reasoningEffort", value: "high" };
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const forked = yield* server
+      .callTool({
+        name: "t3_thread_transfer",
+        arguments: { threadId: source, action: "fork" },
+      })
+      .pipe(
+        Effect.provideService(
+          McpInvocationContext.McpInvocationContext,
+          clientScope("full-access"),
+        ),
+        Effect.provideService(McpSchema.McpServerClient, client),
+      );
+    expect(forked.structuredContent).toMatchObject({
+      runtimeModeReason: expect.stringContaining("on this machine to Supervised"),
+    });
+    expect(dispatched[0]).toMatchObject({
+      type: "thread.fork",
+      runtimeMode: "approval-required",
+      modelSelection: { options: [effort] },
+    });
+  }).pipe(
+    Effect.provide(
+      layerThreadServer({
+        settings: { agentTaskMachineMode: "approval-required" },
+        seedThreads: [
+          {
+            ...McpToolAccessTestkit.liveThreadShell(source),
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("codex"),
+              model: "gpt-5",
+              options: [{ id: "_t3/session-mode", value: "yolo" }, effort],
+            },
+          },
+        ],
+        wrapThreads: () => ({
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push(command);
+              return { sequence: dispatched.length, storedEvents: [] };
+            }),
+        }),
+      }),
+    ),
+  );
+});
+
+it.effect.each([
+  ["approval-required", ["approval-required", "full-access"]],
+  ["full-access", ["approval-required"]],
+] as const)("a limit of %s refuses a thread's own agent mode to %j", ([limit, refused]) => {
   const agentThreadId = ThreadId.make("agent-thread");
+  const fullThreadId = ThreadId.make("full-agent-thread");
   const picks: Array<unknown> = [];
   return Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
-    const configure = (access: "approval-required" | "full-access", mode: string) =>
+    const configure = (
+      access: "approval-required" | "full-access",
+      mode: string,
+      threadId = agentThreadId,
+    ) =>
       server
         .callTool({
           name: "t3_thread_configure",
           arguments: {
-            threadId: agentThreadId,
+            threadId,
             modelSelection: {
               instanceId: "acp-agent",
               model: "default",
@@ -715,34 +931,40 @@ it.effect("only a full-access client may change a thread's own agent mode", () =
           Effect.provideService(McpSchema.McpServerClient, client),
         );
 
-    expect(declaredFailure(yield* configure("approval-required", "yolo"))).toMatchObject({
-      code: "runtime_mode_escalation_denied",
-    });
+    for (const access of refused)
+      expect(declaredFailure(yield* configure(access, "yolo"))).toMatchObject({
+        code: "runtime_mode_escalation_denied",
+      });
     expect(picks).toEqual([]);
 
     // The mode the thread already runs in can be sent again.
     expect((yield* configure("approval-required", "ask")).isError).toBe(false);
-    expect((yield* configure("full-access", "yolo")).isError).toBe(false);
+    const open = limit === "full-access" ? agentThreadId : fullThreadId;
+    expect((yield* configure("full-access", "yolo", open)).isError).toBe(false);
     expect(picks).toHaveLength(2);
   }).pipe(
     Effect.provide(
       layerThreadServer({
-        seedThreads: [
-          {
-            ...McpToolAccessTestkit.liveThreadShell(agentThreadId, {
-              runtimeMode: "approval-required",
-              interactionMode: "default",
-              activeRunId: null,
-            }),
-            projectId: ProjectId.make("project"),
-            providerInstanceId: ProviderInstanceId.make("acp-agent"),
-            modelSelection: {
-              instanceId: ProviderInstanceId.make("acp-agent"),
-              model: "default",
-              options: [{ id: "_t3/session-mode", value: "ask" }],
-            },
+        settings: { agentTaskMachineMode: limit },
+        seedThreads: (
+          [
+            [agentThreadId, "approval-required"],
+            [fullThreadId, "full-access"],
+          ] as const
+        ).map(([id, runtimeMode]) => ({
+          ...McpToolAccessTestkit.liveThreadShell(id, {
+            runtimeMode,
+            interactionMode: "default",
+            activeRunId: null,
+          }),
+          projectId: ProjectId.make("project"),
+          providerInstanceId: ProviderInstanceId.make("acp-agent"),
+          modelSelection: {
+            instanceId: ProviderInstanceId.make("acp-agent"),
+            model: "default",
+            options: [{ id: "_t3/session-mode", value: "ask" }],
           },
-        ],
+        })),
         wrapThreads: (real) => ({
           dispatch: (command) =>
             "modelSelection" in command

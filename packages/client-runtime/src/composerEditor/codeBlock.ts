@@ -11,17 +11,20 @@ function leadingWhitespace(line: string): string {
   return /^[ \t]*/.exec(line)?.[0] ?? "";
 }
 
-function outdentLine(line: string): string {
-  if (line.startsWith(CODE_BLOCK_INDENT)) return line.slice(CODE_BLOCK_INDENT.length);
+function outdentLine(line: string, unit: string): string {
   if (line.startsWith("\t")) return line.slice(1);
-  if (line.startsWith(" ")) return line.slice(1);
-  return line;
+  const spaces = /^ */.exec(line)![0].length;
+  return line.slice(Math.min(spaces, unit.length));
 }
 
-function indentLines(lines: ReadonlyArray<string>, direction: "in" | "out"): string[] {
+function indentLines(
+  lines: ReadonlyArray<string>,
+  direction: "in" | "out",
+  unit: string,
+): string[] {
   return lines.map((line) => {
-    if (direction === "in") return /^\r?$/.test(line) ? line : `${CODE_BLOCK_INDENT}${line}`;
-    return outdentLine(line);
+    if (direction === "in") return /^\r?$/.test(line) ? line : `${unit}${line}`;
+    return outdentLine(line, unit);
   });
 }
 
@@ -140,6 +143,7 @@ export function indentCodeBlock(
   state: EditorState,
   direction: "in" | "out",
   dispatch?: (transaction: Transaction) => void,
+  unit = CODE_BLOCK_INDENT,
 ): boolean {
   const block = codeBlockRange(state);
   if (!block) return false;
@@ -150,7 +154,7 @@ export function indentCodeBlock(
 
   if (from === to && direction === "in") {
     if (dispatch) {
-      const transaction = state.tr.insertText(CODE_BLOCK_INDENT, from, to);
+      const transaction = state.tr.insertText(unit, from, to);
       dispatch(transaction.scrollIntoView());
     }
     return true;
@@ -161,7 +165,7 @@ export function indentCodeBlock(
   const lineEnd = newlineAfter === -1 ? block.text.length : newlineAfter;
 
   const originalLines = block.text.slice(lineStart, lineEnd).split("\n");
-  const nextLines = indentLines(originalLines, direction);
+  const nextLines = indentLines(originalLines, direction, unit);
   if (nextLines.join("\n") === originalLines.join("\n")) return true;
 
   if (dispatch) {
@@ -170,7 +174,7 @@ export function indentCodeBlock(
     originalLines.forEach((line, index) => {
       const delta = nextLines[index]!.length - line.length;
       const start = transaction.mapping.map(position);
-      if (delta > 0) transaction.insertText(CODE_BLOCK_INDENT, start);
+      if (delta > 0) transaction.insertText(unit, start);
       if (delta < 0) transaction.delete(start, start - delta);
       position += line.length + 1;
     });

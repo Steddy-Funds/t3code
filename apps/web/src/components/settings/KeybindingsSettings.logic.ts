@@ -247,10 +247,16 @@ export function keybindingConflictLabels(
   if (!shortcut) return [];
   // Compare resolved chords so mod+k and ctrl+k collide where mod is Ctrl.
   const conflictKey = shortcutConflictKey(shortcut, platform);
+  // Defaults that share a shortcut are ordered on purpose (a scoped one refines a general one),
+  // so an untouched default is checked only against rules the user wrote.
+  const row = rows.find((candidate) => candidate.id === input.rowId);
+  const isUntouchedDefault =
+    row?.source === "Default" && row.key === input.key && row.when === input.when;
   const conflicts: Array<string> = [];
   for (const candidate of rows) {
     if (
       candidate.id !== input.rowId &&
+      !(isUntouchedDefault && candidate.source === "Default") &&
       candidate.binding &&
       shortcutConflictKey(candidate.binding.shortcut, platform) === conflictKey &&
       conflictsWithWhen(candidate.when, input.when)
@@ -285,6 +291,7 @@ const KEYBINDING_GROUPS = [
   { id: "composer", title: msg("Composer"), prefixes: ["composer", "modelPicker"] },
   { id: "terminal", title: msg("Terminal"), prefixes: ["terminal"] },
   { id: "preview", title: msg("Preview & diff"), prefixes: ["preview", "diff"] },
+  { id: "code", title: msg("Code"), prefixes: ["code", "projectPane"] },
   {
     id: "appearance",
     title: msg("Appearance"),
@@ -556,6 +563,23 @@ export function buildKeybindingCommandOptions(
   return [...commands].toSorted((left, right) => compareCommands(left, right, label));
 }
 
+// Names the generated label would get wrong, or that JetBrains users know by another name.
+const CODE_COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
+  "code.goToDeclaration": msg("Code: Go to Declaration or Usages"),
+  "code.goToTypeDeclaration": msg("Code: Go to Type Declaration"),
+  "code.goToImplementation": msg("Code: Go to Implementation"),
+  "code.highlightUsages": msg("Code: Highlight Usages in File"),
+  "code.goToLine": msg("Code: Go to Line"),
+  "code.triggerCompletion": msg("Code: Show Completions"),
+  "code.nextProblem": msg("Code: Next Problem"),
+  "code.formatDocument": msg("Code: Format Document"),
+  "code.goToClass": msg("Code: Go to Class"),
+  "code.goToSymbol": msg("Code: Go to Symbol"),
+  "diff.jumpToSource": msg("Diff: Jump to Source"),
+  "diff.find": msg("Diff: Find"),
+  "projectPane.toggle": msg("Project Pane: Show or Return to Code"),
+};
+
 const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "workspace.focusNext": msg("Focus Next Workspace Area"),
   "workspace.focusPrevious": msg("Focus Previous Workspace Area"),
@@ -654,6 +678,8 @@ export function commandLabel(
   command: KeybindingCommand,
   resolve: MessageResolver = mSource,
 ): string {
+  const codeLabel = CODE_COMMAND_LABELS[command];
+  if (codeLabel) return resolve(codeLabel);
   const label = COMMAND_LABELS[command];
   if (label) return resolve(label);
   const usageLabel = USAGE_COMMAND_LABELS[command as keyof typeof USAGE_COMMAND_LABELS];

@@ -3,6 +3,7 @@ import { assert, describe, expect, it } from "vite-plus/test";
 import { type ResolvedKeybindingsConfig } from "@t3tools/contracts";
 import {
   compileResolvedKeybindingsConfig,
+  DEFAULT_RESOLVED_KEYBINDINGS,
   parseKeybindingShortcut,
 } from "@t3tools/shared/keybindings";
 import { resolveShortcutCommand } from "../../keybindings";
@@ -11,6 +12,7 @@ import type { MessageResolver } from "../../i18n/messages";
 import {
   buildKeybindingRows,
   buildWhenVariableOptions,
+  groupKeybindingRows,
   filterKeybindingRows,
   keybindingConflictLabels,
   keybindingFromKeyboardEvent,
@@ -325,5 +327,93 @@ describe("KeybindingsSettings.logic", () => {
         when: "",
       }),
     ).toEqual(["Chat: New Local"]);
+  });
+
+  it.each([
+    { platform: "Linux x86_64", ctrl: ["Chat: New"], meta: [] },
+    { platform: "Win32", ctrl: ["Chat: New"], meta: [] },
+    { platform: "MacIntel", ctrl: [], meta: ["Chat: New"] },
+  ])("resolves mod to the $platform modifier when reporting conflicts", (expected) => {
+    const rows = buildKeybindingRows(
+      compileResolvedKeybindingsConfig([
+        { command: "chat.new", key: "mod+k" },
+        { command: "chat.newLocal", key: "ctrl+k" },
+        { command: "thread.copyReference", key: "meta+k" },
+      ]),
+      expected.platform,
+    );
+    const conflictsFor = (key: string) => rows.find((row) => row.key === key)?.conflicts;
+
+    expect(conflictsFor("ctrl+k")).toEqual(expected.ctrl);
+    expect(conflictsFor("meta+k")).toEqual(expected.meta);
+    expect(
+      keybindingConflictLabels(rows, { rowId: "new", key: "ctrl+k", when: "" }, expected.platform),
+    ).toEqual(["Chat: New Local", ...expected.ctrl].toSorted());
+  });
+
+  it("keeps mod and ctrl shortcuts apart when their when contexts differ", () => {
+    const rows = buildKeybindingRows(
+      compileResolvedKeybindingsConfig([
+        { command: "chat.new", key: "mod+k", when: "!terminalFocus" },
+        { command: "chat.newLocal", key: "ctrl+k", when: "terminalFocus" },
+      ]),
+      "Linux x86_64",
+    );
+
+    const bound = rows.filter((row) => row.binding !== null);
+    expect(bound.map((row) => row.conflicts)).toEqual([[], []]);
+  });
+
+  it("reports no conflict between untouched defaults, only against rules the user wrote", () => {
+    const defaults = buildKeybindingRows(DEFAULT_RESOLVED_KEYBINDINGS, "MacIntel");
+    expect(defaults.filter((row) => row.conflicts.length > 0)).toEqual([]);
+
+    const rows = buildKeybindingRows(
+      [
+        ...DEFAULT_RESOLVED_KEYBINDINGS,
+        ...compileResolvedKeybindingsConfig([{ command: "chat.newLocal", key: "mod+b" }]),
+      ],
+      "MacIntel",
+    );
+    const conflictsOf = (command: string, key: string) =>
+      rows.find((row) => row.command === command && row.key === key)?.conflicts;
+    expect(conflictsOf("sidebar.toggle", "mod+b")).toEqual(["Chat: New Local"]);
+    expect(conflictsOf("chat.newLocal", "mod+b")).toEqual([
+      "Code: Go to Declaration or Usages",
+      "Sidebar: Toggle",
+    ]);
+
+    // A default being edited is the user's rule from then on.
+    const sidebar = defaults.find((row) => row.command === "sidebar.toggle");
+    expect(
+      keybindingConflictLabels(
+        defaults,
+        { rowId: sidebar?.id ?? "", key: "mod+j", when: "" },
+        "MacIntel",
+      ),
+    ).toEqual(["Terminal: Toggle"]);
+  });
+
+  it("lists code navigation and the Project pane under Code", () => {
+    const groups = groupKeybindingRows(
+      buildKeybindingRows(DEFAULT_RESOLVED_KEYBINDINGS, "MacIntel"),
+    );
+    const groupOf = (command: string) =>
+      groups.find((group) => group.rows.some((row) => row.command === command))?.title;
+
+    expect(groupOf("code.goToDeclaration")).toBe("Code");
+    expect(groupOf("projectPane.toggle")).toBe("Code");
+    expect(groupOf("diff.nextChange")).toBe("Preview & diff");
+  });
+
+  it("lists Back and Forward under Navigation", () => {
+    const groups = groupKeybindingRows(
+      buildKeybindingRows(DEFAULT_RESOLVED_KEYBINDINGS, "MacIntel"),
+    );
+    const groupOf = (command: string) =>
+      groups.find((group) => group.rows.some((row) => row.command === command))?.title;
+
+    expect(groupOf("navigation.back")).toBe("Navigation");
+    expect(groupOf("navigation.forward")).toBe("Navigation");
   });
 });

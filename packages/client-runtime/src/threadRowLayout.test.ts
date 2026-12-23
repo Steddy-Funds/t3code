@@ -11,6 +11,7 @@ import {
   SIDEBAR_ROW_ITEMS,
   storedSidebarRowLayout,
   withoutSidebarRowItem,
+  withSwitchedOffItemsHidden,
   type SidebarRowLayout,
 } from "./threadRowLayout.ts";
 
@@ -94,6 +95,27 @@ describe.each([
   });
 });
 
+describe("fork default sidebar row layout", () => {
+  it("is two rows: project and icons, then title and status", () => {
+    const layout = resolveSidebarRowLayout({});
+    const ids = (line: ReadonlyArray<{ readonly id: string }>) =>
+      line.map((token) => token.id).filter((id) => id !== "spacer");
+    expect(ids(layout.top)).toEqual([
+      "projectIcon",
+      "projectName",
+      "terminals",
+      "subagents",
+      "pullRequest",
+      "issues",
+      "environment",
+      "agents",
+    ]);
+    expect(ids(layout.middle)).toEqual(["title", "time"]);
+    expect(layout.bottom).toEqual([]);
+    expect(ids(layout.hidden)).toEqual(["branch"]);
+  });
+});
+
 it("takes the newest agent set across servers, and none older than a local edit", () => {
   const config = (setAt: string) => ({
     settings: { defaultSidebarRowLayout: { top: [setAt] }, defaultSidebarRowLayoutSetAt: setAt },
@@ -105,4 +127,20 @@ it("takes the newest agent set across servers, and none older than a local edit"
   });
   expect(newestAgentSidebarRowLayout(configs, "2026-11-29")).toBeNull();
   expect(newestAgentSidebarRowLayout([config("")], "")).toBeNull();
+});
+
+it("hides what the old card switches turned off, and forgets the switches", () => {
+  const switched = withSwitchedOffItemsHidden({
+    sidebarRowLayout: {},
+    sidebarDetailsItems: { model: false, machine: true, agentLineage: true },
+  });
+  expect(switched.sidebarDetailsItems).toEqual({ agentLineage: true });
+  const layout = resolveSidebarRowLayout(switched.sidebarRowLayout);
+  expect(ids(layout.hidden)).toEqual(["branch", "agents"]);
+  expect(ids(layout.top)).toContain("environment");
+  expect(withSwitchedOffItemsHidden(switched)).toBe(switched);
+  // The branch is hidden by default, so the layout stays the default.
+  expect(
+    withSwitchedOffItemsHidden({ sidebarRowLayout: {}, sidebarDetailsItems: { branch: false } }),
+  ).toEqual({ sidebarRowLayout: {}, sidebarDetailsItems: {} });
 });

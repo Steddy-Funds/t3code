@@ -163,6 +163,9 @@ describe("new thread model fallback", () => {
     ["cursor", ["autoPercentUsed"], "claude-opus-5-5", false, undefined, undefined],
     ["cursor", ["autoPercentUsed"], "composer-2.5", false, undefined, undefined],
     ["cursor", ["autoPercentUsed", "apiPercentUsed"], "composer-2.5", true, undefined, undefined],
+    ["antigravity", ["gemini-weekly"], "claude-opus-5-5", false, undefined, undefined],
+    ["antigravity", ["3p-weekly"], "claude-opus-5-5", true, undefined, undefined],
+    ["antigravity", ["gemini-weekly"], "antigravity-default", true, undefined, undefined],
     ["codex", ["individual"], "gpt-5.5", true, undefined, undefined],
     ["antigravity", ["3p-5h"], "gemini-4-carbon", false, undefined, undefined],
     ["antigravity", ["3p-5h"], "claude-opus-5-5", true, undefined, undefined],
@@ -529,6 +532,34 @@ describe("pools", () => {
       "Laptop",
       "Desktop",
     ]);
+  });
+
+  it("counts an Antigravity login reported by both a hub and a local CLI once", () => {
+    const driver = ProviderDriverKind.make("antigravity");
+    const native = provider({
+      driver,
+      auth: { status: "authenticated", email: "same@example.com" },
+      usageLimits: { checkedAt, windows: [window] },
+    });
+    const hub = {
+      id: "same.json",
+      driver,
+      email: "Same@example.com",
+      usageLimits: { checkedAt, windows: [window], credentialFingerprint: "google-id" },
+    };
+    const machines = new Map([
+      [
+        EnvironmentId.make("env-a"),
+        {
+          ...laptop,
+          serverConfig: {
+            providers: [native],
+            usageLimitSources: [{ ...source, accounts: [hub] }],
+          },
+        },
+      ],
+    ]);
+    expect(collectLimitAccounts(machines)).toHaveLength(1);
   });
 
   it("joins a report without a workspace to the only workspace signed in with its email", () => {

@@ -73,9 +73,13 @@ function latestMillis(values: ReadonlyArray<number | null>): number | null {
   return latest;
 }
 
+const settlesAsChild = (thread: ProjectionStore.ProjectionSettlementCandidate) =>
+  thread.promotedAt == null && isDelegatedAppThread(thread);
+
 function threadActivityAtMs(thread: ProjectionStore.ProjectionSettlementCandidate): number {
   return (
     latestMillis([
+      toMillis(thread.promotedAt),
       toMillis(thread.latestUserMessageAt),
       toMillis(thread.latestRunRequestedAt),
       toMillis(thread.latestRunStartedAt),
@@ -201,7 +205,7 @@ export function threadHasQueuedTurnStart(
 function pullRequestSettles(
   thread: Pick<
     ProjectionStore.ProjectionSettlementCandidate,
-    "createdAt" | "latestResumingMessageAt" | "settledOverride" | "snoozedAt"
+    "createdAt" | "promotedAt" | "latestResumingMessageAt" | "settledOverride" | "snoozedAt"
   >,
   pullRequest: SettlementPullRequest,
   autoSettleOnMerge: boolean,
@@ -213,6 +217,7 @@ function pullRequestSettles(
   if (terminalAt == null) return false;
   const userAnchorMs = latestMillis([
     toMillis(thread.createdAt),
+    toMillis(thread.promotedAt),
     toMillis(thread.latestResumingMessageAt),
     thread.settledOverride === "active" ? toMillis(thread.snoozedAt) : null,
   ]);
@@ -235,6 +240,8 @@ export function isAutoSettlementCandidate(
   }
   if (thread.pinnedAt != null || thread.autoSettleDisabledAt != null) return false;
   if (thread.pendingRuntimeRequest !== null) return false;
+  // A load-paused thread has its turn still ahead of it.
+  if (thread.loadPause != null) return false;
   // A guest is waiting on the owner; settling would hide the Request.
   if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
   if (thread.activityRunStatus != null) return false;
@@ -405,7 +412,7 @@ export const make = Effect.gen(function* () {
     const completedRunId = threadId === undefined ? undefined : completedRunIds.get(threadId);
     if (threadId !== undefined) completedRunIds.delete(threadId);
     const settlesWithoutTimer = (thread: ProjectionStore.ProjectionSettlementCandidate) =>
-      isDelegatedAppThread(thread) ||
+      settlesAsChild(thread) ||
       (thread.latestRunQuiet === true && thread.latestRunId === completedRunId);
     // A thread that is not a candidate now (still running) must not keep a merged PR's quiet entry.
     if (mergedPullRequest !== null) yield* pauseQuietReads();
@@ -440,6 +447,10 @@ export const make = Effect.gen(function* () {
             commandId: CommandId.make(`server:auto-settle:${thread.id}:${uuid}`),
             threadId: thread.id,
             snapshotAt: thread.updatedAt,
+            // Without it, auto-settle takes a promoted thread for a child promoted mid-sweep.
+            ...(thread.promotedAt == null
+              ? {}
+              : { settledAt: DateTime.makeUnsafe(threadActivityAtMs(thread)) }),
           });
           return null;
         }
@@ -1050,6 +1061,7 @@ export const make = Effect.gen(function* () {
         return retryHeldSettleScripts.pipe(Effect.andThen(enqueueFullSweep()));
       case "thread.metadata-updated":
         return retryHeldSettleScripts;
+      case "thread.demoted":
       case "thread.pull-request-link-updated":
       case "thread.pull-request-synced":
       case "thread.issue-synced":

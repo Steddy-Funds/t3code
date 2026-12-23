@@ -18,7 +18,7 @@ async function loadCliMain(): Promise<typeof import("./binMain.ts")> {
   // registered because the CLI imports most of its chunks lazily.
   const assets = new Map([[cliUrl, "binMain.mjs"]]);
   for (const key of NodeSea.getAssetKeys()) {
-    if (key !== "binMain.mjs") assets.set(new URL(key, cliUrl).href, key);
+    if (key !== "binMain.mjs" && key.endsWith(".mjs")) assets.set(new URL(key, cliUrl).href, key);
   }
   NodeModule.registerHooks({
     resolve(specifier, context, next) {

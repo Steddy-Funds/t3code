@@ -140,6 +140,7 @@ it.effect("reads a collected reference again once it is invalidated", () =>
     cache.set("voice#key", "stale");
     cache.set("expo#token", "stale");
     cache.set("simlock#token", "stale");
+    cache.set("browser-run#token", "stale");
     cache.set("thread-records#token", "stale");
     assert.deepEqual((yield* read()).bitbucket, {
       email: "me@example.test",
@@ -156,6 +157,7 @@ it.effect("reads a collected reference again once it is invalidated", () =>
           openrouter: "",
           elevenlabs: "",
         },
+        browserRun: { enabled: true, accountId: "", apiToken: source("browser-run#token") },
         threadRecords: {
           enabled: true,
           accountId: "",
@@ -171,6 +173,7 @@ it.effect("reads a collected reference again once it is invalidated", () =>
     assert.isFalse(cache.has("voice#key"));
     assert.isFalse(cache.has("expo#token"));
     assert.isFalse(cache.has("simlock#token"));
+    assert.isFalse(cache.has("browser-run#token"));
     assert.isFalse(cache.has("thread-records#token"));
     assert.deepEqual((yield* read()).bitbucket, {
       email: "me@example.test",

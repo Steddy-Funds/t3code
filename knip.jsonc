@@ -59,6 +59,7 @@
       "entry": [
         "src/bin.ts!",
         "src/claude-history-worker.ts!",
+        "src/guard.ts!",
         "scripts/cli.ts",
         "scripts/fetch-expo-schema.ts",
         "scripts/probe-claude-fork-local-rollback-replay.ts",
@@ -81,6 +82,7 @@
         "koffi",
         "speech-rule-engine",
         "transcribe-cpp",
+        "typescript-lsp",
         // Required by name inside the cleanup tagger's inline worker.
         "onnxruntime-node",
       ],
@@ -103,6 +105,8 @@
         "src/preview-pip-preload.ts!",
         "src/mac-permission-preload.ts!",
         "src/preview/Annotation.css!",
+        // The mock Glint helper runs by path, from tests and from Settings → Labs.
+        "test/fixtures/glint-mock-helper.mjs",
       ],
       // The injected runtime resolves Playwright by string; release tooling runs
       // electron-builder from this workspace, outside its package scripts.
@@ -180,6 +184,11 @@
     "packages/*": {
       // These workspace packages are private to this monorepo.
       "includeEntryExports": true,
+    },
+    "packages/client-runtime": {
+      "includeEntryExports": true,
+      // TSP's typing module, vendored whole: T3 calls one of its entry points.
+      "ignoreIssues": { "src/tspEditing/tsp-editing.{mjs,d.mts}": ["exports"] },
     },
     "packages/shared": {
       "includeEntryExports": true,

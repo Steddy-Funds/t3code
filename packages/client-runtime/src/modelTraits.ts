@@ -106,6 +106,13 @@ export function getTraitSelectChange(
   };
 }
 
+/** An auto-compact window left on `default` defers to the provider, so triggers do not name it. */
+export function isUnsetAutoCompactWindow(descriptor: ProviderOptionDescriptor): boolean {
+  return (
+    descriptor.id === "autoCompactWindow" && getProviderOptionCurrentValue(descriptor) === "default"
+  );
+}
+
 /** Custom model presets store translated labels. Providers can also give a named tier their own id. */
 export function serviceTierSpeed(
   option: ProviderOptionChoice | undefined,
@@ -158,6 +165,7 @@ export function buildTraitsTriggerDisplay(
         continue;
       }
     }
+    if (isUnsetAutoCompactWindow(descriptor)) continue;
     const label =
       input.ultrathinkPromptControlled && descriptor.id === input.primarySelectDescriptorId
         ? "Ultrathink"

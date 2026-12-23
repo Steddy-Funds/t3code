@@ -1,6 +1,26 @@
+import { getStandardThemeColors } from "./themePalette";
+import { parseThemeHalves } from "./themePalette";
+import { publishedThemeDefinitions } from "./themePalette";
+import { GROVE_THEME } from "./themePalette";
+
 import { describe, expect, it, vi } from "vite-plus/test";
+import { parseThemeColor, themeOklchToRgb } from "@t3tools/shared/themeColors";
+import { BUILT_IN_THEMES, MATERIAL_OCEAN_THEME } from "@t3tools/shared/themePalettes";
+
+import { CONTEXT_CHIP_ACCENTS, contextChipColorVariable } from "./lib/contextChipAccents";
+import { appAtomRegistry } from "./rpc/atomRegistry";
 
 import {
+  applyThemeColorPreview,
+  applyThemePalette,
+  canonicalThemePreference,
+  contextChipVariables,
+  getThemeColorVariable,
+  getThemeDefinition,
+  getThemePreviewAppearance,
+  isKnownThemePreference,
+  THEME_PREVIEW_ID,
+  THEME_COLOR_ROLES,
   getThemeColorsForMode,
   getThemeModes,
   getCustomThemes,
@@ -372,5 +392,399 @@ describe("theme files", () => {
 
     vi.unstubAllGlobals();
     invalidateCustomThemes();
+  });
+});
+
+describe("context chip colors", () => {
+  it.each([
+    ["#ffffff", 5],
+    ["#777777", 4.5],
+  ] as const)(
+    "chooses readable chip lightness on %s when the text is medium gray",
+    (surface, minimum) => {
+      const colors = {
+        ...getStandardThemeColors("light"),
+        canvas: surface,
+        surface,
+        surfaceRaised: surface,
+        messageSurface: surface,
+        text: "#767676",
+        messageForeground: "#767676",
+      };
+      for (const color of Object.values(contextChipVariables(colors))) {
+        expect(contrastRatio(color, surface)).toBeGreaterThanOrEqual(minimum);
+      }
+    },
+  );
+
+  // Surfaces stay unrounded, as CSS paints them; the chip is the 8-bit hex the solver returns.
+  const paintedContrastRatio = (chip: string, surface: string, canvas: string) => {
+    const channels = (value: string) => {
+      const rgb = themeOklchToRgb(parseThemeColor(value)!.color, false);
+      return [rgb.r, rgb.g, rgb.b].map((channel) => Math.min(1, Math.max(0, channel / 255)));
+    };
+    const back = channels(canvas);
+    const alpha = parseThemeColor(surface)!.alpha;
+    const painted = channels(surface).map(
+      (channel, index) => back[index]! * (1 - alpha) + channel * alpha,
+    );
+    const luminance = (rgb: number[]) =>
+      rgb
+        .map((channel) =>
+          channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
+        )
+        .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index]!, 0);
+    const first = luminance(channels(asHex(chip)));
+    const second = luminance(painted);
+    return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+  };
+  const palettes = [
+    getStandardThemeColors("light"),
+    getStandardThemeColors("dark"),
+    ...BUILT_IN_THEMES.flatMap((theme) =>
+      getThemeModes(theme).map((mode) => getThemeColorsForMode(theme, mode)!),
+    ),
+  ];
+
+  it("reads at 5:1 on every chip surface of every built-in theme and keeps each hue", () => {
+    for (const colors of palettes) {
+      const variables = contextChipVariables(colors);
+      expect(variables["--context-chip-message"]).toBeUndefined();
+      for (const [kind, accent] of Object.entries(CONTEXT_CHIP_ACCENTS)) {
+        const chip =
+          variables[contextChipColorVariable(kind as keyof typeof CONTEXT_CHIP_ACCENTS)]!;
+        for (const surface of [
+          colors.canvas,
+          colors.surface,
+          colors.surfaceRaised,
+          colors.messageSurface,
+        ]) {
+          expect(paintedContrastRatio(chip, surface, colors.canvas)).toBeGreaterThanOrEqual(5);
+        }
+        const solved = parseThemeColor(chip)!.color;
+        if (solved.C > 0.04) {
+          const drift = Math.abs(((solved.h - parseThemeColor(accent)!.color.h + 540) % 360) - 180);
+          expect(drift).toBeLessThan(4);
+        }
+      }
+    }
+  });
+
+  it("reads at 5:1 on the standard surfaces as index.css paints them", () => {
+    const painted = {
+      light: ["#fcfcfc", "#ffffff", "#ebebed"],
+      dark: ["#000000", "#0a0a0a", "#111111", "#141414", "#1e1e1e"],
+    } as const;
+    const properties = new Map<string, string>();
+    vi.stubGlobal("window", { localStorage: { getItem: () => null } });
+    vi.stubGlobal("document", {
+      documentElement: {
+        dataset: {},
+        style: {
+          setProperty: (name: string, value: string) => properties.set(name, value),
+          removeProperty: (name: string) => properties.delete(name),
+        },
+      },
+    });
+    invalidateCustomThemes();
+    try {
+      for (const appearance of ["light", "dark"] as const) {
+        applyThemePalette("system", appearance);
+        for (const kind of Object.keys(CONTEXT_CHIP_ACCENTS) as Array<
+          keyof typeof CONTEXT_CHIP_ACCENTS
+        >) {
+          for (const surface of painted[appearance]) {
+            expect(
+              contrastRatio(properties.get(contextChipColorVariable(kind))!, surface),
+            ).toBeGreaterThanOrEqual(5);
+          }
+        }
+      }
+    } finally {
+      vi.unstubAllGlobals();
+      invalidateCustomThemes();
+    }
+  });
+
+  it("solves the invalid state's error color to 5:1 on every chip surface", () => {
+    for (const colors of palettes) {
+      const invalid = contextChipVariables(colors)["--context-chip-invalid"];
+      expect(invalid).toBeDefined();
+      for (const surface of [
+        colors.canvas,
+        colors.surface,
+        colors.surfaceRaised,
+        colors.messageSurface,
+      ]) {
+        expect(paintedContrastRatio(invalid!, surface, colors.canvas)).toBeGreaterThanOrEqual(5);
+      }
+    }
+  });
+
+  it("leaves a bubble with opposite-shade text out of the shared solve", () => {
+    const colors = {
+      ...getStandardThemeColors("light"),
+      messageSurface: "#1b4ed8",
+      messageForeground: "#ffffff",
+    };
+    const variables = contextChipVariables(colors);
+    expect(variables["--context-chip-message"]).toBe("#ffffff");
+    for (const kind of Object.keys(CONTEXT_CHIP_ACCENTS) as Array<
+      keyof typeof CONTEXT_CHIP_ACCENTS
+    >) {
+      expect(
+        contrastRatio(variables[contextChipColorVariable(kind)]!, colors.canvas),
+      ).toBeGreaterThanOrEqual(5);
+    }
+    expect(parseThemeColor(variables[contextChipColorVariable("file")])!.color.C).toBeGreaterThan(
+      0.08,
+    );
+  });
+});
+
+describe("stored theme preferences", () => {
+  it("lets built-in and published halves unlock an appearance the base theme lacks", () => {
+    const lightOnly = parseThemeFile({
+      version: THEME_FILE_VERSION,
+      id: "paper",
+      name: "Paper",
+      appearance: "light",
+      colors: { canvas: "#f8fbff" },
+    });
+    const [publishedTheme] = publishedThemeDefinitions([
+      {
+        id: "constructor",
+        name: "Constructor",
+        appearance: "dark",
+        canvas: "#1a1b26",
+        accent: "#7aa2f7",
+      },
+    ]);
+    expect(publishedTheme).toBeDefined();
+    using _environmentThemes = vi.spyOn(appAtomRegistry, "get").mockReturnValue([publishedTheme]);
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (key: string) =>
+          key === CUSTOM_THEMES_STORAGE_KEY ? JSON.stringify([lightOnly]) : null,
+      },
+    });
+    invalidateCustomThemes();
+    try {
+      expect(resolveThemeAppearance("paper", true, true)).toBe("light");
+      const halves = { dark: GROVE_THEME.id };
+      expect(resolveThemeAppearance("paper", true, true, undefined, halves)).toBe("dark");
+      expect(resolveThemeAppearance("paper", false, false, "dark", halves)).toBe("dark");
+      expect(resolveDesktopTheme("paper", true, undefined, halves)).toBe("system");
+
+      expect(getThemeDefinition("constructor")).toEqual(publishedTheme);
+      expect(canonicalThemePreference("constructor")).toBe("constructor");
+      const publishedHalves = parseThemeHalves(JSON.stringify({ dark: "constructor" }));
+      expect(publishedHalves).toEqual({ dark: "constructor" });
+      expect(resolveThemeAppearance("paper", true, true, undefined, publishedHalves)).toBe("dark");
+    } finally {
+      vi.unstubAllGlobals();
+      invalidateCustomThemes();
+    }
+  });
+
+  it("decodes stored colors in memory without writing during reads", () => {
+    const storedThemes = JSON.stringify([
+      {
+        id: "aurora",
+        label: "Aurora",
+        appearance: "light",
+        colors: { canvas: "#f8fbff", futureRole: "#123456", accent: "not-a-color" },
+        variants: { dark: { canvas: "rgb(16 24 39)" } },
+      },
+      { id: "light", label: "Reserved", appearance: "light", colors: {} },
+      { id: "aurora", label: "Duplicate", appearance: "dark", colors: {} },
+    ]);
+    const setItem = vi.fn();
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (key: string) => (key === CUSTOM_THEMES_STORAGE_KEY ? storedThemes : null),
+        setItem,
+      },
+    });
+    invalidateCustomThemes();
+
+    const themes = getCustomThemes();
+    expect(themes).toHaveLength(1);
+    expect(themes[0]).toMatchObject({
+      id: "aurora",
+      colors: { canvas: canonical("#f8fbff"), accent: T3_CHAT_THEME.colors.accent },
+    });
+    expect(getThemeModes(themes[0]!)).toEqual(["light", "dark"]);
+    expect(getThemeColorsForMode(themes[0]!, "dark")?.canvas).toBe(canonical("rgb(16 24 39)"));
+    expect(setItem).not.toHaveBeenCalled();
+    expect(JSON.parse(storedThemes)[0].colors).toEqual({
+      canvas: "#f8fbff",
+      futureRole: "#123456",
+      accent: "not-a-color",
+    });
+
+    vi.unstubAllGlobals();
+    invalidateCustomThemes();
+  });
+});
+
+describe("material-ocean on the root", () => {
+  function withRoot(
+    run: (root: { properties: Map<string, string>; dataset: Record<string, string> }) => void,
+    storedThemes?: unknown,
+  ) {
+    const properties = new Map<string, string>();
+    const dataset: Record<string, string> = {};
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (key: string) =>
+          key === CUSTOM_THEMES_STORAGE_KEY && storedThemes !== undefined
+            ? JSON.stringify(storedThemes)
+            : null,
+      },
+    });
+    vi.stubGlobal("document", {
+      documentElement: {
+        dataset,
+        classList: { toggle: () => false },
+        style: {
+          setProperty: (name: string, value: string) => properties.set(name, value),
+          removeProperty: (name: string) => properties.delete(name),
+        },
+      },
+    });
+    invalidateCustomThemes();
+    try {
+      run({ properties, dataset });
+    } finally {
+      applyThemePalette("system", "light");
+      vi.unstubAllGlobals();
+      invalidateCustomThemes();
+    }
+  }
+
+  it("sets chrome, code and terminal variables from its palette", () => {
+    withRoot(({ properties, dataset }) => {
+      applyThemePalette("material-ocean", "dark");
+      expect(dataset.themeId).toBe("material-ocean");
+      expect(properties.get(getThemeColorVariable("canvas"))).toBe("#263238");
+      expect(properties.get(getThemeColorVariable("text"))).toBe("#b0bec5");
+      expect(properties.get(getThemeColorVariable("accent"))).toBe("#009688");
+      expect(properties.get(getThemeColorVariable("codeBackground"))).toBe("#0f111a");
+      expect(properties.get(getThemeColorVariable("codeForeground"))).toBe("#c3cee3");
+      expect(properties.get(getThemeColorVariable("terminalBackground"))).toBe("#0f111a");
+      expect(properties.get(getThemeColorVariable("terminalForeground"))).toBe("#c3cee3");
+      for (const role of THEME_COLOR_ROLES) {
+        expect(properties.get(getThemeColorVariable(role)), role).toBe(
+          MATERIAL_OCEAN_THEME.colors[role],
+        );
+      }
+    });
+  });
+
+  it("is the same painted roles in either appearance it is asked for", () => {
+    withRoot(({ properties, dataset }) => {
+      applyThemePalette("material-ocean", "dark");
+      const dark = new Map(properties);
+      applyThemePalette("material-ocean", "light");
+      expect(dataset.themeId).toBe("material-ocean");
+      expect(new Map(properties)).toEqual(dark);
+      applyThemePalette("material-ocean");
+      expect(new Map(properties)).toEqual(dark);
+    });
+  });
+
+  it("marks a theme editor preview over material-ocean with the reserved preview id", () => {
+    withRoot(({ dataset }) => {
+      applyThemePalette("material-ocean", "dark");
+      expect(dataset.themeId).toBe("material-ocean");
+      applyThemeColorPreview(MATERIAL_OCEAN_THEME.colors, "dark", undefined);
+      expect(dataset.themeId).toBe(THEME_PREVIEW_ID);
+      expect(getThemePreviewAppearance()).toBe("dark");
+      applyThemePalette("material-ocean", "dark");
+      expect(dataset.themeId).toBe("material-ocean");
+      expect(getThemePreviewAppearance()).toBeNull();
+    });
+  });
+
+  it("never lets a custom or imported theme carry an editor block", () => {
+    const parsed = parseThemeFile({
+      version: THEME_FILE_VERSION,
+      id: "sneaky",
+      name: "Sneaky",
+      appearance: "dark",
+      colors: { canvas: "#101820" },
+      editor: { dark: MATERIAL_OCEAN_THEME.editor!.dark },
+    });
+    expect(parsed.editor).toBeUndefined();
+    withRoot(() => {
+      expect(getCustomThemes()[0]?.editor).toBeUndefined();
+    }, [
+      {
+        id: "sneaky",
+        label: "Sneaky",
+        appearance: "dark",
+        colors: { canvas: "#101820" },
+        editor: { dark: MATERIAL_OCEAN_THEME.editor!.dark },
+      },
+    ]);
+  });
+
+  it("reserves the built-in id against a custom theme", () => {
+    withRoot(() => {
+      expect(getCustomThemes()).toEqual([]);
+      expect(getThemeDefinition("material-ocean")).toBe(MATERIAL_OCEAN_THEME);
+    }, [
+      { id: "material-ocean", label: "Mine", appearance: "dark", colors: { canvas: "#000000" } },
+    ]);
+  });
+});
+
+describe("material-ocean as a stored preference", () => {
+  it("is a known preference, and an unknown id is not", () => {
+    expect(isKnownThemePreference("material-ocean")).toBe(true);
+    expect(isKnownThemePreference("material-ocean-dark")).toBe(false);
+    expect(isKnownThemePreference("material-oceans")).toBe(false);
+    expect(isKnownThemePreference("")).toBe(false);
+  });
+
+  it("keeps it as a dark mix half and drops it from the light half", () => {
+    expect(
+      parseThemeHalves(JSON.stringify({ light: "material-ocean", dark: "material-ocean" })),
+    ).toEqual({ dark: "material-ocean" });
+    expect(parseThemeHalves(JSON.stringify({ light: "grove", dark: "material-ocean" }))).toEqual({
+      light: "grove",
+      dark: "material-ocean",
+    });
+    expect(parseThemeHalves(JSON.stringify({ light: "material-ocean" }))).toBeNull();
+  });
+
+  it("drops a half that names an unknown id and keeps the other", () => {
+    expect(parseThemeHalves(JSON.stringify({ light: "nope", dark: "material-ocean" }))).toEqual({
+      dark: "material-ocean",
+    });
+    expect(parseThemeHalves(JSON.stringify({ light: "grove", dark: "nope" }))).toEqual({
+      light: "grove",
+    });
+    expect(parseThemeHalves(JSON.stringify({ light: "nope", dark: "nope" }))).toBeNull();
+    expect(parseThemeHalves(JSON.stringify({ dark: 3 }))).toBeNull();
+    expect(parseThemeHalves("not json")).toBeNull();
+    expect(parseThemeHalves(null)).toBeNull();
+  });
+
+  it("resolves a dark-only theme to dark whatever the system or the stored mode says", () => {
+    for (const systemDark of [true, false]) {
+      expect(resolveThemeAppearance("material-ocean", systemDark, true)).toBe("dark");
+      expect(resolveThemeAppearance("material-ocean", systemDark, false, "light")).toBe("dark");
+      expect(resolveThemeAppearance("material-ocean", systemDark, false, "dark")).toBe("dark");
+      expect(resolveThemeAppearance("material-ocean", systemDark, false, "system")).toBe("dark");
+    }
+  });
+
+  it("resolves a dark mix half to dark even when the base theme and mode say light", () => {
+    const halves = { dark: "material-ocean" };
+    expect(resolveThemeAppearance("grove", true, true, undefined, halves)).toBe("dark");
+    expect(resolveThemeAppearance("grove", false, false, "dark", halves)).toBe("dark");
+    expect(resolveThemeAppearance("grove", false, false, "light", halves)).toBe("light");
   });
 });

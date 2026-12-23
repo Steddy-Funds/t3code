@@ -8,6 +8,7 @@ import {
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { type ClosedViewEntry, useClosedViewStore } from "./closedViewStore";
+import { machineSurface } from "./rightPanelStore";
 
 const refA = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-A"));
 const diff = (threadRef: typeof refA) =>
@@ -28,6 +29,78 @@ const snapshot: PreviewSessionSnapshot = {
 };
 
 describe("closedViewStore", () => {
+  it.each([
+    { id: "bad", kind: "browser", threadRef: refA, snapshot: {} },
+    {
+      id: "bad",
+      kind: "browser",
+      threadRef: refA,
+      snapshot: { ...snapshot, profileId: "default", navStatus: null },
+    },
+    { id: "bad", kind: "panel-tab", surface: { kind: "diff", id: "diff" } },
+    { id: "bad", kind: "panel-tab", threadRef: refA },
+    { id: "bad", kind: "panel-tab", threadRef: {}, surface: { kind: "diff", id: "diff" } },
+    { id: "bad", kind: "panel-tab", threadRef: refA, surface: {} },
+    { id: "bad", kind: "panel-tab", threadRef: refA, surface: { kind: "file", id: "file:x" } },
+    {
+      id: "bad",
+      kind: "panel-tab",
+      threadRef: refA,
+      surface: { kind: "device", id: "device:x", target: {} },
+    },
+    {
+      id: "bad",
+      kind: "panel-tab",
+      threadRef: refA,
+      surface: { kind: "pull-request", id: "pull-request:x", repository: "owner/repo", number: 1 },
+    },
+    {
+      id: "bad",
+      kind: "panel-tab",
+      threadRef: refA,
+      surface: { kind: "thread", id: "thread:x" },
+    },
+    {
+      id: "bad",
+      kind: "panel-tab",
+      threadRef: refA,
+      surface: { kind: "linked-thread", id: "linked-thread:x", viaEnvironmentId: "env-1" },
+    },
+    {
+      id: "bad",
+      kind: "panel-tab",
+      threadRef: refA,
+      surface: { kind: "machine", id: "machine:x" },
+    },
+    {
+      id: "bad",
+      kind: "panel-tab",
+      threadRef: refA,
+      surface: { kind: "machine", id: "machine:x", environmentId: 7 },
+    },
+    {
+      id: "bad",
+      kind: "panel-tab",
+      threadRef: refA,
+      surface: { kind: "machine", id: "machine:x", environmentId: "y" },
+    },
+  ])("discards incomplete saved views %j while retaining valid history", async (entry) => {
+    const id = useClosedViewStore.getState().remember(diff(refA));
+    const { storage, name } = useClosedViewStore.persist.getOptions();
+    await storage!.setItem(name!, {
+      state: { entries: [entry as ClosedViewEntry, ...useClosedViewStore.getState().entries] },
+      version: 1,
+    });
+    await useClosedViewStore.persist.rehydrate();
+    expect(useClosedViewStore.persist.hasHydrated()).toBe(true);
+    expect(useClosedViewStore.getState().entries).toEqual([{ ...diff(refA), id }]);
+    expect(() =>
+      useClosedViewStore
+        .getState()
+        .remember(diff(scopeThreadRef(refA.environmentId, ThreadId.make("thread-B")))),
+    ).not.toThrow();
+  });
+
   it("keeps private tabs available in memory without saving their metadata", async () => {
     const store = useClosedViewStore.getState();
     const publicId = store.remember(diff(refA));
@@ -51,6 +124,11 @@ describe("closedViewStore", () => {
       threadRef: refA,
       // Saved before a side chat's tab became a `thread` surface.
       surface: { id: "side-chat:side", kind: "side-chat", threadId: "side" } as never,
+    });
+    const machineId = store.remember({
+      kind: "panel-tab",
+      threadRef: refA,
+      surface: machineSurface("env-2" as EnvironmentId),
     });
     const publicId = store.remember(diff(refA));
     const browserId = store.remember({
@@ -82,6 +160,7 @@ describe("closedViewStore", () => {
     expect(useClosedViewStore.getState().entries.map((entry) => entry.id)).toEqual([
       browserId,
       publicId,
+      machineId,
       sideChatId,
     ]);
     expect(useClosedViewStore.getState().entries.at(-1)).toMatchObject({

@@ -1,5 +1,6 @@
 import {
   AuthOrchestrationOperateScope,
+  resolveEnvironmentMachineKind,
   type EnvironmentId,
   type ScopedThreadRef,
   type ThreadId,
@@ -16,7 +17,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, PauseIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -41,7 +42,9 @@ import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useAtomValue } from "@effect/atom-react";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ProjectFavicon } from "../ProjectFavicon";
+import { useEnvironment } from "../../state/environments";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -52,7 +55,11 @@ import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
+import { MachineHoverTarget } from "../nodeResources/MachineHoverTarget";
+import { SandboxBadge } from "../compute/SandboxCard";
 import { GuestShareIndicator } from "./GuestShareControls";
+import { LOAD_PAUSE_TITLE, useLoadPauseActions } from "./LoadPauseBanner";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
@@ -69,6 +76,8 @@ interface ChatHeaderProps {
   onNewThreadInProject?: (() => void) | undefined;
   onOpenProjectSettings?: (() => void) | undefined;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
+  loadPaused?: boolean;
+  loadPauseOfferNormal?: boolean;
 }
 
 function resolveRenameCommit(input: {
@@ -94,6 +103,8 @@ export const ChatHeader = memo(function ChatHeader({
   onNewThreadInProject,
   onOpenProjectSettings,
   onFindInThread,
+  loadPaused = false,
+  loadPauseOfferNormal = false,
 }: ChatHeaderProps) {
   const gt = useGT();
   const projects = useProjects();
@@ -105,6 +116,7 @@ export const ChatHeader = memo(function ChatHeader({
       : resolveProjectDisplayTitle(activeProject, projects, projectGroupingSettings)
     : undefined;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
+  const environment = useEnvironment(activeThreadEnvironmentId);
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
   const [collapseParentTitle, setCollapseParentTitle] = useState(false);
@@ -171,7 +183,7 @@ export const ChatHeader = memo(function ChatHeader({
       stopObserving();
     };
   }, [
-    // Title, font and rename changes resize the breadcrumb text without resizing the list, so it re-measures.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- title, font and rename changes resize breadcrumb text without resizing its container
     activeProjectName,
     activeThreadTitle,
     parentThreadLink,
@@ -304,6 +316,32 @@ export const ChatHeader = memo(function ChatHeader({
         ariaLabel={gt`Thread breadcrumb`}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"
       >
+        {environment ? (
+          <>
+            <WorkspaceBreadcrumbItem className="shrink text-muted-foreground">
+              <MachineHoverTarget
+                environmentId={environment.environmentId}
+                label={environment.label}
+                side="bottom"
+              >
+                <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
+                  <EnvironmentMachineIcon
+                    aria-hidden
+                    kind={resolveEnvironmentMachineKind(environment.serverConfig)}
+                    environmentId={environment.environmentId}
+                    className="size-3.5 shrink-0"
+                  />
+                  <WorkspaceBreadcrumbText className="max-w-32">
+                    {environment.label}
+                  </WorkspaceBreadcrumbText>
+                </span>
+              </MachineHoverTarget>
+            </WorkspaceBreadcrumbItem>
+            <WorkspaceBreadcrumbSeparator>
+              <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
+            </WorkspaceBreadcrumbSeparator>
+          </>
+        ) : null}
         {activeProject ? (
           <>
             <WorkspaceBreadcrumbItem className="shrink">
@@ -375,7 +413,10 @@ export const ChatHeader = memo(function ChatHeader({
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
-        <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
+        <WorkspaceBreadcrumbItem
+          current
+          className="min-w-10 flex-1 has-[[data-sandbox-badge]]:max-sm:min-w-32"
+        >
           {renamingTitle !== null ? (
             <input
               autoFocus
@@ -435,6 +476,16 @@ export const ChatHeader = memo(function ChatHeader({
               <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
             </SharedTooltipTrigger>
           )}
+          {renamingTitle === null && loadPaused ? (
+            <LoadPauseBadge
+              environmentId={activeThreadEnvironmentId}
+              threadId={activeThreadId}
+              offerNormal={loadPauseOfferNormal}
+            />
+          ) : null}
+          {renamingTitle === null && isServerThread ? (
+            <SandboxBadge threadRef={activeThreadRef} />
+          ) : null}
           {renamingTitle === null && activeThreadLinkOrigin ? (
             <SharedTooltipTrigger
               render={<Badge variant="info" size="sm" />}
@@ -458,3 +509,29 @@ export const ChatHeader = memo(function ChatHeader({
     </div>
   );
 });
+
+function LoadPauseBadge(props: {
+  environmentId: EnvironmentId;
+  threadId: ThreadId;
+  offerNormal: boolean;
+}) {
+  const { pending, resume, setNormal } = useLoadPauseActions(props.environmentId, props.threadId);
+  return (
+    <Menu>
+      <MenuTrigger render={<Badge variant="warning" size="sm" render={<button type="button" />} />}>
+        <PauseIcon aria-hidden className="size-3" />
+        {LOAD_PAUSE_TITLE}
+      </MenuTrigger>
+      <MenuPopup align="start">
+        <MenuItem disabled={pending} onClick={() => void resume()}>
+          <T>Resume now</T>
+        </MenuItem>
+        {props.offerNormal ? (
+          <MenuItem disabled={pending} onClick={() => void setNormal()}>
+            <T>Set priority Normal</T>
+          </MenuItem>
+        ) : null}
+      </MenuPopup>
+    </Menu>
+  );
+}

@@ -28,11 +28,18 @@ import {
 export const THREAD_LIST_SETTLED_INITIAL_COUNT = 10;
 export const THREAD_LIST_SETTLED_PAGE_COUNT = 25;
 
-export type ThreadListSection = "pinned" | "active" | "working" | "snoozed" | "settled";
+export type ThreadListSection =
+  | "pinned"
+  | "active"
+  | "review"
+  | "working"
+  | "snoozed"
+  | "backgrounded"
+  | "settled";
 
 export type VisibleThreadListThread = Pick<
   EnvironmentThreadShell,
-  "archivedAt" | "environmentId" | "id" | "lineage"
+  "archivedAt" | "environmentId" | "id" | "lineage" | "promotedAt"
 > & {
   readonly projectId: string;
   readonly handoff?: EnvironmentThreadShell["handoff"];
@@ -98,7 +105,7 @@ export function filterVisibleThreadListThreads<T extends VisibleThreadListThread
       thread.archivedAt === null &&
       !isShownUnderParent(
         { environmentId: thread.environmentId, threadId: thread.id },
-        thread.lineage,
+        thread,
         delegatedUnderParent,
       ) &&
       (environmentId === null || thread.environmentId === environmentId) &&
@@ -150,6 +157,7 @@ export type PartitionableThread = Pick<
   | "pendingUserInputAt"
   | "pinOrderKey"
   | "pinnedAt"
+  | "promotedAt"
   | "projectId"
   | "remoteWorking"
   | "runtime"
@@ -172,6 +180,8 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
   readonly delegatedUnderParent?: ReadonlySet<string> | undefined;
   /** Settled threads with queued offline outbox messages stay out of Settled. */
   readonly queuedThreadKeys?: ReadonlySet<string> | undefined;
+  readonly isReview?: ((thread: T) => boolean) | undefined;
+  readonly isBackgrounded?: ((thread: T) => boolean) | undefined;
   readonly workingShelfEnabled?: boolean | undefined;
   /** Boring mode: sort active threads by user's latest message instead of order key. */
   readonly sortActiveBySend?: boolean | undefined;
@@ -190,6 +200,8 @@ export interface ThreadListPartition<T> {
   readonly visibleThreads: readonly T[];
   readonly pinnedThreads: readonly T[];
   readonly activeThreads: readonly T[];
+  readonly reviewThreads: readonly T[];
+  readonly backgroundedThreads: readonly T[];
   readonly workingThreads: readonly T[];
   readonly snoozedThreads: readonly T[];
   readonly settledThreads: readonly T[];
@@ -210,6 +222,8 @@ export function partitionThreadList<T extends PartitionableThread>(
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
   const pinned: T[] = [];
   const active: T[] = [];
+  const review: T[] = [];
+  const backgrounded: T[] = [];
   const working: T[] = [];
   const snoozed: T[] = [];
   const settled: T[] = [];
@@ -231,7 +245,22 @@ export function partitionThreadList<T extends PartitionableThread>(
     }
     const isSnoozed = effectiveSnoozed(thread, { now: input.now });
     const isSettled = thread.settledOverride === "settled" && queuedThreadKeys?.has(key) !== true;
+    if (!isSettled && input.isBackgrounded?.(thread)) {
+      backgrounded.push(thread);
+      continue;
+    }
     const isPinned = thread.pinnedAt != null;
+    if (
+      !isSnoozed &&
+      !isSettled &&
+      !isPinned &&
+      !thread.group &&
+      input.isReview?.(thread) &&
+      checkWorking(thread)
+    ) {
+      review.push(thread);
+      continue;
+    }
     const section = resolveThreadListSection({
       snoozed: isSnoozed,
       settled: isSettled,
@@ -259,6 +288,8 @@ export function partitionThreadList<T extends PartitionableThread>(
           : sortActiveThreadsByOrderKey(active, undefined, visibleThreads),
         true,
       );
+  const reviewThreads = sortWorkingThreadsBySend(review);
+  const backgroundedThreads = sortActiveThreadsByOrderKey(backgrounded, undefined, visibleThreads);
   const workingThreads = adjacentGroupMembers(sortWorkingThreadsBySend(working), true);
   const snoozedByWake = sortSnoozedThreads(snoozed);
   const snoozedThreads = adjacentGroupMembers(snoozedByWake, true);
@@ -273,12 +304,16 @@ export function partitionThreadList<T extends PartitionableThread>(
     pinnedThreads,
     activeThreads,
     workingThreads,
+    reviewThreads,
+    backgroundedThreads,
     snoozedThreads,
     settledThreads,
     searchableThreads: [
       ...pinnedThreads,
       ...activeThreads,
       ...workingThreads,
+      ...reviewThreads,
+      ...backgroundedThreads,
       ...snoozedThreads,
       ...settledThreads,
     ],

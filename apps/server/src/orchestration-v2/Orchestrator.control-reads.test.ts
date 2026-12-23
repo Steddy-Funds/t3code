@@ -3,6 +3,7 @@ import * as NodeSqlite from "node:sqlite";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  EnvironmentId,
   MessageId,
   EventId,
   NodeId,
@@ -18,6 +19,7 @@ import {
   RunAttemptId,
   RunId,
   RuntimeRequestId,
+  ScheduledTaskId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -27,6 +29,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
@@ -37,15 +40,26 @@ import * as Tracer from "effect/Tracer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 import * as Quiescence from "@t3tools/shared/Quiescence";
+import * as GitManager from "../git/GitManager.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
+import * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as TerminalManager from "../terminal/Manager.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import * as PendingSettleScripts from "./PendingSettleScripts.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import { loadSubscriberShellSnapshot } from "./ShellStream.ts";
+import * as ThreadSettlementService from "./ThreadSettlementService.ts";
+import * as ThreadSnoozeLog from "./ThreadSnoozeLog.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 
@@ -70,6 +84,7 @@ const makeTestLayer = (
   wrapProjectionStore?: (
     store: ProjectionStore.ProjectionStoreV2Shape,
   ) => ProjectionStore.ProjectionStoreV2Shape,
+  settings?: Parameters<typeof ServerSettings.layerTest>[0],
 ) =>
   Layer.mergeAll(
     layerDatabase,
@@ -82,10 +97,36 @@ const makeTestLayer = (
         databaseLayer: layerDatabase,
         runEffectWorker: false,
         ...(wrapProjectionStore ? { wrapProjectionStore } : {}),
+        ...(settings ? { settings } : {}),
       },
     ),
   );
 const layerTest = makeTestLayer();
+// The hosts the settlement worker asks before it settles: no terminals, pull requests or scripts.
+const layerSettlementWorker = Layer.mergeAll(
+  PendingSettleScripts.layer,
+  Layer.succeed(TerminalManager.TerminalManager, {
+    hasActiveSubprocess: () => Effect.succeed(false),
+    closeOnSettle: () => Effect.void,
+  } as unknown as TerminalManager.TerminalManager["Service"]),
+  Layer.succeed(PullRequestService.PullRequestService, {
+    subscribeMerges: Effect.succeed(Stream.never),
+    subscribeRefreshes: Stream.never,
+  } as unknown as PullRequestService.PullRequestService["Service"]),
+  Layer.succeed(GitManager.GitManager, {} as GitManager.GitManager["Service"]),
+  Layer.succeed(
+    RepositoryIdentityResolver.RepositoryIdentityResolver,
+    {} as RepositoryIdentityResolver.RepositoryIdentityResolver["Service"],
+  ),
+  Layer.succeed(
+    ProjectSetupScriptRunner.ProjectSetupScriptRunner,
+    {} as ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"],
+  ),
+  ProjectStore.layer,
+  ServerSettings.layerTest(),
+  NodeServices.layer,
+  NodeCrypto.layer,
+).pipe(Layer.provideMerge(layerTest));
 
 it.effect.each(
   (["provider.switch", "thread.model-selection.set"] as const).flatMap((type) =>
@@ -2388,6 +2429,306 @@ it.effect("replays a thread.create receipt without changing the thread", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("promotes and demotes settled children without changing their lineage", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const events = yield* EventSink.EventSinkV2;
+    const sql = yield* SqlClient.SqlClient;
+    const parentId = ThreadId.make("parent");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-parent"),
+      threadId: parentId,
+      projectId: ProjectId.make("project:promotion"),
+      title: "Parent",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const parent = yield* projections.getThread(parentId);
+    const now = yield* DateTime.now;
+    const snapshot = loadSubscriberShellSnapshot({
+      sql,
+      listShellIndex: projections.listActiveShellIndex(),
+      readThreads: (threadIds) =>
+        projections.readShellSnapshot({ location: "active", ...(threadIds && { threadIds }) }),
+      listProjects: Effect.succeed([]),
+      latestSequence: Effect.succeed(1),
+      options: { omitIdleSubagents: true, omitOlderSettled: true },
+    });
+    for (const kind of ["subagent", "remote", "side-chat", "workflow", "root"] as const) {
+      const threadId = ThreadId.make(kind);
+      const lineage = {
+        parentThreadId: kind === "subagent" || kind === "side-chat" ? parentId : null,
+        relationshipToParent:
+          kind === "subagent" ? "subagent" : kind === "side-chat" ? "fork" : null,
+        rootThreadId: kind === "subagent" || kind === "side-chat" ? parentId : threadId,
+        ...(kind === "side-chat" ? { sideChat: true } : {}),
+        ...(kind === "workflow" ? { workflowStep: true } : {}),
+      } as const;
+      const delegatedFrom =
+        kind === "remote"
+          ? { environmentId: EnvironmentId.make("other"), threadId: parentId, title: parent.title }
+          : undefined;
+      yield* projections.apply({
+        type: "thread.created",
+        id: EventId.make(`create-${kind}`),
+        threadId,
+        occurredAt: now,
+        payload: {
+          ...parent,
+          id: threadId,
+          lineage,
+          delegatedFrom,
+          ...(kind === "remote"
+            ? { pinnedAt: now, snoozedUntil: DateTime.add(now, { hours: 1 }), snoozedAt: now }
+            : {}),
+          settledAt: now,
+          settledOverride: "settled",
+        },
+      });
+      const send = (type: "thread.promote" | "thread.demote", suffix = "") =>
+        orchestrator.dispatch({
+          type,
+          threadId,
+          commandId: CommandId.make(`${type}:${kind}${suffix}`),
+        });
+      if (kind !== "subagent" && kind !== "remote") {
+        const error = yield* Effect.flip(send("thread.promote"));
+        assert.include(
+          String(error.cause),
+          kind === "workflow"
+            ? "workflow step"
+            : kind === "side-chat"
+              ? "side chat"
+              : "Only a subagent",
+        );
+        continue;
+      }
+      assert.isNull((yield* projections.getThreadShell(threadId))?.promotedAt);
+      if (kind === "subagent") {
+        assert.isFalse((yield* snapshot).snapshot.threads.some((row) => row.id === threadId));
+      }
+      yield* TestClock.adjust("1 second");
+      const promotedAt = yield* DateTime.now;
+      const promotion = yield* send("thread.promote");
+      assert.deepEqual(
+        promotion.storedEvents.map(({ event }) => event.type),
+        ["thread.promoted"],
+      );
+      const expected = {
+        lineage,
+        promotedAt,
+        updatedAt: promotedAt,
+        settledOverride: null,
+        settledAt: null,
+      };
+      const promoted = yield* projections.getThread(threadId);
+      assert.deepInclude(promoted, expected);
+      assert.deepEqual(promoted.delegatedFrom, delegatedFrom);
+      if (kind === "remote") {
+        assert.deepInclude(promoted, {
+          pinnedAt: now,
+          snoozedUntil: DateTime.add(now, { hours: 1 }),
+          snoozedAt: now,
+        });
+      }
+      const stale = yield* Effect.flip(
+        orchestrator.dispatch({
+          type: "thread.auto-settle",
+          commandId: CommandId.make(`stale-sweep:${kind}`),
+          threadId,
+          snapshotAt: promotedAt,
+        }),
+      );
+      assert.include(String(stale.cause), "changed before automatic settlement");
+      const indexed = yield* snapshot;
+      assert.deepInclude(
+        indexed.snapshot.threads.find((row) => row.id === threadId),
+        expected,
+      );
+      assert.isFalse(indexed.subagentThreadIds.has(threadId));
+      assert.deepInclude(
+        (yield* projections.listActiveThreads()).find((row) => row.id === threadId),
+        expected,
+      );
+      yield* TestClock.adjust("1 second");
+      assert.isEmpty((yield* send("thread.promote", "-again")).storedEvents);
+      assert.deepEqual(yield* projections.getThread(threadId), promoted);
+      yield* send("thread.demote");
+      const committed = yield* events
+        .readByCommandId({ commandId: CommandId.make(`thread.demote:${kind}`) })
+        .pipe(Stream.runCollect);
+      assert.deepEqual(
+        committed.map(({ event }) => event.type),
+        ["thread.demoted"],
+      );
+      assert.deepEqual(yield* projections.getThread(threadId), { ...promoted, promotedAt: null });
+      assert.isEmpty((yield* send("thread.demote", "-again")).storedEvents);
+      if (kind === "subagent") {
+        assert.isFalse((yield* snapshot).snapshot.threads.some((row) => row.id === threadId));
+      }
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("the settlement worker settles a promoted thread's quiet run and a demoted child", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const { write, latestSequence } = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const parentId = ThreadId.make("parent");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-worker-parent"),
+      threadId: parentId,
+      projectId: ProjectId.make("project:settlement-worker"),
+      title: "Parent",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const parent = yield* projections.getThread(parentId);
+    // A pin holds the parent itself, never its children.
+    yield* orchestrator.dispatch({
+      type: "thread.pin",
+      commandId: CommandId.make("pin-worker-parent"),
+      threadId: parentId,
+    });
+    const addChild = Effect.fnUntraced(function* (name: string, reply: string) {
+      const threadId = ThreadId.make(name);
+      const runId = RunId.make(`run:${name}`);
+      const run: OrchestrationV2Run = {
+        id: runId,
+        threadId,
+        ordinal: 1,
+        providerInstanceId: instanceId,
+        modelSelection,
+        providerThreadId: null,
+        userMessageId: MessageId.make(`message:${name}`),
+        rootNodeId: null,
+        activeAttemptId: null,
+        status: "running",
+        requestedAt: now,
+        startedAt: now,
+        completedAt: null,
+        checkpointId: null,
+        contextHandoffId: null,
+      };
+      const event = { threadId, occurredAt: now };
+      yield* write({
+        events: [
+          {
+            ...event,
+            id: EventId.make(`created:${name}`),
+            type: "thread.created",
+            payload: {
+              ...parent,
+              id: threadId,
+              // Delegated from a linked environment: no parent here holds its result.
+              delegatedFrom: {
+                environmentId: EnvironmentId.make("other"),
+                threadId: parentId,
+                title: "Parent",
+              },
+              promotedAt: now,
+            },
+          },
+          { ...event, id: EventId.make(`run:${name}`), type: "run.created", runId, payload: run },
+          ...(["user", "assistant"] as const).map(
+            (role) =>
+              ({
+                ...event,
+                id: EventId.make(`message:${name}:${role}`),
+                type: "message.updated",
+                runId,
+                payload: {
+                  createdBy: "agent",
+                  creationSource: "server",
+                  id: role === "user" ? run.userMessageId : MessageId.make(`reply:${name}`),
+                  threadId,
+                  runId,
+                  nodeId: null,
+                  role,
+                  text: role === "user" ? "Report outages only." : reply,
+                  attachments: [],
+                  streaming: false,
+                  ...(role === "user"
+                    ? { scheduledTaskId: ScheduledTaskId.make("task:check") }
+                    : {}),
+                  createdAt: now,
+                  updatedAt: now,
+                },
+              }) satisfies OrchestrationV2DomainEvent,
+          ),
+        ],
+      });
+      return write({
+        events: [
+          {
+            ...event,
+            id: EventId.make(`ended:${name}`),
+            type: "run.updated",
+            runId,
+            payload: { ...run, status: "completed", completedAt: now },
+          },
+        ],
+      });
+    });
+    const settled = (threadId: ThreadId) =>
+      orchestrator.streamDomainEvents.pipe(
+        Stream.filter((event) => event.type === "thread.settled" && event.threadId === threadId),
+        Stream.runHead,
+        Effect.forkScoped({ startImmediately: true }),
+      );
+
+    const endQuiet = yield* addChild("quiet", " ");
+    const endReported = yield* addChild("reported", "Host is offline.");
+    const quietSettled = yield* settled(ThreadId.make("quiet"));
+    const reportedSettled = yield* settled(ThreadId.make("reported"));
+    // Runs that end before the worker listens never settle, so wait until its position is taken.
+    const listening = yield* Deferred.make<void>();
+    const worker = yield* ThreadSettlementService.make.pipe(
+      Effect.provideService(Orchestrator.OrchestratorV2, {
+        ...orchestrator,
+        streamDomainEvents: Stream.unwrap(
+          latestSequence().pipe(
+            Effect.orDie,
+            Effect.tap(() => Deferred.succeed(listening, undefined)),
+            Effect.map(orchestrator.streamDomainEventsFrom),
+          ),
+        ),
+      }),
+    );
+    yield* worker.start();
+    yield* Deferred.await(listening);
+    yield* endReported;
+    yield* endQuiet;
+    yield* Fiber.join(quietSettled);
+    yield* worker.drain;
+    assert.equal((yield* projections.getThread(ThreadId.make("quiet"))).settledOverride, "settled");
+    assert.isNull((yield* projections.getThread(ThreadId.make("reported"))).settledOverride);
+
+    yield* orchestrator.dispatch({
+      type: "thread.demote",
+      commandId: CommandId.make("demote-reported"),
+      threadId: ThreadId.make("reported"),
+    });
+    yield* Fiber.join(reportedSettled);
+    assert.isNull((yield* projections.getThread(parentId)).settledOverride);
+  }).pipe(Effect.scoped, Effect.provide(layerSettlementWorker)),
+);
+
 it.effect("explicit settle clears snooze atomically and stays idempotent after re-snoozing", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -2523,6 +2864,145 @@ it.effect("explicit settle clears snooze atomically and stays idempotent after r
       activeOrderKey: null,
     });
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("logs each snooze with how it ended, and keeps the reason recorded after it", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const snoozeLog = yield* ThreadSnoozeLog.make;
+    const { threadId } = yield* completeAndSnoozeThread("snooze-log", 60);
+    const snoozeIn = (minutes: number, commandId: string) =>
+      Effect.gen(function* () {
+        yield* orchestrator.dispatch({
+          type: "thread.snooze",
+          commandId: CommandId.make(commandId),
+          threadId,
+          snoozedUntil: DateTime.formatIso(DateTime.add(yield* DateTime.now, { minutes })),
+        });
+      });
+
+    yield* TestClock.adjust("5 minutes");
+    yield* snoozeIn(30, "snooze-log-again");
+    yield* TestClock.adjust("10 minutes");
+    yield* orchestrator.dispatch({
+      type: "thread.unsnooze",
+      commandId: CommandId.make("snooze-log-wake"),
+      threadId,
+      reason: "user",
+    });
+    yield* snoozeIn(1, "snooze-log-short");
+    yield* TestClock.adjust("3 minutes");
+
+    yield* snoozeLog.record({
+      threadId,
+      snoozeId: "snooze-log-again",
+      picker: "preset",
+      presetLabel: "30 minutes",
+      reason: { id: "other", label: "Other", note: "  waiting on design  " },
+    });
+    yield* snoozeLog.record({ threadId, snoozeId: "snooze-log-short", reason: null });
+    const missing = yield* snoozeLog
+      .record({ threadId, snoozeId: "no-such-snooze", reason: null })
+      .pipe(Effect.flip);
+    assert.strictEqual(missing._tag, "ThreadSnoozeLogError");
+
+    const entries = yield* snoozeLog.list({ threadId });
+    assert.deepStrictEqual(
+      entries.map((entry) => ({
+        snoozeId: entry.snoozeId,
+        endKind: entry.endKind,
+        requestedMs: entry.requestedMs,
+        snoozedMs: entry.snoozedMs,
+        picker: entry.picker,
+        reason: [entry.reasonId, entry.reasonLabel, entry.reasonNote],
+        prompted: entry.reasonRecordedAt !== null,
+      })),
+      [
+        {
+          snoozeId: "snooze-log-short",
+          endKind: "expired",
+          requestedMs: 60_000,
+          snoozedMs: 60_000,
+          picker: null,
+          reason: [null, null, null],
+          prompted: true,
+        },
+        {
+          snoozeId: "snooze-log-again",
+          endKind: "unsnoozed",
+          requestedMs: 30 * 60_000,
+          snoozedMs: 10 * 60_000,
+          picker: "preset",
+          reason: ["other", "Other", "waiting on design"],
+          prompted: true,
+        },
+        {
+          snoozeId: "snooze-snooze-log",
+          endKind: "resnoozed",
+          requestedMs: 60 * 60_000,
+          snoozedMs: 5 * 60_000,
+          picker: null,
+          reason: [null, null, null],
+          prompted: false,
+        },
+      ],
+    );
+    assert.deepStrictEqual(yield* snoozeLog.list({ limit: 1 }), entries.slice(0, 1));
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "logs the snooze a thread gets by joining a sleeping group, and no tag or group edit",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const snoozeLog = yield* ThreadSnoozeLog.make;
+      const sql = yield* SqlClient.SqlClient;
+      const { threadId: sleeper } = yield* completeAndSnoozeThread("group-sleeper", 60);
+      const { threadId: joiner } = yield* completeAndSnoozeThread("group-joiner", 60);
+      const setGroup = (threadId: ThreadId, commandId: string, name: string | null) =>
+        orchestrator.dispatch({
+          type: "thread.group.set",
+          commandId: CommandId.make(commandId),
+          threadId,
+          group: name === null ? null : { id: "sleeping", name },
+        });
+      const tag = (commandId: string) =>
+        orchestrator.dispatch({
+          type: "thread.tag.set",
+          commandId: CommandId.make(commandId),
+          threadId: joiner,
+          tag: commandId,
+          tagged: true,
+        });
+      const logged = snoozeLog
+        .list({ threadId: joiner })
+        .pipe(Effect.map((entries) => entries.map(({ snoozeId, endKind }) => [snoozeId, endKind])));
+
+      // The log starts empty, like one created after the thread was snoozed.
+      yield* sql`DELETE FROM thread_snooze_log`;
+      yield* TestClock.adjust("1 minute");
+      yield* tag("tag-snoozed-before-the-log");
+      assert.deepStrictEqual(yield* logged, []);
+      yield* orchestrator.dispatch({
+        type: "thread.unsnooze",
+        commandId: CommandId.make("wake-joiner"),
+        threadId: joiner,
+        reason: "user",
+      });
+      yield* tag("tag-awake");
+      assert.deepStrictEqual(yield* logged, []);
+
+      yield* setGroup(sleeper, "group-the-sleeper", "Sleeping");
+      yield* setGroup(joiner, "join-the-group", "Sleeping");
+      const joined = [["join-the-group", null]];
+      assert.deepStrictEqual(yield* logged, joined);
+      yield* TestClock.adjust("1 minute");
+      yield* tag("tag-asleep");
+      yield* setGroup(joiner, "rename-the-group", "Later");
+      yield* setGroup(joiner, "leave-the-group", null);
+      assert.deepStrictEqual(yield* logged, joined);
+    }).pipe(Effect.provide(makeTestLayer(undefined, { threadGroupsEnabled: true }))),
 );
 
 const checkQueueAndStopReads = (type: "thread.stop" | "run.interrupt") =>

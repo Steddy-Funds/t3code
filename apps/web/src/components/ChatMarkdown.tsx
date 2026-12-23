@@ -167,6 +167,7 @@ import {
 } from "./chat/rightPanelSurfacePreload";
 import { issueTrackerEnvironment } from "../state/issueTrackers";
 import { useEnvironmentQuery } from "../state/query";
+import { useThreadSandboxed } from "../state/compute";
 import { readThreadCheckpointSummaries, readThreadShell, useProjects } from "../state/entities";
 import { environmentServerConfigsAtom, serverEnvironment } from "../state/server";
 import { shellEnvironment } from "../state/shell";
@@ -230,6 +231,12 @@ import type { Element as HastElement } from "hast";
 import { matchInlineSkills } from "@t3tools/shared/inlineSkills";
 import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
 import { splitMarkdownStreamBlocks, type MarkdownStreamBlocks } from "./chat/markdownStreamBlocks";
+import {
+  DOC_FENCE_HINT_REGEX,
+  extractDocFencesFromText,
+  isDocFenceLanguage,
+} from "@t3tools/shared/docDiff";
+import { MarkdownDocBlock } from "./chat/MarkdownDocBlock";
 import { MarkdownMermaidCodeBlock } from "./chat/MarkdownMermaidCodeBlock";
 import { MarkdownTable } from "./chat/MarkdownTable";
 import { MarkdownDetails } from "./chat/MarkdownDetails";
@@ -776,7 +783,6 @@ function useChatMarkdownState(
   const gt = useGT();
   const messages = useMessages();
   const resolvedTheme = useRenderedAppearance();
-  const diffThemeName = useDiffThemeName(resolvedTheme);
   const markdownRef = useRef<HTMLElement>(null);
   const mediaRequestId = useRef(0);
   const mediaScopeKey = [
@@ -830,9 +836,12 @@ function useChatMarkdownState(
   const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
   const isClientHost = useAtomValue(clientHostEnvironmentAtom(environmentId));
   const remoteOpen = useRemoteOpenResolution(environmentId);
+  // This machine has at most an older copy of a sandboxed thread's files.
+  const sandboxed = useThreadSandboxed(threadRef ?? null);
   const downloadFile = useFileDownload(environmentId);
   const canUseShellActions =
     canOperateHost &&
+    !sandboxed &&
     canUseMarkdownFileShellActions(environmentId, remoteOpen.state.mode, remoteOpen.isResolved);
   const openMarkdownMedia = (
     source: string,
@@ -971,6 +980,7 @@ function useChatMarkdownState(
       input: { cwd: filePath, editor: "file-manager", reveal: true },
     });
   };
+  const diffThemeName = useDiffThemeName(resolvedTheme);
   const handleCopy = (event: ReactClipboardEvent<HTMLElement>) => {
     const selection = event.currentTarget.ownerDocument.getSelection();
     if (!selection || selection.isCollapsed || !event.clipboardData) return;
@@ -991,7 +1001,7 @@ function useChatMarkdownState(
     startDeferredChangeRequestLinkOpen(pullRequestPanelRef ?? threadRef);
   const openIssueLink = useOpenIssueLink(threadRef, pullRequestPanelRef);
   const openDeferredMarkdownLink = useOpenLink(threadRef);
-  const openInSystemBrowser = useOpenInSystemBrowser(environmentId);
+  const openInSystemBrowser = useOpenInSystemBrowser(environmentId, threadRef);
   const openExternalLink = (href: string) =>
     openInSystemBrowser(href).catch((cause: unknown) => {
       reportMarkdownActionFailure({ operation: "open-link-external", target: href }, cause);
@@ -1350,7 +1360,7 @@ function useChatMarkdownState(
         }
         revealLabel={revealInFileManagerLabel}
         onDownload={
-          downloadFile && cwd && !isAppBundle
+          downloadFile && cwd && !isAppBundle && !sandboxed
             ? () =>
                 downloadFile(
                   cwd,
@@ -1431,6 +1441,7 @@ const ChatMarkdownRendererContext = React.createContext<
 
 // Isolate streamed source text from the renderer context; only offset-based renderers need it.
 const ChatMarkdownTextContext = React.createContext("");
+const ChatMarkdownDocFenceOffsetContext = React.createContext(0);
 
 // A quote card is a block. These say nothing else shares its paragraph or list item on that side.
 const LIST_MARKER = String.raw`(?:[-*+]|\d+[.)])[ \t]+`;
@@ -1759,7 +1770,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
                 }
               : undefined;
       const canOpenInPreview =
-        canOperatePreview && Boolean(threadRef && isPreviewAvailableFor(threadRef.environmentId));
+        canOperatePreview && Boolean(threadRef && isPreviewAvailableFor(threadRef));
       const linkChildren = <MarkdownLinkContext value>{children}</MarkdownLinkContext>;
       const link = (
         <a
@@ -2230,16 +2241,44 @@ const CHAT_MARKDOWN_COMPONENTS = {
       expandMedia,
       isStreaming,
       onRunShellCommand,
+      cwd,
+      environmentId,
       previewMarkdownFences,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
+    const docFenceOffset = use(ChatMarkdownDocFenceOffsetContext);
     const codeBlock = extractCodeBlock(children);
     if (!codeBlock) {
       return <pre {...props}>{children}</pre>;
     }
 
     const language = extractFenceLanguage(codeBlock.className);
-    const fenceTitle = extractFenceTitle(extractPreCodeMeta(node));
+    const rawMeta = extractPreCodeMeta(node);
+    const fenceTitle = extractFenceTitle(rawMeta);
+    if (isDocFenceLanguage(language)) {
+      const nodeOffset = node?.position?.start.offset;
+      const blockFences = extractDocFencesFromText(text);
+      const normalizedCode = codeBlock.code.replace(/\n$/, "");
+      let localIndex = -1;
+      if (nodeOffset !== undefined) {
+        localIndex = blockFences.findIndex(
+          (fence) => Math.abs(fence.startOffset - nodeOffset) <= 3,
+        );
+      }
+      if (localIndex < 0) {
+        localIndex = blockFences.findIndex((fence) => fence.rawCode === normalizedCode);
+      }
+      return (
+        <MarkdownDocBlock
+          code={codeBlock.code}
+          rawMeta={rawMeta}
+          fenceIndex={docFenceOffset + (localIndex >= 0 ? localIndex : 0)}
+          isStreaming={isStreaming && !isClosedCodeFence(node, text, codeBlock.code)}
+          cwd={cwd}
+          environmentId={environmentId}
+        />
+      );
+    }
     const highlightedCode = (
       <RenderErrorBoundary
         resetKeys={[codeBlock.code, language, diffThemeName, isStreaming]}
@@ -2515,12 +2554,15 @@ const MarkdownSource = memo(function MarkdownSource({
   offset,
   markdown,
   cache,
+  docFenceOffset,
 }: {
   text: string;
   offset: number;
   markdown: WordsHastOptions;
   /** The text will not change again; streamed text would only fill the cache with prefixes. */
   cache: boolean;
+  /** How many doc fences the message has before this block; doc cards are numbered by it. */
+  docFenceOffset: number;
 }) {
   const render = markdownRenderer(markdown);
   const entry = render.parse(text, offset);
@@ -2531,9 +2573,11 @@ const MarkdownSource = memo(function MarkdownSource({
   const islandState = use(ChatMarkdownRendererContext);
   return (
     <ChatMarkdownTextContext value={text}>
-      {islandState
-        ? renderHastWithIslands(entry.tree, markdownIslandOptions(islandState))
-        : render.element(entry)}
+      <ChatMarkdownDocFenceOffsetContext value={docFenceOffset}>
+        {islandState
+          ? renderHastWithIslands(entry.tree, markdownIslandOptions(islandState))
+          : render.element(entry)}
+      </ChatMarkdownDocFenceOffsetContext>
     </ChatMarkdownTextContext>
   );
 });
@@ -2544,6 +2588,28 @@ const finishedMarkdownElementsCache = new WeakMap<
   WeakMap<WordsHastOptions, ReadonlyArray<React.ReactElement>>
 >();
 
+interface DocFenceOffsets {
+  /** The doc fences before each finished block. */
+  readonly byBlock: ReadonlyArray<number>;
+  readonly total: number;
+}
+
+const docFenceOffsetsByBlocks = new WeakMap<ReadonlyArray<string>, DocFenceOffsets>();
+
+function docFenceOffsets(finishedBlocks: ReadonlyArray<string>): DocFenceOffsets {
+  const cached = docFenceOffsetsByBlocks.get(finishedBlocks);
+  if (cached !== undefined) return cached;
+  const byBlock: number[] = [];
+  let total = 0;
+  for (const source of finishedBlocks) {
+    byBlock.push(total);
+    if (DOC_FENCE_HINT_REGEX.test(source)) total += extractDocFencesFromText(source).length;
+  }
+  const offsets: DocFenceOffsets = { byBlock, total };
+  docFenceOffsetsByBlocks.set(finishedBlocks, offsets);
+  return offsets;
+}
+
 function getFinishedMarkdownElements(
   finishedBlocks: ReadonlyArray<string>,
   markdown: WordsHastOptions,
@@ -2553,6 +2619,7 @@ function getFinishedMarkdownElements(
   const cached = byOptions?.get(markdown);
   if (cached !== undefined) return cached;
   const elements: Array<React.ReactElement> = [];
+  const docFences = docFenceOffsets(finishedBlocks);
   let offset = 0;
   for (let index = 0; index < finishedBlocks.length; index += 1) {
     const source = finishedBlocks[index]!;
@@ -2563,6 +2630,7 @@ function getFinishedMarkdownElements(
         text={source}
         offset={offset}
         markdown={markdown}
+        docFenceOffset={docFences.byBlock[index]!}
         cache
       />,
     );
@@ -2633,6 +2701,7 @@ function ChatMarkdown({
             text={text}
             offset={0}
             markdown={markdown}
+            docFenceOffset={0}
             cache={!props.isStreaming}
           />,
         ]
@@ -2643,6 +2712,7 @@ function ChatMarkdown({
             text={streamingBlocks.tail}
             offset={streamingBlocks.finishedLength}
             markdown={markdown}
+            docFenceOffset={docFenceOffsets(streamingBlocks.finished).total}
             // Every block before the last is finished, so its parse can be reused.
             cache={!props.isStreaming}
           />,

@@ -7,7 +7,6 @@ import {
 import { type M, mSource, msg, plural, part as gtPart } from "gt-react-native";
 import {
   canSnooze,
-  effectiveSnoozed,
   hasQueuedTurnStart,
   pickSnoozePreset,
   QUEUED_TURN_START_GRACE_MS,
@@ -23,12 +22,13 @@ import {
   threadSearchMatchKey,
 } from "@t3tools/client-runtime/state/thread-search";
 import { foldSearchQuery } from "@t3tools/shared/paletteSearch";
+import { arrayElementsEqual, threadKey } from "@t3tools/client-runtime/state/entities";
 import { createInboxReturnTracker } from "@t3tools/client-runtime/state/thread-inbox";
 import {
   buildProjectFolderSections,
   createMemoizedSettledThreadSorter,
   deriveThreadListShelves,
-  filterVisibleThreadListThreads,
+  getThreadListOrderedSection,
   layoutThreadGroupSection,
   layoutThreadListRowMenuActions,
   partitionThreadList,
@@ -39,7 +39,8 @@ import {
   type ThreadListGroupHeadingPlacement,
   type ThreadListGroupListItem,
   projectFolderListItemsAreEqual,
-  resolveThreadListSection,
+  resolveThreadListSwipeActions,
+  resolveThreadSwipeButtons,
   searchThreadList,
   spliceProjectFolderListItems,
   THREAD_LIST_SETTLED_INITIAL_COUNT,
@@ -57,18 +58,36 @@ import {
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
 import {
-  sortActiveThreadsByOrderKey,
   resolveSettledThreadTimestamp,
   resolveThreadActivityTimestamp,
-  sortPinnedThreadsByOrderKey,
 } from "@t3tools/client-runtime/state/thread-sort";
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import {
+  filterPinnedRowsByChips,
+  type PinChip,
+  type PinSeenEntries,
+  resolvePinSelection,
+} from "@t3tools/client-runtime/state/pin-chips";
+import {
+  groupThreadsByCreatedDay,
+  pullRequestShelfMatches,
+  sortThreadsByBurnRate,
+  threadWatchesPullRequest,
+  type PullRequestShelfFilter,
+  type WorkingShelfSort,
+} from "@t3tools/client-runtime/state/thread-shelves";
+import {
+  isBackgroundedThread,
+  type EnvironmentId,
+  type PinTagSlug,
+  type ProjectId,
+} from "@t3tools/contracts";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 
 import type { ThreadListProvider } from "../../state/thread-list-environments";
 import type { ThreadMoveAvailability } from "./threadOrder";
 
 import { relativeTime } from "../../lib/time";
+import { formatCreatedTime, formatDayHeading } from "./threadListCreatedDays";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import type { MessageResolver } from "../../i18n/messages";
 
@@ -165,6 +184,25 @@ export function resolveThreadListSnoozeMenuSelection(
 }
 
 export { layoutThreadListRowMenuActions };
+
+const RETURN_SWIPE = { primary: "foreground", secondary: null } as const;
+
+/** A row's own swipe actions. A backgrounded row offers its way back. */
+export function resolveThreadRowSwipeActions(
+  input: Parameters<typeof resolveThreadListSwipeActions>[0] & { readonly backgrounded: boolean },
+) {
+  return input.backgrounded ? RETURN_SWIPE : resolveThreadListSwipeActions(input);
+}
+
+/** The swipes a row shows: the user's picks, except on a backgrounded row. */
+export function resolveThreadRowSwipeButtons(
+  actions: ReturnType<typeof resolveThreadRowSwipeActions>,
+  ...picks: Parameters<typeof resolveThreadSwipeButtons> extends [unknown, ...infer Rest]
+    ? Rest
+    : never
+) {
+  return actions.primary === "foreground" ? actions : resolveThreadSwipeButtons(actions, ...picks);
+}
 
 export function resolveThreadListSnoozeGateExpiryMs(
   thread: Pick<
@@ -290,44 +328,7 @@ export function threadListRowAccessibilityLabel(
     .join(", ");
 }
 
-export function getThreadListOrderedSection(input: {
-  readonly threads: readonly EnvironmentThreadShell[];
-  readonly section: "pinned" | "active";
-  readonly pendingOrder?: PendingThreadOrder | null;
-  readonly now: string;
-  readonly delegatedUnderParent?: ReadonlySet<string>;
-  readonly queuedThreadKeys?: ReadonlySet<string>;
-}): EnvironmentThreadShell[] {
-  const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
-  const visible = filterVisibleThreadListThreads(input.threads, {
-    delegatedUnderParent: input.delegatedUnderParent,
-  });
-  const threads = visible.filter((thread) => {
-    const snoozed = effectiveSnoozed(thread, { now: input.now });
-    const settled =
-      thread.settledOverride === "settled" &&
-      queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) !== true;
-    return (
-      resolveThreadListSection({ snoozed, settled, pinned: thread.pinnedAt != null }) ===
-      input.section
-    );
-  });
-  const ordered =
-    input.section === "pinned"
-      ? sortPinnedThreadsByOrderKey(threads)
-      : sortActiveThreadsByOrderKey(threads, undefined, visible);
-  const pending =
-    input.pendingOrder?.section === input.section
-      ? reconcilePendingThreadOrder(input.pendingOrder, ordered)
-      : null;
-  // Moves plan against the visible order, which keeps group members together.
-  return [
-    ...adjacentGroupMembers(
-      applyPendingThreadOrder(ordered, input.section, pending),
-      input.section !== "pinned",
-    ),
-  ];
-}
+export { getThreadListOrderedSection };
 
 export interface ThreadListItem {
   readonly outline?: ThreadGroupRow | undefined;
@@ -339,9 +340,28 @@ export interface ThreadListItem {
   readonly variant: ThreadListVariant;
   readonly snoozed: boolean;
   readonly pinned: boolean;
+  readonly review: boolean;
+  readonly backgrounded: boolean;
+  /** Listed by creation date: its time label is when the thread was created. */
+  readonly created: boolean;
   readonly wokeAt: string | null;
   readonly isLast: boolean;
 }
+
+export interface ThreadListDay {
+  readonly dayKey: string;
+  /** A thread of the day, for the heading's date. */
+  readonly createdAt: string;
+  readonly headerIndex: number;
+}
+
+/** Pin classes the chips show; pinned rows of the other classes stay out of the list. */
+export interface ThreadListPinFilter {
+  readonly classByKey: ReadonlyMap<string, PinTagSlug>;
+  readonly shown: ReadonlyArray<PinTagSlug>;
+}
+
+export type ReviewShelfCounts = Readonly<Record<PullRequestShelfFilter, number>>;
 
 export interface ThreadListLayout {
   readonly items: ThreadListItem[];
@@ -349,6 +369,16 @@ export interface ThreadListLayout {
   readonly hiddenSettledCount: number;
   /** The settled rows the shelf may list, before its visible limit. */
   readonly listedSettledThreads: ReadonlyArray<EnvironmentThreadShell>;
+  /** The created-date view's day headings; the shelves are empty while it is on. */
+  readonly days: ReadonlyArray<ThreadListDay>;
+  /** Pinned rows the pin chips hide; reordering waits until every pinned row shows. */
+  readonly hiddenPinnedCount: number;
+  /** Where the pinned rows end in `items`. */
+  readonly pinnedEndIndex: number;
+  readonly reviewCounts: ReviewShelfCounts;
+  readonly reviewShelfHeaderIndex: number | null;
+  readonly backgroundedCount: number;
+  readonly backgroundedShelfHeaderIndex: number | null;
   readonly workingCount: number;
   readonly workingShelfHeaderIndex: number | null;
   readonly snoozedCount: number;
@@ -392,6 +422,45 @@ export interface ThreadListWorkingShelfListItem {
   readonly count: number;
   readonly expanded: boolean;
   readonly disabled: boolean;
+  readonly sort: WorkingShelfSort;
+}
+
+export interface ThreadListReviewShelfListItem {
+  readonly type: "list-review-shelf";
+  readonly key: "list-review-shelf";
+  readonly counts: ReviewShelfCounts;
+  readonly filter: PullRequestShelfFilter;
+  readonly expanded: boolean;
+  readonly disabled: boolean;
+}
+
+export interface ThreadListBackgroundedShelfListItem {
+  readonly type: "list-backgrounded-shelf";
+  readonly key: "list-backgrounded-shelf";
+  readonly count: number;
+  readonly expanded: boolean;
+  readonly disabled: boolean;
+}
+
+/** The line between the pinned rows and the rest of the inbox, which have no headings. */
+interface ThreadListPinnedRuleListItem {
+  readonly type: "list-pinned-rule";
+  readonly key: "list-pinned-rule";
+}
+
+export interface ThreadListDayListItem {
+  readonly type: "list-day";
+  readonly key: `list-day:${string}`;
+  readonly label: string;
+}
+
+export interface ThreadListPinChipsListItem {
+  readonly type: "list-pin-chips";
+  readonly key: "list-pin-chips";
+  readonly chips: ReadonlyArray<PinChip>;
+  readonly shown: ReadonlyArray<PinTagSlug>;
+  /** Shown classes the user did not pick: they opened themselves for something new. */
+  readonly added: ReadonlyArray<PinTagSlug>;
 }
 
 export interface ThreadListSnoozedShelfListItem {
@@ -417,6 +486,11 @@ export type ThreadListRowItem =
   | ThreadListPendingListItem
   | ThreadListProjectFolderListItem
   | ThreadListProjectFolderMoreListItem
+  | ThreadListPinChipsListItem
+  | ThreadListPinnedRuleListItem
+  | ThreadListDayListItem
+  | ThreadListReviewShelfListItem
+  | ThreadListBackgroundedShelfListItem
   | ThreadListWorkingShelfListItem
   | ThreadListSnoozedShelfListItem
   | ThreadListSettledShelfListItem;
@@ -428,6 +502,11 @@ export function isThreadListRowItem(value: { readonly type: string }): value is 
     value.type === "list-pending" ||
     value.type === "list-project-folder" ||
     value.type === "list-project-folder-more" ||
+    value.type === "list-pin-chips" ||
+    value.type === "list-pinned-rule" ||
+    value.type === "list-day" ||
+    value.type === "list-review-shelf" ||
+    value.type === "list-backgrounded-shelf" ||
     value.type === "list-working-shelf" ||
     value.type === "list-snoozed-shelf" ||
     value.type === "list-settled-shelf"
@@ -451,6 +530,9 @@ export function threadListRowsAreEqual(
         previous.item.variant === item.item.variant &&
         previous.item.snoozed === item.item.snoozed &&
         previous.item.pinned === item.item.pinned &&
+        previous.item.review === item.item.review &&
+        previous.item.backgrounded === item.item.backgrounded &&
+        previous.item.created === item.item.created &&
         previous.item.wokeAt === item.item.wokeAt &&
         previous.snoozeWakeLabelText === item.snoozeWakeLabelText &&
         previous.timeLabel === item.timeLabel &&
@@ -478,9 +560,38 @@ export function threadListRowsAreEqual(
     case "list-project-folder":
     case "list-project-folder-more":
       return projectFolderListItemsAreEqual(previous, item);
+    case "list-pin-chips":
+      return (
+        previous.type === "list-pin-chips" &&
+        previous.chips === item.chips &&
+        arrayElementsEqual(previous.shown, item.shown) &&
+        arrayElementsEqual(previous.added, item.added)
+      );
+    case "list-pinned-rule":
+      return previous.type === "list-pinned-rule";
+    case "list-day":
+      return previous.type === "list-day" && previous.label === item.label;
+    case "list-review-shelf":
+      return (
+        previous.type === "list-review-shelf" &&
+        previous.counts.all === item.counts.all &&
+        previous.counts.draft === item.counts.draft &&
+        previous.counts.open === item.counts.open &&
+        previous.filter === item.filter &&
+        previous.expanded === item.expanded &&
+        previous.disabled === item.disabled
+      );
+    case "list-backgrounded-shelf":
+      return (
+        previous.type === "list-backgrounded-shelf" &&
+        previous.count === item.count &&
+        previous.expanded === item.expanded &&
+        previous.disabled === item.disabled
+      );
     case "list-working-shelf":
       return (
         previous.type === "list-working-shelf" &&
+        previous.sort === item.sort &&
         previous.count === item.count &&
         previous.expanded === item.expanded &&
         previous.disabled === item.disabled
@@ -507,7 +618,7 @@ function resolveThreadListItemTimeLabel(
   showSnoozeWakeLabel: boolean,
   resolve: MessageResolver,
 ): string {
-  const { thread, variant, snoozed } = item;
+  const { thread, variant, snoozed, backgrounded, created } = item;
   if (showSnoozeWakeLabel) return "";
   if (
     variant !== "slim" &&
@@ -516,8 +627,9 @@ function resolveThreadListItemTimeLabel(
       hasUnseenCompletion(thread))
   )
     return "";
+  if (created) return formatCreatedTime(thread.createdAt);
   const settledTimestamp =
-    variant === "slim" && !snoozed ? resolveSettledThreadTimestamp(thread) : null;
+    variant === "slim" && !snoozed && !backgrounded ? resolveSettledThreadTimestamp(thread) : null;
   return relativeTime(
     settledTimestamp ?? resolveThreadActivityTimestamp(thread) ?? thread.createdAt,
     undefined,
@@ -525,12 +637,39 @@ function resolveThreadListItemTimeLabel(
   );
 }
 
+/** The shown classes the user did not pick: an auto-add class opens itself for something new. */
+export function selfOpenedPinClasses(
+  chips: ReadonlyArray<PinChip>,
+  picked: ReadonlyArray<PinTagSlug> | null,
+  seen: PinSeenEntries,
+): ReadonlyArray<PinTagSlug> {
+  // With nothing picked, only the classes that open themselves are shown.
+  return resolvePinSelection(chips, [], seen).filter((slug) => !picked?.includes(slug));
+}
+
+const NO_REVIEW_THREADS: ReviewShelfCounts = { all: 0, draft: 0, open: 0 };
+
 export function buildThreadListRowItems(input: {
   readonly items: ReadonlyArray<ThreadListItem>;
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly projectFolders?: ThreadListLayout["projectFolders"];
+  readonly days?: ThreadListLayout["days"];
+  readonly hiddenPinnedCount?: number;
+  /** Pin chips sit above the pinned rows; empty draws no row. */
+  readonly pinChips?: ReadonlyArray<PinChip>;
+  readonly shownPinClasses?: ReadonlyArray<PinTagSlug>;
+  readonly addedPinClasses?: ReadonlyArray<PinTagSlug>;
+  readonly pinnedEndIndex?: number;
+  readonly reviewCounts?: ReviewShelfCounts;
+  readonly reviewShelfExpanded?: boolean;
+  readonly reviewShelfFilter?: PullRequestShelfFilter;
+  readonly reviewShelfHeaderIndex?: number | null;
+  readonly backgroundedCount?: number;
+  readonly backgroundedShelfExpanded?: boolean;
+  readonly backgroundedShelfHeaderIndex?: number | null;
   readonly workingCount?: number;
   readonly workingShelfExpanded?: boolean;
+  readonly workingShelfSort?: WorkingShelfSort;
   readonly workingShelfHeaderIndex?: number | null;
   readonly snoozedCount?: number;
   readonly snoozedShelfExpanded?: boolean;
@@ -567,19 +706,23 @@ export function buildThreadListRowItems(input: {
     // Put the clock on items so recycler equality limits ticks to rows displaying snooze preset times.
     const snoozePresetMinute =
       !item.snoozed &&
+      !item.backgrounded &&
       input.snoozeLabelNow !== undefined &&
       (input.snoozeEnvironmentIds?.has(item.thread.environmentId) ?? true) &&
       canSnooze(item.thread, { now: input.snoozeLabelNow })
         ? input.snoozeLabelNow
         : undefined;
+    const listedInOrder = !item.review && !item.backgrounded && !item.created;
     const move =
-      item.variant === "card"
+      item.variant === "card" && listedInOrder
         ? input.moveAvailability?.get(`${item.thread.environmentId}:${item.thread.id}`)
         : undefined;
     const reorderSupported =
       !item.snoozed &&
+      listedInOrder &&
       (item.pinned
-        ? input.pinReorderEnvironmentIds?.has(item.thread.environmentId) === true
+        ? !input.hiddenPinnedCount &&
+          input.pinReorderEnvironmentIds?.has(item.thread.environmentId) === true
         : input.workingShelfEnabled !== true &&
           input.activeReorderEnvironmentIds?.has(item.thread.environmentId) === true);
     return {
@@ -610,9 +753,17 @@ export function buildThreadListRowItems(input: {
   const snoozedShelfHeaderIndex = input.snoozedShelfHeaderIndex ?? null;
   const settledCount = input.settledCount ?? 0;
   const settledShelfHeaderIndex = input.settledShelfHeaderIndex ?? null;
-  const snoozedEnd = settledShelfHeaderIndex ?? threadItems.length;
+  const reviewCounts = input.reviewCounts ?? NO_REVIEW_THREADS;
+  const reviewShelfHeaderIndex = input.reviewShelfHeaderIndex ?? null;
+  const backgroundedCount = input.backgroundedCount ?? 0;
+  const backgroundedShelfHeaderIndex = input.backgroundedShelfHeaderIndex ?? null;
+  const days = input.days ?? [];
+  const pinChips = input.pinChips ?? [];
+  const backgroundedEnd = settledShelfHeaderIndex ?? threadItems.length;
+  const snoozedEnd = backgroundedShelfHeaderIndex ?? backgroundedEnd;
   const workingEnd = snoozedShelfHeaderIndex ?? snoozedEnd;
-  const activeEnd = workingShelfHeaderIndex ?? workingEnd;
+  const reviewEnd = workingShelfHeaderIndex ?? workingEnd;
+  const activeEnd = days[0]?.headerIndex ?? reviewShelfHeaderIndex ?? reviewEnd;
   const shelfDisabled = input.shelfPreferencesLoading === true;
   const toGroupItem = (heading: ThreadListGroupHeading): ThreadListGroupListItem => ({
     type: "list-group",
@@ -627,22 +778,63 @@ export function buildThreadListRowItems(input: {
     withThreadGroupHeadings(threadItems, start, end, headings, sections, toGroupItem);
   const folders = input.projectFolders;
   // Folders list only the active section, whose rows have no headings.
-  const pinnedEnd = folders?.[0]?.startIndex ?? activeEnd;
+  const pinnedEnd = folders?.[0]?.startIndex ?? input.pinnedEndIndex ?? 0;
+  const pinnedRows = section(0, pinnedEnd, ["pinned"]);
+  const activeRows = folders == null ? section(pinnedEnd, activeEnd, ["active"]) : [];
   const result: ThreadListRowItem[] = [
+    ...(pinChips.length > 0
+      ? [
+          {
+            type: "list-pin-chips",
+            key: "list-pin-chips",
+            chips: pinChips,
+            shown: input.shownPinClasses ?? [],
+            added: input.addedPinClasses ?? [],
+          } satisfies ThreadListPinChipsListItem,
+        ]
+      : []),
     ...pendingItems,
     ...(folders != null
       ? [
-          ...section(0, pinnedEnd, ["pinned"]),
+          ...pinnedRows,
           ...spliceProjectFolderListItems(threadItems, activeEnd, folders, shelfDisabled).slice(
             pinnedEnd,
           ),
         ]
-      : section(0, activeEnd, ["pinned", "active"])),
+      : [
+          ...pinnedRows,
+          ...(pinnedRows.length > 0 && activeRows.length > 0
+            ? [{ type: "list-pinned-rule", key: "list-pinned-rule" } as const]
+            : []),
+          ...activeRows,
+        ]),
   ];
+  days.forEach((day, index) => {
+    result.push({
+      type: "list-day",
+      key: `list-day:${day.dayKey}`,
+      label: formatDayHeading(day.createdAt, Date.parse(input.snoozeLabelNow ?? ""), resolve),
+    });
+    result.push(
+      ...threadItems.slice(day.headerIndex, days[index + 1]?.headerIndex ?? threadItems.length),
+    );
+  });
+  if (reviewShelfHeaderIndex !== null && reviewCounts.all > 0) {
+    result.push({
+      type: "list-review-shelf",
+      key: "list-review-shelf",
+      counts: reviewCounts,
+      filter: input.reviewShelfFilter ?? "all",
+      expanded: input.reviewShelfExpanded !== false,
+      disabled: shelfDisabled,
+    });
+    result.push(...section(reviewShelfHeaderIndex, reviewEnd, ["review"]));
+  }
   if (workingShelfHeaderIndex !== null && workingCount > 0) {
     result.push({
       type: "list-working-shelf",
       key: "list-working-shelf",
+      sort: input.workingShelfSort ?? "recent",
       count: workingCount,
       expanded: input.workingShelfExpanded === true,
       disabled: shelfDisabled,
@@ -658,6 +850,16 @@ export function buildThreadListRowItems(input: {
       disabled: shelfDisabled,
     });
     result.push(...section(snoozedShelfHeaderIndex, snoozedEnd, ["snoozed"]));
+  }
+  if (backgroundedShelfHeaderIndex !== null && backgroundedCount > 0) {
+    result.push({
+      type: "list-backgrounded-shelf",
+      key: "list-backgrounded-shelf",
+      count: backgroundedCount,
+      expanded: input.backgroundedShelfExpanded === true,
+      disabled: shelfDisabled,
+    });
+    result.push(...section(backgroundedShelfHeaderIndex, backgroundedEnd, ["backgrounded"]));
   }
   if (settledShelfHeaderIndex !== null && settledCount > 0) {
     result.push({
@@ -697,8 +899,21 @@ export function buildThreadListItems(input: {
   readonly environmentLabelById?: ReadonlyMap<EnvironmentId, string>;
   readonly settledLimit?: number;
   readonly now: string;
+  readonly reviewShelfEnabled?: boolean;
+  readonly reviewShelfExpanded?: boolean;
+  readonly reviewShelfFilter?: PullRequestShelfFilter;
+  readonly backgroundedShelfEnabled?: boolean;
+  readonly backgroundedShelfExpanded?: boolean;
+  readonly pinFilter?: ThreadListPinFilter;
+  /**
+   * Lists every thread below the pinned rows newest created first, in days, down to `since`: the
+   * oldest moment every environment has loaded all its threads for (null when all is loaded).
+   */
+  readonly createdView?: { readonly since: string | null };
   readonly workingShelfEnabled?: boolean;
   readonly workingShelfExpanded?: boolean;
+  readonly workingShelfSort?: WorkingShelfSort;
+  readonly burnRates?: ReadonlyMap<string, number>;
   readonly projectFolders?: ThreadListProjectFolders | null;
   readonly isWorking?: (thread: EnvironmentThreadShell) => boolean;
   readonly inboxReturnAt?: (thread: EnvironmentThreadShell) => number | undefined;
@@ -738,6 +953,11 @@ export function buildThreadListItems(input: {
     delegatedUnderParent: input.delegatedUnderParent,
     queuedThreadKeys: input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined,
     workingShelfEnabled,
+    isReview: input.reviewShelfEnabled === true ? threadWatchesPullRequest : undefined,
+    isBackgrounded:
+      input.backgroundedShelfEnabled === true
+        ? (thread) => isBackgroundedThread(thread.source)
+        : undefined,
     sortActiveBySend: projectFolders !== null,
     isWorking: input.isWorking,
     inboxReturnAt: input.inboxReturnAt,
@@ -773,7 +993,13 @@ export function buildThreadListItems(input: {
         threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
       ),
     );
-    const slim = new Set([...partition.snoozedThreads, ...partition.settledThreads]);
+    const slim = new Set([
+      ...partition.snoozedThreads,
+      ...partition.backgroundedThreads,
+      ...partition.settledThreads,
+    ]);
+    const reviewThreads = new Set(partition.reviewThreads);
+    const backgroundedThreads = new Set(partition.backgroundedThreads);
     const snoozedThreads = new Set(partition.snoozedThreads);
     const pinnedThreads = new Set(partition.pinnedThreads);
     const results = [...titleMatches, ...contentMatches];
@@ -783,11 +1009,21 @@ export function buildThreadListItems(input: {
         variant: slim.has(thread) ? "slim" : "card",
         snoozed: snoozedThreads.has(thread),
         pinned: pinnedThreads.has(thread),
+        review: reviewThreads.has(thread),
+        backgrounded: backgroundedThreads.has(thread),
+        created: false,
         wokeAt: slim.has(thread) ? null : resolveThreadListWokeAt(thread, { now }),
         isLast: index === results.length - 1,
       })),
       hiddenSettledCount: 0,
       listedSettledThreads: [],
+      days: [],
+      hiddenPinnedCount: 0,
+      pinnedEndIndex: 0,
+      reviewCounts: NO_REVIEW_THREADS,
+      reviewShelfHeaderIndex: null,
+      backgroundedCount: 0,
+      backgroundedShelfHeaderIndex: null,
       workingCount: 0,
       workingShelfHeaderIndex: null,
       snoozedCount: 0,
@@ -811,8 +1047,32 @@ export function buildThreadListItems(input: {
           true,
         );
   const selectedThreadKey = input.selectedThreadKey ?? null;
+  const keyOf = (thread: EnvironmentThreadShell) => `${thread.environmentId}:${thread.id}`;
+  const displayedPinned = input.pinFilter
+    ? filterPinnedRowsByChips(
+        orderedPinned,
+        keyOf,
+        input.pinFilter.classByKey,
+        input.pinFilter.shown,
+        selectedThreadKey,
+      )
+    : orderedPinned;
+  const { reviewThreads, backgroundedThreads } = partition;
+  const reviewCounts: ReviewShelfCounts =
+    reviewThreads.length === 0
+      ? NO_REVIEW_THREADS
+      : {
+          all: reviewThreads.length,
+          draft: reviewThreads.filter((thread) => pullRequestShelfMatches(thread, "draft")).length,
+          open: reviewThreads.filter((thread) => pullRequestShelfMatches(thread, "open")).length,
+        };
   const shelves = deriveThreadListShelves({
-    workingThreads: partition.workingThreads,
+    workingThreads:
+      input.workingShelfSort === "burn" && input.burnRates
+        ? sortThreadsByBurnRate(partition.workingThreads, input.burnRates, (thread) =>
+            threadKey({ environmentId: thread.environmentId, threadId: thread.id }),
+          )
+        : partition.workingThreads,
     snoozedThreads: partition.snoozedThreads,
     settledThreads: partition.settledThreads,
     workingShelfExpanded: input.workingShelfExpanded === true,
@@ -831,7 +1091,8 @@ export function buildThreadListItems(input: {
   const push = (
     section: ThreadListSection,
     listed: ReadonlyArray<EnvironmentThreadShell>,
-    shape: Pick<ThreadListItem, "variant" | "snoozed" | "pinned">,
+    shape: Pick<ThreadListItem, "variant" | "snoozed" | "pinned"> &
+      Partial<Pick<ThreadListItem, "review" | "backgrounded" | "created">>,
     loaded: ReadonlyArray<EnvironmentThreadShell> | null = listed,
   ) => {
     // A closed shelf keeps only the open thread. Its group cannot expand until the shelf opens.
@@ -854,6 +1115,9 @@ export function buildThreadListItems(input: {
         outline: grouped.outlines?.get(thread),
         ...(grouped.ends?.has(thread) ? { groupEnd: true } : {}),
         ...(thread.group && grouped.activeIds?.has(thread.group.id) ? { groupActive: true } : {}),
+        review: false,
+        backgrounded: false,
+        created: false,
         ...shape,
         // A pinned group brings its unpinned members into Pinned.
         pinned: shape.pinned && thread.pinnedAt != null,
@@ -862,7 +1126,63 @@ export function buildThreadListItems(input: {
       });
     }
   };
-  push("pinned", orderedPinned, { variant: "card", snoozed: false, pinned: true });
+  push("pinned", displayedPinned, { variant: "card", snoozed: false, pinned: true }, orderedPinned);
+  const pinnedEndIndex = items.length;
+  const hiddenPinnedCount = orderedPinned.length - displayedPinned.length;
+  if (input.createdView) {
+    const snoozed = new Set(partition.snoozedThreads);
+    const settled = new Set(shelves.listedSettledThreads);
+    const review = new Set(reviewThreads);
+    const days = groupThreadsByCreatedDay(
+      [
+        ...orderedActive,
+        ...reviewThreads,
+        ...partition.workingThreads,
+        ...partition.snoozedThreads,
+        ...shelves.listedSettledThreads,
+      ],
+      input.createdView.since,
+      // The open thread keeps its row, as on the shelves, even when older than the range.
+      selectedThreadKey,
+    ).map((day): ThreadListDay => {
+      const headerIndex = items.length;
+      for (const thread of day.threads) {
+        const shape = {
+          variant: snoozed.has(thread) || settled.has(thread) ? "slim" : "card",
+          snoozed: snoozed.has(thread),
+          pinned: false,
+          review: review.has(thread),
+          created: true,
+        } as const;
+        // A group's threads can fall on several days, so the days list them without headings.
+        push("active", [thread], shape, null);
+      }
+      return { dayKey: day.dayKey, createdAt: day.threads[0]!.createdAt, headerIndex };
+    });
+    const last = items.at(-1);
+    if (last) items[items.length - 1] = { ...last, isLast: true };
+    return {
+      items,
+      hiddenSettledCount: 0,
+      listedSettledThreads: shelves.listedSettledThreads,
+      days,
+      hiddenPinnedCount,
+      pinnedEndIndex,
+      reviewCounts,
+      reviewShelfHeaderIndex: null,
+      backgroundedCount: backgroundedThreads.length,
+      backgroundedShelfHeaderIndex: null,
+      workingCount: shelves.workingCount,
+      workingShelfHeaderIndex: null,
+      snoozedCount: shelves.snoozedCount,
+      snoozedShelfHeaderIndex: null,
+      settledCount: shelves.settledCount,
+      settledShelfHeaderIndex: null,
+      nextSnoozeWakeAt: partition.nextSnoozeWakeAt,
+      contentOnlyThreadKeys: new Set<string>(),
+      groupHeadings,
+    };
+  }
   const builtFolders =
     projectFolders === null
       ? null
@@ -881,6 +1201,20 @@ export function buildThreadListItems(input: {
   } else {
     push("active", orderedActive, { variant: "card", snoozed: false, pinned: false });
   }
+  const isSelected = (thread: EnvironmentThreadShell) => keyOf(thread) === selectedThreadKey;
+  const reviewExpanded = input.reviewShelfExpanded !== false;
+  const reviewFilter = input.reviewShelfFilter ?? "all";
+  const reviewShelfHeaderIndex = reviewThreads.length > 0 ? items.length : null;
+  // The open thread stays listed even when the filter or a closed shelf would hide it.
+  push(
+    "review",
+    reviewThreads.filter(
+      (thread) =>
+        isSelected(thread) || (reviewExpanded && pullRequestShelfMatches(thread, reviewFilter)),
+    ),
+    { variant: "card", snoozed: false, pinned: false, review: true },
+    reviewExpanded ? reviewThreads : null,
+  );
   const workingShelfHeaderIndex = shelves.workingCount > 0 ? items.length : null;
   push(
     "working",
@@ -894,6 +1228,16 @@ export function buildThreadListItems(input: {
     shelves.visibleSnoozedThreads,
     { variant: "slim", snoozed: true, pinned: false },
     input.snoozedShelfExpanded ? partition.snoozedThreads : null,
+  );
+  const backgroundedExpanded = input.backgroundedShelfExpanded === true;
+  const backgroundedShelfHeaderIndex = backgroundedThreads.length > 0 ? items.length : null;
+  push(
+    "backgrounded",
+    backgroundedExpanded
+      ? adjacentGroupMembers(backgroundedThreads, true)
+      : backgroundedThreads.filter(isSelected),
+    { variant: "slim", snoozed: false, pinned: false, backgrounded: true },
+    backgroundedExpanded ? backgroundedThreads : null,
   );
   const settledShelfHeaderIndex = shelves.settledCount > 0 ? items.length : null;
   push(
@@ -911,6 +1255,13 @@ export function buildThreadListItems(input: {
     projectFolders: builtFolders?.folders ?? null,
     hiddenSettledCount: shelves.hiddenSettledCount,
     listedSettledThreads: shelves.listedSettledThreads,
+    days: [],
+    hiddenPinnedCount,
+    pinnedEndIndex,
+    reviewCounts,
+    reviewShelfHeaderIndex,
+    backgroundedCount: backgroundedThreads.length,
+    backgroundedShelfHeaderIndex,
     workingCount: shelves.workingCount,
     workingShelfHeaderIndex,
     snoozedCount: shelves.snoozedCount,

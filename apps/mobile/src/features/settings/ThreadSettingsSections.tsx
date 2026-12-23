@@ -30,6 +30,8 @@ import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { planAutoSettleSettingsSync, type AutoSettleSettings } from "./autoSettleSettingsSync";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
+import { useThreadListShelfPreferences } from "../threads/use-thread-list-shelf-preferences";
+import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import {
   managedSettingReason,
   resolveMobileSettingsTargets,
@@ -311,29 +313,78 @@ export function AutoSettleSettingsRows(props: {
 export function WorkingSectionSettings() {
   const gt = useGT();
   const savePreferences = useAtomCommand(saveMobilePreferences);
-  const preferences = useAtomValue(mobilePreferencesAtom);
-  const workingShelfEnabled =
-    AsyncResult.isSuccess(preferences) && preferences.value.workingShelfEnabled !== false;
+  const {
+    loaded,
+    reviewShelfEnabled,
+    workingShelfEnabled,
+    backgroundedShelfEnabled,
+    snoozeReasonPromptEnabled,
+    agentLineage,
+    setAgentLineage,
+  } = useThreadListShelfPreferences();
 
   return (
-    <View className="gap-3">
-      <SettingsSection title={gt`Sidebar`}>
+    <View className="gap-6">
+      <View className="gap-3">
+        <SettingsSection title={gt`Sidebar`}>
+          <SettingsSwitchRow
+            icon={PullRequestGlyph.pullRequest}
+            label={gt`PR review section`}
+            subtitle={gt`Fold threads watching pull requests into a PR review section with Draft and Open filters.`}
+            value={reviewShelfEnabled}
+            disabled={!loaded}
+            onValueChange={(value) => {
+              void savePreferences({ reviewShelfEnabled: value });
+            }}
+          />
+          <SettingsSwitchRow
+            icon="bolt.circle"
+            label={gt`Working section`}
+            value={workingShelfEnabled}
+            disabled={!loaded}
+            onValueChange={(value) => {
+              void savePreferences({ workingShelfEnabled: value });
+            }}
+          />
+          <SettingsSwitchRow
+            icon="tray.and.arrow.down"
+            label={gt`Backgrounded section`}
+            subtitle={gt`Move backgrounded threads into a quiet Backgrounded section until you return them to the inbox.`}
+            value={backgroundedShelfEnabled}
+            disabled={!loaded}
+            onValueChange={(value) => {
+              void savePreferences({ backgroundedShelfEnabled: value });
+            }}
+          />
+          <SettingsSwitchRow
+            icon="clock"
+            label={gt`Ask why when snoozing`}
+            subtitle={gt`Ask for a brief reason after snoozing a thread.`}
+            value={snoozeReasonPromptEnabled}
+            disabled={!loaded}
+            onValueChange={(value) => {
+              void savePreferences({ snoozeReasonPromptEnabled: value });
+            }}
+          />
+        </SettingsSection>
+        <Text className="px-2 text-sm text-foreground-muted">
+          <T>
+            Fold working and monitoring threads into a Working section. They return to the top of
+            the list when they need you. While this is on, active threads are ordered by time and
+            cannot be moved.
+          </T>
+        </Text>
+      </View>
+      <SettingsSection title={gt`Thread cards`}>
         <SettingsSwitchRow
-          icon="bolt.circle"
-          label={gt`Working section`}
-          value={workingShelfEnabled}
-          onValueChange={(value) => {
-            void savePreferences({ workingShelfEnabled: value });
-          }}
+          icon="person.2"
+          label={gt({ context: "thread card detail toggle" })`Full agent lineage`}
+          subtitle={gt`Show agent counts even when descendants are idle.`}
+          value={agentLineage}
+          disabled={!loaded}
+          onValueChange={setAgentLineage}
         />
       </SettingsSection>
-      <Text className="px-2 text-sm text-foreground-muted">
-        <T>
-          Fold working and monitoring threads into a Working section. They return to the top of the
-          list when they need you. While this is on, active threads are ordered by time and cannot
-          be moved.
-        </T>
-      </Text>
     </View>
   );
 }

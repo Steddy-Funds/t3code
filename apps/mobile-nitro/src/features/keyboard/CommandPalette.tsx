@@ -1,3 +1,5 @@
+import { threadPromotionAction } from "@t3tools/client-runtime/state/threads";
+import { changeThreadPromotion } from "../home/threadListActions.ts";
 import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
@@ -15,6 +17,7 @@ import {
 import {
   type EnvironmentId,
   type ScopedThreadRef,
+  AuthOrchestrationOperateScope,
   THREAD_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
 import {
@@ -60,11 +63,12 @@ import {
   openNewChatWithDraft,
   openTabDetail,
 } from "../../navigation/rootNavigation.ts";
+import { canUseSandboxAtom, useThreadSandboxed } from "../../state/compute.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { beginNewChat, newChatDraftAtom, selectNewChatProject } from "../../state/newChat.ts";
 import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { serverEnvironment } from "../../state/server.ts";
+import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import { useThreadSearch } from "../../state/threadList.ts";
 import {
   environmentProjects,
@@ -310,6 +314,10 @@ function OpenCommandPaletteContent() {
   }, []);
 
   const activeThreadRef: ScopedThreadRef | null = activeRoute.threadRef;
+  const canOperate = useEnvironmentScope(
+    activeThreadRef?.environmentId ?? null,
+    AuthOrchestrationOperateScope,
+  );
   const activeThread = useAtomValue(
     activeThreadRef
       ? environmentThreadShells.quietThreadShellAtom(activeThreadRef)
@@ -375,7 +383,14 @@ function OpenCommandPaletteContent() {
     serverEnvironment.configValueAtom(activeThreadRef?.environmentId ?? null),
     (config) => canShareWithGuest(guestSharePermitted, config ?? undefined),
   );
-  const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
+  const promotionSupported = useAtomValue(
+    serverEnvironment.configValueAtom(activeThreadRef?.environmentId ?? null),
+    (config) => config?.environment.capabilities.threadPromotion,
+  );
+  const sandboxed = useThreadSandboxed(activeThreadRef);
+  const canUseSandbox = useAtomValue(canUseSandboxAtom(activeThreadRef?.environmentId ?? null));
+  const canMoveWorkspace =
+    useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null) && !sandboxed;
 
   const contentMatchByKey = useMemo(
     () =>
@@ -557,6 +572,19 @@ function OpenCommandPaletteContent() {
           run: () => runCommand(command),
         })),
       );
+      const promotion =
+        activeThread && canOperate
+          ? threadPromotionAction(activeThread, promotionSupported, m)
+          : null;
+      if (promotion) {
+        actions.push({
+          key: promotion.id,
+          kind: "action",
+          title: promotion.label,
+          searchTerms: [promotion.id, "lineage", "parent"],
+          run: () => void changeThreadPromotion(activeThreadRef, promotion.id),
+        });
+      }
       if (shareWithGuestAllowed) {
         actions.push({
           key: "shareWithGuest",
@@ -580,6 +608,16 @@ function OpenCommandPaletteContent() {
           searchTerms: ["move", "project", "workspace", "folder"],
           run: () =>
             openTabDetail("Chats", "ThreadWorkspace", { ...activeThreadRef, mode: "project" }),
+        });
+      }
+      if (canUseSandbox && activeThread != null) {
+        actions.push({
+          key: "sandbox",
+          kind: "action",
+          title: m(msg("Sandbox…")),
+          searchTerms: ["sandbox", "move", "run"],
+          run: () =>
+            openTabDetail("Chats", "ThreadSandboxChoice", { ...activeThreadRef, bound: sandboxed }),
         });
       }
     }
@@ -645,8 +683,12 @@ function OpenCommandPaletteContent() {
   }, [
     activeThread,
     activeThreadRef,
+    promotionSupported,
+    canOperate,
     boringSidebarEnabled,
     canMoveWorkspace,
+    canUseSandbox,
+    sandboxed,
     shareWithGuestAllowed,
     canTriage,
     labelByEnvironmentId,

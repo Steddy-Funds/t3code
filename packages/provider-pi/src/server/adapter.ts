@@ -2,6 +2,8 @@ import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeUtil from "node:util";
 import { trackAgentProcess, AgentScope } from "@t3tools/shared/AgentScope";
+import { GuardEnvironment } from "@t3tools/shared/GuardEnvironment";
+import { ProcessOwnershipRegistry } from "@t3tools/shared/ProcessOwnershipRegistry";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import { commandDescription } from "@t3tools/shared/toolActivity";
 import { readToolOutputImage } from "@t3tools/shared/toolOutput";
@@ -416,6 +418,8 @@ interface PiWake {
 export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAdapterOptions) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const agentScope = yield* AgentScope;
+  const ownership = yield* ProcessOwnershipRegistry;
+  const guard = yield* GuardEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -503,6 +507,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
             // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
             environment: {
               ...options.environment,
+              ...guard.env(),
               ...ProviderAdapter.runtimePolicyEnvironment(input.runtimePolicy),
               T3CODE_THREAD_ID: input.threadId,
             },
@@ -535,6 +540,18 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                 ? trackAgentProcess(agentScope, connectionScope, pid, "pi", input.threadId)
                 : agentScope.hold(scopeUnit, pid),
           });
+          const cgroup =
+            scopeUnit === undefined ? undefined : yield* agentScope.controlGroup(scopeUnit);
+          yield* Effect.acquireRelease(
+            Effect.sync(() =>
+              ownership.registerRoot({
+                pid: connection.pid,
+                ...(cgroup === undefined ? {} : { cgroup }),
+                owner: { type: "thread", threadId: input.threadId },
+              }),
+            ),
+            (release) => Effect.sync(release),
+          );
           // Its tools carry T3CODE_THREAD_ID, so port discovery must scan while Pi runs.
           const trackAgent = host.trackAgent;
           if (trackAgent !== undefined) {

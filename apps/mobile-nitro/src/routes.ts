@@ -3,12 +3,14 @@ import type { DefaultBranchConfirmableAction } from "@t3tools/client-runtime/sta
 import type {
   AssetResource,
   EnvironmentId,
+  PreviewService,
   MessageId,
   ProjectId,
   PullRequestActor,
   PullRequestListEntry,
   PullRequestReviewPosition,
   PullRequestSummary,
+  RunId,
   SourceControlProviderKind,
   ThreadId,
   ThreadGroup,
@@ -62,6 +64,7 @@ export type DetailRoutes = AddProjectRoutes & {
   /** The draft's pickers: branch, the worktree's repository checklist, project and environment. */
   NewChatBranch: undefined;
   NewChatRepositories: undefined;
+  NewChatMachineAccess: undefined;
   NewChatProject: undefined;
   NewChatEnvironment: undefined;
   Thread: {
@@ -180,8 +183,16 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly threadId: ThreadId;
     readonly deviceKey?: string;
   };
-  /** An environment's localhost page in this device's webview, through its preview tunnel. */
-  ThreadLocalPreview: { readonly environmentId: EnvironmentId; readonly url: string };
+  /**
+   * An environment's localhost page in this device's webview, through its preview tunnel, or with
+   * `service` that sandbox job's.
+   */
+  ThreadLocalPreview: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    readonly url: string;
+    readonly service?: PreviewService | undefined;
+  };
   /** apps/mobile's review comment sheet for the line selection the review screen holds. */
   ThreadReviewComment: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   /** A folder of the thread's workspace; `directory` is relative to it, the root when absent. */
@@ -258,6 +269,24 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly mode: "directory" | "project-directory";
   };
   NativeChildWork: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
+  ThreadSandbox: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    /** The machine the thread returns to. */
+    readonly machine: string;
+    readonly step: "commits" | "return";
+  };
+  ThreadSandboxChoice: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    /** Whether the thread is in a sandbox, which it moves from. */
+    readonly bound: boolean;
+  };
+  RunDetails: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    readonly runId: RunId;
+  };
   ThreadGroupEdit: ThreadGroup;
   ThreadArrangement: undefined;
   /** apps/mobile's composer `/usage`: the limits behind the thread's current provider. */
@@ -335,6 +364,10 @@ export type SettingsRoutes = {
   VoiceModels: { readonly environmentId: EnvironmentId };
   CloudVoice: { readonly environmentId: EnvironmentId };
   Providers: undefined;
+  Compute: undefined;
+  /** One provider of sandboxes. */
+  ComputeProvider: { readonly environmentId: EnvironmentId; readonly adapterId: string };
+  ComputeProviderNew: { readonly environmentId: EnvironmentId };
   ServerSettings: { readonly page: ServerSettingsPage };
   SourceControlProvider: {
     readonly environmentId: EnvironmentId;

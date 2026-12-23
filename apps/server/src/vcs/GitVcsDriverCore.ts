@@ -44,6 +44,7 @@ import {
   trimAsciiWhitespace,
   type VcsCreateWorktreeInput,
   type VcsRef,
+  type VcsWorkingTreeFileChange,
 } from "@t3tools/contracts";
 import { createLegacyTextEncodingDetector } from "@t3tools/shared/filePreview";
 import { dedupeRemoteBranchesWithLocalMatches, refSearchMatches } from "@t3tools/shared/git";
@@ -471,6 +472,27 @@ function parsePorcelainPath(record: string): string | null {
   return filePath.length > 0 ? filePath : null;
 }
 
+// XY in an ordinary or rename record is the index and worktree status against HEAD.
+function parsePorcelainChange(record: string): VcsWorkingTreeFileChange | null {
+  switch (record[0]) {
+    case "?":
+      return "untracked";
+    case "u":
+      return "modified";
+    case "1":
+    case "2": {
+      const xy = record.slice(2, 4);
+      // Staged as new, then deleted: in neither HEAD nor the worktree, so nothing to commit.
+      if ("ARC".includes(xy[0]!) && xy[1] === "D") return null;
+      if (xy.includes("D")) return "deleted";
+      if (xy.includes("R")) return "renamed";
+      return xy.includes("A") || xy.includes("C") ? "added" : "modified";
+    }
+    default:
+      return null;
+  }
+}
+
 function filterBranchesForListQuery(
   refs: ReadonlyArray<VcsRef>,
   query?: string,
@@ -790,7 +812,7 @@ const GIT_DIAGNOSTIC_LINE_PATTERN = /^(?:fatal|error):|^!\s|^\s+!\s/;
 const SSH_TRANSPORT_REFUSAL_PATTERN =
   /Permission denied \((?:publickey|password|keyboard-interactive)|Permission denied, please try again|Host key verification failed/i;
 
-function classifyGitFailure(stderr: string): GitCommandFailureReason | null {
+export function classifyGitFailure(stderr: string): GitCommandFailureReason | null {
   const diagnostics = stderr
     // `color.ui`/`color.push` set to always put color codes before Git's diagnostic prefixes.
     .replace(/\u001b\[[0-9;]*m/g, "")
@@ -4850,7 +4872,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     let behindCount = 0;
     let aheadOfDefaultCount = 0;
     let hasWorkingTreeChanges = false;
-    const changedFilesWithoutNumstat = new Set<string>();
+    const statusChanges = new Map<string, VcsWorkingTreeFileChange>();
     const untrackedRoots: string[] = [];
 
     const statusRecords = statusStdout.split("\0");
@@ -4896,15 +4918,18 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       if (line.length > 0 && !line.startsWith("#")) {
         hasWorkingTreeChanges = true;
         const pathValue = parsePorcelainPath(line);
-        if (pathValue) {
-          changedFilesWithoutNumstat.add(pathValue);
+        const change = parsePorcelainChange(line);
+        if (pathValue && change) {
+          statusChanges.set(pathValue, change);
           if (line.startsWith("? ")) untrackedRoots.push(pathValue);
         }
         // A rename record is followed by its original path as a separate record. Listing it
         // keeps the deletion selectable when committing only some files.
         if (line.startsWith("2 ")) {
           const originalPath = statusRecords[++index];
-          if (originalPath) changedFilesWithoutNumstat.add(originalPath);
+          if (originalPath && line.slice(2, 4).includes("R")) {
+            statusChanges.set(originalPath, "deleted");
+          }
         }
       }
     }
@@ -4978,10 +5003,14 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
 
     let insertions = 0;
     let deletions = 0;
+    const fileEntry = (filePath: string, stat: { insertions: number; deletions: number }) => {
+      const change = statusChanges.get(filePath);
+      return { path: filePath, ...stat, ...(change ? { change } : {}) };
+    };
     const files = Array.from(fileStatMap.entries()).map(([filePath, stat]) => {
       insertions += stat.insertions;
       deletions += stat.deletions;
-      return { path: filePath, insertions: stat.insertions, deletions: stat.deletions };
+      return fileEntry(filePath, stat);
     });
 
     const isDefaultBranch =
@@ -5028,9 +5057,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       aheadOfDefaultCount = baseAheadCount;
     }
 
-    for (const filePath of changedFilesWithoutNumstat) {
+    for (const filePath of statusChanges.keys()) {
       if (fileStatMap.has(filePath)) continue;
-      files.push({ path: filePath, insertions: 0, deletions: 0 });
+      files.push(fileEntry(filePath, { insertions: 0, deletions: 0 }));
     }
     files.sort((a, b) => a.path.localeCompare(b.path));
 

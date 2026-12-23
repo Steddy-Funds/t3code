@@ -168,6 +168,13 @@ const AssetClaimsSchema = Schema.Union([
   }),
   Schema.Struct({
     version: Schema.Literal(1),
+    kind: Schema.Literal("compute-run-file"),
+    filePath: Schema.String,
+    fileName: Schema.String,
+    expiresAt: Schema.Number,
+  }),
+  Schema.Struct({
+    version: Schema.Literal(1),
     kind: Schema.Literal("project-favicon"),
     workspaceRoot: Schema.String,
     relativePath: Schema.NullOr(Schema.String),
@@ -629,6 +636,8 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
   readonly projectFaviconPath?: string;
   /** Where a cloned project's checkout stands, while the clone tracker still knows it. */
   readonly projectCheckout?: "pending" | "cloned";
+  /** What `ComputeService.runFile` gave this caller. */
+  readonly runFile?: { readonly path: string; readonly fileName: string };
 }) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -787,6 +796,20 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
         expiresAt,
       };
       fileName = input.resource.fileName ?? path.basename(attachmentPath);
+      break;
+    }
+    case "compute-run-file": {
+      if (!input.runFile) {
+        return yield* new AssetWorkspaceAssetNotFoundError({ resource: input.resource });
+      }
+      fileName = input.runFile.fileName;
+      claims = {
+        version: 1,
+        kind: "compute-run-file",
+        filePath: input.runFile.path,
+        fileName,
+        expiresAt,
+      };
       break;
     }
     case "project-favicon": {
@@ -1059,6 +1082,19 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
       ...(Option.isSome(mcpAppDocumentProof)
         ? { mcpAppDocumentProof: mcpAppDocumentProof.value }
         : {}),
+    } satisfies ResolvedAsset;
+  }
+
+  if (claims.kind === "compute-run-file") {
+    const fileSystem = yield* FileSystem.FileSystem;
+    if (!(yield* fileSystem.exists(claims.filePath).pipe(Effect.orElseSucceed(() => false))))
+      return null;
+    // Never inline: it holds whatever the commands of a run printed.
+    return {
+      kind: "file",
+      path: claims.filePath,
+      download: true,
+      fileName: claims.fileName,
     } satisfies ResolvedAsset;
   }
 

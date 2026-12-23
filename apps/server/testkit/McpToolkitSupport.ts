@@ -20,12 +20,14 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
+import { layerUnbound } from "../src/compute/ComputeService.testkit.ts";
 import * as PendingUploadOwners from "../src/assets/PendingUploadOwners.ts";
 import * as ServerSecretStore from "../src/auth/ServerSecretStore.ts";
 import * as CheckpointStore from "../src/checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../src/config.ts";
 import * as ServerEnvironment from "../src/environment/ServerEnvironment.ts";
 import * as GitWorkflow from "../src/git/GitWorkflowService.ts";
+import * as ReviewNotes from "../src/mcp/ReviewNotes.ts";
 import * as CommandReceiptStore from "../src/orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../src/orchestration-v2/EventSink.ts";
 import * as EventStore from "../src/orchestration-v2/EventStore.ts";
@@ -74,9 +76,12 @@ import * as GitVcsDriver from "../src/vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../src/vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../src/vcs/VcsProcess.ts";
 import * as VcsProjectConfig from "../src/vcs/VcsProjectConfig.ts";
+import * as KnownWorkspaces from "../src/workspace/KnownWorkspaces.ts";
 import * as LayoutCommandApprovals from "../src/workspace/LayoutCommandApprovals.ts";
 import * as TaskFolders from "../src/workspace/TaskFolders.ts";
 import * as TaskFolderStore from "../src/workspace/TaskFolderStore.ts";
+import * as WorkspaceEntries from "../src/workspace/WorkspaceEntries.ts";
+import * as WorkspaceFileSystem from "../src/workspace/WorkspaceFileSystem.ts";
 import * as WorkspacePaths from "../src/workspace/WorkspacePaths.ts";
 import * as ProviderReplayHarness from "./ProviderReplayHarness.ts";
 
@@ -88,7 +93,7 @@ const layerTerminalManager = Layer.effect(
       ptyAdapter: { spawn: () => Effect.die("unused pty") },
     }),
   ),
-);
+).pipe(Layer.provide(layerUnbound));
 
 const layerFoundation = Layer.mergeAll(
   ManagedPolicy.layerTest(),
@@ -148,7 +153,13 @@ const layerWorkspaceServices = Layer.mergeAll(
   Layer.fresh(TaskFolders.layer),
 ).pipe(Layer.provideMerge(layerProjectAndGit));
 
+const layerReviewNotes = ReviewNotes.layer.pipe(
+  Layer.provide(WorkspaceFileSystem.layer),
+  Layer.provide([WorkspaceEntries.layer, KnownWorkspaces.layer]),
+);
+
 const layerProjectOrchestration = Layer.mergeAll(
+  layerReviewNotes,
   ProjectCloneTracker.layer,
   ProjectSetupScriptRunner.layer,
   Layer.fresh(RemoteDelegation.layer),
@@ -157,16 +168,18 @@ const layerProjectOrchestration = Layer.mergeAll(
   Layer.provideMerge(ManagedProjectFolders.layer.pipe(Layer.provideMerge(layerWorkspaceServices))),
 );
 
-const layerLaunch = ThreadLaunch.layer.pipe(Layer.provideMerge(layerProjectOrchestration));
+const layerMcpToolkitSupportWith = (launch: typeof ThreadLaunch.layer) =>
+  ScheduledTaskService.layer.pipe(
+    Layer.provideMerge(launch.pipe(Layer.provideMerge(layerProjectOrchestration))),
+    Layer.provideMerge(layerUnbound),
+  );
 
 /**
  * Real supporting service graph for MCP orchestrator / project / thread toolkits over an
  * environment's own SQLite database, settings, secrets, orchestration, and peer-link layers.
  * Tests that customize a service can provide their override before providing this layer.
  */
-export const layerMcpToolkitSupport = ScheduledTaskService.layer.pipe(
-  Layer.provideMerge(layerLaunch),
-);
+export const layerMcpToolkitSupport = layerMcpToolkitSupportWith(ThreadLaunch.layer);
 
 const defaultEnvironmentDescriptor: ExecutionEnvironmentDescriptor = {
   environmentId: EnvironmentId.make("env-local"),
@@ -186,8 +199,11 @@ export const makeMcpTestBaseLayer = (options?: {
   readonly runEffectWorker?: boolean;
   readonly recoverOnStartup?: boolean;
   readonly databaseLayer?: ProviderReplayHarness.ProviderReplayLayerOptions["databaseLayer"];
+  readonly sandbox?: ProviderReplayHarness.ProviderReplayLayerOptions["sandbox"];
   readonly adapterRegistry?: Layer.Layer<ProviderAdapterRegistry.ProviderAdapterRegistryV2>;
   readonly providerRegistry?: Layer.Layer<ProviderRegistry.ProviderRegistry>;
+  /** For a test with a launch service of its own: only one may take the requests for a sandbox. */
+  readonly threadLaunch?: Layer.Layer<ThreadLaunch.ThreadLaunchService>;
 }) => {
   const descriptor = options?.environmentDescriptor ?? defaultEnvironmentDescriptor;
   const layerConfig = ServerConfig.layerTest(options?.baseDir ?? process.cwd(), {
@@ -205,6 +221,7 @@ export const makeMcpTestBaseLayer = (options?: {
     layerAdapters,
     {
       databaseLayer: layerDatabase,
+      ...(options?.sandbox !== undefined ? { sandbox: options.sandbox } : {}),
       ...(options?.recoverOnStartup === true
         ? { recoverOnStartup: true }
         : { runEffectWorker: options?.runEffectWorker ?? false }),
@@ -243,7 +260,7 @@ export const makeMcpTestBaseLayer = (options?: {
     Layer.provideMerge(PeerLinks.layer),
     Layer.provide(FetchHttpClient.layer),
   );
-  const layerBase = layerMcpToolkitSupport.pipe(
+  const layerBase = layerMcpToolkitSupportWith(options?.threadLaunch ?? ThreadLaunch.layer).pipe(
     Layer.provideMerge(layerPeerLinks),
     Layer.provideMerge(layerEnv),
     Layer.provideMerge(layerThreads),

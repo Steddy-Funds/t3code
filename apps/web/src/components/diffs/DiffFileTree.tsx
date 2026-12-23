@@ -1,13 +1,16 @@
 import type { GitStatusEntry } from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useTheme } from "~/hooks/useTheme";
+import type { MessageResolver } from "~/i18n/messages";
+import { usePaintedThemeEditorColors } from "~/lib/paintedThemeEditorColors";
 import { cn } from "~/lib/utils";
 import {
+  agentCommentsDecoration,
   PIERRE_TREE_UNSAFE_CSS,
   pierreTreeStyle,
   titleClippedPierreTreeRow,
@@ -44,7 +47,11 @@ interface DiffFileTreeProps {
   readonly headerAccessory?: ReactNode;
   readonly footer?: ReactNode;
   readonly className?: string;
+  /** By entry path: the comments sent to the agent on that file. */
+  readonly agentCommentCounts?: ReadonlyMap<string, number> | undefined;
 }
+
+const NO_COUNTS: ReadonlyMap<string, number> = new Map();
 
 export function DiffFileTree({
   entries,
@@ -56,9 +63,12 @@ export function DiffFileTree({
   headerAccessory,
   footer,
   className,
+  agentCommentCounts = NO_COUNTS,
 }: DiffFileTreeProps) {
   const gt = useGT();
+  const messages = useMessages();
   const { resolvedTheme } = useTheme();
+  const fileStatusColors = usePaintedThemeEditorColors()?.fileStatus;
   const paths = entries.map((entry) => entry.path);
   const presented = diffFileTreeModel(paths);
   const modelPaths = presented.paths;
@@ -79,6 +89,37 @@ export function DiffFileTree({
     status: entry.status,
   }));
   const syncingSelectionRef = useRef(false);
+  // The tree model keeps the first decoration renderer it was given; it reads these.
+  const [decorations] = useState(() => {
+    let counts = agentCommentCounts;
+    let shown = presented;
+    let shownKey = "";
+    let resolve = messages;
+    return {
+      of: (modelPath: string) => {
+        const count = counts.get(shown.selectionPath(modelPath)) ?? 0;
+        return count > 0 ? agentCommentsDecoration(count, resolve) : null;
+      },
+      /** True when a count or the language changed, so the rows need redrawing. */
+      update: (
+        nextCounts: ReadonlyMap<string, number>,
+        nextShown: typeof presented,
+        key: string,
+        nextResolve: MessageResolver,
+      ) => {
+        counts = nextCounts;
+        shown = nextShown;
+        const changed = key !== shownKey || nextResolve !== resolve;
+        shownKey = key;
+        resolve = nextResolve;
+        return changed;
+      },
+    };
+  });
+  // The panel builds a new map each render; only a changed count redraws the rows.
+  const countsKey = JSON.stringify(
+    Array.from(agentCommentCounts).toSorted(([left], [right]) => left.localeCompare(right)),
+  );
   const handledRevealRef = useRef<{
     path: string;
     revealRequestId: number;
@@ -101,6 +142,8 @@ export function DiffFileTree({
     icons,
     onSelectionChange: handleSelectionChange,
     paths: [],
+    renderRowDecoration: ({ item, row }) =>
+      row.kind === "directory" ? null : decorations.of(item.path),
     search: false,
     sort: ordering.sort,
     unsafeCSS: PIERRE_TREE_UNSAFE_CSS,
@@ -130,6 +173,12 @@ export function DiffFileTree({
     () => areAllDirectoriesExpanded(model, directoryPaths),
   );
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- makes the Pierre tree model re-render row decorations when the comment counts change
+  useEffect(() => {
+    if (decorations.update(agentCommentCounts, presented, countsKey, messages)) {
+      model.setComposition(model.getComposition());
+    }
+  }, [agentCommentCounts, countsKey, decorations, messages, model, presented]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes the icon set into the imperative Pierre file tree model
   useEffect(() => {
     model.setIcons(icons);
@@ -290,7 +339,7 @@ export function DiffFileTree({
           if (clickedSelectedRow) onSelectFile(presented.selectionPath(path));
         }}
         className="min-h-0 flex-1 overflow-hidden"
-        style={pierreTreeStyle(resolvedTheme)}
+        style={pierreTreeStyle(resolvedTheme, fileStatusColors)}
         onPointerOver={titleClippedPierreTreeRow}
       />
       {footer}

@@ -289,6 +289,7 @@ export function ComposerAttachmentMediaRow({
                       images,
                       image.id,
                       onCopySnapshot,
+                      undefined,
                       onSaveImageEdit,
                     );
                     if (!preview) return;
@@ -693,6 +694,7 @@ export function ComposerRestingImagePreviews({
               allImages,
               image.id,
               onCopySnapshot,
+              undefined,
               onSaveImageEdit,
             );
             if (preview) onExpandImage(preview);

@@ -1,6 +1,8 @@
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 
 import {
+  ComputeStartPlace,
+  isListedAppThread,
   ModelSelection,
   NonNegativeInt,
   OrchestratorMcpFailure,
@@ -46,6 +48,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
 import { unsetInheritedRepositoryEnv } from "../vcs/VcsProcess.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
+import { threadSnoozesCommand } from "./snoozes.ts";
 
 /**
  * Short enough that a run which stops to ask the user something is noticed
@@ -204,6 +207,9 @@ const ThreadLaunchResult = Schema.Struct({
   threadId: ThreadId,
   projectId: ProjectId,
   runId: Schema.NullOr(RunId),
+  place: Schema.optional(ComputeStartPlace),
+  placeReason: Schema.optional(Schema.String),
+  runtimeModeReason: Schema.optional(Schema.String),
 });
 
 const toolFailureDetail = (result: typeof ToolResult.Type) => {
@@ -1098,7 +1104,9 @@ const threadListCommand = Command.make("list", {
             OrchestratorMcpThreadListResult,
           );
           threads.push(
-            ...page.threads.filter((thread) => thread.relationshipToParent !== "subagent"),
+            ...page.threads.filter((thread) =>
+              isListedAppThread({ lineage: thread, promotedAt: thread.promotedAt }),
+            ),
           );
           cursor = page.nextCursor;
         }
@@ -1148,6 +1156,12 @@ const threadStartCommand = Command.make("start", {
     Flag.withDescription("Branch name for the new worktree."),
     Flag.optional,
   ),
+  place: Flag.Literals("place", ComputeStartPlace.literals).pipe(
+    Flag.withDescription(
+      "Run in a sandbox, or on this machine from the start. Defaults to the server's setting.",
+    ),
+    Flag.optional,
+  ),
   outputSchema: outputSchemaFlag,
   wait: waitFlag,
   json: jsonFlag,
@@ -1177,9 +1191,14 @@ const threadStartCommand = Command.make("start", {
               ...output,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
               ...(modelSelection === undefined ? {} : { modelSelection }),
+              ...Option.match(flags.place, { onNone: () => ({}), onSome: (place) => ({ place }) }),
             },
             ThreadLaunchResult,
           );
+          if (launched.placeReason && !flags.json)
+            yield* Console.error(`Runs on this machine: ${launched.placeReason}`);
+          if (launched.runtimeModeReason && !flags.json)
+            yield* Console.error(launched.runtimeModeReason);
           if (flags.wait && launched.runId !== null) {
             if (!flags.json) yield* Console.error(`Thread ${launched.threadId}`);
             return yield* finishRun(tools, {
@@ -1474,6 +1493,7 @@ export const threadCommand = Command.make("thread").pipe(
     threadStartCommand,
     threadSendCommand,
     threadShowCommand,
+    threadSnoozesCommand,
     threadConfigureCommand,
   ]),
 );

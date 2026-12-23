@@ -26,8 +26,10 @@ import {
   TrimmedString,
 } from "./baseSchemas.ts";
 import { canonicalJsonDigest } from "./canonicalDigest.ts";
+import { ComputeStartPlace, SandboxSize } from "./compute.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { UsageModelFilter } from "./usage.ts";
+import { DEFAULT_SNOOZE_REASONS, SnoozeReasonSettings } from "./snoozeLog.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
 import {
@@ -36,7 +38,9 @@ import {
   ThreadEnvMode,
   WorktreeSubmodules,
 } from "./environment.ts";
+import { TabCompletionSettings, TabCompletionSettingsPatch } from "./editPrediction.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
+import { MachineResourcesSettings, MachineResourcesSettingsPatch } from "./machineResources.ts";
 import {
   CustomModelSetting,
   DEFAULT_TEXT_GENERATION_MODEL,
@@ -44,6 +48,7 @@ import {
   ProviderOptionSelections,
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import { PinTagsPatch, StoredPinTags } from "./pinTags.ts";
 import { ProjectScript, type ProjectMutation } from "./project.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
 import { BrowserProfile, BrowserProfileId, DEFAULT_BROWSER_PROFILE_ID } from "./browserProfile.ts";
@@ -80,6 +85,7 @@ import {
   McpServerProjectOverrides,
   McpServers,
 } from "./agentTools.ts";
+import { SavedValuePatch, SavedValues } from "./savedValues.ts";
 
 export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"]);
 export type TimestampFormat = typeof TimestampFormat.Type;
@@ -154,6 +160,10 @@ export const DEFAULT_SNOOZE_PRESETS: ReadonlyArray<SnoozePresetSetting> = [
 ];
 /** A wake so far out it never comes; the thread stays snoozed until woken by hand. */
 export const INDEFINITE_SNOOZE_UNTIL = "9999-12-31T23:59:59.000Z";
+
+export const GambaModeVolume = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }));
+export type GambaModeVolume = typeof GambaModeVolume.Type;
+const DEFAULT_GAMBA_MODE_VOLUME: GambaModeVolume = 50;
 
 export const MIN_GLASS_OPACITY = 40;
 export const MAX_GLASS_OPACITY = 100;
@@ -379,6 +389,14 @@ export type HtmlPreviewWidth = typeof HtmlPreviewWidth.Type;
 export const EffortDisplay = Schema.Literals(["label", "bars"]);
 export type EffortDisplay = typeof EffortDisplay.Type;
 
+/** Mini draws Glint dialogs at a quarter of the area, for demos; the trackpad maps the same. */
+export const GlintDialogSize = Schema.Literals(["full", "mini"]);
+export type GlintDialogSize = typeof GlintDialogSize.Type;
+
+/** What a plain two-finger swipe on a message replies to; Cmd on macOS picks the other. */
+export const SwipeReplyTarget = Schema.Literals(["section", "message"]);
+export type SwipeReplyTarget = typeof SwipeReplyTarget.Type;
+
 export const ToolCallVisibility = Schema.Literals(["showAll", "hideSuccessful", "hideAll", "zen"]);
 export type ToolCallVisibility = typeof ToolCallVisibility.Type;
 
@@ -437,6 +455,8 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
   ),
   inAppNotificationsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Only takes effect inside `notificationMode` or `inAppNotificationsEnabled`. */
+  notifyOnMachineStressed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   diffColorScheme: DiffColorScheme.pipe(
     Schema.withDecodingDefault(Effect.succeed("red-green" as const)),
   ),
@@ -505,10 +525,18 @@ export const ClientSettingsSchema = Schema.Struct({
   confirmThreadArchive: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   confirmTerminalClose: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   confirmThreadDelete: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  snoozeReasonPromptEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  snoozeReasons: SnoozeReasonSettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_SNOOZE_REASONS)),
+  ),
   confirmThreadUnpin: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   diffFilesCollapsed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   diffIgnoreWhitespace: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   diffLayout: DiffLayout.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_DIFF_LAYOUT))),
+  // Its own key, not a third diffLayout value: a build without it must still decode these settings.
+  diffSideBySide: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Labs: the side-by-side diff marks code that moved, within a file or to another one. */
+  smartDiffEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   environmentIdentificationMode: EnvironmentIdentificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE)),
   ),
@@ -563,17 +591,30 @@ export const ClientSettingsSchema = Schema.Struct({
   followUpBehavior: Schema.Literals(["queue", "steer"]).pipe(
     Schema.withDecodingDefault(Effect.succeed("steer")),
   ),
+  swipeReplyTarget: SwipeReplyTarget.pipe(Schema.withDecodingDefault(Effect.succeed("section"))),
   sideThreadOpenTarget: SideThreadOpenTarget.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDE_THREAD_OPEN_TARGET)),
   ),
   proactivePanelsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   showSkillsInSlashMenu: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  shortcutQuickReferenceEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
+  doubleShiftSearchEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   boringSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // Labs, macOS desktop: Glint native dialogs. An empty path falls back to $T3CODE_GLINT_HELPER.
+  glintEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  glintHelperPath: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  glintDialogSize: GlintDialogSize.pipe(Schema.withDecodingDefault(Effect.succeed("full"))),
   boringSidebarMultilineRows: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
+  gambaModeEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   threadPopoutWindowsEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  gambaModeVolume: GambaModeVolume.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_GAMBA_MODE_VOLUME)),
   ),
   toolCallVisibility: ToolCallVisibility.pipe(
     Schema.withDecodingDefault(Effect.succeed("showAll" as const)),
@@ -602,9 +643,20 @@ export const ClientSettingsSchema = Schema.Struct({
   sidebarRowLayout: Schema.Record(Schema.String, Schema.Array(Schema.String)).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
+  // Sidebar card details hidden or shown by id, stored like threadDetailsItems.
+  sidebarDetailsItems: Schema.Record(Schema.String, Schema.Boolean).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   // When `sidebarRowLayout` last changed here or by an agent; only newer agent sets apply.
   sidebarRowLayoutSetAt: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   sidebarWorkingShelfEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  sidebarPullRequestShelfEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  sidebarBackgroundedShelfEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  sidebarSearchBar: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   sidebarThreadGroupTint: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   sidebarProjectGroupingMode: SidebarProjectGroupingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_PROJECT_GROUPING_MODE)),
@@ -1127,6 +1179,20 @@ export const ObservabilitySettings = Schema.Struct({
 });
 export type ObservabilitySettings = typeof ObservabilitySettings.Type;
 
+export const CodeIntelSettings = Schema.Struct({
+  /** Off: every codeIntel request answers `server_unavailable` and live language servers stop. */
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Language id to a language server binary the user installed. An empty path is unset. */
+  serverPaths: Schema.Record(Schema.String, TrimmedString).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+  /** Workspace root to its virtualenv or interpreter. Read, never run. An empty path is unset. */
+  pythonEnvironments: Schema.Record(Schema.String, TrimmedString).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+});
+export type CodeIntelSettings = typeof CodeIntelSettings.Type;
+
 export const SourceControlWritingStyleMode = Schema.Literals([
   "repo_conventions",
   "conventional_commits",
@@ -1259,13 +1325,24 @@ export const WorktreeCleanup = Schema.NullOr(
 );
 export type WorktreeCleanup = typeof WorktreeCleanup.Type;
 
+/** Narrower modes can't start a sandbox. */
+export const AgentTaskSandboxMode = Schema.Literals(["auto", "full-access"]);
+export type AgentTaskSandboxMode = typeof AgentTaskSandboxMode.Type;
+
+/** Where new threads start that name no place. `server` leaves it to `startInSandbox`. */
+export const NewThreadPlace = Schema.Literals(["server", ...ComputeStartPlace.literals]);
+export type NewThreadPlace = typeof NewThreadPlace.Type;
+
 export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "worktreeCleanup",
   "defaultModelSelection",
   "defaultRuntimeMode",
   "defaultThreadEnvMode",
+  "newThreadPlace",
   "newWorktreesStartFromOrigin",
   "worktreeSubmodules",
+  "sandboxDocker",
+  "sandboxSize",
   "defaultAutoPull",
   "defaultProjectScripts",
   "enableAgentBrowserAccess",
@@ -1304,8 +1381,11 @@ export const ProjectSettingsOverrides = Schema.Struct({
   defaultModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   defaultRuntimeMode: Schema.optionalKey(RuntimeMode),
   defaultThreadEnvMode: Schema.optionalKey(ThreadEnvMode),
+  newThreadPlace: ForwardCompatibleOptional(NewThreadPlace),
   newWorktreesStartFromOrigin: Schema.optionalKey(Schema.Boolean),
   worktreeSubmodules: ForwardCompatibleOptional(WorktreeSubmodules),
+  sandboxDocker: Schema.optionalKey(Schema.Boolean),
+  sandboxSize: ForwardCompatibleOptional(SandboxSize),
   defaultAutoPull: Schema.optionalKey(Schema.Boolean),
   defaultProjectScripts: Schema.optionalKey(Schema.Array(ProjectScript)),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
@@ -1333,7 +1413,9 @@ export const ProjectSettingsOverrides = Schema.Struct({
   // Sparse: merged per name over the environment's value, not a replacement.
   mcpServers: ForwardCompatibleOptional(McpServerProjectOverrides),
   disabledSkills: ForwardCompatibleOptional(DisabledSkillsProjectOverride),
-} satisfies Record<ProjectScopedServerSettingKey | "providerInstances", unknown>);
+  /** Only a project has them. A replacement without this key keeps the stored ones. */
+  savedValues: ForwardCompatibleOptional(SavedValues),
+} satisfies Record<ProjectScopedServerSettingKey | "providerInstances" | "savedValues", unknown>);
 export type ProjectSettingsOverrides = typeof ProjectSettingsOverrides.Type;
 
 // Whole-entry writers must round-trip unknown keys; keep the type closed to catch misspellings.
@@ -1443,6 +1525,16 @@ export const StorageCleanupSettings = Schema.Struct({
 });
 export type StorageCleanupSettings = typeof StorageCleanupSettings.Type;
 
+export const ServedSitesSettings = Schema.Struct({
+  /**
+   * Argv prefix for publishing a site publicly, run without a shell as
+   * `<prefix> expose <name> <url>` and `<prefix> unexpose <name>`. Empty turns public sites off.
+   */
+  publicExposeCommand: Schema.Array(Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+});
+export type ServedSitesSettings = typeof ServedSitesSettings.Type;
 export const DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT = 500;
 export const MAX_WORKFLOW_SKIPPED_RUNS_KEPT = 10_000;
 const WorkflowSkippedRunsKept = Schema.Int.check(
@@ -1464,6 +1556,13 @@ export const CloudSpeechCredentials = Schema.Struct({
   elevenlabs: CloudSpeechCredential,
 });
 
+/** Cloudflare Browser Run: the server browser opens public pages there instead of in local Chrome. */
+export const BrowserRunSettings = Schema.Struct({
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  accountId: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  apiToken: SettingsSecretValue.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+});
+export type BrowserRunSettings = typeof BrowserRunSettings.Type;
 export const CodexMcpToolApproval = Schema.Struct({
   projectId: ProjectId,
   instanceId: ProviderInstanceId,
@@ -1525,6 +1624,9 @@ export const ServerSettings = Schema.Struct({
   ),
 
   enableAgentBrowserAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  browserRun: BrowserRunSettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed({ enabled: false, accountId: "", apiToken: "" })),
+  ),
   /** Lets clients reach this machine's loopback ports over `/api/preview/tunnel`. */
   enablePreviewTunnel: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   threadRecords: ThreadRecordSettings.pipe(
@@ -1569,6 +1671,13 @@ export const ServerSettings = Schema.Struct({
   ),
   defaultRuntimeMode: RuntimeMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_RUNTIME_MODE)),
+  ),
+  /** The most a task or thread that an agent starts may do, on this machine and in a sandbox. */
+  agentTaskMachineMode: RuntimeMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed("full-access" as const)),
+  ),
+  agentTaskSandboxMode: AgentTaskSandboxMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed("full-access" as const)),
   ),
 
   projectSettingsOverrides: Schema.Record(
@@ -1616,6 +1725,8 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   hideTaggedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Pin classes; list order is chip order and priority. Lenient like `hiddenThreadTags`; `pin` is always present. */
+  pinTags: StoredPinTags,
   /** Beta: guest links for this machine's threads. Off refuses new links and pauses existing ones. */
   guestSharingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /**
@@ -1645,6 +1756,8 @@ export const ServerSettings = Schema.Struct({
   disabledAgentMcpServers: Schema.Array(Schema.String).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
+  /** Agents can leave a note on lines they changed (`flag_for_review`). Off hides the tool from new sessions. */
+  agentReviewNotesEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   sidebarAutoSettleKeepPullRequests: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -1689,6 +1802,9 @@ export const ServerSettings = Schema.Struct({
   environmentName: EnvironmentName.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** Null inherits t3.json, then local; omit it on the wire for older clients requiring a literal. */
   defaultThreadEnvMode: OmittedWhenNull(ThreadEnvMode),
+  newThreadPlace: NewThreadPlace.pipe(
+    Schema.withDecodingDefault(Effect.succeed("server" as const)),
+  ),
   newWorktreesStartFromOrigin: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
@@ -1696,6 +1812,9 @@ export const ServerSettings = Schema.Struct({
   worktreeSubmodules: ForwardCompatibleNullable(WorktreeSubmodules).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  /** A sandbox T3 makes for a thread gets Docker, and only that thread's subagents may join it. */
+  sandboxDocker: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  sandboxSize: SandboxSize.pipe(Schema.withDecodingDefault(Effect.succeed("standard" as const))),
   addProjectBaseDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** Clones default to `<addProjectBaseDirectory>/<host>/<owner>/<repo>`, like ghq. */
   ghqCloneLayout: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -1741,6 +1860,9 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
   observability: ObservabilitySettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  codeIntel: CodeIntelSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  /** Settings → Labs → Tab completion. Off: nothing is sent to a model. */
+  tabCompletion: TabCompletionSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   sourceControlHosts: Schema.Record(Schema.String, SourceControlHostSettings).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
@@ -1773,6 +1895,7 @@ export const ServerSettings = Schema.Struct({
 
   /** Sent by the Usage tab with each summary request to this environment; edit in settings.json. Invalid values are ignored. */
   usageModelFilter: ForwardCompatibleOptional(UsageModelFilter),
+  machineResources: MachineResourcesSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /** MCP servers T3 adds to every provider session, keyed by server name. */
   mcpServers: McpServers.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   codexMcpToolApprovals: Schema.Array(CodexMcpToolApproval).pipe(
@@ -1780,6 +1903,8 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Skill names hidden from every agent on this environment. */
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /** Edit in settings.json: it names a command this server runs. */
+  servedSites: ServedSitesSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -2225,8 +2350,12 @@ export const ServerSettingsOperation = Schema.Literals([
   "prepare-directory",
   "write-managed-setting",
   "use-disallowed-provider",
+  "retire-saved-value",
 ]);
 export type ServerSettingsOperation = typeof ServerSettingsOperation.Type;
+
+/** For each project. T3 reads every one of them again for each save and each text it shows. */
+export const MAX_RETIRED_SAVED_VALUES = 200;
 
 /** Why a provider the administrator's policy leaves out cannot be used. */
 export const disallowedProviderMessage = (organization: string | undefined, label: string) =>
@@ -2257,6 +2386,8 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
         this.providerLabel ?? this.providerInstanceId ?? "this",
       );
     }
+    if (this.operation === "retire-saved-value")
+      return `T3 already goes on hiding ${MAX_RETIRED_SAVED_VALUES} removed or replaced values of this project, and can't keep another one. Nothing was changed. Say that the value wasn't a secret when you remove it, or delete threads whose sandboxes and saved work you no longer need.`;
     const provider =
       this.providerInstanceId === undefined ? "" : ` for provider ${this.providerInstanceId}`;
     const variable =
@@ -2340,6 +2471,13 @@ export const ServerSettingsPatch = Schema.Struct({
   keepAwakeWhileAgentsWork: Schema.optionalKey(Schema.Boolean),
   requireConnectDeviceApproval: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
+  browserRun: Schema.optionalKey(
+    Schema.Struct({
+      enabled: Schema.optionalKey(Schema.Boolean),
+      accountId: Schema.optionalKey(TrimmedString),
+      apiToken: Schema.optionalKey(SettingsSecretValue),
+    }),
+  ),
   enablePreviewTunnel: Schema.optionalKey(Schema.Boolean),
   threadRecords: Schema.optionalKey(
     Schema.Struct({
@@ -2374,8 +2512,14 @@ export const ServerSettingsPatch = Schema.Struct({
   ),
   defaultModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   defaultRuntimeMode: Schema.optionalKey(RuntimeMode),
+  agentTaskMachineMode: Schema.optionalKey(RuntimeMode),
+  agentTaskSandboxMode: Schema.optionalKey(AgentTaskSandboxMode),
   fallbackModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
-  /** Replaces each project's override set; null removes it. Omitted providerInstances retains its stored value. */
+  /**
+   * Replaces each project's override set; null removes it. Omitted providerInstances retains its
+   * stored value. Of savedValues only what holds a value is taken, since an older app sends back
+   * what it once read: `projectSavedValues` switches and removes them.
+   */
   projectSettingsOverrides: Schema.optionalKey(
     Schema.Record(
       ProjectId,
@@ -2407,11 +2551,14 @@ export const ServerSettingsPatch = Schema.Struct({
   snoozePresets: Schema.optionalKey(SnoozePresetSettings),
   hiddenThreadTags: Schema.optionalKey(Schema.Array(Schema.String)),
   hideTaggedThreads: Schema.optionalKey(Schema.Boolean),
+  /** Replaces the whole list. */
+  pinTags: Schema.optionalKey(PinTagsPatch),
   guestSharingEnabled: Schema.optionalKey(Schema.Boolean),
   threadGroupsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
+  agentReviewNotesEnabled: Schema.optionalKey(Schema.Boolean),
   backgroundCompactionEnabled: Schema.optionalKey(Schema.Boolean),
   mcpGatewayEnabled: Schema.optionalKey(Schema.Boolean),
   dismissedMcpSignIns: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -2441,8 +2588,11 @@ export const ServerSettingsPatch = Schema.Struct({
   environmentIcon: Schema.optionalKey(Schema.NullOr(EnvironmentMachineKind)),
   environmentName: Schema.optionalKey(EnvironmentName),
   defaultThreadEnvMode: Schema.optionalKey(Schema.NullOr(ThreadEnvMode)),
+  newThreadPlace: Schema.optionalKey(NewThreadPlace),
   newWorktreesStartFromOrigin: Schema.optionalKey(Schema.Boolean),
   worktreeSubmodules: Schema.optionalKey(Schema.NullOr(WorktreeSubmodules)),
+  sandboxDocker: Schema.optionalKey(Schema.Boolean),
+  sandboxSize: Schema.optionalKey(SandboxSize),
   addProjectBaseDirectory: Schema.optionalKey(TrimmedString),
   ghqCloneLayout: Schema.optionalKey(Schema.Boolean),
   textGenerationModelSelection: Schema.optionalKey(ModelSelectionPatch),
@@ -2468,6 +2618,15 @@ export const ServerSettingsPatch = Schema.Struct({
       otlpTracesUrl: Schema.optionalKey(TrimmedString),
       otlpMetricsUrl: Schema.optionalKey(TrimmedString),
       otlpLogsUrl: Schema.optionalKey(TrimmedString),
+    }),
+  ),
+  tabCompletion: Schema.optionalKey(TabCompletionSettingsPatch),
+  /** Merges per entry; an empty path unsets one. */
+  codeIntel: Schema.optionalKey(
+    Schema.Struct({
+      enabled: Schema.optionalKey(Schema.Boolean),
+      serverPaths: Schema.optionalKey(Schema.Record(Schema.String, TrimmedString)),
+      pythonEnvironments: Schema.optionalKey(Schema.Record(Schema.String, TrimmedString)),
     }),
   ),
   /** Merges per host, replacing patched fields whole; redaction markers retain secrets, empty secrets remove them. A non-empty token map keeps the saved tokens of hosts it omits; an empty map clears them all. */
@@ -2499,6 +2658,7 @@ export const ServerSettingsPatch = Schema.Struct({
   usageModelAliases: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, Schema.NullOr(TrimmedNonEmptyString)),
   ),
+  machineResources: Schema.optionalKey(MachineResourcesSettingsPatch),
   /**
    * Each entry replaces one server; `null` removes it. A sensitive variable
    * sent back with `valueRedacted` and no value keeps its stored secret.
@@ -2507,6 +2667,20 @@ export const ServerSettingsPatch = Schema.Struct({
   /** Remove just this server under the settings write lock, preserving concurrent project edits. */
   removeProjectMcpServer: Schema.optionalKey(
     Schema.Struct({ projectId: ProjectId, name: McpServerName }),
+  ),
+  /** Changes only the saved values it names. `null` removes one, or all of a project. */
+  projectSavedValues: Schema.optionalKey(
+    Schema.Record(
+      ProjectId,
+      Schema.NullOr(Schema.Record(TrimmedNonEmptyString, Schema.NullOr(SavedValuePatch))),
+    ),
+  ),
+  /**
+   * Names whose removed and replaced values were no secrets, also those this patch takes away. T3
+   * keeps no copy of them and stops looking for them. A value a name has after the patch stays.
+   */
+  forgetSavedValues: Schema.optionalKey(
+    Schema.Record(ProjectId, Schema.Array(TrimmedNonEmptyString)),
   ),
   disabledSkills: Schema.optionalKey(DisabledSkills),
 });
@@ -2572,6 +2746,15 @@ export function requiredScopesForServerSettingsPatch(
     Object.values(patch.projectSettingsOverrides ?? {}).some((entry) =>
       Object.values(entry?.mcpServers ?? {}).some((server) => server.transport !== undefined),
     )
+  ) {
+    changesProviders = true;
+  }
+  // So is a login. Switching a saved one on or off, or removing it, is a setting.
+  if (
+    [
+      ...Object.values(patch.projectSettingsOverrides ?? {}).map((entry) => entry?.savedValues),
+      ...Object.values(patch.projectSavedValues ?? {}),
+    ].some((values) => Object.values(values ?? {}).some((saved) => saved?.value))
   ) {
     changesProviders = true;
   }

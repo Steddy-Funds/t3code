@@ -79,6 +79,7 @@ vi.mock(import("~/state/entities"), async (importOriginal) => {
       ? null
       : {
           id: "thread",
+          source: { tags: [] },
           environmentId: "environment",
           projectId: "project",
           worktreePath: state.folder,
@@ -352,6 +353,8 @@ function Panel({
           gitCwd={state.folder}
           workspaceMutationId={null}
           isGitRepo={isGitRepo}
+          draftPlace={undefined}
+          draftAccess={undefined}
           offersWorkspaceModes={offersWorkspaceModes}
           forceNewWorktree={forceNewWorktree}
           envLocked={draftEnvMode === undefined}

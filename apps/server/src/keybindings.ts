@@ -40,7 +40,9 @@ import { resolveSymlinkTarget } from "@t3tools/shared/symlink";
 import { fromJsonStringPretty, fromLenientJson } from "@t3tools/shared/schemaJson";
 import {
   DEFAULT_KEYBINDINGS,
+  insertMissingDefaultKeybindings,
   mergeWithDefaultKeybindings,
+  missingDefaultsThatFit,
   compileResolvedKeybindingRule,
   compileResolvedKeybindingsConfig,
   parseKeybindingShortcut,
@@ -143,6 +145,42 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
     match: { key: "mod+shift+4", command: "usage.period.quarter", when: "usagePageOpen" },
     add: defaultKeybinding("usage.period.quarter", "mod+alt+4"),
     replaceWith: defaultKeybinding("usage.period.quarter", "mod+shift+4"),
+  },
+  {
+    id: "navigation.back:mod+alt+arrowleft",
+    match: { key: "mod+[", command: "navigation.back", when: "!terminalFocus" },
+    add: {
+      key: "mod+alt+arrowleft",
+      command: "navigation.back",
+      when: "!terminalFocus && isDesktop",
+    },
+  },
+  {
+    id: "navigation.forward:mod+alt+arrowright",
+    match: { key: "mod+]", command: "navigation.forward", when: "!terminalFocus" },
+    add: {
+      key: "mod+alt+arrowright",
+      command: "navigation.forward",
+      when: "!terminalFocus && isDesktop",
+    },
+  },
+  {
+    id: "filePicker.toggle:mod+shift+o",
+    match: { key: "mod+p", command: "filePicker.toggle", when: "!terminalFocus" },
+    add: {
+      key: "mod+shift+o",
+      command: "filePicker.toggle",
+      when: "codeFocus || projectTreeFocus",
+    },
+  },
+  {
+    id: "code.goToDeclaration:mod+b:diff",
+    match: {
+      key: "mod+b",
+      command: "code.goToDeclaration",
+      when: "codeFocus && codeNavigation",
+    },
+    add: { key: "mod+b", command: "code.goToDeclaration", when: "diffFocus && codeNavigation" },
   },
 ];
 
@@ -602,10 +640,9 @@ const make = Effect.gen(function* () {
         }
       }
 
-      // Put defaults before persisted rules so custom shortcuts win overlapping conditions.
       const availableSlots = Math.max(0, MAX_KEYBINDINGS_COUNT - customConfig.length);
-      const defaultsToAppend = missingDefaults.slice(0, availableSlots);
-      const skippedDefaults = missingDefaults.slice(availableSlots);
+      const defaultsToAppend = missingDefaultsThatFit(missingDefaults, availableSlots);
+      const skippedDefaults = missingDefaults.filter((rule) => !defaultsToAppend.includes(rule));
       if (skippedDefaults.length > 0) {
         yield* Effect.logWarning("skipping default keybinding backfill at max entries", {
           path: keybindingsConfigPath,
@@ -618,12 +655,21 @@ const make = Effect.gen(function* () {
       );
       if (defaultsToAppend.length > 0 || replacements.length > 0) {
         // With no issues every entry decoded, so the written-back raw entries line up by index.
-        const updatedConfig = customConfig.map(
-          (entry, index) =>
-            replacements.find((late) => isSameKeybindingRule(entry, late.match))?.replaceWith ??
-            runtimeConfig.entries[index],
+        const updatedConfig = customConfig.map((entry, index) => {
+          const replaceWith = replacements.find((late) =>
+            isSameKeybindingRule(entry, late.match),
+          )?.replaceWith;
+          return replaceWith
+            ? { value: replaceWith, rule: replaceWith }
+            : { value: runtimeConfig.entries[index], rule: entry };
+        });
+        // Existing rules keep their place and order; only the missing defaults are placed.
+        const nextConfig = insertMissingDefaultKeybindings(
+          updatedConfig,
+          defaultsToAppend.map((rule) => ({ value: rule, rule })),
+          (entry) => compileResolvedKeybindingRule(entry.rule),
         );
-        yield* writeConfigAtomically([...defaultsToAppend, ...updatedConfig]);
+        yield* writeConfigAtomically(nextConfig.map(({ value }) => value));
       }
       const settledLateDefaults = pendingLateDefaults.filter(
         (late) => !late.add || !skippedDefaults.includes(late.add),
@@ -837,10 +883,9 @@ const make = Effect.gen(function* () {
               detail: "Not enough room to save this shortcut and its inherited shortcuts.",
             });
           }
-          const nextConfig = [
-            ...siblingDefaults,
-            ...retainedConfig.slice(-availableSlots).map(({ value }) => value),
-            rule,
+          const withRoom = [
+            ...siblingDefaults.map((entry) => ({ value: entry, rule: entry })),
+            ...retainedConfig.slice(-availableSlots),
           ];
           if (retainedConfig.length > availableSlots) {
             yield* Effect.logWarning("truncating keybindings config to max entries", {
@@ -848,7 +893,16 @@ const make = Effect.gen(function* () {
               maxEntries: MAX_KEYBINDINGS_COUNT,
             });
           }
-          yield* writeConfigAtomically(nextConfig);
+          const saved = { value: rule, rule };
+          // A rule saved back as a shipped default (Settings' reset) takes that default's place,
+          // so defaults that share its shortcut keep their order. Any other rule is the user's
+          // own and goes last.
+          const nextConfig = DEFAULT_KEYBINDINGS.some((entry) => isSameKeybindingRule(entry, rule))
+            ? insertMissingDefaultKeybindings(withRoom, [saved], (entry) =>
+                entry.rule ? compileResolvedKeybindingRule(entry.rule) : null,
+              )
+            : [...withRoom, saved];
+          yield* writeConfigAtomically(nextConfig.map(({ value }) => value));
           return yield* reloadAndEmit;
         }),
       ),

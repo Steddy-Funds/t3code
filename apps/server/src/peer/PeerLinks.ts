@@ -81,6 +81,7 @@ const certificateErrorCode = (error: unknown) => {
 /** A usable link: where to reach the peer and the token to send there. */
 export interface ResolvedPeerLink {
   readonly link: PeerLink;
+  readonly incarnation?: string;
   /** The first address that answered as this peer. */
   readonly url: string;
   readonly token: string;
@@ -117,6 +118,18 @@ export class PeerLinks extends Context.Service<
     readonly get: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<Option.Option<PeerLink>, PeerLinkError>;
+    /** A new pairing invalidates scoped grants even if the name, URL and environment are unchanged. */
+    readonly current?: (
+      environmentId: EnvironmentId,
+    ) => Effect.Effect<
+      { readonly link: PeerLink; readonly incarnation: string } | null,
+      PeerLinkError
+    >;
+    /**
+     * Whether the link `now` took over from `before` while that one still counted. Kept in memory
+     * only: after a restart a person has to say so.
+     */
+    readonly renews?: (now: string, before: string) => boolean;
     /** Forgets the link here, then asks the peer to end the link's session. */
     readonly unlink: (
       environmentId: EnvironmentId,
@@ -346,6 +359,22 @@ const make = Effect.gen(function* () {
       Effect.catch(failStorage),
       Effect.map((rows) => Option.fromNullishOr(rows[0])),
     );
+
+  const incarnation = (row: Pick<PeerLinkRow, "secret_name">) =>
+    digest
+      .digest(Digest.sha256, new TextEncoder().encode(row.secret_name))
+      .pipe(Effect.map(Hex.encode));
+  const renewals = new Map<string, string>();
+  const renews = (now: string, before: string) => {
+    let link = renewals.get(now);
+    while (link !== undefined && link !== before) link = renewals.get(link);
+    return link !== undefined;
+  };
+  const current = Effect.fn("PeerLinks.current")(function* (environmentId: EnvironmentId) {
+    const row = yield* readRow(environmentId);
+    if (Option.isNone(row)) return null;
+    return { link: yield* toLink(row.value), incarnation: yield* incarnation(row.value) };
+  });
 
   /** Signs in to the peer's `/mcp` with a pairing code: register, decide, exchange. */
   const signIn = Effect.fn("PeerLinks.signIn")(
@@ -599,6 +628,15 @@ const make = Effect.gen(function* () {
     const previous = yield* Effect.gen(function* () {
       const urlsJson = yield* encodeUrls(origins).pipe(Effect.catch(failStorage));
       const previous = yield* readRow(peer.environmentId);
+      // Noted first: whoever saw the new link without it would take the earlier one's work for gone.
+      if (
+        Option.isSome(previous) &&
+        DateTime.isGreaterThan((yield* toLink(previous.value)).expiresAt, now)
+      )
+        renewals.set(
+          yield* incarnation({ secret_name: secretName }),
+          yield* incarnation(previous.value),
+        );
       yield* sql`
         INSERT INTO peer_environment_links (
           environment_id, secret_name, label, urls_json, access, linked_at, expires_at,
@@ -633,6 +671,7 @@ const make = Effect.gen(function* () {
           peer.environmentId,
           previous.value.urls_json,
           new TextDecoder().decode(token.value),
+          origins,
         );
       }
     }
@@ -706,8 +745,14 @@ const make = Effect.gen(function* () {
 
   /** Best effort: a peer that is gone or too old to revoke lets its session expire instead. */
   const revokeAtPeer = Effect.fn("PeerLinks.revokeAtPeer")(
-    function* (environmentId: EnvironmentId, urlsJson: string, token: string) {
-      const urls = yield* decodeUrls(urlsJson);
+    function* (
+      environmentId: EnvironmentId,
+      urlsJson: string,
+      token: string,
+      /** Where it was linked again, since it may have moved there. */
+      movedTo: ReadonlyArray<string> = [],
+    ) {
+      const urls = [...new Set([...(yield* decodeUrls(urlsJson)), ...movedTo])];
       // A race over no addresses never settles.
       if (urls.length === 0) return false;
       yield* Effect.raceAll(
@@ -837,6 +882,7 @@ const make = Effect.gen(function* () {
       }
       return {
         link: yield* withLabel(link, peer.label),
+        incarnation: yield* incarnation(row.value),
         url,
         token: new TextDecoder().decode(stored.value),
         capabilities: peer.capabilities,
@@ -875,6 +921,8 @@ const make = Effect.gen(function* () {
     list,
     names,
     get,
+    current,
+    renews,
     unlink,
     resolve,
     recordOutcome,

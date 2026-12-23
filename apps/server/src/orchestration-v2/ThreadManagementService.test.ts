@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
+  AuthSessionId,
   CommandId,
   EnvironmentId,
   EventId,
@@ -12,6 +13,7 @@ import {
   ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
+  RunId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -143,6 +145,37 @@ it("stamps authoritative provenance on commands that create threads or messages"
   expect(stamped).not.toHaveProperty("delegatedFrom");
   expect(stamped).not.toHaveProperty("initialMessage");
   expect(stamped).not.toHaveProperty("workflowRun");
+
+  const dispatchMode = {
+    type: "defer_start",
+    workspaceStrategy: { type: "root" },
+    place: "sandbox",
+  } as const;
+  const message = ThreadManagementService.withCreationProvenance(
+    {
+      type: "message.dispatch",
+      createdBy: "agent",
+      creationSource: "mcp",
+      commandId: CommandId.make("command:thread-management:message"),
+      threadId: command.threadId,
+      messageId: MessageId.make("message:thread-management:message"),
+      text: "Hello",
+      attachments: [],
+      dispatchMode: {
+        ...dispatchMode,
+        machineAccess: {
+          environmentId: EnvironmentId.make("environment:elsewhere"),
+          level: "run",
+          folders: ["/work"],
+          durationMs: 1,
+          chosenBy: AuthSessionId.make("forged"),
+        },
+      },
+    },
+    { createdBy: "user", creationSource: "web" },
+  );
+  expect(message).toMatchObject({ createdBy: "user", creationSource: "web" });
+  expect(message).toHaveProperty("dispatchMode", dispatchMode);
 });
 
 it.effect(
@@ -480,6 +513,117 @@ it.effect(
     }).pipe(Effect.provide(layer));
   },
 );
+
+it.effect("waitForThread follows a queued message into the run that delivered it", () => {
+  const projectId = ProjectId.make("project:thread-management:wait-merged");
+  const threadId = ThreadId.make("thread:thread-management:wait-merged");
+
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const now = yield* DateTime.now;
+
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("wait-merged:create"),
+      threadId,
+      projectId,
+      title: "Merged",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const send = (name: string, type: "start_immediately" | "queue_after_active") =>
+      orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`wait-merged:${name}`),
+        threadId,
+        messageId: MessageId.make(`wait-merged:${name}`),
+        text: name,
+        attachments: [],
+        dispatchMode: { type },
+        createdBy: "user",
+        creationSource: "web",
+      });
+    yield* send("delivering", "start_immediately");
+    yield* send("queued", "queue_after_active");
+    const before = yield* orchestrator.getThreadProjection(threadId);
+    const delivering = before.runs.find((run) => run.ordinal === 1)!;
+    const queued = before.runs.find((run) => run.ordinal === 2)!;
+    const message = before.messages.find((candidate) => candidate.id === queued.userMessageId)!;
+    const updateRun = (name: string, payload: typeof delivering) =>
+      ({
+        id: EventId.make(`wait-merged:event:${name}`),
+        type: "run.updated",
+        threadId,
+        runId: payload.id,
+        occurredAt: now,
+        payload,
+      }) as const;
+
+    const wait = { projectId, threadId, runId: queued.id, timeoutMs: 60_000 };
+    const waiter = yield* threads.waitForThread(wait).pipe(Effect.forkChild);
+    yield* eventSink.write({
+      events: [
+        {
+          id: EventId.make("wait-merged:event:message"),
+          type: "message.updated",
+          threadId,
+          runId: delivering.id,
+          occurredAt: now,
+          payload: { ...message, runId: delivering.id },
+        },
+        updateRun("merged", {
+          ...queued,
+          status: "cancelled",
+          completedAt: now,
+          mergedIntoRunId: delivering.id,
+        }),
+      ],
+    });
+    yield* TestClock.adjust("50 millis");
+    expect(waiter.pollUnsafe()).toBeUndefined();
+    yield* eventSink.write({
+      events: [updateRun("delivered", { ...delivering, status: "completed", completedAt: now })],
+    });
+    expect(yield* Fiber.join(waiter)).toMatchObject({
+      timedOut: false,
+      run: { id: delivering.id, status: "completed" },
+    });
+    expect(yield* threads.waitForThread(wait)).toMatchObject({ run: { id: delivering.id } });
+
+    // A server restart cut the delivering run off; the run that resumed it carries the answer.
+    const restartedId = RunId.make("run:thread-management:wait-merged:restarted");
+    yield* eventSink.write({
+      events: [
+        updateRun("interrupted", { ...delivering, status: "interrupted", completedAt: now }),
+        {
+          id: EventId.make("wait-merged:event:restarted"),
+          type: "run.created",
+          threadId,
+          runId: restartedId,
+          occurredAt: now,
+          payload: {
+            ...delivering,
+            id: restartedId,
+            ordinal: 3,
+            status: "completed",
+            completedAt: now,
+            restartContinuationOfRunId: delivering.id,
+          },
+        },
+      ],
+    });
+    expect(
+      yield* threads.waitForThread({ ...wait, untilDelegatedWorkSettled: true }),
+    ).toMatchObject({ timedOut: false, run: { id: restartedId } });
+  }).pipe(Effect.provide(makeLayer()));
+});
 
 it.effect("forceStopThread refuses once a newer run has started without killing anything", () => {
   const projectId = ProjectId.make("project:thread-management:force-stop");

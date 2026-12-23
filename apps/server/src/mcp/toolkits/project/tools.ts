@@ -1,6 +1,8 @@
 import { McpAttachmentInput } from "../attachment/input.ts";
 import {
   clampedPositiveInt,
+  ComputeCommit,
+  type ComputeStartPlace,
   GitRefName,
   NonNegativeInt,
   ModelSelection,
@@ -11,6 +13,7 @@ import {
   OrchestrationV2DelegatedFrom,
   OrchestrationV2WorkflowOrigin,
   OrchestrationV2RunStatus,
+  type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   RuntimeMode,
   ProviderInteractionMode,
   Project,
@@ -19,6 +22,8 @@ import {
   ProjectId,
   OrchestratorMcpClientRequestId,
   OrchestratorMcpEnvironmentTarget,
+  OrchestratorMcpPlace,
+  OrchestratorMcpStartedPlace,
   OrchestratorMcpFailure,
   OrchestratorMcpModelSelection,
   SourceControlCloneRepositoryInput,
@@ -44,6 +49,7 @@ import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.t
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as SourceControlRepositoryService from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
+import { ComputeService } from "../../../compute/ComputeService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const shared = {
@@ -136,15 +142,25 @@ const ProjectCloneTool = Tool.make("t3_project_clone", {
 })
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true);
+// Agents see the three as one object, so `fromRun` belongs to each: a type without it would drop it.
+const fromRun = Schema.optional(
+  Schema.Struct({ threadId: ThreadId, runId: RunId }).annotate({
+    description:
+      "Try a sandbox run again (`list_compute_runs`): a new sandbox with the files and skills it started with, whatever `type` says. Files T3 Code doesn't save, such as .env and ignored ones, are missing. Takes no other field here. Omit `message` and `modelSelection` to use that run's. The conversation before it stays behind: if its message needs that, pass one that stands alone. What its message asks for, such as a merge or an email, is done again: then pass a changed one. Permissions, the user's instructions and tool versions are today's.",
+  }),
+);
 const ThreadLaunchWorkspaceStrategy = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("root"),
     branch: Schema.optional(GitRefName),
+    fromRun,
   }),
   Schema.Struct({
     type: Schema.Literal("existing_worktree"),
-    worktreePath: TrimmedNonEmptyString,
+    /** Required without `fromRun`; the handler checks it. */
+    worktreePath: Schema.optional(TrimmedNonEmptyString),
     branch: Schema.optional(GitRefName),
+    fromRun,
   }),
   Schema.Struct({
     type: Schema.Literal("worktree"),
@@ -158,8 +174,32 @@ const ThreadLaunchWorkspaceStrategy = Schema.Union([
           description: "Tracked Git folders to give a worktree. Default: all, or none above 8.",
         }),
     ),
+    fromRun,
   }),
 ]);
+
+const isCommitId = Schema.is(ComputeCommit);
+
+/** What a launched thread's files are, in words an agent can pass on. */
+export const launchStartedFrom = (
+  strategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  place: ComputeStartPlace | undefined,
+): string => {
+  switch (strategy.type) {
+    case "worktree":
+      return `${strategy.baseRef}${strategy.startFromOrigin && !isCommitId(strategy.baseRef) ? ", as on its remote if it is there" : ""}, without uncommitted changes`;
+    case "existing_worktree":
+      return place === "sandbox"
+        ? `the commit checked out in ${strategy.worktreePath}, without uncommitted changes`
+        : `the existing worktree ${strategy.worktreePath}`;
+    case "root":
+      if (strategy.fromRun)
+        return `the files and skills that run ${strategy.fromRun.runId} of thread ${strategy.fromRun.threadId} started with`;
+      return place === "sandbox"
+        ? `the project's ${strategy.branch ? `commit on the branch ${strategy.branch}` : "current commit"}, without uncommitted changes`
+        : "the project's own folder";
+  }
+};
 const ThreadLaunchTool = Tool.make("t3_thread_launch", {
   ...shared,
   description:
@@ -181,14 +221,15 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     title: TrimmedNonEmptyString,
     generateTitle: Schema.optional(Schema.Boolean),
     modelSelection: Schema.optional(OrchestratorMcpModelSelection),
-    runtimeMode: Schema.optional(RuntimeMode),
+    runtimeMode: Schema.optional(RuntimeMode.annotate({ description: "As in `delegate_task`." })),
     interactionMode: Schema.optional(ProviderInteractionMode),
     workspaceStrategy: Schema.optional(
       ThreadLaunchWorkspaceStrategy.annotate({
         description:
-          "worktree: from baseRef. Honor a requested base; else independent work: remote/branch (e.g. origin/main), startFromOrigin true; no remote: local default. Stacked/unpublished: local base, startFromOrigin false. existing_worktree: bind worktreePath. root (default): project checkout, not yours. Uncommitted edits not copied.",
+          "worktree: from baseRef. Honor a requested base; else independent work: remote/branch (e.g. origin/main), startFromOrigin true; no remote: local default. Stacked/unpublished: local base, startFromOrigin false. existing_worktree: bind worktreePath. root: project checkout, not yours; omit for its current commit. In a sandbox worktree only names the commit, branch unused; root and existing_worktree are machine folders. Uncommitted edits not copied.",
       }),
     ),
+    place: OrchestratorMcpPlace,
     message: Schema.optional(
       Schema.String.check(Schema.isMaxLength(120000)).annotate({
         description: "First prompt. Omit it and `attachments` for idle.",
@@ -219,9 +260,18 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     modelSelection: ModelSelection,
     runId: Schema.NullOr(RunId),
     status: Schema.NullOr(OrchestrationV2RunStatus),
+    ...OrchestratorMcpStartedPlace,
+    /** Older linked environments omit it, as does a retry whose first launch no longer tells. */
+    startedFrom: Schema.optional(Schema.String).annotate({
+      description: "What its files really are. Tell the user this, not what you asked for.",
+    }),
+    attachmentsLeft: Schema.optional(NonNegativeInt).annotate({
+      description: "Files of the run's message that did not come along.",
+    }),
   }),
   dependencies: [
     ...shared.dependencies,
+    ComputeService,
     ThreadLaunchService.ThreadLaunchService,
     ManagedProjectFolders.ManagedProjectFolders,
     GitVcsDriver.GitVcsDriver,

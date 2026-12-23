@@ -209,7 +209,15 @@ describe("canSnooze", () => {
     ).toBe(true);
     expect(
       canSnooze(
-        { ...makeShell({}), latestUserMessageAt: null, pendingSubagentRequest: "approval" },
+        {
+          ...makeShell({}),
+          latestUserMessageAt: null,
+          pendingSubagentRequest: {
+            kind: "approval" as const,
+            id: RuntimeRequestId.make("child-request"),
+            createdAt: "2026-04-10T09:00:00.000Z",
+          },
+        },
         { now: NOW },
       ),
     ).toBe(false);
@@ -239,6 +247,65 @@ describe("threadWokeAt", () => {
     });
     expect(effectiveSnoozed(shell, { now: NOW })).toBe(false);
     expect(threadWokeAt(shell, { now: NOW })).toBe("2026-04-10T11:00:00.000Z");
+  });
+
+  it.each(["failure", "subagent request"] as const)(
+    "keeps an old question from masking a newer %s wake",
+    (wake) => {
+      const shell = {
+        ...makeShell({
+          snoozedUntil: FUTURE_WAKE,
+          pending: "user-input",
+          pendingUserInputAt: SNOOZED_AT,
+          sessionStatus: wake === "failure" ? "error" : "running",
+        }),
+        pendingSubagentRequest:
+          wake === "subagent request"
+            ? {
+                kind: "user_input" as const,
+                id: RuntimeRequestId.make("child-request"),
+                createdAt: "2026-04-10T09:00:00.000Z",
+              }
+            : null,
+      };
+      const lastVisitedAt = "2026-04-10T10:00:00.000Z";
+      expect(effectiveSnoozed(shell, { now: NOW })).toBe(false);
+      const wokeAt = threadWokeAt(shell, { now: NOW });
+      expect(wokeAt).toBe("2026-04-10T11:00:00.000Z");
+      expect(Date.parse(wokeAt!)).toBeGreaterThan(Date.parse(lastVisitedAt));
+    },
+  );
+
+  it.each([
+    ["error", "2026-04-10T10:00:00.000Z", "2026-04-10T11:00:00.000Z"],
+    ["failed", "2026-04-10T10:00:00.000Z", "2026-04-10T11:00:00.000Z"],
+    ["failed", "2026-04-10T11:30:00.000Z", "2026-04-10T11:30:00.000Z"],
+    ["running", "2026-04-10T10:00:00.000Z", "2026-04-10T10:00:00.000Z"],
+  ] as const)(
+    "uses the latest wake event for a %s runtime and a question at %s",
+    (status, pendingUserInputAt, expectedWakeAt) => {
+      const shell = {
+        ...makeShell({ snoozedUntil: FUTURE_WAKE, pending: "user-input", pendingUserInputAt }),
+        runtime: { status, updatedAt: "2026-04-10T11:00:00.000Z" },
+      };
+      const lastVisitedAt = "2026-04-10T10:30:00.000Z";
+      const wokeAt = threadWokeAt(shell, { now: NOW });
+      expect(wokeAt).toBe(expectedWakeAt);
+      expect(Date.parse(wokeAt!) > Date.parse(lastVisitedAt)).toBe(status !== "running");
+    },
+  );
+
+  it("keeps the early wake authoritative after the scheduled time passes", () => {
+    const shell: ThreadSnoozeShell = {
+      ...makeShell({ snoozedUntil: PAST_WAKE }),
+      runtime: { status: "failed", updatedAt: "2026-04-10T11:00:00.000Z" },
+      latestRun: {
+        status: "failed",
+        requestedAt: "2026-04-10T09:15:00.000Z",
+        completedAt: "2026-04-10T09:30:00.000Z",
+      },
+    };
+    expect(threadWokeAt(shell, { now: NOW })).toBe("2026-04-10T09:30:00.000Z");
   });
 });
 
@@ -361,7 +428,7 @@ describe("planThreadUndo snooze restoration", () => {
     expect(planThreadUndo("settle", pinned, { now: NOW })).toEqual([
       { action: "unsettle", restoreUnsettledAt: null },
       { action: "reorderActive", orderKey: "a1" },
-      { action: "pin", orderKey: "p1" },
+      { action: "pin", orderKey: "p1", pinTags: [] },
     ]);
   });
 

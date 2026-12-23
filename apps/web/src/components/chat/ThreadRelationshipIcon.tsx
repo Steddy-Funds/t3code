@@ -27,6 +27,8 @@ export function threadRelationshipStatusLabel(
     case "waiting":
     case "blocked":
       return resolve(msg({ context: "agent status" })`Waiting`);
+    case "awaiting_children":
+      return resolve(msg({ context: "agent status" })`Awaiting children`);
     case "completed":
       return resolve(msg({ context: "agent status" })`Done`);
     case "failed":
@@ -97,7 +99,8 @@ export function ThreadRelationshipIcon({
           status === "running" ||
             status === "in_progress" ||
             status === "pending" ||
-            status === "waiting"
+            status === "waiting" ||
+            status === "awaiting_children"
             ? "bg-info"
             : status === "failed" || status === "error"
               ? "bg-destructive"

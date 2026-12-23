@@ -17,6 +17,7 @@ const clientSettings: ClientSettings = {
   ...DEFAULT_CLIENT_SETTINGS,
   notificationMode: "notifications-and-sound",
   inAppNotificationsEnabled: true,
+  notifyOnMachineStressed: false,
   appearanceContrast: 100,
   browserDefaultViewport: { _tag: "preset", width: 1024, height: 600, presetId: "nest-hub" },
   browserDefaultZoomFactor: 1.25,
@@ -34,6 +35,8 @@ const clientSettings: ClientSettings = {
   diffFilesCollapsed: true,
   diffIgnoreWhitespace: true,
   diffLayout: "stacked",
+  diffSideBySide: false,
+  smartDiffEnabled: false,
   environmentIdentificationMode: "artwork",
   favorites: [],
   fontFamilyCode: "",
@@ -60,6 +63,9 @@ const clientSettings: ClientSettings = {
   sidebarThreadSortOrder: "created_at",
   boringSidebarEnabled: false,
   boringSidebarMultilineRows: false,
+  swipeReplyTarget: "message",
+  gambaModeEnabled: false,
+  gambaModeVolume: 50,
   threadDetailsUsageEnabled: false,
   threadDetailsItems: {},
   threadDetailsOrder: [],
@@ -158,6 +164,33 @@ describe("DesktopClientSettings", () => {
           assert.deepEqual(yield* retryableSettings.get, Option.some(savedSettings));
         }),
       ),
+  );
+
+  it.effect("loads lenient direct client settings documents", () =>
+    withClientSettings(
+      Effect.gen(function* () {
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const settings = yield* DesktopClientSettings.DesktopClientSettings;
+        yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          environment.clientSettingsPath,
+          `{
+            // Matches server settings parsing.
+            "timestampFormat": "24-hour",
+          }\n`,
+        );
+
+        const persisted = yield* settings.get;
+        assert.isTrue(Option.isSome(persisted));
+        if (Option.isSome(persisted)) {
+          assert.equal(persisted.value.timestampFormat, "24-hour");
+          // Files saved before the machine-stressed toggle existed keep it on.
+          assert.isTrue(persisted.value.notifyOnMachineStressed);
+          assert.equal(persisted.value.glintDialogSize, "full");
+        }
+      }),
+    ),
   );
 
   it.effect("loads legacy wrapped client settings documents", () =>

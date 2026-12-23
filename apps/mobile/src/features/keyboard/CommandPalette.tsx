@@ -8,7 +8,10 @@ import {
   type EnvironmentThreadSearchMatch,
   type ShownOrder,
 } from "@t3tools/client-runtime/state/thread-search";
-import { THREAD_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts";
+import { threadPromotionAction } from "@t3tools/client-runtime/state/threads";
+import { useEnvironmentScope } from "../../state/session";
+import { changeThreadPromotion } from "../threads/threadPromotion";
+import { AuthOrchestrationOperateScope, THREAD_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts";
 import {
   foldSearchQuery,
   PALETTE_MESSAGE_LIMIT,
@@ -52,6 +55,7 @@ import {
   useProjects,
   useQuietThreadShell,
 } from "../../state/entities";
+import { canUseSandboxAtom, useThreadSandboxed } from "../../state/compute";
 import { environmentPresentations } from "../../state/presentation";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useThreadSearch } from "../../state/queries";
@@ -253,6 +257,11 @@ export function CommandPalette(props: {
   const threads = usePaletteThreadShells();
   const activeThreadRef = parseActiveThreadPath(props.pathname);
   const activeThread = useQuietThreadShell(activeThreadRef);
+  const canOperate = useEnvironmentScope(
+    activeThreadRef?.environmentId ?? null,
+    AuthOrchestrationOperateScope,
+  );
+  const messages = useMessages();
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const boringSidebarEnabled = useAtomValue(mobilePreferencesAtom, (prefs) =>
@@ -317,8 +326,11 @@ export function CommandPalette(props: {
     triageEnvironmentId !== null &&
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
   const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null);
-  const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null);
-  const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
+  const sandboxed = useThreadSandboxed(activeThreadRef);
+  const canUseSandbox = useAtomValue(canUseSandboxAtom(activeThreadRef?.environmentId ?? null));
+  const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null) && !sandboxed;
+  const canMoveWorkspace =
+    useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null) && !sandboxed;
   const contentMatchByKey = useMemo(
     () =>
       new Map(
@@ -386,7 +398,7 @@ export function CommandPalette(props: {
         key: "scheduledTasks",
         kind: "action",
         title: gt`Scheduled tasks`,
-        searchTerms: ["schedule", "automations", "recurring"],
+        searchTerms: ["schedule", "automations", "recurring", "webhook", "load monitor"],
         run: () => openSettings(navigation, "SettingsScheduledTasks"),
       },
       {
@@ -476,6 +488,24 @@ export function CommandPalette(props: {
           run: () => runCommand(command),
         })),
       );
+      const promotion =
+        activeThread && canOperate
+          ? threadPromotionAction(
+              activeThread,
+              serverConfigs.get(activeThread.environmentId)?.environment.capabilities
+                .threadPromotion,
+              messages,
+            )
+          : null;
+      if (promotion) {
+        actions.push({
+          key: promotion.id,
+          kind: "action",
+          title: promotion.label,
+          searchTerms: [promotion.id, "lineage", "parent"],
+          run: () => void changeThreadPromotion(messages, activeThreadRef, promotion.id),
+        });
+      }
       if (canShareWithGuest) {
         actions.push({
           key: "shareWithGuest",
@@ -513,6 +543,15 @@ export function CommandPalette(props: {
           title: gt`Continue on another machine`,
           searchTerms: ["continue", "move", "hand off", "handoff", "machine", "environment"],
           run: () => navigation.navigate("ThreadHandoff", activeThreadRef),
+        });
+      }
+      if (canUseSandbox && activeThread != null) {
+        actions.push({
+          key: "sandbox",
+          kind: "action",
+          title: gt`Sandbox…`,
+          searchTerms: ["sandbox", "move", "run"],
+          run: () => navigation.navigate("ThreadSandboxChoice", activeThreadRef),
         });
       }
     }
@@ -582,6 +621,9 @@ export function CommandPalette(props: {
     selectTab,
     activeThread,
     activeThreadRef,
+    serverConfigs,
+    canOperate,
+    messages,
     boringSidebarEnabled,
     savePreferences,
     environments.length,
@@ -589,6 +631,7 @@ export function CommandPalette(props: {
     canShareWithGuest,
     canMoveThreads,
     canMoveWorkspace,
+    canUseSandbox,
     navigation,
     projects,
     sidebarOrderedProjects,

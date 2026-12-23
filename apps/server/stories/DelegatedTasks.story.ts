@@ -201,6 +201,72 @@ describe("Spec: Delegated Completion Delivery", () => {
     },
   );
 
+  it.effect("a child result a load pause left unread arrives once, after the resume", () => {
+    const parent = Thread.ref("load-pause-unread-parent");
+    const child = Thread.ref("load-pause-unread-child");
+    return story(
+      Story.runningTurn(parent, "delegate a review"),
+      Story.when(Thread.delegate(parent, "review diff", { as: child, completionWake: "always" })),
+      Story.turnStarts(child),
+      Story.emit(Provider.assistantMessage(child, "FOUND_BUG_42")),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.call(Provider.steerTurn, { threadId: parent, text: /FOUND_BUG_42/ }),
+      Story.succeed(Provider.steerTurn),
+      Story.emit(Provider.steeredWakeUpdated(parent, "pending")),
+
+      Story.when(Thread.loadPause(parent)),
+      Story.call(Provider.interruptTurn, { threadId: parent }),
+      Story.succeed(Provider.interruptTurn),
+      Story.emit(Provider.turnInterrupted(parent)),
+      Story.runs(parent, ["interrupted", "queued:held"]),
+
+      Story.when(Thread.loadResume(parent)),
+      Story.turnStarts(parent, /Continue where you left off\./),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.turnStarts(parent, /FOUND_BUG_42/),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.runs(parent, ["interrupted", "completed", "completed"]),
+      Story.projection(parent, (p) => {
+        assert.equal(p.subagents[0]?.completionDelivery?.state, "delivered");
+      }),
+    );
+  });
+
+  it.effect("a wake a load pause cut before its prompt landed is retried after the resume", () => {
+    const parent = Thread.ref("load-pause-wake-parent");
+    const child = Thread.ref("load-pause-wake-child");
+    return story(
+      Story.runningTurn(parent, "delegate a review"),
+      Story.when(Thread.delegate(parent, "review diff", { as: child, completionWake: "always" })),
+      Story.turnStarts(child),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.emit(Provider.assistantMessage(child, "FOUND_BUG_42")),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.turnStarts(parent, /FOUND_BUG_42/),
+
+      Story.when(Thread.loadPause(parent)),
+      Story.call(Provider.interruptTurn, { threadId: parent }),
+      Story.succeed(Provider.interruptTurn),
+      Story.emit(Provider.turnInterrupted(parent, { promptDropped: true })),
+      Story.projection(parent, (p) => {
+        assert.equal(p.subagents[0]?.completionDelivery?.state, "claimed");
+      }),
+      // The retry's backoff ends while the thread is paused, so the wake waits, held.
+      Story.advance("5 seconds"),
+      Story.runs(parent, ["completed", "interrupted", "queued:held"]),
+
+      Story.when(Thread.loadResume(parent)),
+      Story.turnStarts(parent, /Continue where you left off\./),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.turnStarts(parent, /FOUND_BUG_42/),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.runs(parent, ["completed", "interrupted", "completed", "completed"]),
+      Story.projection(parent, (p) => {
+        assert.equal(p.subagents[0]?.completionDelivery?.state, "delivered");
+      }),
+    );
+  });
+
   it.effect("waits for a child's self-queued run before settling and waking the parent", () => {
     const parent = Thread.ref("self-queued-parent");
     const child = Thread.ref("self-queued-child");

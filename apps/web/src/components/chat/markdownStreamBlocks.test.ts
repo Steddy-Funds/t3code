@@ -47,6 +47,7 @@ describe("splitMarkdownBlocks", () => {
     "Hi <center>x\n\nb</center> c",
     "See \\\\`a` <details>x `b`\n\nbody</details>",
     "See \\``a` <details>x `b`\n\nbody</details>",
+    "Shots:\n\n![a](a.png)\n\n[![b](b.png)](b.png)\n\nafter",
     "Look at `foo\nbar` <details><summary>More</summary> `baz`\n\nHidden body</details>",
     "a ` b\nUse `<details>` x\n\nbody</details>",
     "## `foo`\n\ntext\n\n## **foo**\n\n[back](#foo-1)",

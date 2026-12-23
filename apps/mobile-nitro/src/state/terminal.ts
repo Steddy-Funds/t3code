@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { computeErrorCopy } from "@t3tools/client-runtime/state/compute";
 import {
   combineTerminalSessionState,
   createTerminalEnvironmentAtoms,
@@ -42,9 +43,12 @@ function useResult<A, E>(atom: Atom.Atom<AsyncResult.AsyncResult<A, E>> | null) 
 function terminalErrorText(cause: Cause.Cause<unknown>): string {
   if (Cause.hasInterruptsOnly(cause)) return m(msg("The connection dropped before this finished."));
   const error = Cause.squash(cause);
-  return error instanceof Error && error.message.trim().length > 0
-    ? error.message
-    : m(msg("The environment request failed."));
+  return (
+    computeErrorCopy(error, m) ??
+    (error instanceof Error && error.message.trim().length > 0
+      ? error.message
+      : m(msg("The environment request failed.")))
+  );
 }
 
 /** apps/mobile's useAttachedTerminalSession, streaming only: output goes to the native view. */

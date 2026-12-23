@@ -1,10 +1,13 @@
 import {
   EnvironmentId,
+  type ServedSitesCapability,
   ORCHESTRATION_PROTOCOL_VERSION,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   type ExecutionEnvironmentDescriptor,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { readTailscaleStatus } from "@t3tools/tailscale";
+import * as Duration from "effect/Duration";
 import { MAX_SOCKET_ACK_WINDOW } from "@t3tools/shared/socketFrameParts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -16,6 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import { ChildProcessSpawner } from "effect/process";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -56,6 +60,33 @@ export class ServerEnvironment extends Context.Service<
     readonly getDescriptor: Effect.Effect<ExecutionEnvironmentDescriptor>;
   }
 >()("t3/environment/ServerEnvironment") {}
+
+const TAILNET_PROBE_TTL = Duration.minutes(10);
+
+/**
+ * Served sites need the settings service, which only the full server provides. The tailnet probe
+ * is cached because every MCP call reads the descriptor.
+ */
+const servedSitesCapability = Effect.gen(function* () {
+  const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  if (Option.isNone(settings)) return Effect.undefined;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const tailnet = yield* Effect.cachedWithTTL(
+    readTailscaleStatus.pipe(
+      Effect.map((status) => status.magicDnsName !== null),
+      Effect.orElseSucceed(() => false),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    ),
+    TAILNET_PROBE_TTL,
+  );
+  const hookSet = settings.value.getSettings.pipe(
+    Effect.map((current) => current.servedSites.publicExposeCommand.length > 0),
+    Effect.orElseSucceed(() => false),
+  );
+  return Effect.all({ tailnet, public: hookSet }).pipe(
+    Effect.map((capability): ServedSitesCapability | undefined => capability),
+  );
+});
 
 export class ServerEnvironmentIdentity extends Context.Service<
   ServerEnvironmentIdentity,
@@ -240,6 +271,7 @@ export const make = Effect.gen(function* () {
       gitLabIssueSummaries: true,
       issueTrackerAccounts: true,
       sideChats: true,
+      imageComments: true,
       vcsBranchStatus: true,
       inlineMessageContext: true,
       requiredWorktreeBootstrap: true,
@@ -271,6 +303,8 @@ export const make = Effect.gen(function* () {
       usagePriceOverrides: true,
       usageModelAliases: true,
       threadPinning: true,
+      threadPinTags: true,
+      threadPromotion: true,
       threadPinReorder: true,
       threadActiveReorder: true,
       threadAutoSettleOptOut: true,
@@ -296,7 +330,28 @@ export const make = Effect.gen(function* () {
       windowsDrivePaths,
       triage: true,
       oneTimeSchedules: true,
+      machineResources: true,
+      computeV1: true,
+      savedValues: true,
+      computeAdapterV1: true,
+      computeDeployV1: true,
+      computeDeployGrantV1: true,
+      computeJobOutput: true,
+      computeExtendV1: true,
+      computeLendsV1: true,
+      computeSandboxRows: true,
+      computeProviders: true,
+      computeSwitch: true,
+      computeReturn: true,
+      linkedMachines: true,
+      machineOwnership: true,
+      processSigterm: true,
+      loadSchedules: true,
+      machineAutoBuckets: true,
+      loadGuard: true,
+      loadPause: true,
       freshContext: true,
+      tokenBurnRates: true,
       scheduledTaskThreadModes: true,
       scheduledTaskSendMode: true,
       scheduledTaskGateScripts: true,
@@ -337,12 +392,18 @@ export const make = Effect.gen(function* () {
   // so they are read per request. The descriptor is the clients' liveness probe: when file I/O
   // stalls, answer with the last values read and keep one shared read in flight instead of hanging.
   const scope = yield* Effect.scope;
+  const servedSites = yield* servedSitesCapability;
   const readRuntimeFields = Effect.all({
     agentActivityPublishing: readAgentActivityPublishingActive(secrets),
+    servedSites,
     alwaysOn: readAlwaysOn(secrets),
   });
   type RuntimeFields = Effect.Success<typeof readRuntimeFields>;
-  let lastRuntimeFields: RuntimeFields = { agentActivityPublishing: false, alwaysOn: undefined };
+  let lastRuntimeFields: RuntimeFields = {
+    agentActivityPublishing: false,
+    alwaysOn: undefined,
+    servedSites: undefined,
+  };
   let pendingRead: Deferred.Deferred<RuntimeFields> | undefined;
   const startRead = Effect.suspend(() => {
     if (pendingRead !== undefined) return Effect.succeed(pendingRead);
@@ -385,10 +446,13 @@ export const make = Effect.gen(function* () {
   return ServerEnvironment.of({
     getEnvironmentId: Effect.succeed(environmentId),
     getDescriptor: Effect.gen(function* () {
-      const [{ label: machineLabel, machine }, { agentActivityPublishing, alwaysOn }, name] =
-        yield* Effect.all([Fiber.join(hostMetadataFiber), runtimeFields, environmentName], {
-          concurrency: "unbounded",
-        });
+      const [
+        { label: machineLabel, machine },
+        { agentActivityPublishing, alwaysOn, servedSites },
+        name,
+      ] = yield* Effect.all([Fiber.join(hostMetadataFiber), runtimeFields, environmentName], {
+        concurrency: "unbounded",
+      });
       return {
         ...baseDescriptor,
         label: name || machineLabel,
@@ -398,7 +462,11 @@ export const make = Effect.gen(function* () {
           ...(machine === null ? {} : { machine }),
         },
         ...(alwaysOn === undefined ? {} : { alwaysOn }),
-        capabilities: { ...baseDescriptor.capabilities, agentActivityPublishing },
+        capabilities: {
+          ...baseDescriptor.capabilities,
+          agentActivityPublishing,
+          ...(servedSites === undefined ? {} : { servedSites }),
+        },
       };
     }),
   });

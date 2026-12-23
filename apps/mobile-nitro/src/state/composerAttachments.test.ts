@@ -255,6 +255,7 @@ it("keeps a late paste saved with the draft while the outbox takes it", async ()
     baseBranch: null,
     startFromOrigin: null,
     repositories: null,
+    place: null,
   };
   setNewChatTarget(target, { runtimeMode: "approval-required", attachments: [] });
   const key = `${environmentId}:draft`;

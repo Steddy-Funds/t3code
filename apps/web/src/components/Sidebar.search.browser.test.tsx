@@ -37,7 +37,7 @@ const storageKey = "t3code:thread-search-history:v1";
 
 // Mounts the whole app on the second thread with `history` as the saved recent searches.
 // Each test mounts its own app: one long flow overran the per-test timeout on slow CI runners.
-async function openSearchApp(history: ReadonlyArray<string> = []) {
+async function openSearchApp(history: ReadonlyArray<string> = [], sidebarSearchBar = true) {
   await using stack = new AsyncDisposableStack();
   const searchHistory = useSearchQueryHistoryStore.getState();
   searchHistory.clear();
@@ -46,6 +46,7 @@ async function openSearchApp(history: ReadonlyArray<string> = []) {
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    sidebarSearchBar,
   });
   stack.use(
     vi
@@ -85,6 +86,22 @@ it("keeps the search query and results after opening a result", async () => {
   });
   await expect.element(search).toHaveValue("search-");
   await expect.element(results.getByRole("option")).toHaveLength(2);
+});
+
+it("opens the search field from its button and gives the room back on Escape", async () => {
+  const { app, search, results, recent } = await openSearchApp(["search-"], false);
+  await using _app = app;
+  const open = page.getByRole("button", { name: "Search threads", exact: true });
+  await expect.element(open).toBeVisible();
+  await expect.element(search).not.toBeInTheDocument();
+  await open.click();
+  await expect.element(search).toHaveFocus();
+  await recent.getByRole("option", { name: "search-", exact: true }).click();
+  await expect.element(search).toHaveValue("search-");
+  await expect.element(results.getByRole("option")).toHaveLength(2);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(search).not.toBeInTheDocument();
+  await expect.element(recent).not.toBeInTheDocument();
 });
 
 it("reopens and clears recent searches", async () => {

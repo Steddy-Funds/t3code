@@ -89,6 +89,12 @@ export const linkedEnvironmentsOff = new OrchestratorMcpFailure({
     "Linked environments is turned off on this machine by its organization's policy, so no tool can act on another machine. Leave out environmentId to work here.",
 });
 
+export const boundToThisMachine = new OrchestratorMcpFailure({
+  code: "capability_denied",
+  message:
+    "This thread works in a sandbox, so its pull request is on the machine that runs the thread. Leave out environmentId.",
+});
+
 const isRuntimeMode = Schema.is(RuntimeMode);
 
 const linkStorageFailure = (error: PeerLinkError) =>
@@ -98,6 +104,34 @@ const linkStorageFailure = (error: PeerLinkError) =>
 export const remoteTarget = (scope: Scope, environmentId: EnvironmentId | undefined) =>
   environmentId === scope.environmentId ? undefined : environmentId;
 
+// OpenCode sends the schedule as JSON text; see OrchestratorMcpSchedule.
+const parsedSchedule = (schedule: unknown): unknown => {
+  if (typeof schedule !== "string") return schedule;
+  try {
+    return JSON.parse(schedule);
+  } catch {
+    return undefined;
+  }
+};
+
+/** Calls only some peers can take; the rest are refused here with the reason. */
+const requiredCapability = (toolName: string, args: Record<string, unknown>) => {
+  const schedule = parsedSchedule(args.schedule);
+  const isLoad =
+    typeof schedule === "object" &&
+    schedule !== null &&
+    "type" in schedule &&
+    schedule.type === "load";
+  return toolName === "schedule_task" && isLoad
+    ? {
+        requires: {
+          capability: "loadSchedules" as const,
+          refused:
+            "runs a T3 Code version without load schedules. Update it, or schedule the task here.",
+        },
+      }
+    : {};
+};
 // Older peers reject beforePosition during parameter validation.
 const BEFORE_POSITION_REFUSAL =
   /^Invalid parameters for tool 't3_thread_read': Unknown arguments? (?:"[^"]+", )*"beforePosition"(?:, "[^"]+")*\. Accepted arguments: /;
@@ -208,6 +242,7 @@ const make = Effect.gen(function* () {
       limits,
       ...(sender === undefined ? {} : { sender }),
       success: success as Schema.Decoder<A>,
+      ...requiredCapability(toolName, args),
     });
   });
 

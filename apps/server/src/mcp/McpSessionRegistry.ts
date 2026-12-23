@@ -15,6 +15,7 @@ import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import { routineSpan } from "@t3tools/shared/observability";
 
 export interface McpCredentialRequest {
+  readonly computeRevision?: number;
   readonly threadId: ThreadId;
   readonly providerInstanceId: ProviderInstanceId;
   /** False omits the preview capability wherever the token is honored. Defaults to full access. */
@@ -130,6 +131,9 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         environmentId,
         requestNamespace: providerSessionId,
         thread: {
+          ...(request.computeRevision === undefined
+            ? {}
+            : { computeRevision: request.computeRevision }),
           threadId: ThreadId.make(request.threadId),
           providerSessionId,
           providerInstanceId: ProviderInstanceId.make(request.providerInstanceId),

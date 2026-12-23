@@ -1,3 +1,4 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
@@ -38,6 +39,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
+import type { ThemeAnsiColors } from "@t3tools/shared/themePalettes";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import {
@@ -63,6 +65,7 @@ import {
   type TerminalFindMatch,
 } from "@t3tools/terminal-ghostty/surface";
 import { webGhosttyHost } from "~/terminal/ghostty/host";
+import { getPaintedThemeEditorColors } from "~/lib/paintedThemeEditorColors";
 import { formatThreadFindCount } from "./chat/threadFind";
 import { FindBar } from "./FindBar";
 import { type GhosttyColor, type GhosttyTheme } from "@t3tools/terminal-ghostty/core";
@@ -93,6 +96,7 @@ import { useClientSettings } from "../hooks/useSettings";
 import { getFileMetadataQueryAtom } from "../hooks/useFileMetadata";
 import { FileMetadataThreadContext } from "../hooks/FileMetadataThreadProvider";
 import { useLocalStorage } from "../hooks/useLocalStorage";
+import { readThreadSandboxed } from "../state/compute";
 import { attachedTerminalSessionAtom } from "../state/terminalSessions";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { serverEnvironment } from "../state/server";
@@ -308,6 +312,20 @@ const TERMINAL_PALETTES = {
   ].map(hexToGhosttyColor),
 };
 
+const themeTerminalPalettes = new WeakMap<ThemeAnsiColors, GhosttyColor[]>();
+
+/** The painted theme's ANSI colours when it has them for this appearance, else the stock ones. */
+function terminalPalette(appearance: "light" | "dark"): GhosttyColor[] {
+  const editorColors = getPaintedThemeEditorColors();
+  if (editorColors?.syntax.appearance !== appearance) return TERMINAL_PALETTES[appearance];
+  let palette = themeTerminalPalettes.get(editorColors.ansi);
+  if (!palette) {
+    palette = editorColors.ansi.map(hexToGhosttyColor);
+    themeTerminalPalettes.set(editorColors.ansi, palette);
+  }
+  return palette;
+}
+
 // Read visibility when WASM finishes loading, not when setup starts.
 function withLiveVisibility(
   visibleRef: { readonly current: boolean },
@@ -411,7 +429,7 @@ export function terminalThemeFromApp(mountElement?: HTMLElement | null): Ghostty
       terminalCursor,
       isDark ? { r: 180, g: 203, b: 255 } : { r: 38, g: 56, b: 78 },
     ),
-    palette: TERMINAL_PALETTES[isDark ? "dark" : "light"],
+    palette: terminalPalette(isDark ? "dark" : "light"),
     selectionBackground: terminalSelection,
   };
 }
@@ -743,7 +761,7 @@ function TerminalSessionViewport({
       if (version > 0) synchronizedStatusRef.current = status;
     },
   );
-  const openInSystemBrowser = useOpenInSystemBrowser(environmentId);
+  const openInSystemBrowser = useOpenInSystemBrowser(environmentId, threadRef);
   const openLinkInSystemBrowser = useEffectEvent((url: string) => openInSystemBrowser(url));
   const openLinkInPreview = useEffectEvent(
     (url: string, forceBrowser: boolean, fallbackToBrowser: () => void) =>
@@ -1275,6 +1293,10 @@ function TerminalSessionViewport({
               );
             },
           );
+          return;
+        }
+        if (readThreadSandboxed(scopeThreadRef(environmentId, threadId))) {
+          writeSystemMessage(latestTerminal, readMessages()(msg("This file is in the sandbox.")));
           return;
         }
         const target = resolveTerminalLinkTarget(text, cwd, readHostname(), readHomeDirectory());

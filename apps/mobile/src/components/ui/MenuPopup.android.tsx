@@ -15,6 +15,7 @@ import { resolveScaledTextRole } from "../../lib/appearancePreferences";
 import { useAndroidControlSizing } from "./useAndroidControlSizing";
 import { useAppearancePreferences } from "../../features/settings/appearance/AppearancePreferencesProvider";
 import type { MenuPopupProps } from "./MenuPopup";
+import { MenuPreviewHeader } from "./MenuPreviewHeader.android";
 import { isAppSymbolName, SymbolView, type AppSymbolName } from "./AppSymbol.android";
 
 // The Compose glyph host consumes touches; run the action here and keep accessibility on the row.
@@ -56,7 +57,10 @@ function MenuIcon(props: {
 }
 
 export function MenuPopupItems(
-  props: Pick<MenuPopupProps, "menuWidth" | "actions" | "title" | "parent" | "onPress" | "onBack">,
+  props: Pick<
+    MenuPopupProps,
+    "menuWidth" | "actions" | "title" | "preview" | "parent" | "onPress" | "onBack"
+  >,
 ) {
   const { appearance, themeVariables: colors } = useAppearancePreferences();
   const { scale, menuItemHeight } = useAndroidControlSizing();
@@ -79,6 +83,8 @@ export function MenuPopupItems(
             </Text>
           </DropdownMenuItem.Text>
         </DropdownMenuItem>
+      ) : props.preview ? (
+        <MenuPreviewHeader preview={props.preview} width={props.menuWidth} />
       ) : props.title ? (
         <Text
           color={muted}

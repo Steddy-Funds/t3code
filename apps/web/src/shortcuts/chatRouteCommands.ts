@@ -202,7 +202,7 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         if (!threadRef || (!canOperatePreview(threadRef.environmentId) && !readPreviewOpen())) {
           return;
         }
-        if (!isPreviewAvailableFor(threadRef.environmentId)) {
+        if (!isPreviewAvailableFor(threadRef)) {
           toastManager.add(
             stackedThreadToast({
               type: "info",

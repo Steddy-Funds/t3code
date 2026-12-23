@@ -1,3 +1,8 @@
+import {
+  applyThreadPromotion,
+  type OrchestrationV2ThreadShell,
+  withPinTags,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import type {
@@ -12,6 +17,10 @@ import type {
 import type { ThreadShellUpdate } from "./threadCommandQueue.ts";
 
 /** What each thread command does to the thread's shell row, shown before the server answers. */
+
+/** The server drops a thread's `pin:` tags when it stops being pinned. */
+const withoutPinClass = (thread: OrchestrationV2ThreadShell) =>
+  thread.tags === undefined ? {} : { tags: withPinTags(thread.tags, []) };
 
 // Until accepted, a thread with work or a question in progress stays: the server may refuse it.
 export const settle: ThreadShellUpdate = (thread, now, accepted) =>
@@ -29,6 +38,7 @@ export const settle: ThreadShellUpdate = (thread, now, accepted) =>
         activeOrderAt: null,
         pinnedAt: null,
         pinOrderKey: null,
+        ...withoutPinClass(thread),
         snoozedAt: null,
         snoozedUntil: null,
       };
@@ -77,23 +87,40 @@ export const setAutoSettle =
     autoSettleDisabledAt: input.enabled ? null : (thread.autoSettleDisabledAt ?? now),
   });
 
+export const setPromoted =
+  (input: { readonly promoted: boolean }): ThreadShellUpdate =>
+  (thread, now) =>
+    applyThreadPromotion(thread, input.promoted ? now : null);
+
 export const pin =
-  (input: Pick<PinThreadInput, "orderKey">): ThreadShellUpdate =>
-  (thread, now) => ({
-    ...thread,
-    pinnedAt: thread.pinnedAt ?? now,
-    pinOrderKey: thread.pinnedAt == null ? (input.orderKey ?? null) : thread.pinOrderKey,
-    ...(thread.settledOverride === "settled"
-      ? { settledOverride: "active" as const, settledAt: null, unsettledAt: now }
-      : {}),
-    snoozedUntil: null,
-    snoozedAt: null,
-  });
+  (input: Pick<PinThreadInput, "orderKey" | "pinTags">): ThreadShellUpdate =>
+  (thread, now) => {
+    // Changing a pinned thread's class leaves its snooze and settle state, as the server does.
+    if (thread.pinnedAt != null && input.pinTags !== undefined) {
+      return { ...thread, tags: withPinTags(thread.tags ?? [], input.pinTags) };
+    }
+    return {
+      ...thread,
+      pinnedAt: thread.pinnedAt ?? now,
+      pinOrderKey: thread.pinnedAt == null ? (input.orderKey ?? null) : thread.pinOrderKey,
+      ...(input.pinTags !== undefined
+        ? { tags: withPinTags(thread.tags ?? [], input.pinTags) }
+        : thread.pinnedAt == null
+          ? withoutPinClass(thread)
+          : {}),
+      ...(thread.settledOverride === "settled"
+        ? { settledOverride: "active" as const, settledAt: null, unsettledAt: now }
+        : {}),
+      snoozedUntil: null,
+      snoozedAt: null,
+    };
+  };
 
 export const unpin: ThreadShellUpdate = (thread) => ({
   ...thread,
   pinnedAt: null,
   pinOrderKey: null,
+  ...withoutPinClass(thread),
 });
 
 export const reorderPin =

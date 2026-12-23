@@ -11,6 +11,15 @@ vi.mock(import("../../hooks/useTheme"), async (original) => ({
 }));
 
 import { buildFileDiffEntries, getRenderablePatch } from "../../lib/diffRendering";
+import { cssColors } from "../../../test/cssColor";
+import {
+  COLD_GRAMMAR_MS,
+  COLD_GRAMMAR_TEST_MS,
+  grammarToken,
+  grammarTokens,
+} from "../../../test/grammarTokens";
+import { cdp } from "vite-plus/test/browser";
+import { getSyntaxHighlighterPromise } from "../../lib/syntaxHighlighting";
 import { getDiffHeaderClickAction } from "./diffHeaderClick";
 import { StyledDiffCodeView } from "./StyledDiffCodeView";
 
@@ -147,5 +156,114 @@ describe("repeated diff blocks", () => {
     await expectExpanded([true, true, true]);
     await click(blocks()[0]!.shadowRoot!.querySelector("[data-diffs-header]")!);
     await expectExpanded([false, true, true]);
+  });
+});
+
+it(
+  "colours a .html.tspx diff in the diff worker, as HTML with TSP and Python in its tags",
+  async () => {
+    const context = "<? params top: list[Player] ?>";
+    const added = ['<ol class="board">${top.length}</ol>', "<?python print(len(top)) ?>"];
+    const parsed = getRenderablePatch(
+      [
+        "diff --git a/web/board.html.tspx b/web/board.html.tspx",
+        "--- a/web/board.html.tspx",
+        "+++ b/web/board.html.tspx",
+        "@@ -1,2 +1,3 @@",
+        ` ${context}`,
+        "-<ol></ol>",
+        ...added.map((line) => `+${line}`),
+        "",
+      ].join("\n"),
+    );
+    if (parsed?.kind !== "files") throw new Error("Expected file diffs");
+    // The main thread's grammar fallback must not tokenize the file: the worker does.
+    const mainThread = (await getSyntaxHighlighterPromise("text")) as unknown as {
+      shikiFallback: { codeToTokens: (...args: never[]) => unknown };
+    };
+    const mainThreadTokens = vi.spyOn(mainThread.shikiFallback, "codeToTokens");
+    await using _screen = await render(
+      <StyledDiffCodeView
+        className="h-[600px] w-[800px]"
+        items={buildFileDiffEntries(parsed.files).map(({ fileDiff, fileKey, fileVersion }) => ({
+          type: "diff",
+          id: fileKey,
+          fileDiff,
+          version: fileVersion,
+        }))}
+        options={{ theme: "pierre-dark", diffStyle: "unified" }}
+      />,
+      // This viewer fixture does not navigate or read router state.
+      { router: false },
+    );
+    const tokenColor = (content: string) => {
+      const root = document.querySelector("diffs-container")?.shadowRoot;
+      const spans = root?.querySelectorAll<HTMLElement>("[data-line] span") ?? [];
+      const span = [...spans].findLast((candidate) => candidate.textContent?.trim() === content);
+      return span ? getComputedStyle(span).color : undefined;
+    };
+    const words = ["params", "Player", "ol", "length", "print"];
+    await vi.waitFor(() => expect(new Set(words.map(tokenColor)).size).toBeGreaterThan(3), {
+      timeout: COLD_GRAMMAR_MS,
+    });
+    expect(mainThreadTokens).not.toHaveBeenCalled();
+    mainThreadTokens.mockRestore();
+    // Only now: the expected tokens load the grammars on the main thread.
+    const expected = await grammarTokens("tspx-html", [context, ...added].join("\n"));
+    expect(grammarToken(expected, "print").scopes).toContain("support.function.builtin.python");
+    for (const word of words) {
+      expect(cssColors(grammarToken(expected, word).colors)).toContain(tokenColor(word));
+    }
+  },
+  COLD_GRAMMAR_TEST_MS,
+);
+
+/** The text Chromium's accessibility tree gives a screen reader, in reading order. */
+async function screenReaderText() {
+  const session = cdp();
+  const { frameTree } = await session.send("Page.getFrameTree");
+  const frame = [frameTree, ...(frameTree.childFrames ?? [])].find(
+    (tree) => tree.frame.url === location.href,
+  );
+  const { nodes } = await session.send("Accessibility.getFullAXTree", {
+    frameId: frame!.frame.id,
+  });
+  return nodes
+    .filter((node) => !node.ignored && node.role?.value === "StaticText")
+    .map((node) => String(node.name?.value ?? ""))
+    .join("");
+}
+
+it("tells a screen reader which lines were removed and which were added", async () => {
+  const parsed = getRenderablePatch(
+    [
+      "diff --git a/limits.ts b/limits.ts",
+      "--- a/limits.ts",
+      "+++ b/limits.ts",
+      "@@ -1,2 +1,2 @@",
+      " export const name = 1;",
+      "-const limit = 10;",
+      "+const limit = 20;",
+      "",
+    ].join("\n"),
+  );
+  if (parsed?.kind !== "files") throw new Error("Expected file diffs");
+  await using _screen = await render(
+    <StyledDiffCodeView
+      className="h-[600px] w-[800px]"
+      items={buildFileDiffEntries(parsed.files).map(({ fileDiff, fileKey, fileVersion }) => ({
+        type: "diff",
+        id: fileKey,
+        fileDiff,
+        version: fileVersion,
+      }))}
+      options={{ theme: "pierre-dark", diffStyle: "unified" }}
+    />,
+    // This viewer fixture does not navigate or read router state.
+    { router: false },
+  );
+  await vi.waitFor(async () => {
+    const text = await screenReaderText();
+    expect(text).toContain("export const name = 1;Removedconst limit = 10;Addedconst limit = 20;");
   });
 });

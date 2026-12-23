@@ -31,6 +31,19 @@ it("offers the matching pin action in the title menu only for eligible threads",
   expect(threadTitleActions({ ...thread, archivedAt: NOW }, NOW)).toBeNull();
 });
 
+it("offers title actions on a subagent thread only while it is promoted", () => {
+  const child = {
+    ...active!,
+    lineage: {
+      ...active!.lineage,
+      parentThreadId: ThreadId.make("parent"),
+      relationshipToParent: "subagent" as const,
+    },
+  };
+  expect(threadTitleActions(child, NOW)).toBeNull();
+  expect(threadTitleActions({ ...child, promotedAt: NOW }, NOW)?.pin).toBe("pinThread");
+});
+
 it("keeps flat project-folder rows in send order when threads share a hidden group", () => {
   const group = { id: "group-a", name: "Alpha" };
   const at = (minute: number) => `2026-06-01T00:0${minute}:00.000Z`;

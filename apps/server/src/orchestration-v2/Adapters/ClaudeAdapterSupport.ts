@@ -7,6 +7,7 @@ import type {
   Query as ClaudeQuery,
   SDKMessage,
   SDKUserMessage,
+  SDKControlGetContextUsageResponse,
   Settings as ClaudeSdkSettings,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
@@ -233,6 +234,10 @@ export interface ClaudeAgentSdkQuerySession {
     readonly arguments: Record<string, unknown>;
   }) => Effect.Effect<unknown, ClaudeAgentSdkQueryRunnerError>;
   /** Where Claude auto-compacts this session, or undefined with auto-compaction off. */
+  readonly contextUsage?: Effect.Effect<
+    SDKControlGetContextUsageResponse,
+    ClaudeAgentSdkQueryRunnerError
+  >;
   readonly autoCompactThreshold?: Effect.Effect<number | undefined, ClaudeAgentSdkQueryRunnerError>;
   readonly claimBackgroundCompaction?: Effect.Effect<boolean>;
   readonly listPermissionRules: Effect.Effect<

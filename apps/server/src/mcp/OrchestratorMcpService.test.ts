@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  ComputeGrantId,
   CommandId,
   ContextTransferId,
   EnvironmentId,
@@ -13,13 +14,18 @@ import {
   type ModelSelection,
   NodeId,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
+  ComputeFailure,
+  type ComputeStartPlace,
+  type ComputeStartProblem,
   type OrchestratorMcpCapabilitiesResult,
+  type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpThreadListResult,
   type Project,
   OrchestratorMcpTarget,
   type OrchestrationV2ContextTransfer,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ExecutionNode,
+  type OrchestrationV2LinkOrigin,
   type OrchestrationV2Run,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2Subagent,
@@ -41,9 +47,13 @@ import {
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
   type ServerProvider,
+  type RuntimeMode,
+  isRuntimeModeAbove,
 } from "@t3tools/contracts";
+import { ACP_SESSION_MODE_OPTION_ID } from "@t3tools/provider-acp/server/sessionConfig";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -64,6 +74,9 @@ import * as TestClock from "effect/testing/TestClock";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { layerStub } from "../compute/ComputeService.testkit.ts";
+import * as ComputeStore from "../compute/ComputeStore.ts";
+import { rawTarget } from "../compute/Policy.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
@@ -71,6 +84,7 @@ import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
+import * as LegacyV1ThreadImporter from "../orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import type { ProjectionRecordFilter } from "../orchestration-v2/ProjectionStore.ts";
@@ -85,6 +99,7 @@ import {
 } from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import { layerOnMachine } from "../orchestration-v2/ThreadLaunchService.testkit.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
@@ -95,6 +110,7 @@ import { buildUnavailableProviderSnapshot } from "../provider/unavailableProvide
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { agentThreadStart } from "./ThreadPlace.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
@@ -3336,6 +3352,541 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       }),
   );
 
+  it.effect("starts an agent's threads in the default place, unless it may and does choose", () =>
+    Effect.gen(function* () {
+      const driver = ProviderDriverKind.make("codex");
+      const cwd = yield* checkpointWorkspace("mcp-place");
+      const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+        {
+          instanceId: codexInstanceId,
+          driver,
+          getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+          planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+          openSession: () => Effect.die("No provider runs here."),
+        },
+      ]);
+      const layerDatabase = SqlitePersistence.layerMemory;
+      const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
+        { name: "mcp-place", runtimePolicyOverride: { cwd } },
+        layerRegistry,
+        {
+          databaseLayer: layerDatabase,
+          runEffectWorker: false,
+          settings: { agentTaskMachineMode: "approval-required" },
+        },
+      );
+      const layerThreads = ThreadManagementService.layer.pipe(
+        Layer.provideMerge(layerOrchestrator),
+        Layer.provide(
+          LegacyV1ThreadImporter.layer.pipe(
+            Layer.provide(layerOrchestrator),
+            Layer.provide(layerDatabase),
+          ),
+        ),
+        Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
+        Layer.provideMerge(ServerSettings.layerTest()),
+      );
+      let problem: ComputeStartProblem | undefined;
+      let startReadable = true;
+      let checked = 0;
+      let scheduled: ScheduledTask | undefined;
+      let saved: ScheduledTaskUpsertInput | undefined;
+      const scheduledTaskId = ScheduledTaskId.make("task:mcp-place");
+      let ownSandbox: ThreadId | undefined;
+      let mayCreate = true;
+      let inDocker = false;
+      let linkState: "not_allowed" | "ended" = "not_allowed";
+      const prepared: string[] = [];
+      const layerTest = OrchestratorMcpService.layer.pipe(
+        Layer.provide(
+          layerStub({
+            bound: () => Effect.succeed(false),
+            hasDocker: () => Effect.sync(() => inDocker),
+            authority: () =>
+              Effect.sync(
+                () =>
+                  ({
+                    grants: [
+                      ...(mayCreate ? [{ scope: { kind: "create" } }] : []),
+                      { scope: { kind: "raw" } },
+                    ],
+                  }) as never,
+              ),
+            linkState: () => Effect.sync(() => linkState),
+            bringChildWork: (_, { childThreadId }) =>
+              Effect.sync(() =>
+                childThreadId === ownSandbox ? { branch: "t3/look", uncommitted: 2 } : null,
+              ),
+          }),
+        ),
+        Layer.provide(
+          layerOnMachine({
+            isNonGitProject: () => Effect.succeed(false),
+            threadStart: () =>
+              startReadable
+                ? Effect.sync(() => {
+                    checked += 1;
+                    return { default: "sandbox", ...(problem && { problem }) };
+                  })
+                : Effect.fail(new ComputeFailure({ code: "unavailable" })),
+            placeOf: ({ place, initialMessage }) =>
+              Effect.sync(() => {
+                if (!initialMessage) return { place: "machine", rule: "message" };
+                if (place) return { place };
+                return problem ? { place: "machine", problem } : { place: "sandbox" };
+              }),
+            prepareRun: ({ threadId }) => Effect.sync(() => void prepared.push(threadId)),
+          }),
+        ),
+        Layer.provide(
+          Layer.effect(
+            GitVcsDriver.GitVcsDriver,
+            Effect.map(GitVcsDriver.GitVcsDriver, (real) => ({
+              ...real,
+              resolveCommit: () => Effect.succeed({ commitSha: "a".repeat(40) }),
+            })),
+          ),
+        ),
+        Layer.provideMerge(layerThreads),
+        Layer.provideMerge(layerDatabase),
+        Layer.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            layerRegistry,
+            ProviderRegistryMock.layer([
+              providerSnapshot({ instanceId: codexInstanceId, driver, model: "gpt-5.4" }),
+            ]),
+            Layer.effect(
+              ProjectService.ProjectService,
+              Effect.map(ProjectService.ProjectService, (real) => ({
+                ...real,
+                getById: () =>
+                  Effect.succeedSome({ id: projectId, title: "Demo", workspaceRoot: cwd } as never),
+              })),
+            ),
+            Layer.effect(
+              ScheduledTaskService.ScheduledTaskService,
+              Effect.map(ScheduledTaskService.ScheduledTaskService, (real) => ({
+                ...real,
+                list: () => Effect.succeed({ tasks: scheduled ? [scheduled] : [] }),
+                delete: (task: { readonly id: ScheduledTaskId }) => Effect.succeed(task),
+                upsert: (input: ScheduledTaskUpsertInput) =>
+                  Effect.sync(() => {
+                    saved = input;
+                    return { task: { ...scheduled!, ...input } as ScheduledTask };
+                  }),
+              })),
+            ),
+          ),
+        ),
+        Layer.fresh,
+      );
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const byUser = { createdBy: "user", creationSource: "web" } as const;
+        const open = Effect.fnUntraced(function* (
+          threadId: ThreadId,
+          linkOrigin?: OrchestrationV2LinkOrigin,
+        ) {
+          yield* orchestrator.dispatch({
+            ...byUser,
+            type: "thread.create",
+            commandId: CommandId.make(`create:${threadId}`),
+            threadId,
+            projectId,
+            title: "Thread",
+            modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: cwd,
+            ...(linkOrigin && { linkOrigin }),
+          });
+        });
+        const start = (threadId: ThreadId) =>
+          orchestrator.dispatch({
+            ...byUser,
+            type: "message.dispatch",
+            commandId: CommandId.make(`start:${threadId}`),
+            threadId,
+            messageId: MessageId.make(`message:${threadId}`),
+            text: "Start some threads.",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+          });
+        yield* open(parentThreadId);
+        yield* start(parentThreadId);
+        const lastRun = (threadId: ThreadId) =>
+          orchestrator.getThreadProjection(threadId).pipe(Effect.map(({ runs }) => runs.at(-1)));
+        const create = (
+          caller: McpInvocationScope,
+          thread: { readonly prompt?: string; readonly place?: ComputeStartPlace },
+        ) =>
+          service
+            .createThreads(caller, { threads: [thread] })
+            .pipe(Effect.map(({ threads }) => threads[0]!));
+        const delegate = (
+          caller: McpInvocationScope,
+          input: Pick<
+            OrchestratorMcpDelegateTaskInput,
+            "isolation" | "place" | "newSandbox" | "runtimeMode"
+          >,
+        ) => service.delegateTask(caller, { task: "Look around.", mode: "async", ...input });
+        const prompt = "Start work.";
+        const fromParentCommit = { type: "worktree" as const, baseRef: "a".repeat(40) };
+
+        const byDefault = yield* create(scope, { prompt });
+        assert.equal(byDefault.place, "sandbox");
+        const run = (yield* lastRun(byDefault.threadId))!;
+        assert.include(run, { status: "preparing", place: "sandbox" });
+        assert.include(run.workspacePreparation, fromParentCommit);
+        assert.deepEqual(prepared, [byDefault.threadId]);
+        const chosen = yield* create(scope, { prompt, place: "machine" });
+        assert.equal(chosen.place, "machine");
+        assert.isUndefined(chosen.placeReason);
+        assert.notEqual((yield* lastRun(chosen.threadId))?.status, "preparing");
+        const silent = yield* create(scope, {});
+        assert.include(silent.placeReason, "without a first message");
+        // Where the default was read already, the sign-in and the project aren't checked again.
+        assert.equal(checked, 1);
+
+        const shared = yield* delegate(scope, {});
+        assert.isUndefined(shared.place);
+        assert.isUndefined((yield* lastRun(shared.childThreadId!))?.place);
+        const separate = yield* delegate(scope, { isolation: "worktree" });
+        assert.equal(separate.place, "sandbox");
+        const childRun = (yield* lastRun(separate.childThreadId!))!;
+        assert.include(childRun, { status: "preparing", place: "sandbox" });
+        assert.include(childRun.workspacePreparation, fromParentCommit);
+        ownSandbox = separate.childThreadId!;
+        const left = Effect.fnUntraced(function* ({ taskId }: { readonly taskId: NodeId }) {
+          yield* service.cancelTask(scope, { taskId });
+          return (yield* service.taskStatus(scope, taskId)).work;
+        });
+        assert.isUndefined((yield* service.taskStatus(scope, separate.taskId)).work);
+        assert.deepEqual(yield* left(separate), { branch: "t3/look", uncommitted: 2 });
+        assert.isUndefined(yield* left(shared));
+        const checkout = yield* delegate(scope, { isolation: "worktree", place: "machine" });
+        assert.equal(checkout.place, "machine");
+        assert.isUndefined((yield* lastRun(checkout.childThreadId!))?.place);
+
+        const sandboxed: McpInvocationScope = { ...scope, compute: "bound_root", machines: [] };
+        const allowed: McpInvocationScope = { ...sandboxed, machines: [scope.environmentId] };
+        const inside = yield* create(sandboxed, { prompt });
+        assert.equal(inside.place, "sandbox");
+        assert.equal((yield* lastRun(inside.threadId))?.workspacePreparation?.type, "root");
+        const byItself = yield* delegate(sandboxed, {});
+        assert.equal(byItself.place, "sandbox");
+        const task = yield* lastRun(byItself.childThreadId!);
+        assert.include(task, { status: "preparing", place: "sandbox" });
+        assert.notProperty(task?.workspacePreparation, "newSandbox");
+        const apart = yield* delegate(sandboxed, { newSandbox: true });
+        assert.include((yield* lastRun(apart.childThreadId!))?.workspacePreparation, {
+          newSandbox: true,
+        });
+        const beside = yield* delegate(sandboxed, { isolation: "shared" });
+        assert.isUndefined((yield* lastRun(beside.childThreadId!))?.workspacePreparation);
+        // With Docker a narrower one would become root beside its parent.
+        const narrower = { isolation: "shared", runtimeMode: "auto" } as const;
+        yield* delegate(sandboxed, narrower);
+        inDocker = true;
+        const root = yield* delegate(sandboxed, narrower).pipe(Effect.flip);
+        assert.include(root.message, "This sandbox has Docker");
+        yield* delegate(sandboxed, { isolation: "shared" });
+        inDocker = false;
+        const helper: McpInvocationScope = { ...scope, compute: "bound" };
+        for (const refused of [
+          yield* Effect.flip(delegate(helper, { place: "machine" })),
+          yield* Effect.flip(create(sandboxed, { prompt, place: "machine" })),
+          yield* Effect.flip(delegate(sandboxed, { place: "machine" })),
+        ])
+          assert.include(refused.message, "with full access");
+        assert.equal((yield* create(allowed, { prompt, place: "machine" })).place, "machine");
+
+        // It may write to work in a sandbox and answer who wrote to it, and to no other thread.
+        const send = (caller: McpInvocationScope, threadId: ThreadId, clientRequestId: string) =>
+          service.sendToThread(caller, { threadId, message: "Hello.", clientRequestId });
+        yield* send(sandboxed, inside.threadId, "to-sandbox");
+        yield* send(sandboxed, inside.threadId, "behind-another");
+        const returned = yield* create(sandboxed, { prompt });
+        const other = ThreadId.make("thread:mcp-place-other");
+        yield* open(other);
+        // The first has left its sandbox since, the second never got one.
+        for (const change of [
+          { type: "prepared-run.release", threadId: returned.threadId, runId: returned.runId! },
+          {
+            type: "prepared-run.fail",
+            threadId: byDefault.threadId,
+            runId: byDefault.runId!,
+            failure: {
+              class: "validation_error",
+              message: "No room",
+              code: null,
+              retryable: false,
+            },
+          },
+        ] as const)
+          yield* orchestrator.dispatch({
+            ...change,
+            commandId: CommandId.make(`place:${change.type}`),
+          });
+        assert.equal((yield* lastRun(returned.threadId))?.place, "sandbox");
+        for (const threadId of [other, returned.threadId, byDefault.threadId]) {
+          const unasked = yield* send(sandboxed, threadId, `unasked:${threadId}`).pipe(Effect.flip);
+          assert.include(unasked.message, "with full access");
+        }
+        yield* send(allowed, returned.threadId, "with-access");
+        // The user's tasks on the machine are not its to change or end either.
+        const own = { threadId: null, place: "sandbox" } as const;
+        for (const [task, caller, mayEnd] of [
+          [{ threadId: null }, sandboxed, false],
+          [{ threadId: returned.threadId }, sandboxed, false],
+          [own, sandboxed, true],
+          [{ threadId: null }, allowed, true],
+        ] as const) {
+          scheduled = {
+            ...task,
+            id: scheduledTaskId,
+            projectId,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          } as unknown as ScheduledTask;
+          const ended = service.deleteScheduledTask(caller, { scheduledTaskId });
+          if (mayEnd) {
+            assert.isTrue((yield* ended).deleted);
+            continue;
+          }
+          const move = { scheduledTaskId, place: "sandbox", bindToCurrentThread: false } as const;
+          for (const refused of [
+            yield* Effect.flip(ended),
+            yield* Effect.flip(service.updateScheduledTask(caller, move)),
+          ])
+            assert.include(refused.message, "with full access");
+        }
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "agent",
+          creationSource: "mcp",
+          commandId: CommandId.make("other:ask"),
+          threadId: parentThreadId,
+          senderThreadId: other,
+          messageId: MessageId.make("other:question"),
+          text: "How far are you?",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+        });
+        assert.equal((yield* send(sandboxed, other, "answer")).threadId, other);
+
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* settings.updateSettings({
+          agentTaskMachineMode: "auto-accept-edits",
+          agentTaskSandboxMode: "auto",
+        });
+        const inSandboxes = ["auto", "in sandboxes to Auto,"] as const;
+        const onMachine = ["auto-accept-edits", "on this machine to Auto-accept edits,"] as const;
+        for (const [made, [mode, told]] of [
+          [yield* create(scope, { prompt }), inSandboxes],
+          [yield* create(scope, { prompt, place: "machine" }), onMachine],
+          [yield* delegate(scope, { isolation: "worktree" }), inSandboxes],
+          [yield* delegate(scope, {}), onMachine],
+          [yield* delegate(sandboxed, {}), inSandboxes],
+          [yield* delegate(sandboxed, { isolation: "shared" }), inSandboxes],
+        ] as const) {
+          const threadId = "threadId" in made ? made.threadId : made.childThreadId!;
+          assert.equal(
+            (yield* orchestrator.getThreadProjection(threadId)).thread.runtimeMode,
+            mode,
+          );
+          assert.include(made.runtimeModeReason, told);
+        }
+        // A schedule is held to the limit too when it leaves its thread or its sandbox, or gets
+        // other work.
+        for (const [task, change, mode] of [
+          [{ threadId: parentThreadId }, { bindToCurrentThread: false }, "auto-accept-edits"],
+          [own, { place: "machine" }, "auto-accept-edits"],
+          [{ threadId: null }, { prompt: "Clean up." }, "auto-accept-edits"],
+          [{ threadId: null }, { title: "Renamed", prompt: "Look around." }, "full-access"],
+        ] as const) {
+          scheduled = {
+            ...task,
+            id: scheduledTaskId,
+            projectId,
+            modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
+            prompt: "Look around.",
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          } as unknown as ScheduledTask;
+          yield* service.updateScheduledTask(scope, { scheduledTaskId, ...change });
+          assert.equal(saved?.runtimeMode, mode);
+        }
+
+        // From its sandbox, a task in Full access could run on the machine past the limit there.
+        const compute = yield* ComputeStore.make;
+        const machine = ComputeGrantId.make("machine");
+        yield* compute.grants.insert({
+          grantId: machine,
+          threadId: parentThreadId,
+          issuer: "admin",
+          revision: 1,
+          scope: {
+            kind: "raw",
+            target: rawTarget(scope.environmentId, "incarnation", "Machine"),
+            roots: ["/work"],
+            operations: ["exec"],
+          },
+          expiresAtMs: (yield* Clock.currentTimeMillis) + 3_600_000,
+          revokedAtMs: null,
+        });
+        yield* settings.updateSettings({ agentTaskSandboxMode: "full-access" });
+        const confined = yield* delegate(scope, { isolation: "worktree" });
+        assert.include(confined.runtimeModeReason, "no access to a machine");
+        const fork = Effect.fnUntraced(function* (createdBy: "agent" | "user") {
+          const targetThreadId = ThreadId.make(`thread:mcp-place-fork-${createdBy}`);
+          yield* orchestrator.dispatch({
+            type: "thread.fork",
+            commandId: CommandId.make(`fork:${createdBy}`),
+            sourceThreadId: parentThreadId,
+            targetThreadId,
+            sourcePoint: { type: "latest_stable" },
+            sideChat: true,
+            runtimeMode: "full-access",
+            createdBy,
+            creationSource: "mcp",
+          });
+          return targetThreadId;
+        });
+        for (const [threadId, inherited] of [
+          [confined.childThreadId!, []],
+          [yield* fork("agent"), []],
+          [yield* fork("user"), [machine]],
+        ] as const) {
+          const { thread } = yield* orchestrator.getThreadProjection(threadId);
+          assert.equal(thread.runtimeMode, "full-access");
+          const edge = yield* compute.delegations.get(threadId);
+          assert.deepEqual(edge?.value.inheritedGrantIds, inherited);
+        }
+        yield* settings.updateSettings({
+          agentTaskMachineMode: "full-access",
+          agentTaskSandboxMode: "full-access",
+        });
+
+        problem = { reason: "submodules" };
+        const instead = yield* create(scope, { prompt });
+        assert.equal(instead.place, "machine");
+        assert.include(instead.placeReason, "submodules");
+        problem = { reason: "other" };
+        startReadable = false;
+        const unread = yield* create(scope, { prompt });
+        assert.include(unread.placeReason, "sandbox");
+        startReadable = true;
+        problem = { reason: "submodules" };
+        const impossible = yield* create(scope, { prompt, place: "sandbox" }).pipe(Effect.flip);
+        assert.include(impossible.message, "submodules");
+        const nowhere = yield* create(sandboxed, { prompt }).pipe(Effect.flip);
+        assert.include(nowhere.message, "submodules");
+        assert.include(nowhere.message, "with full access");
+        const unnamed = yield* create(allowed, { prompt }).pipe(Effect.flip);
+        assert.include(unnamed.message, 'name place "machine"');
+
+        // Work from a linked machine may make none, and hears whose it is and what helps.
+        mayCreate = false;
+        problem = undefined;
+        const linked = ThreadId.make("thread:mcp-place-linked");
+        yield* open(linked, {
+          sessionId: "link",
+          label: "T3 Code · Laptop",
+          access: "full-access",
+        });
+        yield* start(linked);
+        const fromLink = { ...scope, thread: { ...scope.thread!, threadId: linked } };
+        const barred = yield* delegate(fromLink, { isolation: "worktree", place: "sandbox" }).pipe(
+          Effect.flip,
+        );
+        assert.include(barred.message, "This thread was started from Laptop, so");
+        assert.include(barred.message, "An administrator can allow all threads from Laptop");
+        const narrow = yield* delegate(fromLink, {
+          isolation: "worktree",
+          place: "sandbox",
+          runtimeMode: "auto-accept-edits",
+        }).pipe(Effect.flip);
+        assert.match(narrow.message, /^This access mode .* was started from Laptop, so/);
+        linkState = "ended";
+        const over = yield* delegate(fromLink, { isolation: "worktree", place: "sandbox" }).pipe(
+          Effect.flip,
+        );
+        assert.include(over.message, "from Laptop over a link that has ended, so");
+        assert.notInclude(over.message, "administrator");
+        linkState = "not_allowed";
+        const rerouted = yield* delegate(fromLink, { isolation: "worktree" });
+        assert.equal(rerouted.place, "machine");
+        assert.include(rerouted.placeReason, "started from Laptop");
+      }).pipe(Effect.provide(layerTest));
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect("starts a task on the machine when no mode within the limit works in a sandbox", () =>
+    Effect.gen(function* () {
+      const start = (runtimeMode: RuntimeMode, place?: ComputeStartPlace) =>
+        agentThreadStart(
+          scope,
+          {
+            placeOf: (input) =>
+              Effect.succeed(
+                isRuntimeModeAbove("auto", input.runtimeMode)
+                  ? { place: "machine", problem: { reason: "access_mode" } }
+                  : { place: "sandbox" },
+              ),
+            threadStart: (input) =>
+              Effect.succeed({
+                default: "sandbox",
+                ...(isRuntimeModeAbove("auto", input.runtimeMode) && {
+                  problem: { reason: "access_mode" as const },
+                }),
+              }),
+          },
+          {
+            projectId,
+            modelSelection: {
+              instanceId: codexInstanceId,
+              model: "gpt-5.4",
+              options: [
+                { id: ACP_SESSION_MODE_OPTION_ID, value: "yolo" },
+                { id: "reasoningEffort", value: "high" },
+              ],
+            },
+            runtimeMode,
+            interactionMode: "default",
+            workspaceStrategy: { type: "root" },
+            place,
+            initialMessage: {},
+          },
+          {
+            settings: { agentTaskMachineMode: "approval-required", agentTaskSandboxMode: "auto" },
+            provider: {
+              models: [],
+              supportedRuntimeModes: ["approval-required", "auto-accept-edits", "full-access"],
+            },
+          },
+        );
+      const moved = yield* start("full-access");
+      assert.equal(moved.runtimeMode, "approval-required");
+      assert.equal(moved.started.place, "machine");
+      assert.isDefined(moved.started.placeReason);
+      assert.include(moved.started.runtimeModeReason, "on this machine to Supervised");
+      // The agent's own mode could skip what the narrower mode asks about.
+      assert.deepEqual(moved.modelSelection.options, [{ id: "reasoningEffort", value: "high" }]);
+      // Nor is it kept when the agent names the narrower mode itself.
+      const named = yield* start("approval-required");
+      assert.deepEqual(named.modelSelection.options, [{ id: "reasoningEffort", value: "high" }]);
+      assert.include(named.started.runtimeModeReason, "left out");
+      assert.notInclude(named.started.runtimeModeReason, "runs in");
+      const refused = yield* start("full-access", "sandbox").pipe(Effect.flip);
+      assert.include(refused.message, "Nothing was started.");
+    }),
+  );
+
   it.effect.each(["local", "remote"] as const)(
     "a blocking %s delegation cancelled mid-wait wakes its parent like an async task",
     (placement) =>
@@ -3386,7 +3937,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                     completionWake: "settled_only",
                   });
                   const parent = yield* orchestrator.getThreadProjection(parentThreadId);
-                  return { taskId: parent.subagents[0]!.id };
+                  return { taskId: parent.subagents[0]!.id, place: "machine" as const };
                 }).pipe(Effect.orDie),
               runStatus: () => Effect.succeed(null),
             }),
@@ -4603,12 +5154,13 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread list", (it) => {
       : [],
   });
   const shells: ReadonlyArray<OrchestrationV2ThreadShell> = [
-    shell("thread:a-snoozed", "project:a", true),
+    // An unpinned thread's leftover class is not reported.
+    { ...shell("thread:a-snoozed", "project:a", true), tags: ["pin:focus"] },
     {
       ...shell("thread:a-awake", "project:a", false),
       title: "Re\u0301sume\u0301 parser fix",
     },
-    shell("thread:b-snoozed", "project:b", true, true, true),
+    { ...shell("thread:b-snoozed", "project:b", true, true, true), tags: ["pin:incident"] },
     {
       ...shell("thread:a-awaiting-command", "project:a", false),
       activityRunStatus: null,
@@ -4623,6 +5175,21 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread list", (it) => {
       ...shell("thread:c-awaiting-command", "project:c", false),
       activityRunStatus: null,
       pendingBackgroundTasks: [{ taskId: "sleep-600", kind: "command", awaited: true }],
+    },
+    {
+      ...shell("thread:d-paused", "project:d", false),
+      tags: ["backgrounded"],
+      loadPause: {
+        runId: RunId.make("run:d-paused"),
+        episodeId: "episode:1",
+        pausedAt: "2026-01-01T00:00:00.000Z",
+        reason: { rule: "loadPerCore", value: 4, threshold: 3, shareOfLoad: 0.8 },
+        containersPaused: [],
+      },
+    },
+    {
+      ...shell("thread:d-pinned-normal", "project:d", false),
+      tags: ["backgrounded", "priority:normal"],
     },
   ];
   const shellRequests: Array<ReadonlyArray<ThreadId>> = [];
@@ -4673,8 +5240,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread list", (it) => {
         ],
       );
       assert.deepStrictEqual(
-        listed.threads.map((thread) => thread.pinned),
-        [false, true],
+        listed.threads.map((thread) => [thread.pinned, thread.pinTag]),
+        [
+          [false, undefined],
+          [true, "incident"],
+        ],
       );
       assert.deepStrictEqual(
         listed.threads.map((thread) => [thread.blockedOnThreadWait, thread.pendingBackgroundTasks]),
@@ -4724,6 +5294,41 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread list", (it) => {
         [["thread:a-snoozed"], 3, 1],
       );
       assert.deepStrictEqual(shellRequests, [[ThreadId.make("thread:a-snoozed")]]);
+    }).pipe(Effect.provide(service)),
+  );
+
+  it.effect("points a caller outside any thread at allProjects when it omits projectId", () =>
+    Effect.gen(function* () {
+      const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const error = yield* mcp.listThreads(client, {}).pipe(Effect.flip);
+      assert.equal(error.code, "target_required");
+      assert.include(error.message, "allProjects");
+    }).pipe(Effect.provide(service)),
+  );
+
+  it.effect("summarizes a thread's load pause and effective priority", () =>
+    Effect.gen(function* () {
+      const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const listed = yield* mcp.listThreads(client, { projectId: ProjectId.make("project:d") });
+      assert.deepStrictEqual(
+        listed.threads.map(({ threadId, loadPaused, effectivePriority }) => ({
+          threadId,
+          loadPaused,
+          effectivePriority,
+        })),
+        [
+          {
+            threadId: ThreadId.make("thread:d-paused"),
+            loadPaused: true,
+            effectivePriority: "low",
+          },
+          {
+            threadId: ThreadId.make("thread:d-pinned-normal"),
+            loadPaused: undefined,
+            effectivePriority: "normal",
+          },
+        ],
+      );
     }).pipe(Effect.provide(service)),
   );
 

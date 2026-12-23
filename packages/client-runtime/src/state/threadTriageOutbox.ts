@@ -1,6 +1,7 @@
 import {
   CommandId,
   type EnvironmentId,
+  isPinTag,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadFamily,
   type OrchestrationV2ThreadShell,
@@ -41,9 +42,11 @@ const isTransient = (cause: Cause.Cause<unknown>) =>
 
 /**
  * What the user acted on: the thread's work and every triage decision with its time. A rename,
- * tag change or visit is left out, so it does not drop the queued change.
+ * tag change or visit is left out, so it does not drop the queued change. A pin class counts
+ * too, appended only when there is one so entries queued for unclassified threads still match.
  */
 function seenState(thread: OrchestrationV2ThreadShell, withOrder = true) {
+  const pinClasses = thread.tags?.filter(isPinTag) ?? [];
   return JSON.stringify([
     thread.latestRunId,
     thread.status,
@@ -57,6 +60,7 @@ function seenState(thread: OrchestrationV2ThreadShell, withOrder = true) {
       thread.snoozedAt,
       thread.pinnedAt,
     ].map((time) => (time == null ? null : DateTime.toEpochMillis(time))),
+    ...(pinClasses.length === 0 ? [] : [pinClasses]),
     ...(withOrder ? [[thread.pinOrderKey ?? null, thread.activeOrderKey ?? null]] : []),
   ]);
 }

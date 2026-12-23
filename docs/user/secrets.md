@@ -26,6 +26,8 @@ When an agent calls `request_secret`, T3 Code displays a private card in the thr
 - Enter a value (or pick a 1Password reference if configured and permitted) and click **Save securely**, or **Decline**.
 - Values never appear in conversation history. For T3 tools, the secret is passed directly without exposing it to the agent; for shell commands, the card tells you that the value is written to a private temporary file readable by the agent's commands for ~24 hours.
 
+In a [sandbox](./sandboxes.md), agents can't ask for a secret. Save it for the project instead: see [Give commands a login or key](./sandboxes.md#give-commands-a-login-or-key).
+
 ## When you paste API keys
 
 On web and desktop, paste one key per line, on its own or as `NAME=value`. Recognized keys appear as chips. Other lines stay in the draft, so check them before sending. Detection covers common key formats, including OpenRouter, Anthropic, OpenAI and GitHub. It can miss unfamiliar formats and keys embedded in prose. Public variables such as `VITE_*` are skipped. Older servers paste everything as text.

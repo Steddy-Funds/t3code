@@ -1,18 +1,29 @@
+import { threadPromotionAction } from "@t3tools/client-runtime/state/threads";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { changeThreadPromotion } from "./threadPromotion";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 import { View } from "react-native";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   threadTitleSnoozes,
   threadTitleActions,
   threadTitleDeadline,
 } from "@t3tools/client-runtime/state/thread-list";
-import { AuthOrchestrationOperateScope, EnvironmentId } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  effectivePinClass,
+  EnvironmentId,
+  isBackgroundedThread,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 
+import { useNavigation } from "@react-navigation/native";
+
 import * as Dialog from "../../components/ui/Dialog";
+import { useOpenThreadSandboxed } from "../../state/compute";
 import { serverEnvironment } from "../../state/server";
 import { shellEnvironment } from "../../state/shell";
 import {
@@ -23,15 +34,22 @@ import {
 import { useNowAfter } from "../../lib/clock";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
+import { EDIT_PIN_CLASSES_ACTION, threadPinMenu } from "./threadPinMenu";
+import { useThreadListShelfPreferences } from "./use-thread-list-shelf-preferences";
 import { useThreadListNow } from "./use-thread-list-now";
 import { useAtomCommand } from "../../state/use-atom-command";
 
 import { AppBar } from "../../components/ui/AppBar";
+import { appBarMenuItemsFromActions } from "../../components/ui/menuActionItems";
+import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
+import { pinTagCatalogsAtom } from "../../state/pinTagCatalogs";
+import { useMachineHeaderAction } from "../../components/machineResources/useMachineHeaderAction";
 import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
 } from "../layout/AdaptiveWorkspaceLayout";
+import { openSettings } from "../settings/settings-navigation";
 import type { ThreadInspectorMode } from "./thread-inspector-navigation";
 import { useWorkspaceBackNavigation } from "../layout/workspace/useAndroidWorkspaceNavigation";
 import {
@@ -42,11 +60,16 @@ import {
 
 export function ThreadHeader(props: {
   readonly thread?: EnvironmentThreadShell;
+  /** Also set for a child thread opened before its shell row loads. */
+  readonly promotionThread?: EnvironmentThreadShell;
   readonly title: string;
   readonly subtitle: string;
   readonly subtitleAccent?: boolean;
   readonly gitControls: ThreadGitControlsProps;
   readonly activityMenu?: AppBarMenu | null;
+  readonly agentsAction?: AppBarAction | null;
+  /** The parent's title, while this thread is promoted out from under it. */
+  readonly promotedFrom?: string;
   readonly onReturnToThread?: () => void;
   readonly draft?: boolean;
   readonly hasThreadCwd: boolean;
@@ -56,6 +79,7 @@ export function ThreadHeader(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
+  const navigation = useNavigation();
   const goBack = useWorkspaceBackNavigation();
   const { toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
   const { panes } = useWorkspacePaneState();
@@ -65,6 +89,10 @@ export function ThreadHeader(props: {
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const denied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const thread = !denied && serverConfig ? props.thread : undefined;
+  // Files, Git and editors act on this machine's checkout, not on the thread's sandbox.
+  const sandboxed = useOpenThreadSandboxed(
+    props.thread && !props.draft ? scopeThreadRef(environmentId, props.thread.id) : null,
+  );
   const triage = useThreadListActions();
   const [customFor, setCustomFor] = useState<string | null>(null);
   const listNow = useThreadListNow(thread ? [thread] : []);
@@ -73,20 +101,40 @@ export function ThreadHeader(props: {
   const menu = thread && threadTitleActions(thread, now);
   const snoozeKey = thread && menu?.snooze ? `${environmentId}:${thread.id}` : null;
   if (customFor !== null && customFor !== snoozeKey) setCustomFor(null);
-  const titleMenu: AppBarMenuItem[] = [];
+  const pinClasses = useAtomValue(pinTagCatalogsAtom, (catalogs) => catalogs.get(environmentId));
+  const { backgroundedShelfEnabled } = useThreadListShelfPreferences();
+  const triageItems: AppBarMenuItem[] = [];
+  const placeItems: AppBarMenuItem[] = [];
+  const editItems: AppBarMenuItem[] = [];
   if (thread && menu && serverConfig) {
-    const pin = menu.pin;
-    titleMenu.push({
-      id: pin,
-      ...(pin === "pinThread"
-        ? { title: gt({ context: "verb, thread action" })`Pin`, icon: "pin" }
-        : { title: gt({ context: "verb, thread action" })`Unpin`, icon: "pin.slash" }),
-      onPress: () => void triage[pin](thread),
-    });
+    triageItems.push(
+      ...appBarMenuItemsFromActions(
+        threadPinMenu(
+          {
+            pinned: thread.pinnedAt != null,
+            pinClass:
+              thread.pinnedAt == null
+                ? null
+                : effectivePinClass(
+                    { pinnedAt: thread.pinnedAt, tags: thread.source.tags },
+                    pinClasses,
+                  ),
+            classes: pinClasses,
+          },
+          m,
+        ),
+        (id) => {
+          if (id === "pin") void triage.pinThread(thread);
+          else if (id === "unpin") void triage.unpinThread(thread);
+          else if (id === EDIT_PIN_CLASSES_ACTION) openSettings(navigation, "SettingsPinClasses");
+          else void triage.pinThreadAs(thread, id.slice("pin-as:".length));
+        },
+      ),
+    );
     if (snoozeKey) {
       const date = new Date(now);
       const choices = threadTitleSnoozes(date, serverConfig.settings.snoozePresets, m);
-      titleMenu.push({
+      triageItems.push({
         id: `${snoozeKey}:${date.toDateString()}`,
         title: gt`Snooze until`,
         icon: "clock",
@@ -95,7 +143,11 @@ export function ThreadHeader(props: {
             ...item,
             onPress: () => {
               const until = pick();
-              if (until) void triage.snoozeThread(thread, until);
+              if (until)
+                void triage.snoozeThread(thread, until, {
+                  snoozedUntil: until,
+                  label: item.title,
+                });
               else
                 Dialog.alert(
                   gt`Could not snooze thread`,
@@ -121,13 +173,77 @@ export function ThreadHeader(props: {
               icon: "arrow.uturn.backward",
             }
           : { title: gt({ context: "verb, thread action" })`Settle`, icon: "checkmark" };
-    titleMenu.push({ id, ...action, onPress: () => void triage[id](thread) });
+    triageItems.push({ id, ...action, onPress: () => void triage[id](thread) });
+    if (backgroundedShelfEnabled) {
+      const backgrounded = isBackgroundedThread(thread.source);
+      placeItems.push({
+        id: "background",
+        ...(backgrounded
+          ? { title: gt`Return to inbox`, icon: "tray.and.arrow.up" }
+          : {
+              title: gt({ context: "verb, move thread to backgrounded section" })`Background`,
+              icon: "tray.and.arrow.down",
+            }),
+        onPress: () => void triage.setThreadBackgrounded(thread, !backgrounded),
+      });
+    }
   }
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
-  const actions: AppBarAction[] = [];
-  if (props.hasThreadCwd) {
+  const machine = useMachineHeaderAction(environmentId);
+  const actions: AppBarAction[] = [
+    ...(machine.action ? [machine.action] : []),
+    ...(props.agentsAction ? [props.agentsAction] : []),
+  ];
+  const { promotionThread } = props;
+  const promotion = promotionThread
+    ? threadPromotionAction(
+        promotionThread,
+        serverConfig?.environment.capabilities.threadPromotion,
+        m,
+      )
+    : null;
+  if (promotionThread && promotion) {
+    placeItems.push({
+      id: promotion.id,
+      title: promotion.label,
+      subtitle: promotion.id === "demote" ? props.promotedFrom : undefined,
+      icon: promotion.id === "promote" ? "arrow.up" : "arrow.down",
+      disabled: !canOperate,
+      onPress: () =>
+        void changeThreadPromotion(
+          m,
+          { environmentId, threadId: promotionThread.id },
+          promotion.id,
+        ),
+    });
+  }
+  const openThread = thread ?? (promotion ? promotionThread : undefined);
+  if (openThread) {
+    editItems.push({
+      id: "rename",
+      title: gt({ context: "verb, thread action" })`Rename`,
+      icon: "square.and.pencil",
+      disabled: !canOperate,
+      onPress: () => triage.renameThread(openThread),
+    });
+    const { branch } = openThread;
+    if (branch)
+      editItems.push({
+        id: "copy-branch",
+        title: gt`Copy branch`,
+        subtitle: branch,
+        icon: "arrow.triangle.branch",
+        onPress: () => copyTextWithHaptic(branch, { target: "branch" }),
+      });
+  }
+  const titleMenu = [
+    { id: "triage", inline: true, items: triageItems },
+    { id: "place", inline: true, items: placeItems },
+    { id: "edit", inline: true, items: editItems },
+  ].filter(({ items }) => items.length > 0);
+  if (props.hasThreadCwd && !sandboxed) {
     actions.push({
       accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,
       icon: "folder",
@@ -137,7 +253,7 @@ export function ThreadHeader(props: {
       onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,
     });
   }
-  if (props.cwd && serverConfig?.availableEditors.includes("devin")) {
+  if (props.cwd && !sandboxed && serverConfig?.availableEditors.includes("devin")) {
     actions.push({
       accessibilityLabel: gt`Open in ${{ editor: "Devin" }}`,
       icon: "desktopcomputer",
@@ -157,10 +273,11 @@ export function ThreadHeader(props: {
       },
     });
   }
+  const checkoutMenu = sandboxed ? null : gitMenu;
   const threadMenu =
-    gitMenu && props.activityMenu
-      ? { ...gitMenu, items: [...props.activityMenu.items, ...gitMenu.items] }
-      : (gitMenu ?? props.activityMenu);
+    checkoutMenu && props.activityMenu
+      ? { ...checkoutMenu, items: [...props.activityMenu.items, ...checkoutMenu.items] }
+      : (checkoutMenu ?? props.activityMenu);
   const menus = [threadMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu != null);
 
   const bar = (
@@ -184,14 +301,21 @@ export function ThreadHeader(props: {
       hideBottomBorder
     />
   );
-  if (!thread || !customFor || customFor !== snoozeKey) return bar;
+  if (!thread || !customFor || customFor !== snoozeKey)
+    return (
+      <>
+        {bar}
+        {machine.sheet}
+      </>
+    );
   return (
     <>
       {bar}
+      {machine.sheet}
       <View style={{ position: "absolute", top: 0, left: 0, right: 0, height: 1 }}>
         <CustomSnoozeSheet
           onClose={() => setCustomFor(null)}
-          onSnooze={(until) => void triage.snoozeThread(thread, until)}
+          onSnooze={(until) => void triage.snoozeThread(thread, until, { snoozedUntil: until })}
         />
       </View>
     </>

@@ -1,7 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
+import { DraftFromRun } from "@t3tools/client-runtime/state/compute-run";
 import {
   COMPOSER_CONTEXT_MAX_RECORDS,
   type ComposerContextRecord,
+  ComputeStartAccess,
   EnvironmentId,
   ModelSelection,
   OrchestrationMessageContext,
@@ -14,6 +16,7 @@ import {
   collectComposerContextReferences,
   replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
+import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 
@@ -39,7 +42,13 @@ const NewChat = Schema.Struct({
   baseBranch: Schema.NullOr(Schema.String),
   startFromOrigin: Schema.NullOr(Schema.Boolean),
   repositories: Schema.NullOr(Schema.Array(Schema.String)),
+  place: Schema.NullOr(Schema.Literals(["sandbox", "machine"])).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
+  uncommitted: Schema.optionalKey(Schema.Boolean),
   pullRequestReference: Schema.optionalKey(Schema.String),
+  fromRun: Schema.optionalKey(DraftFromRun),
+  machineAccess: Schema.optional(ComputeStartAccess),
 });
 
 // What a new chat's composer holds only in memory: its model and permission picks and its files,

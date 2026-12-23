@@ -1,4 +1,5 @@
 import type { ResourceTelemetryProcess } from "@t3tools/contracts";
+import { processProviderGroup } from "@t3tools/shared/processProviderGroup";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -7,7 +8,6 @@ import * as Ref from "effect/Ref";
 
 import * as ServerConfig from "../config.ts";
 import { metricAttributes } from "../observability/Metrics.ts";
-import { providerProcessGroup } from "./Model.ts";
 import * as ResourceTelemetry from "./ResourceTelemetry.ts";
 
 const SAMPLE_INTERVAL = "1 minute";
@@ -25,14 +25,22 @@ const processCount = Metric.gauge("t3_process_group_count", {
   attributes: { unit: "{process}" },
 });
 
+// Each direct child of the server names the group of its whole subtree. A fixed set keeps one
+// series per group per server, however many agents and processes come and go.
 const OTHER_GROUPS: ReadonlyArray<readonly [RegExp, string]> = [
   [/chrom/, "browser"],
   [/^(?:ba|z|fi|da|c)?sh(?:\.exe)?$|^pwsh|^powershell|^cmd\.exe$/, "terminal"],
 ];
-const childGroup = (name: string, command: string) =>
-  providerProcessGroup(name, command) ??
-  OTHER_GROUPS.find(([pattern]) => pattern.test(name.toLowerCase()))?.[1] ??
-  "other";
+
+/** The group a direct child of the server names for its subtree: a provider, "browser", "terminal" or "other". */
+export const childGroup = (name: string, command: string) => {
+  const lowerName = name.toLowerCase();
+  return (
+    processProviderGroup(name, command) ??
+    OTHER_GROUPS.find(([pattern]) => pattern.test(lowerName))?.[1] ??
+    "other"
+  );
+};
 
 export interface ProcessGroupTotals {
   readonly residentBytes: number;

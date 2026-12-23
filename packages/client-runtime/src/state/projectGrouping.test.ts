@@ -65,6 +65,35 @@ describe("load balancing shared project machines", () => {
       ),
     ).toBeNull();
   });
+
+  it("uses client receipt time when host clocks differ", () => {
+    const candidate = {
+      environmentId: "different-clock",
+      resources: { ...resources, sampledAt: now + 60_000 },
+      receivedAt: now,
+      weight: 1,
+    };
+    expect(chooseLoadBalancedEnvironment([candidate], now)).toBe("different-clock");
+    expect(chooseLoadBalancedEnvironment([candidate], now + 15_001)).toBeNull();
+  });
+
+  it("prefers a healthy always-on host until it is stale or overloaded", () => {
+    const fast = { environmentId: "fast", weight: 100, resources, alwaysOn: false };
+    const host = { environmentId: "host", weight: 1, resources, alwaysOn: true };
+    expect(chooseLoadBalancedEnvironment([fast, host], now)).toBe("host");
+    expect(
+      chooseLoadBalancedEnvironment(
+        [{ ...host, resources: { ...resources, sampledAt: now - 15_001 } }, fast],
+        now,
+      ),
+    ).toBe("fast");
+    expect(
+      chooseLoadBalancedEnvironment(
+        [fast, { ...host, resources: { ...resources, cpuUtilization: 0.95 } }],
+        now,
+      ),
+    ).toBe("fast");
+  });
 });
 const repositoryIdentity = {
   canonicalKey: "github.com/t3tools/t3code",

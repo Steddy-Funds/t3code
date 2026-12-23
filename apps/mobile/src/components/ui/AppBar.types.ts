@@ -38,6 +38,8 @@ export type AppBarMenuItem =
       readonly id: string;
       readonly title?: string;
       readonly icon?: string;
+      /** iOS header menus can't draw a submenu's subtitle. */
+      readonly subtitle?: string;
       readonly inline?: boolean;
       readonly items: ReadonlyArray<AppBarMenuItem>;
     };

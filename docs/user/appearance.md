@@ -12,6 +12,14 @@ Customize T3 Code's theme, light/dark appearance, math rendering, motion, and cu
 
 To replace the desktop interface with your own build or try live edits, see [Custom frontends on desktop](./custom-frontends.md).
 
+## Material Ocean
+
+**Material Ocean** follows the JetBrains Material Theme: Material Oceanic for the app, and
+Material Deep Ocean with its syntax colors for code, diffs, and the terminal. It has a dark version
+only. Choose it in **Settings → Appearance**, then set the appearance to Dark, or to System while
+your system is dark. Under it, open files get [semantic highlighting](./code.md#semantic-highlighting)
+and the Project pane uses the theme's [file colors](./code.md#git-colors).
+
 ## Composer context
 
 Git-backed projects show branch and worktree controls below the composer before the first message. Turn on **Settings → Appearance → Composer context** (web and desktop) to keep those controls visible after the thread starts.

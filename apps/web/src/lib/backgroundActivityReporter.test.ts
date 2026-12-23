@@ -61,6 +61,63 @@ describe("wasRecentlyInteracted", () => {
       expect(retainedBackgroundScopes(environmentId)).toEqual([]);
     }),
   );
+
+  it.effect("leases diagnostics for machine views only while they sample", () =>
+    Effect.gen(function* () {
+      const environmentId = EnvironmentId.make("machine-lease-environment");
+      const releaseVerdict = yield* observeBackgroundActivitySubscription({
+        environmentId,
+        method: WS_METHODS.subscribeMachine,
+        input: {},
+      });
+      expect(retainedBackgroundScopes(environmentId)).toEqual([]);
+
+      const releaseSamples = yield* observeBackgroundActivitySubscription({
+        environmentId,
+        method: WS_METHODS.subscribeMachine,
+        input: { intervalMs: 1_000 },
+      });
+      expect(retainedBackgroundScopes(environmentId)).toEqual([{ type: "diagnostics" }]);
+      const releaseProcesses = yield* observeBackgroundActivitySubscription({
+        environmentId,
+        method: WS_METHODS.subscribeMachineProcesses,
+        input: { intervalMs: 2_000 },
+      });
+      expect(retainedBackgroundScopes(environmentId)).toEqual([{ type: "diagnostics" }]);
+
+      yield* releaseSamples;
+      expect(retainedBackgroundScopes(environmentId)).toEqual([{ type: "diagnostics" }]);
+      yield* releaseProcesses;
+      expect(retainedBackgroundScopes(environmentId)).toEqual([]);
+      yield* releaseVerdict;
+    }),
+  );
+
+  it.effect("keeps delimiter-containing environment and scope values distinct", () =>
+    Effect.gen(function* () {
+      const firstEnvironmentId = EnvironmentId.make("a");
+      const secondEnvironmentId = EnvironmentId.make("a:vcs-status:b");
+      const releaseFirst = yield* observeBackgroundActivitySubscription({
+        environmentId: firstEnvironmentId,
+        method: WS_METHODS.subscribeVcsStatus,
+        input: { cwd: "b:vcs-status:c" },
+      });
+      const releaseSecond = yield* observeBackgroundActivitySubscription({
+        environmentId: secondEnvironmentId,
+        method: WS_METHODS.subscribeVcsStatus,
+        input: { cwd: "c" },
+      });
+
+      expect(retainedBackgroundScopes(firstEnvironmentId)).toEqual([
+        { type: "vcs-status", cwd: "b:vcs-status:c" },
+      ]);
+      expect(retainedBackgroundScopes(secondEnvironmentId)).toEqual([
+        { type: "vcs-status", cwd: "c" },
+      ]);
+
+      yield* Effect.all([releaseFirst, releaseSecond]);
+    }),
+  );
 });
 
 describe("layer", () => {

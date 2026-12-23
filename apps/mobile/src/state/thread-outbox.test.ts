@@ -10,6 +10,7 @@ import {
   OrchestrationDispatchCommandError,
   ProjectId,
   ProviderInstanceId,
+  RunId,
   ThreadId,
 } from "@t3tools/contracts";
 import { mSource } from "gt-react-native";
@@ -608,6 +609,25 @@ describe("thread outbox", () => {
       plainFolderCreation,
     );
     expect(isQueuedThreadCreationSendable(plainFolderCreation)).toBe(true);
+    const runAgainCreation = {
+      ...creationMessage,
+      creation: {
+        projectId: ProjectId.make("project-1"),
+        workspaceMode: "local",
+        branch: null,
+        worktreePath: null,
+        place: "sandbox",
+        fromRun: {
+          threadId: ThreadId.make("thread-0"),
+          runId: RunId.make("run-1"),
+          files: { commit: "3ac9017" },
+        },
+      },
+    } satisfies QueuedThreadMessage;
+    expect(decodeQueuedThreadMessage(encodeQueuedThreadMessage(runAgainCreation))).toEqual(
+      runAgainCreation,
+    );
+    expect(isQueuedThreadCreationSendable(runAgainCreation)).toBe(true);
     expect(isQueuedThreadCreationSendable({ ...creationMessage, modelSelection: undefined })).toBe(
       false,
     );

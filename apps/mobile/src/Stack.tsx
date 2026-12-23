@@ -61,6 +61,7 @@ import {
 } from "./features/keyboard/HardwareKeyboardCommandProvider";
 import { ReviewCommentComposerSheet } from "./features/review/ReviewCommentComposerSheet";
 import { ReviewSheet } from "./features/review/ReviewSheet";
+import { behindSandbox } from "./features/threads/sandbox-copy";
 import { ThreadTerminalRouteScreen } from "./features/terminal/ThreadTerminalRouteScreen";
 import { DevicePreviewRouteScreen } from "./features/devices/DevicePreviewRouteScreen";
 import { BrowserPreviewRouteScreen } from "./features/browser/BrowserPreviewRouteScreen";
@@ -70,11 +71,13 @@ import { GitCommitSheet } from "./features/threads/git/GitCommitSheet";
 import { GitConfirmSheet } from "./features/threads/git/GitConfirmSheet";
 import { GitOverviewSheet } from "./features/threads/git/GitOverviewSheet";
 import { ThreadPullRequestsSheet } from "./features/threads/ThreadPullRequestsSheet";
+import { SnoozeReasonSheet } from "./features/threads/SnoozeReasonSheet";
 import { ThreadGroupEditSheet } from "./features/threads/ThreadGroupEditSheet";
 import { ThreadAgentsSheet } from "./features/threads/ThreadAgentsSheet";
 import { LinkedThreadSheet } from "./features/threads/LinkedThreadSheet";
 import { ThreadGuestShareSheet } from "./features/threads/ThreadGuestShareSheet";
 import { ThreadWorkspaceSheet } from "./features/threads/ThreadWorkspaceSheet";
+import { SandboxChoiceSheet } from "./features/threads/SandboxChoice";
 import { ThreadHandoffSheet } from "./features/threads/ThreadHandoffSheet";
 import { ThreadBackgroundWorkSheet } from "./features/threads/ThreadBackgroundWorkSheet";
 import { ThreadQueueSheet } from "./features/threads/ThreadQueueControl";
@@ -99,6 +102,7 @@ import {
   NewTaskEnvironmentPickerRouteScreen,
   NewTaskRepositoriesPickerRouteScreen,
 } from "./features/threads/NewTaskContextPickerScreens";
+import { NewTaskMachineAccessRouteScreen } from "./features/threads/NewTaskMachineAccessScreen";
 import {
   ExistingThreadSettingsRouteScreen,
   NewTaskThreadSettingsRouteScreen,
@@ -156,6 +160,12 @@ import { WorkflowRunRouteScreen } from "./features/workflows/WorkflowRunRouteScr
 import { WorkflowStepSheet } from "./features/workflows/WorkflowStepSheet";
 import { SettingsAboutRouteScreen } from "./features/settings/SettingsAboutRouteScreen";
 import { SettingsNotificationsRouteScreen } from "./features/settings/SettingsNotificationsRouteScreen";
+import { SettingsComputeProviderNewRouteScreen } from "./features/settings/SettingsComputeProviderNewRouteScreen";
+import { SettingsComputeProviderRouteScreen } from "./features/settings/SettingsComputeProviderRouteScreen";
+import { SettingsComputeRouteScreen } from "./features/settings/SettingsComputeRouteScreen";
+import { SettingsPinClassEditRouteScreen } from "./features/settings/SettingsPinClassEditRouteScreen";
+import { SettingsPinClassNewRouteScreen } from "./features/settings/SettingsPinClassNewRouteScreen";
+import { SettingsPinClassesRouteScreen } from "./features/settings/SettingsPinClassesRouteScreen";
 import { SettingsRouteScreen } from "./features/settings/SettingsRouteScreen";
 import { SettingsLabsRouteScreen } from "./features/settings/ThreadSettingsSections";
 import { SettingsEnvironmentFilterProvider } from "./features/settings/settings-environment-filter";
@@ -209,6 +219,14 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsVoice: msg("Voice"),
   SettingsVoiceAdvanced: msg("Advanced"),
   SettingsFollowUp: msg({ context: "noun, settings page title" })`Chat`,
+  SettingsCompute: msg("Compute"),
+  SettingsComputeProvider: msg({
+    context: "settings page of one provider of sandboxes",
+  })`Provider`,
+  SettingsComputeProviderNew: msg("Add provider"),
+  SettingsPinClasses: msg("Pin classes"),
+  SettingsPinClassEdit: msg("Pin class"),
+  SettingsPinClassNew: msg("New class"),
   SettingsScheduledTasks: msg("Scheduled tasks"),
   SettingsScheduledTaskNew: msg("New scheduled task"),
   SettingsScheduledTaskEdit: msg("Edit scheduled task"),
@@ -225,6 +243,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   NewTaskEnvironment: msg("Environment"),
   NewTaskBranch: msg("Branch"),
   NewTaskRepositories: msg("Repositories"),
+  NewTaskMachineAccess: msg("Machine access"),
   AddProject: msg("Add project"),
   ThreadFiles: msg("Files"),
   WorkflowRun: msg({ context: "noun, page title for one workflow run" })`Run`,
@@ -397,6 +416,32 @@ const SETTINGS_SCREENS = {
     screen: SettingsFollowUpRouteScreen,
     linking: "settings/follow-ups",
     options: settingsPage(),
+  }),
+  SettingsCompute: createNativeStackScreen({
+    screen: SettingsComputeRouteScreen,
+    linking: "settings/compute",
+    options: settingsPage(),
+  }),
+  SettingsComputeProvider: createNativeStackScreen({
+    screen: SettingsComputeProviderRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsComputeProviderNew: createNativeStackScreen({
+    screen: SettingsComputeProviderNewRouteScreen,
+    options: sheetRoute({ detent: 0.92, itemStyle: "editor" }),
+  }),
+  SettingsPinClasses: createNativeStackScreen({
+    screen: SettingsPinClassesRouteScreen,
+    linking: "settings/pin-classes",
+    options: settingsPage(),
+  }),
+  SettingsPinClassEdit: createNativeStackScreen({
+    screen: SettingsPinClassEditRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsPinClassNew: createNativeStackScreen({
+    screen: SettingsPinClassNewRouteScreen,
+    options: sheetRoute({ detent: 0.82, itemStyle: "editor" }),
   }),
   SettingsScheduledTasks: createNativeStackScreen({
     screen: SettingsScheduledTasksRouteScreen,
@@ -585,6 +630,18 @@ function NotFoundScreen() {
   );
 }
 
+const ThreadReviewBehindSandbox = behindSandbox(ReviewSheet, msg("Review changes"), "changes");
+const ThreadFilesBehindSandbox = behindSandbox(
+  ThreadFilesTreeScreen,
+  msg({ context: "screen title, workspace files" })`Files`,
+  "files",
+);
+const ThreadFileBehindSandbox = behindSandbox(
+  ThreadFileScreen,
+  msg({ context: "screen title, workspace files" })`Files`,
+  "file",
+);
+
 const RootStackConfig = createWorkspaceStackNavigator({
   initialRouteName: "Home",
   UNSTABLE_router: workspaceDetailRouter,
@@ -708,6 +765,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: NewTaskRepositoriesPickerRouteScreen,
       options: pageRoute(),
     }),
+    NewTaskMachineAccess: createNativeStackScreen({
+      linking: "new/draft/machine-access",
+      screen: NewTaskMachineAccessRouteScreen,
+      options: pageRoute(),
+    }),
     AddProject: createNativeStackScreen({
       linking: "new/add-project",
       screen: AddProjectSourceRoute,
@@ -779,7 +841,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
       options: immersiveRoute({ fullWidth: true }),
     }),
     ThreadReview: createNativeStackScreen({
-      screen: ReviewSheet,
+      screen: ThreadReviewBehindSandbox,
       linking: `${THREAD_LINKING_PREFIX}/review`,
       options: pageRoute(),
     }),
@@ -789,12 +851,12 @@ const RootStackConfig = createWorkspaceStackNavigator({
       options: sheetRoute({ detent: 0.55, android: "fullScreen" }),
     }),
     ThreadFiles: createNativeStackScreen({
-      screen: ThreadFilesTreeScreen,
+      screen: ThreadFilesBehindSandbox,
       linking: `${THREAD_LINKING_PREFIX}/files`,
       options: pageRoute(),
     }),
     ThreadFile: createNativeStackScreen({
-      screen: ThreadFileScreen,
+      screen: ThreadFileBehindSandbox,
       linking: `${THREAD_LINKING_PREFIX}/files/${FILE_PATH_LINK_PARAM}`,
       options: pageRoute(),
     }),
@@ -850,6 +912,10 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: ThreadGuestShareSheet,
       options: sheetRoute({ detent: 0.5 }),
     }),
+    SnoozeReason: createNativeStackScreen({
+      screen: SnoozeReasonSheet,
+      options: sheetRoute({ detent: 0.45, androidFit: true }),
+    }),
     ThreadWorkspaceFolder: createNativeStackScreen({
       screen: ThreadWorkspaceFolderRoute,
       options: pageRoute(),
@@ -861,6 +927,10 @@ const RootStackConfig = createWorkspaceStackNavigator({
     ThreadHandoff: createNativeStackScreen({
       screen: ThreadHandoffSheet,
       options: sheetRoute({ detent: 0.5, androidMaxDetent: 0.9 }),
+    }),
+    ThreadSandboxChoice: createNativeStackScreen({
+      screen: SandboxChoiceSheet,
+      options: sheetRoute({ detent: 0.62, androidMaxDetent: 0.9 }),
     }),
     GitOverview: createNativeStackScreen({
       screen: GitOverviewSheet,

@@ -294,6 +294,11 @@ export class GitManager extends Context.Service<
        * Fails when no worktree has the branch checked out.
        */
       readonly headBranch?: string | undefined;
+      /**
+       * Opens the PR from this branch as the remote has it, wherever it is checked out. Pushes
+       * nothing, and fails unless the remote has the branch's newest commit.
+       */
+      readonly pushedBranch?: string | undefined;
       readonly projectId: ProjectId;
       readonly title: string;
       readonly body: string;
@@ -3189,10 +3194,14 @@ export const make = Effect.gen(function* () {
       readonly headBranch: string;
     }) => Effect.Effect<{ readonly title: string; readonly body: string }, E>,
     expectedBranch?: string,
+    pushedBranch?: string,
   ) {
     const provider = yield* sourceControlProvider(cwd);
     const terms = sourceControlDefinitions.get(provider.kind).changeRequest;
-    const details = yield* gitCore.statusDetails(cwd, { includeNumstat: false });
+    const details =
+      pushedBranch === undefined
+        ? yield* gitCore.statusDetails(cwd, { includeNumstat: false })
+        : { branch: pushedBranch, hasUpstream: false, upstreamRef: null, aheadCount: 0 };
     yield* requireHeadBranch({ cwd, headBranch: expectedBranch }, details.branch);
     const branch = details.branch ?? fallbackBranch;
     if (!branch) {
@@ -3698,8 +3707,23 @@ export const make = Effect.gen(function* () {
       request.headBranch === undefined
         ? request
         : { ...request, cwd: yield* worktreeOfBranch(request.cwd, request.headBranch) };
+    const { pushedBranch } = input;
     const opening =
-      input.private === true ? openPrivatePullRequest(input) : pushAndOpenPullRequest(input);
+      pushedBranch !== undefined
+        ? openPrFromBranch(
+            input.cwd,
+            null,
+            () => Effect.void,
+            undefined,
+            input.baseBranch,
+            input.draft === true,
+            () => Effect.succeed({ title: input.title, body: input.body }),
+            undefined,
+            pushedBranch,
+          ).pipe(Effect.ensuring(invalidateStatus(input.cwd)))
+        : input.private === true
+          ? openPrivatePullRequest(input)
+          : pushAndOpenPullRequest(input);
     const opened = yield* input.pushHooks === undefined
       ? opening
       : opening.pipe(

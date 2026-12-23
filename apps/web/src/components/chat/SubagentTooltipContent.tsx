@@ -48,6 +48,8 @@ export function SubagentTooltipContent(props: {
   parentProject?: Pick<OrchestrationProjectShell, "workspaceRoot"> | undefined;
   childProject?: Pick<OrchestrationProjectShell, "id" | "title" | "workspaceRoot"> | undefined;
   status: OrchestrationV2TurnItemStatus;
+  /** The task is done but the child still waits on its own subagents. */
+  awaitingChildren?: boolean;
   result?: string | null | undefined;
   progress?: string | null | undefined;
 }) {
@@ -122,7 +124,9 @@ export function SubagentTooltipContent(props: {
   const entries = deriveProviderInstanceEntries(props.providers ?? []);
   const entry = entries.find((candidate) => candidate.instanceId === props.provider?.instanceId);
   const showInstanceBadge = entry !== undefined && shouldShowInstanceBadge(entry, entries);
-  const working = ["running", "in_progress", "pending", "waiting"].includes(props.status);
+  const working =
+    props.awaitingChildren === true ||
+    ["running", "in_progress", "pending", "waiting"].includes(props.status);
   const failed = ["failed", "error"].includes(props.status);
   const StatusIcon = working
     ? CircleDashedIcon
@@ -177,23 +181,25 @@ export function SubagentTooltipContent(props: {
           )}
         >
           <StatusIcon aria-hidden className="size-3 shrink-0" />
-          {props.status === "idle"
-            ? gt({ context: "subagent status" })`idle`
-            : props.status === "pending"
-              ? gt({ context: "subagent status" })`pending`
-              : props.status === "running"
-                ? gt({ context: "subagent status" })`running`
-                : props.status === "waiting"
-                  ? gt({ context: "subagent status" })`waiting`
-                  : props.status === "completed"
-                    ? gt({ context: "subagent status" })`completed`
-                    : props.status === "failed"
-                      ? gt({ context: "subagent status" })`failed`
-                      : props.status === "cancelled"
-                        ? gt({ context: "subagent status" })`cancelled`
-                        : props.status === "interrupted"
-                          ? gt({ context: "subagent status" })`interrupted`
-                          : (props.status as string).replaceAll("_", " ")}
+          {props.awaitingChildren
+            ? gt({ context: "subagent status" })`awaiting children`
+            : props.status === "idle"
+              ? gt({ context: "subagent status" })`idle`
+              : props.status === "pending"
+                ? gt({ context: "subagent status" })`pending`
+                : props.status === "running"
+                  ? gt({ context: "subagent status" })`running`
+                  : props.status === "waiting"
+                    ? gt({ context: "subagent status" })`waiting`
+                    : props.status === "completed"
+                      ? gt({ context: "subagent status" })`completed`
+                      : props.status === "failed"
+                        ? gt({ context: "subagent status" })`failed`
+                        : props.status === "cancelled"
+                          ? gt({ context: "subagent status" })`cancelled`
+                          : props.status === "interrupted"
+                            ? gt({ context: "subagent status" })`interrupted`
+                            : (props.status as string).replaceAll("_", " ")}
         </span>
         {props.elapsed}
       </div>

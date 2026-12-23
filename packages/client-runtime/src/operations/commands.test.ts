@@ -49,6 +49,7 @@ import { v2Now, v2Projection, v2ThreadId } from "../state/orchestrationV2TestFix
 import {
   forkSideChat,
   interruptThreadTurn,
+  pinThread,
   promoteQueuedRun,
   revertThreadCheckpoint,
   resumeThreadQueue,
@@ -174,6 +175,28 @@ describe("V2 environment commands", () => {
         { type: "queued-run.start", commandId: "send-selected", threadId, runId: "selected" },
         { type: "queue.resume", commandId: "resume-queue", threadId },
       ]);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect.each([
+    ["no class, which keeps the thread's class", {}],
+    ["a plain pin", { pinTags: [] }],
+    ["a class", { pinTags: ["focus"] }],
+  ] as const)("sends a pin with %s as given", ([, classes]) =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const supervisor = yield* makeSupervisor({ commands, projects: [] });
+
+      yield* pinThread({
+        commandId: CommandId.make("pin-command"),
+        threadId: ThreadId.make("thread-1"),
+        ...classes,
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+
+      expect(commands).toEqual([
+        { type: "thread.pin", commandId: "pin-command", threadId: "thread-1", ...classes },
+      ]);
+      expect("pinTags" in commands[0]!).toBe("pinTags" in classes);
     }).pipe(Effect.provide(layerTestRandom)),
   );
 

@@ -9,10 +9,12 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import {
+  AlarmClockIcon,
   CircleAlertIcon,
   ArchiveIcon,
   FlaskConicalIcon,
   BotIcon,
+  ContainerIcon,
   PlugIcon,
   createLucideIcon,
   CalendarClockIcon,
@@ -23,6 +25,7 @@ import {
   InfoIcon,
   MessageSquareTextIcon,
   MessagesSquareIcon,
+  PinIcon,
   PanelsTopLeftIcon,
   KeyboardIcon,
   KeyRoundIcon,
@@ -111,8 +114,11 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/keybindings": KeyboardIcon,
   "/settings/snap-shot": SnapShotIcon,
   "/settings/providers": BotIcon,
+  "/settings/compute": ContainerIcon,
   "/settings/tools": PlugIcon,
   "/settings/threads": MessagesSquareIcon,
+  "/settings/pin-tags": PinIcon,
+  "/settings/snoozes": AlarmClockIcon,
   "/settings/browser": GlobeIcon,
   "/settings/devices": SmartphoneIcon,
   "/settings/scheduled-tasks": CalendarClockIcon,

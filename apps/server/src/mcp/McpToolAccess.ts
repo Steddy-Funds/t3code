@@ -17,13 +17,14 @@ import * as Semaphore from "effect/Semaphore";
 import * as Struct from "effect/Struct";
 import type * as Layer from "effect/Layer";
 import type * as Scope from "effect/Scope";
-import { McpSchema } from "effect/ai";
-import type { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool } from "effect/ai";
+import type { Toolkit } from "effect/ai";
 
 import {
   DispatchModeLimit,
   type DispatchModeRefusal,
 } from "../orchestration-v2/DispatchModeLimit.ts";
+import { isOwnBranchTool } from "../compute/Tools.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as ToolFailures from "./ToolFailures.ts";
 import {
@@ -33,6 +34,7 @@ import {
   callerLinkOrigin,
 } from "./linkOrigin.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import { machineRefused, mayUseMachine } from "./ThreadPlace.ts";
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import {
   assertBroadestAccess,
@@ -290,6 +292,7 @@ export interface StartedModes {
  * Starts threads with the modes `modes` requests, which may not be broader
  * than the caller's. `linked` says what a linked caller gets: threads stamped
  * with its `linkOrigin`, or a refusal where the tool cannot carry one.
+ * `onlyHere` says why a call can't go to a linked environment.
  */
 export const startsThreads = <P, A, E, R>(
   modes: (params: P) => {
@@ -298,6 +301,7 @@ export const startsThreads = <P, A, E, R>(
   },
   handle: (params: P, modes: StartedModes) => Effect.Effect<A, E, R>,
   linked: "stamped" | { readonly refused: string },
+  onlyHere?: (params: P) => string | undefined,
 ) => {
   const started = Effect.fn("McpToolAccess.started")(function* (caller: Caller, params: P) {
     const requested = modes(params);
@@ -317,7 +321,13 @@ export const startsThreads = <P, A, E, R>(
         if (linked !== "stamped") yield* assertNotLinked(caller, linked.refused);
         return yield* handle(params, yield* started(caller, params));
       }),
-    (params: P) => Effect.flatMap(writingCaller, (caller) => started(caller, params)),
+    (params: P) =>
+      Effect.gen(function* () {
+        const message = onlyHere?.(params);
+        if (message !== undefined)
+          return yield* new OrchestratorMcpFailure({ code: "invalid_request", message });
+        return yield* started(yield* writingCaller, params);
+      }),
   );
 };
 
@@ -452,6 +462,7 @@ const linksUnavailable = new OrchestratorMcpFailure({
 const THREAD_ONLY = new Set<unknown>([
   McpInvocationContext.hiddenFromOutsideClients,
   McpInvocationContext.hiddenWithoutBackgroundWait,
+  McpInvocationContext.hiddenWhileReviewNotesOff,
 ]);
 
 /**
@@ -487,6 +498,11 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
       return yield* Effect.die(
         `${name} takes a linked environment, but it acts as its calling thread, which is here.`,
       );
+    // Reading there marks a result as seen, no more.
+    const readsOnly =
+      name === "t3_thread_read" || Context.get(tool.annotations, Tool.Readonly) === true;
+    // A sandbox whose agent has no machine learns nothing of that machine's agents either.
+    const usesMachine = !readsOnly || name === "orchestrator_capabilities";
     const here = handlers[name] as (
       params: object,
     ) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]>>;
@@ -496,10 +512,18 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         const target = PeerForwarding.remoteTarget(scope, environmentId);
         if (target === undefined) return yield* here(params);
         if (scope.linkedEnvironments === false) return yield* PeerForwarding.linkedEnvironmentsOff;
+        // Another machine would act as itself there, not for this sandbox's own branch.
+        if (McpInvocationContext.isComputeBound(scope.compute) && isOwnBranchTool(name))
+          return yield* PeerForwarding.boundToThisMachine;
         yield* (remote as RemoteCheck<typeof params>)(params);
+        if (usesMachine && !mayUseMachine(scope, target)) return yield* machineRefused("That work");
         if (Option.isNone(forwarding)) return yield* linksUnavailable;
+        // RemoteDelegation stamps delegatedFrom on its own forward; an agent's never carries one.
+        const { delegatedFrom: _delegatedFrom, ...sent } = params as {
+          readonly delegatedFrom?: unknown;
+        };
         const result = yield* forwarding.value.call(scope, tool, target, {
-          ...params,
+          ...sent,
           environmentId,
         });
         return forwarded === undefined ? result : yield* forwarded(params, target, result);

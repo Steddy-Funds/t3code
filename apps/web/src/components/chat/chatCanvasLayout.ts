@@ -5,6 +5,7 @@ import {
   type PreviewMiniPlayerFrame,
   type PreviewMiniPlayerObstacles,
 } from "../preview/previewMiniPlayerLayout";
+import { TIMELINE_MINIMAP_HIT_STRIP_END } from "./MessagesTimeline.logic";
 import type { PreviewMiniPlayerPosition, PreviewMiniPlayerSize } from "~/previewMiniPlayerStore";
 
 export interface ChatCanvasPreview {
@@ -203,5 +204,19 @@ export function resolveChatCanvasLayout({
           width: htmlPreviewWidth,
         }
       : { left: chat.left, width: chat.width };
-  return { chat, htmlPreview, frame, overlapsChat, overlapsDetailsCard };
+  // How far an image gallery may run past the chat column: within the timeline row it sits in
+  // (its padding clips), clear of the minimap's hit strip, the details card and a mini player.
+  const overscanStart = Math.max(
+    laneStart,
+    padding + chat.insetStart,
+    TIMELINE_MINIMAP_HIT_STRIP_END,
+  );
+  const overscanEnd = Math.min(laneEnd, container.width - padding - chat.insetEnd);
+  const overscan = overlapsChat
+    ? { start: 0, end: 0 }
+    : {
+        start: Math.max(0, chat.left - overscanStart),
+        end: Math.max(0, overscanEnd - chat.left - chat.width),
+      };
+  return { chat, htmlPreview, overscan, frame, overlapsChat, overlapsDetailsCard };
 }

@@ -1,19 +1,40 @@
 import {
   BackgroundActivityProfile,
   BackgroundActivityProfileSelection,
+  Claim,
+  ClaimId,
+  ClaimTarget,
   ExecutionEnvironmentDescriptor,
-  HostPressureLevel,
-  McpServerName,
+  GpuDeviceSample,
+  MACHINE_PROCESS_SNAPSHOT_MAX_LIMIT,
+  MachineBucket,
+  MachineBucketId,
+  MachineBucketInput,
+  MachineProcessSnapshot,
+  MachineProcessSnapshotGroupBy,
+  MachineTotalsSummary,
+  MachineVerdict,
+  MachineVerdictReason,
+  NonNegativeInt,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
+  PinTagDefinition,
+  PositiveInt,
+  HostPressureLevel,
+  McpServerName,
   ProjectId,
   ServerSettings,
   SecretRef,
   ServerSettingsPatch,
+  ThreadId,
+  ThreadResourcePoint,
+  ThreadResourceTotals,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
+import { MachineCardSnapshot } from "@t3tools/shared/toolOutput";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
@@ -68,7 +89,7 @@ const Machine = Schema.Struct({
 const EnvironmentReadTool = Tool.make("t3_environment_read", {
   ...shared,
   description:
-    "Read this server's identity, preferences and current machine load. To pick the least loaded machine, read each linked environment and compare `machine`. Providers and models: `orchestrator_capabilities`.",
+    "Read this server's identity, preferences, current machine load and `pinTags` (classes for `t3_thread_organize` `pin`). To pick the least loaded machine, read each linked environment and compare `machine`. Providers and models: `orchestrator_capabilities`.",
   parameters: Schema.Struct({ environmentId: OrchestratorMcpEnvironmentTarget }),
   success: Schema.Struct({
     environmentId: ExecutionEnvironmentDescriptor.fields.environmentId,
@@ -76,6 +97,16 @@ const EnvironmentReadTool = Tool.make("t3_environment_read", {
     serverVersion: Schema.String,
     platform: ExecutionEnvironmentDescriptor.fields.platform,
     preferences: Schema.Struct(PreferenceFields),
+    /** Highest priority first. Absent from servers that predate pin classes. */
+    pinTags: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          slug: PinTagDefinition.fields.slug,
+          label: PinTagDefinition.fields.label,
+          description: PinTagDefinition.fields.description,
+        }),
+      ),
+    ),
     /** Absent from older servers. */
     machine: Schema.optionalKey(Machine),
   }),
@@ -96,6 +127,88 @@ const EnvironmentPreferencesTool = Tool.make("t3_environment_preferences_update"
   }),
   success: Schema.Struct(PreferenceFields),
 }).annotate(Tool.Destructive, true);
+const MachineReadTool = Tool.make("t3_machine_read", {
+  ...shared,
+  description:
+    "Read this machine's load: verdict (stressed or not, and why), totals, per-core CPU %, GPUs, bucket totals and running threads' usage. `processes` adds the busiest processes (`limit`, default 20) and `groupBy` totals, or with `unbucketed: true` those no thread, claim or bucket owns and their share; `threadId` adds that thread's usage, its subagents' included. `show: true` also shows the user a live card.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    processes: Schema.optionalKey(
+      Schema.Struct({
+        groupBy: Schema.optionalKey(MachineProcessSnapshotGroupBy),
+        limit: Schema.optionalKey(
+          Schema.Int.check(
+            Schema.isBetween({ minimum: 1, maximum: MACHINE_PROCESS_SNAPSHOT_MAX_LIMIT }),
+          ),
+        ),
+        unbucketed: Schema.optionalKey(Schema.Boolean),
+      }),
+    ),
+    threadId: Schema.optionalKey(ThreadId),
+    show: Schema.optionalKey(Schema.Boolean),
+  }),
+  success: Schema.Struct({
+    verdict: MachineVerdict,
+    reason: Schema.NullOr(MachineVerdictReason),
+    sampleAgeMs: NonNegativeInt,
+    totals: Schema.NullOr(MachineTotalsSummary),
+    perCore: Schema.Array(Schema.Number),
+    gpus: Schema.optionalKey(Schema.Array(GpuDeviceSample)),
+    buckets: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          bucketId: MachineBucketId,
+          name: Schema.String,
+          cpuPercent: Schema.Number,
+          rssBytes: NonNegativeInt,
+          count: NonNegativeInt,
+        }),
+      ),
+    ),
+    runningThreads: Schema.Array(
+      Schema.Struct({ threadId: ThreadId, title: Schema.String, usage: ThreadResourceTotals }),
+    ),
+    processes: Schema.optionalKey(MachineProcessSnapshot),
+    unbucketed: Schema.optionalKey(
+      Schema.Struct({
+        sharePercent: Schema.NullOr(Schema.Number),
+        sampleAgeMs: NonNegativeInt,
+        processes: Schema.Array(
+          Schema.Struct({
+            pid: NonNegativeInt,
+            ppid: NonNegativeInt,
+            name: Schema.String,
+            exe: Schema.String,
+            command: Schema.optionalKey(Schema.String),
+            cwd: Schema.optionalKey(Schema.String),
+            user: Schema.String,
+            container: Schema.optionalKey(Schema.String),
+            parent: Schema.optionalKey(Schema.String),
+            cpuPercent: Schema.Number,
+            rssBytes: NonNegativeInt,
+          }),
+        ),
+        truncated: Schema.optionalKey(PositiveInt),
+      }),
+    ),
+    processesUnavailable: Schema.optionalKey(Schema.String),
+    thread: Schema.optionalKey(
+      Schema.Struct({
+        threadId: ThreadId,
+        current: Schema.NullOr(ThreadResourceTotals),
+        recent: Schema.Array(ThreadResourcePoint),
+      }),
+    ),
+    machineCard: Schema.optionalKey(
+      Schema.Struct({
+        environmentId: ExecutionEnvironmentDescriptor.fields.environmentId,
+        snapshot: MachineCardSnapshot,
+      }),
+    ),
+  }),
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
 // A secret is never a plain value: settings.json holds plain values as written.
 const McpValueRead = Schema.Union([Schema.String, Schema.Struct({ stored: Schema.Boolean })]);
 const McpValueWrite = Schema.Union([
@@ -136,6 +249,46 @@ const McpServersReadTool = Tool.make("t3_mcp_servers_read", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
+const MachineBucketsTool = Tool.make("t3_machine_buckets", {
+  ...shared,
+  dependencies: [...shared.dependencies, SecureRandom.SecureRandom],
+  description:
+    "Group this machine's processes into named buckets for its task manager. `list` shows buckets and who last edited them; `upsert` creates one (omit `bucket.id`) or replaces it; `delete` removes `bucketId`. A process matching any rule joins the bucket.",
+  parameters: Schema.Struct({
+    action: Schema.Literals(["list", "upsert", "delete"]),
+    bucket: Schema.optionalKey(
+      Schema.Struct({
+        id: Schema.optionalKey(MachineBucketId),
+        name: MachineBucketInput.fields.name,
+        rules: MachineBucketInput.fields.rules,
+      }),
+    ),
+    bucketId: Schema.optionalKey(MachineBucketId),
+  }),
+  success: Schema.Struct({
+    buckets: Schema.optionalKey(Schema.Array(MachineBucket)),
+    bucket: Schema.optionalKey(MachineBucket),
+    deleted: Schema.optionalKey(MachineBucketId),
+  }),
+}).annotate(Tool.Destructive, true);
+const ResourceClaimTool = Tool.make("t3_resource_claim", {
+  ...shared,
+  description:
+    "Count a process tree, container or cgroup you started (a dev server, a test stack) as a thread's CPU and memory. `claim` takes `target` (a process needs its start time in epoch ms: `ps -o lstart= -p <pid>` converted; within 1 s matches), `release` takes `claimId`, `list` shows the thread's claims. `threadId` defaults to this thread. Claims end when the target exits or the server restarts.",
+  parameters: Schema.Struct({
+    action: Schema.Literals(["claim", "release", "list"]),
+    target: Schema.optionalKey(ClaimTarget),
+    threadId: Schema.optionalKey(ThreadId),
+    claimId: Schema.optionalKey(ClaimId),
+  }),
+  success: Schema.Struct({
+    claims: Schema.optionalKey(Schema.Array(Claim)),
+    claim: Schema.optionalKey(Claim),
+    released: Schema.optionalKey(ClaimId),
+  }),
+})
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
   ...mcpShared,
   description:
@@ -155,4 +308,7 @@ export const EnvironmentToolkit = Toolkit.make(
   EnvironmentPreferencesTool,
   McpServersReadTool,
   McpServerUpdateTool,
+  MachineReadTool,
+  MachineBucketsTool,
+  ResourceClaimTool,
 );

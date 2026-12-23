@@ -1,3 +1,4 @@
+import { loadPriorityControlsShown } from "./loadPause.ts";
 import {
   resolveEnvironmentMachineKind,
   type EnvironmentId,
@@ -29,6 +30,7 @@ interface ListEnvironment {
   readonly isConnected: boolean;
   readonly providers: ReadonlyArray<ThreadListProvider>;
   readonly machineKind: EnvironmentMachineKind;
+  readonly loadPrioritySupported: boolean;
   readonly threadAutoSettleOptOut: boolean;
   readonly snoozePresets: ServerConfig["settings"]["snoozePresets"];
 }
@@ -117,6 +119,7 @@ function selectEnvironment(
     isConnected,
     providers,
     machineKind,
+    loadPrioritySupported: loadPriorityControlsShown(config),
     threadAutoSettleOptOut,
     snoozePresets,
   };
@@ -129,6 +132,7 @@ interface ThreadListEnvironments {
   readonly snoozeEnvironmentIds: Set<EnvironmentId>;
   readonly pinningEnvironmentIds: Set<EnvironmentId>;
   readonly autoSettleOptOutEnvironmentIds: Set<EnvironmentId>;
+  readonly loadPriorityEnvironmentIds: Set<EnvironmentId>;
   readonly pinReorderEnvironmentIds: Set<EnvironmentId>;
   readonly activeReorderEnvironmentIds: Set<EnvironmentId>;
   readonly titleRegenerationEnvironmentIds: Set<EnvironmentId>;
@@ -144,6 +148,7 @@ function collectEnvironments(
   // Every protocol-2 server supports these thread actions; they only wait for its config.
   const nextLoadedEnvironmentIds = new Set<EnvironmentId>();
   const nextAutoSettleOptOutEnvironmentIds = new Set<EnvironmentId>();
+  const nextLoadPriorityEnvironmentIds = new Set<EnvironmentId>();
   const nextReorderableEnvironmentIds = new Set<EnvironmentId>();
   const nextSnoozePresetsByEnvironmentId = new Map<
     EnvironmentId,
@@ -151,12 +156,20 @@ function collectEnvironments(
   >();
   for (const [
     id,
-    { providers, machineKind, threadAutoSettleOptOut, isConnected, snoozePresets },
+    {
+      providers,
+      machineKind,
+      loadPrioritySupported,
+      threadAutoSettleOptOut,
+      isConnected,
+      snoozePresets,
+    },
   ] of environments) {
     nextProvidersByEnvironmentId.set(id, providers);
     nextSnoozePresetsByEnvironmentId.set(id, snoozePresets);
     nextMachineByEnvironmentId.set(id, machineKind);
     nextLoadedEnvironmentIds.add(id);
+    if (loadPrioritySupported) nextLoadPriorityEnvironmentIds.add(id);
     if (threadAutoSettleOptOut) nextAutoSettleOptOutEnvironmentIds.add(id);
     if (isConnected) nextReorderableEnvironmentIds.add(id);
   }
@@ -178,6 +191,11 @@ function collectEnvironments(
     sameSet(previous.autoSettleOptOutEnvironmentIds, nextAutoSettleOptOutEnvironmentIds)
       ? previous.autoSettleOptOutEnvironmentIds
       : nextAutoSettleOptOutEnvironmentIds;
+  const loadPriorityEnvironmentIds =
+    previous !== undefined &&
+    sameSet(previous.loadPriorityEnvironmentIds, nextLoadPriorityEnvironmentIds)
+      ? previous.loadPriorityEnvironmentIds
+      : nextLoadPriorityEnvironmentIds;
   const reorderableEnvironmentIds =
     previous !== undefined &&
     sameSet(previous.pinReorderEnvironmentIds, nextReorderableEnvironmentIds)
@@ -194,6 +212,7 @@ function collectEnvironments(
     machineByEnvironmentId === previous.machineByEnvironmentId &&
     loadedEnvironmentIds === previous.settlementEnvironmentIds &&
     autoSettleOptOutEnvironmentIds === previous.autoSettleOptOutEnvironmentIds &&
+    loadPriorityEnvironmentIds === previous.loadPriorityEnvironmentIds &&
     reorderableEnvironmentIds === previous.pinReorderEnvironmentIds &&
     snoozePresetsByEnvironmentId === previous.snoozePresetsByEnvironmentId
   ) {
@@ -206,6 +225,7 @@ function collectEnvironments(
     snoozeEnvironmentIds: loadedEnvironmentIds,
     pinningEnvironmentIds: loadedEnvironmentIds,
     autoSettleOptOutEnvironmentIds,
+    loadPriorityEnvironmentIds,
     pinReorderEnvironmentIds: reorderableEnvironmentIds,
     activeReorderEnvironmentIds: reorderableEnvironmentIds,
     titleRegenerationEnvironmentIds: loadedEnvironmentIds,
@@ -230,6 +250,7 @@ export function createThreadListEnvironmentsAtom(
       const unchanged =
         prior !== undefined &&
         prior.providers === selected.providers &&
+        prior.loadPrioritySupported === selected.loadPrioritySupported &&
         prior.machineKind === selected.machineKind &&
         prior.isConnected === selected.isConnected &&
         prior.snoozePresets === selected.snoozePresets &&

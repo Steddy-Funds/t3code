@@ -148,6 +148,7 @@ function scanTree() {
     if (homeList === null && Array.isArray(props.data) && "renderItem" in props) {
       const data = props.data as ReadonlyArray<{
         type?: string;
+        shelf?: string;
         item?: { thread?: { id?: string }; pinned?: boolean };
         count?: number;
         expanded?: boolean;
@@ -158,6 +159,7 @@ function scanTree() {
         };
         homeList = data.map((entry) => ({
           type: String(entry.type),
+          ...(typeof entry.shelf === "string" ? { shelf: entry.shelf } : {}),
           ...(entry.item?.thread?.id
             ? {
                 threadId: entry.item.thread.id,

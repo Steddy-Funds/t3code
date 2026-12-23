@@ -33,6 +33,7 @@ import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ProviderTurnStartServiceTestkit from "../testkit/ProviderTurnStartFixtures.ts";
+import { layerUnbound } from "./compute/ComputeService.testkit.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
@@ -415,6 +416,12 @@ const layerStartupDependencies = (options: {
             }),
           ),
         prepareRun: () => Effect.void,
+        placeOf: () => Effect.succeed({ place: "machine" }),
+        checkRun: () => Effect.void,
+        threadStart: () => Effect.succeed(null),
+        startMachines: () => Effect.succeed({ machines: [], longestMs: 1 }),
+        chooseMachine: () => Effect.succeed(null),
+        returnToMachine: () => Effect.die("no thread returns here"),
       }),
     ),
     Layer.succeed(
@@ -549,7 +556,10 @@ it.effect.each([
       }
     }).pipe(
       Effect.provide(
-        ServerRuntimeStartup.layerWithOptions().pipe(Layer.provideMerge(dependencies)),
+        ServerRuntimeStartup.layerWithOptions().pipe(
+          Layer.provideMerge(dependencies),
+          Layer.provide(layerUnbound),
+        ),
       ),
       Effect.provideService(ServerActivation, Effect.never),
     );
@@ -622,7 +632,7 @@ it.effect("parks automatic pull until activation without delaying command readin
       Effect.provide(
         ServerRuntimeStartup.layerWithOptions({
           activate: Deferred.succeed(activation, undefined).pipe(Effect.asVoid),
-        }).pipe(Layer.provide(dependencies)),
+        }).pipe(Layer.provide(dependencies), Layer.provide(layerUnbound)),
       ),
       Effect.provideService(ServerActivation, Deferred.await(activation)),
     );

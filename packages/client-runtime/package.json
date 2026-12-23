@@ -28,6 +28,18 @@
       "types": "./src/highlightingExtensions.ts",
       "default": "./src/highlightingExtensions.ts"
     },
+    "./tsp-highlighting": {
+      "types": "./src/tspHighlighting.ts",
+      "default": "./src/tspHighlighting.ts"
+    },
+    "./tsp-typing": {
+      "types": "./src/tspTyping.ts",
+      "default": "./src/tspTyping.ts"
+    },
+    "./tsp-typing-cases": {
+      "types": "./src/tspEditing/editing.cases.json",
+      "default": "./src/tspEditing/editing.cases.json"
+    },
     "./zip/bounded-zip": {
       "types": "./src/zip/boundedZip.ts",
       "default": "./src/zip/boundedZip.ts"
@@ -151,6 +163,10 @@
     "./feedback-request": {
       "types": "./src/feedbackRequest.ts",
       "default": "./src/feedbackRequest.ts"
+    },
+    "./machine-request": {
+      "types": "./src/machineRequest.ts",
+      "default": "./src/machineRequest.ts"
     },
     "./handoff-request": {
       "types": "./src/handoffRequest.ts",
@@ -436,6 +452,18 @@
       "types": "./src/state/relayDiscovery.ts",
       "default": "./src/state/relayDiscovery.ts"
     },
+    "./state/code-intel-editing": {
+      "types": "./src/state/codeIntelEditing.ts",
+      "default": "./src/state/codeIntelEditing.ts"
+    },
+    "./state/tsp-scope-comments": {
+      "types": "./src/state/tspScopeComments.ts",
+      "default": "./src/state/tspScopeComments.ts"
+    },
+    "./state/edit-prediction": {
+      "types": "./src/state/editPrediction.ts",
+      "default": "./src/state/editPrediction.ts"
+    },
     "./state/review": {
       "types": "./src/state/review.ts",
       "default": "./src/state/review.ts"
@@ -527,6 +555,14 @@
     "./state/workspace": {
       "types": "./src/state/workspace.ts",
       "default": "./src/state/workspace.ts"
+    },
+    "./pin-tag-editor": {
+      "types": "./src/pinTagEditor.ts",
+      "default": "./src/pinTagEditor.ts"
+    },
+    "./state/thread-notifications": {
+      "types": "./src/state/threadNotifications.ts",
+      "default": "./src/state/threadNotifications.ts"
     },
     "./thread-group-editor": {
       "types": "./src/threadGroupEditor.ts",
@@ -907,12 +943,105 @@
     "./composer-editor/markdown-math": {
       "types": "./src/composerEditor/markdownMath.ts",
       "default": "./src/composerEditor/markdownMath.ts"
+    },
+    "./scheduled-task-schedule": {
+      "types": "./src/scheduledTaskSchedule.ts",
+      "default": "./src/scheduledTaskSchedule.ts"
+    },
+    "./state/compute": {
+      "types": "./src/state/compute.ts",
+      "default": "./src/state/compute.ts"
+    },
+    "./state/compute-choice": {
+      "types": "./src/state/computeChoice.ts",
+      "default": "./src/state/computeChoice.ts"
+    },
+    "./state/compute-fleet": {
+      "types": "./src/state/computeFleet.ts",
+      "default": "./src/state/computeFleet.ts"
+    },
+    "./state/compute-providers": {
+      "types": "./src/state/computeProviders.ts",
+      "default": "./src/state/computeProviders.ts"
+    },
+    "./state/compute-run": {
+      "types": "./src/state/computeRun.ts",
+      "default": "./src/state/computeRun.ts"
+    },
+    "./state/saved-values": {
+      "types": "./src/state/savedValues.ts",
+      "default": "./src/state/savedValues.ts"
+    },
+    "./state/compute-start": {
+      "types": "./src/state/computeStart.ts",
+      "default": "./src/state/computeStart.ts"
+    },
+    "./state/compute-work": {
+      "types": "./src/state/computeWork.ts",
+      "default": "./src/state/computeWork.ts"
+    },
+    "./state/compute-start-access": {
+      "types": "./src/state/computeStartAccess.ts",
+      "default": "./src/state/computeStartAccess.ts"
+    },
+    "./state/machineResources": {
+      "types": "./src/state/machineResources.ts",
+      "default": "./src/state/machineResources.ts"
+    },
+    "./state/machineHistory": {
+      "types": "./src/state/machineHistory.ts",
+      "default": "./src/state/machineHistory.ts"
+    },
+    "./state/machineCluster": {
+      "types": "./src/state/machineCluster.ts",
+      "default": "./src/state/machineCluster.ts"
+    },
+    "./state/machineCoreTiles": {
+      "types": "./src/state/machineCoreTiles.ts",
+      "default": "./src/state/machineCoreTiles.ts"
+    },
+    "./state/machineProcessFrames": {
+      "types": "./src/state/machineProcessFrames.ts",
+      "default": "./src/state/machineProcessFrames.ts"
+    },
+    "./state/machineIndicator": {
+      "types": "./src/state/machineIndicator.ts",
+      "default": "./src/state/machineIndicator.ts"
+    },
+    "./state/tokenBurnRates": {
+      "types": "./src/state/tokenBurnRates.ts",
+      "default": "./src/state/tokenBurnRates.ts"
+    },
+    "./state/machineFormat": {
+      "types": "./src/state/machineFormat.ts",
+      "default": "./src/state/machineFormat.ts"
+    },
+    "./state/loadPause": {
+      "types": "./src/state/loadPause.ts",
+      "default": "./src/state/loadPause.ts"
+    },
+    "./state/servedSites": {
+      "types": "./src/state/servedSites.ts",
+      "default": "./src/state/servedSites.ts"
+    },
+    "./state/code-intel": {
+      "types": "./src/state/codeIntel.ts",
+      "default": "./src/state/codeIntel.ts"
+    },
+    "./state/thread-shelves": {
+      "types": "./src/state/threadShelves.ts",
+      "default": "./src/state/threadShelves.ts"
+    },
+    "./state/pin-chips": {
+      "types": "./src/state/pinChips.ts",
+      "default": "./src/state/pinChips.ts"
     }
   },
   "scripts": {
     "test": "vp test run"
   },
   "dependencies": {
+    "@noble/hashes": "catalog:",
     "@pierre/diffs": "catalog:",
     "@t3tools/contracts": "workspace:*",
     "@t3tools/issue-tracker-linear": "workspace:*",

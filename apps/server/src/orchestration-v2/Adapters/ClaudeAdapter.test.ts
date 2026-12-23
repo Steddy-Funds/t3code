@@ -9,7 +9,9 @@ import type {
   ElicitationRequest,
   ElicitationResult,
   Query as ClaudeQuery,
+  SDKControlGetContextUsageResponse,
   SDKMessage,
+  SDKUserMessage,
   SessionCronSummary,
   SpawnedProcess,
   SpawnOptions,
@@ -31,6 +33,10 @@ import {
   ChatImageAttachment,
   CheckpointId,
   ClaudeSettings,
+  type ComputeSessionContext,
+  ComputeJobId,
+  ComputeTargetId,
+  ComputeWorkspaceId,
   EnvironmentId,
   MessageId,
   type ModelSelection,
@@ -78,6 +84,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import { ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
 
 import { attachmentRelativePath } from "../../attachmentStore.ts";
@@ -103,6 +110,8 @@ import * as ProviderInstallationGate from "../../provider/ProviderInstallationGa
 import { withInlineContext } from "../ContextHandoffDelivery.ts";
 import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.ts";
 import * as ClaudeAdapter from "./ClaudeAdapter.ts";
+import { runLogName, runLogs } from "../../compute/workspace/RunLogs.ts";
+import * as ComputeClaude from "./ComputeClaude.ts";
 import {
   ClaudeSdkFrames,
   claudeRunnerError,
@@ -185,6 +194,7 @@ interface ClaudeHarnessOptions {
   readonly routeModelCatalog?: ClaudeAdapter.ClaudeAdapterOptions["routeModelCatalog"];
   readonly onSessionInit?: ClaudeAdapter.ClaudeAdapterOptions["onSessionInit"];
   readonly installationGate?: ProviderInstallationGate.ProviderInstallationGate["Service"];
+  readonly installedVersion?: string;
   readonly resolveSettings?: typeof ClaudeSdk.resolveSettings;
   readonly fileSystem?: FileSystem.FileSystem;
   readonly query?: FakeClaudeQueryOptions;
@@ -197,6 +207,7 @@ interface ClaudeHarnessOptions {
 }
 
 interface ClaudeTurnOptions {
+  readonly typedLength?: number;
   readonly attemptId?: RunAttemptId;
   readonly runId?: RunId;
   readonly providerTurnOrdinal?: number;
@@ -252,6 +263,7 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
     settings: options.settings ?? DEFAULT_CLAUDE_SETTINGS,
     environment: options.environment ?? {},
     attachmentsDir,
+    stateDir: attachmentsDir,
     fileSystem,
     path,
     random,
@@ -266,6 +278,9 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
     ...(options.installationGate === undefined
       ? {}
       : { installationGate: options.installationGate }),
+    ...(options.installedVersion === undefined
+      ? {}
+      : { installedVersion: Effect.succeed(options.installedVersion) }),
     continuationRequests: {
       offer: (request) =>
         Effect.sync(() => {
@@ -334,6 +349,7 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
           messageId: MessageId.make(`message-${attemptId}`),
           text,
           attachments: opts.attachments ?? [],
+          ...(opts.typedLength === undefined ? {} : { typedLength: opts.typedLength }),
         },
         modelSelection,
         runtimePolicy: policy,
@@ -365,6 +381,8 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
       readonly attachments?: ProviderAdapter.ProviderAdapterTurnMessage["attachments"];
       readonly modelSelection?: ModelSelection;
       readonly appContext?: ProviderAdapter.ProviderAdapterTurnInput["appContext"];
+      readonly createdBy?: ProviderAdapter.ProviderAdapterTurnMessage["createdBy"];
+      readonly typedLength?: number;
     } = {},
   ) =>
     harness.session.steerTurn({
@@ -376,13 +394,14 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
         nativeTurnId: `turn:${turn.attemptId}`,
       }),
       message: {
-        createdBy: "user",
+        createdBy: opts.createdBy ?? "user",
         creationSource: "web",
         messageId:
           opts.messageId ??
           MessageId.make(`steer-${turn.attemptId}-${fake.controller.offers().length}`),
         text,
         attachments: opts.attachments ?? [],
+        ...(opts.typedLength === undefined ? {} : { typedLength: opts.typedLength }),
       },
       ...(opts.modelSelection === undefined ? {} : { modelSelection: opts.modelSelection }),
       ...(opts.appContext === undefined ? {} : { appContext: opts.appContext }),
@@ -600,6 +619,49 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     assert.equal(options.permissionMode, expected);
     assert.isUndefined(options.extraArgs?.["permission-mode"]);
     assert.isUndefined(options.extraArgs?.["dangerously-skip-permissions"]);
+  });
+
+  it.each([
+    { picked: "500k", window: 500_000 },
+    { picked: "default", window: 300_000 },
+  ])("sends the thread's auto-compact window $picked ahead of the instance's", (row) => {
+    const options = ClaudeAdapter.makeClaudeQueryOptions({
+      modelSelection: {
+        ...CLAUDE_TEST_MODEL_SELECTION,
+        model: "claude-opus-5-5",
+        options: [{ id: "autoCompactWindow", value: row.picked }],
+      },
+      nativeThreadId: "native-auto-compact",
+      resume: false,
+      cwd: "/workspace",
+      settings: AUTO_COMPACT_CLAUDE_SETTINGS,
+    });
+    assert.deepInclude(options.settings, { autoCompactWindow: row.window });
+  });
+
+  it("sends the thread's auto-compact window ahead of a launch-argument window for its model", () => {
+    const launchModelSettings = (window: number | "auto") => ({
+      "claude-opus-5-5": { maxEffortLevel: "high" as const, autoCompactWindow: window },
+      "claude-sonnet-5-5": { autoCompactWindow: 450_000 },
+    });
+    const settingsFor = (picked: string) =>
+      ClaudeAdapter.makeClaudeQueryOptions({
+        modelSelection: {
+          ...CLAUDE_TEST_MODEL_SELECTION,
+          model: "claude-opus-5-5",
+          options: [{ id: "autoCompactWindow", value: picked }],
+        },
+        nativeThreadId: "native-auto-compact-model",
+        resume: false,
+        cwd: "/workspace",
+        sdkSettings: { modelSettings: launchModelSettings(400_000) },
+      }).settings;
+    assert.deepInclude(settingsFor("200k"), {
+      autoCompactWindow: 200_000,
+      modelSettings: launchModelSettings(200_000),
+    });
+    assert.deepInclude(settingsFor("default"), { modelSettings: launchModelSettings(400_000) });
+    assert.notProperty(settingsFor("default"), "autoCompactWindow");
   });
 
   it("passes workspace folders and every --add-dir and --plugin-dir launch directory to Claude", () => {
@@ -3897,7 +3959,9 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
             ? [content]
             : (content ?? []).map((b) => (b.type === "text" ? b.text : ""));
         assert.isFalse(blocks.some((b) => b.startsWith("/review")));
-        assert.include(blocks.join("\n"), "$review the diff");
+        // Claude acts on file references in the last block only, so history stays out of it.
+        // It reads the effort word there only, too.
+        assert.deepEqual(blocks, [history, "Ultrathink:\nUser message:\nStart the long task."]);
 
         const needsOwnTurn = (prompt: string) =>
           h.adapter.needsOwnTurn!({ text: prompt, providerThreadId: h.providerThread.id });
@@ -3927,6 +3991,144 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
       assert.equal(steer?.priority, "next");
       assert.isTrue(steer?.client_composed);
       assert.isUndefined(command?.client_composed);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("leaves the files named in a message nobody typed for the agent to read", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({
+        modelSelection: CLAUDE_TEST_RESTART_MODEL_SELECTION,
+        installedVersion: "2.1.354",
+      });
+      const text = "Look at @notes.md";
+      const turn = yield* h.startTurn(text, { createdBy: "agent", creationSource: "mcp" });
+      yield* h.steerTurn(turn, text, { createdBy: "system" });
+      yield* h.steerTurn(turn, "/review @notes.md", { createdBy: "agent" });
+      yield* h.steerTurn(turn, text);
+      const [agent, system, command, user] = h.claude.offers();
+      assert.equal(agent?.message.content, text);
+      assert.isTrue(agent?.client_composed);
+      assert.isTrue(system?.client_composed);
+      // Composed messages run no command, so this one keeps its meaning and escapes the file.
+      assert.isUndefined(command?.client_composed);
+      assert.equal(command?.message.content, "/review @\u2060notes.md");
+      assert.equal(user?.message.content, text);
+      assert.isUndefined(user?.client_composed);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each(["2.1.247", undefined])(
+    "escapes the files in a message nobody typed for Claude Code %s",
+    (installedVersion) =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness({
+          modelSelection: CLAUDE_TEST_RESTART_MODEL_SELECTION,
+          ...(installedVersion === undefined ? {} : { installedVersion }),
+        });
+        yield* h.startTurn("@a.md、@b.md (@c.md) me@example.com", { createdBy: "agent" });
+        const [sent] = h.claude.offers();
+        assert.isUndefined(sent?.client_composed);
+        assert.equal(
+          sent?.message.content,
+          "@\u2060a.md、@\u2060b.md (@\u2060c.md) me@example.com",
+        );
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  const attachedContext =
+    '<t3_context version="1">\n<context id="c1">\nLook at @a.md\n</context>\n</t3_context>';
+
+  it.effect("sends attached context in a block before what the person typed", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({ modelSelection: CLAUDE_TEST_RESTART_MODEL_SELECTION });
+      const quotes = "<assistant_citations>\nSee @b.md\n</assistant_citations>";
+      const typed = "[Review comment: #42; ref=c1] Fix it as in @c.md";
+      const text = `${typed}\n\n${quotes}\n\n${attachedContext}`;
+      const attachments = [
+        ChatFileAttachment.make({
+          type: "file",
+          id: ChatAttachmentId.make("attached-context-12345678-1234-1234-1234-123456789abc"),
+          name: "data.csv",
+          mimeType: "text/csv",
+          sizeBytes: 4,
+        }),
+      ];
+      const turn = yield* h.startTurn(text);
+      yield* h.steerTurn(turn, text);
+      yield* h.steerTurn(turn, text, { attachments });
+      const [started, steered, withFile] = h.claude.offers();
+      const attached = { type: "text" as const, text: `${quotes}\n\n${attachedContext}` };
+      assert.deepEqual(started?.message.content, [attached, { type: "text", text: typed }]);
+      assert.deepEqual(steered?.message.content, [attached, { type: "text", text: typed }]);
+      const [first, last, ...rest] = [withFile?.message.content ?? []].flat();
+      assert.deepEqual(first, attached);
+      assert.isTrue(
+        typeof last === "object" && last.type === "text" && last.text.startsWith(typed),
+      );
+      assert.isEmpty(rest);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("keeps a goal's attached context in its block, where it names no file or skill", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({ modelSelection: CLAUDE_TEST_RESTART_MODEL_SELECTION });
+      const attached = attachedContext.replace("@a.md", "@a.md and $deploy");
+      yield* h.startTurn(`/goal Ship @c.md\n\n${attached}`);
+      assert.equal(
+        h.claude.offers()[0]?.message.content,
+        `/goal Ship @c.md\n\n${attached.replace(/[@$]/g, "$&\u2060")}`,
+      );
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("keeps an agent's message as written when it asks for the highest effort", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({ installedVersion: "2.1.354" });
+      yield* h.startTurn("Look at @a.md", { createdBy: "agent" });
+      assert.deepEqual(h.claude.offers()[0]?.message.content, [
+        { type: "text", text: "Look at @a.md" },
+        { type: "text", text: "Ultrathink:" },
+      ]);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("goes by the Claude Code that is running after an update", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({
+        modelSelection: CLAUDE_TEST_RESTART_MODEL_SELECTION,
+        installedVersion: "2.1.354",
+      });
+      yield* h.startTurn("Hello.");
+      yield* h.claude.emitAndWait(F.init({ claude_code_version: "2.1.247" }));
+      yield* h.finishTurn();
+      yield* h.startTurn("Look at @a.md", { createdBy: "agent" });
+      const sent = h.claude.offers()[1];
+      assert.equal(sent?.message.content, "Look at @\u2060a.md");
+      assert.isUndefined(sent?.client_composed);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("lets only the typed end of a person's message open files", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({
+        modelSelection: CLAUDE_TEST_RESTART_MODEL_SELECTION,
+        installedVersion: "2.1.354",
+      });
+      const answer = "The one in @b.md";
+      const text = `Which file, @a.md?\n${answer}`;
+      const turn = yield* h.startTurn(text, { typedLength: answer.length });
+      yield* h.steerTurn(turn, text, { typedLength: answer.length });
+      yield* h.steerTurn(turn, text, { typedLength: 0 });
+      const [started, steered, untyped] = h.claude.offers();
+      const blocks = [
+        { type: "text" as const, text: "Which file, @a.md?" },
+        { type: "text" as const, text: `User message:\n${answer}` },
+      ];
+      assert.deepEqual(started?.message.content, blocks);
+      assert.deepEqual(steered?.message.content, blocks);
+      assert.isUndefined(started?.client_composed);
+      assert.equal(untyped?.message.content, text);
+      assert.isTrue(untyped?.client_composed);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
@@ -4213,6 +4415,7 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
         for (const selection of [
           CLAUDE_TEST_RESTART_MODEL_SELECTION,
           { ...opus, model: "claude-haiku-4-5-20251001" },
+          { ...opus, options: [{ id: "autoCompactWindow", value: "300k" }] },
         ]) {
           const res = yield* h
             .startTurn("Refused", { modelSelection: selection })
@@ -4877,47 +5080,51 @@ describe("ClaudeAdapter MCP apps, startup status & elicitations", () => {
           }),
         ).pipe(Effect.provide(layerAdapterTest));
 
-        // Gateway sign-in vs generic MCP startup failure
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const sessions = yield* McpProviderSessions.McpProviderSessions;
-            const h = yield* makeClaudeHarness({
-              query: {
-                mcp: {
-                  mcpServerStatus: Effect.succeed([
+        // Gateway sign-in vs generic MCP startup failure; a turn in a sandbox reports neither
+        for (const inSandbox of [false, true])
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const sessions = yield* McpProviderSessions.McpProviderSessions;
+              const h = yield* makeClaudeHarness({
+                query: {
+                  mcp: {
+                    mcpServerStatus: Effect.succeed([
+                      { name: "logs", status: "failed" },
+                      { name: "other", status: "failed" },
+                    ]),
+                  },
+                },
+              });
+              yield* sessions.set(
+                makeMcpSession(h.threadId, {
+                  gatewaySignInRequired: (server) => Effect.succeed(server === "logs"),
+                  inSandbox: Effect.succeed(inSandbox),
+                }),
+              );
+              yield* h.startTurn("Read the logs");
+              yield* h.claude.emitAndWait(
+                F.init({
+                  mcp_servers: [
                     { name: "logs", status: "failed" },
                     { name: "other", status: "failed" },
-                  ]),
-                },
-              },
-            });
-            yield* sessions.set(
-              makeMcpSession(h.threadId, {
-                gatewaySignInRequired: (server) => Effect.succeed(server === "logs"),
-              }),
-            );
-            yield* h.startTurn("Read the logs");
-            yield* h.claude.emitAndWait(
-              F.init({
-                mcp_servers: [
-                  { name: "logs", status: "failed" },
-                  { name: "other", status: "failed" },
-                ],
-              }),
-            );
-            yield* h.finishTurn();
-            assert.deepEqual(
-              (yield* sessions.startupFailures).map(({ name, signIn }) => [
-                name,
-                signIn !== undefined,
-              ]),
-              [
-                ["logs", true],
-                ["other", false],
-              ],
-            );
-          }),
-        ).pipe(Effect.provide(layerAdapterTest));
+                  ],
+                }),
+              );
+              yield* h.finishTurn();
+              assert.deepEqual(
+                (yield* sessions.startupFailures).map(({ name, signIn }) => [
+                  name,
+                  signIn !== undefined,
+                ]),
+                inSandbox
+                  ? []
+                  : [
+                      ["logs", true],
+                      ["other", false],
+                    ],
+              );
+            }),
+          ).pipe(Effect.provide(layerAdapterTest));
 
         // A server left out after a stalled registration is reported by name
         yield* Effect.scoped(
@@ -6228,6 +6435,28 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       environment: { DISABLE_AUTO_COMPACT: "1" },
       threshold: undefined,
     },
+    {
+      name: "thread's pick over the instance's and Claude's own",
+      autoCompactWindow: "300000",
+      model: "claude-opus-5-5",
+      picked: "200k",
+      userSettings: '{"autoCompactWindow":500000}',
+      threshold: 167_000,
+    },
+    {
+      name: "thread's pick of the whole window",
+      autoCompactWindow: "300000",
+      model: "claude-opus-5-5",
+      picked: "1m",
+      threshold: undefined,
+    },
+    {
+      name: "thread's pick of the instance default",
+      autoCompactWindow: "300000",
+      model: "claude-opus-5-5",
+      picked: "default",
+      threshold: 267_000,
+    },
   ])("ignores stale snapshots after compaction and reports autoCompactThreshold ($name)", (row) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -6252,7 +6481,11 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
         },
         ...("environment" in row ? { environment: row.environment } : {}),
         runtimePolicy: { cwd: project },
-        modelSelection: { ...CLAUDE_TEST_MODEL_SELECTION, model: row.model },
+        modelSelection: {
+          ...CLAUDE_TEST_MODEL_SELECTION,
+          model: row.model,
+          ...("picked" in row ? { options: [{ id: "autoCompactWindow", value: row.picked }] } : {}),
+        },
       });
       yield* h.startTurn("Continue.");
       const usage = {
@@ -7018,6 +7251,164 @@ describe("ClaudeAdapter rollback", () => {
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect.each([0, 2])("rolls back twice before compaction after %i session copies", (hops) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const configDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-claude-compact-rollback-",
+      });
+      const projectDir = path.join(configDir, "projects", "-workspace");
+      yield* fileSystem.makeDirectory(projectDir, { recursive: true });
+      const saveSession = (sessionId: string, entries: ReadonlyArray<Record<string, unknown>>) =>
+        fileSystem.writeFileString(
+          path.join(projectDir, `${sessionId}.jsonl`),
+          entries.map((entry) => `${encodeJsonString({ sessionId, ...entry })}\n`).join(""),
+        );
+      const typeOf = (uuid: string) => (uuid.endsWith("reply") ? "assistant" : "user");
+      const beforeCompact = ["first-prompt", "first-reply", "second-prompt", "second-reply"];
+      yield* saveSession(NATIVE_SESSION, [
+        ...beforeCompact.map((uuid) => ({ type: typeOf(uuid), uuid })),
+        { type: "user", uuid: "compact-prompt" },
+        { type: "system", uuid: "compact-boundary", subtype: "compact_boundary" },
+        { type: "user", uuid: "compact-summary" },
+        { type: "user", uuid: "third-prompt" },
+        { type: "assistant", uuid: "third-reply" },
+      ]);
+      const copiedId = (uuid: string, hop = hops) => (hop === 0 ? uuid : `hop-${hop}-${uuid}`);
+      const copySession = (hop: number) =>
+        hop === 0 ? NATIVE_SESSION : `33333333-3333-4333-8333-${String(hop).padStart(12, "0")}`;
+      for (let hop = 1; hop <= hops; hop++) {
+        yield* saveSession(copySession(hop), [
+          ...beforeCompact.map((uuid) => ({
+            type: typeOf(uuid),
+            uuid: copiedId(uuid, hop),
+            forkedFrom: { sessionId: copySession(hop - 1), messageUuid: copiedId(uuid, hop - 1) },
+          })),
+          { type: "system", uuid: "boundary", subtype: "compact_boundary" },
+        ]);
+      }
+      const forkedSession = "forked-before-compaction";
+      const h = yield* makeClaudeHarness({
+        environment: { CLAUDE_CONFIG_DIR: configDir },
+        query: {
+          // The SDK copies messages under fresh uuids and records where each came from.
+          onForkSession: () =>
+            saveSession(
+              forkedSession,
+              beforeCompact.map((uuid) => ({
+                type: typeOf(uuid),
+                uuid: `copy-of-${uuid}`,
+                forkedFrom: { sessionId: copySession(hops), messageUuid: copiedId(uuid) },
+              })),
+            ).pipe(Effect.orDie, Effect.as({ sessionId: forkedSession })),
+        },
+      });
+      yield* h.startTurn("Continue.");
+      yield* h.claude.emitAll([
+        F.assistantText("First.", { uuid: "first-reply" }),
+        F.result({ result: "First." }),
+      ]);
+      yield* h.awaitTerminal(1);
+      const firstTurn = h.lastProviderTurn();
+      const turnWithCursor = (ordinal: number, cursor: string) => ({
+        ...firstTurn,
+        id: ProviderTurnId.make(`provider-turn-${cursor}`),
+        ordinal,
+        nativeTurnRef: {
+          driver: ClaudeAdapter.CLAUDE_PROVIDER,
+          nativeId: cursor,
+          strength: "weak" as const,
+        },
+      });
+      const secondTurn = turnWithCursor(firstTurn.ordinal + 1, "second-reply");
+      // A compaction run records no assistant message, so its cursor is synthetic.
+      const compactTurn = turnWithCursor(firstTurn.ordinal + 2, "turn:compact");
+      const allTurns = [
+        firstTurn,
+        secondTurn,
+        compactTurn,
+        turnWithCursor(firstTurn.ordinal + 3, "third-reply"),
+      ];
+      const rollbackTo = (
+        providerThread: OrchestrationV2ProviderThread,
+        providerTurn: typeof firstTurn,
+        providerThreadTurns: ReadonlyArray<typeof firstTurn> = allTurns,
+        text = "Continue.",
+      ) =>
+        h.runtime.rollbackThread({
+          providerThread,
+          target: {
+            type: "provider_turn",
+            checkpointId: CheckpointId.make(`checkpoint-${providerTurn.id}`),
+            appRunOrdinal: providerTurn.ordinal,
+            providerTurn,
+            message: { role: "user", text, attachments: [] },
+          },
+          providerThreadTurns,
+        });
+
+      // Reverting to the compaction itself keeps it: no fork, Claude re-applies its own boundary.
+      const kept = yield* rollbackTo(h.providerThread, compactTurn, allTurns, "/compact");
+      assert.lengthOf(h.claude.forkCalls(), 0);
+      assert.equal(kept.providerThread.nativeThreadRef?.nativeId, NATIVE_SESSION);
+      assert.equal(kept.providerThread.nativeConversationHeadRef?.nativeId, "second-reply");
+
+      const beforeCompaction = yield* rollbackTo(
+        {
+          ...h.providerThread,
+          nativeThreadRef: {
+            driver: ClaudeAdapter.CLAUDE_PROVIDER,
+            nativeId: copySession(hops),
+            strength: "strong",
+          },
+          nativeMetadata: {
+            ...h.providerThread.nativeMetadata,
+            forkHeadMessageId: "first-prompt",
+          },
+        },
+        secondTurn,
+      );
+      assert.equal(
+        beforeCompaction.providerThread.nativeMetadata?.forkHeadMessageId,
+        "copy-of-first-prompt",
+      );
+      assert.deepEqual(
+        h.claude.forkCalls().map((call) => [call.sessionId, call.options.upToMessageId]),
+        [[copySession(hops), copiedId("second-reply")]],
+      );
+      assert.equal(beforeCompaction.providerThread.id, h.providerThread.id);
+      assert.equal(beforeCompaction.providerThread.nativeThreadRef?.nativeId, forkedSession);
+      assert.equal(
+        beforeCompaction.providerThread.nativeConversationHeadRef?.nativeId,
+        "copy-of-second-reply",
+      );
+      const movedTurns = beforeCompaction.providerTurns ?? [];
+      assert.deepEqual(
+        movedTurns.map((turn) => [turn.id, turn.nativeTurnRef?.nativeId]),
+        [
+          [firstTurn.id, "copy-of-first-reply"],
+          [secondTurn.id, "copy-of-second-reply"],
+        ],
+      );
+
+      // The fork has no compaction, so a later rollback on the moved turns stays on it.
+      const firstOnly = yield* rollbackTo(
+        beforeCompaction.providerThread,
+        movedTurns[0]!,
+        movedTurns,
+      );
+      assert.lengthOf(h.claude.forkCalls(), 1);
+      assert.equal(firstOnly.providerThread.nativeThreadRef?.nativeId, forkedSession);
+      yield* h.startTurn("After rollback.", {
+        providerThread: firstOnly.providerThread,
+        providerTurnOrdinal: firstTurn.ordinal + 1,
+      });
+      assert.equal(h.claude.latestOptions()?.resume, forkedSession);
+      assert.equal(h.claude.latestOptions()?.resumeSessionAt, "copy-of-first-reply");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect.each([
     { withOutput: true, expectedHeadAfterInterrupt: undefined },
     { withOutput: false, expectedHeadAfterInterrupt: "00000000-0000-4000-8000-000000025510" },
@@ -7248,6 +7639,65 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
     h.harness
       .eventsOf("provider_thread.updated")
       .filter((e) => e.providerThread.id === h.providerThread.id);
+
+  it.effect.skipIf(process.getuid === undefined)(
+    "tails foreground Bash output under the physical cwd the query launched in",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-task-cwd-" });
+        const physicalCwd = path.join(root, "real", "project");
+        const launchCwd = path.join(root, "link");
+        yield* fileSystem.makeDirectory(physicalCwd, { recursive: true });
+        yield* fileSystem.symlink(physicalCwd, launchCwd);
+        // The session opens in /workspace; a relative TMPDIR puts Claude's task files under
+        // whichever cwd the CLI was launched in. Claude's macOS build ignores TMPDIR.
+        const h = yield* makeClaudeHarness({ environment: { TMPDIR: "../tmp" } });
+        const tasks = path.join(
+          root,
+          "real",
+          "tmp",
+          `claude-${process.getuid?.()}`,
+          physicalCwd.replace(/[^a-zA-Z0-9]/g, "-"),
+          NATIVE_SESSION,
+          "tasks",
+        );
+        yield* fileSystem.makeDirectory(tasks, { recursive: true });
+        yield* fileSystem.writeFileString(path.join(tasks, "foreground.output"), "line 1\n");
+
+        yield* h.startTurn("Run the build.", { runtimePolicy: { cwd: launchCwd } });
+        assert.equal(h.claude.latestOptions()?.cwd, launchCwd);
+        const toolUseId = "toolu_foreground_bash";
+        yield* h.claude.emitAll([
+          F.assistantToolUse({
+            id: toolUseId,
+            name: "Bash",
+            input: { command: "vp run build", description: "Build" },
+          }),
+          F.taskStarted({
+            taskId: "foreground",
+            toolUseId,
+            isBackgrounded: false,
+            taskType: "local_bash",
+            sessionId: NATIVE_SESSION,
+          }),
+          F.toolResult(
+            { toolUseId, content: "line 1" },
+            { toolUseResult: { stdout: "line 1\n", stderr: "", interrupted: false } },
+          ),
+          F.result({ result: "Built." }),
+        ]);
+        yield* h.awaitTerminal(1);
+        assert.deepEqual(
+          h.harness.eventsOf("command_output.delta").map((event) => event.chunk),
+          ["line 1\n"],
+        );
+      }).pipe(
+        Effect.provideService(HostProcess.Platform, "linux"),
+        Effect.provide(layerAdapterTest),
+      ),
+  );
 
   it.effect.each([
     { buffered: false, adopted: false, exitedBeforeResume: false },
@@ -8976,6 +9426,95 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
             ),
         );
       }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  // regression: a wake run settled on an aborted turn's result while the turn after it ran on
+  it.effect.each([
+    { label: "stays open for the turn after an abort", nextTurnOpened: true },
+    { label: "settles interrupted on a lone abort", nextTurnOpened: false },
+  ])("a wake run $label", ({ nextTurnOpened }) =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const wakeAttempt = RunAttemptId.make("attempt-claude-aborted-wake-2");
+      // The process's running totals, as each result reports them.
+      const ledger = (inputTokens: number, outputTokens: number) => ({
+        m: {
+          inputTokens,
+          outputTokens,
+          cacheReadInputTokens: 0,
+          cacheCreationInputTokens: 0,
+          webSearchRequests: 0,
+          costUSD: 0,
+          contextWindow: 200_000,
+          maxOutputTokens: 32_000,
+        },
+      });
+      yield* h.startTurn("Run the build in the background.");
+      yield* h.claude.emitAll([
+        F.result({ result: "Kicked off the build.", modelUsage: ledger(1, 1) }),
+      ]);
+      yield* h.awaitTerminal(1);
+
+      // Claude opens a turn for a prompt sent as the last one ended, a second prompt aborts it,
+      // and the turn for that one opens: all before the wake run attaches.
+      yield* h.claude.emitAndWait(wakeTurnInit);
+      yield* h.claude.emitAndWait(F.assistantText("Looking."));
+      yield* h.claude.emitAndWait(
+        F.result({
+          result: "",
+          numTurns: 3,
+          terminalReason: "aborted_streaming",
+          usage: {
+            input_tokens: 10,
+            output_tokens: 20,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 0,
+          },
+          modelUsage: ledger(16, 26),
+        }),
+      );
+      if (nextTurnOpened) yield* h.claude.emitAndWait(F.init());
+      assert.lengthOf(h.continuationRequests, 1);
+
+      yield* h.startWakeTurn("Background task completed.", {
+        attemptId: wakeAttempt,
+        providerTurnOrdinal: 2,
+      });
+      if (!nextTurnOpened) {
+        assert.equal((yield* h.awaitTerminal(2)).status, "interrupted");
+        return;
+      }
+
+      yield* h.claude.emitAndWait(wakeAssistant);
+      yield* h.claude.emitAndWait(
+        F.result({
+          result: WAKE_ASSISTANT_TEXT,
+          origin: { kind: "task-notification" },
+          modelUsage: ledger(18, 28),
+        }),
+      );
+      assert.equal((yield* h.awaitTerminal(2)).status, "completed");
+      // The live turn's output is this run's, and it asked for no second wake run.
+      assert.lengthOf(h.continuationRequests, 1);
+      // The aborted turn's tokens count in the run beside the live turn's (1 in, 1 out). The
+      // totals grew by 17 in and 27 out over both, so 6 and 6 were spent outside the results.
+      const usage = h.lastProviderTurn().turnTokenUsage;
+      assert.deepEqual(
+        usage?.usageStatus === "complete"
+          ? [usage.inputTokens, usage.outputTokens, usage.otherUsage]
+          : usage,
+        [11, 21, { inputTokens: 6, outputTokens: 6 }],
+      );
+      assert.isTrue(
+        h.harness
+          .eventsOf("message.updated")
+          .some(
+            (event) =>
+              event.message.runId === RunId.make(`run-${wakeAttempt}`) &&
+              event.message.text === WAKE_ASSISTANT_TEXT,
+          ),
+      );
+    }).pipe(Effect.provide(layerAdapterTest)),
   );
 });
 
@@ -10790,4 +11329,353 @@ describe("ClaudeAdapter subagents, workflows & native goals", () => {
         }).pipe(Effect.provide(layerAdapterTest)),
     );
   });
+});
+
+describe("ClaudeAdapter sandbox threads", () => {
+  const threadId = ThreadId.make("thread-claude-sandbox");
+  const compute: ComputeSessionContext = {
+    binding: {
+      threadId,
+      revision: 5,
+      state: "bound",
+      provider: "sbx",
+      environmentId: EnvironmentId.make("adapter-host"),
+      target: { targetId: ComputeTargetId.make("worker-only"), generation: 2 },
+      workspaceId: ComputeWorkspaceId.make("workspace"),
+      roots: ["/guest"],
+      policyRevision: 10,
+      snapshotDigest: null,
+      skillDigest: null,
+    },
+    grants: [],
+    instructions: "guest instructions",
+    skillIndex: "guest skill index",
+  };
+  const sandboxServer = {
+    name: "t3-code",
+    status: "connected" as const,
+    tools: [{ name: "compute_read" }, { name: "delegate_task" }],
+  };
+  type Surface = Pick<ClaudeAdapter.ClaudeAgentSdkQuerySession, "mcpServerStatus"> & {
+    readonly context: string;
+  };
+
+  const startBound = Effect.fn(function* (
+    surface: Surface,
+    { version = "2.1.290", modelSelection = CLAUDE_TEST_MODEL_SELECTION } = {},
+  ) {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-main-" });
+    yield* fileSystem.writeFileString(
+      `${home}/.credentials.json`,
+      '{"claudeAiOauth":{"accessToken":"main-access","refreshToken":"main-refresh","expiresAt":3600000}}',
+    );
+    const opened: Array<ClaudeAdapter.ClaudeAgentSdkQueryOptions> = [];
+    const offered: Array<SDKUserMessage> = [];
+    let closed = 0;
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const adapter = yield* ClaudeAdapter.makeClaudeAdapter({
+      instanceId: ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID,
+      settings: {
+        ...DEFAULT_CLAUDE_SETTINGS,
+        homePath: home,
+        launchArgs: "--add-dir /host --permission-mode bypassPermissions",
+      },
+      environment: { UNRELATED_SECRET: "host-secret" },
+      attachmentsDir: home,
+      stateDir: home,
+      fileSystem,
+      path: yield* Path.Path,
+      random: yield* SecureRandom.SecureRandom,
+      idAllocator: yield* IdAllocator.IdAllocatorV2,
+      queryRunner: {
+        allocateSessionId: Effect.succeed("native-thread-claude-sandbox"),
+        open: (input) =>
+          Effect.sync(() => {
+            opened.push(input.options);
+            return {
+              messages: Stream.never,
+              offer: (message) => Effect.sync(() => void offered.push(message)),
+              setModel: () => Effect.void,
+              applyFlagSettings: () => Effect.void,
+              setPermissionMode: () => Effect.die("unexpected permission mode change"),
+              renameSession: () => Effect.void,
+              backgroundTasks: () => Effect.succeed(false),
+              mcpServerStatus: surface.mcpServerStatus,
+              contextUsage: Effect.succeed({
+                categories: [{ id: surface.context, kind: "used" }],
+              } as SDKControlGetContextUsageResponse),
+              readMcpResource: () => Effect.die("unexpected MCP resource read"),
+              callMcpTool: () => Effect.die("unexpected MCP tool call"),
+              mcpAuthenticate: () => Effect.die("unexpected MCP sign-in"),
+              mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
+              reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
+              listPermissionRules: Effect.die("unexpected permission rules read"),
+              stopTask: () => Effect.void,
+              interrupt: Effect.void,
+              close: Effect.sync(() => void closed++),
+            };
+          }),
+        forkSession: () => Effect.die("unused"),
+        subagentLaunchToolUseId: () => Effect.succeed(null),
+        subagentModel: () => Effect.succeed(null),
+        assertComplete: Effect.void,
+      },
+    }).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, {
+        ...spawner,
+        string: () => Effect.succeed(`${version} (Claude Code)`),
+      }),
+    );
+    const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      cwd: null,
+      compute,
+    });
+    const session = {
+      threadId,
+      modelSelection,
+      runtimePolicy,
+    };
+    const sessionScope = yield* Scope.fork(yield* Effect.scope);
+    const runtime = yield* adapter
+      .openSession({
+        ...session,
+        providerSessionId: ProviderSessionId.make("provider-session-claude-sandbox"),
+      })
+      .pipe(Scope.provide(sessionScope));
+    const providerThread = yield* runtime.ensureThread(session);
+    const attemptId = RunAttemptId.make("attempt-claude-sandbox");
+    const input: ProviderAdapter.ProviderAdapterTurnInput = {
+      appThread: AdapterHarness.appThread({
+        threadId,
+        modelSelection,
+        now: yield* DateTime.now,
+        activeProviderThreadId: providerThread.id,
+      }),
+      threadId,
+      runId: RunId.make(`run-${attemptId}`),
+      runOrdinal: 1,
+      providerTurnOrdinal: 1,
+      attemptId,
+      rootNodeId: NodeId.make(`node-${attemptId}`),
+      providerThread,
+      message: {
+        createdBy: "user",
+        creationSource: "web",
+        messageId: MessageId.make(`message-${attemptId}`),
+        text: "/init",
+        attachments: [
+          {
+            type: "file",
+            id: "thread-claude-sandbox-data",
+            name: "data.csv",
+            mimeType: "text/csv",
+            sizeBytes: 3,
+          },
+        ],
+      },
+      modelSelection,
+      runtimePolicy,
+    };
+    return {
+      runtime,
+      input,
+      session,
+      sessionScope,
+      opened,
+      offered,
+      stateDir: home,
+      closed: () => closed,
+    };
+  });
+
+  it.effect.each([
+    { version: "2.1.289", says: "This thread’s Claude Code is 2.1.289." },
+    { version: "v22.11.0\n2.1.289", says: "This thread’s Claude Code is 2.1.289." },
+    { version: "", says: "Check the Claude path in Settings" },
+  ])("starts no Claude Code that says it is '$version'", ({ version, says }) =>
+    Effect.gen(function* () {
+      const error = yield* startBound(
+        { mcpServerStatus: Effect.succeed([sandboxServer]), context: "mcp_tools" },
+        { version },
+      ).pipe(Effect.flip);
+      assert.include(String(error.cause), says);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("leaves the files a person names in a sandbox thread for the agent to read", () =>
+    Effect.gen(function* () {
+      const { runtime, input, offered } = yield* startBound(
+        { mcpServerStatus: Effect.succeed([sandboxServer]), context: "mcp_tools" },
+        { modelSelection: CLAUDE_TEST_RESTART_MODEL_SELECTION },
+      );
+      yield* runtime.startTurn({
+        ...input,
+        message: { ...input.message, text: "Look at @notes.md", attachments: [] },
+      });
+      assert.include(JSON.stringify(offered[0]?.message.content), "Look at @notes.md");
+      assert.isTrue(offered[0]?.client_composed);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("starts Claude with only the sandbox tools and none of this server's context", () =>
+    Effect.gen(function* () {
+      const { runtime, input, opened, offered } = yield* startBound({
+        mcpServerStatus: Effect.succeed([sandboxServer]),
+        context: "mcp_tools",
+      });
+      yield* runtime.startTurn(input);
+      const { env, systemPrompt, cwd, settings, ...options } = opened[0]!;
+      assert.deepInclude(options, {
+        tools: [],
+        allowedTools: ["mcp__t3-code__*"],
+        permissionMode: "dontAsk",
+        settingSources: [],
+        skills: [],
+        plugins: [],
+        strictMcpConfig: true,
+      });
+      for (const native of ["canUseTool", "hooks", "additionalDirectories", "extraArgs"])
+        assert.notProperty(options, native);
+      const locked = {
+        disableAllHooks: true,
+        autoMemoryEnabled: false,
+        permissions: { deny: ["Read"] },
+      };
+      assert.deepInclude(settings, locked);
+      // A setting changed while Claude runs opens nothing again.
+      const changed: object = ComputeClaude.withLockedSettings({
+        permissions: { allow: ["Read"] },
+      });
+      assert.deepInclude(changed, locked);
+      assert.include(systemPrompt, "guest skill index");
+      assert.include(cwd, "t3-isolated-");
+      assert.include(env?.CLAUDE_CONFIG_DIR, "t3-isolated-");
+      // Neither the sign-in nor another host secret travels in the options.
+      assert.notMatch(JSON.stringify(opened), /main-access|main-refresh|host-secret/);
+      const withChrome = { ...opened[0]!, env: { ...env, CLAUDE_CODE_ENABLE_CFC: "1" } };
+      assert.deepEqual(ComputeClaude.isolatedOptions(withChrome, { cwd: cwd! }, compute).env, env);
+
+      const sent = JSON.stringify(offered[0]?.message.content);
+      assert.match(sent, /<t3_compute>.*<\/t3_compute>.*\/init/);
+      assert.include(sent, "saved at: /opt/t3-compute/attachments/thread-claude-sandbox-data.csv]");
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("tells a sandbox turn what is new once, and a message to that turn none of it", () =>
+    Effect.gen(function* () {
+      const { runtime, input, offered } = yield* startBound({
+        mcpServerStatus: Effect.succeed([sandboxServer]),
+        context: "mcp_tools",
+      });
+      const changed: ComputeSessionContext = {
+        ...compute,
+        instructions: "changed instructions",
+        endedJobs: [{ jobId: ComputeJobId.make("job-dev"), kind: "service", endedAtMs: 0 }],
+      };
+      const runtimePolicy = { ...input.runtimePolicy, compute: changed };
+      yield* runtime.startTurn({ ...input, runtimePolicy });
+      const { derive } = yield* IdAllocator.IdAllocatorV2;
+      yield* runtime.steerTurn({
+        ...input,
+        providerTurnId: derive.providerTurn({
+          driver: ClaudeAdapter.CLAUDE_PROVIDER,
+          nativeTurnId: `turn:${input.attemptId}`,
+        }),
+        message: { ...input.message, messageId: MessageId.make("steer"), attachments: [] },
+      });
+      const [turn = "", steer = ""] = offered.map(({ message }) => JSON.stringify(message.content));
+      assert.match(turn, /changed instructions.*service job-dev/);
+      assert.match(steer, /<t3_compute>.*<\/t3_compute>.*\/init/);
+      assert.notMatch(steer, /changed instructions|job-dev/);
+
+      const preamble = ComputeClaude.turnPreamble(compute);
+      const next = () => preamble.turn(changed).includes("changed instructions");
+      assert.deepEqual([next(), next()], [true, false]);
+      preamble.compacted();
+      assert.deepEqual([next(), next()], [true, false]);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("logs each attempt of a sandbox run in a file of its own", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { runtime, input, opened, stateDir } = yield* startBound({
+        mcpServerStatus: Effect.succeed([sandboxServer]),
+        context: "mcp_tools",
+      });
+      yield* runtime.startTurn(input);
+      const store = opened[0]!.sessionStore!;
+      const key = { projectKey: "project", sessionId: "session" };
+      const line = { type: "user", uuid: "1" };
+      yield* Effect.promise(() => store.append(key, [line, { ...line, uuid: "2" }]));
+      yield* Effect.promise(() => store.append(key, [{ ...line, uuid: "3" }]));
+      const log = `${runLogs(stateDir)}/${runLogName(input.attemptId)}`;
+      const lines = (yield* fileSystem.readFileString(log)).trim().split("\n");
+      assert.deepEqual(
+        lines.map((text) => JSON.parse(text).uuid),
+        ["1", "2", "3"],
+      );
+      assert.isNull(yield* Effect.promise(() => store.load(key)));
+      // A log that can't be written costs the run nothing.
+      yield* fileSystem.remove(runLogs(stateDir), { recursive: true });
+      yield* Effect.promise(() => store.append(key, [line]));
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("goes on in its conversation until the login copy is close to its end", () =>
+    Effect.gen(function* () {
+      const { runtime, input, session } = yield* startBound({
+        mcpServerStatus: Effect.succeed([sandboxServer]),
+        context: "mcp_tools",
+      });
+      const { providerThread } = input;
+      yield* runtime.startTurn(input);
+      assert.isTrue(yield* runtime.continuesCompute!(session));
+      assert.equal(yield* runtime.resumeThread({ ...session, providerThread }), providerThread);
+      yield* runtime
+        .resumeThread({ ...session, providerThread: { ...providerThread, nativeThreadRef: null } })
+        .pipe(Effect.flip);
+      yield* TestClock.adjust("55 minutes");
+      assert.isFalse(yield* runtime.continuesCompute!(session));
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("takes Claude and the login copy away with its session", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { runtime, input, sessionScope, opened, closed } = yield* startBound({
+        mcpServerStatus: Effect.succeed([sandboxServer]),
+        context: "mcp_tools",
+      });
+      yield* runtime.startTurn(input);
+      const profile = opened[0]!.env!.CLAUDE_CONFIG_DIR!;
+      assert.deepEqual([yield* fileSystem.exists(profile), closed()], [true, 0]);
+      yield* Scope.close(sessionScope, Exit.void);
+      assert.deepEqual([yield* fileSystem.exists(profile), closed()], [false, 1]);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("sends nothing to a Claude that loaded anything else", () =>
+    Effect.gen(function* () {
+      const extraTool = { ...sandboxServer, tools: [...sandboxServer.tools, { name: "shell" }] };
+      const surfaces: ReadonlyArray<Surface> = [
+        { mcpServerStatus: Effect.succeed([]), context: "mcp_tools" },
+        { mcpServerStatus: Effect.succeed([extraTool]), context: "mcp_tools" },
+        {
+          mcpServerStatus: Effect.succeed([sandboxServer, { name: "x", status: "failed" }]),
+          context: "mcp_tools",
+        },
+        { mcpServerStatus: Effect.succeed([sandboxServer]), context: "memory_files" },
+      ];
+      for (const surface of surfaces) {
+        const { runtime, input, session, offered, closed } = yield* startBound(surface);
+        yield* runtime.startTurn(input).pipe(Effect.flip);
+        assert.deepEqual([offered.length, closed()], [0, 1]);
+        assert.isFalse(yield* runtime.continuesCompute!(session));
+      }
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
 });

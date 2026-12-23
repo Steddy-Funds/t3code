@@ -1,4 +1,10 @@
 import { ThreadSwipePreferences } from "@t3tools/client-runtime/state/thread-list";
+import {
+  MOBILE_DEFAULT_STORED_LAYOUT,
+  resolveSidebarRowLayout,
+  storedSidebarRowLayout,
+  withoutSidebarRowItem,
+} from "@t3tools/client-runtime/thread-row-layout";
 import { ReadAloudSettings } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -8,6 +14,10 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { SavedViewIdentity } from "@t3tools/client-runtime/saved-views";
+import type {
+  PullRequestShelfFilter,
+  WorkingShelfSort,
+} from "@t3tools/client-runtime/state/thread-shelves";
 import { readSearchQueryHistory } from "@t3tools/client-runtime/search-query-history";
 import {
   PullRequestListControls,
@@ -38,6 +48,28 @@ import { MOBILE_THEME_IDS, type MobileThemeId, type MobileThemeMode } from "../l
 import * as MobileDatabase from "./mobile-database";
 import * as MobileSecureStorage from "./mobile-secure-storage";
 import { MobileStorageDecodeError, MobileStorageEncodeError } from "./mobile-storage";
+
+// The row layout replaced these card switches. An item switched off moves to its hidden line.
+const SWITCHED_ROW_ITEMS = { branch: "branch", model: "agents", machine: "environment" } as const;
+
+function moveSwitchedOffRowItems(preferences: {
+  threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
+  threadCardDetails?: Readonly<Record<string, boolean>>;
+}): void {
+  if (preferences.threadCardDetails === undefined) return;
+  const { branch, model, machine, ...details } = preferences.threadCardDetails;
+  const switched = { branch, model, machine };
+  const hidden = (["branch", "model", "machine"] as const).filter((id) => switched[id] === false);
+  if (hidden.length > 0) {
+    preferences.threadRowLayout = storedSidebarRowLayout(
+      hidden.reduce(
+        (layout, id) => withoutSidebarRowItem(layout, SWITCHED_ROW_ITEMS[id]),
+        resolveSidebarRowLayout(preferences.threadRowLayout ?? {}, MOBILE_DEFAULT_STORED_LAYOUT),
+      ),
+    );
+  }
+  preferences.threadCardDetails = details;
+}
 
 const PREFERENCES_KEY = "t3code.preferences";
 const PREFERENCES_FALLBACK_KEY = "t3code.preferences.fallback";
@@ -146,6 +178,8 @@ export interface Preferences {
   readonly liveActivitiesEnabled?: boolean;
   /** Push only approvals, questions and failures; finished turns stay quiet. */
   readonly notificationsOnlyWhenNeeded?: boolean;
+  /** Pinned threads play their class's sound while the app is open. Unset means off. */
+  readonly pinSoundsEnabled?: boolean;
   readonly themeId?: MobileThemeId;
   readonly lightThemeId?: MobileThemeId;
   readonly darkThemeId?: MobileThemeId;
@@ -195,6 +229,10 @@ export interface Preferences {
   readonly threadRowLayoutSetAt?: string;
   readonly sidebarThreadGroupTint?: boolean;
   readonly workingShelfEnabled?: boolean;
+  readonly backgroundedShelfEnabled?: boolean;
+  readonly reviewShelfEnabled?: boolean;
+  readonly threadCardDetails?: Readonly<Record<string, boolean>>;
+  readonly snoozeReasonPromptEnabled?: boolean;
   readonly boringSidebarEnabled?: boolean;
   /** Set once the Labs page's unstable-features warning is accepted. */
   readonly labsWarningAccepted?: boolean;
@@ -209,6 +247,16 @@ export interface Preferences {
   readonly threadListSettledShelfExpanded?: boolean;
   readonly threadListSnoozedShelfExpanded?: boolean;
   readonly threadListWorkingShelfExpanded?: boolean;
+  readonly threadListBackgroundedShelfExpanded?: boolean;
+  readonly threadListReviewShelfExpanded?: boolean;
+  readonly threadListReviewShelfFilter?: PullRequestShelfFilter;
+  readonly threadListWorkingShelfSort?: WorkingShelfSort;
+  /** Lists threads newest created first under day headings, instead of by shelf. */
+  readonly threadListCreatedView?: boolean;
+  /** Pin classes the user opened with the chips; unset until they pick. */
+  readonly pinChipPicked?: ReadonlyArray<string>;
+  /** Each chip's entry keys when the user last picked, so auto-add opens only on news. */
+  readonly pinChipSeen?: Readonly<Record<string, ReadonlyArray<string>>>;
   readonly threadListCollapsedProjectFolders?: readonly string[];
   /** Thread groups collapsed or expanded away from how their section starts. */
   readonly threadListToggledGroups?: readonly string[];
@@ -263,7 +311,7 @@ const isReadAloudSettings = Schema.is(ReadAloudSettings);
 const isToolCallVisibility = Schema.is(ToolCallVisibility);
 const isPullRequestMergeMethod = Schema.is(PullRequestMergeMethod);
 
-function sanitizePreferences(parsed: Preferences): Preferences {
+export function sanitizePreferences(parsed: Preferences): Preferences {
   const preferences: {
     readAloud?: ReadAloudSettings;
     navigationTabOrder?: readonly string[];
@@ -275,6 +323,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     pullRequestMergeMethod?: PullRequestMergeMethod;
     liveActivitiesEnabled?: boolean;
     notificationsOnlyWhenNeeded?: boolean;
+    pinSoundsEnabled?: boolean;
     themeId?: MobileThemeId;
     lightThemeId?: MobileThemeId;
     darkThemeId?: MobileThemeId;
@@ -314,6 +363,10 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadRowLayoutSetAt?: string;
     sidebarThreadGroupTint?: boolean;
     workingShelfEnabled?: boolean;
+    backgroundedShelfEnabled?: boolean;
+    reviewShelfEnabled?: boolean;
+    threadCardDetails?: Readonly<Record<string, boolean>>;
+    snoozeReasonPromptEnabled?: boolean;
     boringSidebarEnabled?: boolean;
     labsWarningAccepted?: boolean;
     workflowQuestionKind?: string;
@@ -323,6 +376,13 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadListSettledShelfExpanded?: boolean;
     threadListSnoozedShelfExpanded?: boolean;
     threadListWorkingShelfExpanded?: boolean;
+    threadListBackgroundedShelfExpanded?: boolean;
+    threadListReviewShelfExpanded?: boolean;
+    threadListReviewShelfFilter?: PullRequestShelfFilter;
+    threadListWorkingShelfSort?: WorkingShelfSort;
+    threadListCreatedView?: boolean;
+    pinChipPicked?: ReadonlyArray<string>;
+    pinChipSeen?: Readonly<Record<string, ReadonlyArray<string>>>;
     threadListCollapsedProjectFolders?: readonly string[];
     threadListToggledGroups?: readonly string[];
     threadListFilters?: ThreadListFilters;
@@ -372,6 +432,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.notificationsOnlyWhenNeeded === "boolean") {
     preferences.notificationsOnlyWhenNeeded = parsed.notificationsOnlyWhenNeeded;
+  }
+  if (typeof parsed.pinSoundsEnabled === "boolean") {
+    preferences.pinSoundsEnabled = parsed.pinSoundsEnabled;
   }
   if (
     typeof parsed.themeId === "string" &&
@@ -525,6 +588,27 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.workingShelfEnabled === "boolean") {
     preferences.workingShelfEnabled = parsed.workingShelfEnabled;
   }
+  if (typeof parsed.backgroundedShelfEnabled === "boolean") {
+    preferences.backgroundedShelfEnabled = parsed.backgroundedShelfEnabled;
+  }
+  if (typeof parsed.reviewShelfEnabled === "boolean") {
+    preferences.reviewShelfEnabled = parsed.reviewShelfEnabled;
+  }
+  if (
+    typeof parsed.threadCardDetails === "object" &&
+    parsed.threadCardDetails !== null &&
+    !Array.isArray(parsed.threadCardDetails)
+  ) {
+    preferences.threadCardDetails = Object.fromEntries(
+      Object.entries(parsed.threadCardDetails).filter(
+        (entry): entry is [string, boolean] => typeof entry[1] === "boolean",
+      ),
+    );
+    moveSwitchedOffRowItems(preferences);
+  }
+  if (typeof parsed.snoozeReasonPromptEnabled === "boolean") {
+    preferences.snoozeReasonPromptEnabled = parsed.snoozeReasonPromptEnabled;
+  }
   if (typeof parsed.boringSidebarEnabled === "boolean") {
     preferences.boringSidebarEnabled = parsed.boringSidebarEnabled;
   }
@@ -559,6 +643,46 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.threadListWorkingShelfExpanded === "boolean") {
     preferences.threadListWorkingShelfExpanded = parsed.threadListWorkingShelfExpanded;
+  }
+  if (typeof parsed.threadListBackgroundedShelfExpanded === "boolean") {
+    preferences.threadListBackgroundedShelfExpanded = parsed.threadListBackgroundedShelfExpanded;
+  }
+  if (typeof parsed.threadListReviewShelfExpanded === "boolean") {
+    preferences.threadListReviewShelfExpanded = parsed.threadListReviewShelfExpanded;
+  }
+  if (
+    parsed.threadListReviewShelfFilter === "all" ||
+    parsed.threadListReviewShelfFilter === "draft" ||
+    parsed.threadListReviewShelfFilter === "open"
+  ) {
+    preferences.threadListReviewShelfFilter = parsed.threadListReviewShelfFilter;
+  }
+  if (
+    parsed.threadListWorkingShelfSort === "recent" ||
+    parsed.threadListWorkingShelfSort === "burn"
+  ) {
+    preferences.threadListWorkingShelfSort = parsed.threadListWorkingShelfSort;
+  }
+  if (typeof parsed.threadListCreatedView === "boolean") {
+    preferences.threadListCreatedView = parsed.threadListCreatedView;
+  }
+  if (Array.isArray(parsed.pinChipPicked)) {
+    preferences.pinChipPicked = parsed.pinChipPicked.filter(
+      (slug): slug is string => typeof slug === "string",
+    );
+  }
+  if (
+    typeof parsed.pinChipSeen === "object" &&
+    parsed.pinChipSeen !== null &&
+    !Array.isArray(parsed.pinChipSeen)
+  ) {
+    preferences.pinChipSeen = Object.fromEntries(
+      Object.entries(parsed.pinChipSeen).flatMap(([slug, keys]) =>
+        Array.isArray(keys)
+          ? [[slug, keys.filter((key): key is string => typeof key === "string")]]
+          : [],
+      ),
+    );
   }
   const uniqueKeys = (keys: readonly unknown[]) => [
     ...new Set(keys.filter((key): key is string => typeof key === "string" && key.length > 0)),

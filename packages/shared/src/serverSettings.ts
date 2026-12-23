@@ -7,8 +7,10 @@ import {
   defaultInstanceIdForDriver,
   globalIdleCompaction,
   type IdleCompactionMode,
+  type MachineBucket,
   isProviderAvailable,
   isProviderCheckoutInvestigationCapable,
+  normalizePinTags,
   resolveProjectProviderInstanceEnabled,
   resolveTextGenerationSelectionEnabled,
   textGeneratorForSelection,
@@ -21,6 +23,7 @@ import {
   ProjectSettingsOverrides,
   ProviderDriverKind,
   ProviderInstanceId,
+  type SavedValues,
   type ServerProvider,
   ServerSettings,
   type ServerSettingsPatch,
@@ -256,6 +259,25 @@ function mergeSettingsEntries<Value>(
   return Object.fromEntries(next);
 }
 
+/** Only server-stamped entries are stored; the server stamps every bucket write before this. */
+function stampedBucketEntries(
+  patch: NonNullable<NonNullable<ServerSettingsPatch["machineResources"]>["buckets"]>,
+): Record<string, MachineBucket | null> {
+  const entries: Record<string, MachineBucket | null> = {};
+  for (const [id, entry] of Object.entries(patch)) {
+    if (entry === null) entries[id] = null;
+    else if (entry.provenance !== undefined) {
+      entries[id] = {
+        id: entry.id,
+        name: entry.name,
+        rules: entry.rules,
+        provenance: entry.provenance,
+      };
+    }
+  }
+  return entries;
+}
+
 // Secret persistence keys tokens by trimmed, lowercased host, so merge on the same key.
 const byHost = (tokens: unknown) =>
   Object.fromEntries(
@@ -275,25 +297,67 @@ function pickOverrideKeys(entry: ProjectSettingsOverrides | undefined, known: bo
   );
 }
 
-// Older clients omit providerInstances during whole-entry replacement; preserve it to avoid wiping overrides.
+type SavedValuesPatch = NonNullable<ServerSettingsPatch["projectSavedValues"]>[ProjectId];
+
+/** The key with the changed values, or without any when none is left. */
+function patchedSavedValues(
+  stored: SavedValues | undefined,
+  patch: SavedValuesPatch,
+): Pick<ProjectSettingsOverrides, "savedValues"> {
+  if (patch === null) return {};
+  const next = new Map(Object.entries(stored ?? {}));
+  for (const [name, change] of Object.entries(patch)) {
+    const before = next.get(name);
+    if (change === null) next.delete(name);
+    else if (change.value)
+      next.set(name, {
+        enabled: change.enabled ?? before?.enabled ?? true,
+        value: change.value,
+      });
+    else if (before) next.set(name, { ...before, enabled: change.enabled ?? before.enabled });
+  }
+  return next.size > 0 ? { savedValues: Object.fromEntries(next) } : {};
+}
+
+function patchProjectSavedValues(
+  overrides: Readonly<Record<string, ProjectSettingsOverrides>>,
+  patch: NonNullable<ServerSettingsPatch["projectSavedValues"]>,
+): Record<string, ProjectSettingsOverrides> {
+  const next = new Map(Object.entries(overrides));
+  for (const [projectId, change] of Object.entries(patch)) {
+    const { savedValues, ...others }: ProjectSettingsOverrides = next.get(projectId) ?? {};
+    next.set(projectId, { ...others, ...patchedSavedValues(savedValues, change) });
+  }
+  return Object.fromEntries(next);
+}
+
 function mergeProjectSettingsOverridesPatch(
   current: Readonly<Record<string, ProjectSettingsOverrides>>,
   patch: Readonly<Record<string, ProjectSettingsOverrides | null>>,
 ): Record<string, ProjectSettingsOverrides> {
   const next = new Map(Object.entries(current));
   for (const [projectId, entry] of Object.entries(patch)) {
+    const stored = current[projectId];
+    // An app that doesn't know them omits them, resets with null, or sends back what it once read.
+    const saved = patchedSavedValues(
+      stored?.savedValues,
+      Object.fromEntries(
+        Object.entries(entry?.savedValues ?? {}).filter(([, { value }]) => value !== ""),
+      ),
+    );
     if (entry === null) {
-      next.delete(projectId);
+      next.set(projectId, saved);
       continue;
     }
-    const storedProviderInstances = current[projectId]?.providerInstances;
+    const { savedValues: _, ...replaced } = entry;
     next.set(projectId, {
       // Preserve downgraded storage, but reject new unknown writes so clients can detect unsupported settings.
-      ...pickOverrideKeys(current[projectId], false),
-      ...pickOverrideKeys(entry, true),
-      ...(Object.hasOwn(entry, "providerInstances") || storedProviderInstances === undefined
-        ? {}
-        : { providerInstances: storedProviderInstances }),
+      ...pickOverrideKeys(stored, false),
+      ...pickOverrideKeys(replaced, true),
+      // Older clients omit it during whole-entry replacement; preserve it to avoid wiping it.
+      ...(!Object.hasOwn(entry, "providerInstances") &&
+        stored?.providerInstances !== undefined && { providerInstances: stored.providerInstances }),
+      ...saved,
     });
   }
   return Object.fromEntries(next);
@@ -437,6 +501,8 @@ export function applyServerSettingsPatch(
     usageModelAliases: usageModelAliasesPatch,
     mcpServers: mcpServersPatch,
     removeProjectMcpServer,
+    projectSavedValues,
+    forgetSavedValues: _forgetSavedValues,
     rememberCodexMcpToolApproval,
     revokeCodexMcpToolApprovals,
     setAgentMcpServerOff,
@@ -445,8 +511,14 @@ export function applyServerSettingsPatch(
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
     projectAutoPullOverrides: _legacyAutoPull,
     projectScriptOverrides: _legacyScripts,
-    ...patchForMerge
+    machineResources: machineResourcesPatch,
+    ...patchRest
   } = patch;
+  const { buckets: bucketsPatch, ...machineResourcesForMerge } = machineResourcesPatch ?? {};
+  const patchForMerge =
+    machineResourcesPatch === undefined
+      ? patchRest
+      : { ...patchRest, machineResources: machineResourcesForMerge };
   let codexMcpToolApprovals = current.codexMcpToolApprovals;
   if (rememberCodexMcpToolApproval !== undefined) {
     const key = codexMcpToolApprovalKey(rememberCodexMcpToolApproval);
@@ -547,7 +619,34 @@ export function applyServerSettingsPatch(
       },
     };
   }
-  const next = deepMerge(current, patchForMerge);
+  const merged = deepMerge(current, patchForMerge);
+  const autoBucketsModel = machineResourcesPatch?.autoBuckets?.modelSelection;
+  const next =
+    bucketsPatch === undefined && autoBucketsModel === undefined
+      ? merged
+      : {
+          ...merged,
+          machineResources: {
+            ...merged.machineResources,
+            ...(bucketsPatch === undefined
+              ? {}
+              : {
+                  buckets: mergeSettingsEntries(
+                    merged.machineResources.buckets,
+                    stampedBucketEntries(bucketsPatch),
+                  ),
+                }),
+            // Replaced whole: deepMerge would keep options from the previous model.
+            ...(autoBucketsModel === undefined
+              ? {}
+              : {
+                  autoBuckets: {
+                    ...merged.machineResources.autoBuckets,
+                    modelSelection: autoBucketsModel,
+                  },
+                }),
+          },
+        };
   const disabled = next.disabledAgentMcpServers;
   const nextWithReplacementsBase = {
     ...next,
@@ -598,6 +697,7 @@ export function applyServerSettingsPatch(
     ...(patch.providerInstances !== undefined
       ? { providerInstances: patch.providerInstances }
       : {}),
+    ...(patch.pinTags !== undefined ? { pinTags: normalizePinTags(patch.pinTags) } : {}),
     // A set layout replaces the old one whole, so `{}` restores the stock layout.
     ...(patch.defaultSidebarRowLayout !== undefined
       ? { defaultSidebarRowLayout: patch.defaultSidebarRowLayout }
@@ -646,13 +746,16 @@ export function applyServerSettingsPatch(
           },
         }
       : {}),
-    ...(projectSettingsOverridesPatch !== undefined
+    ...(projectSettingsOverridesPatch !== undefined || projectSavedValues !== undefined
       ? {
           projectSettingsOverrides: Object.fromEntries(
             Object.entries(
-              mergeProjectSettingsOverridesPatch(
-                current.projectSettingsOverrides,
-                projectSettingsOverridesPatch,
+              patchProjectSavedValues(
+                mergeProjectSettingsOverridesPatch(
+                  current.projectSettingsOverrides,
+                  projectSettingsOverridesPatch ?? {},
+                ),
+                projectSavedValues ?? {},
               ),
             ).filter(([, entry]) => Object.keys(entry).length > 0),
           ),

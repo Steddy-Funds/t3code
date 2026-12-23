@@ -21,6 +21,11 @@ import type { ProviderUsageLimitsReport } from "@t3tools/provider-core/server/sn
 import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import {
+  makeProcessOwnershipRegistry,
+  ProcessOwnershipRegistry,
+  type ProcessRoot,
+} from "@t3tools/shared/ProcessOwnershipRegistry";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -484,6 +489,93 @@ describe("MuseAdapter", () => {
         yield* Effect.promise(() => fake.host.exited);
         assert.isTrue(hostExited);
       }).pipe(Effect.provide(MUSE_TEST_LAYER)),
+  );
+
+  it.effect.each([
+    { ends: "the session closes", unit: "t3-muse.scope" as string | undefined },
+    { ends: "the process exits", unit: "t3-muse.scope" as string | undefined },
+    { ends: "the session closes without a scope", unit: undefined },
+  ])("attributes the scope's cgroup to the thread until $ends", ({ ends, unit }) =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakeMuse();
+      const registry = makeProcessOwnershipRegistry({
+        readPidCgroup: () => undefined,
+        selfCgroup: undefined,
+        now: () => 0,
+      });
+      const released = pendingPromise<void>();
+      const registered: Array<unknown> = [];
+      yield* Effect.gen(function* () {
+        yield* openMuse(fake);
+        const expected: Array<ProcessRoot> =
+          unit === undefined
+            ? []
+            : [{ cgroup: "/agents/t3-muse.scope", owner: { type: "thread", threadId: THREAD_ID } }];
+        assert.deepStrictEqual(registered, expected);
+        assert.deepStrictEqual(
+          registry.roots().map((entry) => entry.root),
+          expected,
+        );
+        if (ends === "the process exits") {
+          yield* fake.exitProcess();
+          yield* Effect.promise(() => released.promise);
+          assert.deepStrictEqual(registry.roots(), []);
+        }
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(AgentScope, {
+          ...AgentScope.defaultValue(),
+          wrap: ({ command, args }) =>
+            Effect.succeed(unit === undefined ? { command, args } : { command, args, unit }),
+          controlGroup: (scope) =>
+            Effect.succeed(scope === "t3-muse.scope" ? "/agents/t3-muse.scope" : undefined),
+        }),
+        Effect.provideService(ProcessOwnershipRegistry, {
+          registerRoot: (root) => {
+            registered.push(root);
+            const release = registry.registerRoot(root);
+            return () => {
+              release();
+              released.resolve();
+            };
+          },
+          roots: registry.roots,
+        }),
+      );
+      assert.deepStrictEqual(registry.roots(), []);
+    }).pipe(Effect.provide(MUSE_TEST_LAYER)),
+  );
+
+  it.effect.each([
+    {
+      reason: "another identity",
+      method: "session/start",
+      sessionId: "unexpected-session",
+      initialNativeThreadId: undefined,
+      history: { items: [] },
+    },
+    {
+      reason: "an unavailable projection",
+      method: "session/resume",
+      sessionId: "saved-session",
+      initialNativeThreadId: "saved-session",
+      history: { items: null, mode: "none", noneReason: "projectionUnavailable" },
+    },
+  ])(
+    "closes a newly opened host when native session registration returns $reason",
+    ({ method, sessionId, initialNativeThreadId, history }) =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakeMuse();
+        fake.queueResponse(method, {
+          session: { sessionId, modelId: MODEL, activeTurnId: null },
+          history,
+        });
+        const result = yield* openMuse(fake, { initialNativeThreadId }).pipe(Effect.exit);
+        assert.strictEqual(result._tag, "Failure");
+        yield* Effect.promise(() => fake.host.exited);
+        assert.strictEqual(fake.closeCount(), 1);
+        assert.strictEqual(fake.calls.filter((call) => call.method === "turn/start").length, 0);
+      }).pipe(Effect.scoped, Effect.provide(MUSE_TEST_LAYER)),
   );
 
   it.effect(

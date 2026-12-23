@@ -14,6 +14,7 @@ import {
   ThreadId,
   type PreviewAutomationResizeResult,
   type PreviewAutomationSnapshot,
+  type PreviewAutomationOpenInput,
   type PreviewAutomationStatus,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
@@ -35,13 +36,18 @@ import { beforeEach, expect, vi } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as Broker from "../mcp/PreviewAutomationBroker.ts";
 import * as DesktopChannel from "./DesktopBrowserChannel.ts";
 import * as Manager from "./Manager.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
+import * as BrowserRun from "./BrowserRun.ts";
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
+import * as PreviewTunnel from "./PreviewTunnel.ts";
 import { SessionControl } from "./SessionControl.ts";
 
 const fakeContextsLayer = Layer.succeed(ServerBrowser.ServerBrowserContextsProvider, {
@@ -61,8 +67,15 @@ const fakeContextsLayer = Layer.succeed(ServerBrowser.ServerBrowserContextsProvi
       contexts.push(context);
       return context as unknown as BrowserContext;
     },
+    proxiedContext: () => Promise.reject(new Error("These threads are in no sandbox.")),
     async scratchPage() {
       return encoderPageOverride ?? (makeEncoderPage() as unknown as Page);
+    },
+    isRemote() {
+      return remoteTabs;
+    },
+    async remoteTakes(url: string) {
+      return browserRunTakes && !url.includes("127.0.0.1");
     },
     async connectDesktopPage(endpoint: string) {
       const context = makeContext(undefined, desktopPageUrl);
@@ -374,6 +387,9 @@ let heldStill: (() => Promise<void>) | null = null;
 let pageCopy = "";
 let keyCopy = "";
 let contextFailure: Error | null = null;
+let remoteTabs = false;
+let desktopAvailable = true;
+let browserRunTakes = false;
 let pageSetupFailure: Error | null = null;
 let initialNavigation: (() => Promise<void>) | null = null;
 let desktopRendersNext = false;
@@ -423,14 +439,23 @@ const asSession = (providerSessionId: string) => ({
 });
 const dependencies = Layer.mergeAll(
   Broker.layer,
-  Manager.layer,
+  Manager.layer.pipe(Layer.provide(layerUnbound)),
+  PreviewTunnel.layer.pipe(
+    Layer.provide([layerUnbound, ManagedPolicy.layerTest(), ServerSettings.layerTest()]),
+  ),
   Layer.succeed(ServerEnvironment.ServerEnvironment, {
     getEnvironmentId: Effect.succeed(scope.environmentId),
     getDescriptor: Effect.die("unused descriptor"),
   }),
   PreviewBrowser.layer.pipe(Layer.provide(FetchHttpClient.layer)),
+  Layer.succeed(BrowserRun.BrowserRun, {
+    endpoint: Effect.succeedNone,
+    check: Effect.succeed({ _tag: "NotConfigured" } as const),
+  }),
   Layer.succeed(DesktopChannel.DesktopBrowserChannel, {
-    available: true,
+    get available() {
+      return desktopAvailable;
+    },
     awaitAttached: (key) => Effect.sync(() => desktopRenders(key.tabId)),
     detached: Stream.callback<{ threadId: string; tabId: string }>((queue) =>
       Effect.acquireRelease(
@@ -542,6 +567,9 @@ beforeEach(() => {
   contextRequests.length = 0;
   heldStill = null;
   contextFailure = null;
+  remoteTabs = false;
+  desktopAvailable = true;
+  browserRunTakes = false;
   pageSetupFailure = null;
   initialNavigation = null;
   pageCopy = "";
@@ -889,6 +917,64 @@ it.effect("viewer navigate Stop settles", () =>
       yield* viewer.input({ type: "releaseControl" });
       yield* Fiber.join(navigation);
       yield* Fiber.join(correction);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live("a standalone server opens an agent's public page without a profile for Browser Run", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const browser = yield* ServerBrowser.ServerBrowser;
+      const broker = yield* Broker.PreviewAutomationBroker;
+      yield* Effect.yieldNow;
+      yield* (yield* browser.profileReporter)({ profiles: [], defaultProfileId: "default" });
+      desktopAvailable = false;
+      browserRunTakes = true;
+      const open = (input: PreviewAutomationOpenInput) =>
+        broker.invoke<PreviewAutomationStatus>({ scope, operation: "open", input });
+      const hosted = yield* open({ url: "http://93.184.216.34/", open: false });
+      expect(contextRequests).toEqual([{ profileId: "default", isolated: true }]);
+      // The hosted tab cannot load this machine's pages, so reusing it opens another tab instead.
+      remoteTabs = true;
+      const local = yield* open({ url: "http://127.0.0.1:5173/", open: false });
+      expect(local.tabId).not.toBe(hosted.tabId);
+      // A named profile keeps its logins, on this machine.
+      yield* open({ url: "http://93.184.216.34/", profileId: "default", reuseExistingTab: false });
+      // So does a tab Browser Run cannot take just now.
+      browserRunTakes = false;
+      yield* open({ url: "http://93.184.216.34/", reuseExistingTab: false });
+      expect(contextRequests.slice(1)).toEqual([
+        { profileId: "default", isolated: false },
+        { profileId: "default", isolated: false },
+        { profileId: "default", isolated: false },
+      ]);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live("a Browser Run tab refuses addresses only this machine reaches", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, broker, tabId } = yield* ready;
+      remoteTabs = true;
+      const page = contexts[0]!.page;
+      const local = "http://127.0.0.1:5173/";
+      const refused = yield* broker
+        .invoke<void>({ scope, tabId, operation: "navigate", input: { url: local } })
+        .pipe(Effect.flip);
+      expect(refused).toMatchObject({ _tag: "PreviewAutomationExecutionError" });
+      expect(refused.message).toContain("Cloudflare Browser Run");
+      yield* broker.invoke({
+        scope,
+        tabId,
+        operation: "navigate",
+        input: { url: "http://93.184.216.34/" },
+      });
+      expect(page.goto).toHaveBeenLastCalledWith("http://93.184.216.34/", expect.anything());
+      const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+      yield* viewer.input({ type: "takeControl" });
+      yield* viewer.input({ type: "navigate", url: local });
+      expect(page.goto).not.toHaveBeenCalledWith(local, expect.anything());
     }),
   ).pipe(Effect.provide(layer)),
 );

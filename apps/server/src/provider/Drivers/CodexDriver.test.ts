@@ -300,6 +300,9 @@ it.layer(layerTest)("CodexDriver", (it) => {
         expect(launch.settings.launchArgs).not.toContain("dummy-owned-access");
         expect(launch.environment.OPENAI_API_KEY).toBeUndefined();
         expect(launch.environment.CODEX_HOME).toBe(launch.settings.homePath);
+        // A sandbox can't use its helper command, so what stops it is its sign-in, not being Codex.
+        expect(instance.orchestrationAdapter.computeV1).toBe(true);
+        expect(yield* instance.orchestrationAdapter.computeSignIn!).toBe(false);
         const before = yield* instance.auth!.subscribe("test-owner").pipe(Stream.runHead);
         expect(Option.getOrThrow(before).phase).toBe("idle");
         yield* instance.auth!.logout(Effect.void);

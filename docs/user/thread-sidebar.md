@@ -39,6 +39,10 @@ If a turn fails because its workspace folder is missing, T3 pauses sending and s
 
 ## Sidebar layout and organization
 
+Pin a thread from its menu to keep it above your active work. A pin can
+carry a tag such as **Incident** or **Focus**, and chips at the top of the sidebar choose which
+pinned threads you see; see [Pin tags](./pin-tags.md).
+
 - **Resize or hide** (web/desktop): Drag the sidebar's right edge past its minimum width to hide it; hover the left window edge and click or drag the handle to bring it back.
 - **Drop files onto a thread** (web/desktop): Drag files from your computer onto any thread row to open it and attach them to its composer.
 - **Pin and reorder**: Pin a thread from its menu or drag threads between **Pinned**, **Active**, and **Settled** (or drag out of **Snoozed** to wake). On mobile, use **Arrange threads** or **Move up / Move down** in the thread menu. Custom order syncs across devices (requires an up-to-date server).
@@ -62,7 +66,7 @@ Enable **Settings → Labs → Thread groups** for each machine. The setting bel
 - **Add several threads** (web/desktop): Select the threads and right-click one of them. Choose **Add to group**, then pick a group or **New group…**. When there is no group to join, **Add to group…** opens the same dialog. In both menus, **Add** becomes **Move** when the thread, or any selected thread, is already in a group.
 - **Start a thread in a group** (web/desktop): Choose **New thread in group** in the group's **⋯** menu. It opens a draft that joins the group when you send it. When the group's threads are in more than one project or on more than one machine, pick where the thread starts. The draft is separate from the project's normal new-thread draft.
 - **Drag** (web/desktop): In **Pinned** and **Active**, drop a thread on a group's heading or between its threads to add it. Drag a thread out of the group to remove it. Drag the heading to move the whole group. In **Active**, groups list above ungrouped threads.
-- **Threads an agent starts**: When a thread starts another thread, the new thread joins its group. If the first thread has no group, both join a new group named after it. This also applies to a thread started on a linked machine when both machines have the setting on. A fork joins the group of the thread you forked, and a thread with no group joins a new group with its first fork. Subagents, side chats, delegated tasks, and workflow steps do not join groups, and a thread one of them starts gets no new group. A thread you take out of a group stays out. If you take the first thread out, the next thread it starts joins a new group with it.
+- **Threads an agent starts**: When a thread starts another thread, the new thread joins its group. If the first thread has no group, both join a new group named after it. This also applies to a thread started on a linked machine when both machines have the setting on. A fork joins the group of the thread you forked, and a thread with no group joins a new group with its first fork. Threads shown only under a parent, including side chats and workflow steps, stay out of groups. A [subagent or delegated task shown at the top level](./subagents.md#follow-and-manage-subagents) can join a group and start a new one. A thread you take out of a group stays out. If you take the first thread out, the next thread it starts joins a new group with it.
 - **Ask an agent**: Agents can read each thread's group and add or remove threads, on this machine and on linked machines. Ask one to organize your threads, or schedule a task that keeps them organized. Agents can also choose an icon for a group.
 - **What each row shows**: On web and desktop, grouped rows follow your sidebar row settings and show the provider icon without the model name. On mobile, rows show only the details that differ between the group's threads.
 - **Collapse a group**: Click or tap its heading. Groups in **Snoozed** and **Settled** start collapsed. On web and desktop, a collapsed group shows its most urgent thread status in place of the count. Mobile shows a status dot. Working and waiting threads take priority over unread results. The thread you have open stays visible. Each device remembers which groups you opened or closed.
@@ -105,6 +109,12 @@ On web and desktop, set **Settings → General → Project order** to **Manual**
 
 Customize presets in **Settings → Threads → Snooze options** (durations like `3 hours` or times like `9:00 PM tomorrow`), or pick **Snooze → Custom…** for an exact date/time or duration. **Snooze → Indefinitely** keeps a thread snoozed until you wake it (it still wakes early on approvals, questions, errors, or new messages). Choose **Wake thread** to bring a thread back early.
 
+On web and desktop, a small prompt asks why after each snooze. Pick a reason, or press Esc to
+skip it; the snooze happens either way. **Settings → Threads → Snooze** turns the prompt off and
+edits its reasons. **Settings → Snooze history** totals your snoozes by reason, lists when each
+one woke, and exports them as CSV or JSON. A thread's details panel lists its own snoozes.
+History starts once the server has this feature. Snoozes from mobile are logged without a reason.
+
 ## Link a pull request
 
 The server automatically links open PRs matching an unsettled thread's branch. On web/desktop, right-click any PR link in a thread and choose **Link to thread** or **Unlink from thread** to override it.
@@ -133,7 +143,7 @@ On web and desktop, subagents, side chats, and [threads on linked machines](./re
 
 - Hold `Cmd`/`Ctrl` while clicking (or middle-click) to open in the main view instead.
 - Change the default in **Settings → Chat → Open subagents and side chats in**.
-- From a right-panel tab, choose **Open in main view** to promote it.
+- From a right-panel tab, choose **Open in main view** to move it there. To keep a subagent in the sidebar, choose [**Show as top-level thread**](./subagents.md#follow-and-manage-subagents).
 - On mobile, they open in the inspector where available, or full screen otherwise.
 
 ## Pop a thread out into its own window (beta)
@@ -149,9 +159,10 @@ In the desktop app, enable **Settings → Labs → Thread pop-out windows**. The
 
 ## Side chats
 
-Ask a quick side question about a thread without polluting its history. A side chat starts with the parent thread's context, folder, model, and permissions while the parent keeps working.
+Ask a quick side question without adding it to the parent thread's history. A side chat starts with the parent thread's context, folder, and permissions. It uses the parent's model by default.
 
-- **Start** (web/desktop): Send `/side <question>` or `/btw <question>`, or choose **Side chat** from the right panel's **+** menu.
+- **Start** a side chat by sending `/side <question>` or `/btw <question>`. On web and desktop, you can also choose **Side chat** from the right panel's **+** menu.
+- **Choose a model** by typing `@` and part of its name right after `/btw` or `/side`. Pick a match, then enter your question. Later model mentions stay in the question. On web and desktop, send just the command and model to open an empty side chat with that model selected.
 - **Ask about a passage** (web/desktop): Select text in an assistant message and click **Ask in side chat**. A new side chat opens with the selection quoted in its composer. Nothing is sent until you send it, and the parent thread's draft stays as it is. The action shows once the thread's worktree is set up, and needs a server that supports side chats.
 - **Find later**: Listed under **Side chats** in thread details (web/desktop) or above the composer (mobile); hidden from the main sidebar.
 - **Bring results back**: Click **Add to chat** in the side chat, or `@`-mention its title in the parent composer (not readable by external OpenCode servers).

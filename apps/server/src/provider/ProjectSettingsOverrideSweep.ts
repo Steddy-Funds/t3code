@@ -7,9 +7,12 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as Settings from "../serverSettings.ts";
 
 export function deletedProjectOverridePatch(entry: ProjectSettingsOverrides | undefined) {
-  // Keep cleanup policy for deleted threads; omitting providerInstances would preserve obsolete references in the merge.
+  // Keep cleanup policy for deleted threads; the merge would preserve providerInstances if it was omitted.
   return entry?.worktreeCleanup !== undefined
-    ? { worktreeCleanup: entry.worktreeCleanup, providerInstances: {} }
+    ? {
+        worktreeCleanup: entry.worktreeCleanup,
+        providerInstances: {},
+      }
     : null;
 }
 
@@ -22,6 +25,10 @@ export const sweep = Effect.gen(function* () {
   const projectsById = new Map<string, ProjectStore.ProjectRow>(
     projects.map((project) => [project.projectId, project]),
   );
+
+  // Nothing asks for these once their project is gone, and its deletion can fail to take them along.
+  for (const { projectId, deletedAt } of projects)
+    if (deletedAt !== null) yield* serverSettings.forgetSavedValues(projectId, Infinity);
 
   const overrides = Object.entries(settings.projectSettingsOverrides).flatMap(
     ([projectId, entry]) => {
@@ -36,6 +43,7 @@ export const sweep = Effect.gen(function* () {
 
   yield* serverSettings.updateSettings({
     projectSettingsOverrides: Object.fromEntries(overrides),
+    projectSavedValues: Object.fromEntries(overrides.map(([projectId]) => [projectId, null])),
   });
 }).pipe(
   Effect.asVoid,

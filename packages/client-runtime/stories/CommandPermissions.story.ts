@@ -2,6 +2,7 @@ import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
+  AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
@@ -9,6 +10,7 @@ import {
   AuthSourceControlWriteScope,
   AuthTerminalOperateScope,
   EnvironmentId,
+  ORCHESTRATION_V2_WS_METHODS,
   ScheduledTaskId,
   ThreadId,
   WS_METHODS,
@@ -61,8 +63,27 @@ describe("Spec: Command Permissions and Scope Enforcement", () => {
         { method: WS_METHODS.providerMcpSignInStart, scope: AuthProvidersManageScope },
         { method: WS_METHODS.workflowsSaveDefinition, scope: AuthTerminalOperateScope },
         { method: WS_METHODS.peerLinksAnswerRequest, scope: AuthAccessWriteScope },
+        { method: WS_METHODS.serverSignalProcess, scope: AuthEnvironmentMaintainScope },
+        { method: WS_METHODS.machineClaimsRelease, scope: AuthEnvironmentMaintainScope },
+        { method: WS_METHODS.codeIntelInstallServer, scope: AuthSettingsWriteScope },
+        { method: WS_METHODS.serverCheckBrowserRun, scope: AuthSettingsWriteScope },
+        { method: WS_METHODS.serverCheckOtlpEndpoint, scope: AuthSettingsWriteScope },
+        { method: WS_METHODS.workspaceAddTaskFolderRepository, scope: AuthSourceControlWriteScope },
       ] as const;
-      const secretScopes = [AuthSettingsWriteScope, AuthProvidersManageScope] as const;
+      const multiScopeCases = [
+        {
+          method: WS_METHODS.serverCheckSecretSource,
+          scopes: [AuthSettingsWriteScope, AuthProvidersManageScope],
+        },
+        {
+          method: WS_METHODS.machineNodePower,
+          scopes: [AuthEnvironmentMaintainScope, AuthOrchestrationReadScope],
+        },
+        {
+          method: ORCHESTRATION_V2_WS_METHODS.getTurnDiffFileContents,
+          scopes: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
+        },
+      ] as const;
 
       return Story.make({
         name: "permissions-static-and-multi-scope",
@@ -89,17 +110,23 @@ describe("Spec: Command Permissions and Scope Enforcement", () => {
         ]),
 
         // Multi-scope command requires every listed grant.
-        Commands.grant(target, [AuthOrchestrationOperateScope]),
-        Commands.expectDenied(target, WS_METHODS.serverCheckSecretSource),
-        ...secretScopes.flatMap((missing) => [
-          Commands.grant(
-            target,
-            secretScopes.filter((scope) => scope !== missing),
-          ),
-          Commands.expectDenied(target, WS_METHODS.serverCheckSecretSource),
+        ...multiScopeCases.flatMap(({ method, scopes }) => [
+          Commands.grant(target, [AuthOrchestrationOperateScope]),
+          Commands.expectDenied(target, method),
+          ...scopes.flatMap((missing) => [
+            Commands.grant(
+              target,
+              scopes.filter((scope) => scope !== missing),
+            ),
+            Commands.expectDenied(target, method),
+          ]),
+          Commands.grant(target, scopes),
+          Commands.expectAllowed(target, method),
         ]),
-        Commands.grant(target, secretScopes),
-        Commands.expectAllowed(target, WS_METHODS.serverCheckSecretSource),
+
+        // Any reader may sync unsaved text to the language server.
+        Commands.grant(target, []),
+        Commands.expectAllowed(target, WS_METHODS.codeIntelSyncBuffer),
       );
     },
   );

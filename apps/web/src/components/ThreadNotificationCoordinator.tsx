@@ -8,8 +8,13 @@ import {
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
-import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from "@t3tools/contracts";
-import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import {
+  type EnvironmentId,
+  isBackgroundedThread,
+  type OrchestrationV2ThreadShell,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
 import type { AtomRegistry } from "effect/reactivity";
@@ -22,28 +27,36 @@ import {
 
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { isWindowsPlatform } from "../lib/utils";
+import { pinChipsAtom, pinTagCatalogsAtom } from "../state/pinChips";
 import { environmentSummaries } from "../state/presentation";
 import { environmentShell } from "../state/shell";
 import { environmentThreadShells } from "../state/threads";
 import {
   hasDesktopNotifications,
   hasNotificationSound,
+  isAppInForeground,
   playNotificationSound,
   setNotificationBadge,
+  showBackgroundNotification,
   threadNotificationTag,
   unlockNotificationAudio,
 } from "../threadNotifications";
-import { resolveBackgroundThreadRequest } from "./backgroundThreadAnnouncement";
+import { useUiStateStore } from "../uiStateStore";
+import { type ThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
+import { resolveThreadLastVisitedAt } from "./Sidebar.logic";
 import {
-  resolveThreadListStatus,
-  type ThreadListStatus,
-} from "@t3tools/client-runtime/state/thread-status";
-import {
+  createPinReminderClock,
   createThreadNotificationGate,
+  isPinnedThreadOwed,
   isSnoozedForNotification,
+  observeThreadForNotification,
+  ownPinClass,
+  pinClassReminds,
+  resolveThreadAlertSound,
   type ThreadNotificationKind,
   type ThreadNotificationObservation,
-} from "./ThreadNotificationCoordinator.logic";
+} from "@t3tools/client-runtime/state/thread-notifications";
+import { resolveThreadAlertPresentation } from "./ThreadNotificationCoordinator.logic";
 import { isThreadPoppedOut, isThreadPopoutFocused, revealThreadPopout } from "../threadPopoutStore";
 import { toastManager } from "./ui/toast";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
@@ -51,7 +64,7 @@ import {
   buildSidebarProjectSnapshots,
   resolveSidebarProjectScope,
 } from "../sidebarProjectGrouping";
-import { useUiStateStore } from "../uiStateStore";
+
 import { environmentProjects } from "../state/projects";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 
@@ -79,38 +92,25 @@ export function startThreadNotifications(
   registry: AtomRegistry.AtomRegistry,
   router: AnyRouter,
 ): () => void {
-  const pending = new Map<
-    string,
-    {
-      environmentId: EnvironmentId;
-      threadId: ThreadId;
-      notification: Notification;
-      visitedAtMs: number;
-    }
-  >();
-  const watched = new Map<EnvironmentId, WatchedEnvironment>();
+  type TrackedNotification = {
+    environmentId: EnvironmentId;
+    threadId: ThreadId;
+    notification: Notification;
+    visitedAtMs: number;
+  };
+  const pending = new Map<string, TrackedNotification>();
   let notificationSequence = 0;
+  // Urgent ones survive focus and badge clears: they close on their own click, when the thread
+  // opens, or when it no longer waits on the user.
+  const urgentPending = new Map<string, TrackedNotification>();
+  const watched = new Map<EnvironmentId, WatchedEnvironment>();
+  const updateBadge = () => setNotificationBadge(pending.size + urgentPending.size);
   let scopedProjectKeys: ReadonlySet<string> | null = null;
   const inProjectScope = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) =>
     scopedProjectKeys === null || scopedProjectKeys.has(`${environmentId}:${thread.projectId}`);
 
   const visitedAtMs = (thread: EnvironmentThreadShell) =>
     thread.lastVisitedAt ? Date.parse(thread.lastVisitedAt) : Number.NEGATIVE_INFINITY;
-  const trackNotification = (
-    environmentId: EnvironmentId,
-    thread: EnvironmentThreadShell,
-    notification: Notification,
-  ) => {
-    const tag = threadNotificationTag(environmentId, thread.id);
-    pending.get(tag)?.notification.close();
-    pending.set(tag, {
-      environmentId,
-      threadId: thread.id,
-      notification,
-      visitedAtMs: visitedAtMs(thread),
-    });
-    setNotificationBadge(pending.size);
-  };
   // Visits are only recorded while a window is focused, so a later visit means another client read it.
   const closeVisitedPending = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) => {
     const tag = threadNotificationTag(environmentId, thread.id);
@@ -118,8 +118,39 @@ export function startThreadNotifications(
     if (entry === undefined || !(visitedAtMs(thread) > entry.visitedAtMs)) return;
     entry.notification.close();
     pending.delete(tag);
-    setNotificationBadge(pending.size);
+    updateBadge();
   };
+  const trackNotification = (entry: TrackedNotification, urgent: boolean) => {
+    const tag = threadNotificationTag(entry.environmentId, entry.threadId);
+    pending.get(tag)?.notification.close();
+    urgentPending.get(tag)?.notification.close();
+    pending.delete(tag);
+    urgentPending.delete(tag);
+    if (urgent) {
+      urgentPending.set(tag, entry);
+      const forget = () => {
+        if (urgentPending.get(tag) !== entry) return;
+        urgentPending.delete(tag);
+        updateBadge();
+      };
+      entry.notification.addEventListener("close", forget);
+      entry.notification.addEventListener("click", forget);
+    } else {
+      pending.set(tag, entry);
+    }
+    updateBadge();
+  };
+  const closeUrgent = (shouldClose: (key: string) => boolean) => {
+    const count = urgentPending.size;
+    for (const [tag, entry] of urgentPending) {
+      if (!shouldClose(threadKey(entry))) continue;
+      urgentPending.delete(tag);
+      entry.notification.close();
+    }
+    if (count !== urgentPending.size) updateBadge();
+  };
+  // Thread keys (threadKey) with a sticky toast open, so they close once nothing is owed.
+  const urgentToastKeys = new Set<string>();
   // Toast ids by thread key, so hiding or opening a thread, or removing its environment, closes them.
   const openToasts = new Map<string, Array<ToastId>>();
   const forgetToast = (key: string, toastId: ToastId) => {
@@ -132,6 +163,7 @@ export function startThreadNotifications(
       if (!shouldClose(key)) continue;
       for (const toastId of toastIds) toastManager.close(toastId);
       openToasts.delete(key);
+      urgentToastKeys.delete(key);
     }
   };
   const activeThread = () =>
@@ -144,6 +176,7 @@ export function startThreadNotifications(
     if (environmentId === undefined || threadId === undefined) return;
     const opened = threadKey({ environmentId, threadId });
     closeToasts((key) => key === opened);
+    closeUrgent((key) => key === opened);
   };
   // A notification shown before the tag filter turned on must not stay on screen. While hiding,
   // one whose thread left the live list (archived) cannot be judged, so it closes too.
@@ -162,18 +195,47 @@ export function startThreadNotifications(
       );
     };
     closeToasts(shouldClose);
+    closeUrgent(shouldClose);
     const count = pending.size;
     for (const [tag, entry] of pending) {
       if (!shouldClose(threadKey(entry))) continue;
       entry.notification.close();
       pending.delete(tag);
     }
-    if (count !== pending.size) setNotificationBadge(pending.size);
+    if (count !== pending.size) updateBadge();
   };
   const clearPending = () => {
     for (const { notification } of pending.values()) notification.close();
     pending.clear();
-    setNotificationBadge(0);
+    updateBadge();
+  };
+
+  const isOwedNow = (thread: EnvironmentThreadShell, now: number) =>
+    isPinnedThreadOwed(
+      thread,
+      registry.get(pinTagCatalogsAtom),
+      (candidate) => {
+        const local =
+          useUiStateStore.getState().threadLastVisitedAtById[
+            scopedThreadKey({ environmentId: candidate.environmentId, threadId: candidate.id })
+          ];
+        return resolveThreadLastVisitedAt(candidate.lastVisitedAt, local) ?? null;
+      },
+      now,
+    );
+  const isOwedKey = (key: string, now: number) => {
+    const { environmentId, threadId } = parseThreadKey(key);
+    const entry = watched.get(environmentId);
+    // A stale snapshot cannot say the thread was answered, so it keeps its alerts.
+    if (entry?.reconnecting === true) return true;
+    const state = entry?.previous.get(threadId);
+    return state !== undefined && isOwedNow(state.thread, now);
+  };
+  const closeNoLongerOwed = () => {
+    if (urgentPending.size === 0 && urgentToastKeys.size === 0) return;
+    const now = Date.now();
+    closeUrgent((key) => !isOwedKey(key, now));
+    closeToasts((key) => urgentToastKeys.has(key) && !isOwedKey(key, now));
   };
 
   const present = (
@@ -183,15 +245,36 @@ export function startThreadNotifications(
     m: MessageResolver,
   ) => {
     const { thread, status } = state;
+    const threadRef = { environmentId, threadId: thread.id };
+    const key = threadKey(threadRef);
     if (
       !inProjectScope(environmentId, thread) ||
-      registry
-        .get(environmentThreadShells.hiddenThreadKeysAtom)
-        .has(threadKey({ environmentId, threadId: thread.id }))
+      registry.get(environmentThreadShells.hiddenThreadKeysAtom).has(key)
     )
       return;
-    const { notificationMode: mode, inAppNotificationsEnabled } = getClientSettings();
+    const {
+      notificationMode: mode,
+      inAppNotificationsEnabled,
+      sidebarBackgroundedShelfEnabled,
+    } = getClientSettings();
+    if (sidebarBackgroundedShelfEnabled && isBackgroundedThread(state.raw)) return;
+    const pinClass = ownPinClass(registry.get(pinTagCatalogsAtom), thread);
+    // Urgent keeps its alerts until answered, so it applies only while the thread waits on the user.
+    const alert =
+      pinClass?.alert === "urgent" && !isOwedNow(thread, Date.now())
+        ? "normal"
+        : (pinClass?.alert ?? "normal");
     const active = activeThread();
+    const presentation = resolveThreadAlertPresentation({
+      alert,
+      foreground: isAppInForeground(),
+      threadOpen:
+        active.environmentId === environmentId &&
+        active.threadId === thread.id &&
+        !isThreadPoppedOut(threadRef),
+      inAppNotificationsEnabled,
+      notificationMode: mode,
+    });
     const title =
       kind === "completion"
         ? m(msg("Thread completed"))
@@ -204,29 +287,28 @@ export function startThreadNotifications(
               : status === "request"
                 ? m(msg("Guest request"))
                 : m(msg("Input needed"));
-    if (hasNotificationSound(mode)) {
-      void playNotificationSound(kind, () =>
+    const sound = presentation.sound
+      ? resolveThreadAlertSound(kind, pinClass?.sound ?? "default")
+      : null;
+    if (sound !== null) {
+      void playNotificationSound(sound, () =>
         hasNotificationSound(getClientSettings().notificationMode),
-      );
+      ).then((played) => {
+        if (played && pinClass !== null && pinClassReminds(pinClass)) reminder.soundPlayed();
+      });
     }
-    const threadRef = { environmentId, threadId: thread.id };
-    // A thread watched in its own focused window needs no toast or OS notification.
     if (isThreadPopoutFocused(threadRef)) return;
-    if (
-      inAppNotificationsEnabled &&
-      document.visibilityState === "visible" &&
-      document.hasFocus() &&
-      // The main window has only a placeholder for a popped-out thread.
-      (active.environmentId !== environmentId ||
-        active.threadId !== thread.id ||
-        isThreadPoppedOut(threadRef))
-    ) {
-      const toastKey = threadKey({ environmentId, threadId: thread.id });
+    if (presentation.toast !== "none") {
+      const sticky = presentation.toast === "sticky";
       const toastId: ToastId = toastManager.add({
-        onRemove: (): void => forgetToast(toastKey, toastId),
+        onRemove: (): void => {
+          forgetToast(key, toastId);
+          if (!openToasts.has(key)) urgentToastKeys.delete(key);
+        },
         type: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
         title,
         description: thread.title,
+        ...(sticky ? { timeout: 0 } : {}),
         data: {
           hideCopyButton: true,
           leadingIcon:
@@ -254,41 +336,34 @@ export function startThreadNotifications(
           },
         },
       });
-      openToasts.set(toastKey, [...(openToasts.get(toastKey) ?? []), toastId]);
+      openToasts.set(key, [...(openToasts.get(key) ?? []), toastId]);
+      if (sticky) urgentToastKeys.add(key);
       return;
     }
-    if (
-      !hasDesktopNotifications(mode) ||
-      (document.visibilityState === "visible" && document.hasFocus()) ||
-      typeof Notification === "undefined" ||
-      Notification.permission !== "granted"
-    )
-      return;
+    if (presentation.desktop === "none") return;
+    const sticky = presentation.desktop === "sticky";
     const windows = isWindowsPlatform(navigator.platform);
     const tag = threadNotificationTag(environmentId, thread.id);
-    try {
-      const notification = new Notification(title, {
-        body: thread.title,
-        // Windows closes a toast that reuses a tag as soon as it shows, so its click never fires;
-        // trackNotification closes the thread's previous one instead.
-        tag: windows ? `${tag}-${(notificationSequence += 1)}` : tag,
-        silent: true,
-        // Windows drops clicks after a toast moves into Notification Center.
-        requireInteraction: kind === "completion" && windows,
-      });
-      trackNotification(environmentId, thread, notification);
-      notification.addEventListener("click", () => {
-        notification.close();
+    const notification = showBackgroundNotification({
+      title,
+      body: thread.title,
+      // Windows closes a new toast with a reused tag. Track replacements by thread instead.
+      tag: windows ? `${tag}-${(notificationSequence += 1)}` : tag,
+      // Windows drops clicks after a toast moves into Notification Center.
+      requireInteraction: sticky || (kind === "completion" && windows),
+      onClick: () => {
         if (revealThreadPopout(threadRef)) return;
-        window.focus();
-        void window.desktopBridge?.revealWindow().catch(() => undefined);
         void router.navigate({
           to: "/$environmentId/$threadId",
           params: { environmentId, threadId: thread.id },
         });
-      });
-    } catch {
-      // Some browsers expose Notification but reject desktop presentation.
+      },
+    });
+    if (notification) {
+      trackNotification(
+        { environmentId, threadId: thread.id, notification, visitedAtMs: visitedAtMs(thread) },
+        sticky,
+      );
     }
   };
 
@@ -309,7 +384,7 @@ export function startThreadNotifications(
       if (
         isShownUnderParent(
           { environmentId, threadId: rawThread.id },
-          rawThread.lineage,
+          rawThread,
           delegatedUnderParent,
         )
       ) {
@@ -326,37 +401,11 @@ export function startThreadNotifications(
         continue;
       }
       const thread = presentThreadShell(environmentId, rawThread, subagentRequest);
-      let status = resolveThreadListStatus(thread);
-      if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
-      const needsAttention =
-        status === "input" ||
-        status === "action" ||
-        status === "request" ||
-        status === "approval" ||
-        status === "failed" ||
-        status === "limited";
-      const requestId = needsAttention ? resolveBackgroundThreadRequest(thread).requestId : null;
-      // Queued messages become the latest run while a request stays pending, so a request
-      // with an id is keyed by that id alone and announces once.
-      const attention = !needsAttention
-        ? null
-        : requestId !== null
-          ? `${status}:${requestId}`
-          : `${thread.latestRun?.runId ?? ""}:${status}`;
-      const completed = status === "ready" && thread.latestRun?.status === "completed";
-      const settled = completed && !monitorHoldsWakeCompletion(rawThread);
-      const parsedCompletedAt = Date.parse(thread.latestRun?.completedAt ?? "");
-      const completedAt = Number.isFinite(parsedCompletedAt) ? parsedCompletedAt : null;
       const state = {
         raw: rawThread,
         subagentRequest,
         thread,
-        status,
-        attention,
-        requestId,
-        settled,
-        completedAt: settled ? completedAt : null,
-        backgroundWake: rawThread.latestRunBackgroundWake === true,
+        ...observeThreadForNotification(thread),
       };
       next.set(thread.id, state);
       changed.push([prior, state]);
@@ -364,6 +413,12 @@ export function startThreadNotifications(
     }
     entry.reconnecting = false;
     entry.previous = next;
+    if (changed.length > 0) closeNoLongerOwed();
+    if (
+      changed.some(([prior, state]) => state.raw.pinnedAt !== null || prior?.raw.pinnedAt != null)
+    ) {
+      reminder.schedule();
+    }
     entry.gate.retain(new Set(next.keys()));
     const now = Date.now();
     for (const [prior, state] of changed) {
@@ -408,13 +463,16 @@ export function startThreadNotifications(
           // visibility are subscribed separately, so changes there still get observed.
           if (threads === nextThreads) return;
           threads = nextThreads;
+          const wasStale = entry.reconnecting;
           observeThreads(environmentId, entry, threads);
+          if (wasStale) reminder.schedule();
           return;
         }
         // Clear the comparison on disconnect so a reconnect observes even the same rows.
         threads = null;
         entry.reconnecting = true;
         entry.gate.pause();
+        reminder.schedule();
       },
       { immediate: true },
     );
@@ -463,7 +521,8 @@ export function startThreadNotifications(
       entry.notification.close();
       pending.delete(tag);
     }
-    if (count !== pending.size) setNotificationBadge(pending.size);
+    closeUrgent((key) => !activeIds.has(parseThreadKey(key).environmentId));
+    if (count !== pending.size) updateBadge();
   };
 
   // Listeners that only exist for some notification modes, rebuilt when the mode changes.
@@ -475,6 +534,7 @@ export function startThreadNotifications(
     appliedMode = nextMode;
     stopModeListeners();
     clearPending();
+    closeUrgent(() => true);
     const stops: Array<() => void> = [];
     if (hasDesktopNotifications(nextMode)) {
       const unsubscribeBadgeClear = window.desktopBridge?.onNotificationBadgeClear(clearPending);
@@ -486,19 +546,50 @@ export function startThreadNotifications(
       });
     }
     if (hasNotificationSound(nextMode)) {
+      const unlock = () => {
+        unlockNotificationAudio();
+        lock.request();
+      };
       // Electron's default autoplay policy needs no gesture, unlike browsers.
-      if (window.desktopBridge) unlockNotificationAudio();
-      document.addEventListener("pointerdown", unlockNotificationAudio);
-      document.addEventListener("keydown", unlockNotificationAudio);
+      if (window.desktopBridge) unlock();
+      document.addEventListener("pointerdown", unlock);
+      document.addEventListener("keydown", unlock);
       stops.push(() => {
-        document.removeEventListener("pointerdown", unlockNotificationAudio);
-        document.removeEventListener("keydown", unlockNotificationAudio);
+        document.removeEventListener("pointerdown", unlock);
+        document.removeEventListener("keydown", unlock);
       });
     }
     stopModeListeners = () => {
       for (const stop of stops) stop();
     };
   };
+
+  const lock = createReminderLock(() => reminder.schedule());
+  const hasSound = () => hasNotificationSound(getClientSettings().notificationMode);
+  const reminder = createPinReminderClock({
+    armed: () => lock.held() && hasSound(),
+    chips: () => registry.get(pinChipsAtom),
+    // A stale environment drops only its own members; the rest keep the clock running.
+    liveThread: (key) => {
+      const ref = parseScopedThreadKey(key);
+      if (ref === null) return null;
+      const entry = watched.get(ref.environmentId);
+      if (entry === undefined || entry.reconnecting) return null;
+      const state = entry.previous.get(ref.threadId);
+      if (state === undefined || !inProjectScope(ref.environmentId, state.thread)) return null;
+      const silenced =
+        getClientSettings().sidebarBackgroundedShelfEnabled && isBackgroundedThread(state.raw);
+      return silenced ? null : state.thread;
+    },
+    pinClass: (thread) => ownPinClass(registry.get(pinTagCatalogsAtom), thread),
+    owed: isOwedNow,
+    play: (sound) => playNotificationSound(sound, () => !lock.disposed() && hasSound()),
+  });
+  const unsubscribePinChips = registry.subscribe(pinChipsAtom, () => {
+    closeNoLongerOwed();
+    reminder.schedule();
+  });
+  const unsubscribePinCatalogs = registry.subscribe(pinTagCatalogsAtom, reminder.schedule);
 
   const syncProjectScope = () => {
     const settings = selectProjectGroupingSettings(getClientSettings());
@@ -519,6 +610,7 @@ export function startThreadNotifications(
     });
     scopedProjectKeys = scope.scopedProjectKeys;
     closeHiddenPending();
+    reminder.schedule();
   };
   const unsubscribeProjectScope = useUiStateStore.subscribe((state, previous) => {
     if (state.sidebarProjectScopeKeys !== previous.sidebarProjectScopeKeys) syncProjectScope();
@@ -531,6 +623,7 @@ export function startThreadNotifications(
     syncProjectScope();
     applyMode();
     syncEnvironments();
+    reminder.schedule();
   };
   const unsubscribeSettings = subscribeClientSettings(onSettings);
   const unsubscribeEnvironmentIds = registry.subscribe(
@@ -549,6 +642,10 @@ export function startThreadNotifications(
   onSettings();
 
   return () => {
+    reminder.dispose();
+    lock.dispose();
+    unsubscribePinChips();
+    unsubscribePinCatalogs();
     unsubscribeSettings();
     unsubscribeProjectScope();
     for (const unsubscribe of unsubscribeProjects) unsubscribe();
@@ -558,6 +655,46 @@ export function startThreadNotifications(
     for (const entry of watched.values()) entry.unsubscribe();
     watched.clear();
     stopModeListeners();
+    closeUrgent(() => true);
     closeToasts(() => true);
+  };
+}
+
+const REMINDER_LOCK = "t3-pin-reminder";
+
+/** Only the tab holding the reminder lock rings. */
+function createReminderLock(onHeld: () => void) {
+  // Without Web Locks (a plain-HTTP origin) every tab reminds on its own.
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  let held = locks === undefined;
+  let requested = false;
+  let disposed = false;
+  const abort = new AbortController();
+  let release: (() => void) | null = null;
+  return {
+    held: () => held,
+    disposed: () => disposed,
+    /** Asked on the first audio unlock and held for this tab's life; closing it passes the lock on. */
+    request() {
+      if (requested || locks === undefined || disposed) return;
+      requested = true;
+      void locks
+        .request(
+          REMINDER_LOCK,
+          { signal: abort.signal },
+          () =>
+            new Promise<void>((resolve) => {
+              release = resolve;
+              held = true;
+              onHeld();
+            }),
+        )
+        .catch(() => undefined);
+    },
+    dispose() {
+      disposed = true;
+      abort.abort();
+      release?.();
+    },
   };
 }

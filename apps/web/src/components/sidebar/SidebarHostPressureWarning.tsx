@@ -1,3 +1,5 @@
+import { MachineHoverTarget } from "../nodeResources/MachineHoverTarget";
+import { machineIndicator } from "../../state/machineResources";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { hostReportsMoveBlockers, threadCanMoveNow } from "@t3tools/client-runtime/state/peerLinks";
@@ -14,16 +16,18 @@ import {
 } from "@t3tools/client-runtime/host-pressure-dismissals";
 import {
   type EnvironmentId,
+  type EnvironmentMachineKind,
   HOST_PRESSURE_KINDS,
   type HostPressure,
   type HostPressureAgent,
   type HostPressureKind,
   hostPressureRanking,
+  resolveEnvironmentMachineKind,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages, plural, part } from "gt-react";
-import { CalendarClockIcon, CircleCheckIcon, ClockIcon, TriangleAlertIcon } from "lucide-react";
-import { memo, useId } from "react";
+import { ArrowRightIcon, TriangleAlertIcon } from "lucide-react";
+import { memo, type ReactNode } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -33,6 +37,8 @@ import { environmentHostPressureAtom, environmentPresentations } from "../../sta
 import { canMoveThreadsAtom, openThreadHandoffDialog } from "../../state/threadHandoff";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { useForceStopThread } from "../chat/useForceStopThread";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { Badge } from "../ui/badge";
 import { Button, InlineButton } from "../ui/button";
 import { Popover, PopoverClose, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -42,6 +48,7 @@ type GT = ReturnType<typeof useGT>;
 type Strained = {
   readonly environmentId: EnvironmentId;
   readonly label: string;
+  readonly kind: EnvironmentMachineKind;
   readonly pressure: HostPressure;
   /** Visible warnings, most actionable first. */
   readonly kinds: ReadonlyArray<HostPressureKind>;
@@ -50,8 +57,8 @@ type Strained = {
 const DISMISSALS_KEY = "t3code:host-pressure-dismissals";
 
 export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarning() {
+  const gt = useGT();
   const m = useMessages();
-  const dismissLabelId = useId();
   const configs = useServerConfigs();
   const pressures = useAtomValue(environmentHostPressureAtom);
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
@@ -65,7 +72,15 @@ export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarni
     if (!connected || pressure === undefined) return [];
     const kinds = shownHostPressureKinds(dismissals, { environmentId, pressure }, now);
     return kinds.length > 0
-      ? [{ environmentId, label: config.environment.label, pressure, kinds }]
+      ? [
+          {
+            environmentId,
+            label: config.environment.label,
+            kind: resolveEnvironmentMachineKind(config),
+            pressure,
+            kinds,
+          },
+        ]
       : [];
   });
   const only = strained.length === 1 ? strained[0]! : null;
@@ -109,40 +124,44 @@ export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarni
                 kinds={only.kinds}
                 pressure={only.pressure}
                 machineName={only.label}
+                action={<TaskManagerButton environmentId={only.environmentId} />}
               />
-              <AgentList environmentId={only.environmentId} pressure={only.pressure} />
+              {only.pressure.heaviestAgents.length > 0 ? (
+                <div className="-mx-3 mt-3 border-t border-border/60 px-3">
+                  <AgentList environmentId={only.environmentId} pressure={only.pressure} />
+                </div>
+              ) : null}
             </>
           )}
           <div
             role="group"
-            aria-labelledby={dismissLabelId}
-            className="mt-3 border-t border-border/60 pt-2"
+            aria-label={gt`Dismiss notice`}
+            className="-mx-3 mt-3 flex flex-wrap items-center gap-1 border-t border-border/60 px-3 pt-2 text-xs text-muted-foreground"
           >
-            <p id={dismissLabelId} className="text-xs text-muted-foreground">
-              <T>Dismiss notice</T>
-            </p>
-            <div className="-mx-2 mt-1 flex flex-col">
-              {canHideUntilClear ? (
-                <Button variant="ghost" size="compact" onClick={() => hide("untilClear")}>
-                  <CircleCheckIcon />
-                  <span className="me-auto">
-                    <T>Until it clears</T>
-                  </span>
-                </Button>
-              ) : null}
-              <Button variant="ghost" size="compact" onClick={() => hide("hour")}>
-                <ClockIcon />
-                <span className="me-auto">
-                  <T>For 1 hour</T>
-                </span>
+            <span aria-hidden className="me-1">
+              <T>Dismiss</T>
+            </span>
+            {canHideUntilClear ? (
+              <Button variant="secondary" size="compact" onClick={() => hide("untilClear")}>
+                <T>Until it clears</T>
               </Button>
-              <Button variant="ghost" size="compact" onClick={() => hide("tomorrow")}>
-                <CalendarClockIcon />
-                <span className="me-auto">
-                  <T>Until tomorrow</T>
-                </span>
-              </Button>
-            </div>
+            ) : null}
+            <Button
+              variant="ghost-muted"
+              size="compact"
+              aria-label={gt`For 1 hour`}
+              onClick={() => hide("hour")}
+            >
+              <T>1 hour</T>
+            </Button>
+            <Button
+              variant="ghost-muted"
+              size="compact"
+              aria-label={gt`Until tomorrow`}
+              onClick={() => hide("tomorrow")}
+            >
+              <T>Tomorrow</T>
+            </Button>
           </div>
         </PopoverPopup>
       </Popover>
@@ -154,18 +173,41 @@ function KindExplanations(props: {
   readonly kinds: ReadonlyArray<HostPressureKind>;
   readonly pressure: HostPressure | null;
   readonly machineName: string | null;
+  /** Shown beside the first title. */
+  readonly action?: ReactNode;
 }) {
   const m = useMessages();
   return props.kinds.map((kind, index) => (
     <div key={kind} className={index === 0 ? undefined : "mt-3"}>
-      <PopoverTitle>
-        <span className="wrap-anywhere">{m(hostPressureTitle(kind, props.machineName))}</span>
-      </PopoverTitle>
+      <div className="flex items-baseline justify-between gap-3">
+        <PopoverTitle>
+          <span className="wrap-anywhere">{m(hostPressureTitle(kind, props.machineName))}</span>
+        </PopoverTitle>
+        {index === 0 && props.action ? (
+          <span className="shrink-0 text-xs">{props.action}</span>
+        ) : null}
+      </div>
       <p className="mt-1 max-w-64 text-2xs text-muted-foreground">
         {m(hostPressureExplanation(kind, props.pressure, formatBytes))}
       </p>
     </div>
   ));
+}
+
+function TaskManagerButton({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const available = useAtomValue(
+    machineIndicator.machineIndicatorAtom(environmentId),
+    (state) => state.show,
+  );
+  if (!available) return null;
+  return (
+    <MachineHoverTarget environmentId={environmentId} side="right">
+      <InlineButton>
+        <T>Task manager</T>
+        <ArrowRightIcon aria-hidden className="size-3 rtl:rotate-180" />
+      </InlineButton>
+    </MachineHoverTarget>
+  );
 }
 
 /** Each problem is explained once; each machine then lists its own problems and agents. */
@@ -178,11 +220,29 @@ function MachinesDetails(props: { readonly strained: ReadonlyArray<Strained> }) 
     <>
       <KindExplanations kinds={kinds} pressure={null} machineName={null} />
       {props.strained.map((entry) => (
-        <section key={entry.environmentId} className="mt-3 border-t border-border/60 pt-2">
-          <p className="truncate text-xs font-medium">{entry.label}</p>
+        <section
+          key={entry.environmentId}
+          className="-mx-3 mt-3 border-t border-border/60 px-3 pt-2"
+        >
+          <div className="flex items-center gap-1.5 text-xs">
+            <EnvironmentMachineIcon
+              aria-hidden
+              kind={entry.kind}
+              environmentId={entry.environmentId}
+              className="size-4 shrink-0 text-muted-foreground"
+            />
+            <p className="min-w-0 truncate font-medium">{entry.label}</p>
+            <span className="ms-auto flex shrink-0">
+              <TaskManagerButton environmentId={entry.environmentId} />
+            </span>
+          </div>
           {kinds.length > 1 ? (
-            <p className="mt-0.5 text-2xs text-muted-foreground">
-              {entry.kinds.map((kind) => m(hostPressureTitle(kind, null))).join(" · ")}
+            <p className="mt-1 flex flex-wrap gap-1">
+              {entry.kinds.map((kind) => (
+                <Badge key={kind} variant="error" size="sm">
+                  {m(hostPressureTitle(kind, null))}
+                </Badge>
+              ))}
             </p>
           ) : null}
           {entry.kinds.includes("memory") && entry.pressure.macOSMemory ? (
@@ -257,7 +317,7 @@ function HostPressureAgentRow(props: {
   return (
     <li className="flex min-w-0 items-center gap-2 text-xs">
       {threadRef === null ? (
-        <span className="min-w-0 flex-1 truncate">{name}</span>
+        <span className="min-w-0 flex-1 truncate text-muted-foreground">{name}</span>
       ) : (
         <span className="min-w-0 flex-1 truncate *:max-w-full">
           <InlineButton
@@ -272,9 +332,9 @@ function HostPressureAgentRow(props: {
           </InlineButton>
         </span>
       )}
-      <span className="shrink-0 text-muted-foreground tabular-nums">
+      <bdi className="shrink-0 text-muted-foreground tabular-nums">
         {hostPressureAgentUsage(gt, props.agent, props.rankedBy)}
-      </span>
+      </bdi>
       {threadRef !== null && canMove ? (
         <PopoverClose
           render={<InlineButton tone="muted" />}
@@ -285,7 +345,7 @@ function HostPressureAgentRow(props: {
       ) : null}
       {threadId !== null && forceStop.canForceStop ? (
         <InlineButton
-          tone="muted"
+          tone="destructive"
           disabled={forceStop.stoppingThreadId === threadId}
           onClick={() => void forceStop.forceStopThread(threadId)}
         >

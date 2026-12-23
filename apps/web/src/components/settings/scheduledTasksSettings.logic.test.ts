@@ -1,3 +1,7 @@
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
+import { type ServerConfig } from "@t3tools/contracts";
+import { scheduledTaskDefaultModel } from "./scheduledTasksSettings.logic";
+import { scheduleLabel } from "./scheduledTasksSettings.logic";
 import {
   EnvironmentId,
   ProjectId,
@@ -13,9 +17,16 @@ import type {
   SidebarProjectSnapshot,
 } from "../../sidebarProjectGrouping";
 import { resolveSettingsScope, type SettingsScopeSearch } from "./settingsScope";
+
+import {
+  DEFAULT_LOAD_SCHEDULE_DRAFT,
+  loadScheduleDraftError,
+} from "@t3tools/client-runtime/scheduled-task-schedule";
+import { deriveProviderInstanceEntries } from "../../providerInstances";
 import {
   changeDraftProject,
   matchesScheduledTaskScope,
+  scheduleDraftErrors,
   scheduleFromDraft,
   taskToDraft,
 } from "./scheduledTasksSettings.logic";
@@ -256,4 +267,154 @@ describe("webhook scheduled tasks", () => {
       }),
     ).toBeNull();
   });
+});
+
+describe("load scheduled tasks", () => {
+  const schedule = {
+    type: "load",
+    condition: {
+      metric: "vramUsedPercent",
+      op: ">=",
+      threshold: 92.5,
+      sustainSeconds: 120,
+      gpuId: "1",
+    },
+    clear: { metric: "vramUsedPercent", op: "<=", threshold: 70, sustainSeconds: 0, gpuId: "1" },
+  } as const;
+  const loadTask: ScheduledTask = { ...legacyTask, schedule };
+
+  it("opens a load task in load mode and saves it back unchanged", () => {
+    const draft = taskToDraft(loadTask);
+    expect(draft.scheduleMode).toBe("load");
+    expect(draft.load.condition).toMatchObject({ threshold: "92.5", gpuId: "1" });
+    expect(scheduleFromDraft(draft)).toStrictEqual(schedule);
+    expect(scheduleDraftErrors(draft)).toEqual([]);
+    expect(taskToDraft(legacyTask).load).toBe(DEFAULT_LOAD_SCHEDULE_DRAFT);
+  });
+
+  it("refuses an unparseable load draft with one error", () => {
+    const draft = taskToDraft(loadTask);
+    const broken = {
+      ...draft,
+      load: { ...draft.load, condition: { ...draft.load.condition, threshold: "" } },
+    };
+    expect(scheduleFromDraft(broken)).toBeNull();
+    expect(scheduleDraftErrors(broken)).toEqual([loadScheduleDraftError()]);
+    expect(scheduleDraftErrors({ ...broken, scheduleMode: "interval" })).toEqual([]);
+  });
+});
+
+describe("scheduled task model defaults", () => {
+  const instanceId = ProviderInstanceId.make("codex");
+  const projectId = ProjectId.make("project");
+  const environmentSelection = {
+    instanceId,
+    model: "environment-model",
+    options: [{ id: "reasoning", value: "high" }],
+  };
+  const projectSelection = { instanceId, model: "project-model" };
+  const config = {
+    settings: { ...DEFAULT_SERVER_SETTINGS, defaultModelSelection: environmentSelection },
+    providers: [
+      {
+        instanceId,
+        driver: "codex",
+        displayName: "Codex",
+        enabled: true,
+        installed: true,
+        status: "ready",
+        auth: { status: "authenticated" },
+        models: [
+          { slug: "first-model", name: "First", isCustom: false, capabilities: null },
+          {
+            slug: "catalog-default",
+            name: "Default",
+            isDefault: true,
+            isCustom: false,
+            capabilities: null,
+          },
+          { slug: "environment-model", name: "Environment", isCustom: false, capabilities: null },
+          { slug: "project-model", name: "Project", isCustom: false, capabilities: null },
+        ],
+      },
+    ],
+  } as unknown as ServerConfig;
+  const resolve = (
+    value: ServerConfig,
+    project: { id: typeof projectId; defaultModelSelection?: typeof projectSelection } | null,
+  ) =>
+    scheduledTaskDefaultModel(
+      value.settings,
+      project,
+      deriveProviderInstanceEntries(value.providers),
+    );
+  it("uses the advertised default instead of catalog order when no default is configured", () => {
+    expect(
+      resolve({ ...config, settings: { ...config.settings, defaultModelSelection: null } }, null),
+    ).toEqual({ instanceId, model: "catalog-default" });
+  });
+  it("falls back to the environment default when the project provider is unavailable", () => {
+    expect(
+      resolve(config, {
+        id: projectId,
+        defaultModelSelection: {
+          instanceId: ProviderInstanceId.make("unavailable"),
+          model: "missing",
+        },
+      }),
+    ).toEqual(environmentSelection);
+  });
+});
+
+it("rejects dedupe templates without a request placeholder", () => {
+  const draft = taskToDraft({ ...legacyTask, schedule: { type: "webhook", signature: null } });
+  expect(scheduleFromDraft({ ...draft, replayKey: "literal" })).toBeNull();
+  expect(scheduleFromDraft({ ...draft, coalesceKey: "{{body.bad" })).toBeNull();
+});
+
+// The host locale's clock for a wall time, so these pass in any locale (digits, day period, zero padding).
+function clock(hour12: boolean, hour: number, minute: number) {
+  return new Intl.DateTimeFormat(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12,
+    timeZone: "UTC",
+  }).format(Date.UTC(2000, 0, 1, hour, minute));
+}
+
+it("appends the server zone only to fixed-time schedule labels", () => {
+  expect(scheduleLabel({ type: "fixed_time", timeOfDay: "16:31" }, "24-hour", "Etc/UTC")).toBe(
+    `Daily at ${clock(false, 16, 31)} UTC`,
+  );
+  expect(scheduleLabel({ type: "fixed_time", timeOfDay: "09:00" }, "24-hour")).toBe(
+    `Daily at ${clock(false, 9, 0)}`,
+  );
+  expect(scheduleLabel({ type: "interval", everyMs: 60_000 }, "24-hour", "Etc/UTC")).toBe(
+    "Every 1 min",
+  );
+  expect(scheduleLabel({ type: "webhook", signature: null }, "24-hour", "Etc/UTC")).toBe(
+    "On webhook",
+  );
+});
+
+it("shows schedule times in the Time format setting", () => {
+  const daily = { type: "fixed_time", timeOfDay: "17:30" } as const;
+  expect(scheduleLabel(daily, "24-hour")).toBe(`Daily at ${clock(false, 17, 30)}`);
+  expect(scheduleLabel(daily, "12-hour")).toBe(`Daily at ${clock(true, 17, 30)}`);
+  const midnight = scheduleLabel({ type: "fixed_time", timeOfDay: "0:05" }, "24-hour");
+  expect(midnight).toBe(`Daily at ${clock(false, 0, 5)}`);
+  // An h24 clock would print midnight as 24:05 in both the label and the helper.
+  expect(midnight).not.toContain("24");
+
+  // A local wall time, so the label reads 17:30 in any host zone.
+  const runAt = new Date(2026, 10, 20, 17, 30);
+  const once = { type: "once", runAt: runAt.toISOString() } as const;
+  for (const hour12 of [false, true]) {
+    const dateTime = new Intl.DateTimeFormat(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+      hour12,
+    }).format(runAt);
+    expect(scheduleLabel(once, hour12 ? "12-hour" : "24-hour")).toBe(`Once, ${dateTime}`);
+  }
 });

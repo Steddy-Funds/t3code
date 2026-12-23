@@ -134,6 +134,9 @@ export const WorkspaceFileSystemError = Schema.Union([
 ]);
 export type WorkspaceFileSystemError = typeof WorkspaceFileSystemError.Type;
 
+// Project-relative code intelligence and review notes must stay in the workspace, even through symlinks.
+type WorkspaceReadFileInput = ProjectReadFileInput & { readonly workspaceOnly?: true };
+
 export class WorkspaceFileSystem extends Context.Service<
   WorkspaceFileSystem,
   {
@@ -142,9 +145,19 @@ export class WorkspaceFileSystem extends Context.Service<
     ) => Effect.Effect<FilesystemGetMetadataResult>;
 
     readonly readFile: (
-      input: ProjectReadFileInput,
+      input: WorkspaceReadFileInput,
     ) => Effect.Effect<
       ProjectReadFileResult,
+      WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError
+    >;
+    /**
+     * `readFile`, plus the symlink-resolved path that was read (`null` when the file is absent),
+     * for a caller that names the file to a tool and must name the one this policy approved.
+     */
+    readonly readFileWithRealPath: (
+      input: WorkspaceReadFileInput,
+    ) => Effect.Effect<
+      { readonly file: ProjectReadFileResult; readonly realPath: string | null },
       WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError
     >;
     /** Writes inside a known workspace only. */
@@ -294,7 +307,7 @@ export const make = Effect.gen(function* () {
    * in to its host with the user's NTLM credentials.
    */
   const resolveReadTarget = Effect.fn("WorkspaceFileSystem.resolveReadTarget")(function* (
-    input: ProjectReadFileInput,
+    input: WorkspaceReadFileInput,
   ) {
     const resolveRealpath = yield* Realpath;
     const requestedPath = input.relativePath;
@@ -303,8 +316,9 @@ export const make = Effect.gen(function* () {
         ? expandHomePath(requestedPath, yield* HostProcess.HomeDirectory)
         : yield* toHostPath(requestedPath);
     if (
-      isNetworkPath(hostPath) &&
-      !KnownWorkspaces.isWithinRoot(path, path.resolve(hostPath), path.resolve(input.cwd))
+      (input.workspaceOnly === true && path.isAbsolute(hostPath)) ||
+      (isNetworkPath(hostPath) &&
+        !KnownWorkspaces.isWithinRoot(path, path.resolve(hostPath), path.resolve(input.cwd)))
     ) {
       return yield* new WorkspacePaths.WorkspacePathOutsideRootError({
         workspaceRoot: input.cwd,
@@ -406,7 +420,7 @@ export const make = Effect.gen(function* () {
     });
     // A link out of the workspace reads like an absolute path would; writes still refuse it.
     const outsideRoot = !isInsideRealRoot(realWorkspaceRoot, resolved.realTargetPath);
-    if (outsideRoot && isNetworkPath(resolved.realTargetPath)) {
+    if (outsideRoot && (input.workspaceOnly === true || isNetworkPath(resolved.realTargetPath))) {
       return yield* new WorkspaceFilePathEscapeError({
         workspaceRoot: input.cwd,
         relativePath: input.relativePath,
@@ -421,11 +435,10 @@ export const make = Effect.gen(function* () {
     };
   });
 
-  const readFile: WorkspaceFileSystem["Service"]["readFile"] = Effect.fn(
-    "WorkspaceFileSystem.readFile",
-  )(function* (input) {
+  // Shared by both read methods, which carry the span.
+  const readTarget = Effect.fnUntraced(function* (input: WorkspaceReadFileInput) {
     const target = yield* resolveReadTarget(input);
-    const absentResult = {
+    const absentResult: ProjectReadFileResult = {
       relativePath: target.relativePath,
       contents: "",
       byteLength: 0,
@@ -433,7 +446,7 @@ export const make = Effect.gen(function* () {
       exists: false,
     };
     const realTargetPath = target.realTargetPath;
-    if (realTargetPath === null) return absentResult;
+    if (realTargetPath === null) return { file: absentResult, realPath: null };
     if (yield* isServerInternalPath(realTargetPath)) {
       return yield* new WorkspacePaths.WorkspacePathOutsideRootError({
         workspaceRoot: input.cwd,
@@ -547,7 +560,7 @@ export const make = Effect.gen(function* () {
                 }),
             }),
     );
-    return yield* inReadLane(read).pipe(
+    const file: ProjectReadFileResult = yield* inReadLane(read).pipe(
       Effect.catchTags({
         TimeoutError: (cause) =>
           Effect.fail(
@@ -562,7 +575,18 @@ export const make = Effect.gen(function* () {
           ),
       }),
     );
+    return { file, realPath: realTargetPath };
   });
+
+  const readFile: WorkspaceFileSystem["Service"]["readFile"] = Effect.fn(
+    "WorkspaceFileSystem.readFile",
+  )(function* (input) {
+    return (yield* readTarget(input)).file;
+  });
+
+  const readFileWithRealPath: WorkspaceFileSystem["Service"]["readFileWithRealPath"] = Effect.fn(
+    "WorkspaceFileSystem.readFileWithRealPath",
+  )(readTarget);
 
   // Resolve existing ancestors and reject dangling links so creation cannot follow symlinks outside root.
   const resolveWriteTarget = Effect.fn("WorkspaceFileSystem.resolveWriteTarget")(function* (
@@ -704,7 +728,7 @@ export const make = Effect.gen(function* () {
     return { relativePath: target.relativePath };
   });
 
-  return WorkspaceFileSystem.of({ getMetadata, readFile, writeFile });
+  return WorkspaceFileSystem.of({ getMetadata, readFile, readFileWithRealPath, writeFile });
 });
 
 export const layer = Layer.effect(WorkspaceFileSystem, make);

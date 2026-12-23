@@ -7,7 +7,11 @@ import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
 import { buildProjectThreadStartTurnInput } from "../../lib/projectThreadStartTurn";
 import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
 import { useWorktreeSetup } from "./use-worktree-setup";
-import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
+import {
+  recordedSandboxStart,
+  sandboxStartRun,
+  worktreeSetupAgentStarted,
+} from "@t3tools/client-runtime/worktree-setup";
 import { AppBar, type AppBarMenu, type AppBarMenuItem } from "../../components/ui/AppBar";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { threadHandoffClosesComposer } from "@t3tools/client-runtime/state/peerLinks";
@@ -71,7 +75,11 @@ import { useDelayedStatus } from "../../lib/useDelayedStatus";
 import { useStableCallback } from "../../lib/useStableCallback";
 import { connectionRetryLabel } from "./floating-working-status";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { useQuietThreadShell } from "../../state/entities";
+import { useQuietThreadShell, useQuietThreadShellSelector } from "../../state/entities";
+import { environmentThreadShells } from "../../state/threads";
+import { lineageParentRef } from "@t3tools/client-runtime/state/threads";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
 import { connectionTone } from "../connection/connectionTone";
 import { runtimeConnectionErrorText } from "../connection/environmentStatusText";
@@ -691,26 +699,63 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
 }
 
 function ThreadRouteHeader(
-  props: Omit<ComponentProps<typeof ThreadHeader>, "subtitle"> & {
+  props: Omit<ComponentProps<typeof ThreadHeader>, "subtitle" | "agentsAction" | "promotedFrom"> & {
     readonly project: EnvironmentProject | null;
     readonly statusLabel: string | null;
     readonly statusAccent: boolean;
     readonly environmentLabel: string | null;
     readonly originLabel: string | null;
+    readonly promotionThread: EnvironmentThreadShell;
+    readonly onOpenAgents: (() => void) | null;
   },
 ) {
+  const gt = useGT();
   const projects = useProjects();
   const projectGroupingSettings = useMobileProjectGroupingSettings();
-  const { project, statusLabel, statusAccent, environmentLabel, originLabel, ...headerProps } =
-    props;
+  const {
+    project,
+    statusLabel,
+    statusAccent,
+    environmentLabel,
+    originLabel,
+    onOpenAgents,
+    ...headerProps
+  } = props;
+  const { promotionThread } = props;
+  const promotedFrom = useQuietThreadShellSelector(
+    promotionThread.promotedAt == null ? null : lineageParentRef(promotionThread),
+    (shell) => shell?.title,
+  );
+  const agentsWorking = useAtomValue(
+    environmentThreadShells.agentTreeSummaryAtom(
+      scopeThreadRef(promotionThread.environmentId, promotionThread.id),
+    ),
+    ({ live }) => live > 0,
+  );
+  const { themeVariables } = useAppearancePreferences();
   const projectTitle = project
     ? resolveProjectDisplayTitle(project, projects, projectGroupingSettings)
     : null;
   const subtitle =
-    statusLabel ?? [projectTitle, environmentLabel, originLabel].filter(Boolean).join(" · ");
+    statusLabel ??
+    (promotedFrom
+      ? gt`Promoted · from ${{ title: promotedFrom }}`
+      : [projectTitle, environmentLabel, originLabel].filter(Boolean).join(" · "));
   return (
     <ThreadHeader
       {...headerProps}
+      promotedFrom={promotedFrom}
+      agentsAction={
+        onOpenAgents
+          ? {
+              accessibilityLabel: gt`Agents`,
+              icon: "person.2",
+              tintColor: agentsWorking ? themeVariables["--color-primary-text"] : undefined,
+              separateBackground: false,
+              onPress: onOpenAgents,
+            }
+          : null
+      }
       subtitle={subtitle}
       subtitleAccent={statusLabel !== null && statusAccent}
     />
@@ -1314,6 +1359,10 @@ function ThreadRouteContent(
       workspacePreparationRetryRunIds(selectedThreadDetail.runs, selectedThreadDetail.turnItems)
         .size > 0,
     runs: selectedThreadDetail?.runs ?? [],
+    recorded:
+      selectedThreadDetail === null
+        ? null
+        : recordedSandboxStart(selectedThreadDetail.runs, selectedThreadDetail.turnItems),
     userMessages: [
       ...(selectedThreadDetail?.messages ?? []).flatMap((message) =>
         message.role === "user"
@@ -1346,6 +1395,8 @@ function ThreadRouteContent(
       ? worktreeSetup.phase === "running" && !worktreeSetupAgentStarted(worktreeSetup)
       : (selectedThreadDetail?.runs.some((run) => run.status === "preparing") ?? false);
   const cancelWorktreeSetup = useAtomCommand(vcsEnvironment.cancelWorktreeSetup);
+  const retrySetup = useAtomCommand(threadEnvironment.retryWorkspacePreparation, "retry setup");
+  const sandboxRunId = sandboxStartRun(selectedThreadDetail?.runs ?? [])?.id ?? null;
   const handleCancelWorktreeSetup = () => {
     if (!selectedThread) return;
     return cancelWorktreeSetup({
@@ -1455,7 +1506,9 @@ function ThreadRouteContent(
     }
     return {
       kind: "preparing",
-      preparingWorktree: selectedThreadCreation.message.creation?.workspaceMode === "worktree",
+      preparingWorktree:
+        selectedThreadCreation.message.creation?.workspaceMode === "worktree" &&
+        selectedThreadCreation.message.creation.place !== "sandbox",
       serverOwned: false,
     };
   })();
@@ -1548,14 +1601,6 @@ function ThreadRouteContent(
     props.inspectorPresentation ? null : selectedThreadDetailRef,
   );
   const activityItems: AppBarMenuItem[] = [];
-  if (hasSubagents && !props.inspectorPresentation) {
-    activityItems.push({
-      id: "thread-agents",
-      title: gt`Agents`,
-      icon: "person.2",
-      onPress: handleOpenAgentsInspector,
-    });
-  }
   if (canShowSideChats) {
     activityItems.push({
       id: "thread-side-chats",
@@ -1624,12 +1669,14 @@ function ThreadRouteContent(
           props.inspectorPresentation ? null : (
             <ThreadRouteHeader
               {...(selectedThreadListed ? { thread: selectedThread } : {})}
+              promotionThread={selectedThread}
               title={selectedThread.title}
               project={selectedThreadProject}
               statusLabel={threadStatusLabel}
               statusAccent={syncingMessages}
               environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
               originLabel={headerOriginLabel}
+              onOpenAgents={hasSubagents ? handleOpenAgentsInspector : null}
               gitControls={threadGitControlProps}
               activityMenu={activityMenu}
               hasThreadCwd={selectedThreadCwd !== null}
@@ -1680,6 +1727,19 @@ function ThreadRouteContent(
                 turnStarted: setupTurnStartedAt !== null,
                 onCancel: () => void handleCancelWorktreeSetup(),
                 onWorkLocally: setupMessage && selectedThreadProject ? handleWorkLocally : null,
+                environmentId: selectedThread.environmentId,
+                onStartAgain:
+                  sandboxRunId === null
+                    ? null
+                    : (place) =>
+                        retrySetup({
+                          environmentId: selectedThread.environmentId,
+                          input: {
+                            threadId: selectedThread.id,
+                            runId: sandboxRunId,
+                            ...(place ? { place } : {}),
+                          },
+                        }),
               }
             : null
         }

@@ -62,6 +62,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
+import * as TokenBurnRates from "../usage/TokenBurnRates.ts";
 import type { ProjectionStoreV2Error } from "./ProjectionStore.ts";
 import {
   knownProviderFailureMessage,
@@ -785,6 +786,7 @@ export const layer: Layer.Layer<
   | CheckpointService.CheckpointServiceV2
   | ThreadViewers
   | EventSink.EventSinkV2
+  | TokenBurnRates.TokenBurnRatesService
   | IdAllocator.IdAllocatorV2
   | ProviderEventIngestor.ProviderEventIngestorV2
   | ServerSettings.ServerSettingsService
@@ -802,6 +804,7 @@ export const layer: Layer.Layer<
     const launches = yield* DelegateLaunches.DelegateLaunches;
     const checkpointService = yield* CheckpointService.CheckpointServiceV2;
     const viewers = yield* ThreadViewers;
+    const tokenBurnRates = yield* TokenBurnRates.TokenBurnRatesService;
     const eventSink = yield* EventSink.EventSinkV2;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
@@ -2167,6 +2170,13 @@ export const layer: Layer.Layer<
         }) {
           if (!accepted) return;
           const now = DateTime.toEpochMillis(yield* DateTime.now);
+          // Before usage.offer, which holds back the counters of a thread nobody has open.
+          if (event.type === "provider_turn.updated") {
+            yield* tokenBurnRates.recordTurn(
+              event.threadId ?? input.run.threadId,
+              event.providerTurn,
+            );
+          }
           if (event.type === "turn.terminal") {
             yield* Ref.set(terminalEvent, event);
             const pending = usage.finish();

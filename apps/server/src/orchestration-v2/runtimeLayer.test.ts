@@ -1,3 +1,8 @@
+import { layerBound, layerUnbound, sandboxBinding } from "../compute/ComputeService.testkit.ts";
+import * as ComputeStore from "../compute/ComputeStore.ts";
+import { runOf } from "../compute/workspace/Workspaces.testkit.ts";
+import * as LoadPauseDocker from "./LoadPauseDocker.ts";
+import { pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
 import { FetchHttpClient } from "effect/http";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -397,7 +402,7 @@ const layerProjectionReplayTest = ProjectionReplay.layer.pipe(
 );
 
 const layerTest = Layer.mergeAll(
-  RuntimeLayer.layer,
+  RuntimeLayer.layer.pipe(Layer.provide(layerUnbound)),
   layerProjectionReplayTest,
   RuntimeLayer.layerEventSink,
   ProjectStore.layer,
@@ -409,7 +414,7 @@ const layerTest = Layer.mergeAll(
   Layer.provide(layerProjectServiceTest),
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(McpProviderSessions.layer),
-  Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
   Layer.provideMerge(ServerSettings.layerTest()),
@@ -417,7 +422,10 @@ const layerTest = Layer.mergeAll(
   Layer.provide(layerPlatformTest),
 );
 
-const layerLegacyImportTest = Layer.merge(RuntimeLayer.layer, layerProjectionReplayTest).pipe(
+const layerLegacyImportTest = Layer.merge(
+  RuntimeLayer.layer.pipe(Layer.provide(layerUnbound)),
+  layerProjectionReplayTest,
+).pipe(
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(layerProjectServiceTest),
   Layer.provide(McpSessionRegistryTestkit.layer),
@@ -438,7 +446,7 @@ const layerTerminalManagerTest = Layer.effect(
       ptyAdapter: { spawn: () => Effect.die("unused pty") },
     }),
   ),
-).pipe(Layer.provide(ProcessRunner.layer));
+).pipe(Layer.provide([ProcessRunner.layer, layerUnbound]));
 const bootedSimulatorReady: DeviceHost.DeviceHostAgentReady = {
   nodePath: process.execPath,
   hub: { origin: "http://device.test" },
@@ -485,6 +493,7 @@ const bootedSimulatorHost = DeviceHost.DeviceHost.of({
   stop: Effect.void,
 });
 const layerThreadLaunchBase = ThreadLaunchService.layer.pipe(
+  Layer.provide(layerUnbound),
   Layer.provide(
     Layer.mergeAll(
       layerProjectSetupScriptRunnerNoScript,
@@ -497,7 +506,7 @@ const layerThreadLaunchBase = ThreadLaunchService.layer.pipe(
 );
 
 const layerBaseRuntime = Layer.mergeAll(
-  RuntimeLayer.layer,
+  RuntimeLayer.layer.pipe(Layer.provide(layerUnbound)),
   RuntimeLayer.layerEventSink,
   RuntimeLayer.layerEventInfrastructure,
   EffectOutbox.layer,
@@ -506,6 +515,7 @@ const layerBaseRuntime = Layer.mergeAll(
 );
 
 const layerScheduledTasksForCleanup = RuntimeLayer.layerScheduledTask.pipe(
+  Layer.provide(layerUnbound),
   Layer.provide(
     Layer.mergeAll(
       ManagedPolicy.layerTest(),
@@ -525,7 +535,8 @@ const layerProjectDeletionTest = Layer.mergeAll(
   Layer.provideMerge(
     ResourceCleanupService.layer.pipe(
       Layer.provide(layerScheduledTasksForCleanup),
-      Layer.provide(PreviewManager.layer),
+      Layer.provide(LoadPauseDocker.layer.pipe(Layer.provide(ProcessRunner.layer))),
+      Layer.provide(PreviewManager.layer.pipe(Layer.provide(layerUnbound))),
       Layer.provide(layerTerminalManagerTest),
     ),
   ),
@@ -2332,7 +2343,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
                 id: "sizes",
                 header: "Sizes",
                 question: "Which sizes?",
-                options: [],
+                options: [{ label: "Small", description: "S" }],
                 multiSelect: true,
               },
               {
@@ -2473,6 +2484,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       }
       assert.equal(answered.messages.length, 1);
       assert.equal(answered.messages[0]?.text, "Which color?\nBlue\n\nWhich sizes?\nNone selected");
+      assert.equal(answered.messages[0]?.context?.typedLength, 0);
       assert.equal(answered.messages[0]?.role, "user");
       assert.equal(answered.runs.length, 1);
       assert.deepEqual(
@@ -2584,14 +2596,19 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         modelSelection: selection,
         threadId,
         requestId,
-        answers: { color: "", sizes: ["Small"], note: "" },
+        answers: { color: "", sizes: ["Small", "or @sizes.md"], note: "" },
         attachmentsByQuestionId: { color: [screenshot] },
+        createdBy: "agent",
+        creationSource: "mcp",
       });
       const answered = yield* orchestrator.getThreadProjection(threadId);
       assert.deepEqual(answered.runs[0]?.modelSelection, selection);
       assert.equal(answered.messages.length, 1);
-      assert.equal(answered.messages[0]?.text, "Which color?\n\nWhich sizes?\nSmall");
+      assert.equal(answered.messages[0]?.text, "Which color?\n\nWhich sizes?\nSmall, or @sizes.md");
       assert.deepEqual(answered.messages[0]?.attachments, [screenshot]);
+      // The questions and the picked option are not the answerer's words.
+      assert.equal(answered.messages[0]?.context?.typedLength, "or @sizes.md".length);
+      assert.equal(answered.messages[0]?.createdBy, "agent");
     }).pipe(Effect.provide(Layer.fresh(layerTest))),
   );
 
@@ -3640,6 +3657,18 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         },
       );
 
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const machineClaimCleanups = (commandId: string) =>
+        outbox
+          .listByCommandId(CommandId.make(commandId))
+          .pipe(
+            Effect.map((effects) =>
+              effects.filter((effect) => effect.request.type === "machine-claims.cleanup"),
+            ),
+          );
+      assert.lengthOf(yield* machineClaimCleanups("runtime-layer-lifecycle-archive"), 0);
+      assert.lengthOf(yield* machineClaimCleanups("runtime-layer-lifecycle-delete"), 1);
+
       const projection = yield* orchestrator.getThreadProjection(threadId);
       assert.equal(projection.thread.title, "Renamed lifecycle thread");
       assert.equal(projection.thread.branch, "feature/v2");
@@ -4096,11 +4125,17 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         branch: null,
         worktreePath: process.cwd(),
       });
-      const send = (key: string, createdBy: "user" | "agent", start: boolean) =>
+      const send = (
+        key: string,
+        createdBy: "user" | "agent",
+        start: boolean,
+        from: { readonly senderThreadId?: ThreadId; readonly steerFollowUpOfRunId?: RunId } = {},
+      ) =>
         orchestrator.dispatch({
           type: "message.dispatch",
           createdBy,
-          creationSource: createdBy === "user" ? "web" : "server",
+          creationSource: createdBy === "user" ? "web" : from.senderThreadId ? "mcp" : "server",
+          ...from,
           commandId: CommandId.make(`${threadId}:message:${key}`),
           threadId,
           messageId: MessageId.make(`${threadId}:message:${key}`),
@@ -4271,6 +4306,299 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       assert.include(String(resume.cause), "Retry worktree setup");
       assert.isTrue((yield* dispatcher.runFor("issue")).queueHeld);
     }),
+  );
+
+  it.effect("marks what other agents write for a sandbox until a person lets it through", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = ThreadId.make("runtime-layer-leave-sandbox");
+      const senderThreadId = ThreadId.make("runtime-layer-leave-sandbox-sender");
+      const { send, runFor } = yield* queueTestThread(threadId);
+      const waiting = Effect.gen(function* () {
+        const { runs } = yield* orchestrator.getThreadProjection(threadId);
+        assert.isEmpty(runs.filter((run) => run.queueHeld === true));
+        return runs
+          .filter((run) => run.forSandbox)
+          .map((run) => run.userMessageId.slice(`${threadId}:message:`.length));
+      });
+      const store = yield* ComputeStore.make;
+      const place = Effect.fnUntraced(function* (where: "sandbox" | "machine") {
+        const row = yield* store.bindings.get(threadId);
+        const revision = (row?.value.revision ?? 0) + 1;
+        const binding = where === "sandbox" ? { ...sandboxBinding(threadId), revision } : null;
+        const status = { threadId, revision, binding };
+        const { insert, replace } = store.bindings;
+        assert.isTrue(yield* row ? replace(status, row.version) : insert(status));
+      });
+      yield* send("before", "agent", true, { senderThreadId });
+      yield* place("sandbox");
+      yield* send("agent", "agent", false, { senderThreadId });
+      yield* send("user", "user", false);
+      // What T3 says once a task of this thread is done.
+      yield* send("wake", "agent", false);
+      const active = yield* runFor("before");
+      assert.isNotNull(active.activeAttemptId);
+      yield* store.runs.insert({
+        ...runOf(threadId),
+        runId: active.id,
+        attemptId: active.activeAttemptId,
+      });
+
+      yield* place("machine");
+      // Its turn ended before the agent read this one.
+      const { messages } = yield* orchestrator.getThreadProjection(threadId);
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${threadId}:steer`),
+            type: "message.updated",
+            threadId,
+            runId: active.id,
+            occurredAt: yield* DateTime.now,
+            payload: {
+              ...messages.find((message) => message.runId === active.id)!,
+              id: MessageId.make(`${threadId}:message:steer`),
+            },
+          },
+        ],
+      });
+      yield* send("steer", "agent", false, { senderThreadId, steerFollowUpOfRunId: active.id });
+      yield* send("after", "agent", false, { senderThreadId });
+      assert.deepEqual(yield* waiting, ["agent", "steer"]);
+
+      const release = (attempt: number) =>
+        orchestrator.dispatch({
+          type: "queue.resume",
+          commandId: CommandId.make(`${threadId}:resume:${attempt}`),
+          threadId,
+        });
+      yield* place("sandbox");
+      yield* release(1);
+      assert.deepEqual(yield* waiting, ["agent", "steer"]);
+      yield* place("machine");
+      yield* release(2);
+      assert.isEmpty(yield* waiting);
+
+      const other = ThreadId.make("runtime-layer-start-in-sandbox");
+      const started = yield* queueTestThread(other);
+      yield* store.bindings.insert({
+        threadId: other,
+        revision: 1,
+        binding: sandboxBinding(other),
+      });
+      yield* started.send("first", "agent", true, { senderThreadId });
+      assert.deepInclude(yield* started.runFor("first"), { status: "starting", forSandbox: true });
+    }),
+  );
+
+  const queueTwoAgentMessages = Effect.fn("queueTwoAgentMessages")(function* (threadId: ThreadId) {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make(`${threadId}:create`),
+      threadId,
+      projectId: ProjectId.make(`${threadId}:project`),
+      createdBy: "user",
+      creationSource: "web",
+      title: "Queued agent messages",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: process.cwd(),
+    });
+    for (const key of ["active", "first", "second"] as const) {
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`${threadId}:${key}`),
+        threadId,
+        messageId: MessageId.make(`${threadId}:${key}`),
+        text: key,
+        attachments: [],
+        ...(key === "active"
+          ? {
+              modelSelection,
+              dispatchMode: { type: "start_immediately" as const },
+              createdBy: "user" as const,
+              creationSource: "web" as const,
+            }
+          : {
+              dispatchMode: { type: "queue_after_active" as const },
+              createdBy: "agent" as const,
+              creationSource: "mcp" as const,
+            }),
+      });
+    }
+    const [active, first, second] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+    assert.isDefined(active);
+    assert.isDefined(first);
+    assert.isDefined(second);
+    return { active, first, second };
+  });
+
+  it.effect("Send now starts one queued agent message without the ones behind it", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make("runtime-layer-send-now-agent-message");
+      const { active, first, second } = yield* queueTwoAgentMessages(threadId);
+      const now = yield* DateTime.now;
+      // A stopped thread: nothing runs and the queue is held, which is when Send now applies.
+      yield* (yield* EventSink.EventSinkV2).write({
+        events: [active, first, second].map((run) => ({
+          id: EventId.make(`${run.id}:stopped`),
+          type: "run.updated" as const,
+          threadId,
+          runId: run.id,
+          occurredAt: now,
+          payload:
+            run.id === active.id
+              ? { ...run, status: "interrupted" as const, completedAt: now }
+              : { ...run, queueHeld: true },
+        })),
+      });
+      yield* orchestrator.dispatch({
+        type: "queued-run.start",
+        commandId: CommandId.make(`${threadId}:send-now`),
+        threadId,
+        runId: first.id,
+      });
+      const after = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(after.runs.find((run) => run.id === first.id)?.status, "starting");
+      assert.deepInclude(
+        after.runs.find((run) => run.id === second.id),
+        { status: "queued" },
+      );
+      assert.isUndefined(after.runs.find((run) => run.id === second.id)?.mergedIntoRunId);
+    }),
+  );
+
+  it.effect("sends a merged batch a restart caught before its turn started again, whole", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
+      const threadId = ThreadId.make("runtime-layer-merged-batch-restart");
+      const { active, first, second } = yield* queueTwoAgentMessages(threadId);
+      const now = yield* DateTime.now;
+      yield* (yield* EventSink.EventSinkV2).write({
+        events: [
+          {
+            id: EventId.make(`${active.id}:completed`),
+            type: "run.updated",
+            threadId,
+            runId: active.id,
+            occurredAt: now,
+            payload: { ...active, status: "completed", completedAt: now },
+          },
+        ],
+      });
+      yield* orchestrator.resumeQueuedRuns;
+      const batchRows = Effect.map(orchestrator.getThreadProjection(threadId), (projection) => ({
+        run: projection.runs.find((run) => run.id === first.id),
+        merged: projection.runs.find((run) => run.id === second.id),
+        rows: projection.turnItems
+          .filter((item) => item.type === "user_message" && item.runId === first.id)
+          .toSorted((left, right) => left.ordinal - right.ordinal)
+          .map((item) => [item.type === "user_message" ? item.messageId : null, item.status]),
+      }));
+      const messageIds = [first.userMessageId, second.userMessageId];
+      const starting = yield* batchRows;
+      assert.equal(starting.run?.status, "starting");
+      assert.deepEqual(
+        starting.rows,
+        messageIds.map((id) => [id, "completed"]),
+      );
+
+      yield* recovery.reconcile("startup");
+      const resent = yield* batchRows;
+      assert.equal(resent.run?.status, "starting");
+      assert.deepEqual(
+        resent.rows,
+        messageIds.map((id) => [id, "completed"]),
+      );
+      assert.deepInclude(resent.merged, { status: "cancelled", mergedIntoRunId: first.id });
+    }),
+  );
+
+  it.effect(
+    "starts a queued agent message that names no model on a pick made while it waited",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const threadId = ThreadId.make("runtime-layer-queued-agent-message-later-pick");
+        const pickedSelection = { ...modelSelection, model: "gpt-5.5" };
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`${threadId}:create`),
+          threadId,
+          projectId: ProjectId.make(`${threadId}:project`),
+          createdBy: "user",
+          creationSource: "web",
+          title: "Pick while an agent message waits",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: process.cwd(),
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`${threadId}:active`),
+          threadId,
+          messageId: MessageId.make(`${threadId}:active`),
+          text: "active",
+          attachments: [],
+          modelSelection,
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`${threadId}:agent`),
+          threadId,
+          messageId: MessageId.make(`${threadId}:agent`),
+          text: "Message from another thread",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "agent",
+          creationSource: "mcp",
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.model-selection.set",
+          commandId: CommandId.make(`${threadId}:pick`),
+          threadId,
+          modelSelection: pickedSelection,
+        });
+        const [active, agent] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+        assert.isDefined(active);
+        assert.isDefined(agent);
+        const now = yield* DateTime.now;
+        const current = yield* orchestrator.getThreadProjection(threadId);
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make(`${active.id}:completed`),
+              type: "run.updated",
+              threadId,
+              runId: active.id,
+              occurredAt: now,
+              payload: {
+                ...current.runs.find((run) => run.id === active.id)!,
+                status: "completed",
+                completedAt: now,
+              },
+            },
+          ],
+        });
+        yield* orchestrator.resumeQueuedRuns;
+        const after = yield* orchestrator.getThreadProjection(threadId);
+        const delivered = after.runs.find((run) => run.id === agent.id)!;
+        assert.equal(delivered.status, "starting");
+        assert.deepEqual(after.thread.modelSelection, pickedSelection);
+        assert.deepEqual(delivered.modelSelection, pickedSelection);
+      }),
   );
 
   it.effect.each(["startup"] as const)(
@@ -4858,7 +5186,9 @@ it.layer(layerSharedApplicationDataPlaneTest)("run output after a stop", (it) =>
 
 const SCRATCH_ROOT = "/tmp/runtime-layer-promotion-scratch";
 const SCRATCH_PROJECT_ID = ProjectId.make("runtime-layer-promotion-scratch");
+const sandboxed = new Set<ThreadId>();
 const layerScratchPromotionTest = ThreadWorkspaceService.layer.pipe(
+  Layer.provide(layerBound(sandboxed)),
   Layer.provide(
     Layer.succeed(ManagedProjectFolders.ManagedProjectFolders, {
       scratchRoot: Effect.succeedSome(SCRATCH_ROOT),
@@ -4942,6 +5272,10 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
         threadId: siblingId,
       });
 
+      sandboxed.add(threadId);
+      const refused = yield* promotion.promote({ threadId }).pipe(Effect.flip);
+      assert.match(refused.message, /Return it to its machine first/);
+      sandboxed.delete(threadId);
       const { projectId } = yield* promotion.promote({ threadId });
 
       const project = yield* projects.getById(projectId);
@@ -4992,6 +5326,10 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
         creationSource: "web",
       });
       const target = { type: "project", projectId: newProjectId } as const;
+      sandboxed.add(threadId);
+      const refused = yield* workspace.moveWorkspace({ threadId, target }).pipe(Effect.flip);
+      assert.match(refused.message, /Return it to its machine first/);
+      sandboxed.delete(threadId);
       const moved = yield* workspace.moveWorkspace({ threadId, target });
       assert.deepEqual(moved, { projectId: newProjectId, cwd: destination });
       const shell = yield* shellOf(threadId);
@@ -5752,7 +6090,7 @@ const queueResumeDisabledInstanceProjectId = ProjectId.make(
 );
 
 const layerQueueResumeDisabledInstanceTest = Layer.mergeAll(
-  RuntimeLayer.layer,
+  RuntimeLayer.layer.pipe(Layer.provide(layerUnbound)),
   RuntimeLayer.layerEventSink,
   ProjectStore.layer,
   ProjectionStore.layer,
@@ -5949,3 +6287,248 @@ it.layer(layerQueueResumeDisabledInstanceTest)(
     );
   },
 );
+
+it.layer(layerTest)("OrchestrationV2 pin classes", (it) => {
+  const projectId = ProjectId.make("pin-classes-project");
+  const createThread = (name: string) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make(`pin-classes:${name}`);
+      yield* seedProject({
+        projectId,
+        title: "Pin classes",
+        workspaceRoot: "/workspace/pin-classes",
+        defaultModelSelection: null,
+        createdAt: "2026-12-10T00:00:00.000Z",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`pin-classes:${name}:create`),
+        threadId,
+        projectId,
+        title: name,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.tag.set",
+        commandId: CommandId.make(`pin-classes:${name}:tag`),
+        threadId,
+        tag: "backgrounded",
+        tagged: true,
+      });
+      let step = 0;
+      const send = (command: { readonly type: string } & Record<string, unknown>) =>
+        orchestrator.dispatch({
+          ...command,
+          commandId: CommandId.make(`pin-classes:${name}:${(step += 1)}`),
+          threadId,
+        } as never);
+      const read = orchestrator.getThreadProjection(threadId).pipe(Effect.map((p) => p.thread));
+      return { threadId, send, read };
+    });
+
+  it.effect("thread.pin sets, keeps, swaps and clears the class without moving the pin", () =>
+    Effect.gen(function* () {
+      const { send, read } = yield* createThread("set-keep-swap");
+      yield* send({ type: "thread.pin", orderKey: "m", pinTags: ["incident"] });
+      const pinned = yield* read;
+      assert.isNotNull(pinned.pinnedAt);
+      assert.deepEqual(pinned.tags, ["backgrounded", "pin:incident"]);
+
+      yield* send({ type: "thread.pin", orderKey: "a" });
+      const kept = yield* read;
+      assert.deepEqual(kept.tags, ["backgrounded", "pin:incident"]);
+      assert.equal(kept.pinOrderKey, "m");
+      assert.deepEqual(kept.pinnedAt, pinned.pinnedAt);
+
+      yield* send({ type: "thread.pin", orderKey: "a", pinTags: ["focus"] });
+      const swapped = yield* read;
+      assert.deepEqual(swapped.tags, ["backgrounded", "pin:focus"]);
+      assert.equal(swapped.pinOrderKey, "m");
+      assert.deepEqual(swapped.pinnedAt, pinned.pinnedAt);
+
+      yield* send({ type: "thread.pin", pinTags: [] });
+      const plain = yield* read;
+      assert.deepEqual(plain.tags, ["backgrounded"]);
+      assert.isNotNull(plain.pinnedAt);
+      assert.equal(plain.pinOrderKey, "m");
+    }),
+  );
+
+  it.effect("a class change keeps a pinned thread snoozed; a classless re-pin still wakes it", () =>
+    Effect.gen(function* () {
+      const { send, read } = yield* createThread("snoozed");
+      yield* send({ type: "thread.pin", orderKey: "m", pinTags: ["focus"] });
+      yield* send({ type: "thread.snooze", snoozedUntil: "2099-01-01T00:00:00.000Z" });
+      const snoozed = yield* read;
+      assert.isNotNull(snoozed.snoozedUntil);
+
+      yield* send({ type: "thread.pin", pinTags: ["incident"] });
+      const reclassified = yield* read;
+      assert.deepEqual(reclassified.tags, ["backgrounded", "pin:incident"]);
+      assert.deepEqual(reclassified.snoozedUntil, snoozed.snoozedUntil);
+      assert.deepEqual(reclassified.snoozedAt, snoozed.snoozedAt);
+      assert.deepEqual(reclassified.lastSnoozeWakeAt, snoozed.lastSnoozeWakeAt);
+      assert.deepEqual(reclassified.updatedAt, snoozed.updatedAt);
+
+      yield* send({ type: "thread.pin" });
+      const woken = yield* read;
+      assert.isNull(woken.snoozedUntil);
+      assert.deepEqual(woken.tags, ["backgrounded", "pin:incident"]);
+    }),
+  );
+
+  it.effect("unpin and settle strip the class with the pin", () =>
+    Effect.gen(function* () {
+      const unpinned = yield* createThread("unpin");
+      yield* unpinned.send({ type: "thread.pin", orderKey: "m", pinTags: ["incident"] });
+      yield* unpinned.send({ type: "thread.unpin" });
+      const afterUnpin = yield* unpinned.read;
+      assert.isNull(afterUnpin.pinnedAt);
+      assert.deepEqual(afterUnpin.tags, ["backgrounded"]);
+
+      const settled = yield* createThread("settle");
+      yield* settled.send({ type: "thread.pin", orderKey: "m", pinTags: ["incident"] });
+      yield* settled.send({ type: "thread.settle" });
+      const afterSettle = yield* settled.read;
+      assert.isNull(afterSettle.pinnedAt);
+      assert.deepEqual(afterSettle.tags, ["backgrounded"]);
+    }),
+  );
+
+  it.effect(
+    "archive and unarchive keep the pin and its class; pin commands wait for unarchive",
+    () =>
+      Effect.gen(function* () {
+        const { send, read } = yield* createThread("archive");
+        yield* send({ type: "thread.pin", orderKey: "m", pinTags: ["incident"] });
+        const before = yield* read;
+        yield* send({ type: "thread.archive" });
+        const refused = yield* Effect.flip(send({ type: "thread.pin", pinTags: ["focus"] }));
+        assert.instanceOf(refused, Orchestrator.OrchestratorDispatchError);
+        yield* send({ type: "thread.unarchive" });
+        const after = yield* read;
+        assert.deepEqual(after.pinnedAt, before.pinnedAt);
+        assert.equal(after.pinOrderKey, "m");
+        assert.deepEqual(after.tags, ["backgrounded", "pin:incident"]);
+      }),
+  );
+
+  it.effect("the generic tag writer refuses pin classes", () =>
+    Effect.gen(function* () {
+      const { send, read } = yield* createThread("tag-set");
+      const refused = yield* Effect.flip(
+        send({ type: "thread.tag.set", tag: "pin:incident", tagged: true }),
+      );
+      assert.instanceOf(refused, Orchestrator.OrchestratorDispatchError);
+      assert.deepEqual((yield* read).tags, ["backgrounded"]);
+    }),
+  );
+
+  it.effect("a classless pin drops a class left on an unpinned thread", () =>
+    Effect.gen(function* () {
+      const events = yield* EventSink.EventSinkV2;
+      const { threadId, send, read } = yield* createThread("leftover");
+      const thread = yield* read;
+      // As left by a rollback to a build that kept classes past the pin.
+      yield* events.write({
+        events: [
+          {
+            id: EventId.make("pin-classes:leftover:tags"),
+            type: "thread.tags-updated",
+            threadId,
+            occurredAt: thread.updatedAt,
+            payload: { ...thread, tags: ["backgrounded", "pin:focus"] },
+          },
+        ],
+      });
+      yield* send({ type: "thread.pin", orderKey: "m" });
+      const pinned = yield* read;
+      assert.isNotNull(pinned.pinnedAt);
+      assert.deepEqual(pinned.tags, ["backgrounded"]);
+    }),
+  );
+
+  it.effect("pinThread checks the slug against the catalog and maps tag to pinTags", () =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const { threadId, read } = yield* createThread("service");
+      let step = 0;
+      const pin = (tag?: string) =>
+        threads.pinThread({
+          threadId,
+          commandId: CommandId.make(`pin-classes:service:pin:${(step += 1)}`),
+          ...(tag === undefined ? {} : { tag }),
+        });
+
+      const unknown = yield* Effect.flip(pin("nope"));
+      assert.equal(unknown._tag, "ThreadManagementUnknownPinTagError");
+      assert.include(unknown.message, "the closest of its classes: incident, focus, follow-up.");
+      assert.notInclude(unknown.message, "follow-up, pin");
+      const untouched = yield* read;
+      assert.isTrue(untouched.pinnedAt == null);
+
+      yield* pin();
+      const plain = yield* read;
+      assert.isNotNull(plain.pinnedAt);
+      assert.isNotNull(plain.pinOrderKey);
+      assert.deepEqual(plain.tags, ["backgrounded"]);
+
+      yield* pin("incident");
+      const classed = yield* read;
+      assert.deepEqual(classed.tags, ["backgrounded", "pin:incident"]);
+      assert.equal(classed.pinOrderKey, plain.pinOrderKey);
+
+      yield* pin();
+      const kept = yield* read;
+      assert.deepEqual(kept.tags, ["backgrounded", "pin:incident"]);
+      assert.deepEqual(kept.pinnedAt, plain.pinnedAt);
+      assert.equal(kept.pinOrderKey, plain.pinOrderKey);
+
+      yield* pin("pin");
+      assert.deepEqual((yield* read).tags, ["backgrounded"]);
+    }),
+  );
+  it.effect("pinThread puts a new pin above every keyed pin and leaves a pinned thread's key", () =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const events = yield* EventSink.EventSinkV2;
+      const top = yield* createThread("order-top");
+      const keyless = yield* createThread("order-keyless");
+      const stale = yield* createThread("order-stale");
+      const fresh = yield* createThread("order-fresh");
+      yield* top.send({ type: "thread.pin", orderKey: "ab" });
+      yield* keyless.send({ type: "thread.pin" });
+      const staleThread = yield* stale.read;
+      // An unpinned thread's leftover key must not count.
+      yield* events.write({
+        events: [
+          {
+            id: EventId.make("pin-classes:order-stale:key"),
+            type: "thread.tags-updated",
+            threadId: stale.threadId,
+            occurredAt: staleThread.updatedAt,
+            payload: { ...staleThread, pinnedAt: null, pinOrderKey: "aab" },
+          },
+        ],
+      });
+      let step = 0;
+      const pin = (threadId: ThreadId) =>
+        threads.pinThread({
+          threadId,
+          commandId: CommandId.make(`pin-classes:order:${(step += 1)}`),
+        });
+
+      yield* pin(fresh.threadId);
+      assert.equal((yield* fresh.read).pinOrderKey, pinOrderKeyBetween(null, "ab"));
+      yield* pin(top.threadId);
+      assert.equal((yield* top.read).pinOrderKey, "ab");
+    }),
+  );
+});

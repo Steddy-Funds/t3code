@@ -1,3 +1,4 @@
+import { part as gtPart } from "gt-react-native";
 import {
   getPromptControlledTraits,
   getTraitSelectChange,
@@ -83,6 +84,7 @@ import { ChatGptSharingStatus } from "./ChatGptSharingStatus";
 import { environmentCatalog } from "../../connection/catalog";
 import { useEnvironmentQuery } from "../../state/query";
 import { scopedThreadKey } from "../../lib/scopedEntities";
+import { useOpenThreadSandboxed } from "../../state/compute";
 import { useThreadReportedModelSelection } from "../../state/entities";
 import {
   setComposerDraftText,
@@ -112,6 +114,7 @@ import { ModelRow } from "./ThreadSettingsRows";
 import {
   compatibleRuntimeModeForChoices,
   runtimeModeChoicesForSupportedModes,
+  withSandboxDescription,
   withManagedRuntimeModeLimits,
   withProviderRuntimeModeLimits,
   type RuntimeModeChoice,
@@ -128,6 +131,7 @@ import {
 } from "./thread-settings-sheet-state";
 import { formatProviderUpdateRequiredNotice } from "@t3tools/client-runtime/providerUpdateRequiredModels";
 import type { MessageResolver } from "../../i18n/messages";
+import { formatThreadUsageSummary } from "./threadUsageSummary";
 
 /** Keep measured size changes stable; let catalog mutations return underflowing filtered lists to the top. */
 const THREAD_SETTINGS_MAINTAIN_VISIBLE_CONTENT_POSITION = {
@@ -293,8 +297,11 @@ function SwitchRow(props: {
 
 type ThreadSettingsSessionProps = {
   readonly environmentId: EnvironmentId | null;
+  readonly threadId?: ThreadId | null;
   readonly projectId: ProjectId | null;
   readonly cwd: string | null;
+  /** The thread works in a sandbox, or this draft starts in one. */
+  readonly sandboxed?: boolean;
   readonly lockedProviderInstanceId?: ProviderInstanceId;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly selectedModel: ModelSelection | null;
@@ -318,6 +325,7 @@ export type ExistingThreadSettingsRouteParams = {
 
 type ThreadSettingsSessionValue = {
   readonly environmentId: EnvironmentId | null;
+  readonly threadId: ThreadId | null;
   readonly providerInstanceId?: ProviderInstanceId;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly favoriteKeys: ReadonlySet<string>;
@@ -504,9 +512,10 @@ function ThreadSettingsSessionProvider(
       : null;
   const appliedRuntimeModeLimits = useEnvironmentQuery(runtimeModeLimitsFor(appliedModel)).data
     ?.limits;
+  const supportedChoices = runtimeModeChoicesForSupportedModes(appliedModel?.supportedRuntimeModes);
   const runtimeModeChoices = withProviderRuntimeModeLimits(
     withManagedRuntimeModeLimits(
-      runtimeModeChoicesForSupportedModes(appliedModel?.supportedRuntimeModes),
+      props.sandboxed ? withSandboxDescription(supportedChoices) : supportedChoices,
       [config?.managedPolicy],
       messages,
     ),
@@ -584,6 +593,7 @@ function ThreadSettingsSessionProvider(
 
   const value = {
     environmentId,
+    threadId: props.threadId ?? null,
     ...(providerInstanceId ? { providerInstanceId } : {}),
     providerGroups,
     runtimeMode: compatibleRuntimeMode,
@@ -935,6 +945,35 @@ function ThreadSettingsOptionsItem(props: {
           />
         </Animated.View>
       </Animated.View>
+      <ThreadUsageLine environmentId={session.environmentId} threadId={session.threadId} />
+    </View>
+  );
+}
+
+function ThreadUsageLine(props: {
+  readonly environmentId: EnvironmentId | null;
+  readonly threadId: ThreadId | null;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const query = useEnvironmentQuery(
+    props.environmentId && props.threadId
+      ? serverEnvironment.threadUsage({
+          environmentId: props.environmentId,
+          input: { threadId: props.threadId },
+        })
+      : null,
+  );
+  if (query.error !== null) return null;
+  const summary = formatThreadUsageSummary(query.data, m);
+  if (summary === null) return null;
+
+  return (
+    <View className="px-5 pt-6">
+      <Text className="pb-1 text-xs font-t3-medium text-foreground-muted">
+        {gt`${plural({ threads: summary.threads }, { "=1": "Thread usage", other: gtPart`Lineage usage (${{ threads: summary.threads }} threads)` })}`}
+      </Text>
+      <Text className="text-xs text-foreground-secondary tabular-nums">{summary.line}</Text>
     </View>
   );
 }
@@ -1290,6 +1329,7 @@ export function ExistingThreadSettingsRouteScreen({
   const { selectedThread, selectedThreadDetailRef, selectedEnvironmentRuntime } =
     useThreadSelection();
   const { selectedThreadCwd } = useSelectedThreadWorktree();
+  const sandboxed = useOpenThreadSandboxed(selectedThreadDetailRef);
   // Streamed text would otherwise re-render the whole model picker on every delta.
   const structure = useQuietThreadStructure(selectedThreadDetailRef);
   const reportedModelSelection = useThreadReportedModelSelection(selectedThreadDetailRef);
@@ -1329,8 +1369,10 @@ export function ExistingThreadSettingsRouteScreen({
     <ThreadSettingsPickerScreen
       key={draftKey}
       environmentId={selectedThread.environmentId}
+      threadId={selectedThread.id}
       projectId={selectedThread.projectId}
       cwd={selectedThreadCwd}
+      sandboxed={sandboxed}
       {...(lockedProviderInstanceId ? { lockedProviderInstanceId } : {})}
       providerGroups={groupByProvider(modelOptions)}
       selectedModel={modelSelection}
@@ -1363,6 +1405,7 @@ export function NewTaskThreadSettingsRouteScreen() {
       environmentId={flow.selectedEnvironmentId}
       projectId={flow.selectedProject?.id ?? null}
       cwd={flow.workspaceCwd}
+      sandboxed={flow.place === "sandbox"}
       providerGroups={flow.providerGroups}
       selectedModel={flow.selectedModel}
       prompt={flow.prompt}

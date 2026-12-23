@@ -294,6 +294,12 @@ export const layer: Layer.Layer<
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
     const analytics = yield* ProviderTurnAnalytics;
+    const loadPauseInterrupted = Effect.fnUntraced(function* (threadId: ThreadId, runId: RunId) {
+      return (
+        (yield* projections.hasRunInterruptRequest(threadId, runId)) &&
+        !(yield* projections.hasRunInterruptRequest(threadId, runId, { ignoreLoadPause: true }))
+      );
+    });
     const agentScope = yield* AgentScope;
     const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const usageLimitResets = yield* UsageLimitResetFallback;
@@ -753,6 +759,19 @@ export const layer: Layer.Layer<
                 }),
               ];
             case "turn_item.updated":
+              // Claude's own notice of a steer Stop dropped; the load pause requeues that steer.
+              if (
+                input.event.turnItem.type === "system_notice" &&
+                input.event.turnItem.nativeItemRef?.nativeId?.startsWith("unread-steer:") ===
+                  true &&
+                input.event.turnItem.runId !== null &&
+                (yield* loadPauseInterrupted(
+                  input.event.turnItem.threadId,
+                  input.event.turnItem.runId,
+                ))
+              ) {
+                return [];
+              }
               return [
                 yield* makeDomainEvent(input, {
                   type: "turn-item.updated",
@@ -813,6 +832,13 @@ export const layer: Layer.Layer<
                 item.runId !== input.event.runId ||
                 item.status === input.event.status ||
                 (item.status !== "pending" && item.status !== "completed")
+              ) {
+                return [];
+              }
+              // A steer dropped by a load pause stays unread, so the run's end requeues it.
+              if (
+                input.event.status === "cancelled" &&
+                (yield* loadPauseInterrupted(input.event.threadId, input.event.runId))
               ) {
                 return [];
               }

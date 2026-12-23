@@ -1,3 +1,5 @@
+import { legacyProjectCwdPreferenceKey } from "./uiStateStore";
+import { resolveProjectExpanded } from "./uiStateStore";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -10,6 +12,7 @@ import {
   persistState,
   reorderProjects,
   type UiState,
+  useUiStateStore,
 } from "./uiStateStore";
 
 function makeUiState(overrides: Partial<UiState> = {}): UiState {
@@ -21,6 +24,8 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     threadLastVisitedAtById: {},
     defaultAdvertisedEndpointKey: null,
     pullRequestMergeMethod: "merge",
+    pinChipPicked: null,
+    pinChipSeen: {},
     ...overrides,
   };
 }
@@ -63,6 +68,28 @@ describe("uiStateStore pure functions", () => {
 
     expect(next.projectOrder).toEqual(["local:b", "local:c", "local:a", "remote:a"]);
   });
+
+  it("writes the pin chip selection, keeping what was seen when a pin writes only the pick", () => {
+    const { setPinChipSelection } = useUiStateStore.getState();
+    useUiStateStore.setState({ pinChipPicked: null, pinChipSeen: {} });
+
+    const seen = { incident: ["e1"] };
+    setPinChipSelection({ picked: ["incident"], seen });
+    seen.incident.push("mutated later");
+    expect(useUiStateStore.getState()).toMatchObject({
+      pinChipPicked: ["incident"],
+      pinChipSeen: { incident: ["e1"] },
+    });
+
+    setPinChipSelection({ picked: ["incident", "focus"] });
+    expect(useUiStateStore.getState()).toMatchObject({
+      pinChipPicked: ["incident", "focus"],
+      pinChipSeen: { incident: ["e1"] },
+    });
+
+    setPinChipSelection({ picked: [], seen: {} });
+    expect(useUiStateStore.getState()).toMatchObject({ pinChipPicked: [], pinChipSeen: {} });
+  });
 });
 
 describe("parsePersistedState", () => {
@@ -79,6 +106,12 @@ describe("parsePersistedState", () => {
         invalid: "not-a-date",
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
+      pinChipPicked: ["incident", "", "focus", "incident", 3 as unknown as string],
+      pinChipSeen: {
+        incident: ["e1", "", "e1", "e2"],
+        "": ["dropped"],
+        focus: "not-a-list" as unknown as string[],
+      },
     });
 
     expect(parsed).toEqual({
@@ -93,7 +126,44 @@ describe("parsePersistedState", () => {
       sidebarProjectScopeKeys: [],
       sidebarExcludedEnvironmentIds: ["studio", "offline-host"],
       pullRequestMergeMethod: "merge",
+      pinChipPicked: ["incident", "focus"],
+      pinChipSeen: { incident: ["e1", "e2"] },
     });
+  });
+
+  it.each([
+    ["missing", {}],
+    ["a string", { pinChipPicked: "incident", pinChipSeen: "incident" }],
+    ["an object and an array", { pinChipPicked: { incident: true }, pinChipSeen: [["e1"]] }],
+  ])("sanitizes a %s pin chip selection to nothing picked", (_, persisted) => {
+    const parsed = parsePersistedState(persisted as PersistedUiState);
+    expect(parsed.pinChipPicked).toBeNull();
+    expect(parsed.pinChipSeen).toEqual({});
+  });
+
+  it("keeps a collapsed pin chip selection apart from nothing picked", () => {
+    expect(parsePersistedState({ pinChipPicked: [] }).pinChipPicked).toEqual([]);
+  });
+
+  it("keeps a persisted fast-forward merge method", () => {
+    expect(
+      parsePersistedState({ pullRequestMergeMethod: "fast-forward" }).pullRequestMergeMethod,
+    ).toBe("fast-forward");
+  });
+
+  it("migrates legacy CWD project preferences into local alias keys", () => {
+    const parsed = parsePersistedState({
+      collapsedProjectCwds: ["/repo/b"],
+      expandedProjectCwds: ["/repo/a"],
+      projectOrderCwds: ["/repo/b", "/repo/a"],
+    });
+    const projectAKey = legacyProjectCwdPreferenceKey("/repo/a");
+    const projectBKey = legacyProjectCwdPreferenceKey("/repo/b");
+
+    expect(parsed.projectOrder).toEqual([projectBKey, projectAKey]);
+    expect(resolveProjectExpanded(parsed.projectExpandedById, [projectAKey])).toBe(true);
+    expect(resolveProjectExpanded(parsed.projectExpandedById, [projectBKey])).toBe(false);
+    expect(resolveProjectExpanded(parsed.projectExpandedById, ["unknown"])).toBe(true);
   });
 });
 
@@ -175,6 +245,8 @@ describe("uiStateStore persistence", () => {
         "environment:thread-1": "2026-02-25T12:35:00.000Z",
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
+      pinChipPicked: ["incident"],
+      pinChipSeen: { incident: ["e1"], focus: [] },
     });
 
     persistState(state);
@@ -195,6 +267,8 @@ describe("uiStateStore persistence", () => {
       sidebarProjectScopeKey: null,
       sidebarExcludedEnvironmentIds: ["studio"],
       pullRequestMergeMethod: "merge",
+      pinChipPicked: ["incident"],
+      pinChipSeen: { incident: ["e1"], focus: [] },
     });
     expect(parsePersistedState(persisted)).toEqual({
       ...state,

@@ -2,17 +2,41 @@ import * as Notifications from "expo-notifications";
 
 import { whenRootNavigationReady } from "../../lib/rootNavigation";
 import { consumeAndroidLaunchIntent } from "../../native/androidLaunchIntent";
-import { setAndroidThreadOnScreen } from "./androidNotifications";
+import { setAndroidThreadOnScreen, setAndroidThreadsRingingHere } from "./androidNotifications";
 import { foregroundNotificationBehavior } from "./foregroundNotificationBehavior";
-import { routeAgentNotificationResponseOnce, threadDeepLinkOnScreen } from "./notificationPayload";
+import {
+  encodeThreadDeepLink,
+  routeAgentNotificationResponseOnce,
+  threadDeepLinkOnScreen,
+} from "./notificationPayload";
 import { consumeLastAgentNotificationResponse } from "./notificationResponseConsumer";
 
 let deepLinkOnScreen: string | null = null;
+let deepLinksRingingHere: ReadonlySet<string> = new Set();
 
 /** Called with the workspace pathname on every root navigation state change. */
 export function setAgentNotificationPathname(pathname: string): void {
   deepLinkOnScreen = threadDeepLinkOnScreen(pathname);
   setAndroidThreadOnScreen(deepLinkOnScreen);
+}
+
+/** The threads whose sounds the app plays itself: their notifications come without one while it is open. */
+export function setThreadsRingingHere(
+  threads: ReadonlyArray<{ readonly environmentId: string; readonly threadId: string }>,
+): void {
+  const links = new Set(
+    threads.flatMap((thread) => {
+      const link = encodeThreadDeepLink(thread);
+      return link === null ? [] : [link];
+    }),
+  );
+  if (
+    links.size === deepLinksRingingHere.size &&
+    [...links].every((link) => deepLinksRingingHere.has(link))
+  )
+    return;
+  deepLinksRingingHere = links;
+  setAndroidThreadsRingingHere([...links]);
 }
 
 /**
@@ -25,7 +49,9 @@ export function installAgentNotificationNavigation(navigate: (href: string) => v
   const handledResponseIds = new Set<string>();
   Notifications.setNotificationHandler({
     handleNotification: (notification) =>
-      Promise.resolve(foregroundNotificationBehavior(notification, deepLinkOnScreen)),
+      Promise.resolve(
+        foregroundNotificationBehavior(notification, deepLinkOnScreen, deepLinksRingingHere),
+      ),
   });
 
   const handleResponse = (response: Notifications.NotificationResponse): void => {

@@ -17,7 +17,7 @@ export interface BackgroundThreadSnapshot {
   readonly key: string;
   readonly title: string;
   readonly request: "approval" | "input" | null;
-  /** Null for a subagent's request, which the parent's shell only knows by kind. */
+  /** A subagent's request is keyed by the child's own request id, never the parent's. */
   readonly requestId: string | null;
   readonly runId: RunId | null;
   readonly runStatus: OrchestrationV2RunStatus | null;
@@ -25,23 +25,6 @@ export interface BackgroundThreadSnapshot {
   readonly activeRunId: RunId | null;
   /** A snoozed thread stays hidden until its timer, so it stays quiet too. */
   readonly snoozed: boolean;
-}
-
-/** The request and its id come from the same source, so a subagent's request never takes the parent's id. */
-export function resolveBackgroundThreadRequest(
-  thread: Pick<
-    SidebarThreadSummary,
-    "hasPendingApprovals" | "hasPendingUserInput" | "pendingSubagentRequest"
-  > & {
-    readonly source: Pick<SidebarThreadSummary["source"], "pendingRuntimeRequest">;
-  },
-): Pick<BackgroundThreadSnapshot, "request" | "requestId"> {
-  const ownRequestId = thread.source.pendingRuntimeRequest?.id ?? null;
-  if (thread.hasPendingApprovals) return { request: "approval", requestId: ownRequestId };
-  if (thread.pendingSubagentRequest === "approval") return { request: "approval", requestId: null };
-  if (thread.hasPendingUserInput) return { request: "input", requestId: ownRequestId };
-  if (thread.pendingSubagentRequest === "user_input") return { request: "input", requestId: null };
-  return { request: null, requestId: null };
 }
 
 /** Suppresses Done announcements for stopped or quiet runs, awaited background work, and monitor wakes. */

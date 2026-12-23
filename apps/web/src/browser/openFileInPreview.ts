@@ -16,7 +16,11 @@ import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 
 import { resolveAssetUrl } from "~/assets/assetUrls";
-import { isPreviewAvailableFor, previewRuntimeFor } from "~/browser/previewRuntime";
+import {
+  isFilePreviewAvailableFor,
+  isPreviewAvailableFor,
+  previewRuntimeFor,
+} from "~/browser/previewRuntime";
 import {
   applyPreviewServerSnapshot,
   readThreadPreviewState,
@@ -76,7 +80,7 @@ export async function openUrlInPreview<E>(input: {
   if (isBrowserSettingsReadError(defaults)) {
     return AsyncResult.failure(Cause.fail(defaults));
   }
-  const runtime = previewRuntimeFor(threadRef.environmentId);
+  const runtime = previewRuntimeFor(threadRef);
   const previousActiveTabId = readThreadPreviewState(threadRef).activeTabId;
   // The server changes the active tab, not panel selection; selection changes come from the user.
   const selectedSurface = () =>
@@ -130,12 +134,16 @@ export async function openFileInPreview<AssetError, PreviewError>(input: {
     AssetError | PreviewError | BrowserPreviewUnavailableError | BrowserSettingsReadError
   >
 > {
-  if (!isPreviewAvailableFor(input.threadRef.environmentId)) {
+  if (!isFilePreviewAvailableFor(input.threadRef)) {
     return AsyncResult.failure(
       Cause.fail(
         new BrowserPreviewUnavailableError({
           message: (await getMessages())(
-            msg("The integrated browser is unavailable in this runtime."),
+            isPreviewAvailableFor(input.threadRef)
+              ? msg(
+                  "While this thread is in a sandbox, its browser can't open files from your machine.",
+                )
+              : msg("The integrated browser is unavailable in this runtime."),
           ),
         }),
       ),

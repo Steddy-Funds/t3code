@@ -12,6 +12,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as ToolFailures from "../../ToolFailures.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
+import * as ReviewNotes from "../../ReviewNotes.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 
 // A linked machine with Thread groups on answers with groups; this machine's setting still decides.
@@ -137,6 +138,7 @@ const handlers = {
         freshSession,
         bindToCurrentThread,
         sendMode,
+        place,
       }) =>
         Effect.gen(function* () {
           if (scheduledTaskId === undefined) return yield* Effect.die("unreachable");
@@ -151,6 +153,7 @@ const handlers = {
             freshSession,
             bindToCurrentThread,
             sendMode,
+            place,
           });
         }),
     ),
@@ -174,6 +177,20 @@ const handlers = {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       return yield* service.requestSecret(scope, input);
+    }),
+  ),
+  flag_for_review: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const notes = yield* ReviewNotes.ReviewNotes;
+      return yield* notes.flag(scope, input);
+    }),
+  ),
+  reply_to_review_comment: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const notes = yield* ReviewNotes.ReviewNotes;
+      return yield* notes.reply(scope, input);
     }),
   ),
   create_threads: McpToolAccess.actsAsCaller((input) =>

@@ -326,6 +326,8 @@ describe("composer rich text document model", () => {
     "> **bold** and @README.md inside",
     "before\n> quoted",
     "> quoted\n\ncomment",
+    "> line one\n> line two\n\ncomment",
+    "> paragraph one\n> \n> paragraph two\n\nreply",
   ])("round-trips the quote %s through a real ProseMirror document", (value) => {
     expect(roundTrip(value).value).toBe(value);
   });
@@ -354,6 +356,43 @@ describe("composer rich text document model", () => {
         "> a\n> b\n\ncomment",
       );
     });
+
+    it("does not double up on the empty line the user left themselves", () => {
+      expect(serialize(quote("quoted"), paragraph(), paragraph("Comment to it")).map.value).toBe(
+        "> quoted\n\nComment to it",
+      );
+    });
+
+    it("reads that blank line back as the separator, not an empty paragraph", () => {
+      const blocks = (value: string) =>
+        buildDocJson(value, () => null).content.map((block) => block.type);
+      expect(blocks("> quoted\n\nComment to it")).toEqual(["blockquote", "paragraph"]);
+      // A blank line before another quote still keeps the two quotes apart.
+      expect(blocks("> a\n\n> b")).toEqual(["blockquote", "paragraph", "blockquote"]);
+    });
+
+    it("reopens without an empty line between the quote and the comment", () => {
+      const { doc, map } = serialize(quote("quoted"), paragraph("Comment to it"));
+      const reopened = ProseMirrorNode.fromJSON(
+        schema,
+        buildDocJson(map.value, (name) => ({ label: name, description: null })),
+      );
+      expect(reopened.toJSON()).toEqual(doc.toJSON());
+    });
+
+    it("settles on the blank line when a draft glued it to the quote", () => {
+      const settled = "before\n> quoted\n\nafter";
+      expect(roundTrip("before\n> quoted\nafter").value).toBe(settled);
+      expect(roundTrip(settled).value).toBe(settled);
+    });
+
+    it.each(["# Heading", "- item", "3. item", "---", "```\ncode\n```"])(
+      "leaves %s on the next line, since it opens its own block",
+      (next) => {
+        const value = `> quoted\n${next}`;
+        expect(roundTrip(value).value).toBe(value);
+      },
+    );
 
     it("keeps every offset mapped through the blank line", () => {
       const { doc, map } = serialize(quote("quoted"), paragraph("Comment"));

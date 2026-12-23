@@ -1,4 +1,5 @@
 import type { AnyRouter } from "@tanstack/react-router";
+import type { PendingSubagentRequest } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -6,7 +7,7 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { fakeTimers, stubGlobal } from "../../test/render";
-import { RELEASED_COMPLETION_GRACE_MS } from "./ThreadNotificationCoordinator.logic";
+import { RELEASED_COMPLETION_GRACE_MS } from "@t3tools/client-runtime/state/thread-notifications";
 
 const state = vi.hoisted(() => ({
   mode: "notifications",
@@ -15,7 +16,7 @@ const state = vi.hoisted(() => ({
   closeToast: vi.fn(),
   shells: null as unknown as { set: (id: string, value: unknown) => void },
   navigate: vi.fn(),
-  sound: vi.fn(),
+  sound: vi.fn(async () => true),
   unlock: vi.fn(),
   badge: vi.fn(),
   settingsListeners: new Set<() => void>(),
@@ -105,7 +106,7 @@ import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 let registry: AtomRegistry.AtomRegistry;
 const shellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
 const environmentIdsAtom = Atom.make<ReadonlyArray<string>>([]);
-const noRequestsAtom = Atom.make<ReadonlyMap<string, "approval" | "user_input">>(new Map());
+const noRequestsAtom = Atom.make<ReadonlyMap<string, PendingSubagentRequest>>(new Map());
 const noDelegatedAtom = Atom.make<ReadonlySet<string>>(new Set<string>());
 const projectsAtom = Atom.make(
   ["project", "other"].map((id) => ({
@@ -283,7 +284,12 @@ it("notifies for a request added while a cursor-only snapshot keeps the thread l
     ...initial,
     snapshot: Option.map(initial.snapshot, (value) => ({ ...value, snapshotSequence: 1 })),
   });
-  registry.set(noRequestsAtom, new Map([["thread", "approval"]]));
+  registry.set(
+    noRequestsAtom,
+    new Map([
+      ["thread", { kind: "approval", id: "request", createdAt: "2026-09-13T07:00:00.000Z" }],
+    ]),
+  );
   await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
   expect(TestNotification.sent[0]?.title).toBe("Approval needed");
 });

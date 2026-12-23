@@ -7,6 +7,7 @@ import {
   type OrchestrationV2Command,
   type OrchestrationV2LinkedSender,
   type OrchestrationV2Notification,
+  type OrchestrationV2ServerCommand,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
   type ProjectId,
@@ -34,7 +35,7 @@ export interface CommandContext {
   readonly nextMessageId: (prefix: string) => MessageId;
 }
 
-type Built = Effect.Effect<OrchestrationV2Command, StepFailed>;
+type Built = Effect.Effect<OrchestrationV2ServerCommand, StepFailed>;
 
 interface CommandBuilderBase {
   readonly _tag: "CommandBuilder";
@@ -265,6 +266,43 @@ export const Thread = {
     threadId,
     build: (ctx, tid) =>
       Effect.succeed({ type: "thread.stop", commandId: ctx.nextCommandId("stop"), threadId: tid }),
+  }),
+
+  /** The server pauses the thread's active run because the machine is under load. */
+  loadPause: (threadId: ThreadId): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: "thread.load-pause.set",
+    threadId,
+    build: Effect.fn("Story.Thread.loadPause")(function* (ctx, tid) {
+      const runId = yield* orFail(
+        activeRunId(yield* projectionOf(ctx.orchestrator, tid)),
+        `Thread.loadPause: ${tid} has no run to pause`,
+      );
+      const commandId = ctx.nextCommandId("load-pause");
+      return {
+        type: "thread.load-pause.set" as const,
+        commandId,
+        threadId: tid,
+        runId,
+        episodeId: `episode:${commandId}`,
+        reason: { rule: "loadPerCore", value: 4.2, threshold: 3, shareOfLoad: 0.8 },
+        containersPaused: [],
+      };
+    }),
+  }),
+
+  /** Ends a load pause as the user's Resume does. */
+  loadResume: (threadId: ThreadId): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: "resume load pause",
+    threadId,
+    build: (ctx, tid) =>
+      Effect.succeed({
+        type: "thread.metadata.update",
+        commandId: ctx.nextCommandId("load-resume"),
+        threadId: tid,
+        loadPause: { resume: true },
+      }),
   }),
 
   stopSubagent: (parentThreadId: ThreadId, child: ThreadId): CommandBuilder => ({

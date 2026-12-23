@@ -1,6 +1,6 @@
 import {
   CommandId,
-  isListedThreadLineage,
+  isListedAppThread,
   type OrchestrationProjectShell,
   PROJECT_TRACKED_FOLDERS_MAX,
   ProjectId,
@@ -622,6 +622,8 @@ export const make = Effect.gen(function* () {
                 : { defaultThreadEnvMode: input.defaultThreadEnvMode }),
               ...(input.autoPull === undefined ? {} : { defaultAutoPull: input.autoPull }),
             };
+            // They are read here with their values, and one may be replaced or removed meanwhile.
+            delete entry.savedValues;
             // A cleared project default inherits the machine's setting again.
             if (input.defaultModelSelection === null) delete entry.defaultModelSelection;
             if (input.defaultThreadEnvMode === null) delete entry.defaultThreadEnvMode;
@@ -896,11 +898,11 @@ export const make = Effect.gen(function* () {
       return yield* new ProjectNotEmptyError({ projectId });
     }
     // A thread the client did not list was either counted unloaded at its snapshot or changed since.
-    // Subagent and side-chat threads are left out: clients neither hold nor count them.
+    // Side chats and unpromoted subagents are left out: clients neither hold nor count them.
     if (input.expectedThreadIds !== undefined && input.snapshotSequence !== undefined) {
       const expected = new Set(input.expectedThreadIds);
       for (const thread of snapshot.threads) {
-        if (expected.has(thread.id) || !isListedThreadLineage(thread.lineage)) continue;
+        if (expected.has(thread.id) || !isListedAppThread(thread, false)) continue;
         const sequence = yield* eventSink
           .latestSequence({ threadId: thread.id })
           .pipe(
@@ -941,6 +943,7 @@ export const make = Effect.gen(function* () {
           projectSettingsOverrides: {
             [projectId]: deletedProjectOverridePatch(projectSettingsOverrides[projectId]),
           },
+          projectSavedValues: { [projectId]: null },
         }),
       ),
       Effect.asVoid,

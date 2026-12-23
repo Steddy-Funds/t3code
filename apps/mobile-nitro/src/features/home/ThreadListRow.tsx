@@ -1,3 +1,4 @@
+import { lineageParentRef, threadPromotionAction } from "@t3tools/client-runtime/state/threads";
 import { ThreadGroupTint } from "./ThreadGroupEditSheet.tsx";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
@@ -67,6 +68,7 @@ import { useSecondClock } from "../../lib/useSecondClock.ts";
 import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { selectSplitDetail, useSplitRole } from "../../navigation/splitView.ts";
 import type { DetailRoutes } from "../../routes.ts";
+import { canUseSandboxAtom, readThreadSandboxed } from "../../state/compute.ts";
 import { beginNewChat, updateNewChat } from "../../state/newChat.ts";
 import { threadHandoffEnvironment } from "../../state/peerLinks.ts";
 import { projectEnvironment } from "../../state/projects.ts";
@@ -732,6 +734,7 @@ type ThreadPrBadge = NonNullable<ReturnType<typeof threadPrBadge>>;
 
 /** What a listed card reads and does beyond drawing its thread. */
 interface ThreadCardLive {
+  readonly parentLink: ReactNode;
   readonly hostPressure: ThreadHostPressureNote | null;
   readonly onOpenPullRequest: (pr: ThreadPrBadge) => void;
   readonly onOpenIssues: (() => void) | undefined;
@@ -922,8 +925,9 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
         ) : undefined
       }
       topTrailing={
-        props.hasQueuedMessages || props.pinned || hostPressure !== null ? (
+        props.hasQueuedMessages || props.pinned || hostPressure !== null || live?.parentLink ? (
           <>
+            {live?.parentLink}
             {props.hasQueuedMessages ? (
               <Icon name="tray.and.arrow.up" size={12} color={tone.muted} opacity={fadeOpacity} />
             ) : null}
@@ -1082,6 +1086,7 @@ function defaultThreadCard(
           </View>
         )}
         <View layout={STATUS_CLUSTER_LAYOUT}>
+          {live.parentLink}
           {props.hasQueuedMessages ? (
             <Icon name="tray.and.arrow.up" size={12} color={tone.muted} opacity={fadeOpacity} />
           ) : null}
@@ -1344,6 +1349,13 @@ function ThreadListRowView(props: ThreadRowData) {
         return Actions.archiveThread(thread);
       case "delete":
         return Actions.confirmDeleteThread(thread);
+      case "promote":
+      case "demote":
+        void Actions.changeThreadPromotion(
+          { environmentId: thread.environmentId, threadId: thread.id },
+          id,
+        );
+        return;
       case "pin":
         void Actions.pinThread(thread);
         return;
@@ -1393,6 +1405,14 @@ function ThreadListRowView(props: ThreadRowData) {
           threadId: thread.id,
         });
         return;
+      case "sandbox": {
+        const threadRef = { environmentId: thread.environmentId, threadId: thread.id };
+        navigation.push("ThreadSandboxChoice", {
+          ...threadRef,
+          bound: readThreadSandboxed(threadRef),
+        });
+        return;
+      }
       case "turn-into-project":
         void Actions.turnThreadIntoProject(thread);
         return;
@@ -1463,13 +1483,19 @@ function ThreadListRowView(props: ThreadRowData) {
     const moveWorkspacePermitted = appAtomRegistry.get(
       projectEnvironment.moveThreadWorkspace.permissionAtom(thread.environmentId),
     );
+    const sandboxed = readThreadSandboxed({
+      environmentId: thread.environmentId,
+      threadId: thread.id,
+    });
     const canMoveWorkspace =
+      !sandboxed &&
       moveWorkspacePermitted &&
       config?.environment.capabilities.threadWorkspaceMoves === true &&
       thread.lineage.relationshipToParent !== "subagent" &&
       threadCanStartHandoff(thread.handoff) &&
       thread.archivedAt === null;
     const canContinueElsewhere =
+      !sandboxed &&
       handoffPermitted &&
       offersLinkedEnvironments(config) &&
       thread.handoff?.state !== "departed" &&
@@ -1489,10 +1515,13 @@ function ThreadListRowView(props: ThreadRowData) {
       snoozeEntries,
       canMoveUp: item.canMoveUp,
       canMoveDown: item.canMoveDown,
+      promotionSupported: config?.environment.capabilities.threadPromotion === true,
       canShareWithGuest: canShareWithGuest(sharePermitted, config),
       canMoveWorkspace,
       canContinueElsewhere,
+      canUseSandbox: appAtomRegistry.get(canUseSandboxAtom(thread.environmentId)),
       canTurnIntoProject:
+        !sandboxed &&
         thread.worktreePath !== null &&
         project?.isScratch === true &&
         config?.environment.capabilities.threadProjectFromScratch === true,
@@ -1599,7 +1628,23 @@ function ThreadListRowView(props: ThreadRowData) {
             url: firstIssue.url,
           });
         };
+  const parentRef = thread.promotedAt != null && !selectionMode ? lineageParentRef(thread) : null;
   const live: ThreadCardLive = {
+    parentLink: parentRef ? (
+      <Pressable
+        layout={{ width: 22, height: 22, alignItems: "center", justifyContent: "center" }}
+        onPress={() => {
+          const parent = appAtomRegistry.get(environmentThreadShells.threadShellAtom(parentRef));
+          selectSplitDetail<DetailRoutes, "Thread">(navigation, splitRole, "Thread", {
+            ...parentRef,
+            title: parent?.title ?? thread.delegatedFrom?.title ?? m(msg("Thread")),
+            subtitle: "",
+          });
+        }}
+      >
+        <Icon name="arrow.turn.left.up" size={14} color={theme.iconMuted} />
+      </Pressable>
+    ) : null,
     hostPressure,
     onOpenPullRequest: (pr) => {
       if (selectionMode) return;
@@ -1775,6 +1820,7 @@ function ThreadListRowView(props: ThreadRowData) {
             />
           )}
         </View>
+        {live.parentLink}
         {hostPressure === null ? null : (
           <ThreadHostPressureIcon
             note={hostPressure}
@@ -1969,9 +2015,11 @@ function threadRowMenu(input: {
   readonly snoozeEntries: ReadonlyArray<MenuEntry>;
   readonly canMoveUp: boolean;
   readonly canMoveDown: boolean;
+  readonly promotionSupported: boolean;
   readonly canShareWithGuest: boolean;
   readonly canMoveWorkspace: boolean;
   readonly canContinueElsewhere: boolean;
+  readonly canUseSandbox: boolean;
   readonly canTurnIntoProject: boolean;
   readonly canGroupThreads: boolean;
   readonly threadGroups: ReadonlyArray<ThreadGroup>;
@@ -2067,6 +2115,7 @@ function threadRowMenu(input: {
         ]
       : []),
   ];
+  const promotion = threadPromotionAction(thread, input.promotionSupported, m);
   const groupMenuItems: RowMenuAction[] = (() => {
     if (!input.canGroupThreads) return [];
     const joinable = input.threadGroups.filter((group) => group.id !== thread.group?.id);
@@ -2107,6 +2156,15 @@ function threadRowMenu(input: {
   })();
   const groupsUnderMore = Platform.OS === "ios";
   const organizeBase: RowMenuAction[] = [
+    ...(promotion
+      ? [
+          {
+            id: promotion.id,
+            title: promotion.label,
+            image: promotion.id === "promote" ? "arrow.up" : "arrow.down",
+          },
+        ]
+      : []),
     ...(groupsUnderMore ? [] : groupMenuItems),
     ...(input.canMoveWorkspace
       ? [
@@ -2148,6 +2206,9 @@ function threadRowMenu(input: {
             disabled: !threadRuntimeCanArchive(thread.runtime),
           },
         ]
+      : []),
+    ...(input.canUseSandbox
+      ? [{ id: "sandbox", title: m(msg("Sandbox…")), image: "server.rack" }]
       : []),
     ...(input.canShareWithGuest
       ? [{ id: "share-guest", title: m(msg("Share with guest")), image: "person.badge.plus" }]

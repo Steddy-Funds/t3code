@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId, WorktreeSetupSnapshot } from "@t3tools/contracts";
 import {
   resolveVisibleWorktreeSetup,
   type HeldWorktreeSetup,
@@ -15,6 +15,7 @@ export function useWorktreeSetup(input: {
   hasWorktree: boolean;
   retryablePreparation: boolean;
   runs: Parameters<typeof resolveVisibleWorktreeSetup>[0]["runs"];
+  recorded: WorktreeSetupSnapshot | null;
   userMessages: Parameters<typeof resolveVisibleWorktreeSetup>[0]["userMessages"];
 }) {
   const key = JSON.stringify([input.environmentId, input.threadId]);
@@ -48,7 +49,7 @@ export function useWorktreeSetup(input: {
     snapshot,
     visible: resolveVisibleWorktreeSetup({
       live: snapshot,
-      recorded: null,
+      recorded: input.recorded,
       runs: input.runs,
       userMessages: input.userMessages,
     }),

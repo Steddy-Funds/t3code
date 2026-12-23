@@ -12,23 +12,30 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
+import { buildAgentTree } from "@t3tools/client-runtime/state/thread-relationships";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import * as shelfHooks from "../state/olderSettledShelf";
+import { createEnvironmentSessionAtoms } from "@t3tools/client-runtime/state/session";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
+  type AuthSessionState,
+  AuthStandardClientScopes,
+  BACKGROUNDED_THREAD_TAG,
   DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
   IssueTrackerKind,
   ProjectId,
+  PLAIN_PIN_TAG_DEFINITION,
   ProviderInstanceId,
   SourceControlProviderKind,
   RunId,
+  type ServerConfig,
   ThreadId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
@@ -37,6 +44,7 @@ import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import { openCommandPalette } from "../commandPaletteBus";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { makeThreadFixture } from "../test-fixtures";
+import { readLocalApi } from "../localApi";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
@@ -45,12 +53,21 @@ import { I18nProvider } from "../i18n/I18nProvider";
 import {
   readEnvironmentServerConfigLoaded,
   readThreadShell,
+  useAgentTreeSummary,
   useProjects,
   useQuietThreadShells,
   useServerConfigs,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
 import { useEnvironmentIdentities } from "../state/environments";
+import { readPinTagCatalog, readPinTagMenuState } from "../state/pinTagCatalogs";
+import { connectionAtomRuntime } from "../connection/runtime";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { sandboxDialog } from "../state/compute";
+import { serverEnvironment } from "../state/server";
+import { readEnvironmentScope } from "../state/session";
+import { readCanMoveThreads } from "../state/threadHandoff";
+import { threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -75,9 +92,11 @@ vi.mock("../hooks/useNowMinute", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
 vi.mock("./sidebar/SidebarThreadRow", { spy: true });
 vi.mock("../state/session", { spy: true });
+vi.mock("../state/threadHandoff", { spy: true });
 vi.mock("../state/use-orchestration-command", { spy: true });
 vi.mock("../localApi", { spy: true });
 vi.mock("../state/terminalSessions", { spy: true });
+vi.mock("../state/pinTagCatalogs", { spy: true });
 vi.mock(import("../state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
   const { compileResolvedKeybindingsConfig } = await import("@t3tools/shared/keybindings");
@@ -753,6 +772,55 @@ describe("sidebar thread click", () => {
   });
 });
 
+describe("sidebar thread menu", () => {
+  it("opens Sandbox… from the menu itself, also next to Continue on another machine…", async () => {
+    using stack = new DisposableStack();
+    const activeProject = project("active");
+    const thread = threadShell(activeProject.id, 0);
+    const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+    const session: AuthSessionState = {
+      authenticated: true,
+      auth: {
+        policy: "loopback-browser",
+        bootstrapMethods: ["one-time-token"],
+        sessionMethods: ["browser-session-cookie"],
+        sessionCookieName: "t3_session",
+      },
+      scopes: [...AuthStandardClientScopes],
+      permissions: [...AuthStandardClientScopes],
+    };
+    const config = { environment: { capabilities: { computeV1: true } } } as ServerConfig;
+    using _session = vi
+      .spyOn(createEnvironmentSessionAtoms(connectionAtomRuntime), "sessionStateAtom")
+      .mockReturnValue(Atom.make(AsyncResult.success(session)));
+    using _config = vi
+      .spyOn(serverEnvironment, "configValueAtom")
+      .mockReturnValue(Atom.make(config));
+    vi.mocked(readCanMoveThreads).mockReturnValue(true);
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([thread]);
+    stack.defer(() => {
+      appAtomRegistry.set(sandboxDialog.atom, null);
+      vi.mocked(useProjects).mockReset();
+      vi.mocked(useQuietThreadShells).mockReset();
+      vi.mocked(readCanMoveThreads).mockReset();
+    });
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: "/" },
+    );
+
+    await userEvent.click(screen.getByText("Thread 0").first(), { button: "right" });
+    await userEvent.click(page.getByRole("menuitem", { name: "Sandbox…" }));
+
+    await vi.waitFor(() =>
+      expect(appAtomRegistry.get(sandboxDialog.atom)?.threadRef).toEqual(threadRef),
+    );
+  });
+});
+
 describe("sidebar settled pagination", () => {
   it("retries a failed page without revealing another one", async () => {
     // Threads below `loaded` are listed; a page past them fails while `failing` is set.
@@ -948,13 +1016,40 @@ function overflowingParts(card: HTMLElement) {
 describe("sidebar thread card layout", () => {
   const states = ["plain", "long", "linked", "working", "pinned"] as const;
   const RUNNING_TERMINALS = ["term-1"];
+  const THREE_ROWS = {
+    top: ["projectIcon", "projectName", "spacer", "time"],
+    middle: ["title"],
+    bottom: [
+      "environment:wide",
+      "spacer",
+      "terminals",
+      "subagents",
+      "pullRequest",
+      "issues",
+      "agents",
+    ],
+    hidden: ["branch:wide"],
+  };
   // Heights per thread state, in the order above, including the li's py-0.5.
   it.each([
-    { name: "default", layout: {}, heights: [82, 82, 82, 82, 82] },
+    { name: "default, two rows", layout: {}, heights: [64, 64, 64, 64, 64] },
+    {
+      name: "default, two rows, 20px interface font",
+      layout: {},
+      fontSize: 20,
+      heights: [64, 64, 64, 64, 64],
+    },
+    {
+      // The title shares its line with the hover controls, so every card reserves both lines.
+      name: "default, two rows, title wrapping",
+      layout: { middle: ["title:wrap", "time"] },
+      heights: [84, 84, 84, 84, 84],
+    },
+    { name: "three rows", layout: THREE_ROWS, heights: [82, 82, 82, 82, 82] },
     // Heights are measured back at the 16px default, so the card must scale with its contents.
     {
-      name: "default, 20px interface font",
-      layout: {},
+      name: "three rows, 20px interface font",
+      layout: THREE_ROWS,
       fontSize: 20,
       heights: [82, 82, 82, 82, 82],
     },
@@ -1047,14 +1142,14 @@ describe("sidebar thread card layout", () => {
     {
       // Under Fit, only the long title takes a second line; the hint stays at one line.
       name: "title wrapping onto two lines",
-      layout: { middle: ["title:wrap"] },
+      layout: { ...THREE_ROWS, middle: ["title:wrap"] },
       heights: [82, 102, 82, 82, 82],
       reserved: [82, 82, 82, 82, 82],
     },
     {
       // Same height reserves the second line on every card.
       name: "title wrapping, same height",
-      layout: { middle: ["title:wrap"], keep: ["middle", "bottom"] },
+      layout: { ...THREE_ROWS, middle: ["title:wrap"], keep: ["middle", "bottom"] },
       heights: [102, 102, 102, 102, 102],
     },
     {
@@ -1074,7 +1169,15 @@ describe("sidebar thread card layout", () => {
       layout: {
         top: ["projectIcon", "projectName", "spacer"],
         middle: ["title"],
-        bottom: ["branch", "spacer", "terminals", "pullRequest", "issues", "agents"],
+        bottom: [
+          "environment:wide",
+          "branch",
+          "spacer",
+          "terminals",
+          "pullRequest",
+          "issues",
+          "agents",
+        ],
         hidden: ["time"],
       },
       heights: [82, 82, 82, 82, 82],
@@ -1307,9 +1410,8 @@ describe("sidebar thread card layout", () => {
       if (state === "working") {
         // The status takes the time's place: on its line, or the top line when the time is hidden.
         const timeLine =
-          (["middle", "bottom"] as const).find(
-            (line) =>
-              line in layout && (layout as Record<string, string[]>)[line]!.includes("time"),
+          (["middle", "bottom"] as const).find((line) =>
+            resolveSidebarRowLayout(layout)[line].some((token) => token.id === "time"),
           ) ?? "top";
         const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
         let working: Node | null = null;
@@ -1400,6 +1502,17 @@ describe("sidebar thread card layout", () => {
       workingWithSubagents,
       workingWithoutSubagents,
     ]);
+    vi.mocked(useAgentTreeSummary).mockImplementation((ref) => {
+      const thread = [workingWithSubagents, workingWithoutSubagents].find(
+        ({ id }) => id === ref?.threadId,
+      )!;
+      const { live, size, working } = buildAgentTree(
+        { key: thread.id, thread: { ...thread, activityRunStatus: thread.latestRun?.status } },
+        () => [],
+      );
+      return { live, size, descendantsLive: live - (working ? 1 : 0) };
+    });
+    stack.defer(() => vi.mocked(useAgentTreeSummary).mockRestore());
     vi.mocked(useThreadRouteTarget).mockReturnValue(null);
     vi.mocked(useHandleNewThread).mockReturnValue({
       activeDraftThread: null,
@@ -1434,10 +1547,186 @@ describe("sidebar thread card layout", () => {
       '[data-thread-item$="thread-working-solo"]',
     )!;
 
-    const badge = withBadgeRow.querySelector('[role="img"][aria-label="4 subagents running"]');
+    // The badge counts the thread's own agent with its four subagents.
+    const badge = withBadgeRow.querySelector('button[aria-label="5 agents working"]');
     expect(badge).not.toBeNull();
-    expect(badge?.textContent).toBe("4");
-    expect(withoutBadgeRow.querySelector('[role="img"][aria-label*="subagent"]')).toBeNull();
+    expect(badge?.textContent).toBe("5");
+    expect(withoutBadgeRow.querySelector('button[aria-label*="agent"]')).toBeNull();
+  });
+});
+
+describe("sidebar row controls", () => {
+  const proj = project("web");
+  const row = (overrides: Partial<EnvironmentThreadShell> = {}): EnvironmentThreadShell => ({
+    ...threadShell(proj.id, 0),
+    ...overrides,
+  });
+
+  async function renderRow(thread: EnvironmentThreadShell) {
+    await using stack = new AsyncDisposableStack();
+    stack.use(await useDesktopViewport());
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarBackgroundedShelfEnabled: true,
+      confirmThreadUnpin: false,
+    });
+    const calls: unknown[][] = [];
+    const mocks = [
+      vi.mocked(useProjects).mockReturnValue([proj]),
+      vi.mocked(useQuietThreadShells).mockReturnValue([thread]),
+      vi.mocked(readThreadShell).mockReturnValue(thread),
+      vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true),
+      vi.mocked(readEnvironmentScope).mockReturnValue(true),
+      vi.mocked(useServerConfigs).mockReturnValue(
+        new Map([
+          [
+            proj.environmentId,
+            {
+              environment: { capabilities: { threadPromotion: true, loadPause: true } },
+              settings: { machineResources: { loadManagement: { enabled: true } } },
+            } as unknown as EnvironmentServerConfig,
+          ],
+        ]),
+      ),
+      vi.mocked(useOrchestrationCommand).mockImplementation((command) => async (value) => {
+        calls.push([command, value]);
+        return AsyncResult.success(undefined) as never;
+      }),
+    ];
+    stack.defer(() => {
+      for (const mock of mocks) mock.mockReset();
+    });
+    const screen = stack.use(
+      await render(
+        <SidebarProvider>
+          <div className="flex w-64 min-w-0 flex-col overflow-hidden">
+            <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+          </div>
+        </SidebarProvider>,
+        { router: "/" },
+      ),
+    );
+    const card = page.elementLocator(
+      await vi.waitFor(() => {
+        const element = screen.container.querySelector("[data-testid=sidebar-row-card]");
+        expect(element).not.toBeNull();
+        return element!;
+      }),
+    );
+    return { screen, card, calls, dispose: stack.move() };
+  }
+
+  it("keeps Snooze and Settle on the title's line and shows the branch while hovered", async () => {
+    const { card, dispose } = await renderRow(row({ branch: "fix/login" }));
+    await using _dispose = dispose;
+    const name = card.getByText(proj.title, { exact: true });
+    const branch = card.getByText("fix/login").first();
+    await expect.element(name).toBeVisible();
+    await expect.element(branch).not.toBeVisible();
+    await userEvent.hover(card);
+    await expect.element(branch).toBeVisible();
+    await expect.element(name).not.toBeVisible();
+    const middleOf = (locator: ReturnType<typeof card.getByText>) => {
+      const box = locator.element().getBoundingClientRect();
+      return box.y + box.height / 2;
+    };
+    const title = middleOf(card.getByText("Thread 0").first());
+    for (const control of ["Snooze thread", "Settle thread"]) {
+      const button = card.getByRole("button", { name: control });
+      await expect.element(button).toBeVisible();
+      expect(Math.abs(middleOf(button) - title), control).toBeLessThan(3);
+    }
+  });
+
+  it("keeps Dismiss reachable on a woken thread while Glint's dial takes over Snooze", async () => {
+    const present = vi.fn(async (_input: unknown) => ({ type: "cancelled" }));
+    using _bridge = stubGlobal("desktopBridge", {
+      getLocalEnvironmentBootstraps: () => [],
+      glint: { isAvailable: () => true, present, send: async () => true },
+    });
+    {
+      const { card, dispose } = await renderRow(row());
+      await using _dispose = dispose;
+      await userEvent.hover(card);
+      await card.getByRole("button", { name: "Snooze thread" }).click();
+      await vi.waitFor(() => expect(present).toHaveBeenCalledOnce());
+      expect(present).toHaveBeenCalledWith(expect.objectContaining({ kind: "timeFromNow" }));
+      await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+    }
+    present.mockClear();
+    const { card, dispose } = await renderRow(
+      row({ snoozedAt: "2026-01-01T00:00:00.000Z", snoozedUntil: "2026-01-01T01:00:00.000Z" }),
+    );
+    await using _dispose = dispose;
+    await card.getByRole("button", { name: "Woke from snooze" }).click();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Dismiss Woke notification" }))
+      .toBeVisible();
+    expect(present).not.toHaveBeenCalled();
+  });
+
+  it("offers our own entries in the row menu and runs each one", async () => {
+    vi.mocked(readPinTagMenuState).mockReturnValue({
+      options: [{ slug: "incident", label: "Incident" }],
+      current: null,
+    });
+    vi.mocked(readPinTagCatalog).mockReturnValue([
+      { ...PLAIN_PIN_TAG_DEFINITION, slug: "incident", label: "Incident" },
+    ]);
+    using stack = new DisposableStack();
+    stack.defer(() => vi.mocked(readPinTagMenuState).mockReset());
+    stack.defer(() => vi.mocked(readPinTagCatalog).mockReset());
+    const thread = row({
+      pinnedAt: "2026-01-01T00:00:00.000Z",
+      promotedAt: "2026-01-01T00:00:00.000Z",
+      lineage: {
+        rootThreadId: ThreadId.make("parent"),
+        parentThreadId: ThreadId.make("parent"),
+        relationshipToParent: "subagent",
+      },
+      loadPause: {
+        pausedAt: "2026-01-01T00:00:00.000Z",
+        reason: { rule: "cpu", value: 1, threshold: 1, shareOfLoad: 1 },
+        containersPaused: [],
+      } as unknown as NonNullable<EnvironmentThreadShell["loadPause"]>,
+    });
+    const show = vi.fn(async (_items: ReadonlyArray<unknown>): Promise<string | null> => null);
+    vi.mocked(readLocalApi).mockReturnValue({
+      contextMenu: { show, close: () => {} },
+      dialogs: { confirm: async () => true },
+    } as never);
+    stack.defer(() => vi.mocked(readLocalApi).mockReset());
+    const { card, calls, dispose } = await renderRow(thread);
+    await using _dispose = dispose;
+    const threadId = thread.id;
+    const expected = [
+      ["pin-as:incident", threadEnvironment.pin, { threadId, pinTags: ["incident"] }],
+      ["unpin", threadEnvironment.unpin, { threadId }],
+      [
+        "background",
+        threadEnvironment.setTag,
+        { threadId, tag: BACKGROUNDED_THREAD_TAG, tagged: true },
+      ],
+      ["resume-load-pause", threadEnvironment.resumeLoadPause, { threadId }],
+      ["priority:low", threadEnvironment.setPriority, { threadId, priority: "low" }],
+      ["demote", threadEnvironment.setPromoted, { threadId, promoted: false }],
+    ] as const;
+    for (const [action, command, input] of expected) {
+      calls.length = 0;
+      show.mockResolvedValueOnce(action);
+      await card.click({ button: "right" });
+      await vi.waitFor(() => expect(calls, action).toHaveLength(1));
+      expect(calls[0]![0], action).toBe(command);
+      expect(calls[0]![1], action).toMatchObject({ environmentId: proj.environmentId, input });
+      const offered = JSON.stringify(show.mock.lastCall![0]);
+      expect(offered, action).toContain(`"id":"${action}"`);
+    }
   });
 });
 

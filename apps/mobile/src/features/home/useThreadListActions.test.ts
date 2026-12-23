@@ -2,6 +2,7 @@ import { makeThreadShellFixture } from "../../test-fixtures";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   AuthOrchestrationOperateScope,
+  BACKGROUNDED_THREAD_TAG,
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
@@ -30,8 +31,28 @@ const state = vi.hoisted(() => ({
   requests: [] as {
     action: string;
     environmentId: string;
-    input: { threadId: string; orderKey?: string; snoozedUntil?: string; reason?: string };
+    input: {
+      threadId: string;
+      orderKey?: string;
+      snoozedUntil?: string;
+      commandId?: string;
+      reason?: string;
+      tag?: string;
+      tagged?: boolean;
+      priority?: string;
+      autonomy?: string;
+      snoozeId?: string;
+      picker?: string;
+      presetLabel?: string;
+    };
   }[],
+  navigations: [] as { route: string; params: Record<string, unknown> }[],
+  navigationReady: false,
+  preferences: { snoozeReasonPromptEnabled: true, backgroundedShelfEnabled: true } as Record<
+    string,
+    unknown
+  >,
+  uuidCounter: 0,
   dialogs: [] as { onConfirm: () => void; onCancel?: () => void }[],
   alerts: [] as {
     title: string;
@@ -52,6 +73,30 @@ vi.mock("react", () => ({
 }));
 vi.mock("../../lib/useStableCallback", () => ({
   useStableCallback: (callback: unknown) => callback,
+}));
+vi.mock("../../lib/uuid", () => ({
+  uuidv4: () => `uuid-${++state.uuidCounter}`,
+}));
+vi.mock("../../lib/rootNavigation", () => ({
+  rootNavigationRef: {
+    isReady: () => state.navigationReady,
+    navigate: (route: string, params: Record<string, unknown>) => {
+      state.navigations.push({ route, params });
+    },
+  },
+}));
+vi.mock("../../state/preferences", () => ({
+  mobilePreferencesAtom: "mobile-preferences",
+  saveMobilePreferences: async () => undefined,
+}));
+vi.mock("../../state/pinTagCatalogs", () => ({ pinTagCatalogsAtom: "pin-tag-catalogs" }));
+vi.mock("../../state/orchestration", () => ({
+  orchestrationEnvironment: {
+    recordSnooze: async (request: { environmentId: string; input: { threadId: string } }) => {
+      state.requests.push({ action: "recordSnooze", ...request });
+      return AsyncResult.success(undefined);
+    },
+  },
 }));
 vi.mock("react-native", () => ({
   Alert: {
@@ -101,24 +146,30 @@ vi.mock("../../state/atom-registry", async () => {
             ? state.holdingRows
             : atom === "thread-shells"
               ? state.shells
-              : atom === "queued-thread-keys" || atom === "pending-sync"
-                ? new Set<string>()
-                : new Map(
-                    [...state.scopes.keys()].map((environmentId) => [
-                      environmentId,
-                      {
-                        environment: {
-                          capabilities: {
-                            threadSettlement: true,
-                            threadSnooze: true,
-                            threadPinning: true,
-                            threadPinReorder: true,
-                            threadTitleRegeneration: true,
-                          },
-                        },
-                      },
-                    ]),
-                  ),
+              : atom.startsWith("thread-shell:")
+                ? (state.shells.find((shell) => `thread-shell:${shell.id}` === atom) ?? null)
+                : atom === "mobile-preferences"
+                  ? AsyncResult.success(state.preferences)
+                  : atom === "queued-thread-keys" || atom === "pending-sync"
+                    ? new Set<string>()
+                    : atom === "pin-tag-catalogs"
+                      ? new Map()
+                      : new Map(
+                          [...state.scopes.keys()].map((environmentId) => [
+                            environmentId,
+                            {
+                              environment: {
+                                capabilities: {
+                                  threadSettlement: true,
+                                  threadSnooze: true,
+                                  threadPinning: true,
+                                  threadPinReorder: true,
+                                  threadTitleRegeneration: true,
+                                },
+                              },
+                            },
+                          ]),
+                        ),
   };
   // Real atoms such as composerDraftsAtom go to a real registry; strings are stubbed state.
   return {
@@ -155,7 +206,10 @@ vi.mock("../../state/thread-order", () => ({
   },
 }));
 vi.mock("../../state/threads", () => ({
-  environmentThreadShells: { threadShellsAtom: "thread-shells" },
+  environmentThreadShells: {
+    threadShellsAtom: "thread-shells",
+    threadShellAtom: (ref: { threadId: string }) => `thread-shell:${ref.threadId}`,
+  },
   showLatestThreadRows: () => {
     state.holdingRows = state.heldReplay;
   },
@@ -174,6 +228,10 @@ vi.mock("../../state/threads", () => ({
         "unsnooze",
         "pin",
         "unpin",
+        "setAutoSettle",
+        "setTag",
+        "setPriority",
+        "setAutonomy",
         "reorderPin",
         "reorderActive",
         "updateMetadata",
@@ -253,6 +311,10 @@ beforeEach(() => {
     [otherEnvironmentId, new Set<string>()],
   ]);
   state.requests = [];
+  state.navigations = [];
+  state.navigationReady = false;
+  state.preferences = { snoozeReasonPromptEnabled: true, backgroundedShelfEnabled: true };
+  state.uuidCounter = 0;
   state.shells = [];
   state.dialogs = [];
   state.alerts = [];
@@ -280,7 +342,22 @@ describe("thread list operation permissions", () => {
   it("rechecks permission after a retained delete confirmation, then clears the draft", async () => {
     const draft = { text: "unsent", attachments: [] };
     appAtomRegistry.set(composerDraftsAtom, { "primary:thread": draft, "primary:other": draft });
-    useThreadListActions().confirmDeleteThread(makeThread());
+    const parent = makeThread();
+    state.shells = [
+      parent,
+      makeThread({
+        id: ThreadId.make("promoted"),
+        title: "Check migration",
+        promotedAt: "2026-12-15T00:00:00Z",
+        lineage: {
+          rootThreadId: parent.id,
+          parentThreadId: parent.id,
+          relationshipToParent: "subagent",
+        },
+      }),
+    ];
+    useThreadListActions().confirmDeleteThread(parent);
+    expect(state.dialogs[0]).toMatchObject({ message: expect.stringContaining("Check migration") });
     const confirm = state.dialogs[0]?.onConfirm;
     expect(confirm).toBeTypeOf("function");
     state.scopes.get(primaryEnvironmentId)!.clear();
@@ -399,7 +476,8 @@ describe("thread action undo", () => {
       "pin",
       "snooze",
     ]);
-    expect(state.requests[2]?.input).toEqual({ threadId: thread.id, orderKey: "m" });
+    // The thread was unpinned meanwhile, so the undo restores its class: plain.
+    expect(state.requests[2]?.input).toEqual({ threadId: thread.id, orderKey: "m", pinTags: [] });
     expect(state.requests[3]?.input).toEqual({
       threadId: thread.id,
       snoozedUntil: thread.snoozedUntil,
@@ -493,6 +571,89 @@ describe("thread archive guard", () => {
   });
 });
 
+describe("thread management actions and snooze reasons", () => {
+  it("passes a commandId on snooze and pushes SnoozeReason when enabled", async () => {
+    state.navigationReady = true;
+    const thread = makeThread();
+    const ok = await useThreadListActions().snoozeThread(thread, "2099-01-01T09:00:00.000Z", {
+      snoozedUntil: "2099-01-01T09:00:00.000Z",
+      label: "In 1 hour",
+    });
+
+    expect(ok).toBe(true);
+    expect(state.requests[0]).toMatchObject({
+      action: "snooze",
+      environmentId: primaryEnvironmentId,
+      input: {
+        threadId: thread.id,
+        snoozedUntil: "2099-01-01T09:00:00.000Z",
+        commandId: "uuid-1",
+      },
+    });
+    expect(state.navigations).toEqual([
+      {
+        route: "SnoozeReason",
+        params: {
+          environmentId: primaryEnvironmentId,
+          threadId: thread.id,
+          snoozeId: "uuid-1",
+          snoozedUntil: "2099-01-01T09:00:00.000Z",
+          picker: "preset",
+          presetLabel: "In 1 hour",
+        },
+      },
+    ]);
+  });
+
+  it("records the snooze origin directly when the reason prompt is turned off", async () => {
+    state.navigationReady = true;
+    state.preferences = { snoozeReasonPromptEnabled: false };
+    const thread = makeThread();
+    await useThreadListActions().snoozeThread(thread, "2099-01-01T09:00:00.000Z", {
+      snoozedUntil: "2099-01-01T09:00:00.000Z",
+    });
+
+    expect(state.navigations).toEqual([]);
+    expect(state.requests.map(({ action }) => action)).toEqual(["snooze", "recordSnooze"]);
+    expect(state.requests[1]?.input).toEqual({
+      threadId: thread.id,
+      snoozeId: "uuid-1",
+      picker: "custom",
+    });
+  });
+
+  it("dispatches background, priority, and autonomy mutations with permission checks", async () => {
+    const actions = useThreadListActions();
+    const thread = makeThread();
+
+    expect(await actions.setThreadBackgrounded(thread, true)).toBe(true);
+    expect(await actions.setThreadPriority(thread, "low")).toBe(true);
+    expect(await actions.setThreadAutonomy(thread, "on")).toBe(true);
+    expect(state.requests).toEqual([
+      {
+        action: "setTag",
+        environmentId: primaryEnvironmentId,
+        input: { threadId: thread.id, tag: BACKGROUNDED_THREAD_TAG, tagged: true },
+      },
+      {
+        action: "setPriority",
+        environmentId: primaryEnvironmentId,
+        input: { threadId: thread.id, priority: "low" },
+      },
+      {
+        action: "setAutonomy",
+        environmentId: primaryEnvironmentId,
+        input: { threadId: thread.id, autonomy: "on" },
+      },
+    ]);
+
+    const denied = makeThread({ environmentId: otherEnvironmentId });
+    expect(await actions.setThreadBackgrounded(denied, false)).toBe(false);
+    expect(await actions.setThreadPriority(denied, "normal")).toBe(false);
+    expect(await actions.setThreadAutonomy(denied, "off")).toBe(false);
+    expect(state.requests).toHaveLength(3);
+  });
+});
 describe("bulk thread actions", () => {
   it("settles multiple threads with one bulk undo notice and only undoes still-current threads", async () => {
     const actions = useThreadListActions();

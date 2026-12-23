@@ -90,6 +90,7 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
       >
         <EnvironmentMachineIcon
           kind={activeEnvironment?.machine ?? "server"}
+          environmentId={activeEnvironment?.environmentId}
           className="size-3 shrink-0"
         />
         <ComposerContextLabel>
@@ -144,6 +145,7 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
         ) : (
           <EnvironmentMachineIcon
             kind={activeEnvironment?.machine ?? "server"}
+            environmentId={activeEnvironment?.environmentId}
             className="size-3 shrink-0"
           />
         )}
@@ -200,7 +202,11 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
                   }
                 >
                   <span className="flex w-full min-w-0 items-center gap-1.5">
-                    <EnvironmentMachineIcon kind={env.machine} className="size-3 shrink-0" />
+                    <EnvironmentMachineIcon
+                      environmentId={env.environmentId}
+                      kind={env.machine}
+                      className="size-3 shrink-0"
+                    />
                     <span className="min-w-0 flex-1 truncate" dir={textDirection(env.label)}>
                       {env.label}
                     </span>

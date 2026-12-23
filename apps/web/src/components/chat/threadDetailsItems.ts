@@ -21,13 +21,29 @@ export const THREAD_DETAILS_ITEMS = [
     label: msg({ context: "thread details item: running dev servers" })`Servers`,
     defaultVisible: true,
   },
+  { id: "sandbox", label: msg("Sandbox"), defaultVisible: true },
+  { id: "images", label: msg("Images"), defaultVisible: true },
+  {
+    id: "sites",
+    label: msg({ context: "thread details item: servers shared at a URL" })`Sites`,
+    defaultVisible: true,
+  },
   { id: "automations", label: msg("Automations"), defaultVisible: true },
+  { id: "snoozes", label: msg("Snoozes"), defaultVisible: true },
   {
     id: "lineage",
     label: msg({ context: "thread details item: parent and child agents" })`Lineage`,
     defaultVisible: true,
   },
   { id: "sideChats", label: msg("Side chats"), defaultVisible: true },
+  {
+    id: "resources",
+    label: msg({ context: "thread details item: machine resources" })`Resources`,
+    defaultVisible: true,
+  },
+  { id: "priority", label: msg("Priority"), defaultVisible: true },
+  { id: "flags", label: msg("Flags"), defaultVisible: true },
+  { id: "cost", label: msg("Cost and activity"), defaultVisible: false },
   { id: "tasks", label: msg("Agent tasks"), defaultVisible: false },
   { id: "usage", label: msg("Usage limits"), defaultVisible: false },
   { id: "context", label: msg("Context window"), defaultVisible: false },
@@ -113,6 +129,22 @@ export const THREAD_DETAILS_BLOCKS = [
     group: null,
     label: msg({ context: "thread details item: CPU, memory and disk use" })`Machine load`,
   },
+  { id: "sandbox", group: null, label: msg("Sandbox") },
+  { id: "images", group: null, label: msg("Images") },
+  {
+    id: "sites",
+    group: null,
+    label: msg({ context: "thread details item: servers shared at a URL" })`Sites`,
+  },
+  { id: "snoozes", group: null, label: msg("Snoozes") },
+  {
+    id: "resources",
+    group: null,
+    label: msg({ context: "thread details item: machine resources" })`Resources`,
+  },
+  { id: "priority", group: null, label: msg("Priority") },
+  { id: "flags", group: null, label: msg("Flags") },
+  { id: "cost", group: null, label: msg("Cost and activity") },
 ] as const;
 
 export type ThreadDetailsBlockId = (typeof THREAD_DETAILS_BLOCKS)[number]["id"];

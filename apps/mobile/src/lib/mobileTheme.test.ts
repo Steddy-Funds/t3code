@@ -1,6 +1,9 @@
+import { BUILT_IN_THEME_IDS } from "@t3tools/shared/themePalettes";
+import { createMobileThemeSelectionPatch } from "./mobileTheme";
 import { describe, expect, it } from "vite-plus/test";
 import {
   BUILT_IN_THEMES,
+  MATERIAL_OCEAN_THEME,
   T3_CHAT_THEME,
   T3_CODE_LIGHT_THEME_COLORS,
   T3_CODE_DARK_THEME_COLORS,
@@ -21,6 +24,8 @@ import {
   resolveMobileThemeIds,
   themeColorWithAlpha,
   themeColorToNativeColor,
+  getMobileThemeAppearances,
+  getMobileThemeAnsiColors,
 } from "./mobileTheme";
 
 function relativeLuminance(hex: string): number {
@@ -53,7 +58,7 @@ describe("mobile themes", () => {
   });
 
   it.each(MOBILE_THEME_IDS)("uses the web color roles for %s in both appearances", (themeId) => {
-    for (const appearance of ["light", "dark"] as const) {
+    for (const appearance of getMobileThemeAppearances(themeId)) {
       const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId);
       const colors = theme
         ? getThemeColorsForAppearance(theme, appearance)!
@@ -129,8 +134,23 @@ describe("mobile themes", () => {
     }
   });
 
+  it.each(MOBILE_THEME_IDS)("keeps %s sidebar text readable on Android", (themeId) => {
+    for (const appearance of getMobileThemeAppearances(themeId)) {
+      const variables = getMobileThemeRuntimeVariables(themeId, appearance, "android");
+      for (const foreground of [
+        "--color-drawer-foreground",
+        "--color-drawer-foreground-muted",
+      ] as const) {
+        expect(
+          contrastRatio(variables[foreground], variables["--color-drawer"]),
+          `${appearance}: ${foreground}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   it.each(MOBILE_THEME_IDS)("separates %s filled groups from their sheets", (themeId) => {
-    for (const appearance of ["light", "dark"] as const) {
+    for (const appearance of getMobileThemeAppearances(themeId)) {
       const generated = readGeneratedMobileThemeVariables(
         themeId === DEFAULT_MOBILE_THEME_ID ? appearance : `${themeId}-${appearance}`,
       );
@@ -207,4 +227,190 @@ describe("mobile themes", () => {
       dark: "grove",
     });
   });
+
+  it("changes either theme without switching the active appearance", () => {
+    const themeIds = { light: "t3-chat", dark: "grove" } as const;
+    expect(createMobileThemeSelectionPatch(themeIds, "light", "dark", "ocean")).toEqual({
+      lightThemeId: "t3-chat",
+      darkThemeId: "ocean",
+      themeId: "t3-chat",
+    });
+    expect(createMobileThemeSelectionPatch(themeIds, "light", "light", "iris")).toEqual({
+      lightThemeId: "iris",
+      darkThemeId: "grove",
+      themeId: "iris",
+    });
+  });
+
+  it("converts OKLCH colors to React Native sRGB ColorValues", () => {
+    expect(themeColorToNativeColor("oklch(1 0 0)")).toBe("#ffffff");
+    expect(themeColorToNativeColor("oklch(0 0 0)")).toBe("#000000");
+    expect(themeColorToNativeColor("#123456")).toBe("#123456");
+  });
+
+  it("keeps placeholders and selected-row labels readable on their mobile surfaces", () => {
+    for (const themeId of BUILT_IN_THEME_IDS) {
+      for (const appearance of getMobileThemeAppearances(themeId)) {
+        const variables = getMobileThemeVariables(themeId, appearance);
+        expect(
+          contrastRatio(variables["--color-placeholder"], variables["--color-input"]),
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+
+    for (const themeId of BUILT_IN_THEME_IDS) {
+      for (const appearance of getMobileThemeAppearances(themeId)) {
+        const variables = getMobileThemeVariables(themeId, appearance);
+        expect(
+          contrastRatio(
+            variables["--color-user-bubble-foreground"],
+            variables["--color-user-bubble"],
+          ),
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrastRatio(
+            variables["--color-user-bubble-skill-foreground"],
+            variables["--color-user-bubble"],
+          ),
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(variables["--color-user-bubble-skill-foreground"]).not.toBe(
+          variables["--color-user-bubble-foreground"],
+        );
+        const fenceSurface = compositeOver(
+          variables["--color-md-user-fence-bg"],
+          variables["--color-user-bubble"],
+        );
+        expect(fenceSurface).not.toBe(variables["--color-user-bubble"]);
+        expect(
+          contrastRatio(variables["--color-md-user-fence-text"], fenceSurface),
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("keeps the default user bubble readable in both appearances", () => {
+    for (const appearance of ["light", "dark"] as const) {
+      const variables = readDefaultMobileThemeVariables(appearance);
+      const bubble = variables["--color-user-bubble"];
+      expect(
+        contrastRatio(variables["--color-user-bubble-foreground"], bubble),
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(variables["--color-user-bubble-skill-foreground"], bubble),
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(variables["--color-user-bubble-skill-foreground"]).not.toBe(
+        variables["--color-user-bubble-foreground"],
+      );
+      const fenceSurface = compositeOver(variables["--color-md-user-fence-bg"], bubble);
+      expect(fenceSurface).not.toBe(bubble);
+      expect(
+        contrastRatio(variables["--color-md-user-fence-text"], fenceSurface),
+      ).toBeGreaterThanOrEqual(4.5);
+      const codeSurface = compositeOver(variables["--color-md-user-code-bg"], bubble);
+      expect(
+        contrastRatio(variables["--color-md-user-code-text"], codeSurface),
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
 });
+
+describe("dark-only built-in themes", () => {
+  const stockAppearanceThemeIds = [...MOBILE_THEME_IDS, "material-you" as const].filter(
+    (themeId) => themeId !== "material-ocean",
+  );
+
+  it("fills the dark slot alone", () => {
+    expect(getMobileThemeAppearances("material-ocean")).toEqual(["dark"]);
+  });
+
+  it("keeps both appearances for every other theme, the default and Material You included", () => {
+    expect(stockAppearanceThemeIds).toContain(DEFAULT_MOBILE_THEME_ID);
+    expect(stockAppearanceThemeIds).toContain("material-you");
+    for (const themeId of stockAppearanceThemeIds) {
+      expect(getMobileThemeAppearances(themeId), themeId).toEqual(["light", "dark"]);
+    }
+  });
+
+  it("drops it from a stored light slot and keeps it for dark", () => {
+    expect(
+      resolveMobileThemeIds({
+        themeId: "material-ocean",
+        lightThemeId: "material-ocean",
+        darkThemeId: "material-ocean",
+      }),
+    ).toEqual({ light: DEFAULT_MOBILE_THEME_ID, dark: "material-ocean" });
+    expect(
+      resolveMobileThemeIds({
+        themeId: "grove",
+        lightThemeId: "material-ocean",
+        darkThemeId: "ocean",
+      }),
+    ).toEqual({ light: DEFAULT_MOBILE_THEME_ID, dark: "ocean" });
+  });
+
+  it("drops it from the light slot when the legacy single theme id carries it", () => {
+    expect(resolveMobileThemeIds({ themeId: "material-ocean" })).toEqual({
+      light: DEFAULT_MOBILE_THEME_ID,
+      dark: "material-ocean",
+    });
+    expect(resolveMobileThemeIds({ themeId: "material-ocean", darkThemeId: "iris" })).toEqual({
+      light: DEFAULT_MOBILE_THEME_ID,
+      dark: "iris",
+    });
+    expect(resolveMobileThemeIds({ themeId: "material-ocean", lightThemeId: "iris" })).toEqual({
+      light: "iris",
+      dark: "material-ocean",
+    });
+  });
+
+  it("keeps it in the dark slot when the stored dark id is unset or unknown elsewhere", () => {
+    expect(resolveMobileThemeIds({ darkThemeId: "material-ocean" })).toEqual({
+      light: DEFAULT_MOBILE_THEME_ID,
+      dark: "material-ocean",
+    });
+    expect(resolveMobileThemeIds({ themeId: "material-ocean", darkThemeId: "missing" })).toEqual({
+      light: DEFAULT_MOBILE_THEME_ID,
+      dark: DEFAULT_MOBILE_THEME_ID,
+    });
+  });
+
+  it("still resolves light-capable themes for both slots", () => {
+    for (const themeId of stockAppearanceThemeIds) {
+      expect(resolveMobileThemeIds({ themeId }), themeId).toEqual({
+        light: themeId,
+        dark: themeId,
+      });
+    }
+  });
+});
+
+describe("getMobileThemeAnsiColors", () => {
+  it("gives material-ocean's own colours for dark only", () => {
+    expect(getMobileThemeAnsiColors("material-ocean", "dark")).toBe(
+      MATERIAL_OCEAN_THEME.editor?.dark?.ansi,
+    );
+    expect(getMobileThemeAnsiColors("material-ocean", "light")).toBeNull();
+  });
+
+  it("gives nothing for every other theme", () => {
+    for (const themeId of [...MOBILE_THEME_IDS, "material-you" as const].filter(
+      (id) => id !== "material-ocean",
+    )) {
+      expect(getMobileThemeAnsiColors(themeId, "light"), `${themeId} light`).toBeNull();
+      expect(getMobileThemeAnsiColors(themeId, "dark"), `${themeId} dark`).toBeNull();
+    }
+  });
+});
+
+function compositeOver(overlay: string, background: string): string {
+  const overlayMatch = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(overlay)!;
+  const backgroundChannels = background
+    .slice(1)
+    .match(/.{2}/g)!
+    .map((channel) => Number.parseInt(channel, 16));
+  const alpha = Number(overlayMatch[4]);
+  const channels = [1, 2, 3].map((index) =>
+    Math.round(Number(overlayMatch[index]) * alpha + backgroundChannels[index - 1]! * (1 - alpha)),
+  );
+  return `#${channels.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+}

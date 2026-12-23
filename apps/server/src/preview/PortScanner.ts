@@ -416,7 +416,7 @@ const AGENT_MCP_SERVER_ASSIGNMENT = new RegExp(`(?:^|\\s)${AGENT_MCP_SERVER_ENV}
 const DEVTOOLS_PORT_ARGUMENT = /(?:^|[\s\0])--remote-debugging-port=/;
 
 /** Reads `/proc/<pid>/environ`, whose entries are NUL-separated. */
-const parseProcEnvironThread = (raw: string): ThreadId | null => {
+export const parseProcEnvironThread = (raw: string): ThreadId | null => {
   const prefix = `${AGENT_THREAD_ENV}=`;
   const value = raw
     .split("\0")
@@ -428,6 +428,21 @@ const parseProcEnvironThread = (raw: string): ThreadId | null => {
 
 const hasProcEnvironMcpServer = (raw: string): boolean =>
   raw.split("\0").some((entry) => entry.startsWith(`${AGENT_MCP_SERVER_ENV}=`));
+
+/**
+ * Reads macOS `ps -E -o pid=,command=`, which appends each process's launch environment to its
+ * argv with spaces, so an argument that spells the assignment out also matches.
+ */
+export const parsePsEnvironmentThreads = (raw: string): ReadonlyMap<number, ThreadId | null> => {
+  const threads = new Map<number, ThreadId | null>();
+  for (const line of raw.split("\n")) {
+    const match = /^\s*(\d+)\s(.*)$/.exec(line);
+    if (!match) continue;
+    const value = AGENT_THREAD_ASSIGNMENT.exec(match[2]!)?.[1];
+    threads.set(Number(match[1]), value ? ThreadId.make(value) : null);
+  }
+  return threads;
+};
 
 /**
  * A listener with an agent thread in its environment. An agent CLI is spawned directly by this

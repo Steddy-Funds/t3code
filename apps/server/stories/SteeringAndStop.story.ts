@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  type OrchestrationV2ThreadProjection,
   ProviderInstanceId,
   RuntimeRequestId,
   ScheduledTaskId,
@@ -946,6 +947,156 @@ describe("Regressions: Steering & Stop Safety", () => {
             ],
           );
         }),
+      );
+    },
+  );
+});
+
+describe("Spec: Load Pause Is Not Stop", () => {
+  const story = Story.make({ name: "load-pause" });
+  const queuedInOrder = (p: OrchestrationV2ThreadProjection) =>
+    p.runs
+      .filter((run) => run.status === "queued")
+      .toSorted(
+        (left, right) =>
+          (left.queuePosition ?? left.ordinal) - (right.queuePosition ?? right.ordinal),
+      )
+      .map((run) => [
+        p.messages.find((message) => message.id === run.userMessageId)?.text,
+        run.queueHeld === true,
+      ]);
+  const steerNotices = (p: OrchestrationV2ThreadProjection) =>
+    p.turnItems.filter(
+      (item) => item.type === "system_notice" && /before Stop/.test(item.message ?? ""),
+    );
+
+  it.effect.each(["orchestrator", "provider"] as const)(
+    "an unread steer waits in its place behind a load pause and its sender hears of no Stop (dropped by the %s)",
+    (droppedBy) => {
+      const sender = Thread.ref(`load-pause-steer-sender-${droppedBy}`);
+      const target = Thread.ref(`load-pause-steer-target-${droppedBy}`);
+      return story(
+        Story.when(Thread.create(sender)),
+        Story.runningTurn(target, "busy work"),
+        Story.when(Thread.queue(target, "before")),
+        Story.when(
+          Thread.steer(target, "review the README", {
+            createdBy: "agent",
+            creationSource: "mcp",
+            senderThreadId: sender,
+          }),
+        ),
+        Story.call(Provider.steerTurn, { threadId: target }),
+        Story.succeed(Provider.steerTurn),
+        Story.emit(Provider.steerUpdated(target, { status: "pending" })),
+        Story.when(Thread.queue(target, "after")),
+
+        Story.when(Thread.loadPause(target)),
+        Story.call(Provider.interruptTurn, { threadId: target }),
+        Story.succeed(Provider.interruptTurn),
+        // Claude and Pi report the steers they held as dropped when a turn is interrupted.
+        ...(droppedBy === "provider"
+          ? [Story.emit(Provider.noWait(Provider.steerUpdated(target, { status: "cancelled" })))]
+          : []),
+        Story.emit(Provider.turnInterrupted(target)),
+
+        Story.projection(target, (p) => {
+          assert.deepEqual(queuedInOrder(p), [
+            ["before", true],
+            ["review the README", true],
+            ["after", true],
+          ]);
+          assert.lengthOf(steerNotices(p), 0);
+        }),
+        Story.runs(sender, []),
+
+        Story.when(Thread.loadResume(target)),
+        Story.turnStarts(target, "Continue where you left off."),
+        Story.emit(Provider.turnCompleted(target)),
+        Story.turnStarts(target, "before"),
+        Story.emit(Provider.turnCompleted(target)),
+        Story.turnStarts(target, /review the README/),
+        Story.emit(Provider.turnCompleted(target)),
+        Story.turnStarts(target, "after"),
+        Story.emit(Provider.turnCompleted(target)),
+        Story.runs(target, ["interrupted", "completed", "completed", "completed", "completed"]),
+        Story.runs(sender, []),
+      );
+    },
+  );
+
+  it.effect("Stop on a run whose load pause is still interrupting it is a real Stop", () => {
+    const sender = Thread.ref("load-pause-stop-live-sender");
+    const target = Thread.ref("load-pause-stop-live-target");
+    return story(
+      Story.when(Thread.create(sender)),
+      Story.runningTurn(target, "busy work"),
+      Story.when(
+        Thread.steer(target, "review the README", {
+          createdBy: "agent",
+          creationSource: "mcp",
+          senderThreadId: sender,
+        }),
+      ),
+      Story.call(Provider.steerTurn, { threadId: target }),
+      Story.succeed(Provider.steerTurn),
+      Story.emit(Provider.steerUpdated(target, { status: "pending" })),
+      Story.when(Thread.queue(target, "after")),
+
+      Story.when(Thread.loadPause(target)),
+      Story.call(Provider.interruptTurn, { threadId: target }),
+      Story.when(Thread.stop(target)),
+      Story.projection(target, (p) => assert.isNull(p.thread.loadPause ?? null)),
+      Story.succeed(Provider.interruptTurn),
+      Story.emit(Provider.turnInterrupted(target)),
+      // The Stop's own interrupt waits for the pause's to finish.
+      Story.call(Provider.interruptTurn, { threadId: target }),
+      Story.succeed(Provider.interruptTurn),
+
+      // The steer is dropped as Stop drops it, and the queue stays held for the user.
+      Story.turnStarts(sender, /review the README/),
+      Story.projection(target, (p) => {
+        assert.deepEqual(queuedInOrder(p), [["after", true]]);
+        assert.lengthOf(steerNotices(p), 1);
+      }),
+      // The load worker's later clear finds no pause, so nothing starts by itself.
+      Story.when(Thread.loadResume(target)),
+      Story.runs(target, ["interrupted", "queued:held"]),
+    );
+  });
+
+  it.effect(
+    "Stop after a load pause ended the run cancels its continuation and holds the queue",
+    () => {
+      const target = Thread.ref("load-pause-stop-ended");
+      return story(
+        Story.runningTurn(target, "busy work"),
+        Story.when(Thread.steer(target, "steer")),
+        Story.call(Provider.steerTurn, { threadId: target }),
+        Story.succeed(Provider.steerTurn),
+        Story.emit(Provider.steerUpdated(target, { status: "pending" })),
+        Story.when(Thread.loadPause(target)),
+        Story.call(Provider.interruptTurn, { threadId: target }),
+        Story.succeed(Provider.interruptTurn),
+        Story.emit(Provider.turnInterrupted(target)),
+        Story.runs(target, ["interrupted", "queued:held"]),
+
+        Story.when(Thread.stop(target)),
+        Story.projection(target, (p) => {
+          assert.isNull(p.thread.loadPause ?? null);
+          const request = p.turnItems.find((item) => item.type === "run_interrupt_request");
+          assert.equal(
+            request?.type === "run_interrupt_request" ? request.message : undefined,
+            "Stopped by user",
+          );
+        }),
+        Story.when(Thread.loadResume(target)),
+        Story.runs(target, ["interrupted", "queued:held"]),
+
+        Story.when(Thread.resumeQueue(target)),
+        Story.turnStarts(target, "steer"),
+        Story.emit(Provider.turnCompleted(target)),
+        Story.runs(target, ["interrupted", "completed"]),
       );
     },
   );

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
 import {
+  AuthAdministrativeClientScopes,
   AuthEnvironmentScopes,
   AuthEnvironmentScope,
   authScopeRequiredResponse,
@@ -13,13 +14,25 @@ import {
 } from "./auth.ts";
 import { EnvironmentAuthInvalidError } from "./environmentHttp.ts";
 
+const decodeAuthGrantScopes = Schema.decodeUnknownSync(AuthGrantScopes);
+
 describe("authorization grants", () => {
+  it("only issues compute administration on a fresh admin bootstrap", () => {
+    expect(AuthAdministrativeClientScopes).toContain("compute:admin");
+    expect(AuthStandardClientScopes).not.toContain("compute:admin");
+    expect(() => decodeAuthGrantScopes(["compute:admin"])).toThrow();
+    expect(
+      sessionGrantsScope(
+        { authenticated: true, scopes: ["access:write", "orchestration:operate"] },
+        "compute:admin",
+      ),
+    ).toBe(false);
+  });
+
   it("decodes legacy review credentials without offering them in new grants", () => {
     const decodeAuthEnvironmentScopes = Schema.decodeSync(AuthEnvironmentScopes);
 
     expect(decodeAuthEnvironmentScopes(["review:write"])).toEqual(["review:write"]);
-    const decodeAuthGrantScopes = Schema.decodeUnknownSync(AuthGrantScopes);
-
     expect(() => decodeAuthGrantScopes(["review:write"])).toThrow();
     expect(AuthStandardClientScopes).not.toContain("review:write");
   });

@@ -7,6 +7,11 @@ import {
   resolveTheme,
 } from "@pierre/diffs";
 import type { FileDiffMetadata } from "@pierre/diffs/types";
+import {
+  THEME_SYNTAX_THEME_NAMES,
+  type ThemeAppearance,
+  type ThemeEditorColors,
+} from "@t3tools/shared/themePalettes";
 import type { ThemeSyntax } from "@t3tools/shared/themePalettes";
 import { type M, mSource, msg } from "gt-react";
 import { useSyncExternalStore } from "react";
@@ -17,6 +22,10 @@ import {
   notifyThemeSyntaxListeners,
   subscribeToThemeSyntax,
 } from "../themePalette";
+import {
+  getPaintedThemeEditorColors,
+  usePaintedThemeEditorColors,
+} from "./paintedThemeEditorColors";
 import { READABLE_LIGHT_THEME_NAME } from "./readableSyntaxTheme";
 
 // Light mode uses a darker pierre-light so syntax stays readable on every code surface.
@@ -24,6 +33,12 @@ export const DIFF_THEME_NAMES = {
   light: READABLE_LIGHT_THEME_NAME,
   dark: "pierre-dark",
 } as const;
+
+/** Every syntax theme a code surface can be asked for: the stock pair and the themes' own. */
+export const ALL_DIFF_THEME_NAMES = [
+  ...Object.values(DIFF_THEME_NAMES),
+  ...THEME_SYNTAX_THEME_NAMES,
+] as const;
 
 export type DiffThemeName = string;
 
@@ -42,7 +57,11 @@ function syntaxThemeName(theme: "light" | "dark", syntax: ThemeSyntax): string {
 }
 
 // Imported syntax colors become a Highlights palette once it resolves; until then code keeps Pierre.
-export function resolveDiffThemeName(theme: "light" | "dark"): DiffThemeName {
+export function resolveDiffThemeName(
+  theme: ThemeAppearance,
+  editorColors: ThemeEditorColors | null = getPaintedThemeEditorColors(),
+): DiffThemeName {
+  if (editorColors?.syntax.appearance === theme) return editorColors.syntax.name;
   const syntax = getAppliedThemeSyntax(theme);
   if (!syntax) return DIFF_THEME_NAMES[theme];
   const name = syntaxThemeName(theme, syntax);
@@ -81,7 +100,10 @@ export function resolveDiffThemeName(theme: "light" | "dark"): DiffThemeName {
 }
 
 export function useDiffThemeName(theme: "light" | "dark"): DiffThemeName {
-  return useSyncExternalStore(subscribeToThemeSyntax, () => resolveDiffThemeName(theme));
+  const editorColors = usePaintedThemeEditorColors();
+  return useSyncExternalStore(subscribeToThemeSyntax, () =>
+    resolveDiffThemeName(theme, editorColors),
+  );
 }
 
 const FNV_OFFSET_BASIS_32 = 0x811c9dc5;
@@ -692,3 +714,66 @@ export const DIFF_SURFACE_THEME_UNSAFE_CSS = `
   ) !important;
 }
 `;
+
+const DIFF_SURFACE_ROOTS =
+  ":host, [data-diffs-header], [data-diff], [data-file], [data-error-wrapper], [data-virtualizer-buffer]";
+const CHANGED_LINE =
+  ':is([data-line], [data-no-newline]):is([data-line-type="change-addition"], [data-line-type="change-deletion"])';
+const ADDED_LINE = ':is([data-line], [data-no-newline])[data-line-type="change-addition"]';
+const DELETED_LINE = ':is([data-line], [data-no-newline])[data-line-type="change-deletion"]';
+
+/**
+ * A theme's own line number, caret row, diff and find colours for Pierre's surfaces. Appended
+ * to a surface's CSS only under such a theme, so every other theme gets the CSS it always had.
+ */
+export function themeEditorSurfaceCss(editorColors: ThemeEditorColors | null): string {
+  if (!editorColors) return "";
+  const { lineNumber, caretRow, diff, find } = editorColors;
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- CSS custom properties for the diff editor.
+  return `
+${DIFF_SURFACE_ROOTS} {
+  --diffs-fg-number-override: ${lineNumber};
+  --diffs-bg-addition-override: ${diff.inserted};
+  --diffs-bg-addition-number-override: ${diff.inserted};
+  --diffs-bg-deletion-override: ${diff.deleted};
+  --diffs-bg-deletion-number-override: ${diff.deleted};
+  --diffs-bg-search-match-override: ${find.match};
+  --diffs-bg-search-match-current-override: ${find.currentMatch};
+  --diffs-fg-search-match-override: ${find.foreground};
+}
+
+/* Pierre mixes a tint into the surface; an IDE scheme's diff colour is the painted colour. */
+:is([data-line], [data-no-newline])[data-line-type="change-addition"] {
+  --diffs-computed-diff-line-bg: ${diff.inserted};
+}
+:is([data-line], [data-no-newline])[data-line-type="change-deletion"] {
+  --diffs-computed-diff-line-bg: ${diff.deleted};
+}
+
+/* A line with changed words is a modified line: muted, its words at the full colour. */
+${CHANGED_LINE}:has([data-diff-span]) {
+  --diffs-computed-diff-line-bg: ${diff.modifiedMuted};
+}
+${CHANGED_LINE} [data-diff-span] {
+  background-color: ${diff.modified};
+}
+
+/* Stacked, a changed line keeps its side's colour, as an IDE's unified view does. */
+[data-diff-type="single"] ${ADDED_LINE}:has([data-diff-span]) {
+  --diffs-computed-diff-line-bg: ${diff.insertedMuted};
+}
+[data-diff-type="single"] ${ADDED_LINE} [data-diff-span] {
+  background-color: ${diff.inserted};
+}
+[data-diff-type="single"] ${DELETED_LINE}:has([data-diff-span]) {
+  --diffs-computed-diff-line-bg: ${diff.deletedMuted};
+}
+[data-diff-type="single"] ${DELETED_LINE} [data-diff-span] {
+  background-color: ${diff.deleted};
+}
+
+:is([data-line], [data-column-number])[data-editor-active-line] {
+  --diffs-computed-editor-active-line-bg: ${caretRow};
+}
+`;
+}

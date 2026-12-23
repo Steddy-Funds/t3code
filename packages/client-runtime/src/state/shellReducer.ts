@@ -186,6 +186,25 @@ export function applyShellStreamThreadPatch(
   return next === undefined ? existing : (next as OrchestrationV2ThreadShell);
 }
 
+/**
+ * A whole row keeps the previous row's objects where a field did not change, as a patch does. The
+ * first visit to a thread sends one, and readers of its links or lineage must not see new ones.
+ */
+function reuseThreadFields(
+  previous: OrchestrationV2ThreadShell,
+  next: OrchestrationV2ThreadShell,
+): OrchestrationV2ThreadShell {
+  const previousRecord = previous as Readonly<Record<string, unknown>>;
+  const reused: Record<string, unknown> = { ...next };
+  for (const key in reused) {
+    const value = reused[key];
+    if (typeof value !== "object" || value === null) continue;
+    const held = previousRecord[key];
+    if (sameData(held, value)) reused[key] = held;
+  }
+  return reused as OrchestrationV2ThreadShell;
+}
+
 function applyActiveThreadPatch(
   snapshot: OrchestrationV2ShellSnapshot,
   event: Extract<ShellStreamEvent, { readonly kind: "thread.patched" }>,
@@ -251,9 +270,13 @@ export function applyShellStreamEvent(
         ...snapshot,
         threads:
           event.location === "active"
-            ? existingIndex === -1
+            ? existing === undefined
               ? [...snapshot.threads, event.thread]
-              : replaceAt(snapshot.threads, existingIndex, event.thread)
+              : replaceAt(
+                  snapshot.threads,
+                  existingIndex,
+                  reuseThreadFields(existing, event.thread),
+                )
             : removeById(snapshot.threads, event.thread.id),
         // The archive has its own bounded query/subscription. Older servers may
         // still send archive-located deltas here; remove them from the normal
@@ -357,7 +380,9 @@ export function applyShellStreamEventsWithStatus(
         if (event.location === "active") {
           const previous = threads.get(id);
           if (previous !== undefined && sameData(previous, event.thread)) break;
-          threads.set(event.thread);
+          threads.set(
+            previous === undefined ? event.thread : reuseThreadFields(previous, event.thread),
+          );
         } else {
           threads.remove(id);
         }

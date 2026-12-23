@@ -54,6 +54,7 @@ export function Sheet(props: SheetProps) {
               hideBackButton
               hideShadow={false}
               title={props.title}
+              subtitle={props.subtitle}
               titleColorClassName="accent-foreground"
               titleFontSize={18}
               titleFontWeight="800"

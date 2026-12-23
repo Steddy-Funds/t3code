@@ -2,7 +2,9 @@ import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import {
   pendingWorktreeSetupStage,
   WORKTREE_SETUP_STAGE_ORDER,
+  type ComputeStartPlace,
   type EnvironmentId,
+  type ProjectId,
   type RunId,
   type ScopedThreadRef,
   type ThreadId,
@@ -18,13 +20,18 @@ import { vcsEnvironment } from "../../state/vcs";
 import { useTerminalUiStateStore } from "../../terminalUiStateStore";
 import type { Thread } from "../../types";
 import { focusTerminal } from "../../lib/terminalFocus";
+import { ensureWorktreeLayoutApproved } from "../../worktreeLayoutApproval";
 import {
   holdWorktreeSetupSnapshot,
   resolveVisibleWorktreeSetup,
   resolveWorktreeSetupProgress,
   type HeldWorktreeSetup,
 } from "../ChatView.logic";
-import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
+import {
+  recordedSandboxStart,
+  sandboxStartRun,
+  worktreeSetupAgentStarted,
+} from "@t3tools/client-runtime/worktree-setup";
 
 // Share in-flight preparation retries across ChatView instances.
 const retryingWorkspacePreparationRunIds = new Set<RunId>();
@@ -37,6 +44,8 @@ export function useWorktreeSetup(input: {
     | { readonly id: ThreadId; readonly worktreePath: string | null }
     | undefined;
   readonly threadRef: ScopedThreadRef | null;
+  readonly project: { readonly id: ProjectId; readonly title: string } | null;
+  readonly onError: (threadId: ThreadId, message: string) => void;
   readonly serverProjection: ThreadStructure | null;
   readonly activityRun: Thread["latestRun"] | null;
   readonly localPreparing: boolean;
@@ -48,6 +57,8 @@ export function useWorktreeSetup(input: {
     ownerKey,
     activeThread,
     threadRef,
+    project,
+    onError,
     serverProjection,
     activityRun,
     localPreparing,
@@ -69,13 +80,11 @@ export function useWorktreeSetup(input: {
   const [held, setHeld] = useState<HeldWorktreeSetup | null>(null);
   const heldSnapshot = held?.snapshot ?? null;
   const started = startedSetup !== null && startedSetup.ownerKey === ownerKey;
+  const runs = serverProjection?.runs ?? [];
   const target = started ? startedSetup : routeThreadRef;
   const runPreparing = activityRun?.status === "preparing";
   const retryableRunIdsKey = [
-    ...workspacePreparationRetryRunIds(
-      serverProjection?.runs ?? [],
-      serverProjection?.turnItems ?? [],
-    ),
+    ...workspacePreparationRetryRunIds(runs, serverProjection?.turnItems ?? []),
   ].join("\n");
   // Stop settles the run before checkout cleanup publishes the final setup snapshot.
   const snapshotQuery = useEnvironmentQuery(
@@ -119,8 +128,8 @@ export function useWorktreeSetup(input: {
     projectCheck ??
     resolveVisibleWorktreeSetup({
       live: liveSnapshot,
-      recorded: null,
-      runs: serverProjection?.runs ?? [],
+      recorded: recordedSandboxStart(runs, serverProjection?.turnItems ?? []),
+      runs,
       userMessages,
     });
   // After agent handoff, sends queue behind setup without awaiting its scripts.
@@ -188,13 +197,29 @@ export function useWorktreeSetup(input: {
     });
     return result._tag === "Success" && result.value.cancelled;
   });
-  const retryPreparation = useStableCallback((runId: RunId) => {
+  const retryPreparation = useStableCallback((runId: RunId, place?: ComputeStartPlace) => {
     if (!threadRef || retryingWorkspacePreparationRunIds.has(runId)) return;
     retryingWorkspacePreparationRunIds.add(runId);
     void retryWorkspacePreparation({
       environmentId: threadRef.environmentId,
-      input: { threadId: threadRef.threadId, runId },
+      input: { threadId: threadRef.threadId, runId, ...(place ? { place } : {}) },
     }).finally(() => retryingWorkspacePreparationRunIds.delete(runId));
+  });
+  const sandboxRun = sandboxStartRun(runs);
+  const sandboxRunId = sandboxRun?.id ?? null;
+  const startSandboxRun = useStableCallback(async (place?: ComputeStartPlace) => {
+    if (sandboxRunId === null || !threadRef) return;
+    // The send asked for no approval, because a sandbox doesn't run the project's own commands.
+    if (place === "machine" && project && sandboxRun?.workspacePreparation?.type === "worktree") {
+      const approval = await ensureWorktreeLayoutApproved({
+        environmentId: threadRef.environmentId,
+        projectId: project.id,
+        projectTitle: project.title,
+      });
+      if (approval.status === "blocked") onError(threadRef.threadId, approval.message);
+      if (approval.status !== "proceed") return;
+    }
+    retryPreparation(sandboxRunId, place);
   });
   // Failed bootstrap deletes threads and terminals; expose terminals only for active threads.
   const setupThreadRef =
@@ -214,6 +239,7 @@ export function useWorktreeSetup(input: {
     begin,
     cancel,
     retryPreparation,
+    startAgain: sandboxRunId === null ? null : startSandboxRun,
     openSetupTerminal,
   };
 }

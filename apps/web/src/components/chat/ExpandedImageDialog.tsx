@@ -13,7 +13,13 @@ import {
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
-import type { ExpandedImageItem, ExpandedImagePreview } from "./ExpandedImagePreview";
+import {
+  commentedImageOf,
+  type ExpandedImageItem,
+  type ExpandedImagePreview,
+} from "./ExpandedImagePreview";
+import { useImageCommentActivity, useImageComments } from "./imageComments/ImageCommentsContext";
+import { ImagePinLayer, type OpenPin } from "./imageComments/ImagePinLayer";
 import { resolveExternalWebLinkHost } from "./externalLinkContextMenu";
 import { useAssetUrlRefresh, useAssetUrlState } from "../../assets/assetUrls";
 import { OpenMediaLink } from "../media/OpenMediaLink";
@@ -165,6 +171,21 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   const imageCount = preview.images.length;
   const index =
     imageCount > 0 ? (((preview.index + imageOffset) % imageCount) + imageCount) % imageCount : 0;
+
+  const comments = useImageComments();
+  const activity = useImageCommentActivity(comments);
+  const commentImage =
+    preview.images[index] && comments ? commentedImageOf(preview.images[index]!) : undefined;
+  const [openPinState, setOpenPinState] = useState<{
+    readonly index: number;
+    readonly pin: OpenPin | null;
+  }>({ index, pin: null });
+  // An open pin belongs to the image it was opened on.
+  const openPin = openPinState.index === index ? openPinState.pin : null;
+  const setOpenPin = (pin: OpenPin | null) => {
+    comments?.onActivity();
+    setOpenPinState({ index, pin });
+  };
   const previewItem = preview.images[index];
   const editedImage = editedImages[index];
   const item =
@@ -270,6 +291,12 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
           eventDetails.cancel();
           return;
         }
+        // Escape closes an open pin first.
+        if (eventDetails.reason === "escape-key" && openPin !== null) {
+          eventDetails.cancel();
+          setOpenPin(null);
+          return;
+        }
         // While drawing, Escape cancels the drawing and nothing else closes the preview.
         if (editing) {
           eventDetails.cancel();
@@ -281,6 +308,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
     >
       <DialogPopup
         {...composerFloatingLayerProps}
+        {...activity}
         variant="media"
         mediaControlsPlacement="inside"
         showCloseButton={false}
@@ -453,7 +481,24 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                     />
                   ) : undefined
                 }
-              />
+                onPin={
+                  !editing && comments && commentImage
+                    ? (point) => setOpenPin({ kind: "new", ...point })
+                    : undefined
+                }
+              >
+                {!editing && comments && commentImage ? (
+                  <ImagePinLayer
+                    comments={comments}
+                    image={commentImage}
+                    name={item.name}
+                    src={item.src}
+                    open={openPin}
+                    onOpenChange={setOpenPin}
+                    card="beside"
+                  />
+                ) : null}
+              </ZoomableImage>
             )}
           </div>
         </MediaActions>

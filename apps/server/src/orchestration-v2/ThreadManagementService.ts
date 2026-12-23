@@ -13,9 +13,8 @@ import {
   canonicalJsonDigest,
   type ChatAttachment,
   CommandId,
+  isListedAppThread,
   isCompactionCommandMessage,
-  isDelegatedAppThread,
-  isListedThreadLineage,
   isOrchestrationV2WorkActive,
   MessageId,
   type OrchestrationV2ProjectedTurnItem,
@@ -37,6 +36,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadTranscript,
   type OrchestrationV2TurnItem,
+  DEFAULT_PIN_TAG,
   ProjectId,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   ProviderInstanceId,
@@ -50,8 +50,13 @@ import {
 } from "@t3tools/contracts";
 import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
-import { latestUnheldRun, runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
+import {
+  latestExecutedRun,
+  latestUnheldRun,
+  runRanAfter,
+} from "@t3tools/shared/orchestrationV2ThreadError";
 import { threadTranscriptHeader } from "@t3tools/shared/threadTranscript";
+import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -69,6 +74,7 @@ import * as Stream from "effect/Stream";
 
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
+import { isLoadPauseInterrupt } from "./LoadPausePolicy.ts";
 import { providerTurnCapabilities } from "./CommandPolicy.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -115,7 +121,13 @@ export function withCreationProvenance(
       } = command;
       return { ...rest, ...provenance };
     }
-    case "message.dispatch":
+    case "message.dispatch": {
+      const { dispatchMode } = command;
+      if (dispatchMode.type !== "defer_start") return { ...command, ...provenance };
+      // A launch checks the right to give a machine. This command doesn't.
+      const { machineAccess: _machineAccess, ...rest } = dispatchMode;
+      return { ...command, dispatchMode: rest, ...provenance };
+    }
     case "runtime-request.respond":
     case "thread.fork":
     case "thread.merge_back":
@@ -396,6 +408,23 @@ export class ThreadManagementProviderInstanceDisabledError extends Schema.Tagged
   }
 }
 
+export class ThreadManagementUnknownPinTagError extends Schema.TaggedError<ThreadManagementUnknownPinTagError>()(
+  "ThreadManagementUnknownPinTagError",
+  {
+    tag: Schema.String,
+    allowed: Schema.Array(Schema.String),
+  },
+) {
+  override get message(): string {
+    const classes = this.allowed.filter((slug) => slug !== DEFAULT_PIN_TAG);
+    const next =
+      classes.length === 0
+        ? "It has no classes."
+        : `Pin again with the closest of its classes: ${classes.join(", ")}.`;
+    return `Pin tag "${this.tag}" is not in this environment's catalog. ${next} A pin without a tag has no class.`;
+  }
+}
+
 export class ThreadManagementBackgroundWaitError extends Schema.TaggedError<ThreadManagementBackgroundWaitError>()(
   "ThreadManagementBackgroundWaitError",
   {
@@ -527,6 +556,7 @@ export interface ThreadManagementServiceShape {
   readonly findAppOwnedTaskThreadId: Orchestrator.OrchestratorV2["Service"]["findAppOwnedTaskThreadId"];
   readonly getThreadLinkMetadata: Orchestrator.OrchestratorV2["Service"]["getThreadLinkMetadata"];
   readonly getThreadTitles: Orchestrator.OrchestratorV2["Service"]["getThreadTitles"];
+  readonly getThreadOpeningPrompt: Orchestrator.OrchestratorV2["Service"]["getThreadOpeningPrompt"];
   /** Omit `projectId` to list every project's threads. Side chats are never listed. */
   readonly listProjectThreads: (input: {
     readonly threadId?: ThreadId | undefined;
@@ -583,6 +613,28 @@ export interface ThreadManagementServiceShape {
   }) => Effect.Effect<
     { readonly sequence: number } | { readonly settlesWhenTurnEnds: true },
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
+  >;
+  readonly setThreadPromoted: (input: {
+    readonly threadId: ThreadId;
+    readonly commandId: CommandId;
+    readonly promoted: boolean;
+  }) => Effect.Effect<
+    { readonly sequence: number },
+    Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
+  >;
+  /**
+   * Pins at the top of the Pinned section. `tag` is a slug from this node's catalog;
+   * omitted keeps the class a pinned thread has, and `"pin"` is a plain pin.
+   */
+  readonly pinThread: (input: {
+    readonly threadId: ThreadId;
+    readonly commandId: CommandId;
+    readonly tag?: string | undefined;
+  }) => Effect.Effect<
+    { readonly sequence: number },
+    | Orchestrator.OrchestratorV2Error
+    | ThreadManagementProviderInstanceDisabledError
+    | ThreadManagementUnknownPinTagError
   >;
   readonly interruptThread: (
     input: ThreadManagementInterruptInput,
@@ -962,9 +1014,7 @@ const make = Effect.gen(function* () {
       Effect.map((threads) =>
         threads
           .filter((thread) =>
-            input.includeSubagents
-              ? thread.lineage.sideChat !== true
-              : isListedThreadLineage(thread.lineage) && !isDelegatedAppThread(thread),
+            input.includeSubagents ? thread.lineage.sideChat !== true : isListedAppThread(thread),
           )
           .toSorted(
             (left, right) =>
@@ -1705,6 +1755,95 @@ const make = Effect.gen(function* () {
     return { sequence: result.sequence };
   });
 
+  /** Without a key the sidebar sorts the pin below every keyed pin; ordering is best effort. */
+  const topOfPinnedRunKey = Effect.fn("orchestrationV2.threadManagement.topOfPinnedRunKey")(
+    function* () {
+      const index = yield* orchestrator
+        .listActiveShellIndex()
+        .pipe(Effect.orElseSucceed(() => null));
+      if (index === null) return undefined;
+      const pinnedKeys = index.flatMap((entry) =>
+        entry.pinnedAt == null ? [] : [entry.pinOrderKey],
+      );
+      return topOfPinnedRunOrderKey(pinnedKeys) ?? undefined;
+    },
+  );
+
+  const pinTagsFor = Effect.fn("orchestrationV2.threadManagement.pinTagsFor")(function* (
+    tag: string | undefined,
+  ) {
+    if (tag === undefined) return undefined;
+    if (tag === DEFAULT_PIN_TAG) return [];
+    const { pinTags } = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    const known = pinTags.find((definition) => definition.slug === tag);
+    if (known === undefined) {
+      return yield* new ThreadManagementUnknownPinTagError({
+        tag,
+        allowed: pinTags.map((definition) => definition.slug),
+      });
+    }
+    return [known.slug];
+  });
+
+  const setThreadPromoted: ThreadManagementServiceShape["setThreadPromoted"] = Effect.fn(
+    "orchestrationV2.threadManagement.setThreadPromoted",
+  )(function* ({ threadId, commandId, promoted }) {
+    const { sequence } = yield* dispatch({
+      type: promoted ? "thread.promote" : "thread.demote",
+      threadId,
+      commandId,
+    });
+    return { sequence };
+  });
+
+  const pinThread: ThreadManagementServiceShape["pinThread"] = Effect.fn(
+    "orchestrationV2.threadManagement.pinThread",
+  )(function* (input) {
+    const pinTags = yield* pinTagsFor(input.tag);
+    // Always send a key, as the client does: the reducer ignores it for a pinned
+    // thread, and a read before this command can be stale if an unpin commits between.
+    const orderKey = yield* topOfPinnedRunKey();
+    const result = yield* dispatch({
+      type: "thread.pin",
+      commandId: input.commandId,
+      threadId: input.threadId,
+      ...(orderKey === undefined ? {} : { orderKey }),
+      ...(pinTags === undefined ? {} : { pinTags }),
+    });
+    return { sequence: result.sequence };
+  });
+
+  /** Ends what a load pause still owes an ended run; undefined when it owes that run nothing. */
+  const interruptLoadPausedRun = Effect.fn("ThreadManagementService.interruptLoadPausedRun")(
+    function* (
+      input: ThreadManagementInterruptInput,
+      target: ProjectionRecords<"runs">,
+      runId: RunId | undefined,
+    ) {
+      const run = latestExecutedRun(target.runs);
+      if (run === null || isActiveRun(run) || (runId !== undefined && runId !== run.id)) {
+        return undefined;
+      }
+      if (target.thread.loadPause == null) {
+        if (run.status !== "interrupted") return undefined;
+        const { turnItems } = yield* orchestrator.getThreadRecords(input.threadId, ["turnItems"], {
+          turnItemTypes: ["run_interrupt_request"],
+          turnItemRunIds: [run.id],
+        });
+        if (!turnItems.some(isLoadPauseInterrupt)) return undefined;
+      }
+      const dispatch = yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        commandId: input.commandId,
+        threadId: input.threadId,
+        runId: run.id,
+        allowAlreadySettled: true,
+        ...(input.reason === undefined ? {} : { reason: input.reason }),
+      });
+      return { type: "interrupt_requested", run, dispatch } as const;
+    },
+  );
+
   const interruptThread: ThreadManagementServiceShape["interruptThread"] = Effect.fn(
     "ThreadManagementService.interruptThread",
   )(function* (input) {
@@ -1736,12 +1875,16 @@ const make = Effect.gen(function* () {
           runId: result.run.id,
         });
       }
+      const paused = yield* interruptLoadPausedRun(input, target, result.run.id);
+      if (paused !== undefined) return paused;
       return {
         type: "already_terminal",
         run: { ...result.run, status: result.run.status },
       } as const;
     }
     if (explicitRun !== undefined && isTerminalRunStatus(explicitRun.status)) {
+      const paused = yield* interruptLoadPausedRun(input, target, explicitRun.id);
+      if (paused !== undefined) return paused;
       return {
         type: "already_terminal",
         run: explicitRun as OrchestrationV2Run & {
@@ -1761,7 +1904,8 @@ const make = Effect.gen(function* () {
     const interruptibleRun = latestActiveRun(target);
     if (interruptibleRun === undefined) {
       if (input.runId === undefined) {
-        return { type: "no_active_run" } as const;
+        const paused = yield* interruptLoadPausedRun(input, target, undefined);
+        return paused ?? ({ type: "no_active_run" } as const);
       }
       return yield* new ThreadManagementThreadNotInterruptibleError({
         threadId: input.threadId,
@@ -1875,6 +2019,17 @@ const make = Effect.gen(function* () {
                 providerTurnId: providerTurn.id,
                 reason: FORCE_STOP_REASON,
               });
+        // The run ended under the load pause's request, not a Stop's, so the pause would continue it.
+        const { thread } = yield* orchestrator.getThreadRecords(input.threadId, []);
+        if (thread.loadPause != null) {
+          yield* orchestrator.dispatch({
+            type: "thread.stop",
+            commandId: CommandId.make(`${commandId}:load-pause`),
+            threadId: input.threadId,
+            stopDelegatedTasks: false,
+            reason: FORCE_STOP_REASON,
+          });
+        }
       }
       const ownProviderThreadIds = providerThreads.flatMap((providerThread) =>
         providerThread.appThreadId === input.threadId ? [providerThread.id] : [],
@@ -2170,6 +2325,7 @@ const make = Effect.gen(function* () {
       hasStoppableRun ||
       hasPendingRecovery ||
       child.thread.limitRecovery?.autoResume === true ||
+      child.thread.loadPause != null ||
       (child.thread.pullRequests ?? []).some((link) => link.watch !== undefined) ||
       derivePendingBackgroundWork({
         latestRun,
@@ -2179,7 +2335,9 @@ const make = Effect.gen(function* () {
         runs: child.runs,
       }).length > 0 ||
       child.turnItems.some(
-        (item) => item.type === "link_request" && item.linkStatus === "pending",
+        (item) =>
+          (item.type === "link_request" && item.linkStatus === "pending") ||
+          (item.type === "machine_request" && item.machineStatus === "pending"),
       ) ||
       hasPendingSubagent
     );
@@ -2251,7 +2409,13 @@ const make = Effect.gen(function* () {
             threadId,
             ["runs", "providerThreads", "turnItems", "subagents"],
             {
-              turnItemTypes: ["command_execution", "dynamic_tool", "subagent", "link_request"],
+              turnItemTypes: [
+                "command_execution",
+                "dynamic_tool",
+                "subagent",
+                "link_request",
+                "machine_request",
+              ],
               turnItemStatuses: ["pending", "running", "waiting"],
             },
           );
@@ -2395,6 +2559,7 @@ const make = Effect.gen(function* () {
     ),
     getThreadTitles: orchestrator.getThreadTitles,
     getThreadLinkMetadata: orchestrator.getThreadLinkMetadata,
+    getThreadOpeningPrompt: orchestrator.getThreadOpeningPrompt,
     listProjectThreads,
     sendToThread,
     steerQueuedRun,
@@ -2405,6 +2570,8 @@ const make = Effect.gen(function* () {
     waitForThread,
     settleAfterRun,
     settleThread,
+    setThreadPromoted,
+    pinThread,
     interruptThread,
     stopDelegatedTasks,
     stopWorkflow,

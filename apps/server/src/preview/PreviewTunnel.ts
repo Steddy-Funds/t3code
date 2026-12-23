@@ -1,23 +1,38 @@
 // Carries a remote desktop's preview traffic to this machine's loopback ports, one TCP
 // connection per WebSocket. Raw bytes, so pages keep their own origin, HMR sockets and TLS.
+// With `threadId` and `serviceJobId` it carries a sandbox service instead, and never dials here.
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
-import { allowsPreviewTunnel, AuthTerminalOperateScope } from "@t3tools/contracts";
-import type * as NodeNet from "node:net";
+import * as EffectNodeStream from "@effect/platform-node/NodeStream";
+import {
+  allowsPreviewTunnel,
+  AuthTerminalOperateScope,
+  type ComputeFailure,
+  PreviewService,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { makeOwnsConnection } from "@t3tools/shared/loopbackOwner";
+import * as NodeNet from "node:net";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import type * as Socket from "effect/socket/Socket";
+import * as Socket from "effect/socket/Socket";
 
 import { authenticateMediaRequest } from "../auth/http.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
+import type { ComputeActor } from "../compute/ComputePorts.ts";
+import { ComputeService } from "../compute/ComputeService.ts";
+import { failure } from "../compute/Core.ts";
+import { makePublicProxy, refuse, socksReply } from "../htmlRender/publicProxy.ts";
 import { requestUrl } from "../requestUrl.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
+import { loopbackUrl } from "./Manager.ts";
 
 const PREVIEW_TUNNEL_ROUTE = "/api/preview/tunnel";
 /**
@@ -57,9 +72,21 @@ export class PreviewTunnelConnectError extends Schema.TaggedError<PreviewTunnelC
   }
 }
 
+export class PreviewTunnelServiceError extends Schema.TaggedError<PreviewTunnelServiceError>()(
+  "PreviewTunnelServiceError",
+  { port: Schema.Number, denied: Schema.Boolean },
+) {
+  override get message(): string {
+    return this.denied
+      ? `You may not open port ${this.port} of this thread's sandbox.`
+      : `This tab's sandbox runs no service on port ${this.port}.`;
+  }
+}
+
 export class PreviewTunnel extends Context.Service<
   PreviewTunnel,
   {
+    readonly enabled: Effect.Effect<boolean>;
     /** Connects to a loopback port. `servedPort` is the port the request arrived on. */
     readonly connect: (input: {
       readonly port: number;
@@ -67,6 +94,32 @@ export class PreviewTunnel extends Context.Service<
     }) => Effect.Effect<
       { readonly reader: Socket.Reader; readonly writer: Socket.Writer },
       PreviewTunnelDisabledError | PreviewTunnelPortRefusedError | PreviewTunnelConnectError,
+      Scope.Scope
+    >;
+    /**
+     * Connects a page of the service `serviceJobId` to `port`, which any service of its sandbox may
+     * hold. Checks that `actor` may reach that one now; the stream keeps checking while it is open.
+     */
+    readonly connectService: (
+      actor: ComputeActor,
+      page: PreviewService,
+    ) => Effect.Effect<
+      (
+        outgoing: Stream.Stream<Uint8Array, ComputeFailure>,
+      ) => Stream.Stream<Uint8Array, ComputeFailure>,
+      PreviewTunnelDisabledError | PreviewTunnelServiceError
+    >;
+    /**
+     * A SOCKS5 listener for the server's own browser. Everything goes out through the sandbox of
+     * `threadId`: localhost by the checks of `connectService`, and of the rest public addresses only.
+     * `outdated` tells whether the linked machine that runs the sandbox last refused a public address
+     * because its T3 Code is too old to connect to one.
+     */
+    readonly sandboxProxy: (
+      threadId: ThreadId,
+    ) => Effect.Effect<
+      { readonly port: number; readonly outdated: () => boolean },
+      Error,
       Scope.Scope
     >;
     /**
@@ -79,6 +132,8 @@ export class PreviewTunnel extends Context.Service<
 
 const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettingsService;
+  const compute = yield* ComputeService;
+  const ownsConnection = yield* makeOwnsConnection;
   const managedPolicy = serverSettings.managedPolicy;
   const allowedBy = (settings: { readonly enablePreviewTunnel: boolean }) =>
     allowsPreviewTunnel({ settings, managedPolicy });
@@ -118,7 +173,85 @@ const make = Effect.gen(function* () {
     },
   );
 
-  return PreviewTunnel.of({ connect, watchTurnedOff });
+  const connectService: PreviewTunnel["Service"]["connectService"] = Effect.fn(
+    "PreviewTunnel.connectService",
+  )(function* (actor, { threadId, serviceJobId, port }) {
+    if (!(yield* enabled)) return yield* new PreviewTunnelDisabledError();
+    const service = yield* compute
+      .service(actor, { threadId, port, tabJobId: serviceJobId })
+      .pipe(
+        Effect.mapError(
+          ({ code }) => new PreviewTunnelServiceError({ port, denied: code === "denied" }),
+        ),
+      );
+    if (!service) return yield* new PreviewTunnelServiceError({ port, denied: false });
+    return (outgoing) => compute.tunnel(actor, service, outgoing);
+  });
+
+  const sandboxProxy: PreviewTunnel["Service"]["sandboxProxy"] = Effect.fn(
+    "PreviewTunnel.sandboxProxy",
+  )(function* (threadId) {
+    const actor = { kind: "thread", threadId } as const;
+    const context = yield* Effect.context<never>();
+    const runFork = Effect.runForkWith(context);
+    // On macOS each check runs a command, and a page can open dozens of connections at once.
+    const checks = yield* Semaphore.make(4);
+    let outdated = false;
+    const openLocal = Effect.fnUntraced(function* (port: number) {
+      const service = yield* compute.service(actor, { threadId, port });
+      return service && (yield* connectService(actor, service));
+    });
+    const carry = Effect.fnUntraced(function* (client: NodeNet.Socket, host: string, port: number) {
+      const local = loopbackUrl(`http://${NodeNet.isIPv6(host) ? `[${host}]` : host}/`) !== null;
+      const turnedOff = local ? yield* watchTurnedOff : Effect.never;
+      const open: Effect.Success<ReturnType<typeof connectService>> | null = local
+        ? yield* openLocal(port)
+        : (outgoing) => compute.connect(actor, { threadId, host, port }, outgoing);
+      if (!open) return refuse(client, 2);
+      let connected = local;
+      if (connected) client.write(socksReply(0));
+      const outgoing = EffectNodeStream.fromReadable<Uint8Array, ComputeFailure>({
+        evaluate: () => client,
+        onError: () => failure("unavailable", "channel"),
+        closeOnDone: false,
+      });
+      yield* open(outgoing).pipe(
+        Stream.runForEach((bytes) =>
+          Effect.sync(() => {
+            if (!connected) client.write(socksReply(0));
+            client.write(connected ? bytes : bytes.subarray(1));
+            connected = true;
+          }).pipe(Effect.andThen(drained(client))),
+        ),
+        Effect.raceFirst(closed(client)),
+        Effect.raceFirst(turnedOff),
+        Effect.catch(({ code }) =>
+          Effect.sync(() => {
+            if (!connected) refuse(client, 2);
+            if (!local) outdated = code === "unsupported_surface";
+          }),
+        ),
+        Effect.ignoreCause,
+      );
+      client.destroySoon();
+    }, Effect.scoped);
+    const { port } = yield* makePublicProxy({
+      // Chromium can't sign in to a SOCKS5 proxy, and other users of this machine reach its loopback.
+      admits: (client) => Effect.runPromiseWith(context)(checks.withPermit(ownsConnection(client))),
+      carry: (client, { host, port, rest }) => {
+        client.pause();
+        if (rest.length > 0) client.unshift(rest);
+        runFork(
+          carry(client, host, port).pipe(
+            Effect.catchCause(() => Effect.sync(() => refuse(client, 2))),
+          ),
+        );
+      },
+    });
+    return { port, outdated: () => outdated };
+  });
+
+  return PreviewTunnel.of({ enabled, connect, connectService, sandboxProxy, watchTurnedOff });
 });
 
 export const layer = Layer.effect(PreviewTunnel, make);
@@ -154,15 +287,31 @@ const pump =
     }
   });
 
+const closed = (connection: NodeNet.Socket) =>
+  Effect.callback<void>((resume) => {
+    if (connection.destroyed) return resume(Effect.void);
+    const done = () => resume(Effect.void);
+    connection.once("close", done);
+    return Effect.sync(() => connection.off("close", done));
+  });
+
+const decodeService = Schema.decodeUnknownOption(PreviewService);
+
 const handler = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const url = requestUrl(request);
-  const port = Number(Option.getOrUndefined(url)?.searchParams.get("port") ?? Number.NaN);
+  const query = Option.getOrUndefined(url)?.searchParams;
+  const port = Number(query?.get("port") ?? Number.NaN);
+  const threadId = query?.get("threadId") ?? null;
+  const serviceJobId = query?.get("serviceJobId") ?? null;
+  const forService = threadId !== null || serviceJobId !== null;
+  const service = Option.getOrUndefined(decodeService({ threadId, serviceJobId, port }));
   if (
     request.headers.upgrade?.toLowerCase() !== "websocket" ||
     !Number.isInteger(port) ||
     port < 1 ||
-    port > 65_535
+    port > 65_535 ||
+    (forService && !service)
   ) {
     return HttpServerResponse.text("Bad Request", { status: 400 });
   }
@@ -173,22 +322,42 @@ const handler = Effect.gen(function* () {
   const servedPort = connection.localPort;
   return yield* Effect.gen(function* () {
     const turnedOff = yield* tunnel.watchTurnedOff;
+    // A tunnel is raw TCP, so it closes with its session like the RPC socket.
+    // So does switching the tunnel off.
+    const ended = Effect.raceFirst(
+      sessions.awaitInvalidation(session.sessionId, session.proofKeyThumbprint),
+      turnedOff,
+    );
+    if (service) {
+      const { sessionId, scopes } = session;
+      const open = yield* tunnel.connectService({ kind: "client", sessionId, scopes }, service);
+      const client = yield* request.upgrade;
+      const pull = yield* Socket.readerBytes(client);
+      const writer = yield* client.writer;
+      const outgoing = Stream.fromEffectRepeat(pull).pipe(
+        Stream.flatMap(Stream.fromIterable),
+        Stream.mapError(() => failure("unavailable", "channel")),
+      );
+      yield* open(outgoing).pipe(
+        Stream.runForEach((bytes) => writer.write(bytes).pipe(Effect.andThen(drained(connection)))),
+        // The worker keeps answering after a client stops sending, so watch the socket itself.
+        Effect.raceFirst(closed(connection)),
+        Effect.raceFirst(ended),
+        Effect.ignoreCause,
+      );
+      return HttpServerResponse.empty();
+    }
     // Dialled before the upgrade so a dead port fails the handshake instead of an open socket.
     const upstream = yield* tunnel.connect({ port, servedPort });
     const client = yield* request.upgrade;
     const clientReader = yield* client.reader;
     const clientWriter = yield* client.writer;
-    // A tunnel is raw TCP into the host, so it closes with its session like the RPC socket.
-    // So does switching the tunnel off.
     yield* Effect.raceFirst(
       Effect.raceFirst(
         pump(upstream.reader, clientWriter, drained(connection)),
         pump(clientReader, upstream.writer),
       ),
-      Effect.raceFirst(
-        sessions.awaitInvalidation(session.sessionId, session.proofKeyThumbprint),
-        turnedOff,
-      ),
+      ended,
     ).pipe(Effect.ignoreCause);
     return HttpServerResponse.empty();
   }).pipe(
@@ -201,6 +370,13 @@ const handler = Effect.gen(function* () {
       PreviewTunnelPortRefusedError: (error) =>
         Effect.succeed(
           HttpServerResponse.text(error.message, { status: 403, headers: PORT_REFUSED_HEADERS }),
+        ),
+      PreviewTunnelServiceError: (error) =>
+        Effect.succeed(
+          HttpServerResponse.text(
+            error.message,
+            error.denied ? { status: 403 } : { status: 404, headers: PORT_REFUSED_HEADERS },
+          ),
         ),
       // Desktop dials a dead port to check for a shared machine, and intrusion filters block on 403.
       // Not 502: Cloudflare, in front of T3 Connect, swaps an origin 502 for its own page.

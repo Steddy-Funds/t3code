@@ -21,6 +21,9 @@ export function ThreadListFilters(props: {
   readonly onToggleSelectionMode?: () => void;
   /** List padding the scroller bleeds through so pills start where row content does. */
   readonly gutter: number;
+  /** Threads listed by date created instead of by shelf. */
+  readonly createdView?: boolean;
+  readonly onToggleCreatedView?: () => void;
 }) {
   const gt = useGT();
   const { themeAppearance } = useAppearancePreferences();
@@ -37,6 +40,22 @@ export function ThreadListFilters(props: {
       style={{ marginHorizontal: -props.gutter, overflow: "visible" }}
       contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 2, paddingBottom: 10, gap: 8 }}
     >
+      {/* While it is on, the bar below switches back. */}
+      {props.onToggleCreatedView && props.createdView !== true ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt`List by date created`}
+          hitSlop={6}
+          onPress={props.onToggleCreatedView}
+        >
+          <Chip
+            label={gt({ context: "thread list view: by date created" })`By date`}
+            icon="calendar.badge.clock"
+            glass
+            colorScheme={themeAppearance}
+          />
+        </Pressable>
+      ) : null}
       <ListFilterMenu
         label={selectedEnvironment?.label ?? gt`All environments`}
         selectionIcon={selectedEnvironment?.icon}

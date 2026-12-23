@@ -26,8 +26,10 @@ type Row = Exclude<SidebarListItem, { kind: "marker" }>;
 type Layout = Parameters<SortingStrategy>[0];
 const isShelfHeader = (item: SidebarListItem | undefined) =>
   item?.kind === "marker" &&
-  (item.marker === "working-header" ||
+  (item.marker === "review-header" ||
+    item.marker === "working-header" ||
     item.marker === "snoozed-header" ||
+    item.marker === "backgrounded-header" ||
     item.marker === "settled-header");
 
 const endsSection = (item: SidebarListItem) =>
@@ -211,8 +213,10 @@ export function createSidebarSortingStrategy(input: {
     const groups: Record<SidebarSection, Row[]> = {
       pinned: [],
       active: [],
+      review: [],
       working: [],
       snoozed: [],
+      backgrounded: [],
       settled: [],
     };
     let cardHeight = input.cardHeight;
@@ -220,7 +224,8 @@ export function createSidebarSortingStrategy(input: {
     let headerScale: number | undefined;
     for (const [index, item] of items.entries()) {
       if (item.kind === "marker") {
-        if (isShelfHeader(item)) {
+        // The review header carries its filter tabs, so it is not a 32px header.
+        if (isShelfHeader(item) && item.marker !== "review-header") {
           const height = rects[index]?.height;
           if (height) headerScale ??= height / 32;
         }
@@ -296,6 +301,10 @@ export function createSidebarSortingStrategy(input: {
     projected.push(...groups.pinned);
     marker("pinned-divider");
     section("active");
+    if (items.some((item) => item.kind === "marker" && item.marker === "review-header")) {
+      marker("review-header");
+      projected.push(...groups.review);
+    }
     if (items.some((item) => item.kind === "marker" && item.marker === "working-header")) {
       marker("working-header");
       projected.push(...groups.working);
@@ -307,6 +316,11 @@ export function createSidebarSortingStrategy(input: {
     ) {
       marker("snoozed-header");
       projected.push(...groups.snoozed);
+    }
+    // Backgrounded rows never drag, so the shelf only keeps its place.
+    if (items.some((item) => item.kind === "marker" && item.marker === "backgrounded-header")) {
+      marker("backgrounded-header");
+      projected.push(...groups.backgrounded);
     }
     marker("settled-header");
     section("settled");

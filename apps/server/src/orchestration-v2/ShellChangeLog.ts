@@ -2,6 +2,7 @@ import type { ApplicationStoredEvent, ThreadId } from "@t3tools/contracts";
 
 import {
   isSubagentTranscriptEvent,
+  subagentTranscriptFilterChange,
   toShellApplicationEvent,
   type ShellApplicationEvent,
 } from "./ShellStream.ts";
@@ -20,8 +21,8 @@ interface ThreadChange {
   readonly subagentSequence: number;
   /** The last event that acknowledges a command; 0 when none. */
   readonly acknowledgedSequence: number;
-  /** Its `thread.created` as a subagent; 0 when not seen. */
-  readonly subagentCreatedSequence: number;
+  /** The last change to transcript filtering, applied before replaying the live tail. */
+  readonly placement: { readonly sequence: number; readonly hiddenSubagent: boolean } | undefined;
 }
 
 type ShellChange = ProjectChange | ThreadChange;
@@ -49,6 +50,7 @@ export function makeShellChangeLog(maxChanges = MAX_CHANGED_AGGREGATES) {
     previous: ThreadChange | undefined,
   ): ThreadChange => {
     const { event, sequence } = stored;
+    const hiddenSubagent = subagentTranscriptFilterChange(event);
     return {
       threadId: event.threadId,
       sequence,
@@ -59,10 +61,7 @@ export function makeShellChangeLog(maxChanges = MAX_CHANGED_AGGREGATES) {
         "acknowledgesCommand" in toShellApplicationEvent(stored)
           ? sequence
           : (previous?.acknowledgedSequence ?? 0),
-      subagentCreatedSequence:
-        event.type === "thread.created" && event.payload.lineage.relationshipToParent === "subagent"
-          ? sequence
-          : (previous?.subagentCreatedSequence ?? 0),
+      placement: hiddenSubagent === undefined ? previous?.placement : { sequence, hiddenSubagent },
     };
   };
 
@@ -121,8 +120,8 @@ export function makeShellChangeLog(maxChanges = MAX_CHANGED_AGGREGATES) {
 
 /**
  * What replaying the events after `afterSequence` would coalesce to: each key's last event that
- * the subagent filter keeps, marked when the range acknowledged a command. Subagents created in
- * the range join `subagentThreadIds`, as replaying their `thread.created` would add them.
+ * the subagent filter keeps, marked when the range acknowledged a command. A promotion or demotion
+ * itself always publishes, so only the last placement matters for subsequent transcript updates.
  */
 export function shellReplayFromChanges(
   changes: ReadonlyArray<ShellChange>,
@@ -132,8 +131,9 @@ export function shellReplayFromChanges(
   return changes
     .flatMap((change): ReadonlyArray<ShellApplicationEvent> => {
       if ("aggregateKind" in change) return [change];
-      if (change.subagentCreatedSequence > afterSequence) {
-        subagentThreadIds.add(change.threadId);
+      if (change.placement && change.placement.sequence > afterSequence) {
+        if (change.placement.hiddenSubagent) subagentThreadIds.add(change.threadId);
+        else subagentThreadIds.delete(change.threadId);
       }
       const sequence = subagentThreadIds.has(change.threadId)
         ? change.subagentSequence

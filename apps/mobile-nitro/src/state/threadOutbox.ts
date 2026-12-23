@@ -2,6 +2,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
+import { DraftFromRun } from "@t3tools/client-runtime/state/compute-run";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   pendingThreadCreationShell,
@@ -13,6 +14,7 @@ import {
   AuthOrchestrationOperateScope,
   type ChatAttachment,
   CommandId,
+  ComputeStartAccess,
   EnvironmentId,
   MessageId,
   ModelSelection,
@@ -75,12 +77,20 @@ const QueuedNewChat = Schema.Struct({
   startFromOrigin: Schema.Boolean,
   /** Tracked repositories a new worktree takes, by path; absent leaves the choice to the server. */
   repositories: Schema.optional(Schema.Array(Schema.String)),
+  /** Where the thread runs; absent leaves it to the server. */
+  place: Schema.optional(Schema.Literals(["sandbox", "machine"])),
+  /** The run whose files a sandbox starts with. */
+  fromRun: Schema.optional(DraftFromRun),
+  /** A sandbox takes the checkout's uncommitted changes along. */
+  uncommitted: Schema.optional(Schema.Boolean),
   /** A pull request whose worktree the thread runs in, checked out at its head first. */
   pullRequestReference: Schema.optional(Schema.String),
+  /** The machine a person gives the thread; its time counts from the start, not from the tap. */
+  machineAccess: Schema.optional(ComputeStartAccess),
   /** Context chips the first message carries, such as the pull request it is about. */
   context: Schema.optional(OrchestrationMessageContext),
   createdAt: Schema.String,
-  /** Why the server refused it; it then waits for Retry or Delete. */
+  /** Why the server refused it; it then waits for Retry, Edit or Delete. */
   failure: Schema.optional(Schema.String),
 });
 export type QueuedNewChat = typeof QueuedNewChat.Type;
@@ -299,7 +309,7 @@ function scheduleRetry(chat: QueuedNewChat) {
   setTimeout(() => toggle(retryingAtom, chat.messageId, false), threadOutboxRetryDelayMs(attempt));
 }
 
-/** A refused chat stays listed as Unsent for Retry or Delete; the alert says why it stopped. */
+/** A refused chat stays listed as Unsent for Retry, Edit or Delete; the alert says why it stopped. */
 function fail(chat: QueuedNewChat, message: string) {
   attempts.delete(chat.messageId);
   alert(mNow(msg("Could not start thread")), message);
@@ -358,6 +368,11 @@ async function deliver(chat: QueuedNewChat) {
               interactionMode: chat.interactionMode,
               branch: workspace.branch,
               worktreePath: workspace.worktreePath,
+              ...(chat.place === undefined ? {} : { place: chat.place }),
+              ...(chat.fromRun === undefined
+                ? {}
+                : { fromRun: { threadId: chat.fromRun.threadId, runId: chat.fromRun.runId } }),
+              ...(chat.machineAccess === undefined ? {} : { machineAccess: chat.machineAccess }),
               createdAt: chat.createdAt,
             },
             ...(isWorktree
@@ -366,6 +381,7 @@ async function deliver(chat: QueuedNewChat) {
                     projectCwd: chat.projectCwd,
                     baseBranch: chat.branch ?? "HEAD",
                     ...(chat.startFromOrigin ? { startFromOrigin: true } : {}),
+                    ...(chat.uncommitted ? { uncommitted: true } : {}),
                     ...(chat.repositories === undefined
                       ? {}
                       : { repositories: chat.repositories.map((path) => ({ path })) }),
@@ -496,10 +512,12 @@ export async function enqueueNewChat(
   return { queued };
 }
 
-/** Sends a refused chat again. */
-export function retryQueuedChat(messageId: MessageId): Promise<void> {
+/** Sends a refused chat again, `withoutAccess` to the machine it was refused for. */
+export function retryQueuedChat(messageId: MessageId, withoutAccess = false): Promise<void> {
   attempts.delete(messageId);
-  return replaceChat(messageId, ({ failure: _failure, ...chat }) => chat);
+  return replaceChat(messageId, ({ failure: _failure, machineAccess, ...chat }) =>
+    withoutAccess || machineAccess === undefined ? chat : { ...chat, machineAccess },
+  );
 }
 
 /** Keeps an unsent chat from sending, e.g. while its delete is confirmed; returns the release. */
@@ -508,11 +526,10 @@ export function holdQueuedChat(messageId: MessageId): () => void {
   return () => toggle(heldAtom, messageId, false);
 }
 
-/** Drops an unsent chat and its attachment files; false when it is being sent. */
-export async function removeQueuedChat(messageId: MessageId): Promise<boolean> {
-  if (inFlight.has(messageId)) return false;
+/** Takes an unsent chat out and keeps its attachment files; null when it is being sent or gone. */
+export async function takeQueuedChat(messageId: MessageId): Promise<QueuedNewChat | null> {
   const chat = readOutbox().find((entry) => entry.messageId === messageId);
-  if (chat === undefined) return true;
+  if (chat === undefined || inFlight.has(messageId)) return null;
   attempts.delete(messageId);
   try {
     await replaceChat(messageId, () => null);
@@ -523,7 +540,14 @@ export async function removeQueuedChat(messageId: MessageId): Promise<boolean> {
     }
     throw error;
   }
-  discardAttachmentFiles(chat.attachments);
+  return chat;
+}
+
+/** Drops an unsent chat and its attachment files; false when it is being sent. */
+export async function removeQueuedChat(messageId: MessageId): Promise<boolean> {
+  if (inFlight.has(messageId)) return false;
+  const chat = await takeQueuedChat(messageId);
+  if (chat !== null) discardAttachmentFiles(chat.attachments);
   return true;
 }
 

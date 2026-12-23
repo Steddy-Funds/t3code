@@ -42,4 +42,18 @@ describe("partitionThreadList", () => {
       "late",
     ]);
   });
+
+  it("lists and finds a subagent thread only once it is promoted", () => {
+    const parentThreadId = ThreadId.make("parent");
+    const child = (id: string): EnvironmentThreadShell => ({
+      ...shell(id, null),
+      lineage: { parentThreadId, relationshipToParent: "subagent", rootThreadId: parentThreadId },
+    });
+    const partition = partitionThreadList({
+      threads: [child("hidden"), { ...child("promoted"), promotedAt: "2026-04-10T00:00:00.000Z" }],
+      now: "2026-04-10T12:00:00.000Z",
+    });
+    expect(partition.activeThreads.map((thread) => thread.id)).toEqual(["promoted"]);
+    expect(partition.searchableThreads.map((thread) => thread.id)).toEqual(["promoted"]);
+  });
 });

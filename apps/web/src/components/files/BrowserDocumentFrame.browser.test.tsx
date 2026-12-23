@@ -4,6 +4,7 @@ import {
   injectHtmlRenderBootstrap,
   readFilePreviewScroll,
 } from "@t3tools/shared/htmlRender";
+import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { createPortal } from "react-dom";
@@ -31,8 +32,10 @@ vi.mock("~/lib/openIssueLink", () => ({ useOpenIssueLink: () => links.openIssueL
 vi.mock(import("~/state/server"), async (original) => {
   const actual = await original();
   const { Atom } = await import("effect/reactivity");
-  const { compileResolvedKeybindingsConfig } = await import("@t3tools/shared/keybindings");
+  const { compileResolvedKeybindingsConfig, DEFAULT_KEYBINDINGS } =
+    await import("@t3tools/shared/keybindings");
   const keybindings = compileResolvedKeybindingsConfig([
+    ...DEFAULT_KEYBINDINGS,
     { key: "mod+shift+]", command: "thread.next" },
     { key: "mod+f", command: "preview.find", when: "previewFocus" },
     { key: "mod+f", command: "chat.find", when: "!previewFocus" },
@@ -106,6 +109,105 @@ describe("HtmlRenderDocument", () => {
     window.postMessage(sizeChanged(999), "*");
     await delivered;
     expect(onContentHeight).toHaveBeenCalledTimes(1);
+  });
+
+  it("replays an app shortcut whose key a code shortcut shares", async () => {
+    const mac = isMacPlatform(navigator.platform);
+    // What the page's bootstrap reports for a mod+b the page left unused.
+    const modB = {
+      jsonrpc: "2.0",
+      method: "t3/notifications/keydown",
+      params: { key: "b", code: "KeyB", metaKey: mac, ctrlKey: !mac },
+    };
+    using pageUrl = (() => {
+      const page = `<script>
+        addEventListener("message", function (event) {
+          if (event.data === "press") parent.postMessage(${JSON.stringify(modB)}, "*");
+        });
+        parent.postMessage(${JSON.stringify(sizeChanged(120))}, "*");
+      </script>`;
+      const url = URL.createObjectURL(new Blob([page], { type: "text/html" }));
+      return { url, [Symbol.dispose]: () => URL.revokeObjectURL(url) };
+    })();
+    const onContentHeight = vi.fn();
+    const replayed = vi.fn();
+    const keys = new AbortController();
+    using _keys = { [Symbol.dispose]: () => keys.abort() };
+    window.addEventListener("keydown", (event) => replayed(event.key, event.target), {
+      signal: keys.signal,
+    });
+    await using screen = await render(
+      <>
+        <style>{`iframe[title="Keys"] { display: block; width: 300px; height: 120px; }`}</style>
+        <HtmlRenderDocument src={pageUrl.url} title="Keys" onContentHeight={onContentHeight} />
+      </>,
+    );
+    await vi.waitFor(() => expect(onContentHeight).toHaveBeenCalled());
+    const frame = screen.getByTitle("Keys").element() as HTMLIFrameElement;
+
+    // The frame replays keys only while it has the focus and the reader was just active.
+    await userEvent.click(frame);
+    await vi.waitFor(() => expect(document.activeElement).toBe(frame));
+    frame.contentWindow?.postMessage("press", "*");
+
+    await vi.waitFor(() => expect(replayed).toHaveBeenCalledWith("b", frame));
+  });
+
+  it("leaves desktop-only shortcuts with the page in a browser tab", async () => {
+    using pageUrl = (() => {
+      // The page reports back the shortcuts it was told to hand over.
+      const page = `<script>
+        addEventListener("message", function (event) {
+          var data = event.data;
+          if (data && data.method === "t3/notifications/shortcuts") {
+            parent.postMessage({ handedOver: data.params.shortcuts }, "*");
+          }
+        });
+      </script>`;
+      const url = URL.createObjectURL(new Blob([page], { type: "text/html" }));
+      return { url, [Symbol.dispose]: () => URL.revokeObjectURL(url) };
+    })();
+    const handedOver: Array<ReadonlyArray<{ key: string; altKey: boolean }>> = [];
+    const messages = new AbortController();
+    using _messages = { [Symbol.dispose]: () => messages.abort() };
+    window.addEventListener(
+      "message",
+      (event) => {
+        if (Array.isArray(event.data?.handedOver)) handedOver.push(event.data.handedOver);
+      },
+      { signal: messages.signal },
+    );
+    await using _screen = await render(<HtmlRenderDocument src={pageUrl.url} title="Keys" />);
+
+    await vi.waitFor(() => expect(handedOver.length).toBeGreaterThan(0));
+    const takes = (key: string, altKey: boolean) =>
+      handedOver.at(-1)?.some((shortcut) => shortcut.key === key && shortcut.altKey === altKey);
+    expect(takes("b", false)).toBe(true);
+    // Back and Forward on mod+alt+arrows and the mod+1 jumps run only in the desktop app.
+    expect(takes("arrowleft", true)).toBe(false);
+    expect(takes("1", false)).toBe(false);
+  });
+
+  it("opens a clicked image with the other images of its block in the viewer", async () => {
+    const swatch = (color: string) =>
+      `data:image/svg+xml,${encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="50"><rect width="80" height="50" fill="${color}"/></svg>`,
+      )}`;
+    const html = injectHtmlRenderBootstrap(
+      `<!doctype html><html><body><div>${["Red", "Green", "Blue"]
+        .map((name) => `<img alt="${name}" src="${swatch(name.toLowerCase())}">`)
+        .join("")}</div></body></html>`,
+    );
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    await using screen = await render(<HtmlRenderDocument src={src} title="Swatches" />);
+
+    await page.frameLocator(screen.getByTitle("Swatches")).getByAltText("Green").click();
+
+    const viewer = page.getByRole("dialog", { name: "Expanded image preview" });
+    await expect.element(viewer.getByAltText("Green")).toBeVisible();
+    await expect.element(viewer.getByRole("button", { name: "Next media" })).toBeVisible();
+    await expect.element(viewer.getByRole("button", { name: "Previous media" })).toBeVisible();
   });
 
   it("opens a clicked issue link beside the thread, as chat Markdown does", async () => {

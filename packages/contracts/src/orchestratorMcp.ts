@@ -6,6 +6,7 @@ import { AuthMcpClientAccess } from "./auth.ts";
 import {
   ContextTransferId,
   EnvironmentId,
+  ForwardCompatibleArray,
   GitRefName,
   IsoDateTime,
   MessageId,
@@ -21,6 +22,7 @@ import {
   TrimmedNonEmptyString,
   TurnItemId,
 } from "./baseSchemas.ts";
+import { ComputeStartPlace } from "./compute.ts";
 import {
   ScheduledTask,
   ScheduledTaskRunStatus,
@@ -28,6 +30,7 @@ import {
   ScheduledTaskUpsertSchedule,
 } from "./scheduledTask.ts";
 import { ProviderInteractionMode, ProviderRequestKind, RuntimeMode } from "./providerPolicy.ts";
+import { PinTagSlug } from "./pinTags.ts";
 import { PullRequestState } from "./pullRequest.ts";
 import {
   ThreadLinkedPullRequest,
@@ -55,7 +58,27 @@ import {
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 
-const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
+export const OrchestratorMcpPlace = Schema.optional(
+  ComputeStartPlace.annotate({
+    description:
+      "Where it runs: a 'sandbox', or this 'machine' from the start. A sandbox has none of this machine's Docker, services, logins or other folders: name 'machine' for work that needs them, or when the user names this machine. Otherwise omit it for the user's default.",
+  }),
+);
+/** Older linked environments omit it. */
+export const OrchestratorMcpStartedPlace = {
+  place: Schema.optional(ComputeStartPlace),
+  placeReason: Schema.optional(Schema.String).annotate({
+    description: "Why it runs on the machine though sandboxes are the default.",
+  }),
+  runtimeModeReason: Schema.optional(Schema.String).annotate({
+    description: "What the user's limit for agents' tasks took from it.",
+  }),
+};
+
+export const ORCHESTRATOR_MCP_PROMPT_MAX_CHARS = 120_000;
+const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(ORCHESTRATOR_MCP_PROMPT_MAX_CHARS),
+);
 const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
 export const OrchestratorMcpClientRequestId = TrimmedNonEmptyString.check(Schema.isMaxLength(256))
   .check(
@@ -79,7 +102,7 @@ const OrchestratorMcpSchedule = Schema.Union([
   OrchestratorMcpScheduleFromJsonString,
 ]).annotate({
   description:
-    "Trigger: {type:'interval',everyMs}, {type:'fixed_time',timeOfDay,weekdays?}, {type:'once',runAt}, or {type:'webhook'}.",
+    "Trigger: {type:'interval',everyMs}, {type:'fixed_time',timeOfDay,weekdays?}, {type:'once',runAt}, {type:'webhook'}, or {type:'load',condition}.",
 });
 
 const OrchestratorMcpTargetOptionsFromRecord = Schema.Record(
@@ -202,9 +225,14 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   isolation: Schema.optional(
     Schema.Literals(["shared", "worktree"]).annotate({
       description:
-        "'shared' (default): parent checkout. 'worktree': new prepared checkout from the parent commit, for a separate checkout or PR per child. Uncommitted edits stay out.",
+        "If you work in a sandbox, omit it: each task then starts with all your files, uncommitted edits included, in a folder of its own in your sandbox, at no cost while that has room. On a machine the default is 'shared': your own files, where tasks that write at once get in each other's way. 'worktree': files of its own, in a sandbox or a new checkout, by `place`, from your commit without uncommitted edits.",
     }),
   ),
+  place: OrchestratorMcpPlace,
+  newSandbox: Schema.optional(Schema.Boolean).annotate({
+    description:
+      "True only when the user asks for a separate sandbox for this task. It costs a start and hourly time of its own.",
+  }),
   mode: Schema.optional(
     Schema.Literals(["async", "wait"]).annotate({
       description:
@@ -218,7 +246,7 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   runtimeMode: Schema.optional(
     OrchestratorMcpRuntimeMode.annotate({
       description:
-        "Omit unless the user asks for a supervised child. Narrow modes pause for human approval, not read-only. Above yours is rejected.",
+        "Omit unless the user asks for a supervised child, or pass 'auto' with `place` 'sandbox' for one that needs no machine, such as to run untrusted code: there it may do everything, but can't use or ask for a machine. On a machine, narrow modes pause for human approval, not read-only. Above yours is rejected.",
     }),
   ),
   interactionMode: Schema.optional(OrchestratorMcpInteractionMode),
@@ -269,6 +297,16 @@ const OrchestratorMcpExecutedModel = Schema.NullOr(Schema.String).annotate({
     "Model the provider reported running, or null when unavailable. Can differ from the requested `model`.",
 });
 
+const OrchestratorMcpChildWork = Schema.Struct({
+  branch: Schema.optional(Schema.String),
+  uncommitted: Schema.optional(Schema.Number),
+  problem: Schema.optional(Schema.String),
+  note: Schema.optional(Schema.String),
+}).annotate({
+  description:
+    "What an ended child leaves from its work in a sandbox. Its commits are on `branch` in your repository; no branch means it committed nothing new. `uncommitted` counts changed files that are not on it. `problem` says why its commits could not be brought. `note` says when it was last saved, if later changes may be missing.",
+});
+
 export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   taskId: NodeId,
   /** Null for a task that runs in a linked environment; see `remoteChild`. */
@@ -309,6 +347,8 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
     description: "True only on the timed-out wait call. The child keeps running.",
   }),
   next: Schema.optional(OrchestratorMcpRunningTaskNext),
+  work: Schema.optional(OrchestratorMcpChildWork),
+  ...OrchestratorMcpStartedPlace,
 });
 export type OrchestratorMcpDelegateTaskResult = typeof OrchestratorMcpDelegateTaskResult.Type;
 
@@ -334,8 +374,11 @@ export const OrchestratorMcpCreateThreadRequest = Schema.Struct({
   prompt: Schema.optional(OrchestratorMcpPrompt),
   title: Schema.optional(OrchestratorMcpTitle),
   target: Schema.optional(OrchestratorMcpTarget),
-  runtimeMode: Schema.optional(OrchestratorMcpRuntimeMode),
+  runtimeMode: Schema.optional(
+    OrchestratorMcpRuntimeMode.annotate({ description: "As in `delegate_task`." }),
+  ),
   interactionMode: Schema.optional(OrchestratorMcpInteractionMode),
+  place: OrchestratorMcpPlace,
 });
 export type OrchestratorMcpCreateThreadRequest = typeof OrchestratorMcpCreateThreadRequest.Type;
 
@@ -366,6 +409,7 @@ export const OrchestratorMcpCreatedThread = Schema.Struct({
   creationSource: OrchestrationV2CreationSource,
   providerInstanceId: ProviderInstanceId,
   model: Schema.String,
+  ...OrchestratorMcpStartedPlace,
 });
 export type OrchestratorMcpCreatedThread = typeof OrchestratorMcpCreatedThread.Type;
 
@@ -475,8 +519,17 @@ export const OrchestratorMcpThreadListItem = Schema.Struct({
   settledAt: Schema.NullOr(IsoDateTime),
   snoozed: Schema.Boolean,
   snoozedUntil: Schema.NullOr(IsoDateTime),
+  /** Present only on backgrounded threads. */
+  backgrounded: Schema.optional(Schema.Literal(true)),
+  /** Present only while load management has the thread paused. */
+  loadPaused: Schema.optional(Schema.Literal(true)),
+  /** Load management may pause only low-priority threads. Absent from older servers. */
+  effectivePriority: Schema.optional(Schema.Literals(["low", "normal"])),
   /** Absent from linked environments that predate it. */
   pinned: Schema.optional(Schema.Boolean),
+  promotedAt: Schema.optional(IsoDateTime),
+  /** First pin class; "pin" for a plain pin; absent when unpinned or from older servers. */
+  pinTag: Schema.optional(PinTagSlug),
   group: Schema.optional(ThreadGroup),
   /** Absent from linked environments that predate it. */
   blockedOnThreadWait: Schema.optional(Schema.Boolean),
@@ -561,8 +614,17 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   settledAt: Schema.NullOr(IsoDateTime),
   snoozed: Schema.Boolean,
   snoozedUntil: Schema.NullOr(IsoDateTime),
+  /** Present only on backgrounded threads. */
+  backgrounded: Schema.optional(Schema.Literal(true)),
+  /** Present only while load management has the thread paused. */
+  loadPaused: Schema.optional(Schema.Literal(true)),
+  /** Load management may pause only low-priority threads. Absent from older servers. */
+  effectivePriority: Schema.optional(Schema.Literals(["low", "normal"])),
   /** Absent from linked environments that predate it. */
   pinned: Schema.optional(Schema.Boolean),
+  promotedAt: Schema.optional(IsoDateTime),
+  /** First pin class; "pin" for a plain pin; absent when unpinned or from older servers. */
+  pinTag: Schema.optional(PinTagSlug),
   group: Schema.optional(ThreadGroup),
   /** Absent from linked environments that predate it. */
   blockedOnThreadWait: Schema.optional(Schema.Boolean),
@@ -949,6 +1011,7 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
       description: "Use `auto` when the bound thread's agent waits in one long turn.",
     }),
   ),
+  place: OrchestratorMcpPlace,
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 });
 export type OrchestratorMcpScheduleTaskInput = typeof OrchestratorMcpScheduleTaskInput.Type;
@@ -986,6 +1049,7 @@ export const OrchestratorMcpScheduledTask = Schema.Struct({
   blockedByPolicy: Schema.optional(Schema.String).annotate({
     description: "Present when an administrator's policy stops this task from running.",
   }),
+  ...OrchestratorMcpStartedPlace,
 });
 export type OrchestratorMcpScheduledTask = typeof OrchestratorMcpScheduledTask.Type;
 
@@ -1005,7 +1069,8 @@ export type OrchestratorMcpListScheduledTasksInput =
   typeof OrchestratorMcpListScheduledTasksInput.Type;
 
 export const OrchestratorMcpListScheduledTasksResult = Schema.Struct({
-  tasks: Schema.Array(OrchestratorMcpScheduledTask),
+  // A peer's newer schedule types drop out of a forwarded list instead of failing it.
+  tasks: ForwardCompatibleArray(OrchestratorMcpScheduledTask),
 });
 export type OrchestratorMcpListScheduledTasksResult =
   typeof OrchestratorMcpListScheduledTasksResult.Type;
@@ -1020,6 +1085,7 @@ export const OrchestratorMcpUpdateScheduledTaskInput = Schema.Struct({
   bindToCurrentThread: Schema.optional(Schema.Boolean),
   freshSession: Schema.optional(Schema.Boolean),
   sendMode: OrchestratorMcpScheduleTaskInput.fields.sendMode,
+  place: Schema.optional(ComputeStartPlace),
 });
 export type OrchestratorMcpUpdateScheduledTaskInput =
   typeof OrchestratorMcpUpdateScheduledTaskInput.Type;
@@ -1117,6 +1183,47 @@ export const OrchestratorMcpRequestSecretResult = Schema.Union([
   }),
 ]);
 export type OrchestratorMcpRequestSecretResult = typeof OrchestratorMcpRequestSecretResult.Type;
+
+export const REVIEW_NOTE_MAX_LINES = 200;
+
+export const OrchestratorMcpFlagForReviewInput = Schema.Struct({
+  path: TrimmedNonEmptyString.check(Schema.isMaxLength(1_024)).annotate({
+    description: "Workspace-relative.",
+  }),
+  startLine: PositiveInt.annotate({ description: "1-based, in the file as it is now." }),
+  endLine: PositiveInt.annotate({ description: "Inclusive; at most 200 lines." }),
+  note: TrimmedNonEmptyString.check(Schema.isMaxLength(600)).annotate({
+    description: "What changed and why it matters. Stands alone.",
+  }),
+  question: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(300))).annotate({
+    description: "Only a decision you need from the user.",
+  }),
+});
+export type OrchestratorMcpFlagForReviewInput = typeof OrchestratorMcpFlagForReviewInput.Type;
+
+export const OrchestratorMcpFlagForReviewResult = Schema.Struct({
+  status: Schema.Literal("recorded"),
+  noteId: TurnItemId,
+});
+export type OrchestratorMcpFlagForReviewResult = typeof OrchestratorMcpFlagForReviewResult.Type;
+
+export const OrchestratorMcpReplyToReviewCommentInput = Schema.Struct({
+  commentId: TrimmedNonEmptyString.check(Schema.isMaxLength(255)).annotate({
+    description: 'The id of its `<context kind="review-comment">` entry.',
+  }),
+  reply: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)).annotate({
+    description: "Your answer: what you changed, or why not. Stands alone.",
+  }),
+});
+export type OrchestratorMcpReplyToReviewCommentInput =
+  typeof OrchestratorMcpReplyToReviewCommentInput.Type;
+
+export const OrchestratorMcpReplyToReviewCommentResult = Schema.Struct({
+  status: Schema.Literal("recorded"),
+  replyId: TurnItemId,
+});
+export type OrchestratorMcpReplyToReviewCommentResult =
+  typeof OrchestratorMcpReplyToReviewCommentResult.Type;
 
 export const OrchestratorMcpEnvironmentLinkInput = Schema.Struct({
   environmentId: Schema.optional(EnvironmentId).annotate({

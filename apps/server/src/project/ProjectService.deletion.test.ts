@@ -213,6 +213,7 @@ it.effect("retries a partial project deletion without repeating child events or 
       assert.deepEqual(
         partialCleanup.map((effect) => [effect.thread_id, effect.effect_type]),
         [
+          [firstThreadId, "machine-claims.cleanup"],
           [firstThreadId, "preview.cleanup"],
           [firstThreadId, "scheduled-tasks.cleanup"],
           [firstThreadId, "terminal.cleanup"],
@@ -239,7 +240,7 @@ it.effect("retries a partial project deletion without repeating child events or 
       assert.deepEqual(finalEvents[0], partialEvents[0]);
       assert.equal(finalEvents[2]?.command_id, commandId);
       const finalCleanup = yield* readCleanup;
-      assert.lengthOf(finalCleanup, 8);
+      assert.lengthOf(finalCleanup, 10);
       assert.deepEqual(
         finalCleanup.filter((effect) => effect.thread_id === firstThreadId),
         partialCleanup,
@@ -249,6 +250,12 @@ it.effect("retries a partial project deletion without repeating child events or 
         assert.deepEqual(
           finalCleanup.filter((effect) => effect.thread_id === threadId),
           [
+            {
+              effect_id: `effect:${expectedCommandId}:machine-claims.cleanup`,
+              thread_id: threadId,
+              command_id: expectedCommandId,
+              effect_type: "machine-claims.cleanup",
+            },
             {
               effect_id: `effect:${expectedCommandId}:preview.cleanup`,
               thread_id: threadId,
@@ -520,7 +527,14 @@ it.effect.each([
             [missingProjectId]: { worktreeCleanup: { mode: "off" } },
           },
         });
-        yield* ProjectSettingsOverrideSweep.sweep;
+        const forgotten: string[] = [];
+        yield* ProjectSettingsOverrideSweep.sweep.pipe(
+          Effect.provideService(ServerSettings.ServerSettingsService, {
+            ...serverSettings,
+            forgetSavedValues: (id) => Effect.sync(() => void forgotten.push(id)),
+          }),
+        );
+        assert.deepEqual(forgotten, [projectId]);
         assert.deepStrictEqual((yield* serverSettings.getSettings).projectSettingsOverrides, {
           [liveProjectId]: { defaultAutoPull: true },
           ...(worktreeCleanup === undefined
@@ -603,7 +617,10 @@ it.effect("force-deletes a project without reading its threads' finished-run his
   }).pipe(Effect.provide(layerDatabase)),
 );
 
-it.effect("force-delete refuses threads that changed after the confirm's snapshot", () =>
+it.effect.each([
+  { change: "an imported session", promoted: false },
+  { change: "a promoted subagent", promoted: true },
+])("force-delete refuses $change added after the confirm's snapshot", ({ promoted }) =>
   Effect.gen(function* () {
     const projectId = ProjectId.make("project:expected-threads");
     const shown = ThreadId.make("thread:expected-shown");
@@ -632,7 +649,29 @@ it.effect("force-delete refuses threads that changed after the confirm's snapsho
         events: [nativeThreadCreated(projectId, shown), settled(older, "2026-01-02T00:00:00.000Z")],
       });
       const confirmedAt = yield* eventSink.latestSequence();
-      yield* eventSink.write({ events: [settled(added, "2026-01-03T00:00:00.000Z")] });
+      const addedEvent = promoted
+        ? nativeThreadCreated(projectId, added)
+        : settled(added, "2026-01-03T00:00:00.000Z");
+      yield* eventSink.write({
+        events: [
+          {
+            ...addedEvent,
+            payload: {
+              ...addedEvent.payload,
+              ...(promoted
+                ? {
+                    lineage: {
+                      parentThreadId: shown,
+                      relationshipToParent: "subagent" as const,
+                      rootThreadId: shown,
+                    },
+                    promotedAt: DateTime.makeUnsafe("2026-01-03T00:00:00.000Z"),
+                  }
+                : {}),
+            },
+          },
+        ],
+      });
 
       const refused = yield* service
         .delete({

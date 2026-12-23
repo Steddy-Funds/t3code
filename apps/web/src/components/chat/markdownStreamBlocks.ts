@@ -26,6 +26,8 @@ const ATX_HEADING_PATTERN =
 // Setext headings may span a paragraph and containers, so leave their parsing to the renderer.
 const SETEXT_UNDERLINE_PATTERN =
   /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*[ \t]*(?:=+|-+)[ \t]*$/;
+// Image-only paragraphs in a row render as one gallery, so a blank line between them is no cut.
+const IMAGE_LINE_PATTERN = /^[ \t]*\[?!\[.*\)[ \t]*$/;
 
 // The finished blocks of a streamed reply, so the next chunk only rescans from the last block start.
 interface StreamBlockCheckpoint {
@@ -154,6 +156,7 @@ function scanMarkdownBlocks(text: string, base: StreamBlockCheckpoint | null): S
   let paragraphStart = 0;
   let paragraphHasHtml = false;
   let previousLine = "";
+  let previousContentLine = "";
   for (const line of source.split("\n")) {
     const match: RegExpExecArray | null =
       hasFences && (!fence || line.includes(fence)) ? FENCE_PATTERN.exec(line) : null;
@@ -194,6 +197,7 @@ function scanMarkdownBlocks(text: string, base: StreamBlockCheckpoint | null): S
         insightIndent === null &&
         lineStart > blockStart &&
         !continuesBlock(line) &&
+        !(IMAGE_LINE_PATTERN.test(line) && IMAGE_LINE_PATTERN.test(previousContentLine)) &&
         // A block starting with a BOM would treat it as the document's leading one.
         !line.startsWith("\ufeff")
       ) {
@@ -228,6 +232,7 @@ function scanMarkdownBlocks(text: string, base: StreamBlockCheckpoint | null): S
       }
       afterContentLine = opener === undefined;
       afterBlankLine = false;
+      previousContentLine = line;
       const insightOpener = INSIGHT_OPEN_PATTERN.exec(line)?.[1];
       if (insightIndent === null) insightIndent = insightOpener ?? null;
       // The renderer skips an opener that isn't a quote's first line and may open this one instead.
@@ -285,6 +290,11 @@ function scanMarkdownBlocks(text: string, base: StreamBlockCheckpoint | null): S
   };
 }
 
+function endsWithImageLine(prefix: string): boolean {
+  const content = prefix.trimEnd();
+  return IMAGE_LINE_PATTERN.test(content.slice(content.lastIndexOf("\n") + 1));
+}
+
 // The cut is only valid while the line after it still starts a new block, which streaming can undo.
 function findMatchingCheckpoint(text: string): number {
   let bestIndex = -1;
@@ -304,6 +314,9 @@ function findMatchingCheckpoint(text: string): number {
       if (
         !BLANK_LINE_PATTERN.test(firstLine) &&
         !continuesBlock(firstLine) &&
+        // A half-typed image is no image line yet, so its cut is saved; the finished line joins the
+        // image before it.
+        !(IMAGE_LINE_PATTERN.test(firstLine) && endsWithImageLine(prefix)) &&
         !firstLine.startsWith("\ufeff")
       ) {
         bestIndex = index;

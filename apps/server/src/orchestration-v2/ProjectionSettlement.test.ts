@@ -685,3 +685,49 @@ it.effect("sql: settlement candidate sweep walks active shell index without temp
     );
   }).pipe(Effect.provide(layerSql)),
 );
+
+it.effect("keeps a promoted provider subagent active until its runless turn ends", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const parentId = ThreadId.make("thread:settlement:provider-parent");
+    const threadId = yield* createThread("promoted-native-child", {
+      creationSource: "provider",
+      lineage: {
+        rootThreadId: parentId,
+        parentThreadId: parentId,
+        relationshipToParent: "subagent",
+      },
+      promotedAt: old,
+    });
+    const nodeId = NodeId.make("node:settlement:native-root-turn");
+    for (const status of ["running", "completed"] as const) {
+      yield* store.apply({
+        type: "node.updated",
+        id: EventId.make(`event:settlement:native-child:${status}`),
+        threadId,
+        occurredAt: old,
+        payload: {
+          id: nodeId,
+          threadId,
+          runId: null,
+          parentNodeId: null,
+          rootNodeId: nodeId,
+          kind: "root_turn",
+          status,
+          countsForRun: false,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          runtimeRequestId: null,
+          checkpointScopeId: null,
+          startedAt: old,
+          completedAt: status === "completed" ? old : null,
+        },
+      });
+      assert.deepEqual(
+        (yield* store.getSettlementCandidates(threadId)).map((candidate) => candidate.id),
+        status === "completed" ? [threadId] : [],
+      );
+    }
+  }).pipe(Effect.provide(layerSql)),
+);

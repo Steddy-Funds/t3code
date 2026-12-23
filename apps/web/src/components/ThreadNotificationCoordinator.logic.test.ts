@@ -1,168 +1,155 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import type { PinTagAlert } from "@t3tools/contracts";
+import type { ClientSettings } from "@t3tools/contracts/settings";
+import { describe, expect, it } from "vite-plus/test";
 
 import {
-  createThreadNotificationGate,
-  isSnoozedForNotification,
-  RELEASED_COMPLETION_GRACE_MS,
-  type ThreadNotificationObservation,
+  resolveThreadAlertPresentation,
+  type ThreadAlertPresentation,
 } from "./ThreadNotificationCoordinator.logic";
 
-const working: ThreadNotificationObservation = {
-  attention: null,
-  requestId: null,
-  settled: false,
-  completedAt: null,
-  backgroundWake: false,
-};
-const completed = (at: number): ThreadNotificationObservation => ({
-  attention: null,
-  requestId: null,
-  settled: true,
-  completedAt: at,
-  backgroundWake: false,
-});
-const waking: ThreadNotificationObservation = { ...working, backgroundWake: true };
-const woke = (at: number): ThreadNotificationObservation => ({
-  ...completed(at),
-  backgroundWake: true,
-});
-const visible = { archived: false, quiet: false, snoozed: false };
-const snoozed = { ...visible, snoozed: true };
+describe("resolveThreadAlertPresentation", () => {
+  type Mode = ClientSettings["notificationMode"];
+  const alerts: ReadonlyArray<PinTagAlert> = ["quiet", "normal", "urgent"];
+  const modes: ReadonlyArray<Mode> = ["off", "notifications", "sound", "notifications-and-sound"];
+  const flags = [false, true] as const;
 
-function fakeTimers(): Disposable {
-  vi.useFakeTimers();
-  return { [Symbol.dispose]: () => void vi.useRealTimers() };
-}
-
-function harness() {
-  const notify = vi.fn();
-  const gate = createThreadNotificationGate<string>(notify);
-  let prior: ThreadNotificationObservation | undefined;
-  const observe = (next: ThreadNotificationObservation, options = visible) => {
-    gate.observe("thread", prior, next, options);
-    prior = next;
+  type Row = {
+    readonly alert: PinTagAlert;
+    readonly foreground: boolean;
+    readonly threadOpen: boolean;
+    readonly inAppNotificationsEnabled: boolean;
+    readonly notificationMode: Mode;
   };
-  return { gate, notify, observe };
-}
 
-describe("createThreadNotificationGate", () => {
-  it("skips a completion seen while snoozed, but still notifies attention", () => {
-    const { notify, observe } = harness();
-    observe(working);
-    observe(completed(1), snoozed);
-    observe({ ...completed(1) });
-    expect(notify).not.toHaveBeenCalled();
-    observe({ ...working, attention: "run-2:approval" }, snoozed);
-    expect(notify.mock.calls).toEqual([["thread", "input"]]);
+  // Written out longhand on purpose: it must not share logic with the code under test.
+  function expectedPresentation(row: Row): ThreadAlertPresentation {
+    if (row.alert === "quiet") return { sound: false, toast: "none", desktop: "none" };
+    const modeHasSound =
+      row.notificationMode === "sound" || row.notificationMode === "notifications-and-sound";
+    const modeHasDesktop =
+      row.notificationMode === "notifications" ||
+      row.notificationMode === "notifications-and-sound";
+    const showsToast = row.inAppNotificationsEnabled && row.foreground && !row.threadOpen;
+    const showsDesktop = !showsToast && !row.foreground && modeHasDesktop;
+    const urgent = row.alert === "urgent";
+    return {
+      sound: modeHasSound,
+      toast: showsToast ? (urgent ? "sticky" : "timed") : "none",
+      desktop: showsDesktop ? (urgent ? "sticky" : "transient") : "none",
+    };
+  }
+
+  const rows: Row[] = alerts.flatMap((alert) =>
+    flags.flatMap((foreground) =>
+      flags.flatMap((threadOpen) =>
+        flags.flatMap((inAppNotificationsEnabled) =>
+          modes.map((notificationMode) => ({
+            alert,
+            foreground,
+            threadOpen,
+            inAppNotificationsEnabled,
+            notificationMode,
+          })),
+        ),
+      ),
+    ),
+  );
+
+  it("covers the full cross product of 96 rows", () => {
+    expect(rows).toHaveLength(96);
   });
 
-  it("notifies a completion immediately and only once", () => {
-    const { notify, observe } = harness();
-    observe(working);
-    observe(completed(1));
-    expect(notify.mock.calls).toEqual([["thread", "completion"]]);
-    observe({ ...completed(1) });
-    observe(working);
-    observe(completed(1));
-    expect(notify).toHaveBeenCalledTimes(1);
+  it.each(rows)("resolves %o as the oracle says", (row) => {
+    expect(resolveThreadAlertPresentation(row)).toEqual(expectedPresentation(row));
   });
 
-  it("notifies each newer completion immediately", () => {
-    const { notify, observe } = harness();
-    observe(working);
-    observe(completed(1));
-    observe(working);
-    observe(completed(2));
-    expect(notify.mock.calls).toEqual([
-      ["thread", "completion"],
-      ["thread", "completion"],
-    ]);
-    observe(completed(1));
-    expect(notify).toHaveBeenCalledTimes(2);
+  it("never gives sound or a desktop notification in off mode, at any alert level", () => {
+    for (const row of rows.filter((candidate) => candidate.notificationMode === "off")) {
+      const presentation = resolveThreadAlertPresentation(row);
+      expect(presentation.sound).toBe(false);
+      expect(presentation.desktop).toBe("none");
+    }
   });
 
-  it("notifies each attention once per stretch and still notifies the subsequent completion", () => {
-    const { notify, observe } = harness();
-    observe(working);
-    const attention = { ...working, attention: "run-1:approval:a", requestId: "a" };
-    observe(attention);
-    expect(notify.mock.calls).toEqual([["thread", "input"]]);
-    observe({ ...attention });
-    expect(notify).toHaveBeenCalledTimes(1);
-    observe({ ...attention, attention: "run-1:approval:b", requestId: "b" });
-    observe(attention);
-    expect(notify).toHaveBeenCalledTimes(2);
-    observe(working);
-    observe(attention);
-    expect(notify).toHaveBeenCalledTimes(3);
-    const subagent = { ...attention, attention: "run-1:approval:", requestId: null };
-    observe(subagent);
-    observe(attention);
-    observe(subagent);
-    expect(notify).toHaveBeenCalledTimes(5);
-    observe(working);
-    observe(completed(1));
-    expect(notify.mock.calls).toEqual([
-      ["thread", "input"],
-      ["thread", "input"],
-      ["thread", "input"],
-      ["thread", "input"],
-      ["thread", "input"],
-      ["thread", "completion"],
-    ]);
+  it("gives a quiet alert nothing at all, whatever the other inputs", () => {
+    for (const row of rows.filter((candidate) => candidate.alert === "quiet")) {
+      expect(resolveThreadAlertPresentation(row)).toEqual({
+        sound: false,
+        toast: "none",
+        desktop: "none",
+      });
+    }
   });
 
-  it("never notifies existing, archived or stopped completions, including when unarchived", () => {
-    const { notify, observe } = harness();
-    observe(completed(1));
-    observe(working);
-    observe(completed(2), { ...visible, quiet: true });
-    observe(completed(2));
-    observe(working);
-    observe(completed(3), { ...visible, archived: true });
-    observe(completed(3));
-    expect(notify).not.toHaveBeenCalled();
-    observe(working);
-    observe(completed(4));
-    expect(notify.mock.calls).toEqual([["thread", "completion"]]);
+  it("plays sound only, with no desktop notification, in sound-only mode in the background", () => {
+    expect(
+      resolveThreadAlertPresentation({
+        alert: "normal",
+        foreground: false,
+        threadOpen: false,
+        inAppNotificationsEnabled: true,
+        notificationMode: "sound",
+      }),
+    ).toEqual({ sound: true, toast: "none", desktop: "none" });
   });
 
-  it("waits out the grace before notifying a wake's completion, and a final wake replaces it", () => {
-    using _timers = fakeTimers();
-    const { notify, observe } = harness();
-    observe(working);
-    observe(completed(1));
-    // Held until the monitor left, or completing after it already had: either way unheld here.
-    observe(waking);
-    observe(woke(2));
-    expect(notify).toHaveBeenCalledTimes(1);
-    observe(working);
-    vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
-    expect(notify).toHaveBeenCalledTimes(1);
-    observe(completed(3));
-    vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
-    expect(notify.mock.calls).toEqual([
-      ["thread", "completion"],
-      ["thread", "completion"],
-    ]);
+  it("shows a desktop notification without sound in desktop-only mode in the background", () => {
+    expect(
+      resolveThreadAlertPresentation({
+        alert: "normal",
+        foreground: false,
+        threadOpen: false,
+        inAppNotificationsEnabled: true,
+        notificationMode: "notifications",
+      }),
+    ).toEqual({ sound: false, toast: "none", desktop: "transient" });
   });
-});
 
-describe("isSnoozedForNotification", () => {
-  const snoozedAt = Date.parse("2026-01-01T11:00:00.000Z");
-  const wakeAt = Date.parse("2026-01-01T12:00:00.000Z");
-  const thread = {
-    snoozedAt: new Date(snoozedAt).toISOString(),
-    snoozedUntil: new Date(wakeAt).toISOString(),
-    hasPendingApprovals: false,
-    hasPendingUserInput: false,
-  };
-  const later = wakeAt + 60_000;
+  it("still toasts without sound in off mode with in-app on, in the foreground on another thread", () => {
+    expect(
+      resolveThreadAlertPresentation({
+        alert: "normal",
+        foreground: true,
+        threadOpen: false,
+        inAppNotificationsEnabled: true,
+        notificationMode: "off",
+      }),
+    ).toEqual({ sound: false, toast: "timed", desktop: "none" });
+  });
 
-  it.each([
-    ["during the snooze, processed after the wake", thread, wakeAt - 1, later, true],
-    ["before the snooze, processed after the wake", thread, snoozedAt - 1, later, false],
-  ])("a completion %s is suppressed: %s", (_name, shell, completedAt, now, expected) => {
-    expect(isSnoozedForNotification(shell, completedAt, now)).toBe(expected);
+  it("plays sound only for an urgent alert on the open thread in the foreground", () => {
+    expect(
+      resolveThreadAlertPresentation({
+        alert: "urgent",
+        foreground: true,
+        threadOpen: true,
+        inAppNotificationsEnabled: true,
+        notificationMode: "notifications-and-sound",
+      }),
+    ).toEqual({ sound: true, toast: "none", desktop: "none" });
+  });
+
+  it("plays sound and a sticky desktop notification for an urgent alert in the background", () => {
+    expect(
+      resolveThreadAlertPresentation({
+        alert: "urgent",
+        foreground: false,
+        threadOpen: false,
+        inAppNotificationsEnabled: true,
+        notificationMode: "notifications-and-sound",
+      }),
+    ).toEqual({ sound: true, toast: "none", desktop: "sticky" });
+  });
+
+  it("shows a sticky toast for an urgent alert in the foreground on another thread", () => {
+    expect(
+      resolveThreadAlertPresentation({
+        alert: "urgent",
+        foreground: true,
+        threadOpen: false,
+        inAppNotificationsEnabled: true,
+        notificationMode: "notifications-and-sound",
+      }),
+    ).toEqual({ sound: true, toast: "sticky", desktop: "none" });
   });
 });

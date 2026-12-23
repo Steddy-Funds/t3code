@@ -1,7 +1,7 @@
-// Renders another environment's localhost pages in a local webview: the partition's loopback
-// traffic goes to a SOCKS5 listener here, and each connection rides one WebSocket to the
-// environment's /api/preview/tunnel. The page keeps its localhost origin. Forwarded ports take
-// the same route from a plain listener, for any client on this machine.
+// Renders another environment's localhost pages in a local webview: loopback traffic goes to a
+// SOCKS5 listener here, and each connection rides one WebSocket to the environment's
+// /api/preview/tunnel, so the page keeps its localhost origin. Forwarded ports use a plain
+// listener. A bound thread's session sends all its traffic to a listener of its own.
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import * as NodeWS from "@effect/platform-node/NodeWS";
@@ -9,15 +9,15 @@ import type {
   DesktopPortForward,
   DesktopPreviewTunnelAccessRequest,
   EnvironmentId,
+  PreviewService,
 } from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import { makeOwnsConnection } from "@t3tools/shared/loopbackOwner";
 import * as NetService from "@t3tools/shared/Net";
 import type { NonEmptyReadonlyArray } from "effect/Array";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as NetAddress from "effect/net/NetAddress";
 import * as Option from "effect/Option";
@@ -26,8 +26,9 @@ import * as Schema from "effect/Schema";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Socket from "effect/socket/Socket";
+import * as NodeDns from "node:dns";
+import type * as NodeNet from "node:net";
 
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { PREVIEW_TUNNEL_ACCESS_REQUEST_CHANNEL } from "../ipc/channels.ts";
@@ -36,7 +37,6 @@ const ACCESS_TIMEOUT = "15 seconds";
 const PROBE_TIMEOUT = "3 seconds";
 const MAX_FORWARD_CONNECTIONS = 64;
 const CONNECT_TIMEOUT = "10 seconds";
-const OWNER_LOOKUP_TIMEOUT = "5 seconds";
 const EPHEMERAL_BIND_ATTEMPTS = 8;
 
 const REPLY_SUCCEEDED = 0;
@@ -61,6 +61,28 @@ const isLoopbackName = (typed: string) => {
   );
 };
 
+/** Whether an IP address leads back to this machine, in any spelling of loopback or unspecified. */
+const isOwnAddress = (address: string) =>
+  Result.match(NetAddress.ipFromString(address.replace(/%.*$/, "")), {
+    onSuccess: (ip) => {
+      const plain = NetAddress.isIpv6Address(ip)
+        ? Option.getOrElse(NetAddress.fromIpv4Mapped(ip), () => ip)
+        : ip;
+      return NetAddress.isLoopback(plain) || NetAddress.isUnspecified(plain);
+    },
+    onFailure: () => false,
+  });
+
+/** Any DNS name can point at loopback, so the addresses are checked where they are dialled. */
+const lookupElsewhere: NodeNet.LookupFunction = (hostname, options, callback) =>
+  NodeDns.lookup(hostname, { ...options, all: true }, (error, addresses) => {
+    if (error) return callback(error, []);
+    const [first, ...rest] = addresses.filter(({ address }) => !isOwnAddress(address));
+    if (!first) return callback(new Error("The name leads to this machine."), []);
+    if (options.all) return callback(null, [first, ...rest]);
+    return callback(null, first.address, first.family);
+  });
+
 // `*://` matches only http and https, so WebSocket schemes are listed separately.
 const UNSPECIFIED_ADDRESS_URLS = ["http", "https", "ws", "wss"].flatMap((scheme) => [
   `${scheme}://0.0.0.0/*`,
@@ -78,7 +100,7 @@ const sendUnspecifiedToLocalhost = (
   callback({ redirectURL: url.toString() });
 };
 
-type SocksRequest = { readonly port: number } | { readonly refusal: number };
+type SocksRequest = { readonly host: string; readonly port: number } | { readonly refusal: number };
 
 /** Undefined until the whole request has arrived. */
 const parseConnect = (data: Buffer): SocksRequest | undefined => {
@@ -89,14 +111,14 @@ const parseConnect = (data: Buffer): SocksRequest | undefined => {
   if (hostLength < 0) return { refusal: REPLY_ADDRESS_NOT_SUPPORTED };
   if (data.length < 4 + hostLength + 2) return undefined;
   if (data[0] !== 5 || data[1] !== 1) return { refusal: REPLY_COMMAND_NOT_SUPPORTED };
-  const host = data.subarray(4, 4 + hostLength);
-  const loopback =
+  const bytes = data.subarray(4, 4 + hostLength);
+  const host =
     addressType === 1
-      ? NetAddress.isLoopback(NetAddress.ipv4FromBytesUnsafe(host))
+      ? NetAddress.formatIp(NetAddress.ipv4FromBytesUnsafe(bytes))
       : addressType === 4
-        ? NetAddress.isLoopback(NetAddress.ipv6FromBytesUnsafe(host))
-        : isLoopbackName(host.subarray(1).toString("latin1").toLowerCase());
-  return loopback ? { port: data.readUInt16BE(4 + hostLength) } : { refusal: REPLY_NOT_ALLOWED };
+        ? NetAddress.formatIp(NetAddress.ipv6FromBytesUnsafe(bytes))
+        : bytes.subarray(1).toString("latin1").toLowerCase();
+  return { host, port: data.readUInt16BE(4 + hostLength) };
 };
 
 /** Answers the greeting and reads the CONNECT; undefined when the client offers no usable auth. */
@@ -135,26 +157,50 @@ const tunnelEndpoint = (tunnelUrl: string) => {
 };
 
 const isTunnelEndpoint = (tunnelUrl: string, port: number) => {
+  // A sandbox's port is never the environment's own, even when the numbers match.
+  if (new URL(tunnelUrl).searchParams.has("serviceJobId")) return false;
   const endpoint = tunnelEndpoint(tunnelUrl);
   return isLoopbackName(endpoint.host) && endpoint.port === port;
 };
 
-/** Opens a connection to the destination; `ws` pauses its socket, so a slow page slows the tunnel. */
+/** Named here too, so no answer from the renderer can lead a sandbox's page to the environment. */
+const sandboxTunnelUrl = (tunnelUrl: string, { threadId, serviceJobId }: PreviewService) => {
+  const url = new URL(tunnelUrl);
+  url.searchParams.set("threadId", threadId);
+  url.searchParams.set("serviceJobId", serviceJobId);
+  return url.toString();
+};
+
+const destroyedGuests = new WeakMap<Electron.WebContents, Deferred.Deferred<void>>();
+
+/** Shared by a guest's connections, so a busy page adds one listener. */
+const guestDestroyed = Effect.fn("LoopbackTunnel.guestDestroyed")(function* (
+  guest: Electron.WebContents,
+) {
+  const known = destroyedGuests.get(guest);
+  if (known) return yield* Deferred.await(known);
+  if (guest.isDestroyed()) return;
+  const destroyed = Deferred.makeUnsafe<void>();
+  guest.once("destroyed", () => Deferred.doneUnsafe(destroyed, Effect.void));
+  destroyedGuests.set(guest, destroyed);
+  yield* Deferred.await(destroyed);
+});
+
+const dialNet = Effect.fn("LoopbackTunnel.dialNet")(function* (options: NodeNet.TcpNetConnectOpts) {
+  const socket = yield* NodeSocket.makeNet({ ...options, openTimeout: CONNECT_TIMEOUT });
+  return { pull: yield* Socket.readerBytes(socket), writer: yield* socket.writer };
+});
+
 /** Set by the environment's /api/preview/tunnel when it reached the port and nothing listens. */
 const PORT_REFUSED_HEADER = "x-t3-tunnel-port-refused";
 
+/** Opens a connection to the destination; `ws` pauses its socket, so a slow page slows the tunnel. */
 const dialDestination = Effect.fn("LoopbackTunnel.dialDestination")(function* (
   tunnelUrl: string,
   port: number,
   onPortRefused?: () => void,
 ) {
-  if (isTunnelEndpoint(tunnelUrl, port)) {
-    const endpoint = yield* NodeSocket.makeNet({
-      ...tunnelEndpoint(tunnelUrl),
-      openTimeout: CONNECT_TIMEOUT,
-    });
-    return { pull: yield* Socket.readerBytes(endpoint), writer: yield* endpoint.writer };
-  }
+  if (isTunnelEndpoint(tunnelUrl, port)) return yield* dialNet(tunnelEndpoint(tunnelUrl));
   const url = new URL(tunnelUrl);
   url.searchParams.set("port", String(port));
   const tunnel = yield* Effect.acquireRelease(
@@ -188,67 +234,6 @@ const dialDestination = Effect.fn("LoopbackTunnel.dialDestination")(function* (
     writer: { write: (chunk: Uint8Array) => sendAll([chunk]), writeAll: sendAll },
   };
 });
-
-const TCP_TABLES = ["/proc/net/tcp", "/proc/net/tcp6"];
-
-// Rows read `sl local_address rem_address st queues timer retransmits uid ...`, with addresses
-// as HEXIP:HEXPORT and IPv4 bytes in little-endian order; tcp6 holds IPv4 as ::ffff:a.b.c.d.
-const procAddresses = (ip: string, port: number) => {
-  const octets = ip
-    .replace(/^::ffff:/i, "")
-    .split(".")
-    .map(Number);
-  const v4 = octets
-    .reverse()
-    .map((octet) => octet.toString(16).padStart(2, "0"))
-    .join("")
-    .toUpperCase();
-  const hexPort = port.toString(16).padStart(4, "0").toUpperCase();
-  return [`${v4}:${hexPort}`, `0000000000000000FFFF0000${v4}:${hexPort}`];
-};
-
-/** The owner of the row whose local end is the client and remote end is the listener. */
-const connectionOwner = (
-  tables: ReadonlyArray<string>,
-  client: { readonly address: string; readonly port: number },
-  listener: { readonly address: string; readonly port: number },
-) => {
-  const clientEnds = procAddresses(client.address, client.port);
-  const listenerEnds = procAddresses(listener.address, listener.port);
-  for (const line of tables.flatMap((table) => table.split("\n").slice(1))) {
-    const [, local, remote, , , , , uid] = line.trim().split(/\s+/);
-    if (
-      local !== undefined &&
-      remote !== undefined &&
-      clientEnds.includes(local.toUpperCase()) &&
-      listenerEnds.includes(remote.toUpperCase())
-    ) {
-      return Number(uid);
-    }
-  }
-  return undefined;
-};
-
-interface ConnectionEnd {
-  readonly address: string;
-  readonly port: number;
-}
-
-/**
- * The owner of the client's socket in `lsof -F un`, which prints a process as `p<pid>` and
- * `u<uid>`, then each of its sockets as `n<local>-><remote>`. Without root it lists this user's
- * processes only, so another user's client has no row.
- */
-const lsofConnectionOwner = (output: string, client: ConnectionEnd, listener: ConnectionEnd) => {
-  const socket = `n${client.address}:${client.port}->${listener.address}:${listener.port}`;
-  let owner: number | undefined;
-  for (const line of output.split("\n").map((line) => line.trim())) {
-    if (line.startsWith("p")) owner = undefined;
-    else if (line.startsWith("u")) owner = Number(line.slice(1));
-    else if (line === socket) return owner;
-  }
-  return undefined;
-};
 
 const pump =
   /* Runs for the life of the connection; a span per direction adds no diagnostic value. */
@@ -297,6 +282,12 @@ export class LoopbackTunnelSameMachineError extends Schema.TaggedError<LoopbackT
   }
 }
 
+/** A bound thread's session: the service whose sandbox is its localhost, and its webviews now. */
+interface SandboxRoute {
+  readonly service?: PreviewService | undefined;
+  readonly guests: () => ReadonlyArray<Electron.WebContents>;
+}
+
 export class LoopbackTunnel extends Context.Service<
   LoopbackTunnel,
   {
@@ -305,6 +296,8 @@ export class LoopbackTunnel extends Context.Service<
       readonly environmentId: string;
       readonly session: Electron.Session;
       readonly tunnelled: boolean;
+      /** Routes all traffic, and localhost to this sandbox alone; no other tab may use the session. */
+      readonly sandbox?: SandboxRoute | undefined;
     }) => Effect.Effect<void, LoopbackTunnelRouteError>;
     readonly resolveAccess: (input: {
       readonly requestId: string;
@@ -335,10 +328,7 @@ export class LoopbackTunnel extends Context.Service<
 
 const make = Effect.gen(function* () {
   const electronWindow = yield* ElectronWindow.ElectronWindow;
-  const fileSystem = yield* FileSystem.FileSystem;
-  const platform = yield* HostProcess.Platform;
-  const userId = yield* HostProcess.UserId;
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const ownsConnection = yield* makeOwnsConnection;
   const random = yield* SecureRandom.SecureRandom;
   const net = yield* NetService.NetService;
   const listenerScope = yield* Effect.scope;
@@ -360,6 +350,7 @@ const make = Effect.gen(function* () {
   // connection; it decides how long a ticket is reused.
   const requestAccess = Effect.fn("LoopbackTunnel.requestAccess")(function* (
     environmentId: string,
+    service?: PreviewService,
   ) {
     const window = yield* electronWindow.currentMainOrFirst;
     if (Option.isNone(window) || window.value.isDestroyed()) return null;
@@ -369,6 +360,7 @@ const make = Effect.gen(function* () {
     window.value.webContents.send(PREVIEW_TUNNEL_ACCESS_REQUEST_CHANNEL, {
       requestId,
       environmentId,
+      ...(service ? { service } : {}),
     } as DesktopPreviewTunnelAccessRequest);
     return yield* Deferred.await(answer).pipe(
       Effect.timeoutOption(ACCESS_TIMEOUT),
@@ -377,59 +369,24 @@ const make = Effect.gen(function* () {
     );
   });
 
-  /** What the command printed, or nothing when it could not run or took too long. */
-  const commandOutput = (command: string, args: ReadonlyArray<string>) =>
-    spawner.string(ChildProcess.make(command, args, { stdin: "ignore", stderr: "ignore" })).pipe(
-      Effect.timeoutOption(OWNER_LOOKUP_TIMEOUT),
-      Effect.map(Option.getOrElse(() => "")),
-      Effect.orElseSucceed(() => ""),
-    );
-
-  const isOwnLinuxConnection = Effect.fn("LoopbackTunnel.isOwnLinuxConnection")(function* (
-    client: ConnectionEnd,
-    listener: ConnectionEnd,
-  ) {
-    const tables = yield* Effect.forEach(TCP_TABLES, (path) =>
-      fileSystem.readFileString(path).pipe(Effect.orElseSucceed(() => "")),
-    );
-    const owner = connectionOwner(tables, client, listener);
-    return owner !== undefined && owner === userId;
-  });
-
-  const isOwnMacConnection = Effect.fn("LoopbackTunnel.isOwnMacConnection")(function* (
-    client: ConnectionEnd,
-    listener: ConnectionEnd,
-  ) {
-    const sockets = yield* commandOutput("/usr/sbin/lsof", [
-      "-nP",
-      `-iTCP@${client.address}:${client.port}`,
-      "-F",
-      "un",
-    ]);
-    const owner = lsofConnectionOwner(sockets, client, listener);
-    return owner !== undefined && owner === userId;
-  });
-
-  // Neither Chromium's SOCKS client nor a plain forwarded port can authenticate, so on Linux and
-  // macOS a listener serves only clients of this OS user, and a connection whose owner cannot be
-  // read is refused. Windows and other platforms have no owner check.
+  // Neither Chromium's SOCKS client nor a plain forwarded port can authenticate.
   const isOwnConnection = Effect.fn("LoopbackTunnel.isOwnConnection")(function* () {
-    if (platform !== "linux" && platform !== "darwin") return true;
     const connection = yield* Effect.serviceOption(NodeSocket.NetSocket);
-    if (Option.isNone(connection)) return false;
-    const { remoteAddress, remotePort, localAddress, localPort } = connection.value;
-    if (!remoteAddress || !remotePort || !localAddress || !localPort) return false;
-    // A dual-stack socket reports an IPv4 peer as ::ffff:a.b.c.d; the lookups print it plain.
-    const plain = (address: string) => address.replace(/^::ffff:/i, "");
-    const client = { address: plain(remoteAddress), port: remotePort };
-    const listener = { address: plain(localAddress), port: localPort };
-    return platform === "linux"
-      ? yield* isOwnLinuxConnection(client, listener)
-      : yield* isOwnMacConnection(client, listener);
+    return yield* ownsConnection(Option.getOrElse(connection, () => ({})));
+  });
+
+  const dialEnvironment = Effect.fn("LoopbackTunnel.dialEnvironment")(function* (
+    environmentId: string,
+    port: number,
+    service?: PreviewService,
+  ) {
+    const access = yield* requestAccess(environmentId, service);
+    if (access === null) return yield* new LoopbackTunnelUnavailableError({ environmentId });
+    return yield* dialDestination(service ? sandboxTunnelUrl(access, service) : access, port);
   });
 
   /** Serves one SOCKS connection; never falls back to a direct local connection. */
-  const serve = (environmentId: string) =>
+  const serve = (environmentId: string, sandbox?: SandboxRoute) =>
     Effect.fn("LoopbackTunnel.serve")(
       function* (socket: Socket.Socket) {
         const pull = yield* Socket.readerBytes(socket);
@@ -439,15 +396,28 @@ const make = Effect.gen(function* () {
         const request = yield* readSocksRequest(pull, writer);
         if (request === undefined) return;
         if ("refusal" in request) return yield* writer.write(socksReply(request.refusal));
-        const tunnelUrl = yield* requestAccess(environmentId);
-        if (tunnelUrl === null) return yield* writer.write(socksReply(REPLY_FAILURE));
-        const destination = yield* dialDestination(tunnelUrl, request.port).pipe(Effect.option);
+        const { host, port } = request;
+        const local = isLoopbackName(host);
+        const guests = sandbox?.guests();
+        const allowed = !sandbox
+          ? local
+          : guests?.length !== 0 && (local ? sandbox.service !== undefined : !isOwnAddress(host));
+        if (!allowed) return yield* writer.write(socksReply(REPLY_NOT_ALLOWED));
+        const destination = yield* (
+          local
+            ? dialEnvironment(environmentId, port, sandbox?.service)
+            : dialNet({ host, port, lookup: lookupElsewhere })
+        ).pipe(Effect.option);
         if (Option.isNone(destination)) return yield* writer.write(socksReply(REPLY_FAILURE));
         yield* writer.write(socksReply(REPLY_SUCCEEDED));
-        return yield* Effect.raceFirst(
+        const pumping = Effect.raceFirst(
           pump(pull, destination.value.writer.writeAll),
           pump(destination.value.pull, writer.writeAll),
         );
+        // Chromium keeps idle connections after a page closes, and a sandbox's end with it.
+        return yield* guests
+          ? Effect.raceFirst(pumping, Effect.forEach(guests, guestDestroyed))
+          : pumping;
       },
       Effect.scoped,
       (effect) => Effect.ignoreCause(effect),
@@ -638,17 +608,21 @@ const make = Effect.gen(function* () {
       () => Effect.sync(() => forwardListeners.delete(listener)),
     ).pipe(Effect.asVoid);
 
-  const listen = Effect.fn("LoopbackTunnel.listen")(function* (environmentId: string) {
-    const existing = listenerPorts.get(environmentId);
+  const listen = Effect.fn("LoopbackTunnel.listen")(function* (
+    environmentId: string,
+    sandbox?: SandboxRoute,
+  ) {
+    // A sandbox's session is routed once and shares its listener with no other.
+    const existing = sandbox ? undefined : listenerPorts.get(environmentId);
     if (existing !== undefined) return existing;
     // Listeners live as long as the app: a session can be routed back through at any time.
     const server = yield* NodeSocketServer.make({ port: 0, host: "127.0.0.1" }).pipe(
       Scope.provide(listenerScope),
       Effect.mapError((cause) => new LoopbackTunnelRouteError({ environmentId, cause })),
     );
-    yield* server.run(serve(environmentId)).pipe(Effect.forkIn(listenerScope));
+    yield* server.run(serve(environmentId, sandbox)).pipe(Effect.forkIn(listenerScope));
     const port = (server.address as NetAddress.InetAddress).port;
-    listenerPorts.set(environmentId, port);
+    if (!sandbox) listenerPorts.set(environmentId, port);
     return port;
   });
 
@@ -656,9 +630,10 @@ const make = Effect.gen(function* () {
     environmentId,
     session,
     tunnelled,
+    sandbox,
   }) {
     if (routed.has(session) === tunnelled) return;
-    const port = tunnelled ? yield* listen(environmentId) : null;
+    const port = tunnelled ? yield* listen(environmentId, sandbox) : null;
     yield* Effect.tryPromise({
       try: async () => {
         await session.setProxy(
@@ -667,11 +642,13 @@ const make = Effect.gen(function* () {
             : {
                 mode: "fixed_servers",
                 proxyRules: `socks5://127.0.0.1:${port}`,
-                // Chromium never asks a PAC script about loopback hosts, so the split is done
-                // here: `*` sends everything direct, and the later `<-loopback>` takes loopback
-                // back out of that bypass, along with link-local, which the CIDRs return. The
-                // last matching rule wins. A fixed proxy has no direct retry.
-                proxyBypassRules: "*,<-loopback>,169.254.0.0/16,fe80::/10",
+                // Chromium asks no PAC script about loopback, so the split is here, and the last
+                // matching rule wins: `*` is direct, `<-loopback>` takes loopback and link-local
+                // back out, and the CIDRs return link-local. A fixed proxy has no direct retry.
+                // A sandbox's session bypasses nothing: any DNS name can point at loopback.
+                proxyBypassRules: sandbox
+                  ? "<-loopback>"
+                  : "*,<-loopback>,169.254.0.0/16,fe80::/10",
               },
         );
         // The bypass rules don't cover the unspecified address, so it would reach this machine.

@@ -15,6 +15,7 @@ import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
@@ -35,6 +36,7 @@ import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
+import * as ReviewNotes from "../mcp/ReviewNotes.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 import {
   CLAUDE_PROVIDER,
@@ -61,10 +63,17 @@ import * as PullRequestFilesViewed from "../persistence/PullRequestFilesViewed.t
 import * as PullRequestReviewGuides from "../persistence/PullRequestReviewGuides.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as LoadPauseDocker from "../orchestration-v2/LoadPauseDocker.ts";
+import * as BrowserRun from "../preview/BrowserRun.ts";
 import * as DesktopBrowserChannel from "../preview/DesktopBrowserChannel.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
+import * as KnownWorkspaces from "../workspace/KnownWorkspaces.ts";
+import * as WorkspaceEntries from "../workspace/WorkspaceEntries.ts";
+import * as NetService from "@t3tools/shared/Net";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
+import * as PreviewTunnel from "../preview/PreviewTunnel.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 import * as ServerBrowser from "../preview/ServerBrowser.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -78,8 +87,17 @@ import * as PullRequestProviderRegistry from "../pullRequest/PullRequestProvider
 import * as PullRequestReadCache from "../pullRequest/PullRequestReadCache.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import * as HostProcesses from "../resourceTelemetry/HostProcesses.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
+import * as MachineStatus from "../resourceTelemetry/MachineStatus.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
+import * as ProcessOwnership from "../resourceTelemetry/ProcessOwnership.ts";
+import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
+import * as ResourceAttribution from "../resourceTelemetry/ResourceAttribution.ts";
+import * as ResourceSampler from "../resourceTelemetry/ResourceSampler.ts";
+import * as ResourceTelemetry from "../resourceTelemetry/ResourceTelemetry.ts";
+import * as ThreadResources from "../resourceTelemetry/ThreadResources.ts";
+import * as ServedSites from "../servedSites/ServedSites.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlBuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import * as ServerSourceControlHost from "../sourceControl/ServerSourceControlHost.ts";
@@ -97,6 +115,7 @@ import * as WorkflowForge from "../workflows/WorkflowForge.ts";
 import * as LayoutCommandApprovals from "../workspace/LayoutCommandApprovals.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
+import * as WorkspaceFileSystem from "../workspace/WorkspaceFileSystem.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { buildCodexAdditionalContext } from "./CodexDeveloperInstructions.ts";
@@ -183,6 +202,8 @@ const layerRoot = Layer.mergeAll(
 
 const layerBase = Layer.mergeAll(
   ProcessRunner.layer,
+  NetService.layer,
+  Scheduler.layer,
   SqlitePersistence.layerMemory,
   BackgroundPolicy.layer.pipe(Layer.provide(layerHostPowerMonitor)),
   SecretResolverCore.layer({ drivers: [], secretProviders: Effect.succeed({}) }),
@@ -190,6 +211,7 @@ const layerBase = Layer.mergeAll(
 ).pipe(Layer.provideMerge(layerRoot));
 
 const layerSecrets = Layer.mergeAll(
+  LoadPauseDocker.layer,
   ServerSecretStore.layer,
   VcsProcess.layer,
   WorkspacePaths.layer,
@@ -208,7 +230,7 @@ const layerIdentityAndStores = Layer.mergeAll(
   ProjectionStoreV2.layer,
   PendingSettleScripts.layer,
   ThreadSearch.layer,
-  PreviewManager.layer,
+  PreviewManager.layer.pipe(Layer.provide(layerUnbound)),
   PreviewBrowser.layer,
   PreviewAutomationBroker.layer,
   DesktopBrowserChannel.layer,
@@ -226,7 +248,9 @@ const layerIdentityAndStores = Layer.mergeAll(
 ).pipe(Layer.provideMerge(layerSecrets));
 
 const layerVcs = Layer.mergeAll(
-  ServerBrowser.layer,
+  ServerBrowser.layer.pipe(
+    Layer.provide([BrowserRun.layer, PreviewTunnel.layer.pipe(Layer.provide(layerUnbound))]),
+  ),
   GitVcsDriver.layer,
   VcsDriverRegistry.layer,
   Layer.effect(DeviceService.DeviceService, DeviceService.makeWithHosts(new Map())),
@@ -238,7 +262,7 @@ const layerVcs = Layer.mergeAll(
         ptyAdapter: { spawn: () => Effect.die("unused pty") },
       }),
     ),
-  ),
+  ).pipe(Layer.provide(layerUnbound)),
 ).pipe(Layer.provideMerge(layerIdentityAndStores));
 
 const layerSourceControlDrivers = Layer.mergeAll(
@@ -304,10 +328,33 @@ const layerPeersAndHandoff = Layer.mergeAll(
   ThreadIssueService.layer,
 ).pipe(Layer.provideMerge(layerPeerForwarding));
 
+const layerMachineTools = Layer.mergeAll(
+  HostProcesses.layer,
+  MachineStatus.layer,
+  ServedSites.layer,
+  ReviewNotes.layer.pipe(
+    Layer.provide(WorkspaceFileSystem.layer),
+    Layer.provide([WorkspaceEntries.layer, KnownWorkspaces.layer]),
+  ),
+).pipe(
+  Layer.provide(ThreadResources.layer),
+  Layer.provide(ResourceSampler.layer),
+  Layer.provide(
+    Layer.mergeAll(
+      ProcessOwnership.layer,
+      ResourceTelemetry.layer.pipe(
+        Layer.provide([DesktopTelemetryReceiver.layerTest(), ResourceAttribution.layer]),
+      ),
+    ),
+  ),
+  Layer.provideMerge(layerPeersAndHandoff),
+);
+
 const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(PullRequestSyncReactor.layer),
-  Layer.provide(layerPeersAndHandoff),
+  Layer.provide(layerMachineTools),
+  Layer.provide(layerUnbound),
 );
 
 const utf8Bytes = (text: string) => Buffer.byteLength(text, "utf8");

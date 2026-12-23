@@ -141,6 +141,20 @@ describe("mcpServers patches", () => {
         projectSettingsOverrides: { [projectId]: { mcpServers: { linear: { enabled: false } } } },
       }),
     ).toEqual([AuthSettingsWriteScope]);
+    const saved = { NPM_TOKEN: { enabled: false, value: "a-login" } };
+    for (const patch of [
+      { projectSettingsOverrides: { [projectId]: { savedValues: saved } } },
+      { projectSavedValues: { [projectId]: saved } },
+    ])
+      expect(requiredScopesForServerSettingsPatch(patch)).toEqual([
+        AuthSettingsWriteScope,
+        AuthProvidersManageScope,
+      ]);
+    expect(
+      requiredScopesForServerSettingsPatch({
+        projectSavedValues: { [projectId]: { NPM_TOKEN: { enabled: false }, DEPLOY_KEY: null } },
+      }),
+    ).toEqual([AuthSettingsWriteScope]);
     expect(requiredScopesForServerSettingsPatch({ disabledSkills: ["grill-me"] })).toEqual([
       AuthSettingsWriteScope,
     ]);

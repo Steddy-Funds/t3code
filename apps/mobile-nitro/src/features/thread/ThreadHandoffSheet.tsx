@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { RETURN_FROM_SANDBOX_FIRST } from "@t3tools/client-runtime/state/compute";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
@@ -16,6 +17,7 @@ import { Text, View } from "nitro-ui-renderer";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { useIsFocused } from "../../lib/screenState.ts";
 import type { DetailRoutes } from "../../routes.ts";
+import { useThreadSandboxed } from "../../state/compute.ts";
 import { threadHandoffEnvironment } from "../../state/peerLinks.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { threadOutboxAtom } from "../../state/threadOutbox.ts";
@@ -39,6 +41,7 @@ export function ThreadHandoffSheet() {
   const focused = useIsFocused();
   const params = useRoute().params as DetailRoutes["ThreadHandoff"];
   const { environmentId, threadId } = params;
+  const sandboxed = useThreadSandboxed({ environmentId, threadId });
   const targets = useAtomValue(
     threadHandoffEnvironment.options({ environmentId, input: { threadId } }),
   );
@@ -82,7 +85,7 @@ export function ThreadHandoffSheet() {
     setError(failure instanceof Error ? failure.message : mNow(msg("Could not move the thread.")));
   };
 
-  const options = targetsData?.options ?? [];
+  const options = sandboxed ? [] : (targetsData?.options ?? []);
   const chosen = options.find((option) => option.environmentId === picked);
   const needsProject = chosen?.projectSelectionRequired === true;
   const project = useHandoffProject(
@@ -103,9 +106,11 @@ export function ThreadHandoffSheet() {
     >
       <Text fontSize={14} lineHeight={20} color={theme.secondary}>
         {m(
-          msg(
-            "The thread moves with its conversation and its code, including commits you have not pushed and uncommitted changes. This copy becomes read-only.",
-          ),
+          sandboxed
+            ? RETURN_FROM_SANDBOX_FIRST
+            : msg(
+                "The thread moves with its conversation and its code, including commits you have not pushed and uncommitted changes. This copy becomes read-only.",
+              ),
         )}
       </Text>
       {outboxWaiting ? (
@@ -113,7 +118,7 @@ export function ThreadHandoffSheet() {
           {m(msg("A message is still waiting to send from this device. Send or discard it first."))}
         </Text>
       ) : null}
-      {targetsData === null ? (
+      {sandboxed ? null : targetsData === null ? (
         <Text fontSize={14} color={theme.muted}>
           {targetsError ?? m(msg("Asking linked machines…"))}
         </Text>

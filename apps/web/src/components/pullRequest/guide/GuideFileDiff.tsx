@@ -1,3 +1,4 @@
+import { useThemeEditorSurfaceCss } from "~/hooks/useDiffThemeName";
 import { useMessages } from "gt-react";
 import {
   cloneFileDiffMetadata,
@@ -47,6 +48,7 @@ export function GuideFileDiff({
   const m = useMessages();
   const resolvedTheme = useRenderedAppearance();
   const diffThemeName = useDiffThemeName(resolvedTheme);
+  const themeCss = useThemeEditorSurfaceCss();
   const [draft, setDraft] = useState<CommentDraft | null>(null);
   // Loading the unchanged lines rewrites the diff it is given; the excerpts read the same file
   // as a patch, so this view expands a copy of its own.
@@ -97,7 +99,7 @@ export function GuideFileDiff({
     theme: diffThemeName,
     themeType: resolvedTheme,
     preferredHighlighter: PREFERRED_HIGHLIGHTER,
-    unsafeCSS: DIFF_VIEW_UNSAFE_CSS,
+    unsafeCSS: `${DIFF_VIEW_UNSAFE_CSS}${themeCss}`,
     enableGutterUtility: interactive,
     enableLineSelection: interactive,
     onGutterUtilityClick: (range: SelectedLineRange | null) => beginComment(range),

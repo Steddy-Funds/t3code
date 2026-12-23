@@ -1,5 +1,6 @@
 import { isWebhookDedupeTemplate, scheduledTaskThreadMode } from "@t3tools/contracts";
 import type {
+  ComputeStartPlace,
   ModelSelection,
   ServerConfig,
   ProjectId,
@@ -23,6 +24,12 @@ import {
   type WebhookDedupeDraft,
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
+import {
+  DEFAULT_LOAD_SCHEDULE_DRAFT,
+  loadScheduleDraft,
+  loadScheduleFromDraft,
+  type LoadScheduleDraft,
+} from "@t3tools/client-runtime/scheduled-task-schedule";
 import {
   resolveProjectSettings,
   type LegacyProjectSettingsFields,
@@ -57,7 +64,7 @@ export function scheduledTaskDefaultModel(
 }
 
 export type ScheduleDraft = WebhookDedupeDraft & {
-  readonly mode: "fixed_time" | "once" | "interval" | "webhook";
+  readonly mode: "fixed_time" | "once" | "interval" | "webhook" | "load";
   readonly timeOfDay: string;
   /** ISO time for a one-time run. Empty until the user picks the "Once" mode. */
   readonly runAt: string;
@@ -68,6 +75,7 @@ export type ScheduleDraft = WebhookDedupeDraft & {
   readonly filters: ReadonlyArray<WebhookFilterDraft>;
   /** The filter rows the form opened with. */
   readonly savedFilters: ReadonlyArray<WebhookFilterDraft>;
+  readonly load: LoadScheduleDraft;
 };
 
 export const DEFAULT_SCHEDULE: ScheduleDraft = {
@@ -83,6 +91,7 @@ export const DEFAULT_SCHEDULE: ScheduleDraft = {
   coalesceWindowSeconds: "",
   filters: [],
   savedFilters: [],
+  load: DEFAULT_LOAD_SCHEDULE_DRAFT,
 };
 
 export function scheduleDraftForTask(task: Pick<ScheduledTask, "schedule">): ScheduleDraft {
@@ -116,6 +125,8 @@ export function scheduleDraftForTask(task: Pick<ScheduledTask, "schedule">): Sch
         filters: webhookFilterDrafts(task.schedule.filters),
         savedFilters: webhookFilterDrafts(task.schedule.filters),
       };
+    case "load":
+      return { ...DEFAULT_SCHEDULE, mode: "load", load: loadScheduleDraft(task.schedule) };
   }
 }
 
@@ -172,6 +183,7 @@ export function scheduleFromDraft(
         : {}),
     };
   }
+  if (draft.mode === "load") return loadScheduleFromDraft(draft.load);
   if (draft.mode === "once") {
     const runAt = new Date(draft.runAt);
     return Number.isNaN(runAt.getTime()) ? null : { type: "once", runAt: runAt.toISOString() };
@@ -207,6 +219,8 @@ export type ScheduledTaskDraft = {
   readonly modelSelectionIsExplicit: boolean;
   readonly schedule: ScheduleDraft;
   readonly threadMode: ScheduledTaskThreadMode;
+  /** Undefined: the server's default. */
+  readonly place?: ComputeStartPlace | undefined;
   readonly workspace: Workspace;
   readonly baseRef: string;
   readonly checkoutPath: string;
@@ -238,7 +252,9 @@ function draftSignature(draft: ScheduledTaskDraft): string {
     draft.schedule.coalesceKey,
     draft.schedule.coalesceWindowSeconds,
     draft.schedule.filters.map(({ path, op, value }) => [path, op, value]),
+    draft.schedule.load,
     draft.threadMode,
+    draft.place,
     draft.workspace,
     draft.baseRef,
     draft.checkoutPath,
@@ -333,6 +349,7 @@ export function editDraft(task: ScheduledTask): ScheduledTaskDraft {
     modelSelectionIsExplicit: true,
     schedule: scheduleDraftForTask(task),
     threadMode: scheduledTaskThreadMode(task),
+    place: task.place ?? "machine",
     ...workspaceDraft(task.workspaceStrategy),
     enabled: task.enabled,
     runtimeMode: task.runtimeMode,

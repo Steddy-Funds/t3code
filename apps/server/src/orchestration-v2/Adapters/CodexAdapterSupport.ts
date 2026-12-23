@@ -12,6 +12,7 @@ import type * as McpProviderSessions from "@t3tools/provider-core/server/McpProv
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import { AgentScope } from "@t3tools/shared/AgentScope";
+import { ProcessOwnershipRegistry } from "@t3tools/shared/ProcessOwnershipRegistry";
 import type * as CodexClient from "effect-codex-app-server/client";
 import * as Context from "effect/Context";
 import type * as Digest from "effect/crypto/Digest";
@@ -132,12 +133,16 @@ export const CodexProviderCapabilities = {
 } satisfies OrchestrationV2ProviderCapabilities;
 
 export interface CodexAppServerClientOpenInput {
+  /** A sandbox thread's private profile, instead of this server's Codex home and folder. */
+  readonly isolation?: { readonly cwd: string; readonly fileSystem: FileSystem.FileSystem };
   readonly instanceId: ProviderInstanceId;
   readonly threadId: ThreadId;
   readonly providerSessionId: OrchestrationV2ProviderSession["id"];
   readonly runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy;
   readonly settings: CodexSettings;
   readonly environment: NodeJS.ProcessEnv;
+  /** The threads this app-server serves right now, for the machine task manager. */
+  readonly threads?: () => ReadonlyArray<ThreadId>;
 }
 
 export interface CodexAppServerClientFactoryShape {
@@ -179,6 +184,7 @@ export const layerAppServerClientFactory: Layer.Layer<
     const eventLoggers = yield* ProviderEventLoggers.ProviderEventLoggers;
     const agentScope = yield* AgentScope;
     const portDiscovery = yield* PortScanner.PortDiscovery;
+    const ownership = yield* ProcessOwnershipRegistry;
 
     return CodexAppServerClientFactory.of({
       // `openCodexAppServerClient` owns the `CodexAdapter.open` span.
@@ -197,6 +203,7 @@ export const layerAppServerClientFactory: Layer.Layer<
           Effect.provideService(ProviderEventLoggers.ProviderEventLoggers, eventLoggers),
           Effect.provideService(AgentScope, agentScope),
           Effect.provideService(PortScanner.PortDiscovery, portDiscovery),
+          Effect.provideService(ProcessOwnershipRegistry, ownership),
         );
       }),
     });

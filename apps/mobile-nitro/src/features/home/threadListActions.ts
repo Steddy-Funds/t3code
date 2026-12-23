@@ -1,4 +1,6 @@
+import { threadDeletionMessage } from "@t3tools/client-runtime/state/threads";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { RETURN_FROM_SANDBOX_FIRST } from "@t3tools/client-runtime/state/compute";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -12,12 +14,13 @@ import {
 import { canSnooze, resolveCustomSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { msg, part, plural } from "gt-i18n";
 
 import { m } from "../../i18n/messages.ts";
+import { confirmThreadSandboxed } from "../../state/compute.ts";
 import { readPreferences } from "../../state/preferences.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -351,8 +354,13 @@ export async function confirmDeleteThread(thread: Thread) {
   if (!checkPermission(live, m(ACTION_FAILURE_TITLES.delete))) return false;
   const confirmed = await confirm({
     title: m(msg("Delete thread?")),
-    message: m(
-      msg`“${{ title: live.title }}” will be permanently deleted, including its terminal history.`,
+    message: threadDeletionMessage(
+      m(
+        msg`“${{ title: live.title }}” will be permanently deleted, including its terminal history.`,
+      ),
+      [live],
+      appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+      m,
     ),
     confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
     destructive: true,
@@ -608,6 +616,28 @@ export async function unpinThread(input: Thread) {
   return true;
 }
 
+export async function changeThreadPromotion(
+  { environmentId, threadId }: ScopedThreadRef,
+  action: "promote" | "demote",
+) {
+  const title = m(msg("Failed to update thread"));
+  if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
+    alert(title, m(msg("This connection cannot change threads.")));
+    return;
+  }
+  if (action === "promote")
+    ThreadUndo.invalidate("settle", threadKey({ environmentId, id: threadId }));
+  impactHaptic();
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    threadEnvironment.setPromoted,
+    { environmentId, input: { threadId, promoted: action === "promote" } },
+    { reportFailure: false },
+  );
+  if (result._tag === "Failure")
+    alert(title, failureText(result.cause, m(msg("An error occurred."))));
+}
+
 export async function setThreadAutoSettle(input: Thread, enabled: boolean) {
   const thread = liveThread(input);
   const title = m(msg("Could not update auto-settle"));
@@ -725,6 +755,11 @@ export function markThreadUnread(thread: Thread) {
 export async function turnThreadIntoProject(thread: Thread) {
   const title = m(msg("Could not turn thread into a project"));
   if (!checkPermission(thread, title)) return;
+  const threadRef = { environmentId: thread.environmentId, threadId: thread.id };
+  if (await confirmThreadSandboxed(threadRef).catch(() => false)) {
+    alert(title, m(RETURN_FROM_SANDBOX_FIRST));
+    return;
+  }
   impactHaptic();
   const result = await runAtomCommand(
     appAtomRegistry,
@@ -1565,7 +1600,7 @@ export async function confirmDeleteThreads(
                 },
               )}`,
             ),
-      message:
+      message: threadDeletionMessage(
         only !== null
           ? m(
               msg`“${{ title: only.title }}” will be permanently deleted, including its terminal history.`,
@@ -1579,6 +1614,10 @@ export async function confirmDeleteThreads(
                 },
               )}`,
             ),
+        targets,
+        appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+        m,
+      ),
       confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
       destructive: true,
     });

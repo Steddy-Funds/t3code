@@ -1,7 +1,7 @@
 import { makeForegroundWorkTracker } from "../orchestration-v2/foregroundWork.ts";
 import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.ts";
 import {
-  isListedThreadLineage,
+  isListedAppThread,
   ThreadId,
   type EnvironmentId,
   type OrchestrationV2DomainEvent,
@@ -90,6 +90,8 @@ function shouldPublishAgentAwarenessEvent(
     case "thread.pull-request-synced":
     case "thread.issue-synced":
     case "thread.settled":
+    case "thread.promoted":
+    case "thread.demoted":
     case "thread.model-selection-updated":
     case "thread.provider-switched":
     case "run.created":
@@ -333,7 +335,9 @@ interface SubagentWait extends SubagentRequestAwareness {
 }
 
 const waitingUser = (thread: AgentAwarenessThread | null) =>
-  thread !== null && thread.archivedAt === null ? subagentUserWait(thread) : null;
+  thread !== null && thread.archivedAt === null && thread.promotedAt == null
+    ? subagentUserWait(thread)
+    : null;
 
 function resolveAgentAwarenessRelayPublishSnapshot(input: {
   readonly environmentId: EnvironmentId;
@@ -695,7 +699,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     const publishedStateByThread = yield* Ref.get(publishedStateByThreadRef);
     const relayMayHoldRow =
       hasLivePublishedState(publishedStateByThread, threadId) || pendingRemovals.has(threadId);
-    if (threadShell !== null && !isListedThreadLineage(threadShell.lineage) && !relayMayHoldRow) {
+    if (threadShell !== null && !isListedAppThread(threadShell, false) && !relayMayHoldRow) {
       // Subagents and side chats have no relay rows to clear; per-event tombstones would needlessly redeliver user aggregates.
       return;
     }
@@ -889,8 +893,8 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     const seen = new Set<ThreadId>([child.id]);
     let current: AgentAwarenessThread | null = child;
     while (
-      current?.lineage.relationshipToParent === "subagent" ||
-      current?.lineage.sideChat === true
+      current?.promotedAt == null &&
+      (current?.lineage.relationshipToParent === "subagent" || current?.lineage.sideChat === true)
     ) {
       const parentId: ThreadId | null = current.lineage.parentThreadId;
       if (parentId === null || seen.has(parentId)) return null;

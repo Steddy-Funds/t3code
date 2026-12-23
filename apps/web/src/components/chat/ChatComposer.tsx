@@ -120,11 +120,16 @@ import {
   detectComposerTrigger,
   expandCollapsedComposerCursor,
   formatAssistantCitationForComposer,
+  formatReplyQuote,
   isPathSuggestionCurrent,
+  type MessageReply,
   extendReplacementRangeForTrailingSpace,
   replaceTextRange,
 } from "../../composer-logic";
-import { DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
+import {
+  DEFAULT_COMPOSER_PLACEHOLDER,
+  QUICK_COMPOSER_PLACEHOLDER,
+} from "../../composerPlaceholder";
 import { deriveComposerSendState, getAntigravitySendBlockReason } from "../ChatView.logic";
 import { threadHasStarted } from "../../lib/chatThreadActions";
 import {
@@ -394,6 +399,10 @@ import {
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
+import { pickComposerColor } from "./composerColorCommand";
+import { ComposerDockButton } from "./ComposerDockButton";
+import type { DirectComposerSend } from "./composerSend.logic";
+import { isLongComposerPrompt } from "./composerDock.logic";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
 
@@ -445,6 +454,7 @@ export interface ChatComposerHandle {
     citation: AssistantCitation,
     sourceAnchor: AssistantCitationSourceAnchor,
   ) => boolean;
+  replyToMessage: (reply: MessageReply) => boolean;
   replyToResponse: (response: ResponseContextRecord) => boolean;
   openModelPicker: () => void;
   stepReasoningEffort: (direction: 1 | -1) => void;
@@ -486,6 +496,8 @@ export interface ChatComposerHandle {
     selectedModel: string;
     selectedProviderModels: ReadonlyArray<ServerProvider["models"][number]>;
     shownPendingApprovalIds: ReadonlyArray<RuntimeRequestId>;
+    /** How a plain send reaches a running turn now: the queue or steer preference. */
+    dispatchMode: ComposerDispatchMode;
   };
   validateProviderInput: (providerInput: string) => boolean;
   setMultipleModelSelections: (selections: ReadonlyArray<ModelSelection>) => void;
@@ -493,6 +505,10 @@ export interface ChatComposerHandle {
 
 export interface ChatComposerProps {
   composerDraftTarget: ScopedThreadRef | DraftId;
+  /** Where the model choice lives, when this composer shares it with another one. */
+  modelDraftTarget?: ScopedThreadRef | DraftId;
+  /** A side-question composer beside a docked long prompt. */
+  aside?: boolean;
   environmentId: EnvironmentId;
   canOperateThread: boolean;
   attachmentUploadsCapabilityKnown: boolean;
@@ -568,10 +584,16 @@ export interface ChatComposerProps {
   getShortcutContext: (eventTarget: EventTarget | null) => ShortcutMatchContext;
   terminalOpen: boolean;
   gitCwd: string | null;
+  /** The thread works in a sandbox, or this draft starts in one. */
+  sandboxed: boolean;
   pullRequestProjectId: ProjectId | null;
   pullRequestRepository: string | null;
   threadPullRequests: ReadonlyArray<ThreadPullRequestLink> | undefined;
   onComposerOverlayHeightChange: (height: number) => void;
+  /** Docked: a full-height editor beside the timeline, for long prompts. */
+  composerDocked: boolean;
+  composerDockAvailable: boolean;
+  onComposerDockedChange: (docked: boolean) => void;
   /** The new-thread strip names the permissions, so the controls row hides its chip. */
   permissionsShownInStrip: boolean;
 
@@ -608,10 +630,7 @@ export interface ChatComposerProps {
     e?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,
     submissionIntent?: ComposerSubmissionIntent,
-    directAnnotation?: {
-      annotation: PreviewAnnotationPayload;
-      image: ComposerImageAttachment | null;
-    },
+    direct?: DirectComposerSend,
     detachedOverride?: {
       readonly prompt: string;
       readonly sendContext: ReturnType<ChatComposerHandle["getSendContext"]>;
@@ -725,6 +744,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const m = useMessages();
   const {
     composerDraftTarget,
+    modelDraftTarget = composerDraftTarget,
+    aside = false,
     environmentId,
     canOperateThread,
     attachmentUploadsCapabilityKnown,
@@ -775,10 +796,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     getShortcutContext,
     terminalOpen,
     gitCwd,
+    sandboxed,
     pullRequestProjectId,
     pullRequestRepository,
     threadPullRequests,
     onComposerOverlayHeightChange,
+    composerDocked,
+    composerDockAvailable,
+    onComposerDockedChange,
     promptRef,
     composerRef,
     composerImagesRef,
@@ -990,6 +1015,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         composerImages,
         imageId,
         copyComposerSnapshotStable,
+        undefined,
         saveComposerImageEditStable,
       ) ??
       buildExpandedImagePreview(
@@ -1002,6 +1028,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const composerContextActionsBase = {
     environmentId,
+    threadRef: routeThreadRef,
     cwd: gitCwd ?? undefined,
     projectId: activeProjectId ?? undefined,
     openFile: (fileId: string) => {
@@ -1235,7 +1262,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     providerStatuses,
     settings,
     activeProjectId,
-    threadRef: composerDraftTarget,
+    threadRef: modelDraftTarget,
     threadModelSelection: activeThreadModelSelection,
     projectModelSelection: activeProjectDefaultModelSelection,
     promptInjectionState: getComposerPromptInjectionState(prompt),
@@ -1293,6 +1320,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     managedPolicy,
     m,
     runtimeModeLimits,
+    sandboxed,
   );
   // A thread or draft already above the ceiling would be refused; offer the broadest mode left.
   const runtimeModeCeilingDenial = runtimeModeDenial(managedPolicy, compatibleRuntimeMode, m);
@@ -1614,6 +1642,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     iconOnlyBlockCount: expandedControlsIconOnlyBlockCount,
   } = useRestingComposerControlsLayout(null, true);
   const hasMessageToSend = composerSendState.hasSendableContent || messageHasPreparingImages;
+  // Out of the footer's JSX: reading the prompt in there re-renders the whole footer on every key.
+  const composerDockOffered =
+    composerDockAvailable && (composerDocked || isLongComposerPrompt(prompt));
   const showResumeAction =
     canResume &&
     !composerDraftHasUserContent(composerDraft) &&
@@ -2628,6 +2659,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
         return;
       }
+      if (item.command === "color") {
+        const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
+          expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
+          focusEditorAfterReplace: false,
+        });
+        if (!applied) return;
+        setComposerHighlightedItemId(null);
+        const anchor = composerSurfaceRef.current ?? composerFormRef.current;
+        if (!anchor) return;
+        void pickComposerColor(anchor, m).then((hex) => {
+          if (hex === null) return;
+          const { expandedCursor } = readComposerSnapshot();
+          applyPromptReplacement(expandedCursor, expandedCursor, `${hex} `);
+        });
+        return;
+      }
       if (item.command === "clear" || item.command === "fork") {
         const clearCommand = () => {
           if (
@@ -3024,6 +3071,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
     setComposerSubmissionError(submission.validationMessage);
     if (!submission.didDispatch) return false;
+    // Sending the long prompt ends the dock request, even while too narrow to show it docked.
+    onComposerDockedChange(false);
     onTypingGuardSend();
     if (shouldBlurMobileComposerOnSubmit()) {
       blurMobileComposerAfterSend();
@@ -3232,6 +3281,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       resolveActiveComposerTrigger,
       readComposerSnapshot,
       applyPromptReplacement,
+      composerDocked,
+      composerDockAvailable,
+      setComposerDocked: onComposerDockedChange,
       submitComposer: (submitEvent, mode, intent) =>
         submitComposer(submitEvent, mode, intent, {
           fromShortcut: true,
@@ -3524,6 +3576,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     position: "cursor" | "end",
     options?: {
       ensureLeadingBoundary?: boolean;
+      ensureLeadingLineBreak?: boolean;
       citationCommentAnchor?: AssistantCitationSourceAnchor;
       reservedDraftKey?: string;
       clipboardPaste?: PastedComposerClipboard;
@@ -3543,7 +3596,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     const prompt = promptRef.current;
     const cursor = position === "cursor" ? readLiveComposerSelection().start : prompt.length;
-    const boundary = options?.ensureLeadingBoundary ? leadingBoundary(prompt, cursor) : "";
+    const boundary =
+      options?.ensureLeadingLineBreak && cursor > 0 && prompt[cursor - 1] !== "\n"
+        ? "\n"
+        : options?.ensureLeadingBoundary
+          ? leadingBoundary(prompt, cursor)
+          : "";
     const rangeEnd = extendReplacementRangeForTrailingSpace(prompt, cursor, text);
     return applyPromptReplacement(
       cursor,
@@ -4482,6 +4540,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           "cursor",
           { ensureLeadingBoundary: true, citationCommentAnchor: sourceAnchor },
         ),
+      // Each reply opens its own line at the caret, so swipe, type, swipe, type pairs every
+      // quote with the words written under it.
+      replyToMessage: (reply) => {
+        const text =
+          reply.kind === "citation"
+            ? formatAssistantCitationForComposer(reply.citation)
+            : formatReplyQuote(reply.text, settings.composerRichTextEnabled);
+        return text !== null
+          ? insertComposerTextStable(text, "cursor", { ensureLeadingLineBreak: true })
+          : false;
+      },
       replyToResponse: (response) => {
         // An open question owns the composer, and its answer would not carry the reply.
         if (speechInput.freezesEditor || pendingUserInputs.length > 0 || projectSelectionRequired)
@@ -4512,7 +4581,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         if (!change) return;
         useComposerDraftStore
           .getState()
-          .setProviderModelOptions(composerDraftTarget, selectedProvider, change.modelOptions, {
+          .setProviderModelOptions(modelDraftTarget, selectedProvider, change.modelOptions, {
             instanceId: selectedInstanceId,
             model: selectedModel,
             persistSticky: true,
@@ -4662,6 +4731,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         selectedProvider,
         selectedModel,
         selectedProviderModels,
+        dispatchMode: resolveComposerDispatchMode({
+          running: phase === "running" || phase === "connecting",
+          alternateModifier: false,
+          activeTurnDefault: followUpBehavior,
+          canSteer,
+        }),
       }),
       setMultipleModelSelections,
       validateProviderInput: (providerInput: string) => {
@@ -4723,6 +4798,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       composerReviewComments,
       composerThreadContexts,
       composerEnvironmentContexts,
+      phase,
+      followUpBehavior,
+      canSteer,
       focusComposer,
       environmentId,
       primaryEnvironmentId,
@@ -5185,7 +5263,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? gt`Choose a project above to start a thread`
                             : showProviderUnavailable
                               ? gt`Enable a provider in Settings to send a message`
-                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                              : (offeredPromptSuggestion ??
+                                m(
+                                  aside ? QUICK_COMPOSER_PLACEHOLDER : DEFAULT_COMPOSER_PLACEHOLDER,
+                                ))
                     }
                     placeholderSuffix={
                       offeredPromptSuggestion !== null ? (
@@ -5234,6 +5315,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   >
                     <ComposerPrimaryActions
                       compact
+                      aside={aside}
                       canOperateThread={canOperateThread}
                       pendingAction={pendingPrimaryAction}
                       isRunning={false}
@@ -5314,10 +5396,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   >
                     {composerControls}
                   </div>
+                  {composerDockOffered ? (
+                    <ComposerDockButton
+                      docked={composerDocked}
+                      onToggle={() => {
+                        onComposerDockedChange(!composerDocked);
+                        composerEditorRef.current?.focus();
+                      }}
+                    />
+                  ) : null}
                   <ComposerFooterPrimaryActions
                     // Stop state belongs to one thread; the composer stays mounted across threads.
                     key={`${environmentId}:${activeThreadId ?? "new"}`}
                     compact={isComposerPrimaryActionsCompact}
+                    aside={aside}
                     canOperateThread={canOperateThread}
                     pendingAction={pendingPrimaryAction}
                     isRunning={(phase === "running" || phase === "connecting") && !draftRunsLocally}

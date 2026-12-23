@@ -19,6 +19,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as TestClock from "effect/testing/TestClock";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import {
@@ -33,6 +34,7 @@ import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type * as RpcSession from "../rpc/session.ts";
 import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "./shell.ts";
 import {
+  completeSettledSince,
   createOlderSettledThreadAtoms,
   isListedSettledThread,
   settledShelfFrontier,
@@ -93,6 +95,64 @@ describe("settled shelf listing", () => {
     // All loaded, or a shell that keeps every settled thread: everything lists.
     expect(settledShelfFrontier([{ older, pages: pages(null) }])).toBeNull();
     expect(settledShelfFrontier([{ older: null, pages: pages(null) }])).toBeNull();
+  });
+
+  it("holds back another environment's rows below an environment still loading", () => {
+    const frontier = settledShelfFrontier([
+      { older, pages: pages({ settledAt: at(40) }) },
+      { older, pages: pages({ settledAt: at(20) }) },
+    ]);
+    expect(frontier).toEqual({ settledAt: at(40) });
+    expect(isListedSettledThread(row("b-loaded", { settledDay: 30 }), frontier)).toBe(false);
+    // A failed environment holds no one back.
+    expect(
+      settledShelfFrontier([
+        { older, pages: { ...pages({ settledAt: at(40) }), status: "failed" } },
+        { older, pages: pages({ settledAt: at(20) }) },
+      ]),
+    ).toEqual({ settledAt: at(20) });
+  });
+
+  it("a gapless list waits for failed and unsynced environments too", () => {
+    const read = { ...pages(null), reads: [{} as OlderSettledPages["reads"][number]] };
+    // A failed environment still holds the list back at its last good cursor.
+    expect(
+      completeSettledSince([
+        { older, pages: { ...pages({ settledAt: at(40) }), status: "failed" } },
+        { older, pages: pages({ settledAt: at(20) }) },
+      ]),
+    ).toBe(at(40));
+    // A shell that has not synced reads no pages; its cut holds the list.
+    expect(
+      completeSettledSince([
+        { older, pages: pages(null) },
+        { older, pages: read },
+      ]),
+    ).toBe(before);
+    // Every page read, or nothing omitted: no cut.
+    expect(
+      completeSettledSince([
+        { older, pages: read },
+        { older: null, pages: pages(null) },
+      ]),
+    ).toBe(null);
+  });
+
+  it("on a settle-time tie, stops at the cursor that admits fewest rows", () => {
+    const strict = pages({ settledAt: at(30) });
+    const afterM = pages({ settledAt: at(30), threadId: ThreadId.make("m") });
+    const afterK = pages({ settledAt: at(30), threadId: ThreadId.make("k") });
+    const frontier = (...all: ReadonlyArray<OlderSettledPages>) =>
+      settledShelfFrontier(all.map((each) => ({ older, pages: each })));
+    expect(frontier(strict, afterM)).toEqual(afterM.frontier);
+    expect(frontier(afterM, strict)).toEqual(afterM.frontier);
+    expect(frontier(afterM, afterK)).toEqual(afterK.frontier);
+  });
+
+  it("follows the server's id order on a settle-time tie", () => {
+    const frontier = { settledAt: at(30), threadId: ThreadId.make("m") };
+    expect(isListedSettledThread(row("a", { settledDay: 30 }), frontier)).toBe(true);
+    expect(isListedSettledThread(row("z", { settledDay: 30 }), frontier)).toBe(false);
   });
 });
 
@@ -319,6 +379,33 @@ const shellSnapshot = (input: {
   } as unknown as OrchestrationV2ShellSnapshot);
 
 describe("createOlderSettledThreadAtoms", () => {
+  it.effect("refreshes the count when another client demotes an unloaded older thread", () =>
+    Effect.gen(function* () {
+      const { replies, atoms, registry, setShell, until } = yield* makeAtoms();
+      const snapshot = shellSnapshot({ sequence: 3, asOfSequence: 3, count: 1 });
+      setShell({ snapshot, generation: 1, status: "live" });
+      const counts = atoms.olderSettledAtom(environmentId);
+      registry.mount(counts);
+      expect(registry.get(counts)?.counts.get(project)).toBe(1);
+
+      const original = Option.getOrThrow(snapshot);
+      const demoted = { ...row("child", { settledDay: 25, subagent: true }), promotedAt: null };
+      yield* Queue.offer(replies, Effect.succeed({ snapshotSequence: 4, threads: [], counts: [] }));
+      setShell({
+        snapshot: Option.some({
+          ...original,
+          snapshotSequence: 4,
+          threads: [...original.threads, demoted],
+        }),
+        generation: 1,
+        status: "live",
+      });
+      yield* TestClock.adjust("500 millis");
+      const refreshed = yield* until(counts, (value) => value?.counts.size === 0);
+      expect(refreshed?.counts.has(project)).toBe(false);
+    }),
+  );
+
   it.effect("reads pages in order until a short one, and retries a failed page", () =>
     Effect.gen(function* () {
       const { replies, requests, atoms, registry, setShell, until } = yield* makeAtoms();

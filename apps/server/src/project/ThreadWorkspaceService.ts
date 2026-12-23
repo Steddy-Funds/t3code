@@ -17,6 +17,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import { ComputeService } from "../compute/ComputeService.ts";
 import {
   OrchestratorDispatchError,
   threadHasUnfinishedWork,
@@ -78,6 +79,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
+  const compute = yield* ComputeService;
   const random = yield* SecureRandom.SecureRandom;
   const path = yield* Path.Path;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -86,9 +88,24 @@ const make = Effect.gen(function* () {
 
   const fail = (reason: string) => (cause: unknown) => new ThreadWorkspaceError({ reason, cause });
 
+  /** Both changes concern the folder on this machine, and a thread in a sandbox works elsewhere. */
+  const refuseSandboxed = Effect.fn("ThreadWorkspaceService.refuseSandboxed")(function* (
+    threadId: ThreadId,
+  ) {
+    const sandboxed = yield* compute
+      .bound(threadId)
+      .pipe(Effect.mapError(fail("Could not check whether this thread works in a sandbox.")));
+    if (sandboxed) {
+      return yield* new ThreadWorkspaceError({
+        reason: "This thread works in a sandbox. Return it to its machine first.",
+      });
+    }
+  });
+
   const promote: ThreadWorkspaceService["Service"]["promote"] = Effect.fn(
     "ThreadWorkspaceService.promote",
   )(function* (input) {
+    yield* refuseSandboxed(input.threadId);
     const thread = yield* threads.getThreadShell(input.threadId).pipe(
       Effect.mapError(fail("Could not read the thread.")),
       Effect.filterOrFail(
@@ -190,6 +207,7 @@ const make = Effect.gen(function* () {
     "ThreadWorkspaceService.moveWorkspace",
   )(
     function* ({ threadId, target }) {
+      yield* refuseSandboxed(threadId);
       const thread = yield* threads
         .getThreadShell(threadId)
         .pipe(Effect.mapError(fail("Could not read the thread.")));

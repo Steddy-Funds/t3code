@@ -1,4 +1,10 @@
-import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ChartNoAxesColumnIcon,
+  CpuIcon,
+  SettingsIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -17,6 +23,7 @@ import { hasMcpFailuresAtom } from "../../state/presentation";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
+import { useTotalBurnRate } from "../../state/tokenBurnRates";
 import { T3Wordmark } from "../T3Wordmark";
 import {
   resolveEnvironmentIdentificationPillLabel,
@@ -38,11 +45,13 @@ import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPr
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
+import { SidebarBurnRate } from "./SidebarBurnRate";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
+import { useCapableMachines } from "~/components/nodeResources/capableMachines";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -96,9 +105,24 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           </div>
         ) : null}
       </div>
+      <SidebarTotalBurnRate />
     </div>
   );
 });
+
+// Its own component, so the minute's rate re-renders it alone.
+function SidebarTotalBurnRate() {
+  const gt = useGT();
+  const tokensPerMinute = useTotalBurnRate();
+  if (tokensPerMinute <= 0) return null;
+  return (
+    <SidebarBurnRate
+      tokensPerMinute={tokensPerMinute}
+      description={gt`Tokens per minute across every thread, last 5 minutes`}
+      className="relative z-10 [-webkit-app-region:no-drag]"
+    />
+  );
+}
 
 export function SidebarBrandWidthProbe({
   isElectron,
@@ -238,6 +262,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
+  const machinesSupported = useCapableMachines().length > 0;
   const [hiddenEntries] = useHiddenNavigationEntries();
   const closeMobileSidebar = () => {
     if (isMobile) {
@@ -265,6 +290,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
       setOpenMobile(false);
     }
     void navigate({ to: "/usage" });
+  };
+
+  const handleMachinesClick = () => {
+    closeMobileSidebar();
+    void navigate({ to: "/machines" });
   };
 
   const handleBackClick = () => {
@@ -320,6 +350,13 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               icon={<ChartNoAxesColumnIcon />}
               label={gt`Usage`}
               onClick={handleUsageClick}
+            />
+          ) : null}
+          {machinesSupported ? (
+            <SidebarUtilityItem
+              icon={<CpuIcon />}
+              label={gt`Machines`}
+              onClick={handleMachinesClick}
             />
           ) : null}
         </>

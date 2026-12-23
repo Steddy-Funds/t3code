@@ -6,6 +6,7 @@ import {
   type ProviderThreadId,
   type RunAttemptId,
   type OrchestrationV2RestartCancelledBackgroundWork,
+  type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   isOrchestrationV2WorkActive,
@@ -19,6 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { isNextMessage } from "../compute/SwitchMessage.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -30,6 +32,10 @@ import {
   restartContinuationRun,
   restartStopRequested,
 } from "./RestartContinuation.ts";
+import {
+  WORKSPACE_PREPARATION_INPUT,
+  workspacePreparationFailureItem,
+} from "./WorkspacePreparation.ts";
 import { isBufferedProviderNotification } from "./NotificationMailbox.ts";
 import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import {
@@ -395,6 +401,22 @@ export const make = Effect.gen(function* () {
           cancelledBackgroundNativeIds.add(rosterTask.taskId);
         }
       };
+      // An agent that changed places left itself this message and ended its turn, so nobody else goes
+      // on. Its start asks for the place again, for which a run that waited for one starts over.
+      const isOwnNext = ({ userMessageId }: Pick<OrchestrationV2Run, "userMessageId">) =>
+        continueAfterRestart && isNextMessage(projection.thread.id, userMessageId);
+      const waited = runs.filter((run) => run.status === "preparing" && isOwnNext(run));
+      runs = runs.map((run) => {
+        if (!waited.includes(run)) return run;
+        const {
+          workspacePreparation: _workspace,
+          place: _place,
+          afterSandbox: _after,
+          continuesSandbox: _continues,
+          ...again
+        } = run;
+        return { ...again, status: "starting" as const };
+      });
       const unstartedRuns = runs.filter(
         (run) =>
           run.status === "starting" &&
@@ -442,10 +464,24 @@ export const make = Effect.gen(function* () {
           )
           .map((message) => message.id),
       );
-      // A saved user message the provider never accepted stays available through the held queue.
-      const retryableRuns = unstartedRuns.filter((run) =>
-        retryableMessageIds.has(run.userMessageId),
-      );
+      const unstartedItems =
+        unstartedRuns.length === 0
+          ? []
+          : (yield* projections
+              .getThreadRecords(projection.thread.id, ["turnItems"], {
+                turnItemTypes: ["user_message"],
+                turnItemRunIds: unstartedRuns.map((run) => run.id),
+              })
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderRuntimeRecoveryError({
+                      operation: "read-projections",
+                      threadId: projection.thread.id,
+                      cause,
+                    }),
+                ),
+              )).turnItems.filter((item) => item.type === "user_message");
       // Nobody reviews a delegated, agent-sent or scheduled prompt, so it is sent again instead.
       const unattendedRuns = continueAfterRestart
         ? unstartedRuns.filter((run) =>
@@ -453,7 +489,7 @@ export const make = Effect.gen(function* () {
               (message) =>
                 message.id === run.userMessageId &&
                 !retryableMessageIds.has(message.id) &&
-                message.notification === undefined &&
+                (message.notification === undefined || isOwnNext(run)) &&
                 message.delegatedCompletion === undefined &&
                 (message.scheduledTaskId !== undefined || message.creationSource === "mcp"),
             ),
@@ -514,6 +550,40 @@ export const make = Effect.gen(function* () {
           payload: run,
         });
       }
+      // The wait of such a run is over, and it isn't work its agent lost.
+      const endedWaits = projection.turnItems.filter(
+        (item) =>
+          item.type === "command_execution" &&
+          item.input === WORKSPACE_PREPARATION_INPUT &&
+          isNonterminalTurnItemStatus(item.status) &&
+          resentRuns.some((run) => run.id === item.runId),
+      );
+      for (const item of endedWaits) {
+        events.push({
+          id: yield* allocateEventId(),
+          type: "turn-item.updated",
+          threadId: projection.thread.id,
+          ...(item.runId === null ? {} : { runId: item.runId }),
+          ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
+          occurredAt: now,
+          payload: cancelledItem(item, now),
+        });
+      }
+      // A run that opens with several messages carries queued agent messages merged into its
+      // turn. Cancelling it would drop every one, where each used to wait in the held queue.
+      const mergedBatchRunIds = new Set(
+        unstartedRuns
+          .filter(
+            (run) =>
+              !resentRuns.some((resent) => resent.id === run.id) &&
+              unstartedItems.filter((item) => item.runId === run.id).length > 1,
+          )
+          .map((run) => run.id),
+      );
+      // A saved user message the provider never accepted stays available through the held queue.
+      const retryableRuns = unstartedRuns.filter(
+        (run) => retryableMessageIds.has(run.userMessageId) || mergedBatchRunIds.has(run.id),
+      );
       const keptRuns = [...retryableRuns, ...resentRuns];
       for (const run of keptRuns) {
         for (const attempt of projection.attempts.filter(
@@ -545,26 +615,11 @@ export const make = Effect.gen(function* () {
           });
         }
       }
-      const retryableItems =
-        retryableRuns.length === 0
-          ? []
-          : (yield* projections
-              .getThreadRecords(projection.thread.id, ["turnItems"], {
-                turnItemTypes: ["user_message"],
-                turnItemRunIds: retryableRuns.map((run) => run.id),
-              })
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new ProviderRuntimeRecoveryError({
-                      operation: "read-projections",
-                      threadId: projection.thread.id,
-                      cause,
-                    }),
-                ),
-              )).turnItems;
-      for (const item of retryableItems) {
-        if (item.type !== "user_message" || !retryableMessageIds.has(item.messageId)) continue;
+      for (const item of unstartedItems) {
+        if (item.type !== "user_message" || item.runId === null) continue;
+        if (!retryableMessageIds.has(item.messageId) && !mergedBatchRunIds.has(item.runId)) {
+          continue;
+        }
         events.push({
           id: yield* allocateEventId(),
           type: "turn-item.updated",
@@ -581,7 +636,11 @@ export const make = Effect.gen(function* () {
           },
         });
       }
-      runs = runs.filter((run) => !keptRuns.some((kept) => kept.id === run.id));
+      runs = runs
+        .filter((run) => !keptRuns.some((kept) => kept.id === run.id))
+        .map((run) => waited.find(({ id }) => id === run.id) ?? run);
+      // Nothing was cut whose continuation would let it go later, so it starts as it would have.
+      const startsNext = runs.length === 0 && keptRuns.length === 0;
       const heldRuns = [
         ...retryableRuns,
         ...queuedRunsInDeliveryOrder({ runs: queuedRuns, messages: queuedMessages }),
@@ -592,6 +651,7 @@ export const make = Effect.gen(function* () {
           continue;
         }
         if (run.queueHeld === true && retryableRuns.length === 0) continue;
+        if (startsNext && isOwnNext(run)) continue;
         events.push({
           id: yield* allocateEventId(),
           type: "run.updated",
@@ -694,6 +754,9 @@ export const make = Effect.gen(function* () {
         });
       }
       for (const run of runs) {
+        // Kept as one that can be tried again: cancelled, its thread would go on on this machine.
+        const sandboxStart = run.status === "preparing" && run.place === "sandbox";
+        const status = sandboxStart ? "failed" : "cancelled";
         events.push({
           id: yield* allocateEventId(),
           type: "run.updated",
@@ -701,7 +764,7 @@ export const make = Effect.gen(function* () {
           runId: run.id,
           providerInstanceId: run.providerInstanceId,
           occurredAt: now,
-          payload: { ...run, status: "cancelled", queuePosition: null, completedAt: now },
+          payload: { ...run, status, queuePosition: null, completedAt: now },
         });
         for (const attempt of projection.attempts.filter(
           (candidate) =>
@@ -716,7 +779,7 @@ export const make = Effect.gen(function* () {
             nodeId: attempt.rootNodeId,
             providerInstanceId: run.providerInstanceId,
             occurredAt: now,
-            payload: { ...attempt, status: "cancelled", completedAt: now },
+            payload: { ...attempt, status, completedAt: now },
           });
         }
         for (const node of projection.nodes.filter(
@@ -736,7 +799,7 @@ export const make = Effect.gen(function* () {
             nodeId: node.id,
             providerInstanceId: run.providerInstanceId,
             occurredAt: now,
-            payload: { ...node, status: "cancelled", completedAt: now },
+            payload: { ...node, status, completedAt: now },
           });
         }
         for (const providerTurn of projection.providerTurns.filter(
@@ -783,6 +846,7 @@ export const make = Effect.gen(function* () {
             // So does a feedback card, answered from what it recorded.
             candidate.type !== "feedback_request" &&
             candidate.type !== "handoff_request" &&
+            candidate.type !== "machine_request" &&
             // The orchestrator queues a steer the provider never reported reading.
             !(
               candidate.type === "user_message" &&
@@ -806,8 +870,36 @@ export const make = Effect.gen(function* () {
             ...(item.nodeId === null ? {} : { nodeId: item.nodeId }),
             providerInstanceId: run.providerInstanceId,
             occurredAt: now,
-            payload: cancelledItem(item, now),
+            payload: { ...cancelledItem(item, now), status },
           });
+        }
+        const providerThread = projection.providerThreads.find(
+          ({ id }) => id === run.providerThreadId,
+        );
+        if (sandboxStart && providerThread) {
+          events.push({
+            id: yield* allocateEventId(),
+            type: "turn-item.updated",
+            threadId: projection.thread.id,
+            runId: run.id,
+            ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+            payload: workspacePreparationFailureItem({
+              driver: providerThread.driver,
+              run,
+              ordinal: 0,
+              now,
+              failure: {
+                class: "validation_error",
+                message: `The server ${trigger === "startup" ? "restarted" : "shut down"} while the sandbox was being made.`,
+                code: null,
+                retryable: false,
+                sandbox: { problem: { reason: "other" } },
+              },
+            }),
+          });
+          continue;
         }
         // Queued runs and unsent resumes leave no visible turn behind, so there is nothing to explain.
         if (run.status === "queued" || unsentResumeRunIds.includes(run.id)) continue;
@@ -871,6 +963,7 @@ export const make = Effect.gen(function* () {
         if (item.runId !== null && recoveredNonterminalRunIds.has(item.runId)) {
           continue;
         }
+        if (endedWaits.includes(item)) continue;
         if (!isBackgroundCapableTurnItemType(item.type)) {
           continue;
         }

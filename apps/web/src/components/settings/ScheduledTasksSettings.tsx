@@ -49,12 +49,27 @@ import {
   nextLocalHour,
   scheduleTimeZoneLabel,
 } from "@t3tools/client-runtime/scheduled-task-time-zone";
+import {
+  computeSandboxLabel,
+  computePlaceReason,
+  scheduledTaskPlace,
+} from "@t3tools/client-runtime/state/compute-start";
 import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-task-worktree";
+import {
+  DEFAULT_LOAD_SCHEDULE_DRAFT,
+  isGpuLoadMetric,
+  LOAD_METRICS,
+  loadVerdictState,
+  withLoadMetric,
+  withLoadVerdictState,
+  type LoadConditionDraft,
+} from "@t3tools/client-runtime/scheduled-task-schedule";
 import {
   SCHEDULED_TASK_SEND_MODE_COPY,
   SCHEDULED_TASK_SEND_MODES,
 } from "@t3tools/client-runtime/scheduled-task-send-mode";
 import {
+  MAX_LOAD_SUSTAIN_SECONDS,
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
   MAX_WEBHOOK_FILTERS,
   MIN_SCHEDULED_TASK_INTERVAL_MS,
@@ -82,7 +97,11 @@ import {
   type Msg,
 } from "gt-react";
 
-import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
+import {
+  useClientSettings,
+  useEnvironmentSettings,
+  useUpdateEnvironmentSettings,
+} from "../../hooks/useSettings";
 import { getCustomModelOptionsByInstance, selectsPlanAgent } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
 import { usePrimaryCloudLinkState } from "../../cloud/cloudLinkState";
@@ -94,6 +113,7 @@ import { ScheduledRelativeLabel } from "./ScheduledRelativeLabel";
 import {
   useEnvironment,
   useEnvironmentHttpBaseUrl,
+  usePrimaryEnvironmentId,
   type EnvironmentPresentation,
 } from "../../state/environments";
 import {
@@ -109,18 +129,25 @@ import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/qu
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { threadFamilies } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { SandboxItemContent } from "../BranchToolbarSandbox";
+import { useNewThreadPlace } from "../../state/compute";
 import { WorktreeBaseBranchPicker } from "../WorktreeBaseBranchPicker";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { PageEmptyState, PageEmptyTile, PageEmptyTiles } from "../PageEmptyState";
 import { ConnectionStatusDot, connectionPhaseDotClassName } from "../ConnectionStatusDot";
-import { AuthOrchestrationOperateScope, clampManagedRuntimeMode } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  AuthSettingsWriteScope,
+  clampManagedRuntimeMode,
+} from "@t3tools/contracts";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { ManagedNotice } from "../ManagedPolicy";
-import { readEnvironmentScope } from "~/state/session";
+import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { EnvironmentRow, useEnvironmentTransportLabel } from "./EnvironmentRow";
+import { environmentSettingsTargetId } from "./SavedEnvironmentRows";
 import { SettingsGroup } from "./SettingsGroup";
 import { settingsScopeEnvironmentLabel, settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
 import {
@@ -246,6 +273,7 @@ const EMPTY_DRAFT: DraftState = {
   coalesceWindowSeconds: "",
   filters: [],
   savedFilters: [],
+  load: DEFAULT_LOAD_SCHEDULE_DRAFT,
 };
 
 /** Starting points offered while an environment has no tasks; each opens the editor prefilled. */
@@ -475,7 +503,8 @@ export function ScheduledTasksSettings(target: {
   }
   if (linkedTask && linkedEnvironmentId !== undefined && openedLinkTaskId !== target.taskId) {
     setOpenedLinkTaskId(target.taskId);
-    if (editor === null) setEditor({ environmentId: linkedEnvironmentId, task: linkedTask });
+    if (editor === null && linkedTask.builtIn === undefined)
+      setEditor({ environmentId: linkedEnvironmentId, task: linkedTask });
   }
   const navigate = useNavigate({ from: "/settings/scheduled-tasks" });
   const closeEditor = () => {
@@ -787,6 +816,7 @@ function ScheduledTaskEnvironmentSection({
         icon={
           <EnvironmentMachineIcon
             kind={resolveEnvironmentMachineKind(environment.serverConfig)}
+            environmentId={environment.environmentId}
             className="size-3.5"
           />
         }
@@ -957,6 +987,8 @@ function ScheduledTaskRow({
   const [busy, setBusy] = useState(false);
   const [deliveriesOpen, setDeliveriesOpen] = useState(false);
   const isWebhook = task.schedule.type === "webhook";
+  const builtIn = task.builtIn !== undefined;
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
   const runStatus = reportedScheduledRunStatus(task);
   const toggle = useAtomCommand(serverEnvironment.setScheduledTaskEnabled, {
     label: "scheduled task enabled",
@@ -988,7 +1020,10 @@ function ScheduledTaskRow({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Could not update scheduled task`,
+          title:
+            action === "run"
+              ? gt`Could not run scheduled task`
+              : gt`Could not update scheduled task`,
           description: atomCommandFailureMessage(result, await getMessages()),
         }),
       );
@@ -1000,6 +1035,11 @@ function ScheduledTaskRow({
       description={<span className="line-clamp-2">{task.prompt}</span>}
       status={
         <div className="flex flex-wrap items-center gap-2">
+          {builtIn ? (
+            <Badge variant="outline">
+              <T>Built-in</T>
+            </Badge>
+          ) : null}
           <span>
             {scheduleLabel(
               task.schedule,
@@ -1016,6 +1056,8 @@ function ScheduledTaskRow({
               gt`Paused`
             ) : isWebhook ? (
               gt`Listening`
+            ) : task.schedule.type === "load" ? (
+              gt`Watching`
             ) : task.nextRunAt ? (
               <T>
                 Next run <ScheduledRelativeLabel value={task.nextRunAt} />
@@ -1035,16 +1077,33 @@ function ScheduledTaskRow({
             <ScheduledTaskThreadLink environmentId={environmentId} threadId={task.threadId} />
           ) : null}
           {task.lastRunError ? <span className="text-destructive">{task.lastRunError}</span> : null}
+          {builtIn ? (
+            <Link
+              {...(environmentId === primaryEnvironmentId
+                ? { to: "/settings/access", hash: "connections-environment" }
+                : {
+                    to: "/settings/connections",
+                    hash: environmentSettingsTargetId(environmentId),
+                  })}
+              className="text-foreground underline-offset-4 hover:underline"
+            >
+              {gt`Machine settings`}
+            </Link>
+          ) : null}
         </div>
       }
       control={
         <div className="flex items-center gap-2">
-          <Switch
-            checked={task.enabled}
-            disabled={busy || !canOperate}
-            aria-label={gt`Enable ${{ title: task.title }}`}
-            onCheckedChange={() => void act("toggle")}
-          />
+          {builtIn ? (
+            <BuiltInTaskSwitch environmentId={environmentId} task={task} />
+          ) : (
+            <Switch
+              checked={task.enabled}
+              disabled={busy || !canOperate}
+              aria-label={gt`Enable ${{ title: task.title }}`}
+              onCheckedChange={() => void act("toggle")}
+            />
+          )}
           <Menu>
             <MenuTrigger
               render={
@@ -1059,10 +1118,12 @@ function ScheduledTaskRow({
               <MoreHorizontalIcon className="size-4" />
             </MenuTrigger>
             <MenuPopup align="end">
-              <MenuItem onClick={onEdit}>
-                <PencilIcon />
-                <T>Edit</T>
-              </MenuItem>
+              {builtIn ? null : (
+                <MenuItem onClick={onEdit}>
+                  <PencilIcon />
+                  <T>Edit</T>
+                </MenuItem>
+              )}
               {isWebhook ? (
                 <MenuItem onClick={() => setDeliveriesOpen(true)}>
                   <InboxIcon />
@@ -1074,11 +1135,15 @@ function ScheduledTaskRow({
                   <T>Run now</T>
                 </MenuItem>
               )}
-              <MenuSeparator />
-              <MenuItem onClick={() => void act("delete")}>
-                <Trash2Icon />
-                <T context="verb, delete the scheduled task">Delete</T>
-              </MenuItem>
+              {builtIn ? null : (
+                <>
+                  <MenuSeparator />
+                  <MenuItem onClick={() => void act("delete")}>
+                    <Trash2Icon />
+                    <T context="verb, delete the scheduled task">Delete</T>
+                  </MenuItem>
+                </>
+              )}
             </MenuPopup>
           </Menu>
           {deliveriesOpen ? (
@@ -1094,6 +1159,41 @@ function ScheduledTaskRow({
   );
 }
 
+/**
+ * T3 keeps a built-in task in step with its setting; the switch shows and writes that setting,
+ * so it reads on while a block (shown in the row) keeps the task off.
+ */
+function BuiltInTaskSwitch({
+  environmentId,
+  task,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly task: ScheduledTask;
+}) {
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const settingEnabled = useAtomValue(
+    serverEnvironment.settingsValueAtom(environmentId),
+    (settings) => settings?.machineResources.autoBuckets.enabled,
+  );
+  const gt = useGT();
+  const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const updateSettings = useUpdateEnvironmentSettings(environmentId);
+  // Without the setting, a blocked row's `enabled` says nothing about what a flip would write.
+  const writable =
+    canWrite &&
+    config?.environment.capabilities.machineAutoBuckets === true &&
+    (settingEnabled !== undefined || task.blockedByPolicy === undefined);
+  return (
+    <Switch
+      checked={settingEnabled ?? task.enabled}
+      disabled={!writable}
+      aria-label={gt`Enable ${{ title: task.title }}`}
+      onCheckedChange={(enabled) =>
+        updateSettings({ machineResources: { autoBuckets: { enabled } } })
+      }
+    />
+  );
+}
 const selectShellTitle = (shell: EnvironmentThreadShell | null) =>
   shell === null ? null : shell.title.trim();
 const selectShellModelInstanceId = (shell: EnvironmentThreadShell | null) =>
@@ -1425,6 +1525,123 @@ function WebhookDeliveryMode({ environmentId }: { readonly environmentId: Enviro
   );
 }
 
+function LoadConditionFields({
+  idPrefix,
+  label,
+  condition,
+  onChange,
+}: {
+  readonly idPrefix: string;
+  readonly label: string;
+  readonly condition: LoadConditionDraft;
+  readonly onChange: (condition: LoadConditionDraft) => void;
+}) {
+  const gt = useGT();
+
+  const metricLabel = useMessages();
+  const metric = LOAD_METRICS.find((entry) => entry.metric === condition.metric);
+  const verdictState = loadVerdictState({
+    op: condition.op,
+    threshold: Number(condition.threshold),
+  });
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Label htmlFor={`${idPrefix}-metric`}>{label}</Label>
+        <Select
+          value={condition.metric}
+          onValueChange={(value) => {
+            const next = LOAD_METRICS.find((entry) => entry.metric === value);
+            if (next) onChange(withLoadMetric(condition, next.metric));
+          }}
+        >
+          <SelectTrigger id={`${idPrefix}-metric`} size="sm" className="w-44">
+            <SelectValue>{metric && metricLabel(metric.label)}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {LOAD_METRICS.map((entry) => (
+              <SelectItem key={entry.metric} value={entry.metric}>
+                {metricLabel(entry.label)}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+        {condition.metric === "verdict" ? (
+          <Select
+            value={verdictState ?? (condition.op === ">=" ? "stressed" : "ok")}
+            onValueChange={(value) =>
+              onChange(withLoadVerdictState(condition, value === "stressed" ? "stressed" : "ok"))
+            }
+          >
+            <SelectTrigger aria-label={gt`Machine status`} size="sm" className="w-32">
+              <SelectValue>{condition.op === ">=" ? gt`is stressed` : gt`is ok`}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              <SelectItem value="stressed">{gt`is stressed`}</SelectItem>
+              <SelectItem value="ok">{gt`is ok`}</SelectItem>
+            </SelectPopup>
+          </Select>
+        ) : (
+          <>
+            <Select
+              value={condition.op}
+              onValueChange={(value) =>
+                onChange({ ...condition, op: value === "<=" ? "<=" : ">=" })
+              }
+            >
+              <SelectTrigger aria-label={gt`Comparison`} size="sm" className="w-16">
+                <SelectValue>{condition.op === ">=" ? "≥" : "≤"}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value=">=">≥</SelectItem>
+                <SelectItem value="<=">≤</SelectItem>
+              </SelectPopup>
+            </Select>
+            <Input
+              aria-label={gt`Threshold`}
+              type="number"
+              nativeInput
+              step="any"
+              className="w-20"
+              value={condition.threshold}
+              onChange={(event) => onChange({ ...condition, threshold: event.target.value })}
+            />
+            {metric?.unit ? (
+              <span className="text-xs text-muted-foreground">{metric.unit}</span>
+            ) : null}
+          </>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Label htmlFor={`${idPrefix}-sustain`}>{gt`For`}</Label>
+        <Input
+          id={`${idPrefix}-sustain`}
+          type="number"
+          nativeInput
+          min={0}
+          max={MAX_LOAD_SUSTAIN_SECONDS}
+          className="w-20"
+          value={condition.sustainSeconds}
+          onChange={(event) => onChange({ ...condition, sustainSeconds: event.target.value })}
+        />
+        <span className="text-xs text-muted-foreground">seconds</span>
+        {isGpuLoadMetric(condition.metric) ? (
+          <>
+            <Label htmlFor={`${idPrefix}-gpu`}>GPU</Label>
+            <Input
+              id={`${idPrefix}-gpu`}
+              className="w-28"
+              placeholder={gt`Any`}
+              value={condition.gpuId}
+              onChange={(event) => onChange({ ...condition, gpuId: event.target.value })}
+            />
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function ScheduledTaskEditorDialog({
   initialEnvironmentId,
   task,
@@ -1672,6 +1889,7 @@ function ScheduledTaskEditorForm({
   const offersOnce =
     environment?.serverConfig?.environment.capabilities.oneTimeSchedules === true ||
     task?.schedule.type === "once";
+  const offersLoad = environment?.serverConfig?.environment.capabilities.loadSchedules === true;
   const offersThreadModes =
     environment?.serverConfig?.environment.capabilities.scheduledTaskThreadModes === true;
   const offersGateScripts =
@@ -1730,20 +1948,6 @@ function ScheduledTaskEditorForm({
     : task;
   const selectedProjectId = draft.projectId || projects[0]?.id || "";
   const selectedProject = projects.find((project) => project.id === selectedProjectId);
-  const automaticBaseRef =
-    draft.workspaceMode === "worktree" && !trimAsciiWhitespace(draft.baseRef);
-  const automaticBaseRefs = usePaginatedBranches({
-    environmentId,
-    cwd: automaticBaseRef ? (selectedProject?.workspaceRoot ?? null) : null,
-    query: "",
-  });
-  const worktreeBaseRef = scheduledTaskWorktreeBaseRef(draft.baseRef, automaticBaseRefs.refs);
-  // Until the project's refs load, the automatic base would save as `main`. A failed lookup falls back to it.
-  const automaticBaseRefLoading =
-    automaticBaseRef &&
-    selectedProject !== undefined &&
-    automaticBaseRefs.data === null &&
-    automaticBaseRefs.error === null;
   const instanceEntries = providerInstanceEntriesFor(
     providers,
     settings,
@@ -1760,6 +1964,41 @@ function ScheduledTaskEditorForm({
   const activeInstanceId =
     activeSelection?.instanceId ?? firstInstance?.instanceId ?? ("" as ProviderInstanceId);
   const activeModel = activeSelection?.model ?? "";
+  // Tasks have no mode picker; a mode above the administrator's ceiling would fail every run.
+  const runtimeMode =
+    clampManagedRuntimeMode(environment?.serverConfig?.managedPolicy, draft.runtimeMode) ??
+    draft.runtimeMode;
+  const placeOffer = useNewThreadPlace(
+    connected && !draft.threadId && selectedProject && activeSelection
+      ? {
+          environmentId,
+          projectId: selectedProject.id,
+          providerInstanceId: activeSelection.instanceId,
+          runtimeMode,
+          interactionMode: draft.interactionMode,
+        }
+      : null,
+  );
+  // Runs in a thread that exists stay where it is.
+  const place = draft.threadId
+    ? undefined
+    : scheduledTaskPlace(placeOffer, draft.place, draft.workspaceMode === "existing_worktree");
+  const inSandbox = place === "sandbox";
+  // A sandbox starts from a base branch, as a new worktree does.
+  const workspaceMode = inSandbox ? "worktree" : draft.workspaceMode;
+  const automaticBaseRef = workspaceMode === "worktree" && !trimAsciiWhitespace(draft.baseRef);
+  const automaticBaseRefs = usePaginatedBranches({
+    environmentId,
+    cwd: automaticBaseRef ? (selectedProject?.workspaceRoot ?? null) : null,
+    query: "",
+  });
+  const worktreeBaseRef = scheduledTaskWorktreeBaseRef(draft.baseRef, automaticBaseRefs.refs);
+  // Until the project's refs load, the automatic base would save as `main`. A failed lookup falls back to it.
+  const automaticBaseRefLoading =
+    automaticBaseRef &&
+    selectedProject !== undefined &&
+    automaticBaseRefs.data === null &&
+    automaticBaseRefs.error === null;
   const boundModelSelection = useScheduledTaskThreadModelSelection(
     environmentId,
     draft.threadId ? (draft.threadId as ThreadId) : null,
@@ -1851,14 +2090,14 @@ function ScheduledTaskEditorForm({
       );
       return;
     }
-    if (draft.workspaceMode === "existing_worktree" && !draft.existingWorktreePath.trim()) {
+    if (workspaceMode === "existing_worktree" && !draft.existingWorktreePath.trim()) {
       reportFailure(gt`Checkout path is required`, gt`Enter the path of the checkout to run in.`);
       return;
     }
     const workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy =
-      draft.workspaceMode === "root"
+      workspaceMode === "root"
         ? { type: "root" }
-        : draft.workspaceMode === "existing_worktree"
+        : workspaceMode === "existing_worktree"
           ? { type: "existing_worktree", worktreePath: draft.existingWorktreePath.trim() }
           : {
               type: "worktree",
@@ -1878,11 +2117,9 @@ function ScheduledTaskEditorForm({
       // Only an edited mode is sent, so a stale form keeps a mode changed elsewhere.
       ...(draft.sendMode === (task?.sendMode ?? "queue") ? {} : { sendMode: draft.sendMode }),
       workspaceStrategy,
+      ...(place && { place }),
       modelSelection: selection,
-      // Tasks have no mode picker; a mode above the administrator's ceiling would fail every run.
-      runtimeMode:
-        clampManagedRuntimeMode(environment?.serverConfig?.managedPolicy, draft.runtimeMode) ??
-        draft.runtimeMode,
+      runtimeMode,
       interactionMode: draft.interactionMode,
       ...(offersGateScripts ? { gateScript: draft.gateScript.trim() || null } : {}),
       creationSource: "web",
@@ -1908,8 +2145,8 @@ function ScheduledTaskEditorForm({
         <DialogTitle>{draft.editingId ? gt`Edit task` : gt`New task`}</DialogTitle>
         <DialogDescription>
           <T>
-            Run a prompt automatically on an interval, at a fixed time, once at a set date, or when
-            a webhook is called.
+            Run a prompt automatically on an interval, at a fixed time, once at a set date, when a
+            webhook is called, or when this machine's load crosses a threshold.
           </T>
         </DialogDescription>
       </DialogHeader>
@@ -1930,10 +2167,16 @@ function ScheduledTaskEditorForm({
                 const next = connectedEnvironments.find((entry) => entry.environmentId === id);
                 if (!next) return;
                 setEnvironmentId(next.environmentId);
+                const nextOffersLoad =
+                  next.serverConfig?.environment.capabilities.loadSchedules === true;
                 setDraft((current) => ({
                   ...unbindDraftFromThread(current),
+                  ...(current.scheduleMode === "load" && !nextOffersLoad
+                    ? { scheduleMode: EMPTY_DRAFT.scheduleMode }
+                    : {}),
                   projectId: defaultScheduledTaskProjectId(projectsOn(next.environmentId), scope),
                   modelSelection: null,
+                  place: undefined,
                   baseRef: "",
                   startFromOrigin: true,
                   existingWorktreePath: "",
@@ -1945,6 +2188,7 @@ function ScheduledTaskEditorForm({
                   <span className="flex items-center gap-2">
                     <EnvironmentMachineIcon
                       kind={resolveEnvironmentMachineKind(environment?.serverConfig ?? null)}
+                      environmentId={environment?.environmentId}
                       className="size-4"
                     />
                     <span dir={environment ? textDirection(environment.label) : undefined}>
@@ -1968,6 +2212,7 @@ function ScheduledTaskEditorForm({
                       <span className="flex min-w-0 items-center gap-2">
                         <EnvironmentMachineIcon
                           kind={resolveEnvironmentMachineKind(entry.serverConfig)}
+                          environmentId={entry.environmentId}
                           className="size-4"
                         />
                         <span className="min-w-0">
@@ -2103,15 +2348,32 @@ function ScheduledTaskEditorForm({
 
             <Field label={gt`Workspace`} htmlFor="scheduled-task-workspace">
               <Select
-                value={draft.workspaceMode}
+                value={inSandbox ? "sandbox" : draft.workspaceMode}
                 onValueChange={(value) =>
-                  setDraft((current) => ({ ...current, workspaceMode: value as WorkspaceMode }))
+                  setDraft((current) =>
+                    value === "sandbox"
+                      ? { ...current, place: value }
+                      : { ...current, place: "machine", workspaceMode: value as WorkspaceMode },
+                  )
                 }
               >
                 <SelectTrigger size="sm" id="scheduled-task-workspace">
-                  <SelectValue>{messages(WORKSPACE_MODE_LABELS[draft.workspaceMode])}</SelectValue>
+                  <SelectValue>
+                    {inSandbox
+                      ? computeSandboxLabel(messages)
+                      : messages(WORKSPACE_MODE_LABELS[draft.workspaceMode])}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
+                  {placeOffer || inSandbox ? (
+                    <SelectItem
+                      value="sandbox"
+                      label={computeSandboxLabel(messages)}
+                      disabled={placeOffer?.problem !== undefined}
+                    >
+                      <SandboxItemContent offer={placeOffer} runtimeMode={runtimeMode} />
+                    </SelectItem>
+                  ) : null}
                   <SelectItem value="worktree">
                     <T>Create a new worktree</T>
                   </SelectItem>
@@ -2123,10 +2385,15 @@ function ScheduledTaskEditorForm({
                   </SelectItem>
                 </SelectPopup>
               </Select>
+              {inSandbox && placeOffer?.problem ? (
+                <p className="text-sm text-muted-foreground">
+                  {computePlaceReason(placeOffer.problem, runtimeMode, messages)}
+                </p>
+              ) : null}
             </Field>
           </div>
 
-          {draft.workspaceMode === "worktree" ? (
+          {workspaceMode === "worktree" ? (
             <Field label={gt`Base branch`} htmlFor="scheduled-task-base-ref">
               <WorktreeBaseBranchPicker
                 key={`${environmentId}:${selectedProjectId}`}
@@ -2143,7 +2410,7 @@ function ScheduledTaskEditorForm({
               />
             </Field>
           ) : null}
-          {draft.workspaceMode === "existing_worktree" ? (
+          {workspaceMode === "existing_worktree" ? (
             <Field label={gt`Checkout path`} htmlFor="scheduled-task-checkout">
               <Input
                 id="scheduled-task-checkout"
@@ -2242,7 +2509,8 @@ function ScheduledTaskEditorForm({
                     mode === "fixed" ||
                     mode === "once" ||
                     mode === "interval" ||
-                    mode === "webhook"
+                    mode === "webhook" ||
+                    mode === "load"
                   )
                     setDraft((current) => {
                       const suggested =
@@ -2282,6 +2550,11 @@ function ScheduledTaskEditorForm({
                 >
                   <T>On webhook</T>
                 </Toggle>
+                {offersLoad ? (
+                  <Toggle value="load">
+                    <T>On load</T>
+                  </Toggle>
+                ) : null}
               </ToggleGroup>
             </div>
 
@@ -2467,6 +2740,47 @@ function ScheduledTaskEditorForm({
                       />
                     </Field>
                   </div>
+                ) : null}
+              </div>
+            ) : draft.scheduleMode === "load" ? (
+              <div className="space-y-3">
+                <LoadConditionFields
+                  idPrefix="scheduled-task-load"
+                  label={gt`When`}
+                  condition={draft.load.condition}
+                  onChange={(condition) =>
+                    setDraft((current) => ({ ...current, load: { ...current.load, condition } }))
+                  }
+                />
+                <div className="flex items-center justify-between gap-4">
+                  <div className="min-w-0 space-y-1">
+                    <Label htmlFor="scheduled-task-load-clear">
+                      <T>Clear condition</T>
+                    </Label>
+                    <p className="text-sm text-muted-foreground">
+                      {gt`Runs once, then waits for this before it can run again. Off: when the condition stops holding.`}
+                    </p>
+                  </div>
+                  <Switch
+                    id="scheduled-task-load-clear"
+                    checked={draft.load.clearEnabled}
+                    onCheckedChange={(clearEnabled) =>
+                      setDraft((current) => ({
+                        ...current,
+                        load: { ...current.load, clearEnabled },
+                      }))
+                    }
+                  />
+                </div>
+                {draft.load.clearEnabled ? (
+                  <LoadConditionFields
+                    idPrefix="scheduled-task-load-clear"
+                    label={gt`Clear when`}
+                    condition={draft.load.clear}
+                    onChange={(clear) =>
+                      setDraft((current) => ({ ...current, load: { ...current.load, clear } }))
+                    }
+                  />
                 ) : null}
               </div>
             ) : draft.scheduleMode === "once" ? (

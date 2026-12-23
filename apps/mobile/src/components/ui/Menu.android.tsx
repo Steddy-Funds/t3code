@@ -11,6 +11,7 @@ export function Menu(props: MenuProps) {
         actions={props.actions}
         className={props.className}
         title={props.title}
+        preview={props.preview}
         style={props.style}
         onPressAction={props.onPressAction}
       >

@@ -5,8 +5,11 @@ import { SessionPermissions } from "./SessionPermissions";
 import { useSearch } from "@tanstack/react-router";
 import { ChevronRightIcon, EllipsisIcon, PencilIcon, PinIcon, PinOffIcon } from "lucide-react";
 import { useAtom, useAtomValue } from "@effect/atom-react";
-import { Fragment, type ReactNode, useState } from "react";
-import { T, useGT, useMessages, Var, plural, part } from "gt-react";
+import { type ReactNode, useState } from "react";
+import { useLocation } from "@tanstack/react-router";
+import { T, useGT, useMessages, Var } from "gt-react";
+import { Fragment } from "react";
+import { plural, part } from "gt-react";
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
@@ -44,9 +47,15 @@ import {
 } from "./ConnectionsSettings.logic";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 import { useAccessEnvironment } from "./useAccessEnvironment";
-import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
+import {
+  SettingsPageContainer,
+  SettingsRow,
+  SettingsSection,
+  useOpenWhenTargeted,
+} from "./settingsLayout";
 import { ManagedByOrganization } from "../ManagedPolicy";
 import { LocalEnvironmentSetting } from "./LocalEnvironmentSetting";
+import { MachineResourcesSection, MachineSettingsToggle } from "./MachineResourcesSection";
 import { useSearchableSetting } from "./settingsSearch";
 import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
@@ -192,6 +201,31 @@ export function ConnectionsSettings({ view }: { readonly view: "environments" | 
   );
 }
 
+/** A second backend this app spawned (such as WSL), which has no saved row of its own. */
+function DesktopLocalMachineRow({
+  environmentId,
+  label,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <SettingsRow
+      title={label}
+      control={
+        <MachineSettingsToggle
+          label={label}
+          open={open}
+          onToggle={() => setOpen((value) => !value)}
+        />
+      }
+    >
+      {open ? <MachineResourcesSection environmentId={environmentId} /> : null}
+    </SettingsRow>
+  );
+}
+
 function AccessSettings() {
   const gt = useGT();
   // A link that names an environment, such as the MCP wizard's, opens the page on it. The
@@ -242,6 +276,7 @@ function AccessSettings() {
                     <EnvironmentMachineIcon
                       aria-hidden
                       kind={resolveEnvironmentMachineKind(environment.serverConfig)}
+                      environmentId={environment.environmentId}
                       className="size-3.5 shrink-0"
                     />
                     <span className="min-w-0 truncate" dir={textDirection(label)}>
@@ -311,6 +346,23 @@ function ConnectionsSettingsContent({
   const listedEnvironments = savedEnvironments.filter(
     (environment) => !isDesktopLocalConnectionTarget(environment.entry.target),
   );
+  // Machines without a saved row get their threshold editor in the primary section instead.
+  const accessHasMachineSettings =
+    accessEnvironment?.serverConfig?.environment.capabilities.machineResources === true &&
+    !listedEnvironments.some((environment) => environment.environmentId === accessEnvironmentId);
+  const desktopLocalMachines = isPrimaryAccess
+    ? environments.filter(
+        (environment) =>
+          isDesktopLocalConnectionTarget(environment.entry.target) &&
+          environment.environmentId !== primaryEnvironmentId &&
+          environment.serverConfig?.environment.capabilities.machineResources === true,
+      )
+    : [];
+  // This page provides the search-target context, so it reads the hash itself.
+  const targetsMachineSection = useLocation({
+    select: (location) => location.hash.replace(/^#/, "") === "connections-environment",
+  });
+  const [machineSettingsOpen, setMachineSettingsOpen] = useOpenWhenTargeted(targetsMachineSection);
   const hasPinnedListedEnvironments = listedEnvironments.some((environment) => environment.pinned);
   const savedUpdateStates = useAtomValue(
     environmentUpdateStatesAtom(
@@ -1330,53 +1382,66 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 kind={
                   accessServerConfig ? resolveEnvironmentMachineKind(accessServerConfig) : "desktop"
                 }
+                environmentId={accessEnvironmentId}
                 className="size-4"
               />
             }
             headerAction={
               accessEnvironmentId !== null ? (
-                <Menu>
-                  <MenuTrigger
-                    render={
-                      <Button
-                        type="button"
-                        variant="ghost-muted"
-                        size="icon-xs"
-                        aria-label={gt`More actions for this machine`}
-                      />
-                    }
-                  >
-                    <EllipsisIcon className="size-3.5" />
-                  </MenuTrigger>
-                  <MenuPopup align="end">
-                    {accessEnvironment ? (
-                      <MenuItem
-                        onClick={() =>
-                          handleSetEnvironmentPinned(
-                            accessEnvironment.environmentId,
-                            !accessEnvironment.pinned,
-                          )
-                        }
-                      >
-                        {accessEnvironment.pinned ? <PinOffIcon /> : <PinIcon />}
-                        {accessEnvironment.pinned
-                          ? gt({ context: "verb, unpin an environment" })`Unpin`
-                          : gt({ context: "verb, pin an environment" })`Pin`}
-                      </MenuItem>
-                    ) : null}
-                    <EnvironmentIconMenu
-                      environmentId={accessEnvironmentId}
-                      serverConfig={accessServerConfig}
+                <div className="flex items-center gap-1">
+                  {accessHasMachineSettings ? (
+                    <MachineSettingsToggle
+                      label={accessEnvironment?.label ?? gt`this machine`}
+                      open={machineSettingsOpen}
+                      onToggle={() => setMachineSettingsOpen((open) => !open)}
                     />
-                    <MenuItem onClick={() => setRenameEnvironmentId(accessEnvironmentId)}>
-                      <PencilIcon />
-                      <T>Rename…</T>
-                    </MenuItem>
-                  </MenuPopup>
-                </Menu>
+                  ) : null}
+                  <Menu>
+                    <MenuTrigger
+                      render={
+                        <Button
+                          type="button"
+                          variant="ghost-muted"
+                          size="icon-xs"
+                          aria-label={gt`More actions for this machine`}
+                        />
+                      }
+                    >
+                      <EllipsisIcon className="size-3.5" />
+                    </MenuTrigger>
+                    <MenuPopup align="end">
+                      {accessEnvironment ? (
+                        <MenuItem
+                          onClick={() =>
+                            handleSetEnvironmentPinned(
+                              accessEnvironment.environmentId,
+                              !accessEnvironment.pinned,
+                            )
+                          }
+                        >
+                          {accessEnvironment.pinned ? <PinOffIcon /> : <PinIcon />}
+                          {accessEnvironment.pinned
+                            ? gt({ context: "verb, unpin an environment" })`Unpin`
+                            : gt({ context: "verb, pin an environment" })`Pin`}
+                        </MenuItem>
+                      ) : null}
+                      <EnvironmentIconMenu
+                        environmentId={accessEnvironmentId}
+                        serverConfig={accessServerConfig}
+                      />
+                      <MenuItem onClick={() => setRenameEnvironmentId(accessEnvironmentId)}>
+                        <PencilIcon />
+                        <T>Rename…</T>
+                      </MenuItem>
+                    </MenuPopup>
+                  </Menu>
+                </div>
               ) : null
             }
           >
+            {accessHasMachineSettings && machineSettingsOpen ? (
+              <MachineResourcesSection environmentId={accessEnvironmentId} />
+            ) : null}
             {accessServerConfig?.managedPolicy ? (
               <div className="px-3 py-2 sm:px-4">
                 <ManagedByOrganization policy={accessServerConfig.managedPolicy} />
@@ -1433,6 +1498,13 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 {renderEndpointRows()}
                 {renderTailscaleRow()}
                 {renderWslRow()}
+                {desktopLocalMachines.map((environment) => (
+                  <DesktopLocalMachineRow
+                    key={environment.environmentId}
+                    environmentId={environment.environmentId}
+                    label={environment.label}
+                  />
+                ))}
               </>
             ) : canManageLocalBackend ? (
               renderDisabledNetworkAccessRow()
@@ -1458,7 +1530,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             {accessServerConfig?.environment.capabilities.previewTunnelSetting ? (
               <SettingsRow
                 title={searchableSetting("preview-tunnel").title}
-                description={gt`Lets other devices open this machine's local servers: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this machine.`}
+                description={gt`Lets other devices open this machine's local servers: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this machine, and pages of a sandbox don't open.`}
                 managed={previewTunnelDenial}
                 control={
                   <Switch

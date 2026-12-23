@@ -18,6 +18,7 @@ import {
   type OrchestrationV2ProjectedTurnItem,
   type ProviderInstanceId,
   resolveEnvironmentMachineKind,
+  type ScopedThreadRef,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
@@ -28,7 +29,7 @@ import { Text, View } from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { serverEnvironment } from "../../state/server.ts";
-import { environmentThreadDetails } from "../../state/threads.ts";
+import { environmentThreadDetails, environmentThreadShells } from "../../state/threads.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { Shimmer } from "../../ui/Shimmer.tsx";
@@ -181,6 +182,27 @@ export function ThreadMovedDivider(props: {
         </View>
       </ThreadContextDivider>
     </View>
+  );
+}
+
+const selectTitle = (shell: { readonly title: string } | null) => shell?.title.trim();
+
+/** Leads a thread that started with the files and skills of an earlier run. */
+export function ThreadFromRunDivider(props: {
+  readonly source: ScopedThreadRef;
+  readonly onOpen: () => void;
+}) {
+  const m = useMessages();
+  const title = useAtomValue(
+    environmentThreadShells.quietThreadShellAtom(props.source),
+    selectTitle,
+  );
+  return title ? (
+    <Pressable onPress={props.onOpen}>
+      <ThreadContextDivider label={m(msg`Started from a run in ${{ title }}`)} icon="cube" />
+    </Pressable>
+  ) : (
+    <ThreadContextDivider label={m(msg("Started from an earlier run"))} icon="cube" />
   );
 }
 

@@ -1,3 +1,6 @@
+import { useGT } from "gt-react";
+import { ThreadDetailsSection } from "./ThreadDetailsSection";
+import { plural, part as gtPart } from "gt-react";
 import type {
   EditorId,
   EnvironmentId,
@@ -7,13 +10,15 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 
 import type { ComposerThreadTarget, DraftId } from "../../composerDraftStore";
 import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
-import { type EnvMode, type EnvironmentOption } from "../BranchToolbar.logic";
+import { type EnvMode, type EnvironmentOption, type WorkspaceChoice } from "../BranchToolbar.logic";
 import { BranchToolbar } from "../BranchToolbar";
+import type { DraftPlace } from "../BranchToolbarSandbox";
+import type { DraftAccess } from "../compute/StartAccess";
 import GitActionsControl from "../GitActionsControl";
 import ProjectScriptsControl, { type ProjectScriptActionResult } from "../ProjectScriptsControl";
 import { T } from "gt-react";
@@ -22,9 +27,15 @@ import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
 import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
+import { ThreadSnoozesPanel } from "./ThreadSnoozesPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { ThreadServersPanel } from "./ThreadServersPanel";
+import { ThreadSitesPanel } from "./ThreadSitesPanel";
+import { ThreadDetailsResources } from "./ThreadDetailsResources";
+import { useOpenThreadSandboxed } from "../../state/compute";
+import { ThreadDetailsSandbox } from "../compute/SandboxCard";
+import { ThreadDetailsCost } from "./ThreadDetailsCost";
 import {
   ThreadDetailsContext,
   ThreadDetailsUsage,
@@ -51,13 +62,32 @@ import { ThreadDetailsThreadIssueRows } from "./ThreadDetailsIssueRows";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { cn } from "../../lib/utils";
-import { SlidersHorizontalIcon } from "lucide-react";
+import { ImagesIcon, SlidersHorizontalIcon } from "lucide-react";
+import { useRightPanelStore } from "../../rightPanelStore";
+import { useImageComments } from "./imageComments/ImageCommentsContext";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
 } from "./threadDetailsPanelStyles";
-import { Menu, MenuPopup } from "../ui/menu";
+import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
+import { effectiveThreadPriority, threadAutonomy, type ThreadAutonomy } from "@t3tools/contracts";
+import {
+  loadPriorityControlsShown,
+  threadPriorityChoice,
+  type ThreadPriorityChoice,
+} from "@t3tools/client-runtime/state/loadPause";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import { useQuietThreadProjection, useQuietThreadShell } from "../../state/entities";
+import { threadEnvironment } from "../../state/threads";
+import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { toastManager } from "../ui/toast";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 interface ThreadDetailsPanelProps extends Pick<
   ComponentProps<typeof ThreadDetailsCard>,
@@ -89,8 +119,10 @@ interface ThreadDetailsPanelProps extends Pick<
   autoEnvironmentLabel?: string | undefined;
   onAutoEnvironment?: (() => void) | undefined;
   onEnvironmentChange?: (environmentId: EnvironmentId) => void;
-  onEnvModeChange: (mode: EnvMode) => void;
+  onEnvModeChange: (mode: WorkspaceChoice) => void;
   envMode: EnvMode;
+  draftPlace: DraftPlace | undefined;
+  draftAccess: DraftAccess | undefined;
   activeThreadBranchOverride?: string | null;
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
   startFromOrigin: boolean;
@@ -136,11 +168,16 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       : null,
   );
   const taskFolder = taskFolderQuery.data?.taskFolder ?? null;
+  const sandboxed = useOpenThreadSandboxed(
+    props.isServerThread ? scopeThreadRef(props.environmentId, props.threadId) : null,
+  );
   // A task folder's plain project directory can sit inside someone else's repository.
   const folderIsRepo = props.isGitRepo && taskFolder?.projectIsWorktree !== false;
   // A No project thread's folder sits inside the shared scratch root, so it must never get git.
   // Until the config and project load, a No project thread looks like any other folder.
+  // A sandboxed thread's changes are not in this machine's checkout, which is all git acts on here.
   const offersGit =
+    !sandboxed &&
     props.gitCwd !== null &&
     scratchWorkspaceRoot !== undefined &&
     project !== null &&
@@ -157,6 +194,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     startFromOrigin: props.startFromOrigin,
     onStartFromOriginChange: props.onStartFromOriginChange,
     envMode: props.envMode,
+    draftPlace: props.draftPlace,
+    draftAccess: props.draftAccess,
     ...(props.activeThreadBranchOverride !== undefined
       ? { activeThreadBranchOverride: props.activeThreadBranchOverride }
       : {}),
@@ -204,7 +243,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         // Section flags follow the rows that will render, so no empty section steals the divider rule.
         const show = {
           environment: density === "full" && visible.environment,
-          workspace: density === "full" && visible.workspace,
+          // A sandboxed thread works in neither a checkout nor a worktree here; its own block says where.
+          workspace: density === "full" && visible.workspace && !sandboxed,
           openIn: density !== "essential" && visible.openIn && props.showOpenInPicker,
           scripts: visible.scripts && props.activeProjectScripts !== undefined,
           branch: offersGit && folderIsRepo && visible.branch,
@@ -229,12 +269,14 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           // Workspace modes follow the composer's rule, not this folder's own status.
           showGitControls: props.offersWorkspaceModes,
         } satisfies ComponentProps<typeof BranchToolbar>;
+        // Rows about a started thread, dropped first when the card runs short of height.
+        const threadRows = density === "full" && !props.draftId;
         const blocks: Record<ThreadDetailsBlockId, ReactNode> = {
           environment: show.environment ? (
             <BranchToolbar
               {...runContextProps}
               panelSection="machine"
-              badgeWorkspaceMode={!show.workspace}
+              badgeWorkspaceMode={!show.workspace && !sandboxed}
             />
           ) : null,
           workspace: show.workspace ? (
@@ -356,6 +398,22 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           machineLoad: visible.machineLoad ? (
             <ThreadDetailsMachineLoad environmentId={props.environmentId} />
           ) : null,
+          sandbox:
+            threadRows && visible.sandbox ? (
+              <ThreadDetailsSandbox threadRef={activeThreadRef} />
+            ) : null,
+          images: threadRows && visible.images ? <ThreadDetailsImages /> : null,
+          sites: threadRows && visible.sites ? <ThreadSitesPanel {...activeThreadRef} /> : null,
+          snoozes:
+            threadRows && visible.snoozes ? <ThreadSnoozesPanel {...activeThreadRef} /> : null,
+          resources:
+            threadRows && visible.resources ? (
+              <ThreadDetailsResources {...activeThreadRef} />
+            ) : null,
+          priority:
+            threadRows && visible.priority ? <ThreadDetailsPriority {...activeThreadRef} /> : null,
+          flags: threadRows && visible.flags ? <ThreadDetailsFlags {...activeThreadRef} /> : null,
+          cost: visible.cost && !props.draftId ? <ThreadDetailsCost {...activeThreadRef} /> : null,
         };
         return (
           <>
@@ -405,5 +463,175 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         );
       }}
     </ThreadDetailsCard>
+  );
+}
+
+/** The thread's commented images, opening the Images panel. Hidden until one has a pin. */
+function ThreadDetailsImages() {
+  const gt = useGT();
+  const comments = useImageComments();
+  if (comments === null || comments.groups.length === 0) return null;
+  const pins = comments.groups.reduce(
+    (count, group) => count + group.sent.length + group.pending.length,
+    0,
+  );
+  return (
+    <ThreadDetailsSection
+      headingId="thread-details-images-heading"
+      title={gt`Images`}
+      showHeading={false}
+    >
+      <ThreadDetailsControl
+        size="xs"
+        variant="ghost"
+        part="row"
+        panel
+        onClick={() => useRightPanelStore.getState().open(comments.threadRef, "images")}
+      >
+        <ImagesIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
+        <span className={cn("ml-0.5", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+          {gt`Images · ${plural({ images: comments.groups.length }, { one: gtPart`${{ images: comments.groups.length }} image`, other: gtPart`${{ images: comments.groups.length }} images` })}, ${plural({ pins }, { one: gtPart`${{ pins }} pin`, other: gtPart`${{ pins }} pins` })}`}
+        </span>
+      </ThreadDetailsControl>
+    </ThreadDetailsSection>
+  );
+}
+
+/** Hidden unless the server pauses for load and the lane is on. */
+function ThreadDetailsPriority(props: { environmentId: EnvironmentId; threadId: ThreadId }) {
+  const gt = useGT();
+
+  const config = useAtomValue(serverEnvironment.configValueAtom(props.environmentId));
+  const thread = useQuietThreadShell(props);
+  const setPriority = useOrchestrationCommand(threadEnvironment.setPriority, {
+    reportFailure: false,
+  });
+  if (!thread || !loadPriorityControlsShown(config)) return null;
+  const choice = threadPriorityChoice(thread.source);
+  const effective = effectiveThreadPriority(thread.source) === "low" ? "Low" : "Normal";
+  const change = async (priority: ThreadPriorityChoice) => {
+    const result = await setPriority({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId, priority },
+    });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add({
+        type: "error",
+        title: gt`Could not set priority`,
+        description: error instanceof Error ? error.message : gt`An error occurred.`,
+      });
+    }
+  };
+  return (
+    <ThreadDetailsSection
+      headingId="thread-details-priority-heading"
+      title={gt`Priority`}
+      showHeading={false}
+    >
+      <div className="flex min-h-6 items-center gap-2 px-2.5 text-xs font-medium text-muted-foreground">
+        <span>{gt`Priority`}</span>
+        <Menu>
+          <MenuTrigger render={<Button size="xs" variant="ghost" />}>
+            {choice === "default" ? gt`${{ effective }} (default)` : effective}
+          </MenuTrigger>
+          <MenuPopup align="start">
+            <MenuRadioGroup
+              value={choice}
+              onValueChange={(value: ThreadPriorityChoice) => {
+                if (value !== choice) void change(value);
+              }}
+            >
+              <MenuRadioItem value="low">{gt`Low`}</MenuRadioItem>
+              <MenuRadioItem value="normal">{gt`Normal`}</MenuRadioItem>
+              <MenuRadioItem value="default">{gt`Default (low when backgrounded)`}</MenuRadioItem>
+            </MenuRadioGroup>
+          </MenuPopup>
+        </Menu>
+      </div>
+    </ThreadDetailsSection>
+  );
+}
+
+const AUTONOMY_LABELS: Record<ThreadAutonomy, string> = {
+  on: "On",
+  off: "Off",
+  default: "Default",
+};
+
+function ThreadDetailsFlags(props: { environmentId: EnvironmentId; threadId: ThreadId }) {
+  const shell = useQuietThreadShell(props);
+  return shell ? (
+    <ThreadDetailsAutonomy {...props} autonomy={threadAutonomy(shell.source)} />
+  ) : (
+    <ThreadDetailsFlagsFromProjection {...props} />
+  );
+}
+
+/** Provider subagent children have no thread shell; their projection carries the tags. */
+function ThreadDetailsFlagsFromProjection(props: {
+  environmentId: EnvironmentId;
+  threadId: ThreadId;
+}) {
+  const thread = useQuietThreadProjection(props)?.projection.thread;
+  return thread ? <ThreadDetailsAutonomy {...props} autonomy={threadAutonomy(thread)} /> : null;
+}
+
+function ThreadDetailsAutonomy(props: {
+  environmentId: EnvironmentId;
+  threadId: ThreadId;
+  autonomy: ThreadAutonomy;
+}) {
+  const gt = useGT();
+
+  const { autonomy } = props;
+  const setAutonomy = useOrchestrationCommand(threadEnvironment.setAutonomy, {
+    reportFailure: false,
+  });
+  const change = async (next: ThreadAutonomy) => {
+    const result = await setAutonomy({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId, autonomy: next },
+    });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add({
+        type: "error",
+        title: gt`Could not set autonomy`,
+        description: error instanceof Error ? error.message : gt`An error occurred.`,
+      });
+    }
+  };
+  return (
+    <ThreadDetailsSection headingId="thread-details-flags-heading" title={gt`Flags`}>
+      <div className="flex min-h-6 items-center gap-2 px-2.5 text-xs font-medium text-muted-foreground">
+        <Tooltip>
+          <TooltipTrigger render={<span />}>{gt`Autonomy`}</TooltipTrigger>
+          <TooltipPopup side="top">
+            {gt`On: the agent takes its own reversible defaults and logs them. Off: it asks first. Children inherit it.`}
+          </TooltipPopup>
+        </Tooltip>
+        <Badge size="sm" variant="warning">
+          {gt`Experimental`}
+        </Badge>
+        <Menu>
+          <MenuTrigger render={<Button size="xs" variant="ghost" />}>
+            {AUTONOMY_LABELS[autonomy]}
+          </MenuTrigger>
+          <MenuPopup align="start">
+            <MenuRadioGroup
+              value={autonomy}
+              onValueChange={(value: ThreadAutonomy) => {
+                if (value !== autonomy) void change(value);
+              }}
+            >
+              <MenuRadioItem value="on">{gt`On`}</MenuRadioItem>
+              <MenuRadioItem value="off">{gt`Off`}</MenuRadioItem>
+              <MenuRadioItem value="default">{gt`Default`}</MenuRadioItem>
+            </MenuRadioGroup>
+          </MenuPopup>
+        </Menu>
+      </div>
+    </ThreadDetailsSection>
   );
 }

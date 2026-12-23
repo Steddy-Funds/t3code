@@ -1,3 +1,6 @@
+import { EnvironmentId } from "@t3tools/contracts";
+import { getThreadAutoSettlementSearchAvailability } from "./settingsSearch";
+import { SETTINGS_SEARCH_ITEMS } from "./settingsSearch";
 import { describe, expect, it } from "vite-plus/test";
 import { mSource, type Msg } from "gt-react";
 
@@ -164,15 +167,106 @@ describe("searchSettings", () => {
     expect(searchSettings("toggle sidebar")[0]?.id).toBe("keybinding-sidebar.toggle");
     expect(searchSettings("sidebar.toggle")[0]?.id).toBe("keybinding-sidebar.toggle");
     expect(searchSettings("mod+b")[0]?.id).toBe("keybinding-sidebar.toggle");
+    expect(searchSettings("mod+b").map((item) => item.id)).toContain(
+      "keybinding-code.goToDeclaration",
+    );
     expect(searchSettings("copy link")[0]).toMatchObject({
       id: "keybinding-thread.copyReference",
       to: "/settings/keybindings",
     });
   });
 
-  it("opens Labs search results under All environments", () => {
-    const labsItems = filterAvailableSettingsSearchItems({
-      hasCloudPublicConfig: true,
+  it("sends every command to its own row, with a default binding or without", () => {
+    for (const command of ["thread.regenerateTitle", "sidebar.toggle"]) {
+      const [item] = searchSettings(command);
+      expect(item?.id).toBe(`keybinding-${command}`);
+      expect(item?.targetId).toBeUndefined();
+    }
+  });
+
+  it("finds rows by the titles shown on their pages", () => {
+    for (const [title, id] of [
+      ["Automatic worktree cleanup", "storage-worktrees"],
+      ["Delete settled worktrees", "storage-worktrees"],
+      ["Delete old browser artifacts", "storage-artifacts"],
+      ["Delete old rotated logs", "storage-artifacts"],
+      ["Custom search URL", "browser-search-engine"],
+      ["Native sessions", "providers"],
+      ["CODEX_HOME path", "providers"],
+      ["Shadow home path", "providers"],
+    ] as const) {
+      expect(searchSettings(title)[0]?.id, title).toBe(id);
+    }
+    expect(searchSettings("machine stressed")[0]).toMatchObject({
+      id: "machine-stressed-notifications",
+      to: "/settings/general",
+    });
+    expect(searchSettings("stress thresholds")[0]).toMatchObject({
+      id: "machine-stress-thresholds",
+      to: "/settings/access",
+      targetId: "connections-environment",
+    });
+  });
+
+  it("keeps catalog result ids unique", () => {
+    const ids = SETTINGS_SEARCH_ITEMS.map((item) => item.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe("settings search targets", () => {
+  it("requires an environment for the resolved telemetry export destination", () => {
+    const result = searchSettings("OpenTelemetry export").find(
+      (item) => item.id === "telemetry-export",
+    )!;
+    const target = getSettingsSearchTargetScope(result.targetId ?? result.id)!;
+    expect(isSettingsSearchScopeAvailable(target.scope, "all")).toBe(false);
+    expect(isSettingsSearchScopeAvailable(target.scope, "project")).toBe(false);
+    expect(isSettingsSearchScopeAvailable(target.scope, "environment")).toBe(true);
+  });
+
+  it("keeps environment-wide settings out of project scopes", () => {
+    const updates = getSettingsSearchTargetScope("provider-update-checks")!;
+    expect(updates.scope).toBe("environment-defaults");
+    expect(isSettingsSearchScopeAvailable(updates.scope, "environment")).toBe(true);
+    expect(isSettingsSearchScopeAvailable(updates.scope, "all")).toBe(true);
+    expect(isSettingsSearchScopeAvailable(updates.scope, "project")).toBe(false);
+    const fallback = getSettingsSearchTargetScope("fallback-model")!;
+    expect(fallback.scope).toBe("environment-defaults");
+    expect(isSettingsSearchScopeAvailable(fallback.scope, "environment")).toBe(true);
+    expect(isSettingsSearchScopeAvailable(fallback.scope, "all")).toBe(true);
+    expect(isSettingsSearchScopeAvailable(fallback.scope, "project")).toBe(false);
+    for (const id of ["response-streaming", "speech-project-dictionary"]) {
+      expect(getSettingsSearchTargetScope(id)?.scope).toBe("project-defaults");
+    }
+    for (const scope of ["all", "environment", "project"] as const) {
+      expect(isSettingsSearchScopeAvailable("project-defaults", scope)).toBe(true);
+    }
+    for (const id of ["tool-call-visibility", "boring-sidebar"]) {
+      expect(getSettingsSearchTargetScope(id)!.scope).toBeNull();
+    }
+  });
+});
+
+describe("auto-settlement search availability", () => {
+  function environment(id: string, { connected = true, loaded = true } = {}) {
+    return {
+      environmentId: EnvironmentId.make(id),
+      connection: { phase: connected ? ("connected" as const) : ("offline" as const) },
+      serverConfig: loaded ? { environment: { capabilities: {} } } : null,
+    };
+  }
+
+  const capable = environment("capable");
+  const offline = environment("offline", { connected: false });
+  const loading = environment("loading", { loaded: false });
+  const environments = [capable, offline, loading];
+
+  it("keeps results discoverable when one connected environment supports them", () => {
+    const availability = getThreadAutoSettlementSearchAvailability(environments);
+    expect(availability.eligibleEnvironmentIds).toEqual([capable.environmentId]);
+    const items = filterAvailableSettingsSearchItems({
+      hasCloudPublicConfig: false,
       hasEnvironment: true,
       hasProviderSettingsEnvironment: true,
       canManageLocalBackend: true,
@@ -186,23 +280,70 @@ describe("searchSettings", () => {
       hasTextGeneratorsEnvironment: true,
       hasSecretProvidersEnvironment: true,
       hasMcpGatewayEnvironment: true,
-    }).filter((item) => item.to === "/settings/labs");
-
-    const blockedInAllScope = labsItems
-      .filter(
-        (item) =>
-          !isSettingsSearchScopeAvailable(getSettingsSearchTargetScope(item.id)!.scope, "all"),
-      )
-      .map((item) => item.id);
-
-    expect(blockedInAllScope).toEqual(["worktree-fast-checkout"]);
+    });
+    expect(searchSettings("auto-settle", items).map((item) => item.id)).toEqual([
+      "auto-settle-inactive-threads",
+      "auto-settle-merged-threads",
+      "days-before-auto-settle",
+      "keep-threads-with-pull-requests",
+    ]);
   });
 
-  it("opens commit and pull request writing targets from project and checkout scopes", () => {
-    for (const id of ["source-control-writing-style", "follow-change-request-templates"]) {
-      const scope = getSettingsSearchTargetScope(id)!.scope;
-      expect(isSettingsSearchScopeAvailable(scope, "project")).toBe(true);
-      expect(isSettingsSearchScopeAvailable(scope, "checkout")).toBe(true);
-    }
+  it.each([offline, loading])(
+    "does not render the target on $environmentId or silently fall back",
+    (selected) => {
+      expect(
+        getThreadAutoSettlementSearchAvailability(environments, {
+          kind: "environment",
+          environmentIds: [selected.environmentId],
+        }),
+      ).toEqual({ eligibleEnvironmentIds: [capable.environmentId], isTargetAvailable: false });
+    },
+  );
+
+  it("ignores offline and unloaded targets when all connected targets support the setting", () => {
+    const selected = [capable, offline, loading];
+    expect(
+      getThreadAutoSettlementSearchAvailability(selected, {
+        kind: "all",
+        environmentIds: selected.map((entry) => entry.environmentId),
+      }).isTargetAvailable,
+    ).toBe(true);
   });
+});
+
+it("opens Labs search results under All environments", () => {
+  const labsItems = filterAvailableSettingsSearchItems({
+    hasCloudPublicConfig: true,
+    hasEnvironment: true,
+    hasProviderSettingsEnvironment: true,
+    canManageLocalBackend: true,
+    isWslSettingsRowVisible: true,
+    hasThreadAutoSettlement: true,
+    hasPrimaryEnvironment: true,
+    managedTunnelActive: true,
+    hasPeerLinkHost: true,
+    hasFastWorktreeCheckoutEnvironment: true,
+    hasAgentFeedbackEnvironment: true,
+    hasTextGeneratorsEnvironment: true,
+    hasSecretProvidersEnvironment: true,
+    hasMcpGatewayEnvironment: true,
+  }).filter((item) => item.to === "/settings/labs");
+
+  const blockedInAllScope = labsItems
+    .filter(
+      (item) =>
+        !isSettingsSearchScopeAvailable(getSettingsSearchTargetScope(item.id)!.scope, "all"),
+    )
+    .map((item) => item.id);
+
+  expect(blockedInAllScope).toEqual(["agent-review-notes", "worktree-fast-checkout"]);
+});
+
+it("opens commit and pull request writing targets from project and checkout scopes", () => {
+  for (const id of ["source-control-writing-style", "follow-change-request-templates"]) {
+    const scope = getSettingsSearchTargetScope(id)!.scope;
+    expect(isSettingsSearchScopeAvailable(scope, "project")).toBe(true);
+    expect(isSettingsSearchScopeAvailable(scope, "checkout")).toBe(true);
+  }
 });

@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, PreviewService } from "@t3tools/contracts";
 import { requireNativeModule, requireNativeView } from "expo";
 import { useRef, type Ref } from "react";
 import {
@@ -59,6 +59,7 @@ const NativeTunnelWebView = requireNativeView<
 /** A native webview whose localhost is the environment's loopback, reached through its tunnel. */
 export function TunnelWebView({
   environmentId,
+  service,
   url,
   ref,
   onNavigationChange,
@@ -69,6 +70,8 @@ export function TunnelWebView({
   ...props
 }: ViewProps & {
   readonly environmentId: EnvironmentId;
+  /** Loads that sandbox job's pages, apart from the environment's own and from other jobs'. */
+  readonly service?: PreviewService | undefined;
   readonly url: string;
   readonly ref?: Ref<TunnelWebViewRef>;
   readonly onNavigationChange: (navigation: TunnelNavigation) => void;
@@ -102,11 +105,11 @@ export function TunnelWebView({
       <NativeTunnelWebView
         style={StyleSheet.absoluteFill}
         ref={ref}
-        environmentId={environmentId}
+        environmentId={service ? `${environmentId}-${service.serviceJobId}` : environmentId}
         url={url}
         {...(Platform.OS === "ios" ? { topInset: topInset ?? 0 } : {})}
         onAccessRequest={({ nativeEvent }) => {
-          void readPreviewTunnelUrl(environmentId).then((tunnelUrl) => {
+          void readPreviewTunnelUrl(environmentId, service).then((tunnelUrl) => {
             onAccess?.(tunnelUrl !== null);
             PreviewTunnel.resolveAccess(nativeEvent.requestId, tunnelUrl);
           });

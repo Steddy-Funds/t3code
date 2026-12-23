@@ -1,3 +1,4 @@
+import { type ThreadMoveAvailability } from "./threadOrder";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import {
   areAllVisibleThreadsSelected,
@@ -16,6 +17,8 @@ import {
 import { presentThreadShell } from "@t3tools/client-runtime/state/models";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
+import { toggleThreadGroupCollapse } from "@t3tools/client-runtime/state/thread-groups";
+import { threadTitleActions } from "@t3tools/client-runtime/state/thread-list";
 import { planPinnedReorder } from "@t3tools/client-runtime/state/thread-sort";
 import {
   createPendingThreadOrder,
@@ -27,6 +30,7 @@ import {
 } from "./threadOrder";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
+  BACKGROUNDED_THREAD_TAG,
   CommandId,
   EnvironmentId,
   MessageId,
@@ -35,7 +39,10 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
+  type ThreadPullRequestLink,
 } from "@t3tools/contracts";
+import type { PinChip } from "@t3tools/client-runtime/state/pin-chips";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { MenuAction } from "@react-native-menu/menu";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
@@ -49,8 +56,12 @@ import {
   resolveThreadListRowStatus,
   resolveThreadListStatus,
   resolveThreadListWokeAt,
+  resolveThreadRowSwipeActions,
+  resolveThreadRowSwipeButtons,
+  selfOpenedPinClasses,
   threadListRowsAreEqual,
   threadHasUnseenCompletion,
+  type ThreadListRowItem,
 } from "./threadList";
 
 const environmentId = EnvironmentId.make("environment-1");
@@ -241,6 +252,19 @@ describe("resolveThreadListStatus", () => {
     expect(resolveThreadListStatus(failed)).toBe("failed");
     expect(resolveThreadListRowStatus(failed)).toBe("ready");
     expect(resolveThreadListRowStatus({ ...failed, lastVisitedAt: null })).toBe("failed");
+    expect(
+      resolveThreadListRowStatus({
+        ...failed,
+        pendingBackgroundTasks: [{ taskId: "bg-1", kind: "command", awaited: true }],
+      }),
+    ).toBe("waiting");
+    expect(
+      resolveThreadListStatus({
+        ...failed,
+        runtime: null,
+        pendingBackgroundTasks: [{ taskId: "bg-1", kind: "command", awaited: true }],
+      }),
+    ).toBe("waiting");
   });
 
   it("shows a waiting guest message as Request, after the agent's own requests", () => {
@@ -743,7 +767,7 @@ describe("buildThreadListRowItems", () => {
 
   it("leads the list with unsent drafts and queued tasks, preserving section dividers", () => {
     const items = buildThreadListRowItems({
-      items: layout.items,
+      ...layout,
       pendingTasks: [
         {
           kind: "draft",
@@ -764,8 +788,6 @@ describe("buildThreadListRowItems", () => {
         makePendingTask("queued-1"),
         makePendingTask("queued-2"),
       ],
-      settledCount: layout.settledCount,
-      settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
     });
 
     expect(
@@ -792,6 +814,53 @@ describe("buildThreadListRowItems", () => {
           : null,
       ),
     ).toEqual([true, true, true, false, null, false]);
+  });
+
+  it("places queued tasks above active rows and a collapsed snoozed shelf", () => {
+    const snoozedLayout = buildThreadListItems({
+      threads: [
+        makeThread({ id: ThreadId.make("active"), title: "active" }),
+        makeThread({
+          id: ThreadId.make("snoozed"),
+          title: "snoozed",
+          snoozedUntil: "2026-06-03T09:00:00.000Z",
+          snoozedAt: "2026-06-01T12:00:00.000Z",
+        }),
+        makeThread({
+          id: ThreadId.make("settled"),
+          title: "settled",
+          settledOverride: "settled",
+          settledAt: NOW,
+        }),
+      ],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+    });
+    const items = buildThreadListRowItems({
+      ...snoozedLayout,
+      pendingTasks: [makePendingTask("queued")],
+      snoozedShelfExpanded: false,
+    });
+
+    expect(items.map((item) => item.type)).toEqual([
+      "list-pending",
+      "list-thread",
+      "list-snoozed-shelf",
+      "list-settled-shelf",
+      "list-thread",
+    ]);
+    expect(threadJumpTarget(items, "thread.jump.1")).toMatchObject({
+      type: "list-pending",
+      pendingTask: { key: "pending-task:queued" },
+    });
+    expect(threadJumpTarget(items, "thread.jump.2")).toMatchObject({
+      item: { thread: { id: "active" } },
+    });
+    expect(threadJumpTarget(items, "thread.jump.3")).toMatchObject({
+      item: { thread: { id: "settled" } },
+    });
+    expect(threadJumpTarget(items, "thread.jump.4")).toBeNull();
   });
 });
 
@@ -1130,6 +1199,82 @@ const BASE_MS = Date.parse(NOW);
 const isoAt = (ms: number) => new Date(ms).toISOString();
 const MINUTE_MS = 60_000;
 
+function buildTickList(
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  clockMs: number,
+  pendingTasks: ReadonlyArray<PendingNewTask>,
+  options?: {
+    readonly snoozeEnvironmentIds?: ReadonlySet<EnvironmentId>;
+    readonly queuedThreadKeys?: ReadonlySet<string>;
+    readonly moveAvailability?: ReadonlyMap<string, ThreadMoveAvailability>;
+    readonly shelfPreferencesLoading?: boolean;
+  },
+): ThreadListRowItem[] {
+  const now = isoAt(clockMs);
+  const layout = buildThreadListItems({
+    threads,
+    environmentId: null,
+    searchQuery: "",
+    now,
+    snoozedShelfExpanded: true,
+  });
+  return buildThreadListRowItems({
+    ...layout,
+    pendingTasks,
+    snoozedShelfExpanded: true,
+    snoozeLabelNow: now,
+    ...(options?.snoozeEnvironmentIds
+      ? { snoozeEnvironmentIds: options.snoozeEnvironmentIds }
+      : {}),
+    ...(options?.queuedThreadKeys ? { queuedThreadKeys: options.queuedThreadKeys } : {}),
+    ...(options?.moveAvailability ? { moveAvailability: options.moveAvailability } : {}),
+    ...(options?.shelfPreferencesLoading !== undefined
+      ? { shelfPreferencesLoading: options.shelfPreferencesLoading }
+      : {}),
+  });
+}
+
+function itemsByThreadKey(items: ReadonlyArray<ThreadListRowItem>) {
+  const byKey = new Map<string, ThreadListRowItem>();
+  for (const item of items) byKey.set(item.key, item);
+  return byKey;
+}
+
+describe("buildThreadListRowItems row-state stamps", () => {
+  const readyThread = makeThread({
+    id: ThreadId.make("stamp-ready"),
+    title: "stamp ready",
+    latestUserMessageAt: isoAt(BASE_MS - 5 * MINUTE_MS),
+  });
+  const settledThread = makeThread({
+    id: ThreadId.make("stamp-settled"),
+    title: "stamp settled",
+    settledOverride: "settled",
+    settledAt: isoAt(BASE_MS - 3 * 24 * 60 * MINUTE_MS),
+  });
+  const allEnvironments = new Set<EnvironmentId>([environmentId]);
+
+  it("stamps queued outbox messages onto the matching row and notices removal", () => {
+    const queued = buildTickList([readyThread, settledThread], BASE_MS, [], {
+      queuedThreadKeys: new Set([`${environmentId}:stamp-ready`]),
+      snoozeEnvironmentIds: allEnvironments,
+    });
+    const plain = buildTickList([readyThread, settledThread], BASE_MS, [], {
+      queuedThreadKeys: new Set<string>(),
+      snoozeEnvironmentIds: allEnvironments,
+    });
+    const byKey = (items: ThreadListRowItem[]) => itemsByThreadKey(items);
+    const readyQueued = byKey(queued).get(`list-thread:${environmentId}:stamp-ready`)!;
+    const readyPlain = byKey(plain).get(`list-thread:${environmentId}:stamp-ready`)!;
+    const settledQueued = byKey(queued).get(`list-thread:${environmentId}:stamp-settled`)!;
+    const settledPlain = byKey(plain).get(`list-thread:${environmentId}:stamp-settled`)!;
+    expect(readyQueued.type === "list-thread" && readyQueued.hasQueuedMessages).toBe(true);
+    expect(readyPlain.type === "list-thread" && readyPlain.hasQueuedMessages).toBe(false);
+    expect(threadListRowsAreEqual(readyQueued, readyPlain)).toBe(false);
+    expect(threadListRowsAreEqual(settledQueued, settledPlain)).toBe(true);
+  });
+});
+
 describe("threadListRowsAreEqual", () => {
   const thread = makeThread({
     id: ThreadId.make("eq"),
@@ -1145,7 +1290,7 @@ describe("threadListRowsAreEqual", () => {
   const queued = makePendingTask("eq-queued");
   const build = () =>
     buildThreadListRowItems({
-      items: layout.items,
+      ...layout,
       pendingTasks: [queued],
       snoozeLabelNow: NOW,
     });
@@ -1169,6 +1314,83 @@ describe("threadListRowsAreEqual", () => {
     expect(threadListRowsAreEqual(first[1]!, reorderable[1]!)).toBe(false);
     expect(first[1]).toMatchObject({ type: "list-thread", reorderSupported: false });
     expect(reorderable[1]).toMatchObject({ type: "list-thread", reorderSupported: true });
+  });
+  it("notices a changed wake countdown label", () => {
+    const snoozedLayout = buildThreadListItems({
+      threads: [
+        makeThread({
+          id: ThreadId.make("wake"),
+          title: "wake",
+          snoozedAt: NOW,
+          snoozedUntil: isoAt(BASE_MS + 61 * MINUTE_MS),
+        }),
+      ],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      snoozedShelfExpanded: true,
+    });
+    const earlier = buildThreadListRowItems({
+      items: snoozedLayout.items,
+      pendingTasks: [],
+      snoozedShelfExpanded: true,
+      snoozeLabelNow: NOW,
+    });
+    const later = buildThreadListRowItems({
+      items: snoozedLayout.items,
+      pendingTasks: [],
+      snoozedShelfExpanded: true,
+      snoozeLabelNow: isoAt(BASE_MS + MINUTE_MS),
+    });
+    const rows = (items: ThreadListRowItem[]) => {
+      const row = items.find((item) => item.key === `list-thread:${environmentId}:wake`);
+      expect(row?.type).toBe("list-thread");
+      if (row?.type !== "list-thread") throw new Error("missing snoozed row");
+      return row;
+    };
+    expect(rows(earlier).snoozeWakeLabelText).toBe("2h");
+    expect(rows(later).snoozeWakeLabelText).toBe("1h");
+    expect(threadListRowsAreEqual(rows(earlier), rows(later))).toBe(false);
+  });
+
+  it("notices a trailing-divider flip caused by a neighbour change", () => {
+    const threadA = makeThread({ id: ThreadId.make("flip-a"), title: "flip a" });
+    const threadB = makeThread({ id: ThreadId.make("flip-b"), title: "flip b" });
+    const bare = buildThreadListRowItems({
+      items: buildThreadListItems({
+        threads: [threadA, threadB],
+        environmentId: null,
+        searchQuery: "",
+        now: NOW,
+      }).items,
+      pendingTasks: [],
+      snoozeLabelNow: NOW,
+    });
+    const settledB = makeThread({
+      id: ThreadId.make("flip-b"),
+      title: "flip b",
+      settledOverride: "settled",
+      settledAt: NOW,
+    });
+    const settledLayout = buildThreadListItems({
+      threads: [threadA, settledB],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+    });
+    const withSettled = buildThreadListRowItems({
+      items: settledLayout.items,
+      pendingTasks: [],
+      settledCount: settledLayout.settledCount,
+      settledShelfExpanded: true,
+      settledShelfHeaderIndex: settledLayout.settledShelfHeaderIndex,
+      snoozeLabelNow: NOW,
+    });
+    const firstA = bare[0]!;
+    const secondA = withSettled[0]!;
+    expect(firstA.type === "list-thread" && firstA.showTrailingDivider).toBe(true);
+    expect(secondA.type === "list-thread" && secondA.showTrailingDivider).toBe(false);
+    expect(threadListRowsAreEqual(firstA, secondA)).toBe(false);
   });
 });
 
@@ -1589,5 +1811,556 @@ describe("thread multi-select state and bulk action planning", () => {
       "queued",
       "legacy",
     ]);
+  });
+});
+describe("backgrounded, review, and burn-rate shelves", () => {
+  const running = {
+    status: "running" as const,
+    activeRunId: RunId.make("run-1"),
+    providerName: "claudeAgent",
+    providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+    startedAt: NOW,
+    updatedAt: NOW,
+    lastError: null,
+    lastErrorClass: null,
+  };
+  const makeWatchedPr = (isDraft: boolean): ThreadPullRequestLink => ({
+    host: "github.com",
+    repository: "Steddy-Funds/t3code",
+    number: isDraft ? 10 : 11,
+    url: `https://github.com/Steddy-Funds/t3code/pull/${isDraft ? 10 : 11}`,
+    linkedAt: NOW,
+    source: "manual",
+    stack: null,
+    watch: {
+      startedAt: NOW,
+      headSha: "abc",
+      failedChecks: [],
+      passed: false,
+      passedChecks: [],
+      remarksThrough: NOW,
+      remarkIds: [],
+      conflicting: false,
+      wakes: 0,
+    },
+    snapshot: {
+      state: "open",
+      isDraft,
+      title: isDraft ? "Draft PR" : "Open PR",
+      baseBranch: "main",
+      headBranch: isDraft ? "feat/draft" : "feat/open",
+      updatedAt: NOW,
+      syncedAt: NOW,
+    },
+  });
+  const withTags = (thread: EnvironmentThreadShell, tags: ReadonlyArray<string>) => ({
+    ...thread,
+    source: { ...thread.source, tags },
+  });
+
+  it("places shelves in desktop order and follows section precedence", () => {
+    const pinned = makeThread({
+      id: ThreadId.make("pinned"),
+      title: "pinned",
+      pinnedAt: "2026-06-01T00:00:00.000Z",
+    });
+    const active = makeThread({ id: ThreadId.make("active"), title: "active" });
+    const reviewDraft = makeThread({
+      id: ThreadId.make("review-draft"),
+      title: "review draft",
+      runtime: running,
+      pullRequests: [makeWatchedPr(true)],
+    });
+    const reviewOpen = makeThread({
+      id: ThreadId.make("review-open"),
+      title: "review open",
+      runtime: running,
+      pullRequests: [makeWatchedPr(false)],
+    });
+    const workingHot = makeThread({
+      id: ThreadId.make("working-hot"),
+      title: "working hot",
+      runtime: running,
+      latestUserMessageAt: "2026-06-01T01:00:00.000Z",
+    });
+    const workingWarm = makeThread({
+      id: ThreadId.make("working-warm"),
+      title: "working warm",
+      runtime: running,
+      latestUserMessageAt: "2026-06-01T02:00:00.000Z",
+    });
+    const snoozed = makeThread({
+      id: ThreadId.make("snoozed"),
+      title: "snoozed",
+      snoozedUntil: "2026-06-03T09:00:00.000Z",
+      snoozedAt: "2026-06-01T12:00:00.000Z",
+    });
+    // Backgrounded beats snoozed and pinned, unless settled.
+    const backgrounded = withTags(
+      makeThread({
+        id: ThreadId.make("bg"),
+        title: "bg",
+        pinnedAt: "2026-06-01T00:00:00.000Z",
+        snoozedUntil: "2026-06-03T09:00:00.000Z",
+      }),
+      [BACKGROUNDED_THREAD_TAG],
+    );
+    const settledBackgrounded = withTags(
+      makeThread({
+        id: ThreadId.make("settled-bg"),
+        title: "settled bg",
+        settledOverride: "settled",
+        settledAt: NOW,
+      }),
+      [BACKGROUNDED_THREAD_TAG],
+    );
+
+    const threads = [
+      pinned,
+      active,
+      reviewDraft,
+      reviewOpen,
+      workingHot,
+      workingWarm,
+      snoozed,
+      backgrounded,
+      settledBackgrounded,
+    ];
+    const burnRates = new Map([
+      [threadKey({ environmentId, threadId: workingHot.id }), 120_000],
+      [threadKey({ environmentId, threadId: workingWarm.id }), 10_000],
+    ]);
+    const layout = buildThreadListItems({
+      threads,
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      reviewShelfEnabled: true,
+      reviewShelfExpanded: true,
+      reviewShelfFilter: "open",
+      workingShelfEnabled: true,
+      workingShelfExpanded: true,
+      workingShelfSort: "burn",
+      burnRates,
+      snoozedShelfExpanded: true,
+      backgroundedShelfEnabled: true,
+      backgroundedShelfExpanded: true,
+      settledShelfExpanded: true,
+      selectedThreadKey: `${environmentId}:review-draft`,
+    });
+
+    expect([
+      layout.reviewShelfHeaderIndex,
+      layout.workingShelfHeaderIndex,
+      layout.snoozedShelfHeaderIndex,
+      layout.backgroundedShelfHeaderIndex,
+      layout.settledShelfHeaderIndex,
+    ]).toEqual([2, 4, 6, 7, 8]);
+    expect(layout.reviewCounts).toEqual({ all: 2, draft: 1, open: 1 });
+    // Selected draft review thread stays visible despite "open" filter; workingHot leads under burn sort.
+    expect(layout.items.map((item) => item.thread.id)).toEqual([
+      "pinned",
+      "active",
+      "review-draft",
+      "review-open",
+      "working-hot",
+      "working-warm",
+      "snoozed",
+      "bg",
+      "settled-bg",
+    ]);
+    expect(layout.items.find((item) => item.thread.id === "bg")).toMatchObject({
+      variant: "slim",
+      backgrounded: true,
+    });
+    expect(layout.items.find((item) => item.thread.id === "settled-bg")).toMatchObject({
+      variant: "slim",
+      backgrounded: false,
+    });
+    expect(
+      getThreadListOrderedSection({
+        threads,
+        section: "pinned",
+        now: NOW,
+        backgroundedShelfEnabled: true,
+      }).map((thread) => thread.id),
+    ).toEqual(["pinned"]);
+  });
+
+  it("a backgrounded row swipes to Return whatever swipes the user picked", () => {
+    const swipes = (backgrounded: boolean) =>
+      resolveThreadRowSwipeButtons(
+        resolveThreadRowSwipeActions({
+          variant: "slim",
+          settlementSupported: true,
+          snoozeSupported: true,
+          snoozable: true,
+          backgrounded,
+        }),
+        { full: "pin", secondary: "copy-thread" },
+        makeThread({ id: ThreadId.make("bg"), title: "Bg" }),
+        true,
+        true,
+      );
+    expect(swipes(true)).toEqual({ primary: "foreground", secondary: null });
+    expect(swipes(false)).toEqual({ primary: "pin", secondary: "copy-thread" });
+  });
+
+  it("lists a promoted subagent as its own row with Pin, Snooze and Settle", () => {
+    const child = makeThread({ id: ThreadId.make("child"), title: "Child" });
+    const subagent = {
+      ...child,
+      lineage: {
+        ...child.lineage,
+        parentThreadId: ThreadId.make("parent"),
+        relationshipToParent: "subagent" as const,
+      },
+    };
+    const promoted = { ...subagent, promotedAt: NOW };
+    const listed = (thread: EnvironmentThreadShell) =>
+      buildThreadListItems({ threads: [thread], environmentId: null, searchQuery: "", now: NOW })
+        .items;
+    expect(listed(subagent)).toEqual([]);
+    expect(listed(promoted)).toMatchObject([{ variant: "card", pinned: false }]);
+    expect(threadTitleActions(subagent, NOW)).toBeNull();
+    expect(threadTitleActions(promoted, NOW)).toEqual({
+      pin: "pinThread",
+      primary: "settleThread",
+      snooze: true,
+    });
+  });
+
+  it("keeps a group together, collapsed, inside the backgrounded shelf", () => {
+    const group = { id: "g", name: "Group" };
+    const { modelSelection } = makeRawThreadShell({});
+    const member = (id: string) =>
+      withTags(makeThread({ id: ThreadId.make(id), title: id, group, modelSelection }), [
+        BACKGROUNDED_THREAD_TAG,
+      ]);
+    const layout = (toggledGroupKeys: ReadonlySet<string>) =>
+      buildThreadListItems({
+        threads: [member("one"), member("two")],
+        environmentId: null,
+        searchQuery: "",
+        now: NOW,
+        backgroundedShelfEnabled: true,
+        backgroundedShelfExpanded: true,
+        toggledGroupKeys,
+      });
+    const collapsed = layout(new Set());
+    expect(collapsed.items).toEqual([]);
+    expect(collapsed.groupHeadings?.[0]?.heading).toMatchObject({ count: 2, collapsed: true });
+    expect(
+      layout(new Set(toggleThreadGroupCollapse([], "backgrounded", group.id)))
+        .items.map((item) => item.thread.id)
+        .toSorted(),
+    ).toEqual(["one", "two"]);
+  });
+
+  it("keeps PR review threads out of active ordering when Working is off and Review is on", () => {
+    const a = makeThread({
+      id: ThreadId.make("a"),
+      title: "A",
+      activeOrderKey: "a0",
+      createdAt: "2026-06-01T01:00:00.000Z",
+    });
+    const reviewThread = makeThread({
+      id: ThreadId.make("r"),
+      title: "Review PR",
+      activeOrderKey: "a1",
+      runtime: running,
+      createdAt: "2026-06-01T02:00:00.000Z",
+      pullRequests: [makeWatchedPr(false)],
+    });
+    const b = makeThread({
+      id: ThreadId.make("b"),
+      title: "B",
+      activeOrderKey: "a2",
+      createdAt: "2026-06-01T03:00:00.000Z",
+    });
+    const threads = [a, reviewThread, b];
+
+    const ordered = getThreadListOrderedSection({
+      threads,
+      section: "active",
+      now: NOW,
+      reviewShelfEnabled: true,
+    });
+    expect(ordered.map((thread) => thread.id)).toEqual(["a", "b"]);
+
+    const movePlan = createThreadMovePlanner({
+      allThreads: threads,
+      ordered,
+      section: "active",
+      reorderableEnvironmentIds: new Set([environmentId]),
+    })(`${environmentId}:a`, "down");
+    expect(movePlan).not.toBeNull();
+    const afterKeys = new Map(
+      ordered.map((thread) => [
+        `${thread.environmentId}:${thread.id}`,
+        thread.activeOrderKey ?? "",
+      ]),
+    );
+    for (const assignment of movePlan ?? []) afterKeys.set(assignment.id, assignment.orderKey);
+    expect(afterKeys.get(`${environmentId}:a`)! > afterKeys.get(`${environmentId}:b`)!).toBe(true);
+
+    const layout = buildThreadListItems({
+      threads,
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      reviewShelfEnabled: true,
+      reviewShelfExpanded: true,
+      workingShelfEnabled: false,
+    });
+    expect(layout.items.find((item) => item.thread.id === "r")).toMatchObject({ review: true });
+    expect(layout.items.find((item) => item.thread.id === "a")).toMatchObject({ review: false });
+    expect(layout.items.find((item) => item.thread.id === "b")).toMatchObject({ review: false });
+
+    const listItems = buildThreadListRowItems({
+      items: layout.items,
+      pendingTasks: [],
+      reviewShelfExpanded: true,
+      moveAvailability: new Map<string, ThreadMoveAvailability>([
+        [`${environmentId}:a`, { canMoveUp: false, canMoveDown: true }],
+        [`${environmentId}:b`, { canMoveUp: true, canMoveDown: false }],
+        [`${environmentId}:r`, { canMoveUp: true, canMoveDown: true }],
+      ]),
+    });
+    const reviewRow = listItems.find(
+      (entry) => entry.type === "list-thread" && entry.item.thread.id === "r",
+    );
+    expect(reviewRow).toMatchObject({ canMoveUp: false, canMoveDown: false });
+  });
+});
+
+describe("queued messages keep a settled thread active", () => {
+  const threads = [
+    makeThread({ id: ThreadId.make("active"), title: "Active" }),
+    makeThread({ id: ThreadId.make("settled"), title: "Settled", settledOverride: "settled" }),
+    makeThread({
+      id: ThreadId.make("settled-queued"),
+      title: "Settled with outbox",
+      settledOverride: "settled",
+    }),
+  ];
+  const queuedThreadKeys = new Set([`${environmentId}:settled-queued`]);
+
+  it("lists the thread in the active block instead of the settled shelf", () => {
+    const layout = buildThreadListItems({
+      threads,
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      queuedThreadKeys,
+    });
+    expect(layout.items.map((item) => [item.thread.id, item.variant] as const)).toEqual([
+      ["active", "card"],
+      ["settled-queued", "card"],
+      ["settled", "slim"],
+    ]);
+    expect(layout.settledCount).toBe(1);
+  });
+});
+
+describe("buildThreadListItems pin chips and created view", () => {
+  const tagged = (thread: EnvironmentThreadShell, tags: ReadonlyArray<string>) => ({
+    ...thread,
+    source: { ...thread.source, tags },
+  });
+  const key = (thread: EnvironmentThreadShell) => `${thread.environmentId}:${thread.id}`;
+  const incident = tagged(
+    makeThread({
+      id: ThreadId.make("incident"),
+      title: "incident",
+      pinnedAt: NOW,
+      pinOrderKey: "a",
+    }),
+    ["pin:incident"],
+  );
+  const plain = makeThread({
+    id: ThreadId.make("plain"),
+    title: "plain",
+    pinnedAt: NOW,
+    pinOrderKey: "b",
+  });
+  const classByKey = new Map([
+    [key(incident), "incident"],
+    [key(plain), "pin"],
+  ]);
+
+  it("lists only pinned rows of the shown classes, and counts the rest as hidden", () => {
+    const layout = buildThreadListItems({
+      threads: [incident, plain],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      pinFilter: { classByKey, shown: ["incident"] },
+    });
+
+    expect(layout.items.map((item) => item.thread.id)).toEqual(["incident"]);
+    expect(layout.hiddenPinnedCount).toBe(1);
+  });
+
+  it("keeps the open thread's pinned row when its class is hidden", () => {
+    const layout = buildThreadListItems({
+      threads: [incident, plain],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      selectedThreadKey: key(plain),
+      pinFilter: { classByKey, shown: ["incident"] },
+    });
+
+    expect(layout.items.map((item) => item.thread.id)).toEqual(["incident", "plain"]);
+  });
+
+  it("draws a line under the pinned rows only when inbox rows follow", () => {
+    const active = makeThread({ id: ThreadId.make("active"), title: "active" });
+    const types = (threads: EnvironmentThreadShell[]) => {
+      const layout = buildThreadListItems({
+        threads,
+        environmentId: null,
+        searchQuery: "",
+        now: NOW,
+      });
+      return buildThreadListRowItems({ ...layout, pendingTasks: [] }).map((item) => item.type);
+    };
+    expect(types([plain, active])).toEqual(["list-thread", "list-pinned-rule", "list-thread"]);
+    expect(types([plain])).toEqual(["list-thread"]);
+    expect(types([active])).toEqual(["list-thread"]);
+  });
+
+  it("lists everything below the pinned rows by creation day, newest first, cut at the loaded range", () => {
+    const today = makeThread({
+      id: ThreadId.make("today"),
+      title: "today",
+      createdAt: "2026-06-01T11:00:00.000Z",
+    });
+    const earlierToday = makeThread({
+      id: ThreadId.make("earlier-today"),
+      title: "earlier today",
+      createdAt: "2026-06-01T10:00:00.000Z",
+      settledOverride: "settled",
+      settledAt: "2026-06-01T13:00:00.000Z",
+    });
+    const lastWeek = makeThread({
+      id: ThreadId.make("last-week"),
+      title: "last week",
+      createdAt: "2026-05-25T12:00:00.000Z",
+    });
+    const beforeRange = makeThread({
+      id: ThreadId.make("before-range"),
+      title: "before range",
+      createdAt: "2026-05-01T12:00:00.000Z",
+    });
+
+    const layout = buildThreadListItems({
+      threads: [beforeRange, lastWeek, earlierToday, today, plain],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      createdView: { since: "2026-05-20T00:00:00.000Z" },
+    });
+
+    expect(layout.items.map((item) => [item.thread.id, item.variant, item.created])).toEqual([
+      ["plain", "card", false],
+      ["today", "card", true],
+      ["earlier-today", "slim", true],
+      ["last-week", "card", true],
+    ]);
+    expect([layout.workingShelfHeaderIndex, layout.settledShelfHeaderIndex]).toEqual([null, null]);
+    expect(layout.days.map((day) => day.headerIndex)).toEqual([1, 3]);
+
+    const listItems = buildThreadListRowItems({
+      items: layout.items,
+      pendingTasks: [],
+      days: layout.days,
+      snoozeLabelNow: NOW,
+    });
+    expect(listItems.map((item) => item.type)).toEqual([
+      "list-thread",
+      "list-day",
+      "list-thread",
+      "list-thread",
+      "list-day",
+      "list-thread",
+    ]);
+  });
+
+  it("keeps the open thread in the created view when it is older than the loaded range", () => {
+    const old = makeThread({
+      id: ThreadId.make("old"),
+      title: "old",
+      createdAt: "2026-01-01T12:00:00.000Z",
+    });
+
+    const layout = buildThreadListItems({
+      threads: [old],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      selectedThreadKey: key(old),
+      createdView: { since: "2026-05-20T00:00:00.000Z" },
+    });
+
+    expect(layout.items.map((item) => item.thread.id)).toEqual(["old"]);
+  });
+
+  it("puts the chip row above the pinned rows and compares it by chips and shown classes", () => {
+    const layout = buildThreadListItems({
+      threads: [incident],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+    });
+    const none = [] as const;
+    const pinChips: PinChip[] = [
+      {
+        slug: "incident",
+        definition: {
+          slug: "incident",
+          label: "Incident",
+          description: "",
+          icon: "siren",
+          color: "red",
+          animation: "none",
+          countMode: "attention",
+          autoAdd: true,
+          alert: "urgent",
+          sound: "default",
+          remind: "off",
+        },
+        members: [key(incident)],
+        rows: [key(incident)],
+        working: none,
+        snoozed: none,
+        attention: [key(incident)],
+        shown: 1,
+        owed: none,
+        entryKeys: [key(incident)],
+      },
+    ];
+    const build = (shown: ReadonlyArray<string>) =>
+      buildThreadListRowItems({
+        items: layout.items,
+        pendingTasks: [],
+        pinChips,
+        shownPinClasses: shown,
+      });
+
+    const first = build(["incident"]);
+    expect(first.map((item) => item.type)).toEqual(["list-pin-chips", "list-thread"]);
+    const sameChips = { ...first[0]!, shown: ["incident"] } as ThreadListRowItem;
+    expect(threadListRowsAreEqual(first[0]!, sameChips)).toBe(true);
+    const otherShown = { ...first[0]!, shown: [] } as ThreadListRowItem;
+    expect(threadListRowsAreEqual(first[0]!, otherShown)).toBe(false);
+
+    // The ring: only while the class opened itself for news the user has not picked or seen.
+    expect(selfOpenedPinClasses(pinChips, ["pin"], {})).toEqual(["incident"]);
+    expect(selfOpenedPinClasses(pinChips, ["incident"], {})).toEqual([]);
+    expect(selfOpenedPinClasses(pinChips, ["pin"], { incident: [key(incident)] })).toEqual([]);
+    const ringed = { ...first[0]!, added: ["incident"] } as ThreadListRowItem;
+    expect(threadListRowsAreEqual(first[0]!, ringed)).toBe(false);
   });
 });

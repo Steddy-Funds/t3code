@@ -9,6 +9,7 @@ import { FolderXIcon, SearchIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { textDirection } from "~/textDirection";
 
+import { useThreadSandboxed } from "../../state/compute";
 import { useProject, useProjects } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
 import { environmentThreadShells } from "../../state/threads";
@@ -19,6 +20,7 @@ import {
   type ThreadWorkspaceDialogRequest,
 } from "../../state/threadWorkspace";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { InSandboxDialog } from "../compute/InSandboxDialog";
 import { DialogWindow } from "../DialogWindow";
 import { Button } from "../ui/button";
 import {
@@ -95,10 +97,19 @@ export function MissingWorkspaceWarning({
 
 export function ThreadWorkspaceDialogHost() {
   const request = useAtomValue(threadWorkspaceDialogAtom);
+  const sandboxed = useThreadSandboxed(request?.thread ?? null);
   return request === null ? null : (
     // The key is on the window wrapper: a request that replaces another opens in its own window.
     <DialogWindow key={request.id} onWindowClosed={() => closeThreadWorkspaceDialog(request)}>
-      <ThreadWorkspaceDialog request={request} />
+      {sandboxed ? (
+        <InSandboxDialog
+          threadRef={request.thread}
+          title={<T>Move thread to project</T>}
+          onClose={() => closeThreadWorkspaceDialog(request)}
+        />
+      ) : (
+        <ThreadWorkspaceDialog request={request} />
+      )}
     </DialogWindow>
   );
 }

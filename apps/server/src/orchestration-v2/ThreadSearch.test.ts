@@ -32,7 +32,12 @@ import { makeMcpTestBaseLayer } from "../../testkit/McpToolkitSupport.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ThreadSearch from "./ThreadSearch.ts";
-import { plainSearchText, readableSearchText, rebuildMessageSearch } from "./messageSearchIndex.ts";
+import {
+  ensureMessageSearchTriggers,
+  plainSearchText,
+  readableSearchText,
+  rebuildMessageSearch,
+} from "./messageSearchIndex.ts";
 import { resolveSearchThreadInput } from "../ws.ts";
 
 const layerTest = Layer.mergeAll(
@@ -453,7 +458,78 @@ it.layer(layerTest)("ThreadSearch", (it) => {
           (yield* search.searchThreads({ query: "pelican" })).matches.map((m) => m.threadId),
           [listed],
         );
+        const child = yield* projections.getThread(delegate);
+        for (const type of ["thread.promoted", "thread.demoted"] as const) {
+          yield* projections.apply({
+            type,
+            id: EventId.make(type),
+            threadId: delegate,
+            occurredAt: at(1),
+            payload: { ...child, promotedAt: type === "thread.promoted" ? at(1) : null },
+          });
+          const expected = type === "thread.promoted" ? [listed, delegate] : [listed];
+          assert.sameMembers(
+            (yield* search.search({ query: "pelican" })).matches.map((m) => m.threadId),
+            expected,
+          );
+          assert.sameMembers(
+            (yield* search.searchThreads({ query: "pelican" })).matches.map((m) => m.threadId),
+            expected,
+          );
+        }
       }),
+  );
+
+  it.effect("finds a promoted thread's messages again after upstream's triggers skipped them", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const search = yield* ThreadSearch.ThreadSearch;
+      const sql = yield* SqlClient.SqlClient;
+      const project = ProjectId.make("project:stock-triggers");
+      const parent = ThreadId.make("thread:stock-parent");
+      const child = ThreadId.make("thread:stock-child");
+      yield* createProject(project);
+      // Upstream's triggers are ours without the promotion exception.
+      const triggers = yield* sql<{ readonly name: string; readonly sql: string }>`
+        SELECT name, sql FROM sqlite_master
+        WHERE type = 'trigger' AND instr(sql, '$.promotedAt') > 0
+      `;
+      assert.isAbove(triggers.length, 0);
+      yield* Effect.forEach(triggers, (trigger) =>
+        Effect.andThen(
+          sql`DROP TRIGGER ${sql(trigger.name)}`,
+          sql`${sql.literal(trigger.sql.replaceAll("$.promotedAt", "$.unknownToUpstream"))}`,
+        ),
+      );
+      yield* Effect.forEach(
+        [
+          thread(parent, project),
+          thread(child, project, { subagentOf: parent }),
+          message(child, "stock-latin", "assistant", "pangolin payload ready"),
+          message(child, "stock-cjk", "assistant", "把货物装箱到仓库"),
+        ],
+        projections.apply,
+        { discard: true },
+      );
+      yield* projections.apply({
+        type: "thread.promoted",
+        id: EventId.make("promote-under-stock"),
+        threadId: child,
+        occurredAt: at(1),
+        payload: { ...(yield* projections.getThread(child)), promotedAt: at(1) },
+      });
+      const found = Effect.forEach(["pangolin", "装箱"], (query) =>
+        search
+          .search({ query })
+          .pipe(Effect.map(({ matches }) => matches.map((match) => match.threadId))),
+      );
+      assert.deepEqual(yield* found, [[], []]);
+
+      yield* ensureMessageSearchTriggers(sql);
+      assert.deepEqual(yield* found, [[child], [child]]);
+      yield* projections.apply(message(child, "after", "assistant", "kestrel arrived"));
+      assert.lengthOf((yield* search.search({ query: "kestrel" })).matches, 1);
+    }),
   );
 
   it.effect("demotes untouched user-created scheduled threads below normal threads", () =>

@@ -1,3 +1,5 @@
+import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
+import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { EnvironmentId, MessageId, ThreadId, type AssistantCitation } from "@t3tools/contracts";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import {
@@ -14,6 +16,9 @@ import {
   composerStateAtPromptEnd,
   detectComposerTrigger,
   expandCollapsedComposerCursor,
+  formatAssistantCitationForComposer,
+  formatReplyQuote,
+  isPathSuggestionCurrent,
 } from "./composer-logic";
 import { carryDisplacedCustomAnswerIntoPrompt } from "./pendingUserInput";
 import { formatTerminalContextReference } from "./lib/terminalContext";
@@ -37,6 +42,78 @@ const citation: AssistantCitation = {
   suffix: " 後",
 };
 const citationSource = serializeAssistantCitation(citation).replaceAll("+", "%20");
+
+describe("isPathSuggestionCurrent", () => {
+  const searchedTarget = {
+    environmentId: EnvironmentId.make("local"),
+    cwd: "/repo",
+    query: "alpha",
+  };
+
+  it("allows a file suggestion matching the live search", () => {
+    expect(
+      isPathSuggestionCurrent(
+        searchedTarget,
+        detectComposerTrigger("@alpha", 6),
+        searchedTarget.environmentId,
+        searchedTarget.cwd,
+      ),
+    ).toBe(true);
+  });
+
+  it.each([
+    ["query", { ...searchedTarget, query: "beta" }],
+    ["cwd", { ...searchedTarget, cwd: "/other-repo" }],
+    ["environment", { ...searchedTarget, environmentId: EnvironmentId.make("remote") }],
+  ] as const)("rejects a visible file suggestion after the live %s changes", (_change, current) => {
+    const prompt = `@${current.query}`;
+    expect(
+      isPathSuggestionCurrent(
+        searchedTarget,
+        detectComposerTrigger(prompt, prompt.length),
+        current.environmentId,
+        current.cwd,
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("formatAssistantCitationForComposer", () => {
+  it("binds a multiline comment to its citation without adding standalone prompt text", () => {
+    const comment = 'What does "keep" mean? 👋\n  Please show an example.';
+    const text = formatAssistantCitationForComposer(citation, `  ${comment}\n`);
+    const boundCitation = { ...citation, comment };
+    expect(text).toBe(`${serializeAssistantCitation(boundCitation)} `);
+    expect(collectAssistantCitations(text).map((entry) => entry.citation)).toEqual([boundCitation]);
+    expect(expandAssistantCitationsForProvider(text)).toMatch(/^\[assistant-quote-1\] \n\n/);
+  });
+});
+
+describe("formatReplyQuote", () => {
+  it.each([
+    ["one line", "Ship it", "> Ship it\n\n"],
+    ["keeps one blank line between paragraphs", "\na\n\n\nb  \n", "> a\n> \n> b\n\n"],
+    ["drops the quote the message replied to", "> earlier\n\nYes, that one", "> Yes, that one\n\n"],
+    [
+      "keeps fenced code as written in plain Markdown",
+      "Try:\n```py\nif x:\n    y()\n\n\n>>> z\n```",
+      "> Try:\n> ```py\n> if x:\n>     y()\n> \n> \n> >>> z\n> ```\n\n",
+    ],
+    [
+      "drops the earlier quote before it cuts to the limit",
+      `> ${"q".repeat(9000)}\n\nYes`,
+      "> Yes\n\n",
+    ],
+    ["keeps a message that is only a quote", "> earlier", "> > earlier\n\n"],
+    ["has nothing to quote in whitespace", " \n ", null],
+  ])("%s", (_name, text, expected) => {
+    expect(formatReplyQuote(text, false)).toBe(expected);
+  });
+
+  it("leaves the blank line after the quote to the rich editor", () => {
+    expect(formatReplyQuote("Ship it", true)).toBe("> Ship it\n");
+  });
+});
 
 describe("composerSubmissionIntentForKey", () => {
   const input = {

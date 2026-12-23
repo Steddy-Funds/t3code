@@ -6,6 +6,7 @@ import {
   DeviceId,
   EnvironmentId,
   EventId,
+  OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   PreviewTabId,
   ProjectId,
@@ -33,6 +34,7 @@ import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { HttpBody, HttpClient, HttpClientRequest, HttpRouter, HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 
+import { layerUnbound } from "../compute/ComputeService.testkit.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
@@ -92,7 +94,7 @@ const layerSessionRegistry = McpSessionRegistry.layer.pipe(
 const makeLayerMcpSupport = (prefix: string) =>
   Layer.mergeAll(
     OrchestratorMcpService.layer,
-    PreviewManager.layer,
+    PreviewManager.layer.pipe(Layer.provide(layerUnbound)),
     PreviewAutomationBroker.layer,
     DocumentText.layer,
   ).pipe(
@@ -200,6 +202,7 @@ const client = McpSchema.McpServerClient.of({
 const layerTest = McpHttpServer.layerPreviewToolkit.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provideMerge(McpToolAccessTestkit.liveThreadsLayer),
+  Layer.provideMerge(layerUnbound),
   Layer.provideMerge(PreviewAutomationBroker.layer),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-http-server-test-" })),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -278,6 +281,7 @@ const callSnapshot = (args: Record<string, unknown>) => callTool("preview_snapsh
 
 const layerRecordingTools = (calls: Array<unknown>) => {
   const RecordingToolkit = Toolkit.make(
+    OrchestratorToolkit.tools.create_threads,
     OrchestratorToolkit.tools.delegate_task,
     OrchestratorToolkit.tools.t3_thread_list,
     OrchestratorToolkit.tools.t3_thread_read,
@@ -298,6 +302,7 @@ const layerRecordingTools = (calls: Array<unknown>) => {
   return McpHttpServer.toolkitRegistration(
     RecordingToolkit,
     McpToolAccess.toLayer(RecordingToolkit, {
+      create_threads: record,
       delegate_task: record,
       t3_thread_list: record,
       t3_thread_read: record,
@@ -616,6 +621,31 @@ it.effect("rejects arguments a tool does not declare instead of dropping them", 
   }).pipe(Effect.provide(layerRecordingTools(calls)));
 });
 
+it.effect("keeps the run a thread starts from, or refuses the call", () => {
+  const calls: Array<unknown> = [];
+  return Effect.gen(function* () {
+    const fromRun = { threadId: "thread-1", runId: "run-6" };
+    const again = { title: "Again", workspaceStrategy: { type: "worktree", fromRun } };
+    yield* callTool("t3_thread_launch", again);
+    expect(calls).toEqual([again]);
+
+    const refused = yield* Effect.forEach(
+      [
+        ["create_threads", { threads: [{ prompt: "Again", fromRun }] }],
+        ["create_threads", { threads: [{ workspaceStrategy: { type: "root", fromRun } }] }],
+        ["delegate_task", { task: "Again", target: { fromRun } }],
+        ["delegate_task", { task: "Again", workspaceStrategy: { type: "root", fromRun } }],
+      ] as const,
+      ([name, input]) => Effect.flip(callTool(name, input)),
+    );
+    expect(calls).toHaveLength(1);
+    expect(refused.map(({ message }) => message)).toEqual([
+      ...Array.from({ length: 3 }, () => expect.stringContaining("fromRun works only in")),
+      expect.stringContaining('Unknown argument "workspaceStrategy"'),
+    ]);
+  }).pipe(Effect.provide(layerRecordingTools(calls)));
+});
+
 it.effect(
   "clamps t3_thread_read page sizes above their maximum instead of rejecting the call",
   () => {
@@ -764,6 +794,7 @@ it.effect(
             }),
           ),
         ).pipe(
+          Layer.provide(layerUnbound),
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(Layer.succeedContext(registryContext)),
         );
@@ -868,6 +899,7 @@ it.effect("answers 2026-07-28 discovery and keeps 2025-06-18 as the initialize f
           }),
         ),
       ).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(Layer.succeedContext(registryContext)),
       );
@@ -1021,6 +1053,7 @@ it.effect("admits provider and OAuth client credentials and points only clients 
           }),
         ),
       ).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(Layer.succeedContext(registryContext)),
         Layer.provide(
@@ -1176,6 +1209,7 @@ it.effect("accepts case-insensitive MCP bearer schemes and diagnoses rejected cr
       });
       yield* HttpRouter.serve(
         McpHttpServer.layerMcpTransport(Layer.empty).pipe(
+          Layer.provide(layerUnbound),
           Layer.provide(McpOAuth.layerMcpClientAuthenticator),
           Layer.provide(ServerSettings.layerTest()),
         ),
@@ -1258,6 +1292,7 @@ it.effect("gives outside clients an upload URL on the origin their request reach
       const serverLayer = McpHttpServer.layerMcpTransport(
         McpHttpServer.layerAttachmentToolkit,
       ).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
         Layer.provide(layerSessionRegistry),
@@ -1340,6 +1375,123 @@ it.effect("gives outside clients an upload URL on the origin their request reach
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+it.effect("hides review-note tools while off", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const registryContext = yield* Layer.build(layerSessionRegistry);
+      const registry = Context.get(registryContext, McpSessionRegistry.McpSessionRegistry);
+      const issued = yield* registry.issue({
+        threadId: ThreadId.make("thread-links"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        capabilities: new Set(["orchestration"]),
+      });
+      const LinksToolkit = Toolkit.make(
+        Tool.make("links", {
+          description: "Lists links.",
+          success: Schema.Struct({ links: Schema.Number }),
+          failure: OrchestratorMcpFailure,
+          failureMode: "return",
+        }).annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff),
+        Tool.make("notes", {
+          description: "Leaves a review note.",
+          success: Schema.Struct({}),
+          failure: OrchestratorMcpFailure,
+          failureMode: "return",
+        }).annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileReviewNotesOff),
+        Tool.make("where", {
+          description: "Says where it ran.",
+          parameters: Schema.Struct({ environmentId: OrchestratorMcpEnvironmentTarget }),
+          success: Schema.Struct({ ranIn: Schema.String }),
+          failure: OrchestratorMcpFailure,
+          failureMode: "return",
+        }),
+      );
+      const settingsContext = yield* Layer.build(ServerSettings.layerTest());
+      const settings = Context.get(settingsContext, ServerSettings.ServerSettingsService);
+      const serverLayer = McpHttpServer.layerMcpTransport(
+        McpHttpServer.toolkitRegistration(
+          LinksToolkit,
+          McpToolAccess.toLayer(LinksToolkit, {
+            links: McpToolAccess.reads(() => Effect.succeed({ links: 0 })),
+            notes: McpToolAccess.reads(() => Effect.succeed({})),
+            where: McpToolAccess.reads(() => Effect.succeed({ ranIn: "here" })),
+          }),
+        ),
+      ).pipe(
+        Layer.provide(layerUnbound),
+        Layer.provide(Layer.succeedContext(settingsContext)),
+        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+        Layer.provide(Layer.succeedContext(registryContext)),
+      );
+      yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+        Layer.build,
+      );
+      const httpClient = yield* HttpClient.HttpClient;
+      const headers = {
+        accept: "application/json, text/event-stream",
+        authorization: issued.config.authorizationHeader,
+      };
+      const initialize = yield* httpClient.post("/mcp", {
+        headers,
+        body: HttpBody.text(
+          `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
+          "application/json",
+        ),
+      });
+      const rpc = (method: string, params: object) =>
+        httpClient
+          .post("/mcp", {
+            headers: {
+              ...headers,
+              "mcp-session-id": initialize.headers["mcp-session-id"]!,
+              "mcp-protocol-version": "2025-06-18",
+            },
+            body: HttpBody.text(
+              JSON.stringify({ jsonrpc: "2.0", id: 2, method, params }),
+              "application/json",
+            ),
+          })
+          .pipe(Effect.flatMap((response) => response.json));
+      const listed = () =>
+        rpc("tools/list", {}).pipe(
+          Effect.map((body) =>
+            (body as { result: { tools: ReadonlyArray<{ name: string }> } }).result.tools.map(
+              (tool) => tool.name,
+            ),
+          ),
+        );
+      const ranIn = (where: EnvironmentId) =>
+        rpc("tools/call", { name: "where", arguments: { environmentId: where } }).pipe(
+          Effect.map(
+            (body) =>
+              (
+                body as {
+                  result: {
+                    isError?: boolean;
+                    structuredContent?: unknown;
+                    content: ReadonlyArray<{ text: string }>;
+                  };
+                }
+              ).result,
+          ),
+        );
+      const elsewhere = EnvironmentId.make("environment-elsewhere");
+
+      expect(yield* listed()).toEqual(["links", "notes", "where"]);
+      yield* settings.updateSettings({ agentReviewNotesEnabled: false });
+      expect((yield* ranIn(environmentId)).structuredContent).toEqual({ ranIn: "here" });
+      expect(yield* listed()).toEqual(["links", "where"]);
+      yield* settings.updateSettings({ agentReviewNotesEnabled: true });
+      expect(yield* listed()).toEqual(["links", "notes", "where"]);
+      // On, the call goes on to the forwarding, which this server lacks.
+      expect(yield* ranIn(elsewhere)).toMatchObject({
+        isError: true,
+        content: [{ text: expect.stringContaining("cannot reach linked environments") }],
+      });
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
 it.effect("offers agent feedback tools only while the setting is on, to every client", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -1368,6 +1520,7 @@ it.effect("offers agent feedback tools only while the setting is on, to every cl
           McpHttpServer.layerToolSearch,
         ),
       ).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(Layer.succeedContext(settingsContext)),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
         Layer.provide(
@@ -1499,6 +1652,7 @@ it.effect(
         const serverLayer = McpHttpServer.layerMcpTransport(
           McpHttpServer.layerPullRequestsToolkit,
         ).pipe(
+          Layer.provide(layerUnbound),
           Layer.provide(Layer.succeedContext(registryContext)),
           Layer.provide(Layer.succeedContext(supportContext)),
         );
@@ -1603,6 +1757,7 @@ it.effect("waits on a thread's unanswered forge lookup once, not once per MCP re
       const serverLayer = McpHttpServer.layerMcpTransport(
         McpHttpServer.layerPullRequestsToolkit,
       ).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(Layer.succeedContext(registryContext)),
         Layer.provide(Layer.succeedContext(supportContext)),
       );
@@ -1709,6 +1864,7 @@ it.effect(
             }),
           ),
         ).pipe(
+          Layer.provide(layerUnbound),
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
           Layer.provide(layerSessionRegistry),
@@ -1913,6 +2069,7 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
           McpHttpServer.layerToolSearch,
         ),
       ).pipe(
+        Layer.provide(layerUnbound),
         Layer.provide(layerDevice),
         Layer.provide(layerLiveThreadShell),
         Layer.provide(makeLayerMcpSupport("t3-mcp-proxy-test-")),

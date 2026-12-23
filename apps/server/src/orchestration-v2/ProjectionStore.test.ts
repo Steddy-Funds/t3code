@@ -21,6 +21,9 @@ import {
   NodeId,
   PlanId,
   ProjectId,
+  REVIEW_NOTE_TOOL_NAME,
+  REVIEW_NOTE_TURN_ITEM_PREFIX,
+  REVIEW_REPLY_TURN_ITEM_PREFIX,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
@@ -32,7 +35,7 @@ import {
   ThreadId,
   TurnItemId,
   isLiveSubagentShell,
-  isListedThreadLineage,
+  isListedAppThread,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -142,12 +145,12 @@ const assertShellIndexCoversShells = Effect.fnUntraced(function* () {
     });
   assert.deepEqual(
     activity.threads.map(awareness),
-    shells.filter((thread) => isListedThreadLineage(thread.lineage)).map(awareness),
+    shells.filter((thread) => isListedAppThread(thread, false)).map(awareness),
   );
   assert.deepEqual(
     activity.threads.map((thread) => [thread.id, thread.projectId, thread.latestRunCompletedAt]),
     shells
-      .filter((thread) => isListedThreadLineage(thread.lineage))
+      .filter((thread) => isListedAppThread(thread, false))
       .map((thread) => [thread.id, thread.projectId, thread.latestRunCompletedAt]),
   );
   assert.isFalse(statements.some((statement) => /COUNT\(\*\)|GROUP BY/i.test(statement)));
@@ -174,6 +177,7 @@ const assertShellIndexCoversShells = Effect.fnUntraced(function* () {
       | "lineage"
       | "settledOverride"
       | "settledAt"
+      | "promotedAt"
       | "pinnedAt"
       | "pinOrderKey"
       | "snoozedUntil"
@@ -184,6 +188,7 @@ const assertShellIndexCoversShells = Effect.fnUntraced(function* () {
     lineage: row.lineage,
     settledOverride: row.settledOverride,
     settledAt: iso(row.settledAt),
+    promotedAt: iso(row.promotedAt),
     pinnedAt: iso(row.pinnedAt),
     pinOrderKey: row.pinOrderKey ?? null,
     snoozedUntil: iso(row.snoozedUntil),
@@ -658,6 +663,39 @@ it.effect("routes full projection reads to readers and retains uncommitted write
       ),
     ),
   ),
+);
+
+it.effect("upgrades the old shell index and search triggers once when the store opens", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const openStore = Effect.provide(
+      ProjectionStore.ProjectionStoreV2,
+      ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+    );
+    const definitions = sql<{ readonly name: string; readonly sql: string }>`
+      SELECT name, sql FROM sqlite_master WHERE name IN (
+        'orchestration_v2_projection_threads_active_shell_idx',
+        'orchestration_v2_message_search_thread_include',
+        'orchestration_v2_message_search_thread_exclude'
+      ) ORDER BY name
+    `;
+    const before = yield* definitions;
+    assert.isFalse(
+      before.find((row) => row.name.endsWith("active_shell_idx"))!.sql.includes("$.promotedAt"),
+    );
+    if (before.some((row) => row.name.endsWith("thread_include"))) {
+      yield* sql`DROP TRIGGER orchestration_v2_message_search_thread_include`;
+      yield* sql`CREATE TRIGGER orchestration_v2_message_search_thread_include
+        AFTER UPDATE ON orchestration_v2_projection_threads WHEN 0 BEGIN SELECT 1; END`;
+    }
+    yield* openStore;
+    const upgraded = yield* definitions;
+    assert.equal(upgraded.length, before.length);
+    for (const row of upgraded) assert.include(row.sql, "$.promotedAt");
+    const version = yield* sql`PRAGMA schema_version`;
+    yield* openStore;
+    assert.deepEqual(yield* sql`PRAGMA schema_version`, version);
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 it.effect("record reads restrict provider histories to delivery identities", () =>
@@ -2473,6 +2511,9 @@ const threadWorktreePathsIncludeArchivedOnRequest = Effect.gen(function* () {
       [ThreadId.make("thread:archived")]: "Title for thread:archived",
     },
   );
+  assert.equal(yield* store.getLineageUsageRecords(deleted.id), null);
+  const archivedUsage = yield* store.getLineageUsageRecords(ThreadId.make("thread:archived"));
+  assert.deepEqual(archivedUsage?.threadIds, [ThreadId.make("thread:archived")]);
 });
 
 const commandReadsSkipSettledLeafNodes = Effect.gen(function* () {
@@ -3139,6 +3180,13 @@ const runlessNativeSubagentNeedsRecovery = Effect.gen(function* () {
       (yield* store.getRecoveryThreadIds("runtime")).includes(threadId),
       status !== "completed",
     );
+    const expected = status === "completed" ? 1 : undefined;
+    assert.equal((yield* store.getThreadShell(threadId))?.nativeSubagentsCompleted, expected);
+    assert.equal(
+      ProjectionStore.threadShellFromProjection(yield* store.getThreadProjection(threadId))
+        .nativeSubagentsCompleted,
+      expected,
+    );
   }
 });
 
@@ -3731,6 +3779,7 @@ it.effect("SQL list older settled threads below a cursor", () =>
       readonly settledDay: number | null;
       readonly project?: string;
       readonly subagent?: boolean;
+      readonly promoted?: boolean;
       readonly delegatedFrom?: OrchestrationV2DelegatedFrom;
       readonly archived?: boolean;
       readonly snoozedUntilDay?: number;
@@ -3765,6 +3814,7 @@ it.effect("SQL list older settled threads below a cursor", () =>
           archivedAt: input.archived === true ? now : null,
           settledOverride: input.settledDay === null ? null : "settled",
           settledAt: input.settledDay === null ? null : at(input.settledDay),
+          ...(input.promoted ? { promotedAt: at(0) } : {}),
           snoozedUntil: input.snoozedUntilDay === undefined ? null : at(input.snoozedUntilDay),
           lastVisitedAt: null,
           deletedAt: null,
@@ -3778,6 +3828,7 @@ it.effect("SQL list older settled threads below a cursor", () =>
     yield* createThread({ name: "recent", settledDay: 20 });
     yield* createThread({ name: "unsettled", settledDay: null });
     yield* createThread({ name: "child", settledDay: 1, subagent: true });
+    yield* createThread({ name: "promoted", settledDay: 1, subagent: true, promoted: true });
     yield* createThread({
       name: "remote",
       project: "project:b",
@@ -3811,7 +3862,7 @@ it.effect("SQL list older settled threads below a cursor", () =>
     assert.sameDeepMembers(
       [...(yield* list(before, 0)).counts],
       [
-        { projectId: ProjectId.make("project:a"), count: 4 },
+        { projectId: ProjectId.make("project:a"), count: 5 },
         { projectId: ProjectId.make("project:b"), count: 1 },
       ],
     );
@@ -3819,13 +3870,13 @@ it.effect("SQL list older settled threads below a cursor", () =>
     assert.sameDeepMembers(
       [...(yield* list({ settledAt: DateTime.formatIso(at(4)) }, 0)).counts],
       [
-        { projectId: ProjectId.make("project:a"), count: 1 },
+        { projectId: ProjectId.make("project:a"), count: 2 },
         { projectId: ProjectId.make("project:b"), count: 1 },
       ],
     );
     // The cursor is the last row: the tie on day 4 continues by id.
     const next = yield* list({ settledAt: DateTime.formatIso(at(4)), threadId: id("b") }, 10);
-    assert.deepEqual(next.threadIds, [id("c"), id("d"), id("snoozed")]);
+    assert.deepEqual(next.threadIds, [id("c"), id("d"), id("snoozed"), id("promoted")]);
     assert.deepEqual(yield* list(before, 25, []), { threadIds: [], counts: [] });
     yield* assertShellIndexCoversShells();
     const scoped = yield* list(before, 0, [ProjectId.make("project:b")]);
@@ -5067,6 +5118,134 @@ it.effect("a fork reads older local history without indexing its parent", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("lists live subagent links, without forks or deleted threads", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    const createdAt = "2026-01-05T00:00:00.000Z";
+    for (const [id, relationship, parent, archivedAt, deletedAt] of [
+      ["parent", null, null, null, null],
+      ["child", "subagent", "parent", null, null],
+      ["grandchild", "subagent", "child", null, null],
+      ["sibling", "subagent", "parent", null, null],
+      ["archived", "subagent", "parent", createdAt, null],
+      ["deleted", "subagent", "parent", null, createdAt],
+      ["under-deleted", "subagent", "deleted", null, null],
+      ["fork", "fork", "parent", null, null],
+      ["under-fork", "subagent", "fork", null, null],
+      ["unrelated", null, null, null, null],
+      ["loop-a", "subagent", "loop-b", null, null],
+      ["loop-b", "subagent", "loop-a", null, null],
+    ] as const) {
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_threads (
+          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+          created_at, updated_at, archived_at, deleted_at, payload_json
+        ) VALUES (
+          ${id}, 'project:test', ${id}, 'codex', 'full-access', 'default',
+          ${createdAt}, ${createdAt}, ${archivedAt}, ${deletedAt},
+          ${JSON.stringify({
+            lineage: { relationshipToParent: relationship, parentThreadId: parent },
+            archivedAt,
+          })}
+        )
+      `;
+    }
+    const link = (threadId: string, parentThreadId: string) => ({
+      threadId: ThreadId.make(threadId),
+      parentThreadId: ThreadId.make(parentThreadId),
+    });
+    // A fork is no link but tops its own tree; a deleted thread loses its links both ways.
+    assert.sameDeepMembers(
+      [...(yield* store.listSubagentLinks())],
+      [
+        link("child", "parent"),
+        link("grandchild", "child"),
+        link("sibling", "parent"),
+        link("archived", "parent"),
+        link("under-fork", "fork"),
+        // A corrupt cycle reads back as is; the lineage walks end on it.
+        link("loop-a", "loop-b"),
+        link("loop-b", "loop-a"),
+      ],
+    );
+    // Thread resources drop the history of archived, deleted and unknown threads.
+    assert.sameMembers(
+      [
+        ...(yield* store.listActiveThreadIds(
+          ["parent", "archived", "deleted", "missing"].map((id) => ThreadId.make(id)),
+        )),
+      ],
+      [ThreadId.make("parent")],
+    );
+    assert.deepEqual(yield* store.listActiveThreadIds([]), []);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+// regression: #25621 SQLite rejects statements binding more than 32,766 variables
+it.effect("lists every thread in the shell snapshot past SQLite's bound variable limit", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    const now = yield* DateTime.now;
+    const templateId = ThreadId.make("thread:many:00000");
+    yield* store.apply({
+      id: EventId.make(`event:${templateId}:created`),
+      type: "thread.created",
+      threadId: templateId,
+      occurredAt: now,
+      payload: {
+        createdBy: "user",
+        creationSource: "web",
+        id: templateId,
+        projectId: ProjectId.make("project:many"),
+        title: "Many",
+        providerInstanceId,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        activeProviderThreadId: null,
+        lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: templateId },
+        forkedFrom: null,
+        createdAt: now,
+        updatedAt: now,
+        archivedAt: null,
+        settledOverride: null,
+        settledAt: null,
+        lastVisitedAt: null,
+        deletedAt: null,
+      },
+    });
+    const threadCount = 32_767;
+    yield* sql`
+      CREATE TEMP TABLE many_threads AS
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${threadCount - 1})
+      SELECT t.*, n.i AS clone_index FROM orchestration_v2_projection_threads t, n
+      WHERE t.thread_id = ${templateId}
+    `;
+    yield* sql`
+      UPDATE many_threads SET
+        thread_id = printf('thread:many:%05d', clone_index),
+        payload_json = json_set(
+          payload_json,
+          '$.id', printf('thread:many:%05d', clone_index),
+          '$.lineage.rootThreadId', printf('thread:many:%05d', clone_index)
+        )
+    `;
+    yield* sql`ALTER TABLE many_threads DROP COLUMN clone_index`;
+    yield* sql`INSERT INTO orchestration_v2_projection_threads SELECT * FROM many_threads`;
+
+    const [unscoped, active] = yield* Effect.all([
+      store.getShellSnapshot(),
+      store.getShellSnapshot({ location: "active" }),
+    ]);
+    assert.strictEqual(unscoped.threads.length, threadCount);
+    assert.strictEqual(active.threads.length, threadCount);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.layer(layerTest)("ProjectionStoreV2", (it) => {
   // regression: #25157 streamed payloads are not re-parsed to read their indexed timestamps
   it.effect.each([8, 128])("indexes late IDs on %i KiB streams without parsing JSON", (size) =>
@@ -5188,6 +5367,48 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     "worktree path and title lookups skip deleted threads, and can include archived ones",
     () => threadWorktreePathsIncludeArchivedOnRequest,
   );
+
+  it.effect("opening prompt is the first user message with text, cut to a preview", () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = yield* addRolledBackRecoveryCandidate("opening-prompt");
+      const emptyId = yield* addRolledBackRecoveryCandidate("opening-prompt-empty");
+      const start = (yield* store.getThreadProjection(threadId)).thread.createdAt;
+      const message = (id: string, role: "user" | "assistant", text: string, second: number) => {
+        const at = DateTime.add(start, { seconds: second });
+        return store.apply({
+          id: EventId.make(`event:opening-prompt:${id}`),
+          type: "message.updated",
+          threadId,
+          occurredAt: at,
+          payload: {
+            id: MessageId.make(`message:opening-prompt:${id}`),
+            threadId,
+            runId: null,
+            nodeId: null,
+            role,
+            text,
+            attachments: [],
+            streaming: false,
+            createdBy: role === "user" ? "user" : "agent",
+            creationSource: "web",
+            createdAt: at,
+            updatedAt: at,
+          },
+        });
+      };
+      yield* message("assistant", "assistant", "An assistant message first", 1);
+      yield* message("blank", "user", "  \n ", 2);
+      yield* message("first", "user", `  ${"Find the thread I started. ".repeat(40)}`, 3);
+      yield* message("later", "user", "A later prompt", 4);
+
+      const text = yield* store.getThreadOpeningPrompt(threadId);
+      assert.equal(text?.length, 400);
+      assert.isTrue(text?.startsWith("Find the thread I started."));
+      assert.isNull(yield* store.getThreadOpeningPrompt(emptyId));
+    }),
+  );
+
   it.effect(
     "resolves a guest share id through an index instead of scanning every thread",
     () => guestShareLookupUsesAnIndex,
@@ -6311,6 +6532,38 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           ),
         );
       }
+      // The server's review note or reply stays out; a provider row with its name and input folds in.
+      for (const [itemId, firstDeferred] of [
+        [`${REVIEW_NOTE_TURN_ITEM_PREFIX}bounded-sql-history`, 3],
+        [`${REVIEW_REPLY_TURN_ITEM_PREFIX}bounded-sql-history`, 3],
+        [secondItemId, 2],
+      ] as const) {
+        yield* sql`DELETE FROM orchestration_v2_projection_turn_items
+          WHERE thread_id = ${threadId} AND ordinal = 2`;
+        yield* writeSecondItem({
+          ...secondItem,
+          id: TurnItemId.make(itemId),
+          type: "dynamic_tool",
+          toolName: REVIEW_NOTE_TOOL_NAME,
+          input: { kind: "review_note" },
+        });
+        const window = yield* projectionStore.getThreadSnapshotWindow(threadId, {
+          rowLimit: sqlPageLimit,
+          userTurnLimit: 10,
+          deferWork: true,
+        });
+        assert.strictEqual(
+          window.projection.visibleTurnItems.find((row) => row.item.deferredWork)?.item.ordinal,
+          firstDeferred,
+        );
+      }
+      yield* writeSecondItem({
+        ...secondItem,
+        type: "dynamic_tool",
+        input: {},
+        toolName: "execute",
+        output: JSON.stringify({ sentMessage: "Draft" }),
+      });
       // A cursor on inline output must resolve to its own row, even inside a work group.
       yield* sql`UPDATE orchestration_v2_projection_turn_items SET type = 'dynamic_tool',
         payload_json = json_set(payload_json, '$.type', 'dynamic_tool', '$.toolName', 't3-code.delegate_task'),
@@ -10223,6 +10476,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             settledOverride: sqlShell.settledOverride,
             pendingRuntimeRequest: null,
             limitRecovery: sqlShell.limitRecovery,
+            loadPause: null,
             snoozedUntil: sqlShell.snoozedUntil,
           });
         } else assert.isUndefined(candidate);

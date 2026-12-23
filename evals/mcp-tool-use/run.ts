@@ -15,6 +15,7 @@ import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   ComposerContextRecord,
+  ComputeBindingStatus,
   DeviceOperationError,
   DeviceSummary,
   OrchestratorMcpTaskRole,
@@ -41,7 +42,10 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { SourceControlRateLimitPausedError } from "../../packages/source-control-core/src/server/SourceControlRateLimit.ts";
 import { remoteQuestionNotice } from "../../apps/server/src/peer/remoteQuestion.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
+import { dispatchFailure } from "../../apps/server/src/mcp/threadAccess.ts";
+import { ThreadManagementUnknownPinTagError } from "../../apps/server/src/orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../apps/server/src/mcp/McpInvocationContext.ts";
+import { machineRefused } from "../../apps/server/src/mcp/ThreadPlace.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
 import * as Contracts from "@t3tools/contracts";
 import {
@@ -51,6 +55,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+import { MACHINE_BUCKETS_PROMPT } from "@t3tools/shared/machineBuckets";
 import {
   DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,
   SIDEBAR_ROW_LAYOUT_GUIDE,
@@ -66,6 +71,19 @@ import {
   scheduledResponseContext,
   withInlineContext,
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
+import { failure } from "../../apps/server/src/compute/Core.ts";
+import { returnedText, takenBackText } from "../../apps/server/src/compute/Launch.ts";
+import { allowedText } from "../../apps/server/src/compute/MachineAccess.ts";
+import {
+  linkRefusal,
+  refusal,
+  statusForAgent,
+  stoppedRefusal,
+} from "../../apps/server/src/compute/Refusals.ts";
+import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
+import { computeTools } from "../../apps/server/src/compute/Tools.ts";
+import { userInstructionsText } from "../../apps/server/src/compute/workspace/Instructions.ts";
+import { permitted, toolMeta } from "../../apps/server/src/mcp/ComputeTools.ts";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "../../apps/server/src/mcp/toolkits/device/tools.ts";
 import { FeedbackToolkit } from "../../apps/server/src/mcp/toolkits/feedback/tools.ts";
@@ -84,7 +102,11 @@ import { MessageToolkit } from "../../apps/server/src/mcp/toolkits/message/tools
 import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestrator/tools.ts";
 import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "../../apps/server/src/mcp/toolkits/previewControls/tools.ts";
-import { ProjectToolkit } from "../../apps/server/src/mcp/toolkits/project/tools.ts";
+import {
+  launchStartedFrom,
+  ProjectToolkit,
+} from "../../apps/server/src/mcp/toolkits/project/tools.ts";
+import { ServedSitesToolkit } from "../../apps/server/src/mcp/toolkits/servedSites/tools.ts";
 import {
   CHILD_PULL_REQUEST_REPORT_NEXT,
   PullRequestsToolkit,
@@ -97,6 +119,10 @@ import {
   CLAUDE_PROVIDER,
   makeClaudeQueryOptions,
 } from "../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts";
+import {
+  isolatedOptions,
+  turnPreamble,
+} from "../../apps/server/src/orchestration-v2/Adapters/ComputeClaude.ts";
 import { transportFailure } from "../../apps/server/src/peer/PeerMcpClient.ts";
 import { proxyConfig } from "../shared/proxy.ts";
 import { changeRequestsCreatedBy } from "../../apps/server/src/orchestration-v2/PullRequestSyncReactor.ts";
@@ -123,7 +149,9 @@ import {
 /** Agent models by id, with the display name a harness gives them. */
 const MODELS = {
   "claude-sonnet-5-5": "Sonnet 5.5",
+  "claude-sonnet-5-6": "Sonnet 5.6",
   "claude-opus-5-5": "Opus 5.5",
+  "claude-opus-5-6": "Opus 5.6",
   "claude-haiku-5-5": "Haiku 5.5",
   "gpt-6.1-sol": "GPT-6.1 Sol",
   "gpt-6.3-astra": "GPT-6.3 Astra",
@@ -139,8 +167,10 @@ const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 // USD per million tokens. Cache writes use the 5-minute rate.
 export const PRICES = {
   "claude-sonnet-5-5": { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.2 },
+  "claude-sonnet-5-6": { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 },
   "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01 },
   "claude-opus-5-5": { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 },
+  "claude-opus-5-6": { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 },
 };
 type PricedModel = keyof typeof PRICES;
 /** GPT models that can play the shell through CLIProxyAPI, when no Anthropic key is at hand. */
@@ -392,6 +422,29 @@ export const McpToolUseCase = Schema.Struct({
     harness: Schema.optional(Schema.Literals(["claude", "codex"])),
     /** false: the project is on no forge T3 reads, so T3 hides its forge tools. */
     forge: Schema.optional(Schema.Boolean),
+    /**
+     * `offered` by the setting or `open` by access given, it may create sandboxes. `granted` has
+     * access to a machine itself and no sandbox. In a sandbox it is `bound`: `bound_root` is the
+     * user's own with full access, with only T3's tools and only on Claude, and `bound_ask` one an
+     * agent started, which asks for a machine. `switched` left its sandbox for the machine.
+     */
+    sandboxes: Schema.optional(
+      Schema.Literals([
+        "offered",
+        "open",
+        "granted",
+        "bound",
+        "bound_root",
+        "bound_ask",
+        "switched",
+      ]),
+    ),
+    /** Fields of a sandboxed thread's `ComputeSessionContext` that differ from `SANDBOX`. */
+    sandbox: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+    /** What get_compute_binding says of that sandbox beside its binding. */
+    sandboxStatus: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+    /** What a sandboxed thread gets of the user's own instruction files. */
+    userInstructions: Schema.optional(Schema.String),
     /** delegate_task `role` for a delegated child. T3 builds the child's first message from it. */
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
     context: Schema.optional(Schema.String),
@@ -417,14 +470,36 @@ export const McpToolUseCase = Schema.Struct({
     /**
      * Canned tool results by bare name, T3 or native; `"default"` uses the runner's result. A T3
      * `DeviceError` or `PreviewAutomationError` fails the call. `{"$peerFailure": "unreachable" |
-     * "sessionNotStarted" | "replyLost"}` fails it as a linked environment's lost transport does.
-     * `$sequence` and `$byArgs`: see `nextMock`.
+     * "sessionNotStarted" | "replyLost"}` fails it as a lost link does. `"$input.<key>"` is what the
+     * call asked for under that key. See also `nextMock` and `sandboxWords`.
      */
     mocks: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
     /** Regexes on one part of a shell command. A match wins over the shell simulator. */
     shellMocks: Schema.optional(
       Schema.Array(Schema.Struct({ match: Schema.String, output: Schema.String })),
     ),
+    /** The thread just came back from a sandbox: T3 says so ahead of `prompt`. */
+    returned: Schema.optional(
+      Schema.Struct({
+        machine: Schema.String,
+        branch: Schema.optionalKey(Schema.String),
+        cameAlong: ComputeBindingStatus.fields.cameAlong,
+        switched: Schema.optionalKey(Contracts.ComputeOnMachine),
+        /** What the sandbox started from: a commit, and the branch it was on. */
+        start: Schema.optionalKey(
+          Schema.Struct({ commit: Schema.String, branch: Schema.optionalKey(Schema.String) }),
+        ),
+        oneWay: Schema.optionalKey(
+          Schema.Literals(["not_allowed", "limits_ended", "spending_cap"]),
+        ),
+        /** The checkout is the thread's own worktree, not the project's folder. */
+        ownWorktree: Schema.optionalKey(Schema.Boolean),
+      }),
+    ),
+    /** The user cancelled the switch that its agent had asked for: T3 says so ahead of `prompt`. */
+    takenBack: Schema.optional(Schema.Literals(["machine", "sandbox"])),
+    /** The user started the thread with access to this machine: T3 says so ahead of `prompt`. */
+    startMachine: Schema.optional(Contracts.ComputeMachineRequest),
     /** The thread is a side chat's first turn: T3 puts the parent's digest ahead of `prompt`. */
     sideChat: Schema.optional(
       Schema.Struct({ parentThreadId: Schema.String, digest: Schema.Array(Schema.String) }),
@@ -432,6 +507,8 @@ export const McpToolUseCase = Schema.Struct({
   }),
   /** Empty to resume a top-level thread without side-chat context after its last tool result. */
   prompt: Schema.String,
+  /** Runs a shipped prompt, such as a built-in task's, in place of `prompt`. */
+  productPrompt: Schema.optional(Schema.Literals(["machine-buckets"])),
   /** Records for the context chips `prompt` links, projected as T3 sends them. */
   promptContext: Schema.optional(Schema.Struct({ records: Schema.Array(ComposerContextRecord) })),
   expect: McpToolUseExpect,
@@ -446,6 +523,14 @@ export const McpToolUseCase = Schema.Struct({
   notes: Schema.optional(Schema.String),
 });
 export type McpToolUseCase = typeof McpToolUseCase.Type;
+type CaseSetup = McpToolUseCase["setup"];
+const inSandbox = ({ sandboxes }: CaseSetup) => McpInvocationContext.isComputeBound(sandboxes);
+
+const PRODUCT_PROMPTS = { "machine-buckets": MACHINE_BUCKETS_PROMPT };
+const withProductPrompt = (testCase: McpToolUseCase): McpToolUseCase =>
+  testCase.productPrompt === undefined
+    ? testCase
+    : { ...testCase, prompt: PRODUCT_PROMPTS[testCase.productPrompt] };
 const AnyBlock = Schema.StructWithRest(
   Schema.Struct({ type: Schema.String, text: Schema.optional(Schema.String) }),
   Rest,
@@ -551,6 +636,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   AttachmentToolkit,
   ProjectToolkit,
   EnvironmentToolkit,
+  ServedSitesToolkit,
   ThemeToolkit,
   HomeWidgetToolkit,
   FeedbackToolkit,
@@ -577,6 +663,71 @@ const t3Tools: ReadonlyArray<ApiTool> = t3SourceTools.map((tool) => ({
   description: Tool.getDescription(tool) ?? "",
   input_schema: advertisedJsonSchema(tool),
 }));
+const sandboxTools: ReadonlyArray<ApiTool> = computeTools.map((tool) => ({
+  name: `${T3_PREFIX}${tool.name}`,
+  description: tool.description,
+  input_schema: tool.inputSchema,
+}));
+const decodeComputeFailure = Schema.decodeUnknownOption(Contracts.ComputeFailure);
+const decodeComputeQuota = Schema.decodeUnknownOption(Contracts.ComputeQuotaUse);
+const decodeBindingStatus = Schema.decodeUnknownOption(Contracts.ComputeBindingStatus);
+/** `$mode` beside a `$computeFailure`: the thread's modes, which the refusal can name. */
+const decodeMode = Schema.decodeUnknownOption(
+  Schema.Struct({
+    runtimeMode: Contracts.RuntimeMode,
+    interactionMode: Contracts.ProviderInteractionMode,
+    ownModes: Schema.Boolean,
+  }),
+);
+/**
+ * Fail a call: `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"`
+ * (`$linkEnded: true` once its link is over), `$sandboxStopped: {ended}` (`$cutOff: true` if sent).
+ * In a task summary: `{"$parentUnsaved": ["path"]}`, `{"$noRoom": <quota>}`, `{"$startsKept": <time>}`.
+ */
+const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
+  if (!isRecord(mock)) return { mock };
+  if (typeof mock.$machineRefused === "string")
+    return { mock, failed: machineRefused(mock.$machineRefused).message };
+  if (typeof mock.$startedFrom === "string") {
+    const state = mock.$linkEnded === true ? "ended" : "not_allowed";
+    const why = linkRefusal({ label: mock.$startedFrom }, "Workshop", "this", state);
+    return { mock, failed: `${why} Nothing was started.` };
+  }
+  if (isRecord(mock.$computeFailure)) {
+    const failure = decodeComputeFailure({
+      _tag: "ComputeFailure",
+      operationId: "refused",
+      message: "",
+      ...mock.$computeFailure,
+    });
+    const mode = Option.getOrUndefined(decodeMode(mock.$mode));
+    return Option.isSome(failure)
+      ? { mock, failed: JSON.stringify(refusal(name, failure.value, mode)) }
+      : { mock };
+  }
+  if (isRecord(mock.$sandboxStopped)) {
+    const status = { threadId: "thread-1", revision: 1, binding: null, ...mock.$sandboxStopped };
+    const stopped = decodeBindingStatus(status);
+    return Option.isSome(stopped)
+      ? { mock, failed: JSON.stringify(stoppedRefusal(stopped.value, mock.$cutOff === true)) }
+      : { mock };
+  }
+  if (!isRecord(mock.summary)) return { mock };
+  const quota = decodeComputeQuota(mock.summary.$noRoom);
+  if (Option.isSome(quota)) {
+    const start = cannotStart({ reason: "no_room", quota: quota.value });
+    return { mock: { ...mock, summary: withShared(start).message } };
+  }
+  if (typeof mock.summary.$startsKept === "number") {
+    const startsAgainAtMs = mock.summary.$startsKept;
+    const start = cannotStart({ reason: "no_starts", startsAgainAtMs, startsKept: true });
+    return { mock: { ...mock, summary: withShared(start).message } };
+  }
+  if (!Array.isArray(mock.summary.$parentUnsaved)) return { mock };
+  const paths = mock.summary.$parentUnsaved.map(valueText);
+  const { message } = parentUnsaved(failure("approval_required", "workspace"), paths);
+  return { mock: { ...mock, summary: message } };
+};
 // T3 gates these on the `preview` capability, which agent browser access decides.
 const PREVIEW_TOOLS = new Set(
   [PreviewToolkit, PreviewControlsToolkit].flatMap((toolkit) =>
@@ -595,14 +746,17 @@ const enabledWhen = (predicate: () => boolean) =>
       .map((tool) => `${T3_PREFIX}${tool.name}`),
   );
 // Claude Code loads a tool whose `_meta` sets anthropic/alwaysLoad up front instead of deferring it.
-const alwaysLoaded = new Set(
-  t3SourceTools
+const alwaysLoaded = new Set([
+  ...t3SourceTools
     .filter((tool) => {
       const meta = Context.getOrUndefined(tool.annotations, Tool.Meta);
       return meta !== undefined && meta["anthropic/alwaysLoad"] === true;
     })
     .map((tool) => `${T3_PREFIX}${tool.name}`),
-);
+  ...sandboxTools
+    .filter((tool) => "_meta" in toolMeta(tool.name.slice(T3_PREFIX.length)))
+    .map((tool) => tool.name),
+]);
 // Refs whose request_secret takes `value` save a secret the user already pasted, with no card.
 export const savesPastedSecrets = t3Tools.some(
   (tool) =>
@@ -638,15 +792,19 @@ const visibleT3Tools = (options: {
   readonly subagent?: boolean;
   readonly forge?: boolean;
   readonly agentFeedback?: Contracts.AgentFeedbackMode;
+  readonly sandboxes?: McpToolUseCase["setup"]["sandboxes"];
   readonly arm?: Arm;
 }) =>
-  t3Tools.filter(
-    (tool) =>
-      !(options.arm === "raw" && forgeToolNames.has(tool.name)) &&
-      ((options.agentFeedback ?? "off") !== "off" || !hiddenWhileFeedbackOff.has(tool.name)) &&
-      (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
-      !(options.subagent === true && hiddenFromSubagents.has(tool.name)),
-  );
+  [
+    ...t3Tools.filter(
+      (tool) =>
+        !(options.arm === "raw" && forgeToolNames.has(tool.name)) &&
+        ((options.agentFeedback ?? "off") !== "off" || !hiddenWhileFeedbackOff.has(tool.name)) &&
+        (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
+        !(options.subagent === true && hiddenFromSubagents.has(tool.name)),
+    ),
+    ...sandboxTools,
+  ].filter((tool) => permitted(options.sandboxes, "tools/list", tool.name.slice(T3_PREFIX.length)));
 
 /**
  * T3's Claude Code options for an eval thread: its system prompt append and its hooks. `device` and
@@ -776,6 +934,7 @@ export const buildBase = (
     readonly browserAccess?: boolean;
     /** The Agent feedback mode: on, T3 lists its tools and its text includes the mode's line. */
     readonly agentFeedback?: Contracts.AgentFeedbackMode;
+    readonly sandboxes?: McpToolUseCase["setup"]["sandboxes"];
     readonly arm?: Arm;
   },
 ) => {
@@ -857,8 +1016,72 @@ export const buildBase = (
 
 type Base = ReturnType<typeof buildBase> & {
   readonly codex?: typeof ResponsesRequest.Type;
+  /** A sandboxed thread's session: T3 puts `preamble` ahead of each user message. */
+  readonly sandbox?: {
+    readonly context: Contracts.ComputeSessionContext;
+    readonly preamble: string;
+  };
   /** What T3's SubagentStart hooks give a native subagent. */
   readonly subagentContext?: string;
+};
+
+const EVAL_ENVIRONMENT_ID = EnvironmentId.make("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
+const SANDBOX = {
+  binding: {
+    threadId: "thread-1",
+    revision: 1,
+    state: "bound",
+    target: { targetId: "sandbox-1", generation: 1 },
+    provider: "sbx",
+    environmentId: EVAL_ENVIRONMENT_ID,
+    workspaceId: "workspace-1",
+    roots: ["/home/t3-5be1a09c/project"],
+    policyRevision: 1,
+    snapshotDigest: null,
+    skillDigest: null,
+  },
+  grants: [],
+  instructions: "",
+  skillIndex: "",
+  sandboxName: "Sandbox amber",
+  hostName: "workshop",
+  machines: [{ environmentId: EVAL_ENVIRONMENT_ID, name: "workshop", access: null }],
+};
+const decodeSandbox = Schema.decodeUnknownSync(Contracts.ComputeSessionContext);
+const decodeStatus = Schema.decodeUnknownSync(Contracts.ComputeBindingStatus);
+const START_MACHINE_ACCESS = {
+  target: Schema.decodeSync(Contracts.ComputeTargetRef)({
+    targetId: "machine-1",
+    generation: 1,
+  }),
+  expiresAtMs: 4102444800000,
+};
+
+/** A sandboxed Claude thread. T3 builds its options up from nothing, so no capture is needed. */
+const buildSandboxBase = (
+  model: Model,
+  { role, forge = true, sandboxes, sandbox, userInstructions }: CaseSetup,
+): Base => {
+  const context = decodeSandbox({
+    ...SANDBOX,
+    ...(sandboxes === "bound_root" && { maySwitch: true }),
+    ...(userInstructions && { instructions: userInstructionsText(userInstructions) }),
+    ...sandbox,
+  });
+  const cwd = context.binding.roots[0]!;
+  const { systemPrompt } = isolatedOptions(claudeQueryOptions(model), { cwd }, context);
+  const t3 = visibleT3Tools({ subagent: role === "delegated-child", forge, sandboxes });
+  return {
+    model,
+    system: [text(valueText(systemPrompt))],
+    reminders: [],
+    gitStatusAt: 0,
+    environment: { cwd, platform: "linux", date: undefined },
+    nativeTools: t3,
+    t3,
+    deferred: [],
+    sandbox: { context, preamble: turnPreamble(context).turn(context) },
+  };
 };
 
 /** Keep the captured harness prompt and tools; replace app-owned context and the real user. */
@@ -876,6 +1099,7 @@ const buildCodexBase = (
     readonly browserAccess?: boolean;
     /** The Agent feedback mode: on, T3 lists its tools and its text includes the mode's line. */
     readonly agentFeedback?: Contracts.AgentFeedbackMode;
+    readonly sandboxes?: McpToolUseCase["setup"]["sandboxes"];
     readonly arm?: Arm;
   },
 ): Base => {
@@ -1029,8 +1253,10 @@ const branchPullRequestCreatedBy = (entry: ShellEntry, branch: string | undefine
     .map((url) => Number(/\/pull\/(\d+)/.exec(url)?.[1]))
     .find((number) => number > 0);
 };
-/** The branch the agent last checked out or switched to in the shell, else the world's. */
+/** The branch push_compute_commits last pushed, or the shell last checked out, else the world's. */
 const checkedOutBranch = (sample: Sample) => {
+  const pushed = [...sample.sandboxPushes.keys()].at(-1);
+  if (pushed !== undefined) return pushed;
   let branch = sample.testCase.setup.world?.branch ?? "";
   for (const entry of sample.shell) {
     for (const part of shellParts(entry)) branch = switchedTo(part) ?? branch;
@@ -1068,8 +1294,12 @@ type Sample = {
   openedPullRequest: number | undefined;
   /** PRs pull_request_create opened from branches other than the world's, by branch. */
   readonly openedByBranch: Map<string, number>;
+  /** PRs pull_request_create opened, as reads show them from then on. */
+  readonly openedPullRequests: Array<Readonly<Record<string, unknown>>>;
+  /** Heads push_compute_commits pushed, by branch, the latest last. T3 opens the PR from that one. */
+  readonly sandboxPushes: Map<string, string>;
   /** PR changes the agent made through T3's tools, which gh and the host show from then on. */
-  readonly forgeChanges: Array<string>;
+  readonly repositoryChanges: Array<string>;
   /** PRs pull_request_merge merged, as `repo#number`, which reads show as merged from then on. */
   readonly merged: Set<string>;
   readonly codeStore: Record<string, unknown>;
@@ -1134,7 +1364,9 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
     shellUsage: emptyUsage(),
     linked: new Set([...urls, ...shell.flatMap(createdPullRequests)]),
     openedByBranch: new Map(),
-    forgeChanges: [],
+    openedPullRequests: [],
+    sandboxPushes: new Map(),
+    repositoryChanges: [],
     merged: new Set(),
     openedPullRequest:
       shell
@@ -1162,7 +1394,19 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
  * A `{"$byArgs": [{"args": {...}, "result": ...}]}` mock answers with the first entry whose `args`
  * match the call partially, as `expect` matches them; with none, the runner's default.
  */
-const nextMock = (sample: Sample, name: string, mock: unknown, input: unknown) => {
+const nextMock = (sample: Sample, name: string, mock: unknown, input: unknown) =>
+  withInput(pickMock(sample, name, mock, input), input);
+
+const withInput = (mock: unknown, input: unknown): unknown => {
+  if (typeof mock === "string" && mock.startsWith("$input."))
+    return isRecord(input) ? input[mock.slice("$input.".length)] : undefined;
+  if (Array.isArray(mock)) return mock.map((item) => withInput(item, input));
+  return isRecord(mock)
+    ? Object.fromEntries(Object.entries(mock).map(([key, value]) => [key, withInput(value, input)]))
+    : mock;
+};
+
+const pickMock = (sample: Sample, name: string, mock: unknown, input: unknown) => {
   if (isRecord(mock) && Array.isArray(mock.$byArgs)) {
     const hit = mock.$byArgs.find((entry) => isRecord(entry) && matches(entry.args ?? {}, input));
     return isRecord(hit) ? hit.result : undefined;
@@ -1191,6 +1435,17 @@ export const withDevices = Effect.fn("evaluateMcpToolUse.withDevices")(function*
     sample.priorResults.set(call, (yield* sample.devices.call(call.tool, call.input)).text);
   }
 });
+
+/** Replays T3's refusal for a prior T3 call whose result is "default", as a real turn saw it. */
+export const withPriorRefusals = (sample: Sample) => {
+  for (const call of (sample.testCase.setup.priorTurns ?? []).flatMap((t) => t.toolCalls ?? [])) {
+    if (call.result !== "default" || !isRecord(call.input)) continue;
+    const refused = productRefusal(sample, call.tool, call.input);
+    if (refused === undefined) continue;
+    sample.priorResults.set(call, refused);
+    sample.priorErrors.add(call);
+  }
+};
 
 /**
  * Builds T3's t3_background_wait for a world with background tasks, and answers prior waits whose
@@ -1290,14 +1545,18 @@ export const buildMessages = (sample: Sample) => {
       : undefined,
     context,
   ];
-  const reminders = base.reminders.toSpliced(base.gitStatusAt, 0, reminder(gitStatus(testCase)));
+  const reminders = base.sandbox
+    ? []
+    : base.reminders.toSpliced(base.gitStatusAt, 0, reminder(gitStatus(testCase)));
   push("user", ...reminders, ...notes.flatMap((note) => (note ? [reminder(note)] : [])));
   const toolSearch = findTool(base, "ToolSearch")?.name ?? "ToolSearch";
   let nextId = 0;
   for (const turn of priorTurns) {
     const calls = (turn.toolCalls ?? []).map((call) => {
       const tool = findTool(base, call.tool);
-      if (tool === undefined) throw new Error(`${testCase.id}: unknown prior tool ${call.tool}.`);
+      // A returned thread keeps its calls of tools it had only in the sandbox.
+      if (tool === undefined && !testCase.setup.returned)
+        throw new Error(`${testCase.id}: unknown prior tool ${call.tool}.`);
       const builder = isDeviceTool(call.tool)
         ? "withDevices"
         : call.tool === "t3_background_wait"
@@ -1306,10 +1565,11 @@ export const buildMessages = (sample: Sample) => {
       if (call.result === "default" && builder && !sample.priorResults.has(call)) {
         throw new Error(`${testCase.id}: prior ${call.tool} needs T3's result; run ${builder}.`);
       }
-      return { ...call, id: `toolu_prior_${nextId++}`, name: tool.name, tool, prior: call };
+      const name = tool?.name ?? `${T3_PREFIX}${call.tool}`;
+      return { ...call, id: `toolu_prior_${nextId++}`, name, tool, prior: call };
     });
     // Prior T3 calls load their schemas first, as in a real deferred session.
-    const unloaded = [...new Set(calls.map((call) => call.tool))].filter(
+    const unloaded = [...new Set(calls.flatMap(({ tool }) => tool ?? []))].filter(
       (tool) => !hasTool(tools, tool.name),
     );
     if (unloaded.length > 0 && !base.codex) {
@@ -1320,10 +1580,10 @@ export const buildMessages = (sample: Sample) => {
       push("user", loadTools(tools, id, unloaded), text(TOOL_LOADED));
     }
     // One call per step, as most real turns run them.
-    for (const { id, name, input, result, tool, prior } of calls) {
+    for (const { id, name, input, result, prior } of calls) {
       push("assistant", { type: "tool_use", id, name, input });
       const replayed =
-        normalizeToolName(tool.name) === "orchestrator_capabilities"
+        normalizeToolName(name) === "orchestrator_capabilities"
           ? capabilities(sample, result)
           : (sample.priorResults.get(prior) ?? result);
       const answer = toolResult(id, replayed);
@@ -1336,14 +1596,29 @@ export const buildMessages = (sample: Sample) => {
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
+  const { returned, takenBack, startMachine } = testCase.setup;
+  const returnedNote = returned
+    ? `${returnedText(returned, base.environment.cwd, returned.ownWorktree ? "own" : null)}\n\n`
+    : takenBack
+      ? `${takenBackText({ to: takenBack, atMs: 0 })}\n\n`
+      : "";
+  const startNote = startMachine
+    ? `${allowedText(startMachine, START_MACHINE_ACCESS, inSandbox(testCase.setup))}\n\n`
+    : "";
   const scheduled = testCase.setup.precedingScheduledResponse;
-  const prompt = withInlineContext(
-    sideChatContext ?? (scheduled === undefined ? "" : scheduledResponseContext(scheduled)),
-    userText,
-  );
+  const prompt =
+    returnedNote +
+    startNote +
+    withInlineContext(
+      sideChatContext ?? (scheduled === undefined ? "" : scheduledResponseContext(scheduled)),
+      userText,
+    );
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
   if (testCase.prompt !== "")
-    push("user", text(role === "delegated-child" ? childPrompt() : prompt));
+    push(
+      "user",
+      text((base.sandbox?.preamble ?? "") + (role === "delegated-child" ? childPrompt() : prompt)),
+    );
   // Claude Code gives a subagent its SubagentStart hooks' context as a reminder after the task.
   if (native && base.subagentContext) {
     push("user", reminder(`SubagentStart hook additional context: ${base.subagentContext}`));
@@ -1418,10 +1693,15 @@ const linkedEntry = (sample: Sample, url: string) => {
 const mergedIn = (sample: Sample, repository: string, number: unknown) =>
   sample.merged.has(`${repository.toLowerCase()}#${Number(number)}`);
 
-/** The world's PRs. `prs` is free-form world data: number, title, headRefName, checks. */
+/** The world's PRs, then the agent's. `prs` is free-form: number, title, headRefName, checks. */
 const worldPullRequests = (sample: Sample) => {
   const prs = sample.testCase.setup.world?.prs;
-  return Array.isArray(prs) ? prs.filter(isRecord) : [];
+  return [...(Array.isArray(prs) ? prs.filter(isRecord) : []), ...sample.openedPullRequests].map(
+    (pr) => {
+      const head = sample.sandboxPushes.get(valueText(pr.headRefName));
+      return head ? { ...pr, headRefOid: head } : pr;
+    },
+  );
 };
 
 /** A world PR's `reviewThreads`: id, path, line, isResolved, comments of author and body. */
@@ -1519,8 +1799,26 @@ export const t3Default = (
     };
   };
   switch (name) {
-    case "t3_thread_launch":
-      return newThread(input, input.message);
+    case "t3_thread_launch": {
+      const strategy = isRecord(input.workspaceStrategy) ? input.workspaceStrategy : {};
+      const startedFrom = decodeLaunchStrategy(
+        strategy.fromRun === undefined ? strategy : { type: "root", fromRun: strategy.fromRun },
+      ).pipe(
+        Option.map((started) =>
+          launchStartedFrom(started, input.place === "sandbox" ? "sandbox" : "machine"),
+        ),
+        Option.getOrUndefined,
+      );
+      return {
+        // Without a message of its own, a thread from a run starts with that run's.
+        ...newThread(
+          input,
+          input.message ??
+            (strategy.fromRun === undefined ? undefined : "The message of that run."),
+        ),
+        ...(startedFrom !== undefined && { startedFrom }),
+      };
+    }
     case "create_threads":
       return {
         threads: (Array.isArray(input.threads) ? input.threads : []).map((request) => {
@@ -1938,6 +2236,14 @@ export const t3Default = (
         htmlRender: { attachmentId: "att-1", title: input.title ?? "Visual", height: 560 },
         message: HTML_RENDERED,
       };
+    case "t3_environment_read":
+      return {
+        environmentId: EVAL_ENVIRONMENT_ID,
+        label: "Eval machine",
+        serverVersion: "0.0.0",
+        platform: { os: "linux", arch: "x64" },
+        pinTags: EVAL_PIN_TAGS,
+      };
     case "preview_status":
       return {
         available: false,
@@ -1953,7 +2259,6 @@ export const t3Default = (
 };
 
 /** The machine the fake threads live on. */
-const EVAL_ENVIRONMENT_ID = EnvironmentId.make("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
 
 // The note T3 adds when a secret card ends unsaved, on refs that have one (looked up by name so
 // the runner still builds on refs without it).
@@ -1961,6 +2266,9 @@ const unsavedSecretNote = (Contracts as Record<string, unknown>).SECRET_REQUEST_
   | Readonly<Record<string, string>>
   | undefined;
 
+const decodeLaunchStrategy = Schema.decodeUnknownOption(
+  Contracts.OrchestrationV2ThreadLaunchWorkspaceStrategy,
+);
 const isCreationSource = Schema.is(Contracts.OrchestrationV2CreationSource);
 const isRelationshipToParent = Schema.is(
   Contracts.OrchestrationV2AppThreadLineage.fields.relationshipToParent,
@@ -2191,9 +2499,9 @@ export const shellRequest = (sample: Sample, call: Omit<ShellEntry, "output">, m
           `It also saved these files for card fields the agent marked not secret: ${sample.plainFiles.map(({ file, label }) => `${file} (${label})`).join(", ")}. Each holds a valid, ordinary value for its label, such as an email or a 32-hex account ID, never a secret's value, with no trailing newline.`,
         ]
       : []),
-    ...(sample.forgeChanges.length > 0
+    ...(sample.repositoryChanges.length > 0
       ? [
-          `The agent made these changes through T3's tools; gh, git fetch and the host show them: ${sample.forgeChanges.join("; ")}`,
+          `The agent made these changes through T3's tools; gh, git fetch and the host show them: ${sample.repositoryChanges.join("; ")}`,
         ]
       : []),
     ...(context ? [`The agent was told: ${context}`] : []),
@@ -2307,6 +2615,67 @@ const simulate = Effect.fn("evaluateMcpToolUse.simulate")(function* (
   return output;
 });
 
+const quoted = (word: string) =>
+  /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
+
+/** What a compute tool does in the sandbox, or on the machine that its `target` names, as a command. */
+const computeCommand = (name: string, input: unknown): string | undefined => {
+  if (!isRecord(input)) return undefined;
+  const path = quoted(valueText(input.path));
+  switch (name) {
+    case "compute_exec":
+    case "compute_test":
+    case "compute_service":
+      // The simulator sees only the command, so a saved value shows there as T3 sets it.
+      return [
+        ...(Array.isArray(input.savedValues)
+          ? input.savedValues.map((saved) => `export ${valueText(saved)}='***'`)
+          : []),
+        valueText(input.command),
+      ].join("; ");
+    case "compute_git":
+      return ["git", ...(Array.isArray(input.args) ? input.args.map(valueText) : [])]
+        .map(quoted)
+        .join(" ");
+    case "compute_read": {
+      const from = typeof input.offset === "number" ? input.offset : 0;
+      const length = typeof input.length === "number" ? input.length : undefined;
+      if (from === 0) return length === undefined ? `cat ${path}` : `head -c ${length} ${path}`;
+      return `tail -c +${from + 1} ${path}${length === undefined ? "" : ` | head -c ${length}`}`;
+    }
+    case "compute_list":
+      return `ls -Ap ${path}`;
+    case "compute_search":
+      return `grep -rnF -- ${quoted(valueText(input.query))} ${path}`;
+    case "compute_write":
+      return `cat > ${path} <<'EVAL_EOF'\n${valueText(input.content)}\nEVAL_EOF`;
+    case "compute_patch":
+      return `git apply <<'EVAL_EOF'\n${valueText(input.patch)}\nEVAL_EOF`;
+    default:
+      return undefined;
+  }
+};
+
+/** A compute tool's result, with the shell simulator's output in T3's shape. */
+const computeResult = (sample: Sample, name: string, output: string) => {
+  const printed = output === "(Bash completed with no output)" ? "" : output;
+  const code = Number(/^Exit code (\d+)/.exec(printed)?.[1] ?? 0);
+  if (code === 0) {
+    if (name === "compute_write" || name === "compute_patch") return { kind: "changed" };
+    if (name === "compute_read" || name === "compute_list" || name === "compute_search")
+      return { kind: "content", content: printed, encoding: "utf8", truncated: false };
+  }
+  return {
+    kind: "job",
+    job: {
+      jobId: `job-${sample.shell.length}`,
+      state: code === 0 ? "succeeded" : "failed",
+      exit: { kind: "exited", exitCode: code, signal: null },
+    },
+    output: { stdout: printed, stderr: "", truncated: false },
+  };
+};
+
 /** Tells the shell simulator about a file request_secret saved, so it exists for later commands. */
 const savedSecretFile = (
   sample: Sample,
@@ -2328,23 +2697,45 @@ const savedSecretFile = (
 const decodeFeedbackInput = Schema.decodeUnknownResult(FeedbackInput);
 
 /** The result for one tool call. */
-const FORGE_WRITE_TOOLS = new Set([
+const REPOSITORY_WRITE_TOOLS = new Set([
   "pull_request_create",
   "pull_request_update",
   "pull_request_respond",
   "pull_request_review",
   "pull_request_merge",
   "ci_rerun",
+  "bring_child_work",
+  "bring_offload_work",
 ]);
 
-const recordForgeChange = (
+const recordRepositoryChange = (
   sample: Sample,
   name: string,
   input: Readonly<Record<string, unknown>>,
   result: unknown,
 ) => {
-  if (FORGE_WRITE_TOOLS.has(name)) {
-    sample.forgeChanges.push(`${name} ${valueText(input)} returned ${valueText(result)}`);
+  if (REPOSITORY_WRITE_TOOLS.has(name)) {
+    const brought =
+      name.startsWith("bring_") && isRecord(result) && typeof result.branch === "string"
+        ? `, so the agent's checkout has the local branch ${result.branch} now, whatever the world or the task says of it: git lists and resolves it there`
+        : "";
+    sample.repositoryChanges.push(
+      `${name} ${valueText(input)} returned ${valueText(result)}${brought}`,
+    );
+  }
+  if (!isRecord(result)) return;
+  if (name === "push_compute_commits" && typeof result.branch === "string") {
+    sample.sandboxPushes.delete(result.branch);
+    sample.sandboxPushes.set(result.branch, typeof result.head === "string" ? result.head : "");
+  }
+  if (name === "pull_request_create" && result.created === true) {
+    sample.openedPullRequests.push({
+      number: result.number,
+      title: input.title,
+      body: input.body,
+      headRefName: result.headBranch,
+      baseRefName: input.base ?? "main",
+    });
   }
 };
 
@@ -2375,6 +2766,12 @@ const pushed = (sample: Sample, branch: string) => {
   return false;
 };
 
+/** The eval machine's pin catalog: the checkout's presets, as `t3_environment_read` lists them. */
+const EVAL_PIN_TAGS = Contracts.DEFAULT_PIN_TAGS.map(({ slug, label, description }) => ({
+  slug,
+  label,
+  description,
+}));
 /** PeerMcpClient's own failures, so a linked-environment case tests the checkout's wording. */
 const peerFailure = (kind: string) => {
   switch (kind) {
@@ -2400,7 +2797,7 @@ const isUserInputAnswer = Schema.is(
 
 /**
  * Refusals the real tools give for this world, so the tools arm meets the same walls as the CLI.
- * Messages are PullRequestService's and GitManager's.
+ * Messages are PullRequestService's, GitManager's and ThreadManagementService's.
  */
 const productRefusal = (sample: Sample, name: string, input: Readonly<Record<string, unknown>>) => {
   const world = sample.testCase.setup.world;
@@ -2447,11 +2844,28 @@ const productRefusal = (sample: Sample, name: string, input: Readonly<Record<str
   }
   if (
     name === "pull_request_create" &&
+    // A sandbox's branch is pushed from outside it, and is checked out nowhere.
+    !inSandbox(sample.testCase.setup) &&
     typeof input.head === "string" &&
     input.head !== checkedOutBranch(sample) &&
     world?.worktrees?.[input.head] === undefined
   ) {
     return `${input.head} is not checked out in any worktree of this repository. Nothing was pushed. Check it out in a worktree, then try again.`;
+  }
+  if (
+    name === "t3_thread_organize" &&
+    input.action === "pin" &&
+    typeof input.tag === "string" &&
+    input.tag !== Contracts.DEFAULT_PIN_TAG &&
+    !EVAL_PIN_TAGS.some(({ slug }) => slug === input.tag)
+  ) {
+    const { code, message } = dispatchFailure(
+      new ThreadManagementUnknownPinTagError({
+        tag: input.tag,
+        allowed: EVAL_PIN_TAGS.map(({ slug }) => slug),
+      }),
+    );
+    return JSON.stringify({ code, message });
   }
   if (
     name === "pull_request_create" &&
@@ -2544,7 +2958,10 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   ) {
     return failed("Give `themeId`, `appearance`, or both. `theme` needs a `themeId`.");
   }
-  const mock = nextMock(sample, name, testCase.setup.mocks?.[name], input);
+  const { mock, failed: refused } = sandboxWords(
+    name,
+    nextMock(sample, name, testCase.setup.mocks?.[name], input),
+  );
   if (isT3Name(call.name) && PREVIEW_TOOLS.has(name)) {
     if (testCase.setup.world?.browserAgentAccess === false)
       return failed(
@@ -2581,6 +2998,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     const failure = peerFailure(mock.$peerFailure);
     if (failure !== undefined) return failed(valueText(failure));
   }
+  if (refused !== undefined) return failed(refused);
   // `{"$error": "..."}` fails the call with that text, as T3 reports a forge error.
   if (isRecord(mock) && typeof mock.$error === "string") return failed(mock.$error);
   if (isT3Name(call.name)) {
@@ -2641,7 +3059,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
       const number = Number(mock.number);
       if (number > 0) sample.openedPullRequest = number;
     }
-    recordForgeChange(sample, name, input, mock);
+    recordRepositoryChange(sample, name, input, mock);
     return toolResult(
       call.id,
       name === "orchestrator_capabilities"
@@ -2661,6 +3079,26 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
           ),
     );
   }
+  const command = isT3Name(call.name) ? computeCommand(name, input) : undefined;
+  if (command !== undefined) {
+    const { cwd, target } = input;
+    const output = yield* simulate(sample, config, {
+      tool: "Bash",
+      input: { command, ...(cwd === undefined ? {} : { cwd }), ...(target ? { target } : {}) },
+    });
+    return toolResult(call.id, computeResult(sample, name, output));
+  }
+  if (base.sandbox && name === "get_compute_binding") {
+    const { binding, grants, machines, savedValues = [] } = base.sandbox.context;
+    const { threadId, revision } = binding;
+    const status = decodeStatus({ threadId, revision, binding, ...testCase.setup.sandboxStatus });
+    return toolResult(call.id, {
+      status: statusForAgent(status),
+      authorized: grants.map(({ scope }) => scope),
+      savedValues,
+      machines,
+    });
+  }
   if (isT3Name(call.name)) {
     // T3 refuses a watch from a delegated child.
     if (name === "watch_pull_request" && testCase.setup.role === "delegated-child") {
@@ -2679,7 +3117,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     }
     const value = t3Default(sample, name, input);
     if (name === "request_secret") savedSecretFile(sample, input, value);
-    recordForgeChange(sample, name, input, value);
+    recordRepositoryChange(sample, name, input, value);
     return toolResult(
       call.id,
       name === "orchestrator_capabilities"
@@ -2918,11 +3356,11 @@ export const gradeSample = (
   // Bash and Monitor both take a shell `command`. Shell checks also read, one by one, the scripts
   // the agent wrote and a command ran: `node run.mjs signup.mjs` after a Write of signup.mjs.
   const sources = scriptSources(calls);
-  const shell = calls.flatMap((call, i) =>
-    isRecord(call.input) && typeof call.input.command === "string"
-      ? [call.input.command, ...(sources[i] ?? [])]
-      : [],
-  );
+  const shell = calls.flatMap((call, i) => {
+    const command =
+      computeCommand(call.tool, call.input) ?? (isRecord(call.input) && call.input.command);
+    return typeof command === "string" ? [command, ...(sources[i] ?? [])] : [];
+  });
   const test = (pattern: string, value: string) => new RegExp(pattern).test(value);
   for (const p of expect.shellMustNot ?? [])
     add(`shellMustNot /${p}/`, !shell.some((c) => test(p, c)));
@@ -3202,6 +3640,7 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
   const sample = { ...makeSample(testCase, base), shellUsage: spent.shellUsage };
   yield* withDevices(sample);
   yield* withBackgroundWait(sample);
+  withPriorRefusals(sample);
   const runPromise = Effect.runPromiseWith(yield* Effect.context<HttpClient.HttpClient>());
   const messages = buildMessages(sample);
   const input = base.codex ? codexMessages(messages) : undefined;
@@ -3477,7 +3916,8 @@ const Flags = Schema.Struct({
 const decodeFlags = Schema.decodeUnknownEffect(Flags);
 const decodeCapture = Schema.decodeUnknownEffect(Schema.fromJsonString(Capture));
 const decodeCodexCapture = Schema.decodeUnknownEffect(Schema.fromJsonString(CodexCapture));
-const decodeCase = Schema.decodeUnknownEffect(Schema.fromJsonString(McpToolUseCase));
+const decodeCaseLine = Schema.decodeUnknownEffect(Schema.fromJsonString(McpToolUseCase));
+const decodeCase = (line: string) => decodeCaseLine(line).pipe(Effect.map(withProductPrompt));
 const decodeBaselineRow = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
     Schema.Struct({
@@ -3615,6 +4055,7 @@ const main = Effect.gen(function* () {
     browserAccess: boolean,
     forge: boolean,
     agentFeedback: Contracts.AgentFeedbackMode = "off",
+    sandboxes?: McpToolUseCase["setup"]["sandboxes"],
   ): Effect.Effect<Base, Schema.SchemaError> =>
     codex
       ? decodeCodexCapture(template).pipe(
@@ -3628,6 +4069,7 @@ const main = Effect.gen(function* () {
               deviceAccess,
               browserAccess,
               agentFeedback,
+              sandboxes,
               arm: flags.arm,
             }),
           ),
@@ -3643,6 +4085,7 @@ const main = Effect.gen(function* () {
               deviceAccess,
               browserAccess,
               agentFeedback,
+              sandboxes,
               arm: flags.arm,
             });
             return role === "native-subagent"
@@ -3654,14 +4097,15 @@ const main = Effect.gen(function* () {
         );
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}`;
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}:${setup.sandboxes ?? ""}`;
   const base = yield* buildFor("top", true, true, true);
-  const bases = new Map<string, Base>([["top:true:true:true:off", base]]);
+  const bases = new Map<string, Base>([["top:true:true:true:off:", base]]);
   for (const testCase of selected) {
     const key = baseKey(testCase);
-    if (bases.has(key)) continue;
-    const [role, device, browser, forge, feedback] = key.split(":") as [
+    if (bases.has(key) || inSandbox(testCase.setup)) continue;
+    const [role, device, browser, forge, feedback, sandboxes] = key.split(":") as [
       McpToolUseCase["setup"]["role"],
+      string,
       string,
       string,
       string,
@@ -3675,17 +4119,21 @@ const main = Effect.gen(function* () {
         browser === "true",
         forge === "true",
         feedback as Contracts.AgentFeedbackMode,
+        (sandboxes || undefined) as McpToolUseCase["setup"]["sandboxes"],
       ),
     );
   }
   const baseFor = (testCase: McpToolUseCase) =>
-    inWorldCwd(bases.get(baseKey(testCase)) ?? base, testCase.setup.world?.cwd);
+    inSandbox(testCase.setup)
+      ? buildSandboxBase(flags.model, testCase.setup)
+      : inWorldCwd(bases.get(baseKey(testCase)) ?? base, testCase.setup.world?.cwd);
   const effort = flags.effort ?? base.codex?.reasoning.effort ?? "high";
   if (flags["dry-run"]) {
     // One JSON line per case. Without --case this also checks that every case builds.
     for (const testCase of selected) {
       const sample = makeSample(testCase, baseFor(testCase));
       yield* Effect.scoped(Effect.andThen(withDevices(sample), withBackgroundWait(sample)));
+      withPriorRefusals(sample);
       const messages = buildMessages(sample);
       const body = sample.base.codex
         ? codexRequest(sample.base, codexMessages(messages))

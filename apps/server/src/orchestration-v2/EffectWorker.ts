@@ -1,4 +1,4 @@
-import { CommandId, type RunId } from "@t3tools/contracts";
+import { CommandId, MessageId, type RunId } from "@t3tools/contracts";
 import { causeErrorTag, errorTag } from "@t3tools/shared/observability";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -25,6 +25,7 @@ import * as RunFinalizationService from "./RunFinalizationService.ts";
 import * as ResourceCleanupService from "./ResourceCleanupService.ts";
 import { DelegateLaunches, type LaunchSlot } from "./DelegateLaunches.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import { LOAD_PAUSE_CONTINUATION_ID_PREFIX } from "./LoadPausePolicy.ts";
 import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
@@ -689,6 +690,48 @@ export const layerExecutor: Layer.Layer<
                   }),
               ),
             );
+          case "machine-claims.cleanup":
+            return resourceCleanup.cleanupMachineClaims(effect.threadId);
+          case "load-pause.cleanup": {
+            const { containersPaused, continuation } = effect.request;
+            const continueRun =
+              continuation === undefined
+                ? Effect.void
+                : threads.dispatch({
+                    type: "message.dispatch",
+                    commandId: CommandId.make(
+                      `${LOAD_PAUSE_CONTINUATION_ID_PREFIX}${effect.threadId}:${continuation.episodeId}`,
+                    ),
+                    messageId: MessageId.make(
+                      `${LOAD_PAUSE_CONTINUATION_ID_PREFIX}${effect.threadId}:${continuation.episodeId}`,
+                    ),
+                    threadId: effect.threadId,
+                    loadPauseContinuationOfRunId: continuation.runId,
+                    text: "Continue where you left off.",
+                    attachments: [],
+                    dispatchMode: { type: "start_immediately" },
+                    createdBy: "agent",
+                    creationSource: "server",
+                  });
+            return Effect.gen(function* () {
+              const unpaused = yield* Effect.result(
+                resourceCleanup.unpauseLoadPausedContainers(containersPaused),
+              );
+              // A turn continued against a frozen container hangs, so the continuation waits for
+              // the retries; the last attempt continues regardless.
+              if (unpaused._tag === "Success" || !willRetry) yield* continueRun;
+              if (unpaused._tag === "Failure") return yield* unpaused.failure;
+            }).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new OrchestrationEffectExecutionError({
+                    effectId: effect.id,
+                    effectType: effect.request.type,
+                    cause,
+                  }),
+              ),
+            );
+          }
           case "attachment.cleanup": {
             const request = effect.request;
             return Effect.gen(function* () {

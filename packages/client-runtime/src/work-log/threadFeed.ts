@@ -91,9 +91,17 @@ import { truncate } from "@t3tools/shared/String";
 import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import {
+  type ReviewNote,
+  reviewNoteFromToolItem,
+  type ReviewReply,
+  reviewReplyFromToolItem,
+} from "@t3tools/shared/reviewNote";
+import {
   compactDynamicToolOutput,
   homeWidgetIdFromToolItem,
   htmlRenderFromToolItem,
+  type MachineCard,
+  machineCardFromToolItem,
   sentMessageFromToolItem,
   mcpAppFromToolItem,
 } from "@t3tools/shared/toolOutput";
@@ -204,6 +212,27 @@ type RawThreadFeedEntry = (
       readonly render: HtmlRenderReference;
     }
   | {
+      readonly type: "machine-card";
+      readonly id: string;
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly card: MachineCard;
+    }
+  | {
+      readonly type: "review-note";
+      readonly id: string;
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly note: ReviewNote;
+    }
+  | {
+      readonly type: "review-reply";
+      readonly id: string;
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly reply: ReviewReply;
+    }
+  | {
       readonly type: "home-widget";
       readonly id: string;
       readonly createdAt: string;
@@ -253,7 +282,17 @@ export interface ThreadFeedStreamingTextSource {
 type ThreadFeedEntryContent =
   | Extract<
       RawThreadFeedEntry,
-      { type: "message" | "html-render" | "home-widget" | "sent-message" | "mcp-app" }
+      {
+        type:
+          | "message"
+          | "html-render"
+          | "home-widget"
+          | "sent-message"
+          | "machine-card"
+          | "review-note"
+          | "review-reply"
+          | "mcp-app";
+      }
     >
   | {
       readonly type: "activity-group";
@@ -524,6 +563,13 @@ export function isHandoffRequestActivityGroup(entry: ThreadFeedActivityGroup): b
   );
 }
 
+export function isMachineRequestActivityGroup(entry: ThreadFeedActivityGroup): boolean {
+  return (
+    entry.activities.length === 1 &&
+    entry.activities[0]?.projectedItem.item.type === "machine_request"
+  );
+}
+
 export function isLinkRequestActivityGroup(entry: ThreadFeedActivityGroup): boolean {
   return (
     entry.activities.length === 1 && entry.activities[0]?.projectedItem.item.type === "link_request"
@@ -574,6 +620,7 @@ function itemIsProminent(item: OrchestrationV2TurnItem): boolean {
     item.type === "secret_request" ||
     item.type === "feedback_request" ||
     item.type === "handoff_request" ||
+    item.type === "machine_request" ||
     item.type === "link_request"
   );
 }
@@ -699,6 +746,7 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
     case "feedback_request":
       return "message";
     case "handoff_request":
+    case "machine_request":
       return "computer";
     case "link_request":
       return "globe";
@@ -783,6 +831,8 @@ function itemSummary(
       return resolve(msg("Feedback for the T3 team"));
     case "handoff_request":
       return resolve(msg("Move this thread"));
+    case "machine_request":
+      return resolve(msg("Machine access"));
     case "link_request":
       return resolve(msg`Link ${{ target: linkRequestTargetName(item, resolve) }}`);
     case "dynamic_tool": {
@@ -862,6 +912,8 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: M): string | null {
       return item.reason || null;
     case "feedback_request":
       return item.preview.subject;
+    case "machine_request":
+      return item.request.reason;
     case "handoff_request":
       return item.acceptedLabel ?? item.label ?? null;
     case "subagent":
@@ -1512,6 +1564,9 @@ function feedEntryFoldRunId(entry: ThreadFeedEntry, runlessKey: RunId | null): R
     entry.type === "html-render" ||
     entry.type === "home-widget" ||
     entry.type === "sent-message" ||
+    entry.type === "machine-card" ||
+    entry.type === "review-note" ||
+    entry.type === "review-reply" ||
     entry.type === "mcp-app"
     ? (entry.runId ?? runlessKey)
     : null;
@@ -1980,6 +2035,9 @@ function staysOutOfFold(entry: ThreadFeedEntry): boolean {
     entry.type === "html-render" ||
     entry.type === "home-widget" ||
     entry.type === "sent-message" ||
+    entry.type === "machine-card" ||
+    entry.type === "review-note" ||
+    entry.type === "review-reply" ||
     entry.type === "mcp-app" ||
     (entry.type === "activity-group" &&
       entry.activities.some(
@@ -3502,10 +3560,22 @@ export function buildThreadFeed(
       continue;
     }
     const createdAt = DateTime.formatIso(item.startedAt ?? item.updatedAt);
-    const render =
-      item.type === "dynamic_tool" && item.status === "completed"
-        ? htmlRenderFromToolItem(item)
-        : undefined;
+    const completedTool = item.type === "dynamic_tool" && item.status === "completed";
+    const card = completedTool ? machineCardFromToolItem(item) : undefined;
+    if (card) {
+      const entry: RawThreadFeedEntry = {
+        type: "machine-card",
+        id: `machine-card:${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
+        createdAt,
+        runId: item.runId,
+        card,
+      };
+      projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
+      entries.push(entry);
+      entryRows.push(index);
+      continue;
+    }
+    const render = completedTool ? htmlRenderFromToolItem(item) : undefined;
     if (render) {
       const entry: RawThreadFeedEntry = {
         type: "html-render",
@@ -3514,6 +3584,34 @@ export function buildThreadFeed(
         createdAt,
         runId: item.runId,
         render,
+      };
+      projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
+      entries.push(entry);
+      entryRows.push(index);
+      continue;
+    }
+    const note = item.type === "dynamic_tool" ? reviewNoteFromToolItem(item) : undefined;
+    if (note) {
+      const entry: RawThreadFeedEntry = {
+        type: "review-note",
+        id: `review-note:${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
+        createdAt,
+        runId: item.runId,
+        note,
+      };
+      projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
+      entries.push(entry);
+      entryRows.push(index);
+      continue;
+    }
+    const reply = item.type === "dynamic_tool" ? reviewReplyFromToolItem(item) : undefined;
+    if (reply) {
+      const entry: RawThreadFeedEntry = {
+        type: "review-reply",
+        id: `review-reply:${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
+        createdAt,
+        runId: item.runId,
+        reply,
       };
       projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
       entries.push(entry);

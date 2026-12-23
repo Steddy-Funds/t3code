@@ -14,7 +14,7 @@ import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
 import { useRouter, type AnyRouter } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { type AtomRegistry } from "effect/reactivity";
 import { use, useId, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
@@ -24,7 +24,7 @@ import { isEditableFocused } from "../../lib/editableFocus";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { registerCommands } from "../../shortcuts/dispatcher";
-import { useQuietThreadShell } from "../../state/entities";
+import { useAgentTreeSummary, useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "../../state/environments";
 import { environmentThreadShells } from "../../state/threads";
 import {
@@ -353,8 +353,11 @@ function RecentThreadRow(props: {
   readonly dispatch: Dispatch;
 }) {
   const { threadKey, index, view, dispatch } = props;
-  const thread = useQuietThreadShell(parseScopedThreadKey(threadKey));
+  const threadRef = parseScopedThreadKey(threadKey);
+  const thread = useQuietThreadShell(threadRef);
+  const agents = useAgentTreeSummary(threadRef);
   const gt = useGT();
+  const m = useMessages();
   const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[threadKey]);
   if (thread === null || thread.archivedAt !== null) return null;
   const current = index === 0 && !view.open.covered;
@@ -367,6 +370,8 @@ function RecentThreadRow(props: {
     resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt),
     threadWokeAt(thread, { now: view.now }),
     gt,
+    m,
+    agents.live,
   );
   const spoken = [
     thread.title,
@@ -422,6 +427,7 @@ function RecentThreadRow(props: {
               <EnvironmentMachineIcon
                 aria-hidden
                 kind={props.environmentMachineById.get(thread.environmentId) ?? "server"}
+                environmentId={thread.environmentId}
                 className="size-3.5 shrink-0 text-icon-muted"
               />
               <span className="min-w-0 flex-1 truncate">{environmentLabel}</span>

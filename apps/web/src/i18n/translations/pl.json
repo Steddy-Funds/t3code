@@ -4104,6 +4104,10 @@
   "bc5b3e98befaf0e5": ["Środowisko ", ["environmentId"], " jest offline."],
   "a73d2c3ed489108b": ["Środowisko ", ["environmentId"], " jest zablokowane."],
   "c1600e511e771dce": ["Środowisko ", ["environmentId"], " nie jest połączone."],
+  "706d2488c425d873": "Dane logowania i klucze dla poleceń w piaskownicach tego projektu. Agent podaje nazwę wartości potrzebnej poleceniu, a polecenie otrzymuje ją jako zmienną środowiskową.",
+  "2839fda8f264bc95": "Użyj liter, cyfr i podkreśleń i nie zaczynaj od cyfry.",
+  "a25bd35d23a77e9a": "Polecenie już używa tej nazwy. Wybierz inną.",
+  "9be7fe1b4a4908ea": ["Wpisz od ", ["min"], " do ", ["max"], " znaków."],
   "90164b8a5bf68c9f": [
     "Nie udało się potwierdzić, że serwer wznowił działanie na t3@",
     ["version"],
@@ -7028,6 +7032,7 @@
   "0f8bee1d8602ddf7": "Połącz ponownie",
   "42ca532c7d78db39": "Nie można zmienić rozmiaru viewportu przeglądarki",
   "1559aff73eae2b24": "Nie udało się wczytać zapisanych ustawień przeglądarki.",
+  "3c9926a06238b6ac": "Dopóki ten wątek jest w piaskownicy, jego przeglądarka nie może otwierać plików z Twojego komputera.",
   "34c59c18996e6305": "Zintegrowana przeglądarka jest niedostępna w tym środowisku uruchomieniowym.",
   "1045cbe6ba1ca0f2": "Otwieranie linków jest niedostępne.",
   "d59edc0d2a9000c6": [
@@ -7260,6 +7265,7 @@
   ],
   "d4b2f7ee5a355f8b": "Workspace",
   "52fe31800606ec22": "Dodaj na innym komputerze",
+  "f1843432481f7206": "Piaskownica · dostawca niedostępny",
   "73aa44f35aa128cb": "Spostrzeżenie",
   "2336aeedb9bb9c14": "Uwaga",
   "721ed4a6fdc2fd3a": "Porada",
@@ -7283,6 +7289,8 @@
   "51739a26cade1165": "Nie można powiązać pull requesta",
   "18d85c7136c84604": "Nie można odwiązać pull requesta",
   "4a2528bddfc4b083": "Żądanie nie powiodło się.",
+  "5db444c5824d8e43": "Wybrana piaskownica zakończyła działanie lub nie można już jej używać. Wybierz inną.",
+  "d6b6e91336ab03ec": "Żadna inna piaskownica nie jest gotowa dla tego wątku.",
   "89345e9a975112a8": "Diagram Mermaid",
   "075797c48575b7e8": "Pokaż źródło Markdown",
   "20df453ecfaeffbd": "Pokaż wyrenderowany Markdown",
@@ -7787,7 +7795,6 @@
   "2c7dd1701c1e4878": "Dostawca nagrał zawartość pliku bez diff.",
   "7af7238975f15a8f": "Wczytywanie kodu...",
   "0b9f7b7a24d4faf3": ["Komputer, ", ["label"]],
-  "6d1ddb14a32cd331": "Środowisko T3 Code",
   "6f06b922ea9c03e7": "Komputer nie jest w tej aplikacji",
   "ad68fc61081a248e": "VM w chmurze",
   "4d1054ac404cc03d": "Linux/WSL",
@@ -9300,7 +9307,11 @@
           [
             "term",
             "select",
-            { "cr": "change requesty", "mr": "merge requesty", "other": "pull requesty" }
+            {
+              "cr": "change requesty",
+              "mr": "merge requesty",
+              "other": "pull requesty"
+            }
           ]
         ],
         "many": [
@@ -9309,7 +9320,11 @@
           [
             "term",
             "select",
-            { "cr": "change requestów", "mr": "merge requestów", "other": "pull requestów" }
+            {
+              "cr": "change requestów",
+              "mr": "merge requestów",
+              "other": "pull requestów"
+            }
           ]
         ],
         "one": [
@@ -9318,7 +9333,11 @@
           [
             "term",
             "select",
-            { "cr": "change request", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -9327,7 +9346,11 @@
           [
             "term",
             "select",
-            { "cr": "change requesta", "mr": "merge requesta", "other": "pull requesta" }
+            {
+              "cr": "change requesta",
+              "mr": "merge requesta",
+              "other": "pull requesta"
+            }
           ]
         ]
       }
@@ -10541,8 +10564,6 @@
   "2ce5b965862599cc": "Masz niezcommitowane zmiany. Przeniosą się na drugą gałąź albo zablokują przełączenie w razie konfliktu.",
   "c4280e2f9ff0e319": "Przełącz gałąź",
   "2369e92930d2d529": "Edytować od tego miejsca?",
-  "987f9aa263ef7cfd": "Przewiń czat do miejsca przed tą wiadomością. Twój prompt i załączniki wracają do kompozytora. Opcja “Przywróć też repozytoria” cofa również Twoje własne edycje w worktree repozytoriów tego wątku. Pliki w samym folderze projektu pozostają bez zmian.",
-  "2028c02df18f2ccd": "Przewiń czat do miejsca przed tą wiadomością. Twój prompt i załączniki wracają do kompozytora. Opcja “Przywróć też pliki” cofa również Twoje własne edycje.",
   "cf29d70fe35f9529": "Przywróć też repozytoria",
   "95021203628e2378": "Przywróć też pliki",
   "c1c9ebabaa960f8c": "Przywróć i zachowaj zmiany",
@@ -11577,6 +11598,7 @@
   "42f634397f3960aa": "Pokaż w szczegółach wątku",
   "e3738ef0423ddfe7": "Przywróć domyślne",
   "6db1a671fe0d556c": "Obciążenie maszyny",
+  "aeb0ec6b896b0cac": ["Host · ", ["machineName"]],
   "a249c54a2e2de3b4": "CPU",
   "15166c1be00d83be": "Niedostępne",
   "9086c514bf648d6b": [
@@ -12227,6 +12249,8 @@
   "576dfa37e05731fb": "Otwórz fork",
   "1e18736c5a0b0c8f": ["na ", ["environment"]],
   "173bb3a942561a0e": "Nowa sesja",
+  "994aa5ec8c25e5aa": ["Rozpoczęto od uruchomienia w wątku ", ["title"]],
+  "2f6abd0f5ffbdab2": "Rozpoczęto od wcześniejszego uruchomienia",
   "e068ab7312d3a55a": "Przekazanie kontekstu oczekuje",
   "50f167ba2a9765f4": "Przekazanie kontekstu",
   "37c5c772522019f5": [
@@ -12421,6 +12445,7 @@
   "9fcf43f2644e7fe9": "Przy obsługiwanych dostawcach rutynowe akcje są zatwierdzane; przy pozostałych nadal zapyta.",
   "782f53e41d8cb118": "Pełny dostęp",
   "6420d1b544e25bc0": "Zezwalaj na polecenia i edycje bez pytań.",
+  "176a04cb74bd9045": "Może robić wszystko w swojej piaskownicy. Nie ma dostępu do żadnego komputera.",
   "f3e628efe079a3fc": [["organization"], " ogranicza wątki do trybu ", ["mode"], "."],
   "d7cb45af5c78b157": "Lokalny checkout lub worktree",
   "4a5b2fa42b4f00e5": "Gałąź i pull request",
@@ -13500,6 +13525,7 @@
   "2a318dcf1e4415f9": [["error"], " Kliknij, aby ponowić próbę."],
   "2610f6db57c5e312": ["Pliki ", ["projectName"]],
   "bb60a3700a8053c6": "Dostępnych jest więcej wyników. Doprecyzuj wyszukiwanie.",
+  "2f623f564fe8fe7d": "Jeden z folderów zawiera więcej plików, niż pokazuje lista.",
   "ffe1f2305d0a274d": "Wczytywanie plików…",
   "723d88a5fa7e2fdd": "Brak pasujących plików.",
   "4f35510f82831e79": "Eksplorator plików",
@@ -13721,7 +13747,6 @@
   "3923e90b159dc12f": "Dekodowanie tego obrazu trwało zbyt długo.",
   "2f6d3ddf55da6c24": "Nie udało się wczytać dekodera obrazów.",
   "a807787449ddd55c": "Nie udało się zdekodować tego obrazu.",
-  "59543fcececb5132": ["L", ["start"], " do L", ["end"]],
   "edd2ca03885c8c63": "Ścieżka jest katalogiem lub plikiem specjalnym, a nie zwykłym plikiem.",
   "a2351e890e06560d": "Plik jest binarny i nie może być wyświetlony jako tekst.",
   "2926a1b785e6fa61": "Żądana ścieżka znajduje się poza obszarem roboczym.",
@@ -14682,6 +14707,8 @@
   "a15d8f497c773044": "Nie znaleziono adresu DNS",
   "e56ce431ecd565b8": "Połączenie odrzucone",
   "eda8db4e1c5c3623": "Nie można uzyskać dostępu do tego portu w środowisku",
+  "1ee5b4426760ce47": "Piaskownica nie mogła połączyć się z tą witryną",
+  "2cdb9d5a4a2f5dbb": "Zaktualizuj T3 Code na powiązanym komputerze, na którym działa ta piaskownica",
   "745e5f986ecdbf3d": "Połączenie zostało zresetowane",
   "97ba8746cc9e95ad": "Połączenie zostało zamknięte",
   "aa2bccb8210fafaa": "Przekroczono limit czasu połączenia",
@@ -14773,7 +14800,17 @@
   "ec4bf0bce12d6b9c": "Podlinkowywanie...",
   "3e42814d5a07cf27": "Podlinkuj",
   "2fa87a620c5db1e0": "Podlinkuj pull requesta",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " chce scalić do ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " chce scalić do ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Nie udało się zapisać dostępu opiekuna",
   "0132728080519974": [
     "Nie udało się skopiować linku do ",
@@ -16626,7 +16663,14 @@
   "90084d8fffa782d8": "Powiązane przez Ciebie",
   "d7ed527e069220cf": "Utworzone z tego wątku",
   "8f6d43742110dd63": "Powiązane przez agenta",
-  "a3d03da7c8b9912e": ["powiązano", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "powiązano",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Znalezione w stacku",
   "edd5611a96a67013": "Odrzucone",
   "3d6039f3e56f6448": "Oczekiwanie na stan hosta",
@@ -17219,6 +17263,13 @@
   "b35256ca61016104": "Dodaj źródło",
   "52814dd6f7d0a15c": "Dodaj hub",
   "27b770d3402abfa2": "Zaawansowane",
+  "e4e9e6b4e68ea797": "Zadania agentów",
+  "69a757cbdbadef6e": "Najwięcej, co może robić na komputerze zadanie lub wątek uruchomiony przez agenta, polecenie t3 thread start lub innego klienta MCP.",
+  "2d7a704e1c02841b": "Resetuj limit na komputerze do wartości domyślnej",
+  "09003f559a51e366": "Limit na komputerze",
+  "6f63317c3a73e297": "Najwięcej, co może robić w piaskownicy zadanie lub wątek uruchomiony przez agenta, polecenie t3 thread start lub innego klienta MCP.",
+  "b1f7b2b8f6003c77": "Resetuj limit w piaskownicach do wartości domyślnej",
+  "ce36d266419223fa": "Limit w piaskownicach",
   "2f0c483a5aea8b35": "Grafika",
   "e1ade8e1d15f6e0d": "Grafika Nightly",
   "e37677a15b1dc4dc": "Grafika deweloperska",
@@ -17405,7 +17456,12 @@
     [
       "count",
       "plural",
-      { "few": "sekundy", "many": "sekund", "one": "sekunda", "other": "sekundy" }
+      {
+        "few": "sekundy",
+        "many": "sekund",
+        "one": "sekunda",
+        "other": "sekundy"
+      }
     ]
   ],
   "ec045fc4902f8611": "Interwał sprawdzania stanu dostawcy",
@@ -18037,7 +18093,7 @@
   "7bc4713b617218c1": "serwer",
   "a6fb12d3c1a0859c": "Ponów aktualizację",
   "72dea87608e4858d": ["Zaktualizuj do ", ["version"]],
-  "8989a7161d9ee018": "Pozwala innym urządzeniom otwierać lokalne serwery tego komputera: karty przeglądarki wczytane na urządzeniu, Otwórz na tym urządzeniu i przekierowanie portów. Wyłączone: karty przeglądarki streamują z tego komputera.",
+  "539ce1021db8a3f5": "Pozwala innym urządzeniom otwierać lokalne serwery tego komputera: karty przeglądarki wczytane na urządzeniu, Otwórz na tym urządzeniu i przekierowanie portów. Wyłączone: karty przeglądarki streamują z tego komputera, a strony piaskownicy się nie otwierają.",
   "5eb790ca0f90e09a": "Zezwól na tunel podglądu",
   "a353886ba6693ab7": "Autoryzowani klienci",
   "320abbac2c297ca3": "Włączyć dostęp do sieci?",
@@ -18256,16 +18312,7 @@
   "5d425a19a50fc757": "Okres historii procesów",
   "2c6975d322e1d722": ["Sprawdzono ", ["time"]],
   "5366f6bf29b3653b": "Nie udało się otworzyć folderu logów.",
-  "cb0baf7653941ff9": [
-    "Wysłać SIGKILL do procesu ",
-    ["pid"],
-    "? Proces nie będzie mógł tego obsłużyć."
-  ],
-  "a2c84410b9ddb0bf": "Nie udało się potwierdzić sygnału",
-  "e2ac02a6e1c73828": ["Nie udało się wysłać ", ["signal"], "."],
   "ce6972cd8f367f64": ["Nie udało się wysłać ", ["signal"]],
-  "ffdd21efa04271ce": "Proces już zakończył działanie",
-  "9dc8e988e685158a": "Ten proces nie jest procesem potomnym T3 Server. Mógł już zakończyć działanie.",
   "ed33043f6024489c": "Połącz środowisko, aby zobaczyć diagnostykę.",
   "09dcfad3da6317c4": "Sprawdzanie dostępu do diagnostyki…",
   "3eb589386105b027": "Aktywne procesy",
@@ -18326,10 +18373,7 @@
   "a1a3b45ced645479": "Maks.",
   "1ee723c0197d6afc": "Ładowanie nazw spanów...",
   "ee028b4f46a2c336": "CPU",
-  "09cc0b4b5cb9b64b": "Pamięć",
   "eb630eef24d5c30a": "PID",
-  "6d1395f41c06e0c9": "Typ",
-  "a2d779b25fa4a143": "Zabij",
   "dbe99ef5d6f0cbc0": "Proces",
   "ae6be3b731a97a6c": "Czas CPU",
   "4842a70a611cde2a": "Bieżące",
@@ -19371,14 +19415,6 @@
   "dfabc4c20ab78d41": "Żadna licencja nie pasuje do tego wyszukiwania.",
   "a6f0345697704afa": "Wczytywanie uwag open source…",
   "b52370a0dcac31a2": "Podgląd animacji panelu powtórek",
-  "1ecf552066a9867c": ["Wyślij ", ["signal"]],
-  "7048eb1a797cac72": [
-    "Wyślij ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "1a63f2163cf122a4": "setup",
   "cb07d6a2663a0d1d": "Brak skonfigurowanych akcji.",
   "b6153d9339da71e2": "po zakończeniu",
@@ -19439,6 +19475,9 @@
   "af52f21d4bb04853": "Resetuj do ostatnio wybranego",
   "2d16a9e7dc76fa4f": "Domyślna metoda scalania pull requestów",
   "6654edf7c3238f59": "Ostatnio wybrane",
+  "f91691c493aa551b": "Resetuj miejsce uruchamiania nowych wątków do wartości domyślnej",
+  "c90e3962b7d3c9f6": "Przywróć domyślne ustawienie Dockera w piaskownicach",
+  "806cff6e9746ae8e": "Przywróć domyślny rozmiar piaskownicy",
   "79f4de2e5f7f5a95": "Jak nowe worktree w tym projekcie wypełniają submoduły gita.",
   "f57d3bd76279358a": "Jak nowe worktree wypełniają submoduły gita. Projekty i ich t3.json mogą to nadpisać.",
   "cd0d6666e9f8a577": "Resetuj submoduły worktree do wartości domyślnej",
@@ -19494,6 +19533,28 @@
     " więcej. Pisz dalej, aby zawęzić listę."
   ],
   "f08b0edca3adb547": "To połączenie nie może przeglądać folderów. Podaj ścieżkę bezwzględną.",
+  "1629e29d244649dd": "Zapisane wartości",
+  "7b91f1dff48bbdf3": ["Nie udało się zapisać zmiany ", ["name"]],
+  "745ae24b44c20aea": ["Zastąp wartość ", ["name"]],
+  "81ab183754e08ba1": ["Zezwól agentom na używanie ", ["name"]],
+  "9ae3279ec45de26c": ["Ten projekt ma już ", ["name"], "."],
+  "c978eb836bac1834": "Wklej dane logowania lub klucz",
+  "9a8be057d0a6aea3": "Dodaj wartość",
+  "b7088cd1c566d9c9": "Zastąp",
+  "8f8c7a03056194be": "Usuń",
+  "3332570df5dbaba7": "To połączenie nie może dodawać wartości.",
+  "cc8ccaeb21b93e04": [
+    "Zastąp ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "670ac89e2632abd4": "Dodaj zapisaną wartość",
+  "e178160e3f691fbf": "Te ustawienia nigdy więcej jej nie pokażą. Agenci mogą jej używać od razu po zapisaniu, do wszystkiego, na co pozwala klucz. Jeśli polecenie zapisze ją w pliku, zobaczą ją tam osoby, które mogą otwierać pliki wątku.",
+  "d42a5963d29c7bdf": "Unieważnij też stary klucz tam, gdzie go utworzono, bo piaskownica może nadal zawierać kopię.",
+  "5e30f0a44711f04a": "Nazwa",
+  "1c7e271fa4073c8d": "Wartość",
   "0aed6e958d5fffcd": "Nie udało się zapisać reguły grupowania",
   "15acc9e2fc4d0919": ["Reguła grupowania dla ", ["path"], " na ", ["environment"]],
   "078a838cc1bfe7d2": ["Domyślnie (", ["mode"], ")"],
@@ -19847,8 +19908,8 @@
   "e466d65f3252de93": ["Nie udało się zaktualizować ", ["provider"]],
   "f3d22b20bb1626fd": "Nie udało się uruchomić polecenia aktualizacji dostawcy.",
   "bf8dc75bfb03ff52": "Nie udało się zaktualizować instancji dostawcy",
-  "16cd2351d95d9dbc": "To ustawienie nie istnieje już w wersji T3 Code działającej w tym środowisku.",
   "1e152e52e1854268": "To środowisko nie obsługuje tego ustawienia. Zaktualizuj na nim T3 Code.",
+  "16cd2351d95d9dbc": "To ustawienie nie istnieje już w wersji T3 Code działającej w tym środowisku.",
   "169deb753849aaea": ["Usunąć instancję dostawcy ", ["provider"], "?"],
   "c7cbf68c5346e288": "Nie udało się usunąć instancji dostawcy",
   "e2b388715f77b641": "Dostawca usunięty, ale zarządzane pliki pozostały",
@@ -19978,7 +20039,6 @@
   "ede60430012b40b4": ["Szczyt CPU ", ["percent"], "%"],
   "01b253117b8dcb05": ["Odczyt ", ["bytes"]],
   "0c7c6c3323a52183": ["Zapis ", ["bytes"]],
-  "535cb487d450fe34": ["Nie udało się wysłać ", ["signal"], " do procesu ", ["pid"], "."],
   "d040286bf20644ef": "Nie udało się ponownie uruchomić monitora zasobów",
   "f94c2d5136c941af": "Ponowna próba monitora zasobów nie powiodła się.",
   "345fbffb71874948": "Monitor zasobów",
@@ -20076,11 +20136,6 @@
   "0e7c0560ff9ac6b8": "Odczyty we/wy",
   "2fcfa3bcdca57076": "Zapisy we/wy",
   "d9da39b1e9b26f71": "Kategoria",
-  "29f12928c6d2982d": "Odczyt/s",
-  "65714e6054512281": "Zapis/s",
-  "07907e17fcc4625b": "Odczyt łącznie",
-  "e0191eb096848be5": "Zapis łącznie",
-  "8799017564b99353": "Oczekiwanie na natywny monitor procesów.",
   "1cb10014a915111e": "Szczytowe CPU",
   "33fbdf6330826565": "Szczytowa pamięć",
   "6cd3e5943e8d66ff": "Odczyt",
@@ -20400,7 +20455,6 @@
   "3c09847599f21f92": "Zmień w sekcji Udostępnianie i dostęp",
   "e5ba045957d50f0e": "Nie znaleziono wątków.",
   "3099b310230e538b": "Usunięcie wątku usuwa również to zadanie.",
-  "f225597751185044": "Uruchamiaj prompt automatycznie w interwałach, o stałej godzinie, jednorazowo w konkretnej dacie lub po wywołaniu webhooka.",
   "fa1c2d60bf41ddc8": "Połącz ponownie to środowisko przed zapisaniem.",
   "28cb9f31f17a303f": "To zaplanowane zadanie już nie istnieje.",
   "5a3f881a6bc1c4ff": "Utwórz nowy worktree",
@@ -20476,6 +20530,9 @@
     },
     "?"
   ],
+  "f2530ed70e92e765": "Polecenia nie będą już mogły jej używać. Unieważnij też klucz tam, gdzie go utworzono, bo piaskownica może nadal zawierać kopię.",
+  "c225bc736117ecf6": "T3 Code nadal ją ukrywa i pomija pliki, które ją zawierają, przy zapisywaniu i wypychaniu, dopóki piaskownica lub zapis może ją jeszcze zawierać.",
+  "ab7a5e8eb9bcd3eb": "To nie był sekret: przestań jej szukać",
   "0d5b3b39f92c04e4": "Usuń dostawcę",
   "7702fc857b2ebb7c": [
     "Nic nie odczytuje z ",
@@ -20748,7 +20805,6 @@
   "18b4948181700915": "Niebieski i pomarańczowy",
   "fe215b38cb1b07f6": "Czerwony i zielony",
   "f3a2a928169c154f": "Diffy",
-  "d499634575de03f6": "Pokazuj diffy jeden nad drugim lub obok siebie. Przełącznik w pasku narzędzi diffów też to zmienia.",
   "d33f7093cbebf21c": "Zresetuj układ diffów do domyślnego",
   "4bc8c3519ef58ed0": "Ustaw, czy panel diffów domyślnie ignoruje edycje samych białych znaków.",
   "98342a19dc0f7bb5": "Zresetuj zmiany białych znaków w diffach do domyślnych",
@@ -21009,6 +21065,7 @@
   "9576ed9e37ba8a78": "Wyczyść wyszukiwanie ustawień",
   "df39fd80b3b9e7e7": "Wyniki wyszukiwania ustawień",
   "be82bbfef472ab44": "Nie znaleziono ustawień",
+  "9bfb6a9df96000f7": "Licz także bezczynnych agentów, a nie tylko pracujących.",
   "6dc60d2bf74253b3": "Pokaż wszystkie elementy nawigacji",
   "4ffc7bec32e0b867": ["Elementy nawigacji: włączone ", ["enabled"], " z ", ["total"]],
   "e164e8883d084536": "Wybierz linki widoczne na pasku bocznym. Ustawienia są zawsze widoczne. Zapisano na tym urządzeniu.",
@@ -22793,6 +22850,9 @@
   "467875da50db85b7": "nowy wątek projekt dostawca wnioskowanie wysiłek",
   "7faaa0f1c83fec5b": "zapasowy agent dostawca wyczerpany limit użycia nowe wątki",
   "6d8e3d01a4c7a48f": "nowy wątek domyślny tryb Nadzorowany Automatyczne akceptowanie zmian Auto Pełny dostęp",
+  "5930c9e40418961b": "Zadania agentów na komputerze",
+  "c7cc3cd514a558e4": "subagent wątek podrzędny limit najwyższe uprawnienia tryb działania",
+  "fab797610f6e1fe3": "Zadania agentów w piaskownicach",
   "07b88f0e514ec75b": "Schemat kolorów",
   "814fc53dfb629524": "wygląd jasny ciemny systemowy tryb",
   "8892e553d5365d77": "Motywy",
@@ -22878,7 +22938,10 @@
   "e53f6cbec5550e10": "wznów uruchomione aktywne przerwane praca restart ponowne uruchomienie maszyna awaria pulpit aktualizacja automatycznie",
   "613eaeb9848690c9": "caffeinate uśpienie zapobiegaj nie usypiaj zasilanie laptop pokrywa blokuj",
   "97da9f198299a802": "zrównoważony wydajność oszczędzanie baterii zaawansowane git fetch dostawca zdrowie odśwież host zasilanie monitor bezczynność zasady",
+  "14f12987e95915a4": "domyślne piaskownica sandbox komputer miejsce gdzie działają wątki",
   "2daed4667c7dad3b": "domyślny obszar roboczy tryb szkic lokalny worktree",
+  "7b5106f9fe82c7cd": "piaskownica sandbox docker compose kontener baza danych pod",
+  "cc37be0ab0955158": "piaskownica sandbox cpu pamięć dysk zasoby większa",
   "bc2c491bd598d957": "Submoduły",
   "8eebb69fcd317398": "git submoduł init rekurencyjny najwyższy poziom brak worktree t3.json",
   "1e665270ce85b8a5": "Zaczynaj od zdalnego",
@@ -22956,6 +23019,7 @@
   "2188f8c4a49df39f": "pull request pr prowadzony przegląd przewodnik preferencje gust prompt własne",
   "461a015c5a76d153": "komendy skrypty konfiguracja uruchom serwer dev checkout worktree t3.json import",
   "fa837fdbe5649031": "śledzone foldery multi repo obszar roboczy code-workspace przeskanuj ponownie dodaj folder",
+  "d842bbb512f50220": "piaskownica sekret logowanie klucz token hasło zmienna środowiskowa npm prywatny rejestr",
   "56530cce23d87a06": "Ikona środowiska",
   "1101a5eddb2993e3": "maszyna glif panel boczny mac mini studio laptop pulpit serwer chmura vm",
   "5c848638dd4603b3": "wyłącz włącz wyłącz włącz lokalny serwer agenci tylko zdalnie restart",
@@ -23064,6 +23128,19 @@
   "a294d1740aa48375": "Naciśnij skrót…",
   "9648647691fbd9e4": "Zmień skrót",
   "5d79960ab601b701": "Wybierz skrót",
+  "0be9f9edeb381af2": ["Pracujący agenci: ", ["count"], " z ", ["total"]],
+  "15281448a40f22c2": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " agenci pracują"],
+        "many": [["count"], " agentów pracuje"],
+        "one": [["count"], " agent pracuje"],
+        "other": [["count"], " agentów pracuje"]
+      }
+    ]
+  ],
   "2fbd421139ce3c29": "Wstecz",
   "c4828c33d09ed09c": "Do przodu",
   "18600b36873c0a35": "Strona główna T3 Code",
@@ -23167,10 +23244,9 @@
       }
     ]
   ],
-  "c49a17fe2c9e1346": "Odrzuć powiadomienie",
   "4845d80ee1fe19a3": "Do ustąpienia problemu",
-  "8ecce321b138f497": "Na 1 godzinę",
-  "ade891d044b9530c": "Do jutra",
+  "61db16cb495dbcf2": "1 godzina",
+  "22302c4e2303df15": "Jutro",
   "7737f15cc36390b8": ", potrzebuje Ciebie",
   "47b0ec14afc8d78e": ", niepowodzenie",
   "d65c42826207b5ea": ", gotowe",
@@ -23243,18 +23319,6 @@
     ]
   ],
   "5d951bbad16901a1": "Przypięty",
-  "c44f94c59e5d5430": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [0, " podagenty działają"],
-        "many": [0, " podagentów działa"],
-        "one": [0, " podagent działa"],
-        "other": [0, " podagenta działa"]
-      }
-    ]
-  ],
   "2e39e8c8279662d7": "Obudź wątek teraz",
   "a8f30f631e2b010e": "Oczekiwanie na synchronizację ze swoim środowiskiem",
   "374dac09151d4578": "Oczekujące",
@@ -23337,6 +23401,13 @@
         "other": ["Odrzucone ", ["count"], ","]
       }
     ]
+  ],
+  "66a2c5194e53910c": [
+    "Rozpoczęto ",
+    {
+      "i": 1,
+      "v": "v"
+    }
   ],
   "74285ef9addd8e87": ["uruchamia się ponownie za ", ["seconds"], " s"],
   "c277f3ed47d88909": "ponowne uruchamianie",
@@ -23909,6 +23980,21 @@
     }
   ],
   "8bd6f07136317c8f": "Żaden dostawca w wybranych środowiskach nie raportuje limitów subskrypcji.",
+  "f3a3b5fbc771f783": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " konta we wspólnej puli"],
+        "many": [["count"], " kont we wspólnej puli"],
+        "one": [["count"], " konto we wspólnej puli"],
+        "other": [["count"], " kont we wspólnej puli"]
+      }
+    ]
+  ],
+  "0002dae6402ac5ee": "Limity w skrócie",
+  "22b724705b13d7e9": "Najciaśniejsze okno każdego dostawcy",
+  "6aa947f4540fa49b": "Wszystkie pule",
   "2bebb2c9c65ced7b": "T3 Code nie może pokazać limitów dla połączeń ChatGPT. Sprawdź użycie w ChatGPT albo użyj logowania subskrypcją Codex CLI, aby zobaczyć limity tutaj.",
   "d57eef71f53204b9": "Koszt",
   "794c799ae95f95cd": "Bez ceny",
@@ -25450,18 +25536,31 @@
   "a0a40e4f3b7652dd": [["label"], ": wpisy"],
   "6bfbb7478e35f0f6": "słownik",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" przez ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " przez ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Nie udało się wstawić instrukcji umiejętności. Wybierz kompletny, czytelny lokalny plik umiejętności.",
   "c626556267b04869": "Nie wysłano podyktowanej wiadomości. Zabezpiecz lub usuń klucze w pierwotnej wersji roboczej i wyślij ponownie.",
   "215ec8bfe5df602c": "Nadal trwa wstawianie instrukcji umiejętności do tej wiadomości.",
   "3f03e263cdc77407": "Wyślij ponownie, gdy pojawią się w wersji roboczej.",
-  "1774ab1bf4f8947d": "Wspólna szerokość panelu",
-  "0a29678f5952bd2d": "prawy boczny panel diff zmiany przeglądarka zmiana rozmiaru rozmiar każdy wszystkie wątki",
   "b782e83d7a9d58a7": "Używaj jednej szerokości prawego panelu w każdym wątku. Po wyłączeniu każdy wątek zachowuje własną szerokość.",
   "73002d07c97d5cdf": "Przywróć domyślną wspólną szerokość panelu",
   "7617d40445b3d64c": "Używaj tej samej szerokości prawego panelu w każdym wątku",
+  "1774ab1bf4f8947d": "Wspólna szerokość panelu",
+  "0a29678f5952bd2d": "prawy boczny panel diff zmiany przeglądarka zmiana rozmiaru rozmiar każdy wszystkie wątki",
   "ecc1823f3b7b99dc": ["Konto ", ["label"], " dla ", ["owner"], " na ", ["host"]],
   "371d90deafc56de4": ["Konto ", ["label"], " dla ", ["repository"], " na ", ["host"]],
   "54603e12d94d2b7d": ["Konto ", ["label"], " · ", ["environment"]],
@@ -25475,11 +25574,21 @@
     " w ustawieniach Kontroli wersji."
   ],
   "a21254b9f28477f8": ["Konto ", ["label"], " dla ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["Domyślne (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "Domyślne (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "Domyślne",
   "9074ac3bf0bf490a": [
     "Ten login nie jest już zalogowany, więc ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " używa konta domyślnego."
   ],
   "4e1b110c75783939": "Usuń nadpisanie",
@@ -25494,5 +25603,3219 @@
   "db7510b9fd01d062": "Nadpisania",
   "4b0d04596075e4c8": "Każde repozytorium używa konta domyślnego. Dodaj nadpisanie, aby użyć innego loginu dla właściciela lub repozytorium.",
   "1c62629150f90c20": "Wszystkie repozytoria tego właściciela",
-  "d474542c17ada902": "Dodaj nadpisanie"
+  "d474542c17ada902": "Dodaj nadpisanie",
+  "ba80d9c0b16586dc": ["Every ", ["unit"]],
+  "55386d73950362a8": ["Every ", ["value"]],
+  "dacb40d170b2af7d": "Every day",
+  "d1a4bc08377537c4": "Weekdays",
+  "e495a7f8bd1ca13c": "Machine status",
+  "dd6e46b144e39d85": "Load per core",
+  "42cfaf64f1957f4a": "RAM used",
+  "a66b2d03eecc4b3a": "Swap used",
+  "34901eca90c49b07": "GPU util",
+  "bb4e396f31f152b3": "VRAM used",
+  "2f662cc4065139d3": "Unbucketed share",
+  "4f391cb825bffd7e": ["Once, ", ["formatRunAt"]],
+  "64e5f59857a8e0a4": ["On load · ", ["loadConditionSummary"]],
+  "471fcc2fca6bcaf5": [
+    "On load · ",
+    ["loadConditionSummary"],
+    " · clears when ",
+    ["loadConditionSummary2"]
+  ],
+  "a5dd2c30e7d6ff71": "Invalid load condition",
+  "499cf45be015f3c9": [
+    "Enter a number for each threshold and whole seconds from 0 to ",
+    ["MAX_LOAD_SUSTAIN_SECONDS"],
+    "."
+  ],
+  "2fc3e3e9d8246615": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Flagged ", ["count"], " change for review"],
+        "other": ["Flagged ", ["count"], " changes for review"]
+      }
+    ]
+  ],
+  "9ceaf9b20867770d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to flag ", ["count"], " change for review"],
+        "other": ["Tried to flag ", ["count"], " changes for review"]
+      }
+    ]
+  ],
+  "e55569c670f4fdcd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Replied to ", ["count"], " review comment"],
+        "other": ["Replied to ", ["count"], " review comments"]
+      }
+    ]
+  ],
+  "f84d836f91051480": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to reply to ", ["count"], " review comment"],
+        "other": ["Tried to reply to ", ["count"], " review comments"]
+      }
+    ]
+  ],
+  "a2f8e56acca1d445": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Read machine load ", ["count"], " time"],
+        "other": ["Read machine load ", ["count"], " times"]
+      }
+    ]
+  ],
+  "f97d82a2818310ea": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to read machine load ", ["count"], " time"],
+        "other": ["Tried to read machine load ", ["count"], " times"]
+      }
+    ]
+  ],
+  "005ab7ee4ab7bd3a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Used machine buckets ", ["count"], " time"],
+        "other": ["Used machine buckets ", ["count"], " times"]
+      }
+    ]
+  ],
+  "6ee8e76518db14c6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to use machine buckets ", ["count"], " time"],
+        "other": ["Tried to use machine buckets ", ["count"], " times"]
+      }
+    ]
+  ],
+  "a141a7ad5d505ae2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Used resource claims ", ["count"], " time"],
+        "other": ["Used resource claims ", ["count"], " times"]
+      }
+    ]
+  ],
+  "0fdabc9a70ec4a9c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to use resource claims ", ["count"], " time"],
+        "other": ["Tried to use resource claims ", ["count"], " times"]
+      }
+    ]
+  ],
+  "a1c23fadb6dabaf7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Published ", ["count"], " site"],
+        "other": ["Published ", ["count"], " sites"]
+      }
+    ]
+  ],
+  "628d3edacc6151bb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to publish ", ["count"], " site"],
+        "other": ["Tried to publish ", ["count"], " sites"]
+      }
+    ]
+  ],
+  "a2cac8ed120673aa": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Listed published sites ", ["count"], " time"],
+        "other": ["Listed published sites ", ["count"], " times"]
+      }
+    ]
+  ],
+  "9293e54d676c5640": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to list published sites ", ["count"], " time"],
+        "other": ["Tried to list published sites ", ["count"], " times"]
+      }
+    ]
+  ],
+  "efa105c092b61b58": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Stopped ", ["count"], " site"],
+        "other": ["Stopped ", ["count"], " sites"]
+      }
+    ]
+  ],
+  "9833f79916ac1c8a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to stop ", ["count"], " site"],
+        "other": ["Tried to stop ", ["count"], " sites"]
+      }
+    ]
+  ],
+  "a6de6b602f0da66d": ["Unreachable, ", ["seen"], " ", ["formatAge"], " ago"],
+  "325561509b94daa3": "No sample yet",
+  "10ee318dc7d3cbef": "Stressed",
+  "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "5e3c56b51a7925db": "Węzły robocze AWS",
+  "c4ef6f75b512055f": [["spent"], " z ", ["cap"], " w tym miesiącu"],
+  "1d00a30a62a67218": "Osiągnięto miesięczny limit",
+  "ca4c5f37574bfd99": "Mechanizm ochronny zablokował wybudzenie",
+  "3d70f1fcffdbd657": "Uśpiony",
+  "7b9c8e79d9acb4e5": "Aktywny",
+  "c8d45691c27cd6bf": "Wybudzanie",
+  "57b988e84a84cca1": "Kończenie zadań",
+  "3c234db5e861d354": "Wybudź",
+  "4ddc380a5f319e59": "Uśpij",
+  "79a1f65c6bb23cb1": "Uśpienie zatrzyma te wątki.",
+  "4be5fe0dd84a90b3": "Nie udało się pobrać listy wątków. Uśpienie zatrzyma wszystkie aktywne wątki.",
+  "7ea84dd46ab601ec": ["Blokada od ", ["time"], " przez ", ["actor"]],
+  "fcdbf9c5db96b27a": ["Nie udało się zakończyć zadań: ", ["reason"]],
+  "e5cc85c6f6119b4b": ["Nie udało się wybudzić węzła: ", ["reason"]],
+  "4bfe416478104ee2": ["Komunikat węzła: ", ["note"]],
+  "7bdb30c106f8f080": "Brak aktywnych wątków",
+  "73f4e63a75cb75d4": "Nie udało się połączyć z centralą.",
+  "25d42d5e90565a60": ["Uśpić ", ["slot"], "?"],
+  "1f7b974692780922": "Błąd huba",
+  "68383c4ead839a95": ["nieudane: ", ["failed"]],
+  "3373f83e64978efd": "Limit osiągnięty",
+  "c467a1db86874893": "Agents",
+  "cbb8436db5502238": "PR",
+  "c8fb00dedf618f0c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " PR"],
+        "other": [["count"], " PRs"]
+      }
+    ]
+  ],
+  "57d1026e0e82d436": "Waiting",
+  "99a4ed0b4a7dbbc9": "Pokaż jako wątek najwyższego poziomu",
+  "02b4b6b4f315f759": "Pokaż pod wątkiem nadrzędnym",
+  "9beb28ae9fd20f30": "Wątki przeniesione na najwyższy poziom, które także zostaną usunięte",
+  "8d674542c7ced1dd": "Ask anything while you prompt. @ files, $ skills, / commands",
+  "24c58002db082d5b": [["count"], " ", ["value"], " sent to the agent"],
+  "47a1804f1814d62d": "Review note",
+  "f5292aab76be218f": "Review thread",
+  "481c4287ed5320ed": "Wczoraj",
+  "f213c3a0c6753a6b": "Project files",
+  "f8374a0d9743cbcf": "Go to class",
+  "70c0a38e05364eb1": "Go to symbol",
+  "ed7d2894a9ce3057": "File structure",
+  "eaf8ab7dd440d5c3": "Recent files",
+  "9c5edc75a1300198": "Show thread images",
+  "0d0bd8b51fb0fb0a": ["Show ", ["label"], " beside chat"],
+  "04405d50526ad56a": "Open machines",
+  "3f8ff346f526210e": ["Open ", ["label"], " task manager"],
+  "ca498817948fec11": ["Pin as ", ["tag"]],
+  "ec4f6e28432c3506": "Snooze until",
+  "fa5c80093ef2fd44": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Send ", ["count"], " comment"],
+        "other": ["Send ", ["count"], " comments"]
+      }
+    ]
+  ],
+  "b920ecc47a2f9ddb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Send ", ["count"], " comment to the agent"],
+        "other": ["Send ", ["count"], " comments to the agent"]
+      }
+    ]
+  ],
+  "e210ddef6bd8a98d": ["Send ", ["count"]],
+  "dec2f6bf84b2e464": "Side-by-side diff view",
+  "4014f2be6c92fb95": "Side by side: whole files, one at a time",
+  "0da587dae13d5d6d": "Side by side needs a wider panel.",
+  "7b0aa21dde485b57": "Open",
+  "4188ef53a7b02ef1": "Images",
+  "4a60f0faf05b4ef1": "Machine",
+  "ec91c417d601a68f": "more in Settings → Keybindings",
+  "321d4fab60ce93ac": "Failed to background thread",
+  "e8ff1362df814751": "Failed to foreground thread",
+  "90e12a15758bcd73": ["Pin as (", ["count"], ")"],
+  "3cfa2f702984a786": "Backgrounded",
+  "db34678522854eb5": "Nie utworzono ostatnio żadnych wątków",
+  "92f67a0fb7be7d44": "Pokaż starsze wątki",
+  "1c14a6fa1db38c89": "Why snooze?",
+  "b18547deb44049cf": "What's going on?",
+  "ad803ebd9ea19a41": "Optional note",
+  "cd96f67faffbfe87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " site live"],
+        "other": [["count"], " sites live"]
+      }
+    ]
+  ],
+  "f8331e8aa4442239": "Pin as",
+  "352cb2ca7b38435d": "Bring to foreground",
+  "722cbee16de4c4ef": "Background",
+  "2f01d28ead5a79d2": "Priority: Low",
+  "92ccf85f0e849ef5": "Priority: Normal",
+  "a0fcdfff9ba602f8": "Low",
+  "f7fea8f18f12ca94": "Normal",
+  "4fa33af55a77467f": "Default (low when backgrounded)",
+  "8d959f277c62e47a": "Nie udało się zaktualizować wątku",
+  "641d7ad5d4335ce7": "Failed to resume thread",
+  "a7a91323b51df46a": "Failed to set priority",
+  "bece73a0e1613c13": "The native color picker is unavailable",
+  "d7a4c7a619ddf556": ["Copied ", ["hex"]],
+  "f981b5df9b9fd25f": "Resume now",
+  "f1e86a5c5452652a": "Set priority Normal",
+  "1610dc715657ddc3": "Revert to here?",
+  "8e7cd8d3bdc203f6": "Keep this message and its reply, and remove everything after it from the chat and the agent’s context.",
+  "a8581e3d8bcf9d73": "Rewind chat to before this message. Your prompt and attachments return to the composer.",
+  "d49b347dfb2cbdd3": "“Revert repositories too” also undoes your own edits in this thread’s repository worktrees. Files in the project folder itself stay as they are.",
+  "a3f6d70e6cf8591e": "“Revert files too” also undoes your own edits.",
+  "f4a9fe7bd5258b74": "tsp stopped",
+  "aeb1e1293fd1d154": [["label"], " · ", ["shortcut"], " sends"],
+  "01d9aec89a27d05a": "Resize composer",
+  "c251def09695cc73": "Podaj ścieżkę do pliku .tsp lub .tspx względem obszaru roboczego.",
+  "8638debeb5576cc1": "No place",
+  "c37843a51c89ca89": "File",
+  "8e999a3e77c6d9cc": "New file",
+  "7cb92c86edd1339a": "checked on its own",
+  "1525d33c17f85281": [
+    "Nothing in this project matches “",
+    ["words"],
+    "”. The code under it sees the names in this prompt only."
+  ],
+  "a0d3bb2596d1d360": "No file yet. The section is checked as a new file in this folder.",
+  "df850e4b6f73eef6": "beside",
+  "197f15aa00c83424": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["this section, ", ["count"], " line"],
+        "other": ["this section, ", ["count"], " lines"]
+      }
+    ]
+  ],
+  "bfdc2f563cd1e1f4": "in scope",
+  "473e21c8d0bc160e": "To nie jest miejsce",
+  "acc2408d568d6bfa": "You picked this place.",
+  "6dc4b017b6920a7d": "Find one again",
+  "48cc5e4bdf03a2c8": "Other places it considered",
+  "37724f85b88291d2": "Nowy plik…",
+  "c578b7c772715977": [["source"], " · at ", ["place"]],
+  "fba815e1a8ee4ce9": "no place found",
+  "3e913d04c4aef15a": [["file"], ":", ["line"], " · end of file"],
+  "7aacdbbe3796bdb2": ["new · ", ["path"]],
+  "677e568690cae72c": ["1 of ", ["count"]],
+  "bfd87730c78a6387": "Set priority Normal",
+  "8e64db450d54430a": "Kopiowanie nie powiodło się",
+  "321228ab9dd8aaf6": "Kopiuj oryginał",
+  "c5644d52d332faa5": "Odpowiedz na tę zmianę",
+  "c1dc216d3a3fcc82": "Odpowiedz",
+  "6fa4b9def5c5d463": "Zmiany",
+  "c4c36dd06d4ea924": "Śledzenie zmian",
+  "9098ed742abfd918": "Wersja końcowa",
+  "f9ccad1a021a2ad2": "Usunięty tekst",
+  "171d123f271b2b1b": "Usunięto",
+  "d5cd0a6ed99de236": "Oryginał",
+  "af52301cc40d02ae": [["current"], " z ", ["total"]],
+  "999f23e3d03f1bde": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " zmiana"],
+        "few": [["count"], " zmiany"],
+        "many": [["count"], " zmian"],
+        "other": [["count"], " zmiany"]
+      }
+    ]
+  ],
+  "131c5dbf86daba49": "Dostępne po zakończeniu odpowiedzi",
+  "3778e65a850aa3b6": "Kopiuj poprawiony tekst",
+  "ddc30dc37864b2cd": ["Przejdź do wersji ", ["version"]],
+  "3243c9ad2b542952": "Poprzednia zmiana",
+  "6314acf4b6299292": "Następna zmiana",
+  "605dce36f7999f58": "Widok zmian w dokumencie",
+  "544ccf1883c0a6ee": "Przygotowywanie porównania…",
+  "539cbc6fd56eb780": "Było",
+  "479448d7ac44d85e": "Dodano",
+  "acc21357260838d7": "Usunięto",
+  "ca16a4f992c5f1cd": "Dodano pogrubienie",
+  "49790815d4c897d0": "Usunięto pogrubienie",
+  "eaa1ba6abf1bfe22": "Dodano kursywę",
+  "ae13966f8b5c2ba8": "Usunięto kursywę",
+  "f252f3332627c8ff": "Dodano formatowanie kodu",
+  "4fcdc6fc6017d734": "Usunięto formatowanie kodu",
+  "5afe80d3ee2bd13a": "Dodano link",
+  "56b8c4b9a453d382": "Usunięto link",
+  "36fd1555c2328cdc": "Dodano przekreślenie",
+  "f958c5afb6fc2075": "Usunięto przekreślenie",
+  "f58dd8418ae3e37c": "Formatowanie",
+  "8add4081e25298b3": "Answered",
+  "dffd07ac6a0882ba": "Show in diff",
+  "9a726dafca1759f6": "Odpowiedz",
+  "d07811e1bb6b6e79": "Show in file",
+  "8e88abd4ac404b6d": "awaiting children",
+  "2119e892e6030492": [
+    "Images · ",
+    [
+      "images",
+      "plural",
+      {
+        "one": [["images"], " image"],
+        "other": [["images"], " images"]
+      }
+    ],
+    ", ",
+    [
+      "pins",
+      "plural",
+      {
+        "one": [["pins"], " pin"],
+        "other": [["pins"], " pins"]
+      }
+    ]
+  ],
+  "b5450feee47eeae7": "Could not set priority",
+  "a4627c1533e29c7d": "Priority",
+  "4ef018d5dbedce23": [["effective"], " (default)"],
+  "864a3c4e018e6a72": "Low",
+  "e2c861ad176aadec": "Normal",
+  "e20a987af49214af": "Could not set autonomy",
+  "d82cb1b58145d2b6": "Flags",
+  "a8394f20f14e1da2": "Autonomy",
+  "25ce9588f0dff1fc": "On: the agent takes its own reversible defaults and logs them. Off: it asks first. Children inherit it.",
+  "3144e2a4b1907e3f": "Experimental",
+  "b447d6cc43e835b5": "On",
+  "f9b1e261be31e19b": "Could not read this thread's resources.",
+  "b9d6733cf907cc78": "Resources",
+  "284c7ce894ae8a27": "last 10 m",
+  "5b0793afddd4029e": "No processes",
+  "1979764b7f210b8f": "Cursor runs inside the T3 server, so only the shells it starts are counted. None are running now. To count a dev server it started, ask the agent to claim it.",
+  "79e2a19eaaf134ca": "Mem",
+  "f0af9dd6ce143a1d": [["summary"], ". Show on the machine tab"],
+  "ea62d9a0179276c0": ["Lineage, ", ["threads"], " threads"],
+  "120eb06b162f0b8e": "This thread",
+  "48dee7cfe8a006b0": "Cost and activity",
+  "c6dcb7df47b9a2df": "Cost",
+  "c777dcec7fc957e8": [["tokens"], " tokens"],
+  "0ccd832962cbb055": "Turns",
+  "ccb72892d760c3ad": "Active",
+  "c4ed0a68ee621b46": ["about ", ["cost"]],
+  "e411661c3720735e": "no price available",
+  "8acf7741e46e87e0": [["label"], ": about ", ["cost"], " at API list prices"],
+  "5dfb0b0a1963fe96": [["label"], ": no price"],
+  "07eb3144216639b2": [["threads"], " threads: forks, side chats, and delegated tasks"],
+  "354ea2435a38c9a8": "unpriced",
+  "ba6a06a7d7b2cffb": [["turns"], " turns from unpriced models are not counted"],
+  "58a74cbcd9105426": [["turns"], " turns reported no token counts"],
+  "f6132afc27e7d785": "Subscriptions bill differently; this is what the tokens would cost on the API.",
+  "5ac6699cf30c0650": [["title"], ": ", ["tokens"], " tokens"],
+  "12a69ce47991d028": ["Input ", ["count"]],
+  "7d25ef6ad9a2bc15": ["Cache read ", ["count"]],
+  "b5c6a6ab5f024708": ["Cache write ", ["count"]],
+  "91c8b87d06fd7039": ["Output ", ["count"], " (", ["reasoning"], " reasoning)"],
+  "8dc2f83d18fcfc11": ["Output ", ["count"]],
+  "7c8787892855869f": [["title"], ": ", ["turns"], " turns, ", ["toolCalls"], " tool calls"],
+  "f1c1d0b4bb88600d": [["active"], " active in total"],
+  "bba98b76e6d5865b": ["First turn ", ["first"], ", last ", ["last"]],
+  "6a53691d60a7f5ed": ["First turn ", ["first"]],
+  "726c61ba1767e080": "Awaiting children",
+  "5bbfa071bbc338c2": "Taking down",
+  "28cb68bf557992f1": "Retrying until its routes come down.",
+  "5c0b6c4ba3a431fd": "Publishing",
+  "54ecca27ce71efc6": "The stop command ran; waiting for the server to exit.",
+  "02941dc764410303": "Exited",
+  "0b5a185d5e062827": "Stopped by its stop command.",
+  "af1ff96dc76cb2de": "Sites",
+  "fa4adafe43f0c461": "Public URLs need servedSites.publicExposeCommand in the server's settings.json.",
+  "59e5d2811cc6d5c8": "Force stop",
+  "d41a3dde48850362": ["Copy ", ["url"]],
+  "203505f945abe562": "Stop retrying; the public or tailnet route may stay up.",
+  "0d004eb297932008": "Run the agent's stop command?",
+  "1bf28f99ca0db3b9": "It runs on this machine outside the agent's sandbox.",
+  "6067a421b867ab19": "Run and stop",
+  "077532c1d34c6e46": "Snoozes",
+  "e94ecfcb849f2b68": "Snooze history",
+  "42261283e7aa8f77": "No reason",
+  "14b8ae958450d817": [" · ", ["spent"], " of ", ["requested"]],
+  "283d4e225f4af278": [" · ", ["outcome"]],
+  "8cb92c0872791654": " · still snoozed",
+  "788bf55452867d8d": "Revert to here",
+  "bf9af79723ef45b0": "Revert to here",
+  "b8da711145e02876": "Image comment",
+  "e68475f2f5497237": "Click to pin a comment. Pinch or Ctrl+scroll to zoom, scroll or drag to pan. Use Enter to toggle zoom, plus or minus to zoom, and 0 to fit.",
+  "3209db2d77f23810": "Fit to window",
+  "3a38aaf5fca304d8": "Sites",
+  "f6177ea80e9a8886": "Resources",
+  "5bcf019860107d3e": "Pick a color and insert its hex code",
+  "123a592616feed05": "Comment not sent",
+  "1bc9674a4a83e134": "Comments not sent",
+  "66e69e6ec23157e3": [
+    ["reason"],
+    " ",
+    [
+      "count",
+      "plural",
+      {
+        "one": "It is",
+        "other": "They are"
+      }
+    ],
+    " in your message draft."
+  ],
+  "f6d5cce36ab2aadf": "This thread can't take a message right now.",
+  "e63c2b239b7421ed": "Another message is still being sent.",
+  "70558a07ffa7768d": "Answer the agent's question first.",
+  "7fea305c127e112d": "Answer the pending approval first.",
+  "dd363128300f4cb9": "The selected model can't take a message right now.",
+  "916e8f2b3e934b62": "Finish editing the queued message first.",
+  "3623831b7cc4ab8e": "There is nothing to send.",
+  "eca1abb3c6e98cc3": "This thread's project is no longer available.",
+  "849b79ba676db9d6": "Select a base branch first.",
+  "4857f1f3e6f1cd3c": "This connection cannot send messages.",
+  "ef1c884368ed50a4": "The message could not be sent.",
+  "0968123b19658f18": "You moved to another thread before they went.",
+  "96d0a9d0e6ec43e4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " linia"],
+        "few": [["count"], " linie"],
+        "many": [["count"], " linii"],
+        "other": [["count"], " linii"]
+      }
+    ]
+  ],
+  "2683d115ca93ae53": "Podpowiedzi",
+  "7d4a6097f8d718b0": "Python environment",
+  "83274a66f7a575b6": "Find one from the project's files",
+  "ecff7f0e12c370b8": "None found",
+  "85fe536f7d25a83b": "Set here. Clear it to find one again.",
+  "c5211f367fb38b72": "Found from the project's files.",
+  "553b6ca4dea977db": "Applying…",
+  "3b27a6a490c52fa4": "Apply",
+  "e79b02012be06eef": ["Ścieżka do ", ["name"]],
+  "e69537f1611be841": "Ścieżka bezwzględna na tym serwerze",
+  "3ee1321f750cf671": "Code intelligence is turned off in this environment's settings.",
+  "27d5c09c48cc3c97": "Code intelligence is turned off in this environment's settings, and this connection can't change them.",
+  "3a9d9e3ceb1a5c3d": "Turning on…",
+  "05ceac8ade629d3f": "Interpreter",
+  "6b14d5198476ddb5": "Libraries",
+  "9f7e11e10f43ec0f": "Restart",
+  "b5ca8dd295e3ec9e": "Library code",
+  "71c7f832d77683a5": ["Library code from ", ["label"]],
+  "d4ec72b645d7a24e": ". Read-only.",
+  "10d647660508208a": "Filter by file or text",
+  "f30f108e9ffa3d50": "Filter results",
+  "037b89c0c5ade908": "Nothing matches the filter",
+  "4cfb5a8864c8e197": "(no preview)",
+  "b38103085f631c4c": "Go to line",
+  "e73246fb74e8eabd": "Line[:column]",
+  "d7be226e2a5ea9e9": ["Enter a line from 1 to ", ["lineCount"]],
+  "16d86be8274969b7": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " z ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "ba0c5d20f2c4d42d": ["Waiting for ", ["name"], " to finish indexing…"],
+  "563c67a924a8c034": ["Waiting for ", ["name"], " to start…"],
+  "e6609a4988b8c82e": ["Waiting for ", ["name"], "…"],
+  "47eefa1874b6835f": "No language server for this file",
+  "6eddc413df664755": ["No language server for .", ["extension"]],
+  "1c418ea398fdf36a": [["name"], " is still indexing. Try again in a moment."],
+  "f682d5a258668d82": "This file is too large for the language server",
+  "5a43f0b21e9d282b": "This file no longer exists",
+  "6c081a0faf798872": "This connection cannot read that file",
+  "a7ec2b5910ec2f51": "The language server request failed",
+  "a83df560f25b5e4e": "Save to navigate",
+  "59c14ae5820d305f": [
+    "Błędy: ",
+    ["errors"],
+    ", ostrzeżenia: ",
+    ["warnings"],
+    ". Przejdź do następnego problemu"
+  ],
+  "29ec1fced5c7064f": [["name"], " nie odpowiada"],
+  "45e4a6de6b15817b": "Brak podpowiedzi",
+  "a99951b96343d9be": ["wiersz ", ["line"]],
+  "3ee9946341dcd154": "Serwer nie może połączyć się z API modelu. Automatycznie ponowi próbę.",
+  "37fa157b6f5b11e2": "API modelu odrzuciło klucz tego serwera.",
+  "218fbd04f5b84c38": ["Osiągnięto limit żądań API modelu. Ponowna próba o ", ["time"], "."],
+  "d76b9b4ce57fd57d": "Osiągnięto limit żądań API modelu. Serwer automatycznie ponowi próbę.",
+  "ee46e5985255f0d0": ["API modelu nie obsługuje już modelu ", ["model"], "."],
+  "c879ae46294a7c76": "wybrany model",
+  "49fea808154f73d6": "Ten serwer nie ma dostępu do API modelu.",
+  "82ad0fb7602101e3": "Uzupełnianie klawiszem Tab przestało działać.",
+  "edcce6722da00bb7": "Uzupełnianie klawiszem Tab wstrzymane",
+  "e6b28aaf0ae1696a": "Uzupełnianie klawiszem Tab",
+  "5d369496caeb8965": "Tab",
+  "3f225cccb28ff1cd": "wstrzymano",
+  "f26673643fcdec9c": "Spróbuj teraz",
+  "166d7e9f9693261d": "Ustawienia eksperymentalne",
+  "19a7b6f8762a68e7": "Opuść piaskownicę…",
+  "c6e0ba2b44246ba1": "⌘/Ctrl Shift Enter",
+  "3c1b66a2c683daa3": "Send",
+  "8952c7b5414527c2": "Add to message",
+  "c67a42ee8df723af": "Moved",
+  "466f27e7c5d3b1b2": [
+    ["value"],
+    " at ",
+    ["reviewNoteRangeLabel"],
+    " of an earlier version of this file"
+  ],
+  "1fac96cd6622115b": [["direction"], " review item"],
+  "0e489172c940a272": "Review notes",
+  "b8c457c7fe98af52": "Not placed in this diff",
+  "58d2f89f470f1f63": "Dismissed",
+  "38cff4f1fa314e4a": "Restore",
+  "7f3010d825ff8f36": "Choose a target",
+  "0f9ae1906d568132": "This folder no longer exists. Its worktree may have been removed.",
+  "3e77bdb72a1226a7": "This path is no longer a folder.",
+  "35e1d3ed8ed4dccb": "This folder can't be read.",
+  "f98ddcfeb3337708": "Select opened file",
+  "89fbb44f3df9d193": ["Select opened file (", ["shortcut"], ")"],
+  "d16fee75510d6ade": "Pokaż źródło poprawki",
+  "a9f50960db3b73b2": "Pokaż zmiany",
+  "b791af2c408f01c6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Restore ", ["count"], " dismissed comment thread"],
+        "other": ["Restore ", ["count"], " dismissed comment threads"]
+      }
+    ]
+  ],
+  "9401567af59434ea": "Zmień rozmiar listy plików poprawki",
+  "a48326bc3c694b1a": "Pliki w tej poprawce",
+  "3452bf26ecc84c01": "No connected machine reports resources yet.",
+  "47f6325249bd063c": "Połącz komputer albo zaktualizuj na nim T3 Code, aby zobaczyć tu jego CPU, pamięć i procesy.",
+  "95d884b1245f3cd2": "Machine not connected",
+  "13de75e54231d1f7": "Live",
+  "c9f422894ddbb261": "Task manager",
+  "52336c07872cec9d": "as of",
+  "1efb6fbc50301637": "na rdzeń",
+  "b70aefa47c2f8f2f": [
+    [
+      "cpuCount",
+      "plural",
+      {
+        "few": [["cpuCount"], " rdzenie"],
+        "many": [["cpuCount"], " rdzeni"],
+        "one": [["cpuCount"], " rdzeń"],
+        "other": [["cpuCount"], " rdzenia"]
+      }
+    ]
+  ],
+  "3345e24f3a74ea3a": ["limit ", ["limit"]],
+  "7b05ebf223e48427": "Load",
+  "e5ec02cd4b9a0574": ["Dostępne: ", ["gib"], " GiB"],
+  "29918fb389458519": "Swap",
+  "70b5ff5237d2ed4d": "GPUs",
+  "cd52c558114e8584": "Process list needs the resource monitor",
+  "dd51298813637900": "Process list needs diagnostics access",
+  "0f14ad888a259bfa": "Top by CPU",
+  "b83ace9d9e7e759e": "Top by memory",
+  "95bdf9a81dfedfaf": ["Top by CPU", ["scope"]],
+  "9c64e2fc124536a5": ["Top by memory", ["scope"]],
+  "30a67ce30a0fd543": "Process list unavailable",
+  "477195424fc26e2c": "Połącz ponownie, aby zobaczyć aktywne procesy",
+  "020aeb3b7781a5aa": [
+    [
+      "cores",
+      "plural",
+      {
+        "few": [["cores"], " rdzenie"],
+        "many": [["cores"], " rdzeni"],
+        "one": [["cores"], " rdzeń"],
+        "other": [["cores"], " rdzenia"]
+      }
+    ]
+  ],
+  "924939fbf39dad86": [["label"], " machine resources"],
+  "8d7a8e803892089f": "Machines breadcrumb",
+  "ca4c9a2f87404e30": "Machines",
+  "b5ea522ed6e588b5": "This machine isn't connected to this app.",
+  "d6605dad7812dc44": "doesn't report machine resources. Update T3 Code there to see them.",
+  "1a447ae855675165": "Focused on",
+  "51184c1331cbe9fe": [
+    [
+      "others",
+      "plural",
+      {
+        "few": ["i ", ["others"], " subagenty"],
+        "many": ["i ", ["others"], " subagentów"],
+        "one": ["i ", ["others"], " subagent"],
+        "other": ["i ", ["others"], " subagentów"]
+      }
+    ]
+  ],
+  "0d2b028a2c4c95c7": "Clear focus",
+  "3ec5fb24a1d31358": "Wyczyść",
+  "56d2b55cb7334156": [
+    "Wykresy na żywo i procesy wznowią się automatycznie, gdy ",
+    ["label"],
+    " połączy się ponownie."
+  ],
+  "19f49d6dd1bd57a7": "Wszystkie komputery",
+  "3146ca370c612e6b": "Limit osiągnięty",
+  "55b472c1bcdb4b21": "Zablokowany",
+  "cbb192364f138134": "AWS",
+  "8be38d1a4ac0aab3": ["aktywne: ", ["awake"]],
+  "cf62f1ed03c4c414": "Some library folders couldn't be listed. Click to retry.",
+  "a30085a021460139": "External libraries",
+  "e6610b4464b470d1": "External Libraries",
+  "02e37e0ae40ec3a3": "This connection can't browse files.",
+  "1bb45c0893b39d58": "Open a thread to browse its project's files.",
+  "0aaec566454569fb": "Side by side",
+  "3da4ca915b6b4a56": "Side by side needs a wider panel.",
+  "2b3f395657fd2199": "Choose one environment to configure Cloudflare Browser Run.",
+  "08410881bf235285": "Use Cloudflare Browser Run",
+  "fe0324e210a1089d": "Open public pages in agent browser tabs on Cloudflare's hosted Chrome, logged out. Local and private addresses, and tabs opened with a browser profile, stay on this machine's browser.",
+  "626c134e040f07a5": "Save an account ID and an API token to turn this on.",
+  "50cba52275bb16d4": "Account ID",
+  "dea78cfb0f4aeabd": "Enter the 32-character account ID from the Cloudflare dashboard.",
+  "b015f0d4e85f837c": "Cloudflare account ID",
+  "5ead74de469fa726": "A Cloudflare API token with the Browser Rendering Edit permission.",
+  "00b0d7d8defa1eed": "Cloudflare API token",
+  "8231c17eca6f6d68": "Remove API token",
+  "4b600395ccdec9fc": "Connection",
+  "3ab31a0f85df9efb": "Check connection",
+  "b35f29ffc935fb6b": "Cloudflare accepted the account and token.",
+  "ea1a90839bd02725": "Enter the account ID and an API token first.",
+  "21b490337424edf0": "The token could not be read from its secret provider.",
+  "7dd781741eb4a0ee": "Cloudflare rejected the account ID or token.",
+  "34995322b6d5ce3f": ["Cloudflare answered ", ["status"], "."],
+  "82dd010bba2324d3": "Could not reach Cloudflare from this machine.",
+  "a2ba193e74ee5e1b": "this machine",
+  "246babd79db1575e": "PID",
+  "8061c2e4e7350182": "Type",
+  "2f9e110382f6b634": [["cpu"], "% CPU · ", ["memory"]],
+  "a785e6110dd9abb8": "Code: Go to Declaration or Usages",
+  "0f8746134e1afa9f": "Code: Go to Type Declaration",
+  "fa142b4f65590935": "Code: Go to Implementation",
+  "2492b6602a4af9eb": "Code: Highlight Usages in File",
+  "3b5ac5e5f49207a8": "Code: Go to Line",
+  "1d04b1ef2b693df6": "Kod: Pokaż podpowiedzi",
+  "4e5e3aad1af3fe1e": "Kod: Następny problem",
+  "3d60ead623946ebd": "Kod: Sformatuj dokument",
+  "47d47eb8bfc837d3": "Code: Go to Class",
+  "58ff210c433e804e": "Code: Go to Symbol",
+  "d0389c0be9248c7e": "Diff: Jump to Source",
+  "5e04cc72640dcb5f": "Diff: Find",
+  "131ddaea6208861a": "Project Pane: Show or Return to Code",
+  "b9dbb9b80a381506": "After a short hold, lists the shortcuts that work where you are.",
+  "17b808f488f95841": "Reset shortcut quick reference to default",
+  "fca6a4d1bfbe60f3": "Off while SnapShot captures with both Shift keys.",
+  "45b677669c623490": "Tap Shift twice, outside a text field, to search everything.",
+  "3d55f15aa06caaca": "Reset double Shift to default",
+  "0930acaa9e84056f": "Play a coin every time an agent finishes a turn, subagents included, so you can hear how busy the swarm is.",
+  "037607d1c2562eff": "Gamba mode",
+  "e5d049ffdf5f284b": "Gamba mode volume",
+  "02abcebf79efe21e": "Let agents pin a note or question to lines they changed, and answer your review comments on their lines. You reply from the chat or the diff. Off stops new notes and replies at once.",
+  "cf7d7a1fbd757e97": "Agent review notes",
+  "9991d6e937b1db21": "In the side-by-side diff, show code that moved in purple, within a file or to another one, with a chip that jumps to where it went.",
+  "d965138af294c723": "Smart Diff",
+  "84c1c22675b79f2b": "Open custom snooze, the model picker and /color as Glint's trackpad dialogs. Needs the glint-helper app; without it, the usual pickers open.",
+  "63a94ef22e072bc4": "Native trackpad dialogs",
+  "ce686158e2153157": "Glint helper path",
+  "ec38700487e41735": "Helper path (default: $T3CODE_GLINT_HELPER)",
+  "227251d87847f0b1": "Dialog size",
+  "2f645a6fe732adeb": "Mini",
+  "dbb9037afdecdce9": "Full",
+  "fbf07eb524770663": "Mini draws dialogs at a quarter of the size, for demos. The trackpad works the same.",
+  "c0e9b3205ffeb648": "Full",
+  "e9e318e5af83f1e5": "Mini",
+  "e78c2b86deb95542": "Load per core for older guards without machine pressure readings.",
+  "440b253f8763c078": "Use a number above 0.",
+  "cf66d1766f41ca6d": "CPU used",
+  "01ee0e8c028bbc72": "CPU use for older Windows guards without machine pressure readings.",
+  "c9a1fed2482e235a": "CPU hold",
+  "61614011f607daa9": "How long CPU use must stay above its threshold.",
+  "bb5da07c4b0c8314": "Memory use for older guards without machine pressure readings.",
+  "8a00fa6e3a71d775": "GPU memory used",
+  "3cd96b10f0c3fe0f": "VRAM used on an NVIDIA GPU. Stressed at or above.",
+  "d2d390b16c54dc42": "GPU busy",
+  "b60b6726e46597ee": "Utilisation of any GPU. A suspended GPU is never woken to check.",
+  "47e7fd2ee8cf7c13": "GPU busy hold",
+  "ad362ae8173602cb": "How long a GPU must stay busy before the machine counts as stressed.",
+  "3e57e73c76501c22": "Hold before stressed",
+  "822b4ca094ee58ca": "How long a rule must stay tripped before the machine counts as stressed.",
+  "10c32e2285deae2b": "Clears below",
+  "4bdc633f6b35d329": "Share of each threshold the machine must drop under to clear.",
+  "0ed2bf7f72a9ace8": "Hold before clearing",
+  "bb8e5d84dc517593": "How long the machine must stay under before it clears.",
+  "c59cc4ddf56986eb": ["Machine settings for ", ["label"]],
+  "90078c14e75a9abf": "Reset to defaults",
+  "95235a4ee9a85dd0": "This connection lacks permission to change settings on this machine.",
+  "e31f530e45fad8d0": "macOS counts cache as used, so memory pressure reaching critical replaces the RAM rule.",
+  "0ccc3ef28d4049d8": "While this machine is stressed, t3 guard stops heavy commands and low-priority threads pause until it clears. Reaches only agent sessions and terminals started after the change.",
+  "1ffc522e49dd383e": "While this machine is stressed, t3 guard stops heavy commands. Reaches only agent sessions and terminals started after the change.",
+  "5d29c6166fd20b5d": "Load management",
+  "4023da22cf5be620": "Guard hold",
+  "83ef7619b5b87a9a": "How long the machine must stay stressed before t3 guard stops its command. The guard checks CPU and RAM only, not GPUs.",
+  "cf04eb743525aead": "Pause hold",
+  "8b6793bb1ab526b3": "How long the machine must stay stressed before low-priority threads pause.",
+  "60fa94def6c34f26": "Auto-buckets",
+  "7f69604ddcdeacd7": "When processes nothing owns pass a quarter of what's running, a background thread groups them into buckets.",
+  "bedf6966a246b3a1": "Auto-buckets model",
+  "c3eed86cc0949fc9": "Auto uses a fast model from an enabled provider.",
+  "c9d679a1042cfbf9": "Reset Auto-buckets model to default",
+  "52fe98fc446f2fc9": "No provider available.",
+  "13f78f2ca43abb87": "Notify when a connected machine goes from ok to stressed.",
+  "70a51489d7c7ad99": "Turn on desktop or in-app notifications to get this alert.",
+  "bc766de3278dbb46": "Machine becomes stressed",
+  "1047d79cb8cd20b3": "Waiting on me",
+  "e9912515335d10ba": "Working",
+  "92cf20c20eeb321d": "All",
+  "dcee33b4c57e2722": "Quiet",
+  "8140c723ad1da66b": "Normal",
+  "d2cbd98a4f9dd926": "Urgent",
+  "08e3d63bcbc4f047": "None",
+  "9a3c8b62f5aba26a": "Pop",
+  "069a578d5737e63d": "Ring",
+  "20da90e32e86916c": "Default",
+  "39a192751d7abd9f": "None",
+  "b6ea5a7d6ac6b35d": "Chime",
+  "e1197f1de37b9d0c": "Bell",
+  "caac93dfb1614fae": "Alarm",
+  "4391833bbaf747d6": "Knock",
+  "cb0f33b15a322cdd": "Off",
+  "d8c74e25591ed53d": "Every 2 min",
+  "89cddf9332c66d59": "Every 5 min",
+  "66ac3bff819314f9": "Every 10 min",
+  "e363f8f834db44be": ["Icon and color for ", ["label"]],
+  "cd31ebcb15054d4a": "Label",
+  "b9dd67c2bae209c7": "Slug",
+  "4e4d57efdb0e950d": "Fixed once the tag exists: threads, agents and rules name the tag by its slug.",
+  "caa1a7b854cbeeb9": "Copy slug",
+  "b647f53a6b1b9128": "Icon",
+  "95b6909647d6b4cc": "Chip counts",
+  "f85ad8cb62966afb": "Animation",
+  "8f9d78a52d535421": "Play animation",
+  "a5841f0bfcb10064": "Alert",
+  "ca8c1ea94d9dfb47": "Quiet: no sound or notification. Normal: as every thread alerts. Urgent: the toast and notification stay until you open the thread or answer it.",
+  "02ec1ca4bb919edf": "Notifications are off on this device, so this tag is silent here. Change it in General.",
+  "42cc94fd8c183987": "Notifications are off on this device",
+  "1b2f8d3a2f992d34": "Sound",
+  "4e20771a5af312c3": "Sound is off on this device. Change it in General.",
+  "b217913c66037521": "Play sound",
+  "31dac92064d237f7": "Repeat alert",
+  "3aca7b39fb197580": "Plays the sound again until no thread with this tag waits on you.",
+  "9b71acd66b56251c": "Needs an alert that is not Quiet and a sound.",
+  "85527c3927aaa530": "Auto-add to filter",
+  "16ae6ea98f267714": "When a thread with this tag starts waiting on you, its chip joins the ones you picked in the sidebar.",
+  "82bae4e60baded80": "The chip's tooltip, and what agents read to pick this tag for a thread.",
+  "a2386644be4602f0": ["Reorder ", ["label"]],
+  "d94e2bb680801fc6": "Adds itself to the sidebar filter",
+  "acda3c3c427cb2f2": ["Delete ", ["label"]],
+  "6185d40b6ebd88d9": "Pin is where every pinned thread starts",
+  "0f244a4d61bdf691": ["Close ", ["label"]],
+  "f5f8c03e18405e44": "New tag",
+  "3968ec6eea6a0c8a": ["\"", ["slug"], "\" is already a tag"],
+  "de2e863204198c06": "Use lowercase letters, numbers and single dashes",
+  "9ee4b73393f56e26": "Follows the label until you add the tag, then it is fixed.",
+  "014df8679ca89b6e": "Reset pin tags to default?",
+  "d03b8c2903689ec0": ["Delete ", ["label"], "?"],
+  "4ab5b8d04cf2119e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " thread is pinned as ",
+          ["labels"],
+          ", which the reset removes. It stays pinned, as plain Pin."
+        ],
+        "other": [
+          ["count"],
+          " threads are pinned as ",
+          ["labels"],
+          ", which the reset removes. They stay pinned, as plain Pin."
+        ]
+      }
+    ]
+  ],
+  "47b9c660a4e28cc8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread is pinned as ", ["labels"], ". It stays pinned, as plain Pin."],
+        "other": [
+          ["count"],
+          " threads are pinned as ",
+          ["labels"],
+          ". They stay pinned, as plain Pin."
+        ]
+      }
+    ]
+  ],
+  "ed88bb62b921040d": "Delete tag",
+  "83e8cc98838d0c07": "Pin tags belong to an environment. Choose all environments or one to edit them.",
+  "c5b0f5365c0be865": "Classes for pinned threads. The list's order is their priority: the top tag leads the sidebar's chips.",
+  "6b5fe69a26c1fe65": "Reset pin tags to default",
+  "2e4b3bd04932b653": "Add a tag",
+  "78e9a7d1a96db3ad": "12 tags is the limit",
+  "9fff484140d1efeb": ["Only on ", ["label"], ": ", ["slugs"], "."],
+  "3c6b3cacfc2bac09": ["Missing on ", ["label"], ": ", ["slugs"], "."],
+  "0e2f103ec771aac3": ["Set differently on ", ["label"], ": ", ["slugs"], "."],
+  "e57def083bee5b7f": [["label"], " has them in another order."],
+  "b420eeed457d5f12": "Use these everywhere replaces those lists with this one.",
+  "d7bb666312ad1a69": "Add tag",
+  "72d02809c439b0ef": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "has different pin tags"
+  ],
+  "dada0ca29b22cca2": "Use these everywhere",
+  "11e07924874062ff": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " cannot store pin tags yet. Update it to use them there; its pinned threads stay plain pins."
+  ],
+  "bad8bbecdafdfe0a": "Category",
+  "f8ca4f1b230f803b": "Read/s",
+  "e2b1b91ed4b9c9e1": "Write/s",
+  "7592e21a97137fbd": "Read Total",
+  "09d9ffad9cf90416": "Write Total",
+  "a1dbb82c779658df": "Waiting for the native process monitor.",
+  "56b27b19f6d3d51a": "Could not run scheduled task",
+  "9715ff38209b54b2": "Machine settings",
+  "23501462aa3cf04f": "is stressed",
+  "84ff0429e290c987": "is ok",
+  "dc8bcd0c6bddfa7e": "Comparison",
+  "8bbc1996c7e665b1": "Threshold",
+  "bf8f5144311743e3": "For",
+  "a362aad61a8d65a2": "Any",
+  "1d33e1f4145f6407": "Runs once, then waits for this before it can run again. Off: when the condition stops holding.",
+  "8b6109221d71e961": "Clear when",
+  "deef7832461c4c42": "Run a prompt automatically on an interval, at a fixed time, once at a set date, when a webhook is called, or when this machine's load crosses a threshold.",
+  "166f3f1dff2a75c0": "On load",
+  "e74492ca70b1b99c": "Clear condition",
+  "3361e0ac2e95dc73": "Browser · Cloudflare Browser Run",
+  "b9915d0b3fe0f64d": "Side by side",
+  "f8e87bff60f0d405": "PR review section",
+  "f0ce129c16fefbb2": "Background threads",
+  "fb1916c8d9567747": "Sidebar search bar",
+  "38100a44e0024112": "Ask why after snoozing",
+  "4d67d2b107d7ccd0": "Snooze reasons",
+  "5d816fc1219cff7c": "Shortcut quick reference",
+  "c602d0b27c9f05a9": "Double Shift search",
+  "b65ec26bbe4b385d": "Swipe to reply",
+  "42caa48b037b9c11": "Gather threads watching a pull request into a PR review section, filtered by All, Draft or Open, instead of the Working section.",
+  "e510c291f34019e2": "Reset PR review section to default",
+  "08800ac809a5eb1b": "Add Background to the thread menu. Backgrounded threads leave the inbox for a collapsed Backgrounded section and send no notifications. Agents can background threads too.",
+  "fd1dd0080fff15d7": "Reset background threads to default",
+  "22ec9a58722e370c": "Keep the search field in the sidebar header, with pin tags under it. Off, search is a button beside the pin tags.",
+  "1df77bd947b1364f": "Reset sidebar search bar to default",
+  "affa23f7c0c84170": "What a two-finger swipe right on a message replies to: the section under the pointer or the whole message. Hold ⌘ while you swipe for the other.",
+  "34da087e9e1a2421": "What a two-finger swipe right on a message replies to: the section under the pointer or the whole message.",
+  "da35ca07147bcfa7": "Reset swipe to reply to default",
+  "daa413ca234c50e4": "Section",
+  "931bbeee56d87b26": "Whole message",
+  "75bd735612937c7c": "Show diffs stacked, split, or side by side as two whole files. The toggle in the diff toolbar changes this too.",
+  "24416d9097cb0fbe": "Whole message",
+  "e7caa374b3905a05": "Reset sidebar details to default",
+  "aec04c7d4dbfd2fa": "Time range",
+  "f3938a9f832e75da": "Loading snoozes",
+  "bb417bc399d491b8": "Could not load snoozes",
+  "b585a8478b217451": "No snoozes",
+  "24165df714c12f29": "Snoozes from now on show here, with the reason you gave.",
+  "4a6d8355339d8b2b": ["1 snooze · ", ["duration"], " snoozed"],
+  "811efb17a98ddc87": [["count"], " snoozes · ", ["duration"], " snoozed"],
+  "f95fba016bd06912": "After each snooze, a small prompt asks why. Esc or a click outside skips it. Answers show in Snooze history.",
+  "78dbe1362c1e9e69": "Reset snooze reason prompt to default",
+  "610c41b0d8bc275e": [
+    "The prompt offers ",
+    ["min"],
+    " to ",
+    ["max"],
+    " of these. \"Other\" also asks for a note."
+  ],
+  "963aea715b7d95f0": "Reset snooze reasons to default",
+  "e861546c2df47d46": "Reason",
+  "b131830fa9c63648": ["Offer ", ["label"], " in the prompt"],
+  "83cc6065a3013b0c": "New reason",
+  "7fcacbfe36adcef5": "Add reason",
+  "2cc45cc6e5d4a157": "Naciśnij Tab, aby przyjąć podpowiedź w pliku TSP lub w bloku ```tsp w polu wiadomości. Model otrzymuje kod wokół kursora, Twoje ostatnie zmiany, zarys ostatnio otwartych plików, kilka ostatnich wiadomości z tego wątku, a w przypadku bloku także to, gdzie sprawdzana jest bieżąca sekcja i jakie nazwy są tam dostępne. Aby ustalić miejsce sekcji w bloku, model otrzymuje też komentarz opisujący zakres oraz ścieżki i zarysy pasujących plików.",
+  "ebe15e35f6c6f2c1": [
+    "Zwykle ",
+    ["p50"],
+    ", najdłużej ",
+    ["p95"],
+    " dla ostatnich ",
+    ["count"],
+    " podpowiedzi"
+  ],
+  "d271e1f4df665d4f": "Model uzupełniania klawiszem Tab",
+  "2cf6f1fd2eee365b": [
+    "Ten serwer nie ma dostępu do API modelu. Dodaj API zgodne z OpenAI w sekcji",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Dostawcy"
+    },
+    "."
+  ],
+  "4990e666281e212d": "Pin tags",
+  "70adaef8f5539cff": "pin class incident focus follow-up urgent alert sound reminder repeat chip priority",
+  "d98e68dbf2bf016d": "search field always visible pin tags chips header sidebar",
+  "81c4d7f284b213cf": "beta autouzupełnianie podpowiedzi przewidywanie następnej edycji kursor tab luna model tsp",
+  "94100368b0c22ddb": "Native trackpad dialogs (macOS, experimental)",
+  "2632d8ca96d54ae7": ["Show shortcuts while ", ["SHORTCUT_MODIFIER_NAME"], " is held"],
+  "4bf92b6c11066b54": "Double Shift opens the command palette",
+  "225fcde341959420": "Cloudflare Browser Run",
+  "82cdcb481c052c32": "Stress thresholds",
+  "24174cb60d93b01d": "Process buckets",
+  "5729b6b27905b9d4": "Load monitor",
+  "d4f2072532a0205e": "Active",
+  "f5239078ea3fe736": "Lineage",
+  "7c98fda3790e75db": "Starting agent",
+  "12c2ee9d493f4f36": ", working",
+  "f86f234992af3685": ", idle",
+  "07c7417ff0cce8c4": [["rateLabel"], " tokens per minute"],
+  "1b3aa755e14439fd": "Tokens per minute, last 5 minutes, agents included",
+  "156403e9f8007ed0": "Tokens per minute across every thread, last 5 minutes",
+  "356dcf1cd9c5b675": "Task manager",
+  "cc61c0e08d01bcfe": "All",
+  "0f5b427987aa98b9": "Draft",
+  "ac29b0467dc525e8": "Recent",
+  "3337bc791d7336ed": "Burn rate",
+  "9584223090d5227d": "PR review",
+  "34bb3200495d37ad": "Filter pull requests",
+  "7c2e9a632a8363f7": "Sort working threads",
+  "48fd5559566d388a": "Odrzuć powiadomienie",
+  "f0cd94593cb36847": "Na 1 godzinę",
+  "677caf80530e2f73": "Do jutra",
+  "4d970aee6c2460b3": "Read only: this connection can browse files but not change them.",
+  "cf32214a4f037913": "Threads",
+  "62580a33fad60aa7": [["count"], " snoozed"],
+  "30a448765ff98f35": [["label"], ": ", ["counts"]],
+  "88275480dffe412d": [["label"], ", ", ["count"]],
+  "df15c44d420f8a06": "More pin tags",
+  "033f6c54766c2825": "Wątki według daty utworzenia",
+  "34bf4d97e080c589": "Wróć do wątków według stanu",
+  "122f242c02cacdf9": "Pokaż wątki według daty utworzenia",
+  "f52a80de59171af7": "Paused for load",
+  "afe8a3a80a23783f": "Bring thread to the foreground",
+  "97e033badda623e2": "Foreground",
+  "c3e51adaed613b2a": "Paused for load",
+  "083582cbbe0fa372": "Full agent lineage",
+  "c40cfafd34538c75": "Reply…",
+  "c7640e4a50d49ea3": ["Pinezka ", ["number"]],
+  "f399c91dbd9f1739": "Delete pin",
+  "d334a053db470e0e": "Comment on this spot…",
+  "3a70f07f5378999a": "Opublikuj",
+  "786846ae791ece17": ["Pinezka ", ["number"], ": ", ["comment"]],
+  "032930709b34ba5e": ["New pin ", ["number"]],
+  "e2f5a3551c85ac34": "You",
+  "dc160cdd45d10038": "⌘/Ctrl Enter, aby opublikować",
+  "ac05da75943b4ac2": "⌘/Ctrl Enter to keep",
+  "44d17a99bf8f6ea9": "The agent answered",
+  "26e97448a98da88d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " pin"],
+        "other": [["count"], " pins"]
+      }
+    ]
+  ],
+  "4de8b63a2c5c08ae": "All images",
+  "ac64f58cd38d3423": "This image can't be loaded here. Its pins and replies are below.",
+  "708ba28769e81491": "Image comments need this thread's server to be updated.",
+  "ad765523f3be2424": "No image comments yet. Open an image in this thread and click on it to pin one.",
+  "9f2139988c2bf600": "Loading structure…",
+  "2b1cca88c08b2074": "Open a file to see its structure.",
+  "647a978581ba312e": "No symbols in this file",
+  "4fba1c5d6859ec31": "No symbols match",
+  "0f6136435eef3878": "Filter symbols…",
+  "3436495d1481e52b": ["Filter ", ["name"], "…"],
+  "830a06eece1b793d": "Go to",
+  "308a97f46f371839": "Filter recent files…",
+  "4db5d4d665fba852": "No other files opened in this thread yet",
+  "3adff435db7bddf8": "No recent files match",
+  "65c8e5ef5ca8c114": "Open a thread to see its recent files.",
+  "4f30a97c0688df5a": "Search classes…",
+  "a287232fff285280": "Search symbols…",
+  "c1df3b24390bc974": "First",
+  "080e957a26f000a0": ". Type more to narrow.",
+  "dbf74ff6bf4b9e8e": ["Open a project to search its ", ["noun"], "."],
+  "19f66e6f6041a53c": "Find",
+  "c1454c021122ad8f": ["Show ", ["value"], " unchanged lines, with a note among them"],
+  "f77c72dca3cdc773": ["Show ", ["value"], " unchanged lines"],
+  "7ae0881786f33628": "1 line not in the patch",
+  "0f4d563bda9c41cc": [["lines"], " lines not in the patch"],
+  "2ec96ec9fab2a7b1": "Open the note on these lines",
+  "69b6836cd80f0697": "These lines are not loaded",
+  "a3cc00970ac88077": "Where this block moved",
+  "1e6f6a4468e1a097": "Previous difference",
+  "6852dedd8cbabe67": ["Previous difference (", ["previousShortcut"], ")"],
+  "c8cfb9f1e0cc36c1": "Next difference",
+  "896cccb2e2ce0ed5": ["Next difference (", ["nextShortcut"], ")"],
+  "51fd5d767c0dc0c6": "Collapse unchanged lines",
+  "a45afbebb62f54e6": "Show unchanged lines",
+  "a158360737183bef": ["Highlighting: ", ["value"]],
+  "9a990718d43b3715": "Previous file",
+  "dc4c55cea73a717b": "Next file",
+  "685de2ffacfd1fc8": "No files changed in this selection.",
+  "580b0ab763934de6": "This file's changes could not be loaded.",
+  "5c8bb123352e3c35": "Loading file...",
+  "8af45c3550f26f51": "Binary file. Its contents are not shown.",
+  "71621ecec4f180d4": "This file is over 1 MB, too large to show whole.",
+  "2a1e767326365767": "Show changed lines only",
+  "fd2782d6caa4e02b": "This file could not be loaded.",
+  "4e88394b03f5c1d1": "No line changes to show for this file.",
+  "1e5dc584f3df0c8a": "The whole file could not be loaded, and its patch is cut off. The changes shown are incomplete.",
+  "d6dc153fbf245f8f": "The whole file could not be loaded. Showing its changed lines only.",
+  "8d3311d206f338aa": "This file's patch is cut off. The changes shown are incomplete.",
+  "f50508ba1eb9d3a6": "Only the changed lines are available here.",
+  "91d4f08e7968fe25": "Contents are identical",
+  "4541bc30ec70686b": "Differences ignored: only whitespace changed",
+  "06214151b4501cf7": ["Find in ", ["value"]],
+  "63d81f17a773903a": "Press again to go to the next file",
+  "3309f56b453f21bb": "Press again to go to the previous file",
+  "7ad4598cc0f7a556": ["Show line ", ["startLine"]],
+  "aeeea436f7bb82a7": ["Show lines ", ["startLine"], " to ", ["endLine"]],
+  "4621cb7fb5523c20": "Highlighting is off",
+  "a68cfbc8b8e27e95": [["size"], " moved to ", ["lineSpan"], ", unchanged apart from indentation"],
+  "fcc45889ba58a502": [
+    ["size"],
+    " moved to ",
+    ["shownPath"],
+    " ",
+    ["lineSpan"],
+    ", unchanged apart from indentation"
+  ],
+  "e97e3b9956241a49": ["← from ", ["source"]],
+  "1e9a39fe9e0891e1": [
+    ["size"],
+    " moved here from ",
+    ["lineSpan"],
+    ", unchanged apart from indentation"
+  ],
+  "2f1dc7b5d4bd1096": [
+    ["size"],
+    " moved here from ",
+    ["shownPath"],
+    " ",
+    ["lineSpan"],
+    ", unchanged apart from indentation"
+  ],
+  "1673cb9ca58fc886": "No differences",
+  "343bb0a43eb29020": "Enter a name",
+  "7c93a579dec9ce30": ["At most ", ["MACHINE_BUCKET_NAME_MAX"], " characters"],
+  "d0911b692833e91a": "Buckets",
+  "5ea43305921c277f": "New bucket",
+  "514d559b16118254": "This server is older and can't save buckets.",
+  "fdd84b7633150ae6": "Rules",
+  "7e731bdb47a19e00": "Pins",
+  "a7278322b07a39ed": "Made by",
+  "075210345ea45a1f": "Proc",
+  "be53fcb88a74fd09": "Edit",
+  "dda0b75fc5854fda": "Usuń",
+  "e647aee1f8535e5a": "Delete bucket",
+  "10c9179ace265299": "Its processes count toward their next owner, or Other. Nothing is stopped.",
+  "dc302d3d73a4a5c4": "Bucket name",
+  "3a5a29f54da80fb6": "Match any",
+  "6b3e1c7b07fbbe11": ["rdzenie: ", ["cores"], ", zajęte w ", ["busy"]],
+  "ffb002dcedd5924f": ["zajęte ", ["used"], " z ", ["total"], " GiB"],
+  "f0fa74846a79ea48": "Klaster",
+  "a52397001d2ff0da": ["raportuje ", ["reporting"], " z ", ["all"]],
+  "76b258d6f8778744": "Cores",
+  "b596c9ee6f4648ff": ["Cores, busiest ", ["value"], "%"],
+  "13a3bbe2b938e6d4": "Bucket",
+  "fb8161b95b014827": "Process",
+  "81c724abbf9b3b82": "Nieosiągalne · ostatnio przeciążone",
+  "feb3deb6f1ace449": "Aktywne według obciążenia",
+  "e5c02989207eeb5d": "Nieznane",
+  "39cf887fb6807796": ["przeciążone: ", ["stressed"]],
+  "6fa77cf50c5c35ff": ["nieosiągalne: ", ["unreachable"]],
+  "27f4ef11e1d98b73": ["uśpione: ", ["asleep"]],
+  "9f32763a350b88b9": "Docker współdzieli hosta",
+  "080973bdc00721c3": ["Rdzenie: ", ["used"], " / ", ["total"]],
+  "6b4b419196d246d5": [["name"], ", ostatnie 5 minut, teraz bez pomiaru"],
+  "3c4bed71d6b78797": [["name"], ", ostatnie 5 minut, teraz ", ["percent"]],
+  "123d6a33842a885e": "5 min",
+  "2125f2c7443db947": ["nieznane: ", ["unknown"]],
+  "a6cffa28bf92c2ec": "Komputery i piaskownice",
+  "bb3c3d3aaf505884": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " hosty"],
+        "many": [["count"], " hostów"],
+        "one": [["count"], " host"],
+        "other": [["count"], " hostów"]
+      }
+    ]
+  ],
+  "a6d1586d85c1f795": [
+    [
+      "boxes",
+      "plural",
+      {
+        "few": [["boxes"], " piaskownice"],
+        "many": [["boxes"], " piaskownic"],
+        "one": [["boxes"], " piaskownica"],
+        "other": [["boxes"], " piaskownicy"]
+      }
+    ]
+  ],
+  "2a46325726126e8d": "Najwięcej według",
+  "2a34daefe5fac79c": "Top consumer by",
+  "ec167ef5c09008f0": "Tick",
+  "b298db3d43596692": "Stan · Obciążenie",
+  "63fe360516f09557": "Cores · 5 m",
+  "374857b02aa78be8": "Top consumer",
+  "5875b2dd2a10d867": "Zużycie · Agenci",
+  "5b132854834064d3": "Piaskownice",
+  "758adfae55dfdf85": ["obciążenie ", ["load"], "/rdzeń"],
+  "52f4419cc7d6cb6c": ["Zajęte ", ["percent"], " VRAM"],
+  "d2badc1a26664390": ["zajęte ", ["percent"], " rdzeni"],
+  "5e895b8745d12f06": [["used"], "/", ["total"], " rdz."],
+  "08c209d6798406dc": ["Zajęte ", ["percent"], " pamięci"],
+  "6c4c59ee77a7be00": "No diagnostics access",
+  "f041554744df59c4": "Needs the resource monitor",
+  "8b8cf6546526de4b": [
+    "Co najmniej tyle, na podstawie ",
+    ["count"],
+    " najbardziej obciążających procesów"
+  ],
+  "8e1768b56f4664bd": "This machine can no longer be read.",
+  "3181c731a74fd44b": "Unreachable",
+  "fc501b02d12be76c": [
+    "via ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "411d63b0de83d268": [
+    "Read through ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "'s link. Its processes and threads stay on",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "d59a543add64daf1": "No bucket",
+  "f2d1b4eb27f7c200": [
+    [
+      "agents",
+      "plural",
+      {
+        "few": [["agents"], " agenci"],
+        "many": [["agents"], " agentów"],
+        "one": [["agents"], " agent"],
+        "other": [["agents"], " agentów"]
+      }
+    ]
+  ],
+  "4e434ba9be113397": "Rule field",
+  "502445bf93df7974": "Rule match",
+  "bf8af312c89752a1": "Rule value",
+  "87cd49cd6c0d0787": "Rule thread",
+  "be1e47d669ce8735": "Remove rule",
+  "871a23ac9044dbae": "Rule",
+  "f9d12b784b0fc27e": ["Unpin PID ", ["pid"]],
+  "624d057b3d6695f2": "Enter a value",
+  "2126f6553452f6b0": ["At most ", ["MAX_RULE_VALUE_LENGTH"], " characters"],
+  "0d845905cd78c3c7": "Add a rule",
+  "4143349453469954": ["At most ", ["MAX_BUCKET_RULES"], " rules"],
+  "1f1c61098e6557d0": "Remove the duplicate rule",
+  "46ef16d72c0ec8c4": "Columns",
+  "2c9a3bbbddf95155": [["text"], " · terminal"],
+  "88d5fcf40120261c": ["Claimed by ", ["text"]],
+  "7c94b5c9299c0b0a": "deleted bucket",
+  "525dd37669b1d4d0": "Not attributable to a thread or bucket",
+  "4fddbbd918aa6826": "Płaski",
+  "63fb1f4c895aad91": "Tree",
+  "a8741f5db9d12e7a": "Grouped",
+  "30e6a87fe58ca40e": "Process view",
+  "6d9e35f578d63286": "User",
+  "82e51b23022c7c0d": "Owner",
+  "23267f4e99bbda5a": [["formatPercent"], " CPU · ", ["formatProcessMemory"]],
+  "0daaa1a23a40a80a": "Filter processes",
+  "7bc860e0e3025f5d": "Group by",
+  "99f7797a9581cd25": "Loading processes…",
+  "bdccbec51eec0032": [
+    "Wyświetlane najbardziej obciążające procesy: ",
+    ["shown"],
+    " z ",
+    ["total"]
+  ],
+  "519af1c7c7b9aa74": "Process changed",
+  "f9f1f413d17179e6": "no longer belongs to",
+  "e3b3ffeba33a29f4": ". Nothing was sent.",
+  "f22c11cf2fae2bca": "Kill",
+  "c86c43337ed919e8": "(PID",
+  "accac9afd5a55de9": "Only this process is signalled.",
+  "62b9929dba964fde": [" It has ", ["childCountLabel"], "."],
+  "292d7956b51cbc16": "Force kill",
+  "23c3735777fbda3c": ["Kill ", ["name"], " (PID ", ["pid"], ")"],
+  "0a12fa2f5120f706": "Claims",
+  "9e705498f58644db": "Claims need diagnostics access",
+  "6e23fb975a38da26": "Target",
+  "63077f8611d432c2": "Since",
+  "d07634a4ac85dee3": "Ends when",
+  "177fdb5d0e003e7b": "· or thread deleted",
+  "795f6b613f378165": "Remove",
+  "61c2535a2f3ed797": "Removing a claim returns its load to Other; it doesn't stop the process.",
+  "e74436478082cf49": "This server is older and can't remove claims.",
+  "95c79025ae1dbe78": "CPU i obciążenie",
+  "0ad2043da0290b2c": ["Load per core ", ["value"]],
+  "cc83c9e3fbc0c09b": "Memory by owner",
+  "297f415036fbc412": "History",
+  "b0fa7077d63b1b71": "Open terminal",
+  "d4fe55889f0bb66a": "Buckets & claims",
+  "8542eed2eb4b7c54": "List",
+  "d98a41c47d07d4fc": "End session",
+  "ec89ef717ba6c6d9": "Hide terminal",
+  "4d5fb3df4f491ccf": "Machine terminal",
+  "5c4642010e6b2ec2": "Threads on this machine",
+  "d238d61057516120": [["running"], " running, ", ["paused"], " paused"],
+  "505ba80e49fe11b5": ["Old ", ["lines"]],
+  "30f6db03422ec848": "Comment",
+  "1356794500ba3a41": [
+    ["value"],
+    " in the message ",
+    ["value2"],
+    " on lines ",
+    ["where"],
+    ": ",
+    ["value4"]
+  ],
+  "8e6db45b8ff7512f": "Docker Sandboxes",
+  "afe70ccdd3e2d5f0": "Boat",
+  "aa6264e104264833": "Bez dodatkowych kosztów",
+  "6d4ba75fa556904d": [["price"], " za godzinę"],
+  "563850c207aad291": "Koszt nieznany",
+  "6b8b195eb78e5a12": "Plan dostawcy nie pozwala teraz na uruchomienie",
+  "6e08f19e9577bcc0": ["Plan ", ["provider"], " nie pozwala teraz na uruchomienie"],
+  "6d4b9f13541464a6": ["W planie dostawcy nie ma więcej uruchomień do ", ["time"]],
+  "2bb698ac0cc15e41": ["W planie ", ["provider"], " nie ma więcej uruchomień do ", ["time"]],
+  "c7aa915f5c673e91": ["Do ", ["price"], " za uruchomienie, jeśli w planie nie ma już uruchomień"],
+  "4235d1a56df17965": ["Następne uruchomienie kosztuje ", ["price"], "."],
+  "e5620d605b6531a8": [
+    "Następne uruchomienie kosztuje ",
+    ["price"],
+    ", a limit na jedno wynosi ",
+    ["most"],
+    "."
+  ],
+  "b8c340b7acbc0377": [
+    "Następne uruchomienie kosztuje ",
+    ["price"],
+    ". W tym miesiącu na dodatkowe uruchomienia wydano ",
+    ["used"],
+    " z ",
+    ["most"],
+    "."
+  ],
+  "abdc042d0769bc77": [
+    "Następne uruchomienie kosztuje ",
+    ["price"],
+    ". Wydano lub zarezerwowano ",
+    ["used"],
+    " z ",
+    ["most"],
+    "."
+  ],
+  "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB pamięci · ", ["disk"], " GB dysku"],
+  "8bbc9797e639d142": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " niezacommitowana zmiana zostanie przeniesiona"],
+        "few": [["shown"], " niezacommitowane zmiany zostaną przeniesione"],
+        "many": [["shown"], " niezacommitowanych zmian zostanie przeniesionych"],
+        "other": [["shown"], " niezacommitowanej zmiany zostanie przeniesione"]
+      }
+    ]
+  ],
+  "5be9979a169c490f": "Docker w piaskownicach",
+  "0a37868469e2e5e8": "Nowe piaskownice mogą uruchamiać Dockera i Docker Compose. Z każdej korzysta tylko jeden wątek i jego podagenci.",
+  "74633a9dd0d1c31d": "Rozmiar piaskownicy",
+  "19af69955c333564": "Zasoby nowej piaskownicy wątku. Większa zużywa więcej z limitów i może kosztować więcej.",
+  "0fe5d3853d3ecbba": "Przygotowywanie",
+  "595d9869a41b4e95": "Gotowe",
+  "a1bd9d4d442fff07": "Zablokowane",
+  "935239d77b9d9be1": "Przenoszenie",
+  "dc5e6321a4f44ff9": [
+    "Pliki z danymi logowania, które nie zostaną skopiowane (",
+    ["count"],
+    "): ",
+    ["named"],
+    " i jeszcze ",
+    ["rest"]
+  ],
+  "1603e0127bc4ccbc": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " pliki z danymi logowania nie zostaną skopiowane: ", ["named"]],
+        "many": [["count"], " plików z danymi logowania nie zostanie skopiowanych: ", ["named"]],
+        "one": [["count"], " plik z danymi logowania nie zostanie skopiowany: ", ["named"]],
+        "other": [["count"], " pliku z danymi logowania nie zostanie skopiowane: ", ["named"]]
+      }
+    ]
+  ],
+  "f9a62d8fc9b63faf": [
+    ["path"],
+    " (zawiera ",
+    ["name"],
+    ", zapisaną wartość, którą usunięto lub zastąpiono)"
+  ],
+  "9a13e448e4e4b034": [["path"], " (zawiera zapisaną wartość ", ["name"], ")"],
+  "358f554bb09029ed": "Serwer nie mógł odczytać swoich danych o piaskownicach.",
+  "bb7a26ba59c29ef6": "Ten wątek nie ma dostępu do tej piaskownicy. Administrator może go przyznać.",
+  "3f6535c9e48600a1": "Powiązanie z tym komputerem się zmieniło. Powiąż go ponownie w Ustawienia → Środowiska.",
+  "3f89b1f80a043a55": "Dostęp wygasł. Administrator może przyznać go ponownie.",
+  "3a99b77070cfba6d": "Jednego z tych folderów nie można użyć. W piaskownicy wybierz foldery wewnątrz /home/t3-job.",
+  "c6e2d07a0c4fd888": "Ta piaskownica już nie istnieje.",
+  "3588e10cfa6cf965": "Inny wątek zarezerwował tę piaskownicę.",
+  "73a4e89b9bfbd8b8": "Docker Sandboxes może otworzyć przeglądarkę na tym komputerze, więc nic nie utworzono. Uruchom tam „sbx settings set browser.enabled false” i spróbuj ponownie.",
+  "52ac6b426d9df8b2": "Wątek jest dokończony albo zmieniły się jego uprawnienia. Otwórz go ponownie i spróbuj jeszcze raz.",
+  "13b5968eea3710fd": "To połączenie lub ten wątek nie ma na to pozwolenia.",
+  "7184b70029883bcd": "Ta piaskownica przestała odpowiadać.",
+  "28ff9df75d931686": "Nikt nie potwierdził, ile kosztuje ta piaskownica.",
+  "b0029eb0774eebd1": "Najpierw trzeba zarezerwować tę piaskownicę.",
+  "7d88f241238273b2": "Ta piaskownica ma za mało wolnego CPU, pamięci lub dysku.",
+  "8eb23ae337df4f44": "Ta piaskownica zatrzyma się wcześniej. Wybierz krótszy czas.",
+  "e9126b5898ae73a6": "Żadna działająca piaskownica nie ma miejsca.",
+  "6589c488037af854": "Git nie mógł zmienić worktree wątku. Część pracy może już w nim być.",
+  "94080c06096dcd23": "Coś poszło nie tak w piaskownicy. Spróbuj ponownie.",
+  "14ed568fe04bc717": "Nie można połączyć się z piaskownicą.",
+  "b1d4ba4967c3c897": "Ta piaskownica została uruchomiona przed aktualizacją i nie może pokazać, co zmienił pojedynczy commit.",
+  "4ebc9c1e94089f19": "Ten agent nie może działać w piaskownicy. Przełącz wątek na Codex lub Claude.",
+  "98fb5afec156ce31": "To nie działa w piaskownicy.",
+  "123bea1f28ffe878": "Piaskownica wątku zmieniła się w międzyczasie. Sprawdź ją i spróbuj ponownie.",
+  "80c3eab4c1637b56": "Ktoś inny zmienił to w międzyczasie. Sprawdź i spróbuj ponownie.",
+  "bbcb70710a36b731": "Nie ustawiono ceny dla tego rodzaju piaskownicy.",
+  "3b8f31674c562c9d": "Limity wydatków nie obejmują tego okresu.",
+  "e20d76dd95c5c7f2": "To więcej CPU, pamięci lub dysku, niż pozwala budżet.",
+  "094d4e8848e3f625": "To przekroczyłoby limit wydatków.",
+  "a97d8f2a6739ce19": "Nie nadeszła odpowiedź, więc mogło się udać. Ponowna próba sprawdzi pierwsze żądanie.",
+  "1e72c893c8dc7c6f": "Migawka nie zgadza się już z plikami. Utwórz nową.",
+  "9942d62827103251": "To wymaga najpierw Twojej zgody.",
+  "31c298ab0227d43d": "W piaskownicy nadal coś działa. Najpierw to zatrzymaj.",
+  "42533f0c8982170a": "Wątki nadal używają tej piaskownicy.",
+  "b0e6a3f41db36fc2": "Trwa inna zmiana piaskownicy. Spróbuj ponownie za chwilę.",
+  "3dbcfd7ae32bab5a": "Nie można wyświetlić zmian: commit, od którego zaczął się ten wątek, nie został zapisany z jego plikami.",
+  "15d9609f0f761c59": "Nie można pokazać, co zmienił ten commit, ponieważ brakuje poprzedniego commita.",
+  "6275f3b4d0a1be3c": "To już nie istnieje.",
+  "ca525ade4402ab9c": "Serwer odrzucił te wartości.",
+  "6a779efbb1b26851": [
+    "localhost:",
+    ["port"],
+    " działa w piaskownicy tego wątku. Otwórz to w przeglądarce T3 Code."
+  ],
+  "ed238a9a4ef4412f": "Ten plik jest w piaskownicy.",
+  "0cbf17448762f387": "Inny komputer",
+  "5737875718619901": "Piaskownica",
+  "18c3e61535380907": ["Piaskownica · ", ["provider"]],
+  "ed8a4521c09af687": "Można wyświetlić tylko pliki tekstowe z piaskownicy.",
+  "1e49d200deca1618": "W piaskownicy nie ma takiego pliku.",
+  "0cb5783755999c85": "Ten plik jest w piaskownicy. Widzisz jego pierwszy megabajt i nie możesz go tu edytować.",
+  "23651cfb1f57ec45": "Ten plik jest w piaskownicy. Nie możesz go tu edytować.",
+  "0ad6e26fba455611": "Zmienione pliki",
+  "203cce80de2f9441": "Od uruchomienia tej piaskownicy nic się nie zmieniło.",
+  "475244c6df9d6132": "Zapisane pliki",
+  "a37b291e95377c9a": ["Nie udało się odczytać piaskownic: ", ["reason"]],
+  "171154da713a0ed3": ["Wydano lub zarezerwowano ", ["spent"], " z ", ["cap"]],
+  "00aa2be94be95913": ["CPU ", ["used"], " z ", ["total"]],
+  "b75d5a80b26637e6": ["Pamięć ", ["used"], " z ", ["total"], " GB"],
+  "6422410c3a862339": ["Dysk ", ["used"], " z ", ["total"], " GB"],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " wątki"],
+        "many": [["count"], " wątków"],
+        "one": [["count"], " wątek"],
+        "other": [["count"], " wątku"]
+      }
+    ]
+  ],
+  "9ce36f94a794ad36": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " działające zadania"],
+        "many": [["count"], " działających zadań"],
+        "one": [["count"], " działające zadanie"],
+        "other": [["count"], " działającego zadania"]
+      }
+    ]
+  ],
+  "53ed0f6261917a93": "Nigdy nie odpowiedziała",
+  "bb1d195de06bdbc8": ["Ostatnia odpowiedź ", ["age"], " temu"],
+  "36b9ee9c264e76c4": ["Zarezerwowana przez jeden wątek do ", ["until"], ", najwyżej ", ["price"]],
+  "cde0a1933c345337": ["Wspólne użycie do ", ["until"], ", najwyżej ", ["price"]],
+  "8eedbdc840fa6dc1": ["Zarezerwuj ", ["sandbox"]],
+  "a753a8b0d716ad3e": "Ten wątek nie może zarezerwować tej piaskownicy. Administrator może na to pozwolić.",
+  "880193816d293bca": "Zarezerwuj bez dodatkowych kosztów",
+  "71cc7c1572b9a52d": ["Zarezerwuj za ", ["price"]],
+  "094f10000dc041fc": [
+    "Najwyżej ",
+    ["total"],
+    ": ",
+    ["hourly"],
+    " za godzinę przez ",
+    ["duration"]
+  ],
+  "aa11731d51928f83": "Utwórz piaskownicę",
+  "a9f909a90c4ce91e": "Karta przeglądarki na serwerze została zamknięta",
+  "27c75ba92f38cbe4": "Przeniesienie wątku do piaskownicy zamyka jego karty na serwerze.",
+  "537f89799a952b5b": ["Utwórz za ", ["price"]],
+  "26aee86fba60817a": "Rodzaj piaskownicy",
+  "db26d851da457c37": "Żaden inny wątek nie może jej używać, dopóki nie minie czas albo jej nie zwolnisz.",
+  "19a8bf573bd1cafd": "Działa do końca wybranego czasu. Ten wątek nie przeniesie się do niej sam.",
+  "b2874a48624ce9c3": "Najpierw włącz rozmiar dla dostawcy w Ustawienia → Moc obliczeniowa.",
+  "f839a953d64f2760": "Pamięć, GB",
+  "4e2c2bdd82b921e3": "Dysk, GB",
+  "a5e6b8d1cf61ed20": "Ten wątek nie może tworzyć takich piaskownic.",
+  "944249d70784fea3": "Pliki początkowe",
+  "f23badd83fd05191": "Pełny hash commita",
+  "a31c4f577854ec2f": "Zacznij od bieżącego commita projektu",
+  "0593703317216312": "Zacznij od innego commita",
+  "55c604b2dfb17db5": "Zacznij od commita",
+  "6079e7bfac8709b7": "Zacznij od plików, które już są w piaskownicy",
+  "8fedcc748d6b02a4": "Niezacommitowane zmiany nie są przenoszone.",
+  "1272acf24550e47a": "Pliki, które ten wątek zostawił w piaskownicy, trafią do folderu obok nowych.",
+  "bca1d5056c6db56d": ["Wolne: ", ["resources"]],
+  "8e052dbae6bb304d": "Jak długo",
+  "a58f34fd5523a6b8": "Wstecz",
+  "98c4241702fd8c7f": "Przez",
+  "f3024eaaddb25898": [
+    "Jeśli ",
+    ["name"],
+    " nie było sekretem, T3 Code może przestać tego szukać."
+  ],
+  "3dd4560d15f789f2": ["Przestań szukać ", ["name"]],
+  "1de86ef630733882": "Przestań szukać",
+  "b02f9542743cf457": [["provider"], " na ", ["machine"]],
+  "e5af8050272decd4": "Piaskownica…",
+  "9ea20e3d3433f19a": "Czego może używać ten wątek",
+  "1ccaa54d7ccba326": ["Nowe piaskownice: ", ["products"]],
+  "4db60111b64b0c98": "Umieszcza pliki w jednym folderze, niczego nie uruchamia",
+  "65e7a4498d58627c": "Umieszcza pliki w jednym folderze i uruchamia tam jedno polecenie",
+  "d80f51442a078aa8": "Uruchamia polecenia na całym komputerze",
+  "43041d776fb50b9e": "Odczytuje i zmienia pliki, niczego nie uruchamia",
+  "fb6e551e3e821845": "Odczytuje pliki, niczego nie uruchamia",
+  "6174bc8ebbdb8f59": [
+    "Cofnąć dostęp do ",
+    ["name"],
+    "?\nPolecenie zakończy się, jeśli jeszcze działa. Program, który pozostawiło uruchomiony, działa dalej, dopóki nie zatrzymasz go na tym komputerze."
+  ],
+  "86790c44300086cf": [
+    "Cofnąć dostęp do ",
+    ["name"],
+    "?\nWszystko, co nadal działa z tym dostępem, zostanie zatrzymane, także w wątkach uruchomionych przez ten wątek. Potwierdzenie może chwilę potrwać."
+  ],
+  "f00dd79d7fb60d14": ["Do ", ["until"]],
+  "fffd9d90c2229579": ["Umiejętności z ", ["repository"], " w ", ["commit"], ": ", ["skills"]],
+  "2dbf2703ed071cc2": ["Cofnij dostęp do ", ["name"]],
+  "00ff6e480b580e07": [["machine"], ", sam komputer"],
+  "374d5a6dbe7efca5": "Daj dostęp temu wątkowi",
+  "3db17b150b481221": ["Zezwól na polecenia na ", ["machine"]],
+  "cba58f5e2d6d594b": "Daj dostęp",
+  "7173b1841a5e3a04": "Dostęp do",
+  "440a700c3ab2f5c4": "Brak działającej piaskownicy i powiązanego komputera",
+  "739e0af3c1d747d9": "Co wątek może tam robić",
+  "34fbbeab251021d0": [
+    "Polecenia działają jako użytkownik, który uruchamia T3 Code na ",
+    ["machine"],
+    ", i mogą odczytać, zmienić lub usunąć wszystko, co może ten użytkownik. Poniższe foldery ich nie ograniczają. Wątki uruchomione przez ten wątek z pełnym dostępem dostają to samo."
+  ],
+  "afb537569a4c256b": ["Foldery wewnątrz ", ["home"], ", po jednym w wierszu"],
+  "c827aebafc46df29": "Foldery, po jednym w wierszu",
+  "b3d4e521b8e628a1": "Repozytorium z umiejętnościami",
+  "81b5b5ceb47304bb": "Żaden projekt tutaj nie ma zdalnego repozytorium Git",
+  "5bc2d24a95a4f0ca": "Daj dostęp…",
+  "0f94bc680024ab17": "Brak piaskownic i innych komputerów.",
+  "2978d4520f6f6087": "Cofnij",
+  "100a3d7dc2048761": "Cały komputer",
+  "e413815bcc0195a8": "Wysyłanie tam testów podczas pracy gdzie indziej",
+  "84be72734307d12f": "Rezerwowanie, co może kosztować",
+  "c2e0ca785847f277": "Zatrzymywanie",
+  "32960d3c4af89549": "Używaj umiejętności z repozytorium",
+  "866cecc561d501f9": "Commit, pełny hash",
+  "ba0d621ecf6c2e7c": "Umiejętności i potrzebne im pliki, po jednym w wierszu",
+  "0dca8b60ddd19a51": "Commit scalający, porównany z pierwszym rodzicem",
+  "9fd54c29e5b693b2": "Interfejs API schowka jest niedostępny podczas kopiowania nazwy piaskownicy.",
+  "ccfd0a44b154efd4": "Nie udało się skopiować nazwy piaskownicy do schowka.",
+  "1985556666eb4e8a": "Uruchom w piaskownicy",
+  "c2e60f56d82c0c52": "Żadna piaskownica nie działa.",
+  "36b31ab8d3fc677a": "Ten wątek nie ma dostępnej innej działającej piaskownicy. Administrator musi ją skonfigurować lub dać mu dostęp.",
+  "7e7c36c9d3a8ee40": "Ten wątek nie ma dostępnej działającej piaskownicy. Administrator musi ją skonfigurować lub dać mu dostęp.",
+  "9f82e3aaa086c191": "Działają, bez dostępu",
+  "597a2dbab28dc273": ["Daj dostęp do ", ["sandbox"]],
+  "349a0ac3761b5717": "Uruchamiane piaskownice",
+  "ee4780e75f6d2869": ["Zarezerwowano do ", ["until"], " za najwyżej ", ["price"]],
+  "23829f350745ecd0": [
+    "Następna wiadomość zostanie wykonana na ",
+    ["machine"],
+    ". Piaskownica zostanie zapisana na czas powrotu wątku."
+  ],
+  "340ac18e6f9c4c5d": "Będzie mógł wrócić do piaskownicy po włączeniu opcji „Tworzenie bez pytania”.",
+  "649c16cb4d67199a": "Piaskownica zakończyła działanie, zanim cokolwiek zapisano, więc jej pliki przepadły.",
+  "73f73242e2f31efc": [
+    "Piaskownica zakończyła działanie i jest zapisana do ",
+    ["time"],
+    ". Późniejsze zmiany przepadły."
+  ],
+  "d2643e3da0f25665": ["Przełącz na ", ["machine"]],
+  "ef8f29ce4aab3c52": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["at"], ", ", ["count"], " zmienione pliki"],
+        "many": [["at"], ", ", ["count"], " zmienionych plików"],
+        "one": [["at"], ", ", ["count"], " zmieniony plik"],
+        "other": [["at"], ", ", ["count"], " zmienionego pliku"]
+      }
+    ]
+  ],
+  "2de369b3318ad385": ["Zatrzymać ", ["sandbox"], "?"],
+  "e817682762f1387d": "Zapisać też te pliki?",
+  "9e8cbc760cea2b39": "Przenieś do wybranej piaskownicy",
+  "ad27d45160da8c66": "Opuścić piaskownicę?",
+  "a96549720425000f": "Opuść piaskownicę",
+  "60bf9f175ada8d1f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " plik z danymi logowania"],
+        "few": [["count"], " pliki z danymi logowania"],
+        "many": [["count"], " plików z danymi logowania"],
+        "other": [["count"], " pliku z danymi logowania"]
+      }
+    ]
+  ],
+  "04606c2db807e1d1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " plik został w piaskownicy"],
+        "few": [["count"], " pliki zostały w piaskownicy"],
+        "many": [["count"], " plików zostało w piaskownicy"],
+        "other": [["count"], " pliku zostało w piaskownicy"]
+      }
+    ]
+  ],
+  "794ff79e07ca8623": "Worktree wątku ma commity, których nie ma w piaskownicy",
+  "e32c5b223f8a5e0f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " plik w worktree wątku stoi na przeszkodzie"],
+        "few": [["count"], " pliki w worktree wątku stoją na przeszkodzie"],
+        "many": [["count"], " plików w worktree wątku stoi na przeszkodzie"],
+        "other": [["count"], " pliku w worktree wątku stoi na przeszkodzie"]
+      }
+    ]
+  ],
+  "b61300825efa284a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit trafi do worktree wątku."],
+        "few": [["count"], " commity trafią do worktree wątku."],
+        "many": [["count"], " commitów trafi do worktree wątku."],
+        "other": [["count"], " commita trafi do worktree wątku."]
+      }
+    ]
+  ],
+  "5c4d5600895a5981": ["Wątek działa dalej w swoim worktree na ", ["machine"], "."],
+  "e9d0c825a94b4afb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " niezacommitowany plik zostanie tam zastąpiony wersją z wątku."],
+        "few": [["count"], " niezacommitowane pliki zostaną tam zastąpione wersją z wątku."],
+        "many": [["count"], " niezacommitowanych plików zostanie tam zastąpionych wersją z wątku."],
+        "other": [["count"], " niezacommitowanego pliku zostanie tam zastąpione wersją z wątku."]
+      }
+    ]
+  ],
+  "0460e34f4daff626": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit trafi na ", ["branch"], " w nowym worktree."],
+        "few": [["count"], " commity trafią na ", ["branch"], " w nowym worktree."],
+        "many": [["count"], " commitów trafi na ", ["branch"], " w nowym worktree."],
+        "other": [["count"], " commita trafi na ", ["branch"], " w nowym worktree."]
+      }
+    ]
+  ],
+  "b2bdf64645894fa4": ["Wątek działa dalej na ", ["branch"], " w nowym worktree."],
+  "96fba5956b3c8f0a": ["Wątek działa dalej na ", ["machine"], "."],
+  "ed358f58864443b7": ["Wątek działa dalej na swoich plikach na ", ["machine"], "."],
+  "305cb836fcf31772": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zabierz ", ["count"], " niezacommitowany plik"],
+        "few": ["Zabierz ", ["count"], " niezacommitowane pliki"],
+        "many": ["Zabierz ", ["count"], " niezacommitowanych plików"],
+        "other": ["Zabierz ", ["count"], " niezacommitowanego pliku"]
+      }
+    ]
+  ],
+  "672685c2763f1515": "Polecenia i zmiany plików agenta oraz terminale tego wątku przenoszą się do piaskownicy. Rozmowa zostaje tutaj.",
+  "88839b88ef94c075": "Dostęp",
+  "fd2ebf595561d0f1": "Użyj tej piaskownicy",
+  "cd0b6f6d8b609d22": "Zarezerwuj…",
+  "6449dae5aecc19fd": "Zatrzymaj…",
+  "27b769c70e767413": "Utwórz piaskownicę…",
+  "0d77317043269532": "Otwórz ustawienia",
+  "fbef88b9aac20aa4": "Foldery",
+  "9e3146a978674bd9": "Zwolnij",
+  "7949d07ff389d8f9": "Pliki wątku są przenoszone w obecnym stanie, z commitami, gałęziami i stashami. Działające polecenia i terminale zostaną zakończone.",
+  "70c3743797706e42": "Uruchom nową piaskownicę",
+  "359d273c73f8542b": "Przenosi się tylko ten wątek.",
+  "ea9701a295dd2604": "Przenieś do innej piaskownicy…",
+  "8274649e8f0500ce": "Zatrzymaj piaskownicę",
+  "c0bf8d98471d1971": "Potem żaden wątek nie będzie mógł jej używać. Nie można jej stąd ponownie uruchomić.",
+  "ee737d4e270428ca": "Zapisz",
+  "1193d16f4eb0caf2": "Przenieś",
+  "37bb99fa0438f465": "Pliki zapisane",
+  "d991e2c413f80d6e": "Niezapisane, więc te przepadają:",
+  "57b19d739297b46b": ["Zezwolono na ", ["machine"]],
+  "a32f5dc685d8f177": ["Zezwolono na ", ["machine"], " do ", ["time"]],
+  "d57f8737cd361636": [["agent"], " prosi o możliwość umieszczania plików na ", ["machine"]],
+  "c7e769e4d55487e2": [
+    ["agent"],
+    " prosi o możliwość umieszczania plików na ",
+    ["machine"],
+    " i uruchamiania tam polecenia"
+  ],
+  "072a6bf82104ea84": "Może zastępować zawartość tego folderu tyle razy, ile potrzebuje:",
+  "7878de104e72eb90": "Niczego nie może tam uruchomić.",
+  "deb83e7513bc9645": [
+    "Za każdym razem w tym folderze uruchamia się potem to polecenie. Działa jako użytkownik, na którym T3 Code działa na ",
+    ["machine"],
+    ", a ono i wszystko, co uruchomi, ma dostęp do wszystkiego, do czego ma on dostęp:"
+  ],
+  "1721bf64efa6321b": "Agent może zmieniać działanie polecenia przez pliki, które tam umieszcza, i czyta jego wynik. To, co polecenie uruchomi, działa, dopóki tego nie zatrzymasz.",
+  "d33e80c428053b38": [["agent"], " prosi o możliwość wykonywania poleceń na ", ["machine"]],
+  "21889300c6d5d2bd": [
+    "Polecenia działają jako użytkownik, na którym T3 Code działa na ",
+    ["machine"],
+    ", i mają dostęp do wszystkiego, do czego ma on dostęp. Zaczynają w:"
+  ],
+  "b68de7e6a32aa81b": [["agent"], " prosi o możliwość odczytu plików na ", ["machine"]],
+  "50c5ede6420baa16": "Może czytać te foldery, ale niczego nie zmieni ani nie uruchomi:",
+  "4dfd1f88906849f0": [
+    [
+      "days",
+      "plural",
+      {
+        "one": ["Zezwól na ", ["days"], " dzień"],
+        "other": ["Zezwól na ", ["days"], " dnia"],
+        "few": ["Zezwól na ", ["days"], " dni"],
+        "many": ["Zezwól na ", ["days"], " dni"]
+      }
+    ]
+  ],
+  "9f787a169035f18a": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": ["Zezwól na ", ["hours"], " godzinę"],
+        "other": ["Zezwól na ", ["hours"], " godziny"],
+        "few": ["Zezwól na ", ["hours"], " godziny"],
+        "many": ["Zezwól na ", ["hours"], " godzin"]
+      }
+    ]
+  ],
+  "bbc8aca273250e58": [
+    [
+      "minutes",
+      "plural",
+      {
+        "one": ["Zezwól na ", ["minutes"], " minutę"],
+        "other": ["Zezwól na ", ["minutes"], " minuty"],
+        "few": ["Zezwól na ", ["minutes"], " minuty"],
+        "many": ["Zezwól na ", ["minutes"], " minut"]
+      }
+    ]
+  ],
+  "c7226e5e0f36916e": ["Może na to zezwolić tylko administrator ", ["machine"], "."],
+  "150096d4e4d9e941": "Ta prośba nie jest już otwarta.",
+  "8691d06d110dedf3": "Tryb tego wątku już na to nie pozwala. Przywróć go i spróbuj ponownie.",
+  "2df8816af84c97ae": "Ten wątek nie ma już Pełnego dostępu. Przywróć go i spróbuj ponownie.",
+  "a6015569ea3c515b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " niezacommitowana zmiana zostaje"],
+        "other": [["shown"], " niezacommitowanej zmiany zostaje"],
+        "few": [["shown"], " niezacommitowane zmiany zostają"],
+        "many": [["shown"], " niezacommitowanych zmian zostaje"]
+      }
+    ]
+  ],
+  "91da2a39bcde4a7d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zabierz ", ["count"], " niezacommitowaną zmianę"],
+        "few": ["Zabierz ", ["shown"], " niezacommitowane zmiany"],
+        "many": ["Zabierz ", ["shown"], " niezacommitowanych zmian"],
+        "other": ["Zabierz ", ["shown"], " niezacommitowanej zmiany"]
+      }
+    ]
+  ],
+  "1e8cf9d56f0215d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " zostanie przeniesiona"],
+        "few": [["shown"], " zostaną przeniesione"],
+        "many": [["shown"], " zostanie przeniesionych"],
+        "other": [["shown"], " zostanie przeniesione"]
+      }
+    ]
+  ],
+  "04025e3775ce09d5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " zostaje"],
+        "other": [["shown"], " zostaje"],
+        "few": [["shown"], " zostają"],
+        "many": [["shown"], " zostaje"]
+      }
+    ]
+  ],
+  "6c9406b241807a97": ["i jeszcze ", ["rest"]],
+  "9874524ff8e97104": "Tutaj zostają: nowe pliki większe niż 32 MB, pliki, których nazwa wskazuje na dane logowania, twarde dowiązania, dowiązania poza projekt i repozytoria Git w jego wnętrzu.",
+  "7b3629da2f6dd16d": "Zacommituj je, aby je zabrać.",
+  "8a9fc4a9a34e452f": "Wyczyszczono",
+  "12a2866108b77a09": "Zakończona",
+  "929a1ae45397cfb5": "Łączenie",
+  "f6575b6ed9c44295": "Brak odpowiedzi",
+  "2fe205c0faf6753d": "Sprawdzanie",
+  "e580e017cff4a0da": "Ponowne łączenie z piaskownicą",
+  "6d5c7dd4a5067865": "Wiadomość wysłana teraz chwilę na to zaczeka.",
+  "2128d4379cae7cfc": "Folder tego wątku został wyczyszczony",
+  "d4db931e295c3be4": "Jego pliki są zapisane, a następna wiadomość będzie kontynuować od nich.",
+  "123db36a7facd2a8": "Piaskownica zakończyła działanie",
+  "81988266c964a2e5": "Ta piaskownica nie odpowiada",
+  "ef1f320b38dfa694": "Może nadal działać. Żaden z jej plików nie jest zapisany.",
+  "732f4361f43b4ee6": ["Może nadal działać. Jej pliki są zapisane do: ", ["time"], "."],
+  "7d761d9c26b5742e": "Limity wydatków wygasły",
+  "d341b987aa7f64d2": "Brak miejsca na kolejną piaskownicę",
+  "1917eb2be237fefe": "Osiągnięto limit wydatków",
+  "133d5146c6edbcc4": "Niedostępne dla tego wątku",
+  "902110bf15a5da4a": "Następna wiadomość uruchomi nową.",
+  "a60092cb75f09de6": "Jej pliki są zapisane.",
+  "7ed80d7a0352d87d": "Następna wiadomość uruchomi nową. Żaden z jej plików nie został zapisany.",
+  "87fcd4ff16eb847e": "Żaden z jej plików nie został zapisany.",
+  "6493fb9c132a3d44": ["Następna wiadomość uruchomi nową z plikami z ", ["time"], "."],
+  "b9c7280c5641e79a": ["Jej pliki są zapisane do: ", ["time"], ". Późniejsze zmiany przepadły."],
+  "ad3f837a720c7cdd": "Piaskownica nie odpowiada",
+  "ce82b8563ac6b165": "Piaskownica zakończyła działanie · limity wydatków wygasły",
+  "c0bf57328bec3569": "Piaskownica zakończyła działanie · teraz nie ma miejsca na nową",
+  "d1801683ffd775f0": "Ponowne łączenie z piaskownicą. Wątek będzie można przenieść, gdy odpowie.",
+  "0aeacadd146d6dad": "Stara piaskownica zatrzymuje się, gdy nie używa jej żaden wątek. Zmiany po ostatnim zapisie zostaną wtedy utracone.",
+  "d27c65d9fd032981": "Stara piaskownica zatrzymuje się wkrótce po przeniesieniu. Zmiany po ostatnim zapisie zostaną wtedy utracone.",
+  "2a03b48969442a13": "Kontynuuj bez zmian wprowadzonych po ostatnim zapisie",
+  "f5076aeea2a496fa": "Zwolnić rezerwację?",
+  "ceb6c401ed3099e5": "Nie dostaniesz zwrotu pieniędzy, a wiadomości tego wątku zatrzymają się, dopóki nie zarezerwujesz piaskownicy ponownie lub wątek nie przejdzie gdzie indziej.",
+  "dbff9604827a24bb": "Nie dostaniesz zwrotu pieniędzy.",
+  "38906f62e4e0bb84": "Zwolnij…",
+  "e36ddf416a18de0d": "Żaden dostawca nie tworzy teraz nowej piaskownicy dla tego wątku.",
+  "673922b5da9ba82c": [
+    "Wątek kontynuuje pracę na swoich plikach na ",
+    ["machine"],
+    ". Zmiany z piaskownicy nie zostaną przeniesione. Piaskownica zatrzymuje się, gdy nie używa jej żaden wątek, i wtedy zostaną utracone."
+  ],
+  "98b09f7f45dac4ee": [
+    "Wątek kontynuuje pracę na swoich plikach na ",
+    ["machine"],
+    ". Zmiany z piaskownicy nie zostaną przeniesione. Piaskownica wkrótce potem się zatrzyma i wtedy zostaną utracone."
+  ],
+  "363745826d82ba19": "Opuść bez nich",
+  "f8652658724bcda4": "Użyj innego dostawcy",
+  "910a8dde637e0064": "Okres limitów wydatków się skończył.",
+  "c3ef4d843c1b2116": "Osiągnięto limit wydatków.",
+  "2f41961c4cc29027": "Dostawca wybrany dla tego wątku jest wyłączony lub usunięty.",
+  "d023daf27ad7108c": [["provider"], ", wybrany dla tego wątku, jest wyłączony lub usunięty."],
+  "8638f0282525a90b": "Ten wątek nie może mieć nowej.",
+  "781a2676312853ca": [["row"], " · nie zapisano żadnych jej plików"],
+  "01aac8d85409915b": [["row"], " · zmiany po ", ["time"], " zostały utracone"],
+  "d5d3e5edf9bca8d7": "Piaskownica zakończyła działanie · jej dostawca jest wyłączony lub usunięty",
+  "527c9815aa870c0d": ["Następna piaskownica: ", ["sandbox"]],
+  "905bb67ff00ce3ee": "Wybrany dostawca jest wyłączony lub usunięty",
+  "83e401c9b32fed14": [["provider"], ": wyłączony lub usunięty"],
+  "ae1a5cc22a134689": "Piaskownice tego wątku powstają tam, dopóki nie wybierzesz innego dostawcy.",
+  "887d50da43cfadef": "Jeśli instalacja pakietu docker-sbx została przerwana, T3 Code ją dokończy.",
+  "db9e6bdf8cb878e3": [
+    "T3 Code odświeża listy pakietów na ",
+    ["machine"],
+    " i instaluje pakiet docker-sbx. Jeśli brakuje tam źródła pakietów Dockera, najpierw doda je skrypt z get.docker.com, razem z pakietami ca-certificates i curl."
+  ],
+  "cb669bcf6c9f7208": [
+    "Jeśli Twój użytkownik na ",
+    ["machine"],
+    " nie może jeszcze uruchamiać maszyn wirtualnych, T3 Code doda go do grupy kvm i da mu dostęp do /dev/kvm."
+  ],
+  "79c6022045a13418": "To działa z uprawnieniami administratora. Jeśli Twój użytkownik ma je tam bez hasła, T3 Code o nie nie pyta. W przeciwnym razie pokaże Ci polecenie do uruchomienia.",
+  "357d5a56272a8a42": [
+    "Strona Dockera musi pokazywać kod ",
+    ["code"],
+    ". Może się też otworzyć na ",
+    ["machine"],
+    ". Po zalogowaniu wszystko potoczy się tu dalej samo."
+  ],
+  "66cc9e516594368a": [
+    "Strona Dockera może się też otworzyć na ",
+    ["machine"],
+    ". Po zalogowaniu wszystko potoczy się tu dalej samo."
+  ],
+  "72e71b960dcd00ba": [
+    "Uruchom to w terminalu na ",
+    ["machine"],
+    ", a potem wybierz „Sprawdź ponownie”. Jeśli docker-sbx nie zostanie znaleziony, popraw źródło pakietów Dockera w ",
+    ["file"],
+    " i uruchom to jeszcze raz."
+  ],
+  "14a3fffb94e8fe4b": ["Inna instalacja na ", ["machine"], " nie jest dokończona"],
+  "3e04185750b41bb9": [
+    "Najpierw trzeba ją dokończyć, a T3 Code nie robi tego sam. Uruchom to w terminalu na ",
+    ["machine"],
+    ", a potem wybierz „Sprawdź ponownie”."
+  ],
+  "bccb553506585bfc": ["Źródło pakietów Dockera na ", ["machine"], " nie zawiera docker-sbx"],
+  "aed814ee5f167656": [
+    "Jest w ",
+    ["file"],
+    ". Popraw je albo usuń, żeby T3 Code dodał źródło Dockera, a potem wybierz „Sprawdź ponownie”."
+  ],
+  "6bc04c43ab6319af": "Każda piaskownica jest maszyną wirtualną. Jeśli ten Mac sam jest maszyną wirtualną, jego host musi zezwalać na wirtualizację zagnieżdżoną. Potem wybierz „Sprawdź ponownie”.",
+  "4c7c059742f373f9": "Dostawca wybrany dla tego wątku nie tworzy już piaskownic bez pytania.",
+  "5e4e9d19c50b5d99": [
+    ["provider"],
+    ", wybrany dla tego wątku, nie tworzy już piaskownic bez pytania."
+  ],
+  "5dc679bfca283b9a": "Piaskownica zakończyła działanie · jej dostawca nie tworzy nowych bez pytania",
+  "3a35f445c0291a3c": "Wybrany dostawca nie tworzy piaskownic bez pytania",
+  "19ba2d9ff1ee84e0": [["provider"], " nie tworzy już piaskownic bez pytania"],
+  "1571cdbd139708bd": "Piaskownica zakończyła działanie · osiągnięto limit wydatków",
+  "b1f02b4075307538": "Piaskownica zakończyła działanie · jej dostawca nie przyjmuje nowych",
+  "e6ddb8a5ae0608e8": "Piaskownica zakończyła działanie · ten wątek nie może dostać nowej",
+  "57c0851097293634": "Piaskownica zakończyła działanie · następna wiadomość uruchomi nową",
+  "b7e784a1d85ea324": "Piaskownica zakończyła działanie · następna wiadomość uruchomi nową bez jej zmian",
+  "4cc8fddceaa79fea": "Piaskownica zakończyła działanie · żaden z jej plików nie został zapisany",
+  "5a9c04be7755925c": [
+    "Piaskownica zakończyła działanie · następna wiadomość uruchomi nową z plikami z ",
+    ["time"]
+  ],
+  "d947726d10a549b7": ["Piaskownica zakończyła działanie · jej pliki są zapisane do ", ["time"]],
+  "1f817b97337cbb80": "T3 Code jej nie zatrzymał.",
+  "b9c9b7fe0602fb16": ["Zatrzymano ", ["time"], " po osiągnięciu limitu czasu."],
+  "921fc5ec4c3fb92d": ["Zatrzymano ", ["time"], ", bo nikt jej nie używał."],
+  "9b3f4da5650c4eca": ["Zatrzymano ", ["time"], " w T3 Code."],
+  "6f47c94508a62c91": ["Zatrzymano ", ["time"], ", gdy jej wątki zostały dokończone."],
+  "b03cee2b5edecfd7": "Nie może działać dłużej, ponieważ osiągnięto limit wydatków.",
+  "864c5656e0b9d1cc": "Nie może działać dłużej, ponieważ wtedy kończą się limity wydatków.",
+  "0ea28fe1f8764b5f": "Wtedy osiągnie limit czasu. Zwiększ limit w ustawieniach piaskownic, a będzie działać dalej.",
+  "a33c97f96246a133": "Nie może działać dłużej, ponieważ jej dostawca jest wylogowany.",
+  "a7963ac9c686b3d4": "Nie może działać dłużej.",
+  "fa9c4fc3506bab15": ["Zostało ", ["minutes"], " min"],
+  "649ae71a167b27d1": ["Zostało ", ["hours"], " godz. ", ["minutes"], " min"],
+  "34875a61fa45e389": [
+    [
+      "others",
+      "plural",
+      {
+        "one": ["Wspólna z ", ["others"], " innym wątkiem"],
+        "few": ["Wspólna z ", ["others"], " innymi wątkami"],
+        "many": ["Wspólna z ", ["others"], " innymi wątkami"],
+        "other": ["Wspólna z ", ["others"], " innymi wątkami"]
+      }
+    ]
+  ],
+  "aa0af369f138a1dc": ["Wspólna z: ", ["title"]],
+  "e542a04199695cda": ["Wspólna z: ", ["title"], " i ", ["more"], " innymi"],
+  "e953b05bfec4827f": "Brak umiejętności w tej piaskownicy",
+  "94eb25cf803e7007": "Nie z piaskownicy",
+  "5a4fd3bd3bacbf4e": "Użyłoby to plików na komputerze wątku, a nie tych w jego piaskownicy. Aby kontynuować, najpierw opuść piaskownicę. Wątek może zabrać swoje commity i zmiany.",
+  "e097e8fb5337e02d": [
+    "Brak na nią miejsca. Wszystkie piaskownice razem mogą używać ",
+    ["limit"],
+    ", a zajęte jest ",
+    ["inUse"],
+    ". Ta potrzebuje ",
+    ["asked"],
+    "."
+  ],
+  "2d5a8f8892eb78be": "W tej piaskownicy są już pliki innego wątku.",
+  "bb23253eb8b9565a": "Zadanie tego wątku zostawiło w tej piaskownicy pliki, których nie udało się zapisać. Wybierz inną piaskownicę.",
+  "ae2f6df44eb584eb": "Nowa piaskownica",
+  "a0491ce8042bddfc": [
+    "Do ",
+    ["price"],
+    " za ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " minutę"],
+        "few": [["count"], " minuty"],
+        "many": [["count"], " minut"],
+        "other": [["count"], " minuty"]
+      }
+    ]
+  ],
+  "85745b37cee6e39b": ["Do ", ["price"], " za ", ["hours"], " godz. ", ["minutes"], " min"],
+  "8a4d9fddae329a51": [
+    "Do ",
+    ["price"],
+    " za ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " godzinę"],
+        "few": [["count"], " godziny"],
+        "many": [["count"], " godzin"],
+        "other": [["count"], " godziny"]
+      }
+    ]
+  ],
+  "146383b2e0d8d552": "Tylko Codex i Claude",
+  "b819cb41cf8e4dc8": "Wymaga nowszego Codexa",
+  "b1f45641f8b84dda": ["Wymaga: ", ["agent"], " ", ["version"], " lub nowszy"],
+  "a399d366309d62aa": "Wymaga klucza API lub tokenu",
+  "bb5974dfb898bb6e": ["Nie w trybie ", ["mode"]],
+  "1c77d7322f52f372": "Nie w trybie planowania",
+  "a1d8d8d6db9babad": "Wymaga repozytorium Git",
+  "0270c948591b5cf3": "Wymaga pierwszego commita",
+  "6a610553c231bfa0": "Nie z podmodułami Git",
+  "609ca6c067258cb9": "Tylko główny folder repozytorium",
+  "31f7174f9ad464b3": ["Limity wydatków wygasły ", ["day"]],
+  "36586be2ae7d566b": "Domyślne dla tego projektu",
+  "18ed3651e9cb98f5": "Ten projekt uruchamia wątki na komputerze",
+  "7ff671d15c80933a": "Domyślne dla wszystkich projektów",
+  "fb1940395ce51bd6": "Wszystkie projekty uruchamiają wątki na komputerze",
+  "522cb1a8f86f98f5": "Domyślne na tym serwerze",
+  "ad8a29faf778559f": "Ten serwer uruchamia wątki na komputerze",
+  "12a3ee7bc12819c6": "Uruchamiaj nowe wątki",
+  "a0bb0d3a4a77fcb0": "Piaskownice wymagają opcji „Tworzenie bez pytania” w Ustawienia → Moc obliczeniowa. W kompozytorze możesz wybrać inne miejsce dla każdego wątku.",
+  "9054f2807c272f50": "Domyślne serwera",
+  "74ada8af02cc7a0c": "W piaskownicy",
+  "539d7591882e1e06": "Na komputerze",
+  "fa573a27b9e5048b": [["cpu"], " CPU · ", ["memory"], " GB"],
+  "82e7611c92ba3176": "Dostawca piaskownic",
+  "9754a05005797367": "Utwórz piaskownicę",
+  "16e73dea6ac14140": "Przywróć pliki",
+  "1c1f6a7782fe141d": "Skopiuj projekt",
+  "f39cd41fb306c90f": ["Skopiuj ", ["branch"]],
+  "d0fc55816c85150e": [["provider"], " · prawdopodobnie pobiera nowy obraz"],
+  "fd9f22f821fc72e3": ["Nowa piaskownica gotowa · pliki z ", ["time"]],
+  "10e1f71186a33649": "Nowa piaskownica gotowa · niezapisana praca przepadła",
+  "0b9356f3d96dddc2": "Nowa piaskownica gotowa · praca z poprzedniej przepadła",
+  "85084a869b90f29c": "Piaskownica gotowa",
+  "fb859805b81676bd": "Uruchamianie w piaskownicy",
+  "20da0db983614a70": "Anulowano piaskownicę",
+  "b93d541398c19563": "Piaskownica nie została utworzona",
+  "aff058fc395d7d77": [
+    ["machine"],
+    " pozwala na ",
+    ["disk"],
+    " GB dysku dla wszystkich piaskownic razem."
+  ],
+  "1e4b855643ddfa7f": [
+    ["machine"],
+    " pozwala na ",
+    ["cpu"],
+    " CPU i ",
+    ["memory"],
+    " GB dla wszystkich piaskownic razem."
+  ],
+  "9d6dacfb99f14a80": "Jest większa, niż pozwalają limity lub dostawcy. Wybierz mniejszy rozmiar w ustawieniach projektu albo zwiększ limity.",
+  "41cb7cc789193b69": "Wyłącz „Docker w piaskownicach” w ustawieniach projektu albo zaktualizuj T3 Code na komputerze, na którym działają piaskownice.",
+  "e49d5d5a797e3149": [["used"], " z ", ["limit"], " wydano lub zarezerwowano do ", ["day"], "."],
+  "fa579b66cc044a65": ["Wygasły ", ["day"], "."],
+  "54cb42617a374258": [["provider"], ": wylogowano"],
+  "ccf58550e32a948e": ["Zaloguj się do ", ["provider"], " na ", ["machine"], "."],
+  "18df38bcaa1e2e2a": [
+    "Ostatnie dzisiejsze uruchomienia ",
+    ["provider"],
+    " są zachowane dla Twoich własnych wątków"
+  ],
+  "ace73a1bb8e254aa": [["provider"], " nie podaje, kiedy będzie ich więcej."],
+  "9871e7e2c4466030": [
+    "Zadania, także zaplanowane, będą mogły ruszyć najpóźniej o ",
+    ["time"],
+    "."
+  ],
+  "025a19ff3bac49c1": [["provider"], " nie działa"],
+  "7c9f325323cb5878": ["Uruchom to na ", ["machine"], "."],
+  "c279957cf44f0ac5": "Nowa piaskownica nie odpowiedziała",
+  "7e20f0bd77fe754d": "Została zatrzymana. Spróbuj ponownie, aby otrzymać inną.",
+  "bddb7f75d22eff64": [["provider"], " nie odpowiada"],
+  "01ae4bc2f6ea0a9e": [["provider"], " wymaga ustawienia"],
+  "58d3be25954cfaee": ["Uruchom to na ", ["machine"], ":"],
+  "0856f970c2ae4f87": "Nie udało się przywrócić plików",
+  "0d1d608237d15c25": "Nie udało się skopiować projektu",
+  "e000e7d0c7c1b778": ["Nie udało się skopiować ", ["branch"]],
+  "85131faaedecb059": [["agent"], " nie może działać w piaskownicy"],
+  "b8fe07e5a1ee79fc": "Mogą tylko Codex i Claude.",
+  "959f850435cd70af": "Jego logowania nie można przenieść do piaskownicy. Dodaj mu klucz API lub token w Ustawieniach.",
+  "49c201af45696f67": "Na razie do piaskownicy może trafić tylko główny folder repozytorium.",
+  "d802f935285037a1": ["Może to zmienić administrator ", ["machine"], "."],
+  "40471d6820e5cc7c": [
+    [
+      "sandboxes",
+      "plural",
+      {
+        "one": [["sandboxes"], " piaskownica zajmuje wszystko."],
+        "other": [["sandboxes"], " piaskownicy zajmuje wszystko."],
+        "few": [["sandboxes"], " piaskownice zajmują wszystko."],
+        "many": [["sandboxes"], " piaskownic zajmuje wszystko."]
+      }
+    ]
+  ],
+  "0dc834eefaf503ca": "Pracuje",
+  "933b66a83d91e2cc": "Bezczynna",
+  "6520d0d272ea69a0": ["Bezczynna ", ["minutes"], " min"],
+  "85ee2e4146b2f510": ["Bezczynna ", ["hours"], " godz."],
+  "2d58747db8497334": "Wątek będzie można przełączyć, gdy piaskownica odpowie. Na razie żaden z jej plików nie jest zapisany.",
+  "059cf059e2bd03ad": [
+    "Wątek będzie można przełączyć, gdy piaskownica odpowie. Jej pliki są zapisane do ",
+    ["time"],
+    ", późniejsze zmiany nie."
+  ],
+  "e62ff54c9be8630a": ["Następna wiadomość zostanie wykonana na ", ["machine"], "."],
+  "edda36a31fc90429": ["Wątek nie przełączył się na ", ["machine"]],
+  "80ced7e823ef8b38": "Wątek nie wrócił do piaskownicy",
+  "8df9fc7ec6f9500f": ["Od następnej wiadomości pracuje na ", ["machine"]],
+  "c84df3f5749bd1a8": "Najpierw jego piaskownica zostanie zapisana na czas powrotu.",
+  "0ce719824c9d0744": "Od następnej wiadomości znów pracuje w piaskownicy",
+  "315ba13f9f49b54d": ["Commity utworzone na ", ["machine"], " przejdą razem z nim."],
+  "504e12b99abee704": "Nie pracuje w piaskownicy.",
+  "5b1377e589e0c33f": ["Nie pracuje w piaskownicy. Ostatnia jest zapisana (", ["time"], ")."],
+  "2baf655a673f4345": "Commity, których nie udało się dodać do projektu, wrócą razem z nim do piaskownicy.",
+  "95ebf89585271509": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " niezacommitowany plik będzie znów dostępny po powrocie."],
+        "other": [["count"], " niezacommitowanego pliku będzie znów dostępne po powrocie."],
+        "few": [["count"], " niezacommitowane pliki będą znów dostępne po powrocie."],
+        "many": [["count"], " niezacommitowanych plików będzie znów dostępnych po powrocie."]
+      }
+    ]
+  ],
+  "95cf6add4bfc2a45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Nie zapisano ", ["count"], " pliku z danymi logowania."],
+        "other": ["Nie zapisano ", ["count"], " pliku z danymi logowania."],
+        "few": ["Nie zapisano ", ["count"], " plików z danymi logowania."],
+        "many": ["Nie zapisano ", ["count"], " plików z danymi logowania."]
+      }
+    ]
+  ],
+  "a52e46f0c5137e44": ["Pracuje na ", ["machine"]],
+  "87524c54c721f060": "Uruchomione tam polecenia i usługi zostały zakończone.",
+  "e1112a9ef0314c66": "Nie udało się zapisać wszystkiego z jego piaskownicy, więc w niej zostaje.",
+  "dccdd17eefdffb2e": "Jego piaskownica nie odpowiedziała, więc nic nie udało się zapisać.",
+  "51c6a0d86077c393": "Jego agent może to zrobić tylko z pełnym dostępem.",
+  "e8ef3e3386fe8a4d": [
+    "Nadal pracują na tych samych plikach: ",
+    ["threads"],
+    ". To, co zmienią po przełączeniu, nie zostanie przeniesione."
+  ],
+  "a1d53aa8aae62cfd": "Część pracy nie jest w żadnym commicie, a wątek nie mógłby po nią wrócić, dopóki opcja „Tworzenie bez pytania” jest wyłączona.",
+  "479225b77a549a30": "Pracuje dalej w swojej piaskownicy.",
+  "02f2e77507c17fc2": "Dostęp do komputera",
+  "034c7e16b16c6e4f": "Ten agent",
+  "a809f494fadae08d": "Uruchamianie w piaskownicy",
+  "963a6b09890c0169": "Wątki w tej samej piaskownicy mogą zmieniać nawzajem swoje pliki i działające polecenia.",
+  "0b9ef2fedfa06934": ["Wypchnij ", ["branch"], "…"],
+  "01d6f43b17c2aeac": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Pobierz ", ["count"], " commit…"],
+        "other": ["Pobierz ", ["count"], " commita…"],
+        "few": ["Pobierz ", ["count"], " commity…"],
+        "many": ["Pobierz ", ["count"], " commitów…"]
+      }
+    ]
+  ],
+  "b3e5255081c0d998": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Wypchnij ", ["count"], " commit…"],
+        "other": ["Wypchnij ", ["count"], " commita…"],
+        "few": ["Wypchnij ", ["count"], " commity…"],
+        "many": ["Wypchnij ", ["count"], " commitów…"]
+      }
+    ]
+  ],
+  "2bb2cedd9b9f7fb5": "Pliki ignorowane przez Git, inne gałęzie i stashe przepadną, gdy piaskownica się zatrzyma.",
+  "2f8304c9228b6536": "Jeśli opuścisz piaskownicę bez jej pracy, przepadnie",
+  "18beeb53ddd1833a": "To połączenie nie może zmieniać kontroli wersji, więc pracy z piaskownicy nie da się zabrać.",
+  "d16295b74aca1bcc": "Piaskownica znów odpowiada, więc jej pliki zostaną najpierw ponownie zapisane.",
+  "14f76841d51a6017": [
+    "Z ostatnio zapisanych plików (",
+    ["time"],
+    "). Późniejsze zmiany przepadną."
+  ],
+  "e6b7152efc124781": "Nie wiadomo, ile tego jest.",
+  "ff839a68d278b15b": "W piaskownicy nie ma commitów ani zmienionych plików, które mogłyby przepaść",
+  "cadf46e69d84674b": "Jeśli wyjdziesz bez nich, przepadną, gdy piaskownica się zatrzyma",
+  "2c316ae29d4972f5": "Jej commity. Nie wiadomo ile.",
+  "c7a5ce82a5328a00": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit"],
+        "few": [["count"], " commity"],
+        "many": [["count"], " commitów"],
+        "other": [["count"], " commita"]
+      }
+    ]
+  ],
+  "f90ab3275e5ea0c5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " niezacommitowany plik"],
+        "other": [["count"], " niezacommitowanego pliku"],
+        "few": [["count"], " niezacommitowane pliki"],
+        "many": [["count"], " niezacommitowanych plików"]
+      }
+    ]
+  ],
+  "1af2cdba0b9ce106": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " plik nie może trafić do nowego worktree"],
+        "few": [["count"], " pliki nie mogą trafić do nowego worktree"],
+        "many": [["count"], " plików nie może trafić do nowego worktree"],
+        "other": [["count"], " pliku nie może trafić do nowego worktree"]
+      }
+    ]
+  ],
+  "71f59fa4b99e3b03": ["„", ["title"], "” pracuje w worktree wątku"],
+  "1df3b42363f35c4f": ["git ", ["command"], " nie zostało dokończone w worktree wątku"],
+  "c448ad1f7e2b56a0": [
+    "Worktree wątku nie jest teraz na żadnej gałęzi. Wcześniej: ",
+    ["before"],
+    "."
+  ],
+  "2fdb706bc4adc1f5": [
+    "Worktree wątku jest teraz na gałęzi ",
+    ["now"],
+    ". Wcześniej nie był na żadnej."
+  ],
+  "cbfadc34725ac43a": [
+    "Worktree wątku jest teraz na gałęzi ",
+    ["now"],
+    ". Wcześniej: ",
+    ["before"],
+    "."
+  ],
+  "20bf98d0d72fad93": "Commity z piaskownicy",
+  "515e2f0c2463f4c6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit z piaskownicy"],
+        "other": [["count"], " commita z piaskownicy"],
+        "few": [["count"], " commity z piaskownicy"],
+        "many": [["count"], " commitów z piaskownicy"]
+      }
+    ]
+  ],
+  "6a9b0023221920d3": "Wczytywanie commitów",
+  "abd97531f23366a6": ["Zacommituj i pobierz na ", ["machine"]],
+  "a58daaf61fb23163": ["Pobierz na ", ["machine"]],
+  "7764a5efa1b959c0": ["Zacommituj i wypchnij do ", ["git"]],
+  "8681280df55ea9d4": ["Wypchnij do ", ["git"]],
+  "183f730e10aa2148": ["Z ostatnio zapisanych plików (", ["time"], ")"],
+  "1213e9018023ac0c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " niezacommitowany plik przepadnie, gdy piaskownica się zatrzyma."],
+        "few": [["count"], " niezacommitowane pliki przepadną, gdy piaskownica się zatrzyma."],
+        "many": [["count"], " niezacommitowanych plików przepadnie, gdy piaskownica się zatrzyma."],
+        "other": [["count"], " niezacommitowanego pliku przepadnie, gdy piaskownica się zatrzyma."]
+      }
+    ]
+  ],
+  "7526be85991bf68c": "Ten commit nie zmienia żadnych plików.",
+  "4aac3df10e042338": "Wszystko jest wypchnięte.",
+  "0767caf4e3351687": ["Wszystko jest na ", ["machine"], "."],
+  "dfa4280847af3996": "W piaskownicy nie ma nowych commitów.",
+  "a85b47a3f605095c": "Commity",
+  "203099b256231358": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " niezacommitowany plik trafi do commita"],
+        "few": [["count"], " niezacommitowane pliki trafią do jednego commita"],
+        "many": [["count"], " niezacommitowanych plików trafi do jednego commita"],
+        "other": [["count"], " niezacommitowanego pliku trafi do jednego commita"]
+      }
+    ]
+  ],
+  "53158875ff4da837": ["Na ", ["machine"]],
+  "7b41e8631090473c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " niezacommitowany plik zostaje w piaskownicy"],
+        "other": [["count"], " niezacommitowanego pliku zostaje w piaskownicy"],
+        "few": [["count"], " niezacommitowane pliki zostają w piaskownicy"],
+        "many": [["count"], " niezacommitowanych plików zostaje w piaskownicy"]
+      }
+    ]
+  ],
+  "ee97d9388a5da031": "Opis commita",
+  "240350cb4788fb61": ["Nie udało się wypchnąć ", ["branch"]],
+  "e33bd2957b95b10e": ["Nie udało się pobrać ", ["branch"]],
+  "8edf502f870f3691": "Poproś o pull request",
+  "873a5052f9f4472c": "Otwórz w worktree",
+  "222755476f7e0bc8": ["Wypchnięto ", ["branch"]],
+  "62e56510442c59bc": [["branch"], " jest na ", ["machine"]],
+  "d5628089e372e490": [["git"], " odrzucił push"],
+  "67033087f8728b3e": [["machine"], " nie może zalogować się do ", ["git"]],
+  "0341be39c8ae60a0": [["machine"], " nie może połączyć się z ", ["git"]],
+  "0bfb7a6de9751845": ["Gałąź jest na ", ["machine"], "."],
+  "b74b9d4e24645978": "Te commity zastępują już pobrane",
+  "deca23a29e5f35ef": "Gałąź wątku jest używana w checkoucie",
+  "fc54f84ccdcf7155": [
+    "Wcześniejsza gałąź zostaje bez zmian. Te commity trafią do ",
+    ["branch"],
+    "."
+  ],
+  "b43d810c3c1e3461": "Plik",
+  "4f6a209486e62341": ["Jest w commicie ", ["commit"], "."],
+  "b26052a91a2c6c58": ["Zawiera ", ["name"], ", zapisaną wartość, którą usunięto lub zastąpiono."],
+  "a916d82866d15024": ["Zawiera zapisaną wartość ", ["name"], "."],
+  "0b16064d86bd94d8": [["branch"], " ma inne commity"],
+  "f81f53bc93592045": "Wybierz inną nazwę.",
+  "38bb5aaf837a0719": [["branch"], " jest używana w checkoucie"],
+  "3fcd0106ae7013c0": "Ponad 100 commitów",
+  "832bb49782821898": ["Commity: ", ["count"]],
+  "e78f15ca1f099ae8": "Naraz można przenieść najwyżej 100.",
+  "ae35d955f05b7424": "Poproś agenta o ich scalenie",
+  "421195a8ef8c5cf3": "Zmian w submodułach nie da się pobrać",
+  "009ec8347c5e1e51": "Poproś agenta o cofnięcie",
+  "e12208045c0e9010": "Nowych plików LFS nie da się pobrać",
+  "43930697f52876b0": "Tych commitów nie da się pobrać",
+  "4c93797b1f24ef99": "Nie opierają się już na commicie, od którego zaczęła piaskownica.",
+  "f6627b01b1ddb97f": "Odrzuca je kontrola samego Gita.",
+  "4528bd231a5c0cee": "Poproś agenta o ich odtworzenie",
+  "1d942e60f0d7ba72": [["file"], " nie może opuścić piaskownicy"],
+  "8c7776a79b30ed03": "Poproś agenta o usunięcie",
+  "e6fe3975ce75accd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["I jeszcze ", ["count"], " podobnych."],
+        "other": ["I jeszcze ", ["count"], " podobnych."],
+        "few": ["I jeszcze ", ["count"], " podobnych."],
+        "many": ["I jeszcze ", ["count"], " podobnych."]
+      }
+    ]
+  ],
+  "085eed4a320c20a6": "Zacommituj…",
+  "331f1df296094ced": "Poproś agenta o commit",
+  "ce1c953e4161d880": "Poproś o pull request",
+  "8e6085787a409721": "Nie udało się odczytać commitów",
+  "057a3b6e8e2a5bcc": "Zamknij",
+  "5da7502a46c1d75d": "Pobieranie",
+  "0fbd6d01c7d5c1d6": "Wypychanie",
+  "d909cc1335ca7bb0": "Gałąź",
+  "232f6f5fc157165f": "Hooki Gita nie są uruchamiane.",
+  "e0685fd9688a1419": ["Otwórz kopię na ", ["machine"]],
+  "edc384b3e5fab116": ["To pliki z ", ["machine"], ". Pliki tego wątku są w jego piaskownicy."],
+  "a6659f0381292ed3": "Pliki tego wątku są w jego piaskownicy.",
+  "0c4d5cb2ebc1f038": "W piaskownicy nie ma tego pliku.",
+  "b0852bf093b48b02": ["Zarezerwowano do ", ["until"]],
+  "0bf04a4362e635ce": "Kontynuować w nowej piaskownicy?",
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commit zostaje w piaskownicy."],
+        "other": [["count"], " commita zostaje w piaskownicy."],
+        "few": [["count"], " commity zostają w piaskownicy."],
+        "many": [["count"], " commitów zostaje w piaskownicy."]
+      }
+    ]
+  ],
+  "375363f10c25d4ae": [
+    "Wątek będzie kontynuowany z plikami na komputerze ",
+    ["machine"],
+    ". Zmiany wprowadzone w piaskownicy nie zostaną przeniesione."
+  ],
+  "5af3cce488d3f75c": "Ta piaskownica działa dla innego wątku. Każdy wątek ma własny folder, ale wątki w jednej piaskownicy mogą odczytywać i zmieniać pliki pozostałych.",
+  "d8c3e5c650d93e02": "Najpierw wypchnij",
+  "f5be9300a44952d7": "Najpierw pobierz",
+  "29bdcddd899ad270": ["Zarezerwowana przez jeden wątek do ", ["until"]],
+  "d8d73d1a96f8b7c2": ["Powinna była się zatrzymać: ", ["time"]],
+  "04278b7bc6735998": "Ta piaskownica zaraz się zatrzyma.",
+  "528118b3d676901f": ["Najwyżej ", ["total"], ": ", ["hourly"], " za godzinę do ", ["until"]],
+  "3bfdfcaa06d3a172": [
+    "Najwyżej ",
+    ["total"],
+    ": ",
+    ["hourly"],
+    " za godzinę przez ",
+    ["duration"],
+    " oraz do ",
+    ["start"],
+    " za uruchomienie, jeśli w planie nie ma już uruchomień"
+  ],
+  "478c57c99bcac1a1": "Przygotowanie piaskownicy",
+  "52a9e566676cab87": ["Uruchom na ", ["machine"]],
+  "8664629518d1d573": "Zmień limity",
+  "4613958e305723c0": ["jeszcze ", ["more"]],
+  "71b92dfc83a9577d": [["title"], " i jeszcze ", ["others"]],
+  "74e10e966c378336": "Piaskownica",
+  "e04aca799b09967b": ["T3 Code instaluje docker/tap/sbx na ", ["machine"], " za pomocą Homebrew."],
+  "8a4219ff3a957f97": [
+    "T3 Code instaluje Docker.sbx na ",
+    ["machine"],
+    " za pomocą winget, dla Twojego użytkownika."
+  ],
+  "e4c89b63d3849a57": [
+    "Logujesz się na konto Docker, chyba że ",
+    ["machine"],
+    " jest już zalogowana."
+  ],
+  "99d043827d20b07e": "Piaskownice dostają reguły sieciowe Dockera „balanced”, chyba że masz ustawione inne.",
+  "3cfb5b36f2689637": "Skonfiguruj ponownie",
+  "25de99c50ccb5035": "Zatrzyma się po zakończeniu tego kroku…",
+  "3f70473ad527f1ad": ["Sprawdzanie, co jest na ", ["machine"], "…"],
+  "1f4030e8b9ed7bdb": ["Instalowanie Docker Sandboxes na ", ["machine"], "…"],
+  "4f3c22ce48b62014": "To może potrwać kilka minut. Trwa dalej, gdy opuścisz tę stronę.",
+  "1ba37e8bb4ac8ad2": ["Zezwalanie na maszyny wirtualne na ", ["machine"], "…"],
+  "9c61cbeb0db00c05": "Zaloguj się do Dockera",
+  "92762617287a3454": "Proszenie Dockera o logowanie…",
+  "6a1e0626288ad42a": ["Docker nie obsługuje ", ["machine"]],
+  "5c16bada1a878f72": "Jeden krok wymaga hasła administratora",
+  "48828e3aa6bf3cd8": [
+    "Uruchom to w terminalu na ",
+    ["machine"],
+    ", a potem wybierz „Sprawdź ponownie”. T3 Code zrobi resztę."
+  ],
+  "96c0ac9e641f4b5d": ["Zainstaluj Homebrew na ", ["machine"]],
+  "7753bd675a06cc54": "Docker Sandboxes instaluje się tam przez Homebrew. Zainstaluj go, a potem wybierz „Sprawdź ponownie”.",
+  "8cad6910b441d4bd": ["Zainstaluj winget na ", ["machine"]],
+  "62016693009d0874": "Docker Sandboxes instaluje się tam przez winget. Zainstaluj „Instalator aplikacji” ze sklepu Microsoft Store, a potem wybierz „Sprawdź ponownie”.",
+  "85ab5191b606f32d": [["machine"], " nie może uruchamiać maszyn wirtualnych"],
+  "329d99000b354c2a": "Każda piaskownica jest maszyną wirtualną. Włącz wirtualizację w ustawieniach BIOS lub UEFI. Jeśli to też jest maszyna wirtualna, jej host musi zezwalać na wirtualizację zagnieżdżoną. Potem wybierz „Sprawdź ponownie”.",
+  "3256b428196e9fcf": "Włącz platformę funkcji hypervisor systemu Windows",
+  "5dc61146180cd4bc": [
+    "Uruchom to w PowerShell jako administrator na ",
+    ["machine"],
+    ". Uruchom ponownie Windows, jeśli o to poprosi, a potem wybierz „Sprawdź ponownie”."
+  ],
+  "1d72663ef3ced636": ["Zaloguj się ponownie na ", ["machine"]],
+  "d5ab6585cc8328d6": [
+    "Twój użytkownik będzie mógł uruchamiać maszyny wirtualne od następnego logowania. Uruchom ponownie ",
+    ["machine"],
+    " albo wyloguj się tam i zaloguj, a potem uruchom ponownie T3 Code. Następnie wybierz „Sprawdź ponownie”."
+  ],
+  "f15996e8f1e2979c": "Nie zalogowano jeszcze do Dockera",
+  "2262cbb5d6274c3d": "Logowanie wygasło lub zostało odrzucone. Wybierz „Sprawdź ponownie”, aby dostać nowe.",
+  "de4e59219fb53bef": ["Docker Sandboxes jeszcze nie działa na ", ["machine"]],
+  "73571e6acdf1471e": ["Nie udało się zainstalować Docker Sandboxes na ", ["machine"]],
+  "766fc3a78a03f3ad": "Logowanie do Dockera się nie rozpoczęło",
+  "869fc7ac71770051": "Nie udało się włączyć Docker Sandboxes",
+  "c1694ad21c5eca05": "Logując się, akceptujesz Subscription Service Agreement firmy Docker.",
+  "211c419ccf8bbdf5": "Pobierz",
+  "2652b66160997e5d": "Trwa konfiguracja",
+  "d86c5f3d03ef9308": ["Bezpłatnie. T3 Code zainstaluje to na ", ["machine"], "."],
+  "99e00aff7b61d9b0": "Zainstaluj i dodaj",
+  "de6259dd5e7616ed": "Zainstaluj i włącz",
+  "5e2b2536b1954501": "Zainstaluj ponownie",
+  "31a0fca76981e5d3": "Docker Sandboxes wymaga Ubuntu 24.04 lub nowszego, macOS 14 lub nowszego na procesorze Apple albo Windows 11 na procesorze Intel lub AMD.",
+  "4c89a9ddba480a85": "Rezerwacja się skończyła, więc wiadomości nie są tu wykonywane.",
+  "257b4a9584cc008f": "Po włączeniu nowe wątki uruchamiają się w piaskownicy.",
+  "930a95fff6bc3e5f": "T3 Code może zainstalować tam Docker Sandboxes z wersji webowej lub komputerowej.",
+  "18ed00f55215e6c6": "Jeszcze nie zapisano",
+  "4929e8e54a447d3d": "Zapisz teraz",
+  "ceb835e7cecd2eab": "Dostawca",
+  "519ec66932ac6e85": "Commit",
+  "b3adaef0181ba1e9": "Zarządzaj piaskownicami",
+  "f8b4d15e242abecc": "Więcej sposobów na kontynuację",
+  "edcc841de7bd43f5": "Jeszcze nie zapisano",
+  "c5d1815fceeb6de9": ["Piaskownica: ", ["state"]],
+  "faf237b54074b663": ["Piaskownica na ", ["host"]],
+  "4d412d5b56660278": "Nie udało się odczytać piaskownicy",
+  "1a92f659204eb689": ["Pliki zapisane: ", ["time"]],
+  "55f1c79aeee5a68a": "To zmienił wątek. Wszystkie inne pliki są takie jak w commicie, od którego zaczął.",
+  "ccec8ea1345d32db": "Nic jeszcze nie zapisano.",
+  "d96b5895f9db2e98": "Te zostają w piaskownicy",
+  "217a52bd13c1d836": "Nic się nie zmieniło.",
+  "58a56cb3f0905132": "Pokaż więcej",
+  "000484be9e4ee623": "Wątek, który nie jest tu wczytany",
+  "b640ef8bf9d50222": "Wybierz piaskownicę…",
+  "2733a9f1c29c513b": "Nowa piaskownica…",
+  "1e797f02edd0b487": "Więcej",
+  "d4c1644c815cdbf8": "Przenieś do wybranej piaskownicy…",
+  "840b321d47a8fac2": "Dostęp…",
+  "3f54d25f89991346": "Skopiuj nazwę piaskownicy",
+  "c64ef5b624fb8d22": "Do zatrzymania",
+  "19df0160cfbbce63": "Uruchamianie",
+  "a21501dbf35f2d7b": "Działa",
+  "4231d44ca8366ed8": "Zatrzymywanie",
+  "fcd03c07807a6e6f": "Zatrzymana",
+  "6e4244c979b3a465": "Niepowodzenie",
+  "a897e40be854c3fb": "Usunięta",
+  "5549da51d591aa97": "Nieznany",
+  "ebc709db9d69dce2": "Bezczynna",
+  "529562804f87ab7e": "Współdzielona",
+  "e4a99ebc172fefa6": "Zarezerwowana",
+  "d397b4c987d030bb": "Nie odpowiada",
+  "14ec9a682dc943c7": ["widziana ", ["age"], " temu"],
+  "202796bbf78e8e80": ["współdzieli ", ["host"]],
+  "6556a9510af2abd8": ["Zatrzyma się: ", ["time"]],
+  "aa45e138e873a9ef": ["do ", ["until"], ", najwyżej ", ["price"]],
+  "9ce5b65e946b7361": ["do ", ["until"]],
+  "491c4a03e9244b54": ["Ustawia limit dla wszystkiego na ", ["cap"], " miesięcznie"],
+  "10c3638d0c60eb2d": "Bez piaskownicy",
+  "5d79c9cf6baa63b4": "Każdy model uruchamia się w piaskownicy z własnymi plikami.",
+  "6e00551b1d021658": "Każdy model uruchamia się w piaskownicy z własnymi plikami albo we własnym worktree, jeśli jego agent nie może w niej działać.",
+  "6da7fbd1a94d55d5": "Wątki w tej piaskownicy",
+  "b2f0b69f3005fa52": "Nie można jej stąd ponownie uruchomić.",
+  "16d131ad0de999e7": "Zatrzymaj piaskownicę",
+  "ecbe1d22c00cc6cf": "Nie z wieloma repozytoriami",
+  "655716f840c37b98": "W tej chwili nie ma miejsca. T3 Code spróbuje je zwolnić, gdy wyślesz wiadomość.",
+  "44e48f2bee56fafc": "Rozmiar piaskownicy tego projektu się nie mieści",
+  "e7b988e6cd750bb2": "Żaden dostawca tutaj nie może uruchomić Dockera w piaskownicy",
+  "facb8dffcc1c485d": "Przeniesiono do innej piaskownicy",
+  "99b09728cd0f4bc6": "Pliki też zostały przeniesione. Polecenia i terminale w poprzedniej zostały zakończone.",
+  "fec2c48214bc50ec": "Wątek nie został przeniesiony",
+  "745909c736991d53": "Przenoszenie do innej piaskownicy",
+  "bc96be4ed92771e4": "Pliki zostaną zapisane, gdy żadna tura nie będzie działać.",
+  "56069298ddf2c497": "Tworzenie nowej piaskownicy.",
+  "53ad9a085c8e76d1": "Kopiowanie plików.",
+  "2dd31b0924611fc5": "Pozostałe gałęzie i stashe nie mieszczą się w całości w migawce.",
+  "d94913d1e4836ce3": "Nie udało się skopiować plików.",
+  "5786ad7efb5cfbb9": "Piaskownica nie odpowiedziała.",
+  "36431974d70e16ab": "Działa dalej w tej piaskownicy.",
+  "163a524159ca36fa": "Wątek zostanie przeniesiony, gdy żadna tura nie będzie działać, razem z plikami, commitami, gałęziami i stashami. Działające polecenia i terminale zostaną zakończone.",
+  "441e9e95d412c9c9": "Wątek kontynuuje z ostatnio zapisanymi plikami. Przenoszona jest bieżąca gałąź z ostatnimi 100 commitami. Inne lokalne gałęzie i stashe też.",
+  "3f569994b3adf505": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Ta piaskownica działa dalej, dopóki używają jej inne wątki.",
+  "334c7e4f8021db21": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Przepadną, gdy ta piaskownica zatrzyma się po przeniesieniu.",
+  "aa6259452b23c975": "Nie można przenieść pracy z piaskownicy",
+  "0020ecd80f39f857": "Zobacz dlaczego",
+  "b51cd3bbc970bded": "Nic nie zostało zmienione. Nowy worktree zachowa jedno i drugie.",
+  "d3cdfb87d690de50": "Pliki ignorowane przez Git, inne gałęzie i stashe nie są przenoszone. Przepadną, gdy piaskownica się zatrzyma.",
+  "775f55eefafab661": "Te pliki też nie są przenoszone:",
+  "09f8b9ac3c89668c": "Dostawca jest opróżniany i nie przyjmuje nowych piaskownic.",
+  "41b8518bb202867b": "Opróżnianie",
+  "1d943aa083cb9b14": "Dostawca jest opróżniany",
+  "885e3537f46560b3": "Komputer piaskownicy wymaga nowszej wersji T3 Code",
+  "4f8dcb3b829c667c": [["provider"], ": trwa opróżnianie"],
+  "40850512b9d574cf": "Nie przyjmuje nowych piaskownic.",
+  "b2ad7ce8c6cf5aab": "Nie zatrzymano: części pracy w tej piaskownicy nie udało się zapisać.",
+  "31510330c09c50fd": "Zatrzymanie kończy to, co te wątki w niej uruchomiły. Ich pliki są najpierw zapisywane, co przy dużym projekcie może potrwać 10 minut. Jeśli czegoś nie da się zapisać, piaskownica nie zostanie zatrzymana i decyzja należy do ciebie.",
+  "940d60ca8f6eb023": "wszystko, co tam zrobił",
+  "ab2a77238dcb6be9": ["wszystko od: ", ["time"]],
+  "65fc0d85916969fc": "Zatrzymaj bez zapisywania",
+  "bf8a7a623a901bfd": "Nie uruchomiono",
+  "41094461f2e04ec7": ["Uruchomienie: ", ["time"]],
+  "d97cf755e1188f77": "Nie dotarło do agenta.",
+  "65bb534a369f071c": ["Nowa piaskownica · commit ", ["commit"]],
+  "a723d253ecdbc387": ["Nowa piaskownica · pliki z ", ["time"]],
+  "d0043e6607526634": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " test"],
+        "few": [["count"], " testy"],
+        "many": [["count"], " testów"],
+        "other": [["count"], " testu"]
+      }
+    ]
+  ],
+  "cc3b2207a8bb176a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " polecenie Git"],
+        "few": [["count"], " polecenia Git"],
+        "many": [["count"], " poleceń Git"],
+        "other": [["count"], " polecenia Git"]
+      }
+    ]
+  ],
+  "82e3685f54b31d4b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " terminal"],
+        "few": [["count"], " terminale"],
+        "many": [["count"], " terminali"],
+        "other": [["count"], " terminala"]
+      }
+    ]
+  ],
+  "c02b17f7f0e89622": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " usługa"],
+        "few": [["count"], " usługi"],
+        "many": [["count"], " usług"],
+        "other": [["count"], " usługi"]
+      }
+    ]
+  ],
+  "d9ff927049e4af14": "niepowodzenie",
+  "75d66e48cfb790de": "zatrzymano",
+  "d90e970d0ca6e834": "nie uruchomiono",
+  "a6ba5e8a79c2d6a2": "wynik nieznany",
+  "b066d67b87703dff": "nadal działa",
+  "108bcb413c1b129a": "Tworzenie piaskownic",
+  "2e996df5ebce8e2b": "Używanie innej piaskownicy",
+  "43449437575e80d2": ["Umieszczanie plików na ", ["machine"]],
+  "fe227bd14ebc8435": ["Umieszczanie plików na ", ["machine"], " i uruchamianie tam polecenia"],
+  "7eb938ecdb5dee8c": ["Uruchamianie poleceń na ", ["machine"]],
+  "33e48e039832e607": ["Odczyt i zmiana plików na ", ["machine"]],
+  "8b49f164b0d03301": ["Odczyt plików na ", ["machine"]],
+  "0628d7688f4e3ef4": ["Commit ", ["commit"]],
+  "350b431c88cee2fc": ["Zapisano: ", ["time"]],
+  "0581c1496edac18d": "Niektóre zmiany są zbyt duże, aby je pokazać.",
+  "862626c67f55eb9d": [
+    [
+      "withheld",
+      "plural",
+      {
+        "few": [["withheld"], " zmienione pliki z danymi logowania zostają w piaskownicy."],
+        "many": [["withheld"], " zmienionych plików z danymi logowania zostaje w piaskownicy."],
+        "one": [["withheld"], " zmieniony plik z danymi logowania zostaje w piaskownicy."],
+        "other": [["withheld"], " zmienionych plików z danymi logowania zostaje w piaskownicy."]
+      }
+    ]
+  ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "few": [["leftOut"], " plików nie ma w ostatnim zapisie, więc nie są porównywane."],
+        "many": [["leftOut"], " plików nie ma w ostatnim zapisie, więc nie są porównywane."],
+        "one": [["leftOut"], " pliku nie ma w ostatnim zapisie, więc nie jest porównywany."],
+        "other": [["leftOut"], " pliku nie ma w ostatnim zapisie, więc nie jest porównywany."]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "Plików z danymi logowania nie ma w ostatnim zapisie, więc nie są porównywane.",
+  "4d0f5ba31dba7824": [["path"], " (usunięty)"],
+  "7b735cdc1c24c6dd": [["path"], " (dowiązanie)"],
+  "1d162d656bd3dbc8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Zapisano: ", ["time"], ", ", ["count"], " plik bez commita"],
+        "few": ["Zapisano: ", ["time"], ", ", ["count"], " pliki bez commita"],
+        "many": ["Zapisano: ", ["time"], ", ", ["count"], " plików bez commita"],
+        "other": ["Zapisano: ", ["time"], ", ", ["count"], " pliku bez commita"]
+      }
+    ]
+  ],
+  "956adcc722552806": "Usunięte",
+  "f5a25b147001c5ef": "Czas trwania",
+  "9da47f31bd1f0434": ["Ponowny start: ", ["time"], ", z inną konfiguracją"],
+  "3aea645444f83b88": "Uruchomiono w",
+  "c875c98e242876f6": "Twoje i projektu",
+  "3e8b6e548f2f31b2": [["count"], " z ", ["repository"], ", commit ", ["commit"]],
+  "f9b2b1de6e5fba04": "Dozwolone",
+  "d9e1765307098ba6": "Uruchomiono",
+  "e5fd5f6dd378b3df": "Użyte zapisane wartości",
+  "e5cb24b0dea0bdb7": "Bez dodatkowych kosztów",
+  "c56e785c4113d6ed": [["cost"], " za piaskownicę"],
+  "7a2f3c01c674b630": "Dziennik agenta",
+  "c514b8f9d01cc139": "Szczegóły uruchomienia",
+  "187a7f9a0da81eeb": "Szczegóły uruchomienia",
+  "151a025ec193075e": ["Wcześniejsza próba, ", ["time"]],
+  "f2bb338e7a1255d5": "Zapisz",
+  "1abc8b7511c11260": "Pokaż",
+  "48ef92be50724f15": "Ukryj",
+  "f109cc3aef13d280": "Nie można uruchomić ponownie: pliki zostały usunięte.",
+  "9fa2c77d640bbcc3": "Uruchom ponownie w nowej piaskownicy…",
+  "cf90ee426e291357": "Otwórz Machines",
+  "bd945c4cad615bee": ["Pracuje na ", ["machine"], ", nie w piaskownicy"],
+  "be85f674c63b8fd6": ["Utracono: ", ["files"]],
+  "aeb62cf21902c7d7": ["Jej pliki są zapisane do: ", ["time"], "."],
+  "8302ebb1e6910d34": [["path"], " (twarde dowiązanie)"],
+  "5b19c7fd4d763759": [["path"], " (może zawierać dane logowania)"],
+  "7188d9b0cf44d096": [["path"], " (dowiązanie poza projekt)"],
+  "2ae0552a98ff6f63": [["path"], " (repozytorium Git)"],
+  "fb92f9a8a382751e": [["path"], " (należy do innego użytkownika w piaskownicy)"],
+  "e529ba0c9beace3e": [["named"], " i jeszcze ", ["rest"]],
+  "5d5f7196b220bdbe": "Nie zapisano ich, więc zostaną w tej piaskownicy:",
+  "00d612a3a3227def": "Nie zapisano ich, więc zostaną tutaj i przepadną, gdy ta piaskownica zatrzyma się po przeniesieniu:",
+  "8399de6a2107ddae": ["Niezapisane: ", ["files"]],
+  "286ab4766c2af1ea": ["Zostało na ", ["machine"], ": ", ["files"]],
+  "28f8d4235d16305e": "Duży plik jest zapisywany także po późniejszych zmianach. Każdy inny plik jest zapisywany tylko w obecnej postaci.",
+  "58f04cd10c2f65f4": "Niezapisane",
+  "fa7a39a18dfb8a18": "Nic jeszcze nie zapisano.",
+  "8c84183b3927b26d": ["Ostatni zapis: ", ["time"], ". Od tego czasu nic nie zapisano."],
+  "5409c95781701899": "Git ma nierozwiązane konflikty.",
+  "f59da688682937ad": "Projekt zawiera podmoduł.",
+  "6ccebdb1e3937eaf": "Zmieniło się ponad 2 GB.",
+  "3a553710af340ba5": "Zapisywanie ciągle się nie udaje.",
+  "5a07946845b947d8": "Wątek można też kontynuować w innej piaskownicy z zapisanymi plikami. Po powrocie nie będzie to już możliwe.",
+  "e9eae1e098996ec3": ["do ", ["time"]],
+  "c8d4315ff2c615c6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Nie zatrzymano: części pracy ",
+          ["count"],
+          " wątku nie udało się zapisać. Zatrzymanie bez zapisywania oznacza utratę:"
+        ],
+        "few": [
+          "Nie zatrzymano: części pracy ",
+          ["count"],
+          " wątków nie udało się zapisać. Zatrzymanie bez zapisywania oznacza utratę:"
+        ],
+        "many": [
+          "Nie zatrzymano: części pracy ",
+          ["count"],
+          " wątków nie udało się zapisać. Zatrzymanie bez zapisywania oznacza utratę:"
+        ],
+        "other": [
+          "Nie zatrzymano: części pracy ",
+          ["count"],
+          " wątku nie udało się zapisać. Zatrzymanie bez zapisywania oznacza utratę:"
+        ]
+      }
+    ]
+  ],
+  "f7e69ab9b4cb98e0": [["files"], " i wszystko od: ", ["time"]],
+  "db0e30eb994b7a20": [
+    "Pliki też zostały przeniesione, oprócz ",
+    ["files"],
+    ". Polecenia i terminale w poprzedniej zostały zakończone."
+  ],
+  "d442b19b5b1051d0": ["Pozostałoby na miejscu: ", ["files"], "."],
+  "03026405cab70e81": "Teraz wszystko jest zapisane. Możesz spróbować ponownie.",
+  "48d0946c736b25b0": "Zapisz też…",
+  "48bc523e91a89e88": "Oczekiwanie na piaskownicę",
+  "75d13466f5e7b20b": "Przenieś mimo to",
+  "04d8cf6f7edd329d": "Przełącz mimo to",
+  "c94700b2a9565533": "Wróć do piaskownicy",
+  "25ac437b1efccbf7": ["Połącz ponownie z ", ["label"], ", aby skonfigurować moc obliczeniową."],
+  "f8846cf90974c5de": "Połącz środowisko, aby skonfigurować jego moc obliczeniową.",
+  "1385dbf1d12edecf": "Średni",
+  "fd5b7317e3d19217": "Dowolny rozmiar w ramach limitów",
+  "41b4630ecbf9b06d": "Skonfiguruj",
+  "151e72ceefa8aa93": ["Dodano: ", ["provider"], "."],
+  "f7efa7d50fb2de34": ["Brak instalacji na ", ["machine"]],
+  "20fb9b2fa519d081": "Już dodano",
+  "38ee56480b59a7aa": "Płatne za godzinę",
+  "848b0328bfb7edd9": ["Za darmo, działa na ", ["machine"]],
+  "b164d69984171c0a": [
+    "Dodaj miejsce, w którym wątki na ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " mogą dostać piaskownicę."
+  ],
+  "bb17337ea2e3faf6": "Wklej klucz",
+  "57625397fb49833e": ["Klucz API ", ["provider"]],
+  "7bf4c70d50dee034": "Działa",
+  "69a884e0636c4ba8": ["Zalogowano jako ", ["account"]],
+  "f6c830ff4428355f": [
+    [
+      "canStart",
+      "plural",
+      {
+        "one": ["Można uruchomić jeszcze ", ["canStart"], " piaskownicę"],
+        "few": ["Można uruchomić jeszcze ", ["canStart"], " piaskownice"],
+        "many": ["Można uruchomić jeszcze ", ["canStart"], " piaskownic"],
+        "other": ["Można uruchomić jeszcze ", ["canStart"], " piaskownicy"]
+      }
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "one": ["Dziś pozostało ", ["startsLeft"], " uruchomienie"],
+        "few": ["Dziś pozostały ", ["startsLeft"], " uruchomienia"],
+        "many": ["Dziś pozostało ", ["startsLeft"], " uruchomień"],
+        "other": ["Dziś pozostało ", ["startsLeft"], " uruchomienia"]
+      }
+    ]
+  ],
+  "2d945a3607082a2f": ["następne uruchomienie kosztuje ", ["price"]],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": ["Pozostała ", ["hours"], " godzina"],
+        "few": ["Pozostały ", ["hours"], " godziny"],
+        "many": ["Pozostało ", ["hours"], " godzin"],
+        "other": ["Pozostało ", ["hours"], " godziny"]
+      }
+    ]
+  ],
+  "e5d2d6ed33e358d1": ["w tempie z ostatniej doby skończą się około ", ["day"]],
+  "86d4ed6b56d243be": ["wystarczy do ", ["day"], ", gdy dojdą nowe"],
+  "b28af8797e3e77da": ["Cena ", ["size"], " za godzinę w dolarach"],
+  "ed52ac5bed34be83": "co miesiąc",
+  "75c7cc46f3532676": "Jak długo obowiązuje limit",
+  "d4e24aeac2602b89": "Jak zainstalować",
+  "c29443cf02d905d6": "Zdobądź klucz",
+  "efaff85d7c31ee42": "Usuń bez zapisywania",
+  "6834025c038f028b": "Usuń mimo to",
+  "c9f484bacc8c5dfb": "Żadna nie działa, usuń",
+  "a8bace16c3342056": "Zatrzymaj je i usuń",
+  "a4581b9283039748": "Gdzie zaczynają się nowe wątki bez piaskownicy.",
+  "83d8b9f8fb73587d": "Rozmiary",
+  "d0494b4567492de6": "Tworzenie bez pytania",
+  "980205896e8bbc74": "Każdy wątek w trybie „Auto” lub „Pełny dostęp” może tworzyć te rozmiary w ramach limitów.",
+  "a7d19562b84fd978": "Wydaj najwyżej",
+  "d457710f6f112a21": "Przez 30 dni",
+  "9f3e919446555b1d": "Wydaj najwyżej, w dolarach",
+  "e3896bae7f8c267a": "Wpisz kwotę",
+  "4a85326f9631445e": "Sprawdzanie konta…",
+  "9842e2fb725a4e46": "Moc obliczeniowa",
+  "383416192e8b9061": "Nie udało się wczytać ustawień mocy obliczeniowej",
+  "7227fa8bd55c5c1e": "Nowe wątki",
+  "7702859da7df6d12": "Używaj",
+  "6b58011d2ff3e275": "Brak mocy obliczeniowej",
+  "2c0aa6f48ca6b6b4": "Włączanie…",
+  "d82c3596fbd06735": "GB pamięci",
+  "56ecc0b266ef892a": "GB dysku",
+  "258f6af841a8ba4b": "Logowanie tego komputera",
+  "356b0e7ee6589a78": "Poza planem tego konta",
+  "1715c10ed87db238": "za godzinę",
+  "aeb26bf6fcbadb8b": "Zastąp klucz",
+  "7a1900b7ac10f58e": ["Otwórz ", ["label"]],
+  "326f4fc4becb25ed": [
+    "T3 Code nadal prosi ",
+    ["provider"],
+    " o zatrzymanie. Do tego czasu koszt może przekroczyć Twój limit."
+  ],
+  "993fea416f9d8fb2": ["Uruchom to na ", ["machine"]],
+  "65b2bd09ed92bcab": ["Usunąć ", ["provider"], "?"],
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " nadal pokazuje, że ",
+    ["sandboxes"],
+    " działa, choć czas już minął. Najpierw zatrzymaj tę piaskownicę tam. Potem T3 Code nie będzie mógł jej zatrzymać."
+  ],
+  "fb6f816d50210e1a": [
+    "T3 Code nie widzi, aby te piaskownice się zatrzymały: ",
+    ["sandboxes"],
+    ". Sprawdź w ",
+    ["provider"],
+    ", czy żadna z nich nie działa. Potem T3 Code nie będzie mógł ich zatrzymać."
+  ],
+  "eb2e189946330783": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Działa tam jeszcze ", ["count"], " piaskownica."],
+        "few": ["Działają tam jeszcze ", ["count"], " piaskownice."],
+        "many": ["Działa tam jeszcze ", ["count"], " piaskownic."],
+        "other": ["Działa tam jeszcze ", ["count"], " piaskownicy."]
+      }
+    ]
+  ],
+  "7d59925d43e72a4e": ["Jego klucz API zostanie usunięty z ", ["machine"], "."],
+  "d89380afe4ef3998": "Możesz go w każdej chwili dodać ponownie.",
+  "820c3ac983ea2d1f": "Klucz API zapisany",
+  "43298722f2bdead2": "Logowanie tego komputera",
+  "ecea0195303bda42": "Testowanie…",
+  "25399d867af4b902": "Testuj",
+  "44b35526644a4fe0": "Zastąp",
+  "d253b9898166cedc": "Zmień",
+  "f7d14c96c5d91e13": "Zapisz",
+  "b15992010c4b43b6": "Używaj dodatkowych płatnych uruchomień",
+  "4a0ba2ad5147fc4c": "Gdy w planie nie ma już uruchomień, nowe piaskownice są opłacane z portfela tego konta.",
+  "45a082cf9b1b7d25": ["Wydano ", ["used"], " z ", ["cap"], " w tym miesiącu"],
+  "bff6fd32338d47dc": ["Wydano ", ["used"], " w tym miesiącu"],
+  "512617d484c474c4": "Limit na jedno uruchomienie",
+  "276003a6b0f2b4cb": "Limit na miesiąc",
+  "40e725e1215be625": ["do ", ["day"]],
+  "8ef3aa554a1e2330": "razem z całością",
+  "b9c3a5637be6f951": "Usuń…",
+  "7a9fa34d83e55726": "Zapisz",
+  "9afcb96d75abe0b7": ["Zaktualizuj T3 Code na ", ["machine"], ", aby używać piaskownic"],
+  "8c3ded6b0f8a0bd9": "Wczytywanie dostawców",
+  "9cf75e036e699e58": ["Może to zmienić tylko administrator ", ["machine"], "."],
+  "d578d82dac66005c": [
+    "Użyj aplikacji desktopowej na ",
+    ["machine"],
+    " albo zatrzymaj tam T3 Code, uruchom ",
+    ["command"],
+    " w terminalu i otwórz wyświetlony link parowania."
+  ],
+  "43727ec155766b43": "Uruchamiaj nowe wątki w piaskownicy",
+  "cc8f36aa90eb7829": "Najpierw włącz „Tworzenie bez pytania” u któregoś dostawcy.",
+  "ba98f6a574e9b161": "Którego dostawcy używać",
+  "9f474e86422d0d00": ["Wątki działają na ", ["machine"], "."],
+  "fce902e315d66dac": "Docker Sandboxes jest zainstalowane.",
+  "23b292c2d7668656": ["Limity dla wszystkiego na ", ["machine"]],
+  "fd88f7f281e6a255": ["W użyciu: ", ["cpu"], " CPU · ", ["memory"], " GB"],
+  "29acba70a10f0d09": "Wpisz liczbę większą od 0",
+  "58f46a36b3d8d908": "Łącznie w użyciu",
+  "794c049bf3ac60c1": "Pamięć, GB",
+  "13b22287749dc4a5": "Dysk, GB",
+  "64346e96037cbfd4": ["Zakończono ", ["day"], ". Bez nowych piaskownic."],
+  "af7057fe104f6a11": ["Wydano lub zarezerwowano ", ["spent"], " · zaczyna się od nowa ", ["day"]],
+  "acbafc74a70c4e1c": ["Wydano lub zarezerwowano ", ["spent"]],
+  "3f34c8337997114b": "do",
+  "671f522bdabba151": "Ostatni dzień",
+  "5c8aaae994c7aaa6": "Wybierz dziś lub późniejszy dzień",
+  "f302dd6801b4f249": "Najdłuższe działanie",
+  "54ec02b457afd686": "Aby ją utworzyć, najpierw dodaj dostawcę mocy obliczeniowej.",
+  "9543493432101abc": "Za darmo",
+  "94bc15c79340d20d": "Żaden rozmiar nie jest włączony",
+  "d795af9b4dd1de9f": [["price"], " · wydano ", ["spent"]],
+  "7a8628f111077e3f": [["price"], " · ", ["spent"], " z ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "one": [["overdue"], " piaskownica przekroczyła swój czas"],
+        "few": [["overdue"], " piaskownice przekroczyły swój czas"],
+        "many": [["overdue"], " piaskownic przekroczyło swój czas"],
+        "other": [["overdue"], " piaskownicy przekroczyło swój czas"]
+      }
+    ]
+  ],
+  "7e0ed517909cb10c": "Klucz wygasł lub został odwołany",
+  "6ac112d1fd762a45": "Wylogowano",
+  "57a22d22bafcb893": "Brak odpowiedzi",
+  "8721281582dcfc14": "Nieuruchomione",
+  "dbc0086c962f29f7": "Nie zainstalowano",
+  "bcf5d2b8ea0f4f9f": "Wymaga jednego ustawienia",
+  "c39cf12adbdb25a9": ["jedna w trakcie tworzenia (", ["machine"], ")"],
+  "5c28b49792e6fb96": [["provider"], ": klucz odrzucony."],
+  "67dcd19023516c74": [["provider"], ": logowanie odrzucone."],
+  "750a5e2194c6d8f4": [["provider"], " już używa tego konta."],
+  "e2ef5a4ac97fbcd5": "Inny dostawca już używa tego konta.",
+  "3d41d78981c9996d": "Nadal działają tam piaskownice.",
+  "2c251a5b230cc4b9": "W tej kolejności",
+  "32e74876a2aadd64": "Najpierw najtańszy",
+  "873ccdd1042ae1dd": "Najpierw z największą ilością miejsca",
+  "c41559fcf7726518": "Najpierw bezczynne komputery",
+  "fbaa14665a8dfcca": ["Ustawia limit dla wszystkiego na ", ["cap"], ", do ", ["day"]],
+  "9a82e35c026be23f": ["Do ", ["day"], ", w ramach ", ["cap"], " na wszystko"],
+  "135316d6c3975321": [
+    "Zaczyna się od nowa ",
+    ["day"],
+    ", w ramach ",
+    ["cap"],
+    " miesięcznie na wszystko"
+  ],
+  "b4543fa388f7ce11": [
+    "Zaczyna się od nowa ",
+    ["day"],
+    ", w ramach ",
+    ["cap"],
+    " na wszystko do ",
+    ["end"]
+  ],
+  "5b88216163c13914": [
+    "Piaskownice na ",
+    ["machine"],
+    " nie będą już mogły otwierać stron w jej przeglądarce, także te, które tworzysz samodzielnie."
+  ],
+  "2c7ed4241d278fa7": "Docker Sandboxes nie jest tam jeszcze skonfigurowany. Kontynuuj w wersji webowej lub komputerowej.",
+  "dbc2cdfdaafc5a58": "Połączenie zerwało się, zanim to się zakończyło. Zmiana mogła mimo to wejść w życie.",
+  "94505880fdc31b8f": "Gotowy",
+  "f519495f9431e9ee": "Odczyt i zmiana plików",
+  "a50810e722b2aefc": "Uruchamianie poleceń",
+  "8221aa7c2381772d": "Rozpocznij bez dostępu",
+  "648c8b91fbe776bf": "Zaczyna się razem z wątkiem i od tej chwili liczy się czas.",
+  "d2d4964ed8dddda7": "Usuń dostęp",
+  "3f40642ec2959169": "Foldery z pełną ścieżką, po jednym w wierszu",
+  "1282bad97364c04f": "To nie może uruchomić żadnego polecenia.",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "few": [["days"], " dni"],
+        "many": [["days"], " dni"],
+        "one": [["days"], " dzień"],
+        "other": [["days"], " dnia"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "few": [["hours"], " godz."],
+        "many": [["hours"], " godz."],
+        "one": [["hours"], " godz."],
+        "other": [["hours"], " godz."]
+      }
+    ]
+  ],
+  "c8378318a0bad9bb": ["Odczytano jako ", ["amount"], ", nie ", ["other"]],
+  "f4fa03ae9deda09c": "Wyłączony",
+  "6ab8ad23d0e3aee2": ["Na ", ["duration"], " od rozpoczęcia"],
+  "805e6f047ba03724": ["Ten wątek miał się rozpocząć z dostępem do ", ["machine"]],
+  "b28b88e1adafa241": "Nie ma go. Nadal możesz na to zezwolić.",
+  "161f06c68e1bffd2": [["agent"], " prosi o możliwość zmiany plików na ", ["machine"]],
+  "80cc64d9358a8857": "Może czytać i zmieniać te foldery, ale niczego nie uruchomi:",
+  "936e77801abf5aeb": "Bez dostępu do komputera",
+  "5b232c2672f5cc7a": [["machine"], " nie jest już powiązane"],
+  "be9c5f3a5dcc14dd": "Tylko z jednym modelem",
+  "95cc03ba702ece06": ["Dostęp do ", ["machine"]],
+  "9936611cdb77086c": [
+    "Administrator ",
+    ["machine"],
+    " musi zezwolić na ten komputer: tam, w Ustawienia → Moc obliczeniowa, w sekcji „Używane przez”. Sekcja pojawia się, gdy zostanie tam dodany dostawca."
+  ],
+  "99dc9c990d0be6bb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " piaskownica tam pracuje dla wątków stąd. Ponowne powiązanie ją zatrzyma, a to, co nie jest jeszcze zapisane, przepadnie."
+        ],
+        "few": [
+          ["count"],
+          " piaskownice tam pracują dla wątków stąd. Ponowne powiązanie je zatrzyma, a to, co nie jest jeszcze zapisane, przepadnie."
+        ],
+        "many": [
+          ["count"],
+          " piaskownic tam pracuje dla wątków stąd. Ponowne powiązanie je zatrzyma, a to, co nie jest jeszcze zapisane, przepadnie."
+        ],
+        "other": [
+          ["count"],
+          " piaskownicy tam pracuje dla wątków stąd. Ponowne powiązanie je zatrzyma, a to, co nie jest jeszcze zapisane, przepadnie."
+        ]
+      }
+    ]
+  ],
+  "0733c59366c0ff8c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " piaskownica tam pracuje dla wątków stąd. Zatrzyma się, a to, co nie jest jeszcze zapisane, przepadnie."
+        ],
+        "few": [
+          ["count"],
+          " piaskownice tam pracują dla wątków stąd. Zatrzymają się, a to, co nie jest jeszcze zapisane, przepadnie."
+        ],
+        "many": [
+          ["count"],
+          " piaskownic tam pracuje dla wątków stąd. Zatrzymają się, a to, co nie jest jeszcze zapisane, przepadnie."
+        ],
+        "other": [
+          ["count"],
+          " piaskownicy tam pracuje dla wątków stąd. Zatrzymają się, a to, co nie jest jeszcze zapisane, przepadnie."
+        ]
+      }
+    ]
+  ],
+  "39dbf39462276c85": "Potwierdź…",
+  "bf0b3f29084653f0": "sandbox piaskownica compute moc obliczeniowa docker boat klucz api api key konto logowanie budżet wydatki limit cena powiązany komputer używane przez",
+  "6adf51568f767e0a": [
+    "Tylko ",
+    ["machine"],
+    " może zapisać pracę, która w niej jest. Jeśli coś nie jest jeszcze zapisane, piaskownica nie zostanie zatrzymana i zdecydujesz, co dalej."
+  ],
+  "3fe90907c73fcf26": [["provider"], " (usunięty)"],
+  "7991c8bd11d405b6": ["Używane przez ", ["machine"]],
+  "91b896c30acb6b48": ["Dostawca na ", ["machine"], " nie działa"],
+  "bc42e81a0a2431fb": ["Dostawca na ", ["machine"], " wymaga ustawienia"],
+  "1191fe775916375f": [["provider"], " jeszcze nic nie udostępnia dla ", ["machine"]],
+  "021e9d848dd42574": ["Zezwól tam na ", ["machine"], " w Ustawienia → Moc obliczeniowa."],
+  "1c2ba7605bde20c2": [["provider"], " niczego teraz nie udostępnia"],
+  "7425f30a1ac0eafc": ["Dostawca na ", ["machine"], ": wylogowano"],
+  "c919c11e3c94ecb2": "Zaloguj się tam, w Ustawienia → Moc obliczeniowa.",
+  "720abaa5b5bd4795": [
+    "Nie zatrzymano: ",
+    ["machine"],
+    " ma w tej piaskownicy niezapisaną pracę i tylko ",
+    ["machine"],
+    " może ją zapisać. Zatrzymanie bez zapisywania może oznaczać jej utratę."
+  ],
+  "7d78550a67f82540": "Nie zatrzymano: części pracy w tej piaskownicy nie udało się zapisać. Zatrzymanie bez zapisywania oznacza jej utratę.",
+  "c00765393e8d00bd": "Powiązany komputer, używa jego dostawców i limitów",
+  "d35ba4711d17ed37": "Zastępuje",
+  "85491323fb5e3e87": [
+    "Tutaj zostaną wyłączeni. Wydana kwota przechodzi razem z nimi i liczy się do limitu ",
+    ["machine"],
+    "."
+  ],
+  "89db8a2595768a73": "Używane przez",
+  "18bc56ba6c6d0cf3": "Czy to nadal ten sam komputer?",
+  "5290b71cecfa1b99": [
+    ["machine"],
+    ": powiązano ponownie po zakończeniu poprzedniego powiązania. Po potwierdzeniu znów będą tam tworzone nowe piaskownice, z kopią projektu."
+  ],
+  "cd5c741d08cd08f6": "Użyj nowego powiązania",
+  "10de80333e2a5a33": [
+    "Wyłącza tutaj: ",
+    ["providers"],
+    ". Wydana kwota przechodzi razem i liczy się do limitu ",
+    ["machine"],
+    "."
+  ],
+  "08b6c2cfe79acd94": "Przenoszenie…",
+  "c34d2e73cca48a46": "Wyłącz i przenieś",
+  "0fff8c7fe6a2a1af": "Żaden dostawca nie ma tam włączonego „Tworzenia bez pytania”.",
+  "2667e47a2ed9f8c6": "Wył.",
+  "fd22687cbd3524a3": "Bez zezwolenia",
+  "23ddf84cc3a9ccbe": "Najpierw dodaj dostawcę.",
+  "d0585e172d2900d1": "Teraz nic nie udostępnia",
+  "7c36d8e222819bc2": "Jeszcze bez zezwolenia",
+  "8e7d2778e922e4a0": "Już niepowiązane",
+  "cb25955b13a0cdf1": "Powiązano ponownie, jeszcze niepotwierdzone",
+  "f8c04ba60d19c928": "Nic się nie zmieniło: tamten komputer jeszcze nie zezwolił na ten. Zezwól na niego tam, w Ustawienia → Moc obliczeniowa, w sekcji „Używane przez”, i spróbuj ponownie.",
+  "fc0e6bf75fecc019": "Nic się nie zmieniło: kwota wydana tutaj nie mieści się w limicie tamtego komputera. Obniż tutejszy limit do wydanej kwoty, podnieś tamten o różnicę i spróbuj ponownie.",
+  "98136af50f89d07a": "Nic się nie zmieniło: limity wydatków na tamtym komputerze wygasły.",
+  "6c7acfe260732be7": "Najpierw zaktualizuj T3 Code na tamtym komputerze.",
+  "91af52bddebae9ef": "Nic się nie zmieniło: tamten komputer nie odpowiedział. Spróbuj ponownie.",
+  "b673dea00adb5b7d": [
+    "Najpierw zatrzymaj te, tutaj lub na komputerze, który je utworzył: ",
+    ["sandboxes"]
+  ],
+  "05fc5c3ed3d2a693": "Powiązane komputery, które włączysz, dostają piaskownice od tutejszych dostawców z włączonym „Tworzeniem bez pytania”. Wątki, które tu uruchamiają, też dostają piaskownicę, zamiast pracować w folderze projektu. Ich użycie liczy się do limitów powyżej.",
+  "bb3a49f41b94f7f0": "Każdy wątek w trybie „Auto” lub „Pełny dostęp” może tworzyć tam piaskownice w ramach limitów tamtego komputera."
 }

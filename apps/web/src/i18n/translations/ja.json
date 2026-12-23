@@ -3163,6 +3163,10 @@
   "bc5b3e98befaf0e5": ["環境 ", ["environmentId"], " はオフラインです。"],
   "a73d2c3ed489108b": ["環境 ", ["environmentId"], " はブロックされています。"],
   "c1600e511e771dce": ["環境 ", ["environmentId"], " は接続されていません。"],
+  "706d2488c425d873": "このプロジェクトのサンドボックスで実行するコマンド用のログイン情報とキーです。エージェントがコマンドに必要なものを名前で指定すると、コマンドは環境変数として受け取ります。",
+  "2839fda8f264bc95": "英字、数字、アンダースコアを使用し、数字以外で始めてください。",
+  "a25bd35d23a77e9a": "この名前はコマンドですでに使われています。別の名前を選んでください。",
+  "9be7fe1b4a4908ea": [["min"], "～", ["max"], " 文字で入力してください。"],
   "90164b8a5bf68c9f": [
     "サーバーが t3@",
     ["version"],
@@ -5974,6 +5978,7 @@
   "0f8bee1d8602ddf7": "再接続",
   "42ca532c7d78db39": "ブラウザーのビューポートのサイズを変更できません",
   "1559aff73eae2b24": "保存されたブラウザー設定を読み込めませんでした。",
+  "3c9926a06238b6ac": "このスレッドがサンドボックスにある間、ブラウザーはお使いのマシンのファイルを開けません。",
   "34c59c18996e6305": "このランタイムでは統合ブラウザーを利用できません。",
   "1045cbe6ba1ca0f2": "リンクを開く機能は利用できません。",
   "d59edc0d2a9000c6": [
@@ -6180,6 +6185,7 @@
   ],
   "d4b2f7ee5a355f8b": "ワークスペース",
   "52fe31800606ec22": "別のマシンに追加",
+  "f1843432481f7206": "サンドボックス · プロバイダーは利用できません",
   "73aa44f35aa128cb": "インサイト",
   "2336aeedb9bb9c14": "メモ",
   "721ed4a6fdc2fd3a": "ヒント",
@@ -6203,6 +6209,8 @@
   "51739a26cade1165": "プルリクエストをリンクできません",
   "18d85c7136c84604": "プルリクエストのリンクを解除できません",
   "4a2528bddfc4b083": "リクエストに失敗しました。",
+  "5db444c5824d8e43": "選択したサンドボックスは終了したか、使用できなくなりました。別のものを選択してください。",
+  "d6b6e91336ab03ec": "このスレッドで使えるほかのサンドボックスはありません。",
   "89345e9a975112a8": "Mermaid 図",
   "075797c48575b7e8": "Markdown のソースを表示",
   "20df453ecfaeffbd": "レンダリングした Markdown を表示",
@@ -6686,7 +6694,6 @@
   "2c7dd1701c1e4878": "プロバイダーは差分なしでファイルの内容を記録しました。",
   "7af7238975f15a8f": "コードを読み込んでいます...",
   "0b9f7b7a24d4faf3": ["マシン、", ["label"]],
-  "6d1ddb14a32cd331": "T3 Code 環境",
   "6f06b922ea9c03e7": "このアプリにないマシン",
   "ad68fc61081a248e": "クラウド VM",
   "4d1054ac404cc03d": "Linux/WSL",
@@ -9066,8 +9073,6 @@
   "2ce5b965862599cc": "コミットされていない変更があります。変更は別のブランチに引き継がれます。競合する場合は切り替えがブロックされます。",
   "c4280e2f9ff0e319": "ブランチを切り替え",
   "2369e92930d2d529": "ここから編集しますか？",
-  "987f9aa263ef7cfd": "このメッセージの前までチャットを巻き戻します。プロンプトと添付ファイルは入力欄に戻ります。「リポジトリも元に戻す」を選ぶと、このスレッドのリポジトリワークツリーで自分が行った編集も元に戻ります。プロジェクトフォルダー自体のファイルはそのまま残ります。",
-  "2028c02df18f2ccd": "このメッセージの前までチャットを巻き戻します。プロンプトと添付ファイルは入力欄に戻ります。「ファイルも元に戻す」を選ぶと、自分で行った編集も元に戻ります。",
   "cf29d70fe35f9529": "リポジトリも元に戻す",
   "95021203628e2378": "ファイルも元に戻す",
   "c1c9ebabaa960f8c": "巻き戻して変更を保持",
@@ -10052,6 +10057,7 @@
   "42f634397f3960aa": "スレッドの詳細に表示",
   "e3738ef0423ddfe7": "デフォルトにリセット",
   "6db1a671fe0d556c": "マシンの負荷",
+  "aeb0ec6b896b0cac": ["ホスト · ", ["machineName"]],
   "a249c54a2e2de3b4": "CPU",
   "15166c1be00d83be": "利用不可",
   "9086c514bf648d6b": [["count"], " 個の CPU"],
@@ -10702,6 +10708,8 @@
   "576dfa37e05731fb": "フォークを開く",
   "1e18736c5a0b0c8f": [["environment"], " 上"],
   "173bb3a942561a0e": "新しいセッション",
+  "994aa5ec8c25e5aa": [["title"], " の実行から開始"],
+  "2f6abd0f5ffbdab2": "以前の実行から開始",
   "e068ab7312d3a55a": "コンテキストの引き継ぎを保留中",
   "50f167ba2a9765f4": "コンテキストの引き継ぎ",
   "37c5c772522019f5": [
@@ -10862,6 +10870,7 @@
   "9fcf43f2644e7fe9": "対応しているプロバイダーは日常的な操作を承認し、それ以外は確認します。",
   "782f53e41d8cb118": "フルアクセス",
   "6420d1b544e25bc0": "確認なしでコマンドと編集を許可します。",
+  "176a04cb74bd9045": "自分のサンドボックス内では何でもできます。マシンにはアクセスできません。",
   "f3e628efe079a3fc": [
     ["organization"],
     " により、スレッドは「",
@@ -11886,6 +11895,7 @@
   "2a318dcf1e4415f9": [["error"], " クリックして再試行してください。"],
   "2610f6db57c5e312": [["projectName"], " のファイル"],
   "bb60a3700a8053c6": "他にも一致する項目があります。検索を絞り込んでください。",
+  "2f623f564fe8fe7d": "一覧に表示されていないファイルがあるフォルダーがあります。",
   "ffe1f2305d0a274d": "ファイルを読み込んでいます…",
   "723d88a5fa7e2fdd": "一致するファイルはありません。",
   "4f35510f82831e79": "ファイルエクスプローラー",
@@ -12073,7 +12083,6 @@
   "3923e90b159dc12f": "この画像のデコードに時間がかかりすぎました。",
   "2f6d3ddf55da6c24": "画像デコーダーを読み込めませんでした。",
   "a807787449ddd55c": "この画像をデコードできませんでした。",
-  "59543fcececb5132": ["L", ["start"], "〜L", ["end"]],
   "edd2ca03885c8c63": "このパスは通常のファイルではなく、ディレクトリまたは特殊ファイルです。",
   "a2351e890e06560d": "このファイルはバイナリのため、テキストとして表示できません。",
   "2926a1b785e6fa61": "要求されたパスはワークスペースの外にあります。",
@@ -12975,6 +12984,8 @@
   "a15d8f497c773044": "DNS アドレスが見つかりませんでした",
   "e56ce431ecd565b8": "接続が拒否されました",
   "eda8db4e1c5c3623": "この環境でこのポートに接続できませんでした",
+  "1ee5b4426760ce47": "サンドボックスからこのサイトに接続できませんでした",
+  "2cdb9d5a4a2f5dbb": "このサンドボックスを実行しているリンク済みマシンの T3 Code を更新してください",
   "745e5f986ecdbf3d": "接続がリセットされました",
   "97ba8746cc9e95ad": "接続が閉じられました",
   "aa2bccb8210fafaa": "接続がタイムアウトしました",
@@ -13060,9 +13071,15 @@
   "3e42814d5a07cf27": "リンク",
   "2fa87a620c5db1e0": "プルリクエストをリンク",
   "d623762e04508b76": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " が ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     " へのマージを希望しています"
   ],
   "0c29d9cc83d6b7a4": "メンテナーのアクセス設定を保存できませんでした",
@@ -14523,7 +14540,14 @@
   "90084d8fffa782d8": "あなたがリンク",
   "d7ed527e069220cf": "このスレッドから作成",
   "8f6d43742110dd63": "エージェントがリンク",
-  "a3d03da7c8b9912e": [{ "i": 1, "v": "v" }, " ", "にリンク"],
+  "a3d03da7c8b9912e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "にリンク"
+  ],
   "3b86a20ad2f01d95": "スタックで検出",
   "edd5611a96a67013": "除外済み",
   "3d6039f3e56f6448": "ホストの状態を待っています",
@@ -14555,8 +14579,24 @@
   "4b45e056cfaefaf6": "スレッドから除外",
   "5f029a6440de2840": "リンクされた項目を利用できません",
   "f4c3f09d10b451b3": "スレッドの環境を利用できません。",
-  "d2645d42c8609ac7": [["count", "plural", { "other": [["count"], " 件リンク済み"] }]],
-  "5b244ccb8a5d771e": [["count", "plural", { "other": [["count"], " 件オープン"] }]],
+  "d2645d42c8609ac7": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 件リンク済み"]
+      }
+    ]
+  ],
+  "5b244ccb8a5d771e": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 件オープン"]
+      }
+    ]
+  ],
   "106c1bf3308a8c33": "監視中: チェックの完了、コメントの追加、ブランチの競合が発生するとエージェントが起動します",
   "15a560968264b0ed": "開く",
   "a4e0e1e0bad3dcd8": "リンクされたプルリクエストはありません",
@@ -15031,6 +15071,13 @@
   "b35256ca61016104": "ソースを追加",
   "52814dd6f7d0a15c": "ハブを追加",
   "27b770d3402abfa2": "詳細設定",
+  "e4e9e6b4e68ea797": "エージェントのタスク",
+  "69a757cbdbadef6e": "エージェント、t3 thread start コマンド、またはほかの MCP クライアントが開始したタスクやスレッドに、マシンで許可する操作の上限です。",
+  "2d7a704e1c02841b": "マシンでの上限をデフォルトにリセット",
+  "09003f559a51e366": "マシンでの上限",
+  "6f63317c3a73e297": "エージェント、t3 thread start コマンド、またはほかの MCP クライアントが開始したタスクやスレッドに、サンドボックスで許可する操作の上限です。",
+  "b1f7b2b8f6003c77": "サンドボックスでの上限をデフォルトにリセット",
+  "ce36d266419223fa": "サンドボックスでの上限",
   "2f0c483a5aea8b35": "アートワーク",
   "e1ade8e1d15f6e0d": "Nightly のアートワーク",
   "e37677a15b1dc4dc": "Dev のアートワーク",
@@ -15210,7 +15257,15 @@
   "e05df18a60c4310e": "共有ポリシー",
   "1a242d5421628927": "購読した間隔が経過した後に、バックグラウンド作業を実行してよいかを制御します。",
   "77fdf9a4e5c0285d": "リモートブランチの状態をバックグラウンドで更新します。",
-  "f611fca39aa67e8f": [["count", "plural", { "other": "秒" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "other": "秒"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "プロバイダーの状態確認の間隔",
   "bae66b38e31db722": "プロバイダーの利用可否、バージョン、認証状態を更新します。モデルカタログの更新はプロバイダーの更新確認に従います。",
   "4105164e21ea3baf": "ホストの電源モニター",
@@ -15781,7 +15836,7 @@
   "7bc4713b617218c1": "サーバー",
   "a6fb12d3c1a0859c": "更新を再試行",
   "72dea87608e4858d": [["version"], " に更新"],
-  "8989a7161d9ee018": "他のデバイスがこのマシンのローカルサーバーを開けるようにします：デバイス上で読み込むブラウザタブ、「このデバイスで開く」、ポートフォワーディング。オフ：ブラウザタブはこのマシンからストリーミングされます。",
+  "539ce1021db8a3f5": "他のデバイスがこのマシンのローカルサーバーを開けるようにします：デバイス上で読み込むブラウザタブ、「このデバイスで開く」、ポートフォワーディング。オフ：ブラウザタブはこのマシンからストリーミングされ、サンドボックスのページは開きません。",
   "5eb790ca0f90e09a": "プレビュートンネルを許可",
   "a353886ba6693ab7": "承認済みクライアント",
   "320abbac2c297ca3": "ネットワークアクセスを有効にしますか？",
@@ -15995,16 +16050,7 @@
   "5d425a19a50fc757": "プロセス履歴の期間",
   "2c6975d322e1d722": ["確認: ", ["time"]],
   "5366f6bf29b3653b": "ログフォルダーを開けません。",
-  "cb0baf7653941ff9": [
-    "プロセス ",
-    ["pid"],
-    " に SIGKILL を送信しますか？プロセス側ではこれを処理できません。"
-  ],
-  "a2c84410b9ddb0bf": "シグナルを確認できませんでした",
-  "e2ac02a6e1c73828": [["signal"], " を送信できませんでした。"],
   "ce6972cd8f367f64": [["signal"], " を送信できませんでした"],
-  "ffdd21efa04271ce": "プロセスはすでに終了しています",
-  "9dc8e988e685158a": "このプロセスは T3 Server の子プロセスではありません。すでに終了している可能性があります。",
   "ed33043f6024489c": "診断を表示するには環境に接続してください。",
   "09dcfad3da6317c4": "診断へのアクセスを確認しています…",
   "3eb589386105b027": "実行中のプロセス",
@@ -16065,10 +16111,7 @@
   "a1a3b45ced645479": "最大",
   "1ee723c0197d6afc": "スパン名を読み込んでいます...",
   "ee028b4f46a2c336": "CPU",
-  "09cc0b4b5cb9b64b": "メモリ",
   "eb630eef24d5c30a": "PID",
-  "6d1395f41c06e0c9": "種類",
-  "a2d779b25fa4a143": "強制終了",
   "dbe99ef5d6f0cbc0": "プロセス",
   "ae6be3b731a97a6c": "CPU 時間",
   "4842a70a611cde2a": "現在",
@@ -17049,14 +17092,6 @@
   "dfabc4c20ab78d41": "その検索に一致するライセンスはありません。",
   "a6f0345697704afa": "オープンソースの通知を読み込んでいます…",
   "b52370a0dcac31a2": "パネルのアニメーションプレビューを再生",
-  "1ecf552066a9867c": [["signal"], " を送信"],
-  "7048eb1a797cac72": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " を送信"
-  ],
   "1a63f2163cf122a4": "セットアップ",
   "cb07d6a2663a0d1d": "アクションは設定されていません。",
   "b6153d9339da71e2": "対応済み時",
@@ -17117,6 +17152,9 @@
   "af52f21d4bb04853": "前回の選択にリセット",
   "2d16a9e7dc76fa4f": "プルリクエストのデフォルトのマージ方法",
   "6654edf7c3238f59": "前回の選択",
+  "f91691c493aa551b": "新しいスレッドの開始場所をデフォルトにリセット",
+  "c90e3962b7d3c9f6": "サンドボックスの Docker をデフォルトにリセット",
+  "806cff6e9746ae8e": "サンドボックスのサイズをデフォルトにリセット",
   "79f4de2e5f7f5a95": "このプロジェクトの新しいワークツリーで Git サブモジュールを取り込む方法です。",
   "f57d3bd76279358a": "新しいワークツリーで Git サブモジュールを取り込む方法です。プロジェクトとその t3.json で上書きできます。",
   "cd0d6666e9f8a577": "ワークツリーのサブモジュールをデフォルトにリセット",
@@ -17173,6 +17211,28 @@
     " 件あります。入力を続けて一覧を絞り込んでください。"
   ],
   "f08b0edca3adb547": "この接続ではフォルダーを参照できません。絶対パスを入力してください。",
+  "1629e29d244649dd": "保存した値",
+  "7b91f1dff48bbdf3": [["name"], " への変更を保存できませんでした"],
+  "745ae24b44c20aea": [["name"], " の値を置き換える"],
+  "81ab183754e08ba1": ["エージェントに ", ["name"], " の使用を許可"],
+  "9ae3279ec45de26c": ["このプロジェクトにはすでに ", ["name"], " があります。"],
+  "c978eb836bac1834": "ログイン情報またはキーを貼り付け",
+  "9a8be057d0a6aea3": "値を追加",
+  "b7088cd1c566d9c9": "置き換え",
+  "8f8c7a03056194be": "削除",
+  "3332570df5dbaba7": "この接続では値を追加できません。",
+  "cc8ccaeb21b93e04": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " を置き換える"
+  ],
+  "670ac89e2632abd4": "保存する値を追加",
+  "e178160e3f691fbf": "この設定に値が再び表示されることはありません。保存するとすぐに、エージェントはキーで許可されているすべての操作に使えます。コマンドが値をファイルに書き込むと、スレッドのファイルを開ける人はそこで値を見られます。",
+  "d42a5963d29c7bdf": "サンドボックスにコピーが残っている場合があるため、古いキーは発行元でも無効にしてください。",
+  "5e30f0a44711f04a": "名前",
+  "1c7e271fa4073c8d": "値",
   "0aed6e958d5fffcd": "グループ化ルールを保存できませんでした",
   "15acc9e2fc4d0919": [["environment"], " の ", ["path"], " のグループ化ルール"],
   "078a838cc1bfe7d2": ["デフォルト (", ["mode"], ")"],
@@ -17520,8 +17580,8 @@
   "e466d65f3252de93": [["provider"], " を更新できませんでした"],
   "f3d22b20bb1626fd": "プロバイダーの更新コマンドを開始できませんでした。",
   "bf8dc75bfb03ff52": "プロバイダーのインスタンスを更新できませんでした",
-  "16cd2351d95d9dbc": "この設定は、この環境で動作している T3 Code のバージョンには存在しません。",
   "1e152e52e1854268": "この環境はこの設定に対応していません。環境の T3 Code を更新してください。",
+  "16cd2351d95d9dbc": "この設定は、この環境で動作している T3 Code のバージョンには存在しません。",
   "169deb753849aaea": [["provider"], " プロバイダーのインスタンスを削除しますか？"],
   "c7cbf68c5346e288": "プロバイダーのインスタンスを削除できませんでした",
   "e2b388715f77b641": "プロバイダーは削除されましたが、管理対象のファイルが残っています",
@@ -17645,7 +17705,6 @@
   "ede60430012b40b4": ["CPU ピーク ", ["percent"], "%"],
   "01b253117b8dcb05": ["読み取り ", ["bytes"]],
   "0c7c6c3323a52183": ["書き込み ", ["bytes"]],
-  "535cb487d450fe34": ["プロセス ", ["pid"], " に ", ["signal"], " を送信できませんでした。"],
   "d040286bf20644ef": "リソースモニターを再起動できませんでした",
   "f94c2d5136c941af": "リソースモニターの再試行に失敗しました。",
   "345fbffb71874948": "リソースモニター",
@@ -17718,11 +17777,6 @@
   "0e7c0560ff9ac6b8": "I/O 読み取り",
   "2fcfa3bcdca57076": "I/O 書き込み",
   "d9da39b1e9b26f71": "カテゴリ",
-  "29f12928c6d2982d": "読み取り/秒",
-  "65714e6054512281": "書き込み/秒",
-  "07907e17fcc4625b": "読み取り合計",
-  "e0191eb096848be5": "書き込み合計",
-  "8799017564b99353": "ネイティブのプロセスモニターを待っています。",
   "1cb10014a915111e": "ピーク CPU",
   "33fbdf6330826565": "ピークメモリ",
   "6cd3e5943e8d66ff": "読み取り",
@@ -18042,7 +18096,6 @@
   "3c09847599f21f92": "「共有とアクセス」で変更",
   "e5ba045957d50f0e": "スレッドが見つかりません。",
   "3099b310230e538b": "スレッドを削除すると、このタスクも削除されます。",
-  "f225597751185044": "一定の間隔、決まった時刻、指定した日時に 1 回、または Webhook の呼び出し時に、プロンプトを自動実行します。",
   "fa1c2d60bf41ddc8": "保存する前にこの環境に再接続してください。",
   "28cb9f31f17a303f": "このスケジュールタスクは存在しません。",
   "5a3f881a6bc1c4ff": "新しいワークツリーを作成",
@@ -18116,6 +18169,9 @@
     },
     " を削除しますか？"
   ],
+  "f2530ed70e92e765": "コマンドでは使えなくなります。サンドボックスにコピーが残っている場合があるため、キーは発行元でも無効にしてください。",
+  "c225bc736117ecf6": "サンドボックスや保存データに値が残っている可能性がある間、T3 Code は値を引き続き隠し、値を含むファイルを保存とプッシュから除外します。",
+  "ab7a5e8eb9bcd3eb": "秘密の値ではなかったので、検索をやめる",
   "0d5b3b39f92c04e4": "プロバイダーを削除",
   "7702fc857b2ebb7c": [
     {
@@ -18375,7 +18431,6 @@
   "18b4948181700915": "青とオレンジ",
   "fe215b38cb1b07f6": "赤と緑",
   "f3a2a928169c154f": "差分",
-  "d499634575de03f6": "差分を縦に並べるか左右に並べるかを選びます。差分ツールバーの切り替えボタンでも変更できます。",
   "d33f7093cbebf21c": "差分のレイアウトをデフォルトにリセット",
   "4bc8c3519ef58ed0": "差分パネルで空白のみの変更をデフォルトで無視するかどうかを設定します。",
   "98342a19dc0f7bb5": "差分の空白の変更をデフォルトにリセット",
@@ -18636,6 +18691,7 @@
   "9576ed9e37ba8a78": "設定の検索をクリア",
   "df39fd80b3b9e7e7": "設定の検索結果",
   "be82bbfef472ab44": "一致する設定はありません",
+  "9bfb6a9df96000f7": "作業中のエージェントだけでなく、待機中のエージェントも数えます。",
   "6dc60d2bf74253b3": "すべてのナビゲーション項目を表示",
   "4ffc7bec32e0b867": ["ナビゲーション項目: ", ["total"], " 個中 ", ["enabled"], " 個がオン"],
   "e164e8883d084536": "サイドバーに表示するリンクを選択します。設定は常に表示されます。このデバイスに保存されます。",
@@ -20343,6 +20399,9 @@
   "467875da50db85b7": "新しいスレッド プロジェクト プロバイダー 推論レベル new thread reasoning effort",
   "7faaa0f1c83fec5b": "フォールバック エージェント プロバイダー 使用量切れ 新しいスレッド fallback",
   "6d8e3d01a4c7a48f": "新しいスレッド デフォルト 実行モード 要承認 承認 編集を自動承認 フルアクセス supervised auto accept full access",
+  "5930c9e40418961b": "マシンでのエージェントのタスク",
+  "c7cc3cd514a558e4": "サブエージェント 子スレッド 上限 最大権限 実行モード",
+  "fab797610f6e1fe3": "サンドボックスでのエージェントのタスク",
   "07b88f0e514ec75b": "配色",
   "814fc53dfb629524": "外観 ライト ダーク システム モード appearance light dark",
   "8892e553d5365d77": "テーマ",
@@ -20428,7 +20487,10 @@
   "e53f6cbec5550e10": "再開 実行中 アクティブ 中断 作業 再起動 マシン クラッシュ デスクトップ 更新 自動 resume",
   "613eaeb9848690c9": "caffeinate スリープ 防止 スリープしない 電源 ノートパソコン 蓋 inhibit sleep",
   "97da9f198299a802": "バランス パフォーマンス バッテリー節約 詳細 Git フェッチ プロバイダー ヘルス 更新 ホスト 電源 モニター アイドル ポリシー battery",
+  "14f12987e95915a4": "デフォルト サンドボックス マシン 場所 スレッド 実行",
   "2daed4667c7dad3b": "デフォルト ワークスペース モード 下書き ローカル ワークツリー workspace",
+  "7b5106f9fe82c7cd": "サンドボックス sandbox docker compose コンテナ データベース pod",
+  "cc37be0ab0955158": "サンドボックス sandbox cpu メモリ ディスク リソース 大きい",
   "bc2c491bd598d957": "サブモジュール",
   "8eebb69fcd317398": "Git サブモジュール 初期化 再帰 トップレベル なし ワークツリー t3.json submodule",
   "1e665270ce85b8a5": "リモートから開始",
@@ -20506,6 +20568,7 @@
   "2188f8c4a49df39f": "プルリクエスト PR ガイド付き レビュー ガイド 好み テイスト プロンプト カスタム review guide",
   "461a015c5a76d153": "コマンド スクリプト セットアップ 実行 開発サーバー チェックアウト ワークツリー t3.json インポート scripts",
   "fa837fdbe5649031": "追跡フォルダー マルチリポジトリ ワークスペース code-workspace 再スキャン フォルダーを追加 tracked folders multi repo",
+  "d842bbb512f50220": "サンドボックス シークレット ログイン キー トークン パスワード 環境変数 npm プライベートレジストリ",
   "56530cce23d87a06": "環境のアイコン",
   "1101a5eddb2993e3": "マシン グリフ サイドバー Mac mini Studio ノートパソコン デスクトップ サーバー クラウド VM machine",
   "5c848638dd4603b3": "オフ オン 無効 有効 ローカルサーバー エージェント リモートのみ 再起動 local server",
@@ -20597,6 +20660,16 @@
   "a294d1740aa48375": "ショートカットを押してください…",
   "9648647691fbd9e4": "ショートカットを変更",
   "5d79960ab601b701": "ショートカットを選択",
+  "0be9f9edeb381af2": [["total"], " 個中 ", ["count"], " 個のエージェントが作業中"],
+  "15281448a40f22c2": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 個のエージェントが作業中"]
+      }
+    ]
+  ],
   "2fbd421139ce3c29": "戻る",
   "c4828c33d09ed09c": "進む",
   "18600b36873c0a35": "T3 Code ホーム",
@@ -20644,10 +20717,9 @@
   "a2ef71d438eccb33": "一部のタスクが CPU の空きを待っています。",
   "17fa2f20e4ca5c3f": "一部のタスクがディスクの読み書きの完了を待っています。",
   "3bcac46e6636e88c": [["count"], " コア"],
-  "c49a17fe2c9e1346": "通知を閉じる",
   "4845d80ee1fe19a3": "解消するまで",
-  "8ecce321b138f497": "1時間",
-  "ade891d044b9530c": "明日まで",
+  "61db16cb495dbcf2": "1時間",
+  "22302c4e2303df15": "明日",
   "7737f15cc36390b8": "、対応が必要",
   "47b0ec14afc8d78e": "、失敗",
   "d65c42826207b5ea": "、完了",
@@ -20714,15 +20786,6 @@
     ]
   ],
   "5d951bbad16901a1": "ピン留め済み",
-  "c44f94c59e5d5430": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [0, " 個のサブエージェントが実行中"]
-      }
-    ]
-  ],
   "2e39e8c8279662d7": "スレッドを今すぐ再開",
   "a8f30f631e2b010e": "環境との同期を待っています",
   "374dac09151d4578": "保留中",
@@ -20795,6 +20858,13 @@
         "other": ["破棄 ", ["count"], " 件、"]
       }
     ]
+  ],
+  "66a2c5194e53910c": [
+    "開始: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
   ],
   "74285ef9addd8e87": [["seconds"], " 秒後に再起動"],
   "c277f3ed47d88909": "再起動中",
@@ -21277,6 +21347,18 @@
     "後"
   ],
   "8bd6f07136317c8f": "選択した環境には、サブスクリプションの上限を報告するプロバイダーがありません。",
+  "f3a3b5fbc771f783": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 個のアカウントを合算"]
+      }
+    ]
+  ],
+  "0002dae6402ac5ee": "上限の早見表",
+  "22b724705b13d7e9": "プロバイダーごとに最も余裕のない期間",
+  "6aa947f4540fa49b": "すべてのプール",
   "2bebb2c9c65ced7b": "T3 Code では ChatGPT 接続の上限を表示できません。使用量は ChatGPT で確認するか、Codex CLI のサブスクリプションログインを使用するとここに上限が表示されます。",
   "d57eef71f53204b9": "コスト",
   "794c799ae95f95cd": "価格不明",
@@ -22575,10 +22657,22 @@
   "99787fcc8906b220": "絵文字",
   "9f218771174cc38d": "モノグラム",
   "d181b3bad4079daa": [
-    ["count", "plural", { "other": [["count"], " 件の T3 フィードバックを作成しました"] }]
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 件の T3 フィードバックを作成しました"]
+      }
+    ]
   ],
   "e7c9da1231bedb7a": [
-    ["count", "plural", { "other": [["count"], " 件の T3 フィードバックの作成を試みました"] }]
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 件の T3 フィードバックの作成を試みました"]
+      }
+    ]
   ],
   "99d5c1ebf7b55fa5": [
     [
@@ -22595,10 +22689,22 @@
     ]
   ],
   "7691b8f075264bbf": [
-    ["count", "plural", { "other": ["T3 ツールを ", ["count"], " 回検索しました"] }]
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 ツールを ", ["count"], " 回検索しました"]
+      }
+    ]
   ],
   "8da6d26f2524bdc3": [
-    ["count", "plural", { "other": ["T3 ツールの検索を ", ["count"], " 回試みました"] }]
+    [
+      "count",
+      "plural",
+      {
+        "other": ["T3 ツールの検索を ", ["count"], " 回試みました"]
+      }
+    ]
   ],
   "0bbbf11cb77ddc50": [
     [
@@ -22673,18 +22779,32 @@
   "a0a40e4f3b7652dd": [["label"], "の項目"],
   "6bfbb7478e35f0f6": "辞書",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" (", { "i": 3, "v": "v" }, " 経由)"] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " (",
+        {
+          "i": 3,
+          "v": "v"
+        },
+        " 経由)"
+      ]
+    }
   ],
   "1d39176684bf17b3": "スキルの指示を挿入できませんでした。読み取り可能な完全なローカルスキルファイルを選択してください。",
   "c626556267b04869": "音声入力は送信されませんでした。元の下書きのキーを安全に保存するか削除してから、もう一度送信してください。",
   "215ec8bfe5df602c": "スキルの指示をまだこのメッセージに挿入しています。",
   "3f03e263cdc77407": "下書きに表示されたら、もう一度送信してください。",
-  "1774ab1bf4f8947d": "パネル幅の共有",
-  "0a29678f5952bd2d": "右 サイド パネル 差分 変更 ブラウザー リサイズ サイズ すべて 各 スレッド panel width",
   "b782e83d7a9d58a7": "すべてのスレッドで同じ右パネルの幅を使用します。オフにすると、スレッドごとに独自の幅を保持します。",
   "73002d07c97d5cdf": "パネル幅の共有をデフォルトにリセット",
   "7617d40445b3d64c": "すべてのスレッドで同じ右パネルの幅を使用する",
+  "1774ab1bf4f8947d": "パネル幅の共有",
+  "0a29678f5952bd2d": "右 サイド パネル 差分 変更 ブラウザー リサイズ サイズ すべて 各 スレッド panel width",
   "ecc1823f3b7b99dc": [["owner"], " の ", ["label"], " アカウント（", ["host"], "）"],
   "371d90deafc56de4": [["repository"], " の ", ["label"], " アカウント（", ["host"], "）"],
   "54603e12d94d2b7d": [["label"], " アカウント · ", ["environment"]],
@@ -22697,11 +22817,21 @@
     " オーナーの設定に従います。"
   ],
   "a21254b9f28477f8": [["repository"], " の ", ["label"], " アカウント"],
-  "ee6b90e6f14ca6b5": ["デフォルト（", { "t": "RedactedLogin", "i": 1 }, "）"],
+  "ee6b90e6f14ca6b5": [
+    "デフォルト（",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    "）"
+  ],
   "affaa9baf4210546": "デフォルト",
   "9074ac3bf0bf490a": [
     "このログインはサインインしていないため、",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " はデフォルトのアカウントを使用します。"
   ],
   "4e1b110c75783939": "上書きを解除",
@@ -22717,5 +22847,3019 @@
   "db7510b9fd01d062": "上書き",
   "4b0d04596075e4c8": "すべてのリポジトリでデフォルトのアカウントを使用します。オーナーやリポジトリごとに別のログインを使うには、上書きを追加してください。",
   "1c62629150f90c20": "このオーナーのすべてのリポジトリ",
-  "d474542c17ada902": "上書きを追加"
+  "d474542c17ada902": "上書きを追加",
+  "ba80d9c0b16586dc": ["Every ", ["unit"]],
+  "55386d73950362a8": ["Every ", ["value"]],
+  "dacb40d170b2af7d": "Every day",
+  "d1a4bc08377537c4": "Weekdays",
+  "e495a7f8bd1ca13c": "Machine status",
+  "dd6e46b144e39d85": "Load per core",
+  "42cfaf64f1957f4a": "RAM used",
+  "a66b2d03eecc4b3a": "Swap used",
+  "34901eca90c49b07": "GPU util",
+  "bb4e396f31f152b3": "VRAM used",
+  "2f662cc4065139d3": "Unbucketed share",
+  "4f391cb825bffd7e": ["Once, ", ["formatRunAt"]],
+  "64e5f59857a8e0a4": ["On load · ", ["loadConditionSummary"]],
+  "471fcc2fca6bcaf5": [
+    "On load · ",
+    ["loadConditionSummary"],
+    " · clears when ",
+    ["loadConditionSummary2"]
+  ],
+  "a5dd2c30e7d6ff71": "Invalid load condition",
+  "499cf45be015f3c9": [
+    "Enter a number for each threshold and whole seconds from 0 to ",
+    ["MAX_LOAD_SUSTAIN_SECONDS"],
+    "."
+  ],
+  "2fc3e3e9d8246615": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Flagged ", ["count"], " change for review"],
+        "other": ["Flagged ", ["count"], " changes for review"]
+      }
+    ]
+  ],
+  "9ceaf9b20867770d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to flag ", ["count"], " change for review"],
+        "other": ["Tried to flag ", ["count"], " changes for review"]
+      }
+    ]
+  ],
+  "e55569c670f4fdcd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Replied to ", ["count"], " review comment"],
+        "other": ["Replied to ", ["count"], " review comments"]
+      }
+    ]
+  ],
+  "f84d836f91051480": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to reply to ", ["count"], " review comment"],
+        "other": ["Tried to reply to ", ["count"], " review comments"]
+      }
+    ]
+  ],
+  "a2f8e56acca1d445": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Read machine load ", ["count"], " time"],
+        "other": ["Read machine load ", ["count"], " times"]
+      }
+    ]
+  ],
+  "f97d82a2818310ea": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to read machine load ", ["count"], " time"],
+        "other": ["Tried to read machine load ", ["count"], " times"]
+      }
+    ]
+  ],
+  "005ab7ee4ab7bd3a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Used machine buckets ", ["count"], " time"],
+        "other": ["Used machine buckets ", ["count"], " times"]
+      }
+    ]
+  ],
+  "6ee8e76518db14c6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to use machine buckets ", ["count"], " time"],
+        "other": ["Tried to use machine buckets ", ["count"], " times"]
+      }
+    ]
+  ],
+  "a141a7ad5d505ae2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Used resource claims ", ["count"], " time"],
+        "other": ["Used resource claims ", ["count"], " times"]
+      }
+    ]
+  ],
+  "0fdabc9a70ec4a9c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to use resource claims ", ["count"], " time"],
+        "other": ["Tried to use resource claims ", ["count"], " times"]
+      }
+    ]
+  ],
+  "a1c23fadb6dabaf7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Published ", ["count"], " site"],
+        "other": ["Published ", ["count"], " sites"]
+      }
+    ]
+  ],
+  "628d3edacc6151bb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to publish ", ["count"], " site"],
+        "other": ["Tried to publish ", ["count"], " sites"]
+      }
+    ]
+  ],
+  "a2cac8ed120673aa": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Listed published sites ", ["count"], " time"],
+        "other": ["Listed published sites ", ["count"], " times"]
+      }
+    ]
+  ],
+  "9293e54d676c5640": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to list published sites ", ["count"], " time"],
+        "other": ["Tried to list published sites ", ["count"], " times"]
+      }
+    ]
+  ],
+  "efa105c092b61b58": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Stopped ", ["count"], " site"],
+        "other": ["Stopped ", ["count"], " sites"]
+      }
+    ]
+  ],
+  "9833f79916ac1c8a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to stop ", ["count"], " site"],
+        "other": ["Tried to stop ", ["count"], " sites"]
+      }
+    ]
+  ],
+  "a6de6b602f0da66d": ["Unreachable, ", ["seen"], " ", ["formatAge"], " ago"],
+  "325561509b94daa3": "No sample yet",
+  "10ee318dc7d3cbef": "Stressed",
+  "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "5e3c56b51a7925db": "AWS ワーカー",
+  "c4ef6f75b512055f": ["今月は ", ["cap"], " のうち ", ["spent"], " を使用"],
+  "1d00a30a62a67218": "月間上限に到達",
+  "ca4c5f37574bfd99": "保護機能により起動不可",
+  "3d70f1fcffdbd657": "スリープ中",
+  "7b9c8e79d9acb4e5": "稼働中",
+  "c8d45691c27cd6bf": "起動中",
+  "57b988e84a84cca1": "タスクを終了中",
+  "3c234db5e861d354": "起動",
+  "4ddc380a5f319e59": "スリープ",
+  "79a1f65c6bb23cb1": "スリープにすると、これらのスレッドは停止します。",
+  "4be5fe0dd84a90b3": "スレッドを一覧表示できません。スリープにすると、実行中のスレッドはすべて停止します。",
+  "7ea84dd46ab601ec": [["time"], " から ", ["actor"], " により保留中"],
+  "fcdbf9c5db96b27a": ["タスクの終了に失敗しました：", ["reason"]],
+  "e5cc85c6f6119b4b": ["起動に失敗しました：", ["reason"]],
+  "4bfe416478104ee2": ["ワーカーからの通知：", ["note"]],
+  "7bdb30c106f8f080": "実行中のスレッドはありません",
+  "73f4e63a75cb75d4": "ハブに接続できませんでした。",
+  "25d42d5e90565a60": [["slot"], " をスリープにしますか？"],
+  "1f7b974692780922": "ハブのエラー",
+  "68383c4ead839a95": [["failed"], " 件失敗"],
+  "3373f83e64978efd": "上限到達",
+  "c467a1db86874893": "Agents",
+  "cbb8436db5502238": "PR",
+  "c8fb00dedf618f0c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " PR"],
+        "other": [["count"], " PRs"]
+      }
+    ]
+  ],
+  "57d1026e0e82d436": "Waiting",
+  "99a4ed0b4a7dbbc9": "最上位のスレッドとして表示",
+  "02b4b6b4f315f759": "親スレッドの下に表示",
+  "9beb28ae9fd20f30": "最上位に移動した次のスレッドも削除されます",
+  "8d674542c7ced1dd": "Ask anything while you prompt. @ files, $ skills, / commands",
+  "24c58002db082d5b": [["count"], " ", ["value"], " sent to the agent"],
+  "47a1804f1814d62d": "Review note",
+  "f5292aab76be218f": "Review thread",
+  "481c4287ed5320ed": "昨日",
+  "f213c3a0c6753a6b": "Project files",
+  "f8374a0d9743cbcf": "Go to class",
+  "70c0a38e05364eb1": "Go to symbol",
+  "ed7d2894a9ce3057": "File structure",
+  "eaf8ab7dd440d5c3": "Recent files",
+  "9c5edc75a1300198": "Show thread images",
+  "0d0bd8b51fb0fb0a": ["Show ", ["label"], " beside chat"],
+  "04405d50526ad56a": "Open machines",
+  "3f8ff346f526210e": ["Open ", ["label"], " task manager"],
+  "ca498817948fec11": ["Pin as ", ["tag"]],
+  "ec4f6e28432c3506": "Snooze until",
+  "fa5c80093ef2fd44": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Send ", ["count"], " comment"],
+        "other": ["Send ", ["count"], " comments"]
+      }
+    ]
+  ],
+  "b920ecc47a2f9ddb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Send ", ["count"], " comment to the agent"],
+        "other": ["Send ", ["count"], " comments to the agent"]
+      }
+    ]
+  ],
+  "e210ddef6bd8a98d": ["Send ", ["count"]],
+  "dec2f6bf84b2e464": "Side-by-side diff view",
+  "4014f2be6c92fb95": "Side by side: whole files, one at a time",
+  "0da587dae13d5d6d": "Side by side needs a wider panel.",
+  "7b0aa21dde485b57": "Open",
+  "4188ef53a7b02ef1": "Images",
+  "4a60f0faf05b4ef1": "Machine",
+  "ec91c417d601a68f": "more in Settings → Keybindings",
+  "321d4fab60ce93ac": "Failed to background thread",
+  "e8ff1362df814751": "Failed to foreground thread",
+  "90e12a15758bcd73": ["Pin as (", ["count"], ")"],
+  "3cfa2f702984a786": "Backgrounded",
+  "db34678522854eb5": "最近作成されたスレッドはありません",
+  "92f67a0fb7be7d44": "以前のスレッドを表示",
+  "1c14a6fa1db38c89": "Why snooze?",
+  "b18547deb44049cf": "What's going on?",
+  "ad803ebd9ea19a41": "Optional note",
+  "cd96f67faffbfe87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " site live"],
+        "other": [["count"], " sites live"]
+      }
+    ]
+  ],
+  "f8331e8aa4442239": "Pin as",
+  "352cb2ca7b38435d": "Bring to foreground",
+  "722cbee16de4c4ef": "Background",
+  "2f01d28ead5a79d2": "Priority: Low",
+  "92ccf85f0e849ef5": "Priority: Normal",
+  "a0fcdfff9ba602f8": "Low",
+  "f7fea8f18f12ca94": "Normal",
+  "4fa33af55a77467f": "Default (low when backgrounded)",
+  "8d959f277c62e47a": "スレッドを更新できませんでした",
+  "641d7ad5d4335ce7": "Failed to resume thread",
+  "a7a91323b51df46a": "Failed to set priority",
+  "bece73a0e1613c13": "The native color picker is unavailable",
+  "d7a4c7a619ddf556": ["Copied ", ["hex"]],
+  "f981b5df9b9fd25f": "Resume now",
+  "f1e86a5c5452652a": "Set priority Normal",
+  "1610dc715657ddc3": "Revert to here?",
+  "8e7cd8d3bdc203f6": "Keep this message and its reply, and remove everything after it from the chat and the agent’s context.",
+  "a8581e3d8bcf9d73": "Rewind chat to before this message. Your prompt and attachments return to the composer.",
+  "d49b347dfb2cbdd3": "“Revert repositories too” also undoes your own edits in this thread’s repository worktrees. Files in the project folder itself stay as they are.",
+  "a3f6d70e6cf8591e": "“Revert files too” also undoes your own edits.",
+  "f4a9fe7bd5258b74": "tsp stopped",
+  "aeb1e1293fd1d154": [["label"], " · ", ["shortcut"], " sends"],
+  "01d9aec89a27d05a": "Resize composer",
+  "c251def09695cc73": "ワークスペースを基準に .tsp または .tspx ファイルの相対パスを入力してください。",
+  "8638debeb5576cc1": "No place",
+  "c37843a51c89ca89": "File",
+  "8e999a3e77c6d9cc": "New file",
+  "7cb92c86edd1339a": "checked on its own",
+  "1525d33c17f85281": [
+    "Nothing in this project matches “",
+    ["words"],
+    "”. The code under it sees the names in this prompt only."
+  ],
+  "a0d3bb2596d1d360": "No file yet. The section is checked as a new file in this folder.",
+  "df850e4b6f73eef6": "beside",
+  "197f15aa00c83424": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["this section, ", ["count"], " line"],
+        "other": ["this section, ", ["count"], " lines"]
+      }
+    ]
+  ],
+  "bfdc2f563cd1e1f4": "in scope",
+  "473e21c8d0bc160e": "場所の指定ではない",
+  "acc2408d568d6bfa": "You picked this place.",
+  "6dc4b017b6920a7d": "Find one again",
+  "48cc5e4bdf03a2c8": "Other places it considered",
+  "37724f85b88291d2": "新規ファイル…",
+  "c578b7c772715977": [["source"], " · at ", ["place"]],
+  "fba815e1a8ee4ce9": "no place found",
+  "3e913d04c4aef15a": [["file"], ":", ["line"], " · end of file"],
+  "7aacdbbe3796bdb2": ["new · ", ["path"]],
+  "677e568690cae72c": ["1 of ", ["count"]],
+  "bfd87730c78a6387": "Set priority Normal",
+  "8e64db450d54430a": "コピーに失敗しました",
+  "321228ab9dd8aaf6": "原文をコピー",
+  "c5644d52d332faa5": "この変更について返信",
+  "c1dc216d3a3fcc82": "返信",
+  "6fa4b9def5c5d463": "変更",
+  "c4c36dd06d4ea924": "赤入れ",
+  "9098ed742abfd918": "最終版",
+  "f9ccad1a021a2ad2": "削除されたテキスト",
+  "171d123f271b2b1b": "削除",
+  "d5cd0a6ed99de236": "原文",
+  "af52301cc40d02ae": [["current"], " / ", ["total"]],
+  "999f23e3d03f1bde": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], "件の変更"]
+      }
+    ]
+  ],
+  "131c5dbf86daba49": "返信完了後に利用可能",
+  "3778e65a850aa3b6": "改訂版テキストをコピー",
+  "ddc30dc37864b2cd": [["version"], "へ移動"],
+  "3243c9ad2b542952": "前の変更",
+  "6314acf4b6299292": "次の変更",
+  "605dce36f7999f58": "ドキュメント差分表示",
+  "544ccf1883c0a6ee": "差分を準備中…",
+  "539cbc6fd56eb780": "変更前",
+  "479448d7ac44d85e": "追加",
+  "acc21357260838d7": "削除",
+  "ca16a4f992c5f1cd": "太字を追加",
+  "49790815d4c897d0": "太字を削除",
+  "eaa1ba6abf1bfe22": "斜体を追加",
+  "ae13966f8b5c2ba8": "斜体を削除",
+  "f252f3332627c8ff": "コード書式を追加",
+  "4fcdc6fc6017d734": "コード書式を削除",
+  "5afe80d3ee2bd13a": "リンクを追加",
+  "56b8c4b9a453d382": "リンクを削除",
+  "36fd1555c2328cdc": "取り消し線を追加",
+  "f958c5afb6fc2075": "取り消し線を削除",
+  "f58dd8418ae3e37c": "書式変更",
+  "8add4081e25298b3": "Answered",
+  "dffd07ac6a0882ba": "Show in diff",
+  "9a726dafca1759f6": "返信",
+  "d07811e1bb6b6e79": "Show in file",
+  "8e88abd4ac404b6d": "awaiting children",
+  "2119e892e6030492": [
+    "Images · ",
+    [
+      "images",
+      "plural",
+      {
+        "one": [["images"], " image"],
+        "other": [["images"], " images"]
+      }
+    ],
+    ", ",
+    [
+      "pins",
+      "plural",
+      {
+        "one": [["pins"], " pin"],
+        "other": [["pins"], " pins"]
+      }
+    ]
+  ],
+  "b5450feee47eeae7": "Could not set priority",
+  "a4627c1533e29c7d": "Priority",
+  "4ef018d5dbedce23": [["effective"], " (default)"],
+  "864a3c4e018e6a72": "Low",
+  "e2c861ad176aadec": "Normal",
+  "e20a987af49214af": "Could not set autonomy",
+  "d82cb1b58145d2b6": "Flags",
+  "a8394f20f14e1da2": "Autonomy",
+  "25ce9588f0dff1fc": "On: the agent takes its own reversible defaults and logs them. Off: it asks first. Children inherit it.",
+  "3144e2a4b1907e3f": "Experimental",
+  "b447d6cc43e835b5": "On",
+  "f9b1e261be31e19b": "Could not read this thread's resources.",
+  "b9d6733cf907cc78": "Resources",
+  "284c7ce894ae8a27": "last 10 m",
+  "5b0793afddd4029e": "No processes",
+  "1979764b7f210b8f": "Cursor runs inside the T3 server, so only the shells it starts are counted. None are running now. To count a dev server it started, ask the agent to claim it.",
+  "79e2a19eaaf134ca": "Mem",
+  "f0af9dd6ce143a1d": [["summary"], ". Show on the machine tab"],
+  "ea62d9a0179276c0": ["Lineage, ", ["threads"], " threads"],
+  "120eb06b162f0b8e": "This thread",
+  "48dee7cfe8a006b0": "Cost and activity",
+  "c6dcb7df47b9a2df": "Cost",
+  "c777dcec7fc957e8": [["tokens"], " tokens"],
+  "0ccd832962cbb055": "Turns",
+  "ccb72892d760c3ad": "Active",
+  "c4ed0a68ee621b46": ["about ", ["cost"]],
+  "e411661c3720735e": "no price available",
+  "8acf7741e46e87e0": [["label"], ": about ", ["cost"], " at API list prices"],
+  "5dfb0b0a1963fe96": [["label"], ": no price"],
+  "07eb3144216639b2": [["threads"], " threads: forks, side chats, and delegated tasks"],
+  "354ea2435a38c9a8": "unpriced",
+  "ba6a06a7d7b2cffb": [["turns"], " turns from unpriced models are not counted"],
+  "58a74cbcd9105426": [["turns"], " turns reported no token counts"],
+  "f6132afc27e7d785": "Subscriptions bill differently; this is what the tokens would cost on the API.",
+  "5ac6699cf30c0650": [["title"], ": ", ["tokens"], " tokens"],
+  "12a69ce47991d028": ["Input ", ["count"]],
+  "7d25ef6ad9a2bc15": ["Cache read ", ["count"]],
+  "b5c6a6ab5f024708": ["Cache write ", ["count"]],
+  "91c8b87d06fd7039": ["Output ", ["count"], " (", ["reasoning"], " reasoning)"],
+  "8dc2f83d18fcfc11": ["Output ", ["count"]],
+  "7c8787892855869f": [["title"], ": ", ["turns"], " turns, ", ["toolCalls"], " tool calls"],
+  "f1c1d0b4bb88600d": [["active"], " active in total"],
+  "bba98b76e6d5865b": ["First turn ", ["first"], ", last ", ["last"]],
+  "6a53691d60a7f5ed": ["First turn ", ["first"]],
+  "726c61ba1767e080": "Awaiting children",
+  "5bbfa071bbc338c2": "Taking down",
+  "28cb68bf557992f1": "Retrying until its routes come down.",
+  "5c0b6c4ba3a431fd": "Publishing",
+  "54ecca27ce71efc6": "The stop command ran; waiting for the server to exit.",
+  "02941dc764410303": "Exited",
+  "0b5a185d5e062827": "Stopped by its stop command.",
+  "af1ff96dc76cb2de": "Sites",
+  "fa4adafe43f0c461": "Public URLs need servedSites.publicExposeCommand in the server's settings.json.",
+  "59e5d2811cc6d5c8": "Force stop",
+  "d41a3dde48850362": ["Copy ", ["url"]],
+  "203505f945abe562": "Stop retrying; the public or tailnet route may stay up.",
+  "0d004eb297932008": "Run the agent's stop command?",
+  "1bf28f99ca0db3b9": "It runs on this machine outside the agent's sandbox.",
+  "6067a421b867ab19": "Run and stop",
+  "077532c1d34c6e46": "Snoozes",
+  "e94ecfcb849f2b68": "Snooze history",
+  "42261283e7aa8f77": "No reason",
+  "14b8ae958450d817": [" · ", ["spent"], " of ", ["requested"]],
+  "283d4e225f4af278": [" · ", ["outcome"]],
+  "8cb92c0872791654": " · still snoozed",
+  "788bf55452867d8d": "Revert to here",
+  "bf9af79723ef45b0": "Revert to here",
+  "b8da711145e02876": "Image comment",
+  "e68475f2f5497237": "Click to pin a comment. Pinch or Ctrl+scroll to zoom, scroll or drag to pan. Use Enter to toggle zoom, plus or minus to zoom, and 0 to fit.",
+  "3209db2d77f23810": "Fit to window",
+  "3a38aaf5fca304d8": "Sites",
+  "f6177ea80e9a8886": "Resources",
+  "5bcf019860107d3e": "Pick a color and insert its hex code",
+  "123a592616feed05": "Comment not sent",
+  "1bc9674a4a83e134": "Comments not sent",
+  "66e69e6ec23157e3": [
+    ["reason"],
+    " ",
+    [
+      "count",
+      "plural",
+      {
+        "one": "It is",
+        "other": "They are"
+      }
+    ],
+    " in your message draft."
+  ],
+  "f6d5cce36ab2aadf": "This thread can't take a message right now.",
+  "e63c2b239b7421ed": "Another message is still being sent.",
+  "70558a07ffa7768d": "Answer the agent's question first.",
+  "7fea305c127e112d": "Answer the pending approval first.",
+  "dd363128300f4cb9": "The selected model can't take a message right now.",
+  "916e8f2b3e934b62": "Finish editing the queued message first.",
+  "3623831b7cc4ab8e": "There is nothing to send.",
+  "eca1abb3c6e98cc3": "This thread's project is no longer available.",
+  "849b79ba676db9d6": "Select a base branch first.",
+  "4857f1f3e6f1cd3c": "This connection cannot send messages.",
+  "ef1c884368ed50a4": "The message could not be sent.",
+  "0968123b19658f18": "You moved to another thread before they went.",
+  "96d0a9d0e6ec43e4": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 行"]
+      }
+    ]
+  ],
+  "2683d115ca93ae53": "補完候補",
+  "7d4a6097f8d718b0": "Python environment",
+  "83274a66f7a575b6": "Find one from the project's files",
+  "ecff7f0e12c370b8": "None found",
+  "85fe536f7d25a83b": "Set here. Clear it to find one again.",
+  "c5211f367fb38b72": "Found from the project's files.",
+  "553b6ca4dea977db": "Applying…",
+  "3b27a6a490c52fa4": "Apply",
+  "e79b02012be06eef": [["name"], " のパス"],
+  "e69537f1611be841": "このサーバー上の絶対パス",
+  "3ee1321f750cf671": "Code intelligence is turned off in this environment's settings.",
+  "27d5c09c48cc3c97": "Code intelligence is turned off in this environment's settings, and this connection can't change them.",
+  "3a9d9e3ceb1a5c3d": "Turning on…",
+  "05ceac8ade629d3f": "Interpreter",
+  "6b14d5198476ddb5": "Libraries",
+  "9f7e11e10f43ec0f": "Restart",
+  "b5ca8dd295e3ec9e": "Library code",
+  "71c7f832d77683a5": ["Library code from ", ["label"]],
+  "d4ec72b645d7a24e": ". Read-only.",
+  "10d647660508208a": "Filter by file or text",
+  "f30f108e9ffa3d50": "Filter results",
+  "037b89c0c5ade908": "Nothing matches the filter",
+  "4cfb5a8864c8e197": "(no preview)",
+  "b38103085f631c4c": "Go to line",
+  "e73246fb74e8eabd": "Line[:column]",
+  "d7be226e2a5ea9e9": ["Enter a line from 1 to ", ["lineCount"]],
+  "16d86be8274969b7": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " / ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "ba0c5d20f2c4d42d": ["Waiting for ", ["name"], " to finish indexing…"],
+  "563c67a924a8c034": ["Waiting for ", ["name"], " to start…"],
+  "e6609a4988b8c82e": ["Waiting for ", ["name"], "…"],
+  "47eefa1874b6835f": "No language server for this file",
+  "6eddc413df664755": ["No language server for .", ["extension"]],
+  "1c418ea398fdf36a": [["name"], " is still indexing. Try again in a moment."],
+  "f682d5a258668d82": "This file is too large for the language server",
+  "5a43f0b21e9d282b": "This file no longer exists",
+  "6c081a0faf798872": "This connection cannot read that file",
+  "a7ec2b5910ec2f51": "The language server request failed",
+  "a83df560f25b5e4e": "Save to navigate",
+  "59c14ae5820d305f": ["エラー ", ["errors"], " 件、警告 ", ["warnings"], " 件。次の問題へ移動"],
+  "29ec1fced5c7064f": [["name"], " から応答がありませんでした"],
+  "45e4a6de6b15817b": "候補はありません",
+  "a99951b96343d9be": [["line"], " 行目"],
+  "3ee9946341dcd154": "このサーバーはモデル API に接続できません。自動で再試行します。",
+  "37fa157b6f5b11e2": "モデル API がこのサーバーのキーを拒否しました。",
+  "218fbd04f5b84c38": ["モデル API のレート制限中です。", ["time"], " に再試行します。"],
+  "d76b9b4ce57fd57d": "モデル API のレート制限中です。自動で再試行します。",
+  "ee46e5985255f0d0": ["モデル API は ", ["model"], " を提供しなくなりました。"],
+  "c879ae46294a7c76": "選択したモデル",
+  "49fea808154f73d6": "このサーバーには問い合わせるモデル API がありません。",
+  "82ad0fb7602101e3": "Tab 補完が動作しなくなりました。",
+  "edcce6722da00bb7": "Tab 補完、一時停止中",
+  "e6b28aaf0ae1696a": "Tab 補完",
+  "5d369496caeb8965": "Tab",
+  "3f225cccb28ff1cd": "一時停止中",
+  "f26673643fcdec9c": "今すぐ試す",
+  "166d7e9f9693261d": "Labs 設定",
+  "19a7b6f8762a68e7": "サンドボックスから出る…",
+  "c6e0ba2b44246ba1": "⌘/Ctrl Shift Enter",
+  "3c1b66a2c683daa3": "Send",
+  "8952c7b5414527c2": "Add to message",
+  "c67a42ee8df723af": "Moved",
+  "466f27e7c5d3b1b2": [
+    ["value"],
+    " at ",
+    ["reviewNoteRangeLabel"],
+    " of an earlier version of this file"
+  ],
+  "1fac96cd6622115b": [["direction"], " review item"],
+  "0e489172c940a272": "Review notes",
+  "b8c457c7fe98af52": "Not placed in this diff",
+  "58d2f89f470f1f63": "Dismissed",
+  "38cff4f1fa314e4a": "Restore",
+  "7f3010d825ff8f36": "Choose a target",
+  "0f9ae1906d568132": "This folder no longer exists. Its worktree may have been removed.",
+  "3e77bdb72a1226a7": "This path is no longer a folder.",
+  "35e1d3ed8ed4dccb": "This folder can't be read.",
+  "f98ddcfeb3337708": "Select opened file",
+  "89fbb44f3df9d193": ["Select opened file (", ["shortcut"], ")"],
+  "d16fee75510d6ade": "パッチのソースを表示",
+  "a9f50960db3b73b2": "差分を表示",
+  "b791af2c408f01c6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Restore ", ["count"], " dismissed comment thread"],
+        "other": ["Restore ", ["count"], " dismissed comment threads"]
+      }
+    ]
+  ],
+  "9401567af59434ea": "パッチのファイル一覧のサイズを変更",
+  "a48326bc3c694b1a": "このパッチのファイル",
+  "3452bf26ecc84c01": "No connected machine reports resources yet.",
+  "47f6325249bd063c": "マシンを接続するか、マシンの T3 Code を更新すると、CPU、メモリ、プロセスがここに表示されます。",
+  "95d884b1245f3cd2": "Machine not connected",
+  "13de75e54231d1f7": "Live",
+  "c9f422894ddbb261": "Task manager",
+  "52336c07872cec9d": "as of",
+  "1efb6fbc50301637": "コアあたり",
+  "b70aefa47c2f8f2f": [
+    [
+      "cpuCount",
+      "plural",
+      {
+        "other": [["cpuCount"], " コア"]
+      }
+    ]
+  ],
+  "3345e24f3a74ea3a": ["上限 ", ["limit"]],
+  "7b05ebf223e48427": "Load",
+  "e5ec02cd4b9a0574": [["gib"], " GiB 利用可能"],
+  "29918fb389458519": "Swap",
+  "70b5ff5237d2ed4d": "GPUs",
+  "cd52c558114e8584": "Process list needs the resource monitor",
+  "dd51298813637900": "Process list needs diagnostics access",
+  "0f14ad888a259bfa": "Top by CPU",
+  "b83ace9d9e7e759e": "Top by memory",
+  "95bdf9a81dfedfaf": ["Top by CPU", ["scope"]],
+  "9c64e2fc124536a5": ["Top by memory", ["scope"]],
+  "30a67ce30a0fd543": "Process list unavailable",
+  "477195424fc26e2c": "再接続すると実行中のプロセスを表示できます",
+  "020aeb3b7781a5aa": [
+    [
+      "cores",
+      "plural",
+      {
+        "other": [["cores"], " コア"]
+      }
+    ]
+  ],
+  "924939fbf39dad86": [["label"], " machine resources"],
+  "8d7a8e803892089f": "Machines breadcrumb",
+  "ca4c9a2f87404e30": "Machines",
+  "b5ea522ed6e588b5": "This machine isn't connected to this app.",
+  "d6605dad7812dc44": "doesn't report machine resources. Update T3 Code there to see them.",
+  "1a447ae855675165": "Focused on",
+  "51184c1331cbe9fe": [
+    [
+      "others",
+      "plural",
+      {
+        "other": ["と ", ["others"], " 個のサブエージェント"]
+      }
+    ]
+  ],
+  "0d2b028a2c4c95c7": "Clear focus",
+  "3ec5fb24a1d31358": "クリア",
+  "56d2b55cb7334156": [
+    ["label"],
+    " が再接続すると、ライブグラフとプロセスの表示が自動的に再開します。"
+  ],
+  "19f49d6dd1bd57a7": "すべてのマシン",
+  "3146ca370c612e6b": "上限到達",
+  "55b472c1bcdb4b21": "保留中",
+  "cbb192364f138134": "AWS",
+  "8be38d1a4ac0aab3": [["awake"], " 台が稼働中"],
+  "cf62f1ed03c4c414": "Some library folders couldn't be listed. Click to retry.",
+  "a30085a021460139": "External libraries",
+  "e6610b4464b470d1": "External Libraries",
+  "02e37e0ae40ec3a3": "This connection can't browse files.",
+  "1bb45c0893b39d58": "Open a thread to browse its project's files.",
+  "0aaec566454569fb": "Side by side",
+  "3da4ca915b6b4a56": "Side by side needs a wider panel.",
+  "2b3f395657fd2199": "Choose one environment to configure Cloudflare Browser Run.",
+  "08410881bf235285": "Use Cloudflare Browser Run",
+  "fe0324e210a1089d": "Open public pages in agent browser tabs on Cloudflare's hosted Chrome, logged out. Local and private addresses, and tabs opened with a browser profile, stay on this machine's browser.",
+  "626c134e040f07a5": "Save an account ID and an API token to turn this on.",
+  "50cba52275bb16d4": "Account ID",
+  "dea78cfb0f4aeabd": "Enter the 32-character account ID from the Cloudflare dashboard.",
+  "b015f0d4e85f837c": "Cloudflare account ID",
+  "5ead74de469fa726": "A Cloudflare API token with the Browser Rendering Edit permission.",
+  "00b0d7d8defa1eed": "Cloudflare API token",
+  "8231c17eca6f6d68": "Remove API token",
+  "4b600395ccdec9fc": "Connection",
+  "3ab31a0f85df9efb": "Check connection",
+  "b35f29ffc935fb6b": "Cloudflare accepted the account and token.",
+  "ea1a90839bd02725": "Enter the account ID and an API token first.",
+  "21b490337424edf0": "The token could not be read from its secret provider.",
+  "7dd781741eb4a0ee": "Cloudflare rejected the account ID or token.",
+  "34995322b6d5ce3f": ["Cloudflare answered ", ["status"], "."],
+  "82dd010bba2324d3": "Could not reach Cloudflare from this machine.",
+  "a2ba193e74ee5e1b": "this machine",
+  "246babd79db1575e": "PID",
+  "8061c2e4e7350182": "Type",
+  "2f9e110382f6b634": [["cpu"], "% CPU · ", ["memory"]],
+  "a785e6110dd9abb8": "Code: Go to Declaration or Usages",
+  "0f8746134e1afa9f": "Code: Go to Type Declaration",
+  "fa142b4f65590935": "Code: Go to Implementation",
+  "2492b6602a4af9eb": "Code: Highlight Usages in File",
+  "3b5ac5e5f49207a8": "Code: Go to Line",
+  "1d04b1ef2b693df6": "コード: 補完候補を表示",
+  "4e5e3aad1af3fe1e": "コード: 次の問題",
+  "3d60ead623946ebd": "コード: ドキュメントをフォーマット",
+  "47d47eb8bfc837d3": "Code: Go to Class",
+  "58ff210c433e804e": "Code: Go to Symbol",
+  "d0389c0be9248c7e": "Diff: Jump to Source",
+  "5e04cc72640dcb5f": "Diff: Find",
+  "131ddaea6208861a": "Project Pane: Show or Return to Code",
+  "b9dbb9b80a381506": "After a short hold, lists the shortcuts that work where you are.",
+  "17b808f488f95841": "Reset shortcut quick reference to default",
+  "fca6a4d1bfbe60f3": "Off while SnapShot captures with both Shift keys.",
+  "45b677669c623490": "Tap Shift twice, outside a text field, to search everything.",
+  "3d55f15aa06caaca": "Reset double Shift to default",
+  "0930acaa9e84056f": "Play a coin every time an agent finishes a turn, subagents included, so you can hear how busy the swarm is.",
+  "037607d1c2562eff": "Gamba mode",
+  "e5d049ffdf5f284b": "Gamba mode volume",
+  "02abcebf79efe21e": "Let agents pin a note or question to lines they changed, and answer your review comments on their lines. You reply from the chat or the diff. Off stops new notes and replies at once.",
+  "cf7d7a1fbd757e97": "Agent review notes",
+  "9991d6e937b1db21": "In the side-by-side diff, show code that moved in purple, within a file or to another one, with a chip that jumps to where it went.",
+  "d965138af294c723": "Smart Diff",
+  "84c1c22675b79f2b": "Open custom snooze, the model picker and /color as Glint's trackpad dialogs. Needs the glint-helper app; without it, the usual pickers open.",
+  "63a94ef22e072bc4": "Native trackpad dialogs",
+  "ce686158e2153157": "Glint helper path",
+  "ec38700487e41735": "Helper path (default: $T3CODE_GLINT_HELPER)",
+  "227251d87847f0b1": "Dialog size",
+  "2f645a6fe732adeb": "Mini",
+  "dbb9037afdecdce9": "Full",
+  "fbf07eb524770663": "Mini draws dialogs at a quarter of the size, for demos. The trackpad works the same.",
+  "c0e9b3205ffeb648": "Full",
+  "e9e318e5af83f1e5": "Mini",
+  "e78c2b86deb95542": "Load per core for older guards without machine pressure readings.",
+  "440b253f8763c078": "Use a number above 0.",
+  "cf66d1766f41ca6d": "CPU used",
+  "01ee0e8c028bbc72": "CPU use for older Windows guards without machine pressure readings.",
+  "c9a1fed2482e235a": "CPU hold",
+  "61614011f607daa9": "How long CPU use must stay above its threshold.",
+  "bb5da07c4b0c8314": "Memory use for older guards without machine pressure readings.",
+  "8a00fa6e3a71d775": "GPU memory used",
+  "3cd96b10f0c3fe0f": "VRAM used on an NVIDIA GPU. Stressed at or above.",
+  "d2d390b16c54dc42": "GPU busy",
+  "b60b6726e46597ee": "Utilisation of any GPU. A suspended GPU is never woken to check.",
+  "47e7fd2ee8cf7c13": "GPU busy hold",
+  "ad362ae8173602cb": "How long a GPU must stay busy before the machine counts as stressed.",
+  "3e57e73c76501c22": "Hold before stressed",
+  "822b4ca094ee58ca": "How long a rule must stay tripped before the machine counts as stressed.",
+  "10c32e2285deae2b": "Clears below",
+  "4bdc633f6b35d329": "Share of each threshold the machine must drop under to clear.",
+  "0ed2bf7f72a9ace8": "Hold before clearing",
+  "bb8e5d84dc517593": "How long the machine must stay under before it clears.",
+  "c59cc4ddf56986eb": ["Machine settings for ", ["label"]],
+  "90078c14e75a9abf": "Reset to defaults",
+  "95235a4ee9a85dd0": "This connection lacks permission to change settings on this machine.",
+  "e31f530e45fad8d0": "macOS counts cache as used, so memory pressure reaching critical replaces the RAM rule.",
+  "0ccc3ef28d4049d8": "While this machine is stressed, t3 guard stops heavy commands and low-priority threads pause until it clears. Reaches only agent sessions and terminals started after the change.",
+  "1ffc522e49dd383e": "While this machine is stressed, t3 guard stops heavy commands. Reaches only agent sessions and terminals started after the change.",
+  "5d29c6166fd20b5d": "Load management",
+  "4023da22cf5be620": "Guard hold",
+  "83ef7619b5b87a9a": "How long the machine must stay stressed before t3 guard stops its command. The guard checks CPU and RAM only, not GPUs.",
+  "cf04eb743525aead": "Pause hold",
+  "8b6793bb1ab526b3": "How long the machine must stay stressed before low-priority threads pause.",
+  "60fa94def6c34f26": "Auto-buckets",
+  "7f69604ddcdeacd7": "When processes nothing owns pass a quarter of what's running, a background thread groups them into buckets.",
+  "bedf6966a246b3a1": "Auto-buckets model",
+  "c3eed86cc0949fc9": "Auto uses a fast model from an enabled provider.",
+  "c9d679a1042cfbf9": "Reset Auto-buckets model to default",
+  "52fe98fc446f2fc9": "No provider available.",
+  "13f78f2ca43abb87": "Notify when a connected machine goes from ok to stressed.",
+  "70a51489d7c7ad99": "Turn on desktop or in-app notifications to get this alert.",
+  "bc766de3278dbb46": "Machine becomes stressed",
+  "1047d79cb8cd20b3": "Waiting on me",
+  "e9912515335d10ba": "Working",
+  "92cf20c20eeb321d": "All",
+  "dcee33b4c57e2722": "Quiet",
+  "8140c723ad1da66b": "Normal",
+  "d2cbd98a4f9dd926": "Urgent",
+  "08e3d63bcbc4f047": "None",
+  "9a3c8b62f5aba26a": "Pop",
+  "069a578d5737e63d": "Ring",
+  "20da90e32e86916c": "Default",
+  "39a192751d7abd9f": "None",
+  "b6ea5a7d6ac6b35d": "Chime",
+  "e1197f1de37b9d0c": "Bell",
+  "caac93dfb1614fae": "Alarm",
+  "4391833bbaf747d6": "Knock",
+  "cb0f33b15a322cdd": "Off",
+  "d8c74e25591ed53d": "Every 2 min",
+  "89cddf9332c66d59": "Every 5 min",
+  "66ac3bff819314f9": "Every 10 min",
+  "e363f8f834db44be": ["Icon and color for ", ["label"]],
+  "cd31ebcb15054d4a": "Label",
+  "b9dd67c2bae209c7": "Slug",
+  "4e4d57efdb0e950d": "Fixed once the tag exists: threads, agents and rules name the tag by its slug.",
+  "caa1a7b854cbeeb9": "Copy slug",
+  "b647f53a6b1b9128": "Icon",
+  "95b6909647d6b4cc": "Chip counts",
+  "f85ad8cb62966afb": "Animation",
+  "8f9d78a52d535421": "Play animation",
+  "a5841f0bfcb10064": "Alert",
+  "ca8c1ea94d9dfb47": "Quiet: no sound or notification. Normal: as every thread alerts. Urgent: the toast and notification stay until you open the thread or answer it.",
+  "02ec1ca4bb919edf": "Notifications are off on this device, so this tag is silent here. Change it in General.",
+  "42cc94fd8c183987": "Notifications are off on this device",
+  "1b2f8d3a2f992d34": "Sound",
+  "4e20771a5af312c3": "Sound is off on this device. Change it in General.",
+  "b217913c66037521": "Play sound",
+  "31dac92064d237f7": "Repeat alert",
+  "3aca7b39fb197580": "Plays the sound again until no thread with this tag waits on you.",
+  "9b71acd66b56251c": "Needs an alert that is not Quiet and a sound.",
+  "85527c3927aaa530": "Auto-add to filter",
+  "16ae6ea98f267714": "When a thread with this tag starts waiting on you, its chip joins the ones you picked in the sidebar.",
+  "82bae4e60baded80": "The chip's tooltip, and what agents read to pick this tag for a thread.",
+  "a2386644be4602f0": ["Reorder ", ["label"]],
+  "d94e2bb680801fc6": "Adds itself to the sidebar filter",
+  "acda3c3c427cb2f2": ["Delete ", ["label"]],
+  "6185d40b6ebd88d9": "Pin is where every pinned thread starts",
+  "0f244a4d61bdf691": ["Close ", ["label"]],
+  "f5f8c03e18405e44": "New tag",
+  "3968ec6eea6a0c8a": ["\"", ["slug"], "\" is already a tag"],
+  "de2e863204198c06": "Use lowercase letters, numbers and single dashes",
+  "9ee4b73393f56e26": "Follows the label until you add the tag, then it is fixed.",
+  "014df8679ca89b6e": "Reset pin tags to default?",
+  "d03b8c2903689ec0": ["Delete ", ["label"], "?"],
+  "4ab5b8d04cf2119e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " thread is pinned as ",
+          ["labels"],
+          ", which the reset removes. It stays pinned, as plain Pin."
+        ],
+        "other": [
+          ["count"],
+          " threads are pinned as ",
+          ["labels"],
+          ", which the reset removes. They stay pinned, as plain Pin."
+        ]
+      }
+    ]
+  ],
+  "47b9c660a4e28cc8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread is pinned as ", ["labels"], ". It stays pinned, as plain Pin."],
+        "other": [
+          ["count"],
+          " threads are pinned as ",
+          ["labels"],
+          ". They stay pinned, as plain Pin."
+        ]
+      }
+    ]
+  ],
+  "ed88bb62b921040d": "Delete tag",
+  "83e8cc98838d0c07": "Pin tags belong to an environment. Choose all environments or one to edit them.",
+  "c5b0f5365c0be865": "Classes for pinned threads. The list's order is their priority: the top tag leads the sidebar's chips.",
+  "6b5fe69a26c1fe65": "Reset pin tags to default",
+  "2e4b3bd04932b653": "Add a tag",
+  "78e9a7d1a96db3ad": "12 tags is the limit",
+  "9fff484140d1efeb": ["Only on ", ["label"], ": ", ["slugs"], "."],
+  "3c6b3cacfc2bac09": ["Missing on ", ["label"], ": ", ["slugs"], "."],
+  "0e2f103ec771aac3": ["Set differently on ", ["label"], ": ", ["slugs"], "."],
+  "e57def083bee5b7f": [["label"], " has them in another order."],
+  "b420eeed457d5f12": "Use these everywhere replaces those lists with this one.",
+  "d7bb666312ad1a69": "Add tag",
+  "72d02809c439b0ef": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "has different pin tags"
+  ],
+  "dada0ca29b22cca2": "Use these everywhere",
+  "11e07924874062ff": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " cannot store pin tags yet. Update it to use them there; its pinned threads stay plain pins."
+  ],
+  "bad8bbecdafdfe0a": "Category",
+  "f8ca4f1b230f803b": "Read/s",
+  "e2b1b91ed4b9c9e1": "Write/s",
+  "7592e21a97137fbd": "Read Total",
+  "09d9ffad9cf90416": "Write Total",
+  "a1dbb82c779658df": "Waiting for the native process monitor.",
+  "56b27b19f6d3d51a": "Could not run scheduled task",
+  "9715ff38209b54b2": "Machine settings",
+  "23501462aa3cf04f": "is stressed",
+  "84ff0429e290c987": "is ok",
+  "dc8bcd0c6bddfa7e": "Comparison",
+  "8bbc1996c7e665b1": "Threshold",
+  "bf8f5144311743e3": "For",
+  "a362aad61a8d65a2": "Any",
+  "1d33e1f4145f6407": "Runs once, then waits for this before it can run again. Off: when the condition stops holding.",
+  "8b6109221d71e961": "Clear when",
+  "deef7832461c4c42": "Run a prompt automatically on an interval, at a fixed time, once at a set date, when a webhook is called, or when this machine's load crosses a threshold.",
+  "166f3f1dff2a75c0": "On load",
+  "e74492ca70b1b99c": "Clear condition",
+  "3361e0ac2e95dc73": "Browser · Cloudflare Browser Run",
+  "b9915d0b3fe0f64d": "Side by side",
+  "f8e87bff60f0d405": "PR review section",
+  "f0ce129c16fefbb2": "Background threads",
+  "fb1916c8d9567747": "Sidebar search bar",
+  "38100a44e0024112": "Ask why after snoozing",
+  "4d67d2b107d7ccd0": "Snooze reasons",
+  "5d816fc1219cff7c": "Shortcut quick reference",
+  "c602d0b27c9f05a9": "Double Shift search",
+  "b65ec26bbe4b385d": "Swipe to reply",
+  "42caa48b037b9c11": "Gather threads watching a pull request into a PR review section, filtered by All, Draft or Open, instead of the Working section.",
+  "e510c291f34019e2": "Reset PR review section to default",
+  "08800ac809a5eb1b": "Add Background to the thread menu. Backgrounded threads leave the inbox for a collapsed Backgrounded section and send no notifications. Agents can background threads too.",
+  "fd1dd0080fff15d7": "Reset background threads to default",
+  "22ec9a58722e370c": "Keep the search field in the sidebar header, with pin tags under it. Off, search is a button beside the pin tags.",
+  "1df77bd947b1364f": "Reset sidebar search bar to default",
+  "affa23f7c0c84170": "What a two-finger swipe right on a message replies to: the section under the pointer or the whole message. Hold ⌘ while you swipe for the other.",
+  "34da087e9e1a2421": "What a two-finger swipe right on a message replies to: the section under the pointer or the whole message.",
+  "da35ca07147bcfa7": "Reset swipe to reply to default",
+  "daa413ca234c50e4": "Section",
+  "931bbeee56d87b26": "Whole message",
+  "75bd735612937c7c": "Show diffs stacked, split, or side by side as two whole files. The toggle in the diff toolbar changes this too.",
+  "24416d9097cb0fbe": "Whole message",
+  "e7caa374b3905a05": "Reset sidebar details to default",
+  "aec04c7d4dbfd2fa": "Time range",
+  "f3938a9f832e75da": "Loading snoozes",
+  "bb417bc399d491b8": "Could not load snoozes",
+  "b585a8478b217451": "No snoozes",
+  "24165df714c12f29": "Snoozes from now on show here, with the reason you gave.",
+  "4a6d8355339d8b2b": ["1 snooze · ", ["duration"], " snoozed"],
+  "811efb17a98ddc87": [["count"], " snoozes · ", ["duration"], " snoozed"],
+  "f95fba016bd06912": "After each snooze, a small prompt asks why. Esc or a click outside skips it. Answers show in Snooze history.",
+  "78dbe1362c1e9e69": "Reset snooze reason prompt to default",
+  "610c41b0d8bc275e": [
+    "The prompt offers ",
+    ["min"],
+    " to ",
+    ["max"],
+    " of these. \"Other\" also asks for a note."
+  ],
+  "963aea715b7d95f0": "Reset snooze reasons to default",
+  "e861546c2df47d46": "Reason",
+  "b131830fa9c63648": ["Offer ", ["label"], " in the prompt"],
+  "83cc6065a3013b0c": "New reason",
+  "7fcacbfe36adcef5": "Add reason",
+  "2cc45cc6e5d4a157": "TSP ファイルやメッセージ入力欄の ```tsp ブロックでは、Tab キーで提案を採用できます。カーソル周辺のコード、最近の編集内容、最近開いたファイルのアウトライン、このスレッドの直近のメッセージに加え、ブロックの場合は現在のセクションをチェックする場所とそこで使える名前もモデルに送信されます。ブロック内のセクションに対応する場所を特定するため、スコープを示すコメントと候補ファイルのパスとアウトラインもモデルに送信されます。",
+  "ebe15e35f6c6f2c1": [
+    "通常 ",
+    ["p50"],
+    "、最も遅い場合 ",
+    ["p95"],
+    "（直近 ",
+    ["count"],
+    " 件の予測）"
+  ],
+  "d271e1f4df665d4f": "Tab 補完のモデル",
+  "2cf6f1fd2eee365b": [
+    "このサーバーには問い合わせるモデル API がありません。OpenAI 互換の API を追加してください:",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "プロバイダー"
+    },
+    "."
+  ],
+  "4990e666281e212d": "Pin tags",
+  "70adaef8f5539cff": "pin class incident focus follow-up urgent alert sound reminder repeat chip priority",
+  "d98e68dbf2bf016d": "search field always visible pin tags chips header sidebar",
+  "81c4d7f284b213cf": "beta autocomplete ghost text predict next edit cursor tab luna model tsp",
+  "94100368b0c22ddb": "Native trackpad dialogs (macOS, experimental)",
+  "2632d8ca96d54ae7": ["Show shortcuts while ", ["SHORTCUT_MODIFIER_NAME"], " is held"],
+  "4bf92b6c11066b54": "Double Shift opens the command palette",
+  "225fcde341959420": "Cloudflare Browser Run",
+  "82cdcb481c052c32": "Stress thresholds",
+  "24174cb60d93b01d": "Process buckets",
+  "5729b6b27905b9d4": "Load monitor",
+  "d4f2072532a0205e": "Active",
+  "f5239078ea3fe736": "Lineage",
+  "7c98fda3790e75db": "Starting agent",
+  "12c2ee9d493f4f36": ", working",
+  "f86f234992af3685": ", idle",
+  "07c7417ff0cce8c4": [["rateLabel"], " tokens per minute"],
+  "1b3aa755e14439fd": "Tokens per minute, last 5 minutes, agents included",
+  "156403e9f8007ed0": "Tokens per minute across every thread, last 5 minutes",
+  "356dcf1cd9c5b675": "Task manager",
+  "cc61c0e08d01bcfe": "All",
+  "0f5b427987aa98b9": "Draft",
+  "ac29b0467dc525e8": "Recent",
+  "3337bc791d7336ed": "Burn rate",
+  "9584223090d5227d": "PR review",
+  "34bb3200495d37ad": "Filter pull requests",
+  "7c2e9a632a8363f7": "Sort working threads",
+  "48fd5559566d388a": "通知を閉じる",
+  "f0cd94593cb36847": "1時間",
+  "677caf80530e2f73": "明日まで",
+  "4d970aee6c2460b3": "Read only: this connection can browse files but not change them.",
+  "cf32214a4f037913": "Threads",
+  "62580a33fad60aa7": [["count"], " snoozed"],
+  "30a448765ff98f35": [["label"], ": ", ["counts"]],
+  "88275480dffe412d": [["label"], ", ", ["count"]],
+  "df15c44d420f8a06": "More pin tags",
+  "033f6c54766c2825": "作成日順のスレッド",
+  "34bf4d97e080c589": "ステータス別のスレッドに戻る",
+  "122f242c02cacdf9": "作成日順にスレッドを表示",
+  "f52a80de59171af7": "Paused for load",
+  "afe8a3a80a23783f": "Bring thread to the foreground",
+  "97e033badda623e2": "Foreground",
+  "c3e51adaed613b2a": "Paused for load",
+  "083582cbbe0fa372": "Full agent lineage",
+  "c40cfafd34538c75": "Reply…",
+  "c7640e4a50d49ea3": ["ピン ", ["number"]],
+  "f399c91dbd9f1739": "Delete pin",
+  "d334a053db470e0e": "Comment on this spot…",
+  "3a70f07f5378999a": "投稿",
+  "786846ae791ece17": ["ピン ", ["number"], "：", ["comment"]],
+  "032930709b34ba5e": ["New pin ", ["number"]],
+  "e2f5a3551c85ac34": "You",
+  "dc160cdd45d10038": "⌘/Ctrl Enter で投稿",
+  "ac05da75943b4ac2": "⌘/Ctrl Enter to keep",
+  "44d17a99bf8f6ea9": "The agent answered",
+  "26e97448a98da88d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " pin"],
+        "other": [["count"], " pins"]
+      }
+    ]
+  ],
+  "4de8b63a2c5c08ae": "All images",
+  "ac64f58cd38d3423": "This image can't be loaded here. Its pins and replies are below.",
+  "708ba28769e81491": "Image comments need this thread's server to be updated.",
+  "ad765523f3be2424": "No image comments yet. Open an image in this thread and click on it to pin one.",
+  "9f2139988c2bf600": "Loading structure…",
+  "2b1cca88c08b2074": "Open a file to see its structure.",
+  "647a978581ba312e": "No symbols in this file",
+  "4fba1c5d6859ec31": "No symbols match",
+  "0f6136435eef3878": "Filter symbols…",
+  "3436495d1481e52b": ["Filter ", ["name"], "…"],
+  "830a06eece1b793d": "Go to",
+  "308a97f46f371839": "Filter recent files…",
+  "4db5d4d665fba852": "No other files opened in this thread yet",
+  "3adff435db7bddf8": "No recent files match",
+  "65c8e5ef5ca8c114": "Open a thread to see its recent files.",
+  "4f30a97c0688df5a": "Search classes…",
+  "a287232fff285280": "Search symbols…",
+  "c1df3b24390bc974": "First",
+  "080e957a26f000a0": ". Type more to narrow.",
+  "dbf74ff6bf4b9e8e": ["Open a project to search its ", ["noun"], "."],
+  "19f66e6f6041a53c": "Find",
+  "c1454c021122ad8f": ["Show ", ["value"], " unchanged lines, with a note among them"],
+  "f77c72dca3cdc773": ["Show ", ["value"], " unchanged lines"],
+  "7ae0881786f33628": "1 line not in the patch",
+  "0f4d563bda9c41cc": [["lines"], " lines not in the patch"],
+  "2ec96ec9fab2a7b1": "Open the note on these lines",
+  "69b6836cd80f0697": "These lines are not loaded",
+  "a3cc00970ac88077": "Where this block moved",
+  "1e6f6a4468e1a097": "Previous difference",
+  "6852dedd8cbabe67": ["Previous difference (", ["previousShortcut"], ")"],
+  "c8cfb9f1e0cc36c1": "Next difference",
+  "896cccb2e2ce0ed5": ["Next difference (", ["nextShortcut"], ")"],
+  "51fd5d767c0dc0c6": "Collapse unchanged lines",
+  "a45afbebb62f54e6": "Show unchanged lines",
+  "a158360737183bef": ["Highlighting: ", ["value"]],
+  "9a990718d43b3715": "Previous file",
+  "dc4c55cea73a717b": "Next file",
+  "685de2ffacfd1fc8": "No files changed in this selection.",
+  "580b0ab763934de6": "This file's changes could not be loaded.",
+  "5c8bb123352e3c35": "Loading file...",
+  "8af45c3550f26f51": "Binary file. Its contents are not shown.",
+  "71621ecec4f180d4": "This file is over 1 MB, too large to show whole.",
+  "2a1e767326365767": "Show changed lines only",
+  "fd2782d6caa4e02b": "This file could not be loaded.",
+  "4e88394b03f5c1d1": "No line changes to show for this file.",
+  "1e5dc584f3df0c8a": "The whole file could not be loaded, and its patch is cut off. The changes shown are incomplete.",
+  "d6dc153fbf245f8f": "The whole file could not be loaded. Showing its changed lines only.",
+  "8d3311d206f338aa": "This file's patch is cut off. The changes shown are incomplete.",
+  "f50508ba1eb9d3a6": "Only the changed lines are available here.",
+  "91d4f08e7968fe25": "Contents are identical",
+  "4541bc30ec70686b": "Differences ignored: only whitespace changed",
+  "06214151b4501cf7": ["Find in ", ["value"]],
+  "63d81f17a773903a": "Press again to go to the next file",
+  "3309f56b453f21bb": "Press again to go to the previous file",
+  "7ad4598cc0f7a556": ["Show line ", ["startLine"]],
+  "aeeea436f7bb82a7": ["Show lines ", ["startLine"], " to ", ["endLine"]],
+  "4621cb7fb5523c20": "Highlighting is off",
+  "a68cfbc8b8e27e95": [["size"], " moved to ", ["lineSpan"], ", unchanged apart from indentation"],
+  "fcc45889ba58a502": [
+    ["size"],
+    " moved to ",
+    ["shownPath"],
+    " ",
+    ["lineSpan"],
+    ", unchanged apart from indentation"
+  ],
+  "e97e3b9956241a49": ["← from ", ["source"]],
+  "1e9a39fe9e0891e1": [
+    ["size"],
+    " moved here from ",
+    ["lineSpan"],
+    ", unchanged apart from indentation"
+  ],
+  "2f1dc7b5d4bd1096": [
+    ["size"],
+    " moved here from ",
+    ["shownPath"],
+    " ",
+    ["lineSpan"],
+    ", unchanged apart from indentation"
+  ],
+  "1673cb9ca58fc886": "No differences",
+  "343bb0a43eb29020": "Enter a name",
+  "7c93a579dec9ce30": ["At most ", ["MACHINE_BUCKET_NAME_MAX"], " characters"],
+  "d0911b692833e91a": "Buckets",
+  "5ea43305921c277f": "New bucket",
+  "514d559b16118254": "This server is older and can't save buckets.",
+  "fdd84b7633150ae6": "Rules",
+  "7e731bdb47a19e00": "Pins",
+  "a7278322b07a39ed": "Made by",
+  "075210345ea45a1f": "Proc",
+  "be53fcb88a74fd09": "Edit",
+  "dda0b75fc5854fda": "削除",
+  "e647aee1f8535e5a": "Delete bucket",
+  "10c9179ace265299": "Its processes count toward their next owner, or Other. Nothing is stopped.",
+  "dc302d3d73a4a5c4": "Bucket name",
+  "3a5a29f54da80fb6": "Match any",
+  "6b3e1c7b07fbbe11": [["cores"], " コア、使用率 ", ["busy"]],
+  "ffb002dcedd5924f": [["total"], " GiB 中 ", ["used"], " GiB を使用"],
+  "f0fa74846a79ea48": "クラスター",
+  "a52397001d2ff0da": [["all"], " 台中 ", ["reporting"], " 台が報告中"],
+  "76b258d6f8778744": "Cores",
+  "b596c9ee6f4648ff": ["Cores, busiest ", ["value"], "%"],
+  "13a3bbe2b938e6d4": "Bucket",
+  "fb8161b95b014827": "Process",
+  "81c724abbf9b3b82": "到達不能 · 最終確認時は過負荷",
+  "feb3deb6f1ace449": "稼働中 (負荷順)",
+  "e5c02989207eeb5d": "不明",
+  "39cf887fb6807796": [["stressed"], " 台が過負荷"],
+  "6fa77cf50c5c35ff": [["unreachable"], " 台が到達不能"],
+  "27f4ef11e1d98b73": [["asleep"], " 台がスリープ中"],
+  "9f32763a350b88b9": "Docker はホストと共有",
+  "080973bdc00721c3": [["used"], " / ", ["total"], " コア"],
+  "6b4b419196d246d5": [["name"], "、直近 5 分間、現在は計測なし"],
+  "3c4bed71d6b78797": [["name"], "、直近 5 分間、現在 ", ["percent"]],
+  "123d6a33842a885e": "5 分",
+  "2125f2c7443db947": [["unknown"], " 台が不明"],
+  "a6cffa28bf92c2ec": "マシンとサンドボックス",
+  "bb3c3d3aaf505884": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 台のホスト"]
+      }
+    ]
+  ],
+  "a6d1586d85c1f795": [
+    [
+      "boxes",
+      "plural",
+      {
+        "other": ["サンドボックス ", ["boxes"], " 個"]
+      }
+    ]
+  ],
+  "2a46325726126e8d": "上位の基準",
+  "2a34daefe5fac79c": "Top consumer by",
+  "ec167ef5c09008f0": "Tick",
+  "b298db3d43596692": "状態 · 負荷",
+  "63fe360516f09557": "Cores · 5 m",
+  "374857b02aa78be8": "Top consumer",
+  "5875b2dd2a10d867": "消費 · エージェント",
+  "5b132854834064d3": "サンドボックス",
+  "758adfae55dfdf85": ["負荷 ", ["load"], "/コア"],
+  "52f4419cc7d6cb6c": ["VRAM の ", ["percent"], " を使用中"],
+  "d2badc1a26664390": ["コアの ", ["percent"], " を使用"],
+  "5e895b8745d12f06": [["used"], "/", ["total"], " コア"],
+  "08c209d6798406dc": ["メモリの ", ["percent"], " を使用中"],
+  "6c4c59ee77a7be00": "No diagnostics access",
+  "f041554744df59c4": "Needs the resource monitor",
+  "8b8cf6546526de4b": ["最も負荷の高い ", ["count"], " 個のプロセスから算出した下限値"],
+  "8e1768b56f4664bd": "This machine can no longer be read.",
+  "3181c731a74fd44b": "Unreachable",
+  "fc501b02d12be76c": [
+    "via ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "411d63b0de83d268": [
+    "Read through ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "'s link. Its processes and threads stay on",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "d59a543add64daf1": "No bucket",
+  "f2d1b4eb27f7c200": [
+    [
+      "agents",
+      "plural",
+      {
+        "other": [["agents"], " 個のエージェント"]
+      }
+    ]
+  ],
+  "4e434ba9be113397": "Rule field",
+  "502445bf93df7974": "Rule match",
+  "bf8af312c89752a1": "Rule value",
+  "87cd49cd6c0d0787": "Rule thread",
+  "be1e47d669ce8735": "Remove rule",
+  "871a23ac9044dbae": "Rule",
+  "f9d12b784b0fc27e": ["Unpin PID ", ["pid"]],
+  "624d057b3d6695f2": "Enter a value",
+  "2126f6553452f6b0": ["At most ", ["MAX_RULE_VALUE_LENGTH"], " characters"],
+  "0d845905cd78c3c7": "Add a rule",
+  "4143349453469954": ["At most ", ["MAX_BUCKET_RULES"], " rules"],
+  "1f1c61098e6557d0": "Remove the duplicate rule",
+  "46ef16d72c0ec8c4": "Columns",
+  "2c9a3bbbddf95155": [["text"], " · terminal"],
+  "88d5fcf40120261c": ["Claimed by ", ["text"]],
+  "7c94b5c9299c0b0a": "deleted bucket",
+  "525dd37669b1d4d0": "Not attributable to a thread or bucket",
+  "4fddbbd918aa6826": "フラット",
+  "63fb1f4c895aad91": "Tree",
+  "a8741f5db9d12e7a": "Grouped",
+  "30e6a87fe58ca40e": "Process view",
+  "6d9e35f578d63286": "User",
+  "82e51b23022c7c0d": "Owner",
+  "23267f4e99bbda5a": [["formatPercent"], " CPU · ", ["formatProcessMemory"]],
+  "0daaa1a23a40a80a": "Filter processes",
+  "7bc860e0e3025f5d": "Group by",
+  "99f7797a9581cd25": "Loading processes…",
+  "bdccbec51eec0032": [["total"], " 個のプロセスのうち、負荷の高い ", ["shown"], " 個を表示"],
+  "519af1c7c7b9aa74": "Process changed",
+  "f9f1f413d17179e6": "no longer belongs to",
+  "e3b3ffeba33a29f4": ". Nothing was sent.",
+  "f22c11cf2fae2bca": "Kill",
+  "c86c43337ed919e8": "(PID",
+  "accac9afd5a55de9": "Only this process is signalled.",
+  "62b9929dba964fde": [" It has ", ["childCountLabel"], "."],
+  "292d7956b51cbc16": "Force kill",
+  "23c3735777fbda3c": ["Kill ", ["name"], " (PID ", ["pid"], ")"],
+  "0a12fa2f5120f706": "Claims",
+  "9e705498f58644db": "Claims need diagnostics access",
+  "6e23fb975a38da26": "Target",
+  "63077f8611d432c2": "Since",
+  "d07634a4ac85dee3": "Ends when",
+  "177fdb5d0e003e7b": "· or thread deleted",
+  "795f6b613f378165": "Remove",
+  "61c2535a2f3ed797": "Removing a claim returns its load to Other; it doesn't stop the process.",
+  "e74436478082cf49": "This server is older and can't remove claims.",
+  "95c79025ae1dbe78": "CPU と負荷",
+  "0ad2043da0290b2c": ["Load per core ", ["value"]],
+  "cc83c9e3fbc0c09b": "Memory by owner",
+  "297f415036fbc412": "History",
+  "b0fa7077d63b1b71": "Open terminal",
+  "d4fe55889f0bb66a": "Buckets & claims",
+  "8542eed2eb4b7c54": "List",
+  "d98a41c47d07d4fc": "End session",
+  "ec89ef717ba6c6d9": "Hide terminal",
+  "4d5fb3df4f491ccf": "Machine terminal",
+  "5c4642010e6b2ec2": "Threads on this machine",
+  "d238d61057516120": [["running"], " running, ", ["paused"], " paused"],
+  "505ba80e49fe11b5": ["Old ", ["lines"]],
+  "30f6db03422ec848": "Comment",
+  "1356794500ba3a41": [
+    ["value"],
+    " in the message ",
+    ["value2"],
+    " on lines ",
+    ["where"],
+    ": ",
+    ["value4"]
+  ],
+  "8e6db45b8ff7512f": "Docker Sandboxes",
+  "afe70ccdd3e2d5f0": "Boat",
+  "aa6264e104264833": "追加費用なし",
+  "6d4ba75fa556904d": ["1 時間あたり ", ["price"]],
+  "563850c207aad291": "費用不明",
+  "6b8b195eb78e5a12": "プロバイダーのプランでは現在開始できません",
+  "6e08f19e9577bcc0": [["provider"], " のプランでは現在開始できません"],
+  "6d4b9f13541464a6": ["プロバイダーのプランの開始回数は ", ["time"], " まで残っていません"],
+  "2bb698ac0cc15e41": [["provider"], " のプランの開始回数は ", ["time"], " まで残っていません"],
+  "c7aa915f5c673e91": ["プランの開始回数が残っていない場合は、開始に最大 ", ["price"]],
+  "4235d1a56df17965": ["次の開始には ", ["price"], " かかります。"],
+  "e5620d605b6531a8": [
+    "次の開始には ",
+    ["price"],
+    " かかりますが、1 回の上限は ",
+    ["most"],
+    " です。"
+  ],
+  "b8c340b7acbc0377": [
+    "次の開始には ",
+    ["price"],
+    " かかります。追加の開始に、今月は ",
+    ["most"],
+    " のうち ",
+    ["used"],
+    " を支出しています。"
+  ],
+  "abdc042d0769bc77": [
+    "次の開始には ",
+    ["price"],
+    " かかります。",
+    ["most"],
+    " のうち ",
+    ["used"],
+    " が支出済みまたは予約済みです。"
+  ],
+  "2d2c2ccfd714000a": [
+    "CPU ",
+    ["cpu"],
+    " · メモリ ",
+    ["memory"],
+    " GB · ディスク ",
+    ["disk"],
+    " GB"
+  ],
+  "8bbc9797e639d142": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["未コミットの変更 ", ["shown"], " 件を引き継ぎます"]
+      }
+    ]
+  ],
+  "5be9979a169c490f": "サンドボックスの Docker",
+  "0a37868469e2e5e8": "新しいサンドボックスで Docker と Docker Compose を実行できます。それぞれのサンドボックスを使うのは、1 つのスレッドとそのサブエージェントだけです。",
+  "74633a9dd0d1c31d": "サンドボックスのサイズ",
+  "19af69955c333564": "スレッドの新しいサンドボックスに割り当てられるリソースです。大きいほど上限を多く消費し、料金が高くなることがあります。",
+  "0fe5d3853d3ecbba": "準備中",
+  "595d9869a41b4e95": "準備完了",
+  "a1bd9d4d442fff07": "ブロック中",
+  "935239d77b9d9be1": "移動中",
+  "dc5e6321a4f44ff9": [
+    "認証情報を含む ",
+    ["count"],
+    " 件のファイルはコピーされません: ",
+    ["named"],
+    "、ほか ",
+    ["rest"],
+    " 件"
+  ],
+  "1603e0127bc4ccbc": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["認証情報を含む ", ["count"], " 件のファイルはコピーされません: ", ["named"]]
+      }
+    ]
+  ],
+  "f9a62d8fc9b63faf": [
+    ["path"],
+    "（削除または置き換えられた保存済みの値 ",
+    ["name"],
+    " を含みます）"
+  ],
+  "9a13e448e4e4b034": [["path"], "（保存した値 ", ["name"], " を含みます）"],
+  "358f554bb09029ed": "サーバーがサンドボックスの記録を読み取れませんでした。",
+  "bb7a26ba59c29ef6": "このスレッドにはそのサンドボックスへのアクセス権がありません。管理者が許可できます。",
+  "3f6535c9e48600a1": "そのマシンとのリンクが変わりました。設定 → 環境 でもう一度リンクしてください。",
+  "3f89b1f80a043a55": "アクセス権の期限が切れました。管理者がもう一度許可できます。",
+  "3a99b77070cfba6d": "使用できないフォルダーがあります。サンドボックスでは /home/t3-job の下のフォルダーを選んでください。",
+  "c6e2d07a0c4fd888": "そのサンドボックスはもう存在しません。",
+  "3588e10cfa6cf965": "別のスレッドがそのサンドボックスを予約しています。",
+  "73a4e89b9bfbd8b8": "Docker Sandboxes がそのマシンでブラウザーを開ける状態のため、何も作成されませんでした。そのマシンで「sbx settings set browser.enabled false」を実行して、もう一度お試しください。",
+  "52ac6b426d9df8b2": "スレッドが対応済みか、権限が変わりました。開き直してからもう一度お試しください。",
+  "13b5968eea3710fd": "この接続またはこのスレッドにはその操作が許可されていません。",
+  "7184b70029883bcd": "そのサンドボックスからの応答が途絶えました。",
+  "28ff9df75d931686": "そのサンドボックスの費用を誰も確認していません。",
+  "b0029eb0774eebd1": "先にそのサンドボックスを予約する必要があります。",
+  "7d88f241238273b2": "そのサンドボックスの CPU、メモリ、またはディスクの空きが足りません。",
+  "8eb23ae337df4f44": "そのサンドボックスはそれより前に停止します。もっと短い時間を選んでください。",
+  "e9126b5898ae73a6": "空きのある実行中のサンドボックスがありません。",
+  "6589c488037af854": "Git がスレッドのワークツリーを変更できませんでした。作業の一部はすでに入っている可能性があります。",
+  "94080c06096dcd23": "サンドボックスで問題が発生しました。もう一度お試しください。",
+  "14ed568fe04bc717": "サンドボックスに接続できません。",
+  "b1d4ba4967c3c897": "このサンドボックスはアップデート前に起動されたため、個々のコミットの変更内容を表示できません。",
+  "4ebc9c1e94089f19": "このエージェントはサンドボックスで実行できません。スレッドを Codex か Claude に切り替えてください。",
+  "98fb5afec156ce31": "サンドボックスでは使えません。",
+  "123bea1f28ffe878": "その間にスレッドのサンドボックスが変わりました。確認してもう一度お試しください。",
+  "80c3eab4c1637b56": "その間にほかの人が変更しました。確認してもう一度お試しください。",
+  "bbcb70710a36b731": "この種類のサンドボックスには価格が設定されていません。",
+  "3b8f31674c562c9d": "支出の上限はその期間を対象としていません。",
+  "e20d76dd95c5c7f2": "予算で許可された CPU、メモリ、またはディスクを超えています。",
+  "094d4e8848e3f625": "支出の上限を超えます。",
+  "a97d8f2a6739ce19": "応答がなかったため、成功している可能性があります。もう一度試すと最初のリクエストを確認します。",
+  "1e72c893c8dc7c6f": "スナップショットがファイルと一致しなくなりました。新しく作成してください。",
+  "9942d62827103251": "先にあなたの承認が必要です。",
+  "31c298ab0227d43d": "サンドボックスでまだ何かが実行中です。先に停止してください。",
+  "42533f0c8982170a": "そのサンドボックスはまだスレッドが使用しています。",
+  "b0e6a3f41db36fc2": "サンドボックスの別の変更が進行中です。少し待ってからもう一度お試しください。",
+  "3dbcfd7ae32bab5a": "変更を一覧表示できません。このスレッドの開始時点のコミットがファイルと一緒に保存されていません。",
+  "15d9609f0f761c59": "直前のコミットがないため、このコミットの変更内容を表示できません。",
+  "6275f3b4d0a1be3c": "それはもう存在しません。",
+  "ca525ade4402ab9c": "サーバーがこれらの値を拒否しました。",
+  "6a779efbb1b26851": [
+    "localhost:",
+    ["port"],
+    " はこのスレッドのサンドボックスで動作しています。代わりに T3 Code のブラウザーで開いてください。"
+  ],
+  "ed238a9a4ef4412f": "このファイルはサンドボックスにあります。",
+  "0cbf17448762f387": "別のマシン",
+  "5737875718619901": "サンドボックス",
+  "18c3e61535380907": ["サンドボックス · ", ["provider"]],
+  "ed8a4521c09af687": "サンドボックス内で表示できるのはテキストファイルだけです。",
+  "1e49d200deca1618": "このファイルはサンドボックスにありません。",
+  "0cb5783755999c85": "このファイルはサンドボックスにあります。最初の 1 MB を表示しています。ここでは編集できません。",
+  "23651cfb1f57ec45": "このファイルはサンドボックスにあります。ここでは編集できません。",
+  "0ad6e26fba455611": "変更されたファイル",
+  "203cce80de2f9441": "このサンドボックスの開始以降、変更はありません。",
+  "475244c6df9d6132": "保存されたファイル",
+  "a37b291e95377c9a": ["サンドボックスを読み取れませんでした: ", ["reason"]],
+  "171154da713a0ed3": [["cap"], " のうち ", ["spent"], " を支出または予約済み"],
+  "00aa2be94be95913": ["CPU ", ["used"], " / ", ["total"]],
+  "b75d5a80b26637e6": ["メモリ ", ["used"], " / ", ["total"], " GB"],
+  "6422410c3a862339": ["ディスク ", ["used"], " / ", ["total"], " GB"],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 件のスレッド"]
+      }
+    ]
+  ],
+  "9ce36f94a794ad36": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["実行中のジョブ ", ["count"], " 件"]
+      }
+    ]
+  ],
+  "53ed0f6261917a93": "応答なし（一度も）",
+  "bb1d195de06bdbc8": [["age"], "前に応答"],
+  "36b9ee9c264e76c4": ["1 つのスレッドが ", ["until"], " まで予約、最大 ", ["price"]],
+  "cde0a1933c345337": [["until"], " まで共有、最大 ", ["price"]],
+  "8eedbdc840fa6dc1": [["sandbox"], " を予約"],
+  "a753a8b0d716ad3e": "このスレッドはそのサンドボックスを予約できません。管理者が許可できます。",
+  "880193816d293bca": "追加費用なしで予約",
+  "71cc7c1572b9a52d": [["price"], " で予約"],
+  "094f10000dc041fc": ["最大 ", ["total"], ": 1 時間 ", ["hourly"], " で ", ["duration"]],
+  "aa11731d51928f83": "サンドボックスを作成",
+  "a9f909a90c4ce91e": "サーバー上のブラウザータブが閉じられました",
+  "27c75ba92f38cbe4": "スレッドをサンドボックスに移すと、サーバー上のそのタブは閉じられます。",
+  "537f89799a952b5b": [["price"], " で作成"],
+  "26aee86fba60817a": "サンドボックスの種類",
+  "db26d851da457c37": "時間が終わるか解放するまで、ほかのスレッドは使えません。",
+  "19a8bf573bd1cafd": "時間が終わるまで動作します。このスレッドが自動で移ることはありません。",
+  "b2874a48624ce9c3": "先に 設定 → コンピュート でプロバイダーのサイズをオンにしてください。",
+  "f839a953d64f2760": "メモリ（GB）",
+  "4e2c2bdd82b921e3": "ディスク（GB）",
+  "a5e6b8d1cf61ed20": "このスレッドはこれらのサンドボックスを作成できません。",
+  "944249d70784fea3": "開始時のファイル",
+  "f23badd83fd05191": "完全なコミットハッシュ",
+  "a31c4f577854ec2f": "プロジェクトの現在のコミットから始める",
+  "0593703317216312": "別のコミットから始める",
+  "55c604b2dfb17db5": "コミットから始める",
+  "6079e7bfac8709b7": "サンドボックスにあるファイルから始める",
+  "8fedcc748d6b02a4": "コミットしていない変更は含まれません。",
+  "1272acf24550e47a": "このスレッドがサンドボックスに残したファイルは、新しいファイルの隣のフォルダーに移動します。",
+  "bca1d5056c6db56d": ["空き ", ["resources"]],
+  "8e052dbae6bb304d": "時間",
+  "a58f34fd5523a6b8": "戻る",
+  "98c4241702fd8c7f": "期間",
+  "f3024eaaddb25898": [["name"], " が秘密の値でなかった場合、T3 Code による検索をやめられます。"],
+  "3dd4560d15f789f2": [["name"], " の検索をやめる"],
+  "1de86ef630733882": "検索をやめる",
+  "b02f9542743cf457": [["machine"], " の ", ["provider"]],
+  "e5af8050272decd4": "サンドボックス…",
+  "9ea20e3d3433f19a": "このスレッドが使えるもの",
+  "1ccaa54d7ccba326": ["新しいサンドボックス: ", ["products"]],
+  "4db60111b64b0c98": "1 つのフォルダーにファイルを配置、実行なし",
+  "65e7a4498d58627c": "1 つのフォルダーにファイルを配置し、そこでコマンドを 1 つ実行",
+  "d80f51442a078aa8": "マシン全体でコマンドを実行",
+  "43041d776fb50b9e": "ファイルの読み取りと変更、実行なし",
+  "fb6e551e3e821845": "ファイルの読み取り、実行なし",
+  "6174bc8ebbdb8f59": [
+    ["name"],
+    "へのアクセスを取り消しますか？\nコマンドがまだ実行中の場合は終了します。コマンドが動かしたままにしたプログラムは、そのマシンで停止するまで動き続けます。"
+  ],
+  "86790c44300086cf": [
+    ["name"],
+    "へのアクセスを取り消しますか？\nこのアクセスでまだ実行中のものは、このスレッドが開始したスレッドのものも含めてすべて停止します。確認が取れるまで少し時間がかかることがあります。"
+  ],
+  "f00dd79d7fb60d14": [["until"], " まで"],
+  "fffd9d90c2229579": [["repository"], " の ", ["commit"], " のスキル: ", ["skills"]],
+  "2dbf2703ed071cc2": [["name"], " へのアクセス権を取り消す"],
+  "00ff6e480b580e07": [["machine"], "（マシン本体）"],
+  "374d5a6dbe7efca5": "このスレッドにアクセス権を付与",
+  "3db17b150b481221": [["machine"], " でのコマンドを許可"],
+  "cba58f5e2d6d594b": "アクセス権を付与",
+  "7173b1841a5e3a04": "アクセス先",
+  "440a700c3ab2f5c4": "実行中のサンドボックスもリンク済みのマシンもありません",
+  "739e0af3c1d747d9": "スレッドがそこでできること",
+  "34fbbeab251021d0": [
+    "コマンドは ",
+    ["machine"],
+    " で T3 Code を実行しているユーザーとして動作し、そのユーザーにできる読み取り、変更、削除をすべて行えます。下のフォルダーでは制限されません。このスレッドがフルアクセスで開始したスレッドにも同じ権限が渡ります。"
+  ],
+  "afb537569a4c256b": [["home"], " の下のフォルダー（1 行に 1 つ）"],
+  "c827aebafc46df29": "フォルダー（1 行に 1 つ）",
+  "b3d4e521b8e628a1": "スキルのあるリポジトリ",
+  "81b5b5ceb47304bb": "Git リモートのあるプロジェクトがありません",
+  "5bc2d24a95a4f0ca": "アクセス権を付与…",
+  "0f94bc680024ab17": "サンドボックスもほかのマシンもありません。",
+  "2978d4520f6f6087": "取り消す",
+  "100a3d7dc2048761": "マシン全体",
+  "e413815bcc0195a8": "別の場所で作業しながらテストの実行を送る",
+  "84be72734307d12f": "予約する（費用がかかる場合があります）",
+  "c2e0ca785847f277": "停止する",
+  "32960d3c4af89549": "リポジトリのスキルを使う",
+  "866cecc561d501f9": "コミット（完全なハッシュ）",
+  "ba0d621ecf6c2e7c": "スキルとそれに必要なファイル（1 行に 1 つ）",
+  "0dca8b60ddd19a51": "マージコミット（最初の親と比較）",
+  "9fd54c29e5b693b2": "サンドボックス名のコピー時にクリップボード API を利用できません。",
+  "ccfd0a44b154efd4": "サンドボックス名をクリップボードにコピーできませんでした。",
+  "1985556666eb4e8a": "サンドボックスで実行",
+  "c2e60f56d82c0c52": "実行中のサンドボックスはありません。",
+  "36b31ab8d3fc677a": "このスレッドで使えるほかの実行中のサンドボックスがありません。管理者がサンドボックスを用意するか、アクセス権を付与する必要があります。",
+  "7e7c36c9d3a8ee40": "このスレッドで使える実行中のサンドボックスがありません。管理者がサンドボックスを用意するか、アクセス権を付与する必要があります。",
+  "9f82e3aaa086c191": "実行中（アクセス権なし）",
+  "597a2dbab28dc273": [["sandbox"], " へのアクセス権を付与"],
+  "349a0ac3761b5717": "起動中のサンドボックス",
+  "ee4780e75f6d2869": [["until"], " まで予約済み、最大 ", ["price"]],
+  "23829f350745ecd0": [
+    "次のメッセージは ",
+    ["machine"],
+    " で実行されます。サンドボックスは、スレッドが戻るときのために保存されます。"
+  ],
+  "340ac18e6f9c4c5d": "「確認なしで作成」をオンにすると、サンドボックスに戻れます。",
+  "649c16cb4d67199a": "何も保存されないうちにサンドボックスが終了したため、ファイルは失われました。",
+  "73f73242e2f31efc": [
+    "サンドボックスは終了しました。",
+    ["time"],
+    " までの内容は保存されています。それより後の変更は失われました。"
+  ],
+  "d2643e3da0f25665": [["machine"], " に切り替える"],
+  "ef8f29ce4aab3c52": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["at"], "、変更されたファイル ", ["count"], " 件"]
+      }
+    ]
+  ],
+  "2de369b3318ad385": [["sandbox"], " を停止しますか？"],
+  "e817682762f1387d": "これらのファイルも保存しますか？",
+  "9e8cbc760cea2b39": "選んだサンドボックスに移動",
+  "ad27d45160da8c66": "サンドボックスから出ますか？",
+  "a96549720425000f": "サンドボックスから出る",
+  "60bf9f175ada8d1f": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["認証情報を含むファイル ", ["count"], " 件"]
+      }
+    ]
+  ],
+  "04606c2db807e1d1": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["ファイル ", ["count"], " 件がサンドボックスに残りました"]
+      }
+    ]
+  ],
+  "794ff79e07ca8623": "スレッドのワークツリーに、サンドボックスにないコミットがあります",
+  "e32c5b223f8a5e0f": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["スレッドのワークツリーのファイル ", ["count"], " 件が競合しています"]
+      }
+    ]
+  ],
+  "b61300825efa284a": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["コミット ", ["count"], " 件をスレッドのワークツリーに引き継ぎます。"]
+      }
+    ]
+  ],
+  "5c4d5600895a5981": ["スレッドは ", ["machine"], " のワークツリーで続行します。"],
+  "e9d0c825a94b4afb": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [
+          "そこにある未コミットのファイル ",
+          ["count"],
+          " 件は、スレッドの版に置き換わります。"
+        ]
+      }
+    ]
+  ],
+  "0460e34f4daff626": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [
+          "コミット ",
+          ["count"],
+          " 件を ",
+          ["branch"],
+          " として新しいワークツリーに引き継ぎます。"
+        ]
+      }
+    ]
+  ],
+  "b2bdf64645894fa4": ["スレッドは新しいワークツリーの ", ["branch"], " で続行します。"],
+  "96fba5956b3c8f0a": ["スレッドは ", ["machine"], " で続行します。"],
+  "ed358f58864443b7": ["スレッドは ", ["machine"], " のファイルで続行します。"],
+  "305cb836fcf31772": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["未コミットのファイル ", ["count"], " 件を引き継ぐ"]
+      }
+    ]
+  ],
+  "672685c2763f1515": "エージェントのコマンドとファイルの変更、このスレッドのターミナルがサンドボックスに移ります。会話はここに残ります。",
+  "88839b88ef94c075": "アクセス",
+  "fd2ebf595561d0f1": "このサンドボックスを使う",
+  "cd0b6f6d8b609d22": "予約…",
+  "6449dae5aecc19fd": "停止…",
+  "27b769c70e767413": "サンドボックスを作成…",
+  "0d77317043269532": "設定を開く",
+  "fbef88b9aac20aa4": "フォルダー",
+  "9e3146a978674bd9": "解放",
+  "7949d07ff389d8f9": "スレッドのファイルは、コミット、ブランチ、スタッシュとともに現在の状態のまま移動します。実行中のコマンドとターミナルは終了します。",
+  "70c3743797706e42": "新しいサンドボックスを開始",
+  "359d273c73f8542b": "移動するのはこのスレッドだけです。",
+  "ea9701a295dd2604": "別のサンドボックスに移動…",
+  "8274649e8f0500ce": "サンドボックスを停止",
+  "c0bf8d98471d1971": "停止後はどのスレッドも使えません。ここから再び起動することはできません。",
+  "ee737d4e270428ca": "保存",
+  "1193d16f4eb0caf2": "移動",
+  "37bb99fa0438f465": "ファイルの保存",
+  "d991e2c413f80d6e": "保存されていないため、これらは失われます:",
+  "57b19d739297b46b": [["machine"], " で許可済み"],
+  "a32f5dc685d8f177": [["machine"], " で ", ["time"], " まで許可済み"],
+  "d57f8737cd361636": [["agent"], " が ", ["machine"], " へのファイルの配置を求めています"],
+  "c7e769e4d55487e2": [
+    ["agent"],
+    " が ",
+    ["machine"],
+    " へのファイルの配置とコマンドの実行を求めています"
+  ],
+  "072a6bf82104ea84": "次のフォルダーの内容を必要な回数だけ置き換えられます：",
+  "7878de104e72eb90": "そこでは何も実行できません。",
+  "deb83e7513bc9645": [
+    "配置のたびに、続けて次のコマンドがそのフォルダーで実行されます。コマンドは ",
+    ["machine"],
+    " で T3 Code を実行しているユーザーとして動き、コマンドとそれが起動するものは、そのユーザーが使えるものすべてに届きます："
+  ],
+  "1721bf64efa6321b": "エージェントは、そこに配置するファイルによってコマンドの動作を変えることができ、その出力を読み取ります。コマンドが起動したものは、停止するまで動き続けます。",
+  "d33e80c428053b38": [["agent"], " が ", ["machine"], " でのコマンド実行を求めています"],
+  "21889300c6d5d2bd": [
+    "コマンドは ",
+    ["machine"],
+    " で T3 Code を実行しているユーザーとして動き、そのユーザーが使えるものすべてに届きます。開始フォルダー："
+  ],
+  "b68de7e6a32aa81b": [["agent"], " が ", ["machine"], " のファイルの読み取りを求めています"],
+  "50c5ede6420baa16": "次のフォルダーを読み取れますが、変更や実行はできません：",
+  "4dfd1f88906849f0": [
+    [
+      "days",
+      "plural",
+      {
+        "other": [["days"], " 日間許可"]
+      }
+    ]
+  ],
+  "9f787a169035f18a": [
+    [
+      "hours",
+      "plural",
+      {
+        "other": [["hours"], " 時間許可"]
+      }
+    ]
+  ],
+  "bbc8aca273250e58": [
+    [
+      "minutes",
+      "plural",
+      {
+        "other": [["minutes"], " 分間許可"]
+      }
+    ]
+  ],
+  "c7226e5e0f36916e": ["許可できるのは ", ["machine"], " の管理者だけです。"],
+  "150096d4e4d9e941": "このリクエストはすでに終了しています。",
+  "8691d06d110dedf3": "このスレッドのモードでは許可できなくなりました。元に戻してもう一度お試しください。",
+  "2df8816af84c97ae": "このスレッドはフルアクセスではなくなりました。元に戻してもう一度お試しください。",
+  "a6015569ea3c515b": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["未コミットの変更 ", ["shown"], " 件は残ります"]
+      }
+    ]
+  ],
+  "91da2a39bcde4a7d": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["未コミットの変更 ", ["shown"], " 件を引き継ぐ"]
+      }
+    ]
+  ],
+  "1e8cf9d56f0215d9": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["shown"], " 件を引き継ぎます"]
+      }
+    ]
+  ],
+  "04025e3775ce09d5": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["shown"], " 件は残ります"]
+      }
+    ]
+  ],
+  "6c9406b241807a97": ["ほか ", ["rest"], " 件"],
+  "9874524ff8e97104": "次のものはここに残ります: 32 MB を超える新しいファイル、名前から認証情報を含むと思われるファイル、ハードリンク、プロジェクトの外を指すリンク、プロジェクト内の Git リポジトリ。",
+  "7b3629da2f6dd16d": "コミットすると一緒に移せます。",
+  "8a9fc4a9a34e452f": "消去済み",
+  "12a2866108b77a09": "終了",
+  "929a1ae45397cfb5": "接続中",
+  "f6575b6ed9c44295": "応答なし",
+  "2fe205c0faf6753d": "確認中",
+  "e580e017cff4a0da": "サンドボックスに再接続しています",
+  "6d5c7dd4a5067865": "今送信したメッセージは、接続されるまで少し待ちます。",
+  "2128d4379cae7cfc": "このスレッドのフォルダーは消去されました",
+  "d4db931e295c3be4": "ファイルは保存されており、次のメッセージはそこから続きます。",
+  "123db36a7facd2a8": "サンドボックスが終了しました",
+  "81988266c964a2e5": "このサンドボックスは応答しません",
+  "ef1f320b38dfa694": "まだ動作している可能性があります。ファイルは保存されていません。",
+  "732f4361f43b4ee6": [
+    "まだ動作している可能性があります。ファイルは ",
+    ["time"],
+    " の時点まで保存されています。"
+  ],
+  "7d761d9c26b5742e": "支出上限の期間が終了",
+  "d341b987aa7f64d2": "サンドボックスを追加する空きがありません",
+  "1917eb2be237fefe": "支出上限に達しました",
+  "133d5146c6edbcc4": "このスレッドでは使えません",
+  "902110bf15a5da4a": "次のメッセージで新しいサンドボックスが始まります。",
+  "a60092cb75f09de6": "ファイルは保存されています。",
+  "7ed80d7a0352d87d": "次のメッセージで新しいサンドボックスが始まります。ファイルは保存されていません。",
+  "87fcd4ff16eb847e": "ファイルは保存されていませんでした。",
+  "6493fb9c132a3d44": [
+    "次のメッセージで、",
+    ["time"],
+    " 時点のファイルを使って新しいサンドボックスが始まります。"
+  ],
+  "b9c7280c5641e79a": [
+    "ファイルは ",
+    ["time"],
+    " の時点まで保存されています。それ以降の変更は失われました。"
+  ],
+  "ad3f837a720c7cdd": "サンドボックスが応答しません",
+  "ce82b8563ac6b165": "サンドボックスが終了しました · 支出上限の期間が終了",
+  "c0bf57328bec3569": "サンドボックスが終了しました · 現在、新しいサンドボックスの空きがありません",
+  "d1801683ffd775f0": "サンドボックスに再接続しています。応答すると、スレッドを移動できます。",
+  "0aeacadd146d6dad": "以前のサンドボックスは、使うスレッドがなくなると停止します。最後の保存より後の変更はそのとき失われます。",
+  "d27c65d9fd032981": "以前のサンドボックスは移動後まもなく停止します。最後の保存より後の変更はそのとき失われます。",
+  "2a03b48969442a13": "最後の保存より後の変更なしで続ける",
+  "f5076aeea2a496fa": "予約を解放しますか？",
+  "ceb6c401ed3099e5": "返金はありません。サンドボックスをもう一度予約するか、スレッドが別の場所で続くまで、このスレッドのメッセージは実行されません。",
+  "dbff9604827a24bb": "返金はありません。",
+  "38906f62e4e0bb84": "解放…",
+  "e36ddf416a18de0d": "現在、このスレッドの新しいサンドボックスを作成できるプロバイダーはありません。",
+  "673922b5da9ba82c": [
+    "スレッドは ",
+    ["machine"],
+    " のファイルで続きます。サンドボックスでの変更は引き継がれません。サンドボックスは使うスレッドがなくなると停止し、変更はそのとき失われます。"
+  ],
+  "98b09f7f45dac4ee": [
+    "スレッドは ",
+    ["machine"],
+    " のファイルで続きます。サンドボックスでの変更は引き継がれません。サンドボックスはその後まもなく停止し、変更はそのとき失われます。"
+  ],
+  "363745826d82ba19": "持っていかずに出る",
+  "f8652658724bcda4": "別のプロバイダーを使う",
+  "910a8dde637e0064": "支出上限の期間が終了しました。",
+  "c3ef4d843c1b2116": "支出上限に達しました。",
+  "2f41961c4cc29027": "このスレッドに選んだプロバイダーは、オフになっているか削除されています。",
+  "d023daf27ad7108c": [
+    "このスレッドに選んだ ",
+    ["provider"],
+    " は、オフになっているか削除されています。"
+  ],
+  "8638f0282525a90b": "このスレッドは新しいサンドボックスを使えません。",
+  "781a2676312853ca": [["row"], " · ファイルは保存されていません"],
+  "01aac8d85409915b": [["row"], " · ", ["time"], " より後の変更は失われました"],
+  "d5d3e5edf9bca8d7": "サンドボックスが終了しました · プロバイダーがオフになっているか削除されています",
+  "527c9815aa870c0d": ["次のサンドボックス: ", ["sandbox"]],
+  "905bb67ff00ce3ee": "選んだプロバイダーはオフになっているか削除されています",
+  "83e401c9b32fed14": [["provider"], " はオフになっているか削除されています"],
+  "ae1a5cc22a134689": "別のプロバイダーを選ぶまで、このスレッドのサンドボックスはそこで作成されます。",
+  "887d50da43cfadef": "docker-sbx パッケージのインストールが途中で止まっていた場合は、T3 Code が完了させます。",
+  "db9e6bdf8cb878e3": [
+    "T3 Code は ",
+    ["machine"],
+    " のパッケージリストを更新し、docker-sbx パッケージをインストールします。Docker のパッケージソースがない場合は、先に get.docker.com のスクリプトがソースと ca-certificates、curl パッケージを追加します。"
+  ],
+  "cb669bcf6c9f7208": [
+    ["machine"],
+    " のユーザーがまだ仮想マシンを実行できない場合、T3 Code はそのユーザーを kvm グループに追加し、/dev/kvm へのアクセスを許可します。"
+  ],
+  "79c6022045a13418": "これは管理者権限で実行されます。そのユーザーがパスワードなしで管理者権限を使える場合、T3 Code はパスワードを求めません。それ以外の場合は、実行するコマンドを表示します。",
+  "357d5a56272a8a42": [
+    "Docker のページにコード ",
+    ["code"],
+    " が表示されていることを確認してください。ページは ",
+    ["machine"],
+    " でも開くことがあります。サインインすると、ここで自動的に続行されます。"
+  ],
+  "66cc9e516594368a": [
+    "Docker のページは ",
+    ["machine"],
+    " でも開くことがあります。サインインすると、ここで自動的に続行されます。"
+  ],
+  "72e71b960dcd00ba": [
+    ["machine"],
+    " のターミナルでこれを実行してから、「再確認」を選んでください。docker-sbx が見つからない場合は、",
+    ["file"],
+    " にある Docker のパッケージソースを修正して、もう一度実行してください。"
+  ],
+  "14a3fffb94e8fe4b": [["machine"], " で別のインストールが完了していません"],
+  "3e04185750b41bb9": [
+    "先にそれを完了させる必要がありますが、T3 Code は自動では行いません。",
+    ["machine"],
+    " のターミナルでこれを実行してから、「再確認」を選んでください。"
+  ],
+  "bccb553506585bfc": [["machine"], " の Docker パッケージソースに docker-sbx がありません"],
+  "aed814ee5f167656": [
+    "ソースは ",
+    ["file"],
+    " にあります。修正するか、T3 Code が Docker のソースを追加できるように削除してから、「再確認」を選んでください。"
+  ],
+  "6bc04c43ab6319af": "サンドボックスはそれぞれが仮想マシンです。この Mac 自体が仮想マシンの場合は、ホストで入れ子の仮想化を許可する必要があります。その後「再確認」を選んでください。",
+  "4c7c059742f373f9": "このスレッドに選んだプロバイダーは、確認なしでサンドボックスを作成しなくなりました。",
+  "5e4e9d19c50b5d99": [
+    "このスレッドに選んだ ",
+    ["provider"],
+    " は、確認なしでサンドボックスを作成しなくなりました。"
+  ],
+  "5dc679bfca283b9a": "サンドボックスが終了しました · プロバイダーは確認なしでは作成しません",
+  "3a35f445c0291a3c": "選んだプロバイダーは確認なしでは作成しません",
+  "19ba2d9ff1ee84e0": [["provider"], " は確認なしでサンドボックスを作成しなくなりました"],
+  "1571cdbd139708bd": "サンドボックスが終了しました · 支出上限に達しました",
+  "b1f02b4075307538": "サンドボックスが終了しました · プロバイダーが新しいサンドボックスを受け付けていません",
+  "e6ddb8a5ae0608e8": "サンドボックスが終了しました · このスレッドでは新しいサンドボックスを使えません",
+  "57c0851097293634": "サンドボックスが終了しました · 次のメッセージで新しいサンドボックスが始まります",
+  "b7e784a1d85ea324": "サンドボックスが終了しました · 次のメッセージで、変更を含まない新しいサンドボックスが始まります",
+  "4cc8fddceaa79fea": "サンドボックスが終了しました · ファイルは保存されていませんでした",
+  "5a9c04be7755925c": [
+    "サンドボックスが終了しました · 次のメッセージで、",
+    ["time"],
+    " のファイルを含む新しいサンドボックスが始まります"
+  ],
+  "d947726d10a549b7": [
+    "サンドボックスが終了しました · ファイルは ",
+    ["time"],
+    " の時点まで保存されています"
+  ],
+  "1f817b97337cbb80": "T3 Code が停止したものではありません。",
+  "b9c9b7fe0602fb16": ["制限時間に達したため ", ["time"], " に停止しました。"],
+  "921fc5ec4c3fb92d": ["誰も使っていなかったため ", ["time"], " に停止しました。"],
+  "9b3f4da5650c4eca": ["T3 Code で ", ["time"], " に停止されました。"],
+  "6f47c94508a62c91": ["スレッドが対応済みになったため ", ["time"], " に停止しました。"],
+  "b03cee2b5edecfd7": "支出上限に達したため、これ以上延長できません。",
+  "864c5656e0b9d1cc": "その時点で支出上限の期間が終わるため、これ以上延長できません。",
+  "0ea28fe1f8764b5f": "その時点で時間の上限に達します。サンドボックスの設定で上限を上げると、そのまま動き続けます。",
+  "a33c97f96246a133": "プロバイダーがサインアウトしているため、これ以上延長できません。",
+  "a7963ac9c686b3d4": "これ以上延長できません。",
+  "fa9c4fc3506bab15": ["残り ", ["minutes"], " 分"],
+  "649ae71a167b27d1": ["残り ", ["hours"], " 時間 ", ["minutes"], " 分"],
+  "34875a61fa45e389": [
+    [
+      "others",
+      "plural",
+      {
+        "other": ["ほかの ", ["others"], " 件のスレッドと共有"]
+      }
+    ]
+  ],
+  "aa0af369f138a1dc": [["title"], " と共有"],
+  "e542a04199695cda": [["title"], " とほか ", ["more"], " 件と共有"],
+  "e953b05bfec4827f": "このサンドボックスにはスキルがありません",
+  "94eb25cf803e7007": "サンドボックスからは不可",
+  "5a4fd3bd3bacbf4e": "この操作では、サンドボックス内ではなく、スレッドのマシン上のファイルが使われます。続けるには、先にサンドボックスから出てください。スレッドはコミットと変更を持っていけます。",
+  "e097e8fb5337e02d": [
+    "空きがありません。すべてのサンドボックスの合計上限は ",
+    ["limit"],
+    " で、現在 ",
+    ["inUse"],
+    " を使用中です。このサンドボックスには ",
+    ["asked"],
+    " が必要です。"
+  ],
+  "2d5a8f8892eb78be": "そのサンドボックスには、すでに別のスレッドのファイルがあります。",
+  "bb23253eb8b9565a": "このスレッドのジョブがそのサンドボックスに残したファイルを保存できませんでした。別のサンドボックスを選んでください。",
+  "ae2f6df44eb584eb": "新しいサンドボックス",
+  "a0491ce8042bddfc": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 分"]
+      }
+    ],
+    "で最大 ",
+    ["price"]
+  ],
+  "85745b37cee6e39b": [["hours"], " 時間 ", ["minutes"], " 分で最大 ", ["price"]],
+  "8a4d9fddae329a51": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 時間"]
+      }
+    ],
+    "で最大 ",
+    ["price"]
+  ],
+  "146383b2e0d8d552": "Codex と Claude のみ",
+  "b819cb41cf8e4dc8": "新しい Codex が必要",
+  "b1f45641f8b84dda": [["agent"], " ", ["version"], " 以降が必要"],
+  "a399d366309d62aa": "API キーまたはトークンが必要",
+  "bb5974dfb898bb6e": ["「", ["mode"], "」では使えません"],
+  "1c77d7322f52f372": "プランモードでは使えません",
+  "a1d8d8d6db9babad": "Git リポジトリが必要",
+  "0270c948591b5cf3": "最初のコミットが必要",
+  "6a610553c231bfa0": "Git サブモジュールがあると使えません",
+  "609ca6c067258cb9": "リポジトリの最上位フォルダーのみ",
+  "31f7174f9ad464b3": ["支出上限の期間が ", ["day"], " に終了"],
+  "36586be2ae7d566b": "このプロジェクトのデフォルト",
+  "18ed3651e9cb98f5": "このプロジェクトはマシンで開始します",
+  "7ff671d15c80933a": "すべてのプロジェクトのデフォルト",
+  "fb1940395ce51bd6": "すべてのプロジェクトがマシンで開始します",
+  "522cb1a8f86f98f5": "このサーバーのデフォルト",
+  "ad8a29faf778559f": "このサーバーはスレッドをマシンで開始します",
+  "12a3ee7bc12819c6": "新しいスレッドの開始場所",
+  "a0bb0d3a4a77fcb0": "サンドボックスには、設定 → コンピュート の「確認なしで作成」が必要です。スレッドごとに入力欄で別の場所を選べます。",
+  "9054f2807c272f50": "サーバーのデフォルト",
+  "74ada8af02cc7a0c": "サンドボックス",
+  "539d7591882e1e06": "マシン",
+  "fa573a27b9e5048b": [["cpu"], " CPU · ", ["memory"], " GB"],
+  "82e7611c92ba3176": "サンドボックスのプロバイダー",
+  "9754a05005797367": "サンドボックスを作成",
+  "16e73dea6ac14140": "ファイルを復元",
+  "1c1f6a7782fe141d": "プロジェクトをコピー",
+  "f39cd41fb306c90f": [["branch"], " をコピー"],
+  "d0fc55816c85150e": [["provider"], " · 新しいイメージをダウンロードしている可能性があります"],
+  "fd9f22f821fc72e3": ["新しいサンドボックスの準備完了 · ", ["time"], " のファイル"],
+  "10e1f71186a33649": "新しいサンドボックスの準備完了 · 未保存の作業は失われました",
+  "0b9356f3d96dddc2": "新しいサンドボックスの準備完了 · 以前の作業は失われました",
+  "85084a869b90f29c": "サンドボックスの準備完了",
+  "fb859805b81676bd": "サンドボックスで開始中",
+  "20da0db983614a70": "サンドボックスをキャンセルしました",
+  "b93d541398c19563": "サンドボックスは作成されませんでした",
+  "aff058fc395d7d77": [
+    ["machine"],
+    " では、すべてのサンドボックスの合計で ",
+    ["disk"],
+    " GB のディスクを使えます。"
+  ],
+  "1e4b855643ddfa7f": [
+    ["machine"],
+    " では、すべてのサンドボックスの合計で ",
+    ["cpu"],
+    " CPU と ",
+    ["memory"],
+    " GB を使えます。"
+  ],
+  "9d6dacfb99f14a80": "上限またはプロバイダーが許可するサイズを超えています。プロジェクトの設定で小さいサイズを選ぶか、上限を引き上げてください。",
+  "41cb7cc789193b69": "プロジェクトの設定で「サンドボックスの Docker」をオフにするか、サンドボックスを実行するマシンの T3 Code を更新してください。",
+  "e49d5d5a797e3149": [
+    ["day"],
+    " までの上限 ",
+    ["limit"],
+    " のうち ",
+    ["used"],
+    " が使用済みまたは予約済みです。"
+  ],
+  "fa579b66cc044a65": [["day"], " に終了しました。"],
+  "54cb42617a374258": [["provider"], " からサインアウトしています"],
+  "ccf58550e32a948e": [["machine"], " で ", ["provider"], " にサインインしてください。"],
+  "18df38bcaa1e2e2a": [
+    "本日の ",
+    ["provider"],
+    " の残りの起動は、自分で始めるスレッド用に確保されています"
+  ],
+  "ace73a1bb8e254aa": ["いつ増えるかは ", ["provider"], " からは分かりません。"],
+  "9871e7e2c4466030": [
+    "タスク（スケジュールタスクを含む）は遅くとも ",
+    ["time"],
+    " には再び開始できます。"
+  ],
+  "025a19ff3bac49c1": [["provider"], " が起動していません"],
+  "7c9f325323cb5878": [["machine"], " で起動してください。"],
+  "c279957cf44f0ac5": "新しいサンドボックスが応答しませんでした",
+  "7e20f0bd77fe754d": "停止しました。もう一度試すと、別のサンドボックスが作成されます。",
+  "bddb7f75d22eff64": [["provider"], " から応答がありません"],
+  "01ae4bc2f6ea0a9e": [["provider"], " の設定が必要です"],
+  "58d3be25954cfaee": [["machine"], " で次を実行してください:"],
+  "0856f970c2ae4f87": "ファイルを復元できませんでした",
+  "0d1d608237d15c25": "プロジェクトをコピーできませんでした",
+  "e000e7d0c7c1b778": [["branch"], " をコピーできませんでした"],
+  "85131faaedecb059": [["agent"], " はサンドボックスで実行できません"],
+  "b8fe07e5a1ee79fc": "実行できるのは Codex と Claude だけです。",
+  "959f850435cd70af": "このサインインはサンドボックスに持ち込めません。設定で API キーまたはトークンを追加してください。",
+  "49c201af45696f67": "今のところ、サンドボックスに入れられるのはリポジトリの最上位フォルダーだけです。",
+  "d802f935285037a1": [["machine"], " の管理者が変更できます。"],
+  "40471d6820e5cc7c": [
+    [
+      "sandboxes",
+      "plural",
+      {
+        "other": [["sandboxes"], " 個のサンドボックスがすべて使っています。"]
+      }
+    ]
+  ],
+  "0dc834eefaf503ca": "作業中",
+  "933b66a83d91e2cc": "待機中",
+  "6520d0d272ea69a0": ["待機 ", ["minutes"], " 分"],
+  "85ee2e4146b2f510": ["待機 ", ["hours"], " 時間"],
+  "2d58747db8497334": "サンドボックスが応答すると、スレッドを切り替えられます。ファイルはまだ保存されていません。",
+  "059cf059e2bd03ad": [
+    "サンドボックスが応答すると、スレッドを切り替えられます。ファイルは ",
+    ["time"],
+    " の時点まで保存されていますが、それ以降の変更は保存されていません。"
+  ],
+  "e62ff54c9be8630a": ["次のメッセージは ", ["machine"], " で実行されます。"],
+  "edda36a31fc90429": ["スレッドは ", ["machine"], " に切り替わりませんでした"],
+  "80ced7e823ef8b38": "スレッドはサンドボックスに戻りませんでした",
+  "8df9fc7ec6f9500f": ["次のメッセージから ", ["machine"], " で作業します"],
+  "c84df3f5749bd1a8": "戻るときのために、先にサンドボックスが保存されます。",
+  "0ce719824c9d0744": "次のメッセージから再びサンドボックスで作業します",
+  "315ba13f9f49b54d": [["machine"], " で作成したコミットも引き継がれます。"],
+  "504e12b99abee704": "サンドボックスの外で作業しています。",
+  "5b1377e589e0c33f": [
+    "サンドボックスの外で作業しています。最後のサンドボックスは ",
+    ["time"],
+    " 時点の状態で保存されています。"
+  ],
+  "2baf655a673f4345": "プロジェクトに取り込めなかったコミットは、戻ったときに元どおりになります。",
+  "95ebf89585271509": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["未コミットのファイル ", ["count"], " 件は、戻ったときに元どおりになります。"]
+      }
+    ]
+  ],
+  "95cf6add4bfc2a45": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["認証情報を含むファイル ", ["count"], " 件は保存されませんでした。"]
+      }
+    ]
+  ],
+  "a52e46f0c5137e44": [["machine"], " で作業中"],
+  "87524c54c721f060": "そこで実行していたコマンドとサービスは終了しました。",
+  "e1112a9ef0314c66": "サンドボックスの内容をすべて保存できなかったため、スレッドはそのまま残ります。",
+  "dccdd17eefdffb2e": "サンドボックスから応答がなかったため、何も保存できませんでした。",
+  "51c6a0d86077c393": "エージェントがこれを行うにはフルアクセスが必要です。",
+  "e8ef3e3386fe8a4d": [
+    "同じファイルでまだ作業中: ",
+    ["threads"],
+    "。切り替え後の変更は引き継がれません。"
+  ],
+  "a1d53aa8aae62cfd": "コミットされていない作業があります。「確認なしで作成」がオフの間は、それを取りに戻れません。",
+  "479225b77a549a30": "スレッドは引き続きサンドボックスで作業します。",
+  "02f2e77507c17fc2": "マシンへのアクセス",
+  "034c7e16b16c6e4f": "このエージェント",
+  "a809f494fadae08d": "サンドボックスで開始中",
+  "963a6b09890c0169": "同じサンドボックス内のスレッドは、互いのファイルや実行中のコマンドを変更できます。",
+  "0b9ef2fedfa06934": [["branch"], " をプッシュ…"],
+  "01d6f43b17c2aeac": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["コミット ", ["count"], " 件を取り込む…"]
+      }
+    ]
+  ],
+  "b3e5255081c0d998": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["コミット ", ["count"], " 件をプッシュ…"]
+      }
+    ]
+  ],
+  "2bb2cedd9b9f7fb5": "Gitが無視するファイル、ほかのブランチ、スタッシュは、サンドボックスが停止すると失われます。",
+  "2f8304c9228b6536": "サンドボックスの作業を持たずに出ると、その作業は失われます",
+  "18beeb53ddd1833a": "この接続ではソース管理を変更できないため、サンドボックスの作業は引き継げません。",
+  "d16295b74aca1bcc": "サンドボックスが再び応答したため、先にファイルを保存し直します。",
+  "14f76841d51a6017": [
+    "最後に保存されたファイルから (",
+    ["time"],
+    ")。それ以降の変更は失われます。"
+  ],
+  "e6b7152efc124781": "どれだけあるかは不明です。",
+  "ff839a68d278b15b": "サンドボックスに、失われるコミットや変更されたファイルはありません",
+  "cadf46e69d84674b": "持たずに出ると、サンドボックスの停止時に次のものが失われます",
+  "2c316ae29d4972f5": "サンドボックスのコミット。件数は不明です。",
+  "c7a5ce82a5328a00": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["コミット ", ["count"], " 件"]
+      }
+    ]
+  ],
+  "f90ab3275e5ea0c5": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["未コミットのファイル ", ["count"], " 件"]
+      }
+    ]
+  ],
+  "1af2cdba0b9ce106": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["ファイル ", ["count"], " 件を新しいワークツリーに入れられません"]
+      }
+    ]
+  ],
+  "71f59fa4b99e3b03": ["「", ["title"], "」がスレッドのワークツリーで作業中です"],
+  "1df3b42363f35c4f": ["スレッドのワークツリーで git ", ["command"], " が完了していません"],
+  "c448ad1f7e2b56a0": [
+    "スレッドのワークツリーは現在どのブランチにもありません。以前は ",
+    ["before"],
+    " でした。"
+  ],
+  "2fdb706bc4adc1f5": [
+    "スレッドのワークツリーは現在 ",
+    ["now"],
+    " にあります。以前はどのブランチにもありませんでした。"
+  ],
+  "cbfadc34725ac43a": [
+    "スレッドのワークツリーは現在 ",
+    ["now"],
+    " にあります。以前は ",
+    ["before"],
+    " でした。"
+  ],
+  "20bf98d0d72fad93": "サンドボックスのコミット",
+  "515e2f0c2463f4c6": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["サンドボックスのコミット ", ["count"], " 件"]
+      }
+    ]
+  ],
+  "6a9b0023221920d3": "コミットを読み込み中",
+  "abd97531f23366a6": ["コミットして ", ["machine"], " に取り込む"],
+  "a58daaf61fb23163": [["machine"], " に取り込む"],
+  "7764a5efa1b959c0": ["コミットして ", ["git"], " にプッシュ"],
+  "8681280df55ea9d4": [["git"], " にプッシュ"],
+  "183f730e10aa2148": ["最後に保存されたファイルから (", ["time"], ")"],
+  "1213e9018023ac0c": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [
+          "未コミットのファイル ",
+          ["count"],
+          " 件は、サンドボックスが停止すると失われます。"
+        ]
+      }
+    ]
+  ],
+  "7526be85991bf68c": "このコミットで変更されたファイルはありません。",
+  "4aac3df10e042338": "すべてプッシュ済みです。",
+  "0767caf4e3351687": ["すべて ", ["machine"], " にあります。"],
+  "dfa4280847af3996": "サンドボックスに新しいコミットはありません。",
+  "a85b47a3f605095c": "コミット",
+  "203099b256231358": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["未コミットのファイル ", ["count"], " 件を 1 つのコミットとして引き継ぎます"]
+      }
+    ]
+  ],
+  "53158875ff4da837": [["machine"], " 上"],
+  "7b41e8631090473c": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["未コミットのファイル ", ["count"], " 件はサンドボックスに残ります"]
+      }
+    ]
+  ],
+  "ee97d9388a5da031": "コミットメッセージ",
+  "240350cb4788fb61": [["branch"], " をプッシュできませんでした"],
+  "e33bd2957b95b10e": [["branch"], " を取り込めませんでした"],
+  "8edf502f870f3691": "プルリクエストを依頼",
+  "873a5052f9f4472c": "ワークツリーで開く",
+  "222755476f7e0bc8": [["branch"], " をプッシュしました"],
+  "62e56510442c59bc": [["branch"], " は ", ["machine"], " にあります"],
+  "d5628089e372e490": [["git"], " がプッシュを拒否しました"],
+  "67033087f8728b3e": [["machine"], " は ", ["git"], " にサインインできません"],
+  "0341be39c8ae60a0": [["machine"], " は ", ["git"], " に接続できません"],
+  "0bfb7a6de9751845": ["ブランチは ", ["machine"], " にあります。"],
+  "b74b9d4e24645978": "これらのコミットは取り込み済みのものを置き換えます",
+  "deca23a29e5f35ef": "スレッドのブランチはチェックアウト中です",
+  "fc54f84ccdcf7155": [
+    "以前のブランチはそのまま残ります。これらのコミットは ",
+    ["branch"],
+    " に入ります。"
+  ],
+  "b43d810c3c1e3461": "ファイル",
+  "4f6a209486e62341": ["コミット ", ["commit"], " に含まれています。"],
+  "b26052a91a2c6c58": ["削除または置き換えられた保存済みの値 ", ["name"], " を含みます。"],
+  "a916d82866d15024": ["保存した値 ", ["name"], " を含みます。"],
+  "0b16064d86bd94d8": [["branch"], " には別のコミットがあります"],
+  "f81f53bc93592045": "別の名前を選んでください。",
+  "38bb5aaf837a0719": [["branch"], " はチェックアウト中です"],
+  "3fcd0106ae7013c0": "100 件を超えるコミット",
+  "832bb49782821898": ["コミット ", ["count"], " 件"],
+  "e78f15ca1f099ae8": "一度に送れるのは 100 件までです。",
+  "ae35d955f05b7424": "まとめるようエージェントに依頼",
+  "421195a8ef8c5cf3": "サブモジュールの変更は取り込めません",
+  "009ec8347c5e1e51": "元に戻すようエージェントに依頼",
+  "e12208045c0e9010": "新しい LFS ファイルは取り込めません",
+  "43930697f52876b0": "これらのコミットは取り込めません",
+  "4c93797b1f24ef99": "サンドボックスの開始時のコミットに基づかなくなっています。",
+  "f6627b01b1ddb97f": "Git 自体の検査で拒否されました。",
+  "4528bd231a5c0cee": "作り直すようエージェントに依頼",
+  "1d942e60f0d7ba72": [["file"], " はサンドボックスから出せません"],
+  "8c7776a79b30ed03": "取り除くようエージェントに依頼",
+  "e6fe3975ce75accd": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["ほかに同様のものが ", ["count"], " 件あります。"]
+      }
+    ]
+  ],
+  "085eed4a320c20a6": "コミット…",
+  "331f1df296094ced": "コミットをエージェントに依頼",
+  "ce1c953e4161d880": "プルリクエストを依頼",
+  "8e6085787a409721": "コミットを読み取れませんでした",
+  "057a3b6e8e2a5bcc": "閉じる",
+  "5da7502a46c1d75d": "取り込み中",
+  "0fbd6d01c7d5c1d6": "プッシュ中",
+  "d909cc1335ca7bb0": "ブランチ",
+  "232f6f5fc157165f": "Git フックは実行されません。",
+  "e0685fd9688a1419": [["machine"], " のコピーを開く"],
+  "edc384b3e5fab116": [
+    "これは ",
+    ["machine"],
+    " のファイルです。このスレッドのファイルはサンドボックスにあります。"
+  ],
+  "a6659f0381292ed3": "このスレッドのファイルはサンドボックスにあります。",
+  "0c4d5cb2ebc1f038": "サンドボックスにこのファイルはありません。",
+  "b0852bf093b48b02": [["until"], " まで予約済み"],
+  "0bf04a4362e635ce": "新しいサンドボックスで続けますか？",
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["コミット ", ["count"], " 件がサンドボックスに残ります。"]
+      }
+    ]
+  ],
+  "375363f10c25d4ae": [
+    "スレッドは ",
+    ["machine"],
+    " にあるファイルで続行します。サンドボックスでの変更は引き継がれません。"
+  ],
+  "5af3cce488d3f75c": "このサンドボックスは別のスレッドのために動いています。スレッドごとに専用のフォルダーがありますが、同じサンドボックス内のスレッドは互いのファイルを読み取り、変更できます。",
+  "d8c3e5c650d93e02": "先にプッシュ",
+  "f5be9300a44952d7": "先に取り込む",
+  "29bdcddd899ad270": ["1 つのスレッドが ", ["until"], " まで予約"],
+  "d8d73d1a96f8b7c2": [["time"], " に停止する予定でした"],
+  "04278b7bc6735998": "そのサンドボックスはまもなく停止します。",
+  "528118b3d676901f": ["最大 ", ["total"], ": 1 時間 ", ["hourly"], "、", ["until"], " まで"],
+  "3bfdfcaa06d3a172": [
+    "最大 ",
+    ["total"],
+    ": ",
+    ["duration"],
+    "、1 時間あたり ",
+    ["hourly"],
+    "。プランの開始回数が残っていない場合は、開始に最大 ",
+    ["start"]
+  ],
+  "478c57c99bcac1a1": "サンドボックスのセットアップ",
+  "52a9e566676cab87": [["machine"], " で実行"],
+  "8664629518d1d573": "上限を変更",
+  "4613958e305723c0": ["ほか ", ["more"], " 件"],
+  "71b92dfc83a9577d": [["title"], " ほか ", ["others"], " 件"],
+  "74e10e966c378336": "サンドボックス",
+  "e04aca799b09967b": [
+    "T3 Code は Homebrew で ",
+    ["machine"],
+    " に docker/tap/sbx をインストールします。"
+  ],
+  "8a4219ff3a957f97": [
+    "T3 Code は winget で ",
+    ["machine"],
+    " のユーザー用に Docker.sbx をインストールします。"
+  ],
+  "e4c89b63d3849a57": [
+    ["machine"],
+    " がまだサインインしていない場合は、Docker アカウントでサインインします。"
+  ],
+  "99d043827d20b07e": "ほかのルールを設定していなければ、サンドボックスには Docker の「balanced」ネットワークルールが適用されます。",
+  "3cfb5b36f2689637": "もう一度セットアップ",
+  "25de99c50ccb5035": "このステップが終わりしだい停止します…",
+  "3f70473ad527f1ad": [["machine"], " の状態を確認しています…"],
+  "1f4030e8b9ed7bdb": [["machine"], " に Docker Sandboxes をインストールしています…"],
+  "4f3c22ce48b62014": "数分かかることがあります。このページを離れても続行されます。",
+  "1ba37e8bb4ac8ad2": [["machine"], " で仮想マシンを許可しています…"],
+  "9c61cbeb0db00c05": "Docker にサインイン",
+  "92762617287a3454": "Docker にサインインを要求しています…",
+  "6a1e0626288ad42a": ["Docker は ", ["machine"], " に対応していません"],
+  "5c16bada1a878f72": "1 つのステップに管理者のパスワードが必要です",
+  "48828e3aa6bf3cd8": [
+    ["machine"],
+    " のターミナルでこれを実行してから、「再確認」を選んでください。残りは T3 Code が行います。"
+  ],
+  "96c0ac9e641f4b5d": [["machine"], " に Homebrew をインストールしてください"],
+  "7753bd675a06cc54": "このマシンでは Docker Sandboxes を Homebrew でインストールします。Homebrew をインストールしてから「再確認」を選んでください。",
+  "8cad6910b441d4bd": [["machine"], " に winget をインストールしてください"],
+  "62016693009d0874": "このマシンでは Docker Sandboxes を winget でインストールします。Microsoft Store から「アプリ インストーラー」をインストールしてから「再確認」を選んでください。",
+  "85ab5191b606f32d": [["machine"], " は仮想マシンを実行できません"],
+  "329d99000b354c2a": "サンドボックスはそれぞれが仮想マシンです。BIOS または UEFI の設定で仮想化をオンにしてください。このマシン自体が仮想マシンの場合は、ホストで入れ子の仮想化を許可する必要があります。その後「再確認」を選んでください。",
+  "3256b428196e9fcf": "Windows ハイパーバイザー プラットフォームをオンにしてください",
+  "5dc61146180cd4bc": [
+    ["machine"],
+    " の PowerShell で管理者としてこれを実行してください。求められたら Windows を再起動し、「再確認」を選んでください。"
+  ],
+  "1d72663ef3ced636": [["machine"], " でログインし直してください"],
+  "d5ab6585cc8328d6": [
+    "次回のログインから、このマシンのユーザーは仮想マシンを実行できます。",
+    ["machine"],
+    " を再起動するか、ログアウトしてログインし直し、T3 Code をもう一度起動してください。その後「再確認」を選んでください。"
+  ],
+  "f15996e8f1e2979c": "Docker にまだサインインしていません",
+  "2262cbb5d6274c3d": "サインインの期限が切れたか、拒否されました。「再確認」を選ぶと、新しいサインインを始められます。",
+  "de4e59219fb53bef": ["Docker Sandboxes は ", ["machine"], " でまだ動作しません"],
+  "73571e6acdf1471e": [["machine"], " に Docker Sandboxes をインストールできませんでした"],
+  "766fc3a78a03f3ad": "Docker のサインインを開始できませんでした",
+  "869fc7ac71770051": "Docker Sandboxes をオンにできませんでした",
+  "c1694ad21c5eca05": "サインインすると、Docker の Subscription Service Agreement に同意したことになります。",
+  "211c419ccf8bbdf5": "入手する",
+  "2652b66160997e5d": "セットアップ中",
+  "d86c5f3d03ef9308": ["無料。T3 Code が ", ["machine"], " にインストールします。"],
+  "99e00aff7b61d9b0": "インストールして追加",
+  "de6259dd5e7616ed": "インストールしてオンにする",
+  "5e2b2536b1954501": "もう一度インストール",
+  "31a0fca76981e5d3": "Docker Sandboxes には、Ubuntu 24.04 以降、Apple シリコン搭載の macOS 14 以降、または Intel か AMD プロセッサー搭載の Windows 11 が必要です。",
+  "4c89a9ddba480a85": "予約が終了したため、ここではメッセージが実行されません。",
+  "257b4a9584cc008f": "オンにすると、新しいスレッドはサンドボックスで開始します。",
+  "930a95fff6bc3e5f": "T3 Code は、Web 版またはデスクトップ版からそのマシンに Docker Sandboxes をインストールできます。",
+  "18ed00f55215e6c6": "まだ保存されていません",
+  "4929e8e54a447d3d": "今すぐ保存",
+  "ceb835e7cecd2eab": "プロバイダー",
+  "519ec66932ac6e85": "コミット",
+  "b3adaef0181ba1e9": "サンドボックスを管理",
+  "f8b4d15e242abecc": "続けるためのその他の方法",
+  "edcc841de7bd43f5": "まだ保存されていません",
+  "c5d1815fceeb6de9": ["サンドボックス: ", ["state"]],
+  "faf237b54074b663": [["host"], " のサンドボックス"],
+  "4d412d5b56660278": "サンドボックスを読み取れませんでした",
+  "1a92f659204eb689": ["ファイルの保存: ", ["time"]],
+  "55f1c79aeee5a68a": "スレッドが変更したファイルです。その他のファイルは、スレッドの元になったコミットと同じです。",
+  "ccec8ea1345d32db": "まだ何も保存されていません。",
+  "d96b5895f9db2e98": "サンドボックスに残るファイル",
+  "217a52bd13c1d836": "変更はありませんでした。",
+  "58a56cb3f0905132": "さらに表示",
+  "000484be9e4ee623": "ここに読み込まれていないスレッド",
+  "b640ef8bf9d50222": "サンドボックスを選択…",
+  "2733a9f1c29c513b": "新しいサンドボックス…",
+  "1e797f02edd0b487": "その他",
+  "d4c1644c815cdbf8": "選んだサンドボックスに移動…",
+  "840b321d47a8fac2": "アクセス…",
+  "3f54d25f89991346": "サンドボックス名をコピー",
+  "c64ef5b624fb8d22": "停止するまで",
+  "19df0160cfbbce63": "起動中",
+  "a21501dbf35f2d7b": "実行中",
+  "4231d44ca8366ed8": "停止中",
+  "fcd03c07807a6e6f": "停止済み",
+  "6e4244c979b3a465": "失敗",
+  "a897e40be854c3fb": "削除済み",
+  "5549da51d591aa97": "不明",
+  "ebc709db9d69dce2": "アイドル",
+  "529562804f87ab7e": "共有",
+  "e4a99ebc172fefa6": "予約済み",
+  "d397b4c987d030bb": "応答なし",
+  "14ec9a682dc943c7": [["age"], "前に確認"],
+  "202796bbf78e8e80": [["host"], " を共有"],
+  "6556a9510af2abd8": [["time"], " に停止"],
+  "aa45e138e873a9ef": [["until"], " まで、最大 ", ["price"]],
+  "9ce5b65e946b7361": [["until"], " まで"],
+  "491c4a03e9244b54": ["全体の上限を月 ", ["cap"], " に設定します"],
+  "10c3638d0c60eb2d": "サンドボックスなし",
+  "5d79c9cf6baa63b4": "各モデルは、それぞれ専用のファイルを使ってサンドボックスで開始します。",
+  "6e00551b1d021658": "各モデルは、それぞれ専用のファイルを使ってサンドボックスで開始します。エージェントがサンドボックスで動かない場合は専用のワークツリーで開始します。",
+  "6da7fbd1a94d55d5": "このサンドボックスのスレッド",
+  "b2f0b69f3005fa52": "ここから再び起動することはできません。",
+  "16d131ad0de999e7": "サンドボックスを停止",
+  "ecbe1d22c00cc6cf": "複数のリポジトリがあると使えません",
+  "655716f840c37b98": "現在、空きがありません。メッセージを送信すると、T3 Codeが空きを作ろうとします。",
+  "44e48f2bee56fafc": "このプロジェクトのサンドボックスのサイズでは作成できません",
+  "e7b988e6cd750bb2": "ここには、サンドボックスで Docker を実行できるプロバイダーがありません",
+  "facb8dffcc1c485d": "別のサンドボックスに移動しました",
+  "99b09728cd0f4bc6": "ファイルも移動しました。元のサンドボックスのコマンドとターミナルは終了しました。",
+  "fec2c48214bc50ec": "スレッドは移動されませんでした",
+  "745909c736991d53": "別のサンドボックスに移動中",
+  "bc96be4ed92771e4": "実行中のターンがなくなるとファイルを保存します。",
+  "56069298ddf2c497": "新しいサンドボックスを作成しています。",
+  "53ad9a085c8e76d1": "ファイルをコピーしています。",
+  "2dd31b0924611fc5": "ほかのブランチとスタッシュがスナップショットに収まりません。",
+  "d94913d1e4836ce3": "ファイルをコピーできませんでした。",
+  "5786ad7efb5cfbb9": "サンドボックスが応答しませんでした。",
+  "36431974d70e16ab": "このサンドボックスで続行します。",
+  "163a524159ca36fa": "実行中のターンがなくなると、スレッドはファイル、コミット、ブランチ、スタッシュと一緒に移動します。実行中のコマンドとターミナルは終了します。",
+  "441e9e95d412c9c9": "スレッドは最後に保存されたファイルで続きます。現在のブランチと直近100件のコミットが移動します。ほかのローカルブランチとスタッシュも移動します。",
+  "3f569994b3adf505": "Gitが無視するファイルと資格情報を含むファイルは移動しません。このサンドボックスは、ほかのスレッドが使っている間は動き続けます。",
+  "334c7e4f8021db21": "Gitが無視するファイルと資格情報を含むファイルは移動しません。移動後にこのサンドボックスが停止すると失われます。",
+  "aa6259452b23c975": "サンドボックスの作業を引き継げません",
+  "0020ecd80f39f857": "理由を見る",
+  "b51cd3bbc970bded": "何も変更されていません。新しいワークツリーなら両方を残せます。",
+  "d3cdfb87d690de50": "Gitが無視するファイル、ほかのブランチ、スタッシュは移動しません。サンドボックスが停止すると失われます。",
+  "775f55eefafab661": "次のファイルも移動しません:",
+  "09f8b9ac3c89668c": "プロバイダーを空にしているため、新しいサンドボックスは受け付けません。",
+  "41b8518bb202867b": "空にしています",
+  "1d943aa083cb9b14": "プロバイダーを空にしています",
+  "885e3537f46560b3": "サンドボックスのマシンには新しいバージョンの T3 Code が必要です",
+  "4f8dcb3b829c667c": [["provider"], " を空にしています"],
+  "40850512b9d574cf": "新しいサンドボックスは受け付けません。",
+  "b2ad7ce8c6cf5aab": "停止していません：そのサンドボックス内の作業の一部を保存できませんでした。",
+  "31510330c09c50fd": "停止すると、これらのスレッドが中で実行しているものは終了します。先にファイルを保存します。大きなプロジェクトでは10分かかることがあります。保存できないものがある場合、サンドボックスは停止せず、どうするかを選べます。",
+  "940d60ca8f6eb023": "そこで行った作業すべて",
+  "ab2a77238dcb6be9": [["time"], " 以降のすべて"],
+  "65fc0d85916969fc": "保存せずに停止",
+  "bf8a7a623a901bfd": "開始されず",
+  "41094461f2e04ec7": [["time"], " の実行"],
+  "d97cf755e1188f77": "エージェントに届きませんでした。",
+  "65bb534a369f071c": ["新しいサンドボックス · コミット ", ["commit"]],
+  "a723d253ecdbc387": ["新しいサンドボックス · ", ["time"], " のファイル"],
+  "d0043e6607526634": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["テスト ", ["count"], " 件"]
+      }
+    ]
+  ],
+  "cc3b2207a8bb176a": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["Git コマンド ", ["count"], " 件"]
+      }
+    ]
+  ],
+  "82e3685f54b31d4b": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["ターミナル ", ["count"], " 件"]
+      }
+    ]
+  ],
+  "c02b17f7f0e89622": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["サービス ", ["count"], " 件"]
+      }
+    ]
+  ],
+  "d9ff927049e4af14": "失敗",
+  "75d66e48cfb790de": "停止",
+  "d90e970d0ca6e834": "開始されず",
+  "a6ba5e8a79c2d6a2": "終了状態は不明",
+  "b066d67b87703dff": "実行中",
+  "108bcb413c1b129a": "サンドボックスの作成",
+  "2e996df5ebce8e2b": "別のサンドボックスの使用",
+  "43449437575e80d2": [["machine"], " へのファイルの配置"],
+  "fe227bd14ebc8435": [["machine"], " へのファイルの配置とコマンドの実行"],
+  "7eb938ecdb5dee8c": [["machine"], " でのコマンド実行"],
+  "33e48e039832e607": [["machine"], " のファイルの読み取りと変更"],
+  "8b49f164b0d03301": [["machine"], " のファイルの読み取り"],
+  "0628d7688f4e3ef4": ["コミット ", ["commit"]],
+  "350b431c88cee2fc": [["time"], " に保存"],
+  "0581c1496edac18d": "一部の変更は大きすぎて表示できません。",
+  "862626c67f55eb9d": [
+    [
+      "withheld",
+      "plural",
+      {
+        "other": ["資格情報を含む変更ファイル ", ["withheld"], " 個はサンドボックスに残ります。"]
+      }
+    ]
+  ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "other": ["最後の保存に含まれていないファイル ", ["leftOut"], " 個は比較されません。"]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "資格情報を含むファイルは最後の保存に含まれていないため、比較されません。",
+  "4d0f5ba31dba7824": [["path"], "（削除済み）"],
+  "7b735cdc1c24c6dd": [["path"], "（リンク）"],
+  "1d162d656bd3dbc8": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["time"], " に保存、未コミットのファイル ", ["count"], " 件"]
+      }
+    ]
+  ],
+  "956adcc722552806": "削除",
+  "f5a25b147001c5ef": "所要時間",
+  "9da47f31bd1f0434": [["time"], " に別の設定で再起動"],
+  "3aea645444f83b88": "実行場所",
+  "c875c98e242876f6": "あなたとプロジェクトの指示",
+  "3e8b6e548f2f31b2": [["repository"], " の ", ["commit"], " から ", ["count"], " 件"],
+  "f9b2b1de6e5fba04": "許可",
+  "d9e1765307098ba6": "開始したもの",
+  "e5fd5f6dd378b3df": "使用した保存済みの値",
+  "e5cb24b0dea0bdb7": "追加料金なし",
+  "c56e785c4113d6ed": ["サンドボックスに ", ["cost"]],
+  "7a2f3c01c674b630": "エージェントのログ",
+  "c514b8f9d01cc139": "実行の詳細",
+  "187a7f9a0da81eeb": "実行の詳細",
+  "151a025ec193075e": ["以前の試行、", ["time"]],
+  "f2bb338e7a1255d5": "保存",
+  "1abc8b7511c11260": "表示",
+  "48ef92be50724f15": "非表示",
+  "f109cc3aef13d280": "再実行できません：ファイルが削除されています。",
+  "9fa2c77d640bbcc3": "新しいサンドボックスで再実行…",
+  "cf90ee426e291357": "Machines を開く",
+  "bd945c4cad615bee": ["サンドボックスではなく ", ["machine"], " で作業中"],
+  "be85f674c63b8fd6": ["失われたもの: ", ["files"]],
+  "aeb62cf21902c7d7": ["ファイルは ", ["time"], " の時点まで保存されています。"],
+  "8302ebb1e6910d34": [["path"], "（ハードリンク）"],
+  "5b19c7fd4d763759": [["path"], "（認証情報を含む可能性あり）"],
+  "7188d9b0cf44d096": [["path"], "（プロジェクト外へのリンク）"],
+  "2ae0552a98ff6f63": [["path"], "（Git リポジトリ）"],
+  "fb92f9a8a382751e": [["path"], " (サンドボックス内の別のユーザーが所有)"],
+  "e529ba0c9beace3e": [["named"], "、ほか ", ["rest"], " 件"],
+  "5d5f7196b220bdbe": "保存されていないため、次のものはこのサンドボックスに残ります:",
+  "00d612a3a3227def": "保存されていないため、次のものはここに残り、移動後にこのサンドボックスが停止すると失われます:",
+  "8399de6a2107ddae": ["未保存: ", ["files"]],
+  "286ab4766c2af1ea": [["machine"], " に残ったもの: ", ["files"]],
+  "28f8d4235d16305e": "大きなファイルは、後で変更されたときも保存されます。それ以外のファイルは、現在の内容だけが保存されます。",
+  "58f04cd10c2f65f4": "未保存",
+  "fa7a39a18dfb8a18": "まだ何も保存されていません。",
+  "8c84183b3927b26d": [["time"], " 以降、何も保存されていません。"],
+  "5409c95781701899": "Git に未解決の競合があります。",
+  "f59da688682937ad": "プロジェクトにサブモジュールがあります。",
+  "6ccebdb1e3937eaf": "2 GB を超える変更があります。",
+  "3a553710af340ba5": "保存に失敗し続けています。",
+  "5a07946845b947d8": "保存済みのファイルを使って、別のサンドボックスでスレッドを続けることもできます。いったん戻すと、それはできなくなります。",
+  "e9eae1e098996ec3": [["time"], " まで"],
+  "c8d4315ff2c615c6": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [
+          "停止していません：",
+          ["count"],
+          " 件のスレッドの作業の一部を保存できませんでした。保存せずに停止すると失われるもの："
+        ]
+      }
+    ]
+  ],
+  "f7e69ab9b4cb98e0": [["files"], " と ", ["time"], " 以降のすべて"],
+  "db0e30eb994b7a20": [
+    ["files"],
+    " 以外のファイルも移動しました。元のサンドボックスのコマンドとターミナルは終了しました。"
+  ],
+  "d442b19b5b1051d0": ["移動すると残されるもの: ", ["files"], "。"],
+  "03026405cab70e81": "すべて保存されました。もう一度お試しください。",
+  "48d0946c736b25b0": "これも保存…",
+  "48bc523e91a89e88": "サンドボックスを待機中",
+  "75d13466f5e7b20b": "それでも移動",
+  "04d8cf6f7edd329d": "それでも切り替える",
+  "c94700b2a9565533": "サンドボックスに戻る",
+  "25ac437b1efccbf7": [["label"], " に再接続してコンピュートを設定してください。"],
+  "f8846cf90974c5de": "環境を接続してコンピュートを設定してください。",
+  "1385dbf1d12edecf": "中",
+  "fd5b7317e3d19217": "上限内の任意のサイズ",
+  "41b4630ecbf9b06d": "設定する",
+  "151e72ceefa8aa93": [["provider"], " を追加しました。"],
+  "f7efa7d50fb2de34": [["machine"], " に未インストール"],
+  "20fb9b2fa519d081": "追加済み",
+  "38ee56480b59a7aa": "時間単位の課金",
+  "848b0328bfb7edd9": ["無料、", ["machine"], " で実行"],
+  "b164d69984171c0a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " のスレッドがサンドボックスを使える場所を追加します。"
+  ],
+  "bb17337ea2e3faf6": "キーを貼り付け",
+  "57625397fb49833e": [["provider"], " の API キー"],
+  "7bf4c70d50dee034": "動作しています",
+  "69a884e0636c4ba8": [["account"], " としてサインイン中"],
+  "f6c830ff4428355f": [
+    [
+      "canStart",
+      "plural",
+      {
+        "other": ["あと ", ["canStart"], " 個のサンドボックスを開始できます"]
+      }
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "other": ["今日の残り開始回数: ", ["startsLeft"]]
+      }
+    ]
+  ],
+  "2d945a3607082a2f": ["次の開始は ", ["price"]],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "other": ["残り ", ["hours"], " 時間"]
+      }
+    ]
+  ],
+  "e5d2d6ed33e358d1": ["直近 1 日のペースでは ", ["day"], " ごろに使い切ります"],
+  "86d4ed6b56d243be": [["day"], " に新しい時間が追加されるまで足ります"],
+  "b28af8797e3e77da": [["size"], " の 1 時間あたりの価格（ドル）"],
+  "ed52ac5bed34be83": "毎月",
+  "75c7cc46f3532676": "上限の期間",
+  "d4e24aeac2602b89": "インストール方法",
+  "c29443cf02d905d6": "キーを取得",
+  "efaff85d7c31ee42": "保存せずに削除",
+  "6834025c038f028b": "それでも削除",
+  "c9f484bacc8c5dfb": "実行中のものはないので削除",
+  "a8bace16c3342056": "停止して削除",
+  "a4581b9283039748": "サンドボックスを使わない新しいスレッドの開始場所。",
+  "83d8b9f8fb73587d": "サイズ",
+  "d0494b4567492de6": "確認なしで作成",
+  "980205896e8bbc74": "「自動」または「フルアクセス」のスレッドは、上限内でこれらのサイズを作成できます。",
+  "a7d19562b84fd978": "支出の上限",
+  "d457710f6f112a21": "30 日間",
+  "9f3e919446555b1d": "支出の上限（ドル）",
+  "e3896bae7f8c267a": "金額を入力してください",
+  "4a85326f9631445e": "アカウントを確認中…",
+  "9842e2fb725a4e46": "コンピュート",
+  "383416192e8b9061": "コンピュートの設定を読み込めませんでした",
+  "7227fa8bd55c5c1e": "新しいスレッド",
+  "7702859da7df6d12": "使用",
+  "6b58011d2ff3e275": "コンピュートはまだありません",
+  "2c0aa6f48ca6b6b4": "オンにしています…",
+  "d82c3596fbd06735": "GB メモリ",
+  "56ecc0b266ef892a": "GB ディスク",
+  "258f6af841a8ba4b": "このマシンのサインイン",
+  "356b0e7ee6589a78": "このアカウントのプランに含まれません",
+  "1715c10ed87db238": "/ 時間",
+  "aeb26bf6fcbadb8b": "キーを置き換え",
+  "7a1900b7ac10f58e": [["label"], " を開く"],
+  "326f4fc4becb25ed": [
+    "T3 Code は ",
+    ["provider"],
+    " に停止を求め続けています。停止するまで、上限を超える費用がかかることがあります。"
+  ],
+  "993fea416f9d8fb2": [["machine"], " でこれを実行"],
+  "65b2bd09ed92bcab": [["provider"], " を削除しますか？"],
+  "60d36e899f66e0f4": [
+    ["sandboxes"],
+    " は時間を過ぎていますが、",
+    ["provider"],
+    " ではまだ実行中と表示されています。先にそちらで停止してください。この後、T3 Code からは停止できません。"
+  ],
+  "fb6f816d50210e1a": [
+    "次のサンドボックスが停止したことを T3 Code は確認できませんでした: ",
+    ["sandboxes"],
+    "。実行中のものがないことを ",
+    ["provider"],
+    " で確認してください。この後、T3 Code からは停止できません。"
+  ],
+  "eb2e189946330783": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["そこではまだ ", ["count"], " 個のサンドボックスが実行中です。"]
+      }
+    ]
+  ],
+  "7d59925d43e72a4e": ["API キーは ", ["machine"], " から削除されます。"],
+  "d89380afe4ef3998": "いつでも追加し直せます。",
+  "820c3ac983ea2d1f": "API キーを保存しました",
+  "43298722f2bdead2": "このマシンのサインイン",
+  "ecea0195303bda42": "テスト中…",
+  "25399d867af4b902": "テスト",
+  "44b35526644a4fe0": "置き換え",
+  "d253b9898166cedc": "変更",
+  "f7d14c96c5d91e13": "保存",
+  "b15992010c4b43b6": "料金がかかる追加の開始を使う",
+  "4a0ba2ad5147fc4c": "プランの開始回数がなくなると、新しいサンドボックスの料金はこのアカウントのウォレットから支払われます。",
+  "45a082cf9b1b7d25": ["今月は ", ["cap"], " のうち ", ["used"], " を支出"],
+  "bff6fd32338d47dc": ["今月は ", ["used"], " を支出"],
+  "512617d484c474c4": "開始 1 回の上限",
+  "276003a6b0f2b4cb": "1 か月の上限",
+  "40e725e1215be625": [["day"], " まで"],
+  "8ef3aa554a1e2330": "全体と同じ期間",
+  "b9c3a5637be6f951": "削除…",
+  "7a9fa34d83e55726": "保存",
+  "9afcb96d75abe0b7": ["サンドボックスを使うには ", ["machine"], " の T3 Code を更新してください"],
+  "8c3ded6b0f8a0bd9": "プロバイダーを読み込み中",
+  "9cf75e036e699e58": ["変更できるのは ", ["machine"], " の管理者だけです。"],
+  "d578d82dac66005c": [
+    ["machine"],
+    " のデスクトップアプリを使うか、そのマシンで T3 Code を停止し、ターミナルで ",
+    ["command"],
+    " を実行して、表示されたペアリングリンクを開いてください。"
+  ],
+  "43727ec155766b43": "新しいスレッドをサンドボックスで開始",
+  "cc8f36aa90eb7829": "先にプロバイダーで「確認なしで作成」をオンにしてください。",
+  "ba98f6a574e9b161": "使用するプロバイダー",
+  "9f474e86422d0d00": ["スレッドは ", ["machine"], " で実行されます。"],
+  "fce902e315d66dac": "Docker Sandboxes はインストール済みです。",
+  "23b292c2d7668656": [["machine"], " 全体の上限"],
+  "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB 使用中"],
+  "29acba70a10f0d09": "0 より大きい数値を入力してください",
+  "58f46a36b3d8d908": "合計使用量",
+  "794c049bf3ac60c1": "メモリ（GB）",
+  "13b22287749dc4a5": "ディスク（GB）",
+  "64346e96037cbfd4": [["day"], " に終了しました。新しいサンドボックスは作成されません。"],
+  "af7057fe104f6a11": [["spent"], " を支出または予約済み · ", ["day"], " にリセット"],
+  "acbafc74a70c4e1c": [["spent"], " を支出または予約済み"],
+  "3f34c8337997114b": "期限",
+  "671f522bdabba151": "最終日",
+  "5c8aaae994c7aaa6": "今日以降の日を選んでください",
+  "f302dd6801b4f249": "最長実行時間",
+  "54ec02b457afd686": "作成するには、先にコンピュートプロバイダーを追加してください。",
+  "9543493432101abc": "無料",
+  "94bc15c79340d20d": "オンのサイズがありません",
+  "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " を支出"],
+  "7a8628f111077e3f": [["price"], " · ", ["cap"], " のうち ", ["spent"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "other": [["overdue"], " 個のサンドボックスが時間を過ぎています"]
+      }
+    ]
+  ],
+  "7e0ed517909cb10c": "キーが期限切れか取り消し済み",
+  "6ac112d1fd762a45": "サインアウト済み",
+  "57a22d22bafcb893": "応答なし",
+  "8721281582dcfc14": "未実行",
+  "dbc0086c962f29f7": "未インストール",
+  "bcf5d2b8ea0f4f9f": "設定が 1 つ必要です",
+  "c39cf12adbdb25a9": ["作成中のもの 1 つ（", ["machine"], "）"],
+  "5c28b49792e6fb96": [["provider"], " はこのキーを受け付けませんでした。"],
+  "67dcd19023516c74": [["provider"], " はこのサインインを受け付けませんでした。"],
+  "750a5e2194c6d8f4": [["provider"], " がすでにこのアカウントを使っています。"],
+  "e2ef5a4ac97fbcd5": "別のプロバイダーがすでにこのアカウントを使っています。",
+  "3d41d78981c9996d": "そこではまだサンドボックスが実行中です。",
+  "2c251a5b230cc4b9": "この順番で",
+  "32e74876a2aadd64": "安い順",
+  "873ccdd1042ae1dd": "空きが多い順",
+  "c41559fcf7726518": "アイドル状態のマシンを優先",
+  "fbaa14665a8dfcca": ["全体の上限を ", ["day"], " まで ", ["cap"], " に設定します"],
+  "9a82e35c026be23f": [["day"], " まで、全体の ", ["cap"], " の範囲内"],
+  "135316d6c3975321": [["day"], " にリセット、全体の月 ", ["cap"], " の範囲内"],
+  "b4543fa388f7ce11": [["day"], " にリセット、", ["end"], " までの全体の ", ["cap"], " の範囲内"],
+  "5b88216163c13914": [
+    ["machine"],
+    " のサンドボックスは、自分で作成したものも含め、このマシンのブラウザーでページを開けなくなります。"
+  ],
+  "2c7ed4241d278fa7": "Docker Sandboxes はまだそのマシンでセットアップされていません。Web 版またはデスクトップ版で続けてください。",
+  "dbc2cdfdaafc5a58": "完了する前に接続が切断されました。それでも反映されている可能性があります。",
+  "94505880fdc31b8f": "準備完了",
+  "f519495f9431e9ee": "ファイルの読み取りと変更",
+  "a50810e722b2aefc": "コマンドの実行",
+  "8221aa7c2381772d": "アクセスなしで開始",
+  "648c8b91fbe776bf": "スレッドの開始と同時に有効になり、時間はそこから数えます。",
+  "d2d4964ed8dddda7": "アクセス権を削除",
+  "3f40642ec2959169": "フォルダーのフルパス（1 行に 1 つ）",
+  "1282bad97364c04f": "コマンドは実行できません。",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "other": [["days"], " 日間"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "other": [["hours"], " 時間"]
+      }
+    ]
+  ],
+  "c8378318a0bad9bb": [["amount"], " と読み取りました（", ["other"], " ではありません）"],
+  "f4fa03ae9deda09c": "オフ",
+  "6ab8ad23d0e3aee2": ["開始から ", ["duration"]],
+  "805e6f047ba03724": ["このスレッドは ", ["machine"], " へのアクセス権付きで開始する予定でした"],
+  "b28b88e1adafa241": "まだ付与されていません。今からでも許可できます。",
+  "161f06c68e1bffd2": [["agent"], " が ", ["machine"], " のファイルの変更を求めています"],
+  "80cc64d9358a8857": "次のフォルダーの読み取りと変更ができますが、実行はできません：",
+  "936e77801abf5aeb": "マシンへのアクセスなし",
+  "5b232c2672f5cc7a": [["machine"], " はリンクされていません"],
+  "be9c5f3a5dcc14dd": "モデルが 1 つの場合のみ",
+  "95cc03ba702ece06": [["machine"], " へのアクセス"],
+  "9936611cdb77086c": [
+    ["machine"],
+    " の管理者がこのマシンを許可する必要があります。",
+    ["machine"],
+    " の設定 → コンピュートにある「使用元」で許可します。この項目は、そのマシンにプロバイダーを追加すると表示されます。"
+  ],
+  "99dc9c990d0be6bb": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [
+          "リンク先のサンドボックス ",
+          ["count"],
+          " 個がここのスレッドで使われています。もう一度リンクすると停止し、まだ保存されていないものは失われます。"
+        ]
+      }
+    ]
+  ],
+  "0733c59366c0ff8c": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [
+          "リンク先のサンドボックス ",
+          ["count"],
+          " 個がここのスレッドで使われています。停止し、まだ保存されていないものは失われます。"
+        ]
+      }
+    ]
+  ],
+  "39dbf39462276c85": "確認…",
+  "bf0b3f29084653f0": "sandbox サンドボックス compute コンピュート docker boat api キー api key アカウント サインイン 予算 支出 上限 価格 リンク先のマシン 使用元",
+  "6adf51568f767e0a": [
+    "この中の作業を保存できるのは ",
+    ["machine"],
+    " だけです。未保存のものがある場合、サンドボックスは停止されず、どうするかを選べます。"
+  ],
+  "3fe90907c73fcf26": [["provider"], "（削除済み）"],
+  "7991c8bd11d405b6": [["machine"], " が使用中"],
+  "91b896c30acb6b48": [["machine"], " のプロバイダーが起動していません"],
+  "bc42e81a0a2431fb": [["machine"], " のプロバイダーの設定が必要です"],
+  "1191fe775916375f": [["provider"], " はまだ ", ["machine"], " に提供していません"],
+  "021e9d848dd42574": ["そのマシンの設定 → コンピュートで ", ["machine"], " を許可してください。"],
+  "1c2ba7605bde20c2": [["provider"], " は現在何も提供していません"],
+  "7425f30a1ac0eafc": [["machine"], " のプロバイダーがサインアウトしています"],
+  "c919c11e3c94ecb2": "そのマシンの設定 → コンピュートでサインインしてください。",
+  "720abaa5b5bd4795": [
+    "停止していません：このサンドボックスには ",
+    ["machine"],
+    " の未保存の作業があり、保存できるのは ",
+    ["machine"],
+    " だけです。保存せずに停止すると失われる可能性があります。"
+  ],
+  "7d78550a67f82540": "停止していません：このサンドボックス内の作業の一部を保存できませんでした。保存せずに停止すると失われます。",
+  "c00765393e8d00bd": "リンク先のマシン。そのプロバイダーと上限を使用します",
+  "d35ba4711d17ed37": "置き換え",
+  "85491323fb5e3e87": [
+    "ここではオフになります。これまでの支出は引き継がれ、",
+    ["machine"],
+    " の上限に加算されます。"
+  ],
+  "89db8a2595768a73": "使用元",
+  "18bc56ba6c6d0cf3": "同じマシンのままですか？",
+  "5290b71cecfa1b99": [
+    ["machine"],
+    " は、以前のリンクが終了した後にもう一度リンクされました。確認すると、プロジェクトのコピーを使って新しいサンドボックスが再びそこで作成されます。"
+  ],
+  "cd5c741d08cd08f6": "新しいリンクを使う",
+  "10de80333e2a5a33": [
+    "ここで ",
+    ["providers"],
+    " をオフにします。これまでの支出は引き継がれ、",
+    ["machine"],
+    " の上限に加算されます。"
+  ],
+  "08b6c2cfe79acd94": "引き継ぎ中…",
+  "c34d2e73cca48a46": "オフにして引き継ぐ",
+  "0fff8c7fe6a2a1af": "「確認なしで作成」がオンのプロバイダーがありません。",
+  "2667e47a2ed9f8c6": "オフ",
+  "fd22687cbd3524a3": "許可されていません",
+  "23ddf84cc3a9ccbe": "先にプロバイダーを追加してください。",
+  "d0585e172d2900d1": "現在提供しているものはありません",
+  "7c36d8e222819bc2": "まだ許可されていません",
+  "8e7d2778e922e4a0": "リンクが解除されています",
+  "cb25955b13a0cdf1": "再リンク済み、未確認",
+  "f8c04ba60d19c928": "変更はありません。相手のマシンがこのマシンをまだ許可していません。相手側の設定 → コンピュートの「使用元」で許可してから、再試行してください。",
+  "fc0e6bf75fecc019": "変更はありません。ここでの支出が相手のマシンの上限に収まりません。ここの上限を支出額まで下げ、その差額だけ相手側の上限を上げてから、再試行してください。",
+  "98136af50f89d07a": "変更はありません。相手のマシンの支出上限の期間が終了しています。",
+  "6c7acfe260732be7": "先に相手のマシンの T3 Code を更新してください。",
+  "91af52bddebae9ef": "変更はありません。相手のマシンが応答しませんでした。再試行してください。",
+  "b673dea00adb5b7d": [
+    "先にこれらを停止してください（ここ、または作成したマシンで）：",
+    ["sandboxes"]
+  ],
+  "05fc5c3ed3d2a693": "オンにしたリンク先のマシンは、ここで「確認なしで作成」がオンのプロバイダーからサンドボックスを取得します。それらのマシンがここで開始するスレッドも、プロジェクトのフォルダーではなくサンドボックスで動作します。使用分は上記の上限に加算されます。",
+  "bb3a49f41b94f7f0": "「自動」または「フルアクセス」のスレッドは、そのマシンの上限内でサンドボックスを作成できます。"
 }

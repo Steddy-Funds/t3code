@@ -1,7 +1,10 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  MachineBucketId,
+  DEFAULT_MACHINE_THRESHOLDS,
   DEFAULT_SERVER_SETTINGS,
+  MAX_RETIRED_SAVED_VALUES,
   type ManagedPolicyDocument,
   ModelSelection,
   ProjectId,
@@ -13,15 +16,19 @@ import {
   ServerSettingsPatch,
   UsageLimitSourceConfig,
   UsageLimitSourceId,
+  type ProjectSettingsOverrides,
+  type SavedValuePatch,
   type SettingsSecretValue,
   type SimlockDeviceHostConfig,
 } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
-import { assert, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
@@ -36,6 +43,7 @@ import * as ServerConfig from "./config.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { redactConfiguredUrl } from "@t3tools/shared/httpObservability";
+import { retiredSecretNameOf } from "./savedValueSecrets.ts";
 import * as ServerSettingsModule from "./serverSettings.ts";
 import { SECRET_REDACTED } from "./settingsSecrets.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
@@ -110,6 +118,158 @@ function strictSecretReferencePaths(
   if (SchemaAST.isSuspend(ast)) return strictSecretReferencePaths(ast.thunk(), path, seen);
   return [];
 }
+
+/** A bucket as `settings.json` holds it: JSON, so the timestamp is a string. */
+const storedBucket = (id: string) => ({
+  id,
+  name: "Builds",
+  rules: [{ field: "exe", op: "equals", value: "cargo" }],
+  provenance: {
+    createdBy: { type: "user" },
+    updatedBy: { type: "auto", threadId: "thread-a" },
+    updatedAt: "2026-11-07T00:00:00.000Z",
+  },
+});
+
+it.each([
+  ["no machineResources", { a: 1 }, { a: 1 }, []],
+  ["no thresholds", { machineResources: {} }, { machineResources: {} }, []],
+  [
+    "all thresholds valid",
+    { machineResources: { thresholds: { loadPerCore: 4, exitFactor: 1 } } },
+    { machineResources: { thresholds: { loadPerCore: 4, exitFactor: 1 } } },
+    [],
+  ],
+  [
+    "one key out of bounds",
+    { a: 1, machineResources: { thresholds: { loadPerCore: 0, enterHoldMs: 0 } } },
+    { a: 1, machineResources: { thresholds: { enterHoldMs: 0 } } },
+    ["machineResources.thresholds.loadPerCore"],
+  ],
+  [
+    "a wrong type, a fractional hold and a value past the hold cap",
+    {
+      machineResources: {
+        thresholds: {
+          memoryUsedPercent: "90",
+          exitHoldMs: 1.5,
+          windowsCpuHoldMs: 3_600_001,
+          exitFactor: 0.5,
+        },
+      },
+    },
+    { machineResources: { thresholds: { exitFactor: 0.5 } } },
+    [
+      "machineResources.thresholds.memoryUsedPercent",
+      "machineResources.thresholds.exitHoldMs",
+      "machineResources.thresholds.windowsCpuHoldMs",
+    ],
+  ],
+  [
+    "thresholds that are not an object",
+    { machineResources: { thresholds: [1], other: true } },
+    { machineResources: { other: true } },
+    ["machineResources.thresholds"],
+  ],
+  [
+    "machineResources that is not an object",
+    { a: 1, machineResources: "high" },
+    { a: 1 },
+    ["machineResources"],
+  ],
+  [
+    "a valid bucket as settings.json stores it",
+    { machineResources: { buckets: { builds: storedBucket("builds") } } },
+    { machineResources: { buckets: { builds: storedBucket("builds") } } },
+    [],
+  ],
+  [
+    "a bucket filed under another id, one without provenance and one with an unknown rule",
+    {
+      machineResources: {
+        buckets: {
+          builds: storedBucket("builds"),
+          moved: storedBucket("elsewhere"),
+          unstamped: { id: "unstamped", name: "x", rules: [] },
+          odd: { ...storedBucket("odd"), rules: [{ field: "colour", op: "equals", value: "x" }] },
+        },
+      },
+    },
+    { machineResources: { buckets: { builds: storedBucket("builds") } } },
+    [
+      "machineResources.buckets.moved",
+      "machineResources.buckets.unstamped",
+      "machineResources.buckets.odd",
+    ],
+  ],
+  [
+    "buckets that are not an object, beside a bad threshold",
+    { machineResources: { thresholds: { loadPerCore: 0 }, buckets: [1] } },
+    { machineResources: { thresholds: {} } },
+    ["machineResources.thresholds.loadPerCore", "machineResources.buckets"],
+  ],
+  ["a file that is not an object", null, null, []],
+] as const)("dropInvalidMachineThresholds with %s", (_name, file, expected, dropped) => {
+  const { unreadableBuckets, ...rest } = ServerSettingsModule.dropInvalidMachineThresholds(file);
+  expect(rest).toEqual({ file: expected, dropped });
+  const droppedBuckets = dropped.flatMap((path) =>
+    path.startsWith("machineResources.buckets.")
+      ? [path.slice("machineResources.buckets.".length)]
+      : [],
+  );
+  expect(Object.keys(unreadableBuckets)).toEqual(droppedBuckets);
+});
+
+it("returns each unreadable bucket as the file held it", () => {
+  const odd = { ...storedBucket("odd"), rules: [{ field: "gpu", value: "0" }] };
+  const result = ServerSettingsModule.dropInvalidMachineThresholds({
+    machineResources: { buckets: { builds: storedBucket("builds"), odd } },
+  });
+  expect(result.unreadableBuckets).toStrictEqual({ odd });
+});
+
+it("keeps an unknown threshold key a newer server saved", () => {
+  const file = { machineResources: { thresholds: { gpuVramPercent: 90 } } };
+  expect(ServerSettingsModule.dropInvalidMachineThresholds(file)).toEqual({
+    file,
+    dropped: [],
+    unreadableBuckets: {},
+  });
+});
+
+it("keepUnreadableBuckets puts unreadable buckets back unless a readable one took the id", () => {
+  const odd = { ...storedBucket("odd"), rules: [{ field: "gpu", value: "0" }] };
+  const json = JSON.stringify({ enableProviderUpdateChecks: false }, null, 2);
+  expect(ServerSettingsModule.keepUnreadableBuckets(json, {})).toBe(json);
+  expect(JSON.parse(ServerSettingsModule.keepUnreadableBuckets(json, { odd }))).toStrictEqual({
+    enableProviderUpdateChecks: false,
+    machineResources: { buckets: { odd } },
+  });
+
+  const readable = {
+    machineResources: {
+      thresholds: { loadPerCore: 4 },
+      buckets: { builds: storedBucket("builds"), odd: storedBucket("odd") },
+    },
+  };
+  expect(
+    JSON.parse(
+      ServerSettingsModule.keepUnreadableBuckets(JSON.stringify(readable), {
+        odd,
+        other: { id: "other", rules: [{ field: "gpu" }] },
+      }),
+    ),
+  ).toStrictEqual({
+    machineResources: {
+      thresholds: { loadPerCore: 4 },
+      buckets: {
+        other: { id: "other", rules: [{ field: "gpu" }] },
+        builds: storedBucket("builds"),
+        odd: storedBucket("odd"),
+      },
+    },
+  });
+});
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings", (it) => {
   it.effect("persists and revokes one Codex tool approval without losing another", () =>
@@ -995,6 +1155,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             xai: "literal-fixture",
             elevenlabs: usageReference,
           },
+          browserRun: { apiToken: usageReference },
           threadRecords: { apiToken: usageReference },
           textGenerators: {
             [router]: {
@@ -1061,6 +1222,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           openrouter: "",
           elevenlabs: SECRET_REDACTED,
         });
+        assert.equal(legacy.browserRun.apiToken, SECRET_REDACTED);
         assert.equal(legacy.threadRecords.apiToken, SECRET_REDACTED);
         assert.equal(legacy.sourceControlHosts.bitbucket?.accessToken, SECRET_REDACTED);
         assert.equal(legacy.usageLimitSources[hub]?.managementKey, SECRET_REDACTED);
@@ -1086,6 +1248,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         assert.equal(configOf(legacy, openCode)?.serverPassword, SECRET_REDACTED);
         const echoed = yield* serverSettings.updateSettings({
           cloudSpeechCredentials: legacy.cloudSpeechCredentials,
+          browserRun: legacy.browserRun,
           threadRecords: legacy.threadRecords,
           sourceControlHosts: legacy.sourceControlHosts,
           usageLimitSources: legacy.usageLimitSources,
@@ -1111,6 +1274,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         assert.deepEqual(echoed.threadRecords.apiToken, usageReference);
         assert.deepEqual(echoed.easDeviceHosts[0]?.accessToken, easReference);
         assert.deepEqual(echoed.simlockDeviceHosts[0]?.agentToken, simlockReference);
+        assert.deepEqual(echoed.browserRun.apiToken, usageReference);
         assert.deepEqual(configOf(echoed, antigravity)?.apiKey, antigravityReference);
         assert.deepEqual(configOf(echoed, openCode)?.serverPassword, openCodeReference);
         assert.isTrue(Option.isSome(yield* stored("github", "tokens", "ghe.acme.test")));
@@ -1358,6 +1522,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     Effect.sync(() => {
       // Shipped clients decode these as strings. Each must be covered by the older-client case above.
       assert.deepEqual(strictSecretReferencePaths(ServerSettings.ast), [
+        "browserRun.apiToken",
         "threadRecords.apiToken",
         "cloudSpeechCredentials.openai",
         "cloudSpeechCredentials.xai",
@@ -1439,6 +1604,118 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         assert.isUndefined(removed.mcpServers.supabase);
         assert.equal(envVars(removed, "project")[0]?.value, "project-token");
       }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
+  it.effect(
+    "changes a project's saved values only by name, and keeps them in the secret store",
+    () =>
+      Effect.gen(function* () {
+        const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+        const { settingsPath, secretsDir } = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const projectId = ProjectId.make("project-values");
+        const change = (
+          values: NonNullable<ServerSettingsPatch["projectSavedValues"]>[ProjectId],
+        ) => serverSettings.updateSettings({ projectSavedValues: { [projectId]: values } });
+        const override = (entry: ProjectSettingsOverrides | null) =>
+          serverSettings.updateSettings({ projectSettingsOverrides: { [projectId]: entry } });
+        const valuesOf = (settings: ServerSettings) =>
+          settings.projectSettingsOverrides[projectId]?.savedValues;
+        const secretFiles = fileSystem
+          .readDirectory(secretsDir)
+          .pipe(Effect.map((names) => names.filter((name) => name.startsWith("saved-value"))));
+
+        // The name of the secret still has to fit in a file name.
+        const long = `NPM_${"X".repeat(120)}`;
+        const saved = yield* change({
+          [long]: { value: "npm-token-value" },
+          DEPLOY_KEY: { value: "deploy-key-value" },
+        });
+        assert.deepEqual(valuesOf(saved)?.[long], {
+          enabled: true,
+          value: "npm-token-value",
+          valueRedacted: true,
+        });
+        assert.notInclude(yield* fileSystem.readFileString(settingsPath), "npm-token-value");
+        const stale = valuesOf(
+          ServerSettingsModule.redactServerSettingsForClient(saved, { secretReferences: true }),
+        )!;
+        assert.deepEqual(stale[long], { enabled: true, value: "", valueRedacted: true });
+
+        yield* change({ [long]: { enabled: false } });
+        yield* change({ DEPLOY_KEY: null });
+        // What an open window last read, then an app that knows no saved values: its next change of
+        // the project, and its reset of the last setting it knows.
+        yield* override({ savedValues: stale, defaultAutoPull: true });
+        yield* override({ defaultAutoPull: false });
+        yield* override(null);
+        yield* override({ savedValues: {} });
+        const kept = yield* serverSettings.getSettings;
+        assert.deepEqual(Object.entries(kept.projectSettingsOverrides[projectId]!), [
+          [
+            "savedValues",
+            { [long]: { enabled: false, value: "npm-token-value", valueRedacted: true } },
+          ],
+        ]);
+
+        yield* change(null);
+        assert.isUndefined((yield* serverSettings.getSettings).projectSettingsOverrides[projectId]);
+        assert.deepEqual(yield* secretFiles, []);
+      }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
+  it.effect("keeps a replaced or removed saved value until it is told to forget it", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const projectId = ProjectId.make("project-values");
+      const change = (NPM_TOKEN: SavedValuePatch | null) =>
+        serverSettings.updateSettings({ projectSavedValues: { [projectId]: { NPM_TOKEN } } });
+      const retired = serverSettings
+        .retiredSavedValues(projectId)
+        .pipe(Effect.map((values) => values.map(({ value, retiredAtMs }) => [value, retiredAtMs])));
+
+      yield* change({ value: "first-token" });
+      yield* change({ value: "first-token" });
+      yield* change({ enabled: false });
+      assert.deepEqual(yield* retired, []);
+      yield* TestClock.setTime(1000);
+      yield* change({ value: "second-token" });
+      yield* TestClock.setTime(2000);
+      yield* change(null);
+      assert.deepEqual(yield* retired, [
+        ["first-token", 1000],
+        ["second-token", 2000],
+      ]);
+      const { projectSettingsOverrides } = yield* serverSettings.getSettings;
+      assert.isUndefined(projectSettingsOverrides[projectId]);
+
+      yield* serverSettings.forgetSavedValues(projectId, 2000);
+      assert.deepEqual(yield* retired, [["second-token", 2000]]);
+
+      const values = Array.from({ length: MAX_RETIRED_SAVED_VALUES }, (_, i) => ({
+        name: i ? "NPM_TOKEN" : "OTHER",
+        value: `old-value-${i}`,
+        retiredAtMs: 2000,
+      }));
+      const secrets = yield* ServerSecretStore.ServerSecretStore;
+      const stored = new TextEncoder().encode(JSON.stringify(values));
+      yield* secrets.set(retiredSecretNameOf(projectId), stored);
+      yield* change({ value: "third-token" });
+      const full = yield* Effect.flip(change(null));
+      assert.equal(full.operation, "retire-saved-value");
+      const kept = yield* serverSettings.getSettings;
+      assert.isDefined(kept.projectSettingsOverrides[projectId]?.savedValues?.NPM_TOKEN);
+      assert.lengthOf(yield* retired, MAX_RETIRED_SAVED_VALUES);
+      // One that was no secret goes at once, with what its name had before.
+      yield* serverSettings.updateSettings({
+        projectSavedValues: { [projectId]: { NPM_TOKEN: null } },
+        forgetSavedValues: { [projectId]: ["NPM_TOKEN"] },
+      });
+      assert.deepEqual(yield* retired, [["old-value-0", 2000]]);
+      // As when the project is deleted.
+      yield* serverSettings.updateSettings({ projectSavedValues: { [projectId]: null } });
+      assert.deepEqual(yield* retired, []);
+    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
   it.effect("keeps an MCP server's OAuth client secret in the secret store", () =>
@@ -1886,6 +2163,150 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect(
+    "falls back per key for a hand-edited machine threshold and keeps other settings",
+    () => {
+      const warnings: Array<string> = [];
+      const logger = Logger.make(({ logLevel, message }) => {
+        if (logLevel === "Warn") warnings.push(JSON.stringify(message));
+      });
+      return Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        yield* fs.writeFileString(
+          config.settingsPath,
+          JSON.stringify({
+            continueThreadsAfterServerUpdate: true,
+            enableAgentBrowserAccess: false,
+            machineResources: { thresholds: { loadPerCore: 0, memoryUsedPercent: 80 } },
+          }),
+        );
+
+        const settings = yield* service.getSettings;
+        yield* service.getSettings;
+        assert.deepEqual(settings.machineResources.thresholds, {
+          ...DEFAULT_MACHINE_THRESHOLDS,
+          memoryUsedPercent: 80,
+        });
+        assert.isFalse(settings.enableAgentBrowserAccess);
+        assert.isTrue(settings.continueThreadsAfterServerUpdate);
+        const machineWarnings = warnings.filter((warning) =>
+          warning.includes("machine thresholds"),
+        );
+        assert.lengthOf(machineWarnings, 1);
+        assert.include(machineWarnings[0], "machineResources.thresholds.loadPerCore");
+        assert.isFalse(
+          warnings.some((warning) => warning.includes("failed to parse settings.json")),
+        );
+
+        const updated = yield* service.updateSettings({
+          machineResources: { thresholds: { enterHoldMs: 0 } },
+        });
+        assert.deepEqual(updated.machineResources.thresholds, {
+          ...DEFAULT_MACHINE_THRESHOLDS,
+          memoryUsedPercent: 80,
+          enterHoldMs: 0,
+        });
+        const reloaded = yield* decodeServerSettingsJson(
+          yield* fs.readFileString(config.settingsPath),
+        );
+        assert.deepEqual(reloaded.machineResources.thresholds, updated.machineResources.thresholds);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            layerServerSettings(),
+            Logger.layer([logger], { mergeWithExisting: false }),
+          ),
+        ),
+      );
+    },
+  );
+
+  it.effect("keeps stamped buckets across a restart and stores no unstamped entry", () =>
+    Effect.gen(function* () {
+      const bucketId = MachineBucketId.make("builds");
+      const bucket = {
+        id: bucketId,
+        name: "Builds",
+        rules: [{ field: "exe" as const, op: "equals" as const, value: "cargo" }],
+      };
+      const provenance = {
+        createdBy: { type: "user" as const },
+        updatedBy: { type: "user" as const },
+        updatedAt: DateTime.makeUnsafe("2026-11-07T00:00:00.000Z"),
+      };
+      const written = yield* Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const updated = yield* service.updateSettings({
+          machineResources: {
+            buckets: {
+              [bucketId]: { ...bucket, provenance },
+              [MachineBucketId.make("unstamped")]: {
+                ...bucket,
+                id: MachineBucketId.make("unstamped"),
+              },
+            },
+          },
+        });
+        assert.deepEqual(Object.keys(updated.machineResources.buckets), ["builds"]);
+        return yield* fs.readFileString(config.settingsPath);
+      }).pipe(Effect.provide(layerServerSettings()));
+
+      const reloaded = yield* Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        yield* fs.writeFileString(config.settingsPath, written);
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        return yield* service.getSettings;
+      }).pipe(Effect.provide(layerServerSettings()));
+      assert.deepEqual(reloaded.machineResources.buckets, {
+        [MachineBucketId.make("builds")]: { ...bucket, provenance },
+      });
+    }),
+  );
+
+  it.effect("keeps a bucket it cannot read through an unrelated settings write", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const unknown = {
+        ...storedBucket("gpu-jobs"),
+        name: "GPU jobs",
+        rules: [{ field: "gpu", value: "0" }],
+      };
+      yield* fs.writeFileString(
+        config.settingsPath,
+        JSON.stringify({
+          machineResources: { buckets: { builds: storedBucket("builds"), "gpu-jobs": unknown } },
+        }),
+      );
+
+      const updated = yield* service.updateSettings({ enableProviderUpdateChecks: false });
+      assert.deepEqual(Object.keys(updated.machineResources.buckets), ["builds"]);
+
+      const onDisk = JSON.parse(yield* fs.readFileString(config.settingsPath));
+      assert.isFalse(onDisk.enableProviderUpdateChecks);
+      assert.deepEqual(onDisk.machineResources.buckets.builds, storedBucket("builds"));
+      assert.equal(
+        JSON.stringify(onDisk.machineResources.buckets["gpu-jobs"]),
+        JSON.stringify(unknown),
+      );
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("rejects a zero load-per-core threshold in a settings patch", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        decodeServerSettingsPatch({ machineResources: { thresholds: { loadPerCore: 0 } } }),
+      );
+      assert.equal(error._tag, "SchemaError");
+    }),
+  );
+
   it.effect.each([
     { label: "malformed JSON", broken: '{"defaultAutoPull": tru' },
     { label: "invalid retention", broken: '{"usageHistoryRetentionDays": 0}' },
@@ -1915,6 +2336,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       assert.isFalse(settings.enableAgentBrowserAccess);
       assert.isFalse(settings.promptSuggestionsEnabled);
       assert.equal(settings.defaultRuntimeMode, "approval-required");
+      assert.equal(settings.agentTaskMachineMode, "approval-required");
+      assert.equal(settings.agentTaskSandboxMode, "auto");
       assert.deepEqual(settings.projectSettingsOverrides, {});
 
       assert.equal(yield* fileSystem.readFileString(serverConfig.settingsPath), broken);

@@ -421,6 +421,20 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       };
     },
   },
+  glint: {
+    isAvailable: () => ipcRenderer.sendSync(IpcChannels.GLINT_IS_AVAILABLE_CHANNEL) === true,
+    present: (input) => ipcRenderer.invoke(IpcChannels.GLINT_PRESENT_CHANNEL, input),
+    send: (message) => ipcRenderer.invoke(IpcChannels.GLINT_SEND_CHANNEL, message),
+    onEvent: (id, listener) => {
+      const wrappedListener = (_event: Electron.IpcRendererEvent, message: unknown) => {
+        if (typeof message !== "object" || message === null) return;
+        if ((message as { id?: unknown }).id !== id) return;
+        listener(message as Parameters<typeof listener>[0]);
+      };
+      ipcRenderer.on(IpcChannels.GLINT_EVENT_CHANNEL, wrappedListener);
+      return () => ipcRenderer.removeListener(IpcChannels.GLINT_EVENT_CHANNEL, wrappedListener);
+    },
+  },
   preview: {
     setForwardedShortcuts: (shortcuts) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_SET_FORWARDED_SHORTCUTS_CHANNEL, shortcuts),
@@ -472,11 +486,13 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.invoke(IpcChannels.PREVIEW_CLEAR_COOKIES_CHANNEL, { environmentId, profileId }),
     clearCache: (environmentId, profileId) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_CLEAR_CACHE_CHANNEL, { environmentId, profileId }),
-    getPreviewConfig: (environmentId, profileId, tunnelLoopback) =>
+    getPreviewConfig: (environmentId, profileId, tunnelLoopback, service, sandboxed) =>
       ipcRenderer.invoke(IpcChannels.PREVIEW_GET_CONFIG_CHANNEL, {
         environmentId,
         profileId,
         tunnelLoopback,
+        service,
+        sandboxed,
       }),
     onTunnelAccessRequest: (listener) => {
       const wrappedListener = (_event: Electron.IpcRendererEvent, request: unknown) => {

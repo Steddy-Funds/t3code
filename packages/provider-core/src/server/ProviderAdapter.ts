@@ -6,9 +6,12 @@ import {
   type AgentFeedbackMode,
   ChatAttachment,
   CheckpointId,
+  type ComputeFailure,
+  ComputeSessionContext,
   MessageId,
   ModelSelection,
   NodeId,
+  NonNegativeInt,
   OrchestrationV2AppThread,
   OrchestrationV2ConversationMessage,
   OrchestrationV2ExecutionNode,
@@ -68,6 +71,8 @@ export const ProviderAdapterRuntimeWorkspace = Schema.Struct({
 export type ProviderAdapterRuntimeWorkspace = typeof ProviderAdapterRuntimeWorkspace.Type;
 
 export const ProviderAdapterRuntimePolicy = Schema.Struct({
+  /** A bound launch must use the isolated profile before reading project files or starting tools. */
+  compute: Schema.optionalKey(ComputeSessionContext),
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   cwd: Schema.NullOr(Schema.String),
@@ -118,6 +123,8 @@ export const ProviderAdapterTurnMessage = Schema.Struct({
   creationSource: OrchestrationV2ConversationMessage.fields.creationSource,
   scheduledTaskId: OrchestrationV2ConversationMessage.fields.scheduledTaskId,
   senderThreadId: OrchestrationV2ConversationMessage.fields.senderThreadId,
+  /** How many characters at the end of `text` the sender typed; absent for all of them. */
+  typedLength: Schema.optional(NonNegativeInt),
   /** Pending steers included in this prompt, in delivery order. */
   carriedSteerMessageIds: Schema.optional(Schema.Array(MessageId)),
 });
@@ -725,6 +732,11 @@ export interface ProviderAdapterThreadSnapshot {
   readonly providerPayload?: unknown;
 }
 
+export interface ProviderAdapterRollbackThreadResult extends ProviderAdapterThreadSnapshot {
+  /** Kept turns whose native refs moved, as when a rollback forks a new native session. */
+  readonly providerTurns?: ReadonlyArray<OrchestrationV2ProviderTurn>;
+}
+
 export interface ProviderAdapterReadThreadSnapshotInput {
   readonly providerThread: OrchestrationV2ProviderThread;
 }
@@ -902,6 +914,10 @@ export interface ProviderAdapterSessionRuntime {
   readonly ensureThread: (
     input: ProviderAdapterEnsureThreadInput,
   ) => Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapterError>;
+  /** Only on a sandbox session: whether it can take this turn, or a fresh one must replace it. */
+  readonly continuesCompute?: (
+    input: Pick<ProviderAdapterOpenSessionInput, "threadId" | "modelSelection" | "runtimePolicy">,
+  ) => Effect.Effect<boolean>;
   readonly resumeThread: (input: {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly threadId?: ThreadId;
@@ -1058,7 +1074,7 @@ export interface ProviderAdapterSessionRuntime {
   readonly mcpSignIn?: ProviderAdapterMcpSignIn;
   readonly rollbackThread: (
     input: ProviderAdapterRollbackThreadInput,
-  ) => Effect.Effect<ProviderAdapterThreadSnapshot, ProviderAdapterError>;
+  ) => Effect.Effect<ProviderAdapterRollbackThreadResult, ProviderAdapterError>;
   readonly forkThread: (
     input: ProviderAdapterForkThreadInput,
   ) => Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapterError>;
@@ -1075,6 +1091,12 @@ export class ProviderAdapter extends Context.Service<
   {
     readonly instanceId: ProviderInstanceId;
     readonly driver: ProviderDriverKind;
+    /** Absent unless this adapter can disable native workspace access before startup. */
+    readonly computeV1?: true;
+    /** Whether its login on this machine works in a sandbox session. Reads only. */
+    readonly computeSignIn?: Effect.Effect<boolean>;
+    /** The user's own instructions for every project, which a sandbox session gets in its prompt. */
+    readonly computeInstructions?: Effect.Effect<string, ComputeFailure>;
     /**
      * Set when `openSession` rates the version the runtime reports at its handshake. The host then
      * skips its own check, which only knows the version from the last status probe.

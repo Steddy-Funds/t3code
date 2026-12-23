@@ -1,20 +1,19 @@
 import { DEFAULT_THEMES, preloadHighlighter } from "@pierre/diffs";
-import {
-  EnvironmentId,
-  ThreadId,
-  ProjectReadFileError,
-  type ProjectReadFileResult,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, type ProjectReadFileResult } from "@t3tools/contracts";
+import { type ReviewCommentThread, reviewThreadSectionId } from "@t3tools/shared/reviewNote";
+import { ProjectReadFileError } from "@t3tools/contracts";
+import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
 import { AsyncResult } from "effect/reactivity";
 import { StrictMode, useSyncExternalStore, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { cdp, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../../test/render";
 import appCss from "~/index.css?inline";
 import { isMacPlatform } from "~/lib/utils";
 import { createWorkspaceFocusController, workspaceAreaProps } from "~/lib/workspaceFocus";
 
 const state = vi.hoisted(() => ({
+  reviewThreads: null as unknown,
   file: null as ProjectReadFileResult | null,
   readError: null as ProjectReadFileError | null,
   fileRefresh: vi.fn(),
@@ -30,6 +29,7 @@ const state = vi.hoisted(() => ({
   browserAssetMints: 0,
   openedBrowserUrls: [] as string[],
   diffWorkersReady: true,
+  codeIntel: null as import("../code/useCodeIntelFile").CodeIntelFile | null,
 }));
 
 vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => ({
@@ -67,6 +67,7 @@ vi.mock(import("~/remoteOpen"), async (original) => ({
 vi.mock(import("~/hooks/useTheme"), async (original) => ({
   ...(await original()),
   useTheme: () => ({ resolvedTheme: "dark" }) as never,
+  // Other tests preload Shiki, which has no copy of the Zed-only light theme.
   useRenderedAppearance: () => "dark",
 }));
 vi.mock(import("~/hooks/useWorkspaceMutationRefresh"), () => ({
@@ -86,7 +87,7 @@ vi.mock(import("~/assets/assetUrls"), async (original) => ({
 }));
 vi.mock(import("~/browser/previewRuntime"), async (original) => ({
   ...(await original()),
-  usePreviewAvailable: () => true,
+  useFilePreviewAvailable: () => true,
 }));
 vi.mock(import("~/state/environments"), async (original) => ({
   ...(await original()),
@@ -157,6 +158,7 @@ vi.mock(import("./FileBrowserPanel"), () => ({
   ),
 }));
 vi.mock(import("../DiffWorkerPoolProvider"), () => ({
+  useDiffWorkerPool: () => undefined,
   // Like the real provider, a pool that is still starting unmounts the viewer it wraps.
   DiffWorkerPoolProvider: ({ children }: { children?: ReactNode }) => (
     <>{state.diffWorkersReady ? children : null}</>
@@ -184,6 +186,7 @@ vi.mock(import("./projectFilesQueryState"), async (original) => ({
     };
   },
   getOptimisticProjectFileQueryData: () => state.optimistic,
+  getProjectFileContents: () => (state.optimistic ?? state.file)?.contents,
   getUnsavedProjectFileQueryData: () => null,
   setProjectFileQueryData: (
     _environmentId: EnvironmentId,
@@ -197,7 +200,27 @@ vi.mock(import("./projectFilesQueryState"), async (original) => ({
   confirmProjectFileQueryData: () => true,
 }));
 
+// Code intelligence status is the real hook's unless a test says what the server reports.
+vi.mock(import("../code/useCodeIntelFile"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    useCodeIntelFile: ((...input: Parameters<typeof actual.useCodeIntelFile>) =>
+      state.codeIntel ?? actual.useCodeIntelFile(...input)) as never,
+  };
+});
+
+vi.mock(import("./fileReviewThreads"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    useFileReviewThreads: ((input: Parameters<typeof actual.useFileReviewThreads>[0]) =>
+      state.reviewThreads ?? actual.useFileReviewThreads(input)) as never,
+  };
+});
+
 import { __resetClientSettingsPersistenceForTests } from "~/hooks/useSettings";
+import type { CodeServerState } from "@t3tools/contracts";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { shouldTypeToFocusComposer } from "~/components/chat/composerFocusRedirect";
 import FilePreviewPanel from "./FilePreviewPanel";
@@ -205,14 +228,18 @@ import FilePreviewPanel from "./FilePreviewPanel";
 const environmentId = EnvironmentId.make("markdown-preview-test");
 const threadRef = { environmentId, threadId: ThreadId.make("thread") };
 function setup() {
-  const keys = ["t3code.fileExplorerOpen", "t3code.renderMarkdown"];
+  const keys = ["t3code.fileExplorerOpen", "t3code.renderMarkdown", "t3code:theme"];
   const previous = keys.map((key) => localStorage.getItem(key));
   localStorage.setItem(keys[0]!, "false");
   localStorage.setItem(keys[1]!, "true");
+  localStorage.setItem(keys[2]!, "dark");
   state.file = null;
   state.readError = null;
   state.fileRefresh.mockReset();
   state.optimistic = null;
+  state.reviewThreads = null;
+  state.codeIntel = null;
+  useComposerDraftStore.setState(useComposerDraftStore.getInitialState(), true);
   state.assetUrl = { _tag: "Loading" };
   state.assetUrlForRevision = null;
   state.assetResources = [];
@@ -230,6 +257,39 @@ function setup() {
       }
     },
   };
+}
+
+function sourcePreview(contents: string) {
+  state.file = {
+    relativePath: "server.ts",
+    contents,
+    byteLength: contents.length,
+    truncated: false,
+  };
+  return (
+    <>
+      <input aria-label="Composer" />
+      <FilePreviewPanel
+        environmentId={environmentId}
+        cwd="/workspace"
+        projectName="Project"
+        relativePath="server.ts"
+        threadRef={threadRef}
+        composerDraftTarget={threadRef}
+        keybindings={[]}
+        availableEditors={[]}
+        openInShortcutEnabled={false}
+        revealLine={null}
+        revealRequestId={0}
+        onOpenFile={vi.fn()}
+        onNavigateFolder={vi.fn()}
+        folderTrail={undefined}
+        onPendingChange={vi.fn()}
+        selectedFilePending={false}
+        workspaceMutationId={null}
+      />
+    </>
+  );
 }
 
 function markdownPreview(
@@ -407,6 +467,64 @@ describe("source file focus", () => {
     await vi.waitFor(() =>
       expect(state.optimistic?.contents).toBe("const server = 2;\r\nconst port = 3;\n"),
     );
+  });
+
+  it("tells the language server of every change to the buffer, also those with nothing to save", async () => {
+    using _settings = setup();
+    const server = {
+      languageId: "typescript",
+      name: "typescript",
+      state: "ready",
+      libraryRoots: [],
+    } as const;
+    state.codeIntel = {
+      supported: true,
+      servers: [server],
+      turnedOff: false,
+      server,
+      libraryRoot: null,
+      libraryCode: false,
+      refreshStatus: () => {},
+    };
+    await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
+    const file = (contents: string) => {
+      state.file = {
+        relativePath: "server.ts",
+        contents,
+        byteLength: contents.length,
+        truncated: false,
+      };
+      return filePreview("server.ts");
+    };
+    const editor = () =>
+      [...document.querySelectorAll("*")]
+        .map((element) => element.shadowRoot?.querySelector<HTMLElement>("[data-content]"))
+        .find((content) => content != null);
+    const syncedRevision = () =>
+      state.writeFile.mock.calls
+        .map(([request]) => request.input)
+        .findLast((input) => input !== undefined && "sync" in input)?.revision;
+
+    await using screen = await render(file("const server = 1;\n"));
+    await vi.waitFor(() => expect(editor()?.textContent).toContain("server = 1"));
+    await screen.rerender(file("const server = 2;\n"));
+    await vi.waitFor(() =>
+      expect(syncedRevision()).toBe(fileContentRevision("const server = 2;\n")),
+    );
+    expect(state.optimistic).toBeNull();
+
+    await vi.waitFor(() => expect(editor()?.getAttribute("contenteditable")).toBe("true"));
+    await userEvent.click(editor()!);
+    // Another view of the file already holds the text this edit makes.
+    const typed = "xconst server = 2;\n";
+    state.optimistic = {
+      relativePath: "server.ts",
+      contents: typed,
+      truncated: false,
+      byteLength: typed.length,
+    };
+    await userEvent.keyboard("{Control>}{Home}{/Control}x");
+    await vi.waitFor(() => expect(syncedRevision()).toBe(fileContentRevision(typed)));
   });
 
   it("drops a comment draft whose line a reload from disk removed, so lines can be commented again", async () => {
@@ -726,6 +844,104 @@ describe("rendered Markdown task saves", () => {
         contents: "- [x] Keep the rest of this file\n",
       },
     });
+  });
+});
+
+describe("an open file that reloads from disk", () => {
+  // Editing starts once a real worker has highlighted the file, which takes a while on a busy host.
+  const highlighted = { timeout: 20_000 };
+  const editor = () => {
+    const content = document
+      .querySelector("diffs-container")
+      ?.shadowRoot?.querySelector<HTMLElement>("[data-content]");
+    return content?.isContentEditable ? content : null;
+  };
+  const editorHasFocus = () => {
+    const content = editor();
+    return content !== null && (content.getRootNode() as ShadowRoot).activeElement === content;
+  };
+  const mountEditor = async () => {
+    await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
+    const screen = await render(sourcePreview("const a = 1;\n"));
+    await vi.waitFor(() => expect(editor()).not.toBeNull(), highlighted);
+    return screen;
+  };
+  const reload = async (screen: Awaited<ReturnType<typeof mountEditor>>) => {
+    await screen.rerender(sourcePreview("const a = 2;\n"));
+  };
+  const editorShows = (text: string) => editor()?.textContent?.startsWith(text) === true;
+
+  it("gives focus back to the editor that had it", async () => {
+    using _settings = setup();
+    await using screen = await mountEditor();
+    editor()!.focus();
+    expect(editorHasFocus()).toBe(true);
+
+    await reload(screen);
+    await vi.waitFor(() => expect(editorShows("const a = 2;")).toBe(true), highlighted);
+
+    await vi.waitFor(() => expect(editorHasFocus()).toBe(true));
+  });
+
+  it("leaves focus where it went in the meantime", async () => {
+    using _settings = setup();
+    await using screen = await mountEditor();
+    editor()!.focus();
+
+    await reload(screen);
+    const composer = page.getByLabelText("Composer").element() as HTMLInputElement;
+    composer.focus();
+    await vi.waitFor(() => expect(editorShows("const a = 2;")).toBe(true), highlighted);
+
+    expect(document.activeElement).toBe(composer);
+  });
+
+  it("does not take focus if the editor never had it", async () => {
+    using _settings = setup();
+    await using screen = await mountEditor();
+
+    await reload(screen);
+    await vi.waitFor(() => expect(editorShows("const a = 2;")).toBe(true), highlighted);
+
+    expect(document.activeElement).toBe(document.body);
+  });
+});
+
+describe("a review thread in the file", () => {
+  it("hands an open reply's words to the message when the file closes", async () => {
+    using _setup = setup();
+    const thread: ReviewCommentThread = {
+      kind: "review_comment_thread",
+      id: "ctx_root",
+      sectionId: reviewThreadSectionId("ctx_root", "workspace"),
+      path: "server.ts",
+      pathBase: "workspace",
+      startLine: 1,
+      endLine: 1,
+      excerpt: "const a = 1;",
+      excerptTruncated: false,
+      contentRevision: null,
+      comment: "Why a constant?",
+      rangeLabel: "L1",
+      runId: null,
+    };
+    state.reviewThreads = {
+      placed: [{ thread, startLine: 1, endLine: 1, moved: false }],
+      conversationOf: () => [],
+      dismiss: vi.fn(),
+    };
+    await using screen = await render(sourcePreview("const a = 1;\n"));
+    await page.getByRole("button", { name: "Reply" }).click();
+    await page.getByPlaceholder(/comment/i).fill("Name it after its unit.");
+
+    await screen.rerender(<input aria-label="Composer" />);
+
+    expect(useComposerDraftStore.getState().getComposerDraft(threadRef)?.reviewComments).toEqual([
+      expect.objectContaining({
+        sectionId: reviewThreadSectionId("ctx_root", "workspace"),
+        text: "Name it after its unit.",
+      }),
+    ]);
   });
 });
 
@@ -1328,5 +1544,207 @@ describe("source file highlight quoting", () => {
     await vi.waitFor(() =>
       expect(document.querySelector("[data-file-selection-toolbar]")).toBeNull(),
     );
+  });
+});
+
+describe("patch file previews", () => {
+  const patch = [
+    "diff --git a/src/app.ts b/src/app.ts",
+    "index 1111111..2222222 100644",
+    "--- a/src/app.ts",
+    "+++ b/src/app.ts",
+    "@@ -1,2 +1,2 @@",
+    " const name = 'app';",
+    "-export const greeting = 'hello';",
+    "+export const greeting = 'goodbye';",
+    "",
+  ].join("\n");
+  const preview = (relativePath: string, contents: string) => {
+    state.file = { relativePath, contents, byteLength: contents.length, truncated: false };
+    return (
+      <div style={{ height: 400, display: "flex", flexDirection: "column" }}>
+        {filePreview(relativePath)}
+      </div>
+    );
+  };
+  const withAppCss = () => {
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    return { [Symbol.dispose]: () => style.remove() };
+  };
+  const shadowText = () =>
+    [...document.querySelectorAll("diffs-container")]
+      .map((block) => block.shadowRoot?.textContent ?? "")
+      .join("\n");
+
+  it("shows a .patch file as a diff and toggles back to its source", async () => {
+    using _settings = setup();
+    const previous = localStorage.getItem("t3code.renderPatch");
+    localStorage.removeItem("t3code.renderPatch");
+    using _restore = {
+      [Symbol.dispose]() {
+        if (previous === null) localStorage.removeItem("t3code.renderPatch");
+        else localStorage.setItem("t3code.renderPatch", previous);
+      },
+    };
+    using _style = withAppCss();
+    await using screen = await render(preview("fix.patch", patch));
+    await vi.waitFor(() => {
+      const blocks = [...document.querySelectorAll("diffs-container")];
+      const additions = blocks.flatMap((block) => [
+        ...(block.shadowRoot?.querySelectorAll('[data-line-type="change-addition"]') ?? []),
+      ]);
+      expect(additions.map((line) => line.textContent).join("")).toContain("goodbye");
+      expect(shadowText()).toContain("src/app.ts");
+      expect(shadowText()).not.toContain("diff --git");
+      // The first patch loads the viewer's modules one by one from Vite, slow on a busy host.
+    }, 20_000);
+
+    await screen.getByRole("button", { name: "Show patch source" }).click();
+    await vi.waitFor(() => expect(shadowText()).toContain("diff --git a/src/app.ts"));
+    await expect.element(screen.getByRole("button", { name: "Show diff" })).toBeVisible();
+  });
+
+  it("shows each file of a patch in the side-by-side view when that setting is on", async () => {
+    using _settings = setup();
+    using _style = withAppCss();
+    const { updateClientSettings } = await import("~/hooks/useSettings");
+    await updateClientSettings({ diffSideBySide: true });
+    await using _restore = {
+      [Symbol.asyncDispose]: () => updateClientSettings({ diffSideBySide: false }),
+    };
+    const twoFiles = `${patch}${[
+      "diff --git a/README.md b/README.md",
+      "--- a/README.md",
+      "+++ b/README.md",
+      "@@ -1 +1 @@",
+      "-Says hello.",
+      "+Says hello, politely.",
+      "",
+    ].join("\n")}`;
+    await using screen = await render(
+      <div style={{ width: 900, height: 400, display: "flex", flexDirection: "column" }}>
+        {preview("fix.patch", twoFiles)}
+      </div>,
+    );
+    const title = () => document.querySelector("[data-sbs-file-title]")?.textContent;
+    await vi.waitFor(() => expect(title()).toContain("src/app.ts"));
+    expect(document.querySelectorAll("diffs-container")).toHaveLength(0);
+    await vi.waitFor(() => expect(document.body.textContent).toContain("goodbye"));
+    await screen.getByRole("button", { name: "Next file" }).click();
+    await vi.waitFor(() => expect(title()).toContain("README.md"));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Says hello, politely."));
+  });
+
+  it("lists a patch's files in a tree that picks the file shown side by side", async () => {
+    using _settings = setup();
+    using _style = withAppCss();
+    const { updateClientSettings } = await import("~/hooks/useSettings");
+    await updateClientSettings({ diffSideBySide: true });
+    await using _restore = {
+      [Symbol.asyncDispose]: () => updateClientSettings({ diffSideBySide: false }),
+    };
+    const twoFiles = `${patch}${[
+      "diff --git a/docs/README.md b/docs/README.md",
+      "--- a/docs/README.md",
+      "+++ b/docs/README.md",
+      "@@ -1 +1 @@",
+      "-Says hello.",
+      "+Says hello, politely.",
+      "",
+    ].join("\n")}`;
+    await using _screen = await render(
+      <div style={{ width: 1100, height: 400, display: "flex", flexDirection: "column" }}>
+        {preview("fix.patch", twoFiles)}
+      </div>,
+    );
+    const deepRows = (root: Document | ShadowRoot = document): Element[] => [
+      ...root.querySelectorAll('[role="treeitem"][data-item-path]'),
+      ...[...root.querySelectorAll("*")].flatMap((element) =>
+        element.shadowRoot ? deepRows(element.shadowRoot) : [],
+      ),
+    ];
+    const row = (path: string) =>
+      deepRows().find((element) => element.getAttribute("data-item-path") === path);
+    const title = () => document.querySelector("[data-sbs-file-title]")?.textContent;
+    await vi.waitFor(() => expect(row("src/app.ts")).toBeDefined());
+    await vi.waitFor(() => expect(title()).toContain("src/app.ts"));
+    await vi.waitFor(() => expect(row("docs/README.md")).toBeDefined());
+    (row("docs/README.md") as HTMLElement).click();
+    await vi.waitFor(() => expect(title()).toContain("docs/README.md"));
+  });
+
+  it("shows no file tree for a patch of one file", async () => {
+    using _settings = setup();
+    using _style = withAppCss();
+    await using screen = await render(preview("fix.patch", patch));
+    await expect.element(screen.getByRole("button", { name: "Show patch source" })).toBeVisible();
+    expect(document.querySelector('[aria-label="Files in this patch"]')).toBeNull();
+  });
+
+  it("shows a .diff file that is not a patch as text, saying why", async () => {
+    using _settings = setup();
+    const notes = "These notes only happen to end in .diff\n";
+    using _style = withAppCss();
+    await using screen = await render(preview("notes.diff", notes));
+    await expect
+      .element(screen.getByText("Unsupported diff format. Showing raw patch."))
+      .toBeVisible();
+    await vi.waitFor(() => expect(shadowText()).toContain("These notes only happen"));
+  });
+});
+
+describe("the language server chip", () => {
+  const reporting = (
+    languageId: string,
+    name: string,
+    serverState: CodeServerState,
+    turnedOff = false,
+  ) => {
+    const server = { languageId, name, state: serverState, libraryRoots: [] };
+    state.codeIntel = {
+      supported: true,
+      servers: [server],
+      turnedOff,
+      server,
+      libraryRoot: null,
+      libraryCode: false,
+      refreshStatus: () => {},
+    };
+  };
+  const source = (relativePath: string) => {
+    state.file = { relativePath, contents: "model Invoice {}\n", byteLength: 17, truncated: false };
+    return filePreview(relativePath);
+  };
+
+  it("shows nothing for a ready TypeScript file", async () => {
+    using _settings = setup();
+    reporting("typescript", "typescript", "ready");
+    await using screen = await render(source("server.ts"));
+    // The toolbar is up once its word wrap button is.
+    await expect.element(screen.getByRole("button", { name: /word wrap/ })).toBeInTheDocument();
+
+    expect(screen.getByRole("button", { name: /^typescript/ }).elements()).toHaveLength(0);
+  });
+
+  it("names the server and says it is not installed for an unavailable tsp file", async () => {
+    using _settings = setup();
+    reporting("tsp", "tsp", "unavailable");
+    await using screen = await render(source("invoices.tsp"));
+
+    const chip = screen.getByRole("button", { name: "tsp, not installed" });
+    await expect.element(chip).toBeInTheDocument();
+    expect(chip.element().textContent).toContain("not installed");
+  });
+
+  it("shows a chip that says off when code intelligence is turned off", async () => {
+    using _settings = setup();
+    reporting("typescript", "typescript", "ready", true);
+    await using screen = await render(source("server.ts"));
+
+    await expect
+      .element(screen.getByRole("button", { name: "typescript, off" }))
+      .toBeInTheDocument();
   });
 });

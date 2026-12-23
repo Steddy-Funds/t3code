@@ -50,6 +50,7 @@ export const RPC_REQUIRED_SCOPES = {
   [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: AuthOrchestrationOperateScope,
   [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: AuthOrchestrationOperateScope,
   [ORCHESTRATION_V2_WS_METHODS.getTurnDiff]: AuthOrchestrationReadScope,
+  [ORCHESTRATION_V2_WS_METHODS.getTurnDiffFileContents]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.getFullThreadDiff]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.searchThreads]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.searchThread]: AuthOrchestrationReadScope,
@@ -58,6 +59,7 @@ export const RPC_REQUIRED_SCOPES = {
   [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.getThreadTitles]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.getThreadLinkMetadata]: AuthOrchestrationReadScope,
+  [ORCHESTRATION_V2_WS_METHODS.getThreadOpeningPrompt]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.getWorktreeThreadIds]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.getOlderSettledThreads]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.getThreadProjection]: AuthOrchestrationReadScope,
@@ -113,6 +115,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.peerLinksSubscribeThread]: AuthOrchestrationReadScope,
   [WS_METHODS.peerLinksThreadHistoryPage]: AuthOrchestrationReadScope,
   [WS_METHODS.peerLinksThreadItem]: AuthOrchestrationReadScope,
+  // A linked machine's status is read as this one's own is (`subscribeMachine`).
+  [WS_METHODS.peerLinksSubscribeMachine]: AuthOrchestrationReadScope,
   // Moving a thread drives the linked environment through this one's link.
   [WS_METHODS.threadHandoffOptions]: AuthOrchestrationReadScope,
   [WS_METHODS.threadHandoffStart]: AuthOrchestrationOperateScope,
@@ -141,7 +145,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverRetryResourceTelemetry]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverGetUsageSummary]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverRefreshUsageRates]: AuthDiagnosticsReadScope,
-  [WS_METHODS.serverSignalProcess]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.serverGetThreadUsage]: AuthOrchestrationReadScope,
+  [WS_METHODS.serverGetThreadResources]: AuthOrchestrationReadScope,
   [WS_METHODS.serverReportClientActivity]: AuthOrchestrationReadScope,
   [WS_METHODS.scheduledTasksSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.homeWidgetsSubscribe]: AuthOrchestrationReadScope,
@@ -213,6 +218,32 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.workspaceScanFolders]: AuthFilesystemReadScope,
   [WS_METHODS.workspaceTaskFolder]: AuthFilesystemReadScope,
   [WS_METHODS.filesystemGetMetadata]: AuthFilesystemReadScope,
+  // Read scope is enough only because the service runs nothing that lives in a workspace.
+  [WS_METHODS.codeIntelStatus]: AuthFilesystemReadScope,
+  [WS_METHODS.codeIntelDefinition]: AuthFilesystemReadScope,
+  [WS_METHODS.codeIntelReferences]: AuthFilesystemReadScope,
+  [WS_METHODS.codeIntelDocumentHighlights]: AuthFilesystemReadScope,
+  [WS_METHODS.codeIntelHover]: AuthFilesystemReadScope,
+  [WS_METHODS.codeIntelDocumentSymbols]: AuthFilesystemReadScope,
+  [WS_METHODS.codeIntelWorkspaceSymbols]: AuthFilesystemReadScope,
+  [WS_METHODS.codeIntelSemanticTokens]: AuthFilesystemReadScope,
+  [WS_METHODS.codeIntelCompletion]: AuthFilesystemReadScope,
+  [WS_METHODS.codeIntelCompletionItem]: AuthFilesystemReadScope,
+  [WS_METHODS.codeIntelSignatureHelp]: AuthFilesystemReadScope,
+  [WS_METHODS.codeIntelDiagnostics]: AuthFilesystemReadScope,
+  [WS_METHODS.codeIntelOnTypeFormatting]: AuthFilesystemReadScope,
+  [WS_METHODS.codeIntelFormat]: AuthFilesystemReadScope,
+  // Unsaved text from any reader reaches a language server: the user's call (2026-12-13).
+  [WS_METHODS.codeIntelSyncBuffer]: AuthFilesystemReadScope,
+  // A scratch document's sections and a peek at the places they name: reads, as above.
+  [WS_METHODS.codeIntelScopes]: AuthFilesystemReadScope,
+  [WS_METHODS.codeIntelScopePeek]: AuthFilesystemReadScope,
+  // Code around the caret and recent edits leave the machine for the chosen model API.
+  [WS_METHODS.editPredictionPrepare]: AuthFilesystemWriteScope,
+  [WS_METHODS.editPredictionPredict]: AuthFilesystemWriteScope,
+  [WS_METHODS.editPredictionStatus]: AuthFilesystemReadScope,
+  // A read already starts and evicts language servers; a restart causes nothing more.
+  [WS_METHODS.codeIntelRestart]: AuthFilesystemReadScope,
   [WS_METHODS.agentSessionsScan]: AuthOrchestrationReadScope,
   [WS_METHODS.agentSessionsImport]: AuthOrchestrationOperateScope,
   [WS_METHODS.assetsCreateUrl]: AuthOrchestrationReadScope,
@@ -230,6 +261,9 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.subscribeWorktreeSetup]: AuthOrchestrationReadScope,
   [WS_METHODS.worktreeSetupCancel]: AuthOrchestrationOperateScope,
   [WS_METHODS.subscribeResourceTelemetry]: AuthDiagnosticsReadScope,
+  [WS_METHODS.subscribeMachine]: AuthOrchestrationReadScope,
+  [WS_METHODS.subscribeTokenBurnRates]: AuthOrchestrationReadScope,
+  [WS_METHODS.subscribeMachineProcesses]: AuthDiagnosticsReadScope,
   [WS_METHODS.vcsRefreshStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.gitResolvePullRequest]: AuthOrchestrationReadScope,
   [WS_METHODS.vcsListRefs]: AuthOrchestrationReadScope,
@@ -253,6 +287,9 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.previewReportProfiles]: AuthPreviewOperateScope,
   [WS_METHODS.previewReportStatus]: AuthPreviewOperateScope,
   [WS_METHODS.previewStopLocalServer]: AuthTerminalOperateScope,
+  [WS_METHODS.servedSitesSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.servedSitesStop]: AuthTerminalOperateScope,
+  [WS_METHODS.servedSitesDismiss]: AuthTerminalOperateScope,
   [WS_METHODS.subscribePreviewEvents]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeHtmlPreviewTheme]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeDiscoveredLocalServers]: AuthOrchestrationReadScope,
@@ -270,6 +307,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.subscribeServerConfig]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeServerLifecycle]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeAuthAccess]: AuthAccessReadScope,
+  [WS_METHODS.threadsSnoozeLog]: AuthOrchestrationReadScope,
 } as const satisfies Readonly<Record<WsRpcMethod, AuthEnvironmentScope>>;
 
 export function requiredScopeForRpcMethod(method: string): AuthEnvironmentScope {
@@ -344,6 +382,7 @@ const requiredScopesForRpcCall = (
   }
   if (method === WS_METHODS.assetsCreateUrl) {
     const { resource } = decodeAssetCreateUrlInput(payload);
+    if (resource._tag === "compute-run-file") return [AuthOrchestrationOperateScope];
     return [
       resource._tag === "workspace-file" ||
       resource._tag === "media-file" ||

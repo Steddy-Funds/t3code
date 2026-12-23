@@ -49,6 +49,6 @@ export function canOpenLinksInApp(threadRef: ScopedThreadRef | null | undefined)
   return (
     threadRef != null &&
     readEnvironmentScope(threadRef.environmentId, AuthPreviewOperateScope) &&
-    isPreviewAvailableFor(threadRef.environmentId)
+    isPreviewAvailableFor(threadRef)
   );
 }

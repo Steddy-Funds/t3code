@@ -1,29 +1,24 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import {
-  editedThreadGroup,
-  groupIconNames,
-  groupIconSvg,
-  groupIconColorLabels,
-} from "@t3tools/client-runtime/thread-group-editor";
-import { ProjectIconColor, type ProjectIconOverride, type ThreadGroup } from "@t3tools/contracts";
+import { editedThreadGroup, groupIconNames } from "@t3tools/client-runtime/thread-group-editor";
+import type { ProjectIconColor, ThreadGroup } from "@t3tools/contracts";
 import { PROJECT_ICON_COLORS } from "@t3tools/shared/mobileTheme";
 import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { Pressable, View } from "react-native";
-import { SvgXml } from "react-native-svg";
+import { View } from "react-native";
 
-import { ProjectIconGlyphView } from "../../components/ProjectFavicon";
-import { AppText, AppTextInput } from "../../components/ui/AppText";
+import { AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { FitSheet } from "../../components/ui/FitSheet";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { useControlTheme } from "../../components/ui/useControlTheme";
 import { mobilePreferencesAtom } from "../../state/preferences";
+import { IconColorGrid, LucideIconGrid } from "./IconColorGrids";
 import { THREAD_LIST_GROUP_INSETS } from "./thread-list-row-appearance";
 import { editThreadGroup, threadGroupDraft } from "./threadGroupActions";
+import { ThreadGroupIcon } from "./ThreadGroupIcon";
 
 export function ThreadGroupTint(props: {
   readonly color: ProjectIconColor;
@@ -53,14 +48,6 @@ export function ThreadGroupTint(props: {
   ) : null;
 }
 
-export function ThreadGroupIcon({ icon, size }: { icon: ProjectIconOverride; size: number }) {
-  return icon.kind === "lucide" ? (
-    <SvgXml xml={groupIconSvg(icon)} width={size} height={size} />
-  ) : (
-    <ProjectIconGlyphView glyph={icon} size={size} />
-  );
-}
-
 export function ThreadGroupEditSheet({ route }: StaticScreenProps<ThreadGroup>) {
   const group = route.params;
   const navigation = useNavigation();
@@ -78,7 +65,6 @@ export function ThreadGroupEditSheet({ route }: StaticScreenProps<ThreadGroup>) 
   const inputLabel =
     draft.mode === "lucide" ? gt`Search` : draft.mode === "emoji" ? gt`Emoji` : gt`Letters`;
   const inputStyle = "min-h-12 rounded-xl bg-subtle px-4 text-base";
-  const names = draft.mode === "lucide" ? groupIconNames(search) : [];
   return (
     <FitSheet
       avoidsKeyboard
@@ -139,56 +125,20 @@ export function ThreadGroupEditSheet({ route }: StaticScreenProps<ThreadGroup>) 
         }
       />
       {draft.mode !== "emoji" ? (
-        <View className="flex-row flex-wrap">
-          {ProjectIconColor.literals.map((color) => (
-            <Pressable
-              key={color}
-              accessibilityRole="button"
-              accessibilityLabel={m(groupIconColorLabels[color])}
-              accessibilityState={{ selected: draft.color === color }}
-              className="size-[44px] items-center justify-center"
-              onPress={() =>
-                setDraft({ ...draft, color, iconName: draft.iconName ?? "folder-code" })
-              }
-            >
-              <View
-                className="size-8 items-center justify-center rounded-full"
-                style={{
-                  borderColor: PROJECT_ICON_COLORS[color],
-                  borderWidth: draft.color === color ? 2 : 0,
-                }}
-              >
-                <View
-                  className="size-6 rounded-full"
-                  style={{ backgroundColor: PROJECT_ICON_COLORS[color] }}
-                />
-              </View>
-            </Pressable>
-          ))}
-        </View>
+        <IconColorGrid
+          value={draft.color}
+          onChange={(color) =>
+            setDraft({ ...draft, color, iconName: draft.iconName ?? "folder-code" })
+          }
+        />
       ) : null}
       {draft.mode === "lucide" ? (
-        <View className="flex-row flex-wrap">
-          {names.length === 0 ? (
-            <AppText className="text-sm text-foreground-muted">{gt`No results`}</AppText>
-          ) : null}
-          {names.map((name) => (
-            <Pressable
-              key={name}
-              accessibilityRole="button"
-              accessibilityLabel={name}
-              accessibilityState={{ selected: draft.iconName === name }}
-              className={
-                draft.iconName === name
-                  ? "size-[44px] items-center justify-center rounded-xl bg-subtle"
-                  : "size-[44px] items-center justify-center"
-              }
-              onPress={() => setDraft({ ...draft, iconName: name })}
-            >
-              <ThreadGroupIcon icon={{ kind: "lucide", name, color: draft.color }} size={22} />
-            </Pressable>
-          ))}
-        </View>
+        <LucideIconGrid
+          names={groupIconNames(search)}
+          value={draft.iconName}
+          color={draft.color}
+          onChange={(iconName) => setDraft({ ...draft, iconName })}
+        />
       ) : null}
     </FitSheet>
   );

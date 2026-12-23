@@ -18,6 +18,23 @@ const expectClear = (result: ReturnType<typeof resolve>) => {
 };
 
 describe("chat canvas layout", () => {
+  it("lets galleries overscan the chat column, clear of the minimap, details card and player", () => {
+    expect(resolve(1440, null).overscan).toEqual({ start: 336 - 72, end: 1440 - 48 - 1104 });
+    const withCard = resolveChatCanvasLayout({
+      container: { width: 1440, height: 900 },
+      preview: null,
+      detailsCard: { left: 1148, right: 1428, bottom: 400 },
+    });
+    expect(withCard.chat.left + withCard.chat.width + withCard.overscan.end).toBe(1148 - 32);
+    const beside = resolve(953, { ...preview, width: 240, position: { x: 701, y: 200 } });
+    expect(beside.overscan.start).toBe(0);
+    expect(beside.chat.left + beside.chat.width + beside.overscan.end).toBeLessThan(
+      beside.frame!.x,
+    );
+    const over = resolve(744, { ...preview, width: 240, position: { x: 12, y: 200 } });
+    expect(over.overscan).toEqual({ start: 0, end: 0 });
+  });
+
   it.each([{ canvasWidth: 744, previewWidth: 240 }])(
     "keeps chat fixed with a $previewWidth preview in a compact $canvasWidth pixel canvas",
     ({ canvasWidth, previewWidth }) => {

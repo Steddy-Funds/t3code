@@ -74,6 +74,8 @@ import {
 import { readLoginShellVariables } from "../os-jank.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
+import type { ComputeStore } from "../compute/ComputeStore.ts";
+import { launchBinding, sandboxOver, verifyLaunch } from "../compute/Launch.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import {
@@ -194,10 +196,12 @@ export class ProviderSessionOpenError extends Schema.TaggedError<ProviderSession
   {
     instanceId: ProviderInstanceId,
     providerSessionId: ProviderSessionId,
+    computeFailure: Schema.optionalKey(Schema.String),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message(): string {
+    if (this.computeFailure) return this.computeFailure;
     return `Failed to open provider instance ${this.instanceId} session ${this.providerSessionId}.`;
   }
 }
@@ -361,6 +365,7 @@ export class ProviderSessionManagerV2 extends Context.Service<
 >()("t3/orchestration-v2/ProviderSessionManager/ProviderSessionManagerV2") {}
 
 interface LiveSessionEntry {
+  readonly computeRevision?: number;
   readonly attachedThreadIds: ReadonlySet<ThreadId>;
   readonly loadedProviderThreadKeyByThread: ReadonlyMap<ThreadId, string>;
   /** Scope revocation to recorded credential ids so superseded sessions cannot revoke replacements opened before detach. */
@@ -503,6 +508,7 @@ export const layerWithOptions = (
   ProviderSessionManagerV2,
   never,
   | CommandOutputHub.CommandOutputHub
+  | ComputeStore
   | EventSink.EventSinkV2
   | FileSystem.FileSystem
   | IdAllocator.IdAllocatorV2
@@ -523,6 +529,8 @@ export const layerWithOptions = (
       const prepareTextCache = yield* DocumentText.makeAttachmentTextPreparer();
       const mcpSessionRegistry = yield* McpSessionRegistry.McpSessionRegistry;
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      const binding = yield* launchBinding;
+      const isSandboxOver = yield* sandboxOver;
       /** Unreadable settings must preserve explicit browser-access opt-outs. */
       const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
       const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
@@ -744,7 +752,7 @@ export const layerWithOptions = (
         );
         const startedAt =
           override === undefined && canResume ? yield* Clock.currentTimeMillis : undefined;
-        const wait = Effect.gen(function* () {
+        const idleWait = Effect.gen(function* () {
           yield* Effect.sleep(Duration.millis(timeout));
           while (true) {
             const entry = (yield* Ref.get(sessions)).get(sessionKey(runtime.providerSessionId));
@@ -762,6 +770,18 @@ export const layerWithOptions = (
           }
           return true;
         });
+        const session = (yield* Ref.get(sessions)).get(sessionKey(runtime.providerSessionId));
+        const [threadId] = session?.attachedThreadIds ?? [];
+        const revision = session?.computeRevision;
+        // No turn can go on in a sandbox session once its sandbox is over, so it needn't wait longer.
+        const wait =
+          providerThreadId !== undefined || threadId === undefined || revision === undefined
+            ? idleWait
+            : Effect.sleep(Duration.millis(DEFAULT_IDLE_TIMEOUT_MS)).pipe(
+                Effect.andThen(isSandboxOver(threadId, revision)),
+                Effect.repeat({ until: (over) => over }),
+                Effect.raceFirst(idleWait),
+              );
         let update = requestIdleRelease;
         do {
           const ready =
@@ -831,18 +851,24 @@ export const layerWithOptions = (
           });
         },
       );
-      const gatewaySignInRequiredFor = (threadId: ThreadId) =>
-        Option.isNone(mcpGateway)
+      const signInChecksFor = (threadId: ThreadId) => ({
+        inSandbox: binding(threadId).pipe(
+          Effect.map((current) => current?.state === "bound"),
+          Effect.orElseSucceed(() => false),
+        ),
+        ...(Option.isNone(mcpGateway)
           ? {}
           : {
               gatewaySignInRequired: (server: string) =>
                 mcpGateway.value.signInRequired(threadId, server),
-            };
+            }),
+      });
       const mcpPrepareLock = yield* KeyedLock.make<ThreadId>();
       /** Serialize prepares per thread so concurrent rotations cannot revoke each other's credentials. */
       const prepareMcpSession = (
         threadId: ThreadId,
         providerInstanceId: ProviderInstanceId,
+        computeRevision?: number,
       ): Effect.Effect<PreparedMcpCredential> =>
         mcpPrepareLock.withLock(
           threadId,
@@ -853,7 +879,9 @@ export const layerWithOptions = (
               browser: browserToolsAvailable,
               device: deviceToolsAvailable,
               tools,
-            } = yield* agentAccessSettings(threadId);
+            } = computeRevision === undefined
+              ? yield* agentAccessSettings(threadId)
+              : { browser: false, device: false, tools: EMPTY_MCP_PROVIDER_SESSION_TOOLS };
             const capabilities = new Set<import("../mcp/McpInvocationContext.ts").McpCapability>([
               "orchestration",
               "worktree",
@@ -893,6 +921,7 @@ export const layerWithOptions = (
                 resolved !== undefined &&
                 resolved.thread.threadId === threadId &&
                 resolved.thread.providerInstanceId === providerInstanceId &&
+                resolved.thread.computeRevision === computeRevision &&
                 resolved.capabilities.has("preview") === browserToolsAvailable &&
                 resolved.capabilities.has("device") === deviceToolsAvailable &&
                 // A failed capability read cannot tell that the live credential is wrong.
@@ -909,13 +938,11 @@ export const layerWithOptions = (
                   yield* mcpSessions.set({
                     ...existing,
                     mcpProject,
-                    ...gatewaySignInRequiredFor(threadId),
-                    tools: yield* routeThroughGateway(
-                      threadId,
-                      providerInstanceId,
-                      existing,
-                      tools,
-                    ),
+                    ...signInChecksFor(threadId),
+                    tools:
+                      computeRevision !== undefined
+                        ? tools
+                        : yield* routeThroughGateway(threadId, providerInstanceId, existing, tools),
                   });
                 }).pipe(
                   Effect.onInterrupt(() =>
@@ -940,6 +967,7 @@ export const layerWithOptions = (
               );
             const credential = yield* mcpSessionRegistry.issue({
               threadId,
+              ...(computeRevision === undefined ? {} : { computeRevision }),
               providerInstanceId,
               browserToolsAvailable,
               capabilities,
@@ -949,13 +977,16 @@ export const layerWithOptions = (
               ...credential.config,
               subagent,
               mcpProject,
-              ...gatewaySignInRequiredFor(threadId),
-              tools: yield* routeThroughGateway(
-                threadId,
-                providerInstanceId,
-                credential.config,
-                tools,
-              ),
+              ...signInChecksFor(threadId),
+              tools:
+                computeRevision !== undefined
+                  ? tools
+                  : yield* routeThroughGateway(
+                      threadId,
+                      providerInstanceId,
+                      credential.config,
+                      tools,
+                    ),
               hasPendingWake: projectionStore
                 .getThreadRecords(threadId, ["runs", "subagents"])
                 .pipe(
@@ -2836,6 +2867,7 @@ export const layerWithOptions = (
         eventSubscribers: LiveSessionEntry["eventSubscribers"],
         preparingCompactions: LiveSessionEntry["preparingCompactions"],
         readyCompactions: LiveSessionEntry["readyCompactions"],
+        compute?: ProviderAdapter.ProviderAdapterRuntimePolicy["compute"],
       ): ProviderAdapter.ProviderAdapterSessionRuntime => {
         const providerSessionId = runtime.providerSessionId;
         const prepareCompaction = runtime.prepareCompaction;
@@ -2861,6 +2893,24 @@ export const layerWithOptions = (
               modelFamily: normalizeModelMetricLabel(model),
             },
           });
+        const verifyTurn = (
+          input: Pick<
+            ProviderAdapter.ProviderAdapterTurnInput,
+            "threadId" | "providerThread" | "runId"
+          >,
+        ) =>
+          verifyLaunch(binding, input.threadId, compute).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapter.ProviderAdapterTurnStartError({
+                  driver: runtime.driver,
+                  threadId: input.threadId,
+                  providerThreadId: input.providerThread.id,
+                  runId: input.runId,
+                  cause,
+                }),
+            ),
+          );
         // A start, continuation or compaction keeps the session busy until its turn.terminal.
         const busyTurn = <E>(
           input: Pick<
@@ -2878,6 +2928,7 @@ export const layerWithOptions = (
             }),
           ).pipe(
             // Failed or stopped starts may omit turn.terminal; clear their turns so sessions can idle.
+            Effect.andThen(verifyTurn(input)),
             Effect.andThen(
               holdThreadLoaded({
                 providerSessionId,
@@ -3113,6 +3164,7 @@ export const layerWithOptions = (
               }),
           steerTurn: (input) =>
             observeActivity(providerSessionId, touchActivity(providerSessionId)).pipe(
+              Effect.andThen(verifyTurn(input)),
               Effect.andThen(prepareTextCache(input.message.attachments)),
               Effect.andThen(runtime.steerTurn(input).pipe(turnMetrics("steer"))),
             ),
@@ -3677,6 +3729,21 @@ export const layerWithOptions = (
           sessionOpen.withLock(
             input.providerSessionId,
             Effect.gen(function* () {
+              const compute = input.runtimePolicy.compute;
+              const refuse = (computeFailure: string) =>
+                new ProviderSessionOpenError({
+                  instanceId: input.modelSelection.instanceId,
+                  providerSessionId: input.providerSessionId,
+                  computeFailure,
+                });
+              yield* verifyLaunch(binding, input.threadId, compute).pipe(
+                Effect.mapError(() =>
+                  refuse("The compute binding changed or could not be verified. Start a new turn."),
+                ),
+              );
+              if (compute && (input.runtimePolicy.cwd !== null || input.runtimePolicy.workspace)) {
+                return yield* refuse("A sandbox session cannot use a host workspace.");
+              }
               const cwd = input.runtimePolicy.cwd;
               if (cwd !== null) {
                 const workspaceIsDirectory = yield* fileSystem.stat(cwd).pipe(
@@ -3701,6 +3768,26 @@ export const layerWithOptions = (
                   keepIfBusyOtherThan: { providerThreadIds: [], throughRunOrdinal: 0 },
                 });
                 existing = (yield* Ref.get(sessions)).get(key);
+              }
+              const continues =
+                compute !== undefined &&
+                existing?.attachedThreadIds.has(input.threadId) === true &&
+                (yield* existing.runtime.continuesCompute?.(input) ?? Effect.succeed(false));
+              if (existing && !continues && (compute || existing.computeRevision !== undefined)) {
+                if (
+                  existing.busyTurns.size ||
+                  existing.attachedThreadIds.size > 1 ||
+                  !existing.attachedThreadIds.has(input.threadId)
+                ) {
+                  return yield* refuse(
+                    "Finish the active or shared provider session before changing compute.",
+                  );
+                }
+                yield* releaseEntry({
+                  providerSessionId: input.providerSessionId,
+                  reason: "manual_shutdown",
+                });
+                existing = undefined;
               }
               const target = {
                 providerSessionId: input.providerSessionId,
@@ -3729,9 +3816,14 @@ export const layerWithOptions = (
 
               const adapter = yield* lookupAdapter(target);
               yield* checkDriver(target, adapter.driver);
+              if (compute && !adapter.computeV1)
+                return yield* refuse(
+                  "This provider cannot run isolated sandbox tools. Choose Codex or Claude.",
+                );
               const prepared = yield* prepareMcpSession(
                 input.threadId,
                 input.modelSelection.instanceId,
+                compute?.binding.revision,
               );
               const mcpCredentialId = prepared.mcpCredentialId;
               let reservationDropped = mcpCredentialId === undefined;
@@ -3743,7 +3835,7 @@ export const layerWithOptions = (
               });
               const sessionScope = yield* Scope.fork(sessionScopes);
               // Keep port discovery scanning while any provider session is open, including ACP/Muse.
-              if (Option.isSome(portDiscovery)) {
+              if (!compute && Option.isSome(portDiscovery)) {
                 const releaseAgent = portDiscovery.value.trackAgent();
                 yield* Scope.addFinalizer(sessionScope, Effect.sync(releaseAgent));
               }
@@ -3774,8 +3866,10 @@ export const layerWithOptions = (
                     providerSessionId: input.providerSessionId,
                     modelSelection: input.modelSelection,
                     runtimePolicy: input.runtimePolicy,
-                    promptSuggestions: promptSuggestionsEnabled,
-                    backgroundCompaction: backgroundCompactionEnabled,
+                    promptSuggestions: compute ? Effect.succeed(false) : promptSuggestionsEnabled,
+                    backgroundCompaction: compute
+                      ? Effect.succeed(false)
+                      : backgroundCompactionEnabled,
                     ...(input.resumeFromSession === undefined
                       ? {}
                       : { resumeFromSession: input.resumeFromSession }),
@@ -3816,6 +3910,14 @@ export const layerWithOptions = (
                       new ProviderSessionOpenError({
                         instanceId: input.modelSelection.instanceId,
                         providerSessionId: input.providerSessionId,
+                        ...(compute
+                          ? {
+                              computeFailure:
+                                typeof cause.cause === "string"
+                                  ? cause.cause
+                                  : "The sandbox session could not start.",
+                            }
+                          : {}),
                         cause,
                       }),
                   ),
@@ -3834,11 +3936,14 @@ export const layerWithOptions = (
                 eventSubscribers,
                 preparingCompactions,
                 readyCompactions,
+                compute,
               );
               const shared =
+                !compute &&
                 runtime.providerSession.capabilities.sessions
                   .supportsMultipleProviderThreadsPerSession;
               const entry: LiveSessionEntry = {
+                ...(compute ? { computeRevision: compute.binding.revision } : {}),
                 attachedThreadIds: new Set([input.threadId]),
                 loadedProviderThreadKeyByThread: new Map(),
                 mcpCredentialIdByThread:

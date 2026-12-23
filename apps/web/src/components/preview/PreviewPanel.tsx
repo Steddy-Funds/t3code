@@ -32,7 +32,7 @@ export function PreviewPanel({
   visible,
   onSendAnnotation,
 }: Props) {
-  const available = usePreviewAvailable(threadRef.environmentId);
+  const available = usePreviewAvailable(threadRef);
   const gt = useGT();
   const canOperatePreview = useEnvironmentScope(threadRef.environmentId, AuthPreviewOperateScope);
   if (!canOperatePreview || !available) {

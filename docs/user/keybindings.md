@@ -6,6 +6,16 @@ To free a default shortcut, choose **Unassign** from its row menu (**Reset to de
 
 > Note: `mod` means `Cmd` on macOS and `Ctrl` on Windows and Linux.
 
+## Quick reference
+
+On a thread, hold Command on macOS or Ctrl on Windows and Linux for a moment to list the
+shortcuts that work where the keyboard is: the composer, a terminal, code, a diff, or the
+Project pane. Shortcuts on exactly the keys you hold stand out; add Shift or Alt to see theirs.
+Any other key, a click, or moving the pointer hides the list until you hold the key again. It
+does not open while the pointer rests on code, where the held key starts a `mod+click`, or while
+the command palette is open. Turn it off with **Show shortcuts while Cmd is held** (**Ctrl** on
+Windows and Linux) in **Settings → Keybindings**.
+
 ## Common composer shortcuts
 
 | Action                      | Default         | Notes                                                                                                                                    |
@@ -40,6 +50,56 @@ Remap under **Copy Link or Thread** and **Copy Number** in **Settings → Keybin
 - **PDF** (`preview.find`, default `mod+f`): Search the loaded document with the PDF pane focused. Press Esc to close Find.
 - **Browser page** (`preview.find`, default `mod+f` in a desktop browser tab): Searches the open page. If a page handles `mod+f` itself, use the browser's **⋮** menu. Not supported in web clients or streamed browser tabs.
 
+The side-by-side layout finds in one side of one file instead: the side the
+keyboard is in. That one is the `diff.find` command, which you can rebind.
+
+## Code, diffs, and the Project pane
+
+Code navigation, the side-by-side diff, and the Project pane use the shortcuts of JetBrains
+IDEs. Each runs only where it applies, and the key keeps its other command everywhere else:
+`mod+b` goes to a declaration while the keyboard is in code or a turn's side-by-side diff, and
+toggles the sidebar anywhere else. The features are described in
+[Code and the Project pane](./code.md) and [Side-by-side diff](./source-control.md#side-by-side-diff).
+
+| Shortcut                                     | Command                                  | Runs while the keyboard is in        |
+| -------------------------------------------- | ---------------------------------------- | ------------------------------------ |
+| `mod+b`                                      | Go to Declaration or Usages              | code or a turn's side-by-side diff   |
+| `mod+shift+b`                                | Go to Type Declaration                   | code                                 |
+| `mod+alt+b`                                  | Go to Implementation                     | code                                 |
+| `alt+f7`, `mod+alt+f7`                       | Find Usages                              | code                                 |
+| `mod+shift+f7`                               | Highlight Usages in File                 | code                                 |
+| `f1`                                         | Quick Documentation                      | code                                 |
+| `alt+space`                                  | Quick Definition                         | code                                 |
+| `mod+l`                                      | Go to Line                               | code                                 |
+| `mod+o`                                      | Go to Class                              | code or the Project pane             |
+| `mod+alt+o`                                  | Go to Symbol                             | anything but a terminal              |
+| `mod+shift+o`                                | Open the file picker                     | code or the Project pane             |
+| `mod+e`                                      | Recent Files                             | anything but a terminal              |
+| `mod+f12`                                    | File Structure                           | code                                 |
+| `ctrl+shift+arrowdown`, `ctrl+shift+arrowup` | Next Method, Previous Method             | code                                 |
+| `f7`, `shift+f7`                             | Next Change, Previous Change             | a side-by-side diff                  |
+| `f4`, `mod+arrowdown`                        | Jump to Source                           | a turn's side-by-side diff           |
+| `mod+f`                                      | Find in that side of the diff            | a side-by-side diff                  |
+| `mod+1`                                      | Show the Project pane, or return to code | code or the Project pane, on desktop |
+| `alt+f1`                                     | Select Opened File in the Project pane   | code                                 |
+| `mod+alt+arrowleft`, `mod+alt+arrowright`    | Back, Forward                            | anything but a terminal, on desktop  |
+
+A comment box or a find field inside code or a diff is a text field, so these shortcuts leave
+its typing alone. Where a feature does not work, such as code navigation in a thread on a
+machine whose server lacks it, its keys keep their other command. In a browser tab, `mod+1`
+and `mod+alt+arrowleft` / `mod+alt+arrowright` stay with the browser. To keep one of these
+keys for its other command everywhere, give the command in this table another shortcut in
+**Settings → Keybindings**.
+
+Go to Declaration has two rows there, one for code and one for the side-by-side diff, so give a
+new shortcut to both. If you had already moved it off `mod+b` before the side-by-side diff had
+its own row, you have only the code row: add your shortcut with the conditions `diffFocus` and
+`codeNavigation`.
+
+Shortcuts come from your primary environment. If its server is older than this app,
+`mod+shift+o`, `mod+alt+arrowleft` / `mod+alt+arrowright`, and `mod+b` in a side-by-side diff
+are missing until you update it; the rest of the table works.
+
 ## Hardware keyboards on iPad and Android
 
 - **iPad**: `Cmd+1`–`Cmd+9` open the first nine visible threads; `Cmd+K` opens the command palette (prefix with `>` for actions only); `Cmd+Shift+H` cycles host on a new thread. `Return` sends (`Shift+Return` for newline; `Cmd+Return` for opposite follow-up). Change Return behavior in **Settings → Keyboard**.
@@ -56,7 +116,14 @@ Keybindings are stored on the environment's machine at `~/.t3/userdata/keybindin
 ]
 ```
 
-New default bindings are added on startup without overwriting customized commands. Invalid rules are ignored; an unparseable file falls back to defaults.
+T3 Code creates the file with its defaults and adds new defaults on later startups.
+New defaults do not replace commands you customized, and your rules stay where they are.
+A new default that shares a shortcut with older defaults goes right after them, and before
+the first rule of yours that comes after one of them. By [rule order](#precedence) it refines
+the older defaults, and your rule still wins.
+Invalid rules are ignored, and T3 Code adds nothing to the file while it has one; if the
+file cannot be parsed, T3 Code uses defaults. T3 Code rewrites the file when it adds defaults
+or saves a change from Settings, so comments in it are not kept.
 
 ### Rule shape and key syntax
 
@@ -66,7 +133,9 @@ Join modifiers and keys with `+` (`mod`, `cmd`/`meta`, `ctrl`/`control`, `alt`/`
 
 ### When conditions
 
-Available context keys: `terminalFocus`, `terminalOpen`, `previewFocus`, `previewOpen`, `rightPanelOpen`, `modelPickerOpen`, `usagePageOpen`, `composerFocus`, `draftThreadRoute`, `turnRunning`, `composerEmpty`, `editableFocus`, `isMac`, `isWeb`, `isDesktop`. Unknown keys evaluate to `false`.
+Available context keys: `terminalFocus`, `terminalOpen`, `previewFocus`, `previewOpen`, `rightPanelOpen`, `modelPickerOpen`, `usagePageOpen`, `composerFocus`, `draftThreadRoute`, `turnRunning`, `composerEmpty`, `editableFocus`, `codeFocus`, `diffFocus`, `projectTreeFocus`, `codeNavigation`, `codeSymbols`, `projectPane`, `isMac`, `isWeb`, `isDesktop`. Unknown keys evaluate to `false`.
+
+Code and diff shortcuts turn off while you type in a text field such as a comment box. `projectTreeFocus` includes the Project pane search field. Code navigation and symbol search require support on the thread's machine.
 
 Combine with `!`, `&&`, `||`, and parentheses:
 

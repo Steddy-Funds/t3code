@@ -2955,6 +2955,10 @@
   "bc5b3e98befaf0e5": ["环境 ", ["environmentId"], " 已离线。"],
   "a73d2c3ed489108b": ["环境 ", ["environmentId"], " 已被阻止。"],
   "c1600e511e771dce": ["环境 ", ["environmentId"], " 未连接。"],
+  "706d2488c425d873": "供此项目沙盒中的命令使用的登录信息和密钥。智能体指明命令所需的值，命令会以环境变量的形式获得它。",
+  "2839fda8f264bc95": "请使用字母、数字和下划线，且不要以数字开头。",
+  "a25bd35d23a77e9a": "命令已使用此名称。请换一个。",
+  "9be7fe1b4a4908ea": ["请输入 ", ["min"], " 到 ", ["max"], " 个字符。"],
   "90164b8a5bf68c9f": [
     "无法确认服务器已在 t3@",
     ["version"],
@@ -5708,6 +5712,7 @@
   "0f8bee1d8602ddf7": "重新连接",
   "42ca532c7d78db39": "无法调整浏览器视口大小",
   "1559aff73eae2b24": "无法加载已保存的浏览器设置。",
+  "3c9926a06238b6ac": "此会话在沙箱中时，其浏览器无法打开你机器上的文件。",
   "34c59c18996e6305": "此运行环境不支持内置浏览器。",
   "1045cbe6ba1ca0f2": "无法打开链接。",
   "d59edc0d2a9000c6": ["localhost:", ["port"], " 运行在另一台机器上，目前无法为它转发端口。"],
@@ -5906,6 +5911,7 @@
   ],
   "d4b2f7ee5a355f8b": "工作区",
   "52fe31800606ec22": "添加到另一台机器",
+  "f1843432481f7206": "沙箱 · 提供方不可用",
   "73aa44f35aa128cb": "见解",
   "2336aeedb9bb9c14": "注意",
   "721ed4a6fdc2fd3a": "提示",
@@ -5929,6 +5935,8 @@
   "51739a26cade1165": "无法关联 pull request",
   "18d85c7136c84604": "无法取消关联 pull request",
   "4a2528bddfc4b083": "请求失败。",
+  "5db444c5824d8e43": "你选择的沙箱已结束或无法再使用。请选择其他沙箱。",
+  "d6b6e91336ab03ec": "没有其他沙箱可供此会话使用。",
   "89345e9a975112a8": "Mermaid 图表",
   "075797c48575b7e8": "显示 Markdown 源码",
   "20df453ecfaeffbd": "显示渲染后的 Markdown",
@@ -6406,7 +6414,6 @@
   "2c7dd1701c1e4878": "提供方记录了文件内容，但没有差异。",
   "7af7238975f15a8f": "正在加载代码…",
   "0b9f7b7a24d4faf3": ["机器，", ["label"]],
-  "6d1ddb14a32cd331": "T3 Code 环境",
   "6f06b922ea9c03e7": "此应用中没有的机器",
   "ad68fc61081a248e": "云虚拟机",
   "4d1054ac404cc03d": "Linux/WSL",
@@ -7669,7 +7676,11 @@
           [
             "term",
             "select",
-            { "cr": "change request", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ]
       }
@@ -8755,8 +8766,6 @@
   "2ce5b965862599cc": "你有未提交的更改。它们会带到另一个分支；如果有冲突，则无法切换。",
   "c4280e2f9ff0e319": "切换分支",
   "2369e92930d2d529": "从这里开始编辑？",
-  "987f9aa263ef7cfd": "聊天将回退到这条消息之前，你的提示词和附件会回到输入框。选择“同时还原仓库”还会撤销你在此会话的仓库工作树中自己做的修改。项目文件夹本身的文件保持不变。",
-  "2028c02df18f2ccd": "聊天将回退到这条消息之前，你的提示词和附件会回到输入框。选择“同时还原文件”还会撤销你自己做的修改。",
   "cf29d70fe35f9529": "同时还原仓库",
   "95021203628e2378": "同时还原文件",
   "c1c9ebabaa960f8c": "回退并保留更改",
@@ -9719,6 +9728,7 @@
   "42f634397f3960aa": "在会话详情中显示",
   "e3738ef0423ddfe7": "恢复默认值",
   "6db1a671fe0d556c": "机器负载",
+  "aeb0ec6b896b0cac": ["主机 · ", ["machineName"]],
   "a249c54a2e2de3b4": "CPU",
   "15166c1be00d83be": "不可用",
   "9086c514bf648d6b": [["count"], " 个 CPU"],
@@ -10342,6 +10352,8 @@
   "576dfa37e05731fb": "打开分叉",
   "1e18736c5a0b0c8f": ["位于 ", ["environment"]],
   "173bb3a942561a0e": "全新上下文",
+  "994aa5ec8c25e5aa": ["从 ", ["title"], " 中的运行开始"],
+  "2f6abd0f5ffbdab2": "从之前的运行开始",
   "e068ab7312d3a55a": "上下文交接待处理",
   "50f167ba2a9765f4": "上下文交接",
   "37c5c772522019f5": [
@@ -10499,6 +10511,7 @@
   "9fcf43f2644e7fe9": "支持此模式的提供方会自动批准常规操作，其他提供方仍会询问。",
   "782f53e41d8cb118": "完全访问",
   "6420d1b544e25bc0": "允许执行命令和编辑，无需确认。",
+  "176a04cb74bd9045": "可在自己的沙箱中执行任何操作，但无法访问任何机器。",
   "f3e628efe079a3fc": [["organization"], " 将会话权限限制为 ", ["mode"], "。"],
   "d7cb45af5c78b157": "本地检出或工作树",
   "4a5b2fa42b4f00e5": "分支与 PR",
@@ -11474,6 +11487,7 @@
   "2a318dcf1e4415f9": [["error"], " 点击重试。"],
   "2610f6db57c5e312": [["projectName"], " 文件"],
   "bb60a3700a8053c6": "还有更多匹配项，请缩小搜索范围。",
+  "2f623f564fe8fe7d": "有文件夹包含的文件多于列出的文件。",
   "ffe1f2305d0a274d": "正在加载文件…",
   "723d88a5fa7e2fdd": "没有匹配的文件。",
   "4f35510f82831e79": "文件浏览器",
@@ -11658,7 +11672,6 @@
   "3923e90b159dc12f": "此图片解码超时。",
   "2f6d3ddf55da6c24": "无法加载图片解码器。",
   "a807787449ddd55c": "无法解码此图片。",
-  "59543fcececb5132": ["L", ["start"], " 至 L", ["end"]],
   "edd2ca03885c8c63": "此路径是文件夹或特殊文件，不是普通文件。",
   "a2351e890e06560d": "此文件是二进制文件，无法以文本显示。",
   "2926a1b785e6fa61": "请求的路径不在工作区内。",
@@ -12545,6 +12558,8 @@
   "a15d8f497c773044": "找不到 DNS 地址",
   "e56ce431ecd565b8": "连接被拒绝",
   "eda8db4e1c5c3623": "无法在此环境中访问该端口",
+  "1ee5b4426760ce47": "沙箱无法连接到此网站",
+  "2cdb9d5a4a2f5dbb": "请在运行此沙箱的已关联机器上更新 T3 Code",
   "745e5f986ecdbf3d": "连接已重置",
   "97ba8746cc9e95ad": "连接已关闭",
   "aa2bccb8210fafaa": "连接超时",
@@ -12621,7 +12636,17 @@
   "ec4bf0bce12d6b9c": "正在关联…",
   "3e42814d5a07cf27": "关联",
   "2fa87a620c5db1e0": "关联 PR",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " 想要合并到 ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 想要合并到 ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "无法保存维护者权限",
   "0132728080519974": [
     "复制 ",
@@ -14176,7 +14201,14 @@
   "90084d8fffa782d8": "由你关联",
   "d7ed527e069220cf": "从本会话创建",
   "8f6d43742110dd63": "由智能体关联",
-  "a3d03da7c8b9912e": ["关联于", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "关联于",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "在堆叠中发现",
   "edd5611a96a67013": "已忽略",
   "3d6039f3e56f6448": "等待托管平台状态",
@@ -14202,8 +14234,24 @@
   "4b45e056cfaefaf6": "从会话中忽略",
   "5f029a6440de2840": "已关联项不可用",
   "f4c3f09d10b451b3": "此会话的环境不可用。",
-  "d2645d42c8609ac7": [["count", "plural", { "other": ["已关联 ", ["count"], " 个"] }]],
-  "5b244ccb8a5d771e": [["count", "plural", { "other": [["count"], " 个开放"] }]],
+  "d2645d42c8609ac7": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已关联 ", ["count"], " 个"]
+      }
+    ]
+  ],
+  "5b244ccb8a5d771e": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个开放"]
+      }
+    ]
+  ],
   "106c1bf3308a8c33": "关注中：检查完成、有人评论或分支出现冲突时，智能体会被唤醒",
   "15a560968264b0ed": "打开",
   "a4e0e1e0bad3dcd8": "没有已关联的 PR",
@@ -14668,6 +14716,13 @@
   "b35256ca61016104": "添加来源",
   "52814dd6f7d0a15c": "添加中转站",
   "27b770d3402abfa2": "高级",
+  "e4e9e6b4e68ea797": "智能体的任务",
+  "69a757cbdbadef6e": "由智能体、t3 thread start 命令或其他 MCP 客户端启动的任务或会话在机器上最多可以执行的操作。",
+  "2d7a704e1c02841b": "重置机器上的上限为默认值",
+  "09003f559a51e366": "机器上的上限",
+  "6f63317c3a73e297": "由智能体、t3 thread start 命令或其他 MCP 客户端启动的任务或会话在沙箱中最多可以执行的操作。",
+  "b1f7b2b8f6003c77": "重置沙箱中的上限为默认值",
+  "ce36d266419223fa": "沙箱中的上限",
   "2f0c483a5aea8b35": "背景图",
   "e1ade8e1d15f6e0d": "Nightly 背景图",
   "e37677a15b1dc4dc": "开发版背景图",
@@ -14847,7 +14902,15 @@
   "e05df18a60c4310e": "共享策略",
   "1a242d5421628927": "控制后台任务达到设定间隔后是否允许运行。",
   "77fdf9a4e5c0285d": "在后台刷新远程分支状态。",
-  "f611fca39aa67e8f": [["count", "plural", { "other": "秒" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "other": "秒"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "提供方状态检查间隔",
   "bae66b38e31db722": "刷新提供方的可用状态、版本和认证状态。模型目录是否更新取决于“提供方更新检查”设置。",
   "4105164e21ea3baf": "主机电源监测",
@@ -15414,7 +15477,7 @@
   "7bc4713b617218c1": "服务器",
   "a6fb12d3c1a0859c": "重试更新",
   "72dea87608e4858d": ["更新到 ", ["version"]],
-  "8989a7161d9ee018": "允许其他设备打开此机器的本地服务器：在设备上加载的浏览器标签页、“在此设备上打开”以及端口转发。关闭后：浏览器标签页从此机器串流。",
+  "539ce1021db8a3f5": "允许其他设备打开此机器的本地服务器：在设备上加载的浏览器标签页、“在此设备上打开”以及端口转发。关闭后：浏览器标签页从此机器串流，沙箱中的页面无法打开。",
   "5eb790ca0f90e09a": "允许预览隧道",
   "a353886ba6693ab7": "已授权的客户端",
   "320abbac2c297ca3": "启用网络访问？",
@@ -15625,12 +15688,7 @@
   "5d425a19a50fc757": "进程历史时段",
   "2c6975d322e1d722": ["检查时间：", ["time"]],
   "5366f6bf29b3653b": "无法打开日志文件夹。",
-  "cb0baf7653941ff9": ["向进程 ", ["pid"], " 发送 SIGKILL？进程无法拦截此信号。"],
-  "a2c84410b9ddb0bf": "无法确认发送信号",
-  "e2ac02a6e1c73828": ["发送 ", ["signal"], " 失败。"],
   "ce6972cd8f367f64": ["无法发送 ", ["signal"]],
-  "ffdd21efa04271ce": "进程已退出",
-  "9dc8e988e685158a": "此进程不是 T3 服务器的子进程，可能已经退出。",
   "ed33043f6024489c": "连接一个环境以查看诊断。",
   "09dcfad3da6317c4": "正在检查诊断访问权限…",
   "3eb589386105b027": "运行中的进程",
@@ -15688,10 +15746,7 @@
   "a1a3b45ced645479": "最大",
   "1ee723c0197d6afc": "正在加载 Span 名称…",
   "ee028b4f46a2c336": "CPU",
-  "09cc0b4b5cb9b64b": "内存",
   "eb630eef24d5c30a": "PID",
-  "6d1395f41c06e0c9": "类型",
-  "a2d779b25fa4a143": "结束",
   "dbe99ef5d6f0cbc0": "进程",
   "ae6be3b731a97a6c": "CPU 时间",
   "4842a70a611cde2a": "当前",
@@ -16636,14 +16691,6 @@
   "dfabc4c20ab78d41": "没有匹配的许可。",
   "a6f0345697704afa": "正在加载开源声明…",
   "b52370a0dcac31a2": "重播面板动画预览",
-  "1ecf552066a9867c": ["发送 ", ["signal"]],
-  "7048eb1a797cac72": [
-    "发送 ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "1a63f2163cf122a4": "初始化",
   "cb07d6a2663a0d1d": "尚未配置操作。",
   "b6153d9339da71e2": "标为已搞定时",
@@ -16704,6 +16751,9 @@
   "af52f21d4bb04853": "重置为上次选择",
   "2d16a9e7dc76fa4f": "默认 PR 合并方式",
   "6654edf7c3238f59": "上次选择",
+  "f91691c493aa551b": "重置新会话的启动位置为默认值",
+  "c90e3962b7d3c9f6": "重置沙箱中的 Docker 为默认值",
+  "806cff6e9746ae8e": "重置沙箱大小为默认值",
   "79f4de2e5f7f5a95": "此项目的新工作树如何初始化 Git 子模块。",
   "f57d3bd76279358a": "新工作树如何初始化 Git 子模块。项目及其 t3.json 可以覆盖此设置。",
   "cd0d6666e9f8a577": "重置工作树子模块为默认值",
@@ -16760,6 +16810,28 @@
     " 个。继续输入以缩小列表范围。"
   ],
   "f08b0edca3adb547": "此连接无法浏览文件夹。请输入绝对路径。",
+  "1629e29d244649dd": "已保存的值",
+  "7b91f1dff48bbdf3": ["无法保存对 ", ["name"], " 的更改"],
+  "745ae24b44c20aea": ["替换 ", ["name"], " 的值"],
+  "81ab183754e08ba1": ["允许智能体使用 ", ["name"]],
+  "9ae3279ec45de26c": ["此项目已有 ", ["name"], "。"],
+  "c978eb836bac1834": "粘贴登录信息或密钥",
+  "9a8be057d0a6aea3": "添加值",
+  "b7088cd1c566d9c9": "替换",
+  "8f8c7a03056194be": "移除",
+  "3332570df5dbaba7": "此连接无法添加值。",
+  "cc8ccaeb21b93e04": [
+    "替换 ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "670ac89e2632abd4": "添加已保存的值",
+  "e178160e3f691fbf": "这些设置不会再次显示它。保存后，智能体即可将其用于密钥允许的任何操作。如果命令将它写入文件，能打开该会话文件的人就能在其中看到它。",
+  "d42a5963d29c7bdf": "沙盒中可能仍留有副本，因此也请在旧密钥的签发处将其吊销。",
+  "5e30f0a44711f04a": "名称",
+  "1c7e271fa4073c8d": "值",
   "0aed6e958d5fffcd": "无法保存分组规则",
   "15acc9e2fc4d0919": [["environment"], " 上 ", ["path"], " 的分组规则"],
   "078a838cc1bfe7d2": ["默认（", ["mode"], "）"],
@@ -17108,8 +17180,8 @@
   "e466d65f3252de93": ["无法更新 ", ["provider"]],
   "f3d22b20bb1626fd": "无法启动提供方更新命令。",
   "bf8dc75bfb03ff52": "无法更新提供方实例",
-  "16cd2351d95d9dbc": "此环境运行的 T3 Code 版本中已不再有此设置。",
   "1e152e52e1854268": "此环境不支持该设置，请更新该环境上的 T3 Code。",
+  "16cd2351d95d9dbc": "此环境运行的 T3 Code 版本中已不再有此设置。",
   "169deb753849aaea": ["移除 ", ["provider"], " 提供方实例？"],
   "c7cbf68c5346e288": "无法删除提供方实例",
   "e2b388715f77b641": "已删除提供方，但仍有托管文件残留",
@@ -17229,7 +17301,6 @@
   "ede60430012b40b4": ["峰值 CPU ", ["percent"], "%"],
   "01b253117b8dcb05": ["读取 ", ["bytes"]],
   "0c7c6c3323a52183": ["写入 ", ["bytes"]],
-  "535cb487d450fe34": ["向进程 ", ["pid"], " 发送 ", ["signal"], " 失败。"],
   "d040286bf20644ef": "无法重启资源监测器",
   "f94c2d5136c941af": "资源监测器重试失败。",
   "345fbffb71874948": "资源监测器",
@@ -17303,11 +17374,6 @@
   "0e7c0560ff9ac6b8": "I/O 读取",
   "2fcfa3bcdca57076": "I/O 写入",
   "d9da39b1e9b26f71": "分类",
-  "29f12928c6d2982d": "每秒读取",
-  "65714e6054512281": "每秒写入",
-  "07907e17fcc4625b": "累计读取",
-  "e0191eb096848be5": "累计写入",
-  "8799017564b99353": "正在等待原生进程监测器。",
   "1cb10014a915111e": "峰值 CPU",
   "33fbdf6330826565": "峰值内存",
   "6cd3e5943e8d66ff": "读取",
@@ -17609,7 +17675,6 @@
   "3c09847599f21f92": "在“共享与访问”中更改",
   "e5ba045957d50f0e": "未找到会话。",
   "3099b310230e538b": "删除会话时也会删除此任务。",
-  "f225597751185044": "按间隔、固定时间、指定日期（仅一次）或收到 webhook 时自动运行提示词。",
   "fa1c2d60bf41ddc8": "请重新连接此环境后再保存。",
   "28cb9f31f17a303f": "此定时任务已不存在。",
   "5a3f881a6bc1c4ff": "创建新工作树",
@@ -17684,6 +17749,9 @@
     },
     "？"
   ],
+  "f2530ed70e92e765": "命令将无法再使用它。沙盒中可能仍留有副本，因此也请在密钥的签发处将其吊销。",
+  "c225bc736117ecf6": "只要沙盒或已保存的内容中仍可能有它，T3 Code 就会继续隐藏它，并且不会保存或推送包含它的文件。",
+  "ab7a5e8eb9bcd3eb": "它不是机密：不再查找它",
   "0d5b3b39f92c04e4": "移除提供方",
   "7702fc857b2ebb7c": [
     "没有任何内容从 ",
@@ -17941,7 +18009,6 @@
   "18b4948181700915": "蓝色与橙色",
   "fe215b38cb1b07f6": "红色与绿色",
   "f3a2a928169c154f": "差异",
-  "d499634575de03f6": "以上下堆叠或左右并排方式显示差异。差异工具栏中的切换按钮也会修改此设置。",
   "d33f7093cbebf21c": "重置差异布局为默认值",
   "4bc8c3519ef58ed0": "设置差异面板是否默认忽略仅涉及空白字符的改动。",
   "98342a19dc0f7bb5": "重置差异空白更改为默认值",
@@ -18198,6 +18265,7 @@
   "9576ed9e37ba8a78": "清除设置搜索",
   "df39fd80b3b9e7e7": "设置搜索结果",
   "be82bbfef472ab44": "未找到设置",
+  "9bfb6a9df96000f7": "同时统计空闲的智能体，而不只是工作中的。",
   "6dc60d2bf74253b3": "显示所有导航项",
   "4ffc7bec32e0b867": ["导航项：已启用 ", ["enabled"], "/", ["total"], " 项"],
   "e164e8883d084536": "选择侧边栏中显示的链接。设置始终可见。保存在此设备上。",
@@ -19851,6 +19919,9 @@
   "467875da50db85b7": "新会话 项目 提供方 推理强度",
   "7faaa0f1c83fec5b": "备用 智能体 提供方 用量用尽 新会话",
   "6d8e3d01a4c7a48f": "新会话 默认 运行时 模式 监督 批准 自动接受编辑 完全访问",
+  "5930c9e40418961b": "智能体在机器上的任务",
+  "c7cc3cd514a558e4": "子智能体 子会话 上限 最高权限 运行模式",
+  "fab797610f6e1fe3": "智能体在沙箱中的任务",
   "07b88f0e514ec75b": "配色模式",
   "814fc53dfb629524": "外观 浅色 深色 系统 模式",
   "8892e553d5365d77": "主题",
@@ -19936,7 +20007,10 @@
   "e53f6cbec5550e10": "恢复 运行中 活跃 中断 工作 重启 重新启动 机器 崩溃 桌面 更新 自动",
   "613eaeb9848690c9": "caffeinate 睡眠 阻止 保持唤醒 电源 笔记本 盖子 抑制",
   "97da9f198299a802": "平衡 性能 省电 高级 git 获取 提供方 健康 刷新 主机 电源 监控 空闲 策略",
+  "14f12987e95915a4": "默认 沙箱 机器 位置 会话 运行",
   "2daed4667c7dad3b": "默认 工作区 模式 草稿 本地 工作树",
+  "7b5106f9fe82c7cd": "沙箱 sandbox docker compose 容器 数据库 pod",
+  "cc37be0ab0955158": "沙箱 sandbox cpu 内存 磁盘 资源 更大",
   "bc2c491bd598d957": "子模块",
   "8eebb69fcd317398": "git 子模块 初始化 递归 顶层 无 工作树 t3.json",
   "1e665270ce85b8a5": "从远程分支开始",
@@ -20014,6 +20088,7 @@
   "2188f8c4a49df39f": "PR pr 引导式 审查 指南 偏好 品味 提示词 自定义",
   "461a015c5a76d153": "命令 脚本 设置 运行 开发服务器 工作副本 工作树 t3.json 导入",
   "fa837fdbe5649031": "跟踪的文件夹 多仓库 工作区 code-workspace 重新扫描 添加文件夹",
+  "d842bbb512f50220": "沙盒 沙箱 机密 登录 密钥 令牌 密码 环境变量 npm 私有注册表",
   "56530cce23d87a06": "环境图标",
   "1101a5eddb2993e3": "机器 图标 侧边栏 mac mini studio 笔记本 台式机 服务器 云 vm",
   "5c848638dd4603b3": "关闭 开启 禁用 启用 本地服务器 智能体 仅远程 重启",
@@ -20081,6 +20156,16 @@
   "a294d1740aa48375": "按下快捷键…",
   "9648647691fbd9e4": "更改快捷键",
   "5d79960ab601b701": "选择快捷键",
+  "0be9f9edeb381af2": [["total"], " 个智能体中有 ", ["count"], " 个工作中"],
+  "15281448a40f22c2": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个智能体工作中"]
+      }
+    ]
+  ],
   "2fbd421139ce3c29": "后退",
   "c4828c33d09ed09c": "前进",
   "18600b36873c0a35": "T3 Code 首页",
@@ -20128,10 +20213,9 @@
   "a2ef71d438eccb33": "部分任务正在等待空闲的 CPU。",
   "17fa2f20e4ca5c3f": "部分任务正在等待磁盘读取或写入完成。",
   "3bcac46e6636e88c": [["count"], " 个核心"],
-  "c49a17fe2c9e1346": "关闭通知",
   "4845d80ee1fe19a3": "直到恢复正常",
-  "8ecce321b138f497": "1 小时",
-  "ade891d044b9530c": "直到明天",
+  "61db16cb495dbcf2": "1 小时",
+  "22302c4e2303df15": "明天",
   "7737f15cc36390b8": "，需要你处理",
   "47b0ec14afc8d78e": "，失败",
   "d65c42826207b5ea": "，已完成",
@@ -20194,15 +20278,6 @@
     ]
   ],
   "5d951bbad16901a1": "已置顶",
-  "c44f94c59e5d5430": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [0, " 个子智能体正在运行"]
-      }
-    ]
-  ],
   "2e39e8c8279662d7": "立即唤醒会话",
   "a8f30f631e2b010e": "正在等待与其环境同步",
   "374dac09151d4578": "待同步",
@@ -20276,6 +20351,13 @@
         "other": ["已丢弃 ", ["count"], " 个，"]
       }
     ]
+  ],
+  "66a2c5194e53910c": [
+    "开始于 ",
+    {
+      "i": 1,
+      "v": "v"
+    }
   ],
   "74285ef9addd8e87": [["seconds"], " 秒后重启"],
   "c277f3ed47d88909": "正在重启",
@@ -20742,6 +20824,18 @@
     }
   ],
   "8bd6f07136317c8f": "选中的环境上没有提供方报告订阅限制。",
+  "f3a3b5fbc771f783": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["合并 ", ["count"], " 个账户"]
+      }
+    ]
+  ],
+  "0002dae6402ac5ee": "限制一览",
+  "22b724705b13d7e9": "每个提供方最紧张的窗口",
+  "6aa947f4540fa49b": "所有共享池",
   "2bebb2c9c65ced7b": "T3 Code 无法显示 ChatGPT 连接的限制。请在 ChatGPT 中查看用量，或改用 Codex CLI 订阅登录以在这里查看限制。",
   "d57eef71f53204b9": "费用",
   "794c799ae95f95cd": "未定价",
@@ -22020,8 +22114,24 @@
   "f98a3eced4876b0c": "娱乐与生活",
   "99787fcc8906b220": "表情",
   "9f218771174cc38d": "字母图标",
-  "d181b3bad4079daa": [["count", "plural", { "other": ["已撰写 ", ["count"], " 份 T3 反馈"] }]],
-  "e7c9da1231bedb7a": [["count", "plural", { "other": ["尝试撰写 ", ["count"], " 份 T3 反馈"] }]],
+  "d181b3bad4079daa": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已撰写 ", ["count"], " 份 T3 反馈"]
+      }
+    ]
+  ],
+  "e7c9da1231bedb7a": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试撰写 ", ["count"], " 份 T3 反馈"]
+      }
+    ]
+  ],
   "99d5c1ebf7b55fa5": [
     [
       "status",
@@ -22036,8 +22146,24 @@
       }
     ]
   ],
-  "7691b8f075264bbf": [["count", "plural", { "other": ["已搜索 T3 工具 ", ["count"], " 次"] }]],
-  "8da6d26f2524bdc3": [["count", "plural", { "other": ["尝试搜索 T3 工具 ", ["count"], " 次"] }]],
+  "7691b8f075264bbf": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已搜索 T3 工具 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "8da6d26f2524bdc3": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试搜索 T3 工具 ", ["count"], " 次"]
+      }
+    ]
+  ],
   "0bbbf11cb77ddc50": [
     [
       "status",
@@ -22111,18 +22237,32 @@
   "a0a40e4f3b7652dd": [["label"], "条目"],
   "6bfbb7478e35f0f6": "词典",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": ["（经由 ", { "i": 3, "v": "v" }, "）"] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        "（经由 ",
+        {
+          "i": 3,
+          "v": "v"
+        },
+        "）"
+      ]
+    }
   ],
   "1d39176684bf17b3": "无法插入技能说明。请选择完整且可读的本地技能文件。",
   "c626556267b04869": "听写内容未发送。请先安全保存或移除原草稿中的密钥，然后重新发送。",
   "215ec8bfe5df602c": "仍在把技能说明插入这条消息。",
   "3f03e263cdc77407": "说明出现在草稿中后请再次发送。",
-  "1774ab1bf4f8947d": "共享面板宽度",
-  "0a29678f5952bd2d": "右侧 侧边 面板 差异 更改 浏览器 调整大小 尺寸 每个 所有 会话 panel width",
   "b782e83d7a9d58a7": "在所有会话中使用统一的右侧面板宽度。关闭后，每个会话会保留各自的宽度。",
   "73002d07c97d5cdf": "重置共享面板宽度为默认值",
   "7617d40445b3d64c": "在所有会话中使用相同的右侧面板宽度",
+  "1774ab1bf4f8947d": "共享面板宽度",
+  "0a29678f5952bd2d": "右侧 侧边 面板 差异 更改 浏览器 调整大小 尺寸 每个 所有 会话 panel width",
   "ecc1823f3b7b99dc": [["host"], " 上 ", ["owner"], " 使用的 ", ["label"], " 账户"],
   "371d90deafc56de4": [["host"], " 上 ", ["repository"], " 使用的 ", ["label"], " 账户"],
   "54603e12d94d2b7d": [["label"], " 账户 · ", ["environment"]],
@@ -22136,9 +22276,23 @@
     " 所有者的设置。"
   ],
   "a21254b9f28477f8": [["repository"], " 使用的 ", ["label"], " 账户"],
-  "ee6b90e6f14ca6b5": ["默认（", { "t": "RedactedLogin", "i": 1 }, "）"],
+  "ee6b90e6f14ca6b5": [
+    "默认（",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    "）"
+  ],
   "affaa9baf4210546": "默认",
-  "9074ac3bf0bf490a": ["此登录账户已不再登录，因此 ", { "i": 1, "v": "v" }, " 使用默认账户。"],
+  "9074ac3bf0bf490a": [
+    "此登录账户已不再登录，因此 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 使用默认账户。"
+  ],
   "4e1b110c75783939": "清除覆盖",
   "8c55d525001ecbb6": "仓库所有者",
   "4e15e440ba9dc3f5": "仓库",
@@ -22148,5 +22302,2870 @@
   "db7510b9fd01d062": "覆盖",
   "4b0d04596075e4c8": "所有仓库都使用默认账户。添加覆盖即可为某个所有者或仓库使用其他登录账户。",
   "1c62629150f90c20": "此所有者的所有仓库",
-  "d474542c17ada902": "添加覆盖"
+  "d474542c17ada902": "添加覆盖",
+  "ba80d9c0b16586dc": ["Every ", ["unit"]],
+  "55386d73950362a8": ["Every ", ["value"]],
+  "dacb40d170b2af7d": "Every day",
+  "d1a4bc08377537c4": "Weekdays",
+  "e495a7f8bd1ca13c": "Machine status",
+  "dd6e46b144e39d85": "Load per core",
+  "42cfaf64f1957f4a": "RAM used",
+  "a66b2d03eecc4b3a": "Swap used",
+  "34901eca90c49b07": "GPU util",
+  "bb4e396f31f152b3": "VRAM used",
+  "2f662cc4065139d3": "Unbucketed share",
+  "4f391cb825bffd7e": ["Once, ", ["formatRunAt"]],
+  "64e5f59857a8e0a4": ["On load · ", ["loadConditionSummary"]],
+  "471fcc2fca6bcaf5": [
+    "On load · ",
+    ["loadConditionSummary"],
+    " · clears when ",
+    ["loadConditionSummary2"]
+  ],
+  "a5dd2c30e7d6ff71": "Invalid load condition",
+  "499cf45be015f3c9": [
+    "Enter a number for each threshold and whole seconds from 0 to ",
+    ["MAX_LOAD_SUSTAIN_SECONDS"],
+    "."
+  ],
+  "2fc3e3e9d8246615": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Flagged ", ["count"], " change for review"],
+        "other": ["Flagged ", ["count"], " changes for review"]
+      }
+    ]
+  ],
+  "9ceaf9b20867770d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to flag ", ["count"], " change for review"],
+        "other": ["Tried to flag ", ["count"], " changes for review"]
+      }
+    ]
+  ],
+  "e55569c670f4fdcd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Replied to ", ["count"], " review comment"],
+        "other": ["Replied to ", ["count"], " review comments"]
+      }
+    ]
+  ],
+  "f84d836f91051480": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to reply to ", ["count"], " review comment"],
+        "other": ["Tried to reply to ", ["count"], " review comments"]
+      }
+    ]
+  ],
+  "a2f8e56acca1d445": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Read machine load ", ["count"], " time"],
+        "other": ["Read machine load ", ["count"], " times"]
+      }
+    ]
+  ],
+  "f97d82a2818310ea": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to read machine load ", ["count"], " time"],
+        "other": ["Tried to read machine load ", ["count"], " times"]
+      }
+    ]
+  ],
+  "005ab7ee4ab7bd3a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Used machine buckets ", ["count"], " time"],
+        "other": ["Used machine buckets ", ["count"], " times"]
+      }
+    ]
+  ],
+  "6ee8e76518db14c6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to use machine buckets ", ["count"], " time"],
+        "other": ["Tried to use machine buckets ", ["count"], " times"]
+      }
+    ]
+  ],
+  "a141a7ad5d505ae2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Used resource claims ", ["count"], " time"],
+        "other": ["Used resource claims ", ["count"], " times"]
+      }
+    ]
+  ],
+  "0fdabc9a70ec4a9c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to use resource claims ", ["count"], " time"],
+        "other": ["Tried to use resource claims ", ["count"], " times"]
+      }
+    ]
+  ],
+  "a1c23fadb6dabaf7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Published ", ["count"], " site"],
+        "other": ["Published ", ["count"], " sites"]
+      }
+    ]
+  ],
+  "628d3edacc6151bb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to publish ", ["count"], " site"],
+        "other": ["Tried to publish ", ["count"], " sites"]
+      }
+    ]
+  ],
+  "a2cac8ed120673aa": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Listed published sites ", ["count"], " time"],
+        "other": ["Listed published sites ", ["count"], " times"]
+      }
+    ]
+  ],
+  "9293e54d676c5640": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to list published sites ", ["count"], " time"],
+        "other": ["Tried to list published sites ", ["count"], " times"]
+      }
+    ]
+  ],
+  "efa105c092b61b58": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Stopped ", ["count"], " site"],
+        "other": ["Stopped ", ["count"], " sites"]
+      }
+    ]
+  ],
+  "9833f79916ac1c8a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to stop ", ["count"], " site"],
+        "other": ["Tried to stop ", ["count"], " sites"]
+      }
+    ]
+  ],
+  "a6de6b602f0da66d": ["Unreachable, ", ["seen"], " ", ["formatAge"], " ago"],
+  "325561509b94daa3": "No sample yet",
+  "10ee318dc7d3cbef": "Stressed",
+  "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "5e3c56b51a7925db": "AWS 工作节点",
+  "c4ef6f75b512055f": ["本月已用 ", ["spent"], "，上限 ", ["cap"]],
+  "1d00a30a62a67218": "已达月度上限",
+  "ca4c5f37574bfd99": "保护机制已阻止启动",
+  "3d70f1fcffdbd657": "休眠中",
+  "7b9c8e79d9acb4e5": "运行中",
+  "c8d45691c27cd6bf": "正在启动",
+  "57b988e84a84cca1": "正在结束任务",
+  "3c234db5e861d354": "唤醒",
+  "4ddc380a5f319e59": "休眠",
+  "79a1f65c6bb23cb1": "休眠会停止这些线程。",
+  "4be5fe0dd84a90b3": "无法列出线程。休眠会停止所有正在运行的线程。",
+  "7ea84dd46ab601ec": [["actor"], " 自 ", ["time"], " 起已暂停此节点"],
+  "fcdbf9c5db96b27a": ["结束任务失败：", ["reason"]],
+  "e5cc85c6f6119b4b": ["启动失败：", ["reason"]],
+  "4bfe416478104ee2": ["工作节点通知：", ["note"]],
+  "7bdb30c106f8f080": "没有正在运行的线程",
+  "73f4e63a75cb75d4": "无法连接到中心服务器。",
+  "25d42d5e90565a60": ["让 ", ["slot"], " 休眠吗？"],
+  "1f7b974692780922": "中转站错误",
+  "68383c4ead839a95": [["failed"], " 个失败"],
+  "3373f83e64978efd": "已达上限",
+  "c467a1db86874893": "Agents",
+  "cbb8436db5502238": "PR",
+  "c8fb00dedf618f0c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " PR"],
+        "other": [["count"], " PRs"]
+      }
+    ]
+  ],
+  "57d1026e0e82d436": "Waiting",
+  "99a4ed0b4a7dbbc9": "显示为顶层会话",
+  "02b4b6b4f315f759": "显示在父会话下",
+  "9beb28ae9fd20f30": "以下已提升为顶层的会话也将被删除",
+  "8d674542c7ced1dd": "Ask anything while you prompt. @ files, $ skills, / commands",
+  "24c58002db082d5b": [["count"], " ", ["value"], " sent to the agent"],
+  "47a1804f1814d62d": "Review note",
+  "f5292aab76be218f": "Review thread",
+  "481c4287ed5320ed": "昨天",
+  "f213c3a0c6753a6b": "Project files",
+  "f8374a0d9743cbcf": "Go to class",
+  "70c0a38e05364eb1": "Go to symbol",
+  "ed7d2894a9ce3057": "File structure",
+  "eaf8ab7dd440d5c3": "Recent files",
+  "9c5edc75a1300198": "Show thread images",
+  "0d0bd8b51fb0fb0a": ["Show ", ["label"], " beside chat"],
+  "04405d50526ad56a": "Open machines",
+  "3f8ff346f526210e": ["Open ", ["label"], " task manager"],
+  "ca498817948fec11": ["Pin as ", ["tag"]],
+  "ec4f6e28432c3506": "Snooze until",
+  "fa5c80093ef2fd44": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Send ", ["count"], " comment"],
+        "other": ["Send ", ["count"], " comments"]
+      }
+    ]
+  ],
+  "b920ecc47a2f9ddb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Send ", ["count"], " comment to the agent"],
+        "other": ["Send ", ["count"], " comments to the agent"]
+      }
+    ]
+  ],
+  "e210ddef6bd8a98d": ["Send ", ["count"]],
+  "dec2f6bf84b2e464": "Side-by-side diff view",
+  "4014f2be6c92fb95": "Side by side: whole files, one at a time",
+  "0da587dae13d5d6d": "Side by side needs a wider panel.",
+  "7b0aa21dde485b57": "Open",
+  "4188ef53a7b02ef1": "Images",
+  "4a60f0faf05b4ef1": "Machine",
+  "ec91c417d601a68f": "more in Settings → Keybindings",
+  "321d4fab60ce93ac": "Failed to background thread",
+  "e8ff1362df814751": "Failed to foreground thread",
+  "90e12a15758bcd73": ["Pin as (", ["count"], ")"],
+  "3cfa2f702984a786": "Backgrounded",
+  "db34678522854eb5": "最近没有创建的线程",
+  "92f67a0fb7be7d44": "显示较早的线程",
+  "1c14a6fa1db38c89": "Why snooze?",
+  "b18547deb44049cf": "What's going on?",
+  "ad803ebd9ea19a41": "Optional note",
+  "cd96f67faffbfe87": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " site live"],
+        "other": [["count"], " sites live"]
+      }
+    ]
+  ],
+  "f8331e8aa4442239": "Pin as",
+  "352cb2ca7b38435d": "Bring to foreground",
+  "722cbee16de4c4ef": "Background",
+  "2f01d28ead5a79d2": "Priority: Low",
+  "92ccf85f0e849ef5": "Priority: Normal",
+  "a0fcdfff9ba602f8": "Low",
+  "f7fea8f18f12ca94": "Normal",
+  "4fa33af55a77467f": "Default (low when backgrounded)",
+  "8d959f277c62e47a": "更新会话失败",
+  "641d7ad5d4335ce7": "Failed to resume thread",
+  "a7a91323b51df46a": "Failed to set priority",
+  "bece73a0e1613c13": "The native color picker is unavailable",
+  "d7a4c7a619ddf556": ["Copied ", ["hex"]],
+  "f981b5df9b9fd25f": "Resume now",
+  "f1e86a5c5452652a": "Set priority Normal",
+  "1610dc715657ddc3": "Revert to here?",
+  "8e7cd8d3bdc203f6": "Keep this message and its reply, and remove everything after it from the chat and the agent’s context.",
+  "a8581e3d8bcf9d73": "Rewind chat to before this message. Your prompt and attachments return to the composer.",
+  "d49b347dfb2cbdd3": "“Revert repositories too” also undoes your own edits in this thread’s repository worktrees. Files in the project folder itself stay as they are.",
+  "a3f6d70e6cf8591e": "“Revert files too” also undoes your own edits.",
+  "f4a9fe7bd5258b74": "tsp stopped",
+  "aeb1e1293fd1d154": [["label"], " · ", ["shortcut"], " sends"],
+  "01d9aec89a27d05a": "Resize composer",
+  "c251def09695cc73": "请输入相对于工作区的 .tsp 或 .tspx 文件路径。",
+  "8638debeb5576cc1": "No place",
+  "c37843a51c89ca89": "File",
+  "8e999a3e77c6d9cc": "New file",
+  "7cb92c86edd1339a": "checked on its own",
+  "1525d33c17f85281": [
+    "Nothing in this project matches “",
+    ["words"],
+    "”. The code under it sees the names in this prompt only."
+  ],
+  "a0d3bb2596d1d360": "No file yet. The section is checked as a new file in this folder.",
+  "df850e4b6f73eef6": "beside",
+  "197f15aa00c83424": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["this section, ", ["count"], " line"],
+        "other": ["this section, ", ["count"], " lines"]
+      }
+    ]
+  ],
+  "bfdc2f563cd1e1f4": "in scope",
+  "473e21c8d0bc160e": "不指定位置",
+  "acc2408d568d6bfa": "You picked this place.",
+  "6dc4b017b6920a7d": "Find one again",
+  "48cc5e4bdf03a2c8": "Other places it considered",
+  "37724f85b88291d2": "新建文件…",
+  "c578b7c772715977": [["source"], " · at ", ["place"]],
+  "fba815e1a8ee4ce9": "no place found",
+  "3e913d04c4aef15a": [["file"], ":", ["line"], " · end of file"],
+  "7aacdbbe3796bdb2": ["new · ", ["path"]],
+  "677e568690cae72c": ["1 of ", ["count"]],
+  "bfd87730c78a6387": "Set priority Normal",
+  "8e64db450d54430a": "复制失败",
+  "321228ab9dd8aaf6": "复制原文",
+  "c5644d52d332faa5": "回复此更改",
+  "c1dc216d3a3fcc82": "回复",
+  "6fa4b9def5c5d463": "更改",
+  "c4c36dd06d4ea924": "修订",
+  "9098ed742abfd918": "终稿",
+  "f9ccad1a021a2ad2": "已删除文本",
+  "171d123f271b2b1b": "已删除",
+  "d5cd0a6ed99de236": "原文",
+  "af52301cc40d02ae": ["第 ", ["current"], " / ", ["total"], " 处"],
+  "999f23e3d03f1bde": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 处更改"]
+      }
+    ]
+  ],
+  "131c5dbf86daba49": "回复完成后可用",
+  "3778e65a850aa3b6": "复制修订后文本",
+  "ddc30dc37864b2cd": ["跳转到 ", ["version"]],
+  "3243c9ad2b542952": "上一处更改",
+  "6314acf4b6299292": "下一处更改",
+  "605dce36f7999f58": "文档差异视图",
+  "544ccf1883c0a6ee": "正在准备差异…",
+  "539cbc6fd56eb780": "原文",
+  "479448d7ac44d85e": "已添加",
+  "acc21357260838d7": "已删除",
+  "ca16a4f992c5f1cd": "已加粗",
+  "49790815d4c897d0": "已取消加粗",
+  "eaa1ba6abf1bfe22": "已设为斜体",
+  "ae13966f8b5c2ba8": "已取消斜体",
+  "f252f3332627c8ff": "已设为代码样式",
+  "4fcdc6fc6017d734": "已取消代码样式",
+  "5afe80d3ee2bd13a": "已添加链接",
+  "56b8c4b9a453d382": "已移除链接",
+  "36fd1555c2328cdc": "已添加删除线",
+  "f958c5afb6fc2075": "已移除删除线",
+  "f58dd8418ae3e37c": "格式更改",
+  "8add4081e25298b3": "Answered",
+  "dffd07ac6a0882ba": "Show in diff",
+  "9a726dafca1759f6": "回复",
+  "d07811e1bb6b6e79": "Show in file",
+  "8e88abd4ac404b6d": "awaiting children",
+  "2119e892e6030492": [
+    "Images · ",
+    [
+      "images",
+      "plural",
+      {
+        "one": [["images"], " image"],
+        "other": [["images"], " images"]
+      }
+    ],
+    ", ",
+    [
+      "pins",
+      "plural",
+      {
+        "one": [["pins"], " pin"],
+        "other": [["pins"], " pins"]
+      }
+    ]
+  ],
+  "b5450feee47eeae7": "Could not set priority",
+  "a4627c1533e29c7d": "Priority",
+  "4ef018d5dbedce23": [["effective"], " (default)"],
+  "864a3c4e018e6a72": "Low",
+  "e2c861ad176aadec": "Normal",
+  "e20a987af49214af": "Could not set autonomy",
+  "d82cb1b58145d2b6": "Flags",
+  "a8394f20f14e1da2": "Autonomy",
+  "25ce9588f0dff1fc": "On: the agent takes its own reversible defaults and logs them. Off: it asks first. Children inherit it.",
+  "3144e2a4b1907e3f": "Experimental",
+  "b447d6cc43e835b5": "On",
+  "f9b1e261be31e19b": "Could not read this thread's resources.",
+  "b9d6733cf907cc78": "Resources",
+  "284c7ce894ae8a27": "last 10 m",
+  "5b0793afddd4029e": "No processes",
+  "1979764b7f210b8f": "Cursor runs inside the T3 server, so only the shells it starts are counted. None are running now. To count a dev server it started, ask the agent to claim it.",
+  "79e2a19eaaf134ca": "Mem",
+  "f0af9dd6ce143a1d": [["summary"], ". Show on the machine tab"],
+  "ea62d9a0179276c0": ["Lineage, ", ["threads"], " threads"],
+  "120eb06b162f0b8e": "This thread",
+  "48dee7cfe8a006b0": "Cost and activity",
+  "c6dcb7df47b9a2df": "Cost",
+  "c777dcec7fc957e8": [["tokens"], " tokens"],
+  "0ccd832962cbb055": "Turns",
+  "ccb72892d760c3ad": "Active",
+  "c4ed0a68ee621b46": ["about ", ["cost"]],
+  "e411661c3720735e": "no price available",
+  "8acf7741e46e87e0": [["label"], ": about ", ["cost"], " at API list prices"],
+  "5dfb0b0a1963fe96": [["label"], ": no price"],
+  "07eb3144216639b2": [["threads"], " threads: forks, side chats, and delegated tasks"],
+  "354ea2435a38c9a8": "unpriced",
+  "ba6a06a7d7b2cffb": [["turns"], " turns from unpriced models are not counted"],
+  "58a74cbcd9105426": [["turns"], " turns reported no token counts"],
+  "f6132afc27e7d785": "Subscriptions bill differently; this is what the tokens would cost on the API.",
+  "5ac6699cf30c0650": [["title"], ": ", ["tokens"], " tokens"],
+  "12a69ce47991d028": ["Input ", ["count"]],
+  "7d25ef6ad9a2bc15": ["Cache read ", ["count"]],
+  "b5c6a6ab5f024708": ["Cache write ", ["count"]],
+  "91c8b87d06fd7039": ["Output ", ["count"], " (", ["reasoning"], " reasoning)"],
+  "8dc2f83d18fcfc11": ["Output ", ["count"]],
+  "7c8787892855869f": [["title"], ": ", ["turns"], " turns, ", ["toolCalls"], " tool calls"],
+  "f1c1d0b4bb88600d": [["active"], " active in total"],
+  "bba98b76e6d5865b": ["First turn ", ["first"], ", last ", ["last"]],
+  "6a53691d60a7f5ed": ["First turn ", ["first"]],
+  "726c61ba1767e080": "Awaiting children",
+  "5bbfa071bbc338c2": "Taking down",
+  "28cb68bf557992f1": "Retrying until its routes come down.",
+  "5c0b6c4ba3a431fd": "Publishing",
+  "54ecca27ce71efc6": "The stop command ran; waiting for the server to exit.",
+  "02941dc764410303": "Exited",
+  "0b5a185d5e062827": "Stopped by its stop command.",
+  "af1ff96dc76cb2de": "Sites",
+  "fa4adafe43f0c461": "Public URLs need servedSites.publicExposeCommand in the server's settings.json.",
+  "59e5d2811cc6d5c8": "Force stop",
+  "d41a3dde48850362": ["Copy ", ["url"]],
+  "203505f945abe562": "Stop retrying; the public or tailnet route may stay up.",
+  "0d004eb297932008": "Run the agent's stop command?",
+  "1bf28f99ca0db3b9": "It runs on this machine outside the agent's sandbox.",
+  "6067a421b867ab19": "Run and stop",
+  "077532c1d34c6e46": "Snoozes",
+  "e94ecfcb849f2b68": "Snooze history",
+  "42261283e7aa8f77": "No reason",
+  "14b8ae958450d817": [" · ", ["spent"], " of ", ["requested"]],
+  "283d4e225f4af278": [" · ", ["outcome"]],
+  "8cb92c0872791654": " · still snoozed",
+  "788bf55452867d8d": "Revert to here",
+  "bf9af79723ef45b0": "Revert to here",
+  "b8da711145e02876": "Image comment",
+  "e68475f2f5497237": "Click to pin a comment. Pinch or Ctrl+scroll to zoom, scroll or drag to pan. Use Enter to toggle zoom, plus or minus to zoom, and 0 to fit.",
+  "3209db2d77f23810": "Fit to window",
+  "3a38aaf5fca304d8": "Sites",
+  "f6177ea80e9a8886": "Resources",
+  "5bcf019860107d3e": "Pick a color and insert its hex code",
+  "123a592616feed05": "Comment not sent",
+  "1bc9674a4a83e134": "Comments not sent",
+  "66e69e6ec23157e3": [
+    ["reason"],
+    " ",
+    [
+      "count",
+      "plural",
+      {
+        "one": "It is",
+        "other": "They are"
+      }
+    ],
+    " in your message draft."
+  ],
+  "f6d5cce36ab2aadf": "This thread can't take a message right now.",
+  "e63c2b239b7421ed": "Another message is still being sent.",
+  "70558a07ffa7768d": "Answer the agent's question first.",
+  "7fea305c127e112d": "Answer the pending approval first.",
+  "dd363128300f4cb9": "The selected model can't take a message right now.",
+  "916e8f2b3e934b62": "Finish editing the queued message first.",
+  "3623831b7cc4ab8e": "There is nothing to send.",
+  "eca1abb3c6e98cc3": "This thread's project is no longer available.",
+  "849b79ba676db9d6": "Select a base branch first.",
+  "4857f1f3e6f1cd3c": "This connection cannot send messages.",
+  "ef1c884368ed50a4": "The message could not be sent.",
+  "0968123b19658f18": "You moved to another thread before they went.",
+  "96d0a9d0e6ec43e4": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 行"]
+      }
+    ]
+  ],
+  "2683d115ca93ae53": "补全",
+  "7d4a6097f8d718b0": "Python environment",
+  "83274a66f7a575b6": "Find one from the project's files",
+  "ecff7f0e12c370b8": "None found",
+  "85fe536f7d25a83b": "Set here. Clear it to find one again.",
+  "c5211f367fb38b72": "Found from the project's files.",
+  "553b6ca4dea977db": "Applying…",
+  "3b27a6a490c52fa4": "Apply",
+  "e79b02012be06eef": [["name"], " 的路径"],
+  "e69537f1611be841": "此服务器上的绝对路径",
+  "3ee1321f750cf671": "Code intelligence is turned off in this environment's settings.",
+  "27d5c09c48cc3c97": "Code intelligence is turned off in this environment's settings, and this connection can't change them.",
+  "3a9d9e3ceb1a5c3d": "Turning on…",
+  "05ceac8ade629d3f": "Interpreter",
+  "6b14d5198476ddb5": "Libraries",
+  "9f7e11e10f43ec0f": "Restart",
+  "b5ca8dd295e3ec9e": "Library code",
+  "71c7f832d77683a5": ["Library code from ", ["label"]],
+  "d4ec72b645d7a24e": ". Read-only.",
+  "10d647660508208a": "Filter by file or text",
+  "f30f108e9ffa3d50": "Filter results",
+  "037b89c0c5ade908": "Nothing matches the filter",
+  "4cfb5a8864c8e197": "(no preview)",
+  "b38103085f631c4c": "Go to line",
+  "e73246fb74e8eabd": "Line[:column]",
+  "d7be226e2a5ea9e9": ["Enter a line from 1 to ", ["lineCount"]],
+  "16d86be8274969b7": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " / ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "ba0c5d20f2c4d42d": ["Waiting for ", ["name"], " to finish indexing…"],
+  "563c67a924a8c034": ["Waiting for ", ["name"], " to start…"],
+  "e6609a4988b8c82e": ["Waiting for ", ["name"], "…"],
+  "47eefa1874b6835f": "No language server for this file",
+  "6eddc413df664755": ["No language server for .", ["extension"]],
+  "1c418ea398fdf36a": [["name"], " is still indexing. Try again in a moment."],
+  "f682d5a258668d82": "This file is too large for the language server",
+  "5a43f0b21e9d282b": "This file no longer exists",
+  "6c081a0faf798872": "This connection cannot read that file",
+  "a7ec2b5910ec2f51": "The language server request failed",
+  "a83df560f25b5e4e": "Save to navigate",
+  "59c14ae5820d305f": [["errors"], " 个错误，", ["warnings"], " 个警告。转到下一个问题"],
+  "29ec1fced5c7064f": [["name"], " 未响应"],
+  "45e4a6de6b15817b": "没有建议",
+  "a99951b96343d9be": ["第 ", ["line"], " 行"],
+  "3ee9946341dcd154": "此服务器无法连接模型 API，会自动重试。",
+  "37fa157b6f5b11e2": "模型 API 拒绝了此服务器的密钥。",
+  "218fbd04f5b84c38": ["模型 API 正在限流，将于 ", ["time"], " 重试。"],
+  "d76b9b4ce57fd57d": "模型 API 正在限流，会自动重试。",
+  "ee46e5985255f0d0": ["模型 API 不再提供 ", ["model"], "。"],
+  "c879ae46294a7c76": "所选模型",
+  "49fea808154f73d6": "此服务器没有可调用的模型 API。",
+  "82ad0fb7602101e3": "Tab 补全已停止工作。",
+  "edcce6722da00bb7": "Tab 补全，已暂停",
+  "e6b28aaf0ae1696a": "Tab 补全",
+  "5d369496caeb8965": "Tab",
+  "3f225cccb28ff1cd": "已暂停",
+  "f26673643fcdec9c": "立即重试",
+  "166d7e9f9693261d": "Labs 设置",
+  "19a7b6f8762a68e7": "离开沙箱…",
+  "c6e0ba2b44246ba1": "⌘/Ctrl Shift Enter",
+  "3c1b66a2c683daa3": "Send",
+  "8952c7b5414527c2": "Add to message",
+  "c67a42ee8df723af": "Moved",
+  "466f27e7c5d3b1b2": [
+    ["value"],
+    " at ",
+    ["reviewNoteRangeLabel"],
+    " of an earlier version of this file"
+  ],
+  "1fac96cd6622115b": [["direction"], " review item"],
+  "0e489172c940a272": "Review notes",
+  "b8c457c7fe98af52": "Not placed in this diff",
+  "58d2f89f470f1f63": "Dismissed",
+  "38cff4f1fa314e4a": "Restore",
+  "7f3010d825ff8f36": "Choose a target",
+  "0f9ae1906d568132": "This folder no longer exists. Its worktree may have been removed.",
+  "3e77bdb72a1226a7": "This path is no longer a folder.",
+  "35e1d3ed8ed4dccb": "This folder can't be read.",
+  "f98ddcfeb3337708": "Select opened file",
+  "89fbb44f3df9d193": ["Select opened file (", ["shortcut"], ")"],
+  "d16fee75510d6ade": "显示补丁源代码",
+  "a9f50960db3b73b2": "显示差异",
+  "b791af2c408f01c6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Restore ", ["count"], " dismissed comment thread"],
+        "other": ["Restore ", ["count"], " dismissed comment threads"]
+      }
+    ]
+  ],
+  "9401567af59434ea": "调整补丁文件列表大小",
+  "a48326bc3c694b1a": "此补丁中的文件",
+  "3452bf26ecc84c01": "No connected machine reports resources yet.",
+  "47f6325249bd063c": "连接一台机器，或更新机器上的 T3 Code，即可在此查看其 CPU、内存和进程。",
+  "95d884b1245f3cd2": "Machine not connected",
+  "13de75e54231d1f7": "Live",
+  "c9f422894ddbb261": "Task manager",
+  "52336c07872cec9d": "as of",
+  "1efb6fbc50301637": "每核",
+  "b70aefa47c2f8f2f": [
+    [
+      "cpuCount",
+      "plural",
+      {
+        "other": [["cpuCount"], " 个核心"]
+      }
+    ]
+  ],
+  "3345e24f3a74ea3a": ["上限 ", ["limit"]],
+  "7b05ebf223e48427": "Load",
+  "e5ec02cd4b9a0574": ["可用 ", ["gib"], " GiB"],
+  "29918fb389458519": "Swap",
+  "70b5ff5237d2ed4d": "GPUs",
+  "cd52c558114e8584": "Process list needs the resource monitor",
+  "dd51298813637900": "Process list needs diagnostics access",
+  "0f14ad888a259bfa": "Top by CPU",
+  "b83ace9d9e7e759e": "Top by memory",
+  "95bdf9a81dfedfaf": ["Top by CPU", ["scope"]],
+  "9c64e2fc124536a5": ["Top by memory", ["scope"]],
+  "30a67ce30a0fd543": "Process list unavailable",
+  "477195424fc26e2c": "重新连接后可查看运行中的进程",
+  "020aeb3b7781a5aa": [
+    [
+      "cores",
+      "plural",
+      {
+        "other": [["cores"], " 个核心"]
+      }
+    ]
+  ],
+  "924939fbf39dad86": [["label"], " machine resources"],
+  "8d7a8e803892089f": "Machines breadcrumb",
+  "ca4c9a2f87404e30": "Machines",
+  "b5ea522ed6e588b5": "This machine isn't connected to this app.",
+  "d6605dad7812dc44": "doesn't report machine resources. Update T3 Code there to see them.",
+  "1a447ae855675165": "Focused on",
+  "51184c1331cbe9fe": [
+    [
+      "others",
+      "plural",
+      {
+        "other": ["和 ", ["others"], " 个子智能体"]
+      }
+    ]
+  ],
+  "0d2b028a2c4c95c7": "Clear focus",
+  "3ec5fb24a1d31358": "清除",
+  "56d2b55cb7334156": [["label"], " 重新连接后，实时图表和进程会自动恢复。"],
+  "19f49d6dd1bd57a7": "所有机器",
+  "3146ca370c612e6b": "已达上限",
+  "55b472c1bcdb4b21": "已暂停",
+  "cbb192364f138134": "AWS",
+  "8be38d1a4ac0aab3": [["awake"], " 台运行中"],
+  "cf62f1ed03c4c414": "Some library folders couldn't be listed. Click to retry.",
+  "a30085a021460139": "External libraries",
+  "e6610b4464b470d1": "External Libraries",
+  "02e37e0ae40ec3a3": "This connection can't browse files.",
+  "1bb45c0893b39d58": "Open a thread to browse its project's files.",
+  "0aaec566454569fb": "Side by side",
+  "3da4ca915b6b4a56": "Side by side needs a wider panel.",
+  "2b3f395657fd2199": "Choose one environment to configure Cloudflare Browser Run.",
+  "08410881bf235285": "Use Cloudflare Browser Run",
+  "fe0324e210a1089d": "Open public pages in agent browser tabs on Cloudflare's hosted Chrome, logged out. Local and private addresses, and tabs opened with a browser profile, stay on this machine's browser.",
+  "626c134e040f07a5": "Save an account ID and an API token to turn this on.",
+  "50cba52275bb16d4": "Account ID",
+  "dea78cfb0f4aeabd": "Enter the 32-character account ID from the Cloudflare dashboard.",
+  "b015f0d4e85f837c": "Cloudflare account ID",
+  "5ead74de469fa726": "A Cloudflare API token with the Browser Rendering Edit permission.",
+  "00b0d7d8defa1eed": "Cloudflare API token",
+  "8231c17eca6f6d68": "Remove API token",
+  "4b600395ccdec9fc": "Connection",
+  "3ab31a0f85df9efb": "Check connection",
+  "b35f29ffc935fb6b": "Cloudflare accepted the account and token.",
+  "ea1a90839bd02725": "Enter the account ID and an API token first.",
+  "21b490337424edf0": "The token could not be read from its secret provider.",
+  "7dd781741eb4a0ee": "Cloudflare rejected the account ID or token.",
+  "34995322b6d5ce3f": ["Cloudflare answered ", ["status"], "."],
+  "82dd010bba2324d3": "Could not reach Cloudflare from this machine.",
+  "a2ba193e74ee5e1b": "this machine",
+  "246babd79db1575e": "PID",
+  "8061c2e4e7350182": "Type",
+  "2f9e110382f6b634": [["cpu"], "% CPU · ", ["memory"]],
+  "a785e6110dd9abb8": "Code: Go to Declaration or Usages",
+  "0f8746134e1afa9f": "Code: Go to Type Declaration",
+  "fa142b4f65590935": "Code: Go to Implementation",
+  "2492b6602a4af9eb": "Code: Highlight Usages in File",
+  "3b5ac5e5f49207a8": "Code: Go to Line",
+  "1d04b1ef2b693df6": "代码：显示补全",
+  "4e5e3aad1af3fe1e": "代码：下一个问题",
+  "3d60ead623946ebd": "代码：格式化文档",
+  "47d47eb8bfc837d3": "Code: Go to Class",
+  "58ff210c433e804e": "Code: Go to Symbol",
+  "d0389c0be9248c7e": "Diff: Jump to Source",
+  "5e04cc72640dcb5f": "Diff: Find",
+  "131ddaea6208861a": "Project Pane: Show or Return to Code",
+  "b9dbb9b80a381506": "After a short hold, lists the shortcuts that work where you are.",
+  "17b808f488f95841": "Reset shortcut quick reference to default",
+  "fca6a4d1bfbe60f3": "Off while SnapShot captures with both Shift keys.",
+  "45b677669c623490": "Tap Shift twice, outside a text field, to search everything.",
+  "3d55f15aa06caaca": "Reset double Shift to default",
+  "0930acaa9e84056f": "Play a coin every time an agent finishes a turn, subagents included, so you can hear how busy the swarm is.",
+  "037607d1c2562eff": "Gamba mode",
+  "e5d049ffdf5f284b": "Gamba mode volume",
+  "02abcebf79efe21e": "Let agents pin a note or question to lines they changed, and answer your review comments on their lines. You reply from the chat or the diff. Off stops new notes and replies at once.",
+  "cf7d7a1fbd757e97": "Agent review notes",
+  "9991d6e937b1db21": "In the side-by-side diff, show code that moved in purple, within a file or to another one, with a chip that jumps to where it went.",
+  "d965138af294c723": "Smart Diff",
+  "84c1c22675b79f2b": "Open custom snooze, the model picker and /color as Glint's trackpad dialogs. Needs the glint-helper app; without it, the usual pickers open.",
+  "63a94ef22e072bc4": "Native trackpad dialogs",
+  "ce686158e2153157": "Glint helper path",
+  "ec38700487e41735": "Helper path (default: $T3CODE_GLINT_HELPER)",
+  "227251d87847f0b1": "Dialog size",
+  "2f645a6fe732adeb": "Mini",
+  "dbb9037afdecdce9": "Full",
+  "fbf07eb524770663": "Mini draws dialogs at a quarter of the size, for demos. The trackpad works the same.",
+  "c0e9b3205ffeb648": "Full",
+  "e9e318e5af83f1e5": "Mini",
+  "e78c2b86deb95542": "Load per core for older guards without machine pressure readings.",
+  "440b253f8763c078": "Use a number above 0.",
+  "cf66d1766f41ca6d": "CPU used",
+  "01ee0e8c028bbc72": "CPU use for older Windows guards without machine pressure readings.",
+  "c9a1fed2482e235a": "CPU hold",
+  "61614011f607daa9": "How long CPU use must stay above its threshold.",
+  "bb5da07c4b0c8314": "Memory use for older guards without machine pressure readings.",
+  "8a00fa6e3a71d775": "GPU memory used",
+  "3cd96b10f0c3fe0f": "VRAM used on an NVIDIA GPU. Stressed at or above.",
+  "d2d390b16c54dc42": "GPU busy",
+  "b60b6726e46597ee": "Utilisation of any GPU. A suspended GPU is never woken to check.",
+  "47e7fd2ee8cf7c13": "GPU busy hold",
+  "ad362ae8173602cb": "How long a GPU must stay busy before the machine counts as stressed.",
+  "3e57e73c76501c22": "Hold before stressed",
+  "822b4ca094ee58ca": "How long a rule must stay tripped before the machine counts as stressed.",
+  "10c32e2285deae2b": "Clears below",
+  "4bdc633f6b35d329": "Share of each threshold the machine must drop under to clear.",
+  "0ed2bf7f72a9ace8": "Hold before clearing",
+  "bb8e5d84dc517593": "How long the machine must stay under before it clears.",
+  "c59cc4ddf56986eb": ["Machine settings for ", ["label"]],
+  "90078c14e75a9abf": "Reset to defaults",
+  "95235a4ee9a85dd0": "This connection lacks permission to change settings on this machine.",
+  "e31f530e45fad8d0": "macOS counts cache as used, so memory pressure reaching critical replaces the RAM rule.",
+  "0ccc3ef28d4049d8": "While this machine is stressed, t3 guard stops heavy commands and low-priority threads pause until it clears. Reaches only agent sessions and terminals started after the change.",
+  "1ffc522e49dd383e": "While this machine is stressed, t3 guard stops heavy commands. Reaches only agent sessions and terminals started after the change.",
+  "5d29c6166fd20b5d": "Load management",
+  "4023da22cf5be620": "Guard hold",
+  "83ef7619b5b87a9a": "How long the machine must stay stressed before t3 guard stops its command. The guard checks CPU and RAM only, not GPUs.",
+  "cf04eb743525aead": "Pause hold",
+  "8b6793bb1ab526b3": "How long the machine must stay stressed before low-priority threads pause.",
+  "60fa94def6c34f26": "Auto-buckets",
+  "7f69604ddcdeacd7": "When processes nothing owns pass a quarter of what's running, a background thread groups them into buckets.",
+  "bedf6966a246b3a1": "Auto-buckets model",
+  "c3eed86cc0949fc9": "Auto uses a fast model from an enabled provider.",
+  "c9d679a1042cfbf9": "Reset Auto-buckets model to default",
+  "52fe98fc446f2fc9": "No provider available.",
+  "13f78f2ca43abb87": "Notify when a connected machine goes from ok to stressed.",
+  "70a51489d7c7ad99": "Turn on desktop or in-app notifications to get this alert.",
+  "bc766de3278dbb46": "Machine becomes stressed",
+  "1047d79cb8cd20b3": "Waiting on me",
+  "e9912515335d10ba": "Working",
+  "92cf20c20eeb321d": "All",
+  "dcee33b4c57e2722": "Quiet",
+  "8140c723ad1da66b": "Normal",
+  "d2cbd98a4f9dd926": "Urgent",
+  "08e3d63bcbc4f047": "None",
+  "9a3c8b62f5aba26a": "Pop",
+  "069a578d5737e63d": "Ring",
+  "20da90e32e86916c": "Default",
+  "39a192751d7abd9f": "None",
+  "b6ea5a7d6ac6b35d": "Chime",
+  "e1197f1de37b9d0c": "Bell",
+  "caac93dfb1614fae": "Alarm",
+  "4391833bbaf747d6": "Knock",
+  "cb0f33b15a322cdd": "Off",
+  "d8c74e25591ed53d": "Every 2 min",
+  "89cddf9332c66d59": "Every 5 min",
+  "66ac3bff819314f9": "Every 10 min",
+  "e363f8f834db44be": ["Icon and color for ", ["label"]],
+  "cd31ebcb15054d4a": "Label",
+  "b9dd67c2bae209c7": "Slug",
+  "4e4d57efdb0e950d": "Fixed once the tag exists: threads, agents and rules name the tag by its slug.",
+  "caa1a7b854cbeeb9": "Copy slug",
+  "b647f53a6b1b9128": "Icon",
+  "95b6909647d6b4cc": "Chip counts",
+  "f85ad8cb62966afb": "Animation",
+  "8f9d78a52d535421": "Play animation",
+  "a5841f0bfcb10064": "Alert",
+  "ca8c1ea94d9dfb47": "Quiet: no sound or notification. Normal: as every thread alerts. Urgent: the toast and notification stay until you open the thread or answer it.",
+  "02ec1ca4bb919edf": "Notifications are off on this device, so this tag is silent here. Change it in General.",
+  "42cc94fd8c183987": "Notifications are off on this device",
+  "1b2f8d3a2f992d34": "Sound",
+  "4e20771a5af312c3": "Sound is off on this device. Change it in General.",
+  "b217913c66037521": "Play sound",
+  "31dac92064d237f7": "Repeat alert",
+  "3aca7b39fb197580": "Plays the sound again until no thread with this tag waits on you.",
+  "9b71acd66b56251c": "Needs an alert that is not Quiet and a sound.",
+  "85527c3927aaa530": "Auto-add to filter",
+  "16ae6ea98f267714": "When a thread with this tag starts waiting on you, its chip joins the ones you picked in the sidebar.",
+  "82bae4e60baded80": "The chip's tooltip, and what agents read to pick this tag for a thread.",
+  "a2386644be4602f0": ["Reorder ", ["label"]],
+  "d94e2bb680801fc6": "Adds itself to the sidebar filter",
+  "acda3c3c427cb2f2": ["Delete ", ["label"]],
+  "6185d40b6ebd88d9": "Pin is where every pinned thread starts",
+  "0f244a4d61bdf691": ["Close ", ["label"]],
+  "f5f8c03e18405e44": "New tag",
+  "3968ec6eea6a0c8a": ["\"", ["slug"], "\" is already a tag"],
+  "de2e863204198c06": "Use lowercase letters, numbers and single dashes",
+  "9ee4b73393f56e26": "Follows the label until you add the tag, then it is fixed.",
+  "014df8679ca89b6e": "Reset pin tags to default?",
+  "d03b8c2903689ec0": ["Delete ", ["label"], "?"],
+  "4ab5b8d04cf2119e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " thread is pinned as ",
+          ["labels"],
+          ", which the reset removes. It stays pinned, as plain Pin."
+        ],
+        "other": [
+          ["count"],
+          " threads are pinned as ",
+          ["labels"],
+          ", which the reset removes. They stay pinned, as plain Pin."
+        ]
+      }
+    ]
+  ],
+  "47b9c660a4e28cc8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread is pinned as ", ["labels"], ". It stays pinned, as plain Pin."],
+        "other": [
+          ["count"],
+          " threads are pinned as ",
+          ["labels"],
+          ". They stay pinned, as plain Pin."
+        ]
+      }
+    ]
+  ],
+  "ed88bb62b921040d": "Delete tag",
+  "83e8cc98838d0c07": "Pin tags belong to an environment. Choose all environments or one to edit them.",
+  "c5b0f5365c0be865": "Classes for pinned threads. The list's order is their priority: the top tag leads the sidebar's chips.",
+  "6b5fe69a26c1fe65": "Reset pin tags to default",
+  "2e4b3bd04932b653": "Add a tag",
+  "78e9a7d1a96db3ad": "12 tags is the limit",
+  "9fff484140d1efeb": ["Only on ", ["label"], ": ", ["slugs"], "."],
+  "3c6b3cacfc2bac09": ["Missing on ", ["label"], ": ", ["slugs"], "."],
+  "0e2f103ec771aac3": ["Set differently on ", ["label"], ": ", ["slugs"], "."],
+  "e57def083bee5b7f": [["label"], " has them in another order."],
+  "b420eeed457d5f12": "Use these everywhere replaces those lists with this one.",
+  "d7bb666312ad1a69": "Add tag",
+  "72d02809c439b0ef": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "has different pin tags"
+  ],
+  "dada0ca29b22cca2": "Use these everywhere",
+  "11e07924874062ff": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " cannot store pin tags yet. Update it to use them there; its pinned threads stay plain pins."
+  ],
+  "bad8bbecdafdfe0a": "Category",
+  "f8ca4f1b230f803b": "Read/s",
+  "e2b1b91ed4b9c9e1": "Write/s",
+  "7592e21a97137fbd": "Read Total",
+  "09d9ffad9cf90416": "Write Total",
+  "a1dbb82c779658df": "Waiting for the native process monitor.",
+  "56b27b19f6d3d51a": "Could not run scheduled task",
+  "9715ff38209b54b2": "Machine settings",
+  "23501462aa3cf04f": "is stressed",
+  "84ff0429e290c987": "is ok",
+  "dc8bcd0c6bddfa7e": "Comparison",
+  "8bbc1996c7e665b1": "Threshold",
+  "bf8f5144311743e3": "For",
+  "a362aad61a8d65a2": "Any",
+  "1d33e1f4145f6407": "Runs once, then waits for this before it can run again. Off: when the condition stops holding.",
+  "8b6109221d71e961": "Clear when",
+  "deef7832461c4c42": "Run a prompt automatically on an interval, at a fixed time, once at a set date, when a webhook is called, or when this machine's load crosses a threshold.",
+  "166f3f1dff2a75c0": "On load",
+  "e74492ca70b1b99c": "Clear condition",
+  "3361e0ac2e95dc73": "Browser · Cloudflare Browser Run",
+  "b9915d0b3fe0f64d": "Side by side",
+  "f8e87bff60f0d405": "PR review section",
+  "f0ce129c16fefbb2": "Background threads",
+  "fb1916c8d9567747": "Sidebar search bar",
+  "38100a44e0024112": "Ask why after snoozing",
+  "4d67d2b107d7ccd0": "Snooze reasons",
+  "5d816fc1219cff7c": "Shortcut quick reference",
+  "c602d0b27c9f05a9": "Double Shift search",
+  "b65ec26bbe4b385d": "Swipe to reply",
+  "42caa48b037b9c11": "Gather threads watching a pull request into a PR review section, filtered by All, Draft or Open, instead of the Working section.",
+  "e510c291f34019e2": "Reset PR review section to default",
+  "08800ac809a5eb1b": "Add Background to the thread menu. Backgrounded threads leave the inbox for a collapsed Backgrounded section and send no notifications. Agents can background threads too.",
+  "fd1dd0080fff15d7": "Reset background threads to default",
+  "22ec9a58722e370c": "Keep the search field in the sidebar header, with pin tags under it. Off, search is a button beside the pin tags.",
+  "1df77bd947b1364f": "Reset sidebar search bar to default",
+  "affa23f7c0c84170": "What a two-finger swipe right on a message replies to: the section under the pointer or the whole message. Hold ⌘ while you swipe for the other.",
+  "34da087e9e1a2421": "What a two-finger swipe right on a message replies to: the section under the pointer or the whole message.",
+  "da35ca07147bcfa7": "Reset swipe to reply to default",
+  "daa413ca234c50e4": "Section",
+  "931bbeee56d87b26": "Whole message",
+  "75bd735612937c7c": "Show diffs stacked, split, or side by side as two whole files. The toggle in the diff toolbar changes this too.",
+  "24416d9097cb0fbe": "Whole message",
+  "e7caa374b3905a05": "Reset sidebar details to default",
+  "aec04c7d4dbfd2fa": "Time range",
+  "f3938a9f832e75da": "Loading snoozes",
+  "bb417bc399d491b8": "Could not load snoozes",
+  "b585a8478b217451": "No snoozes",
+  "24165df714c12f29": "Snoozes from now on show here, with the reason you gave.",
+  "4a6d8355339d8b2b": ["1 snooze · ", ["duration"], " snoozed"],
+  "811efb17a98ddc87": [["count"], " snoozes · ", ["duration"], " snoozed"],
+  "f95fba016bd06912": "After each snooze, a small prompt asks why. Esc or a click outside skips it. Answers show in Snooze history.",
+  "78dbe1362c1e9e69": "Reset snooze reason prompt to default",
+  "610c41b0d8bc275e": [
+    "The prompt offers ",
+    ["min"],
+    " to ",
+    ["max"],
+    " of these. \"Other\" also asks for a note."
+  ],
+  "963aea715b7d95f0": "Reset snooze reasons to default",
+  "e861546c2df47d46": "Reason",
+  "b131830fa9c63648": ["Offer ", ["label"], " in the prompt"],
+  "83cc6065a3013b0c": "New reason",
+  "7fcacbfe36adcef5": "Add reason",
+  "2cc45cc6e5d4a157": "在 TSP 文件或消息输入框的 ```tsp 代码块中，按 Tab 键即可接受建议。模型会收到光标附近的代码、你最近的修改、最近打开的文件的大纲和本线程的最后几条消息，还会收到代码块中当前段落的检查位置及该位置可用的名称。为确定代码块中某个段落所属的位置，模型还会收到描述作用域的注释以及候选文件的路径和大纲。",
+  "ebe15e35f6c6f2c1": ["通常 ", ["p50"], "；最慢 ", ["p95"], "（最近 ", ["count"], " 次预测）"],
+  "d271e1f4df665d4f": "Tab 补全模型",
+  "2cf6f1fd2eee365b": [
+    "此服务器没有可调用的模型 API。请在以下位置添加一个兼容 OpenAI 的 API：",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "智能体提供方"
+    },
+    "."
+  ],
+  "4990e666281e212d": "Pin tags",
+  "70adaef8f5539cff": "pin class incident focus follow-up urgent alert sound reminder repeat chip priority",
+  "d98e68dbf2bf016d": "search field always visible pin tags chips header sidebar",
+  "81c4d7f284b213cf": "beta autocomplete ghost text predict next edit cursor tab luna model tsp",
+  "94100368b0c22ddb": "Native trackpad dialogs (macOS, experimental)",
+  "2632d8ca96d54ae7": ["Show shortcuts while ", ["SHORTCUT_MODIFIER_NAME"], " is held"],
+  "4bf92b6c11066b54": "Double Shift opens the command palette",
+  "225fcde341959420": "Cloudflare Browser Run",
+  "82cdcb481c052c32": "Stress thresholds",
+  "24174cb60d93b01d": "Process buckets",
+  "5729b6b27905b9d4": "Load monitor",
+  "d4f2072532a0205e": "Active",
+  "f5239078ea3fe736": "Lineage",
+  "7c98fda3790e75db": "Starting agent",
+  "12c2ee9d493f4f36": ", working",
+  "f86f234992af3685": ", idle",
+  "07c7417ff0cce8c4": [["rateLabel"], " tokens per minute"],
+  "1b3aa755e14439fd": "Tokens per minute, last 5 minutes, agents included",
+  "156403e9f8007ed0": "Tokens per minute across every thread, last 5 minutes",
+  "356dcf1cd9c5b675": "Task manager",
+  "cc61c0e08d01bcfe": "All",
+  "0f5b427987aa98b9": "Draft",
+  "ac29b0467dc525e8": "Recent",
+  "3337bc791d7336ed": "Burn rate",
+  "9584223090d5227d": "PR review",
+  "34bb3200495d37ad": "Filter pull requests",
+  "7c2e9a632a8363f7": "Sort working threads",
+  "48fd5559566d388a": "关闭通知",
+  "f0cd94593cb36847": "持续 1 小时",
+  "677caf80530e2f73": "直到明天",
+  "4d970aee6c2460b3": "Read only: this connection can browse files but not change them.",
+  "cf32214a4f037913": "Threads",
+  "62580a33fad60aa7": [["count"], " snoozed"],
+  "30a448765ff98f35": [["label"], ": ", ["counts"]],
+  "88275480dffe412d": [["label"], ", ", ["count"]],
+  "df15c44d420f8a06": "More pin tags",
+  "033f6c54766c2825": "按创建日期排列的线程",
+  "34bf4d97e080c589": "返回按状态排列的线程",
+  "122f242c02cacdf9": "按创建日期显示线程",
+  "f52a80de59171af7": "Paused for load",
+  "afe8a3a80a23783f": "Bring thread to the foreground",
+  "97e033badda623e2": "Foreground",
+  "c3e51adaed613b2a": "Paused for load",
+  "083582cbbe0fa372": "Full agent lineage",
+  "c40cfafd34538c75": "Reply…",
+  "c7640e4a50d49ea3": ["标记 ", ["number"]],
+  "f399c91dbd9f1739": "Delete pin",
+  "d334a053db470e0e": "Comment on this spot…",
+  "3a70f07f5378999a": "发布",
+  "786846ae791ece17": ["标记 ", ["number"], "：", ["comment"]],
+  "032930709b34ba5e": ["New pin ", ["number"]],
+  "e2f5a3551c85ac34": "You",
+  "dc160cdd45d10038": "⌘/Ctrl Enter 发布",
+  "ac05da75943b4ac2": "⌘/Ctrl Enter to keep",
+  "44d17a99bf8f6ea9": "The agent answered",
+  "26e97448a98da88d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " pin"],
+        "other": [["count"], " pins"]
+      }
+    ]
+  ],
+  "4de8b63a2c5c08ae": "All images",
+  "ac64f58cd38d3423": "This image can't be loaded here. Its pins and replies are below.",
+  "708ba28769e81491": "Image comments need this thread's server to be updated.",
+  "ad765523f3be2424": "No image comments yet. Open an image in this thread and click on it to pin one.",
+  "9f2139988c2bf600": "Loading structure…",
+  "2b1cca88c08b2074": "Open a file to see its structure.",
+  "647a978581ba312e": "No symbols in this file",
+  "4fba1c5d6859ec31": "No symbols match",
+  "0f6136435eef3878": "Filter symbols…",
+  "3436495d1481e52b": ["Filter ", ["name"], "…"],
+  "830a06eece1b793d": "Go to",
+  "308a97f46f371839": "Filter recent files…",
+  "4db5d4d665fba852": "No other files opened in this thread yet",
+  "3adff435db7bddf8": "No recent files match",
+  "65c8e5ef5ca8c114": "Open a thread to see its recent files.",
+  "4f30a97c0688df5a": "Search classes…",
+  "a287232fff285280": "Search symbols…",
+  "c1df3b24390bc974": "First",
+  "080e957a26f000a0": ". Type more to narrow.",
+  "dbf74ff6bf4b9e8e": ["Open a project to search its ", ["noun"], "."],
+  "19f66e6f6041a53c": "Find",
+  "c1454c021122ad8f": ["Show ", ["value"], " unchanged lines, with a note among them"],
+  "f77c72dca3cdc773": ["Show ", ["value"], " unchanged lines"],
+  "7ae0881786f33628": "1 line not in the patch",
+  "0f4d563bda9c41cc": [["lines"], " lines not in the patch"],
+  "2ec96ec9fab2a7b1": "Open the note on these lines",
+  "69b6836cd80f0697": "These lines are not loaded",
+  "a3cc00970ac88077": "Where this block moved",
+  "1e6f6a4468e1a097": "Previous difference",
+  "6852dedd8cbabe67": ["Previous difference (", ["previousShortcut"], ")"],
+  "c8cfb9f1e0cc36c1": "Next difference",
+  "896cccb2e2ce0ed5": ["Next difference (", ["nextShortcut"], ")"],
+  "51fd5d767c0dc0c6": "Collapse unchanged lines",
+  "a45afbebb62f54e6": "Show unchanged lines",
+  "a158360737183bef": ["Highlighting: ", ["value"]],
+  "9a990718d43b3715": "Previous file",
+  "dc4c55cea73a717b": "Next file",
+  "685de2ffacfd1fc8": "No files changed in this selection.",
+  "580b0ab763934de6": "This file's changes could not be loaded.",
+  "5c8bb123352e3c35": "Loading file...",
+  "8af45c3550f26f51": "Binary file. Its contents are not shown.",
+  "71621ecec4f180d4": "This file is over 1 MB, too large to show whole.",
+  "2a1e767326365767": "Show changed lines only",
+  "fd2782d6caa4e02b": "This file could not be loaded.",
+  "4e88394b03f5c1d1": "No line changes to show for this file.",
+  "1e5dc584f3df0c8a": "The whole file could not be loaded, and its patch is cut off. The changes shown are incomplete.",
+  "d6dc153fbf245f8f": "The whole file could not be loaded. Showing its changed lines only.",
+  "8d3311d206f338aa": "This file's patch is cut off. The changes shown are incomplete.",
+  "f50508ba1eb9d3a6": "Only the changed lines are available here.",
+  "91d4f08e7968fe25": "Contents are identical",
+  "4541bc30ec70686b": "Differences ignored: only whitespace changed",
+  "06214151b4501cf7": ["Find in ", ["value"]],
+  "63d81f17a773903a": "Press again to go to the next file",
+  "3309f56b453f21bb": "Press again to go to the previous file",
+  "7ad4598cc0f7a556": ["Show line ", ["startLine"]],
+  "aeeea436f7bb82a7": ["Show lines ", ["startLine"], " to ", ["endLine"]],
+  "4621cb7fb5523c20": "Highlighting is off",
+  "a68cfbc8b8e27e95": [["size"], " moved to ", ["lineSpan"], ", unchanged apart from indentation"],
+  "fcc45889ba58a502": [
+    ["size"],
+    " moved to ",
+    ["shownPath"],
+    " ",
+    ["lineSpan"],
+    ", unchanged apart from indentation"
+  ],
+  "e97e3b9956241a49": ["← from ", ["source"]],
+  "1e9a39fe9e0891e1": [
+    ["size"],
+    " moved here from ",
+    ["lineSpan"],
+    ", unchanged apart from indentation"
+  ],
+  "2f1dc7b5d4bd1096": [
+    ["size"],
+    " moved here from ",
+    ["shownPath"],
+    " ",
+    ["lineSpan"],
+    ", unchanged apart from indentation"
+  ],
+  "1673cb9ca58fc886": "No differences",
+  "343bb0a43eb29020": "Enter a name",
+  "7c93a579dec9ce30": ["At most ", ["MACHINE_BUCKET_NAME_MAX"], " characters"],
+  "d0911b692833e91a": "Buckets",
+  "5ea43305921c277f": "New bucket",
+  "514d559b16118254": "This server is older and can't save buckets.",
+  "fdd84b7633150ae6": "Rules",
+  "7e731bdb47a19e00": "Pins",
+  "a7278322b07a39ed": "Made by",
+  "075210345ea45a1f": "Proc",
+  "be53fcb88a74fd09": "Edit",
+  "dda0b75fc5854fda": "删除",
+  "e647aee1f8535e5a": "Delete bucket",
+  "10c9179ace265299": "Its processes count toward their next owner, or Other. Nothing is stopped.",
+  "dc302d3d73a4a5c4": "Bucket name",
+  "3a5a29f54da80fb6": "Match any",
+  "6b3e1c7b07fbbe11": [["cores"], " 个核心，占用 ", ["busy"]],
+  "ffb002dcedd5924f": ["已用 ", ["used"], " / ", ["total"], " GiB"],
+  "f0fa74846a79ea48": "集群",
+  "a52397001d2ff0da": [["all"], " 台中 ", ["reporting"], " 台在上报"],
+  "76b258d6f8778744": "Cores",
+  "b596c9ee6f4648ff": ["Cores, busiest ", ["value"], "%"],
+  "13a3bbe2b938e6d4": "Bucket",
+  "fb8161b95b014827": "Process",
+  "81c724abbf9b3b82": "无法访问 · 上次在线时过载",
+  "feb3deb6f1ace449": "活跃（按负载排序）",
+  "e5c02989207eeb5d": "未知",
+  "39cf887fb6807796": [["stressed"], " 台过载"],
+  "6fa77cf50c5c35ff": [["unreachable"], " 台无法访问"],
+  "27f4ef11e1d98b73": [["asleep"], " 台休眠中"],
+  "9f32763a350b88b9": "Docker 与主机共享",
+  "080973bdc00721c3": [["used"], " / ", ["total"], " 个核心"],
+  "6b4b419196d246d5": [["name"], "，最近 5 分钟，当前未测量"],
+  "3c4bed71d6b78797": [["name"], "，最近 5 分钟，当前 ", ["percent"]],
+  "123d6a33842a885e": "5 分钟",
+  "2125f2c7443db947": [["unknown"], " 台未知"],
+  "a6cffa28bf92c2ec": "机器和沙盒",
+  "bb3c3d3aaf505884": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 台主机"]
+      }
+    ]
+  ],
+  "a6d1586d85c1f795": [
+    [
+      "boxes",
+      "plural",
+      {
+        "other": [["boxes"], " 个沙盒"]
+      }
+    ]
+  ],
+  "2a46325726126e8d": "排行依据",
+  "2a34daefe5fac79c": "Top consumer by",
+  "ec167ef5c09008f0": "Tick",
+  "b298db3d43596692": "状态 · 负载",
+  "63fe360516f09557": "Cores · 5 m",
+  "374857b02aa78be8": "Top consumer",
+  "5875b2dd2a10d867": "消耗 · 智能体",
+  "5b132854834064d3": "沙盒",
+  "758adfae55dfdf85": ["负载 ", ["load"], "/核"],
+  "52f4419cc7d6cb6c": ["已用 ", ["percent"], " 的 VRAM"],
+  "d2badc1a26664390": ["核心占用 ", ["percent"]],
+  "5e895b8745d12f06": [["used"], "/", ["total"], " 核"],
+  "08c209d6798406dc": ["已用 ", ["percent"], " 的内存"],
+  "6c4c59ee77a7be00": "No diagnostics access",
+  "f041554744df59c4": "Needs the resource monitor",
+  "8b8cf6546526de4b": ["至少这么多，按最繁忙的 ", ["count"], " 个进程统计"],
+  "8e1768b56f4664bd": "This machine can no longer be read.",
+  "3181c731a74fd44b": "Unreachable",
+  "fc501b02d12be76c": [
+    "via ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "411d63b0de83d268": [
+    "Read through ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "'s link. Its processes and threads stay on",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "d59a543add64daf1": "No bucket",
+  "f2d1b4eb27f7c200": [
+    [
+      "agents",
+      "plural",
+      {
+        "other": [["agents"], " 个智能体"]
+      }
+    ]
+  ],
+  "4e434ba9be113397": "Rule field",
+  "502445bf93df7974": "Rule match",
+  "bf8af312c89752a1": "Rule value",
+  "87cd49cd6c0d0787": "Rule thread",
+  "be1e47d669ce8735": "Remove rule",
+  "871a23ac9044dbae": "Rule",
+  "f9d12b784b0fc27e": ["Unpin PID ", ["pid"]],
+  "624d057b3d6695f2": "Enter a value",
+  "2126f6553452f6b0": ["At most ", ["MAX_RULE_VALUE_LENGTH"], " characters"],
+  "0d845905cd78c3c7": "Add a rule",
+  "4143349453469954": ["At most ", ["MAX_BUCKET_RULES"], " rules"],
+  "1f1c61098e6557d0": "Remove the duplicate rule",
+  "46ef16d72c0ec8c4": "Columns",
+  "2c9a3bbbddf95155": [["text"], " · terminal"],
+  "88d5fcf40120261c": ["Claimed by ", ["text"]],
+  "7c94b5c9299c0b0a": "deleted bucket",
+  "525dd37669b1d4d0": "Not attributable to a thread or bucket",
+  "4fddbbd918aa6826": "平面",
+  "63fb1f4c895aad91": "Tree",
+  "a8741f5db9d12e7a": "Grouped",
+  "30e6a87fe58ca40e": "Process view",
+  "6d9e35f578d63286": "User",
+  "82e51b23022c7c0d": "Owner",
+  "23267f4e99bbda5a": [["formatPercent"], " CPU · ", ["formatProcessMemory"]],
+  "0daaa1a23a40a80a": "Filter processes",
+  "7bc860e0e3025f5d": "Group by",
+  "99f7797a9581cd25": "Loading processes…",
+  "bdccbec51eec0032": ["显示 ", ["total"], " 个进程中最繁忙的 ", ["shown"], " 个"],
+  "519af1c7c7b9aa74": "Process changed",
+  "f9f1f413d17179e6": "no longer belongs to",
+  "e3b3ffeba33a29f4": ". Nothing was sent.",
+  "f22c11cf2fae2bca": "Kill",
+  "c86c43337ed919e8": "(PID",
+  "accac9afd5a55de9": "Only this process is signalled.",
+  "62b9929dba964fde": [" It has ", ["childCountLabel"], "."],
+  "292d7956b51cbc16": "Force kill",
+  "23c3735777fbda3c": ["Kill ", ["name"], " (PID ", ["pid"], ")"],
+  "0a12fa2f5120f706": "Claims",
+  "9e705498f58644db": "Claims need diagnostics access",
+  "6e23fb975a38da26": "Target",
+  "63077f8611d432c2": "Since",
+  "d07634a4ac85dee3": "Ends when",
+  "177fdb5d0e003e7b": "· or thread deleted",
+  "795f6b613f378165": "Remove",
+  "61c2535a2f3ed797": "Removing a claim returns its load to Other; it doesn't stop the process.",
+  "e74436478082cf49": "This server is older and can't remove claims.",
+  "95c79025ae1dbe78": "CPU 与负载",
+  "0ad2043da0290b2c": ["Load per core ", ["value"]],
+  "cc83c9e3fbc0c09b": "Memory by owner",
+  "297f415036fbc412": "History",
+  "b0fa7077d63b1b71": "Open terminal",
+  "d4fe55889f0bb66a": "Buckets & claims",
+  "8542eed2eb4b7c54": "List",
+  "d98a41c47d07d4fc": "End session",
+  "ec89ef717ba6c6d9": "Hide terminal",
+  "4d5fb3df4f491ccf": "Machine terminal",
+  "5c4642010e6b2ec2": "Threads on this machine",
+  "d238d61057516120": [["running"], " running, ", ["paused"], " paused"],
+  "505ba80e49fe11b5": ["Old ", ["lines"]],
+  "30f6db03422ec848": "Comment",
+  "1356794500ba3a41": [
+    ["value"],
+    " in the message ",
+    ["value2"],
+    " on lines ",
+    ["where"],
+    ": ",
+    ["value4"]
+  ],
+  "8e6db45b8ff7512f": "Docker Sandboxes",
+  "afe70ccdd3e2d5f0": "Boat",
+  "aa6264e104264833": "无额外费用",
+  "6d4ba75fa556904d": ["每小时 ", ["price"]],
+  "563850c207aad291": "费用未知",
+  "6b8b195eb78e5a12": "提供方套餐目前不允许启动",
+  "6e08f19e9577bcc0": [["provider"], " 套餐目前不允许启动"],
+  "6d4b9f13541464a6": ["提供方套餐在 ", ["time"], " 之前没有剩余启动次数"],
+  "2bb698ac0cc15e41": [["provider"], " 套餐在 ", ["time"], " 之前没有剩余启动次数"],
+  "c7aa915f5c673e91": ["如果套餐没有剩余启动次数，启动最多需要 ", ["price"]],
+  "4235d1a56df17965": ["下一次启动需要 ", ["price"], "。"],
+  "e5620d605b6531a8": ["下一次启动需要 ", ["price"], "，而单次上限为 ", ["most"], "。"],
+  "b8c340b7acbc0377": [
+    "下一次启动需要 ",
+    ["price"],
+    "。本月额外启动已支出 ",
+    ["used"],
+    " / ",
+    ["most"],
+    "。"
+  ],
+  "abdc042d0769bc77": [
+    "下一次启动需要 ",
+    ["price"],
+    "。已支出或预留 ",
+    ["used"],
+    " / ",
+    ["most"],
+    "。"
+  ],
+  "2d2c2ccfd714000a": [["cpu"], " CPU · ", ["memory"], " GB 内存 · ", ["disk"], " GB 磁盘"],
+  "8bbc9797e639d142": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["shown"], " 个未提交的更改会一并带来"]
+      }
+    ]
+  ],
+  "5be9979a169c490f": "沙箱中的 Docker",
+  "0a37868469e2e5e8": "新沙箱可以运行 Docker 和 Docker Compose。每个沙箱只供一个会话及其子智能体使用。",
+  "74633a9dd0d1c31d": "沙箱大小",
+  "19af69955c333564": "会话的新沙箱所获得的资源。更大的沙箱会占用更多限额，费用也可能更高。",
+  "0fe5d3853d3ecbba": "正在准备",
+  "595d9869a41b4e95": "就绪",
+  "a1bd9d4d442fff07": "已阻止",
+  "935239d77b9d9be1": "正在迁移",
+  "dc5e6321a4f44ff9": [
+    ["count"],
+    " 个含凭据的文件不会被复制：",
+    ["named"],
+    " 以及另外 ",
+    ["rest"],
+    " 个"
+  ],
+  "1603e0127bc4ccbc": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个含凭据的文件不会被复制：", ["named"]]
+      }
+    ]
+  ],
+  "f9a62d8fc9b63faf": [["path"], "（包含已移除或已替换的保存值 ", ["name"], "）"],
+  "9a13e448e4e4b034": [["path"], "（包含已保存的值 ", ["name"], "）"],
+  "358f554bb09029ed": "服务器无法读取其沙箱记录。",
+  "bb7a26ba59c29ef6": "此会话无权访问该沙箱。管理员可以授权。",
+  "3f6535c9e48600a1": "与该机器的关联已更改。请在 设置 → 环境 中重新关联。",
+  "3f89b1f80a043a55": "访问权限已过期。管理员可以重新授权。",
+  "3a99b77070cfba6d": "其中有文件夹无法使用。在沙箱中，请选择 /home/t3-job 下的文件夹。",
+  "c6e2d07a0c4fd888": "该沙箱已不存在。",
+  "3588e10cfa6cf965": "另一个会话已预留该沙箱。",
+  "73a4e89b9bfbd8b8": "Docker Sandboxes 可以在该机器上打开浏览器，因此没有创建任何内容。请在那台机器上运行“sbx settings set browser.enabled false”，然后重试。",
+  "52ac6b426d9df8b2": "会话已收尾，或其权限已更改。请重新打开后重试。",
+  "13b5968eea3710fd": "此连接或此会话无权执行该操作。",
+  "7184b70029883bcd": "该沙箱已停止上报状态。",
+  "28ff9df75d931686": "尚无人确认该沙箱的费用。",
+  "b0029eb0774eebd1": "必须先预留该沙箱。",
+  "7d88f241238273b2": "该沙箱的可用 CPU、内存或磁盘不足。",
+  "8eb23ae337df4f44": "该沙箱会在此之前停止。请选择更短的时间。",
+  "e9126b5898ae73a6": "没有正在运行的沙箱还有空间。",
+  "6589c488037af854": "Git 无法更改会话的工作树。部分工作可能已在其中。",
+  "94080c06096dcd23": "沙箱中出了问题。请重试。",
+  "14ed568fe04bc717": "无法连接到沙箱。",
+  "b1d4ba4967c3c897": "此沙箱在更新之前启动，无法显示单个提交的更改内容。",
+  "4ebc9c1e94089f19": "此智能体无法在沙箱中运行。请将会话切换到 Codex 或 Claude。",
+  "98fb5afec156ce31": "该操作在沙箱中不可用。",
+  "123bea1f28ffe878": "会话的沙箱在此期间已更改。请检查后重试。",
+  "80c3eab4c1637b56": "其他人在此期间更改了此内容。请检查后重试。",
+  "bbcb70710a36b731": "未设置此类沙箱的价格。",
+  "3b8f31674c562c9d": "支出限制不涵盖该时间段。",
+  "e20d76dd95c5c7f2": "CPU、内存或磁盘超出预算允许的范围。",
+  "094d4e8848e3f625": "这会超出支出上限。",
+  "a97d8f2a6739ce19": "没有收到回复，因此操作可能已成功。重试会检查第一次请求。",
+  "1e72c893c8dc7c6f": "快照与文件已不一致。请重新创建快照。",
+  "9942d62827103251": "这需要先经你批准。",
+  "31c298ab0227d43d": "沙箱中仍有内容在运行。请先停止。",
+  "42533f0c8982170a": "仍有会话在使用该沙箱。",
+  "b0e6a3f41db36fc2": "另一项沙箱更改正在进行。请稍后重试。",
+  "3dbcfd7ae32bab5a": "无法列出更改：此会话开始时的提交没有随其文件一起保存。",
+  "15d9609f0f761c59": "缺少前一个提交，因此无法显示此提交的更改内容。",
+  "6275f3b4d0a1be3c": "该内容已不存在。",
+  "ca525ade4402ab9c": "服务器拒绝了这些值。",
+  "6a779efbb1b26851": [
+    "localhost:",
+    ["port"],
+    " 在此会话的沙箱中运行。请改用 T3 Code 浏览器打开。"
+  ],
+  "ed238a9a4ef4412f": "此文件位于沙箱中。",
+  "0cbf17448762f387": "另一台机器",
+  "5737875718619901": "沙箱",
+  "18c3e61535380907": ["沙箱 · ", ["provider"]],
+  "ed8a4521c09af687": "只能显示沙箱中的文本文件。",
+  "1e49d200deca1618": "沙箱中没有此文件。",
+  "0cb5783755999c85": "此文件位于沙箱中。当前显示其前 1 MB，无法在此处编辑。",
+  "23651cfb1f57ec45": "此文件位于沙箱中，无法在此处编辑。",
+  "0ad6e26fba455611": "已更改的文件",
+  "203cce80de2f9441": "自此沙箱启动以来没有任何更改。",
+  "475244c6df9d6132": "已保存的文件",
+  "a37b291e95377c9a": ["无法读取沙箱：", ["reason"]],
+  "171154da713a0ed3": ["已支出或预留 ", ["spent"], "，上限 ", ["cap"]],
+  "00aa2be94be95913": ["CPU ", ["used"], " / ", ["total"]],
+  "b75d5a80b26637e6": ["内存 ", ["used"], " / ", ["total"], " GB"],
+  "6422410c3a862339": ["磁盘 ", ["used"], " / ", ["total"], " GB"],
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个会话"]
+      }
+    ]
+  ],
+  "9ce36f94a794ad36": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个正在运行的作业"]
+      }
+    ]
+  ],
+  "53ed0f6261917a93": "从未上报",
+  "bb1d195de06bdbc8": [["age"], "前上报"],
+  "36b9ee9c264e76c4": ["由一个会话预留至 ", ["until"], "，最多 ", ["price"]],
+  "cde0a1933c345337": ["共享使用至 ", ["until"], "，最多 ", ["price"]],
+  "8eedbdc840fa6dc1": ["预留 ", ["sandbox"]],
+  "a753a8b0d716ad3e": "此会话不能预留该沙箱。管理员可以允许。",
+  "880193816d293bca": "免费预留，无额外费用",
+  "71cc7c1572b9a52d": ["以 ", ["price"], " 预留"],
+  "094f10000dc041fc": ["最多 ", ["total"], "：每小时 ", ["hourly"], "，共 ", ["duration"]],
+  "aa11731d51928f83": "创建沙箱",
+  "a9f909a90c4ce91e": "服务器上的浏览器标签页已关闭",
+  "27c75ba92f38cbe4": "将会话移入沙箱时，会关闭其在服务器上的标签页。",
+  "537f89799a952b5b": ["以 ", ["price"], " 创建"],
+  "26aee86fba60817a": "沙箱类型",
+  "db26d851da457c37": "在时间结束或你释放之前，其他会话都无法使用它。",
+  "19a8bf573bd1cafd": "它会运行到时间结束。此会话不会自动移入。",
+  "b2874a48624ce9c3": "请先在 设置 → 计算资源 中为提供商启用一种规格。",
+  "f839a953d64f2760": "内存，GB",
+  "4e2c2bdd82b921e3": "磁盘，GB",
+  "a5e6b8d1cf61ed20": "此会话不能创建这类沙箱。",
+  "944249d70784fea3": "起始文件",
+  "f23badd83fd05191": "完整提交哈希",
+  "a31c4f577854ec2f": "从项目的当前提交开始",
+  "0593703317216312": "从其他提交开始",
+  "55c604b2dfb17db5": "从某个提交开始",
+  "6079e7bfac8709b7": "从沙箱中已有的文件开始",
+  "8fedcc748d6b02a4": "未提交的更改不会包含在内。",
+  "1272acf24550e47a": "此会话留在沙箱中的文件会移到新文件旁边的文件夹中。",
+  "bca1d5056c6db56d": [["resources"], " 可用"],
+  "8e052dbae6bb304d": "时长",
+  "a58f34fd5523a6b8": "返回",
+  "98c4241702fd8c7f": "时长",
+  "f3024eaaddb25898": ["如果 ", ["name"], " 不是机密，T3 Code 可以不再查找它。"],
+  "3dd4560d15f789f2": ["不再查找 ", ["name"]],
+  "1de86ef630733882": "不再查找",
+  "b02f9542743cf457": [["machine"], " 上的 ", ["provider"]],
+  "e5af8050272decd4": "沙箱…",
+  "9ea20e3d3433f19a": "此会话可以使用的内容",
+  "1ccaa54d7ccba326": ["新沙箱：", ["products"]],
+  "4db60111b64b0c98": "可将文件放入一个文件夹，不能运行任何内容",
+  "65e7a4498d58627c": "可将文件放入一个文件夹，并在其中运行一条命令",
+  "d80f51442a078aa8": "可在整台机器上运行命令",
+  "43041d776fb50b9e": "可读取和更改文件，不能运行任何内容",
+  "fb6e551e3e821845": "可读取文件，不能运行任何内容",
+  "6174bc8ebbdb8f59": [
+    "撤销对 ",
+    ["name"],
+    " 的访问权限？\n如果命令仍在运行，它将结束。它留下的仍在运行的程序会继续运行，直到你在该机器上将其停止。"
+  ],
+  "86790c44300086cf": [
+    "撤销对 ",
+    ["name"],
+    " 的访问权限？\n仍在使用此权限运行的所有内容都会停止，包括由此会话启动的会话中的内容。确认可能需要一点时间。"
+  ],
+  "f00dd79d7fb60d14": ["截至 ", ["until"]],
+  "fffd9d90c2229579": ["来自 ", ["repository"], " 的 ", ["commit"], " 的技能：", ["skills"]],
+  "2dbf2703ed071cc2": ["撤销对 ", ["name"], " 的访问权限"],
+  "00ff6e480b580e07": [["machine"], "，机器本身"],
+  "374d5a6dbe7efca5": "向此会话授予访问权限",
+  "3db17b150b481221": ["允许在 ", ["machine"], " 上运行命令"],
+  "cba58f5e2d6d594b": "授予访问权限",
+  "7173b1841a5e3a04": "访问对象",
+  "440a700c3ab2f5c4": "没有正在运行的沙箱或已关联的机器",
+  "739e0af3c1d747d9": "会话在那里可以做什么",
+  "34fbbeab251021d0": [
+    "命令以 ",
+    ["machine"],
+    " 上运行 T3 Code 的用户身份执行，可以读取、更改或删除该用户有权访问的任何内容。下面的文件夹不会限制它们。此会话以完全访问权限启动的会话会获得相同权限。"
+  ],
+  "afb537569a4c256b": [["home"], " 下的文件夹，每行一个"],
+  "c827aebafc46df29": "文件夹，每行一个",
+  "b3d4e521b8e628a1": "包含技能的仓库",
+  "81b5b5ceb47304bb": "这里没有带 Git 远程仓库的项目",
+  "5bc2d24a95a4f0ca": "授予访问权限…",
+  "0f94bc680024ab17": "没有沙箱，也没有其他机器。",
+  "2978d4520f6f6087": "撤销",
+  "100a3d7dc2048761": "整台机器",
+  "e413815bcc0195a8": "在别处工作时将测试发送到那里运行",
+  "84be72734307d12f": "预留它，这可能产生费用",
+  "c2e0ca785847f277": "停止它",
+  "32960d3c4af89549": "使用仓库中的技能",
+  "866cecc561d501f9": "提交，完整哈希",
+  "ba0d621ecf6c2e7c": "技能及其所需文件，每行一个",
+  "0dca8b60ddd19a51": "合并提交，与其第一个父提交比较",
+  "9fd54c29e5b693b2": "复制沙箱名称时剪贴板 API 不可用。",
+  "ccfd0a44b154efd4": "无法将沙箱名称复制到剪贴板。",
+  "1985556666eb4e8a": "在沙箱中运行",
+  "c2e60f56d82c0c52": "没有正在运行的沙箱。",
+  "36b31ab8d3fc677a": "没有可供此会话使用的其他正在运行的沙箱。管理员需要设置一个沙箱或授予访问权限。",
+  "7e7c36c9d3a8ee40": "没有可供此会话使用的正在运行的沙箱。管理员需要设置一个沙箱或授予访问权限。",
+  "9f82e3aaa086c191": "正在运行，无访问权限",
+  "597a2dbab28dc273": ["授予对 ", ["sandbox"], " 的访问权限"],
+  "349a0ac3761b5717": "正在启动的沙箱",
+  "ee4780e75f6d2869": ["预留至 ", ["until"], "，最多 ", ["price"]],
+  "23829f350745ecd0": [
+    "下一条消息将在 ",
+    ["machine"],
+    " 上运行。沙箱会保存下来，供会话返回时使用。"
+  ],
+  "340ac18e6f9c4c5d": "开启“无需询问即可创建”后，它可以返回沙箱。",
+  "649c16cb4d67199a": "沙箱在保存任何内容之前就已结束，因此其中的文件已丢失。",
+  "73f73242e2f31efc": ["沙箱已结束，内容保存至 ", ["time"], "。之后的更改已丢失。"],
+  "d2643e3da0f25665": ["切换到 ", ["machine"]],
+  "ef8f29ce4aab3c52": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["at"], "，", ["count"], " 个文件有更改"]
+      }
+    ]
+  ],
+  "2de369b3318ad385": ["停止 ", ["sandbox"], "？"],
+  "e817682762f1387d": "也保存这些文件吗？",
+  "9e8cbc760cea2b39": "迁移到你选择的沙箱",
+  "ad27d45160da8c66": "离开沙箱？",
+  "a96549720425000f": "离开沙箱",
+  "60bf9f175ada8d1f": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个含凭据的文件"]
+      }
+    ]
+  ],
+  "04606c2db807e1d1": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个文件留在了沙箱中"]
+      }
+    ]
+  ],
+  "794ff79e07ca8623": "会话的工作树中有沙箱没有的提交",
+  "e32c5b223f8a5e0f": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["会话的工作树中有 ", ["count"], " 个文件造成冲突"]
+      }
+    ]
+  ],
+  "b61300825efa284a": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个提交会带到会话的工作树。"]
+      }
+    ]
+  ],
+  "5c4d5600895a5981": ["会话将在 ", ["machine"], " 上自己的工作树中继续。"],
+  "e9d0c825a94b4afb": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["其中 ", ["count"], " 个未提交的文件会被会话的版本替换。"]
+      }
+    ]
+  ],
+  "0460e34f4daff626": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个提交会作为 ", ["branch"], " 带到新工作树中。"]
+      }
+    ]
+  ],
+  "b2bdf64645894fa4": ["会话将在新工作树的 ", ["branch"], " 上继续。"],
+  "96fba5956b3c8f0a": ["会话将在 ", ["machine"], " 上继续。"],
+  "ed358f58864443b7": ["会话将使用它在 ", ["machine"], " 上的文件继续。"],
+  "305cb836fcf31772": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["带上 ", ["count"], " 个未提交的文件"]
+      }
+    ]
+  ],
+  "672685c2763f1515": "智能体的命令和文件更改以及此会话的终端会移到沙箱中。对话保留在这里。",
+  "88839b88ef94c075": "访问权限",
+  "fd2ebf595561d0f1": "使用此沙箱",
+  "cd0b6f6d8b609d22": "预留…",
+  "6449dae5aecc19fd": "停止…",
+  "27b769c70e767413": "创建沙箱…",
+  "0d77317043269532": "打开设置",
+  "fbef88b9aac20aa4": "文件夹",
+  "9e3146a978674bd9": "释放",
+  "7949d07ff389d8f9": "会话的文件会原样带上，包括提交、分支和贮藏。正在运行的命令和终端会结束。",
+  "70c3743797706e42": "启动新沙箱",
+  "359d273c73f8542b": "只迁移此会话。",
+  "ea9701a295dd2604": "迁移到另一个沙箱…",
+  "8274649e8f0500ce": "停止沙箱",
+  "c0bf8d98471d1971": "之后任何会话都无法使用它，也无法从这里重新启动。",
+  "ee737d4e270428ca": "保存",
+  "1193d16f4eb0caf2": "迁移",
+  "37bb99fa0438f465": "文件已保存",
+  "d991e2c413f80d6e": "未保存，因此这些会丢失：",
+  "57b19d739297b46b": ["已允许在 ", ["machine"], " 上使用"],
+  "a32f5dc685d8f177": ["已允许在 ", ["machine"], " 上使用，至 ", ["time"]],
+  "d57f8737cd361636": [["agent"], " 请求将文件放到 ", ["machine"], " 上"],
+  "c7e769e4d55487e2": [["agent"], " 请求将文件放到 ", ["machine"], " 上并在那里运行一条命令"],
+  "072a6bf82104ea84": "它可以按需多次替换此文件夹中的内容：",
+  "7878de104e72eb90": "它不能在那里运行任何内容。",
+  "deb83e7513bc9645": [
+    "每次放入后，都会在该文件夹中运行以下命令。命令以 ",
+    ["machine"],
+    " 上运行 T3 Code 的用户身份执行，命令及其启动的一切可访问该用户能访问的一切："
+  ],
+  "1721bf64efa6321b": "智能体可以通过放入的文件改变命令的行为，并会读取命令的输出。命令启动的内容会一直运行，直到你将其停止。",
+  "d33e80c428053b38": [["agent"], " 请求在 ", ["machine"], " 上运行命令"],
+  "21889300c6d5d2bd": [
+    "命令以 ",
+    ["machine"],
+    " 上运行 T3 Code 的用户身份执行，可访问该用户能访问的一切。起始文件夹："
+  ],
+  "b68de7e6a32aa81b": [["agent"], " 请求读取 ", ["machine"], " 上的文件"],
+  "50c5ede6420baa16": "它可以读取这些文件夹，但不能更改或运行任何内容：",
+  "4dfd1f88906849f0": [
+    [
+      "days",
+      "plural",
+      {
+        "other": ["允许 ", ["days"], " 天"]
+      }
+    ]
+  ],
+  "9f787a169035f18a": [
+    [
+      "hours",
+      "plural",
+      {
+        "other": ["允许 ", ["hours"], " 小时"]
+      }
+    ]
+  ],
+  "bbc8aca273250e58": [
+    [
+      "minutes",
+      "plural",
+      {
+        "other": ["允许 ", ["minutes"], " 分钟"]
+      }
+    ]
+  ],
+  "c7226e5e0f36916e": ["只有 ", ["machine"], " 的管理员可以允许此请求。"],
+  "150096d4e4d9e941": "此请求已关闭。",
+  "8691d06d110dedf3": "此会话的模式已不再允许此操作。请切换回来后重试。",
+  "2df8816af84c97ae": "此会话已不再是“完全访问”模式。请切换回来后重试。",
+  "a6015569ea3c515b": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["shown"], " 个未提交的更改会留下"]
+      }
+    ]
+  ],
+  "91da2a39bcde4a7d": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["带上 ", ["shown"], " 个未提交的更改"]
+      }
+    ]
+  ],
+  "1e8cf9d56f0215d9": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["shown"], " 个会一并带来"]
+      }
+    ]
+  ],
+  "04025e3775ce09d5": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["shown"], " 个会留下"]
+      }
+    ]
+  ],
+  "6c9406b241807a97": ["以及另外 ", ["rest"], " 个"],
+  "9874524ff8e97104": "以下内容会留在这里：超过 32 MB 的新文件、名称像是含有凭据的文件、硬链接、指向项目之外的链接，以及项目内的 Git 仓库。",
+  "7b3629da2f6dd16d": "提交后即可一并带入。",
+  "8a9fc4a9a34e452f": "已清理",
+  "12a2866108b77a09": "已结束",
+  "929a1ae45397cfb5": "正在连接",
+  "f6575b6ed9c44295": "无响应",
+  "2fe205c0faf6753d": "正在检查",
+  "e580e017cff4a0da": "正在重新连接沙箱",
+  "6d5c7dd4a5067865": "现在发送的消息会稍等片刻，直到连接恢复。",
+  "2128d4379cae7cfc": "此会话的文件夹已清理",
+  "d4db931e295c3be4": "其文件已保存，你的下一条消息会从这些文件继续。",
+  "123db36a7facd2a8": "沙箱已结束",
+  "81988266c964a2e5": "此沙箱没有响应",
+  "ef1f320b38dfa694": "它可能仍在运行。其中的文件都没有保存。",
+  "732f4361f43b4ee6": ["它可能仍在运行。其文件已保存至 ", ["time"], "。"],
+  "7d761d9c26b5742e": "支出限额已到期",
+  "d341b987aa7f64d2": "没有空间再创建沙箱",
+  "1917eb2be237fefe": "已达到支出限额",
+  "133d5146c6edbcc4": "此会话不可用",
+  "902110bf15a5da4a": "你的下一条消息会启动新沙箱。",
+  "a60092cb75f09de6": "其文件已保存。",
+  "7ed80d7a0352d87d": "你的下一条消息会启动新沙箱。原沙箱的文件均未保存。",
+  "87fcd4ff16eb847e": "其中的文件都没有保存。",
+  "6493fb9c132a3d44": ["你的下一条消息会使用 ", ["time"], " 的文件启动新沙箱。"],
+  "b9c7280c5641e79a": ["其文件已保存至 ", ["time"], "。之后的更改已丢失。"],
+  "ad3f837a720c7cdd": "沙箱没有响应",
+  "ce82b8563ac6b165": "沙箱已结束 · 支出限额已到期",
+  "c0bf57328bec3569": "沙箱已结束 · 目前没有空间启动新沙箱",
+  "d1801683ffd775f0": "正在重新连接沙箱。沙箱响应后即可移动会话。",
+  "0aeacadd146d6dad": "不再有会话使用旧沙箱时，它会停止。上次保存之后的更改届时将丢失。",
+  "d27c65d9fd032981": "旧沙箱会在移动后不久停止。上次保存之后的更改届时将丢失。",
+  "2a03b48969442a13": "放弃上次保存之后的更改并继续",
+  "f5076aeea2a496fa": "释放预留？",
+  "ceb6c401ed3099e5": "不会退款，并且在你重新预留沙箱或会话转到别处之前，此会话的消息不会运行。",
+  "dbff9604827a24bb": "不会退款。",
+  "38906f62e4e0bb84": "释放…",
+  "e36ddf416a18de0d": "目前没有提供方为此会话创建新沙箱。",
+  "673922b5da9ba82c": [
+    "会话将使用 ",
+    ["machine"],
+    " 上的文件继续。沙箱中的更改不会带过来。不再有会话使用沙箱时，它会停止，更改届时将丢失。"
+  ],
+  "98b09f7f45dac4ee": [
+    "会话将使用 ",
+    ["machine"],
+    " 上的文件继续。沙箱中的更改不会带过来。沙箱随后很快停止，更改届时将丢失。"
+  ],
+  "363745826d82ba19": "不带走并离开",
+  "f8652658724bcda4": "使用其他提供方",
+  "910a8dde637e0064": "支出限额已到期。",
+  "c3ef4d843c1b2116": "已达到支出限额。",
+  "2f41961c4cc29027": "为此会话选择的提供方已关闭或移除。",
+  "d023daf27ad7108c": ["为此会话选择的 ", ["provider"], " 已关闭或移除。"],
+  "8638f0282525a90b": "此会话无法使用新沙箱。",
+  "781a2676312853ca": [["row"], " · 其文件均未保存"],
+  "01aac8d85409915b": [["row"], " · ", ["time"], " 之后的更改已丢失"],
+  "d5d3e5edf9bca8d7": "沙箱已结束 · 其提供方已关闭或移除",
+  "527c9815aa870c0d": ["下一个沙箱：", ["sandbox"]],
+  "905bb67ff00ce3ee": "所选提供方已关闭或移除",
+  "83e401c9b32fed14": [["provider"], " 已关闭或移除"],
+  "ae1a5cc22a134689": "在你选择其他提供方之前，此会话的沙箱都在那里创建。",
+  "887d50da43cfadef": "如果 docker-sbx 软件包的安装曾被中断，T3 Code 会将其完成。",
+  "db9e6bdf8cb878e3": [
+    "T3 Code 会刷新 ",
+    ["machine"],
+    " 的软件包列表并安装 docker-sbx 软件包。如果那里没有 Docker 的软件包源，会先由 get.docker.com 的脚本添加该源，并安装 ca-certificates 和 curl 软件包。"
+  ],
+  "cb669bcf6c9f7208": [
+    "如果你在 ",
+    ["machine"],
+    " 上的用户还不能运行虚拟机，T3 Code 会将其加入 kvm 组，并授予其访问 /dev/kvm 的权限。"
+  ],
+  "79c6022045a13418": "这些操作以管理员权限运行。如果你在该机器上的用户无需密码即有此权限，T3 Code 不会要求输入密码。否则会显示需要运行的命令。",
+  "357d5a56272a8a42": [
+    "Docker 页面上显示的代码必须是 ",
+    ["code"],
+    "。该页面也可能在 ",
+    ["machine"],
+    " 上打开。登录后，这里会自动继续。"
+  ],
+  "66cc9e516594368a": ["Docker 页面也可能在 ", ["machine"], " 上打开。登录后，这里会自动继续。"],
+  "72e71b960dcd00ba": [
+    "在 ",
+    ["machine"],
+    " 的终端中运行此命令，然后选择“重新检查”。如果找不到 docker-sbx，请更正 ",
+    ["file"],
+    " 中的 Docker 软件包源，然后再次运行。"
+  ],
+  "14a3fffb94e8fe4b": [["machine"], " 上有另一项安装尚未完成"],
+  "3e04185750b41bb9": [
+    "必须先完成该安装，而 T3 Code 不会自动完成。在 ",
+    ["machine"],
+    " 的终端中运行此命令，然后选择“重新检查”。"
+  ],
+  "bccb553506585bfc": [["machine"], " 上的 Docker 软件包源不提供 docker-sbx"],
+  "aed814ee5f167656": [
+    "该源位于 ",
+    ["file"],
+    "。请更正它，或将其删除以便 T3 Code 添加 Docker 自己的源，然后选择“重新检查”。"
+  ],
+  "6bc04c43ab6319af": "每个沙箱都是一台虚拟机。如果这台 Mac 本身就是虚拟机，则其宿主机必须允许嵌套虚拟化。然后选择“重新检查”。",
+  "4c7c059742f373f9": "为此会话选择的提供方不再无需询问即可创建沙箱。",
+  "5e4e9d19c50b5d99": ["为此会话选择的 ", ["provider"], " 不再无需询问即可创建沙箱。"],
+  "5dc679bfca283b9a": "沙箱已结束 · 其提供方需要询问才会创建新沙箱",
+  "3a35f445c0291a3c": "所选提供方需要询问才会创建沙箱",
+  "19ba2d9ff1ee84e0": [["provider"], " 不再无需询问即可创建沙箱"],
+  "1571cdbd139708bd": "沙箱已结束 · 已达到支出限额",
+  "b1f02b4075307538": "沙箱已结束 · 其提供方不接受新沙箱",
+  "e6ddb8a5ae0608e8": "沙箱已结束 · 此会话无法使用新沙箱",
+  "57c0851097293634": "沙箱已结束 · 你的下一条消息会启动新沙箱",
+  "b7e784a1d85ea324": "沙箱已结束 · 你的下一条消息会启动不含其更改的新沙箱",
+  "4cc8fddceaa79fea": "沙箱已结束 · 其中的文件都没有保存",
+  "5a9c04be7755925c": ["沙箱已结束 · 你的下一条消息会使用 ", ["time"], " 的文件启动新沙箱"],
+  "d947726d10a549b7": ["沙箱已结束 · 其文件已保存至 ", ["time"]],
+  "1f817b97337cbb80": "不是由 T3 Code 停止的。",
+  "b9c9b7fe0602fb16": ["已于 ", ["time"], " 到达时限后停止。"],
+  "921fc5ec4c3fb92d": ["因无人使用，已于 ", ["time"], " 停止。"],
+  "9b3f4da5650c4eca": ["已于 ", ["time"], " 在 T3 Code 中停止。"],
+  "6f47c94508a62c91": ["其会话收尾后，已于 ", ["time"], " 停止。"],
+  "b03cee2b5edecfd7": "已达到支出限额，无法继续延长运行时间。",
+  "864c5656e0b9d1cc": "支出限额届时到期，无法继续延长运行时间。",
+  "0ea28fe1f8764b5f": "届时将达到时间上限。在沙箱设置中提高上限，即可继续运行。",
+  "a33c97f96246a133": "其提供商已退出登录，无法继续延长运行时间。",
+  "a7963ac9c686b3d4": "无法继续延长运行时间。",
+  "fa9c4fc3506bab15": ["剩余 ", ["minutes"], " 分钟"],
+  "649ae71a167b27d1": ["剩余 ", ["hours"], " 小时 ", ["minutes"], " 分钟"],
+  "34875a61fa45e389": [
+    [
+      "others",
+      "plural",
+      {
+        "other": ["与另外 ", ["others"], " 个会话共用"]
+      }
+    ]
+  ],
+  "aa0af369f138a1dc": ["与 ", ["title"], " 共用"],
+  "e542a04199695cda": ["与 ", ["title"], " 及另外 ", ["more"], " 个会话共用"],
+  "e953b05bfec4827f": "此沙箱中没有技能",
+  "94eb25cf803e7007": "沙箱中不可用",
+  "5a4fd3bd3bacbf4e": "此操作会使用会话所在机器上的文件，而不是沙箱中的文件。要继续，请先离开沙箱。会话可以带走它的提交和更改。",
+  "e097e8fb5337e02d": [
+    "空间不足。所有沙箱合计最多可用 ",
+    ["limit"],
+    "，已用 ",
+    ["inUse"],
+    "。此沙箱需要 ",
+    ["asked"],
+    "。"
+  ],
+  "2d5a8f8892eb78be": "该沙箱中已有其他会话的文件。",
+  "bb23253eb8b9565a": "此会话的一个作业在该沙箱中留下了无法保存的文件。请选择其他沙箱。",
+  "ae2f6df44eb584eb": "新沙箱",
+  "a0491ce8042bddfc": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 分钟"]
+      }
+    ],
+    "最多 ",
+    ["price"]
+  ],
+  "85745b37cee6e39b": [["hours"], " 小时 ", ["minutes"], " 分钟最多 ", ["price"]],
+  "8a4d9fddae329a51": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 小时"]
+      }
+    ],
+    "最多 ",
+    ["price"]
+  ],
+  "146383b2e0d8d552": "仅限 Codex 和 Claude",
+  "b819cb41cf8e4dc8": "需要更新的 Codex",
+  "b1f45641f8b84dda": ["需要 ", ["agent"], " ", ["version"], " 或更高版本"],
+  "a399d366309d62aa": "需要 API 密钥或令牌",
+  "bb5974dfb898bb6e": ["“", ["mode"], "”模式下不可用"],
+  "1c77d7322f52f372": "计划模式下不可用",
+  "a1d8d8d6db9babad": "需要 Git 仓库",
+  "0270c948591b5cf3": "需要先有一次提交",
+  "6a610553c231bfa0": "不支持 Git 子模块",
+  "609ca6c067258cb9": "仅限仓库的顶层文件夹",
+  "31f7174f9ad464b3": ["支出限额已于 ", ["day"], " 到期"],
+  "36586be2ae7d566b": "此项目的默认值",
+  "18ed3651e9cb98f5": "此项目在机器上启动",
+  "7ff671d15c80933a": "所有项目的默认值",
+  "fb1940395ce51bd6": "所有项目都在机器上启动",
+  "522cb1a8f86f98f5": "此服务器的默认值",
+  "ad8a29faf778559f": "此服务器在机器上启动会话",
+  "12a3ee7bc12819c6": "新会话的启动位置",
+  "a0bb0d3a4a77fcb0": "沙箱需要在 设置 → 计算资源 中开启“无需询问即可创建”。你可以在输入框中为每个会话选择其他位置。",
+  "9054f2807c272f50": "服务器默认值",
+  "74ada8af02cc7a0c": "在沙箱中",
+  "539d7591882e1e06": "在机器上",
+  "fa573a27b9e5048b": [["cpu"], " CPU · ", ["memory"], " GB"],
+  "82e7611c92ba3176": "沙箱提供方",
+  "9754a05005797367": "创建沙箱",
+  "16e73dea6ac14140": "恢复文件",
+  "1c1f6a7782fe141d": "复制项目",
+  "f39cd41fb306c90f": ["复制 ", ["branch"]],
+  "d0fc55816c85150e": [["provider"], " · 可能正在下载新镜像"],
+  "fd9f22f821fc72e3": ["新沙箱已就绪 · ", ["time"], " 的文件"],
+  "10e1f71186a33649": "新沙箱已就绪 · 未保存的工作已丢失",
+  "0b9356f3d96dddc2": "新沙箱已就绪 · 旧沙箱中的工作已丢失",
+  "85084a869b90f29c": "沙箱已就绪",
+  "fb859805b81676bd": "正在沙箱中启动",
+  "20da0db983614a70": "沙箱已取消",
+  "b93d541398c19563": "沙箱未创建",
+  "aff058fc395d7d77": [["machine"], " 允许所有沙箱合计使用 ", ["disk"], " GB 磁盘。"],
+  "1e4b855643ddfa7f": [
+    ["machine"],
+    " 允许所有沙箱合计使用 ",
+    ["cpu"],
+    " CPU 和 ",
+    ["memory"],
+    " GB。"
+  ],
+  "9d6dacfb99f14a80": "它超出了限制或提供方允许的大小。请在项目设置中选择更小的大小，或提高限制。",
+  "41cb7cc789193b69": "请在项目设置中关闭“沙箱中的 Docker”，或更新运行沙箱的机器上的 T3 Code。",
+  "e49d5d5a797e3149": [
+    "截至 ",
+    ["day"],
+    " 的限额 ",
+    ["limit"],
+    " 中，已花费或预留 ",
+    ["used"],
+    "。"
+  ],
+  "fa579b66cc044a65": ["已于 ", ["day"], " 到期。"],
+  "54cb42617a374258": [["provider"], " 已退出登录"],
+  "ccf58550e32a948e": ["请在 ", ["machine"], " 上登录 ", ["provider"], "。"],
+  "18df38bcaa1e2e2a": [["provider"], " 今天最后的启动次数留给你自己开始的会话"],
+  "ace73a1bb8e254aa": [["provider"], " 没有说明何时会有更多。"],
+  "9871e7e2c4466030": ["任务和定时任务最晚可在 ", ["time"], " 重新启动。"],
+  "025a19ff3bac49c1": [["provider"], " 未运行"],
+  "7c9f325323cb5878": ["请在 ", ["machine"], " 上启动它。"],
+  "c279957cf44f0ac5": "新沙箱没有响应",
+  "7e20f0bd77fe754d": "它已被停止。重试即可获得另一个沙箱。",
+  "bddb7f75d22eff64": [["provider"], " 没有响应"],
+  "01ae4bc2f6ea0a9e": [["provider"], " 需要一项设置"],
+  "58d3be25954cfaee": ["请在 ", ["machine"], " 上运行："],
+  "0856f970c2ae4f87": "无法恢复文件",
+  "0d1d608237d15c25": "无法复制项目",
+  "e000e7d0c7c1b778": ["无法复制 ", ["branch"]],
+  "85131faaedecb059": [["agent"], " 无法在沙箱中运行"],
+  "b8fe07e5a1ee79fc": "只有 Codex 和 Claude 可以。",
+  "959f850435cd70af": "它的登录信息无法带入沙箱。请在设置中为它添加 API 密钥或令牌。",
+  "49c201af45696f67": "目前只有仓库的顶层文件夹可以放入沙箱。",
+  "d802f935285037a1": [["machine"], " 的管理员可以更改此项。"],
+  "40471d6820e5cc7c": [
+    [
+      "sandboxes",
+      "plural",
+      {
+        "other": [["sandboxes"], " 个沙箱已全部占用。"]
+      }
+    ]
+  ],
+  "0dc834eefaf503ca": "工作中",
+  "933b66a83d91e2cc": "空闲",
+  "6520d0d272ea69a0": ["空闲 ", ["minutes"], " 分钟"],
+  "85ee2e4146b2f510": ["空闲 ", ["hours"], " 小时"],
+  "2d58747db8497334": "沙箱响应后，会话才能切换。目前它的文件都还没有保存。",
+  "059cf059e2bd03ad": [
+    "沙箱响应后，会话才能切换。它的文件已保存到 ",
+    ["time"],
+    "，之后的更改尚未保存。"
+  ],
+  "e62ff54c9be8630a": ["下一条消息将在 ", ["machine"], " 上运行。"],
+  "edda36a31fc90429": ["会话未切换到 ", ["machine"]],
+  "80ced7e823ef8b38": "会话未返回沙箱",
+  "8df9fc7ec6f9500f": ["从下一条消息起在 ", ["machine"], " 上工作"],
+  "c84df3f5749bd1a8": "会先保存其沙箱，供返回时使用。",
+  "0ce719824c9d0744": "从下一条消息起重新在沙箱中工作",
+  "315ba13f9f49b54d": ["在 ", ["machine"], " 上创建的提交会一并带过去。"],
+  "504e12b99abee704": "不在沙箱中。",
+  "5b1377e589e0c33f": ["不在沙箱中。上一个沙箱已保存，状态截至 ", ["time"], "。"],
+  "2baf655a673f4345": "未能放入项目的提交会在返回后恢复。",
+  "95ebf89585271509": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个未提交的文件会在返回后恢复。"]
+      }
+    ]
+  ],
+  "95cf6add4bfc2a45": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个含有凭据的文件未保存。"]
+      }
+    ]
+  ],
+  "a52e46f0c5137e44": ["在 ", ["machine"], " 上工作"],
+  "87524c54c721f060": "它在那里的命令和服务已结束。",
+  "e1112a9ef0314c66": "无法保存其沙箱中的全部内容，因此会话留在沙箱中。",
+  "dccdd17eefdffb2e": "其沙箱没有响应，因此未能保存任何内容。",
+  "51c6a0d86077c393": "其代理只有在拥有完全访问权限时才能执行此操作。",
+  "e8ef3e3386fe8a4d": ["仍在处理相同的文件：", ["threads"], "。切换之后的更改不会一并带来。"],
+  "a1d53aa8aae62cfd": "部分工作尚未提交，而在“无需询问即可创建”关闭时，它无法返回取回这些工作。",
+  "479225b77a549a30": "会话会继续在其沙箱中工作。",
+  "02f2e77507c17fc2": "机器访问权限",
+  "034c7e16b16c6e4f": "此智能体",
+  "a809f494fadae08d": "正在沙箱中启动",
+  "963a6b09890c0169": "同一沙箱中的会话可以更改彼此的文件和正在运行的命令。",
+  "0b9ef2fedfa06934": ["推送 ", ["branch"], "…"],
+  "01d6f43b17c2aeac": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["取回 ", ["count"], " 个提交…"]
+      }
+    ]
+  ],
+  "b3e5255081c0d998": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["推送 ", ["count"], " 个提交…"]
+      }
+    ]
+  ],
+  "2bb2cedd9b9f7fb5": "Git 忽略的文件、其他分支和贮藏会在沙箱停止时丢失。",
+  "2f8304c9228b6536": "如果不带走沙箱中的工作就离开，这些工作将会丢失",
+  "18beeb53ddd1833a": "此连接无法更改版本控制，因此沙箱中的工作无法一并带回。",
+  "d16295b74aca1bcc": "沙箱已恢复响应，因此会先重新保存其文件。",
+  "14f76841d51a6017": ["来自最近保存的文件（", ["time"], "）。之后的更改会丢失。"],
+  "e6b7152efc124781": "具体有多少尚不清楚。",
+  "ff839a68d278b15b": "沙箱中没有会丢失的提交或已更改的文件",
+  "cadf46e69d84674b": "如果不带走就离开，沙箱停止时将丢失以下内容",
+  "2c316ae29d4972f5": "沙箱中的提交。数量尚不清楚。",
+  "c7a5ce82a5328a00": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个提交"]
+      }
+    ]
+  ],
+  "f90ab3275e5ea0c5": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个未提交的文件"]
+      }
+    ]
+  ],
+  "1af2cdba0b9ce106": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["有 ", ["count"], " 个文件无法放入新的工作树"]
+      }
+    ]
+  ],
+  "71f59fa4b99e3b03": ["“", ["title"], "”正在会话的工作树中工作"],
+  "1df3b42363f35c4f": ["会话的工作树中 git ", ["command"], " 尚未完成"],
+  "c448ad1f7e2b56a0": ["会话的工作树现在不在任何分支上，之前在 ", ["before"], "。"],
+  "2fdb706bc4adc1f5": ["会话的工作树现在在 ", ["now"], " 上，之前不在任何分支上。"],
+  "cbfadc34725ac43a": ["会话的工作树现在在 ", ["now"], " 上，之前在 ", ["before"], " 上。"],
+  "20bf98d0d72fad93": "沙箱中的提交",
+  "515e2f0c2463f4c6": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["沙箱中的 ", ["count"], " 个提交"]
+      }
+    ]
+  ],
+  "6a9b0023221920d3": "正在加载提交",
+  "abd97531f23366a6": ["提交并带到 ", ["machine"]],
+  "a58daaf61fb23163": ["取回到 ", ["machine"]],
+  "7764a5efa1b959c0": ["提交并推送到 ", ["git"]],
+  "8681280df55ea9d4": ["推送到 ", ["git"]],
+  "183f730e10aa2148": ["来自最近保存的文件（", ["time"], "）"],
+  "1213e9018023ac0c": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["沙箱停止时，", ["count"], " 个未提交的文件会丢失。"]
+      }
+    ]
+  ],
+  "7526be85991bf68c": "此提交没有更改任何文件。",
+  "4aac3df10e042338": "全部已推送。",
+  "0767caf4e3351687": ["全部已在 ", ["machine"], " 上。"],
+  "dfa4280847af3996": "沙箱中没有新提交。",
+  "a85b47a3f605095c": "提交",
+  "203099b256231358": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个未提交的文件会合为一个提交带上"]
+      }
+    ]
+  ],
+  "53158875ff4da837": ["位于 ", ["machine"]],
+  "7b41e8631090473c": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个未提交的文件会留在沙箱中"]
+      }
+    ]
+  ],
+  "ee97d9388a5da031": "提交信息",
+  "240350cb4788fb61": ["无法推送 ", ["branch"]],
+  "e33bd2957b95b10e": ["无法取回 ", ["branch"]],
+  "8edf502f870f3691": "请求创建 PR",
+  "873a5052f9f4472c": "在工作树中打开",
+  "222755476f7e0bc8": ["已推送 ", ["branch"]],
+  "62e56510442c59bc": [["branch"], " 已在 ", ["machine"], " 上"],
+  "d5628089e372e490": [["git"], " 拒绝了推送"],
+  "67033087f8728b3e": [["machine"], " 无法登录 ", ["git"]],
+  "0341be39c8ae60a0": [["machine"], " 无法连接 ", ["git"]],
+  "0bfb7a6de9751845": ["分支已在 ", ["machine"], " 上。"],
+  "b74b9d4e24645978": "这些提交会替换已取回的提交",
+  "deca23a29e5f35ef": "会话的分支已被检出",
+  "fc54f84ccdcf7155": ["之前的分支保持不变。这些提交会进入 ", ["branch"], "。"],
+  "b43d810c3c1e3461": "某个文件",
+  "4f6a209486e62341": ["它在提交 ", ["commit"], " 中。"],
+  "b26052a91a2c6c58": ["它包含已移除或已替换的保存值 ", ["name"], "。"],
+  "a916d82866d15024": ["它包含已保存的值 ", ["name"], "。"],
+  "0b16064d86bd94d8": [["branch"], " 上有其他提交"],
+  "f81f53bc93592045": "请换一个名称。",
+  "38bb5aaf837a0719": [["branch"], " 已被检出"],
+  "3fcd0106ae7013c0": "超过 100 个提交",
+  "832bb49782821898": [["count"], " 个提交"],
+  "e78f15ca1f099ae8": "一次最多 100 个。",
+  "ae35d955f05b7424": "让智能体合并它们",
+  "421195a8ef8c5cf3": "无法取回子模块的更改",
+  "009ec8347c5e1e51": "让智能体撤销",
+  "e12208045c0e9010": "无法取回新的 LFS 文件",
+  "43930697f52876b0": "无法取回这些提交",
+  "4c93797b1f24ef99": "它们不再基于沙箱启动时的提交。",
+  "f6627b01b1ddb97f": "未通过 Git 自身的检查。",
+  "4528bd231a5c0cee": "让智能体重新提交",
+  "1d942e60f0d7ba72": [["file"], " 不能离开沙箱"],
+  "8c7776a79b30ed03": "让智能体移除它",
+  "e6fe3975ce75accd": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["另有 ", ["count"], " 个类似问题。"]
+      }
+    ]
+  ],
+  "085eed4a320c20a6": "提交…",
+  "331f1df296094ced": "让智能体提交",
+  "ce1c953e4161d880": "请求创建 PR",
+  "8e6085787a409721": "无法读取提交",
+  "057a3b6e8e2a5bcc": "关闭",
+  "5da7502a46c1d75d": "正在取回",
+  "0fbd6d01c7d5c1d6": "正在推送",
+  "d909cc1335ca7bb0": "分支",
+  "232f6f5fc157165f": "不会运行 Git 钩子。",
+  "e0685fd9688a1419": ["打开 ", ["machine"], " 上的副本"],
+  "edc384b3e5fab116": ["这些是 ", ["machine"], " 上的文件。此会话的文件在其沙箱中。"],
+  "a6659f0381292ed3": "此会话的文件在其沙箱中。",
+  "0c4d5cb2ebc1f038": "沙箱中没有此文件。",
+  "b0852bf093b48b02": ["预留至 ", ["until"]],
+  "0bf04a4362e635ce": "在新沙箱中继续？",
+  "cfa35781c247be99": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个提交会留在沙箱中。"]
+      }
+    ]
+  ],
+  "375363f10c25d4ae": [
+    "会话将使用 ",
+    ["machine"],
+    " 上的文件继续。在沙箱中所做的更改不会一并带来。"
+  ],
+  "5af3cce488d3f75c": "此沙箱正在为另一个会话运行。每个会话都有自己的文件夹，但同一沙箱中的会话可以读取和更改彼此的文件。",
+  "d8c3e5c650d93e02": "先推送",
+  "f5be9300a44952d7": "先取回",
+  "29bdcddd899ad270": ["由一个会话预留至 ", ["until"]],
+  "d8d73d1a96f8b7c2": ["本应于 ", ["time"], " 停止"],
+  "04278b7bc6735998": "该沙箱即将停止。",
+  "528118b3d676901f": ["最多 ", ["total"], "：每小时 ", ["hourly"], "，直到 ", ["until"]],
+  "3bfdfcaa06d3a172": [
+    "最多 ",
+    ["total"],
+    "：每小时 ",
+    ["hourly"],
+    "，时长 ",
+    ["duration"],
+    "；如果套餐没有剩余启动次数，启动最多另需 ",
+    ["start"]
+  ],
+  "478c57c99bcac1a1": "沙箱准备",
+  "52a9e566676cab87": ["在 ", ["machine"], " 上运行"],
+  "8664629518d1d573": "更改限额",
+  "4613958e305723c0": ["还有 ", ["more"], " 个"],
+  "71b92dfc83a9577d": [["title"], " 以及另外 ", ["others"], " 个"],
+  "74e10e966c378336": "沙箱",
+  "e04aca799b09967b": ["T3 Code 会使用 Homebrew 在 ", ["machine"], " 上安装 docker/tap/sbx。"],
+  "8a4219ff3a957f97": ["T3 Code 会使用 winget 在 ", ["machine"], " 上为你的用户安装 Docker.sbx。"],
+  "e4c89b63d3849a57": ["如果 ", ["machine"], " 尚未登录，你需要使用 Docker 帐户登录。"],
+  "99d043827d20b07e": "除非你设置了其他规则，否则沙箱将使用 Docker 的“balanced”网络规则。",
+  "3cfb5b36f2689637": "重新设置",
+  "25de99c50ccb5035": "此步骤完成后将停止…",
+  "3f70473ad527f1ad": ["正在检查 ", ["machine"], " 上的情况…"],
+  "1f4030e8b9ed7bdb": ["正在 ", ["machine"], " 上安装 Docker Sandboxes…"],
+  "4f3c22ce48b62014": "这可能需要几分钟。离开此页面后仍会继续。",
+  "1ba37e8bb4ac8ad2": ["正在允许 ", ["machine"], " 运行虚拟机…"],
+  "9c61cbeb0db00c05": "登录 Docker",
+  "92762617287a3454": "正在向 Docker 请求登录…",
+  "6a1e0626288ad42a": ["Docker 不支持 ", ["machine"]],
+  "5c16bada1a878f72": "有一个步骤需要管理员密码",
+  "48828e3aa6bf3cd8": [
+    "在 ",
+    ["machine"],
+    " 的终端中运行此命令，然后选择“重新检查”。其余的由 T3 Code 完成。"
+  ],
+  "96c0ac9e641f4b5d": ["在 ", ["machine"], " 上安装 Homebrew"],
+  "7753bd675a06cc54": "该机器通过 Homebrew 安装 Docker Sandboxes。请先安装 Homebrew，然后选择“重新检查”。",
+  "8cad6910b441d4bd": ["在 ", ["machine"], " 上安装 winget"],
+  "62016693009d0874": "该机器通过 winget 安装 Docker Sandboxes。请从 Microsoft Store 安装“应用安装程序”，然后选择“重新检查”。",
+  "85ab5191b606f32d": [["machine"], " 无法运行虚拟机"],
+  "329d99000b354c2a": "每个沙箱都是一台虚拟机。请在 BIOS 或 UEFI 设置中启用虚拟化。如果这台机器本身就是虚拟机，则其宿主机必须允许嵌套虚拟化。然后选择“重新检查”。",
+  "3256b428196e9fcf": "启用 Windows 虚拟机监控程序平台",
+  "5dc61146180cd4bc": [
+    "在 ",
+    ["machine"],
+    " 上以管理员身份在 PowerShell 中运行此命令。如果系统要求，请重启 Windows，然后选择“重新检查”。"
+  ],
+  "1d72663ef3ced636": ["在 ", ["machine"], " 上重新登录"],
+  "d5ab6585cc8328d6": [
+    "你的用户从下次登录起可以运行虚拟机。请重启 ",
+    ["machine"],
+    "，或在该机器上注销并重新登录，再重新启动 T3 Code。然后选择“重新检查”。"
+  ],
+  "f15996e8f1e2979c": "你尚未登录 Docker",
+  "2262cbb5d6274c3d": "登录已过期或被拒绝。选择“重新检查”以重新登录。",
+  "de4e59219fb53bef": ["Docker Sandboxes 在 ", ["machine"], " 上尚无法使用"],
+  "73571e6acdf1471e": ["无法在 ", ["machine"], " 上安装 Docker Sandboxes"],
+  "766fc3a78a03f3ad": "Docker 登录未能启动",
+  "869fc7ac71770051": "无法启用 Docker Sandboxes",
+  "c1694ad21c5eca05": "登录即表示接受 Docker 的 Subscription Service Agreement。",
+  "211c419ccf8bbdf5": "获取",
+  "2652b66160997e5d": "正在设置",
+  "d86c5f3d03ef9308": ["免费。T3 Code 会将其安装到 ", ["machine"], " 上。"],
+  "99e00aff7b61d9b0": "安装并添加",
+  "de6259dd5e7616ed": "安装并启用",
+  "5e2b2536b1954501": "重新安装",
+  "31a0fca76981e5d3": "Docker Sandboxes 需要 Ubuntu 24.04 或更高版本、搭载 Apple 芯片的 macOS 14 或更高版本，或搭载 Intel 或 AMD 处理器的 Windows 11。",
+  "4c89a9ddba480a85": "预留已结束，因此消息不会在此运行。",
+  "257b4a9584cc008f": "开启后，新会话会在沙箱中启动。",
+  "930a95fff6bc3e5f": "可以在网页版或桌面版中让 T3 Code 在那里安装 Docker Sandboxes。",
+  "18ed00f55215e6c6": "尚未保存",
+  "4929e8e54a447d3d": "立即保存",
+  "ceb835e7cecd2eab": "提供方",
+  "519ec66932ac6e85": "提交",
+  "b3adaef0181ba1e9": "管理沙箱",
+  "f8b4d15e242abecc": "其他继续方式",
+  "edcc841de7bd43f5": "尚未保存",
+  "c5d1815fceeb6de9": ["沙箱：", ["state"]],
+  "faf237b54074b663": [["host"], " 上的沙箱"],
+  "4d412d5b56660278": "无法读取沙箱",
+  "1a92f659204eb689": ["文件保存于 ", ["time"]],
+  "55f1c79aeee5a68a": "这是会话更改的内容。所有其他文件都与其起始提交一致。",
+  "ccec8ea1345d32db": "尚未保存任何内容。",
+  "d96b5895f9db2e98": "这些文件会留在沙箱中",
+  "217a52bd13c1d836": "当时没有任何更改。",
+  "58a56cb3f0905132": "显示更多",
+  "000484be9e4ee623": "未在此处加载的会话",
+  "b640ef8bf9d50222": "选择沙箱…",
+  "2733a9f1c29c513b": "新沙箱…",
+  "1e797f02edd0b487": "更多",
+  "d4c1644c815cdbf8": "迁移到我选择的沙箱…",
+  "840b321d47a8fac2": "访问权限…",
+  "3f54d25f89991346": "复制沙箱名称",
+  "c64ef5b624fb8d22": "直到停止",
+  "19df0160cfbbce63": "正在启动",
+  "a21501dbf35f2d7b": "运行中",
+  "4231d44ca8366ed8": "正在停止",
+  "fcd03c07807a6e6f": "已停止",
+  "6e4244c979b3a465": "失败",
+  "a897e40be854c3fb": "已删除",
+  "5549da51d591aa97": "未知",
+  "ebc709db9d69dce2": "闲置",
+  "529562804f87ab7e": "共享",
+  "e4a99ebc172fefa6": "已预留",
+  "d397b4c987d030bb": "未上报",
+  "14ec9a682dc943c7": [["age"], "前在线"],
+  "202796bbf78e8e80": ["共用 ", ["host"]],
+  "6556a9510af2abd8": ["将于 ", ["time"], " 停止"],
+  "aa45e138e873a9ef": ["至 ", ["until"], "，最多 ", ["price"]],
+  "9ce5b65e946b7361": ["至 ", ["until"]],
+  "491c4a03e9244b54": ["将总限额设为每月 ", ["cap"]],
+  "10c3638d0c60eb2d": "无沙箱",
+  "5d79c9cf6baa63b4": "每个模型都会在沙箱中启动，并使用各自的文件。",
+  "6e00551b1d021658": "每个模型都会在沙箱中启动，并使用各自的文件；如果其智能体无法在沙箱中运行，则在各自的工作树中启动。",
+  "6da7fbd1a94d55d5": "此沙箱中的会话",
+  "b2f0b69f3005fa52": "无法从这里重新启动。",
+  "16d131ad0de999e7": "停止沙箱",
+  "ecbe1d22c00cc6cf": "不支持多个仓库",
+  "655716f840c37b98": "目前没有空间。发送消息时，T3 Code 会尝试腾出空间。",
+  "44e48f2bee56fafc": "此项目的沙箱大小不合适",
+  "e7b988e6cd750bb2": "这里没有提供方能在沙箱中运行 Docker",
+  "facb8dffcc1c485d": "已迁移到另一个沙箱",
+  "99b09728cd0f4bc6": "文件已一并迁移。原沙箱中的命令和终端已结束。",
+  "fec2c48214bc50ec": "会话未迁移",
+  "745909c736991d53": "正在迁移到另一个沙箱",
+  "bc96be4ed92771e4": "没有轮次运行时会保存文件。",
+  "56069298ddf2c497": "正在创建新沙箱。",
+  "53ad9a085c8e76d1": "正在复制文件。",
+  "2dd31b0924611fc5": "其他分支和贮藏无法全部放入快照。",
+  "d94913d1e4836ce3": "无法复制文件。",
+  "5786ad7efb5cfbb9": "沙箱没有响应。",
+  "36431974d70e16ab": "会话会继续在此沙箱中运行。",
+  "163a524159ca36fa": "没有轮次运行时，会话会连同文件、提交、分支和贮藏一起迁移。正在运行的命令和终端会结束。",
+  "441e9e95d412c9c9": "会话会使用上次保存的文件继续。会带上当前分支及其最近 100 个提交。其他本地分支和贮藏也会一并带上。",
+  "3f569994b3adf505": "Git 忽略的文件和包含凭据的文件不会一并迁移。只要还有其他会话在使用，此沙箱就会继续运行。",
+  "334c7e4f8021db21": "Git 忽略的文件和包含凭据的文件不会一并迁移。迁移后此沙箱停止时，它们会丢失。",
+  "aa6259452b23c975": "沙箱中的工作无法带来",
+  "0020ecd80f39f857": "查看原因",
+  "b51cd3bbc970bded": "未做任何更改。使用新工作树可以两者都保留。",
+  "d3cdfb87d690de50": "Git 忽略的文件、其他分支和贮藏不会一并带上。沙箱停止时，它们会丢失。",
+  "775f55eefafab661": "以下文件也不会带上：",
+  "09f8b9ac3c89668c": "提供方正在清空，不接受新沙箱。",
+  "41b8518bb202867b": "正在清空",
+  "1d943aa083cb9b14": "提供方正在清空",
+  "885e3537f46560b3": "沙箱所在的机器需要更新版本的 T3 Code",
+  "4f8dcb3b829c667c": [["provider"], " 正在清空"],
+  "40850512b9d574cf": "它不接受新沙箱。",
+  "b2ad7ce8c6cf5aab": "未停止：该沙箱中的部分工作无法保存。",
+  "31510330c09c50fd": "停止会结束这些会话在其中运行的内容。会先保存它们的文件，大型项目可能需要 10 分钟。如果有内容无法保存，沙箱不会停止，由你决定。",
+  "940d60ca8f6eb023": "它在那里做的所有内容",
+  "ab2a77238dcb6be9": [["time"], " 之后的所有内容"],
+  "65fc0d85916969fc": "不保存直接停止",
+  "bf8a7a623a901bfd": "未启动",
+  "41094461f2e04ec7": [["time"], " 的运行"],
+  "d97cf755e1188f77": "它从未到达智能体。",
+  "65bb534a369f071c": ["新沙箱 · 提交 ", ["commit"]],
+  "a723d253ecdbc387": ["新沙箱 · ", ["time"], " 的文件"],
+  "d0043e6607526634": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个测试"]
+      }
+    ]
+  ],
+  "cc3b2207a8bb176a": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个 Git 命令"]
+      }
+    ]
+  ],
+  "82e3685f54b31d4b": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个终端"]
+      }
+    ]
+  ],
+  "c02b17f7f0e89622": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个服务"]
+      }
+    ]
+  ],
+  "d9ff927049e4af14": "失败",
+  "75d66e48cfb790de": "已停止",
+  "d90e970d0ca6e834": "未启动",
+  "a6ba5e8a79c2d6a2": "结束状态未知",
+  "b066d67b87703dff": "仍在运行",
+  "108bcb413c1b129a": "创建沙箱",
+  "2e996df5ebce8e2b": "使用另一个沙箱",
+  "43449437575e80d2": ["将文件放到 ", ["machine"], " 上"],
+  "fe227bd14ebc8435": ["将文件放到 ", ["machine"], " 上并在那里运行一条命令"],
+  "7eb938ecdb5dee8c": ["在 ", ["machine"], " 上运行命令"],
+  "33e48e039832e607": ["读取和更改 ", ["machine"], " 上的文件"],
+  "8b49f164b0d03301": ["读取 ", ["machine"], " 上的文件"],
+  "0628d7688f4e3ef4": ["提交 ", ["commit"]],
+  "350b431c88cee2fc": ["保存于 ", ["time"]],
+  "0581c1496edac18d": "部分更改过大，无法显示。",
+  "862626c67f55eb9d": [
+    [
+      "withheld",
+      "plural",
+      {
+        "other": [["withheld"], " 个含凭据的已更改文件会留在沙箱中。"]
+      }
+    ]
+  ],
+  "edd0fb457e1a0a89": [
+    [
+      "leftOut",
+      "plural",
+      {
+        "other": [["leftOut"], " 个文件不在最近的保存中，因此不会被比较。"]
+      }
+    ]
+  ],
+  "7eb55519c77068a9": "包含凭据的文件不在最近的保存中，因此不会被比较。",
+  "4d0f5ba31dba7824": [["path"], "（已删除）"],
+  "7b735cdc1c24c6dd": [["path"], "（链接）"],
+  "1d162d656bd3dbc8": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["保存于 ", ["time"], "，", ["count"], " 个未提交的文件"]
+      }
+    ]
+  ],
+  "956adcc722552806": "已删除",
+  "f5a25b147001c5ef": "用时",
+  "9da47f31bd1f0434": [["time"], " 以不同的配置重新启动"],
+  "3aea645444f83b88": "运行位置",
+  "c875c98e242876f6": "你的和项目的",
+  "3e8b6e548f2f31b2": [["count"], " 个，来自 ", ["repository"], " 的 ", ["commit"]],
+  "f9b2b1de6e5fba04": "已允许",
+  "d9e1765307098ba6": "已启动",
+  "e5fd5f6dd378b3df": "使用过的已保存值",
+  "e5cb24b0dea0bdb7": "无额外费用",
+  "c56e785c4113d6ed": ["沙箱费用 ", ["cost"]],
+  "7a2f3c01c674b630": "智能体日志",
+  "c514b8f9d01cc139": "运行详情",
+  "187a7f9a0da81eeb": "运行详情",
+  "151a025ec193075e": ["之前的尝试，", ["time"]],
+  "f2bb338e7a1255d5": "保存",
+  "1abc8b7511c11260": "显示",
+  "48ef92be50724f15": "隐藏",
+  "f109cc3aef13d280": "无法再次运行：其文件已被移除。",
+  "9fa2c77d640bbcc3": "在新沙箱中再次运行…",
+  "cf90ee426e291357": "打开 Machines",
+  "bd945c4cad615bee": ["在 ", ["machine"], " 上工作，不在沙箱中"],
+  "be85f674c63b8fd6": ["已丢失：", ["files"]],
+  "aeb62cf21902c7d7": ["其文件已保存至 ", ["time"], "。"],
+  "8302ebb1e6910d34": [["path"], "（硬链接）"],
+  "5b19c7fd4d763759": [["path"], "（可能含凭据）"],
+  "7188d9b0cf44d096": [["path"], "（指向项目外的链接）"],
+  "2ae0552a98ff6f63": [["path"], "（Git 仓库）"],
+  "fb92f9a8a382751e": [["path"], "（属于沙箱中的其他用户）"],
+  "e529ba0c9beace3e": [["named"], " 以及另外 ", ["rest"], " 个"],
+  "5d5f7196b220bdbe": "未保存，因此以下内容会留在此沙箱中：",
+  "00d612a3a3227def": "未保存，因此以下内容会留在这里，并在迁移后此沙箱停止时丢失：",
+  "8399de6a2107ddae": ["未保存：", ["files"]],
+  "286ab4766c2af1ea": ["留在 ", ["machine"], " 上：", ["files"]],
+  "28f8d4235d16305e": "大文件之后发生更改时也会保存。其他文件只按当前内容保存。",
+  "58f04cd10c2f65f4": "未保存",
+  "fa7a39a18dfb8a18": "尚未保存任何内容。",
+  "8c84183b3927b26d": ["自 ", ["time"], " 以来未保存任何内容。"],
+  "5409c95781701899": "Git 存在未解决的冲突。",
+  "f59da688682937ad": "项目包含子模块。",
+  "6ccebdb1e3937eaf": "更改超过 2 GB。",
+  "3a553710af340ba5": "保存一直失败。",
+  "5a07946845b947d8": "会话也可以使用已保存的文件在另一个沙箱中继续。一旦返回，就无法再这样做。",
+  "e9eae1e098996ec3": ["截至 ", ["time"]],
+  "c8d4315ff2c615c6": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["未停止：", ["count"], " 个会话的部分工作无法保存。不保存直接停止会丢失："]
+      }
+    ]
+  ],
+  "f7e69ab9b4cb98e0": [["files"], "，以及 ", ["time"], " 之后的所有内容"],
+  "db0e30eb994b7a20": ["文件已一并迁移，但不包括 ", ["files"], "。原沙箱中的命令和终端已结束。"],
+  "d442b19b5b1051d0": ["以下内容会被留下：", ["files"], "。"],
+  "03026405cab70e81": "现在已全部保存，可以重试。",
+  "48d0946c736b25b0": "一并保存…",
+  "48bc523e91a89e88": "正在等待沙箱",
+  "75d13466f5e7b20b": "仍然迁移",
+  "04d8cf6f7edd329d": "仍然切换",
+  "c94700b2a9565533": "回到沙箱",
+  "25ac437b1efccbf7": ["重新连接 ", ["label"], " 以设置其计算资源。"],
+  "f8846cf90974c5de": "连接一个环境以设置其计算资源。",
+  "1385dbf1d12edecf": "中",
+  "fd5b7317e3d19217": "限额内的任意规格",
+  "41b4630ecbf9b06d": "设置",
+  "151e72ceefa8aa93": ["已添加 ", ["provider"], "。"],
+  "f7efa7d50fb2de34": ["未安装在 ", ["machine"], " 上"],
+  "20fb9b2fa519d081": "已添加",
+  "38ee56480b59a7aa": "按小时付费",
+  "848b0328bfb7edd9": ["免费，在 ", ["machine"], " 上运行"],
+  "b164d69984171c0a": [
+    "添加一个位置，供 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 上的会话获取沙箱。"
+  ],
+  "bb17337ea2e3faf6": "粘贴密钥",
+  "57625397fb49833e": [["provider"], " API 密钥"],
+  "7bf4c70d50dee034": "可用",
+  "69a884e0636c4ba8": ["已登录为 ", ["account"]],
+  "f6c830ff4428355f": [
+    [
+      "canStart",
+      "plural",
+      {
+        "other": ["还可启动 ", ["canStart"], " 个沙箱"]
+      }
+    ]
+  ],
+  "2dcfbbbd9ee49aa7": [
+    [
+      "startsLeft",
+      "plural",
+      {
+        "other": ["今天还可启动 ", ["startsLeft"], " 次"]
+      }
+    ]
+  ],
+  "2d945a3607082a2f": ["下一次启动需要 ", ["price"]],
+  "d5cf3f6d1054309e": [
+    [
+      "hours",
+      "plural",
+      {
+        "other": ["剩余 ", ["hours"], " 小时"]
+      }
+    ]
+  ],
+  "e5d2d6ed33e358d1": ["按最近一天的速度，约 ", ["day"], " 用完"],
+  "86d4ed6b56d243be": ["足够用到 ", ["day"], " 新增时长"],
+  "b28af8797e3e77da": [["size"], " 每小时价格（美元）"],
+  "ed52ac5bed34be83": "每月",
+  "75c7cc46f3532676": "限额的有效期",
+  "d4e24aeac2602b89": "安装方法",
+  "c29443cf02d905d6": "获取密钥",
+  "efaff85d7c31ee42": "不保存直接移除",
+  "6834025c038f028b": "仍然移除",
+  "c9f484bacc8c5dfb": "没有在运行的，移除",
+  "a8bace16c3342056": "停止它们并移除",
+  "a4581b9283039748": "不使用沙箱时新会话的启动位置。",
+  "83d8b9f8fb73587d": "规格",
+  "d0494b4567492de6": "无需询问即可创建",
+  "980205896e8bbc74": "处于“自动”或“完全访问”模式的会话都可以在限额内创建这些规格。",
+  "a7d19562b84fd978": "最多花费",
+  "d457710f6f112a21": "为期 30 天",
+  "9f3e919446555b1d": "最多花费（美元）",
+  "e3896bae7f8c267a": "请输入金额",
+  "4a85326f9631445e": "正在尝试该账户…",
+  "9842e2fb725a4e46": "计算资源",
+  "383416192e8b9061": "无法加载计算资源设置",
+  "7227fa8bd55c5c1e": "新会话",
+  "7702859da7df6d12": "使用",
+  "6b58011d2ff3e275": "尚无计算资源",
+  "2c0aa6f48ca6b6b4": "正在启用…",
+  "d82c3596fbd06735": "GB 内存",
+  "56ecc0b266ef892a": "GB 磁盘",
+  "258f6af841a8ba4b": "此机器的登录",
+  "356b0e7ee6589a78": "不在此账户的套餐内",
+  "1715c10ed87db238": "/ 小时",
+  "aeb26bf6fcbadb8b": "替换密钥",
+  "7a1900b7ac10f58e": ["打开 ", ["label"]],
+  "326f4fc4becb25ed": [
+    "T3 Code 会持续要求 ",
+    ["provider"],
+    " 停止。在停止之前，费用可能超出你的限额。"
+  ],
+  "993fea416f9d8fb2": ["在 ", ["machine"], " 上运行"],
+  "65b2bd09ed92bcab": ["移除 ", ["provider"], "？"],
+  "60d36e899f66e0f4": [
+    ["sandboxes"],
+    " 已超时，但 ",
+    ["provider"],
+    " 仍显示它在运行。请先在那里停止它。此后 T3 Code 将无法停止它。"
+  ],
+  "fb6f816d50210e1a": [
+    "T3 Code 未能确认这些沙箱是否停止：",
+    ["sandboxes"],
+    "。请在 ",
+    ["provider"],
+    " 上确认它们都没有在运行。此后 T3 Code 将无法停止它们。"
+  ],
+  "eb2e189946330783": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["那里仍有 ", ["count"], " 个沙箱在运行。"]
+      }
+    ]
+  ],
+  "7d59925d43e72a4e": ["其 API 密钥将从 ", ["machine"], " 上删除。"],
+  "d89380afe4ef3998": "你可以随时重新添加。",
+  "820c3ac983ea2d1f": "API 密钥已保存",
+  "43298722f2bdead2": "此机器的登录",
+  "ecea0195303bda42": "正在测试…",
+  "25399d867af4b902": "测试",
+  "44b35526644a4fe0": "替换",
+  "d253b9898166cedc": "更改",
+  "f7d14c96c5d91e13": "保存",
+  "b15992010c4b43b6": "使用需要付费的额外启动",
+  "4a0ba2ad5147fc4c": "套餐的启动次数用完后，新沙箱的费用从此账户的钱包支付。",
+  "45a082cf9b1b7d25": ["本月已支出 ", ["used"], " / ", ["cap"]],
+  "bff6fd32338d47dc": ["本月已支出 ", ["used"]],
+  "512617d484c474c4": "单次启动上限",
+  "276003a6b0f2b4cb": "每月上限",
+  "40e725e1215be625": ["截至 ", ["day"]],
+  "8ef3aa554a1e2330": "与总限额一致",
+  "b9c3a5637be6f951": "移除…",
+  "7a9fa34d83e55726": "保存",
+  "9afcb96d75abe0b7": ["更新 ", ["machine"], " 上的 T3 Code 以使用沙箱"],
+  "8c3ded6b0f8a0bd9": "正在加载提供方",
+  "9cf75e036e699e58": ["只有 ", ["machine"], " 的管理员可以更改此项。"],
+  "d578d82dac66005c": [
+    "请使用 ",
+    ["machine"],
+    " 上的桌面应用，或在该机器上停止 T3 Code，在终端中运行 ",
+    ["command"],
+    "，然后打开显示的配对链接。"
+  ],
+  "43727ec155766b43": "在沙箱中启动新会话",
+  "cc8f36aa90eb7829": "请先为某个提供方开启“无需询问即可创建”。",
+  "ba98f6a574e9b161": "使用哪个提供方",
+  "9f474e86422d0d00": ["会话在 ", ["machine"], " 上运行。"],
+  "fce902e315d66dac": "Docker Sandboxes 已安装。",
+  "23b292c2d7668656": [["machine"], " 上的总限额"],
+  "fd88f7f281e6a255": ["已用 ", ["cpu"], " CPU · ", ["memory"], " GB"],
+  "29acba70a10f0d09": "请输入大于 0 的数字",
+  "58f46a36b3d8d908": "合计使用",
+  "794c049bf3ac60c1": "内存，GB",
+  "13b22287749dc4a5": "磁盘，GB",
+  "64346e96037cbfd4": ["已于 ", ["day"], " 结束。不再创建新沙箱。"],
+  "af7057fe104f6a11": ["已支出或预留 ", ["spent"], " · ", ["day"], " 重新开始"],
+  "acbafc74a70c4e1c": ["已支出或预留 ", ["spent"]],
+  "3f34c8337997114b": "截至",
+  "671f522bdabba151": "最后一天",
+  "5c8aaae994c7aaa6": "请选择今天或之后的日期",
+  "f302dd6801b4f249": "最长运行时间",
+  "54ec02b457afd686": "要创建沙箱，请先添加计算资源提供方。",
+  "9543493432101abc": "免费",
+  "94bc15c79340d20d": "未开启任何规格",
+  "d795af9b4dd1de9f": [["price"], " · 已支出 ", ["spent"]],
+  "7a8628f111077e3f": [["price"], " · ", ["spent"], " / ", ["cap"]],
+  "8b5b465a07d7cc99": [
+    [
+      "overdue",
+      "plural",
+      {
+        "other": [["overdue"], " 个沙箱已超时"]
+      }
+    ]
+  ],
+  "7e0ed517909cb10c": "密钥已过期或被撤销",
+  "6ac112d1fd762a45": "已退出登录",
+  "57a22d22bafcb893": "无响应",
+  "8721281582dcfc14": "未运行",
+  "dbc0086c962f29f7": "未安装",
+  "bcf5d2b8ea0f4f9f": "需要一项设置",
+  "c39cf12adbdb25a9": ["一个仍在创建中（", ["machine"], "）"],
+  "5c28b49792e6fb96": [["provider"], " 未接受此密钥。"],
+  "67dcd19023516c74": [["provider"], " 未接受此登录。"],
+  "750a5e2194c6d8f4": [["provider"], " 已在使用此账户。"],
+  "e2ef5a4ac97fbcd5": "另一个提供方已在使用此账户。",
+  "3d41d78981c9996d": "那里仍有沙箱在运行。",
+  "2c251a5b230cc4b9": "按此顺序",
+  "32e74876a2aadd64": "最便宜的优先",
+  "873ccdd1042ae1dd": "余量最多的优先",
+  "c41559fcf7726518": "空闲的机器优先",
+  "fbaa14665a8dfcca": ["将总限额设为 ", ["cap"], "，截至 ", ["day"]],
+  "9a82e35c026be23f": ["截至 ", ["day"], "，在总额 ", ["cap"], " 之内"],
+  "135316d6c3975321": [["day"], " 重新开始，在每月总额 ", ["cap"], " 之内"],
+  "b4543fa388f7ce11": [["day"], " 重新开始，在截至 ", ["end"], " 的总额 ", ["cap"], " 之内"],
+  "5b88216163c13914": [
+    "之后，",
+    ["machine"],
+    " 上的沙箱将无法再在其浏览器中打开页面，包括你自己创建的沙箱。"
+  ],
+  "2c7ed4241d278fa7": "那里尚未设置好 Docker Sandboxes。请在网页版或桌面版中继续。",
+  "dbc2cdfdaafc5a58": "操作完成前连接已断开。操作可能仍已生效。",
+  "94505880fdc31b8f": "就绪",
+  "f519495f9431e9ee": "读取和更改文件",
+  "a50810e722b2aefc": "运行命令",
+  "8221aa7c2381772d": "不授予访问权限直接开始",
+  "648c8b91fbe776bf": "访问权限随会话开始生效，时间从那时起计算。",
+  "d2d4964ed8dddda7": "移除访问权限",
+  "3f40642ec2959169": "文件夹的完整路径，每行一个",
+  "1282bad97364c04f": "这不能运行任何命令。",
+  "697d94cbf47768c3": [
+    [
+      "days",
+      "plural",
+      {
+        "other": [["days"], " 天"]
+      }
+    ]
+  ],
+  "5442667f61778c70": [
+    [
+      "hours",
+      "plural",
+      {
+        "other": [["hours"], " 小时"]
+      }
+    ]
+  ],
+  "c8378318a0bad9bb": ["读作 ", ["amount"], "，而非 ", ["other"]],
+  "f4fa03ae9deda09c": "关闭",
+  "6ab8ad23d0e3aee2": ["从开始起 ", ["duration"]],
+  "805e6f047ba03724": ["此会话原定在开始时获得 ", ["machine"], " 的访问权限"],
+  "b28b88e1adafa241": "它尚未获得该权限。你仍可以允许。",
+  "161f06c68e1bffd2": [["agent"], " 请求更改 ", ["machine"], " 上的文件"],
+  "80cc64d9358a8857": "它可以读取和更改这些文件夹，但不能运行任何内容：",
+  "936e77801abf5aeb": "无机器访问权限",
+  "5b232c2672f5cc7a": [["machine"], " 已不再关联"],
+  "be9c5f3a5dcc14dd": "仅限使用一个模型时",
+  "95cc03ba702ece06": ["访问 ", ["machine"]],
+  "9936611cdb77086c": [
+    "需要 ",
+    ["machine"],
+    " 的管理员允许此机器：在那台机器的“设置 → 计算资源”中的“使用方”下允许。在那台机器上添加提供方后，该部分才会出现。"
+  ],
+  "99dc9c990d0be6bb": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [
+          "那里有 ",
+          ["count"],
+          " 个沙箱正供此处的会话使用。重新关联会停止它们，尚未保存的内容将丢失。"
+        ]
+      }
+    ]
+  ],
+  "0733c59366c0ff8c": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [
+          "那里有 ",
+          ["count"],
+          " 个沙箱正供此处的会话使用。它们将停止，尚未保存的内容将丢失。"
+        ]
+      }
+    ]
+  ],
+  "39dbf39462276c85": "确认…",
+  "bf0b3f29084653f0": "sandbox 沙箱 compute 计算资源 docker boat api 密钥 api key 账户 登录 预算 支出 上限 价格 限额 已关联的机器 使用方",
+  "6adf51568f767e0a": [
+    "只有 ",
+    ["machine"],
+    " 能保存其中的工作。如果还有未保存的内容，沙箱不会停止，由你决定。"
+  ],
+  "3fe90907c73fcf26": [["provider"], "（已移除）"],
+  "7991c8bd11d405b6": ["由 ", ["machine"], " 使用"],
+  "91b896c30acb6b48": [["machine"], " 上的提供方未运行"],
+  "bc42e81a0a2431fb": [["machine"], " 上的提供方需要一项设置"],
+  "1191fe775916375f": [["provider"], " 尚未向 ", ["machine"], " 提供资源"],
+  "021e9d848dd42574": ["请在那台机器的“设置 → 计算资源”中允许 ", ["machine"], "。"],
+  "1c2ba7605bde20c2": [["provider"], " 目前不提供任何资源"],
+  "7425f30a1ac0eafc": [["machine"], " 上的提供方已退出登录"],
+  "c919c11e3c94ecb2": "请在那台机器的“设置 → 计算资源”中登录。",
+  "720abaa5b5bd4795": [
+    "未停止：",
+    ["machine"],
+    " 在此沙箱中有未保存的工作，且只有 ",
+    ["machine"],
+    " 能保存。不保存直接停止可能会丢失这些工作。"
+  ],
+  "7d78550a67f82540": "未停止：此沙箱中的部分工作无法保存。不保存直接停止会丢失这些工作。",
+  "c00765393e8d00bd": "已关联的机器，使用它的提供方和限额",
+  "d35ba4711d17ed37": "替换",
+  "85491323fb5e3e87": ["在此处关闭。已花费的金额会一并转移，并计入 ", ["machine"], " 的限额。"],
+  "89db8a2595768a73": "使用方",
+  "18bc56ba6c6d0cf3": "这还是同一台机器吗？",
+  "5290b71cecfa1b99": [
+    ["machine"],
+    " 在之前的关联结束后被重新关联。确认后，会再次在那里创建新的沙箱，并附带项目副本。"
+  ],
+  "cd5c741d08cd08f6": "使用新的关联",
+  "10de80333e2a5a33": [
+    "在此处关闭 ",
+    ["providers"],
+    "。已花费的金额会一并转移，并计入 ",
+    ["machine"],
+    " 的限额。"
+  ],
+  "08b6c2cfe79acd94": "正在转移…",
+  "c34d2e73cca48a46": "关闭并转移",
+  "0fff8c7fe6a2a1af": "那里没有开启“无需询问即可创建”的提供方。",
+  "2667e47a2ed9f8c6": "关闭",
+  "fd22687cbd3524a3": "未允许",
+  "23ddf84cc3a9ccbe": "请先添加提供方。",
+  "d0585e172d2900d1": "目前不提供任何资源",
+  "7c36d8e222819bc2": "那里尚未允许",
+  "8e7d2778e922e4a0": "已不再关联",
+  "cb25955b13a0cdf1": "已重新关联，尚未确认",
+  "f8c04ba60d19c928": "未做任何更改：那台机器尚未允许此机器。请在那台机器的“设置 → 计算资源”中的“使用方”下允许，然后重试。",
+  "fc0e6bf75fecc019": "未做任何更改：此处已花费的金额超出了那台机器的限额。请将此处的限额降至已花费的金额，将那台机器的限额提高相应差额，然后重试。",
+  "98136af50f89d07a": "未做任何更改：那台机器的支出限额已到期。",
+  "6c7acfe260732be7": "请先更新那台机器上的 T3 Code。",
+  "91af52bddebae9ef": "未做任何更改：那台机器没有响应。请重试。",
+  "b673dea00adb5b7d": ["请先在此处或创建它们的机器上停止这些沙箱：", ["sandboxes"]],
+  "05fc5c3ed3d2a693": "你开启的关联机器会从此处已开启“无需询问即可创建”的提供方获取沙箱。它们在此处启动的会话也会获得沙箱，而不是在项目文件夹中工作。它们的用量计入上方的限额。",
+  "bb3a49f41b94f7f0": "处于“自动”或“完全访问”模式的会话都可以在那台机器的限额内创建沙箱。"
 }

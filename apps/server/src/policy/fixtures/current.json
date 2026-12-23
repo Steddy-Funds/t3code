@@ -5,6 +5,9 @@
   "settings": {
     "addProjectBaseDirectory": { "value": "", "locked": true },
     "agentFeedback": { "value": { "mode": "off" }, "locked": true },
+    "agentReviewNotesEnabled": { "value": false, "locked": true },
+    "agentTaskMachineMode": { "value": "approval-required", "locked": true },
+    "agentTaskSandboxMode": { "value": "auto", "locked": true },
     "autoResumeLimitedThreads": { "value": false, "locked": true },
     "autoUpdateProviders": { "value": false, "locked": true },
     "automaticGitFetchInterval": { "value": 30000, "locked": true },
@@ -17,8 +20,20 @@
     "branchNameInstructions": { "value": "", "locked": true },
     "branchNamePrefix": { "value": "corp", "locked": false },
     "branchNamingMode": { "value": "static", "locked": true },
+    "browserRun": {
+      "value": { "enabled": false, "accountId": "", "apiToken": "" },
+      "locked": true
+    },
     "cloudSpeechCredentials": {
       "value": { "openai": "", "xai": "", "openrouter": "", "elevenlabs": "" },
+      "locked": true
+    },
+    "codeIntel": {
+      "value": {
+        "enabled": true,
+        "serverPaths": { "python": "/opt/lsp/bin/pyright-langserver" },
+        "pythonEnvironments": {}
+      },
       "locked": true
     },
     "codexMcpToolApprovals": { "value": [], "locked": true },
@@ -60,10 +75,50 @@
     "hideTaggedThreads": { "value": false, "locked": true },
     "idleCompaction": { "value": "off", "locked": true },
     "keepAwakeWhileAgentsWork": { "value": true, "locked": true },
+    "machineResources": {
+      "value": {
+        "buckets": {},
+        "autoBuckets": { "enabled": false, "modelSelection": null },
+        "loadManagement": { "enabled": true }
+      },
+      "locked": true
+    },
     "mcpGatewayEnabled": { "value": false, "locked": true },
     "mcpServers": { "value": {}, "locked": true },
+    "newThreadPlace": { "value": "server", "locked": true },
     "newWorktreesStartFromOrigin": { "value": true, "locked": true },
     "offeredSourceControlProviders": { "value": {}, "locked": true },
+    "pinTags": {
+      "value": [
+        {
+          "slug": "incident",
+          "label": "Incident",
+          "description": "A production outage the on-call engineer works on now.",
+          "icon": "siren",
+          "color": "red",
+          "animation": "ring",
+          "countMode": "attention",
+          "autoAdd": true,
+          "alert": "urgent",
+          "sound": "default",
+          "remind": "5m"
+        },
+        {
+          "slug": "pin",
+          "label": "Pin",
+          "description": "Kept at hand with no other class.",
+          "icon": "pin",
+          "color": "gray",
+          "animation": "none",
+          "countMode": "total",
+          "autoAdd": false,
+          "alert": "normal",
+          "sound": "default",
+          "remind": "off"
+        }
+      ],
+      "locked": true
+    },
     "previousWorktreesDirectories": { "value": [], "locked": true },
     "projectSettingsFolded": { "value": false, "locked": true },
     "promptSuggestionsEnabled": { "value": true, "locked": true },
@@ -78,7 +133,10 @@
     "reviewGuideInstructions": { "value": "", "locked": true },
     "reviewGuideModelSelection": { "value": null, "locked": true },
     "reviewGuidesEnabled": { "value": false, "locked": true },
+    "sandboxDocker": { "value": false, "locked": true },
+    "sandboxSize": { "value": "standard", "locked": true },
     "secretProviders": { "value": {}, "locked": true },
+    "servedSites": { "value": { "publicExposeCommand": [] }, "locked": true },
     "sidebarAutoSettleAfterDays": { "value": 7, "locked": true },
     "sidebarAutoSettleKeepPullRequests": { "value": false, "locked": true },
     "sidebarAutoSettleOnMerge": { "value": true, "locked": true },
@@ -123,6 +181,10 @@
       },
       "locked": true
     },
+    "tabCompletion": {
+      "value": { "enabled": false, "generatorId": "", "model": "", "include": [], "raceWith": "" },
+      "locked": true
+    },
     "textGenerationModelSelection": {
       "value": {
         "instanceId": "codex",
@@ -133,6 +195,10 @@
     },
     "textGenerators": { "value": {}, "locked": true },
     "threadGroupsEnabled": { "value": false, "locked": true },
+    "threadRecords": {
+      "value": { "enabled": false, "accountId": "", "apiToken": "" },
+      "locked": true
+    },
     "threadTitleInstructions": { "value": "", "locked": true },
     "usageHistoryRetentionDays": { "value": 92, "locked": true },
     "usageLimitSources": { "value": {}, "locked": true },

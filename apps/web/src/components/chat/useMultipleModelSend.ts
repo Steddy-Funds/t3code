@@ -2,6 +2,7 @@ import { useMessages, msg, plural, part } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import {
+  type ComputeAdapterId,
   type EnvironmentId,
   type ModelSelection,
   type RuntimeMode,
@@ -57,6 +58,8 @@ interface MultipleModelSendInput {
   readonly runtimeMode: RuntimeMode;
   readonly startFromOrigin: boolean;
   readonly worktreeRepositories: ReadonlyArray<{ readonly path: string }> | undefined;
+  readonly place: "sandbox" | "machine" | undefined;
+  readonly sandboxAdapterId: ComputeAdapterId | undefined;
   readonly resetLocalDispatch: ReturnType<typeof useLocalDispatchState>["resetLocalDispatch"];
   readonly setThreadError: ReturnType<typeof makeThreadErrorSetter>;
 }
@@ -79,6 +82,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     runtimeMode,
     startFromOrigin,
     worktreeRepositories,
+    place,
+    sandboxAdapterId,
     resetLocalDispatch,
     setThreadError,
   } = input;
@@ -207,6 +212,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                       worktreePath: null,
                       createdAt: createdAt,
                       ...(group ? { group } : {}),
+                      place,
+                      sandboxAdapterId,
                     },
                     prepareWorktree: {
                       projectCwd: project.workspaceRoot,

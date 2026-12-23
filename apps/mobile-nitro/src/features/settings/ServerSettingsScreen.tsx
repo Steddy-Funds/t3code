@@ -1,10 +1,22 @@
 import {
+  NEW_THREAD_PLACE_NOTE,
+  NEW_THREAD_PLACE_TITLE,
+  newThreadPlaceChoices,
+} from "@t3tools/client-runtime/state/compute-start";
+import {
   T3_TOOLS_TITLE,
   alwaysAllowedCount,
   projectToolApprovals,
   revokeToolApprovalWrites,
   supportsSharedSettingsSync,
 } from "@t3tools/client-runtime/state/shared-settings";
+import {
+  SANDBOX_DOCKER_NOTE,
+  SANDBOX_DOCKER_TITLE,
+  SANDBOX_SIZE_NOTE,
+  SANDBOX_SIZE_TITLE,
+  sandboxSizeChoices,
+} from "@t3tools/client-runtime/state/compute";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthSettingsWriteScope,
@@ -14,6 +26,7 @@ import {
   MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
+  type AgentTaskSandboxMode,
   type EnvironmentId,
   type ProjectScopedServerSettingKey,
   type ResponseStreamingMode,
@@ -67,7 +80,10 @@ export const SERVER_SETTINGS_TITLES: Record<ServerSettingsPage, string | Msg> = 
 
 const PAGE_PROJECT_KEYS: Record<ServerSettingsPage, readonly ProjectScopedServerSettingKey[]> = {
   threads: [
+    "newThreadPlace",
     "defaultThreadEnvMode",
+    "sandboxDocker",
+    "sandboxSize",
     "defaultRuntimeMode",
     "responseStreamingMode",
     "enableAgentBrowserAccess",
@@ -88,7 +104,7 @@ const PAGE_PROJECT_KEYS: Record<ServerSettingsPage, readonly ProjectScopedServer
 interface Choice<T> {
   readonly value: T;
   readonly title: string | Msg;
-  readonly description: string | Msg;
+  readonly description?: string | Msg;
 }
 
 const WORKSPACE_CHOICES: ReadonlyArray<Choice<ThreadEnvMode | null>> = [
@@ -124,6 +140,19 @@ const RUNTIME_MODE_CHOICES: ReadonlyArray<Choice<RuntimeMode>> = [
     value: "auto",
     title: msg("Auto"),
     description: msg("Supported providers approve routine actions; others still ask."),
+  },
+  {
+    value: "full-access",
+    title: msg("Full access"),
+    description: msg("Allow commands and edits without prompts."),
+  },
+];
+
+const SANDBOX_MODE_CHOICES: ReadonlyArray<Choice<AgentTaskSandboxMode>> = [
+  {
+    value: "auto",
+    title: msg("Auto"),
+    description: msg("Do everything in its sandbox. It can’t reach a machine."),
   },
   {
     value: "full-access",
@@ -588,6 +617,9 @@ export function ServerSettingsScreen() {
     ),
   ];
 
+  const hasSandboxes = targets.some(
+    (target) => target.environment.serverConfig.environment.capabilities.computeV1 === true,
+  );
   const hasProjectOverrides =
     projectSelected &&
     targets.some((target) =>
@@ -621,6 +653,7 @@ export function ServerSettingsScreen() {
     title: string,
     options: ReadonlyArray<Choice<ServerSettings[K]>>,
     nullable = false,
+    note?: string,
   ) => {
     const mixed = !pending && (nullable ? isMixed(key) : uniform(key) === null);
     const filtered =
@@ -628,13 +661,13 @@ export function ServerSettingsScreen() {
     return (
       <GroupedSection
         title={mixed ? `${title} · ${m(msg("Mixed"))}` : title}
-        {...footerOf(managed(key))}
+        {...footerOf(managed(key) ?? note)}
       >
         {filtered.map((option) => (
           <ChoiceRow
             key={String(option.value)}
             title={m(option.title)}
-            description={m(option.description)}
+            {...(option.description !== undefined && { description: m(option.description) })}
             selected={!(nullable && isMixed(key)) && uniform(key) === option.value}
             disabled={disabledFor(key)}
             onPress={() => write({ [key]: option.value } as ServerSettingsPatch)}
@@ -714,8 +747,48 @@ export function ServerSettingsScreen() {
 
         {page === "threads" ? (
           <>
+            {targets.some(
+              ({ environment }) =>
+                environment.serverConfig.environment.capabilities.computeV1 === true,
+            )
+              ? choices(
+                  "newThreadPlace",
+                  m(NEW_THREAD_PLACE_TITLE),
+                  newThreadPlaceChoices(m),
+                  false,
+                  m(NEW_THREAD_PLACE_NOTE),
+                )
+              : null}
             {choices("defaultThreadEnvMode", m(msg("Default workspace")), WORKSPACE_CHOICES, true)}
+            {hasSandboxes ? (
+              <>
+                <GroupedSection title={m(msg("Sandboxes"))}>
+                  {toggle("sandboxDocker", m(SANDBOX_DOCKER_TITLE), m(SANDBOX_DOCKER_NOTE))}
+                </GroupedSection>
+                {choices(
+                  "sandboxSize",
+                  m(SANDBOX_SIZE_TITLE),
+                  sandboxSizeChoices(m).map(({ size, label }) => ({ value: size, title: label })),
+                  false,
+                  m(SANDBOX_SIZE_NOTE),
+                )}
+              </>
+            ) : null}
             {choices("defaultRuntimeMode", m(msg("Default permissions")), RUNTIME_MODE_CHOICES)}
+            {!projectSelected ? (
+              <>
+                {choices(
+                  "agentTaskMachineMode",
+                  m(msg("Agents’ tasks on the machine")),
+                  RUNTIME_MODE_CHOICES,
+                )}
+                {choices(
+                  "agentTaskSandboxMode",
+                  m(msg("Agents’ tasks in sandboxes")),
+                  SANDBOX_MODE_CHOICES,
+                )}
+              </>
+            ) : null}
             {choices("responseStreamingMode", m(msg("Response streaming")), STREAMING_CHOICES)}
             <GroupedSection title={m(msg("Preview browser"))}>
               {toggle(

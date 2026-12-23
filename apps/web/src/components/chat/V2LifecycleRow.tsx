@@ -5,7 +5,7 @@ import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { AgentElapsed } from "./AgentElapsed";
 import { projectedSubagentsToRuntime } from "@t3tools/client-runtime/state/subagentRuntime";
 import { use, type ReactNode } from "react";
-import { useThreadShell, useProject } from "../../state/entities";
+import { useProject, useQuietThreadShellSelector, useThreadShell } from "../../state/entities";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import { SideThreadsOpenContext, useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { useLinkedThreadOpener } from "../../state/linkedThreadView";
@@ -55,6 +55,7 @@ import {
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
   BotIcon,
+  BoxIcon,
   CheckIcon,
   XIcon,
   CircleStopIcon,
@@ -795,6 +796,27 @@ function EnvironmentHandoffRow({
 export function FreshSessionRow() {
   const gt = useGT();
   return <TimelineSystemDivider label={gt`New session`} icon={EraserIcon} />;
+}
+
+const selectTitle = (shell: { readonly title: string } | null) => shell?.title.trim();
+
+/** Leads a thread that started with the files and skills of an earlier run. */
+export function FromRunRow(props: {
+  readonly source: ScopedThreadRef;
+  readonly onOpenThread: (threadId: ThreadId) => void;
+}) {
+  const gt = useGT();
+  const title = useQuietThreadShellSelector(props.source, selectTitle);
+  return title ? (
+    <TimelineSystemDivider
+      label={gt`Started from a run in ${{ title }}`}
+      icon={BoxIcon}
+      actionLabel={gt`Open ${{ title }}`}
+      onAction={() => props.onOpenThread(props.source.threadId)}
+    />
+  ) : (
+    <TimelineSystemDivider label={gt`Started from an earlier run`} icon={BoxIcon} />
+  );
 }
 
 const noSwitchProviders = Atom.make(EMPTY_SERVER_PROVIDERS);

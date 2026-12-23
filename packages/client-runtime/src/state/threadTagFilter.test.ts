@@ -1,4 +1,5 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import { threadKey } from "./entities.ts";
@@ -60,6 +61,39 @@ describe("hiddenThreadKeys", () => {
         key(local, "private-subagent"),
         key(linked, "delegated-from-private"),
       ].toSorted(),
+    );
+  });
+
+  it("uses a promoted child's own tags and lets its descendants follow it", () => {
+    const promotedAt = DateTime.makeUnsafe(0);
+    const hidden = hiddenThreadKeys([
+      {
+        environmentId: local,
+        hiddenTags: ["private"],
+        threads: [
+          thread("private", ["private"]),
+          { ...thread("child", [], { id: "private", relationship: "subagent" }), promotedAt },
+          thread("plain", []),
+        ],
+      },
+      {
+        environmentId: linked,
+        hiddenTags: ["quiet"],
+        threads: [
+          {
+            ...thread("task", ["quiet"], undefined, { environmentId: local, id: "plain" }),
+            promotedAt,
+          },
+          thread("helper", [], { id: "task", relationship: "subagent" }),
+          {
+            ...thread("visible-task", [], undefined, { environmentId: local, id: "private" }),
+            promotedAt,
+          },
+        ],
+      },
+    ]);
+    expect(hidden).toEqual(
+      new Set([key(local, "private"), key(linked, "task"), key(linked, "helper")]),
     );
   });
 

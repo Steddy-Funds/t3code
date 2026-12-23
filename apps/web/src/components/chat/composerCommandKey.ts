@@ -17,6 +17,8 @@ import {
   collapseExpandedComposerCursor,
   composerSubmissionIntentForKey,
 } from "../../composer-logic";
+
+import { isComposerDockChord } from "./composerDock.logic";
 import { promptSuggestionToAccept } from "./usePromptSuggestion";
 import { type EnvironmentContextRecord, type ThreadContextRecord } from "@t3tools/contracts";
 import { composerTargetKey } from "../../composerDraftStore";
@@ -91,6 +93,9 @@ export function composerCommandKeyHandler(input: {
     dispatchMode: ComposerDispatchMode,
     submissionIntent: ComposerSubmissionIntent,
   ) => void;
+  readonly composerDocked: boolean;
+  readonly composerDockAvailable: boolean;
+  readonly setComposerDocked: (docked: boolean) => void;
   /** Predicted next prompt that Tab or ArrowRight fills into an empty composer; Escape dismisses it. */
   readonly promptSuggestion: string | null;
   readonly dismissPromptSuggestion: () => void;
@@ -129,6 +134,9 @@ export function composerCommandKeyHandler(input: {
     readComposerSnapshot,
     applyPromptReplacement,
     submitComposer,
+    composerDocked,
+    composerDockAvailable,
+    setComposerDocked,
     promptSuggestion,
     dismissPromptSuggestion,
   } = input;
@@ -234,17 +242,39 @@ export function composerCommandKeyHandler(input: {
   };
 
   const onComposerCommandKey = (key: string, event: KeyboardEvent, isTaskItem = false) => {
-    const submissionIntent = composerSubmissionIntentForKey({
-      event,
-      keybindings,
-      context: () => getShortcutContext(event.target),
-      isSoftwareKeyboardOpen,
-      hasSoftwareKeyboard,
-      isDraftThread: routeKind === "draft",
-      isRunning: phase === "running" || phase === "connecting",
-      sendShortcut,
-      prompt: promptRef.current,
-    });
+    if (key === "Enter" && isComposerDockChord(event)) {
+      if (composerDocked) {
+        submitComposer(
+          undefined,
+          resolveComposerDispatchMode({
+            running: phase === "running" || phase === "connecting",
+            alternateModifier: false,
+            activeTurnDefault: followUpBehavior,
+            canSteer,
+          }),
+          "foreground",
+        );
+        return true;
+      }
+      if (composerDockAvailable) {
+        setComposerDocked(true);
+        return true;
+      }
+    }
+    // The docked editor is for long prompts: Enter and Cmd+Enter only add lines.
+    const submissionIntent = composerDocked
+      ? null
+      : composerSubmissionIntentForKey({
+          event,
+          keybindings,
+          context: () => getShortcutContext(event.target),
+          isSoftwareKeyboardOpen,
+          hasSoftwareKeyboard,
+          isDraftThread: routeKind === "draft",
+          isRunning: phase === "running" || phase === "connecting",
+          sendShortcut,
+          prompt: promptRef.current,
+        });
     if (
       key === "Tab" &&
       submissionIntent === null &&

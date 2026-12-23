@@ -2,6 +2,8 @@ import { msg, T, useGT, useMessages, type Msg } from "gt-react-native";
 
 import { Button } from "../../components/ui/Button";
 import {
+  type ComputeStartPlace,
+  type EnvironmentId,
   WORKTREE_SETUP_STAGE_ORDER,
   type WorktreeSetupSnapshot,
   type WorktreeSetupStage,
@@ -23,9 +25,12 @@ export interface WorktreeSetupCardProps {
   turnStarted: boolean;
   onCancel: () => void;
   onWorkLocally: (() => void) | null;
+  environmentId: EnvironmentId;
+  /** Only for a sandbox: starts its message again, there or on the machine. */
+  onStartAgain: ((place?: ComputeStartPlace) => Promise<unknown>) | null;
 }
 
-function Elapsed({
+export function SetupElapsed({
   startedAt,
   endedAt,
   live,
@@ -111,8 +116,8 @@ function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps & SetupDetailsCon
   return (
     <View accessibilityLabel={gt`Worktree setup`} className="py-1">
       <View className="min-h-11 flex-row items-center gap-2 border-b border-border px-1">
-        <HeaderLabel label={label} active={running && !detailsOpen} failed={failed} />
-        <Elapsed startedAt={snapshot.startedAt} endedAt={snapshot.endedAt} live={running} />
+        <SetupHeaderLabel label={label} active={running && !detailsOpen} failed={failed} />
+        <SetupElapsed startedAt={snapshot.startedAt} endedAt={snapshot.endedAt} live={running} />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt`Worktree setup details`}
@@ -155,7 +160,11 @@ function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps & SetupDetailsCon
 
 /** True once the agent has the turn; the turn's fold row then carries the setup instead of the card. */
 export function worktreeSetupHandedOff(props: WorktreeSetupCardProps): boolean {
-  return props.turnStarted && worktreeSetupAgentStarted(props.snapshot);
+  return (
+    props.snapshot.sandbox === undefined &&
+    props.turnStarted &&
+    worktreeSetupAgentStarted(props.snapshot)
+  );
 }
 
 /** The card's state on the turn's fold row: setup still running, or a failure to look at. */
@@ -213,7 +222,7 @@ function WorktreeSetupSummaryRow(props: WorktreeSetupCardProps & SetupDetailsCon
       <Text numberOfLines={1} className="flex-1 text-sm text-danger-foreground">
         {label}
       </Text>
-      <Elapsed startedAt={snapshot.startedAt} endedAt={snapshot.endedAt} live={false} />
+      <SetupElapsed startedAt={snapshot.startedAt} endedAt={snapshot.endedAt} live={false} />
       <SymbolView name="chevron.right" size={10} tintColorClassName="accent-icon-muted" />
     </Pressable>
   );
@@ -238,7 +247,7 @@ export function WorktreePreparingHeader() {
   return (
     <View className="py-1">
       <View className="min-h-11 flex-row items-center border-b border-border px-1">
-        <HeaderLabel label={gt`Setting up worktree…`} active />
+        <SetupHeaderLabel label={gt`Setting up worktree…`} active />
       </View>
       <View className="pt-1 pb-2">
         {PREPARING_STAGES.map((stage) => (
@@ -249,7 +258,7 @@ export function WorktreePreparingHeader() {
   );
 }
 
-function HeaderLabel({
+export function SetupHeaderLabel({
   label,
   active,
   failed = false,
@@ -349,14 +358,17 @@ export function WorktreeSetupDetails({
   );
 }
 
-function StageRow({
+export function StageRow({
   stage,
+  name,
   scriptName,
   setupEndedAt,
   compact = false,
   animate = true,
 }: {
   stage: WorktreeSetupStage;
+  /** Instead of the worktree stage's own name. */
+  name?: string;
   scriptName: string | null;
   setupEndedAt: string | null;
   compact?: boolean;
@@ -365,9 +377,10 @@ function StageRow({
   const gt = useGT();
   const m = useMessages();
   const label =
-    stage.id === "setup-script"
+    name ??
+    (stage.id === "setup-script"
       ? (scriptName ?? m(stageLabels[stage.id]))
-      : m(stageLabels[stage.id]);
+      : m(stageLabels[stage.id]));
   const detail =
     stage.status === "pending"
       ? null
@@ -428,7 +441,7 @@ function StageRow({
         </Text>
       ) : null}
       {stage.status !== "pending" && stage.status !== "skipped" ? (
-        <Elapsed
+        <SetupElapsed
           startedAt={stage.startedAt}
           endedAt={stage.endedAt ?? setupEndedAt}
           live={stage.status === "running"}

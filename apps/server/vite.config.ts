@@ -12,6 +12,7 @@ import { WeightedShardSequencer } from "./src/testUtils/weightedShardSequencer.t
 
 // NSIS install time tracks file count, not bytes.
 import { cliAssets } from "../../scripts/lib/cli-assets.ts";
+import { computeWorkerPack } from "../../scripts/lib/compute-worker-pack.ts";
 import {
   isExternalCliDependency,
   shouldBundleCliDependency,
@@ -88,87 +89,105 @@ export default mergeConfig(
         },
       },
     },
-    pack: {
-      plugins: [
-        {
-          // Every server module reads its version from this manifest import.
-          name: "t3code:build-version",
-          load(id) {
-            if (NodePath.resolve(id) !== serverManifestPath) return;
-            return {
-              code: JSON.stringify({ ...packageJson, version: buildVersion }),
-              moduleType: "json",
-            };
-          },
-        },
-      ],
-      // SEA embeds one entry; expose the workers as hidden subcommands.
-      entry: packBootstrap
-        ? ["src/bin.ts"]
-        : packExecutable
-          ? ["src/binMain.ts"]
-          : ["src/bin.ts", "src/claude-history-worker.ts"],
-      outDir: packBootstrap ? "dist-exe" : packExecutable ? cliAssetDir : "dist",
-      sourcemap: !packExecutable,
-      // V8 keeps every loaded module's source resident.
-      minify: true,
-      clean: true,
-      outputOptions: {
-        // One non-ASCII character makes V8 store a chunk's whole source as UTF-16.
-        charset: "ascii",
-        keepNames: true,
-        // The SEA main can only resolve built-ins; bin.ts serves the CLI's chunks from SEA assets.
-        ...(packBootstrap ? { codeSplitting: false } : {}),
-      },
-      ...(packBootstrap
-        ? {
-            exe: {
-              fileName: "t3",
-              outDir: "dist-exe",
-              ...(packExecutableTargets ? { targets: packExecutableTargets } : {}),
-              // Node SEA useCodeCache breaks import(), which the server needs.
-              seaConfig: {
-                useCodeCache: false,
-                // The bootstrap loads the embedded CLI with require(esm).
-                execArgv: ["--require-module"],
-                assets: cliAssets(cliAssetDir),
-              },
+    pack: [
+      {
+        plugins: [
+          {
+            // Every server module reads its version from this manifest import.
+            name: "t3code:build-version",
+            load(id) {
+              if (NodePath.resolve(id) !== serverManifestPath) return;
+              return {
+                code: JSON.stringify({ ...packageJson, version: buildVersion }),
+                moduleType: "json",
+              };
             },
-          }
-        : {}),
-      // jsonc-parser's UMD main requires its own files at runtime, which the bundle cannot follow.
-      alias: { "jsonc-parser": "jsonc-parser/lib/esm/main.js" },
-      deps: {
-        // alwaysBundle=false has no opinion; neverBundle must retain transitive native acceleration.
-        alwaysBundle: shouldBundleCliDependency,
-        neverBundle: (id: string) =>
-          (packBootstrap && id === "./binMain.ts") || isExternalCliDependency(id),
-        onlyBundle: false,
+          },
+        ],
+        // SEA embeds one entry; expose the workers as hidden subcommands.
+        entry: packBootstrap
+          ? ["src/bin.ts"]
+          : packExecutable
+            ? ["src/binMain.ts"]
+            : ["src/bin.ts", "src/claude-history-worker.ts"],
+        outDir: packBootstrap ? "dist-exe" : packExecutable ? cliAssetDir : "dist",
+        sourcemap: !packExecutable,
+        // V8 keeps every loaded module's source resident.
+        minify: true,
+        clean: true,
+        outputOptions: {
+          // One non-ASCII character makes V8 store a chunk's whole source as UTF-16.
+          charset: "ascii",
+          keepNames: true,
+          // The SEA main can only resolve built-ins; bin.ts serves the CLI's chunks from SEA assets.
+          ...(packBootstrap ? { codeSplitting: false } : {}),
+        },
+        ...(packBootstrap
+          ? {
+              exe: {
+                fileName: "t3",
+                outDir: "dist-exe",
+                ...(packExecutableTargets ? { targets: packExecutableTargets } : {}),
+                // Node SEA useCodeCache breaks import(), which the server needs.
+                seaConfig: {
+                  useCodeCache: false,
+                  // The bootstrap loads the embedded CLI with require(esm).
+                  execArgv: ["--require-module"],
+                  assets: cliAssets(cliAssetDir),
+                },
+              },
+            }
+          : {}),
+        // jsonc-parser's UMD main requires its own files at runtime, which the bundle cannot follow.
+        alias: { "jsonc-parser": "jsonc-parser/lib/esm/main.js" },
+        deps: {
+          // alwaysBundle=false has no opinion; neverBundle must retain transitive native acceleration.
+          alwaysBundle: shouldBundleCliDependency,
+          neverBundle: (id: string) =>
+            (packBootstrap && id === "./binMain.ts") || isExternalCliDependency(id),
+          onlyBundle: false,
+        },
+        banner: {
+          js: "#!/usr/bin/env node\n",
+        },
+        define: {
+          __T3CODE_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),
+          __T3CODE_TELEMETRY_CHANNEL__: JSON.stringify(telemetryChannel),
+          __T3CODE_BUILD_RELAY_URL__: JSON.stringify(repoEnv.T3CODE_RELAY_URL?.trim() ?? ""),
+          __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(
+            repoEnv.T3CODE_CLERK_PUBLISHABLE_KEY?.trim() ?? "",
+          ),
+          __T3CODE_BUILD_CLERK_CLI_OAUTH_CLIENT_ID__: JSON.stringify(
+            repoEnv.T3CODE_CLERK_CLI_OAUTH_CLIENT_ID?.trim() ?? "",
+          ),
+          __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_URL__: JSON.stringify(
+            repoEnv.T3CODE_RELAY_CLIENT_OTLP_TRACES_URL?.trim() ?? "",
+          ),
+          __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_DATASET__: JSON.stringify(
+            repoEnv.T3CODE_RELAY_CLIENT_OTLP_TRACES_DATASET?.trim() ?? "",
+          ),
+          __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_TOKEN__: JSON.stringify(
+            repoEnv.T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN?.trim() ?? "",
+          ),
+        },
       },
-      banner: {
-        js: "#!/usr/bin/env node\n",
-      },
-      define: {
-        __T3CODE_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),
-        __T3CODE_TELEMETRY_CHANNEL__: JSON.stringify(telemetryChannel),
-        __T3CODE_BUILD_RELAY_URL__: JSON.stringify(repoEnv.T3CODE_RELAY_URL?.trim() ?? ""),
-        __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(
-          repoEnv.T3CODE_CLERK_PUBLISHABLE_KEY?.trim() ?? "",
-        ),
-        __T3CODE_BUILD_CLERK_CLI_OAUTH_CLIENT_ID__: JSON.stringify(
-          repoEnv.T3CODE_CLERK_CLI_OAUTH_CLIENT_ID?.trim() ?? "",
-        ),
-        __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_URL__: JSON.stringify(
-          repoEnv.T3CODE_RELAY_CLIENT_OTLP_TRACES_URL?.trim() ?? "",
-        ),
-        __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_DATASET__: JSON.stringify(
-          repoEnv.T3CODE_RELAY_CLIENT_OTLP_TRACES_DATASET?.trim() ?? "",
-        ),
-        __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_TOKEN__: JSON.stringify(
-          repoEnv.T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN?.trim() ?? "",
-        ),
-      },
-    },
+      ...(packBootstrap ? [] : [computeWorkerPack(packExecutable ? cliAssetDir : "dist")]),
+      // One self-contained file pods can mount: node:* plus host totals and the verdict.
+      ...(packExecutable
+        ? []
+        : [
+            {
+              entry: ["src/guard.ts"],
+              outDir: "dist",
+              sourcemap: false,
+              clean: false,
+              outputOptions: { codeSplitting: false },
+              // Fails the build if the guard ever pulls in a dependency beyond our own packages.
+              deps: { alwaysBundle: [/^@t3tools\//], onlyBundle: [/^@t3tools\//] },
+              banner: { js: "#!/usr/bin/env node\n" },
+            },
+          ]),
+    ],
     test: {
       // Parallel sqlite/git/worktree/orchestration tests introduce load-sensitive flakes.
       fileParallelism: false,
@@ -176,6 +195,7 @@ export default mergeConfig(
       setupFiles: [
         "./src/testUtils/gitConfig.setup.ts",
         "./src/testUtils/managedServiceEnv.setup.ts",
+        "./src/testUtils/sandboxSharing.setup.ts",
       ],
       hookTimeout: 120_000,
       testTimeout: 120_000,

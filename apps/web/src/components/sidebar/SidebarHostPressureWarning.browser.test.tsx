@@ -10,6 +10,7 @@ import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 type Machine = {
   readonly environment: {
     readonly label: string;
+    readonly platform: object;
     readonly capabilities: { readonly threadHandoffBlocked?: boolean };
   };
   hostPressure: HostPressure;
@@ -21,6 +22,14 @@ const state = vi.hoisted(() => ({
   hostPressureAtom: Symbol("hostPressureAtom"),
   shell: null as object | null,
   openHandoff: vi.fn(),
+}));
+vi.mock("../../state/machineResources", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const indicator = Atom.make({ show: true });
+  return { machineIndicator: { machineIndicatorAtom: () => indicator } };
+});
+vi.mock("../nodeResources/MachineHoverTarget", () => ({
+  MachineHoverTarget: ({ children }: { children: React.ReactNode }) => children,
 }));
 vi.mock("../../state/presentation", () => ({
   environmentPresentations: { presentationsAtom: state.presentationsAtom },
@@ -69,7 +78,7 @@ function setup(machines: Record<string, Partial<HostPressure>>, disconnected: st
     Object.entries(machines).map(([label, pressure]) => [
       EnvironmentId.make(label),
       {
-        environment: { label, capabilities: { threadHandoffBlocked: true } },
+        environment: { label, platform: {}, capabilities: { threadHandoffBlocked: true } },
         hostPressure: {
           ...CALM_HOST_PRESSURE,
           heaviestAgents: [
@@ -120,6 +129,7 @@ describe("SidebarHostPressureWarning", () => {
     await using screen = await render(<SidebarProvider>{warning}</SidebarProvider>);
     const trigger = screen.getByRole("button", { name: "cups is overloaded" });
     await trigger.click();
+    await expect.element(page.getByRole("button", { name: "Task manager" })).toBeVisible();
     await page.getByRole("button", { name: "Until it clears" }).click();
     await expect.element(trigger).not.toBeInTheDocument();
 

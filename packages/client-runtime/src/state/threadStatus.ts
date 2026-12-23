@@ -1,4 +1,5 @@
 import { resolveThreadConnectionStatus, type EnvironmentThreadShell } from "./models.ts";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { hasUnseenRunFailure } from "./threadSettled.ts";
 
 export type ThreadListStatus =
@@ -62,17 +63,17 @@ export function waitsOnlyOnUserAction(
   >,
 ): boolean {
   return (
-    thread.pendingSubagentRequest !== "user_input" &&
+    thread.pendingSubagentRequest?.kind !== "user_input" &&
     thread.source?.pendingRuntimeRequest?.kind !== "user_input" &&
     (thread.pendingBackgroundTasks ?? []).some((task) => task.needsUserAction === true)
   );
 }
 
 export function resolveThreadRequest(thread: ThreadListStatusInput) {
-  if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
+  if (thread.hasPendingApprovals || thread.pendingSubagentRequest?.kind === "approval") {
     return "approval";
   }
-  if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
+  if (thread.hasPendingUserInput || thread.pendingSubagentRequest?.kind === "user_input") {
     return waitsOnlyOnUserAction(thread) ? "action" : "input";
   }
   // A guest is waiting on the owner; the agent's own requests come first.
@@ -106,7 +107,7 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
   if (thread.runtime?.status === "failed") {
     return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
   }
-  return "ready";
+  return backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) ? "waiting" : "ready";
 }
 
 /** Row status: a failure the user has already opened settles to ready, like Done. */
@@ -114,7 +115,11 @@ export function resolveThreadListRowStatus(thread: ThreadListRowStatusInput): Th
   const status = resolveThreadListStatus(thread);
   // A runtime failure without a failed run has nothing to date it, so it stays.
   if (status !== "failed" || thread.latestRun?.status !== "failed") return status;
-  return hasUnseenRunFailure(thread) ? status : "ready";
+  return hasUnseenRunFailure(thread)
+    ? status
+    : backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])
+      ? "waiting"
+      : "ready";
 }
 
 /** Whether a row steps back visually: it is busy, or it is read and has nothing new. */

@@ -34,10 +34,11 @@ import type { MessageResolver } from "../../i18n/messages";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { cn } from "../../lib/utils";
-import { SettingsRow } from "./settingsLayout";
+import { SettingsRow, useOpenWhenTargeted, useSettingsSearchTargetId } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
 import { EnvironmentRoutesList } from "./EnvironmentRoutesList";
+import { MachineResourcesSection, MachineSettingsToggle } from "./MachineResourcesSection";
 import { RenameEnvironmentDialog } from "./RenameEnvironmentDialog";
 import {
   ConnectionDiagnosisPanel,
@@ -93,6 +94,10 @@ type SavedBackendListRowProps = {
   /** The map's details open on a machine's routes; the list keeps them folded. */
   initialRoutesOpen?: boolean;
 };
+
+/** The hash that scrolls Settings → Environments to this row and opens its machine settings. */
+export const environmentSettingsTargetId = (environmentId: EnvironmentId) =>
+  `environment-${environmentId}`;
 
 export function savedBackendStatus(
   environment: EnvironmentPresentation,
@@ -178,6 +183,10 @@ export function SavedBackendListRow({
   const [diagnosisOpen, setDiagnosisOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const environmentId = environment.environmentId;
+  const targetId = environmentSettingsTargetId(environmentId);
+  const [machineSettingsOpen, setMachineSettingsOpen] = useOpenWhenTargeted(
+    useSettingsSearchTargetId() === targetId,
+  );
   const unsupported = environment.connection.phase === "unsupported";
   const blocked = unsupported && !hasSavedBearerRoute(environment.entry);
   const enabled = environment.entry.enabled && !unsupported;
@@ -248,6 +257,8 @@ export function SavedBackendListRow({
       (lastDescriptor === undefined ? null : { environment: lastDescriptor }),
   );
   const routeCount = connectionRoutes(environment.entry).length;
+  const hasMachineSettings =
+    environment.serverConfig?.environment.capabilities.machineResources === true;
   const subtitleText = [
     environmentTransportLabel(environment, connectedTarget, messages),
     // The headline below names the failure in full.
@@ -279,6 +290,9 @@ export function SavedBackendListRow({
   return (
     <EnvironmentRow
       kind={machineKind}
+      environmentId={environment.environmentId}
+      settingsTargetId={targetId}
+      machineCard
       label={environment.label}
       dimmed={!enabled}
       subtitle={
@@ -400,6 +414,9 @@ export function SavedBackendListRow({
               />
             </div>
           )}
+          {hasMachineSettings && machineSettingsOpen ? (
+            <MachineResourcesSection environmentId={environmentId} />
+          ) : null}
         </>
       }
     >
@@ -480,6 +497,13 @@ export function SavedBackendListRow({
         }
         label={blocked ? gt`Client not supported` : enabled ? gt`Switch off` : gt`Switch on`}
       />
+      {hasMachineSettings ? (
+        <MachineSettingsToggle
+          label={environment.label}
+          open={machineSettingsOpen}
+          onToggle={() => setMachineSettingsOpen((open) => !open)}
+        />
+      ) : null}
       <Menu>
         <MenuTrigger
           render={

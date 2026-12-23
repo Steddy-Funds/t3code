@@ -35,9 +35,12 @@ import {
 } from "@t3tools/contracts";
 
 import packageJson from "../../package.json" with { type: "json" };
+import * as ComputeTools from "./ComputeTools.ts";
+import { isComputeTool } from "../compute/Tools.ts";
 import * as PendingUploadOwners from "../assets/PendingUploadOwners.ts";
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
+import { ComputeService } from "../compute/ComputeService.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceService from "../device/DeviceService.ts";
@@ -46,6 +49,7 @@ import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { ThreadHandoff } from "../peer/handoff/ThreadHandoff.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -86,6 +90,8 @@ import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
 import * as Feedback from "../feedback/FeedbackService.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
+import { ServedSitesToolkit } from "./toolkits/servedSites/tools.ts";
+import * as ServedSitesHandlers from "./toolkits/servedSites/handlers.ts";
 import { ThreadRecordToolkit } from "./toolkits/threadRecord/tools.ts";
 import * as ThreadRecordHandlers from "./toolkits/threadRecord/handlers.ts";
 import * as ThreadRecords from "../threadRecords/ThreadRecords.ts";
@@ -328,6 +334,7 @@ const FORGE_LOOKUP_WAIT = Duration.seconds(1);
 const FORGE_LOOKUP_WAIT_NANOS = Duration.toNanosUnsafe(FORGE_LOOKUP_WAIT);
 
 const makeMcpAuthMiddleware = Effect.gen(function* () {
+  const computeBoundary = yield* ComputeTools.makeBoundary;
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
   const clients = yield* Effect.serviceOption(McpClientAuthenticator);
   const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -340,11 +347,13 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   );
   const settingsFlags = serverSettings.getSettings.pipe(
     Effect.map((settings) => ({
+      reviewNotes: settings.agentReviewNotesEnabled,
       agentFeedback: settings.agentFeedback.mode,
       workflows: settings.workflowsEnabled,
       threadGroups: settings.threadGroupsEnabled,
     })),
     Effect.orElseSucceed(() => ({
+      reviewNotes: true,
       agentFeedback: "off" as const,
       workflows: false,
       threadGroups: false,
@@ -472,21 +481,33 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
-    const { agentFeedback, workflows, threadGroups } = yield* settingsFlags;
+    const boundary = limited.thread
+      ? yield* computeBoundary(limited.thread).pipe(Effect.orElseSucceed(() => "denied" as const))
+      : {};
+    if (boundary === "denied")
+      return HttpServerResponse.jsonUnsafe(
+        { error: "compute_session_expired", message: "Compute access changed. Start a new turn." },
+        { status: 403, headers: { "cache-control": "no-store" } },
+      );
+    const { reviewNotes, agentFeedback, workflows, threadGroups } = yield* settingsFlags;
     if (limited.client?.linked === true && linksDisabled !== undefined) {
       return linkedEnvironmentsOff;
     }
     const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
     const forge =
-      limited.thread === undefined ? undefined : yield* lookupForge(limited.thread.threadId);
+      limited.thread === undefined || McpInvocationContext.isComputeBound(boundary.compute)
+        ? undefined
+        : yield* lookupForge(limited.thread.threadId);
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
     return {
       ...limited,
+      ...boundary,
       questionCursor:
         limited.client?.linked === true
           ? request.headers[McpInvocationContext.QUESTION_CURSOR_HEADER]
           : undefined,
       linkedEnvironments: linksDisabled === undefined,
+      reviewNotes,
       agentFeedback,
       workflows,
       threadGroups,
@@ -719,13 +740,17 @@ const MAX_ARGUMENT_NAME_CHARS = 64;
  * the advertised schema merges tagged unions, so strict decoding would reject keys agents were shown.
  */
 const advertisedArgumentsOnly = (tool: Tool.Any) => {
-  const { properties } = advertisedJsonSchema(tool);
+  const advertised = advertisedJsonSchema(tool);
+  const { properties } = advertised;
   const accepted = new Set(Predicate.isObject(properties) ? Object.keys(properties) : []);
   const acceptedText = [...accepted].join(", ") || "none";
   return Schema.Record(Schema.String, Schema.Unknown).check(
     Schema.makeFilter((input) => {
       const unknown = Object.keys(input).filter((key) => !accepted.has(key));
-      if (unknown.length === 0) return undefined;
+      if (unknown.length === 0)
+        return losesRun(input, advertised)
+          ? "fromRun works only in the workspaceStrategy of t3_thread_launch, which starts one thread from an earlier run. Nothing was started."
+          : undefined;
       const named = unknown
         .slice(0, MAX_NAMED_ARGUMENTS)
         .map((key) => JSON.stringify(cutText(key, MAX_ARGUMENT_NAME_CHARS)));
@@ -733,6 +758,22 @@ const advertisedArgumentsOnly = (tool: Tool.Any) => {
         unknown.length > named.length ? ` and ${unknown.length - named.length} more` : "";
       return `Unknown argument${unknown.length === 1 ? "" : "s"} ${named.join(", ")}${more}. Accepted arguments: ${acceptedText}.`;
     }),
+  );
+};
+
+/**
+ * Whether `input` names an earlier run where the tool takes none. Decoding would drop it, and the
+ * agent would say that its thread started from that run.
+ */
+const losesRun = (input: unknown, schema: unknown): boolean => {
+  if (!Predicate.isObject(schema)) return false;
+  if (Array.isArray(input)) return input.some((item) => losesRun(item, schema.items));
+  const { properties } = schema;
+  if (!Predicate.isObject(input) || !Predicate.isObject(properties)) return false;
+  return Object.entries(input).some(([key, value]) =>
+    Object.hasOwn(properties, key)
+      ? losesRun(value, properties[key])
+      : key === "fromRun" || (Predicate.isObject(value) && "fromRun" in value),
   );
 };
 
@@ -804,6 +845,7 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
   const server = yield* McpServer.McpServer;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const threads = yield* ThreadManagementService.ThreadManagementService;
+  const compute = yield* ComputeService;
   const saveServices = yield* Effect.context<
     ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path | SecureRandom.SecureRandom
   >();
@@ -838,6 +880,7 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
           Effect.flatMap(Effect.fromOption),
           Effect.provideService(PreviewAutomationBroker.PreviewAutomationBroker, broker),
           Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+          Effect.provideService(ComputeService, compute),
           Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
           Effect.flatMap(({ encodedResult }) =>
             Effect.gen(function* () {
@@ -1652,6 +1695,11 @@ const layerEnvironmentToolkit = servedToolkitRegistration(
   EnvironmentHandlers.layer,
 ).pipe(Layer.provide(ThreadCommandExecutor.layer));
 
+const layerServedSitesToolkit = servedToolkitRegistration(
+  ServedSitesToolkit,
+  ServedSitesHandlers.layer,
+);
+
 const layerThemeToolkit = servedToolkitRegistration(ThemeToolkit, ThemeHandlers.layer).pipe(
   Layer.provide(ThreadCommandExecutor.layer),
 );
@@ -1756,6 +1804,7 @@ export const layerTools = Layer.mergeAll(
   layerProjectRegistration,
   layerFeedbackToolkit,
   layerEnvironmentToolkit,
+  layerServedSitesToolkit,
   layerThemeToolkit,
   layerHomeWidgetToolkit,
   layerPreviewControlsRegistration,
@@ -1956,15 +2005,22 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
 /**
  * A provider session sending `MCP_TOOL_EXPOSURE_HEADER` (`deferred` or `deferred-proxy`)
  * lists only its core set (plus any tools dynamically loaded in `deferred` mode).
- * Calls are never gated, and every other client lists everything except `tool_search`/`tool_call`.
+ * Compute isolation also applies to direct calls and recursively dispatched tools.
  */
 const layerDeferredListing = McpServer.visibility(
   Effect.gen(function* () {
     const exposure = yield* McpToolExposure.McpToolExposure;
     // Untraced: it runs once per tool on every list request.
     return Effect.fnUntraced(function* ({ method, target, headers }: McpServer.MiddlewareOptions) {
-      if (method !== "tools/list") return true;
       const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
+      const access = Option.getOrUndefined(scope)?.compute;
+      if (!ComputeTools.permitted(access, method, target)) return false;
+      if (
+        method !== "tools/list" ||
+        isComputeTool(target) ||
+        McpInvocationContext.isComputeBound(access)
+      )
+        return true;
       const providerSessionId = Option.getOrUndefined(scope)?.thread?.providerSessionId;
       if (
         providerSessionId !== undefined &&
@@ -2051,8 +2107,20 @@ export const layerMilestoneEvents = Layer.effectDiscard(
   Layer.provide(layerWebhookTransport),
 );
 
+export const layerComputeTools = (...handoffs: Parameters<typeof ComputeTools.registrations>) =>
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      for (const registration of yield* ComputeTools.registrations(...handoffs))
+        yield* server.addTool(registration);
+    }),
+  );
+
 export const layer = layerMcpTransport(
-  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents).pipe(
-    Layer.provide(ToolFailures.layer),
-  ),
+  Layer.mergeAll(
+    layerTools,
+    layerToolSearch,
+    layerMilestoneEvents,
+    Layer.unwrap(Effect.map(ThreadHandoff, layerComputeTools)),
+  ).pipe(Layer.provide(ToolFailures.layer)),
 );

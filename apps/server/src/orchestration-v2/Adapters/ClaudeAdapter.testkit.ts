@@ -35,7 +35,7 @@ import {
   resolveClaudeSdkExecutablePath,
 } from "../../provider/Drivers/ClaudeExecutable.ts";
 import * as ClaudeAdapter from "./ClaudeAdapter.ts";
-import { claudeTaskOutputRoot } from "./ClaudeTaskOutputTail.ts";
+import { claudeTaskOutputProjectFolder, claudeTaskOutputRoot } from "./ClaudeTaskOutputTail.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
 import { ProviderAdapterDriverCreateError } from "@t3tools/provider-core/server/adapterDriver";
@@ -960,7 +960,7 @@ function layerClaudeAgentSdkReplay(
     readonly replayGate?: ProviderReplayGate;
     readonly queryRunner?: ClaudeQueryRunner;
   } = {},
-): Layer.Layer<ClaudeAdapter.ClaudeAgentSdkQueryRunner> {
+): Layer.Layer<ClaudeAdapter.ClaudeAgentSdkQueryRunner, never, FileSystem.FileSystem | Path.Path> {
   if (options.queryRunner !== undefined) {
     return Layer.succeed(
       ClaudeAdapter.ClaudeAgentSdkQueryRunner,
@@ -976,10 +976,39 @@ function layerClaudeAgentSdkReplay(
           queryRunner.assertComplete();
         }),
       );
-      return replayQueryRunnerService(transcript, queryRunner);
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const service = replayQueryRunnerService(transcript, queryRunner);
+      return ClaudeAdapter.ClaudeAgentSdkQueryRunner.of({
+        ...service,
+        open: (input) =>
+          linkReplayTaskOutputProject(input.options).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+            Effect.andThen(service.open(input)),
+          ),
+      });
     }),
   );
 }
+
+const REPLAY_PROJECT_FOLDER = "replay-project";
+
+/** Claude names the folder after its working directory, which a replay knows only once the query opens. */
+const linkReplayTaskOutputProject = Effect.fn("ClaudeReplay.linkTaskOutputProject")(function* (
+  options: ClaudeAdapter.ClaudeAgentSdkQueryOpenInput["options"],
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const cwd = options.cwd ?? null;
+  const root = claudeTaskOutputRoot(options.env, path, cwd, yield* HostProcess.Platform);
+  const folder = claudeTaskOutputProjectFolder(cwd);
+  if (root === undefined || folder === undefined) return;
+  const recorded = path.join(root, REPLAY_PROJECT_FOLDER);
+  const project = path.join(root, folder);
+  if (!(yield* fileSystem.exists(recorded)) || (yield* fileSystem.exists(project))) return;
+  yield* fileSystem.symlink(recorded, project);
+}, Effect.orDie);
 
 /** Replays write recorded Bash output to task_started files under a scenario-owned CLAUDE_CODE_TMPDIR. */
 const writeReplayTaskOutputFiles = Effect.fn("ClaudeReplay.writeTaskOutputFiles")(function* (
@@ -1020,7 +1049,7 @@ const writeReplayTaskOutputFiles = Effect.fn("ClaudeReplay.writeTaskOutputFiles"
     if (root === undefined || output === undefined || typeof frame.session_id !== "string") {
       continue;
     }
-    const tasks = path.join(root, "replay-project", frame.session_id, "tasks");
+    const tasks = path.join(root, REPLAY_PROJECT_FOLDER, frame.session_id, "tasks");
     yield* fileSystem.makeDirectory(tasks, { recursive: true });
     yield* fileSystem.writeFileString(path.join(tasks, `${String(frame.task_id)}.output`), output);
   }

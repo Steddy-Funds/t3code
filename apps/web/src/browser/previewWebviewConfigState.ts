@@ -3,6 +3,7 @@ import type {
   DesktopPreviewBridge,
   DesktopPreviewWebviewConfig,
   EnvironmentId,
+  PreviewService,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -49,6 +50,8 @@ const loadPreviewWebviewConfig = (
   environmentId: EnvironmentId,
   profileId: string | undefined,
   tunnelLoopback: boolean,
+  service: PreviewService | undefined,
+  sandboxed: boolean,
   bridge: PreviewConfigBridge | null = previewBridge,
 ): Effect.Effect<DesktopPreviewWebviewConfig, PreviewWebviewConfigError> => {
   if (bridge === null) {
@@ -56,37 +59,34 @@ const loadPreviewWebviewConfig = (
   }
 
   return Effect.tryPromise({
-    try: () => bridge.getPreviewConfig(environmentId, profileId, tunnelLoopback),
+    try: () =>
+      bridge.getPreviewConfig(environmentId, profileId, tunnelLoopback, service, sandboxed),
     catch: (cause) => new PreviewWebviewConfigLoadError({ environmentId, cause }),
   });
 };
 
-// Atom.family needs a primitive key; keep profile last so delimiter-containing ids round-trip.
-const CONFIG_KEY_DELIMITER = "\u0000";
-
-const configKey = (environmentId: EnvironmentId, profileId: string | undefined): string =>
-  `${environmentId}${CONFIG_KEY_DELIMITER}${profileId ?? ""}`;
-
-const parseConfigKey = (key: string): { environmentId: EnvironmentId; profileId?: string } => {
-  const delimiter = key.indexOf(CONFIG_KEY_DELIMITER);
-  const environmentId = (delimiter === -1 ? key : key.slice(0, delimiter)) as EnvironmentId;
-  const profileId = delimiter === -1 ? "" : key.slice(delimiter + CONFIG_KEY_DELIMITER.length);
-  return {
-    environmentId,
-    ...(profileId === "" ? {} : { profileId }),
-  };
-};
+// Atom.family needs a primitive key.
+type ConfigKey = readonly [
+  environmentId: EnvironmentId,
+  profileId: string | null,
+  service: PreviewService | null,
+  sandboxed: boolean,
+];
 
 const previewWebviewConfigAtom = Atom.family((key: string) => {
-  const { environmentId, profileId } = parseConfigKey(key);
+  const [environmentId, profileId, service, sandboxed] = JSON.parse(key) as ConfigKey;
   // The catalog knows the target before the environment connects, and a change re-routes the partition.
   return Atom.make((get) =>
     loadPreviewWebviewConfig(
       environmentId,
-      profileId,
-      tunnelsEnvironmentLoopback(
-        get(environmentCatalog.catalogValueAtom).entries.get(environmentId)?.target,
-      ),
+      profileId ?? undefined,
+      // A sandbox's page always goes through its tunnel, also from the machine that runs T3 Code.
+      service !== null ||
+        tunnelsEnvironmentLoopback(
+          get(environmentCatalog.catalogValueAtom).entries.get(environmentId)?.target,
+        ),
+      service ?? undefined,
+      sandboxed,
     ),
   ).pipe(
     Atom.swr({
@@ -101,7 +101,10 @@ const previewWebviewConfigAtom = Atom.family((key: string) => {
 export function usePreviewWebviewConfig(
   environmentId: EnvironmentId,
   profileId?: string,
+  service?: PreviewService,
+  sandboxed = false,
 ): DesktopPreviewWebviewConfig | null {
-  const result = useAtomValue(previewWebviewConfigAtom(configKey(environmentId, profileId)));
+  const key: ConfigKey = [environmentId, profileId ?? null, service ?? null, sandboxed];
+  const result = useAtomValue(previewWebviewConfigAtom(JSON.stringify(key)));
   return AsyncResult.getOrElse(result, () => null);
 }

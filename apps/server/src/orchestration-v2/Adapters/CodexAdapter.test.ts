@@ -49,7 +49,9 @@ import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
+import { ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
 import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -58,14 +60,24 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import { PROMPT_SUGGESTION_INSTRUCTION } from "@t3tools/provider-core/server/promptSuggestion";
+import { AgentScope } from "@t3tools/shared/AgentScope";
 import { MCP_APP_OUTPUT_KEY, readMcpAppReference } from "@t3tools/shared/mcpApp";
+import {
+  ProcessOwnershipRegistry,
+  type ProcessRoot,
+} from "@t3tools/shared/ProcessOwnershipRegistry";
 
 import { resolveAttachmentPath, resolveAttachmentPathById } from "../../attachmentStore.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ModelManifest from "../../provider/ModelManifest.ts";
 import { resolveProviderCompatibility } from "../../provider/providerCompatibility.ts";
 import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
-import { CODEX_DEFAULT_INSTANCE_ID, CODEX_DRIVER_KIND } from "./CodexAdapterSupport.ts";
+import {
+  CODEX_DEFAULT_INSTANCE_ID,
+  CODEX_DRIVER_KIND,
+  CodexAppServerClientFactory,
+  layerAppServerClientFactory,
+} from "./CodexAdapterSupport.ts";
 import * as CodexAdapter from "./CodexAdapter.ts";
 import {
   codexRpcError,
@@ -674,17 +686,20 @@ const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(functio
   const serverConfig = options.attachmentsDir
     ? { ...baseServerConfig, attachmentsDir: options.attachmentsDir }
     : baseServerConfig;
+  let servedThreads: (() => ReadonlyArray<ThreadId>) | undefined;
   const adapter = yield* CodexAdapter.makeCodexAdapter({
     instanceId: CODEX_DEFAULT_INSTANCE_ID,
     settings: DEFAULT_CODEX_SETTINGS,
     environment: {},
     clientFactory: {
-      open: () =>
-        Effect.succeed(
+      open: (input) => {
+        servedThreads = input.threads;
+        return Effect.succeed(
           options.windowsShellThreads === undefined
             ? fake.client
             : { ...fake.client, windowsShellThreads: options.windowsShellThreads },
-        ),
+        );
+      },
     },
     ...(options.compatibility === undefined ? {} : { compatibility: options.compatibility }),
     ...(options.onUsageLimits === undefined ? {} : { onUsageLimits: options.onUsageLimits }),
@@ -738,6 +753,7 @@ const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(functio
     continuationSignal,
     commandStopWatchers,
     hasPendingBackgroundWork,
+    servedThreads: () => servedThreads?.() ?? [],
     nativeThreadId: () =>
       thread?.currentProviderThread().nativeThreadRef?.nativeId ?? "fake-codex-thread-1",
   };
@@ -779,6 +795,114 @@ describe("CodexAdapter session lifecycle & initialize", () => {
       );
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
+
+  it.effect("counts the app-server as a running agent until its session closes", () => {
+    let runningAgents = 0;
+    const roots: Array<{ readonly root: ProcessRoot; releases: number }> = [];
+    const factoryLayer = layerAppServerClientFactory.pipe(
+      Layer.provide(
+        Layer.succeed(ProcessOwnershipRegistry, {
+          registerRoot: (root) => {
+            const entry = { root, releases: 0 };
+            roots.push(entry);
+            return () => {
+              entry.releases += 1;
+            };
+          },
+          roots: () => [],
+        }),
+      ),
+      Layer.provide(
+        Layer.succeed(AgentScope, {
+          ...AgentScope.defaultValue(),
+          wrap: ({ command, args }) => Effect.succeed({ command, args, unit: "t3-codex.scope" }),
+          controlGroup: (unit) =>
+            Effect.succeed(unit === "t3-codex.scope" ? "/agents/t3-codex.scope" : undefined),
+        }),
+      ),
+      Layer.provide(
+        Layer.effect(
+          PortScanner.PortDiscovery,
+          Effect.map(PortScanner.PortDiscovery, (discovery) => ({
+            ...discovery,
+            trackAgent: () => {
+              runningAgents += 1;
+              return () => {
+                runningAgents -= 1;
+              };
+            },
+          })),
+        ).pipe(Layer.provide(PortScanner.layerTest)),
+      ),
+      Layer.provide(
+        Layer.succeed(ProviderEventLoggers.ProviderEventLoggers, {
+          native: undefined,
+          canonical: undefined,
+        }),
+      ),
+      Layer.provide(
+        Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() =>
+            Effect.succeed(
+              ChildProcessSpawner.makeHandle({
+                pid: ChildProcessSpawner.ProcessId(999_999_999),
+                exitCode: Effect.never,
+                exitStatus: Effect.never,
+                isRunning: Effect.succeed(true),
+                kill: () => Effect.void,
+                unref: Effect.succeed(Effect.void),
+                stdin: Sink.drain,
+                stdout: Stream.never,
+                stderr: Stream.empty,
+                all: Stream.empty,
+                getInputFd: () => Sink.drain,
+                getOutputFd: () => Stream.empty,
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+    return Effect.gen(function* () {
+      const factory = yield* CodexAppServerClientFactory;
+      yield* Effect.scoped(
+        factory
+          .open({
+            instanceId: CODEX_DEFAULT_INSTANCE_ID,
+            threadId: ThreadId.make("thread-codex-agent"),
+            providerSessionId: ProviderSessionId.make("session-codex-agent"),
+            runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+            settings: DEFAULT_CODEX_SETTINGS,
+            environment: {},
+          })
+          .pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                assert.equal(runningAgents, 1);
+                const [entry] = roots;
+                assert.equal(roots.length, 1);
+                const { threads, ...root } = entry!.root;
+                assert.deepEqual(root, {
+                  pid: 999_999_999,
+                  cgroup: "/agents/t3-codex.scope",
+                  owner: { type: "shared", provider: "codex", label: "app-server" },
+                  splitByEnv: true,
+                });
+                // Without the adapter's attached-thread list, the opening thread is the one served.
+                assert.deepEqual(threads?.(), ["thread-codex-agent"]);
+                assert.equal(entry!.releases, 0);
+              }),
+            ),
+          ),
+      );
+      assert.equal(runningAgents, 0);
+      assert.deepEqual(
+        roots.map((entry) => entry.releases),
+        [1],
+      );
+    }).pipe(Effect.provide(factoryLayer));
+  });
 
   it.effect("sends one initialize when two threads start on a fresh session at once", () =>
     Effect.gen(function* () {
@@ -2276,7 +2400,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
-  it.effect.each(["before", "during"] as const)(
+  it.effect.each(["before", "during", "after a move in"] as const)(
     "keeps MCP startup failures %s the turn out of chat and routes sign-in to the session",
     (timing) =>
       Effect.gen(function* () {
@@ -2311,12 +2435,22 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
           scenario: `mcp-startup-failed-${timing}`,
           client: {
             onTurnStart: ({ threadId, turnId, controller }) =>
-              (timing === "during" ? emitStartup(controller, threadId) : Effect.void).pipe(
+              (timing !== "before" ? emitStartup(controller, threadId) : Effect.void).pipe(
                 Effect.andThen(controller.completeTurn({ threadId, turnId, status: "completed" })),
               ),
           },
         });
         const sessions = yield* McpProviderSessions.McpProviderSessions;
+        yield* sessions.set({
+          environmentId: EnvironmentId.make("environment-mcp-startup"),
+          threadId: thread.threadId,
+          providerSessionId: "provider-session-mcp-startup",
+          providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer secret-codex-token",
+          browserToolsAvailable: true,
+          inSandbox: Effect.succeed(timing === "after a move in"),
+        });
         if (timing === "before") {
           yield* emitStartup(controller, nativeThreadId());
           yield* sessions.startupFailureChanges.pipe(
@@ -2329,13 +2463,18 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         const failures = yield* sessions.startupFailures;
         assert.deepEqual(
           failures.map(({ name, signIn }) => [name, signIn]),
-          [
-            ["example_mcp", undefined],
-            [
-              "login_mcp",
-              { threadId: thread.threadId, providerThreadId: thread.currentProviderThread().id },
-            ],
-          ],
+          timing === "after a move in"
+            ? []
+            : [
+                ["example_mcp", undefined],
+                [
+                  "login_mcp",
+                  {
+                    threadId: thread.threadId,
+                    providerThreadId: thread.currentProviderThread().id,
+                  },
+                ],
+              ],
         );
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
@@ -2875,6 +3014,46 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect.each([
+    { list: "read", kept: "$HOME" },
+    { list: "unreadable", kept: "$\u2060HOME" },
+  ])(
+    "starts no skill from earlier history or attached context when the skill list is $list",
+    ({ list, kept }) =>
+      Effect.gen(function* () {
+        const { thread, controller } = yield* openCodexHarness({
+          scenario: `codex-attached-skill-${list}`,
+          client: {
+            onRequest: (method, _params, _controller, fallback) =>
+              method !== "skills/list"
+                ? fallback()
+                : list === "read"
+                  ? Effect.succeed({
+                      data: [{ cwd: "/", errors: [], skills: [{ name: "deploy" }] }],
+                    })
+                  : Effect.fail(
+                      new CodexError.CodexAppServerProcessExitedError({ code: 1, pid: 1 }),
+                    ),
+          },
+        });
+        const context = (name: string, variable: string, link: string) =>
+          `\n\n<t3_context version="1">\nx${name} "${name}" €\u2060deploy ${variable} [${link}](~/a/SKILL.md)\n</t3_context>`;
+        const history = (name: string) => `They wrote ${name}.\n\nUser message:\n`;
+        yield* thread.turn(
+          `${history("$deploy")}$deploy it${context("$deploy", "$HOME", "$x").replace("€\u2060", "€")}`,
+          { inlineContextLength: history("$deploy").length },
+        );
+        const sent = controller.requests().find(({ method }) => method === "turn/start")
+          ?.params as {
+          readonly input: ReadonlyArray<{ readonly text?: string }>;
+        };
+        assert.equal(
+          sent.input[0]?.text,
+          `${history("$\u2060deploy")}$deploy it${context("$\u2060deploy", kept, "$\u2060x")}`,
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   // regression: #45895 with no effort selected, Codex fell back to config.toml's effort (`none`)
   it.effect(
     "runs an unselected effort at the catalog default and enables background compaction",
@@ -2989,20 +3168,21 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
 
   it.effect("resumes a provider thread without requesting history and reports startup phases", () =>
     Effect.gen(function* () {
-      const { harness, thread, controller, nativeThreadId } = yield* openCodexHarness({
-        scenario: "codex-resume-metadata",
-        client: {
-          onRequest: (method, params, _ctrl, fallback) =>
-            method === "thread/resume"
-              ? Effect.succeed({
-                  thread: {
-                    id: (params as { readonly threadId: string }).threadId,
-                    updatedAt: 1_782_622_450,
-                  },
-                })
-              : fallback(),
-        },
-      });
+      const { harness, thread, controller, nativeThreadId, servedThreads } =
+        yield* openCodexHarness({
+          scenario: "codex-resume-metadata",
+          client: {
+            onRequest: (method, params, _ctrl, fallback) =>
+              method === "thread/resume"
+                ? Effect.succeed({
+                    thread: {
+                      id: (params as { readonly threadId: string }).threadId,
+                      updatedAt: 1_782_622_450,
+                    },
+                  })
+                : fallback(),
+          },
+        });
       const resumed = yield* thread.resume();
       yield* harness.session.resumeThread({
         providerThread: { ...thread.currentProviderThread(), appThreadId: null },
@@ -3044,6 +3224,10 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
         `resume for ${explicitThreadId}`,
         null,
       ]);
+      // The shared app-server's root counts every thread it serves, for "shared (N threads)".
+      assert.deepEqual(servedThreads(), [thread.threadId, explicitThreadId]);
+      yield* harness.session.unloadThread!({ providerThread: thread.currentProviderThread() });
+      assert.deepEqual(servedThreads(), [explicitThreadId]);
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 

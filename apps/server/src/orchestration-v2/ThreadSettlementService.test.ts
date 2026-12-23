@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   ProjectId,
   ProviderInstanceId,
+  RunId,
   RuntimeRequestId,
   ThreadId,
   type OrchestrationV2ThreadShell,
@@ -124,6 +125,39 @@ describe("isAutoSettlementCandidate", () => {
     ).toBe(false);
   });
 
+  it("never settles a load-paused thread", () => {
+    expect(ThreadSettlementService.isAutoSettlementCandidate(shell(), NOW_MS)).toBe(true);
+    expect(
+      ThreadSettlementService.isAutoSettlementCandidate(
+        shell({
+          loadPause: {
+            runId: RunId.make("run-1"),
+            episodeId: "episode:1",
+            pausedAt: "2026-01-01T00:00:00.000Z",
+            reason: { rule: "loadPerCore", value: 4, threshold: 3, shareOfLoad: 0.8 },
+            containersPaused: [],
+          },
+        }),
+        NOW_MS,
+      ),
+    ).toBe(false);
+  });
+
+  it("never settles, or keeps snoozed, a thread whose guest is waiting on the owner", () => {
+    expect(
+      ThreadSettlementService.isAutoSettlementCandidate(
+        shell({ pendingGuestMessageCount: 1 }),
+        NOW_MS,
+      ),
+    ).toBe(false);
+    const snoozed = shell({
+      snoozedUntil: at(60 * 60 * 1_000),
+      snoozedAt: at(-60 * 60 * 1_000),
+      pendingGuestMessageCount: 1,
+    });
+    expect(ThreadSettlementService.isSnoozed(snoozed, NOW_MS)).toBe(false);
+  });
+
   it("keeps snoozed threads snoozed until a fresh failure or timer wake", () => {
     const snoozed = shell({
       snoozedUntil: at(60 * 60 * 1_000),
@@ -161,6 +195,23 @@ describe("isAutoSettlementCandidate", () => {
 });
 
 describe("resolveAutoSettlementAt", () => {
+  it("starts both the inactivity clock and PR comparison at promotion", () => {
+    const input = {
+      thread: shell({ latestUserMessageAt: at(-7 * DAY_MS), promotedAt: at(0) }),
+      pullRequest: { state: "merged" as const, mergedAt: DateTime.formatIso(at(-1)) },
+      nowMs: NOW_MS,
+      autoSettleAfterDays: 2,
+      autoSettleOnMerge: true,
+    };
+    expect(ThreadSettlementService.resolveAutoSettlementAt(input)).toBeNull();
+    expect(
+      ThreadSettlementService.resolveAutoSettlementAt({
+        ...input,
+        nowMs: NOW_MS + 3 * DAY_MS,
+      }),
+    ).toEqual(at(0));
+  });
+
   it("keeps a planning thread active when the agent merges a PR from another checkout", () => {
     const link = { ...persistedLink("merged", at(-5 * 60_000)), source: "agent" as const };
     const thread = shell({

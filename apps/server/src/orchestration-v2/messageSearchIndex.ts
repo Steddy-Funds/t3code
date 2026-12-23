@@ -25,27 +25,37 @@ const excludedThreadSql = (alias: string) => `
   OR (
     json_valid(${alias}.payload_json) IS 1
     AND (
-      json_extract(${alias}.payload_json, '$.lineage.relationshipToParent') IS 'subagent'
-      OR json_extract(${alias}.payload_json, '$.lineage.sideChat') IS 1
+      json_extract(${alias}.payload_json, '$.lineage.sideChat') IS 1
       OR json_extract(${alias}.payload_json, '$.lineage.workflowStep') IS 1
-      OR json_type(${alias}.payload_json, '$.delegatedFrom') IS 'object'
+      OR (
+        json_extract(${alias}.payload_json, '$.promotedAt') IS NULL AND (
+          json_extract(${alias}.payload_json, '$.lineage.relationshipToParent') IS 'subagent'
+          OR json_type(${alias}.payload_json, '$.delegatedFrom') IS 'object'
+        )
+      )
       OR json_extract(${alias}.payload_json, '$.handoff.state') IS 'departed'
     )
   )
 `;
 
-/** Threads eligible for thread search (not archived, deleted, delegated, subagent, side chat, workflow step, or departed). */
+/** Listed threads eligible for search, excluding departed copies. */
 export const searchableThreadCondition = (sql: SqlClient.SqlClient, alias = "threads") =>
   sql.literal(`(
   ${alias}.deleted_at IS NULL
   AND ${alias}.archived_at IS NULL
-  AND (CASE WHEN json_valid(${alias}.payload_json) THEN json_extract(${alias}.payload_json, '$.lineage.relationshipToParent') END) IS NOT 'subagent'
+  AND (
+    (CASE WHEN json_valid(${alias}.payload_json) THEN json_extract(${alias}.payload_json, '$.lineage.relationshipToParent') END) IS NOT 'subagent'
+    OR (CASE WHEN json_valid(${alias}.payload_json) THEN json_extract(${alias}.payload_json, '$.promotedAt') END) IS NOT NULL
+  )
   AND (CASE WHEN json_valid(${alias}.payload_json) THEN json_extract(${alias}.payload_json, '$.lineage.sideChat') END) IS NOT 1
   AND NOT (
     json_valid(${alias}.payload_json) IS 1
     AND (
       json_extract(${alias}.payload_json, '$.lineage.workflowStep') IS 1
-      OR json_type(${alias}.payload_json, '$.delegatedFrom') IS 'object'
+      OR (
+        json_type(${alias}.payload_json, '$.delegatedFrom') IS 'object'
+        AND json_extract(${alias}.payload_json, '$.promotedAt') IS NULL
+      )
       OR json_extract(${alias}.payload_json, '$.handoff.state') IS 'departed'
     )
   )
@@ -53,7 +63,7 @@ export const searchableThreadCondition = (sql: SqlClient.SqlClient, alias = "thr
 
 /**
  * Exclude attachment placeholders, generated notices, and non-searchable threads
- * (subagents, remote delegates, side chats, workflow steps, departed moves, archived, deleted).
+ * (unpromoted children, side chats, workflow steps, departed moves, archived, deleted).
  * Migration triggers, backfill, rebuild and scans share this predicate; `row` may be `new`.
  */
 export const indexedMessageCondition = (sql: SqlClient.SqlClient, row = "messages") =>
@@ -573,3 +583,32 @@ export const rebuildMessageSearch = Effect.fn("MessageSearchIndex.rebuild")(func
     }),
   );
 });
+
+/** Existing FTS databases can still have the triggers that excluded every subagent. */
+export const ensureMessageSearchTriggers = Effect.fn("MessageSearchIndex.ensureTriggers")(
+  function* (sql: SqlClient.SqlClient) {
+    const stale = yield* sql`
+      SELECT 1 FROM sqlite_master
+      WHERE name IN (
+          'orchestration_v2_message_search_thread_include',
+          'orchestration_v2_message_cjk_search_thread_include'
+        )
+        AND instr(sql, '$.promotedAt') = 0
+    `;
+    if (stale.length === 0) return;
+    // Threads promoted before the old triggers ran are missing from the indexes. Only a database
+    // that went from this fork to upstream and back has any, so nobody else pays for the refill.
+    const promoted = yield* sql`
+      SELECT 1 FROM orchestration_v2_projection_threads
+      WHERE CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.promotedAt') END
+        IS NOT NULL
+      LIMIT 1
+    `;
+    yield* sql.withTransaction(
+      Effect.andThen(
+        recreateMessageSearchTriggers(sql),
+        promoted.length === 0 ? Effect.void : rebuildMessageSearch(sql),
+      ),
+    );
+  },
+);

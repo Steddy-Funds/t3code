@@ -165,7 +165,7 @@ export function BrowserTabMenu({
       return;
     }
     if (id === "open-on-device" && deviceUrl) {
-      return openLocalPreview({ environmentId, threadId: tab.threadId }, deviceUrl);
+      return openLocalPreview({ environmentId, threadId: target.threadId }, deviceUrl);
     }
     if (id === "paste") return onPaste?.();
     if (id === "release-control") return onReleaseControl?.();

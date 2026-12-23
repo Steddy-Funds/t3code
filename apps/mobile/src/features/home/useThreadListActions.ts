@@ -1,21 +1,44 @@
+import {
+  type ArchivedSnapshotEntry,
+  threadDeletionMessage,
+} from "@t3tools/client-runtime/state/threads";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./thread-undo-notice";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import type { ThreadPriorityChoice } from "@t3tools/client-runtime/state/loadPause";
+import {
+  snoozeChoiceOrigin,
+  type SnoozeChoice,
+} from "@t3tools/client-runtime/state/thread-shelves";
+import {
+  AuthOrchestrationOperateScope,
+  BACKGROUNDED_THREAD_TAG,
+  CommandId,
+  DEFAULT_PIN_TAG,
+  type PinTagSlug,
+  type ThreadAutonomy,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import { AsyncResult } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
 import { type M, useMessages, msg, part, plural } from "gt-react-native";
 import { useRef } from "react";
 
 import { withThreadDismissal } from "./thread-dismissal";
 import * as Dialog from "../../components/ui/Dialog";
+import { rootNavigationRef } from "../../lib/rootNavigation";
 import { scopedThreadKey } from "../../lib/scopedEntities";
+import { uuidv4 } from "../../lib/uuid";
 import { refreshArchivedThreadsForEnvironment } from "../archive/useArchivedThreadSnapshots";
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { orchestrationEnvironment } from "../../state/orchestration";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { pinTagCatalogsAtom } from "../../state/pinTagCatalogs";
+import { pinLandingClass, revealedPinPicks } from "../threads/pinChipReveal";
 import { environmentServerConfigsAtom } from "../../state/server";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { readEnvironmentScope, readEnvironmentScopeDenied } from "../../state/session";
@@ -254,6 +277,7 @@ function confirmThreadDeletion(
   m: M,
   executeAction: (action: ThreadListAction, thread: EnvironmentThreadShell) => Promise<boolean>,
   thread: EnvironmentThreadShell,
+  archives?: ReadonlyArray<ArchivedSnapshotEntry>,
 ) {
   if (!checkThreadOperationPermission(m, thread, actionFailureTitle(m, "delete"))) return;
   const title = m(msg("Delete thread?"));
@@ -262,7 +286,13 @@ function confirmThreadDeletion(
   );
   Dialog.confirm({
     title,
-    message,
+    message: threadDeletionMessage(
+      message,
+      [thread],
+      appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+      m,
+      archives,
+    ),
     confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
     destructive: true,
     onConfirm: () => {
@@ -275,14 +305,31 @@ export function useThreadListActions(): {
   readonly archiveThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly confirmDeleteThread: (thread: EnvironmentThreadShell) => void;
   readonly settleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
-  readonly snoozeThread: (thread: EnvironmentThreadShell, snoozedUntil: string) => Promise<boolean>;
+  readonly snoozeThread: (
+    thread: EnvironmentThreadShell,
+    snoozedUntil: string,
+    choice?: SnoozeChoice,
+  ) => Promise<boolean>;
   readonly unsnoozeThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly unsettleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly pinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
+  readonly pinThreadAs: (thread: EnvironmentThreadShell, slug: PinTagSlug) => Promise<boolean>;
   readonly unpinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly setThreadAutoSettle: (
     thread: EnvironmentThreadShell,
     enabled: boolean,
+  ) => Promise<boolean>;
+  readonly setThreadBackgrounded: (
+    thread: EnvironmentThreadShell,
+    backgrounded: boolean,
+  ) => Promise<boolean>;
+  readonly setThreadPriority: (
+    thread: EnvironmentThreadShell,
+    priority: ThreadPriorityChoice,
+  ) => Promise<boolean>;
+  readonly setThreadAutonomy: (
+    thread: EnvironmentThreadShell,
+    autonomy: ThreadAutonomy,
   ) => Promise<boolean>;
   readonly moveThread: (
     thread: EnvironmentThreadShell,
@@ -320,9 +367,35 @@ export function useThreadListActions(): {
   const snoozeMutation = useAtomCommand(threadEnvironment.snooze, { reportFailure: false });
   const unsnoozeMutation = useAtomCommand(threadEnvironment.unsnooze, { reportFailure: false });
   const pinMutation = useAtomCommand(threadEnvironment.pin, { reportFailure: false });
+  const savePreferences = useAtomCommand(saveMobilePreferences);
+  // Every pin shows its class among the chips, so the thread never pins out of sight.
+  const revealPinnedClass = (slug: PinTagSlug) => {
+    const preferences = appAtomRegistry.get(mobilePreferencesAtom);
+    if (!AsyncResult.isSuccess(preferences)) return;
+    const picked = revealedPinPicks({
+      shells: appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+      catalogs: appAtomRegistry.get(pinTagCatalogsAtom),
+      picked: preferences.value.pinChipPicked ?? null,
+      seen: preferences.value.pinChipSeen ?? {},
+      backgroundedShelfEnabled: preferences.value.backgroundedShelfEnabled !== false,
+      now: new Date().toISOString(),
+      slug,
+    });
+    if (picked !== null) void savePreferences({ pinChipPicked: picked });
+  };
   const unpinMutation = useAtomCommand(threadEnvironment.unpin, { reportFailure: false });
   const markUnreadMutation = useAtomCommand(threadEnvironment.markUnread, { reportFailure: false });
   const setAutoSettleMutation = useAtomCommand(threadEnvironment.setAutoSettle, {
+    reportFailure: false,
+  });
+  const setTagMutation = useAtomCommand(threadEnvironment.setTag, { reportFailure: false });
+  const setPriorityMutation = useAtomCommand(threadEnvironment.setPriority, {
+    reportFailure: false,
+  });
+  const setAutonomyMutation = useAtomCommand(threadEnvironment.setAutonomy, {
+    reportFailure: false,
+  });
+  const recordSnoozeMutation = useAtomCommand(orchestrationEnvironment.recordSnooze, {
     reportFailure: false,
   });
   const updateThreadMetadata = useAtomCommand(threadEnvironment.updateMetadata, {
@@ -365,8 +438,18 @@ export function useThreadListActions(): {
             });
           case "unsnooze":
             return unsnoozeThread(thread);
-          case "pin":
-            return pinThread(thread, step.orderKey);
+          case "pin": {
+            const restore = ThreadUndo.pinUndoInput(
+              step,
+              appAtomRegistry.get(
+                environmentThreadShells.threadShellAtom({
+                  environmentId: thread.environmentId,
+                  threadId: thread.id,
+                }),
+              ),
+            );
+            return pinThread(thread, restore.orderKey, restore.pinTags);
+          }
           case "reorderActive": {
             const result = await reorderActiveMutation({
               environmentId: thread.environmentId,
@@ -495,7 +578,11 @@ export function useThreadListActions(): {
     }
     return succeeded;
   };
-  const snoozeThread = async (thread: EnvironmentThreadShell, snoozedUntil: string) => {
+  const snoozeThread = async (
+    thread: EnvironmentThreadShell,
+    snoozedUntil: string,
+    choice?: SnoozeChoice,
+  ) => {
     if (!checkThreadOperationPermission(m, thread, m(msg("Could not snooze thread")), true)) {
       return false;
     }
@@ -531,6 +618,7 @@ export function useThreadListActions(): {
       }
 
       selectionHaptic();
+      const commandId = CommandId.make(uuidv4());
       const sequence = ThreadUndo.nextSequence();
       const plan = ThreadUndo.planThreadUndo("snooze", thread);
       // Pinning clears snooze on the server, so older Unpinned/Settled undos must not re-pin over this snooze.
@@ -545,6 +633,7 @@ export function useThreadListActions(): {
             input: {
               threadId: thread.id,
               snoozedUntil,
+              commandId,
             },
           }),
         (result) => result._tag === "Success",
@@ -561,6 +650,29 @@ export function useThreadListActions(): {
         return false;
       }
       offerUndo(thread, "Snoozed", claim, plan, sequence);
+      const origin = choice === undefined ? undefined : snoozeChoiceOrigin(choice);
+      const preferences = appAtomRegistry.get(mobilePreferencesAtom);
+      const promptEnabled =
+        !AsyncResult.isSuccess(preferences) ||
+        preferences.value.snoozeReasonPromptEnabled !== false;
+      if (promptEnabled && rootNavigationRef.isReady()) {
+        rootNavigationRef.navigate("SnoozeReason", {
+          environmentId: thread.environmentId,
+          threadId: thread.id,
+          snoozeId: commandId,
+          snoozedUntil,
+          ...(origin === undefined ? {} : origin),
+        });
+      } else if (origin !== undefined) {
+        void recordSnoozeMutation({
+          environmentId: thread.environmentId,
+          input: {
+            threadId: thread.id,
+            snoozeId: commandId,
+            ...origin,
+          },
+        });
+      }
       return true;
     })().finally(() => {
       snoozeInFlightThreadKeys.current.delete(key);
@@ -620,7 +732,11 @@ export function useThreadListActions(): {
     onSucceeded?: (value: unknown) => void,
   ) =>
     (await executeAction("unsettle", thread, undefined, restoreUnsettledAt, onSucceeded)) === true;
-  const pinThread = async (thread: EnvironmentThreadShell, restoreOrderKey?: string | null) => {
+  const pinThread = async (
+    thread: EnvironmentThreadShell,
+    restoreOrderKey?: string | null,
+    restorePinTags?: ReadonlyArray<PinTagSlug>,
+  ) => {
     if (!checkThreadOperationPermission(m, thread, m(msg("Could not pin thread")))) return false;
     if (!environmentConfigLoaded(thread.environmentId)) {
       Dialog.alert(
@@ -640,10 +756,16 @@ export function useThreadListActions(): {
       if (shell.pinnedAt == null || shell.pinOrderKey == null) continue;
       if (firstKey === null || shell.pinOrderKey < firstKey) firstKey = shell.pinOrderKey;
     }
+    // A pinned thread keeps its place when only its class changes.
     const orderKey =
       restoreOrderKey === undefined
-        ? (pinOrderKeyBetween(null, firstKey) ?? undefined)
+        ? thread.pinnedAt != null
+          ? undefined
+          : (pinOrderKeyBetween(null, firstKey) ?? undefined)
         : (restoreOrderKey ?? undefined);
+    revealPinnedClass(
+      pinLandingClass(thread, restorePinTags, appAtomRegistry.get(pinTagCatalogsAtom)),
+    );
     ThreadUndo.invalidate("pin", scopedThreadKey(thread.environmentId, thread.id));
     // Pinning clears snooze, so older Settled or Snoozed undos would fight this pin.
     ThreadUndo.invalidate("settle", scopedThreadKey(thread.environmentId, thread.id));
@@ -653,7 +775,11 @@ export function useThreadListActions(): {
       () =>
         pinMutation({
           environmentId: thread.environmentId,
-          input: { threadId: thread.id, ...(orderKey !== undefined ? { orderKey } : {}) },
+          input: {
+            threadId: thread.id,
+            ...(orderKey !== undefined ? { orderKey } : {}),
+            ...(restorePinTags !== undefined ? { pinTags: restorePinTags } : {}),
+          },
         }),
       (result) => result._tag === "Success",
     );
@@ -668,6 +794,12 @@ export function useThreadListActions(): {
       return false;
     }
     return true;
+  };
+  /** Pins into a class (`pin` is plain); a class the thread's node lacks pins plain. */
+  const pinThreadAs = (thread: EnvironmentThreadShell, slug: PinTagSlug) => {
+    const catalog = appAtomRegistry.get(pinTagCatalogsAtom).get(thread.environmentId);
+    const tag = catalog?.some((definition) => definition.slug === slug) ? slug : DEFAULT_PIN_TAG;
+    return pinThread(thread, undefined, tag === DEFAULT_PIN_TAG ? [] : [tag]);
   };
   const unpinThread = async (thread: EnvironmentThreadShell) => {
     if (!checkThreadOperationPermission(m, thread, m(msg("Could not unpin thread")))) return false;
@@ -733,6 +865,108 @@ export function useThreadListActions(): {
         error instanceof Error && errorDisplayMessage(error, m) !== null
           ? (errorDisplayMessage(error, m) ?? error.message)
           : m(msg("The auto-settle setting could not be changed.")),
+      );
+      return false;
+    }
+    return true;
+  };
+  const setThreadBackgrounded = async (thread: EnvironmentThreadShell, backgrounded: boolean) => {
+    const failureTitle = backgrounded
+      ? m(msg("Could not background thread"))
+      : m(msg("Could not return thread to inbox"));
+    if (!checkThreadOperationPermission(m, thread, failureTitle)) return false;
+    if (!environmentConfigLoaded(thread.environmentId)) {
+      Dialog.alert(
+        failureTitle,
+        m(
+          msg(
+            "This environment's server does not support backgrounding threads yet. Update the server to use it.",
+          ),
+        ),
+      );
+      return false;
+    }
+    selectionHaptic();
+    const key = scopedThreadKey(thread.environmentId, thread.id);
+    const result = await withThreadDismissal(
+      key,
+      () =>
+        setTagMutation({
+          environmentId: thread.environmentId,
+          input: {
+            threadId: thread.id,
+            tag: BACKGROUNDED_THREAD_TAG,
+            tagged: backgrounded,
+          },
+        }),
+      (outcome) => outcome._tag === "Success",
+    );
+    if (result._tag === "Failure") {
+      const error = Cause.squash(result.cause);
+      Dialog.alert(
+        failureTitle,
+        error instanceof Error && errorDisplayMessage(error, m) !== null
+          ? (errorDisplayMessage(error, m) ?? error.message)
+          : backgrounded
+            ? m(msg("The thread could not be backgrounded."))
+            : m(msg("The thread could not be returned to the inbox.")),
+      );
+      return false;
+    }
+    return true;
+  };
+  const setThreadPriority = async (
+    thread: EnvironmentThreadShell,
+    priority: ThreadPriorityChoice,
+  ) => {
+    const failureTitle = m(msg("Could not set priority"));
+    if (!checkThreadOperationPermission(m, thread, failureTitle)) return false;
+    if (!environmentConfigLoaded(thread.environmentId)) {
+      Dialog.alert(
+        failureTitle,
+        m(msg("This environment's server does not support thread priority yet.")),
+      );
+      return false;
+    }
+    selectionHaptic();
+    const result = await setPriorityMutation({
+      environmentId: thread.environmentId,
+      input: { threadId: thread.id, priority },
+    });
+    if (result._tag === "Failure") {
+      const error = Cause.squash(result.cause);
+      Dialog.alert(
+        failureTitle,
+        error instanceof Error && errorDisplayMessage(error, m) !== null
+          ? (errorDisplayMessage(error, m) ?? error.message)
+          : m(msg("The thread priority could not be changed.")),
+      );
+      return false;
+    }
+    return true;
+  };
+  const setThreadAutonomy = async (thread: EnvironmentThreadShell, autonomy: ThreadAutonomy) => {
+    const failureTitle = m(msg("Could not set autonomy"));
+    if (!checkThreadOperationPermission(m, thread, failureTitle)) return false;
+    if (!environmentConfigLoaded(thread.environmentId)) {
+      Dialog.alert(
+        failureTitle,
+        m(msg("This environment's server does not support thread autonomy yet.")),
+      );
+      return false;
+    }
+    selectionHaptic();
+    const result = await setAutonomyMutation({
+      environmentId: thread.environmentId,
+      input: { threadId: thread.id, autonomy },
+    });
+    if (result._tag === "Failure") {
+      const error = Cause.squash(result.cause);
+      Dialog.alert(
+        failureTitle,
+        error instanceof Error && errorDisplayMessage(error, m) !== null
+          ? (errorDisplayMessage(error, m) ?? error.message)
+          : m(msg("The thread autonomy setting could not be changed.")),
       );
       return false;
     }
@@ -883,11 +1117,18 @@ export function useThreadListActions(): {
       );
       return false;
     }
+    const preferences = appAtomRegistry.get(mobilePreferencesAtom);
+    const backgroundedShelfEnabled =
+      AsyncResult.isSuccess(preferences) && preferences.value.backgroundedShelfEnabled !== false;
+    const reviewShelfEnabled =
+      AsyncResult.isSuccess(preferences) && preferences.value.reviewShelfEnabled !== false;
     const ordered = getThreadListOrderedSection({
       threads: shells,
       section,
       now: new Date().toISOString(),
       queuedThreadKeys: appAtomRegistry.get(queuedThreadKeysAtom),
+      backgroundedShelfEnabled,
+      reviewShelfEnabled,
     });
     const assignments = createThreadMovePlanner({
       allThreads: shells,
@@ -1655,7 +1896,7 @@ export function useThreadListActions(): {
                 },
               )}`,
             ),
-      message:
+      message: threadDeletionMessage(
         only !== null
           ? m(
               msg`“${{ title: only.title }}” will be permanently deleted, including its terminal history.`,
@@ -1669,6 +1910,10 @@ export function useThreadListActions(): {
                 },
               )}`,
             ),
+        targets,
+        appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+        m,
+      ),
       confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
       destructive: true,
       onCancel: () => {
@@ -1754,8 +1999,9 @@ export function useThreadListActions(): {
     settleThread: useStableCallback((thread: EnvironmentThreadShell) =>
       settleThread(liveThread(thread)),
     ),
-    snoozeThread: useStableCallback((thread: EnvironmentThreadShell, snoozedUntil: string) =>
-      snoozeThread(liveThread(thread), snoozedUntil),
+    snoozeThread: useStableCallback(
+      (thread: EnvironmentThreadShell, snoozedUntil: string, choice?: SnoozeChoice) =>
+        snoozeThread(liveThread(thread), snoozedUntil, choice),
     ),
     unsnoozeThread: useStableCallback((thread: EnvironmentThreadShell) =>
       unsnoozeThread(liveThread(thread)),
@@ -1764,11 +2010,26 @@ export function useThreadListActions(): {
       unsettleThread(liveThread(thread)),
     ),
     pinThread: useStableCallback((thread: EnvironmentThreadShell) => pinThread(liveThread(thread))),
+    pinThreadAs: useStableCallback((thread: EnvironmentThreadShell, slug: PinTagSlug) =>
+      pinThreadAs(liveThread(thread), slug),
+    ),
     unpinThread: useStableCallback((thread: EnvironmentThreadShell) =>
       unpinThread(liveThread(thread)),
     ),
     setThreadAutoSettle: useStableCallback((thread: EnvironmentThreadShell, enabled: boolean) =>
       setThreadAutoSettle(liveThread(thread), enabled),
+    ),
+    setThreadBackgrounded: useStableCallback(
+      (thread: EnvironmentThreadShell, backgrounded: boolean) =>
+        setThreadBackgrounded(liveThread(thread), backgrounded),
+    ),
+    setThreadPriority: useStableCallback(
+      (thread: EnvironmentThreadShell, priority: ThreadPriorityChoice) =>
+        setThreadPriority(liveThread(thread), priority),
+    ),
+    setThreadAutonomy: useStableCallback(
+      (thread: EnvironmentThreadShell, autonomy: ThreadAutonomy) =>
+        setThreadAutonomy(liveThread(thread), autonomy),
     ),
     moveThread: useStableCallback(moveThread),
     renameThread: useStableCallback((thread: EnvironmentThreadShell) =>
@@ -1792,6 +2053,7 @@ export function useThreadListActions(): {
 
 export function useArchivedThreadListActions(
   onCompleted: (thread: EnvironmentThreadShell) => void,
+  archives: ReadonlyArray<ArchivedSnapshotEntry>,
 ): {
   readonly unarchiveThread: (thread: EnvironmentThreadShell) => void;
   readonly confirmDeleteThread: (thread: EnvironmentThreadShell) => void;
@@ -1805,7 +2067,7 @@ export function useArchivedThreadListActions(
     void executeAction("unarchive", thread);
   };
   const confirmDeleteThread = (thread: EnvironmentThreadShell) =>
-    confirmThreadDeletion(m, executeAction, thread);
+    confirmThreadDeletion(m, executeAction, thread, archives);
 
   return { unarchiveThread, confirmDeleteThread };
 }

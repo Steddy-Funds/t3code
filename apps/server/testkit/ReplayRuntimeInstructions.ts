@@ -1,11 +1,27 @@
 import type { ProviderDriverKind, ProviderReplayTranscript } from "@t3tools/contracts";
 
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  buildRuntimeInstructions,
+  DOC_FENCE_INSTRUCTIONS,
+} from "@t3tools/provider-core/server/runtimeInstructions";
+
+const RECORDED_NOTES_END = "in T3 Code's files viewer.</runtime_info>";
+
+const withDocFenceInstructions = <A>(value: A): A =>
+  JSON.parse(JSON.stringify(value), (_key, text) =>
+    typeof text === "string"
+      ? text.replaceAll(
+          RECORDED_NOTES_END,
+          RECORDED_NOTES_END.replace("</", () => `${DOC_FENCE_INSTRUCTIONS}</`),
+        )
+      : text,
+  );
 
 export function materializeReplayTranscriptRuntimeInstructions(
-  transcript: ProviderReplayTranscript,
+  recorded: ProviderReplayTranscript,
   runtime: { readonly driver: ProviderDriverKind; readonly model: string },
 ): ProviderReplayTranscript {
+  const transcript = { ...recorded, entries: withDocFenceInstructions(recorded.entries) };
   const harness =
     runtime.driver === "cursor"
       ? "Cursor"

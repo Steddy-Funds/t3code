@@ -16,6 +16,7 @@ import {
   parseComposerContextHref,
   projectComposerContextForProvider,
   restoreAttachmentOnlyBootstrapPrompt,
+  rewriteOwnText,
   sanitizeComposerContextLabel,
   stripAttachmentOnlyBootstrapPrompt,
   threadContextRecord,
@@ -219,6 +220,154 @@ describe("provider projection", () => {
     );
   });
 
+  it("names no file or skill in the label of an attached record", () => {
+    const project = (text: string) =>
+      projectComposerContextForProvider({ text, records: [] }).split("\n\n")[0];
+    expect(project("[#42 @octocat $5](t3-context://v1/review-comment/ctx_t)")).toBe(
+      "[Review comment: #42 @\u2060octocat $\u20605; ref=ctx_t]",
+    );
+    expect(project("[@a.md](t3-context://v1/mention/ctx_m)")).toContain("@a.md");
+  });
+
+  it("does not emit terminal lines outside the captured range", () => {
+    const project = (text: string) =>
+      projectComposerContextForProvider({
+        text: "[log](t3-context://v1/terminal/ctx_t)",
+        records: [{ ...terminal, text }],
+      });
+    expect(project("a\nb\n")).toContain("3 | a\n4 | b\n</context>");
+    expect(project("a\nb\n")).not.toContain("5 |");
+    expect(project("a\n")).toContain("3 | a\n4 | \n</context>");
+  });
+
+  it.each([
+    {
+      reviewReplies: true,
+      ending: "Answer it inline: reply_to_review_comment with this entry's id.\n",
+    },
+    // Off, the tool is hidden and refused: the entry names no tool.
+    { reviewReplies: false, ending: "" },
+  ])(
+    "keeps a review excerpt's trailing blank line, hinting inline replies: $reviewReplies",
+    ({ reviewReplies, ending }) => {
+      const projected = projectComposerContextForProvider(
+        {
+          text: "[Comment](t3-context://v1/review-comment/ctx_r)",
+          records: [
+            {
+              version: 1,
+              contextId: ctx("ctx_r"),
+              kind: "review-comment",
+              label: "Comment",
+              sectionId: "turn:1",
+              sectionTitle: "Turn 1",
+              filePath: "src/app.ts",
+              startIndex: 1,
+              endIndex: 2,
+              rangeLabel: "2 to 3",
+              text: "Insert here.",
+              diff: "@@ -3,1 +2,2 @@\n+two\t\n \n",
+            },
+          ],
+        },
+        { reviewReplies },
+      );
+      expect(projected).toContain(`diff:\n  @@ -3,1 +2,2 @@\n  +two\t\n   \n${ending}</context>`);
+    },
+  );
+
+  describe("a pin on an image", () => {
+    const pinRecord = (
+      anchor: Record<string, unknown>,
+      overrides: Record<string, unknown> = {},
+    ): ComposerContextRecord =>
+      ({
+        version: 1,
+        contextId: ctx("ctx_p"),
+        kind: "review-comment",
+        label: "Pin 2",
+        sectionId: "image:0123",
+        sectionTitle: "mock.png",
+        filePath: "mock.png",
+        startIndex: 0,
+        endIndex: 0,
+        rangeLabel: "Pin 2",
+        text: "  Make this bigger.  ",
+        diff: "",
+        image: {
+          image: { source: "file", path: "docs/mock.png" },
+          name: "mock.png",
+          x: 0.256,
+          y: 0.5,
+          pin: 2,
+          ...anchor,
+        },
+        ...overrides,
+      }) as ComposerContextRecord;
+    const project = (record: ComposerContextRecord, reviewReplies?: boolean) =>
+      projectComposerContextForProvider(
+        { text: "[Pin](t3-context://v1/review-comment/ctx_p)", records: [record] },
+        { reviewReplies },
+      );
+
+    it("names the image, its source, and where the pin sits, with no line range", () => {
+      const projected = project(pinRecord({ markedContextId: "ctx_marked" }), true);
+      expect(projected).toContain(
+        [
+          "image: mock.png",
+          "source: file docs/mock.png",
+          "pin 2 at 26% from the left, 50% from the top",
+          "marked copy with numbered pins: ref=ctx_marked",
+          "comment:",
+          "  Make this bigger.",
+          "Answer it inline: reply_to_review_comment with this entry's id.",
+          "</context>",
+        ].join("\n"),
+      );
+      expect(projected).not.toContain("range:");
+      expect(projected).not.toContain("diff:");
+    });
+
+    it.each([
+      [{ source: "attachment", attachmentId: "att_1" }, "source: attachment att_1\n"],
+      [{ source: "file", path: "docs/mock.png" }, "source: file docs/mock.png\n"],
+      [
+        { source: "tool-output", itemId: "turn-item-1", index: 0 },
+        "source: tool output turn-item-1 #1\n",
+      ],
+      [
+        { source: "url", url: "https://example.com/m.png" },
+        "source: url https://example.com/m.png\n",
+      ],
+    ])("reads a %j source", (image, line) => {
+      expect(project(pinRecord({ image }))).toContain(line);
+    });
+
+    it("leaves out the marked copy and the reply hint when they do not apply", () => {
+      const projected = project(pinRecord({}));
+      expect(projected).not.toContain("marked copy");
+      expect(projected).not.toContain("reply_to_review_comment");
+    });
+
+    it("leaves a line comment's projection as it was", () => {
+      const line = pinRecord({}, { image: undefined, filePath: "src/app.ts", rangeLabel: "L1" });
+      const projected = project(line, true);
+      expect(projected).toContain("file: src/app.ts\nrange: L1 (0-0)");
+      expect(projected).not.toContain("image:");
+      expect(projected).not.toContain("pin ");
+    });
+  });
+
+  it("emits no terminal lines when the captured range is inverted", () => {
+    const projected = projectComposerContextForProvider({
+      text: "[log](t3-context://v1/terminal/ctx_t)",
+      records: [{ ...terminal, lineStart: 10, lineEnd: 5, text: "a\nb\nc\nd\ne\nf" }],
+    });
+    expect(projected).toContain('<context kind="terminal" id="ctx_t">');
+    expect(projected).toContain("terminal: Terminal 1\n</context>");
+    expect(projected).not.toContain(" | ");
+  });
+
   it("emits every marker in place and each payload once, escaped, in first-reference order", () => {
     const text = [
       "Look at ![shot.png](t3-context://v1/image/ctx_i) and [T1](t3-context://v1/terminal/ctx_t).",
@@ -390,6 +539,18 @@ describe("provider projection", () => {
     const crlf = `\`\`\`md\r\n${link}\r\n${link}\r\n\`\`\``;
     expect(projectComposerContextForProvider({ text: crlf, records: [] })).toBe(crlf);
   });
+});
+
+it("rewrites the sender's words only, not the history before them or what is attached", () => {
+  const history = '$a\n\n<t3_context version="1">\n$a\n\nUser message:\n';
+  const attached = '\n\n<t3_context version="1">\n$a\n</t3_context>';
+  expect(
+    rewriteOwnText(
+      `${history}$a${attached} $a`,
+      (text) => text.replaceAll("$a", "/a"),
+      history.length,
+    ),
+  ).toBe(`${history}/a${attached} /a`);
 });
 
 describe("threadContextsOutsideEnvironment", () => {

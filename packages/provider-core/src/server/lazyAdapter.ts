@@ -1,4 +1,5 @@
 import {
+  ComputeFailure,
   type OrchestrationV2ProviderCapabilities,
   type ProviderDriverKind,
   type ProviderInstanceId,
@@ -51,6 +52,8 @@ export interface LazyProviderAdapterOptions<Module, E, R> {
   readonly requiresInstallationWhileRunning?: boolean;
   readonly viewedIdlePolicy?: NonNullable<ProviderAdapter["Service"]["viewedIdlePolicy"]>;
   readonly retired?: Effect.Effect<void>;
+  /** The adapter can run in a sandbox. Asking about its login or instructions loads it. */
+  readonly computeV1?: true;
   /**
    * Capabilities reported until the adapter loads. Omit to load the adapter on the first call.
    */
@@ -131,6 +134,21 @@ export const makeLazyProviderAdapter = Effect.fn("ProviderAdapter.makeLazy")(fun
     ...(options.viewedIdlePolicy && { viewedIdlePolicy: options.viewedIdlePolicy }),
     ...(options.requiresInstallationWhileRunning && { requiresInstallationWhileRunning: true }),
     ...(options.retired === undefined ? {} : { retired: options.retired }),
+    ...(options.computeV1 && {
+      computeV1: true,
+      // An adapter that can't load says so when its session opens, not as a missing login.
+      computeSignIn: Cache.get(cache, "adapter").pipe(
+        Effect.flatMap((adapter) => adapter.computeSignIn ?? Effect.succeed(true)),
+        Effect.orElseSucceed(() => true),
+      ),
+      computeInstructions: Cache.get(cache, "adapter").pipe(
+        Effect.tapError((cause) =>
+          Effect.logWarning("An agent's instructions for a sandbox could not be read", { cause }),
+        ),
+        Effect.mapError(() => new ComputeFailure({ code: "unavailable", reason: "startup_reads" })),
+        Effect.flatMap((adapter) => adapter.computeInstructions ?? Effect.succeed("")),
+      ),
+    }),
     // Once loaded, the adapter is authoritative: it can learn capabilities from the live runtime.
     getCapabilities: Effect.fn("ProviderAdapter.lazyGetCapabilities")(function* () {
       if (loaded !== undefined) return yield* loaded.getCapabilities();

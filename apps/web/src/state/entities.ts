@@ -33,6 +33,8 @@ import type {
   TurnItemId,
 } from "@t3tools/contracts";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
+import type { AgentTree } from "@t3tools/client-runtime/state/thread-relationships";
+import type { AgentLineageNode, AgentTreeSummary } from "@t3tools/client-runtime/state/threads";
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentProjects } from "./projects";
@@ -63,6 +65,11 @@ const EMPTY_THREAD_SHELLS_ATOM = Atom.make<ReadonlyArray<EnvironmentThreadShell>
 const EMPTY_THREAD_SHELL_ATOM = Atom.make<EnvironmentThreadShell | null>(null).pipe(
   Atom.withLabel("web-thread-shell:empty"),
 );
+const EMPTY_AGENT_TREE_ATOM = Atom.make<AgentTreeSummary>({
+  live: 0,
+  size: 0,
+  descendantsLive: 0,
+}).pipe(Atom.withLabel("web-agent-tree-summary:empty"));
 const EMPTY_THREAD_WORKSPACE_ATOM = Atom.make(null).pipe(
   Atom.withLabel("web-thread-workspace:empty"),
 );
@@ -238,6 +245,17 @@ export function useChildThreadInputs(ref: ScopedThreadRef | null) {
   return useAtomValue(
     ref === null ? EMPTY_THREAD_SHELLS_ATOM : environmentThreadShells.childThreadInputsAtom(ref),
   );
+}
+
+/** Agents working in a thread's tree, the thread itself included. */
+export function useAgentTreeSummary(ref: ScopedThreadRef | null): AgentTreeSummary {
+  return useAtomValue(
+    ref === null ? EMPTY_AGENT_TREE_ATOM : environmentThreadShells.agentTreeSummaryAtom(ref),
+  );
+}
+
+export function useAgentTree(ref: ScopedThreadRef): AgentTree<AgentLineageNode> | null {
+  return useAtomValue(environmentThreadShells.agentTreeAtom(ref));
 }
 
 export function useThreadProjection(ref: ScopedThreadRef | null): EnvironmentThread | null {
@@ -474,6 +492,10 @@ export function readEnvironmentSupportsServerBrowser(environmentId: EnvironmentI
     appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
       .serverBrowser === true
   );
+}
+
+export function readEnvironmentServerConfig(environmentId: EnvironmentId) {
+  return appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId);
 }
 
 export function readEnvironmentServerConfigLoaded(environmentId: EnvironmentId): boolean {

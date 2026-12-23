@@ -264,7 +264,11 @@ export function BranchToolbarBranchSelector({
     setDraftThreadContext(draftId ?? threadRef, {
       branch,
       worktreePath,
-      envMode: nextDraftEnvMode,
+      // A base filled in for a sandbox is no choice of a worktree.
+      envMode:
+        automatic && !forceNewWorktree
+          ? (draftThread?.envMode ?? nextDraftEnvMode)
+          : nextDraftEnvMode,
       environmentSelection: resolveEnvironmentSelectionAfterBranchChange({
         automatic,
         remoteBase,

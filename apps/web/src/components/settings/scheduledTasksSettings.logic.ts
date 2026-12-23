@@ -4,6 +4,7 @@ import { isWebhookDedupeTemplate } from "@t3tools/contracts";
 import {
   EnvironmentId,
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
+  type ComputeStartPlace,
   type ProjectId,
   ScheduledTaskId,
   type ScheduledTask,
@@ -27,6 +28,14 @@ import {
   type WebhookDedupeDraft,
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
+import {
+  DEFAULT_LOAD_SCHEDULE_DRAFT,
+  loadScheduleDraftError,
+  loadScheduleDraft,
+  loadScheduleFromDraft,
+  type LoadScheduleDraft,
+  scheduledTaskScheduleSummary,
+} from "@t3tools/client-runtime/scheduled-task-schedule";
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import { weekdayShortLabel as sharedWeekdayShortLabel } from "@t3tools/client-runtime/weekday-label";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
@@ -60,6 +69,7 @@ export function scheduleLabel(
   locale: string = getLocale(),
 ): string {
   if (schedule.type === "webhook") return resolve(msg("On webhook"));
+  if (schedule.type === "load") return scheduledTaskScheduleSummary(schedule, resolve);
   if (schedule.type === "once") {
     return resolve(
       msg`Once, ${{ time: formatDateTimeTimestamp(schedule.runAt, timestampFormat) }}`,
@@ -125,7 +135,7 @@ export function validateScheduledTasksSearch(raw: Record<string, unknown>): {
   };
 }
 
-export type ScheduleMode = "fixed" | "once" | "interval" | "webhook";
+export type ScheduleMode = "fixed" | "once" | "interval" | "webhook" | "load";
 export type WorkspaceMode = "root" | "worktree" | "existing_worktree";
 
 export interface DraftState extends WebhookDedupeDraft {
@@ -147,6 +157,8 @@ export interface DraftState extends WebhookDedupeDraft {
   readonly savedThreadId: string;
   readonly threadMode: ScheduledTaskThreadMode;
   readonly sendMode: ScheduledTaskSendMode;
+  /** Undefined: the server's default. */
+  readonly place?: ComputeStartPlace | undefined;
   readonly workspaceMode: WorkspaceMode;
   readonly baseRef: string;
   readonly startFromOrigin: boolean;
@@ -165,6 +177,7 @@ export interface DraftState extends WebhookDedupeDraft {
   readonly filters: ReadonlyArray<WebhookFilterDraft>;
   /** The filter rows the form opened with. */
   readonly savedFilters: ReadonlyArray<WebhookFilterDraft>;
+  readonly load: LoadScheduleDraft;
 }
 
 export const WEBHOOK_SIGNATURE_DEFAULTS = {
@@ -191,6 +204,8 @@ export function scheduleDraftErrors(draft: DraftState, resolve: MessageResolver 
       return invalidRunTime(resolve(msg("That time does not exist in your time zone.")));
     return [];
   }
+  if (draft.scheduleMode === "load")
+    return loadScheduleFromDraft(draft.load) === null ? [loadScheduleDraftError(resolve)] : [];
   if (draft.scheduleMode === "fixed" && !draft.timeOfDay)
     return invalidRunTime(resolve(msg("Pick a time.")));
   if (draft.scheduleMode !== "webhook") return [];
@@ -311,6 +326,7 @@ export function scheduleFromDraft(
         : {}),
     };
   }
+  if (draft.scheduleMode === "load") return loadScheduleFromDraft(draft.load);
   if (draft.scheduleMode === "interval") {
     const everyMs = Math.round(Number(draft.intervalMinutes) * 60_000);
     return { type: "interval", everyMs };
@@ -357,6 +373,7 @@ export function taskToDraft(task: ScheduledTask): DraftState {
     savedThreadId: task.threadId ?? "",
     threadMode: scheduledTaskThreadMode(task),
     sendMode: task.sendMode,
+    place: task.place ?? "machine",
     ...workspaceDraft(task.workspaceStrategy),
     modelSelection: task.modelSelection,
     runtimeMode: task.runtimeMode,
@@ -378,6 +395,7 @@ export function taskToDraft(task: ScheduledTask): DraftState {
         : "",
     filters,
     savedFilters: filters,
+    load: schedule.type === "load" ? loadScheduleDraft(schedule) : DEFAULT_LOAD_SCHEDULE_DRAFT,
   };
 }
 

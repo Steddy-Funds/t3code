@@ -1,6 +1,7 @@
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 
 import {
+  isRuntimeModeAbove,
   CommandId,
   ProviderDriverKind,
   type RunId,
@@ -17,6 +18,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  type OrchestrationV2LinkOrigin,
   type OrchestrationV2TurnItem,
   OrchestratorMcpFailure,
   type OrchestratorMcpCapabilitiesInput,
@@ -72,13 +74,18 @@ import {
   latestProviderTurnForAttempt,
   orchestratorMcpThreadReadOnly,
   resolveProjectProviderInstanceEnabled,
+  type ComputeMachineLevel,
+  computeMachineLevel,
   liveQuestionRequestIds,
   SECRET_REQUEST_UNSAVED_NOTE,
+  isBackgroundedThread,
+  effectiveThreadPriority,
+  effectivePinClass,
 } from "@t3tools/contracts";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
-import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
+import { latestExecutedRun, runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveModelFavoriteSlug } from "@t3tools/shared/serverSettings";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
@@ -128,6 +135,8 @@ import {
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
+import { ComputeService } from "../compute/ComputeService.ts";
+import { linkRefusal, refusal } from "../compute/Refusals.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
@@ -139,12 +148,24 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import * as ServerSettings from "../serverSettings.ts";
 import {
   clientModeCeiling,
+  isComputeBound,
+  isComputeConfined,
   type McpInvocationScope,
   type McpThreadInvocationScope,
   requireThreadScope,
   threadLinkFor,
 } from "./McpInvocationContext.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
+import {
+  type AgentTaskLimit,
+  type AgentThreadPlace,
+  agentThreadStart,
+  machineRefused,
+  mayUseMachine,
+  noMachineReason,
+  sharedTaskLimit,
+  withinTaskLimit,
+} from "./ThreadPlace.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as HistoryReads from "../diagnostics/HistoryReads.ts";
 import {
@@ -357,6 +378,7 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
       ? {}
       : { webhookSignature: task.webhook.hasSecret ? "set" : "none" }),
     ...(task.blockedByPolicy === undefined ? {} : { blockedByPolicy: task.blockedByPolicy }),
+    ...(task.place && task.threadId === null ? { place: task.place } : {}),
   };
 }
 
@@ -1119,6 +1141,7 @@ function listItemFromShell(
   scope: McpInvocationScope,
   shell: OrchestrationV2ThreadShell,
   nowMs: number,
+  pinCatalog: PinCatalog,
 ): OrchestratorMcpThreadListItem {
   return {
     threadId: shell.id,
@@ -1137,7 +1160,11 @@ function listItemFromShell(
     ...threadPullRequests(shell.pullRequests),
     ...threadSettlement(shell),
     ...threadSnooze(shell, nowMs),
-    pinned: shell.pinnedAt != null,
+    ...(isBackgroundedThread(shell) ? { backgrounded: true as const } : {}),
+    ...threadLoadState(shell),
+    pinned: false,
+    ...threadPin(shell, pinCatalog),
+    ...(shell.promotedAt == null ? {} : { promotedAt: DateTime.formatIso(shell.promotedAt) }),
     ...(scope.threadGroups === true && shell.group ? { group: shell.group } : {}),
     ...threadBackgroundWork(shell),
     waitingForInput: shell.pendingRuntimeRequest !== null,
@@ -1148,6 +1175,20 @@ function listItemFromShell(
     itemCount: shell.visibleItemCount,
     createdAt: DateTime.formatIso(shell.createdAt),
     updatedAt: DateTime.formatIso(shell.updatedAt),
+  };
+}
+
+type PinCatalog = Parameters<typeof effectivePinClass>[1];
+
+function threadPin(shell: OrchestrationV2ThreadShell, pinCatalog: PinCatalog) {
+  const pinTag = effectivePinClass(shell, pinCatalog);
+  return pinTag === null ? {} : { pinned: true, pinTag };
+}
+
+function threadLoadState(shell: OrchestrationV2ThreadShell) {
+  return {
+    ...(shell.loadPause == null ? {} : { loadPaused: true as const }),
+    effectivePriority: effectiveThreadPriority(shell),
   };
 }
 
@@ -1188,6 +1229,7 @@ function threadDetail(
   shell: OrchestrationV2ThreadShell,
   nowMs: number,
   firstPage: boolean,
+  pinCatalog: PinCatalog,
 ): OrchestratorMcpThreadDetail {
   const pendingQuestionRequestIds = liveQuestionRequestIds(projection);
   const backgroundWork = threadBackgroundWork(shell);
@@ -1241,7 +1283,10 @@ function threadDetail(
     archived: projection.thread.archivedAt !== null,
     ...threadSettlement(projection.thread),
     ...threadSnooze(shell, nowMs),
-    ...(shell.pinnedAt != null ? { pinned: true } : {}),
+    ...(isBackgroundedThread(shell) ? { backgrounded: true as const } : {}),
+    ...threadLoadState(shell),
+    ...threadPin(shell, pinCatalog),
+    ...(shell.promotedAt == null ? {} : { promotedAt: DateTime.formatIso(shell.promotedAt) }),
     ...(scope.threadGroups === true && shell.group ? { group: shell.group } : {}),
     ...(backgroundWork.blockedOnThreadWait ? { blockedOnThreadWait: true } : {}),
     ...(pendingBackgroundTasks.length === 0 ? {} : { pendingBackgroundTasks }),
@@ -1299,6 +1344,11 @@ function withoutWebhookSigningSecret(toolInput: unknown): unknown {
 }
 
 const COMMAND_PREFIX = "$ ";
+const MACHINE_LEVEL_TEXT = {
+  read: "read files",
+  write: "read and change files",
+  run: "run commands",
+} satisfies Record<ComputeMachineLevel, string>;
 
 function turnItemText(item: OrchestrationV2TurnItem): string | null {
   switch (item.type) {
@@ -1390,6 +1440,8 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
           ? `${item.handoffStatus}.`
           : `${item.handoffStatus}, but the move failed: ${item.failure}`
       }`;
+    case "machine_request":
+      return `Asked to ${item.request.deploy ? "put files" : MACHINE_LEVEL_TEXT[computeMachineLevel(item.request)]} on ${item.request.machineName}: ${item.machineStatus}.`;
     case "link_request":
       return item.linkStatus === "linked"
         ? `Linked ${item.linkedLabel ?? item.url ?? "an environment"} (${item.linkedAccess}).`
@@ -1606,6 +1658,7 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
+  const compute = yield* ComputeService;
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -1620,6 +1673,22 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
+
+  // Without the catalog every pinned thread reads as a plain pin.
+  const readPinCatalog = serverSettings.getSettings.pipe(
+    Effect.map((settings): PinCatalog => settings.pinTags),
+    Effect.orElseSucceed((): PinCatalog => null),
+  );
+
+  const taskLimit = Effect.fn("OrchestratorMcpService.taskLimit")(function* (
+    providers: ReadonlyArray<ServerProvider>,
+    { instanceId }: ModelSelection,
+  ): Effect.fn.Return<AgentTaskLimit, OrchestratorMcpFailure> {
+    const settings = yield* serverSettings.getSettings.pipe(
+      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+    );
+    return { settings, provider: providers.find((one) => one.instanceId === instanceId) };
+  });
 
   const projectDefaultModelSelection = Effect.fn(
     "OrchestratorMcpService.projectDefaultModelSelection",
@@ -2180,6 +2249,14 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const childWork = (threadId: ThreadId, childThreadId: ThreadId) =>
+    compute.bringChildWork({ kind: "thread", threadId }, { threadId, childThreadId }).pipe(
+      Effect.map((work) => work ?? undefined),
+      Effect.catch((error) =>
+        Effect.succeed({ problem: refusal("bring_child_work", error).message }),
+      ),
+    );
+
   const readTask = Effect.fn("OrchestratorMcpService.readTask")(function* (
     scope: McpThreadInvocationScope,
     taskId: NodeId,
@@ -2337,6 +2414,10 @@ const make = Effect.gen(function* () {
         instanceId: task.providerInstanceId,
         model: task.model,
       };
+    const work =
+      acknowledgeTerminal && isTerminalTaskStatus(status)
+        ? yield* childWork(scope.thread.threadId, task.childThreadId)
+        : undefined;
     const result = {
       taskId: task.id,
       childThreadId: task.childThreadId,
@@ -2376,6 +2457,7 @@ const make = Effect.gen(function* () {
           ? null
           : pendingTaskApproval(childControls, task.id, childRun),
       waitTimedOut,
+      ...(work && { work }),
     } satisfies OrchestratorMcpDelegateTaskResult;
     const response: OrchestratorMcpDelegateTaskResult =
       endsTaskWait(result) || task.completionDelivery?.state === "disposed"
@@ -2761,6 +2843,107 @@ const make = Effect.gen(function* () {
     return task;
   });
 
+  /** A checkout of its own for work that starts from the parent's commit. */
+  const parentCommitStrategy = Effect.fn("OrchestratorMcpService.parentCommitStrategy")(function* (
+    parent: Pick<OrchestrationV2ThreadProjection, "thread">,
+    share = 'use isolation "shared"',
+  ) {
+    const project = yield* requireProject(parent.thread.projectId);
+    const base = yield* gitDriver
+      .resolveCommit({
+        cwd: parent.thread.worktreePath ?? project.workspaceRoot,
+        revision: "HEAD",
+      })
+      .pipe(
+        Effect.mapError(() =>
+          failure("invalid_request", "Unable to resolve the parent checkout commit."),
+        ),
+      );
+    // Launch preparation creates the worktree from the project root, so a
+    // parent checkout in another repository (such as a Git folder inside
+    // Scratch) would hand it a commit it cannot find.
+    if (parent.thread.worktreePath !== null) {
+      yield* gitDriver
+        .resolveCommit({ cwd: project.workspaceRoot, revision: base.commitSha })
+        .pipe(
+          Effect.mapError(() =>
+            failure(
+              "invalid_request",
+              `A separate checkout is made from project "${project.title}" (${project.workspaceRoot}), which does not contain the parent checkout's commit. To work in the parent's checkout, ${share}.`,
+            ),
+          ),
+        );
+    }
+    // Other repositories in the project can only match a branch name, so name the
+    // parent's branch when it still points at the parent's commit.
+    const branch = parent.thread.branch;
+    const branchAtBase =
+      branch !== null &&
+      (yield* gitDriver
+        .resolveCommit({ cwd: project.workspaceRoot, revision: `refs/heads/${branch}` })
+        .pipe(
+          Effect.map((resolved) => resolved.commitSha === base.commitSha),
+          Effect.orElseSucceed(() => false),
+        ));
+    return {
+      type: "worktree" as const,
+      baseRef: branchAtBase ? branch : base.commitSha,
+      startFromOrigin: false,
+    };
+  });
+
+  /** A child may only create what its parent may. */
+  const mayCreateSandbox = (threadId: ThreadId) =>
+    compute.authority({ kind: "thread", threadId }, { threadId }).pipe(
+      Effect.map(({ grants }) => grants.some(({ scope }) => scope.kind === "create")),
+      Effect.orElseSucceed(() => false),
+    );
+
+  /** The link that keeps a thread from making a sandbox, where that is the reason. */
+  const barringLink = Effect.fnUntraced(function* (linkOrigin?: OrchestrationV2LinkOrigin) {
+    if (!linkOrigin) return null;
+    const state = yield* compute
+      .linkState(linkOrigin.sessionId)
+      .pipe(Effect.orElseSucceed(() => "not_allowed" as const));
+    if (state === "allowed") return null;
+    const refusal = linkRefusal(linkOrigin, yield* compute.thisMachine, "this", state);
+    return { linkOrigin, refusal };
+  });
+
+  /** A sandboxed thread may write to work in a sandbox, and answer who wrote to it. */
+  const requireReachable = Effect.fn("OrchestratorMcpService.requireReachable")(function* (
+    scope: McpInvocationScope,
+    threadId: ThreadId,
+    what: string,
+    answers: boolean,
+  ) {
+    const caller = scope.thread?.threadId;
+    if (caller === undefined || caller === threadId || mayUseMachine(scope, scope.environmentId))
+      return;
+    if (yield* compute.bound(threadId).pipe(Effect.orElseSucceed(() => false))) return;
+    const { runs } = yield* loadThreadRecords(threadId, ["runs"]);
+    // Its sandbox is still being made. A run keeps its place after that.
+    const latest = latestExecutedRun(runs);
+    if (latest?.status === "preparing" && latest.place === "sandbox") return;
+    if (answers) {
+      const { messages } = yield* threadManagement
+        .getThreadRecords(caller, ["messages"], { messageRoles: ["user"] })
+        .pipe(Effect.mapError(threadManagementFailure));
+      if (messages.some(({ senderThreadId }) => senderThreadId === threadId)) return;
+    }
+    return yield* machineRefused(what);
+  });
+
+  const requireReachableTask = (
+    scope: McpInvocationScope,
+    { threadId, place }: Pick<ScheduledTask, "threadId" | "place">,
+  ) =>
+    threadId !== null
+      ? requireReachable(scope, threadId, "That task's thread", false)
+      : place === "sandbox" || mayUseMachine(scope, scope.environmentId)
+        ? Effect.void
+        : machineRefused("That task");
+
   return OrchestratorMcpService.of({
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
@@ -2793,6 +2976,27 @@ const make = Effect.gen(function* () {
               requestKey: input.clientRequestId,
               operation: "schedule-task",
             });
+      const workspaceStrategy = yield* scheduledTaskWorkspaceStrategy(
+        bindToCurrentThread,
+        projectId,
+      );
+      // A run in a thread that exists goes where that thread is.
+      const start = bindToCurrentThread
+        ? { ...limits, modelSelection, started: undefined }
+        : yield* agentThreadStart(
+            scope,
+            threadLaunch,
+            {
+              projectId,
+              modelSelection,
+              ...limits,
+              workspaceStrategy,
+              place: input.place,
+              initialMessage: {},
+            },
+            yield* taskLimit(yield* loadProviders, modelSelection),
+          );
+      const { started } = start;
       const upsertInput: ScheduledTaskUpsertInput = {
         title,
         prompt: input.prompt,
@@ -2805,9 +3009,10 @@ const make = Effect.gen(function* () {
           : bindToCurrentThread
             ? "continue"
             : "new_thread",
-        workspaceStrategy: yield* scheduledTaskWorkspaceStrategy(bindToCurrentThread, projectId),
-        modelSelection,
-        runtimeMode: limits.runtimeMode,
+        workspaceStrategy,
+        ...(started && { place: started.place }),
+        modelSelection: start.modelSelection,
+        runtimeMode: start.runtimeMode,
         interactionMode: limits.interactionMode,
         ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
         createdBy: "agent",
@@ -2835,7 +3040,7 @@ const make = Effect.gen(function* () {
             failure("orchestration_error", `Could not schedule task: ${error.message}`),
           ),
         );
-      return yield* summarizeScheduledTask(scope, { parent, limits }, task);
+      return { ...(yield* summarizeScheduledTask(scope, { parent, limits }, task)), ...started };
     }),
     listScheduledTasks: Effect.fn("OrchestratorMcpService.listScheduledTasks")(
       function* (scope, input) {
@@ -2892,17 +3097,35 @@ const make = Effect.gen(function* () {
             "To move this task to a new thread with fresh sessions, first unbind it with bindToCurrentThread: false, then set freshSession: true in a second call.",
           );
         }
+        const place = input.place ?? existing.place;
         const threadId =
           input.bindToCurrentThread === undefined
             ? existing.threadId
             : input.bindToCurrentThread && parent !== undefined
               ? parent.thread.id
               : null;
+        // Neither a task of the machine nor one that would run there is this thread's to change.
+        yield* requireReachableTask(scope, existing);
+        yield* requireReachableTask(scope, { threadId, place });
         // Reset the workspace only when the binding flips, so unbinding cannot leave runs in the shared checkout.
         const workspaceStrategy =
           (threadId === null) === (existing.threadId === null)
             ? existing.workspaceStrategy
             : yield* scheduledTaskWorkspaceStrategy(threadId !== null, existing.projectId);
+        // New work, or work in a new place, is this agent's own. Any other edit keeps the stored
+        // mode, which its user may have raised.
+        const changed =
+          threadId === null &&
+          (existing.threadId !== null ||
+            (place ?? "machine") !== (existing.place ?? "machine") ||
+            (input.prompt !== undefined && input.prompt !== existing.prompt));
+        const { runtimeModeReason, ...start } = changed
+          ? yield* withinTaskLimit(
+              place ?? "machine",
+              existing,
+              yield* taskLimit(yield* loadProviders, existing.modelSelection),
+            )
+          : { ...existing, runtimeModeReason: undefined };
         const upsertInput: ScheduledTaskUpsertInput = {
           id: existing.id,
           requireExisting: true,
@@ -2927,8 +3150,9 @@ const make = Effect.gen(function* () {
           workspaceStrategy,
           // Omitted keeps the stored mode, which may be one only Settings offers.
           ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
-          modelSelection: existing.modelSelection,
-          runtimeMode: existing.runtimeMode,
+          ...(place && { place }),
+          modelSelection: start.modelSelection,
+          runtimeMode: start.runtimeMode,
           interactionMode: existing.interactionMode,
           createdBy: existing.createdBy,
           creationSource: existing.creationSource,
@@ -2940,7 +3164,10 @@ const make = Effect.gen(function* () {
               failure("orchestration_error", `Could not update scheduled task: ${error.message}`),
             ),
           );
-        return scheduledTaskSummary(task, false);
+        return {
+          ...scheduledTaskSummary(task, false),
+          ...(runtimeModeReason && { runtimeModeReason }),
+        };
       },
     ),
     deleteScheduledTask: Effect.fn("OrchestratorMcpService.deleteScheduledTask")(
@@ -2948,6 +3175,7 @@ const make = Effect.gen(function* () {
         const { parent, limits } = yield* loadCaller(scope, ["runs"]);
         const existing = yield* loadScheduledTask(input.scheduledTaskId, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
+        yield* requireReachableTask(scope, existing);
         yield* scheduledTasks
           .delete({ id: existing.id })
           .pipe(
@@ -3327,7 +3555,40 @@ const make = Effect.gen(function* () {
         },
       };
     }),
-    delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
+    delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, given) {
+      const input = given.newSandbox ? { ...given, place: given.place ?? "sandbox" } : given;
+      if (input.newSandbox && input.place === "machine")
+        return yield* failure(
+          "invalid_request",
+          "A task on the machine gets no sandbox. Omit newSandbox or place.",
+        );
+      if (input.place === "machine" && !mayUseMachine(callerScope, callerScope.environmentId)) {
+        return yield* machineRefused("That task");
+      }
+      const sandboxed = isComputeBound(callerScope.compute);
+      if (
+        input.isolation === "shared" &&
+        (input.place === "sandbox" || (sandboxed && input.place))
+      ) {
+        return yield* failure(
+          "invalid_request",
+          "A task shares this thread's workspace or gets files of its own in a sandbox. Omit isolation or place.",
+        );
+      }
+      const isolation =
+        input.isolation ?? (input.place === "sandbox" || sandboxed ? "worktree" : "shared");
+      if (
+        isComputeConfined(callerScope.compute) &&
+        ((isolation === "worktree" && !sandboxed) ||
+          (input.target?.environmentId !== undefined &&
+            input.target.environmentId !== callerScope.environmentId &&
+            !(sandboxed && mayUseMachine(callerScope, input.target.environmentId))))
+      ) {
+        return yield* failure(
+          "invalid_request",
+          "Compute delegates must share the current workspace in this environment.",
+        );
+      }
       const title = firstLineTitle(input.title);
       const environmentId =
         input.target === undefined
@@ -3337,14 +3598,15 @@ const make = Effect.gen(function* () {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
         // The task's child runs as an ordinary thread there; this thread keeps the task.
-        const { taskId } = yield* remoteDelegation.delegate(scope, {
+        const { taskId, ...started } = yield* remoteDelegation.delegate(scope, {
           ...input,
           ...(title === undefined ? {} : { title }),
           target: { ...input.target, environmentId },
         });
-        return yield* input.mode === "wait"
+        const task = yield* input.mode === "wait"
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
           : readTask(scope, taskId, false, true);
+        return { ...task, ...started };
       }
       const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
       if (
@@ -3381,7 +3643,7 @@ const make = Effect.gen(function* () {
         parent,
         target: input.target,
         providers,
-        cwd: yield* parentWorkspaceCwd(parent),
+        cwd: isComputeBound(callerScope.compute) ? undefined : yield* parentWorkspaceCwd(parent),
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
       });
@@ -3417,7 +3679,7 @@ const make = Effect.gen(function* () {
           : { repositories };
       });
       if (
-        input.isolation === "worktree" &&
+        isolation === "worktree" &&
         !isRetryOfAcceptedDelegation &&
         (yield* threadLaunch.isNonGitProject(parent.thread.projectId))
       ) {
@@ -3429,53 +3691,82 @@ const make = Effect.gen(function* () {
           baseRef: parent.thread.branch ?? "HEAD",
           ...repositories,
         };
-      } else if (input.isolation === "worktree" && !isRetryOfAcceptedDelegation) {
-        const project = yield* requireProject(parent.thread.projectId);
-        const base = yield* gitDriver
-          .resolveCommit({
-            cwd: parent.thread.worktreePath ?? project.workspaceRoot,
-            revision: "HEAD",
-          })
-          .pipe(
-            Effect.mapError(() =>
-              failure("invalid_request", "Unable to resolve the parent checkout commit."),
-            ),
-          );
-        // Launch preparation creates the worktree from the project root, so a
-        // parent checkout in another repository (such as a Git folder inside
-        // Scratch) would hand it a commit it cannot find.
-        if (parent.thread.worktreePath !== null) {
-          yield* gitDriver
-            .resolveCommit({ cwd: project.workspaceRoot, revision: base.commitSha })
-            .pipe(
-              Effect.mapError(() =>
-                failure(
-                  "invalid_request",
-                  `Isolation "worktree" creates the child checkout in project "${project.title}" (${project.workspaceRoot}), which does not contain the parent checkout's commit. Use isolation "shared" to work in the parent's checkout.`,
-                ),
+      } else if (isolation === "worktree" && !isRetryOfAcceptedDelegation) {
+        workspaceStrategy = yield* parentCommitStrategy(parent);
+      }
+      const mayCreate =
+        workspaceStrategy === undefined || (yield* mayCreateSandbox(parent.thread.id));
+      const barred = mayCreate ? null : yield* barringLink(parent.thread.linkOrigin);
+      // A child in its parent's folder stays there. Only separate work gets the default.
+      const limit = yield* taskLimit(providers, target.modelSelection);
+      const inDocker =
+        sandboxed &&
+        (yield* compute.hasDocker(parent.thread.id).pipe(Effect.orElseSucceed(() => false)));
+      const mayShare = (mode: RuntimeMode) =>
+        !inDocker || !isRuntimeModeAbove(parent.thread.runtimeMode, mode);
+      const start =
+        workspaceStrategy === undefined
+          ? undefined
+          : yield* agentThreadStart(
+              callerScope,
+              threadLaunch,
+              {
+                projectId: parent.thread.projectId,
+                modelSelection: target.modelSelection,
+                runtimeMode,
+                interactionMode,
+                workspaceStrategy,
+                place: input.place ?? (sandboxed ? "sandbox" : undefined),
+                initialMessage: {},
+                // Then only this machine's own providers count as set up.
+                ...(barred && { linkOrigin: barred.linkOrigin }),
+              },
+              limit,
+              mayCreate
+                ? undefined
+                : (barred?.refusal ?? "This thread may not make a sandbox for a task."),
+            ).pipe(
+              Effect.mapError((error) =>
+                sandboxed && mayShare(runtimeMode)
+                  ? failure(
+                      error.code,
+                      `${error.message} Isolation "shared" runs it in this sandbox.`,
+                    )
+                  : error,
               ),
             );
-        }
-        // Other repositories in the project can only match a branch name, so name the
-        // parent's branch when it still points at the parent's commit.
-        const branch = parent.thread.branch;
-        const branchAtBase =
-          branch !== null &&
-          (yield* gitDriver
-            .resolveCommit({ cwd: project.workspaceRoot, revision: `refs/heads/${branch}` })
-            .pipe(
-              Effect.map((resolved) => resolved.commitSha === base.commitSha),
-              Effect.orElseSucceed(() => false),
+      const child =
+        start ??
+        (isRetryOfAcceptedDelegation
+          ? { runtimeMode, modelSelection: target.modelSelection }
+          : yield* sharedTaskLimit(
+              sandboxed ? "sandbox" : "machine",
+              { runtimeMode, modelSelection: target.modelSelection },
+              limit,
             ));
-        workspaceStrategy = {
-          type: "worktree",
-          baseRef: branchAtBase ? branch : base.commitSha,
-          startFromOrigin: false,
-          // Past its cap the launch's default selection takes no nested repository. A parent in a
-          // worktree keeps the launch default: its saved selection may name untracked folders.
-          ...(parent.thread.worktreePath === null ? yield* childRepositories() : {}),
-        };
-      }
+      if (!start && !isRetryOfAcceptedDelegation && !mayShare(child.runtimeMode))
+        return yield* failure(
+          "invalid_request",
+          "This sandbox has Docker, which makes commands root there, so a task with less access than this thread can't share it. Omit isolation to give it a sandbox of its own. Nothing was started.",
+        );
+      const runtimeModeReason = isRetryOfAcceptedDelegation
+        ? undefined
+        : ((start?.started ?? ("runtimeModeReason" in child ? child : undefined))
+            ?.runtimeModeReason ??
+          (yield* noMachineReason(compute, parent.thread.id, child.runtimeMode, limit)));
+      const started = { ...start?.started, ...(runtimeModeReason && { runtimeModeReason }) };
+      // Past its cap the launch's default selection takes no nested repository. A parent in a
+      // worktree keeps the launch default: its saved selection may name untracked folders. A
+      // sandbox takes only the commit.
+      if (
+        workspaceStrategy?.type === "worktree" &&
+        workspaceStrategy.repositories === undefined &&
+        start?.started.place === "machine" &&
+        parent.thread.worktreePath === null
+      )
+        workspaceStrategy = { ...workspaceStrategy, ...(yield* childRepositories()) };
+      if (input.newSandbox && workspaceStrategy?.type === "worktree")
+        workspaceStrategy = { ...workspaceStrategy, newSandbox: true };
       const parentNodeId = parentRun.rootNodeId;
       // The command commits the child's preparing run, which only this call
       // prepares, so a caller that goes away must not stop it in between.
@@ -3495,10 +3786,11 @@ const make = Effect.gen(function* () {
               parentNodeId,
               task: taskPrompt(input),
               ...(title === undefined ? {} : { title }),
-              modelSelection: target.modelSelection,
-              runtimeMode,
+              modelSelection: child.modelSelection,
+              runtimeMode: child.runtimeMode,
               interactionMode,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
+              ...(start?.started.place === "sandbox" ? { place: start.started.place } : {}),
               // Async delegations wake the parent on every child terminal; wait
               // delegations deliver through the blocking tool call until `awaitTask`
               // gives up the wait (timeout, cancelled call) and upgrades the wake.
@@ -3542,9 +3834,10 @@ const make = Effect.gen(function* () {
               runId: childRunEvent.event.payload.id,
             });
           }
-          return yield* input.mode === "wait"
+          const task = yield* input.mode === "wait"
             ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
             : restore(readTask(scope, taskId, false, true));
+          return { ...task, ...started };
         }),
       );
     }),
@@ -3788,7 +4081,8 @@ const make = Effect.gen(function* () {
         }
         const parentNodeId = parentRun.rootNodeId;
         const providers = yield* loadProviders;
-        const cwd = yield* parentWorkspaceCwd(parent);
+        const inSandbox = isComputeBound(callerScope.compute);
+        const cwd = inSandbox ? undefined : yield* parentWorkspaceCwd(parent);
         const key = yield* requestKey(input.clientRequestId);
         const created = yield* Effect.forEach(
           input.threads,
@@ -3854,6 +4148,37 @@ const make = Effect.gen(function* () {
                       text: request.prompt,
                       attachments: [],
                     };
+              const start = isRetryOfAcceptedCreation
+                ? {
+                    runtimeMode,
+                    modelSelection: target.modelSelection,
+                    started: { place: "machine" } satisfies AgentThreadPlace,
+                  }
+                : yield* agentThreadStart(
+                    callerScope,
+                    threadLaunch,
+                    {
+                      projectId: parent.thread.projectId,
+                      modelSelection: target.modelSelection,
+                      runtimeMode,
+                      interactionMode,
+                      workspaceStrategy: { type: "root" },
+                      place: request.place,
+                      initialMessage,
+                      ...(parent.thread.linkOrigin && { linkOrigin: parent.thread.linkOrigin }),
+                    },
+                    yield* taskLimit(providers, target.modelSelection),
+                  );
+              const started: AgentThreadPlace = start.started;
+              const sandboxStart =
+                started.place === "sandbox"
+                  ? {
+                      place: started.place,
+                      workspaceStrategy: inSandbox
+                        ? { type: "root" as const }
+                        : yield* parentCommitStrategy(parent, 'pass place "machine"'),
+                    }
+                  : undefined;
               const created = yield* threadManagement
                 .dispatch({
                   type: "thread.create",
@@ -3864,18 +4189,20 @@ const make = Effect.gen(function* () {
                   projectId: parent.thread.projectId,
                   title,
                   ...(request.title?.trim() ? { titleRenamed: true } : {}),
-                  modelSelection: target.modelSelection,
-                  runtimeMode,
+                  modelSelection: start.modelSelection,
+                  runtimeMode: start.runtimeMode,
                   interactionMode,
-                  branch: parent.thread.branch,
-                  worktreePath: parent.thread.worktreePath,
+                  branch: sandboxStart ? null : parent.thread.branch,
+                  worktreePath: sandboxStart ? null : parent.thread.worktreePath,
                   ...(parent.thread.toolOverrides === undefined
                     ? {}
                     : { toolOverrides: parent.thread.toolOverrides }),
                   ...(parent.thread.linkOrigin === undefined
                     ? {}
                     : { linkOrigin: parent.thread.linkOrigin }),
-                  ...(initialMessage === undefined ? {} : { initialMessage }),
+                  ...(initialMessage === undefined
+                    ? {}
+                    : { initialMessage: { ...initialMessage, ...sandboxStart } }),
                 })
                 .pipe(
                   Effect.mapError((error) =>
@@ -3944,6 +4271,8 @@ const make = Effect.gen(function* () {
               }
               const projection = yield* loadThreadRecords(threadId, ["runs"]);
               const run = projection.runs.at(-1);
+              if (run?.status === "preparing")
+                yield* threadLaunch.prepareRun({ commandId, threadId, runId: run.id });
               yield* threadManagement
                 .dispatch({
                   type: "thread.created.record",
@@ -3989,6 +4318,8 @@ const make = Effect.gen(function* () {
                 creationSource: projection.thread.creationSource,
                 providerInstanceId: resolvedModelSelection.instanceId,
                 model: resolvedModelSelection.model,
+                ...started,
+                ...(isRetryOfAcceptedCreation && run?.place && { place: run.place }),
               } satisfies OrchestratorMcpCreatedThread;
             }),
           { concurrency: 1 },
@@ -4087,7 +4418,8 @@ const make = Effect.gen(function* () {
         counted = page;
       }
       const currentThreadId = parent?.thread.id ?? null;
-      const rows = page.map((shell) => listItemFromShell(scope, shell, nowMs));
+      const pinCatalog = yield* readPinCatalog;
+      const rows = page.map((shell) => listItemFromShell(scope, shell, nowMs, pinCatalog));
       const kept = threadListRowsWithinBudget({ projectId, currentThreadId, total }, rows);
       // A page cut short for size resumes at the first thread left out.
       const leftOut = page.at(kept);
@@ -4158,6 +4490,7 @@ const make = Effect.gen(function* () {
         shell,
         yield* Clock.currentTimeMillis,
         firstPage,
+        yield* readPinCatalog,
       );
       const effectiveRunLimit = input.runLimit ?? (firstPage ? DEFAULT_THREAD_RUN_LIMIT : 0);
       const recentRuns =
@@ -4253,6 +4586,7 @@ const make = Effect.gen(function* () {
       yield* assertLiveCallerForOtherThread(scope, parent, target);
       yield* assertTargetWithinLimits(limits, target.thread, scope.client);
       yield* assertSendableThread(target.thread, parent?.thread.id);
+      yield* requireReachable(scope, input.threadId, "That thread", true);
 
       const mode = input.mode ?? "auto";
       const key = yield* requestKey(input.clientRequestId);
@@ -4529,4 +4863,5 @@ export const layer: Layer.Layer<
   | SecretRequests.SecretRequests
   | ServerSettings.ServerSettingsService
   | RemoteDelegation.RemoteDelegation
+  | ComputeService
 > = Layer.effect(OrchestratorMcpService, make);

@@ -37,6 +37,7 @@ import {
   type ComputeSandboxItem,
   computeUsedByLabel,
   formatMicros,
+  SILENT_AGAIN,
 } from "./compute.ts";
 import { computeSizeLabel as productSizeLabel } from "./computeProviders.ts";
 
@@ -285,7 +286,12 @@ export function sandboxStageLabel(
 ): string {
   switch (id) {
     case "fetch":
-      return resolve(msg("Create sandbox"));
+      if (sandbox?.silentAgain) return resolve(msg("The sandbox doesn’t answer"));
+      return sandbox?.silent
+        ? resolve(
+            msg("The sandbox doesn’t answer · T3 Code goes on in another one if it stays silent"),
+          )
+        : resolve(msg("Create sandbox"));
     case "checkout":
       if (sandbox?.continues) return resolve(msg("Restore files"));
       return baseRef === null
@@ -313,7 +319,29 @@ export function sandboxStageDetail(
 
 /** `formatTime` writes a time in the reader's format. */
 export function sandboxReadyLabel(
-  { restoredAtMs, startedFrom }: ComputeSandboxStart,
+  start: ComputeSandboxStart,
+  formatTime: (atMs: number) => string,
+  resolve: M,
+): string {
+  const ready = readyLabel(start, formatTime, resolve);
+  if (start.stillRuns === undefined) return ready;
+  const old =
+    start.stillRuns === 0
+      ? resolve(msg("the old one stopped answering and may have newer files"))
+      : resolve(
+          msg`the old one stopped answering and may have newer files and ${plural(
+            { count: start.stillRuns },
+            {
+              one: part`${{ count: start.stillRuns }} running command`,
+              other: part`${{ count: start.stillRuns }} running commands`,
+            },
+          )}`,
+        );
+  return `${ready} · ${old}`;
+}
+
+function readyLabel(
+  { restoredAtMs, startedFrom, silent }: ComputeSandboxStart,
   formatTime: (atMs: number) => string,
   resolve: M,
 ): string {
@@ -321,8 +349,11 @@ export function sandboxReadyLabel(
     return resolve(msg`New sandbox ready · files of ${{ time: formatTime(restoredAtMs) }}`);
   switch (startedFrom) {
     case "branch":
-      return resolve(msg("New sandbox ready · unsaved work is gone"));
+      return silent
+        ? resolve(msg("New sandbox ready · with the last commits"))
+        : resolve(msg("New sandbox ready · unsaved work is gone"));
     case "start":
+      if (silent) return resolve(msg("New sandbox ready · without the old one’s work"));
       return resolve(msg("New sandbox ready · the old one’s work is gone"));
     default:
       return resolve(msg("Sandbox ready"));
@@ -503,6 +534,10 @@ export function sandboxStartCopy(
         { line: resolve(msg`Start it on ${{ machine: host }}.`) },
       );
     case "no_answer":
+      if (sandbox.silentAgain)
+        return copy(resolve(msg("This sandbox stopped answering")), {
+          line: resolve(SILENT_AGAIN),
+        });
       return sandbox.targetName === undefined
         ? copy(resolve(msg`${{ provider }} didn’t answer`))
         : copy(resolve(msg("The new sandbox didn’t answer")), {
@@ -555,6 +590,31 @@ export function sandboxStartCopy(
       return copy(resolve(msg("The sandbox wasn’t created")), {
         line: computePlaceReason(problem, runtimeMode, resolve),
       });
+  }
+}
+
+/** Why there can be no new sandbox now, beside other places to run something. */
+export function computeNewSandboxProblem(
+  problem: ComputeStartProblem,
+  { machine, runtimeMode }: { readonly machine: string; readonly runtimeMode: RuntimeMode },
+  resolve: M,
+): string {
+  switch (problem.reason) {
+    case "no_room":
+    case "spending_cap":
+    case "signed_out":
+    case "not_running":
+    case "no_answer":
+    case "needs_setting": {
+      const { title, line, command } = sandboxStartCopy(
+        { phase: "failed", baseRef: null, error: null, sandbox: { problem } },
+        { machine, agent: "", runtimeMode },
+        resolve,
+      );
+      return `${title}. ${[line, command].filter((part) => part !== null).join(" ")}`.trim();
+    }
+    default:
+      return computePlaceReason(problem, runtimeMode, resolve);
   }
 }
 

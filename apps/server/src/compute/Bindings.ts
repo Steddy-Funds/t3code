@@ -3,6 +3,7 @@ import type {
   ComputeBinding,
   ComputeBindingStatus,
   ComputeBindInput,
+  ComputeContinued,
   ComputeDigest,
   ComputeFailure,
   ComputeOnMachine,
@@ -44,10 +45,10 @@ import {
 } from "./Core.ts";
 import { STOP_AHEAD_MS } from "./Drivers.ts";
 import { refusalKey, type Refusals } from "./Extension.ts";
-import type { jobs } from "./Jobs.ts";
-import { readEnded } from "./Ended.ts";
+import { isSending, withoutByUser, type jobs } from "./Jobs.ts";
+import { isSilentAgain, readEnded } from "./Ended.ts";
 import type { jobFiles } from "./OffloadWork.ts";
-import { connectionOf } from "./Placement.ts";
+import { connectionOf, isGivenUp } from "./Placement.ts";
 import { isQuiet, ownJobs } from "./Reclaim.ts";
 import { awaitConnection, refresh, type ControllerPorts } from "./Routing.ts";
 import { hideSavedValues } from "./SavedValues.ts";
@@ -86,8 +87,9 @@ type Preparing = {
   readonly authority: ComputeAuthority;
   readonly receipt: ComputeReceipt;
   readonly snapshot: ComputeSnapshotManifest | null;
-  /** The thread worked in a sandbox that has ended. */
+  /** The thread worked in a sandbox that has ended or doesn't answer. */
   readonly after: ComputeBindingStatus | null;
+  readonly silent: ComputeContinued["silent"] | null;
   readonly planned: boolean;
   /** It brings files there, which nobody needs if it fails. */
   readonly fills: boolean;
@@ -149,6 +151,24 @@ export const isSaved = Effect.fn("ComputeController.isSaved")(function* (
   );
 });
 
+/** What ran for a thread in a sandbox when that stopped answering. It may run there still. */
+const jobsLeft = Effect.fn("ComputeController.jobsLeft")(function* (
+  store: Store,
+  { threadId, target }: ComputeBinding,
+  silentSinceMs: number | undefined,
+) {
+  const { targetId } = target;
+  const jobs = [
+    ...(yield* store.jobs.forTarget(targetId)),
+    // T3 took them as ended when it gave the sandbox up.
+    ...(silentSinceMs === undefined ? [] : yield* store.jobs.closedSince(targetId, silentSinceMs)),
+  ];
+  return (yield* withoutByUser(store, jobs)).flatMap(
+    ({ value: { jobId, kind, threadId: by, target: ranIn } }) =>
+      by === threadId && sameTarget(ranIn, target) ? [{ jobId, kind }] : [],
+  );
+});
+
 /** That the thread went on in a new sandbox is news only until its next run has started. */
 const continuedNews = Effect.fn("ComputeController.continuedNews")(function* (
   store: Store,
@@ -157,6 +177,23 @@ const continuedNews = Effect.fn("ComputeController.continuedNews")(function* (
   if (!continued) return {};
   const lastRun = (yield* store.runs.latest(threadId))?.value;
   return (lastRun?.startedAtMs ?? 0) < continued.atMs ? { continued } : {};
+});
+
+/** What the project tells or sets for its agents in `.claude` or `.codex`, which stays behind. */
+const agentFilesNews = Effect.fn("ComputeController.agentFilesNews")(function* (
+  store: Store,
+  { threadId, binding }: ComputeBindingStatus,
+) {
+  const files = Effect.fnUntraced(function* (digest: string | null | undefined) {
+    const snapshot = digest ? (yield* store.snapshots.get(digest))?.value : undefined;
+    return (snapshot?.withheld ?? []).flatMap(({ path }) =>
+      /(?:^|\/)\.(?:claude|codex)\//.test(path) ? [path] : [],
+    );
+  });
+  const now = yield* files(binding?.snapshotDigest);
+  if (!now.length) return [];
+  const known = yield* files((yield* store.runs.latest(threadId))?.value.snapshotDigest);
+  return now.filter((path) => !known.includes(path));
 });
 
 const switchNews = Effect.fn("ComputeController.switchNews")(function* (
@@ -264,7 +301,7 @@ export function bindings(
   }, publicResult);
   const working = Effect.fn("ComputeService.working")(function* (threadId: ThreadId) {
     if (!(yield* bound(threadId))) return false;
-    const jobs = yield* store.jobs.forThread(threadId);
+    const jobs = yield* withoutByUser(store, yield* store.jobs.forThread(threadId));
     return jobs.length > 0 || (yield* store.runs.active(threadId)) !== null;
   }, publicResult);
   const binding = Effect.fn("ComputeService.binding")(function* (
@@ -290,8 +327,13 @@ export function bindings(
     const now = yield* Clock.currentTimeMillis;
     const connection = place && connectionOf(target, place, now);
     const ended =
-      status.binding && connection === "stopped"
-        ? yield* readEnded(ports, status.binding, target, status.switching?.to === "sandbox")
+      place && connection === "stopped"
+        ? yield* readEnded(ports, status, place, target, status.switching?.to === "sandbox")
+        : null;
+    const ifSilent =
+      status.binding?.state === "bound" &&
+      (connection === "connecting" || connection === "unreachable")
+        ? yield* readEnded(ports, status, status.binding.target, target, false)
         : null;
     // The last save can still have such a file, so it isn't lost with the sandbox.
     const saved = yield* lastSave(store, connection === "stopped" ? publicStatus(status) : status);
@@ -324,6 +366,10 @@ export function bindings(
       ...(news.continued && { continued: hide.leftOut(news.continued) }),
       ...(connection && { connection }),
       ...ended,
+      ...(ifSilent && "continues" in ifSilent && { continuesIfSilent: true }),
+      ...(ifSilent && "cannotContinue" in ifSilent && { continuesIfSilent: false }),
+      ...(ifSilent &&
+        isSilentAgain(status.continued, target, now) && { againIfSilent: true as const }),
       ...(saved && { savedAtMs: saved.atMs }),
       ...(saved?.leftOut && hide.leftOut({ leftOut: saved.leftOut })),
       ...(workspace?.stayed && { stayed: hide.leftOut({ leftOut: workspace.stayed }).leftOut }),
@@ -334,6 +380,7 @@ export function bindings(
         target.cost.kind !== "unknown" && {
           hourlyMicros: target.cost.kind === "metered" ? target.cost.hourlyMicros : 0,
         }),
+      ...(target?.cost.kind === "metered" && target.cost.paidBy && { paidBy: target.cost.paidBy }),
       ...(adapter && { adapterName: target?.via?.name ?? adapter.name }),
       ...(target?.expiresAtMs && { expiresAtMs: target.expiresAtMs - STOP_AHEAD_MS }),
       ...(cannotExtend && { cannotExtend }),
@@ -393,8 +440,10 @@ export function bindings(
       return yield* failure("stale_binding", "policy");
     // After a restart, nothing has asked yet whether the thread's jobs still run.
     yield* notRunning(yield* store.jobs.forThread(threadId));
+    // Those that may still run in a sandbox the thread left are told of there.
+    const left = status.continued?.silent?.jobs.map(({ jobId }) => jobId) ?? [];
     const endedJobs = (yield* store.jobs.cutOff(threadId)).flatMap(({ value }) =>
-      value.exit
+      value.exit && !left.includes(value.jobId)
         ? [{ jobId: value.jobId, kind: value.kind, endedAtMs: value.exit.confirmedAtMs }]
         : [],
     );
@@ -405,6 +454,7 @@ export function bindings(
     const names = yield* usableValues(live);
     const hide = hideSavedValues(yield* ports.workspaces.savedValues(threadId));
     const news = yield* continuedNews(store, status);
+    const agentFiles = yield* agentFilesNews(store, status);
     const sandbox = (yield* store.targets.get(current.target.targetId))?.value;
     const host = machines.find(({ environmentId }) => environmentId === current.environmentId);
     return {
@@ -431,6 +481,7 @@ export function bindings(
       ...(news.continued && { continued: hide.leftOut(news.continued) }),
       ...(yield* switchNews(store, status)),
       ...hide.leftOut(yield* saveNews(store, status)),
+      ...(agentFiles.length && { agentFilesLeft: agentFiles.map((path) => hide.text(path)) }),
       binding: { ...current, policyRevision: live.policyRevision },
       grants: ownGrants(live.grants, current.target).map(({ grantId, revision, scope }) => ({
         grantId,
@@ -497,6 +548,13 @@ export function bindings(
     );
     const prior = status.binding;
     const over = prior !== null && (yield* isGone(store, prior));
+    const old = prior ? (yield* store.targets.get(prior.target.targetId))?.value : undefined;
+    const now = yield* Clock.currentTimeMillis;
+    const silent =
+      prior !== null &&
+      old !== undefined &&
+      !("quietSinceMs" in input) &&
+      (over ? isGivenUp(old, now) : connectionOf(old, prior.target, now) !== "ready");
     let snapshot: ComputeSnapshotManifest | null = null;
     const digest = replace
       ? input.snapshotDigest
@@ -598,9 +656,11 @@ export function bindings(
         receipt,
         snapshot,
         after:
-          prior && over && (yield* store.workspaces.get(prior.workspaceId)) !== null
+          prior && (over || silent) && (yield* store.workspaces.get(prior.workspaceId)) !== null
             ? status
             : null,
+        silent:
+          prior && silent ? { jobs: yield* jobsLeft(store, prior, old?.silentSinceMs) } : null,
         planned: "quietSinceMs" in input,
         fills,
       },
@@ -614,7 +674,7 @@ export function bindings(
     skillDigest: string | null,
     withUncommitted: boolean,
   ) {
-    const { next, revision, receipt, snapshot, after, planned } = state;
+    const { next, revision, receipt, snapshot, after, planned, silent } = state;
     const live = yield* policy.resolve(actor, next.threadId);
     yield* openThread(store, next.threadId);
     const { row, status } = yield* readBinding(store, next.threadId, revision);
@@ -634,6 +694,7 @@ export function bindings(
     const continued = before && {
       ...from,
       ...(planned && { planned: true as const }),
+      ...(silent && { silent }),
       ...(before.binding?.emptiedAtMs !== undefined && { cleared: true as const }),
       atMs: yield* Clock.currentTimeMillis,
       ...(snapshot?.withheldCount && { withheldCount: snapshot.withheldCount }),
@@ -768,17 +829,8 @@ export function bindings(
     threadId: ThreadId,
     over: Effect.Success<ReturnType<typeof notRunning>>,
   ) {
-    if (
-      (yield* store.jobs.forThread(threadId)).some(({ value }) => !over.has(value.jobId)) ||
-      (yield* store.operations.pending()).some(
-        (op) =>
-          !op.value.peerSession &&
-          op.value.threadId === threadId &&
-          !op.value.jobId &&
-          op.value.state !== "unknown" &&
-          (op.value.verb === "dispatch" || op.value.verb === "offload"),
-      )
-    )
+    const running = yield* withoutByUser(store, yield* store.jobs.forThread(threadId));
+    if (running.some(({ value }) => !over.has(value.jobId)) || (yield* isSending(store, threadId)))
       return yield* failure("busy", "job");
   });
   /** A child at work there too would go on in files the thread no longer has. */

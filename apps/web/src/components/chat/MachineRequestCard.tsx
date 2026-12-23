@@ -7,10 +7,6 @@ import {
   machineRequestFailureMessage,
   type MachineRequestItem,
 } from "@t3tools/client-runtime/machine-request";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
 import { T, msg, useMessages } from "gt-react";
 import { CheckIcon, LockIcon, MinusIcon, MonitorIcon } from "lucide-react";
@@ -82,8 +78,7 @@ function PendingMachineRequest({
       input: { threadId, turnItemId: item.id, answer: choice },
     });
     setPending(false);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
-      setError(machineRequestFailureMessage(squashAtomCommandFailure(result), request, m));
+    if (result._tag === "Failure") setError(machineRequestFailureMessage(result, request, m));
   };
   return (
     <section

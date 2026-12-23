@@ -38,10 +38,19 @@ import * as ServerConfig from "../config.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import type { ComputeRoute, ComputeTransport, ComputeWorkerChannel } from "./ComputePorts.ts";
 import { ComputeStore } from "./ComputeStore.ts";
-import { endingAt, failure, fingerprint, operationId, sameTarget, STOP_FAILED_MS } from "./Core.ts";
+import {
+  digest,
+  endingAt,
+  failure,
+  fingerprint,
+  operationId,
+  sameTarget,
+  STOP_FAILED_MS,
+} from "./Core.ts";
 import { makeInstances, type ComputeInstances, type InstanceOptions } from "./Instances.ts";
+import { GIVEN_UP_AFTER } from "./Limits.ts";
 import type { SandboxRow } from "./SandboxProvider.ts";
-import { BOOT_GUARD, go, NODE, NODE_BUILDS, start } from "./worker/Bootstrap.ts";
+import { BOOT_GUARD, go, NODE, NODE_BUILDS, start, workerPath } from "./worker/Bootstrap.ts";
 import { makeUpload } from "./Upload.ts";
 import { workerBundle, type WorkerBundle } from "./worker/Bundle.ts";
 import { connectWorker, frameStream } from "./worker/Host.ts";
@@ -54,6 +63,8 @@ const MAX_RETRY_MS = 30_000;
 const FIRST_RETRIES = 3;
 const FIRST_RETRY_MS = 5 * 60_000;
 const SILENT_MS = 15_000;
+/** Looks further apart than this don't tell that nothing answered between them. */
+const LOOKS_WITHIN_MS = 2 * 60_000;
 export const STOP_AHEAD_MS = COMPUTE_STOP_AHEAD_MS;
 /** The longest wait before one that runs past its time is asked to stop once more. */
 const STOP_AGAIN_MS = 15 * 60_000;
@@ -105,6 +116,8 @@ interface Line {
   /** The latest measurement, and the one under way. */
   sample: ComputeSandboxTarget["sample"];
   asking: Fiber.Fiber<void> | null;
+  /** Done once its sandbox is given up: whoever still waits for an answer has to hear that. */
+  readonly over: Deferred.Deferred<void>;
 }
 
 interface Session {
@@ -115,7 +128,11 @@ interface Session {
   next: Deferred.Deferred<ComputeWorkerChannel, ComputeFailure>;
   /** When the connection was lost. Null while its create is under way. */
   waitingSince: number | null;
+  /** The first and the latest of the looks in a row that found it running and got no answer. */
+  silent: { readonly sinceMs: number; readonly lookedAtMs: number } | null;
   fiber: Fiber.Fiber<void> | null;
+  /** The latest worker came by the provider's command and hasn't answered, so it may be damaged. */
+  doubtful: boolean;
   /** How far the latest attempt came and what it read, for the log. */
   attempt: Attempt;
 }
@@ -189,6 +206,11 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
   const clearUploads = (folder: string) =>
     fs.remove(folder, { recursive: true, force: true }).pipe(Effect.ignore);
   yield* clearUploads(uploads);
+  const workerFile = path.join(uploads, "worker.tar");
+  if (options.worker)
+    yield* fs
+      .makeDirectory(uploads, { recursive: true })
+      .pipe(Effect.andThen(fs.writeFile(workerFile, options.worker)), Effect.ignore);
 
   const startedAt = yield* Clock.currentTimeMillis;
   const empty: typeof Saved.Type = { sandboxes: [], claims: [] };
@@ -462,11 +484,18 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     const attempt: Attempt = { step: "reach" };
     session.attempt = attempt;
     const { driver } = yield* instanceOf(sandbox);
-    const script = start(target, operationId(), {
+    const owner = operationId();
+    const script = start(target, owner, {
       docker: sandbox.docker === true,
       local: driver.local,
       ownMemoryBytes: driver.ownMemoryBytes,
+      worker: digest(bundle),
     });
+    // The connection can take ten times as long, so it only brings the worker if this doesn't.
+    const byCommand = session.doubtful ? undefined : driver.put;
+    const brought = yield* Effect.suspend(
+      () => byCommand?.(sandbox.resourceId, workerFile, workerPath(owner)) ?? Effect.fail(lost),
+    ).pipe(Effect.timeout("10 seconds"), Effect.isSuccess, Effect.forkScoped);
     const { child, guest, answer } = yield* enter(sandbox, script, created, attempt).pipe(
       Effect.catchIf(isBusy, () =>
         enter(sandbox, script, null, attempt).pipe(
@@ -482,11 +511,12 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     }
     const node = yield* nodeFor(sandbox, guest);
     const { bytes, send } = yield* frameStream;
+    session.doubtful = yield* Fiber.join(brought);
     yield* answer(
-      Stream.make(go(bundle.length, node?.size), bundle).pipe(
-        Stream.concat(node ? node.bytes : Stream.empty),
-        Stream.concat(bytes),
-      ),
+      (session.doubtful
+        ? Stream.make(go(0, node?.size))
+        : Stream.make(go(bundle.length, node?.size), bundle)
+      ).pipe(Stream.concat(node ? node.bytes : Stream.empty), Stream.concat(bytes)),
     );
     let line: Line | null = null;
     const { channel, closed } = yield* connectWorker({
@@ -502,6 +532,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       send,
       within: "6 minutes",
     });
+    session.doubtful = false;
     const { put } = (yield* instanceOf(sandbox)).driver;
     const request = !put
       ? channel.request
@@ -516,10 +547,11 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       heardAtMs: yield* Clock.currentTimeMillis,
       sample: null,
       asking: null,
+      over: yield* Deferred.make<void>(),
     };
     session.line = line;
     yield* Deferred.succeed(session.next, line.channel);
-    yield* Effect.raceFirst(closed, silence(known, line));
+    yield* Effect.raceAllFirst([closed, silence(known, line), Deferred.await(line.over)]);
   }, Effect.scoped);
 
   /**
@@ -582,7 +614,9 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       line: null,
       next: yield* nextChannel,
       waitingSince: created ? null : startedAt,
+      silent: null,
       fiber: null,
+      doubtful: false,
       attempt: { step: "reach" },
     };
     sessions.set(targetId, session);
@@ -653,6 +687,23 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       ? "unreachable"
       : "connecting";
   });
+
+  /**
+   * Since when a running sandbox has not answered, once that is long enough to give it up. Time in
+   * which nobody looked doesn't count: T3 was off, its machine slept, or the provider was out of
+   * reach too. The session goes on trying, and one that answers after all is back.
+   */
+  const givenUpSince = (session: Session, answers: boolean, now: number) => {
+    const { silent, line, waitingSince } = session;
+    // A create that never had a worker has its own end.
+    if (answers || (!line && waitingSince === null)) {
+      session.silent = null;
+      return null;
+    }
+    const sinceMs = silent && now - silent.lookedAtMs <= LOOKS_WITHIN_MS ? silent.sinceMs : now;
+    session.silent = { sinceMs, lookedAtMs: now };
+    return now - sinceMs >= GIVEN_UP_AFTER ? sinceMs : null;
+  };
 
   const supported = Effect.fn("ComputeDrivers.supported")(function* (
     { adapter }: Pick<ComputeRoute, "adapter">,
@@ -777,18 +828,30 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
           if (!known || known.createdAt !== row.createdAt) return [];
           const session = ENDED.has(row.status) ? null : sessions.get(targetId);
           const line = session?.line;
-          const sample = line && (yield* measure(known, line)) ? line.sample : null;
+          const answers = line ? yield* measure(known, line) : false;
+          const sample = answers && line ? line.sample : null;
+          const silentSinceMs =
+            session && row.status === "running"
+              ? givenUpSince(session, answers, yield* Clock.currentTimeMillis)
+              : null;
+          if (line && silentSinceMs !== null) yield* Deferred.succeed(line.over, undefined);
           return [
             {
               ...targetOf(route, known, row),
               channelReady: sample !== null,
-              connection: sample ? "ready" : yield* waiting(session),
+              connection: sample
+                ? "ready"
+                : silentSinceMs !== null
+                  ? "lost"
+                  : yield* waiting(session),
+              ...(silentSinceMs !== null && { silentSinceMs }),
               lastPingAtMs: sample?.sampledAtMs ?? null,
               sample,
             } satisfies ComputeSandboxTarget,
           ];
         }),
-        { concurrency: 4 },
+        // Each silent one takes seconds, and the listing has to be done before its caller gives up.
+        { concurrency: 16 },
       );
       return found.flat();
     }),
@@ -916,7 +979,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       yield* stored;
       const driver = yield* supported(route, "create");
       const before = yield* own(route, target);
-      if (validUntilMs <= before.expiresAtMs) return;
+      if (validUntilMs <= before.expiresAtMs) return before.expiresAtMs;
       const isOpen = Effect.suspend(() =>
         ending.has(endingKey(before))
           ? Effect.fail(failure("budget_exceeded", "expired"))
@@ -945,6 +1008,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
         Effect.tapError(() => endAt(before.expiresAtMs)),
         Effect.mapError(() => noStorage),
       );
+      return validUntilMs;
     }, Effect.uninterruptible),
 
     channel: Effect.fn("ComputeDrivers.channel")(function* (route, target) {

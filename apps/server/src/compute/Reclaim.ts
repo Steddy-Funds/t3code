@@ -45,7 +45,7 @@ import {
 import type { jobFiles } from "./OffloadWork.ts";
 import { extension, refusalKey, type Refusals } from "./Extension.ts";
 import { doneIdleAfter, drainIdleAfter, idleAfter, retryAfter, settledAfter } from "./Limits.ts";
-import { dimensions } from "./Placement.ts";
+import { dimensions, isGivenUp } from "./Placement.ts";
 import { getAdapter, route, type ControllerPorts } from "./Routing.ts";
 import { isExpecting, type Arrivals } from "./Sharing.ts";
 import { isTold, RECLAIM, saveAll } from "./workspace/AutoCapture.ts";
@@ -155,13 +155,17 @@ const inUse = Effect.fn("ComputeReclaim.inUse")(function* (store: Store, target:
   );
 });
 
-/** Whether T3 can end a sandbox once its last thread left. One a person made or reserved is theirs. */
-export const isSpare = Effect.fn("ComputeReclaim.isSpare")(function* (
+/**
+ * The thread T3 made a sandbox for, if T3 can end it now that its last thread left. Null for one that
+ * a person made or reserved, which is theirs.
+ */
+export const spareOf = Effect.fn("ComputeReclaim.spareOf")(function* (
   store: Store,
   target: ComputeTargetRef,
 ) {
-  if ((yield* store.bindings.forTarget(target.targetId)).length > 0) return false;
-  return (yield* startOf(store, target)) !== undefined && !(yield* inUse(store, target));
+  if ((yield* store.bindings.forTarget(target.targetId)).length > 0) return null;
+  const maker = (yield* startOf(store, target))?.threadId;
+  return maker && !(yield* inUse(store, target)) ? maker : null;
 });
 
 /** What a thread and its subagents run in its workspace. A fork there keeps its own when they move. */
@@ -372,13 +376,17 @@ export function reclaim(
     },
   );
 
-  /** What this server created and still runs. A linked server's own are listed here too. */
+  /**
+   * What this server created and still runs. A linked server's own are listed here too. One that was
+   * given up can hold newer files, so it gets no more time and ends when that is over, not before.
+   */
   const running = Effect.fn("ComputeReclaim.running")(function* (now: number) {
     const found = [];
     for (const { value: receipt } of yield* store.operations.provisions(now)) {
       const { target: created, threadId } = receipt;
       const target = created && (yield* store.targets.get(created.targetId))?.value;
-      if (target && sameTarget(target, created) && target.status === "running" && threadId)
+      if (!target || (isGivenUp(target, now) && target.expiresAtMs !== null)) continue;
+      if (sameTarget(target, created) && target.status === "running" && threadId)
         found.push({ target, receipt: { ...receipt, threadId } });
     }
     return found;

@@ -163,6 +163,19 @@ it("says above the composer what the next message does, and nothing while the sa
   expect(row({ connection: "connecting" })).toBeNull();
   expect(row(ended, "replacing")).toBeNull();
   expect(row({ connection: "unreachable" })).toBe("The sandbox doesn’t answer");
+  expect(row({ connection: "unreachable", continuesIfSilent: true })).toContain(
+    "goes on in another one if it stays silent",
+  );
+  expect(row({ connection: "unreachable", continuesIfSilent: true, againIfSilent: true })).toBe(
+    "The sandbox doesn’t answer",
+  );
+  const silent = { reason: "gone", silentSinceMs: 1 } as const;
+  expect(row({ ...lost, ended: silent, continues: true })).toBe(
+    "The sandbox stopped answering · your next message starts a new one with the files of 14:20",
+  );
+  const full = { reason: "no_starts" } as const;
+  expect(row({ ...lost, cannotContinue: full })).toContain("are lost");
+  expect(row({ ...lost, ended: silent, cannotContinue: full })).not.toContain("lost");
   expect(row({ ...ended, continues: true })).toBe(
     "Sandbox ended · your next message starts a new one",
   );
@@ -183,12 +196,12 @@ it("says above the composer what the next message does, and nothing while the sa
 
 it("says earlier that a sandbox in use ends, and why, when it can't get more time", () => {
   const minutes = 60_000;
-  const left = (min: number, reason?: ComputeStartProblem["reason"]) =>
+  const left = (min: number, reason?: ComputeStartProblem["reason"], machine?: string) =>
     computeTimeLeft(
       {
         connection: "ready",
         expiresAtMs: min * minutes,
-        ...(reason && { cannotExtend: { reason } }),
+        ...(reason && { cannotExtend: { reason, ...(machine && { machine }) } }),
       },
       0,
       mSource,
@@ -200,6 +213,10 @@ it("says earlier that a sandbox in use ends, and why, when it can't get more tim
     reason: "It can’t run longer because the spending limit is reached.",
   });
   expect(left(90, "other")?.soon).toBe(false);
+  // The limits of this machine don't count for what another one lends.
+  expect(left(50, "time_limit", "Workshop")?.reason).toBe(
+    "It reaches its time limit then. Raise the limit in the sandbox settings of Workshop, and it runs on.",
+  );
 });
 
 it("never calls a sandbox ready from its binding alone", () => {
@@ -470,6 +487,56 @@ it.effect("reads changes again after the read that runs, and keeps what did not 
   }),
 );
 
+it.effect(
+  "searches a sandbox's files one text at a time, and leaves an old server to the machine",
+  () =>
+    Effect.gen(function* () {
+      const environmentId = EnvironmentId.make("env");
+      const threadId = ThreadId.make("thread");
+      const asked: string[] = [];
+      const answers = new Map(
+        yield* Effect.forEach(["a", "abc", "old"], (query) =>
+          Effect.map(Deferred.make<void>(), (answer) => [query, answer] as const),
+        ),
+      );
+      const { compute, registry } = yield* connect(environmentId, {
+        [WS_METHODS.computeBinding]: () => Effect.succeed({ threadId, revision: 1, binding }),
+        [WS_METHODS.computeSearchFiles]: ({ query }: { readonly query: string }) =>
+          Effect.gen(function* () {
+            asked.push(query);
+            yield* Deferred.await(answers.get(query)!);
+            if (query === "old")
+              return yield* new ComputeFailure({ code: "unsupported_surface", reason: "protocol" });
+            return { entries: [{ path: `${query}.md`, kind: "file" }], truncated: false };
+          }),
+      });
+      const search = createThreadSandboxAtoms({
+        compute,
+        config: () => Atom.make({ environment: { capabilities: { computeV1: true } } }),
+        runs: () => Atom.make([]),
+        registry,
+      }).fileSearchAtom({ environmentId, threadId }, 20);
+      registry.mount(search);
+      const until = (done: (query: string | null | undefined) => boolean) =>
+        AtomRegistry.toStream(registry, search).pipe(
+          Stream.takeUntil((found) => done(found?.query)),
+          Stream.runDrain,
+        );
+      const answer = (query: string) => Deferred.succeed(answers.get(query)!, undefined);
+      yield* until((query) => query === null);
+      for (const text of ["a", "ab", "abc"]) registry.set(search, text);
+      yield* answer("a");
+      yield* until((query) => query === "a");
+      yield* answer("abc");
+      yield* until((query) => query === "abc");
+      expect(asked).toEqual(["a", "abc"]);
+      registry.set(search, "old");
+      expect(registry.get(search)?.entries).toEqual([{ path: "abc.md", kind: "file" }]);
+      yield* answer("old");
+      yield* until((query) => query === undefined);
+    }),
+);
+
 it("never shows a small price as free, and rounds a stay up as the server charges it", () => {
   expect(formatMicros(400)).toContain("0.0004");
   expect(formatMicros(0)).toContain("0.00");
@@ -498,11 +565,13 @@ it("shows the span of what a linked machine lends, not only that one of it is fr
       idle: false,
     })),
   });
-  expect(computeLentLabel(lent(0, 70_000), mSource)).toBe("Boat, Boat · Free to $0.070 an hour");
-  expect(computeLentLabel(lent(50_000, 100_000), mSource)).toBe(
-    "Boat, Boat · $0.050 to $0.10 an hour",
+  expect(computeLentLabel(lent(0, 70_000), "Studio", mSource)).toBe(
+    "Boat, Boat · Free to $0.070 an hour, paid by Studio",
   );
-  expect(computeLentLabel(lent(0), mSource)).toBe("Boat · Free");
+  expect(computeLentLabel(lent(50_000, 100_000), "Studio", mSource)).toBe(
+    "Boat, Boat · $0.050 to $0.10 an hour, paid by Studio",
+  );
+  expect(computeLentLabel(lent(0), "Studio", mSource)).toBe("Boat · Free");
 });
 
 it("reserves a sandbox until it stops, also when the server answers late", () => {
@@ -538,10 +607,12 @@ it("explains a sandbox reason under a service's own error, and leaves other erro
   expect(computeErrorCopy({ _tag: "ProjectError", code: "not_found" }, mSource)).toBeNull();
 });
 
-it("says that a request the connection cut off may still have taken effect", () => {
+it("says that a request the connection cut off may have worked, and what to do", () => {
   expect(
     computeRequestError(AsyncResult.failure(Cause.interrupt()), mSource, () => "Try another key."),
-  ).toBe("The connection dropped before this finished. It may still have taken effect.");
+  ).toBe(
+    "The connection dropped before this finished, so it may have worked. Once you’re connected again, check whether it did before you try again.",
+  );
 });
 
 it.each([

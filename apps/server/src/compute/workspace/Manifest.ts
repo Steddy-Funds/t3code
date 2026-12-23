@@ -1,6 +1,7 @@
 import {
   ComputeCommit,
   ComputeDigest,
+  ComputePath,
   ComputeSnapshotManifest,
   NonNegativeInt,
   type ComputeCaptureExceptions,
@@ -12,7 +13,7 @@ import * as Schema from "effect/Schema";
 import { failure, fingerprint } from "../Core.ts";
 import { type ComputeSavedValue, heldValue } from "../SavedValues.ts";
 import { sizeLimit } from "./Blobs.ts";
-import { namePolicy, safeLink, validPath } from "./Policy.ts";
+import { namePolicy, safeLink, sandboxPolicy, validPath } from "./Policy.ts";
 
 const { digest: _digest, verifiedAtMs: _verifiedAtMs, ...content } = ComputeSnapshotManifest.fields;
 const ManifestContent = Schema.fromJsonString(Schema.Struct(content));
@@ -144,6 +145,23 @@ export function withoutFiles<A extends ManifestContent>(
     leftOut: { count: dropped.size + (leftOut?.count ?? 0), files },
   };
 }
+/** What a commit of everything would take, and the object `HEAD` has at each path. */
+const Uncommitted = Schema.fromJsonString(
+  Schema.Array(
+    Schema.Struct({
+      path: ComputePath,
+      digest: ComputeDigest,
+      object: Schema.optionalKey(ComputeCommit),
+    }),
+  ),
+);
+export type Uncommitted = typeof Uncommitted.Type;
+const encodeUncommitted = Schema.encodeSync(Uncommitted);
+const decodeUncommitted = Schema.decodeUnknownSync(Uncommitted);
+export const uncommittedBytes = (files: Uncommitted) => bytes(encodeUncommitted(files));
+export const readUncommitted = (source: Uint8Array) =>
+  decoded(() => decodeUncommitted(Buffer.from(source).toString("utf8")));
+
 export const baseBytes = (base: WorkspaceBase) => bytes(encodeBase(base));
 export const readBase = (source: Uint8Array) =>
   decoded(() => decodeBase(Buffer.from(source).toString("utf8")));
@@ -154,14 +172,14 @@ export function readManifest(source: Uint8Array): ManifestContent {
   const seen = new Set<string>();
   for (const { root, path, layer, value, approval } of manifest.entries) {
     const key = `${root}\0${layer}\0${path}`;
-    const policy = namePolicy(path);
+    const policy = sandboxPolicy(path);
     if (
       root >= manifest.bases.length ||
       seen.has(key) ||
       !validPath(path) ||
       policy === "withheld" ||
       (policy === "exception" && approval !== "exception") ||
-      (value.kind === "symlink" && !safeLink(path, value.destination))
+      (value.kind === "symlink" && !safeLink(path, value.destination, true))
     )
       throw failure("snapshot_mismatch", "policy");
     seen.add(key);
@@ -176,7 +194,7 @@ export function readManifest(source: Uint8Array): ManifestContent {
       (manifest.leftOut.count < manifest.leftOut.files.length ||
         manifest.leftOut.files.some(
           ({ root, path }) =>
-            root >= manifest.bases.length || !validPath(path) || namePolicy(path) === "withheld",
+            root >= manifest.bases.length || !validPath(path) || sandboxPolicy(path) === "withheld",
         )))
   )
     throw failure("snapshot_mismatch", "policy");

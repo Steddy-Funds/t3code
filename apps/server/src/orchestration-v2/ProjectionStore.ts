@@ -245,6 +245,7 @@ export type ProjectionRecoveryKind =
   | "restart-continuations"
   | "subagent-results"
   | "delegated-completions"
+  | "elsewhere-commands"
   | "unread-steers";
 
 export type ProjectionLimitRecoveryCandidate = Pick<
@@ -7093,6 +7094,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 WHERE CASE WHEN json_valid(payload_json)
                   THEN json_type(payload_json, '$.delegatedCompletion.delivery') = 'object'
                   ELSE 0 END
+              `;
+            case "elsewhere-commands":
+              return sql`
+                SELECT thread_id FROM orchestration_v2_projection_turn_items
+                  INDEXED BY orchestration_v2_projection_turn_items_shell_pending_idx
+                WHERE type IN ('command_execution', 'dynamic_tool', 'subagent')
+                  AND status NOT IN ('completed', 'interrupted', 'failed', 'cancelled')
+                  AND run_id IS NULL
+                  AND CASE WHEN json_valid(payload_json)
+                    THEN json_type(payload_json, '$.elsewhere') = 'object'
+                    ELSE 0 END
               `;
             case "subagent-results":
               return sql`

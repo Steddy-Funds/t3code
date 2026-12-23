@@ -71,6 +71,16 @@ export function hasEnded(
   );
 }
 
+/** T3 gave it up because it no longer answered. Unlike one that ended, it may still run. */
+export const isGivenUp = (
+  target: ComputeSandboxTarget,
+  now: number,
+): target is ComputeSandboxTarget & { silentSinceMs: number } =>
+  target.status === "running" &&
+  target.connection === "lost" &&
+  target.silentSinceMs !== undefined &&
+  (target.expiresAtMs === null || target.expiresAtMs > now);
+
 export function connectionOf(
   target: ComputeSandboxTarget | undefined,
   bound: ComputeTargetRef,

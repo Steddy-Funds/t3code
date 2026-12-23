@@ -4,6 +4,7 @@ import { toServerClock } from "@t3tools/client-runtime/clock";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   computeActions,
+  computeCostLabel,
   computeMoveLeavesLabel,
   computeOutcomeUnknown,
   computeShortName,
@@ -380,7 +381,12 @@ function MoveSandbox({
                 leftOut={leftOut}
                 roots={binding.roots}
               />
-              <SaveToo threadRef={threadRef} status={status} binding={binding} />
+              <SaveToo
+                key={status.savedAtMs}
+                threadRef={threadRef}
+                status={status}
+                binding={binding}
+              />
             </View>
           ) : null}
         </>
@@ -720,14 +726,16 @@ function ReserveFirst({
       <Text className="text-sm text-foreground">
         {cost.kind === "metered" && choice !== undefined ? (
           <>
-            {computePriceLabel(
-              cost.hourlyMicros,
-              price,
-              choice === UNTIL_STOP && expiresAtMs !== null
-                ? { until: savedAtLabel(expiresAtMs) }
-                : { duration: computeDurationLabel(seconds, m) },
-              m,
-            )}
+            {cost.paidBy
+              ? computeCostLabel(cost, m)
+              : computePriceLabel(
+                  cost.hourlyMicros,
+                  price,
+                  choice === UNTIL_STOP && expiresAtMs !== null
+                    ? { until: savedAtLabel(expiresAtMs) }
+                    : { duration: computeDurationLabel(seconds, m) },
+                  m,
+                )}
             {". "}
           </>
         ) : null}

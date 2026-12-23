@@ -197,7 +197,8 @@ export function stoppedRunIdsOnProviderThread(
 }
 
 function lastCompletedTurnRequestMs(input: {
-  readonly providerThreadId: OrchestrationV2Run["providerThreadId"];
+  /** Without one, a turn on any provider thread counts. */
+  readonly providerThreadId?: OrchestrationV2Run["providerThreadId"];
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly providerTurns: ReadonlyArray<Pick<ProviderTurnState, "runAttemptId" | "status">>;
   readonly attempts: ReadonlyArray<Attempt>;
@@ -215,7 +216,7 @@ function lastCompletedTurnRequestMs(input: {
   let lastToldRequest = Number.NEGATIVE_INFINITY;
   for (const run of input.runs) {
     if (
-      run.providerThreadId === input.providerThreadId &&
+      (input.providerThreadId === undefined || run.providerThreadId === input.providerThreadId) &&
       run.status !== "rolled_back" &&
       !input.compactionMessageIds.has(run.userMessageId) &&
       completedRunIds.has(run.id)
@@ -318,6 +319,55 @@ export function stoppedPullRequestWatchesNote(links: ReadonlyArray<ThreadPullReq
     "Note: Stop on this thread also stopped watching these pull requests. T3 Code will not wake you on their changes unless you call watch_pull_request again:",
     ...links.slice(0, MAX_NOTE_ENTRIES).map((link) => `- #${link.number} (${link.url})`),
     ...(omitted > 0 ? [`- and ${omitted} more`] : []),
+  ].join("\n");
+}
+
+type CommandItem = Extract<OrchestrationV2TurnItem, { readonly type: "command_execution" }>;
+
+/** Commands the user ran elsewhere, until a turn requested after they ended completes. */
+export function pendingElsewhereCommands(input: {
+  readonly runs: ReadonlyArray<OrchestrationV2Run>;
+  readonly providerTurns: ReadonlyArray<Pick<ProviderTurnState, "runAttemptId" | "status">>;
+  readonly attempts: ReadonlyArray<Attempt>;
+  readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly compactionMessageIds: ReadonlySet<string>;
+}): ReadonlyArray<CommandItem> {
+  const lastToldRequest = lastCompletedTurnRequestMs(input);
+  return input.turnItems.filter(
+    (item): item is CommandItem =>
+      item.type === "command_execution" &&
+      item.elsewhere !== undefined &&
+      item.completedAt !== null &&
+      lastToldRequest <= DateTime.toEpochMillis(item.completedAt),
+  );
+}
+
+type ElsewhereCommand = Pick<CommandItem, "input" | "status" | "exitCode" | "elsewhere">;
+
+function elsewhereOutcome({ status, exitCode, elsewhere }: ElsewhereCommand): string {
+  if (status === "cancelled") return "they stopped it";
+  if (exitCode !== undefined) return `exit code ${exitCode}`;
+  const failure = elsewhere?.failure;
+  // From the provider it is about the sandbox that was to be made for it.
+  if (failure?.code === "outcome_unknown" && failure.reason !== "provider")
+    return "nobody knows how it ended";
+  if (elsewhere?.jobId === undefined) return "it did not start";
+  return failure?.code === "unavailable" && failure.reason === "channel"
+    ? "nobody knows how it ended"
+    : "it was cut off";
+}
+
+export function elsewhereCommandsNote(items: ReadonlyArray<ElsewhereCommand>): string {
+  const omitted = items.length - MAX_NOTE_ENTRIES;
+  return [
+    "Note: the user ran these commands themselves, each in the place named. Files they changed there are not in your folder, and a sandbox deletes them when the command ends:",
+    ...items
+      .slice(-MAX_NOTE_ENTRIES)
+      .map(
+        (item) =>
+          `- ${compactLabel(item.input) ?? "command"} (on ${item.elsewhere?.place}): ${elsewhereOutcome(item)}`,
+      ),
+    ...(omitted > 0 ? [`- and ${omitted} earlier`] : []),
   ].join("\n");
 }
 

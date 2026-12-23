@@ -32,9 +32,9 @@ import {
   required,
   written,
 } from "./Core.ts";
-import type { jobs } from "./Jobs.ts";
+import { isSending, withoutByUser, type jobs } from "./Jobs.ts";
 import type { moves } from "./Moves.ts";
-import { isSpare } from "./Reclaim.ts";
+import { spareOf } from "./Reclaim.ts";
 import { awaitConnection, type ControllerPorts } from "./Routing.ts";
 import { isGone, workspaceAccess } from "./WorkspaceAccess.ts";
 import { untouchedFiles } from "./workspace/Commits.ts";
@@ -50,6 +50,12 @@ export interface SwitchOptions {
   readonly base?: ComputeSwitch["base"];
   readonly wasOn?: ComputeSwitch["wasOn"];
 }
+
+const whileBusy = {
+  while: (error: ComputeFailure) => error.code === "busy",
+  schedule: Schedule.spaced("1 second"),
+  times: 10,
+};
 
 const reasonOf = (error: ComputeFailure | ComputeStoreError): Reason => {
   if (error._tag !== "ComputeFailure") return "other";
@@ -145,7 +151,7 @@ export function switches(
   ports: ControllerPorts,
   { leave, binding: read }: Pick<ReturnType<typeof bindings>, "leave" | "binding">,
   { settled }: Pick<ReturnType<typeof moves>, "settled">,
-  { stop }: Pick<ReturnType<typeof capacity>, "stop">,
+  { discard }: Pick<ReturnType<typeof capacity>, "discard">,
   { endJobs }: Pick<ReturnType<typeof jobs>, "endJobs">,
   { capture, commits, bringCommits }: Pick<Service, "capture" | "commits" | "bringCommits">,
 ) {
@@ -297,11 +303,8 @@ export function switches(
     threadId,
     target,
   }: ComputeBinding) {
-    if (!(yield* isSpare(store, target))) return;
-    yield* stop(
-      { kind: "t3", threadId },
-      { threadId, target: ref(target), clientRequestId: operationId() },
-    );
+    const maker = yield* spareOf(store, target);
+    if (maker) yield* discard(maker, ref(target), threadId);
   });
 
   /** Everything the sandbox has, or why not all of it can be kept. */
@@ -352,7 +355,13 @@ export function switches(
         ),
       );
       if (first === "unsaved") return first;
-      const running = yield* store.jobs.forThread(threadId);
+      // It couldn't leave while files are being sent, and would have ended its commands for nothing.
+      yield* isSending(store, threadId).pipe(
+        Effect.flatMap((sending) => (sending ? failure("busy", "job") : Effect.void)),
+        publicResult,
+        Effect.retry(whileBusy),
+      );
+      const running = yield* withoutByUser(store, yield* store.jobs.forThread(threadId));
       // Some can have ended where not all of them do.
       if (running.length) onJobsEnded();
       yield* endJobs(running);
@@ -396,11 +405,7 @@ export function switches(
       { switched: { id: clientRequestId, record } },
     ).pipe(
       // A command that has just ended may still count.
-      Effect.retry({
-        while: (error) => error.code === "busy",
-        schedule: Schedule.spaced("1 second"),
-        times: 10,
-      }),
+      Effect.retry(whileBusy),
     );
     yield* stopOld(binding).pipe(
       Effect.catch((error) =>

@@ -137,6 +137,8 @@ import { admitRun, type RunAdmission } from "../compute/records/RunRecords.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import {
   isRestartNoteContinuation,
+  elsewhereCommandsNote,
+  pendingElsewhereCommands,
   latestStartedRun,
   mergeRestartCancelledBackgroundWork,
   pendingRestartCancelledBackgroundWork,
@@ -1625,7 +1627,7 @@ export const layer: Layer.Layer<
       if (resolvedPolicy._tag === "Failure") {
         const error = resolvedPolicy.failure;
         if (error._tag === "RuntimePolicyResolveError" && error.computeFailure) {
-          if (yield* waitForNext(projection, run, providerThread.driver)) return;
+          if (yield* waitForNext(projection, run, providerThread.driver, error.computeCode)) return;
           yield* blockSandboxStart(
             "compute-start-failure",
             error.computeCode ?? "unavailable",
@@ -2305,6 +2307,19 @@ export const layer: Layer.Layer<
             pullRequests: projection.thread.pullRequests,
             compactionMessageIds: compactionMessageIds(),
           });
+      const elsewhereCommands = compactionMessageIds().has(run.userMessageId)
+        ? []
+        : pendingElsewhereCommands({
+            runs: projection.runs,
+            providerTurns: projection.providerTurns,
+            attempts: projection.attempts,
+            turnItems: (yield* projectionStore.getThreadRecords(threadId, ["turnItems"], {
+              turnItemTypes: ["command_execution"],
+              turnItemRunIds: [null],
+              messageRoles: [],
+            })).turnItems,
+            compactionMessageIds: compactionMessageIds(),
+          });
       // A new session knows nothing of files the thread got before, and a new sandbox lacks them.
       const earlierAttachments =
         computeBinding && freshComputeSession
@@ -2389,6 +2404,7 @@ export const layer: Layer.Layer<
         stoppedPullRequestWatches.length === 0
           ? ""
           : stoppedPullRequestWatchesNote(stoppedPullRequestWatches),
+        elsewhereCommands.length === 0 ? "" : elsewhereCommandsNote(elsewhereCommands),
         scheduledContext,
       ]
         .filter((part) => part !== "")

@@ -24,6 +24,7 @@ import {
   computeGiB,
   computeLinkedOf,
   computeNoStartsLabel,
+  computePaidBy,
   type computeOverdueOf,
   computeProviderName,
   type computeUnsavedOf,
@@ -567,20 +568,30 @@ export const computeSizePrice = (hourlyMicros: number, resolve: M): string =>
     ? resolve(msg({ context: "price of a sandbox" })`Free`)
     : resolve(msg`${{ price: formatHourly(hourlyMicros) }} an hour`);
 
-/** What a linked machine lends now, and from which to which price. */
-export function computeLentLabel({ providers }: ComputeLentProviders, resolve: M): string {
-  const usable = providers.filter(({ enabled, state }) => enabled && state === "ready");
-  if (usable.length === 0) return resolve(msg("Lends nothing right now"));
-  const names = usable.map((one) => computeProviderTitle(one, resolve)).join(", ");
-  const prices = usable.map(({ hourlyMicros }) => hourlyMicros);
+/** From which to which price `machine` lends. It pays, so its name stands beside. */
+export function computeLentPrice(prices: readonly number[], machine: string, resolve: M): string {
   const [low, high] = [Math.min(...prices), Math.max(...prices)];
+  if (high === 0) return computeSizePrice(0, resolve);
   const price =
     low === high
       ? computeSizePrice(low, resolve)
       : low === 0
         ? resolve(msg`Free to ${{ price: formatHourly(high) }} an hour`)
         : resolve(msg`${{ low: formatHourly(low) }} to ${{ high: formatHourly(high) }} an hour`);
-  return `${names} · ${price}`;
+  return computePaidBy(price, machine, resolve);
+}
+
+/** What `machine` lends now, and from which to which price. */
+export function computeLentLabel(
+  { providers }: ComputeLentProviders,
+  machine: string,
+  resolve: M,
+): string {
+  const usable = providers.filter(({ enabled, state }) => enabled && state === "ready");
+  if (usable.length === 0) return resolve(msg("Lends nothing right now"));
+  const names = usable.map((one) => computeProviderTitle(one, resolve)).join(", ");
+  const prices = usable.map(({ hourlyMicros }) => hourlyMicros);
+  return `${names} · ${computeLentPrice(prices, machine, resolve)}`;
 }
 
 /** Whether T3 Code is setting this kind up on its machine right now, so nothing else may add it. */
@@ -756,7 +767,7 @@ export function computeProviderLine(entry: ComputeProviderEntry, resolve: M): st
   if (trouble !== null) return trouble;
   const facts = [
     entry.lent
-      ? computeLentLabel(entry.lent, resolve)
+      ? computeLentLabel(entry.lent, entry.name, resolve)
       : setup
         ? computeProviderCost(setup, resolve)
         : enabled

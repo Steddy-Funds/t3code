@@ -435,9 +435,7 @@ describe("the machine sheet's switcher", () => {
     const list = screen.container.querySelector('section[aria-label="Machines"]');
     expect(list?.textContent).toContain("2 stressed");
     expect(list?.textContent).toContain("Stressed · 2");
-    await vi.waitFor(() =>
-      expect(liveKeys()).toEqual(["machine:5000", "machine:verdict", "processes:5000:10"]),
-    );
+    await vi.waitFor(() => expect(liveKeys()).toEqual(["machine:5000", "processes:5000:10"]));
 
     const card = [...screen.container.querySelectorAll("button")].find((element) =>
       element.textContent?.startsWith("Builder"),

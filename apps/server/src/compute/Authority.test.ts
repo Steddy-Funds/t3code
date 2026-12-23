@@ -1579,6 +1579,10 @@ it.effect.each(["spending_cap", "limits_ended", "time_limit", "signed_out", "oth
           next: () => Effect.succeed(false),
           ask: () => Effect.void,
           move: () => Effect.succeed(null),
+          checkMove: () => Effect.die("no first sandbox"),
+          projectProblem: Effect.succeed(null),
+          withdraw: Effect.void,
+          stillRuns: Effect.succeed([]),
         },
       )) as {
         readonly status: {

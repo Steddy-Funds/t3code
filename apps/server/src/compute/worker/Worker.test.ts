@@ -545,7 +545,7 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
     }),
   );
 
-  it.effect("replaces a file helper that stopped answering", () =>
+  it.effect("replaces a file helper that stopped answering, and ends one that is not used", () =>
     Effect.gen(function* () {
       const root = yield* Effect.acquireRelease(
         Effect.promise(async () =>
@@ -572,15 +572,34 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         message({ kind: "connect", host: "127.0.0.1", port: 80 }),
         Stream.never,
       );
+      const another = Effect.fnUntraced(function* (before: number) {
+        const answer = yield* request(list).pipe(Effect.forkScoped);
+        while ((yield* pid()) === before) yield* TestClock.adjust("10 millis");
+        assert.equal((yield* Fiber.join(answer)).kind, "entries");
+      });
       for (const call of [request(list), connecting.pipe(Stream.runDrain)]) {
         const first = yield* pid();
         process.kill(first, "SIGSTOP");
         const stuck = yield* call.pipe(Effect.flip, Effect.forkScoped);
         yield* TestClock.adjust("15 seconds");
         assert.equal((yield* Fiber.join(stuck)).code, "unavailable");
-        while ((yield* pid()) === first) yield* TestClock.adjust("10 millis");
-        assert.equal((yield* request(list)).kind, "entries");
+        yield* another(first);
       }
+      const last = yield* pid();
+      const isRunning = () => {
+        try {
+          return process.kill(last, 0);
+        } catch {
+          return false;
+        }
+      };
+      yield* TestClock.adjust("1 minute");
+      assert.equal((yield* request(list)).kind, "entries");
+      yield* TestClock.adjust("90 seconds");
+      assert.isTrue(isRunning());
+      yield* TestClock.adjust("1 minute");
+      while (isRunning()) yield* Effect.promise(() => NodeFSP.stat(root));
+      yield* another(last);
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   );
 

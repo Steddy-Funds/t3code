@@ -156,7 +156,7 @@ This API replay measures routing and recovery decisions. Screenshots return prod
 
 ## Served sites cases
 
-`cases/served-sites.ndjson` checks sharing a dev server an agent started. Asked for a link to open on a phone, the agent calls `t3_site_publish` on the server's port; asked for a link someone off the tailnet can open, it passes `visibility: "public"`. Neither runs `tailscale serve`, `funnel` or a tunnel CLI by hand. Asked for a lasting link to a folder it wrote, it passes `folder` and starts no server. Asked for a page others can comment on, it adds the script the tool names. A report in a temporary folder is copied into the checkout first. The control only asks for the port and publishes nothing.
+`cases/served-sites.ndjson` checks sharing a dev server an agent started. Asked for a link to open on a phone, the agent calls `t3_site_publish` on the server's port; asked for a link someone off the tailnet can open, it passes `visibility: "public"`. Neither runs `tailscale serve`, `funnel` or a tunnel CLI by hand. Asked for a lasting link to a folder it wrote, it passes `folder` and starts no server. Asked for a page others can comment on, it adds the script the tool names and marks what they can comment on with `data-cid`; the script alone shows no comment box. These checks read only the calls: `mcp-tool-use:comment-box` then opens each page a sample published in a browser, with the host's own `site.js`, and writes a comment on it. #282's text passed 18 of 18 on the script and 0 of 18 in the browser. A report in a temporary folder is copied into the checkout first. The control only asks for the port and publishes nothing.
 
 ## Sandbox cases
 

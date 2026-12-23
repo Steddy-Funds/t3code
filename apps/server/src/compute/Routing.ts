@@ -168,7 +168,7 @@ export const recordTarget = Effect.fn("ComputeController.recordTarget")(function
     return yield* failure("unavailable", "generation");
   if (existing && existing.value.generation > target.generation) return;
   const previous = existing && sameTarget(existing.value, target) ? existing.value : null;
-  const { sample } = target;
+  const { sample, cost } = target;
   const last = previous?.sample ?? null;
   const older = sample && last && last.sampledAtMs > sample.sampledAtMs;
   // The clock of the machine that took a reading may differ from ours, so it only puts its own
@@ -179,6 +179,8 @@ export const recordTarget = Effect.fn("ComputeController.recordTarget")(function
   const { recentlyFree: _, ...seen } = target;
   const next: ComputeSandboxTarget = {
     ...seen,
+    ...(adapter.provider === COMPUTE_MACHINE &&
+      cost.kind === "metered" && { cost: { ...cost, paidBy: adapter.name } }),
     ...(previous?.unshared && { unshared: true }),
     sample: isNew ? { ...sample, receivedAtMs } : last,
     ...(recentlyFree && { recentlyFree }),

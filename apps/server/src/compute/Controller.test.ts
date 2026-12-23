@@ -7006,6 +7006,61 @@ it.effect("saves a bound sandbox after a start and through its last minutes", ()
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
+it.effect("goes on bringing the kept files of a thread that has nothing to do", () =>
+  Effect.gen(function* () {
+    const expiresAtMs = now + 5 * 3_600_000;
+    const { ports, state, store } = yield* fixture([{ ...docker, expiresAtMs }]);
+    const file = (path: string) => ({
+      root: 0,
+      path,
+      layer: "worktree" as const,
+      value: { kind: "file" as const, digest: fingerprint(path), sizeBytes: 1, executable: false },
+      approval: "policy" as const,
+    });
+    let waits = 0;
+    let kept: ComputeKept = { threadId, entries: [], older: "late" };
+    const service = makeController({
+      ...ports,
+      workspaces: {
+        ...ports.workspaces,
+        capture: (access, asked) =>
+          Effect.flatMap(KeptPatience, (patience) => {
+            // Each wait brings one more file, but the third one nothing.
+            if (patience === "2 minutes" && ++waits !== 3) {
+              const entries = [...kept.entries, file(`${waits}.bin`)];
+              kept = { threadId, entries, ...(waits < 4 && { older: "late" }) };
+            }
+            state.kept = kept;
+            return ports.workspaces.capture(access, asked);
+          }),
+      },
+    });
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    yield* TestClock.setTime(now);
+    // The turn's own save, from before T3 was started again.
+    yield* service.capture(owner, { threadId, bindingRevision, clientRequestId: "turn:a" });
+    yield* captureUnattended(store, service.capture, (binding, status) =>
+      sinceSave(ports, binding, status),
+    ).pipe(Effect.forkScoped);
+    const tries: number[] = [];
+    for (let minutes = 0.5; minutes <= 60; minutes += 0.5) {
+      const before = waits;
+      yield* answersAt(store, now + minutes * 60_000, docker.targetId, GIB);
+      yield* TestClock.setTime(now + minutes * 60_000);
+      if (waits > before) tries.push(minutes);
+    }
+    // At once after each that brought something, later after one that didn't, and none once all is here.
+    const [first = 0, second = 0, third = 0, last = 0] = tries;
+    assert.lengthOf(tries, 4);
+    assert.isAtMost(first, 1.5);
+    assert.deepEqual([second - first, third - second], [0.5, 0.5]);
+    assert.isAtLeast(last - third, 10);
+    const { snapshotDigest } = (yield* store.bindings.get(threadId))!.value.binding!;
+    const snapshot = (yield* store.snapshots.get(snapshotDigest!))?.value;
+    assert.deepEqual([snapshot?.kept?.older, snapshot?.kept?.entries.length], [undefined, 3]);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
 it.effect("waits for kept files before a sandbox ends only once every project there is saved", () =>
   Effect.gen(function* () {
     const expiresAtMs = now + 60 * 60_000;

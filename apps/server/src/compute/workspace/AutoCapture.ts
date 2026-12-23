@@ -185,8 +185,9 @@ const savesAtOnce = 2;
 
 /**
  * Saves bound threads once after a start, in a line for each sandbox, as T3 may have stopped before
- * a turn's own save was done. Then in a long turn, one thread of a sandbox at a time and only while
- * nothing else there is saved or waits for it, and through the last minutes of the sandbox.
+ * a turn's own save was done. Then in a long turn, and while files of a thread's `keep` folder are
+ * still on their way, one thread of a sandbox at a time and only while nothing else there is saved or
+ * waits for it, and through the last minutes of the sandbox.
  */
 export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")(function* (
   store: Store,
@@ -198,8 +199,22 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
 ) {
   const saved = new Set<string>();
   const early = new Set<string>();
-  /** Those whose last save left files of the `keep` folder on their way. */
-  const late = new Set<ThreadId>();
+  /** Whether the thread's save with this digest left files of the `keep` folder on their way. */
+  const late = new Map<ThreadId, { readonly digest: string | null; readonly is: boolean }>();
+  /** A wait for them that brought nothing new to this save. */
+  const stuck = new Map<ThreadId, { readonly digest: string | null; readonly untilMs: number }>();
+  const digestOf = (threadId: ThreadId) =>
+    Effect.map(store.bindings.get(threadId), (row) => row?.value.binding?.snapshotDigest ?? null);
+  const isLateNow = Effect.fnUntraced(function* (binding: ComputeBinding) {
+    const { threadId, workspaceId, snapshotDigest: digest } = binding;
+    const known = late.get(threadId);
+    if (known?.digest === digest) return known.is;
+    // A turn's own save, or one from before a restart.
+    const snapshot = digest ? (yield* store.snapshots.get(digest))?.value : undefined;
+    const is = snapshot?.workspaceId === workspaceId && snapshot.kept?.older === "late";
+    late.set(threadId, { digest, is });
+    return is;
+  });
   const running = new Map<ThreadId, string>();
   const nextAt = new Map<ThreadId, number>();
   const lines = new Map<
@@ -224,11 +239,13 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
                 Effect.provideService(KeptPatience, patience ?? (yield* KeptPatience)),
               );
         if (result !== "later") saved.add(threadId);
-        if (result === "late") late.add(threadId);
-        else late.delete(threadId);
+        const digest = yield* digestOf(threadId);
+        if (result !== "later") late.set(threadId, { digest, is: result === "late" });
         const endedAtMs = yield* Clock.currentTimeMillis;
         const wait = Math.max(result === "later" ? 0 : betweenSaves, 10 * (endedAtMs - now));
         nextAt.set(threadId, endedAtMs + wait);
+        if (patience !== undefined && digest === binding.snapshotDigest)
+          stuck.set(threadId, { digest, untilMs: endedAtMs + Math.max(betweenSaves, wait) });
       }).pipe(Effect.ensuring(Effect.sync(() => running.delete(threadId))));
     },
     (effect) => Effect.ignore(effect),
@@ -238,6 +255,7 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
     const now = yield* Clock.currentTimeMillis;
     const joined: Array<NonNullable<ReturnType<typeof lines.get>>> = [];
     const between = new Map<string, { threadId: ThreadId; dueAtMs: number }>();
+    const waiting = new Map<string, ThreadId>();
     const ending = new Map<string, ThreadId[]>();
     const starting = new Set<string>();
     yield* Effect.forEach(
@@ -260,16 +278,23 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
             (status.savedAtMs ?? 0) + betweenSaves,
             nextAt.get(threadId) ?? 0,
           );
+          const hasMemory = (sample?.available.memoryBytes ?? 0) >= memoryToSave;
           if (
             left > longestSave &&
             dueAtMs <= now &&
             dueAtMs < (between.get(targetId)?.dueAtMs ?? Infinity) &&
-            (sample?.available.memoryBytes ?? 0) >= memoryToSave &&
+            hasMemory &&
             (yield* sinceSave(binding, status)) === "changed"
           )
             between.set(targetId, { threadId, dueAtMs });
-          if (left <= longestSave && late.has(threadId))
+          const last = stuck.get(threadId);
+          if (last?.digest === binding.snapshotDigest && last.untilMs > now) return;
+          if (!(yield* isLateNow(binding))) return;
+          if (left <= longestSave)
             ending.set(targetId, [...(ending.get(targetId) ?? []), threadId]);
+          // In a turn, its own saves go first.
+          else if (hasMemory && (yield* sinceSave(binding, status)) !== "changed")
+            waiting.set(targetId, waiting.get(targetId) ?? threadId);
           return;
         }
         if (starts) early.add(first);
@@ -296,13 +321,18 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
     for (const [targetId, { threadId }] of between)
       if (!lines.get(targetId)?.waiting.size && ![...running.values()].includes(targetId))
         yield* save(threadId, BETWEEN).pipe(Effect.forkChild);
+    for (const [targetId, threadId] of waiting)
+      if (
+        !between.has(targetId) &&
+        !lines.get(targetId)?.waiting.size &&
+        ![...running.values()].includes(targetId)
+      )
+        yield* save(threadId, UNATTENDED, "2 minutes").pipe(Effect.forkChild);
     // Once every thread there has its save, and with time left for one more of each.
     for (const [targetId, threads] of ending)
       if (!starting.has(targetId) && ![...running.values()].includes(targetId))
-        for (const threadId of threads) {
-          late.delete(threadId);
+        for (const threadId of threads)
           yield* save(threadId, UNATTENDED, "2 minutes").pipe(Effect.forkChild);
-        }
     for (const { places, waiting } of joined)
       yield* Effect.suspend(() => {
         const [next] = [...waiting].find(([, found]) => found === "changed") ?? [...waiting.keys()];

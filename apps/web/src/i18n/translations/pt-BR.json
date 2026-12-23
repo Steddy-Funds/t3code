@@ -26692,6 +26692,7 @@
   "7188d9b0cf44d096": [["path"], " (link para fora do projeto)"],
   "2ae0552a98ff6f63": [["path"], " (repositório Git)"],
   "fb92f9a8a382751e": [["path"], " (pertence a outro usuário do sandbox)"],
+  "9e28f927f68b28fb": [["path"], " (skill ou comando do projeto: altere fora do sandbox)"],
   "e529ba0c9beace3e": [["named"], " e mais ", ["rest"]],
   "5d5f7196b220bdbe": "Não foram salvos, então estes ficam neste sandbox:",
   "00d612a3a3227def": "Não foram salvos, então estes ficam aqui e se perdem quando este sandbox para depois da mudança:",

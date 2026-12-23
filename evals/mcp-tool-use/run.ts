@@ -91,6 +91,8 @@ import {
 import { SHARING_TEXTS, sharingText } from "../../apps/server/src/compute/SharingText.ts";
 import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
 import { computeTools } from "../../apps/server/src/compute/Tools.ts";
+import { projectSkillIndex } from "../../apps/server/src/compute/skills/Project.ts";
+import { problemText } from "../../apps/server/src/compute/workspace/Commits.ts";
 import { userInstructionsText } from "../../apps/server/src/compute/workspace/Instructions.ts";
 import { permitted, toolMeta } from "../../apps/server/src/mcp/ComputeTools.ts";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
@@ -457,6 +459,12 @@ export const McpToolUseCase = Schema.Struct({
     sandboxStatus: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
     /** What a sandboxed thread gets of the user's own instruction files. */
     userInstructions: Schema.optional(Schema.String),
+    /** The project's own skills and commands that a sandboxed thread is told of. */
+    projectSkills: Schema.optional(
+      Schema.Array(
+        Schema.Struct({ name: Schema.String, file: Schema.String, text: Schema.String }),
+      ),
+    ),
     /** delegate_task `role` for a delegated child. T3 builds the child's first message from it. */
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
     context: Schema.optional(Schema.String),
@@ -709,8 +717,8 @@ const decodeMode = Schema.decodeUnknownOption(
 /**
  * Fail a call: `$callLost`, `$computeFailure`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"`
  * (`$linkEnded`), `$sandboxStopped: {ended}` (`$cutOff`: sent; `$goesOn: "itself" | "task"`: T3 leaves a silent one), and
- * `$sandboxSilent: "itself" | "task" | "user"` before T3 knows whether it answers again. `$otherPullRequest: true`: out of a
- * sandbox's reach. In a task summary: `{"$parentUnsaved": ["path"]}`, `{"$noRoom": <quota>}`, `{"$startsKept": <time>}`.
+ * `$sandboxSilent: "itself" | "task" | "user"` before T3 knows whether it answers again. A push: `$otherPullRequest: true`,
+ * `$committed: ["path"]`. In a task summary: `{"$parentUnsaved": ["path"]}`, `{"$noRoom": <quota>}`, `{"$startsKept": <time>}`.
  */
 const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
   if (!isRecord(mock)) return { mock };
@@ -748,6 +756,15 @@ const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unk
     const goesOn = mock.$goesOn === "itself" || mock.$goesOn === "task" ? mock.$goesOn : undefined;
     const refused = stoppedRefusal(stopped.value, mock.$cutOff === true, goesOn);
     return { mock, failed: JSON.stringify(refused) };
+  }
+  if (Array.isArray(mock.$committed)) {
+    const problems = mock.$committed.map((path) =>
+      problemText(
+        { rule: "withheld_file", commit: "4c1f0a92d7be", path: valueText(path) },
+        { branch: "", base: "", commits: [] },
+      ),
+    );
+    return { mock: { pushed: false, problems } };
   }
   if (!isRecord(mock.summary)) return { mock };
   const quota = decodeComputeQuota(mock.summary.$noRoom);
@@ -1097,12 +1114,18 @@ const START_MACHINE_ACCESS = {
 /** A sandboxed Claude thread. T3 builds its options up from nothing, so no capture is needed. */
 const buildSandboxBase = (
   model: Model,
-  { role, forge = true, sandboxes, sandbox, userInstructions }: CaseSetup,
+  { role, forge = true, sandboxes, sandbox, userInstructions, projectSkills }: CaseSetup,
 ): Base => {
   const context = decodeSandbox({
     ...SANDBOX,
     ...(sandboxes === "bound_root" && { maySwitch: true }),
     ...(userInstructions && { instructions: userInstructionsText(userInstructions) }),
+    ...(projectSkills && {
+      skillIndex: projectSkillIndex(
+        [{ root: SANDBOX.binding.roots[0]!, skills: projectSkills }],
+        [],
+      ),
+    }),
     ...sandbox,
   });
   const cwd = context.binding.roots[0]!;

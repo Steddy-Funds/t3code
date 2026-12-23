@@ -12,9 +12,10 @@ import type { commitsOut } from "./Commits.ts";
 import type { ComputeActor, ComputeReturnPlaces } from "./ComputePorts.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import type { ComputeService } from "./ComputeService.ts";
-import { failure, operationId, publicResult, readBinding, required } from "./Core.ts";
+import { failure, fingerprint, operationId, publicResult, readBinding, required } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { isGone } from "./WorkspaceAccess.ts";
+import { ownTool, staysInSandbox } from "./workspace/Policy.ts";
 
 const listed = 50;
 
@@ -23,10 +24,17 @@ const inTheWay = (files: readonly string[]) => ({
   count: files.length,
 });
 
-const stayedThere = ({ leftOut, withheldCount }: ComputeSnapshotManifest) => ({
-  ...(leftOut && { leftOut }),
-  ...(withheldCount && { withheldCount }),
-});
+const stayedThere = (
+  { leftOut, withheldCount }: ComputeSnapshotManifest,
+  own: readonly string[] = [],
+) => {
+  const count = (leftOut?.count ?? 0) + own.length;
+  const files = [...(leftOut?.files ?? []), ...own.map(ownTool)].slice(0, 100);
+  return {
+    ...(count > 0 && { leftOut: { count, files } }),
+    ...(withheldCount && { withheldCount }),
+  };
+};
 
 export const returns = (
   { store, policy, workspaces }: ControllerPorts,
@@ -49,6 +57,22 @@ export const returns = (
     const now = new Set([...entries, ...(leftOut?.files ?? [])].map(({ path }) => path));
     return first ? first.entries.some(({ path }) => !now.has(path)) : false;
   });
+  /** The project's own skills and commands that the sandbox changed. A return doesn't bring them. */
+  const keptThere = Effect.fn("ComputeController.keptThere")(function* ({
+    workspaceId,
+    entries,
+  }: ComputeSnapshotManifest) {
+    const own = entries.filter(staysInSandbox);
+    if (!own.length) return [];
+    const { changesFrom, parentSnapshot } = (yield* store.workspaces.get(workspaceId))?.value ?? {};
+    const first =
+      changesFrom === "machine" && parentSnapshot
+        ? (yield* store.snapshots.get(parentSnapshot))?.value
+        : undefined;
+    const known = new Set(first?.entries.map((entry) => fingerprint(entry)));
+    const changed = own.filter((entry) => !known.has(fingerprint(entry)));
+    return [...new Set(changed.map(({ path }) => path))];
+  });
   return Effect.fn("ComputeService.returnToMachine")(function* (
     actor: ComputeActor,
     input: ComputeReturnInput,
@@ -66,7 +90,11 @@ export const returns = (
         kind: "returned",
         status: before,
         ...(places.own && { worktreePath: places.own }),
-        ...(saved && stayedThere(yield* workspaces.withoutValues(threadId, saved))),
+        ...(saved &&
+          stayedThere(
+            yield* workspaces.withoutValues(threadId, saved),
+            changes ? yield* keptThere(saved) : [],
+          )),
       };
     }
     const { binding } = (yield* readBinding(store, threadId, bindingRevision)).status;
@@ -83,6 +111,7 @@ export const returns = (
     const snapshot = yield* workspaces.withoutValues(threadId, value);
     // A turn that began meanwhile would go on in the sandbox, after the save.
     yield* mayLeave(threadId);
+    const kept = changes ? yield* keptThere(snapshot) : [];
     const arrived = { digest: snapshot.digest, attemptId };
     const done = (
       status: ComputeBindingStatus,
@@ -92,7 +121,7 @@ export const returns = (
       status,
       ...(folder && { worktreePath: folder.path }),
       ...(folder?.branch && { branch: folder.branch }),
-      ...stayedThere(snapshot),
+      ...stayedThere(snapshot, kept),
     });
     const go = Effect.fnUntraced(function* (
       folder: { path: string; branch: string | null },
@@ -129,7 +158,7 @@ export const returns = (
     const found = yield* bringCommits(actor, { ...bound, saved: true, push: false });
     if (found.problems.length) return { kind: "problems", commits: found };
     const commits = found.head !== found.base;
-    if (!commits && !(changes && (found.uncommitted || (yield* undid(snapshot)))))
+    if (!commits && !(changes && (found.uncommittedFiles?.length || (yield* undid(snapshot)))))
       return done(yield* leave(actor, { ...bound, clientRequestId }, { arrived }));
     const refused = failure("busy", "workspace");
     let clashes: readonly string[] = [];

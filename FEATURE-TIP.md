@@ -142,6 +142,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | Agents get the sandbox size they ask for, and hear what keeps a sandbox from running longer (built on #169)                                                                                      | #230, #238                                                       | e6eb706 |
 | Linked machines: use their sandbox providers under one spending limit, and let their threads work in a sandbox here (built on #166)                                                              | #196, #212                                                       | 781da15 |
 | Fixes where these pieces meet, and a steadier driver test                                                                                                                                        | #211, #239                                                       | 43a2bd1 |
+| A large copy into a sandbox survives calls that hang: a second try runs beside the first (built on #146)                                                                                         | #246                                                             | 2498f20 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

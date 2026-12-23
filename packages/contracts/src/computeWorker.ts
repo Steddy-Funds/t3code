@@ -72,6 +72,8 @@ export const ComputeWorkspaceCommand = Schema.Union([
      * also what nobody has, for which the worker asks otherwise.
      */
     leaveOut: Schema.optionalKey(Schema.Literals(["unsavable", "unapproved"])),
+    /** Files that look as they did at an earlier save count as unchanged, without reading them. */
+    quick: Schema.optionalKey(Schema.Literal(true)),
     /** Branches that end at or before it have nothing of the sandbox's own. */
     start: Schema.optionalKey(ComputeCommit),
     /** The caller can read a base in two packs. Otherwise each new commit needs a full one. */

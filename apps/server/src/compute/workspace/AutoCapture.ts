@@ -27,6 +27,11 @@ export const EMPTY = "empty:";
 export const UNATTENDED = "unattended:";
 /** A list of files from any other save can go unseen, so it counts only once it was there this long. */
 const toldAfter = 60 * 60_000;
+/**
+ * A later save looks at everything again after these. T3's last one before it leaves a sandbox is
+ * never among them.
+ */
+export const QUICK = /^(turn|unattended):/;
 export const isTold = (untold: ComputeBindingStatus["untold"], nowMs: number) =>
   untold === undefined || nowMs - untold.sinceMs >= toldAfter;
 

@@ -42,7 +42,7 @@ import {
   updateReceipt,
   written,
 } from "./Core.ts";
-import type { jobs } from "./Jobs.ts";
+import { withoutByUser, type jobs } from "./Jobs.ts";
 import { readEnded } from "./Ended.ts";
 import type { jobFiles } from "./OffloadWork.ts";
 import { connectionOf } from "./Placement.ts";
@@ -690,8 +690,9 @@ export function bindings(
     threadId: ThreadId,
     over: Effect.Success<ReturnType<typeof notRunning>>,
   ) {
+    const running = yield* withoutByUser(store, yield* store.jobs.forThread(threadId));
     if (
-      (yield* store.jobs.forThread(threadId)).some(({ value }) => !over.has(value.jobId)) ||
+      running.some(({ value }) => !over.has(value.jobId)) ||
       (yield* store.operations.pending()).some(
         (op) =>
           !op.value.peerSession &&

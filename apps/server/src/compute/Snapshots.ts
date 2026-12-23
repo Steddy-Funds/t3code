@@ -1,4 +1,5 @@
 import type {
+  ComputeBinding,
   ComputeBindingStatus,
   ComputeCaptureInput,
   ComputeCaptureResult,
@@ -21,6 +22,7 @@ import { childWork } from "./ChildWork.ts";
 import { commitsOut } from "./Commits.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import {
+  commandRoot,
   failure,
   fingerprint,
   newReceipt,
@@ -36,6 +38,7 @@ import {
 } from "./Core.ts";
 import { deployments, type Starts } from "./Deploy.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
+import type { ByUser } from "./Dispatch.ts";
 import type { jobs } from "./Jobs.ts";
 import { offloadWork, type jobFiles } from "./OffloadWork.ts";
 import { parentUnsaved } from "./Start.ts";
@@ -106,34 +109,48 @@ export const restoreOffload = Effect.fn("ComputeController.restoreOffload")(func
   authority: ComputeAuthority,
   input: ComputeOffloadInput,
   workspaceId: ComputeWorkspaceId,
-  keep: ReturnType<typeof jobFiles>["keep"],
+  /** A person's command has a folder of its own, so it takes no other files' place. */
+  how: ReturnType<typeof jobFiles>["keep"] | ByUser,
 ) {
-  const { target, snapshotDigest } = input;
-  const binding = yield* checkBound(ports, authority, input.bindingRevision);
+  // A thread on this machine has no binding to take its files from.
+  const keep = typeof how === "function" ? how : null;
+  const here = typeof how === "function" ? undefined : how.here;
+  const { target, snapshotDigest, threadId } = input;
+  const binding = here ? null : yield* checkBound(ports, authority, input.bindingRevision);
   const scope = sandboxScope(authority, target, "offload");
   if (
     !scope ||
-    !sandboxScope(authority, binding.target, "offload") ||
-    sameTarget(target, binding.target)
+    (binding &&
+      (!sandboxScope(authority, binding.target, "offload") || sameTarget(target, binding.target)))
   )
     return yield* failure("denied", "grant");
   const { value: manifest } = yield* required(
     yield* ports.store.snapshots.get(snapshotDigest),
     "digest",
   );
-  if (binding.snapshotDigest !== snapshotDigest || manifest.bases.length !== scope.roots.length)
+  if (
+    (binding && binding.snapshotDigest !== snapshotDigest) ||
+    manifest.bases.length !== scope.roots.length
+  )
     return yield* failure("snapshot_mismatch", "workspace");
   const checked = yield* verifyAccess(ports, authority, target, input.holdId);
-  const copy = {
-    ...binding,
+  const copy: ComputeBinding = {
+    ...(binding ?? {
+      threadId,
+      revision: input.bindingRevision,
+      state: "bound" as const,
+      policyRevision: authority.policyRevision,
+      snapshotDigest,
+      skillDigest: null,
+    }),
     target,
     workspaceId,
-    roots: scope.roots,
+    roots: keep ? scope.roots : scope.roots.map((root) => commandRoot(root, workspaceId)),
     provider: checked.target.provider,
     environmentId: checked.target.environmentId,
   };
   const access = workspaceAccess(ports, actor, authority, copy, "offload");
-  yield* keep(actor, authority, copy, "offload");
+  if (keep) yield* keep(actor, authority, copy, "offload");
   const workspace = yield* ports.workspaces.restore(access, manifest);
   if (!matchesWorkspace(copy, workspace) || workspace.snapshotDigest !== snapshotDigest)
     return yield* failure("snapshot_mismatch", "digest");

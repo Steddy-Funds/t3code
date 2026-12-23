@@ -181,6 +181,12 @@ export const requestCancel = Effect.fn("ComputeController.requestCancel")(functi
   yield* written(yield* store.jobs.replace({ ...job, state: "cancel_requested" }, version));
 });
 
+/** Without a person's own commands. The thread's work and its files don't depend on those. */
+export const withoutByUser = (store: Store, rows: readonly Stored<ComputeJob>[]) =>
+  Effect.filter(rows, ({ value }) =>
+    Effect.map(store.operations.get(value.operationId), (sent) => sent?.value.byUser !== true),
+  );
+
 export function jobs(ports: ControllerPorts) {
   const { store, policy } = ports;
   const owned = Effect.fn("ComputeController.ownedJob")(function* (
@@ -226,9 +232,10 @@ export function jobs(ports: ControllerPorts) {
         !scope.operations.includes("preview"))
     )
       return yield* failure("denied", "job");
+    const byUser = receipt.byUser === true;
     // A machine knows a job by its grant, and another one can cover the same folder.
     const grants = grant && scope.kind === "raw" ? [grant] : authority.grants;
-    return { authority: { ...authority, namespace: receipt.namespace, grants }, job, scope };
+    return { authority: { ...authority, namespace: receipt.namespace, grants }, job, scope, byUser };
   }, publicResult);
 
   const send = (
@@ -399,13 +406,17 @@ export function jobs(ports: ControllerPorts) {
     command: ComputeWorkerCommand,
     previewPort?: number,
   ) {
-    const { authority, job, scope } = yield* access(actor, input, previewPort);
-    if (complete(job)) return yield* failure("unavailable", "job");
+    const { authority, job, scope, byUser } = yield* access(actor, input, previewPort);
+    // The worker still has the output of a person's command that ended while nobody followed it.
+    const over = (current: ComputeJob) =>
+      complete(current) && !(byUser && command.kind === "events");
+    if (over(job)) return yield* failure("unavailable", "job");
     const { connection, request } = yield* send(authority, job, scope, command);
     const recheck = Effect.fn("ComputeController.recheckJob")(function* () {
       const live = yield* access(actor, input, previewPort);
-      if (complete(live.job) || fingerprint(live.scope) !== fingerprint(scope))
+      if (over(live.job) || fingerprint(live.scope) !== fingerprint(scope))
         return yield* failure("denied", "grant");
+      if (live.byUser) return;
       const { status } = yield* readBinding(store, job.threadId, job.bindingRevision);
       // A thread that is moving still has its jobs here until the move is published.
       if (

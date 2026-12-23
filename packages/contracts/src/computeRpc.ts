@@ -34,6 +34,7 @@ import {
   ComputeInventory,
   type ComputeJob,
   ComputeLeftOut,
+  ComputeMachine,
   ComputeMachineRequest,
   ComputeMoveTo,
   ComputePath,
@@ -551,6 +552,49 @@ export const ComputeJobEventsInput = Schema.Struct({
 });
 export type ComputeJobEventsInput = typeof ComputeJobEventsInput.Type;
 
+/** Where a person can run one command without moving the thread. */
+export const ComputeElsewherePlaces = Schema.Struct({
+  /** The best first. None of them needs a reservation. */
+  sandboxes: Schema.Array(ComputeEligibility),
+  /** What a new one would be and cost, or what is in the way. Absent where none can be made. */
+  new: Schema.optionalKey(
+    Schema.Union([
+      Schema.Struct({ problem: ComputeStartProblem }),
+      Schema.Struct({
+        ...ComputeCreateRequest.fields,
+        provider: ComputeProvider,
+        hourlyMicros: NonNegativeInt,
+      }),
+    ]),
+  ),
+  /** Those the thread may run commands on. */
+  machines: Schema.Array(ComputeMachine),
+});
+export type ComputeElsewherePlaces = typeof ComputeElsewherePlaces.Type;
+
+export const ComputeElsewherePlace = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("sandbox"), target: ComputeTargetRef }),
+  /** The server decides its size and time. More than `maxCostMicros`, which was shown, fails. */
+  Schema.Struct({
+    kind: Schema.Literal("new"),
+    ...Struct.pick(ComputeCreateRequest.fields, ["adapterId", "product", "maxCostMicros"]),
+  }),
+  Schema.Struct({ kind: Schema.Literal("machine"), target: ComputeTargetRef }),
+]);
+export type ComputeElsewherePlace = typeof ComputeElsewherePlace.Type;
+
+/** A repeated call answers with the row of the first. */
+export const ComputeRunElsewhereInput = Schema.Struct({
+  ...Request,
+  place: ComputeElsewherePlace,
+  command: TrimmedNonEmptyString.check(Schema.isMaxLength(32_768)),
+});
+export type ComputeRunElsewhereInput = typeof ComputeRunElsewhereInput.Type;
+
+/** The row in the thread. It says how the command goes on, also when its files can't be copied. */
+export const ComputeElsewhereCommand = Schema.Struct({ threadId: ThreadId, itemId: TurnItemId });
+export type ComputeElsewhereCommand = typeof ComputeElsewhereCommand.Type;
+
 export const COMPUTE_WS_METHODS = {
   computeBinding: "compute.binding",
   computeThreadStart: "compute.threadStart",
@@ -592,6 +636,9 @@ export const COMPUTE_WS_METHODS = {
   computeReplace: "compute.replace",
   computeMove: "compute.move",
   computeSwitch: "compute.switch",
+  computeElsewherePlaces: "compute.elsewherePlaces",
+  computeRunElsewhere: "compute.runElsewhere",
+  computeStopElsewhere: "compute.stopElsewhere",
 } as const;
 
 const M = COMPUTE_WS_METHODS;
@@ -726,4 +773,19 @@ export const WsComputeRpcs = [
   }),
   Rpc.make(M.computeMove, { payload: ComputeMoveInput, success: ComputeBindingStatus, error }),
   Rpc.make(M.computeSwitch, { payload: ComputeSwitchInput, success: ComputeBindingStatus, error }),
+  Rpc.make(M.computeElsewherePlaces, {
+    payload: ComputeThreadInput,
+    success: ComputeElsewherePlaces,
+    error,
+  }),
+  Rpc.make(M.computeRunElsewhere, {
+    payload: ComputeRunElsewhereInput,
+    success: ComputeElsewhereCommand,
+    error,
+  }),
+  Rpc.make(M.computeStopElsewhere, {
+    payload: ComputeElsewhereCommand,
+    success: Schema.Void,
+    error,
+  }),
 ] as const;

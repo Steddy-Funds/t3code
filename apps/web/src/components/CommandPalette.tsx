@@ -137,6 +137,7 @@ import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
+import { openElsewhereDialog, readCanRunElsewhere } from "../state/compute";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
@@ -1953,6 +1954,21 @@ function OpenCommandPaletteDialog(props: {
       icon: <BotIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         useRightPanelStore.getState().open(threadRef, "subagents");
+      },
+    });
+  }
+
+  if (activeThread && readCanRunElsewhere(activeThread.environmentId)) {
+    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    actionItems.push({
+      kind: "action",
+      value: "action:run-elsewhere",
+      searchTerms: ["run in a sandbox", "command", "shell", "offload", "machine", "elsewhere"],
+      title: gt`Run a command in a sandbox…`,
+      icon: <BoxIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "thread.runElsewhere",
+      run: async () => {
+        openElsewhereDialog(threadRef);
       },
     });
   }

@@ -232,8 +232,11 @@ async function verify(
   return lost.length;
 }
 
-const run = (args: readonly [string, ...string[]], cwd: string, user: JobUser | undefined) =>
-  runTo(args[0], args.slice(1), { cwd, user }, new NodeStream.PassThrough().resume());
+export const runAs = (
+  args: readonly [string, ...string[]],
+  cwd: string,
+  user: JobUser | undefined,
+) => runTo(args[0], args.slice(1), { cwd, user }, new NodeStream.PassThrough().resume());
 
 async function mountPoints() {
   const mounts = await NodeFSP.readFile("/proc/self/mountinfo", "utf8").catch(() => "");
@@ -278,7 +281,7 @@ export async function stageRoot(
   const copy = NodePath.join(staging, name);
   const discard = async () => {
     await NodeFSP.rm(built, { recursive: true, force: true });
-    await run(["rm", "-rf", "--", staging], "/", user);
+    await runAs(["rm", "-rf", "--", staging], "/", user);
   };
   const sorted = sortEntries(entries);
   let refsLost = 0;
@@ -286,9 +289,9 @@ export async function stageRoot(
     const tree = NodePath.join(built, name);
     await NodeFSP.mkdir(tree, { recursive: true, mode: 0o755 });
     await build(tree, base, sorted, blobs, author);
-    await run(["mkdir", "-p", "--", parent], "/", user);
+    await runAs(["mkdir", "-p", "--", parent], "/", user);
     if ((await NodeFSP.realpath(parent)) !== parent) throw failure("denied", "roots");
-    await run(["mkdir", "-m", "700", "--", staging], "/", user);
+    await runAs(["mkdir", "-m", "700", "--", staging], "/", user);
     const archive = new NodeStream.PassThrough();
     await Promise.all([
       runTo("tar", ["-cf", "-", "--", name], { cwd: built }, archive),
@@ -311,8 +314,8 @@ export async function stageRoot(
     discard,
     publish: async () => {
       if (await occupied(root))
-        await run(["mv", "-T", "--", root, `${root}.t3-previous-${id.slice(0, 8)}`], "/", user);
-      await run(["mv", "-T", "--", copy, root], "/", user);
+        await runAs(["mv", "-T", "--", root, `${root}.t3-previous-${id.slice(0, 8)}`], "/", user);
+      await runAs(["mv", "-T", "--", copy, root], "/", user);
     },
   };
 }
@@ -322,7 +325,7 @@ export async function clearStaging(root: string, user: JobUser | undefined) {
   const parent = NodePath.dirname(root);
   if (!(await NodeFSP.stat(parent).catch(() => null))) return;
   const left = ["-mindepth", "1", "-maxdepth", "1", "-name", `${stagingName}*`];
-  await run(["find", parent, ...left, "-exec", "rm", "-rf", "--", "{}", "+"], "/", user);
+  await runAs(["find", parent, ...left, "-exec", "rm", "-rf", "--", "{}", "+"], "/", user);
 }
 
 export async function occupied(root: string) {

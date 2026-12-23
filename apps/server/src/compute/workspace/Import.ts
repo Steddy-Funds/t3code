@@ -9,7 +9,14 @@ import { isFailure } from "./Failure.ts";
 import { gitLine, gitRecords, type GitOptions } from "./Git.ts";
 import { checkSize } from "./Manifest.ts";
 import type { LeftReason } from "./Policy.ts";
-import { headEntries, readRoot, saveChanges, withheldPaths, type LeafCache } from "./Tree.ts";
+import {
+  headEntries,
+  readRoot,
+  saveChanges,
+  withheldPaths,
+  type LeafCache,
+  type LeftFile,
+} from "./Tree.ts";
 
 const commitOf = async (options: GitOptions, name: string) => {
   const commit = await gitLine(["rev-parse", "-q", "--verify", `${name}^{commit}`], {
@@ -90,6 +97,35 @@ export async function importChanges(folder: string, commit: string | null, blobs
       // Someone is still writing. Only two identical reads are the checkout at one time.
       if (!isFailure(error) || error.code !== "busy" || tries === 3) throw error;
     }
+}
+
+/**
+ * The folder as it is now, with what is not committed. Nobody is asked, so what would need an
+ * approval stays behind. Fails as busy when a file changes meanwhile.
+ */
+export async function importFolder(folder: string, blobs: Blobs) {
+  const cwd = await NodeFSP.realpath(folder);
+  const cache: LeafCache = new Map();
+  const read = () => readRoot(cwd, undefined, cache, { large: () => true });
+  const state = await read();
+  const { git, branch, commit, withheld } = state;
+  const left: LeftFile[] = [...state.leftOut];
+  for (const { path, value, exception } of state.changes)
+    if (exception && !left.some((file) => file.path === path))
+      left.push({
+        path,
+        reason: exception,
+        ...(value.kind === "file" && { sizeBytes: value.sizeBytes }),
+      });
+  const names = new Set(left.map(({ path }) => path));
+  const changes = state.changes.filter(({ path }) => !names.has(path));
+  await saveChanges(cwd, undefined, { ...state, changes }, blobs);
+  const base = commit
+    ? await exportBase({ cwd }, commit, branch, blobs)
+    : { git, branch, commit, shallow: [], pack: null };
+  const seen = (of: typeof state) => fingerprint({ ...of, leftOut: [] });
+  if (seen(await read()) !== seen(state)) throw failure("busy", "workspace");
+  return { base, changes, withheld, left };
 }
 
 /** The name and email a commit in `cwd` would get, whichever config file sets them. */

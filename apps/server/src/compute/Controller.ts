@@ -11,6 +11,7 @@ import { capacity, notStopping } from "./Capacity.ts";
 import { ComputeService } from "./ComputeService.ts";
 import { failure, fingerprint, publicResult, ref, updateReceipt, type Store } from "./Core.ts";
 import { dispatches } from "./Dispatch.ts";
+import { elsewhere } from "./Elsewhere.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
 import { machineAccess } from "./MachineAccess.ts";
 import { moves } from "./Moves.ts";
@@ -97,6 +98,13 @@ function makeAll(ports: ControllerPorts, previews: Previews = new Map()) {
     ...machineAccess(ports),
     dispatch,
     offload,
+    ...elsewhere(ports, {
+      list: sandboxes.list,
+      create: sandboxes.create,
+      discard,
+      capture: saved.capture,
+      dispatch,
+    }),
   });
   return { controller, resumeMoves: resume, stopUnused };
 }

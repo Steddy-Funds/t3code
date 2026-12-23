@@ -48,6 +48,7 @@ import type {
 } from "../ComputePorts.ts";
 import { ComputeStore } from "../ComputeStore.ts";
 import { failure, fingerprint, required, written } from "../Core.ts";
+import { workspaceId as newWorkspaceId } from "../WorkspaceAccess.ts";
 import {
   addedSavedValue,
   countSavedValues,
@@ -77,7 +78,7 @@ import {
   type CommitImport,
 } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
-import { importChanges, importRevision, readAuthor } from "./Import.ts";
+import { importChanges, importFolder, importRevision, readAuthor } from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
 import { readProjectTools } from "./ProjectTools.ts";
 import {
@@ -396,6 +397,47 @@ const make = Effect.gen(function* () {
       return value ? [[entry, value] as const] : [];
     });
     return withoutFiles(manifest, new Map(added));
+  });
+
+  const captureHere = Effect.fn("ComputeWorkspaces.captureHere")(function* (
+    threadId: ThreadId,
+    root: string,
+    policyRevision: number,
+  ) {
+    const cwd = yield* projectFolder(threadId);
+    const { base, changes, withheld, left } = yield* attempt(() => importFolder(cwd, blobs)).pipe(
+      Effect.retry({ while: ({ code }) => code === "busy", times: 2 }),
+    );
+    const entries = changes.map(({ path, layer, value }) => ({
+      root: 0,
+      path,
+      layer,
+      value,
+      approval: "policy" as const,
+    }));
+    const content: ManifestContent = {
+      workspaceId: newWorkspaceId(),
+      revision: 1,
+      policyRevision,
+      bases: [
+        {
+          root,
+          commit: base.commit,
+          treeDigest: yield* attempt(() => blobs.put(baseBytes(base))),
+        },
+      ],
+      entries,
+      ...withheldFields([withheld]),
+      ...leftOutFields(left.map((file) => ({ root: 0, ...file }))),
+    };
+    yield* attempt(async () => checkSize(content, [base]));
+    const snapshot: ComputeSnapshotManifest = {
+      ...content,
+      digest: yield* attempt(() => blobs.put(manifestBytes(content))),
+      verifiedAtMs: yield* Clock.currentTimeMillis,
+    };
+    yield* written(yield* storage(store.snapshots.insert(snapshot)));
+    return snapshot;
   });
 
   const capture = Effect.fn("ComputeWorkspaces.capture")(function* (
@@ -1058,6 +1100,7 @@ const make = Effect.gen(function* () {
   return ComputeWorkspaces.of({
     prepare,
     capture,
+    captureHere,
     commits,
     files,
     file,

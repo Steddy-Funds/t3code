@@ -440,6 +440,10 @@ export const make = Effect.gen(function* () {
             OR state = 'cancelled' AND ${sent("$.endedWithTurn")})
           AND json_extract(record_json, '$.kind') <> 'terminal'
           AND json_extract(record_json, '$.exit.kind') = 'terminated'
+          AND NOT EXISTS (
+            SELECT 1 FROM compute_operations AS sent
+            WHERE sent.operation_id = compute_jobs.operation_id
+              AND json_extract(sent.record_json, '$.byUser'))
           AND json_extract(record_json, '$.exit.confirmedAtMs') > (
             SELECT max(json_extract(record_json, '$.startedAtMs')) FROM compute_runs
             WHERE json_extract(record_json, '$.threadId') = ${id} AND ${reachedAgent})

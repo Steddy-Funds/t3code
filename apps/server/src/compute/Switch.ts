@@ -31,7 +31,7 @@ import {
   required,
   written,
 } from "./Core.ts";
-import type { jobs } from "./Jobs.ts";
+import { withoutByUser, type jobs } from "./Jobs.ts";
 import type { moves } from "./Moves.ts";
 import { isSpare } from "./Reclaim.ts";
 import { awaitConnection, type ControllerPorts } from "./Routing.ts";
@@ -331,7 +331,7 @@ export function switches(
         ),
       );
       if (first === "unsaved") return first;
-      const running = yield* store.jobs.forThread(threadId);
+      const running = yield* withoutByUser(store, yield* store.jobs.forThread(threadId));
       // Some can have ended where not all of them do.
       if (running.length) onJobsEnded();
       yield* endJobs(running);

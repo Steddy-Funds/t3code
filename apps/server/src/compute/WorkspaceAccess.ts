@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import { ownedHold } from "./Accounting.ts";
 import type { ComputeActor, ComputeAuthority, ComputeWorkspaceAccess } from "./ComputePorts.ts";
 import {
+  commandRoot,
   failure,
   fingerprint,
   lineage,
@@ -148,17 +149,22 @@ export function workspaceAccess(
   const { threadId, workspaceId, target, roots, revision } = binding;
   const skills = sandboxScope(authority, target, "skills");
   const source = skills?.skills ?? null;
+  const covers = (allowed: readonly string[]) =>
+    roots.every(
+      (root) =>
+        allowed.includes(root) || allowed.some((own) => commandRoot(own, workspaceId) === root),
+    );
   const admit = Effect.fnUntraced(function* (command: WorkspaceCommand, id: ComputeOperationId) {
     const connection = yield* channel(ports, authority, target, id);
     const live = yield* ports.policy.resolve(actor, threadId);
     const scope = sandboxScope(live, target, permission);
-    if (!scope || !roots.every((root) => scope.roots.includes(root)))
-      return yield* failure("denied", "grant");
+    if (!scope || !covers(scope.roots)) return yield* failure("denied", "grant");
     // Settling a thread ends its work, not the saving of it or a look at it.
     if (permission !== "capture" && permission !== "read") yield* openThread(ports.store, threadId);
     const { status } = yield* readBinding(ports.store, threadId, revision);
-    // What its job left elsewhere is saved also once the thread itself works on the machine.
-    if (!status.binding && permission !== "capture")
+    // What its job left elsewhere is saved also once the thread itself works on the machine. From
+    // there a person's command can go to a sandbox too.
+    if (!status.binding && permission !== "capture" && permission !== "offload")
       return yield* failure("stale_binding", "workspace");
     if (
       command.kind === "installSkills" &&
@@ -168,8 +174,7 @@ export function workspaceAccess(
       return yield* failure("denied", "skill_bundle");
     if (command.kind === "dispatch") {
       const allowed = yield* authorizeOperation(live, target, command.operation);
-      if (allowed.raw || !roots.every((root) => allowed.roots.includes(root)))
-        return yield* failure("denied", "roots");
+      if (allowed.raw || !covers(allowed.roots)) return yield* failure("denied", "roots");
     }
     yield* verifyAccess(ports, live, target);
     return { connection, atMs: yield* Clock.currentTimeMillis };

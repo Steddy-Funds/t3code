@@ -270,6 +270,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    * sandbox again by `compute.switch`. Older servers drop the message silently.
    */
   computeReturn: Schema.optionalKey(Schema.Boolean),
+  /** Runs a person's command in a sandbox or on a machine (`compute.runElsewhere`). */
+  computeElsewhere: Schema.optionalKey(Schema.Boolean),
   /** Relays its linked machines' status to its clients (`peerLinks.subscribeMachine`). */
   linkedMachines: Schema.optionalKey(Schema.Boolean),
   /** Saves `machineResources.buckets` and releases claims; older servers drop bucket patches silently. */

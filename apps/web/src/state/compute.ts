@@ -72,6 +72,18 @@ export const confirmThreadSandboxed = sandboxes.confirm;
 export const readCanUseSandbox = (environmentId: EnvironmentId) =>
   appAtomRegistry.get(sandboxes.usableAtom(environmentId));
 
+const canRunElsewhereAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
+        .computeElsewhere === true &&
+      get(computeEnvironment.runElsewhere.permissionAtom(environmentId)),
+  ).pipe(Atom.withLabel(`compute:run-elsewhere:${environmentId}`)),
+);
+
+export const readCanRunElsewhere = (environmentId: EnvironmentId) =>
+  appAtomRegistry.get(canRunElsewhereAtom(environmentId));
+
 export const useComputeProvidersSupported = (environmentId: EnvironmentId | null) =>
   useAtomValue(sandboxes.providersSupportedAtom(environmentId));
 
@@ -169,6 +181,10 @@ export type SandboxDialogStep =
 
 export const sandboxDialog = createThreadDialog<SandboxDialogStep>("compute:dialog-thread");
 export const openSandboxDialog = sandboxDialog.open;
+
+/** Asks for one command that runs elsewhere while the thread stays. */
+export const elsewhereDialog = createThreadDialog("compute:elsewhere-dialog");
+export const openElsewhereDialog = (threadRef: ScopedThreadRef) => elsewhereDialog.open(threadRef);
 
 /** Opens on a run of the thread. */
 export const runDialog = createThreadDialog<RunId>("compute:run-dialog");

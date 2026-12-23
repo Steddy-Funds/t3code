@@ -121,6 +121,7 @@ import {
 import { transportFailure } from "../../apps/server/src/peer/PeerMcpClient.ts";
 import { proxyConfig } from "../shared/proxy.ts";
 import { changeRequestsCreatedBy } from "../../apps/server/src/orchestration-v2/PullRequestSyncReactor.ts";
+import { elsewhereCommandsNote } from "../../apps/server/src/orchestration-v2/RestartBackgroundNote.ts";
 import { type BackgroundWait, makeBackgroundWait } from "./backgroundWait.ts";
 import { DeviceExpect, gradeDevice } from "./device-grading.ts";
 import { FileLinksExpect, gradeFileLinks } from "./file-link-grading.ts";
@@ -493,6 +494,10 @@ export const McpToolUseCase = Schema.Struct({
     takenBack: Schema.optional(Schema.Literals(["machine", "sandbox"])),
     /** The user started the thread with access to this machine: T3 says so ahead of `prompt`. */
     startMachine: Schema.optional(Contracts.ComputeMachineRequest),
+    /** The user ran this command in a sandbox or on a machine: T3 says so ahead of `prompt`. */
+    ranElsewhere: Schema.optional(
+      Schema.Struct({ command: Schema.String, place: Schema.String, exitCode: Schema.Number }),
+    ),
     /** The thread is a side chat's first turn: T3 puts the parent's digest ahead of `prompt`. */
     sideChat: Schema.optional(
       Schema.Struct({ parentThreadId: Schema.String, digest: Schema.Array(Schema.String) }),
@@ -1575,7 +1580,7 @@ export const buildMessages = (sample: Sample) => {
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
-  const { returned, takenBack, startMachine } = testCase.setup;
+  const { returned, takenBack, startMachine, ranElsewhere } = testCase.setup;
   const returnedNote = returned
     ? `${returnedText(returned, base.environment.cwd, returned.ownWorktree ? "own" : null)}\n\n`
     : takenBack
@@ -1584,10 +1589,21 @@ export const buildMessages = (sample: Sample) => {
   const startNote = startMachine
     ? `${allowedText(startMachine, START_MACHINE_ACCESS, inSandbox(testCase.setup))}\n\n`
     : "";
+  const elsewhereNote = ranElsewhere
+    ? `${elsewhereCommandsNote([
+        {
+          input: ranElsewhere.command,
+          status: ranElsewhere.exitCode === 0 ? "completed" : "failed",
+          exitCode: ranElsewhere.exitCode,
+          elsewhere: { place: ranElsewhere.place },
+        },
+      ])}\n\n`
+    : "";
   const scheduled = testCase.setup.precedingScheduledResponse;
   const prompt =
     returnedNote +
     startNote +
+    elsewhereNote +
     withInlineContext(
       sideChatContext ?? (scheduled === undefined ? "" : scheduledResponseContext(scheduled)),
       userText,

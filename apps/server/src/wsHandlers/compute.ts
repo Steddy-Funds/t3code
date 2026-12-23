@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 
 import type * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
+import { ElsewhereCommands } from "../compute/ElsewhereCommands.ts";
 import { answerMachine } from "../compute/MachineAccess.ts";
 import { switchAs } from "../compute/SwitchMessage.ts";
 import { ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts";
@@ -18,6 +19,7 @@ export const computeHandlers = Effect.fn("ws.computeHandlers")(function* (sessio
   const compute = yield* ComputeService;
   const threads = yield* ThreadManagementService;
   const threadLaunch = yield* ThreadLaunchService;
+  const elsewhere = yield* ElsewhereCommands;
   const computeActor = computeActorOf(session);
 
   return handlerGroup<`compute.${string}`>()({
@@ -60,6 +62,9 @@ export const computeHandlers = Effect.fn("ws.computeHandlers")(function* (sessio
     [WS_METHODS.computeReplace]: (input) => compute.replace(computeActor, input),
     [WS_METHODS.computeMove]: (input) => compute.move(computeActor, input),
     [WS_METHODS.computeSwitch]: (input) => switchAs(threads, compute, computeActor, input),
+    [WS_METHODS.computeElsewherePlaces]: (input) => compute.elsewherePlaces(computeActor, input),
+    [WS_METHODS.computeRunElsewhere]: (input) => elsewhere.run(computeActor, input),
+    [WS_METHODS.computeStopElsewhere]: (input) => elsewhere.stop(computeActor, input),
     [WS_METHODS.computeThreadStart]: (input) => threadLaunch.threadStart(input),
     [WS_METHODS.computeStartMachines]: (input) => threadLaunch.startMachines(input),
   });

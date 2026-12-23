@@ -10,6 +10,7 @@ import {
   type ComputeJob,
   type ComputeOffloadInput,
   type ComputeOperation,
+  type ComputeSnapshotManifest,
   type ComputeWorkerCommand,
   type ComputeWorkerRequest,
   type ComputeWorkerResult,
@@ -24,6 +25,7 @@ import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import {
+  commandRoot,
   failure,
   fingerprint,
   newReceipt,
@@ -59,6 +61,13 @@ const inlineReply = (
   ((operation.kind === "write" || operation.kind === "patch") && result.kind === "changed");
 const savedValuesOf = (operation: ComputeOperation) =>
   ("savedValues" in operation && operation.savedValues) || [];
+/** A command a person runs from the app, not the thread's agent. */
+export interface ByUser {
+  /** The files of a thread on this machine. One in a sandbox sends its last snapshot. */
+  readonly here?: ComputeSnapshotManifest;
+  /** The copy in a sandbox that is the command's alone. A machine has none. */
+  readonly workspaceId?: ComputeWorkspaceId;
+}
 const waitedFor = (operation: ComputeProcessOperation) =>
   operation.kind === "exec"
     ? !operation.detached
@@ -89,6 +98,7 @@ export function dispatches(
   const authorize = Effect.fn("ComputeController.authorize")(function* (
     actor: ComputeActor,
     input: ComputeDispatchInput | ApprovedStart,
+    byUser?: ByUser,
   ) {
     const { threadId, bindingRevision, operation } = input;
     const authority = yield* policy.resolve(actor, threadId);
@@ -103,7 +113,11 @@ export function dispatches(
       "approved" in input
         ? yield* authorizeStart(authority, input)
         : yield* authorizeOperation(authority, target, operation);
-    if (raw ? !input.target || input.holdId || !sameTarget(raw, target) : !binding)
+    if (
+      raw
+        ? !input.target || input.holdId || !sameTarget(raw, target)
+        : Boolean(binding) === Boolean(byUser?.here)
+    )
       return yield* failure("denied", "grant");
     const selected =
       binding && sameTarget(binding.target, target)
@@ -115,7 +129,15 @@ export function dispatches(
       !roots.every((root) => binding.roots.includes(root))
     )
       return yield* failure("denied", "roots");
-    return { authority, grant, raw, roots, target, selected };
+    const copy = byUser?.workspaceId;
+    return {
+      authority,
+      grant,
+      raw,
+      roots: copy ? roots.map((root) => commandRoot(root, copy)) : roots,
+      target,
+      selected,
+    };
   }, publicResult);
 
   const allocate = Effect.fn("ComputeController.allocate")(function* (
@@ -175,8 +197,9 @@ export function dispatches(
   const dispatch = Effect.fn("ComputeService.dispatch")(function* (
     actor: ComputeActor,
     input: ComputeDispatchInput | ComputeOffloadInput | ApprovedStart,
+    byUser?: ByUser,
   ): Effect.fn.Return<ComputeDispatchResult, ComputeFailure | ComputeStoreError> {
-    const initial = yield* authorize(actor, input);
+    const initial = yield* authorize(actor, input, byUser);
     const { authority, raw, target, grant, roots } = initial;
     const { operation, threadId, bindingRevision } = input;
     const offload = "snapshotDigest" in input;
@@ -221,7 +244,7 @@ export function dispatches(
     if (old?.changedPaths) return shown({ kind: "changed", paths: old.changedPaths });
     const mutation =
       processOperation(operation) || operation.kind === "write" || operation.kind === "patch";
-    const selected = offload ? workspaceId() : initial.selected;
+    const selected = offload ? (byUser?.workspaceId ?? workspaceId()) : initial.selected;
     if (!raw) yield* awaitConnection(ports, authority, target);
     const worker = raw
       ? yield* rawChannel(ports, { ...authority, grants: [grant] }, raw)
@@ -255,7 +278,7 @@ export function dispatches(
           ComputeWorkerCommand,
           ComputeFailure | ComputeStoreError
         > {
-          const live = yield* authorize(actor, input);
+          const live = yield* authorize(actor, input, byUser);
           if (
             live.grant.grantId !== grant.grantId ||
             !sameTarget(live.target, target) ||
@@ -301,7 +324,8 @@ export function dispatches(
             startedAtMs: now,
             expiresAtMs,
             exit: null,
-            ...(offload ? { sourceSnapshotDigest: input.snapshotDigest } : {}),
+            // Its files are never brought back, so none of them count as left behind.
+            ...(offload && !byUser ? { sourceSnapshotDigest: input.snapshotDigest } : {}),
           };
           yield* written(yield* store.jobs.insert(job));
           if (actor.kind === "thread") yield* addRunJob(store, threadId, jobId, names);
@@ -312,6 +336,7 @@ export function dispatches(
             ...(allocation?.holdId ? { holdId: allocation.holdId, quote: allocation.quote } : {}),
             ...(operation.kind === "service" ? { servicePort: operation.port } : {}),
             ...(waitedFor(operation) && { foreground: true }),
+            ...(byUser && { byUser: true }),
           };
           yield* written(
             offload
@@ -332,10 +357,14 @@ export function dispatches(
       .pipe(publicResult);
     const command = yield* (
       offload
-        ? restoreOffload(ports, actor, authority, input, selected, files.keep).pipe(
-            Effect.andThen(admit),
-            files.alone({ threadId, target }),
-          )
+        ? byUser
+          ? restoreOffload(ports, actor, authority, input, selected, byUser).pipe(
+              Effect.andThen(admit),
+            )
+          : restoreOffload(ports, actor, authority, input, selected, files.keep).pipe(
+              Effect.andThen(admit),
+              files.alone({ threadId, target }),
+            )
         : admit
     ).pipe(
       Effect.tapError(abortPreparation),

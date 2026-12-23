@@ -107,6 +107,22 @@ Pages the agent serves on `localhost` in the sandbox open in the [built-in brows
 
 Ask the agent to look at its page, and it opens the page in the browser on the T3 Code server and sees it as you do, in a tab of the same thread. It can open only what its own sandbox serves. If you or the page go to another site in a tab, the agent can't see the tab until it is back on a page of the sandbox. It can't click, type or upload there, and it can't send you the picture, so look at the tab yourself.
 
+## Run one command in a sandbox
+
+Run a single command in a sandbox while the thread stays where it is, such as a long test run you don't want on your machine.
+
+1. In a thread, open the command palette and choose **Run a command in a sandbox…**. To use a shortcut, set one for it in **Settings → Keybindings**.
+2. Enter the command and choose where it runs: a sandbox the thread has access to, a new one, or a machine it may run commands on. A new sandbox shows its price first, and later commands can use it again [until it ends](#when-a-sandbox-ends).
+3. Choose **Run**. The output appears in the conversation, with **Stop** beside it, and the exit code once the command has ended.
+
+In a sandbox, the command gets a copy of the thread's files as they are now, uncommitted changes included. Very large files, files that may hold credentials, and files Git ignores aren't copied. The copy is the command's own: files the thread left in that sandbox earlier stay as they are, and several commands can run at once. When the command ends, the copy is deleted with everything the command changed, so print what you want to keep. On a machine, it runs in a folder there, nothing is copied, and what it changes stays.
+
+A sandbox that runs for another thread is marked, and is never chosen for you: threads in one sandbox can read each other's files.
+
+The command goes on when you close the window, and its result is there when you come back. A restart of T3 Code can end it, and the conversation then says how it ended. The agent hears with your next message which command you ran and how it ended, but not its output.
+
+This is on the web and desktop, for people who may work in the thread. The thread needs **Full access** and can't be in Plan mode.
+
 ## Let agents move themselves
 
 With **Create without asking** on, tell the agent in any thread in **Full access** or **Auto** to do its work in a sandbox. It joins one that runs already and has room, in a folder of its own, or creates one within your spending limits. In **Auto** it creates one of its own. Then it goes on with the task there. Ask for a new sandbox if you want one for this thread alone. It starts from the project's current commit, so have it commit what it needs first.

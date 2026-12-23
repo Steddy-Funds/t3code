@@ -970,6 +970,8 @@ export const make = Effect.gen(function* () {
         if (!isNonterminalTurnItemStatus(item.status) || isAppOwnedDelegationItem(item)) {
           continue;
         }
+        // It runs on another machine and outlives this process. ElsewhereCommands follows it again.
+        if (item.type === "command_execution" && item.elsewhere) continue;
         const providerInstanceId = resolveStaleBackgroundItemProviderInstanceId(item, projection);
         recordCancelledBackgroundItem(item);
         events.push({

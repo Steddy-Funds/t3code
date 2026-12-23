@@ -601,6 +601,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           () => ({ files: [], patch: state.patch, truncated: false, withheld: 0 }),
         ),
       commitChanges: () => Effect.fail(failure("unsupported_surface", "workspace")),
+      captureHere: () => Effect.die("unexpected capture here"),
       projectFolder: () => Effect.succeed("/src"),
       arrive: () => Effect.sync(() => state.arrival),
       isCheckedOut: () => Effect.succeed(false),
@@ -4224,6 +4225,39 @@ it.effect("says that nothing is saved while a merge is open or the sandbox stays
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("copies the newest save to a sandbox made for a person's command, or stops it", () =>
+  Effect.gen(function* () {
+    const { service, state, calls, status, next } = yield* movable;
+    const { new: fresh } = yield* service.elsewherePlaces(admin, { threadId });
+    if (!fresh || "problem" in fresh) return assert.fail("the thread may have a new sandbox");
+    const { adapterId, product, maxCostMicros } = fresh;
+    const start = (clientRequestId: string) =>
+      service.startElsewhere(admin, {
+        input: {
+          threadId,
+          clientRequestId,
+          place: { kind: "new", adapterId, product, maxCostMicros },
+          command: "npm test",
+        },
+        onStep: () => Effect.void,
+      });
+    // The thread goes on working, and is saved, while its command waits for the sandbox.
+    state.whileCreating = Effect.sync(() => {
+      state.leftOut = [{ root: 0, path: "out", reason: "link" }];
+    });
+    const { sourceSnapshotDigest } = yield* start("runs");
+    assert.equal(sourceSnapshotDigest, (yield* status).binding?.snapshotDigest);
+    assert.equal(yield* next, "running");
+    assert.notInclude(calls, "stop");
+
+    state.createdName = "refusing";
+    state.refuses = failure("no_capacity", "quota");
+    assert.equal((yield* start("refused").pipe(Effect.flip)).code, "no_capacity");
+    assert.equal(calls.filter((call) => call === "stop").length, 1);
+    assert.equal(yield* next, "running");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("starts a task from its parent's files, in a smaller sandbox", () =>
   Effect.gen(function* () {
     const { service, start, state, store } = yield* bySetting();
@@ -5065,6 +5099,16 @@ it.effect.each(["runs", "ended"] as const)(
       const left = { threadId, bindingRevision: (yield* status).revision };
       yield* service.unbind(admin, { ...left, clientRequestId: "leave" });
       const { roots } = binding;
+      // A person's own command is in nobody's way.
+      const command = yield* service.startElsewhere(admin, {
+        input: {
+          threadId,
+          clientRequestId: "person",
+          place: { kind: "sandbox", target: first },
+          command: "npm test",
+        },
+        onStep: () => Effect.void,
+      });
       const operations = ["bind", "capture", "offload", "replace"] as const;
       yield* store.grants.insert(
         grant("boat", { kind: "sandbox", target: ref(boat), operations, roots }),
@@ -5098,7 +5142,8 @@ it.effect.each(["runs", "ended"] as const)(
         assert.equal(yield* old, "running");
         return;
       }
-      yield* recordStatus(store, jobId, { state: "exited", exit: terminated });
+      for (const id of [jobId, command.jobId])
+        yield* recordStatus(store, id, { state: "exited", exit: terminated });
       state.whileSaving = Effect.fail(failure("invalid_request", "quota"));
       yield* service.dropSandbox(threadId);
       yield* TestClock.adjust("1 minute");

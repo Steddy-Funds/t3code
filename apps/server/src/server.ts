@@ -252,6 +252,7 @@ import {
   watchManagedTunnelOrigin,
 } from "./cloud/managedTunnelStartup.ts";
 import * as ComputeLayer from "./compute/ComputeLayer.ts";
+import * as ElsewhereCommands from "./compute/ElsewhereCommands.ts";
 import * as AuthSessions from "./persistence/AuthSessions.ts";
 import * as CloudCliTokenManager from "./cloud/CliTokenManager.ts";
 import * as CloudCliState from "./cloud/CliState.ts";
@@ -934,6 +935,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerProviderInstallationRefresh,
   ProviderInstallation.layer,
   ReplayMarkers.layer,
+  ElsewhereCommands.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
   ServedSites.layer.pipe(
     Layer.provide(layerNativeTelemetry),

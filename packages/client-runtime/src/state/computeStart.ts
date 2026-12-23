@@ -484,6 +484,31 @@ export function sandboxStartCopy(
   }
 }
 
+/** Why there can be no new sandbox now, beside other places to run something. */
+export function computeNewSandboxProblem(
+  problem: ComputeStartProblem,
+  { machine, runtimeMode }: { readonly machine: string; readonly runtimeMode: RuntimeMode },
+  resolve: M,
+): string {
+  switch (problem.reason) {
+    case "no_room":
+    case "spending_cap":
+    case "signed_out":
+    case "not_running":
+    case "no_answer":
+    case "needs_setting": {
+      const { title, line, command } = sandboxStartCopy(
+        { phase: "failed", baseRef: null, error: null, sandbox: { problem } },
+        { machine, agent: "", runtimeMode },
+        resolve,
+      );
+      return `${title}. ${[line, command].filter((part) => part !== null).join(" ")}`.trim();
+    }
+    default:
+      return computePlaceReason(problem, runtimeMode, resolve);
+  }
+}
+
 export interface ComputeMoveNote {
   readonly kind: "moving" | "failed" | "moved";
   readonly title: string;

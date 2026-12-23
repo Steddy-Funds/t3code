@@ -17,7 +17,7 @@ import * as Semaphore from "effect/Semaphore";
 import type { ComputeActor, ComputeAuthority, ComputeOffloadWork } from "./ComputePorts.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import { failure, publicResult, readBinding, required, sameTarget, written } from "./Core.ts";
-import { complete, type jobs } from "./Jobs.ts";
+import { complete, withoutByUser, type jobs } from "./Jobs.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { isShut } from "./ThreadFiles.ts";
 import { longestSave, silence } from "./workspace/AutoCapture.ts";
@@ -167,7 +167,8 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
     permission: ComputeSandboxPermission,
   ) {
     // Also a plain command works in that folder.
-    for (const { value } of yield* store.jobs.forThread(next.threadId))
+    const running = yield* withoutByUser(store, yield* store.jobs.forThread(next.threadId));
+    for (const { value } of running)
       if (sameTarget(value.target, next.target) && !complete(yield* settle(value.jobId)))
         return yield* failure("busy", "job");
     for (const { value: job } of yield* store.jobs.offloaded(next.target.targetId, next.threadId)) {

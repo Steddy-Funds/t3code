@@ -20,6 +20,7 @@ import type {
   ComputeDispatchInput,
   ComputeDispatchResult,
   ComputeEligibility,
+  ComputeElsewherePlaces,
   ComputeDigest,
   ComputeFailure,
   ComputeFile,
@@ -57,6 +58,7 @@ import type {
   ComputeReturnResult,
   ComputeRevokeInput,
   ComputeRun,
+  ComputeRunElsewhereInput,
   ComputeRunInput,
   ComputeRunRecord,
   ComputeSandboxStart,
@@ -99,6 +101,7 @@ import type {
 } from "./ComputePorts.ts";
 import type { ComputeAdvice } from "./Advice.ts";
 import type { NoWayBack } from "./Allowance.ts";
+import type { ComputeStartElsewhere } from "./Elsewhere.ts";
 import type {
   ComputeRunFileInput,
   ComputeRunOpened,
@@ -328,6 +331,16 @@ export class ComputeService extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<string>, ComputeFailure>;
     /** Whether the next turn waits for a sandbox to come back to. */
     readonly returning: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
+    /** Where a person can run one command while the thread stays where it is. */
+    readonly elsewherePlaces: Call<ComputeThreadInput, ComputeElsewherePlaces>;
+    /** What the chosen place is called. Fails where the command could not start there now. */
+    readonly elsewherePlace: Call<ComputeRunElsewhereInput, string>;
+    /** Copies the thread's files there, unless it is a machine, and starts the command. */
+    readonly startElsewhere: Call<ComputeStartElsewhere, ComputeJob>;
+    /** The job as last recorded, also after the thread lost its right to the place. */
+    readonly elsewhereJob: (input: ComputeJobInput) => Effect.Effect<ComputeJob, ComputeFailure>;
+    /** Deletes the copy in a sandbox that an ended command had to itself. */
+    readonly clearElsewhere: (input: ComputeJobInput) => Effect.Effect<void, ComputeFailure>;
     /** Waits while the thread changes sandboxes. A turn that began meanwhile would be refused. */
     readonly settled: (threadId: ThreadId) => Effect.Effect<void, ComputeFailure>;
     /** Stops the commands a stopped turn waited for. What it left in the background goes on. */

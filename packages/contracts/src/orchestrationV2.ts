@@ -56,7 +56,9 @@ import { ChatAttachment } from "./chatAttachment.ts";
 import {
   ComputeAdapterId,
   ComputeChosenAccess,
+  ComputeFailure,
   ComputeGrantId,
+  ComputeJobId,
   ComputeMachineRequest,
   ComputeMachineRequestStatus,
   ComputeSandboxStart,
@@ -2131,6 +2133,16 @@ export type OrchestrationV2ModelSwitch = typeof OrchestrationV2ModelSwitch.Type;
 
 const AssistantMessagePhase = Schema.Literals(["commentary", "partial_answer", "final_answer"]);
 
+export const OrchestrationV2CommandElsewhere = Schema.Struct({
+  /** The sandbox or machine, by name. */
+  place: TrimmedNonEmptyString,
+  /** Absent until it was sent there. */
+  jobId: Schema.optionalKey(ComputeJobId),
+  /** Why it did not start, or why nobody knows how it ended. */
+  failure: Schema.optionalKey(ComputeFailure),
+});
+export type OrchestrationV2CommandElsewhere = typeof OrchestrationV2CommandElsewhere.Type;
+
 const OrchestrationV2TurnItemBaseFields = {
   /** Wire-only cursor for collapsed work; persisted items keep their complete history. */
   deferredWork: Schema.optionalKey(
@@ -2469,6 +2481,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       monitor: Schema.optional(Schema.Boolean),
       /** The provider wakes the agent when this command finishes after its turn. */
       completionWake: Schema.optional(Schema.Literal("always")),
+      /** Set when a person ran it outside the thread's own folder. Then no run owns it. */
+      elsewhere: Schema.optional(OrchestrationV2CommandElsewhere),
     }),
     Schema.Struct({
       ...base,
@@ -4698,6 +4712,18 @@ const OrchestrationV2InternalCommand = Schema.Union([
         notification: OrchestrationV2Notification,
       }),
     ),
+  }),
+  /** How a person's command elsewhere goes on. Internal so no client can claim that one ran. */
+  Schema.Struct({
+    type: Schema.Literal("elsewhere_command.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    turnItemId: TurnItemId,
+    command: Schema.String,
+    elsewhere: OrchestrationV2CommandElsewhere,
+    status: Schema.Literals(["running", "completed", "failed", "cancelled"]),
+    output: Schema.optional(Schema.String),
+    exitCode: Schema.optional(Schema.Int),
   }),
   /**
    * Records a review note an agent left. Internal so the note card's item can

@@ -55,6 +55,7 @@ import {
   updateReceipt,
   written,
 } from "./Core.ts";
+import { withoutByUser } from "./Jobs.ts";
 import type { jobFiles } from "./OffloadWork.ts";
 import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
 import type { reclaim } from "./Reclaim.ts";
@@ -505,7 +506,7 @@ export function starts(
       // The thread's own files would take the place of what its jobs do or left there.
       const isFree = Effect.fnUntraced(function* (made: ComputeSandboxTarget) {
         if (binding && sameTarget(binding.target, made)) return true;
-        const jobs = yield* store.jobs.forThread(threadId);
+        const jobs = yield* withoutByUser(store, yield* store.jobs.forThread(threadId));
         if (jobs.some(({ value }) => sameTarget(value.target, made))) return false;
         return !(yield* keepAll(ref(made))).includes(threadId);
       });

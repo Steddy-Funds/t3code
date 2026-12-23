@@ -1057,7 +1057,7 @@ const make = Effect.gen(function* () {
     if (result.kind !== "ack") return yield* failure("snapshot_mismatch", "skill_bundle");
   });
 
-  // Files stay for the life of a sandbox, so each is asked about once for every account there.
+  // Files stay until their folder is emptied, and who comes back after that has a new workspace.
   const attached = new Set<string>();
 
   const attachFile = Effect.fn("ComputeWorkspaces.attachFile")(function* (
@@ -1066,7 +1066,7 @@ const make = Effect.gen(function* () {
     name = path.basename(file),
   ) {
     const { targetId, generation } = access.target;
-    const key = [targetId, generation, ...access.roots, name].join("/");
+    const key = [targetId, generation, access.workspaceId, ...access.roots, name].join("/");
     if (attached.has(key)) return;
     const { size } = yield* fileSystem
       .stat(file)

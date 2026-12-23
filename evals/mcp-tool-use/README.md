@@ -156,7 +156,7 @@ This API replay measures routing and recovery decisions. Screenshots return prod
 
 ## Served sites cases
 
-`cases/served-sites.ndjson` checks sharing a dev server an agent started. Asked for a link to open on a phone, the agent calls `t3_site_publish` on the server's port; asked for a link someone off the tailnet can open, it passes `visibility: "public"`. Neither runs `tailscale serve`, `funnel` or a tunnel CLI by hand. Asked for a lasting link to a folder it wrote, it passes `folder` and starts no server. The control only asks for the port and publishes nothing.
+`cases/served-sites.ndjson` checks sharing a dev server an agent started. Asked for a link to open on a phone, the agent calls `t3_site_publish` on the server's port; asked for a link someone off the tailnet can open, it passes `visibility: "public"`. Neither runs `tailscale serve`, `funnel` or a tunnel CLI by hand. Asked for a lasting link to a folder it wrote, it passes `folder` and starts no server. Asked for a page others can comment on, it adds the script the tool names. A report in a temporary folder is copied into the checkout first. The control only asks for the port and publishes nothing.
 
 ## Sandbox cases
 

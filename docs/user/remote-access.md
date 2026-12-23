@@ -189,6 +189,8 @@ uses a new tab.
 When your command reports comments on a page, T3 Code sends each one to the
 thread that published it, marked as coming from the page. It waits while the
 agent works, and while the thread has a question or an approval open for you.
+A page shows a place to write them when it loads `/_orch/site.js` with
+`data-comments`, which your host has to serve. Agents are told to add it.
 
 T3 Code runs the command with these arguments and reads JSON from its output,
 where a site is

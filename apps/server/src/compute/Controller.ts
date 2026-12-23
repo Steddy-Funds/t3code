@@ -13,6 +13,7 @@ import type { ComputeActor } from "./ComputePorts.ts";
 import { ComputeService } from "./ComputeService.ts";
 import { failure, fingerprint, publicResult, ref, updateReceipt, type Store } from "./Core.ts";
 import { dispatches } from "./Dispatch.ts";
+import { elsewhere } from "./Elsewhere.ts";
 import type { Refusals } from "./Extension.ts";
 import { hub } from "./Hub.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
@@ -22,9 +23,10 @@ import { moves } from "./Moves.ts";
 import { holdsJobFiles, jobFiles } from "./OffloadWork.ts";
 import { connectionOf } from "./Placement.ts";
 import { providers } from "./Providers.ts";
+import { publishedFiles } from "./PublishedFile.ts";
 import { reclaim, sinceSave, watchPreview, type Previews } from "./Reclaim.ts";
 import { returns } from "./Return.ts";
-import { refresh, type ControllerPorts } from "./Routing.ts";
+import { refresh, waitOut, type ControllerPorts } from "./Routing.ts";
 import { emptying } from "./Emptying.ts";
 import { runs } from "./Runs.ts";
 import { sharing, type Arrivals } from "./Sharing.ts";
@@ -110,6 +112,9 @@ function makeAll(
     ...sandboxes,
     ...advice(ports, sandboxes.list, shared),
     ...bound,
+    outwait: Effect.fn("ComputeController.outwait")((threadId) =>
+      waitOut(ports.store, threadId, Effect.void),
+    ),
     thisMachine: ports.policy.thisMachine,
     binding,
     startPlace,
@@ -121,6 +126,7 @@ function makeAll(
     ...switched,
     turnStopped,
     ...saved,
+    ...publishedFiles(ports),
     ...threadFiles(ports),
     returnToMachine: returns(ports, { leave, left, mayLeave }, saved),
     ...runs(ports),
@@ -141,6 +147,13 @@ function makeAll(
     ...machinePort,
     dispatch,
     offload,
+    ...elsewhere(ports, {
+      list: sandboxes.list,
+      create: sandboxes.create,
+      discard,
+      capture: saved.capture,
+      dispatch,
+    }),
   });
   return {
     controller,

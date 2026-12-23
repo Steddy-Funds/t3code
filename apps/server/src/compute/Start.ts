@@ -67,10 +67,12 @@ import {
   updateReceipt,
   written,
 } from "./Core.ts";
+import { withoutByUser } from "./Jobs.ts";
 import type { jobFiles } from "./OffloadWork.ts";
-import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
+import { isSilentAgain } from "./Ended.ts";
+import { connectionOf, dimensions, hasEnded, isGivenUp } from "./Placement.ts";
 import type { reclaim } from "./Reclaim.ts";
-import { awaitConnection, relinked, transport, type ControllerPorts } from "./Routing.ts";
+import { awaitConnection, relinked, transport, waitOut, type ControllerPorts } from "./Routing.ts";
 import { CLOSE_BROWSER } from "./sbx/SbxDriver.ts";
 import { sizeOf, type sharing } from "./Sharing.ts";
 import { bringMachineWork } from "./Switch.ts";
@@ -180,6 +182,8 @@ export class ComputeStartFailure extends Schema.TaggedError<ComputeStartFailure>
       return `There is no room for another sandbox: ${missing.join(" and ")} are in use.`;
     }
     const { reason = "other", adapterName, ...problem } = this.start.problem ?? {};
+    if (this.start.silentAgain)
+      return "The sandbox stopped answering, and the one before it failed too, less than an hour earlier. T3 makes no other one by itself: send a message or try again to get one.";
     if (reason === "no_answer" && this.start.targetName)
       return "The new sandbox didn't answer, so it was stopped. Trying again makes another one.";
     if (adapterName && reason === "provider_off")
@@ -252,6 +256,8 @@ export interface ComputeStartInput {
   readonly only?: ComputeAdapterId;
   /** The person asked for a new one, so it joins none that runs. */
   readonly fresh?: boolean;
+  /** T3 starts a turn again by itself. That replaces no second silent sandbox in a row. */
+  readonly byItself?: boolean;
   readonly onProgress: (
     stage: "create" | "copy",
     start: ComputeSandboxStart,
@@ -648,7 +654,7 @@ export function starts(
       // The thread's own files would take the place of what its jobs do or left there.
       const isFree = Effect.fnUntraced(function* (made: ComputeSandboxTarget) {
         if (binding && sameTarget(binding.target, made)) return true;
-        const jobs = yield* store.jobs.forThread(threadId);
+        const jobs = yield* withoutByUser(store, yield* store.jobs.forThread(threadId));
         if (jobs.some(({ value }) => sameTarget(value.target, made))) return false;
         return !(yield* keepAll(ref(made))).includes(threadId);
       });
@@ -774,6 +780,20 @@ export function starts(
       : null;
   }, publicResult);
 
+  /** Whether the thread's sandbox doesn't answer, or not yet, and would be the second in a row. */
+  const silentAgain = Effect.fn("ComputeStart.silentAgain")(function* (threadId: ThreadId) {
+    const { status } = yield* readBinding(store, threadId);
+    const bound = status.binding?.target;
+    const target = bound && (yield* store.targets.get(bound.targetId))?.value;
+    const now = yield* Clock.currentTimeMillis;
+    return (
+      bound !== undefined &&
+      target !== undefined &&
+      (isGivenUp(target, now) || connectionOf(target, bound, now) !== "stopped") &&
+      isSilentAgain(status.continued, target, now)
+    );
+  }, publicResult);
+
   const enter = Effect.fn("ComputeStart.enter")(function* (
     input: ComputeStartInput,
     target: ComputeSandboxTarget,
@@ -799,13 +819,21 @@ export function starts(
       ),
     );
     yield* giveUp(threadId).pipe(Effect.ignore);
+    const left = (yield* readBinding(store, threadId).pipe(Effect.option)).pipe(
+      Option.flatMapNullishOr((now) => now.status.continued?.silent),
+      Option.getOrNull,
+    );
     if (status.onMachine)
       yield* bringMachineWork(ports, threadId).pipe(
         Effect.catch((error) =>
           Effect.logWarning("Work on the machine was not read", { threadId, error }),
         ),
       );
-    return { ...here, ...filled };
+    return {
+      ...here,
+      ...filled,
+      ...(left && { silent: true as const, stillRuns: left.jobs.length }),
+    };
   });
 
   /** Null where the thread has to make one. Others work in one it can't start in, so that stays. */
@@ -850,18 +878,40 @@ export function starts(
         .pipe(Effect.mapError(() => cannotStart({ reason: "other" })));
       const commit: ComputeSandboxStart =
         source && "commit" in source ? { commit: source.commit } : {};
+      const other = () => cannotStart({ reason: "other" }, commit);
+      const there = worksIn(threadId).pipe(
+        Effect.map(
+          (at): ComputeSandboxStart | null =>
+            at && { ...commit, provider: at.provider, targetName: at.name },
+        ),
+        Effect.mapError(other),
+      );
       return yield* Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
+          const second =
+            input.byItself === true &&
+            (yield* restore(silentAgain(threadId).pipe(Effect.mapError(other))));
+          const waiting: ComputeSandboxStart = {
+            ...commit,
+            silent: true,
+            ...(second && { silentAgain: true }),
+          };
+          const isKnown = yield* restore(
+            waitOut(store, threadId, onProgress("create", waiting)).pipe(Effect.mapError(other)),
+          );
+          if (!isKnown) return yield* cannotStart({ reason: "no_answer" }, waiting);
           const before = yield* restore(
             earlier(threadId, commit, (made) => !only || made.adapterId === only),
           );
-          const current = yield* worksIn(threadId).pipe(
-            Effect.mapError(() => cannotStart({ reason: "other" }, commit)),
-          );
-          if (current) return { ...commit, provider: current.provider, targetName: current.name };
+          const current = yield* there;
+          if (current) return current;
+          if (second && !before.target) return yield* cannotStart({ reason: "no_answer" }, waiting);
           if (!before.target && !input.fresh) {
             const joined = yield* restore(join(input, commit, only));
             if (joined) return joined;
+            // One that was given up can answer again. The thread never left it.
+            const back = yield* there;
+            if (back) return back;
           }
           const { target, start } = before.target
             ? { target: before.target, start: { ...commit, provider: before.target.provider } }
@@ -873,6 +923,14 @@ export function starts(
               );
           return yield* restore(enter(input, target, start, opened(threadId, target))).pipe(
             Effect.onError(() => endLater(threadId, target)),
+            Effect.catch((error) =>
+              there.pipe(
+                Effect.filterOrFail(
+                  (back) => back !== null,
+                  () => error,
+                ),
+              ),
+            ),
           );
         }),
       ).pipe(

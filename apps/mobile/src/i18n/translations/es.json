@@ -3962,8 +3962,8 @@
       }
     ]
   ],
-  "5cfa3261268ae98a": "Hacer push primero",
-  "e3b48a8f55e6018f": "Traerlos primero",
+  "e6f48dd0bf1dc7aa": "Hacer push primero",
+  "ae39098083f76cad": "Traer primero",
   "375363f10c25d4ae": [
     "El hilo continúa con sus archivos en ",
     ["machine"],
@@ -7879,6 +7879,7 @@
   "595d9869a41b4e95": "Listo",
   "a1bd9d4d442fff07": "Bloqueado",
   "935239d77b9d9be1": "Moviendo",
+  "baf4d890167dae94": "El anterior también falló, menos de una hora antes, así que T3 Code te espera.",
   "dc5e6321a4f44ff9": [
     ["count"],
     " archivos con credenciales no se copian: ",
@@ -7908,7 +7909,7 @@
   "bb7a26ba59c29ef6": "Este hilo no tiene acceso a ese sandbox. Un administrador puede concederlo.",
   "3f6535c9e48600a1": "El vínculo con esa máquina cambió. Vuelve a vincularla en Ajustes → Entornos.",
   "3f89b1f80a043a55": "El acceso caducó. Un administrador puede volver a concederlo.",
-  "3a99b77070cfba6d": "Una de estas carpetas no se puede usar. En un sandbox, elige carpetas dentro de /home/t3-job.",
+  "fb4370729d1e5e7d": "Una de estas carpetas no se puede usar. En un sandbox, todas tienen que estar en la misma carpeta personal.",
   "c6e2d07a0c4fd888": "Ese sandbox ya no existe.",
   "3588e10cfa6cf965": "Otro hilo ha reservado ese sandbox.",
   "73a4e89b9bfbd8b8": "Docker Sandboxes puede abrir un navegador en esa máquina, así que no se creó nada. Ejecuta allí «sbx settings set browser.enabled false» y vuelve a intentarlo.",
@@ -7942,6 +7943,7 @@
   "15d9609f0f761c59": "No se puede mostrar qué cambió este commit porque falta el commit anterior.",
   "6275f3b4d0a1be3c": "Eso ya no existe.",
   "ca525ade4402ab9c": "El servidor rechazó estos valores.",
+  "ae4c604b6b244c4b": "La conexión se cortó antes de que esto terminara, así que puede haber funcionado. Cuando vuelvas a tener conexión, compruébalo antes de intentarlo de nuevo.",
   "5db444c5824d8e43": "El sandbox que elegiste terminó o ya no se puede usar. Elige otro.",
   "d6b6e91336ab03ec": "No hay otro sandbox listo para este hilo.",
   "c2e60f56d82c0c52": "No hay ningún sandbox en ejecución.",
@@ -15748,6 +15750,7 @@
   "6d5c7dd4a5067865": "Si envías un mensaje ahora, esperará un momento a que se conecte.",
   "2128d4379cae7cfc": "Se vació la carpeta de este hilo",
   "d4db931e295c3be4": "Sus archivos están guardados y tu próximo mensaje continúa a partir de ellos.",
+  "99c3452a4afa301e": "Este sandbox dejó de responder",
   "123db36a7facd2a8": "El sandbox ha finalizado",
   "81988266c964a2e5": "Este sandbox no responde",
   "ef1f320b38dfa694": "Puede que siga en ejecución. Ninguno de sus archivos está guardado.",
@@ -15756,6 +15759,7 @@
     ["time"],
     "."
   ],
+  "a3bccb7bba9cec39": "Si sigue sin responder, T3 Code continúa en otro.",
   "7d761d9c26b5742e": "Los límites de gasto terminaron",
   "d341b987aa7f64d2": "No hay sitio para otro sandbox",
   "1917eb2be237fefe": "Límite de gasto alcanzado",
@@ -15780,6 +15784,11 @@
   "8638f0282525a90b": "Este hilo no puede tener uno nuevo.",
   "781a2676312853ca": [["row"], " · no se guardó ninguno de sus archivos"],
   "01aac8d85409915b": [["row"], " · los cambios posteriores a ", ["time"], " se han perdido"],
+  "f0dddaa1b903a4f2": "El sandbox dejó de responder · tu próximo mensaje inicia uno nuevo sin sus archivos",
+  "6057be6d66cbf797": [
+    "El sandbox dejó de responder · tu próximo mensaje inicia uno nuevo con los archivos de ",
+    ["time"]
+  ],
   "d5d3e5edf9bca8d7": "El sandbox ha finalizado · su proveedor está desactivado o se ha quitado",
   "527c9815aa870c0d": ["Próximo sandbox: ", ["sandbox"]],
   "905bb67ff00ce3ee": "El proveedor elegido está desactivado o se ha quitado",
@@ -15796,6 +15805,7 @@
   "1571cdbd139708bd": "El sandbox ha finalizado · se alcanzó el límite de gasto",
   "b1f02b4075307538": "El sandbox ha finalizado · su proveedor no acepta nuevos",
   "e6ddb8a5ae0608e8": "El sandbox ha finalizado · este hilo no puede tener uno nuevo",
+  "0cf1e2b6c621b3ec": "El sandbox no responde · si sigue así, T3 Code continúa en otro",
   "57c0851097293634": "El sandbox ha finalizado · tu próximo mensaje inicia uno nuevo",
   "b7e784a1d85ea324": "El sandbox ha finalizado · tu próximo mensaje inicia uno nuevo sin sus cambios",
   "4cc8fddceaa79fea": "El sandbox ha finalizado · no se guardó ninguno de sus archivos",
@@ -15804,6 +15814,11 @@
     ["time"]
   ],
   "d947726d10a549b7": ["El sandbox ha finalizado · sus archivos están guardados hasta ", ["time"]],
+  "af8d57b5a754b657": [
+    "Sin respuesta desde ",
+    ["time"],
+    ". Puede que siga en marcha y tenga archivos más recientes."
+  ],
   "1f817b97337cbb80": "T3 Code no lo detuvo.",
   "b9c9b7fe0602fb16": ["Detenido el ", ["time"], " al llegar a su límite de tiempo."],
   "921fc5ec4c3fb92d": ["Detenido el ", ["time"], " porque nadie lo usaba."],
@@ -15910,8 +15925,22 @@
   "1c1f6a7782fe141d": "Copiar el proyecto",
   "f39cd41fb306c90f": ["Copiar ", ["branch"]],
   "d0fc55816c85150e": [["provider"], " · probablemente descargando una imagen nueva"],
+  "6f47c5c7a8de67d2": "el anterior dejó de responder y puede tener archivos más recientes",
+  "827bda78f051ad24": [
+    "el anterior dejó de responder y puede tener archivos más recientes y ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " comando en ejecución"],
+        "other": [["count"], " comandos en ejecución"]
+      }
+    ]
+  ],
   "fd9f22f821fc72e3": ["Nuevo sandbox listo · archivos de ", ["time"]],
+  "19e6e5fe96684911": "Nuevo sandbox listo · con los últimos commits",
   "10e1f71186a33649": "Nuevo sandbox listo · se perdió el trabajo sin guardar",
+  "24360e07801dc8cb": "Nuevo sandbox listo · sin el trabajo del anterior",
   "0b9356f3d96dddc2": "Nuevo sandbox listo · se perdió el trabajo del anterior",
   "85084a869b90f29c": "Sandbox listo",
   "fb859805b81676bd": "Empezando en un sandbox",
@@ -16074,6 +16103,8 @@
       }
     ]
   ],
+  "5fa0862a51b06f70": ["No se puede incluir en el commit: ", ["files"]],
+  "1c917e01dcc20e16": ["Se quedó en el sandbox: ", ["files"]],
   "2bb2cedd9b9f7fb5": "Los archivos que Git ignora, las demás ramas y los stashes se pierden cuando el sandbox se detiene.",
   "2f8304c9228b6536": "Si sales sin el trabajo del sandbox, se pierde",
   "18beeb53ddd1833a": "Esta conexión no puede modificar el control de versiones, así que el trabajo del sandbox no se puede traer.",
@@ -16580,7 +16611,6 @@
   "62c7b2b7b10819ab": "Sin límite propio",
   "402ae18a3ac33913": "Déjalo vacío para no poner un límite propio.",
   "65b2bd09ed92bcab": ["¿Quitar ", ["provider"], "?"],
-  "dbc2cdfdaafc5a58": "La conexión se cortó antes de que esto terminara. Puede que aun así haya surtido efecto.",
   "f0d321812ac7d718": "Quitando…",
   "ac0d4652dffb894c": "Quitar…",
   "f519495f9431e9ee": "Leer y cambiar archivos",

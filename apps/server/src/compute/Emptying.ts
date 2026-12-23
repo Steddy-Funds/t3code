@@ -264,6 +264,10 @@ export function emptying(ports: ControllerPorts, capture: ComputeService["Servic
         )
       )
         return yield* failure("stale_binding", "workspace");
+      // A person's command there goes on without the thread, with the caches that go too.
+      const jobs = yield* store.jobs.forTarget(target.targetId);
+      if (jobs.some(({ value }) => value.threadId === threadId))
+        return yield* failure("busy", "job");
       const saved = unused ? null : yield* contentOf(snapshotDigest);
       yield* ask(binding, revision, saved).pipe(
         // It deleted nothing, so the threads stay where they are.

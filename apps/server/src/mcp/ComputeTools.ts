@@ -11,7 +11,14 @@ import { ComputeStore, type ComputeStoreError } from "../compute/ComputeStore.ts
 import { isFull } from "../compute/Authority.ts";
 import { failure, isUnasked, mayRunInSandbox, publicResult } from "../compute/Core.ts";
 import { askForMachine } from "../compute/MachineAccess.ts";
-import { outside, refusal, stoppedRefusal } from "../compute/Refusals.ts";
+import {
+  answersAgain,
+  outside,
+  refusal,
+  SILENT_NEXT,
+  silentRefusal,
+  stoppedRefusal,
+} from "../compute/Refusals.ts";
 import { nextMessageIds } from "../compute/SwitchMessage.ts";
 import {
   computeTools,
@@ -50,6 +57,12 @@ const rawHeld = Effect.fn("ComputeTools.rawHeld")(function* (
     ? raw.filter(({ grantId }) => authority.grants.some((g) => g.grantId === grantId))
     : raw;
 });
+
+/**
+ * How long a call may take that waits for a silent sandbox. Codex's calls go through `fetch`, which
+ * gives up after five minutes without an answer. The thread's next turn waits on, without a limit.
+ */
+const HOLD_MS = 4 * 60_000;
 
 /** Reading an earlier run costs nothing, so it needs neither the setting nor a grant. */
 const readsRuns = Effect.fn("ComputeTools.readsRuns")(
@@ -192,6 +205,12 @@ export const registrations = Effect.fnUntraced(function* ({
           ),
         ),
       );
+  /** The run a thread is in, or null once a person has stopped it. */
+  const runOf = (threadId: ThreadId) =>
+    threads.getThreadRecords(threadId, ["runs"]).pipe(
+      Effect.map(({ runs }) => runs.find(({ status }) => status === "running")?.id ?? null),
+      Effect.orElseSucceed(() => null),
+    );
   return yield* Effect.forEach(computeTools, ({ name, description, inputSchema, hints, invoke }) =>
     decodeTool({ name, description, inputSchema, annotations: hints, ...toolMeta(name) }).pipe(
       Effect.orDie,
@@ -214,13 +233,47 @@ export const registrations = Effect.fnUntraced(function* ({
             // One with a `target` runs on a machine, whatever became of the sandbox.
             const elsewhere = Predicate.hasProperty(payload, "target");
             const inSandbox = !outside.has(name) && !elsewhere;
-            const explain = Effect.fnUntraced(function* (error: ComputeFailure) {
+            const explain = Effect.fnUntraced(function* (
+              error: ComputeFailure,
+              calledAtMs: number,
+            ) {
               if (inSandbox && (error.code === "unavailable" || error.code === "outcome_unknown")) {
-                const status = yield* service
+                const cutOff = error.code === "outcome_unknown";
+                const read = service
                   .binding(actor, { threadId })
                   .pipe(Effect.orElseSucceed(() => null));
-                if (status?.connection === "stopped") {
-                  return stoppedRefusal(status, error.code === "outcome_unknown");
+                let status = yield* read;
+                const run = yield* runOf(threadId);
+                if (status?.connection === "connecting" || status?.connection === "unreachable") {
+                  const heldMs = (yield* Clock.currentTimeMillis) - calledAtMs;
+                  yield* service
+                    .outwait(threadId)
+                    .pipe(Effect.timeoutOption(Math.max(0, HOLD_MS - heldMs)), Effect.ignore);
+                  status = yield* read;
+                  if (status?.connection === "ready") return answersAgain(error);
+                }
+                const stopped = status?.connection === "stopped";
+                const goesOn = stopped
+                  ? status?.ended?.silentSinceMs !== undefined &&
+                    (status.continues || status.cannotContinue)
+                  : status?.continuesIfSilent !== undefined;
+                if (status && (stopped || goesOn)) {
+                  const says = (by?: "itself" | "task") =>
+                    stopped ? stoppedRefusal(status, cutOff, by) : silentRefusal(cutOff, by);
+                  // A second one in a row is left only when a person writes.
+                  if (!goesOn || status.ended?.again || status.againIfSilent) return says();
+                  if (current.thread?.subagent) return says("task");
+                  // Once for all calls that waited, and not after a person stopped the turn.
+                  const queued =
+                    run !== null &&
+                    run === (yield* runOf(threadId)) &&
+                    (yield* queue(threadId)(
+                      `silent:${run}`,
+                      SILENT_NEXT,
+                      "The sandbox stopped answering",
+                    ));
+                  if (queued) return says("itself");
+                  if (stopped) return says();
                 }
               }
               if (error.code !== "denied") return refusal(name, error);
@@ -231,28 +284,33 @@ export const registrations = Effect.fnUntraced(function* ({
               const named = Predicate.hasProperty(payload, "machine");
               return refusal(name, error, mode && { ...mode, elsewhere: elsewhere || named });
             });
-            return invoke(service, actor, payload, {
-              next: queue(threadId),
-              ask: (input) => askForMachine(threads, service, actor, input),
-              move: (input) =>
-                propose(current, input).pipe(
-                  Effect.as(null),
-                  Effect.catch(({ message }) => Effect.succeed(message)),
-                ),
-            }).pipe(
-              Effect.matchEffect({
-                onFailure: (error) =>
-                  explain(error).pipe(
-                    Effect.map(
-                      (refused) =>
-                        new McpSchema.CallToolResult({ isError: true, content: content(refused) }),
+            return Effect.flatMap(Clock.currentTimeMillis, (calledAtMs) =>
+              invoke(service, actor, payload, {
+                next: queue(threadId),
+                ask: (input) => askForMachine(threads, service, actor, input),
+                move: (input) =>
+                  propose(current, input).pipe(
+                    Effect.as(null),
+                    Effect.catch(({ message }) => Effect.succeed(message)),
+                  ),
+              }).pipe(
+                Effect.matchEffect({
+                  onFailure: (error) =>
+                    explain(error, calledAtMs).pipe(
+                      Effect.map(
+                        (refused) =>
+                          new McpSchema.CallToolResult({
+                            isError: true,
+                            content: content(refused),
+                          }),
+                      ),
                     ),
-                  ),
-                onSuccess: (result) =>
-                  Effect.succeed(
-                    new McpSchema.CallToolResult({ content: content(result ?? { ok: true }) }),
-                  ),
-              }),
+                  onSuccess: (result) =>
+                    Effect.succeed(
+                      new McpSchema.CallToolResult({ content: content(result ?? { ok: true }) }),
+                    ),
+                }),
+              ),
             );
           }),
       })),

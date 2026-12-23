@@ -263,6 +263,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   computeJobOutput: Schema.optionalKey(Schema.Boolean),
   /** Takes the adapter command `extend`, which older servers can't read. */
   computeExtendV1: Schema.optionalKey(Schema.Boolean),
+  /** Picks the folder itself for access to a sandbox that names none; older servers refuse that. */
+  computeOwnFolder: Schema.optionalKey(Schema.Boolean),
   /** Lends its own compute providers to a linked machine that its administrator allows. */
   computeLendsV1: Schema.optionalKey(Schema.Boolean),
   /** Serves `compute.subscribeSandboxes`; on older servers only administrators see all sandboxes. */
@@ -276,6 +278,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    * sandbox again by `compute.switch`. Older servers drop the message silently.
    */
   computeReturn: Schema.optionalKey(Schema.Boolean),
+  /** Runs a person's command in a sandbox or on a machine (`compute.runElsewhere`). */
+  computeElsewhere: Schema.optionalKey(Schema.Boolean),
   /** Relays its linked machines' status to its clients (`peerLinks.subscribeMachine`). */
   linkedMachines: Schema.optionalKey(Schema.Boolean),
   /** Saves `machineResources.buckets` and releases claims; older servers drop bucket patches silently. */

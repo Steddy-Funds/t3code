@@ -55,7 +55,9 @@ import {
   isFailure,
   linkOfIssuer,
   publicResult,
+  readBinding,
   sameTarget,
+  threadRoot,
 } from "./Core.ts";
 import { sensitiveName } from "./worker/Files.ts";
 import { getAdapter, getTarget } from "./Routing.ts";
@@ -411,12 +413,18 @@ const make = Effect.gen(function* () {
       return scope;
     }
     const valid = scope.kind === "raw" && scope.deploy ? validDeployFolder : validGrantRoot;
-    if (!scope.roots.every(valid) || new Set(scope.roots).size !== scope.roots.length)
+    if (
+      scope.roots &&
+      (!scope.roots.every(valid) || new Set(scope.roots).size !== scope.roots.length)
+    )
       return yield* failure("denied", "roots");
     if (scope.kind === "sandbox") {
       const target = yield* getTarget(store, scope.target).pipe(publicResult);
       if (target.status === "deleted") return yield* failure("denied", "generation");
-      return scope;
+      if (scope.roots) return { ...scope, roots: scope.roots };
+      const { binding } = (yield* readBinding(store, input.threadId).pipe(publicResult)).status;
+      const here = binding && sameTarget(binding.target, scope.target);
+      return { ...scope, roots: here ? binding.roots : [threadRoot(input.threadId)] };
     }
     const { deploy, roots, operations } = scope;
     if (!(yield* mayHoldRaw(thread, deploy !== undefined)))

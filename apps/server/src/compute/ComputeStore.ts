@@ -136,6 +136,8 @@ export class ComputeStore extends Context.Service<
         readonly forHold: (holdId: ComputeHoldId) => Rows<ComputeJob>;
         /** What was cut off since the last run that reached the thread's agent began. */
         readonly cutOff: (threadId: ThreadId) => Rows<ComputeJob>;
+        /** Those of a sandbox that ended, or that T3 took as ended, from then on. */
+        readonly closedSince: (targetId: ComputeTargetId, atMs: number) => Rows<ComputeJob>;
         readonly forGrant: (grantId: ComputeGrantId) => Rows<ComputeJob>;
         /** Those sent there with a copy of a thread's files, ended ones too, the newest first. */
         readonly offloaded: (targetId: ComputeTargetId, threadId?: ThreadId) => Rows<ComputeJob>;
@@ -463,10 +465,17 @@ export const make = Effect.gen(function* () {
             OR state = 'cancelled' AND ${sent("$.endedWithTurn")})
           AND json_extract(record_json, '$.kind') <> 'terminal'
           AND json_extract(record_json, '$.exit.kind') = 'terminated'
+          AND NOT EXISTS (
+            SELECT 1 FROM compute_operations AS sent
+            WHERE sent.operation_id = compute_jobs.operation_id
+              AND json_extract(sent.record_json, '$.byUser'))
           AND json_extract(record_json, '$.exit.confirmedAtMs') > (
             SELECT max(json_extract(record_json, '$.startedAtMs')) FROM compute_runs
             WHERE json_extract(record_json, '$.threadId') = ${id} AND ${reachedAgent})
           ORDER BY json_extract(record_json, '$.exit.confirmedAtMs') DESC LIMIT 20`),
+      closedSince: (id, atMs) =>
+        jobs.select(sql`target_id = ${id} AND active = 0
+          AND json_extract(record_json, '$.exit.confirmedAtMs') >= ${atMs}`),
       forGrant: (id) =>
         jobs.select(sql`active = 1 AND operation_id IN (
           SELECT operation_id FROM compute_operations

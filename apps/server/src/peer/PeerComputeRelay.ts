@@ -402,8 +402,14 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
     channel: Effect.fn("PeerComputeRelay.channel")(function* (route, target) {
       const { adapterId, environmentId, linkId } = route.adapter;
       const peer = yield* resolve(environmentId, linkId, adapterId);
-      const message = (request: ComputeWorkerRequest) =>
-        envelope({ ...route, operationId: request.operationId }, { kind: "worker", request });
+      const message = ({ context, ...request }: ComputeWorkerRequest) => {
+        // A person's command of a thread that never was in a sandbox has 0, which no machine takes.
+        const bindingRevision = Math.max(1, context.bindingRevision);
+        return envelope(
+          { ...route, operationId: request.operationId },
+          { kind: "worker", request: { ...request, context: { ...context, bindingRevision } } },
+        );
+      };
       const channel: ComputeWorkerChannel = {
         request: (request) =>
           sameTarget(request.target, target)

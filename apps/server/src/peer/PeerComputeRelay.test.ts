@@ -189,7 +189,7 @@ it.effect(
         const stop = { ...route, operationId: operationId() };
         const target = { targetId, generation: 1 };
         const sandbox = yield* relay.channel(route, target);
-        const visit = (host: string) =>
+        const visit = (host: string, bindingRevision = 1) =>
           sandbox
             .tunnel(
               {
@@ -198,7 +198,7 @@ it.effect(
                 target,
                 context: {
                   threadId: ThreadId.make("thread"),
-                  bindingRevision: 1,
+                  bindingRevision,
                   policyRevision: 1,
                   workspaceId: ComputeWorkspaceId.make("workspace"),
                   roots: ["/work"],
@@ -209,6 +209,8 @@ it.effect(
             )
             .pipe(Stream.decodeText, Stream.mkString);
         assert.equal(yield* visit("example.com"), "connected hello");
+        // As for a person's command, whose thread need never have been in a sandbox.
+        assert.equal(yield* visit("example.com", 0), "connected hello");
         // A peer turns down what it can't read, as an older one does with the whole command.
         assert.equal((yield* visit("").pipe(Effect.flip)).code, "unsupported_surface");
         // The peer answers at once and sends the result later, however long the provider takes.

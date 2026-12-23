@@ -50,6 +50,7 @@ const THREAD_KEYBINDING_COMMANDS = [
   "thread.pin",
   "thread.popout",
   "thread.regenerateTitle",
+  "thread.runElsewhere",
   "thread.undo",
   ...THREAD_JUMP_KEYBINDING_COMMANDS,
 ] as const;

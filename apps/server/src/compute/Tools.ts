@@ -47,6 +47,7 @@ import type { ComputeService } from "./ComputeService.ts";
 import { OFFLOADS_KEPT } from "./ComputeStore.ts";
 import { failure, MAX_OUTPUT_CHARS, operationId, OUTPUT_CHARS, outOfMemoryText } from "./Core.ts";
 import {
+  changedInMerge,
   childrenProblem,
   noWayBackProblem,
   noWayBackText,
@@ -56,6 +57,7 @@ import {
 import { machineNamed } from "./MachineAccess.ts";
 import { NOT_A_SANDBOX, notStarted, statusForAgent } from "./Refusals.ts";
 import { RUNS_AT_A_TIME, type ComputeRunOpened } from "./Runs.ts";
+import { sharingText } from "./SharingText.ts";
 import { switchRequestId } from "./SwitchMessage.ts";
 import { problemText } from "./workspace/Commits.ts";
 
@@ -231,6 +233,15 @@ function startedJob<A extends Pick<ComputeJobResult, "job" | "output">>(result: 
 const started = (result: ComputeDispatchResult) =>
   result.kind === "job" ? startedJob(result) : result;
 
+/** The file is written, so a status that can't be read only leaves out the note. */
+const withSaveProblem = <A extends object>(service: Service, actor: Caller, result: A) =>
+  service.binding(actor, { threadId: actor.threadId }).pipe(
+    Effect.map(({ saveProblem }) =>
+      saveProblem?.reason === "merge" ? { ...result, note: changedInMerge } : result,
+    ),
+    Effect.orElseSucceed(() => result),
+  );
+
 const listedRun = ({ runtime, ...run }: ComputeRunRecord) => ({
   ...Struct.pick(run, ["threadId", "runId", "startedAtMs", "endedAtMs", "outcome", "costMicros"]),
   ...(run.failureCode && { failureCode: run.failureCode }),
@@ -262,7 +273,11 @@ const dispatchTools = ops.map((schema) => {
       }).pipe(
         Effect.mapError(() => failure("invalid_request", "protocol")),
         Effect.flatMap((input) => service.dispatch(actor, input)),
-        Effect.map(started),
+        Effect.flatMap((result) =>
+          result.kind === "changed" && !target
+            ? withSaveProblem(service, actor, result)
+            : Effect.succeed(started(result)),
+        ),
       ),
     readOnlyKinds.has(kind.literal),
   );
@@ -315,14 +330,14 @@ export const computeTools = [
   ),
   tool(
     "list_compute",
-    "List the running sandboxes this thread may use, in the order T3 Code would choose them, with what is free in each, and what a `new` one would cost. If the work needs a certain size, pass it as `resources`: all of these then have it. Use one with room before you create another, unless the user asked for a new one. `full` names those of this project that run but have no room for this thread, and why: tell the user if they expected you to use one. A `shared` one runs for another thread. bind_compute with a revision source gives this thread a folder and an account of its own there, with its own project's files. The two can't read or stop each other's work, but they share CPU, memory and network, local servers included. It needs no reservation, so what is free can change. From a sandbox, a thread can send a single job to another with offload_compute. A task handed out from a sandbox runs in that one while it has room, so choose none for it. Never starts a sandbox.",
+    `List the running sandboxes this thread may use, in the order T3 Code would choose them, with what is free in each, and what a \`new\` one would cost. If the work needs a certain size, pass it as \`resources\`: all of these then have it. Use one with room before you create another, unless the user asked for a new one. ${sharingText.list} Never starts a sandbox.`,
     ComputeListInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.advise(a, i),
     true,
   ),
   tool(
     "place_compute",
-    "Reserve room in a running sandbox from list_compute, for a bind or an offload soon after. One marked `shared` needs no reservation. A retry must use the same clientRequestId. Without room it fails and starts nothing.",
+    `Reserve room in a running sandbox from list_compute, ${sharingText.place} use the same clientRequestId. Without room it fails and starts nothing.`,
     ComputePlaceInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.place(a, i),
   ),
@@ -359,9 +374,19 @@ export const computeTools = [
   ),
   tool(
     "stop_compute",
-    "Stop an owned sandbox after all jobs have exited. One billed by the hour then costs only the time it ran.",
+    "Stop a sandbox this thread made and has left, after all jobs there have exited. One billed by the hour then costs only the time it ran. It is not for the sandbox you work in: T3 stops that by itself after the work.",
     ComputeStopInput.mapFields(Struct.omit(["threadId", "withoutSaving"])),
-    (s, a, i) => s.stop(a, i),
+    (s, a, i) =>
+      s.stop(a, i).pipe(
+        Effect.map(({ unsaved }) =>
+          unsaved
+            ? {
+                unsaved,
+                note: "The sandbox is stopped, but T3 could not save everything that this job left in these folders, and the rest is gone. Tell the user.",
+              }
+            : undefined,
+        ),
+      ),
   ),
   tool(
     "compute_job",
@@ -392,7 +417,7 @@ export const computeTools = [
   ),
   tool(
     "push_compute_commits",
-    "Bring this sandbox's commits to the thread's branch in the user's repository and push it, never forced. This is the only way work leaves the sandbox: `git push` has no login there. Commit first, since uncommitted files stay behind. `name` is two to five words for the branch, which becomes t3/<name>. The first one stays. For work in layers, one pull request on top of another, push the first layer before you commit the next, then pass `branch` with two to five words for the next layer's own branch. Calls without `branch` go to the newest layer. To change an earlier one, check it out, commit there, push with its exact name, t3/…, as `branch`, then merge it into the layers above: T3 takes no rewritten commits. If `problems` come back, nothing was changed: do what they say and call again. Afterwards open the pull request with pull_request_create, for each layer with its own branch as `head` and the branch below it as `base`.",
+    "Bring this sandbox's commits to the thread's branch in the user's repository and push it, never forced. This is the only way work leaves the sandbox: `git push` has no login there. Commit first, since uncommitted files stay behind. Only screenshots for the pull request stay uncommitted: pull_request_create takes them as `images`. `name` is two to five words for the branch, which becomes t3/<name>. The first one stays. For work in layers, one pull request on top of another, push the first layer before you commit the next, then pass `branch` with two to five words for the next layer's own branch. Calls without `branch` go to the newest layer. To change an earlier one, check it out, commit there, push with its exact name, t3/…, as `branch`, then merge it into the layers above: T3 takes no rewritten commits. If `problems` come back, nothing was changed: do what they say and call again. Afterwards open the pull request with pull_request_create, for each layer with its own branch as `head` and the branch below it as `base`.",
     Schema.Struct({
       bindingRevision: ComputeBringCommitsInput.fields.bindingRevision,
       name: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(100))),

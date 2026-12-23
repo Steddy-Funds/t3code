@@ -410,7 +410,7 @@ const make = Effect.gen(function* () {
       const target = yield* getTarget(store, scope.target).pipe(publicResult);
       if (target.status === "deleted") return yield* failure("denied", "generation");
       if (scope.roots) return { ...scope, roots: scope.roots };
-      const { binding } = (yield* readBinding(store, input.threadId)).status;
+      const { binding } = (yield* readBinding(store, input.threadId).pipe(publicResult)).status;
       const here = binding && sameTarget(binding.target, scope.target);
       return { ...scope, roots: here ? binding.roots : [threadRoot(input.threadId)] };
     }

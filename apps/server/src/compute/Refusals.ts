@@ -27,7 +27,7 @@ export const NOT_A_SANDBOX =
   "a container, bwrap or a worktree you set up yourself is not a T3 sandbox";
 
 /** Said where a move into a sandbox did not happen. It ends only work that has to be in one. */
-export const STAYS_HERE = `This thread still works on this machine. If the user, their instructions or the project's setting wants this work in a sandbox, stop now and tell the user what stood in the way. Run nothing for it here, also no install, test or baseline, and change no file: ${NOT_A_SANDBOX}. Only if you chose the sandbox yourself, go on here.`;
+export const STAYS_HERE = `This thread still works on this machine. If the user, their instructions or the project's setting wants this work in a sandbox, stop now and tell the user what stood in the way. If you schedule another try, let it end after a few, and tell the user when. Run nothing for it here, also no install, test or baseline, and change no file: ${NOT_A_SANDBOX}. Only if you chose the sandbox yourself, go on here.`;
 const STAYS_IN_IT =
   "This thread still works in its own sandbox. Do there what needs no other, and tell the user what stood in the way of the rest.";
 

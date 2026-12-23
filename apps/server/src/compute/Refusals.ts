@@ -558,7 +558,9 @@ export const stoppedRefusal = (
     : cannotContinue
       ? `This thread can't get a new one yet: ${cannotStart(cannotContinue).message}`
       : "The user chooses where this thread goes on, with Sandbox… in its menu.";
-  const next = !mayGoOn(status)
+  // T3 itself takes a thread out of a silent one, unless a person stopped the turn meanwhile.
+  const waits = !mayGoOn(status) || (silent && own);
+  const next = waits
     ? `Calling again won't help. ${ended?.again ? "The one before it ended the same way less than an hour ago, so don't go on by yourself. " : ""}${wait} Stop here and tell the user.`
     : own
       ? `Call switch_to_sandbox with what is left to do, then end your turn. You go on in another sandbox with ${files}.`

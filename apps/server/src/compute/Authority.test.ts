@@ -1807,7 +1807,11 @@ it.effect.each([
       }),
   };
   return Effect.gen(function* () {
-    const tools = yield* registrations({ propose: () => Effect.die("another machine") });
+    const tools = yield* registrations({
+      propose: () => Effect.die("another machine"),
+      checkMove: () => Effect.die("no first sandbox"),
+      projectProblem: () => Effect.die("no first sandbox"),
+    });
     const read = tools.find(({ tool }) => tool.name === "compute_read")!;
     const call = (clientRequestId: string) =>
       read.handle({ bindingRevision: 1, clientRequestId, path: "a" }).pipe(

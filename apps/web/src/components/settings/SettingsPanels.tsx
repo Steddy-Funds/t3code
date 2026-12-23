@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { SANDBOX_DOCKER_TITLE, SANDBOX_SIZE_TITLE } from "@t3tools/client-runtime/state/compute";
+import { SANDBOX_SIZE_TITLE } from "@t3tools/client-runtime/state/compute";
 import { NEW_THREAD_PLACE_TITLE } from "@t3tools/client-runtime/state/compute-start";
 
 import { useAtomValue } from "@effect/atom-react";
@@ -675,9 +675,6 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.defaultThreadEnvMode !== DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvMode
       ? [gt`New thread mode`]
       : []),
-    ...(settings.sandboxDocker !== DEFAULT_UNIFIED_SETTINGS.sandboxDocker
-      ? [messages(SANDBOX_DOCKER_TITLE)]
-      : []),
     ...(settings.sandboxSize !== DEFAULT_UNIFIED_SETTINGS.sandboxSize
       ? [messages(SANDBOX_SIZE_TITLE)]
       : []),
@@ -826,7 +823,6 @@ export function useSettingsRestore(onRestored?: () => void) {
       providerHealthRefreshInterval: DEFAULT_UNIFIED_SETTINGS.providerHealthRefreshInterval,
       newThreadPlace: DEFAULT_UNIFIED_SETTINGS.newThreadPlace,
       defaultThreadEnvMode: DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvMode,
-      sandboxDocker: DEFAULT_UNIFIED_SETTINGS.sandboxDocker,
       sandboxSize: DEFAULT_UNIFIED_SETTINGS.sandboxSize,
       newWorktreesStartFromOrigin: DEFAULT_UNIFIED_SETTINGS.newWorktreesStartFromOrigin,
       addProjectBaseDirectory: DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory,

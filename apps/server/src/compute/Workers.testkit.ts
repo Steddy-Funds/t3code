@@ -343,7 +343,7 @@ export const makeWorkers = Effect.gen(function* () {
             }),
       grantScope: denied,
       inTurn: () => Effect.succeed(false),
-      projectSandbox: () => Effect.succeed({ docker: false, size: "standard" }),
+      projectSandbox: () => Effect.succeed({ size: "standard" }),
       runRequest: () =>
         Effect.succeed({
           text: "Build it",

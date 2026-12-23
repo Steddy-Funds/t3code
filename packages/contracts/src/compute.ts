@@ -95,7 +95,7 @@ export const ComputeFailureReason = Schema.Literals([
   /** Git still lists conflicts there, of a merge, rebase, cherry-pick or stash. */
   "merge",
   "submodule",
-  /** The provider, or the server that runs its sandboxes, can't make one with Docker. */
+  /** No sandbox is made with Docker, and a task with less access can't use one that has it. */
   "docker",
   /** No saved value of that name may be used there. */
   "saved_value",
@@ -397,8 +397,6 @@ export const ComputeAdapter = Schema.Struct({
   account: Schema.optionalKey(ComputeAccount),
   /** Kept for the names of its old sandboxes, and so that no other provider gets its id. */
   removed: Schema.optionalKey(Schema.Literal(true)),
-  /** It can make sandboxes with Docker. A server from before that ignores `docker` in a create. */
-  docker: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ComputeAdapter = typeof ComputeAdapter.Type;
 
@@ -648,6 +646,7 @@ export const ComputeCreateRequest = Schema.Struct({
   adapterId: ComputeAdapterId,
   product: Id,
   resources: ComputeResourceRequest,
+  /** T3 made these until Dec 2026. Asking for one is refused. */
   docker: Schema.optionalKey(Schema.Literal(true)),
   ttlSeconds: PositiveInt,
   maxCostMicros: NonNegativeInt,
@@ -1094,6 +1093,11 @@ export const ComputeBindingStatus = Schema.Struct({
   saveProblem: Schema.optionalKey(ComputeSaveProblem),
   /** What only saves by T3 itself have left out, so a person may not know. Never returned. */
   untold: Schema.optionalKey(Schema.Struct({ sinceMs: NonNegativeInt, leftOut: ComputeLeftOut })),
+  /**
+   * What the last save outside a turn's middle left out, or null for nothing. A later one that T3
+   * made in the middle of a turn may have left out other files. Never returned.
+   */
+  listed: Schema.optionalKey(Schema.NullOr(ComputeLeftOut)),
   /** When a person last committed there, which no run or job tells of. Never returned. */
   committedAtMs: Schema.optionalKey(NonNegativeInt),
   /** The thread went on here after its last sandbox ended. Its agent is told once. */

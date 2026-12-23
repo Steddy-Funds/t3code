@@ -32,8 +32,18 @@ through Antigravity or Cursor, then Codex. This counts toward those plans.
 ## Who can read it
 
 An agent reads the record of its own thread and of the threads that started it. A full-access agent
-can also search and read the records of your other threads. An agent can save notes, such as a design
-or a checklist, beside its own thread's record.
+can also search and read the records of your other threads. An agent can save notes, such as a checklist,
+beside its own thread's record.
+
+## Keep designs
+
+Ask an agent to save its design files to the record, for example "save the feature files to the record".
+Text files up to 600 KB, such as Gherkin, TSP and Markdown, keep their type and their name, in
+lowercase, in a folder per feature. Each later save adds a version, and an unchanged file adds none.
+Ask a full-access agent to find a design in any of your threads by words that are in it.
+
+A saved file is the same as yours unless something in it looks like a secret or an email address.
+That is replaced, and the agent is told.
 
 ## Look back at earlier versions
 
@@ -76,5 +86,12 @@ account's ID and token, then remove the record again.
 ## Turn records off
 
 Turn off **Keep a record of each thread** in **Settings → Threads → Thread records**. Nothing
-more is written or sent to Cloudflare, and existing records stay. Deleting a thread hides its record from agents, but does not delete the record from
-the machine or from Cloudflare.
+more is written or sent to Cloudflare, and existing records stay.
+
+## When you delete a thread
+
+Its record stays, with its history, and agents can still find and read it. They see that the thread
+is deleted. T3 Code first adds the last messages to the record, then erases them. That usually takes
+a few minutes, and at most about 30 hours while T3 Code runs. To delete the record too, use
+[Remove a thread's record](#remove-a-threads-record). A full-access agent can give you the link of a
+deleted thread.

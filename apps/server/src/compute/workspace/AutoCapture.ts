@@ -25,6 +25,12 @@ export const ASKED = /^(turn|stop|stop-again):/;
 export const RECLAIM = "reclaim:";
 export const EMPTY = "empty:";
 export const UNATTENDED = "unattended:";
+/** Saves in the middle of a long turn. They change nothing that anyone is told of what was left out. */
+export const BETWEEN = `${UNATTENDED}between:`;
+/** From the end of one save to one in between, which is also ten times as long as the last one took. */
+const betweenSaves = 10 * 60_000;
+/** A save takes some hundred megabytes, which the thread's own commands need more. */
+const memoryToSave = 1024 ** 3;
 /** A list of files from any other save can go unseen, so it counts only once it was there this long. */
 const toldAfter = 60 * 60_000;
 /**
@@ -114,10 +120,9 @@ export const saveAll = Effect.fn("ComputeSnapshots.saveAll")(function* (
 const savesAtOnce = 2;
 
 /**
- * Saves bound threads through the last minutes of their sandbox, also in the middle of a turn, and
- * once after a start: the server may have stopped before a turn's own snapshot was done. T3 may
- * still be connecting to the sandbox then, so that one waits until it answers. After a start the
- * threads of a sandbox wait in a line, which nothing else that saves does.
+ * Saves bound threads once after a start, in a line for each sandbox, as T3 may have stopped before
+ * a turn's own save was done. Then in a long turn, one thread of a sandbox at a time and only while
+ * nothing else there is saved or waits for it, and through the last minutes of the sandbox.
  */
 export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")(function* (
   store: Store,
@@ -129,27 +134,31 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
 ) {
   const saved = new Set<string>();
   const early = new Set<string>();
-  const running = new Set<string>();
+  const running = new Map<ThreadId, string>();
+  const nextAt = new Map<ThreadId, number>();
   const lines = new Map<
     string,
     { places: Semaphore.Semaphore; waiting: Map<ThreadId, "changed" | "unsure"> }
   >();
 
   const save = Effect.fnUntraced(
-    function* (threadId: ThreadId) {
+    function* (threadId: ThreadId, requestId = UNATTENDED) {
       // While it waited, its turn may have saved it, or it moved.
       const status = (yield* store.bindings.get(threadId))?.value;
       if (status?.binding?.state !== "bound" || running.has(threadId)) return;
       const { binding } = status;
-      running.add(threadId);
+      running.set(threadId, binding.target.targetId);
       yield* Effect.gen(function* () {
         yield* liveTarget(store, binding.target);
         const now = yield* Clock.currentTimeMillis;
         const result =
           (yield* sinceSave(binding, status)) === "nothing"
             ? "saved"
-            : yield* captureQuietly(capture, binding, `${UNATTENDED}${now}`);
+            : yield* captureQuietly(capture, binding, `${requestId}${now}`);
         if (result !== "later") saved.add(threadId);
+        const endedAtMs = yield* Clock.currentTimeMillis;
+        const wait = Math.max(result === "later" ? 0 : betweenSaves, 10 * (endedAtMs - now));
+        nextAt.set(threadId, endedAtMs + wait);
       }).pipe(Effect.ensuring(Effect.sync(() => running.delete(threadId))));
     },
     (effect) => Effect.ignore(effect),
@@ -158,6 +167,7 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
   const pass = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const joined: Array<NonNullable<ReturnType<typeof lines.get>>> = [];
+    const between = new Map<string, { threadId: ThreadId; dueAtMs: number }>();
     yield* Effect.forEach(
       yield* store.bindings.active(),
       Effect.fnUntraced(function* ({ value: status }) {
@@ -166,13 +176,28 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
         const target = yield* liveTarget(store, binding.target).pipe(Effect.option);
         if (target._tag === "None") return;
         const { targetId } = binding.target;
-        const { expiresAtMs } = target.value.value;
+        const { expiresAtMs, sample } = target.value.value;
         const left = expiresAtMs === null ? Infinity : expiresAtMs - STOP_AHEAD_MS - now;
         // The longest save has to be done in time too. The ones after it only add what is new.
         const first = `${threadId} ${targetId}`;
         if (left > longestSave) early.delete(first);
         const starts = left <= longestSave && !early.has(first);
-        if (running.has(threadId) || (left > lastMinutes && !starts && saved.has(threadId))) return;
+        if (running.has(threadId)) return;
+        if (left > lastMinutes && !starts && saved.has(threadId)) {
+          const dueAtMs = Math.max(
+            (status.savedAtMs ?? 0) + betweenSaves,
+            nextAt.get(threadId) ?? 0,
+          );
+          if (
+            left > longestSave &&
+            dueAtMs <= now &&
+            dueAtMs < (between.get(targetId)?.dueAtMs ?? Infinity) &&
+            (sample?.available.memoryBytes ?? 0) >= memoryToSave &&
+            (yield* sinceSave(binding, status)) === "changed"
+          )
+            between.set(targetId, { threadId, dueAtMs });
+          return;
+        }
         if (starts) early.add(first);
         const line = lines.get(targetId) ?? {
           places: Semaphore.makeUnsafe(savesAtOnce),
@@ -193,6 +218,9 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
       }),
       { discard: true },
     );
+    for (const [targetId, { threadId }] of between)
+      if (!lines.get(targetId)?.waiting.size && ![...running.values()].includes(targetId))
+        yield* save(threadId, BETWEEN).pipe(Effect.forkChild);
     for (const { places, waiting } of joined)
       yield* Effect.suspend(() => {
         const [next] = [...waiting].find(([, found]) => found === "changed") ?? [...waiting.keys()];

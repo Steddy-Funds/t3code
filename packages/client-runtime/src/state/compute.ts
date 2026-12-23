@@ -677,10 +677,6 @@ export function computeResourcesLabel(resources: ComputeResources, resolve: M): 
   );
 }
 
-export const SANDBOX_DOCKER_TITLE = msg("Docker in sandboxes");
-export const SANDBOX_DOCKER_NOTE = msg(
-  "New sandboxes can run Docker and Docker Compose. Only one thread and its subagents use each of them.",
-);
 export const SANDBOX_SIZE_TITLE = msg("Sandbox size");
 export const SANDBOX_SIZE_NOTE = msg(
   "What a thread’s new sandbox gets. A larger one takes more of the limits and can cost more.",
@@ -906,7 +902,7 @@ function blockedDetail({ reason, adapterName }: ComputeStartProblem, resolve: M)
     case "size":
       return resolve(msg("This project’s sandbox size doesn’t fit"));
     case "no_docker":
-      return resolve(msg("No provider here can run Docker in a sandbox"));
+      return resolve(msg("Sandboxes have no Docker"));
     case "spending_cap":
       return resolve(msg("The spending limit is reached."));
     case "emptying":

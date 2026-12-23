@@ -7,11 +7,15 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 
+import * as ServerConfig from "../../../config.ts";
 import { scrubSecrets } from "../../../feedback/scrubFeedback.ts";
 import * as ThreadArtifacts from "../../../persistence/ThreadArtifacts.ts";
+import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ArtifactFolder from "../../../threadRecords/ArtifactFolder.ts";
 import * as CloudflareArtifacts from "../../../threadRecords/CloudflareArtifacts.ts";
+import { readNoteFile } from "../../../threadRecords/readNoteFile.ts";
 import { isUnfinished, renderRecord } from "../../../threadRecords/threadRecordText.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -19,6 +23,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
   assertFullAccess,
   type Caller,
+  loadCaller,
   readCaller,
   threadNotFound,
   unavailable,
@@ -33,8 +38,23 @@ const OTHER_THREADS =
 const RECORDS_OFF =
   "Thread records are off on this machine. The user can turn them on in Settings → Threads.";
 
+const CHANGED =
+  "Saved with some text replaced: it looked like a secret, a token or an email address, or was one very long run. Compare with `t3_record_read`.";
+
+/** Files where a colon is followed by a type. */
+const TYPED_CODE = /\.(?:tspx?|ts)$/u;
+
 const noRecord = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
+
+/** What to call a thread, and when the user deleted it. T3 hides a deleted thread everywhere else. */
+const nameOf = (
+  shell: OrchestrationV2ThreadShell | null,
+  { deletedTitle, deletedAt }: ThreadArtifacts.ThreadArtifact,
+) => ({
+  title: shell?.title ?? deletedTitle ?? "Deleted thread",
+  deletion: shell !== null || deletedAt === null ? {} : { deletedAt },
+});
 
 /** A thread, then those it came from, nearest first. */
 const lineOf = Effect.fnUntraced(function* (
@@ -50,6 +70,8 @@ const lineOf = Effect.fnUntraced(function* (
       parentId === null
         ? null
         : yield* threads.getThreadShell(parentId).pipe(Effect.mapError(unavailable));
+    // A deleted parent has no shell, but its record stays its children's to read.
+    if (shell === null && parentId !== null && !line.includes(parentId)) line.push(parentId);
   }
   return line;
 });
@@ -59,13 +81,37 @@ const make = Effect.gen(function* () {
   const folder = yield* ArtifactFolder.ArtifactFolder;
   const cloudflare = yield* CloudflareArtifacts.CloudflareArtifacts;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const projects = yield* ProjectService.ProjectService;
+  const context = yield* Effect.context<Path.Path | ServerConfig.ServerConfig>();
+
+  /** The caller's own file, read for it: a thread without full access keeps to its checkout. */
+  const readFile = Effect.fnUntraced(function* (path: string) {
+    const { caller } = yield* loadCaller();
+    if (caller === undefined) return yield* unavailable();
+    const checkout =
+      caller.worktreePath ??
+      Option.getOrUndefined(
+        yield* projects.getById(caller.projectId).pipe(Effect.mapError(unavailable)),
+      )?.workspaceRoot;
+    if (checkout === undefined) return yield* unavailable();
+    return yield* readNoteFile({
+      path,
+      checkout,
+      anywhere: caller.runtimeMode === "full-access",
+    }).pipe(
+      Effect.mapError(({ reason, message }) =>
+        reason === "outside" || reason === "private"
+          ? new OrchestratorMcpFailure({ code: "capability_denied", message })
+          : noRecord(message),
+      ),
+      Effect.provideContext(context),
+    );
+  });
 
   const recorded = Effect.fnUntraced(function* (threadId: ThreadId) {
     const artifact = Option.getOrNull(yield* artifacts.get(threadId));
     const notes = artifact === null ? [] : yield* artifacts.notes(threadId);
-    return artifact === null || (artifact.record === null && artifact.revision === 0)
-      ? null
-      : { artifact, notes };
+    return artifact === null || artifact.revision === 0 ? null : { artifact, notes };
   }, Effect.mapError(unavailable));
 
   /** The record a call may read: the thread it names, else the nearest one in its own line. */
@@ -90,7 +136,7 @@ const make = Effect.gen(function* () {
     const shell = yield* context.threads
       .getThreadShell(threadId)
       .pipe(Effect.mapError(unavailable));
-    if (shell === null || shell.deletedAt !== null) {
+    if (shell === null && (found === null || found.artifact.deletedAt === null)) {
       return yield* threadNotFound(
         context.threads,
         context.scope,
@@ -105,13 +151,16 @@ const make = Effect.gen(function* () {
         "This thread has no record yet. T3 starts one about a minute after the user's second message, or their first when it is long.",
       );
     }
-    return { context, threadId, shell, ...found };
+    const { title, deletion } = nameOf(shell, found.artifact);
+    return { context, threadId, shell, title, deletion, ...found };
   });
 
   return {
     t3_record_read: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
-        const { context, threadId, shell, artifact, notes } = yield* locate(input.threadId);
+        const { context, threadId, shell, title, deletion, artifact, notes } = yield* locate(
+          input.threadId,
+        );
         const note = notes.find(({ name }) => name === input.note);
         if (input.note !== undefined && note === undefined) {
           return yield* noRecord(
@@ -120,6 +169,10 @@ const make = Effect.gen(function* () {
         }
         const names = notes.map(({ name }) => name);
         const { threadRecords } = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+        const gone =
+          "deletedAt" in deletion
+            ? `The user deleted this thread on ${deletion.deletedAt.slice(0, 10)}. Only its record is left.\n\n`
+            : "";
         const stopped = threadRecords.enabled
           ? ""
           : `${RECORDS_OFF} This one covers the thread up to ${artifact.record?.cursor.readThrough ?? "its start"}.\n\n`;
@@ -128,22 +181,26 @@ const make = Effect.gen(function* () {
           const parent = yield* context.threads
             .getThreadShell(parentId)
             .pipe(Effect.mapError(unavailable));
-          if (parent === null || (yield* recorded(parentId)) === null) continue;
+          const record = yield* recorded(parentId);
+          if (record === null || (parent === null && record.artifact.deletedAt === null)) continue;
+          const named = nameOf(parent, record.artifact);
           parents.push({
             threadId: parentId,
-            title: parent.title,
-            link: McpInvocationContext.threadLinkFor(context.scope, parentId, parent.title),
+            title: named.title,
+            link: McpInvocationContext.threadLinkFor(context.scope, parentId, named.title),
+            ...named.deletion,
           });
         }
         return {
           threadId,
-          link: McpInvocationContext.threadLinkFor(context.scope, threadId, shell.title),
+          link: McpInvocationContext.threadLinkFor(context.scope, threadId, title),
+          ...deletion,
           text:
             note?.text ??
             (artifact.record === null
               ? "No record yet, only notes."
-              : `${stopped}${renderRecord(shell.title, artifact.record, names)}`),
-          path: yield* folder.recordPath(threadId),
+              : `${gone}${stopped}${renderRecord(title, artifact.record, names)}`),
+          path: yield* folder.recordPath(threadId, note?.name),
           notes: names,
           parents,
           updatedAt: artifact.updatedAt,
@@ -160,7 +217,7 @@ const make = Effect.gen(function* () {
     ),
     t3_record_history: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
-        const { threadId, artifact } = yield* locate(input.threadId);
+        const { threadId, artifact, deletion } = yield* locate(input.threadId);
         const { note, version } = input;
         const behind = artifact.writtenRevision < artifact.revision;
         if (
@@ -186,7 +243,7 @@ const make = Effect.gen(function* () {
                 : `Version \`${version}\` has no note \`${note}\`. If that version deleted it, read the one before.`,
             );
           }
-          return { threadId, text: text.value, changes: [], nextCursor: null, behind };
+          return { threadId, ...deletion, text: text.value, changes: [], nextCursor: null, behind };
         }
         const offset = input.cursor ?? 0;
         const limit = input.limit ?? DEFAULT_LIMIT;
@@ -195,6 +252,7 @@ const make = Effect.gen(function* () {
           .pipe(failed);
         return {
           threadId,
+          ...deletion,
           changes: changes.slice(0, limit),
           nextCursor: changes.length > limit ? offset + limit : null,
           behind,
@@ -211,14 +269,18 @@ const make = Effect.gen(function* () {
           .list({ query: input.query, offset, limit: limit + 1 })
           .pipe(Effect.mapError(unavailable));
         return {
-          records: rows.slice(0, limit).map(({ threadId, title, record, updatedAt }) => ({
-            threadId,
-            title,
-            link: McpInvocationContext.threadLinkFor(context.scope, threadId, title),
-            goal: record.goal,
-            unfinishedAsks: record.asks.filter(isUnfinished).length,
-            updatedAt,
-          })),
+          records: rows
+            .slice(0, limit)
+            .map(({ threadId, title, record, matchedNotes, updatedAt, deletedAt }) => ({
+              threadId,
+              title,
+              link: McpInvocationContext.threadLinkFor(context.scope, threadId, title),
+              goal: record?.goal ?? "",
+              unfinishedAsks: record?.asks.filter(isUnfinished).length ?? 0,
+              matchedNotes,
+              updatedAt,
+              ...(deletedAt === null ? {} : { deletedAt }),
+            })),
           nextCursor: rows.length > limit ? offset + limit : null,
         };
       }),
@@ -237,16 +299,24 @@ const make = Effect.gen(function* () {
           return yield* noRecord(RECORDS_OFF);
         }
         const { threadId } = thread;
+        if ((input.text === undefined) === (input.path === undefined)) {
+          return yield* noRecord("Pass exactly one of `text` or `path`.");
+        }
+        const given = input.path === undefined ? (input.text ?? "") : yield* readFile(input.path);
+        const text = scrubSecrets(given, { namedTypes: TYPED_CODE.test(input.name) });
         yield* artifacts
           .setNote({
             threadId,
             name: input.name,
-            text: scrubSecrets(input.text),
+            text,
             now: DateTime.formatIso(yield* DateTime.now),
           })
           .pipe(Effect.mapError(unavailable));
         const notes = yield* artifacts.notes(threadId).pipe(Effect.mapError(unavailable));
-        return { notes: notes.map(({ name }) => name) };
+        return {
+          notes: notes.map(({ name }) => name),
+          ...(text === given ? {} : { warning: CHANGED }),
+        };
       }),
     ),
   } satisfies McpToolAccess.Handlers<typeof ThreadRecordToolkit.tools>;

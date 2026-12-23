@@ -7,15 +7,8 @@ import {
   CLUSTER_HISTORY_MS,
   foldCluster,
   machineSource,
-  sleepingWorkers,
 } from "@t3tools/client-runtime/state/machineCluster";
-import type { WorkerHub } from "@t3tools/client-runtime/state/machineResources";
-import type {
-  EnvironmentId,
-  MachineStatusSnapshot,
-  NodePowerStatus,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, MachineStatusSnapshot, ThreadId } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -140,29 +133,6 @@ export const openFleetSandboxAtom = Atom.make<string | null>(null).pipe(
   Atom.withLabel("mobile-open-fleet-sandbox"),
 );
 
-/**
- * The workers a machine's hub can wake and sleep, for a user who may. Null otherwise. It rides on
- * the status stream the machine's indicator already holds open.
- */
-const workerStatusAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make((get): NodePowerStatus | null => {
-    if (get(machineIndicator.machineIndicatorAtom(environmentId)).unreachable) return null;
-    if (!get(machineResources.nodePower.permissionAtom(environmentId))) return null;
-    const result = get(machineResources.machine(environmentId));
-    return AsyncResult.isSuccess(result) ? (result.value.nodePower ?? null) : null;
-  }).pipe(Atom.withEquality(Equal.equals), Atom.withLabel(`mobile-worker-status:${environmentId}`)),
-);
-
-/** Every hub with workers or an error to show, in catalog order. */
-export const workerHubsAtom = Atom.make((get): ReadonlyArray<WorkerHub> =>
-  get(capableMachinesAtom).flatMap(({ environmentId }) => {
-    const status = get(workerStatusAtom(environmentId));
-    return status !== null && ("nodes" in status || "error" in status)
-      ? [{ environmentId, status }]
-      : [];
-  }),
-).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("mobile-worker-hubs"));
-
 /** CPU and memory over the whole list, in its order, from the streams its cards hold open. */
 export const fleetClusterAtom = Atom.make((get): Cluster => {
   const listed = get(orderedMachinesAtom).map(({ environmentId, label }) => ({
@@ -175,9 +145,5 @@ export const fleetClusterAtom = Atom.make((get): Cluster => {
       return machineSource(machine, unreachable, get(machineSampleAtom(machine.id, unreachable)));
     }),
     ...fleetSandboxSources(get(sandboxFleetAtom)),
-    ...sleepingWorkers(
-      get(workerHubsAtom).map((hub) => hub.status),
-      listed,
-    ),
   ]);
 }).pipe(Atom.withLabel("mobile-fleet-cluster"));

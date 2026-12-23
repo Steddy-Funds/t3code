@@ -654,6 +654,10 @@ it.effect("re-import brings back a deleted import thread with its continued tran
         },
       ],
     });
+    // Its record still has to read the rest, which holds off every other purge.
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`CREATE TABLE thread_artifacts (thread_id TEXT)`;
+    yield* sql`INSERT INTO thread_artifacts VALUES (${threadId})`;
     const continued = candidate(
       CLAUDE_MODEL_SELECTION,
       first.source.providerSessionId,

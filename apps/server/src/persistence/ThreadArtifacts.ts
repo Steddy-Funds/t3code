@@ -1,6 +1,7 @@
 import { ThreadId, ThreadRecord } from "@t3tools/contracts";
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -39,6 +40,9 @@ export const ThreadArtifact = Schema.Struct({
   dueAt: Schema.NullOr(Schema.Int),
   /** Updates in a row that no writer could finish. */
   failures: Schema.Int,
+  /** What a deleted thread was called. T3 clears the thread's own title. */
+  deletedTitle: Schema.NullOr(Schema.String),
+  deletedAt: Schema.NullOr(Schema.String),
   updatedAt: Schema.String,
 });
 export type ThreadArtifact = typeof ThreadArtifact.Type;
@@ -79,10 +83,12 @@ export interface ThreadArtifactSnapshot {
 const StoredListing = Schema.Struct({
   threadId: ThreadId,
   title: Schema.String,
-  record: Schema.String,
+  record: Schema.NullOr(Schema.String),
+  matchedNotes: Schema.fromJsonString(Schema.Array(Schema.String)),
   updatedAt: Schema.String,
+  deletedAt: Schema.NullOr(Schema.String),
 });
-type ListedArtifact = Omit<typeof StoredListing.Type, "record"> & { readonly record: ThreadRecord };
+type ListedArtifact = Omit<typeof StoredListing.Type, "record"> & Pick<ThreadArtifact, "record">;
 
 export class ThreadArtifacts extends Context.Service<
   ThreadArtifacts,
@@ -93,7 +99,10 @@ export class ThreadArtifacts extends Context.Service<
     readonly notes: (
       threadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<ThreadArtifactNote>, ThreadArtifactsError>;
-    /** Records of threads that still exist, last changed first. */
+    /**
+     * Records and notes of all threads, deleted ones too, last changed first. Each word of `query`
+     * is somewhere in them.
+     */
     readonly list: (input: {
       readonly query: string | undefined;
       readonly offset: number;
@@ -106,6 +115,13 @@ export class ThreadArtifacts extends Context.Service<
       readonly dueAt: number;
       readonly now: string;
     }) => Effect.Effect<void, ThreadArtifactsError>;
+    /** Finds threads deleted since the last call: keeps their titles and makes the rest due now. */
+    readonly noticeDeleted: (now: number) => Effect.Effect<void, ThreadArtifactsError>;
+    /** Deleted threads whose last part is read, or with `all`, those where nobody will read it. */
+    readonly readDeleted: (
+      all: boolean,
+    ) => Effect.Effect<ReadonlyArray<ThreadId>, ThreadArtifactsError>;
+    readonly releaseDeleted: (threadId: ThreadId) => Effect.Effect<void, ThreadArtifactsError>;
     /** Takes the thread that waited longest. It comes up again at `leaseUntil` if no `finish` follows. */
     readonly takeDue: (input: {
       readonly now: number;
@@ -203,8 +219,19 @@ const toError = (operation: string) => (cause: unknown) =>
     ? PersistenceDecodeError.fromSchemaError(operation, cause)
     : new PersistenceSqlError({ operation, cause });
 
+/** A lowercase word as SQLite's `lower` leaves it, which only knows A to Z: `Écran`, `ÉCRAN`. */
+const formsOf = (word: string) => [
+  ...new Set(
+    [word, word.charAt(0).toUpperCase() + word.slice(1), word.toUpperCase()].map((form) =>
+      form.replaceAll(/[A-Z]/gu, (letter) => letter.toLowerCase()),
+    ),
+  ),
+];
+
 const decodeRecord = Schema.decodeEffect(Schema.fromJsonString(ThreadRecord));
-const decodeArtifact = Effect.fnUntraced(function* (row: typeof StoredArtifact.Type) {
+const decodeArtifact = Effect.fnUntraced(function* <Row extends { readonly record: string | null }>(
+  row: Row,
+) {
   return { ...row, record: row.record === null ? null : yield* decodeRecord(row.record) };
 });
 /** The rows that decode; a damaged one is logged and left as it is. */
@@ -220,6 +247,44 @@ const readable = <Row extends { readonly threadId: ThreadId }, A, E>(
       Effect.option,
     ),
   ).pipe(Effect.map(Arr.getSomes));
+
+const DAY_MS = 24 * 60 * 60_000;
+
+/**
+ * Deleted threads whose messages a record still has to read, for a day at most. Creates no tables,
+ * since an offline repair asks before it holds the database; a failure keeps no thread.
+ */
+export const awaitedDeletedThreads = Effect.fn("ThreadArtifacts.awaitedDeletedThreads")(
+  function* (sql: SqlClient.SqlClient, now: number) {
+    const tables = yield* sql<{ readonly name: string }>`
+      SELECT name FROM sqlite_schema
+      WHERE type = 'table' AND name IN ('thread_artifacts', 'thread_artifact_deletions')
+    `;
+    const has = (name: string) => tables.some((table) => table.name === name);
+    if (!has("thread_artifacts")) return new Set<string>();
+    const since = DateTime.formatIso(DateTime.makeUnsafe(now - DAY_MS));
+    const rows = yield* sql<{ readonly thread_id: string }>`
+      SELECT artifact.thread_id
+      FROM thread_artifacts AS artifact
+      JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = artifact.thread_id
+      WHERE thread.deleted_at > ${since} ${
+        has("thread_artifact_deletions")
+          ? sql`AND NOT EXISTS (
+              SELECT 1 FROM thread_artifact_deletions AS deletion
+              WHERE deletion.thread_id = artifact.thread_id AND deletion.released = 1
+                AND deletion.deleted_at = thread.deleted_at
+            )`
+          : sql``
+      }
+    `;
+    return new Set(rows.map(({ thread_id }) => thread_id));
+  },
+  Effect.catch((cause) =>
+    Effect.logWarning("Could not tell which deleted threads a record still reads", { cause }).pipe(
+      Effect.as(new Set<string>()),
+    ),
+  ),
+);
 
 const encodeRepos = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(SavedRepo)));
 const encodeRecord = Schema.encodeEffect(Schema.fromJsonString(ThreadRecord));
@@ -273,6 +338,14 @@ const make = Effect.gen(function* () {
     )
   `;
   yield* sql`
+    CREATE TABLE IF NOT EXISTS thread_artifact_deletions (
+      thread_id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      deleted_at TEXT NOT NULL,
+      released INTEGER NOT NULL DEFAULT 0
+    )
+  `;
+  yield* sql`
     CREATE INDEX IF NOT EXISTS thread_artifact_versions_by_thread
     ON thread_artifact_versions (thread_id, id)
   `;
@@ -283,8 +356,22 @@ const make = Effect.gen(function* () {
     written_commit AS "writtenCommit", saved_commit AS "savedCommit",
     pushing_commit AS "pushingCommit", generation AS "generation", saved_repos AS "savedRepos",
     save_error AS "saveError", failures AS "failures", activity AS "activity", due_at AS "dueAt",
-    updated_at AS "updatedAt"
+    updated_at AS "updatedAt",
+    (SELECT title FROM thread_artifact_deletions AS deletion
+      WHERE deletion.thread_id = thread_artifacts.thread_id) AS "deletedTitle",
+    (SELECT deleted_at FROM orchestration_v2_projection_threads AS thread
+      WHERE thread.thread_id = thread_artifacts.thread_id) AS "deletedAt"
   `);
+  const findIds = SqlSchema.findAll({
+    Request: Schema.Boolean,
+    Result: Schema.Struct({ threadId: ThreadId }),
+    execute: (all) => sql`
+      SELECT deletion.thread_id AS "threadId"
+      FROM thread_artifact_deletions AS deletion
+      LEFT JOIN thread_artifacts AS artifact ON artifact.thread_id = deletion.thread_id
+      WHERE deletion.released = 0 AND (${all ? 1 : 0} = 1 OR artifact.due_at IS NULL)
+    `,
+  });
   const find = SqlSchema.findOneOption({
     Request: ThreadId,
     Result: StoredArtifact,
@@ -321,7 +408,11 @@ const make = Effect.gen(function* () {
     Request: Schema.Int,
     Result: StoredArtifact,
     execute: (now) =>
-      sql`SELECT ${columns} FROM thread_artifacts WHERE due_at <= ${now} ORDER BY due_at LIMIT 1`,
+      // Deleting a project makes many threads due at once. Those the user still works in go first.
+      sql`
+        SELECT ${columns} FROM thread_artifacts WHERE due_at <= ${now}
+        ORDER BY thread_id IN (SELECT thread_id FROM thread_artifact_deletions), due_at LIMIT 1
+      `,
   });
   const findUnwritten = SqlSchema.findAll({
     Request: Schema.Int,
@@ -344,16 +435,57 @@ const make = Effect.gen(function* () {
     `,
   });
   const findListed = SqlSchema.findAll({
-    Request: Schema.Struct({ query: Schema.String, offset: Schema.Int, limit: Schema.Int }),
+    Request: Schema.Struct({
+      words: Schema.fromJsonString(Schema.Array(Schema.Array(Schema.String))),
+      offset: Schema.Int,
+      limit: Schema.Int,
+    }),
     Result: StoredListing,
-    execute: ({ query, offset, limit }) => sql`
-      SELECT artifact.thread_id AS "threadId", thread.title AS "title",
-        artifact.record_json AS "record", artifact.updated_at AS "updatedAt"
+    execute: ({ words, offset, limit }) => sql`
+      WITH form AS (
+        SELECT word.key AS word, form.value AS text
+        FROM json_each(${words}) AS word, json_each(word.value) AS form
+      ),
+      held AS (
+        SELECT DISTINCT note.thread_id, note.name, form.word
+        FROM thread_artifact_notes AS note
+        JOIN form ON instr(note.name, form.text) > 0 OR instr(lower(note.text), form.text) > 0
+      ),
+      matched AS (
+        SELECT thread_id, json_group_array(name ORDER BY words DESC, name) AS names
+        FROM (SELECT thread_id, name, COUNT(*) AS words FROM held GROUP BY thread_id, name)
+        GROUP BY thread_id
+      )
+      SELECT artifact.thread_id AS "threadId", COALESCE(deletion.title, thread.title) AS "title",
+        artifact.record_json AS "record", COALESCE(matched.names, '[]') AS "matchedNotes",
+        artifact.updated_at AS "updatedAt", thread.deleted_at AS "deletedAt"
       FROM thread_artifacts AS artifact
       JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = artifact.thread_id
-      WHERE artifact.record_json IS NOT NULL AND thread.deleted_at IS NULL
-        AND (${query} = '' OR instr(lower(thread.title), ${query}) > 0
-          OR instr(lower(artifact.record_json), ${query}) > 0)
+      LEFT JOIN thread_artifact_deletions AS deletion
+        ON deletion.thread_id = artifact.thread_id AND thread.deleted_at IS NOT NULL
+      LEFT JOIN matched ON matched.thread_id = artifact.thread_id
+      WHERE artifact.revision > 0
+        AND (artifact.record_json IS NOT NULL OR EXISTS (
+          SELECT 1 FROM thread_artifact_notes AS note WHERE note.thread_id = artifact.thread_id
+        ))
+        AND NOT EXISTS (
+          SELECT 1 FROM json_each(${words}) AS word
+          WHERE NOT EXISTS (
+            SELECT 1 FROM form
+            WHERE form.word = word.key AND (instr(lower(COALESCE(deletion.title, thread.title)), form.text) > 0
+              OR EXISTS (
+                SELECT 1 FROM json_tree(
+                  CASE WHEN json_valid(artifact.record_json) THEN artifact.record_json END
+                ) AS part
+                WHERE part.key IN ('goal', 'summary', 'quote', 'note', 'text', 'answer')
+                  AND instr(lower(part.atom), form.text) > 0
+              ))
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM held
+            WHERE held.thread_id = artifact.thread_id AND held.word = word.key
+          )
+        )
       ORDER BY artifact.updated_at DESC
       LIMIT ${limit} OFFSET ${offset}
     `,
@@ -374,13 +506,11 @@ const make = Effect.gen(function* () {
     list: Effect.fn("ThreadArtifacts.list")(
       function* ({ query, offset, limit }) {
         const rows = yield* findListed({
-          query: query?.trim().toLowerCase() ?? "",
+          words: [...new Set(query?.toLowerCase().match(/\S+/gu))].map(formsOf),
           offset,
           limit,
         });
-        return yield* readable(rows, (row) =>
-          decodeRecord(row.record).pipe(Effect.map((record) => ({ ...row, record }))),
-        );
+        return yield* readable(rows, decodeArtifact);
       },
       Effect.mapError(toError("ThreadArtifacts.list")),
     ),
@@ -400,6 +530,55 @@ const make = Effect.gen(function* () {
       `;
       },
       Effect.mapError(toError("ThreadArtifacts.touch")),
+    ),
+    noticeDeleted: Effect.fn("ThreadArtifacts.noticeDeleted")(
+      function* (now) {
+        // One that was imported anew lives again, or was deleted a second time since.
+        yield* sql`
+          DELETE FROM thread_artifact_deletions AS deletion WHERE EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_threads AS thread
+            WHERE thread.thread_id = deletion.thread_id
+              AND thread.deleted_at IS NOT deletion.deleted_at
+          )
+        `;
+        const found = yield* sql<{ readonly thread_id: string }>`
+          INSERT INTO thread_artifact_deletions (thread_id, title, deleted_at)
+          SELECT thread.thread_id, thread.title, thread.deleted_at
+          FROM thread_artifacts AS artifact
+          JOIN orchestration_v2_projection_threads AS thread
+            ON thread.thread_id = artifact.thread_id
+          WHERE thread.deleted_at IS NOT NULL AND thread.thread_id NOT IN (
+            SELECT thread_id FROM thread_artifact_deletions
+          )
+          RETURNING thread_id
+        `;
+        if (found.length === 0) return;
+        yield* sql`
+          UPDATE thread_artifacts SET activity = activity + 1, due_at = ${now}
+          WHERE thread_id IN ${sql.in(found.map(({ thread_id }) => thread_id))}
+        `;
+      },
+      sql.withTransaction,
+      Effect.mapError(toError("ThreadArtifacts.noticeDeleted")),
+    ),
+    readDeleted: Effect.fn("ThreadArtifacts.readDeleted")(
+      function* (all) {
+        return (yield* findIds(all)).map(({ threadId }) => threadId);
+      },
+      Effect.mapError(toError("ThreadArtifacts.readDeleted")),
+    ),
+    releaseDeleted: Effect.fn("ThreadArtifacts.releaseDeleted")(
+      function* (threadId) {
+        yield* sql`
+          UPDATE thread_artifact_deletions
+          SET released = 1, title = CASE
+            WHEN EXISTS (
+              SELECT 1 FROM thread_artifacts WHERE thread_id = ${threadId} AND revision > 0
+            ) THEN title ELSE 'Deleted thread' END
+          WHERE thread_id = ${threadId}
+        `;
+      },
+      Effect.mapError(toError("ThreadArtifacts.releaseDeleted")),
     ),
     takeDue: Effect.fn("ThreadArtifacts.takeDue")(
       function* ({ now, leaseUntil }) {
@@ -504,6 +683,9 @@ const make = Effect.gen(function* () {
         yield* sql`DELETE FROM thread_artifact_versions WHERE thread_id = ${threadId}`;
         yield* sql`DELETE FROM thread_artifact_notes WHERE thread_id = ${threadId}`;
         yield* sql`DELETE FROM thread_artifacts WHERE thread_id = ${threadId}`;
+        yield* sql`
+          UPDATE thread_artifact_deletions SET title = 'Deleted thread' WHERE thread_id = ${threadId}
+        `;
         yield* sql`
           INSERT INTO thread_artifacts
             (thread_id, record_json, generation, saved_repos, created_at, updated_at)

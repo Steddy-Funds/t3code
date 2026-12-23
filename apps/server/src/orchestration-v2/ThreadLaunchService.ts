@@ -35,6 +35,8 @@ import {
   type GitManagerServiceError,
   TaskFolderError,
   ThreadId,
+  type OrchestrationV2Run,
+  type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -74,6 +76,8 @@ import { isByPerson, sentByPerson } from "../compute/Authority.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
+import { WORKSPACE_PREPARATION_INPUT } from "./WorkspacePreparation.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Orchestrator from "./Orchestrator.ts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
@@ -1547,8 +1551,8 @@ const make = Effect.gen(function* () {
       return next;
     });
 
-  /** Whether what a person wrote waits in the thread's queue. */
-  const personQueued = Effect.fn("ThreadLaunchService.personQueued")(function* (
+  /** What people wrote that waits in the thread's queue, the next one first. */
+  const queuedByPersons = Effect.fn("ThreadLaunchService.queuedByPersons")(function* (
     threadId: ThreadId,
   ) {
     const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], {
@@ -1557,7 +1561,117 @@ const make = Effect.gen(function* () {
     const { messages } = yield* threads.getThreadRecords(threadId, ["messages"], {
       messageIds: runs.map((run) => run.userMessageId),
     });
-    return messages.some(sentByPerson);
+    return queuedRunsInDeliveryOrder({ runs, messages }).filter((run) =>
+      messages.some((message) => message.id === run.userMessageId && sentByPerson(message)),
+    );
+  });
+  const personQueued = (threadId: ThreadId) =>
+    Effect.map(queuedByPersons(threadId), (runs) => runs.length > 0);
+
+  /** Puts a run that waits for the thread's next sandbox back into the queue, as its last one. */
+  const stepBack = Effect.fn("ThreadLaunchService.stepBack")(function* (
+    threadId: ThreadId,
+    runId: RunId,
+  ) {
+    const { runs } = yield* threads.getThreadRecords(threadId, ["runs"]);
+    const run = runs.find(({ id }) => id === runId);
+    if (!run?.activeAttemptId || !run.continuesSandbox) return false;
+    const { turnItems } = yield* threads.getThreadRecords(threadId, ["turnItems"], {
+      turnItemTypes: ["command_execution", "user_message"],
+      turnItemRunIds: [runId],
+    });
+    const now = yield* DateTime.now;
+    const {
+      workspacePreparation: _workspace,
+      place: _place,
+      afterSandbox: _after,
+      continuesSandbox: _continues,
+      ...queued
+    } = run;
+    const scope = { threadId, runId, providerInstanceId: run.providerInstanceId, occurredAt: now };
+    const items = turnItems.flatMap((item): OrchestrationV2TurnItem[] => {
+      if (item.type === "user_message")
+        return [
+          {
+            ...item,
+            inputIntent: "queued_turn",
+            status: "pending",
+            startedAt: null,
+            completedAt: null,
+            updatedAt: now,
+          },
+        ];
+      return item.type === "command_execution" && item.input === WORKSPACE_PREPARATION_INPUT
+        ? [{ ...item, status: "cancelled", completedAt: now, updatedAt: now }]
+        : [];
+    });
+    const { committed } = yield* eventSink.writeIfRunCurrent({
+      threadId,
+      runId,
+      activeAttemptId: run.activeAttemptId,
+      expectedStatus: "preparing",
+      events: [
+        ...(yield* Effect.forEach(items, (payload) =>
+          Effect.map(ids.allocate.event({ threadId }), (id) => ({
+            ...scope,
+            id,
+            type: "turn-item.updated" as const,
+            payload,
+          })),
+        )),
+        {
+          ...scope,
+          id: yield* ids.allocate.event({ threadId }),
+          type: "run.updated",
+          payload: {
+            ...queued,
+            status: "queued",
+            queuePosition:
+              Math.max(
+                0,
+                ...runs
+                  .filter(({ status }) => status === "queued")
+                  .map(({ queuePosition, ordinal }) => queuePosition ?? ordinal),
+              ) + 1,
+          },
+        },
+      ],
+    });
+    return committed;
+  });
+
+  /**
+   * Whether a person waits for a run they didn't write, which is held back after a second lost
+   * sandbox. What they wrote into it goes on with it. What they wrote after it goes first.
+   */
+  const personWaitsFor = Effect.fn("ThreadLaunchService.personWaitsFor")(
+    function* (run: OrchestrationV2Run) {
+      if (yield* isByPerson(projections, run)) return true;
+      if (!(yield* personQueued(run.threadId))) return false;
+      return (yield* stepBack(run.threadId, run.id)) ? yield* Effect.interrupt : true;
+    },
+    (effect, { threadId }) =>
+      Effect.catch(effect, (error) =>
+        Effect.logWarning("Could not read whether a person waits", { threadId, error }).pipe(
+          Effect.as(false),
+        ),
+      ),
+  );
+
+  /** Starts what a person wrote behind a run that stepped back for it. */
+  const startPersonsFirst = Effect.fn("ThreadLaunchService.startPersonsFirst")(function* (
+    threadId: ThreadId,
+    runId: RunId,
+  ) {
+    const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
+    if (!runs.some((run) => run.id === runId && run.status === "queued")) return;
+    const [next] = yield* queuedByPersons(threadId);
+    const commandId = CommandId.make(`server:person-first:${yield* randomUuidV4}`);
+    yield* threads.dispatch(
+      next
+        ? { type: "queued-run.start", commandId, threadId, runId: next.id }
+        : { type: "queue.resume", commandId, threadId },
+    );
   });
 
   const schedulePreparation = Effect.fn("ThreadLaunchService.schedulePreparation")(function* (
@@ -1629,6 +1743,8 @@ const make = Effect.gen(function* () {
       Effect.ensuring(Effect.andThen(releaseWorkspace, releasePreparation(reservation))),
       // What a person wrote meanwhile may have a start that the refused one could not.
       Effect.catchCause((cause) => {
+        if (inSandbox && runId !== null && Cause.hasInterruptsOnly(cause))
+          return startPersonsFirst(threadId, runId).pipe(Effect.ignore({ log: true }));
         const { start } = SandboxThreadStart.startFailureOf(Cause.squash(cause));
         return inSandbox && (start.problem?.startsKept || start.silentAgain)
           ? Effect.when(setupTracker.requestSandbox({ threadId }), personQueued(threadId))
@@ -2114,12 +2230,7 @@ const make = Effect.gen(function* () {
         commandId: input.commandId,
         startedBy: input.startedBy,
         ...(!(message && sentByPerson(message)) && {
-          personWaits: isByPerson(projections, run).pipe(
-            Effect.flatMap((written) =>
-              written ? Effect.succeed(true) : personQueued(input.threadId),
-            ),
-            Effect.orElseSucceed(() => false),
-          ),
+          personWaits: personWaitsFor(run),
         }),
         projectId: thread.projectId,
         workspaceStrategy: reuse?.strategy ?? workspacePreparation,

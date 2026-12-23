@@ -105,7 +105,7 @@ const shortage = (
 };
 export type Shortage = NonNullable<ReturnType<typeof shortage>>;
 
-type Wanted = Pick<Effect.Success<ReturnType<typeof wantedFor>>, "least" | "docker" | "own">;
+type Wanted = Pick<Effect.Success<ReturnType<typeof wantedFor>>, "least" | "own">;
 
 /** As if those T3 is still connecting to were back, with the room they had when last measured. */
 const onceConnected = (observation: Observation): Observation => {
@@ -182,12 +182,12 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
   const suits = Effect.fn("ComputeSharing.suits")(function* (
     target: Pick<
       ComputeSandboxTarget,
-      "targetId" | "generation" | "adapterId" | "docker" | "unshared" | "provider" | "sample"
+      "targetId" | "generation" | "adapterId" | "unshared" | "provider" | "sample"
     >,
-    { docker, own, least }: Wanted,
+    { own, least }: Wanted,
     only: ComputeAdapterId | null | undefined,
   ) {
-    if ((only && target.adapterId !== only) || (docker && !target.docker)) return false;
+    if (only && target.adapterId !== only) return false;
     // Only its parent's, since T3 lets no other thread into one.
     if (own && !target.unshared) return false;
     if (!least) return true;
@@ -371,7 +371,6 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
     const looks = failed.length < MOST_FAILED;
     const project = yield* policy.projectOf(threadId);
     const wanted = yield* wantedFor(ports, threadId);
-    const apart = wanted.docker || wanted.own;
     const copyBytes = looks ? yield* copySize(threadId) : 0;
     const find = (besides: ReadonlyArray<ComputeTargetRef>, connecting: boolean) =>
       findRoom(threadId, project, only, wanted, copyBytes, besides, connecting);
@@ -393,7 +392,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
               one.project === project &&
               (!only || one.only === only) &&
               !one.apart &&
-              !apart &&
+              !wanted.own &&
               one.expected + 1 <= one.room,
           );
           if (other) {
@@ -406,7 +405,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
           opening.set(threadId, {
             project,
             only,
-            apart,
+            apart: wanted.own,
             ready: yield* Deferred.make<void>(),
             room,
             expected: 1,

@@ -261,7 +261,6 @@ import * as DesktopAppUpdate from "./desktopUpdate/DesktopAppUpdate.ts";
 import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
 import * as HostProcesses from "./resourceTelemetry/HostProcesses.ts";
-import * as NodePower from "./resourceTelemetry/NodePower.ts";
 import * as HistoryReads from "./diagnostics/HistoryReads.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as MachineStatus from "./resourceTelemetry/MachineStatus.ts";
@@ -431,7 +430,6 @@ const layerMachineStatus = MachineStatus.layer.pipe(
 const layerResourceDiagnostics = Layer.mergeAll(
   layerHostResources,
   layerMachineStatus,
-  NodePower.layerLive,
   HostProcesses.layer.pipe(
     Layer.provide(layerResourceTelemetry),
     Layer.provide(layerProcessOwnership),
@@ -841,6 +839,7 @@ const layerThreadRecordWorker = Layer.effectDiscard(
 ).pipe(
   Layer.provideMerge(ThreadRecordWorker.layer),
   Layer.provide(ThreadRecords.layer),
+  Layer.provide(ProjectionMaintenance.layer),
   Layer.provide(ProcessRunner.layer),
   Layer.provide(ProjectionStoreV2.layer),
 );

@@ -14,7 +14,7 @@ export const SHARING_TEXTS = {
   off: {
     list: "Those of the user's other threads are not among them. From a sandbox, a thread can send a single job to another with offload_compute. A task handed out from a sandbox gets a new one by itself, so choose none for it.",
     place: "for a bind or an offload soon after. A retry must",
-    move: "T3 makes one for this thread, puts the project there, and you go on there from your next turn. If the work needs Docker there, use create_compute and bind_compute instead. Otherwise call it first when the user, their instructions or the project's setting wants this work in a sandbox, also when only one thing is to run there, such as a package the user doesn't trust.",
+    move: "T3 makes one for this thread, puts the project there, and you go on there from your next turn. Call it first when the user, their instructions or the project's setting wants this work in a sandbox, also when only one thing is to run there, such as a package the user doesn't trust.",
     own: "Changes nothing here: each thread has a sandbox of its own.",
     isolation:
       "In a sandbox, 'shared' costs nothing and suits one task at a time. Omit it for several at once: each starts with all your files, uncommitted edits too, in a new sandbox, for a start and hourly time. 'shared', the default on a machine, is your own files, where tasks writing at once get in each other's way. 'worktree': its own files, in a sandbox or new checkout, by `place`, from your commit, no edits.",

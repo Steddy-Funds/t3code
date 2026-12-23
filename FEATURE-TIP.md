@@ -166,6 +166,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | Many small files go to and from a sandbox as a few, so a move with thousands of files is quicker (built on #257)                                                                                 | #268                                                             | 402fae8 |
 | A command that a restart ended says so and keeps its output (built on #202)                                                                                                                      | #267                                                             | c306c37 |
 | Small faults in the sandbox dialogs, the Compute page and the banners above the composer (built on #202, #234)                                                                                   | #269                                                             | ba89ae4 |
+| An agent takes its own thread to a sandbox, and goes on in another one when its sandbox ended (built on #172, #249)                                                                              | #215, #242                                                       | b0ee181 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

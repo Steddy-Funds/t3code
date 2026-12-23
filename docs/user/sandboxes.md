@@ -63,7 +63,7 @@ What a sandbox may reach on your computer and local network is decided by your D
 A machine can use the providers of one it is [linked](./remote-access.md) to, so that keys, prices and one spending limit stay in one place. Any access level of the link is enough. The other machine never shows its keys, and each linked machine sees only its own sandboxes there. For a linked machine it uses only starts that its plans include, never extra ones that cost money.
 
 1. On the machine whose threads need sandboxes, open **Settings → Compute**, choose **Add provider**, and pick the other machine.
-2. On the other machine, an administrator allows it in **Settings → Compute**, under **Used by**. The section appears once a provider is added there, and only providers with **Create without asking** on can be used. If the first machine is to replace providers of its own, allow it before you finish adding: until then **Add** is refused and changes nothing.
+2. On the other machine, an administrator allows it in **Settings → Compute**, under **Used by**. The section appears once a provider is added there, and only providers with **Create without asking** on can be used. If the first machine is to replace providers of its own, allow it first: until then that is refused and changes nothing.
 
 If you turn that off again, no new sandboxes start. Those that run are saved and stop once their threads are quiet. When the link itself ends, they stop within a minute, without saving, and their threads go on in a new sandbox from their last save. Linking the machine again ends the old link too: save first, and allow the new link under **Used by** afterwards. If the earlier link had already ended, or T3 Code restarted right after linking, the provider also waits until you confirm under **Settings → Compute** that it is still the same machine. If a machine is not heard from for an hour, only its sandboxes without unsaved work stop.
 
@@ -73,7 +73,7 @@ Providers of a linked machine that you turned on in an earlier version follow th
 
 **From a limit on each machine to one limit.** What a machine spent under its own limit moves along and counts under the other's. To never allow more than you do now, go one machine at a time:
 
-1. Switch one machine: when you add the other machine there, choose every paid provider of its own under **Replaces**. One you leave out goes on spending under its own machine's limit. Providers you removed are listed too while what they spent still counts, those of the other machine included. If that is refused because of the spending limit, nothing has changed: lower this machine's limit to what it has spent, raise the other's by the difference, and switch again.
+1. Switch one machine: add the other machine there, and allow it on the other one. Then open its row and choose **Turn off and move** under **Replaces**. That turns off every paid provider this machine has of its own. If the other machine allowed it before, you can choose them while you add it; one you leave out goes on spending under its own machine's limit. Providers you removed are listed too while what they spent still counts, those of the other machine included. If that is refused because of the spending limit, nothing has changed: lower this machine's limit to what it has spent, raise the other's by the difference, and switch again.
 2. Raise the other machine's limit by what the switched machine's limit was, less what you already added.
 3. Then switch the next machine.
 

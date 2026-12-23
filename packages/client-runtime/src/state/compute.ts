@@ -1822,7 +1822,7 @@ export function grantableTargets(
  * What another thread's sandbox means for this one's files. One from before threads had accounts of
  * their own is never offered to others.
  */
-export const computeSharedLabel = (
+export const computeSharedFilesLabel = (
   { docker }: Pick<ComputeSandboxTarget, "docker">,
   resolve: M,
 ): string =>

@@ -3,7 +3,7 @@ import {
   computeProviderName,
   computeTargetProvider,
   computeResourcesLabel,
-  computeSharedLabel,
+  computeSharedFilesLabel,
   computeStartPriceLabel,
 } from "@t3tools/client-runtime/state/compute";
 import { computeSizeLabel } from "@t3tools/client-runtime/state/compute-providers";
@@ -127,5 +127,5 @@ export function Choice({
 }
 
 export function SharedSandbox({ target }: Pick<ComputeEligibility, "target">) {
-  return <p>{computeSharedLabel(target, useMessages())}</p>;
+  return <p>{computeSharedFilesLabel(target, useMessages())}</p>;
 }

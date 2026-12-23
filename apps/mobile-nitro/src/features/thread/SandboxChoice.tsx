@@ -6,7 +6,7 @@ import {
   computeErrorMessage,
   computeMoveLeavesLabel,
   computeOutcomeUnknown,
-  computeSharedLabel,
+  computeSharedFilesLabel,
   computeShortName,
   computeStateLabel,
   grantableTargets,
@@ -534,7 +534,7 @@ function Targets({
         </Line>
       ))}
       {existing?.shared ? (
-        <Line>{computeSharedLabel(existing.target, m)}</Line>
+        <Line>{computeSharedFilesLabel(existing.target, m)}</Line>
       ) : null}
     </>
   );

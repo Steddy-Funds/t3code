@@ -162,6 +162,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | A thread leaves a silent sandbox although an old stop of it had failed; the live repeat follows (built on #249)                                                                                  | #263                                                             | 9da519c |
 | A machine that lends a sandbox gives it more time by its own limits, and its price says who pays (built on #196)                                                                                 | #244                                                             | 2f85c76 |
 | A command that a person runs somewhere else stands in the thread where it was run (built on #202)                                                                                                | #266                                                             | 3432df5 |
+| A new sandbox gets the pack of files that was made for the last one, so threads of one project start sooner (built on #146)                                                                      | #264                                                             | 9607f4c |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

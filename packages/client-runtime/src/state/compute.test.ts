@@ -548,10 +548,12 @@ it("explains a sandbox reason under a service's own error, and leaves other erro
   expect(computeErrorCopy({ _tag: "ProjectError", code: "not_found" }, mSource)).toBeNull();
 });
 
-it("says that a request the connection cut off may still have taken effect", () => {
+it("says that a request the connection cut off may have worked, and what to do", () => {
   expect(
     computeRequestError(AsyncResult.failure(Cause.interrupt()), mSource, () => "Try another key."),
-  ).toBe("The connection dropped before this finished. It may still have taken effect.");
+  ).toBe(
+    "The connection dropped before this finished, so it may have worked. Once you’re connected again, check whether it did before you try again.",
+  );
 });
 
 it.each([

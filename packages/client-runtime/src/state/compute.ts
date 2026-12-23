@@ -1849,7 +1849,9 @@ export function computeRequestError(
 ): string {
   if (isAtomCommandOutcomeUnknown(result))
     return resolve(
-      msg("The connection dropped before this finished. It may still have taken effect."),
+      msg(
+        "The connection dropped before this finished, so it may have worked. Once you’re connected again, check whether it did before you try again.",
+      ),
     );
   const error = squashAtomCommandFailure(result);
   return copy?.(error) ?? computeErrorMessage(error, resolve);

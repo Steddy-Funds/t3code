@@ -7289,6 +7289,7 @@
   "51739a26cade1165": "Nie można powiązać pull requesta",
   "18d85c7136c84604": "Nie można odwiązać pull requesta",
   "4a2528bddfc4b083": "Żądanie nie powiodło się.",
+  "ae4c604b6b244c4b": "Połączenie zostało przerwane przed zakończeniem, więc operacja mogła się udać. Po ponownym połączeniu sprawdź to, zanim spróbujesz jeszcze raz.",
   "5db444c5824d8e43": "Wybrana piaskownica zakończyła działanie lub nie można już jej używać. Wybierz inną.",
   "d6b6e91336ab03ec": "Żadna inna piaskownica nie jest gotowa dla tego wątku.",
   "89345e9a975112a8": "Diagram Mermaid",
@@ -28125,8 +28126,6 @@
     ". Zmiany wprowadzone w piaskownicy nie zostaną przeniesione."
   ],
   "5af3cce488d3f75c": "Ta piaskownica działa dla innego wątku. Każdy wątek ma własny folder, ale wątki w jednej piaskownicy mogą odczytywać i zmieniać pliki pozostałych.",
-  "d8c3e5c650d93e02": "Najpierw wypchnij",
-  "f5be9300a44952d7": "Najpierw pobierz",
   "29bdcddd899ad270": ["Zarezerwowana przez jeden wątek do ", ["until"]],
   "d8d73d1a96f8b7c2": ["Powinna była się zatrzymać: ", ["time"]],
   "04278b7bc6735998": "Ta piaskownica zaraz się zatrzyma.",
@@ -28276,6 +28275,8 @@
   "441e9e95d412c9c9": "Wątek kontynuuje z ostatnio zapisanymi plikami. Przenoszona jest bieżąca gałąź z ostatnimi 100 commitami. Inne lokalne gałęzie i stashe też.",
   "3f569994b3adf505": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Ta piaskownica działa dalej, dopóki używają jej inne wątki.",
   "334c7e4f8021db21": "Pliki ignorowane przez Git i pliki z poświadczeniami nie są przenoszone. Przepadną, gdy ta piaskownica zatrzyma się po przeniesieniu.",
+  "0fb3ec7b1900cc02": "Najpierw wypchnij",
+  "c9fd3af6a8fb361e": "Najpierw pobierz",
   "aa6259452b23c975": "Nie można przenieść pracy z piaskownicy",
   "0020ecd80f39f857": "Zobacz dlaczego",
   "b51cd3bbc970bded": "Nic nie zostało zmienione. Nowy worktree zachowa jedno i drugie.",
@@ -28719,7 +28720,6 @@
     " nie będą już mogły otwierać stron w jej przeglądarce, także te, które tworzysz samodzielnie."
   ],
   "2c7ed4241d278fa7": "Docker Sandboxes nie jest tam jeszcze skonfigurowany. Kontynuuj w wersji webowej lub komputerowej.",
-  "dbc2cdfdaafc5a58": "Połączenie zerwało się, zanim to się zakończyło. Zmiana mogła mimo to wejść w życie.",
   "94505880fdc31b8f": "Gotowy",
   "f519495f9431e9ee": "Odczyt i zmiana plików",
   "a50810e722b2aefc": "Uruchamianie poleceń",

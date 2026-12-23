@@ -8,7 +8,6 @@ import {
   computeCanSaveToo,
   computeConnectionNote,
   computeEndReason,
-  computeErrorMessage,
   computeFailureCopy,
   computeLeftOutLabel,
   computeLeftOutLines,
@@ -17,6 +16,7 @@ import {
   computeMoving,
   computeNeedsAttention,
   computeProviderName,
+  computeRequestError,
   computeSavedFiles,
   computeSaveProblemLabel,
   computeSharedLabel,
@@ -35,10 +35,6 @@ import {
   computeWorkLabel,
   pullRequestPrompt,
 } from "@t3tools/client-runtime/state/compute-work";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import type {
   ComputeBinding,
   ComputeBindingStatus,
@@ -96,7 +92,11 @@ export function ThreadSandboxBar({
     );
   return !startShown && status?.onMachine ? (
     <View className="px-4 pb-2">
-      <SandboxSwitch threadRef={threadRef} status={status} />
+      <SandboxSwitch
+        key={status.switching?.clientRequestId}
+        threadRef={threadRef}
+        status={status}
+      />
     </View>
   ) : null;
 }
@@ -150,8 +150,17 @@ function BoundSandbox({
       {startShown ? null : (
         <>
           <SandboxNote threadRef={threadRef} status={status} binding={binding} open={setStep} />
-          <SandboxMove threadRef={threadRef} status={status} binding={binding} />
-          <SandboxSwitch threadRef={threadRef} status={status} />
+          <SandboxMove
+            key={status.move?.clientRequestId}
+            threadRef={threadRef}
+            status={status}
+            binding={binding}
+          />
+          <SandboxSwitch
+            key={status.switching?.clientRequestId}
+            threadRef={threadRef}
+            status={status}
+          />
         </>
       )}
       {expanded ? (
@@ -202,7 +211,11 @@ function SandboxNote({
           />
         </View>
       ) : null}
-      <StartSandboxAgain threadRef={threadRef} status={status} />
+      <StartSandboxAgain
+        key={status.switching?.clientRequestId}
+        threadRef={threadRef}
+        status={status}
+      />
     </View>
   ) : null;
 }
@@ -232,7 +245,7 @@ function MoveButton({
   ) : null;
 }
 
-/** How a move to another sandbox goes. */
+/** How a move to another sandbox goes. Keyed by the move, so what one request said ends with it. */
 function SandboxMove({
   threadRef: { environmentId, threadId },
   status,
@@ -268,15 +281,19 @@ function SandboxMove({
       },
     });
     setPending(false);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
-      setError(computeErrorMessage(squashAtomCommandFailure(result), m));
+    if (result._tag === "Failure") setError(computeRequestError(result, m));
   };
   return (
     <View accessibilityLiveRegion="polite" className="gap-0.5 pl-5 pb-1">
       <Text className="text-xs text-foreground">{note.title}</Text>
       <Text className="text-xs text-foreground-muted">{note.detail}</Text>
       {move?.unsaved === "approval" ? (
-        <SaveToo threadRef={{ environmentId, threadId }} status={status} binding={binding} />
+        <SaveToo
+          key={status.savedAtMs}
+          threadRef={{ environmentId, threadId }}
+          status={status}
+          binding={binding}
+        />
       ) : null}
       {error ? <Text className="text-xs text-danger-foreground">{error}</Text> : null}
       {move && allowed && binding.state === "bound" ? (
@@ -352,8 +369,7 @@ export function SaveToo({
     });
     setPending(false);
     if (result._tag === "Failure") {
-      if (!isAtomCommandInterrupted(result))
-        setError(computeErrorMessage(squashAtomCommandFailure(result), m));
+      setError(computeRequestError(result, m));
       return;
     }
     if (result.value.kind !== "approval") return;
@@ -448,7 +464,12 @@ function SandboxDetails({
       {connection === "ready" && leftOut ? (
         <>
           <Text className="text-xs text-warning-foreground">{computeLeftOutLabel(leftOut, m)}</Text>
-          <SaveToo threadRef={{ environmentId, threadId }} status={status} binding={binding} />
+          <SaveToo
+            key={status.savedAtMs}
+            threadRef={{ environmentId, threadId }}
+            status={status}
+            binding={binding}
+          />
         </>
       ) : null}
       {status.stayed ? (
@@ -486,7 +507,11 @@ function SandboxDetails({
         binding={binding}
         open={open}
       />
-      <SwitchToMachine threadRef={{ environmentId, threadId }} status={status} />
+      <SwitchToMachine
+        key={status.switching?.clientRequestId}
+        threadRef={{ environmentId, threadId }}
+        status={status}
+      />
     </View>
   );
 }

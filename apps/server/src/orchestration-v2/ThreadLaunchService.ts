@@ -70,7 +70,7 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
-import { sentByPerson } from "../compute/Authority.ts";
+import { isByPerson, sentByPerson } from "../compute/Authority.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -80,6 +80,7 @@ import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as SandboxReturn from "./SandboxReturn.ts";
+import * as SandboxMove from "./SandboxMove.ts";
 import * as SandboxThreadStart from "./SandboxThreadStart.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
@@ -182,7 +183,7 @@ type PreparationInput = Pick<
   | "place"
 > & {
   readonly startedBy?: SandboxThreadStart.SandboxPreparation["startedBy"];
-  readonly restarts?: SandboxThreadStart.SandboxPreparation["restarts"];
+  readonly personWaits?: SandboxThreadStart.SandboxPreparation["personWaits"];
   readonly reusedWorktree?: { readonly baseRef: string };
   /** Set when an agent asked for this run, with the thread it asked from if it has one. */
   readonly askedByAgent?: { readonly threadId: ThreadId | undefined };
@@ -309,6 +310,7 @@ export class ThreadLaunchRepositoryUnusableError extends Schema.TaggedError<Thre
 }
 
 type SandboxStart = Effect.Success<typeof SandboxThreadStart.make>;
+type SandboxMoves = Effect.Success<ReturnType<typeof SandboxMove.make>>;
 type SandboxReturns = Effect.Success<typeof SandboxReturn.make>;
 
 export class ThreadLaunchService extends Context.Service<
@@ -375,6 +377,8 @@ export class ThreadLaunchService extends Context.Service<
     ) => ReturnType<SandboxStart["chooseMachine"]>;
     readonly placeOf: SandboxStart["placeOf"];
     readonly checkRun: SandboxStart["checkRun"];
+    readonly checkMove: SandboxMoves["check"];
+    readonly projectProblem: SandboxMoves["projectProblem"];
     readonly returnToMachine: SandboxReturns["returnToMachine"];
   }
 >()("t3/orchestration-v2/ThreadLaunchService") {}
@@ -411,6 +415,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const sandboxStart = yield* SandboxThreadStart.make;
+  const sandboxMove = yield* SandboxMove.make(sandboxStart);
   const sandboxReturn = yield* SandboxReturn.make;
   // A project-folder launch that names no branch records the folder's checkout, as the composer does.
   const launchBranch = (strategy: ThreadLaunchWorkspaceStrategy, workspaceRoot: string) =>
@@ -1542,8 +1547,8 @@ const make = Effect.gen(function* () {
       return next;
     });
 
-  /** What a person wrote while the start was refused may use a start that is kept for people. */
-  const startForPerson = Effect.fn("ThreadLaunchService.startForPerson")(function* (
+  /** Whether what a person wrote waits in the thread's queue. */
+  const personQueued = Effect.fn("ThreadLaunchService.personQueued")(function* (
     threadId: ThreadId,
   ) {
     const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], {
@@ -1552,7 +1557,7 @@ const make = Effect.gen(function* () {
     const { messages } = yield* threads.getThreadRecords(threadId, ["messages"], {
       messageIds: runs.map((run) => run.userMessageId),
     });
-    if (messages.some(sentByPerson)) yield* setupTracker.requestSandbox({ threadId });
+    return messages.some(sentByPerson);
   });
 
   const schedulePreparation = Effect.fn("ThreadLaunchService.schedulePreparation")(function* (
@@ -1622,12 +1627,13 @@ const make = Effect.gen(function* () {
         ),
       ),
       Effect.ensuring(Effect.andThen(releaseWorkspace, releasePreparation(reservation))),
-      Effect.catchCause((cause) =>
-        inSandbox &&
-        SandboxThreadStart.startFailureOf(Cause.squash(cause)).start.problem?.startsKept
-          ? startForPerson(threadId)
-          : Effect.void,
-      ),
+      // What a person wrote meanwhile may have a start that the refused one could not.
+      Effect.catchCause((cause) => {
+        const { start } = SandboxThreadStart.startFailureOf(Cause.squash(cause));
+        return inSandbox && (start.problem?.startsKept || start.silentAgain)
+          ? Effect.when(setupTracker.requestSandbox({ threadId }), personQueued(threadId))
+          : Effect.void;
+      }),
       Effect.ignoreCause,
       Effect.forkIn(preparationScope),
     );
@@ -2107,7 +2113,14 @@ const make = Effect.gen(function* () {
       {
         commandId: input.commandId,
         startedBy: input.startedBy,
-        restarts: run.restartContinuationOfRunId !== undefined,
+        ...(!(message && sentByPerson(message)) && {
+          personWaits: isByPerson(projections, run).pipe(
+            Effect.flatMap((written) =>
+              written ? Effect.succeed(true) : personQueued(input.threadId),
+            ),
+            Effect.orElseSucceed(() => false),
+          ),
+        }),
         projectId: thread.projectId,
         workspaceStrategy: reuse?.strategy ?? workspacePreparation,
         place: run.place,
@@ -2231,6 +2244,8 @@ const make = Effect.gen(function* () {
     chooseMachine,
     placeOf: sandboxStart.placeOf,
     checkRun: sandboxStart.checkRun,
+    checkMove: sandboxMove.check,
+    projectProblem: sandboxMove.projectProblem,
     returnToMachine: sandboxReturn.returnToMachine,
   });
 });

@@ -37,7 +37,7 @@ import {
   type ComputeSandboxItem,
   computeUsedByLabel,
   formatMicros,
-  SILENT_AGAIN,
+  LOST_AGAIN,
 } from "./compute.ts";
 import { computeSizeLabel as productSizeLabel } from "./computeProviders.ts";
 
@@ -286,7 +286,8 @@ export function sandboxStageLabel(
 ): string {
   switch (id) {
     case "fetch":
-      if (sandbox?.silentAgain) return resolve(msg("The sandbox doesn’t answer"));
+      if (sandbox?.silentAgain)
+        return `${resolve(msg("The sandbox doesn’t answer"))} · ${resolve(LOST_AGAIN)}`;
       return sandbox?.silent
         ? resolve(
             msg("The sandbox doesn’t answer · T3 Code goes on in another one if it stays silent"),
@@ -536,7 +537,7 @@ export function sandboxStartCopy(
     case "no_answer":
       if (sandbox.silentAgain)
         return copy(resolve(msg("This sandbox stopped answering")), {
-          line: resolve(SILENT_AGAIN),
+          line: resolve(LOST_AGAIN),
         });
       return sandbox.targetName === undefined
         ? copy(resolve(msg`${{ provider }} didn’t answer`))
@@ -693,15 +694,18 @@ function moveProblem(
       return resolve(msg("A sandbox didn’t answer."));
     case "other":
       return resolve(msg("It goes on in this sandbox."));
-    default: {
-      const { title, line, command } = sandboxStartCopy(
-        { phase: "failed", baseRef: null, error: null, sandbox: { problem } },
-        { machine, agent: resolve(msg("This agent")), runtimeMode: "full-access" },
-        resolve,
-      );
-      return [title, [line, command].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
-    }
+    default:
+      return startProblemText(problem, machine, resolve);
   }
+}
+
+function startProblemText(problem: ComputeStartProblem, machine: string, resolve: M) {
+  const { title, line, command } = sandboxStartCopy(
+    { phase: "failed", baseRef: null, error: null, sandbox: { problem } },
+    { machine, agent: resolve(msg("This agent")), runtimeMode: "full-access" },
+    resolve,
+  );
+  return [title, [line, command].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
 }
 
 /** Whether the thread's next sandbox waits for higher limits, which an administrator can set. */
@@ -928,8 +932,12 @@ export function computeSwitchNote(
         title:
           switching.to === "machine"
             ? resolve(msg`The thread didn’t switch to ${{ machine }}`)
-            : resolve(msg("The thread didn’t go back to a sandbox")),
-        detail: switchProblem(switching.problem, resolve),
+            : onMachine
+              ? resolve(msg("The thread didn’t go back to a sandbox"))
+              : resolve(msg("The thread didn’t go to a sandbox")),
+        detail: switching.problem.start
+          ? `${startProblemText(switching.problem.start, machine, resolve)} · ${resolve(msg`Works on ${{ machine }}`)}`
+          : switchProblem(switching.problem, resolve),
       };
     return switching.to === "machine"
       ? {
@@ -937,11 +945,17 @@ export function computeSwitchNote(
           title: resolve(msg`Works on ${{ machine }} from the next message`),
           detail: resolve(msg("Its sandbox is saved first, for when it goes back.")),
         }
-      : {
-          kind: "waiting",
-          title: resolve(msg("Works in a sandbox again from the next message")),
-          detail: resolve(msg`Commits made on ${{ machine }} come along.`),
-        };
+      : !onMachine
+        ? {
+            kind: "waiting",
+            title: resolve(msg("Works in a sandbox from the next message")),
+            detail: resolve(msg("It gets a copy of the project there.")),
+          }
+        : {
+            kind: "waiting",
+            title: resolve(msg("Works in a sandbox again from the next message")),
+            detail: resolve(msg`Commits made on ${{ machine }} come along.`),
+          };
   }
   if (binding || !onMachine) return null;
   const { savedAtMs, uncommitted = 0, withheldCount = 0, commitsLeft, lost } = onMachine;

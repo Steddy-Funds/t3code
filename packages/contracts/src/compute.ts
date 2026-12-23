@@ -354,7 +354,7 @@ export const ComputeSandboxStart = Schema.Struct({
   continues: Schema.optionalKey(Schema.Literal(true)),
   /** The earlier one doesn't answer. T3 waits for it a while before it makes another. */
   silent: Schema.optionalKey(Schema.Literal(true)),
-  /** It was the second in a row, so another one takes a person. */
+  /** It was the second in a row, so another one takes a person, or an hour. */
   silentAgain: Schema.optionalKey(Schema.Literal(true)),
   /** How many of the thread's commands and services may still run in that one. */
   stillRuns: Schema.optionalKey(NonNegativeInt),
@@ -933,6 +933,8 @@ export const ComputeContinued = Schema.Struct({
   /** Other branches and stashes that did not fit in it or did not come back. */
   refsLeft: Schema.optionalKey(NonNegativeInt),
   leftOut: Schema.optionalKey(ComputeLeftOut),
+  /** The old one was `gone` when the thread left it, given up as silent or for no known reason. */
+  lost: Schema.optionalKey(Schema.Literal(true)),
   /** The one it left had Docker, and its containers, images and volumes are in no snapshot. */
   docker: Schema.optionalKey(Schema.Literal(true)),
   /** The one it left did not answer. It may still run, with newer files and these jobs. */
@@ -948,6 +950,20 @@ export type ComputeContinued = typeof ComputeContinued.Type;
 const ComputeCameBack = Schema.Struct({
   atMs: NonNegativeInt,
   machine: Id,
+  /** It never had a sandbox before, and began in this one with this commit. */
+  started: Schema.optionalKey(
+    Schema.Struct({
+      commit: Id,
+      branch: Schema.optionalKey(Id),
+      /** The branch its folder was on when its agent asked, where that is another one now. */
+      wasOn: Schema.optionalKey(Id),
+      /**
+       * `own`: those of its own worktree came along. `shared`: so did those of a worktree that others
+       * can use too. `stayed`: those of the project's folder didn't. Absent where there were none.
+       */
+      uncommitted: Schema.optionalKey(Schema.Literals(["own", "shared", "stayed"])),
+    }),
+  ),
   /** Branches with the commits made there. */
   branches: Schema.Array(Id),
   /** Changed files there that are in no commit, and stayed. */
@@ -1000,6 +1016,8 @@ const ComputeSwitchProblem = Schema.Struct({
   children: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Its commands had been ended for the save that failed. */
   jobsEnded: Schema.optionalKey(Schema.Literal(true)),
+  /** With `other`: the sandbox did not start, and the thread went on on the machine. */
+  start: Schema.optionalKey(ComputeStartProblem),
 });
 export type ComputeSwitchProblem = typeof ComputeSwitchProblem.Type;
 
@@ -1017,6 +1035,10 @@ export const ComputeSwitch = Schema.Struct({
   byAgent: Schema.optionalKey(Schema.Literal(true)),
   /** The linked machine the thread moves on to. It leaves the sandbox as part of that move. */
   onwardTo: Schema.optionalKey(EnvironmentId),
+  /** What a thread's first sandbox starts from, where its agent named something else than its folder. */
+  base: Schema.optionalKey(Schema.Struct({ commit: Id, branch: Schema.optionalKey(Id) })),
+  /** Without `base`: the branch that folder was on then. */
+  wasOn: Schema.optionalKey(Id),
   /** A person let it go on although threads it started work in the files it leaves. */
   withChildren: Schema.optionalKey(Schema.Literal(true)),
   /** It failed, and the thread goes on where it was. */
@@ -1043,6 +1065,8 @@ export const ComputeOnMachine = Schema.Struct({
   docker: Schema.optionalKey(Schema.Literal(true)),
   /** Commits that are only in that save, because the project could not take them. */
   commitsLeft: Schema.optionalKey(Schema.Literal(true)),
+  /** The changes it took into the sandbox are still in its own worktree too, as they were then. */
+  copiesStayed: Schema.optionalKey(Schema.Literal(true)),
   /**
    * The sandbox had ended before, and what came after `savedAtMs` is gone. Without that time nothing
    * was ever saved.
@@ -1122,10 +1146,13 @@ export const ComputeBindingStatus = Schema.Struct({
     Schema.Struct({
       reason: Schema.Literals(["time", "idle", "settled", "stopped", "gone"]),
       atMs: Schema.optionalKey(NonNegativeInt),
+      /**
+       * `gone`, and so was the one before it less than an hour earlier. For an hour, only a
+       * person's message makes the next one.
+       */
+      again: Schema.optionalKey(Schema.Literal(true)),
       /** T3 gave it up because it had not answered since then. It may still run. */
       silentSinceMs: Schema.optionalKey(NonNegativeInt),
-      /** So was the one before it, less than an hour earlier. T3 makes no next one by itself then. */
-      again: Schema.optionalKey(Schema.Literal(true)),
     }),
   ),
   /** The sandbox ended, and the thread's next message makes a new one by itself. */

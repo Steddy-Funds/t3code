@@ -76,6 +76,8 @@ import { failure } from "../../apps/server/src/compute/Core.ts";
 import {
   changedInMerge,
   returnedText,
+  returnProblemText,
+  subagentsProblem,
   takenBackText,
 } from "../../apps/server/src/compute/Launch.ts";
 import { allowedText } from "../../apps/server/src/compute/MachineAccess.ts";
@@ -84,13 +86,18 @@ import {
   linkRefusal,
   otherPullRequest,
   refusal,
+  STAYS_HERE,
   statusForAgent,
   silentRefusal,
   stoppedRefusal,
 } from "../../apps/server/src/compute/Refusals.ts";
 import { SHARING_TEXTS, sharingText } from "../../apps/server/src/compute/SharingText.ts";
 import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
-import { computeTools } from "../../apps/server/src/compute/Tools.ts";
+import {
+  computeTools,
+  firstSandboxAnswer,
+  HAPPENS_AT_END,
+} from "../../apps/server/src/compute/Tools.ts";
 import { projectSkillIndex } from "../../apps/server/src/compute/skills/Project.ts";
 import { problemText } from "../../apps/server/src/compute/workspace/Commits.ts";
 import { userInstructionsText } from "../../apps/server/src/compute/workspace/Instructions.ts";
@@ -519,6 +526,8 @@ export const McpToolUseCase = Schema.Struct({
     ),
     /** The user cancelled the switch that its agent had asked for: T3 says so ahead of `prompt`. */
     takenBack: Schema.optional(Schema.Literals(["machine", "sandbox"])),
+    /** The sandbox its agent had asked for did not start: T3 says why ahead of `prompt`. */
+    startFailed: Schema.optional(Contracts.ComputeStartProblem),
     /** The user started the thread with access to this machine: T3 says so ahead of `prompt`. */
     startMachine: Schema.optional(Contracts.ComputeMachineRequest),
     /** The user ran this command in a sandbox or on a machine: T3 says so ahead of `prompt`. */
@@ -707,6 +716,30 @@ const whileSharing = (tools: ReadonlyArray<ApiTool>): Array<ApiTool> => {
 const decodeComputeFailure = Schema.decodeUnknownOption(Contracts.ComputeFailure);
 const decodeComputeQuota = Schema.decodeUnknownOption(Contracts.ComputeQuotaUse);
 const decodeBindingStatus = Schema.decodeUnknownOption(Contracts.ComputeBindingStatus);
+const decodeStartProblem = Schema.decodeUnknownOption(Contracts.ComputeStartProblem);
+/**
+ * What switch_to_sandbox answers: `{"$firstSandbox": {"starts": …}}` with what
+ * `ThreadLaunchService.checkMove` found and the commands still `running`,
+ * `{"$cannotStart": {"reason": …}}`, or `{"$subagentsRun": ["label"]}`.
+ */
+const decodeFirstSandbox = Schema.decodeUnknownOption(
+  Schema.Struct({
+    starts: Schema.Struct({
+      commit: Schema.String,
+      branch: Schema.optionalKey(Schema.String),
+      follows: Schema.optionalKey(Schema.String),
+      behind: Schema.optionalKey(Schema.Number),
+      ahead: Schema.optionalKey(Schema.Number),
+      base: Schema.optionalKey(Schema.Struct({ name: Schema.String, behind: Schema.Number })),
+    }),
+    shared: Schema.optionalKey(Schema.Literal(true)),
+    running: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+    ownWorktree: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+    comes: Schema.Number.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
+    stays: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+    commitsLeft: Schema.Number.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
+  }),
+);
 /** `$mode` beside a `$computeFailure`: the thread's modes, which the refusal can name. */
 const decodeMode = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -721,12 +754,37 @@ const decodeMode = Schema.decodeUnknownOption(
  * `$sandboxSilent: "itself" | "task" | "user"` before T3 knows whether it answers again. A push: `$otherPullRequest: true`,
  * `$committed: ["path"]`. In a task summary: `{"$parentUnsaved": ["path"]}`, `{"$noRoom": <quota>}`, `{"$startsKept": <time>}`.
  */
-const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
+const sandboxWords = (
+  name: string,
+  mock: unknown,
+  input: unknown,
+  role: CaseSetup["role"],
+): { failed?: string; mock: unknown } => {
   if (!isRecord(mock)) return { mock };
   if (mock.$otherPullRequest === true) return { mock, failed: otherPullRequest([]) };
   if (mock.$callLost === true) return { mock, failed: CALL_LOST };
   if (typeof mock.$machineRefused === "string")
     return { mock, failed: machineRefused(mock.$machineRefused).message };
+  const move = Option.getOrUndefined(decodeFirstSandbox(mock.$firstSandbox));
+  if (move) {
+    const baseRef =
+      isRecord(input) && typeof input.baseRef === "string" ? input.baseRef : undefined;
+    return {
+      mock: firstSandboxAnswer(
+        { ...move, stays: [...move.stays] },
+        baseRef,
+        { continues: true, next: HAPPENS_AT_END },
+        move.running.map((label) => ({ kind: "shell" as const, label })),
+      ),
+    };
+  }
+  if (Array.isArray(mock.$subagentsRun))
+    return { mock: { switched: false, problem: subagentsProblem(mock.$subagentsRun.map(String)) } };
+  const blocked = Option.getOrUndefined(decodeStartProblem(mock.$cannotStart));
+  if (blocked)
+    return {
+      mock: { switched: false, problem: `${cannotStart(blocked).message} ${STAYS_HERE}` },
+    };
   if (typeof mock.$startedFrom === "string") {
     const state = mock.$linkEnded === true ? "ended" : "not_allowed";
     const why = linkRefusal({ label: mock.$startedFrom }, "Workshop", "this", state);
@@ -747,15 +805,15 @@ const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unk
   const goesOnIn = mock.$sandboxSilent;
   if (goesOnIn === "itself" || goesOnIn === "task" || goesOnIn === "user") {
     const goesOn = goesOnIn === "user" ? undefined : goesOnIn;
-    const refused = silentRefusal(mock.$cutOff === true, goesOn);
+    const refused = silentRefusal(mock.$cutOff === true, role === "top", goesOn);
     return { mock, failed: JSON.stringify(refused) };
   }
   if (isRecord(mock.$sandboxStopped)) {
     const status = { threadId: "thread-1", revision: 1, binding: null, ...mock.$sandboxStopped };
-    const stopped = decodeBindingStatus(status);
-    if (Option.isNone(stopped)) return { mock };
+    const stopped = Option.getOrUndefined(decodeBindingStatus(status));
+    if (!stopped) return { mock };
     const goesOn = mock.$goesOn === "itself" || mock.$goesOn === "task" ? mock.$goesOn : undefined;
-    const refused = stoppedRefusal(stopped.value, mock.$cutOff === true, goesOn);
+    const refused = stoppedRefusal(stopped, mock.$cutOff === true, role === "top", goesOn);
     return { mock, failed: JSON.stringify(refused) };
   }
   if (Array.isArray(mock.$committed)) {
@@ -1504,7 +1562,7 @@ export const withPriorRefusals = (sample: Sample) => {
     const refused =
       call.result === "default"
         ? productRefusal(sample, call.tool, call.input)
-        : sandboxWords(call.tool, call.result).failed;
+        : sandboxWords(call.tool, call.result, call.input, sample.testCase.setup.role).failed;
     if (refused === undefined) continue;
     sample.priorResults.set(call, refused);
     sample.priorErrors.add(call);
@@ -1660,12 +1718,14 @@ export const buildMessages = (sample: Sample) => {
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
-  const { returned, takenBack, startMachine, ranElsewhere } = testCase.setup;
+  const { returned, takenBack, startFailed, startMachine, ranElsewhere } = testCase.setup;
   const returnedNote = returned
     ? `${returnedText(returned, base.environment.cwd, returned.ownWorktree ? "own" : null)}\n\n`
     : takenBack
       ? `${takenBackText({ to: takenBack, atMs: 0 })}\n\n`
-      : "";
+      : startFailed
+        ? `${returnProblemText({ reason: "other", start: startFailed, atMs: 0 })}\n\n`
+        : "";
   const startNote = startMachine
     ? `${allowedText(startMachine, START_MACHINE_ACCESS, inSandbox(testCase.setup))}\n\n`
     : "";
@@ -3073,6 +3133,8 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   const { mock, failed: refused } = sandboxWords(
     name,
     nextMock(sample, name, testCase.setup.mocks?.[name], input),
+    input,
+    testCase.setup.role,
   );
   if (isT3Name(call.name) && PREVIEW_TOOLS.has(name)) {
     if (testCase.setup.world?.browserAgentAccess === false)
@@ -4123,7 +4185,11 @@ const main = Effect.gen(function* () {
         Effect.gen(function* () {
           const toolCalls = yield* Effect.forEach(turn.toolCalls ?? [], (call) =>
             call.resultFile === undefined
-              ? Effect.succeed(call)
+              ? Effect.succeed({
+                  ...call,
+                  result: sandboxWords(call.tool, call.result, call.input, testCase.setup.role)
+                    .mock,
+                })
               : fs
                   .readFileString(path.resolve(import.meta.dirname, "../..", call.resultFile))
                   .pipe(Effect.map((result) => ({ ...call, result }))),

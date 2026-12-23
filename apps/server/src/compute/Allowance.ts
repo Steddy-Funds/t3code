@@ -571,7 +571,8 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
         ? yield* pickedProblem(store, picked)
         : ({ reason: "emptying" } satisfies ComputeStartProblem),
     };
-  let first: ComputeStartProblem | null = null;
+  let first: { readonly problem: ComputeStartProblem; readonly adapter: ComputeAdapter } | null =
+    null;
   const paid = [];
   for (const choice of choices) {
     const { adapter } = choice;
@@ -585,14 +586,14 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
       if (startMicros !== undefined) {
         const costMicros = allowed.plan.maxCostMicros + startMicros;
         const overCap = capProblem(budget, adapter.adapterId, costMicros);
-        if (overCap) first ??= overCap;
+        if (overCap) first ??= { problem: overCap, adapter };
         else paid.push({ ...next, startMicros });
         continue;
       }
     }
-    first ??= problem ?? null;
+    if (problem) first ??= { problem, adapter };
   }
-  return paid[0] ?? (first && { problem: first });
+  return paid[0] ?? first;
 });
 
 /** What a thread that came over a link may create, or undefined for any other thread. */

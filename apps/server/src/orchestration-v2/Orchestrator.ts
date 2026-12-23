@@ -217,6 +217,7 @@ import {
 } from "./NotificationMailbox.ts";
 import { ComputeStore } from "../compute/ComputeStore.ts";
 import { readBinding } from "../compute/Core.ts";
+import { isNextMessage, stopSwitch } from "../compute/SwitchMessage.ts";
 import { EventSinkV2 } from "./EventSink.ts";
 import {
   decideGuestMessageSend,
@@ -9464,6 +9465,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             payload: { ...sourcePlan, status: "completed" },
           });
 
+    // A stopped run goes on until its provider ends it, and its agent can still ask to go on.
+    const latest = latestExecutedRun(projection.runs);
+    if (
+      latest &&
+      isNextMessage(command.threadId, command.messageId) &&
+      (yield* runWasStopped(command.threadId, latest.id).pipe(mapDispatchError(command)))
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Run ${latest.id} was stopped, so nothing goes on after it.`,
+      });
+    }
+
     if (loadPauseHolds) dispatchMode = { type: "queue_after_active" };
     let steerWhenReadyRunId: RunId | undefined;
     if (dispatchMode.type === "steer_active") {
@@ -15295,14 +15310,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: {
           ...state.preparationItem,
           status: "completed",
-          title: "Workspace ready",
-          output: "Workspace preparation completed.",
+          ...(command.place === "machine"
+            ? {
+                title: "No sandbox started",
+                output: "The sandbox did not start, so the turn runs on this machine.",
+              }
+            : { title: "Workspace ready", output: "Workspace preparation completed." }),
           exitCode: 0,
           completedAt: now,
           updatedAt: now,
         },
       });
       const { workspacePreparation: _ready, ...inSandbox } = state.run;
+      const { place: _place, continuesSandbox: _continues, ...onMachine } = inSandbox;
+      const run = command.place ? onMachine : state.run.place ? inSandbox : state.run;
       yield* emitEvent({
         type: "run.updated",
         threadId: command.threadId,
@@ -15310,7 +15331,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nodeId: state.rootNode.id,
         providerInstanceId: state.run.providerInstanceId,
         occurredAt: now,
-        payload: { ...(state.run.place ? inSandbox : state.run), status: "starting" },
+        payload: { ...run, status: "starting" },
       });
       yield* Ref.update(effects, (existing) => [
         ...existing,
@@ -16173,6 +16194,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: thread,
       });
     }
+    const movedOn =
+      latest?.startedAt &&
+      (yield* stopSwitch(computeStore, thread.id, latest.startedAt, input.now).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("A switch asked for in a stopped turn stays", {
+            threadId: thread.id,
+            error,
+          }).pipe(Effect.as(false)),
+        ),
+      ));
+    if (movedOn && thread.handoff?.state === "pending") {
+      const { handoff: _, ...stays } = thread;
+      thread = { ...stays, updatedAt: input.now };
+      yield* emitEvent({
+        type: "thread.metadata-updated",
+        threadId: thread.id,
+        occurredAt: input.now,
+        payload: thread,
+      });
+    }
     const queuedRuns = runs.filter((run) => run.status === "queued");
     const queuedMessages =
       queuedRuns.length === 0
@@ -16202,7 +16243,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (run.status !== "queued") continue;
       if (
         bufferedMessageIds.has(run.userMessageId) ||
-        run.userMessageId.startsWith(LOAD_PAUSE_CONTINUATION_ID_PREFIX)
+        run.userMessageId.startsWith(LOAD_PAUSE_CONTINUATION_ID_PREFIX) ||
+        isNextMessage(thread.id, run.userMessageId)
       ) {
         yield* dispatchQueuedRunCancel(
           {

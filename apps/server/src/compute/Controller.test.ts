@@ -602,6 +602,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
       machineTarget: () => Effect.succeed(null),
     },
     workspaces: {
+      ownWorktree: () => Effect.undefined,
       approvedSkills: () => Effect.sync(() => state.skills),
       keptBytes: () => Effect.sync(() => state.keptBytes),
       runFile: () => Effect.succeed({ path: "/run", sizeBytes: 1 }),
@@ -2488,6 +2489,15 @@ it.effect.each(["saved", "brought", "unsaved"] as const)(
       yield* run(startedAtMs, startedAtMs);
       assert.equal(yield* news, "");
       assert.notProperty(yield* read, "continued");
+
+      // It is lost long before its time, so its time can't be the reason.
+      state.targets = state.targets.map((row) => ({ ...row, expiresAtMs: now + 1_800_000 }));
+      yield* service.list(owner, { threadId });
+      state.targets = [];
+      yield* service.list(owner, { threadId });
+      assert.deepEqual((yield* read).ended, { reason: "gone", again: true });
+      yield* TestClock.adjust("1 hour");
+      assert.deepEqual((yield* read).ended, { reason: "gone" });
     }).pipe(Effect.provide(layer)),
 );
 
@@ -2593,12 +2603,22 @@ it.effect("goes on in another sandbox once T3 gave up one that stays silent", ()
     );
     yield* service.list(owner, { threadId });
     assert.equal((yield* status).binding?.target.targetId, "next");
+
+    // A provider with a bad hour loses some and leaves others silent, so both kinds count.
+    state.targets = state.targets.map((row) => ({ ...row, expiresAtMs: now + 1_800_000 }));
+    yield* service.list(owner, { threadId });
+    state.targets = [];
+    yield* service.list(owner, { threadId });
+    assert.deepEqual((yield* status).ended, { reason: "gone", again: true });
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("leaves the second silent sandbox in a row to a person, for an hour", () =>
+it.effect.each([
+  ["a person writes", "20 minutes"],
+  ["the hour is over", "59 minutes"],
+] as const)("waits after the second lost sandbox in a row until %s", ([until, waits]) =>
   Effect.gen(function* () {
-    const { service, ports, state, status, find, goOn } = yield* silenced;
+    const { service, ports, store, state, status, find, goOn } = yield* silenced;
     yield* find({ connection: "lost", silentSinceMs: now });
     yield* goOn;
     const silence = Effect.fnUntraced(function* (what: Partial<ComputeSandboxTarget>) {
@@ -2620,10 +2640,57 @@ it.effect("leaves the second silent sandbox in a row to a person, for an hour", 
     });
 
     state.createdName = "third";
-    const start = { threadId, source: null, onProgress: () => Effect.void };
-    const refused = yield* service.startSandbox({ ...start, byItself: true }).pipe(Effect.flip);
-    assert.deepInclude(refused.start, { silentAgain: true, problem: { reason: "no_answer" } });
-    assert.equal((yield* service.startSandbox(start)).targetName, "third");
+    yield* silence({ connection: "lost", silentSinceMs: now });
+    // One that has ended since was still lost.
+    if (until === "the hour is over") {
+      state.targets = [];
+      yield* service.list(owner, { threadId });
+    }
+    const shown: ComputeSandboxStart[] = [];
+    let written = false;
+    const going = yield* service
+      .startSandbox({
+        threadId,
+        source: null,
+        personWaits: Effect.sync(() => written),
+        onProgress: (_, sandbox) => Effect.sync(() => void shown.push(sandbox)),
+      })
+      .pipe(Effect.forkChild);
+    yield* TestClock.adjust(waits);
+    assert.deepEqual(shown, [{ silentAgain: true }]);
+    if (until === "a person writes") {
+      const { version, value } = (yield* store.bindings.get(threadId))!;
+      yield* store.bindings.replace({ ...value, pickedAdapterId: boat.adapterId }, version);
+      written = true;
+    }
+    yield* TestClock.adjust("1 minute");
+    assert.deepInclude(yield* Fiber.join(going), {
+      targetName: "third",
+      provider: written ? "boat" : "sbx",
+    });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("doesn't count a sandbox as lost when a person moves the thread out of it", () =>
+  Effect.gen(function* () {
+    const { service, store, state, grant, status } = yield* silenced;
+    state.targets = [...state.targets, boat];
+    const operations = ["bind", "replace"] as const;
+    yield* store.grants.insert(
+      grant("boat", { kind: "sandbox", target: ref(boat), operations: [...operations], roots }),
+    );
+    yield* service.list(owner, { threadId });
+    const { revision: bindingRevision, binding } = yield* status;
+    const { continued } = yield* service.replace(admin, {
+      threadId,
+      bindingRevision,
+      clientRequestId: "leave",
+      target: ref(boat),
+      snapshotDigest: binding!.snapshotDigest!,
+      acceptRecoveryGap: true,
+    });
+    assert.property(continued, "silent");
+    assert.notProperty(continued, "lost");
   }).pipe(Effect.provide(layer)),
 );
 
@@ -2640,8 +2707,12 @@ it.effect("stays in a silent sandbox that answers again", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("has threads that leave a silent sandbox together share the next one", () =>
+it.effect.each([
+  { shares: true, next: ["box 2", "box 2", "box 2"] },
+  { shares: false, next: ["box 2", "box 3", "box 4"] },
+])("has threads leave a silent sandbox together, and share the next one: $shares", (each) =>
   Effect.gen(function* () {
+    yield* Effect.addFinalizer(() => Effect.sync(() => void (SHARING.on = true)));
     const { service, ports, start, state, calls } = yield* roomy;
     const { total } = state.createdSample!;
     const large = mapResources((key) => 2 * total[key]);
@@ -2659,6 +2730,8 @@ it.effect("has threads that leave a silent sandbox together share the next one",
       yield* service.list(owner, { threadId });
       yield* reconcile(ports);
     });
+    SHARING.on = each.shares;
+    state.sizedAsAsked = !each.shares;
     yield* find({ connection: "unreachable" });
     const going = yield* Effect.forkChild(startAll);
     yield* TestClock.adjust("1 minute");
@@ -2666,9 +2739,9 @@ it.effect("has threads that leave a silent sandbox together share the next one",
     state.createdSample = { ...state.createdSample, sampledAtMs: at, receivedAtMs: at };
     yield* find({ connection: "lost", silentSinceMs: now });
     yield* TestClock.adjust("10 seconds");
-    assert.deepEqual(yield* Fiber.join(going), ["box 2", "box 2", "box 2"]);
-    assert.equal(calls.filter((call) => call === "create").length, 2);
-  }).pipe(Effect.provide(layer)),
+    assert.sameMembers([...(yield* Fiber.join(going))], each.next);
+    assert.equal(calls.filter((call) => call === "create").length, 1 + new Set(each.next).size);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.effect("neither stops a sandbox that was given up nor gives it more time", () =>
@@ -2752,7 +2825,7 @@ const movable = Effect.gen(function* () {
     policy: {
       ...nextBudget.policy,
       capMicros: 10,
-      endsAtMs: now + 3_600_000,
+      endsAtMs: now + 7_200_000,
       maxTtlSeconds: 3000,
       quota: { cpuMillicores: 8000, memoryBytes: 16 * GIB, diskBytes: 100 * GIB },
       rates: [docker, boat].map(({ adapterId }) => ({ ...budget.policy.rates[0]!, adapterId })),
@@ -3034,6 +3107,50 @@ it.effect("works on the machine from the next turn, and back in a sandbox with b
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("moves a thread that never had a sandbox into one once its agent asks", () =>
+  Effect.gen(function* () {
+    const { service } = yield* bySetting();
+    const status = service.binding(owner, { threadId });
+    const ask = (actor: ComputeActor, clientRequestId: string) =>
+      Effect.flatMap(status, ({ revision: bindingRevision }) =>
+        service.switchTo(
+          actor,
+          { threadId, bindingRevision, clientRequestId, to: "sandbox" },
+          actor === owner ? { base: { commit: "c".repeat(40) } } : undefined,
+        ),
+      );
+    assert.equal((yield* ask(admin, "a person first").pipe(Effect.flip)).code, "invalid_request");
+    assert.isNull(yield* service.startProblem(threadId));
+
+    yield* ask(owner, "asked");
+    assert.isTrue(yield* service.returning(threadId));
+    // The turn runs here then, and says why. Nothing it could go back to is needed for that.
+    assert.isTrue(yield* service.startFailed(threadId, { reason: "no_answer" }));
+    yield* service.dropSandbox(threadId);
+    assert.isFalse(yield* service.returning(threadId));
+    const { problem } = yield* service.returned(threadId);
+    assert.match(
+      returnProblemText(problem!),
+      /didn't answer.*stop now.*Only if you chose the sandbox yourself/,
+    );
+
+    // What a person asks for again waits for them, and starts from what the agent had named.
+    yield* ask(admin, "again");
+    assert.isFalse(yield* service.startFailed(threadId, { reason: "no_answer" }));
+    const base = (yield* status).switching?.base;
+    assert.deepEqual(base, { commit: "c".repeat(40) });
+    yield* service.startSandbox({ threadId, source: base!, onProgress: () => Effect.void });
+    const moved = yield* status;
+    assert.notProperty(moved, "switching");
+    assert.deepInclude(moved.cameBack, {
+      machine: "Workshop",
+      started: { ...base!, uncommitted: "stayed" },
+    });
+    const news = newsText((yield* service.session(owner, { threadId }))!);
+    assert.include(news, "moved from the user's machine Workshop into a sandbox");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each(["switches to the machine", "moves", "leaves while its maker comes back"] as const)(
   "stops a sandbox once the last thread is gone that shared it, also one made for another: %s",
   (how) =>
@@ -3105,7 +3222,7 @@ it.effect("works on the machine from its second turn when the first had nothing 
     // Whatever the project's folder has checked out by then.
     assert.include(news, `baseRef \`${"a".repeat(40)}\` and startFromOrigin false`);
     assert.notProperty(yield* service.returned(threadId), "oneWay");
-    yield* TestClock.adjust("1 hour");
+    yield* TestClock.adjust("2 hours");
     assert.equal((yield* service.returned(threadId)).oneWay, "limits_ended");
   }).pipe(Effect.provide(layer)),
 );
@@ -3244,7 +3361,7 @@ it.effect.each(["machine", "sandbox"] as const)(
       assert.isFalse(yield* service.returning(threadId));
       if (to === "sandbox") {
         const { takenBack } = yield* service.returned(threadId);
-        assert.include(takenBackText(takenBack), "The user took back the return to a sandbox");
+        assert.include(takenBackText(takenBack), "The user took back the move to a sandbox");
         return;
       }
       const news = Effect.map(service.session(owner, { threadId }), (now) => newsText(now!));
@@ -3291,6 +3408,7 @@ it.effect("keeps a sandbox the user made, which its thread leaves only with all 
     const why = "not_allowed";
     const left = { why, uncommitted: 2, commitsLeft: false };
     assert.deepEqual(yield* service.stranded(threadId), left);
+    assert.equal(yield* service.startProblem(threadId), why);
     assert.isNull(yield* leave("early"));
     assert.equal((yield* status).switching?.problem?.reason, "one_way");
 

@@ -370,6 +370,7 @@ export const makeWorkers = Effect.gen(function* () {
       atWorkIn: () => Effect.succeed(null),
     },
     workspaces: {
+      ownWorktree: () => Effect.undefined,
       approvedSkills: () => Effect.succeed(null),
       keptBytes: () => Effect.succeed(1),
       runFile: () => Effect.succeed({ path: "/run", sizeBytes: 1 }),

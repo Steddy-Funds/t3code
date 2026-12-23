@@ -519,46 +519,62 @@ export function reclaim(
   );
 
   /**
-   * Stops as many of the sandboxes T3 started as a new one needs, those that have been quiet the
-   * longest first. Answers false, and stops none, where that is not enough.
+   * As many of the sandboxes T3 started as a new one needs the room of, those that have been quiet
+   * the longest first. Null where that is not enough.
    */
+  const quietest = Effect.fn("ComputeReclaim.quietest")(function* (
+    threadId: ThreadId,
+    { asked, inUse, limit }: ComputeQuotaUse,
+    { provider, adapterId }: ComputeAdapter,
+    now: number,
+  ) {
+    const quiet = [];
+    for (const { target, receipt } of yield* running(now)) {
+      const users = yield* usersOf(target);
+      // A linked machine has limits of its own, so only what runs there makes room there.
+      const elsewhere =
+        provider === COMPUTE_MACHINE
+          ? target.adapterId !== adapterId
+          : target.provider === COMPUTE_MACHINE;
+      if (
+        elsewhere ||
+        !receipt.clientRequestId.startsWith(START) ||
+        stopping.has(fingerprint(ref(target))) ||
+        users.includes(threadId) ||
+        !(yield* allGoOn(receipt, users))
+      )
+        continue;
+      const { since } = yield* quietSince(target, now, doneIdleAfter);
+      if (now - since >= doneIdleAfter) quiet.push({ target, receipt, users, since });
+    }
+    quiet.sort((a, b) => a.since - b.since);
+    const used = { ...inUse };
+    const fits = () => dimensions.every((key) => used[key] + asked[key] <= limit[key]);
+    const chosen = [];
+    for (const one of quiet) {
+      if (fits()) break;
+      if (!(yield* allMayStart(one.users))) continue;
+      chosen.push(one);
+      for (const key of dimensions) used[key] -= one.receipt.quote?.resources[key] ?? 0;
+    }
+    return fits() ? chosen : null;
+  });
+
+  const canMakeRoom = Effect.fn("ComputeReclaim.canMakeRoom")(function* (
+    threadId: ThreadId,
+    quota: ComputeQuotaUse,
+    adapter: ComputeAdapter,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    return (yield* quietest(threadId, quota, adapter, now)) !== null;
+  }, publicResult);
+
+  /** Stops those. Answers false, and stops none, where that is not enough. */
   const makeRoom = Effect.fn("ComputeReclaim.makeRoom")(
-    function* (
-      threadId: ThreadId,
-      { asked, inUse, limit }: ComputeQuotaUse,
-      { provider, adapterId }: ComputeAdapter,
-    ) {
+    function* (threadId: ThreadId, quota: ComputeQuotaUse, adapter: ComputeAdapter) {
       const now = yield* Clock.currentTimeMillis;
-      const quiet = [];
-      for (const { target, receipt } of yield* running(now)) {
-        const users = yield* usersOf(target);
-        // A linked machine has limits of its own, so only what runs there makes room there.
-        const elsewhere =
-          provider === COMPUTE_MACHINE
-            ? target.adapterId !== adapterId
-            : target.provider === COMPUTE_MACHINE;
-        if (
-          elsewhere ||
-          !receipt.clientRequestId.startsWith(START) ||
-          stopping.has(fingerprint(ref(target))) ||
-          users.includes(threadId) ||
-          !(yield* allGoOn(receipt, users))
-        )
-          continue;
-        const { since } = yield* quietSince(target, now, doneIdleAfter);
-        if (now - since >= doneIdleAfter) quiet.push({ target, receipt, users, since });
-      }
-      quiet.sort((a, b) => a.since - b.since);
-      const used = { ...inUse };
-      const fits = () => dimensions.every((key) => used[key] + asked[key] <= limit[key]);
-      const chosen = [];
-      for (const one of quiet) {
-        if (fits()) break;
-        if (!(yield* allMayStart(one.users))) continue;
-        chosen.push(one);
-        for (const key of dimensions) used[key] -= one.receipt.quote?.resources[key] ?? 0;
-      }
-      if (!fits()) return false;
+      const chosen = yield* quietest(threadId, quota, adapter, now);
+      if (!chosen) return false;
       const stopped = yield* Effect.forEach(
         chosen,
         ({ target, receipt }) => saveAndStop(target, receipt.threadId, "idle", now),
@@ -572,5 +588,5 @@ export function reclaim(
     ),
   );
 
-  return { stopUnused, makeRoom };
+  return { stopUnused, makeRoom, canMakeRoom };
 }

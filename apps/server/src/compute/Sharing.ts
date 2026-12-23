@@ -323,6 +323,15 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
     return best?.target ?? null;
   });
 
+  /** Whether the thread would join one now, which takes no start. */
+  const hasRoom = Effect.fn("ComputeSharing.hasRoom")(function* (threadId: ThreadId) {
+    const project = yield* policy.projectOf(threadId);
+    const only = (yield* pickedProvider(store, threadId)) ?? undefined;
+    const wanted = yield* wantedFor(ports, threadId);
+    const copyBytes = yield* copySize(threadId);
+    return (yield* findRoom(threadId, project, only, wanted, copyBytes, [])) !== null;
+  }, publicResult);
+
   /**
    * While no sandbox has room, waits for those that `find` would name once they are connected, as
    * after a restart of T3. Together they get the time that a thread in one of them gives it.
@@ -423,5 +432,5 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
       return endWait(threadId);
     });
 
-  return { choose, opened, arrived, full };
+  return { choose, opened, arrived, full, hasRoom };
 }

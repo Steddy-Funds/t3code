@@ -832,7 +832,7 @@ export function computeStateLabel(
 }
 
 /** Why a thread that would go on in another sandbox by itself waits for a person. */
-export const SILENT_AGAIN = msg(
+export const LOST_AGAIN = msg(
   "The one before it failed too, less than an hour earlier, so T3 Code waits for you.",
 );
 
@@ -869,7 +869,7 @@ export function computeConnectionNote(
           ? resolve(msg("This sandbox stopped answering"))
           : resolve(msg("Sandbox ended")),
         detail: [
-          ...(status.ended?.again ? [resolve(SILENT_AGAIN)] : []),
+          ...(status.ended?.again ? [resolve(LOST_AGAIN)] : []),
           endedDetail(status, time, resolve),
           ...(leftOut ? [computeLostLabel(leftOut, status.ended, resolve)] : []),
         ].join(" "),
@@ -882,7 +882,7 @@ export function computeConnectionNote(
             ? resolve(msg("It may still be running. None of its files are saved."))
             : resolve(msg`It may still be running. Its files are saved up to ${{ time }}.`),
           ...(status.againIfSilent
-            ? [resolve(SILENT_AGAIN)]
+            ? [resolve(LOST_AGAIN)]
             : status.continuesIfSilent
               ? [resolve(msg("If it stays silent, T3 Code goes on in another one."))]
               : []),

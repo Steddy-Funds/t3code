@@ -1349,11 +1349,12 @@ effectIt.effect.each([{ to: "a sandbox" }, { to: "this machine" }])(
       const harness = makeLocalCommandHarness({
         text: "Go on",
         promptedTurn: true,
+        previousTurn: { runStatus: "completed", turnStatus: "completed" },
         computeStore: Layer.succeed(ComputeStore, store),
       });
       const projection = harness.projection();
       const threadId = projection.thread.id;
-      const [run] = projection.runs;
+      const [earlier, run] = projection.runs;
       const { derive } = IdAllocator;
       const shared = derive.providerSession(run!);
       const own = derive.sandboxSession({ ...run!, threadId });
@@ -1369,7 +1370,11 @@ effectIt.effect.each([{ to: "a sandbox" }, { to: "this machine" }])(
             strength: "strong" as const,
           },
           nativeMetadata: { itemIdentityVersion: 2 as const },
+          pendingBackgroundTasks: [
+            { taskId: "server", kind: "command", description: "vp run dev" },
+          ],
         })),
+        runs: [{ ...earlier!, startedAt: earlier!.requestedAt }, run!],
         providerSessions: [{ id: into } as (typeof projection.providerSessions)[number]],
       });
       if (to === "a sandbox") {
@@ -1388,6 +1393,13 @@ effectIt.effect.each([{ to: "a sandbox" }, { to: "this machine" }])(
 
       expect(harness.detach.mock.calls.map(([call]) => call.providerSessionId)).toEqual([from]);
       expect(harness.open.mock.calls).toMatchObject([[{ providerSessionId: into }]]);
+      const ended = harness.events.filter(({ type }) => type === "run.background-work-cancelled");
+      const work = [{ label: "vp run dev (id server)", moved: true }];
+      expect(ended).toMatchObject(
+        to === "a sandbox"
+          ? [{ runId: earlier!.id, payload: { restartCancelledBackgroundWork: work } }]
+          : [],
+      );
       // A sandbox session starts with an empty profile, so it has nothing to resume.
       const [asked] = harness.open.mock.lastCall as unknown as [object];
       expect(Object.keys(asked).filter((key) => /^(resume|initial)/.test(key))).toEqual(
@@ -1595,17 +1607,28 @@ effectIt.effect.each([
     }).pipe(Effect.provide(layerEmptyStore)),
 );
 
-effectIt.effect.each(["admitted", "denied", "ended", "silent"] as const)(
+effectIt.effect.each([
+  "admitted",
+  "denied",
+  "ended",
+  "silent",
+  "the second lost, and an agent writes",
+] as const)(
   "records a sandbox run before a session opens, unless it waits for a new one: %s",
   (outcome) =>
     Effect.gen(function* () {
       const store = yield* ComputeStore;
-      const waits = outcome === "ended" || outcome === "silent";
+      const lostAgain = outcome === "the second lost, and an agent writes";
+      const waits = outcome === "ended" || outcome === "silent" || lostAgain;
       const harness = makeLocalCommandHarness({
         text: "Ship it",
         promptedTurn: true,
         computeStore: Layer.succeed(ComputeStore, store),
         ...(outcome === "ended" && { sandboxStatus: { continues: true } }),
+        ...(lostAgain && {
+          createdBy: "agent",
+          sandboxStatus: { continues: true, ended: { reason: "gone", again: true } },
+        }),
         ...(outcome === "silent" && {
           sandboxStatus: { connection: "unreachable", continuesIfSilent: true },
         }),

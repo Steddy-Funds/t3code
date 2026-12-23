@@ -410,11 +410,19 @@ export interface ComputeWorkspacePort {
     threadId: ThreadId,
     snapshot: ComputeSnapshotManifest,
   ) => Result<ComputeSnapshotManifest>;
+  /**
+   * The worktree the thread works in, if T3 made it and no thread but those that work for this one
+   * uses it too. What is changed in any other can be someone else's.
+   */
+  readonly ownWorktree: (threadId: ThreadId) => Result<string | undefined>;
   readonly prepare: (
     access: ComputeWorkspaceAccess,
     source: ComputeWorkspaceSource,
-    /** Whether what the project's checkout has beside that commit goes along. */
-    uncommitted?: boolean,
+    /**
+     * What the thread's folder has beside that commit goes along. With `own` it is the thread's own
+     * work, if the folder is its own worktree.
+     */
+    uncommitted?: true | "own",
   ) => Result<ComputeWorkspace>;
   readonly capture: (
     access: ComputeWorkspaceAccess,

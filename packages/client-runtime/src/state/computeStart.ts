@@ -37,6 +37,7 @@ import {
   type ComputeSandboxItem,
   computeUsedByLabel,
   formatMicros,
+  SILENT_AGAIN,
 } from "./compute.ts";
 import { computeSizeLabel as productSizeLabel } from "./computeProviders.ts";
 
@@ -285,6 +286,7 @@ export function sandboxStageLabel(
 ): string {
   switch (id) {
     case "fetch":
+      if (sandbox?.silentAgain) return resolve(msg("The sandbox doesn’t answer"));
       return sandbox?.silent
         ? resolve(
             msg("The sandbox doesn’t answer · T3 Code goes on in another one if it stays silent"),
@@ -532,6 +534,10 @@ export function sandboxStartCopy(
         { line: resolve(msg`Start it on ${{ machine: host }}.`) },
       );
     case "no_answer":
+      if (sandbox.silentAgain)
+        return copy(resolve(msg("This sandbox stopped answering")), {
+          line: resolve(SILENT_AGAIN),
+        });
       return sandbox.targetName === undefined
         ? copy(resolve(msg`${{ provider }} didn’t answer`))
         : copy(resolve(msg("The new sandbox didn’t answer")), {
@@ -584,6 +590,31 @@ export function sandboxStartCopy(
       return copy(resolve(msg("The sandbox wasn’t created")), {
         line: computePlaceReason(problem, runtimeMode, resolve),
       });
+  }
+}
+
+/** Why there can be no new sandbox now, beside other places to run something. */
+export function computeNewSandboxProblem(
+  problem: ComputeStartProblem,
+  { machine, runtimeMode }: { readonly machine: string; readonly runtimeMode: RuntimeMode },
+  resolve: M,
+): string {
+  switch (problem.reason) {
+    case "no_room":
+    case "spending_cap":
+    case "signed_out":
+    case "not_running":
+    case "no_answer":
+    case "needs_setting": {
+      const { title, line, command } = sandboxStartCopy(
+        { phase: "failed", baseRef: null, error: null, sandbox: { problem } },
+        { machine, agent: "", runtimeMode },
+        resolve,
+      );
+      return `${title}. ${[line, command].filter((part) => part !== null).join(" ")}`.trim();
+    }
+    default:
+      return computePlaceReason(problem, runtimeMode, resolve);
   }
 }
 

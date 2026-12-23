@@ -373,6 +373,21 @@ const NO_SWITCH: Record<string, string> = {
     "This thread did not come here from a sandbox, so there is none to go back to. Go on here.",
 };
 
+function explainStop({ code, reason, operationId }: Refused) {
+  switch (`${code} ${reason}`) {
+    case "busy workspace":
+      return forAgent(
+        "This thread works in that sandbox itself, and a stop would cut it off, so nothing was stopped. T3 saves the work and stops the sandbox by itself some time after the work there is over. Tell the user so if they asked for the stop.",
+      );
+    case "busy job":
+      return forAgent(
+        `This thread's own job${operationId ? ` ${operationId}` : ""} still runs there, so nothing was stopped. Wait for it, or end it with compute_cancel. Then call again.`,
+      );
+    default:
+      return null;
+  }
+}
+
 function message(tool: string, failure: Refused, mode?: Mode) {
   const noSwitch = failure.reason === "workspace" && NO_SWITCH[tool];
   if (noSwitch && failure.code === "invalid_request") return noSwitch;
@@ -383,7 +398,9 @@ function message(tool: string, failure: Refused, mode?: Mode) {
       ? explainDeploy(failure)
       : tool === "request_machine_access"
         ? explainAsk(failure)
-        : null;
+        : tool === "stop_compute"
+          ? explainStop(failure)
+          : null;
   const { what, stop } = byMode ? forUser(byMode) : (own ?? explain(failure));
   // An offload can go again under its request id. Other commands only get the old refusal back.
   if (tool === "offload_compute" && failure.code === "busy" && failure.reason === "job")
@@ -462,6 +479,14 @@ function noMoreTime({ reason }: ComputeStartProblem) {
   }
 }
 
+export const otherPullRequest = (branches: ReadonlyArray<string>) =>
+  [
+    branches.length
+      ? `A thread in a sandbox only reaches the pull requests of its own branches: ${branches.join(", ")}. Leave out number and repository to use the first one's.`
+      : "A thread in a sandbox only reaches the pull request of its own branch, and this one has none yet.",
+    "Any other needs `gh` on the user's machine. If you have switch_to_machine, call it now, without asking first, and go on there. Only if the user told you to stay off the machine, ask them.",
+  ].join(" ");
+
 /**
  * A thread's sandbox as its agent reads it: with words for what keeps it from running longer, and
  * with one end, when T3 stops its commands. The provider's own is a little later.
@@ -497,8 +522,15 @@ const ENDED: Record<NonNullable<ComputeBindingStatus["ended"]>["reason"], string
 export const SILENT_NEXT =
   "This thread's sandbox stopped answering during the last turn. Go on with that turn's work where it was cut off, in the sandbox you have now.";
 
-/** After a call that found the sandbox silent, before it is clear whether that answers again. */
-export const silentRefusal = (cutOff: boolean, goesOn: "itself" | "task") => ({
+/** Why T3 leaves it to the user to go on, and asks the agent to stop. */
+const SILENT_AGAIN =
+  "The one before it failed too, less than an hour earlier, so T3 doesn't go on by itself.";
+
+/**
+ * After a call that found the sandbox silent, before it is clear whether that answers again.
+ * Without `goesOn` it is the second in a row.
+ */
+export const silentRefusal = (cutOff: boolean, goesOn?: "itself" | "task") => ({
   code: "unavailable",
   reason: "channel",
   message: `This thread's sandbox doesn't answer. What ran in it may still run there. ${
@@ -508,7 +540,9 @@ export const silentRefusal = (cutOff: boolean, goesOn: "itself" | "task") => ({
   } Calling again won't help. ${
     goesOn === "itself"
       ? "T3 goes on by itself as soon as this turn ends: there if the sandbox answers again, or else in another one with the files saved last. The user doesn't have to send anything for that. End your turn now with one sentence that says so."
-      : "This task goes on with its next message: there if the sandbox answers again, or else in another one with the files saved last. End your turn now. Say in your answer that the sandbox doesn't answer, what is done and what is left."
+      : goesOn === undefined
+        ? `${SILENT_AGAIN} Once the user writes again, this thread goes on: there if the sandbox answers again, or else in another one with the files saved last. Stop here and tell the user.`
+        : "This task goes on with its next message: there if the sandbox answers again, or else in another one with the files saved last. End your turn now. Say in your answer that the sandbox doesn't answer, what is done and what is left."
   }`,
 });
 
@@ -557,6 +591,6 @@ export const stoppedRefusal = (
   return {
     code: "unavailable",
     reason: "generation",
-    message: `This thread's sandbox ${what} ${call} ${saved} Calling again won't help. ${goesOn ? end[goesOn] : `${next} Stop here and tell the user.`}`,
+    message: `This thread's sandbox ${what} ${call} ${saved} Calling again won't help. ${goesOn ? end[goesOn] : `${ended?.again ? `${SILENT_AGAIN} ` : ""}${next} Stop here and tell the user.`}`,
   };
 };

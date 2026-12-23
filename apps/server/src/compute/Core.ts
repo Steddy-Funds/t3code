@@ -18,6 +18,7 @@ import {
   type ComputeSandboxTarget,
   type ComputeTargetRef,
   type ComputeWork,
+  type ComputeWorkspaceId,
   type EnvironmentId,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -115,6 +116,10 @@ export function outOfMemoryText({ limit, process: picked }: ComputeOutOfMemory) 
 /** Names a new adapter. Everywhere else its id is opaque. */
 export const newAdapterId = (instanceId: ComputeProviderInstanceId, environmentId: EnvironmentId) =>
   ComputeAdapterId.make(`${instanceId}:${environmentId}`);
+
+/** A folder of its own for a person's command, beside the thread's and so in the same home. */
+export const commandRoot = (root: string, workspaceId: ComputeWorkspaceId) =>
+  `${root}-command-${fingerprint(workspaceId).slice(0, 8)}`;
 
 /** The one adapter that a linked machine knows of all that this one lends. */
 export const lentAdapterId = (environmentId: EnvironmentId) =>

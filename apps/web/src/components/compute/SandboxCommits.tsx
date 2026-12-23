@@ -1,20 +1,19 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { computeErrorMessage } from "@t3tools/client-runtime/state/compute";
+import { computeRequestError } from "@t3tools/client-runtime/state/compute";
 import {
   COMMIT_PROMPT,
   type ComputeCommitsNotice,
+  computeCantCommitLabel,
   computeCommitsNotice,
   computeCommitsState,
+  computeNotCommittedLabel,
   computeWorkLabel,
   gitHost,
   pullRequestPrompt,
   shortCommit,
 } from "@t3tools/client-runtime/state/compute-work";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+import { isAtomCommandOutcomeUnknown } from "@t3tools/client-runtime/state/runtime";
 import type {
   ComputeBinding,
   ComputeBindingStatus,
@@ -259,7 +258,7 @@ export function SandboxCommits({
   const found = refused ?? query.data;
   const remote = work?.remote ?? null;
   const count = found?.commits.length ?? 0;
-  const { branch, fixed, blocked, settled, message } = computeCommitsState(
+  const { branch, fixed, blocked, settled, goes, message } = computeCommitsState(
     found,
     typed,
     work ?? {},
@@ -304,13 +303,19 @@ export function SandboxCommits({
       if (!closed) {
         setRefused(null);
         query.refresh();
-      } else if (!isAtomCommandInterrupted(result))
-        announce.failed(branch, push, computeErrorMessage(squashAtomCommandFailure(result), m));
+      } else if (isAtomCommandOutcomeUnknown(result))
+        announce.unknown(computeRequestError(result, m));
+      else announce.failed(branch, push, computeRequestError(result, m));
     } else if (result.value.problems.length > 0 || result.value.pushProblem) {
       setRefused(result.value);
       if (closed) announce.failed(branch, push, result.value.pushProblem?.message);
     } else {
-      announce.done(result.value.branch, push);
+      const { branch: at, leftOut } = result.value;
+      announce.done(
+        at,
+        push,
+        message && leftOut ? computeNotCommittedLabel(leftOut, m) : undefined,
+      );
       onClose();
     }
   };
@@ -494,14 +499,21 @@ export function SandboxCommits({
           <div className="flex flex-wrap items-center gap-3">
             <span className="min-w-0 flex-1">
               {message
-                ? gt`${plural({ count: found.uncommitted }, { one: part`${{ count: found.uncommitted }} uncommitted file goes along as a commit`, other: part`${{ count: found.uncommitted }} uncommitted files go along as one commit` })}`
+                ? gt`${plural({ count: goes }, { one: part`${{ count: goes }} uncommitted file goes along as a commit`, other: part`${{ count: goes }} uncommitted files go along as one commit` })}`
                 : gt`${plural({ count: found.uncommitted }, { one: part`${{ count: found.uncommitted }} uncommitted file stays in the sandbox`, other: part`${{ count: found.uncommitted }} uncommitted files stay in the sandbox` })}`}
             </span>
-            <Button variant="outline" size="xs" onClick={() => ask(COMMIT_PROMPT)}>
-              <T>Ask the agent to commit</T>
-            </Button>
+            {goes > 0 ? (
+              <Button variant="outline" size="xs" onClick={() => ask(COMMIT_PROMPT)}>
+                <T>Ask the agent to commit</T>
+              </Button>
+            ) : null}
           </div>
-          {blocked || !commits ? null : (
+          {found.leftOut ? (
+            <p className="text-warning-foreground wrap-anywhere">
+              {computeCantCommitLabel(found.leftOut, m)}
+            </p>
+          ) : null}
+          {blocked || !commits || goes === 0 ? null : (
             <Input
               size="sm"
               aria-label={gt`Commit message`}
@@ -512,7 +524,7 @@ export function SandboxCommits({
             />
           )}
           {blocked || !commits || !found.uncommittedFiles ? null : (
-            <SandboxFiles files={found.uncommittedFiles} count={found.uncommitted} />
+            <SandboxFiles files={found.uncommittedFiles} count={goes} />
           )}
         </div>
       )}
@@ -542,7 +554,12 @@ function useAnnounceBranch(threadRef: ScopedThreadRef) {
         }),
       );
     },
-    done: (branch: string, push: boolean) => {
+    unknown: (description: string) => {
+      toastManager.add(
+        stackedThreadToast({ type: "warning", title: gt`Commits from the sandbox`, description }),
+      );
+    },
+    done: (branch: string, push: boolean, description: string | undefined) => {
       const actionProps = push
         ? {
             children: gt`Ask for a pull request`,
@@ -560,6 +577,7 @@ function useAnnounceBranch(threadRef: ScopedThreadRef) {
         stackedThreadToast({
           type: "success",
           title: push ? gt`Pushed ${{ branch }}` : gt`${{ branch }} is on ${{ machine }}`,
+          description,
           ...(actionProps ? { actionProps } : {}),
           data: { hideCopyButton: true },
         }),

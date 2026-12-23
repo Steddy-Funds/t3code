@@ -20,6 +20,7 @@ import {
   ComputeFailure,
   ComputeGrantId,
   ComputeJobId,
+  ComputeLeftOut,
   ComputeLentProviders,
   ComputeMovedSpending,
   ComputeOperationId,
@@ -47,6 +48,8 @@ import {
   ComputeCaptureExceptions,
   ComputeChanges,
   ComputeCommitDetails,
+  ComputeFileSearch,
+  ComputeFoundFiles,
 } from "./computeWorkspace.ts";
 
 export const COMPUTE_WORKER_VERSION = 1;
@@ -105,11 +108,18 @@ export const ComputeWorkspaceCommand = Schema.Union([
     /** Only what this commit changed. A worker from before it was added compares all files. */
     commit: Schema.optionalKey(ComputeCommit),
   }),
-  // Commits what is uncommitted, except files T3 never takes out. Fails as `busy` past `expectedHead`.
+  // Only reads.
+  Schema.Struct({ kind: Schema.Literal("searchFiles"), ...ComputeFileSearch.fields }),
+  // Commits what is uncommitted, except files T3 never takes out and ones that only another user can
+  // read. Fails as `busy` past `expectedHead`.
   Schema.Struct({
     kind: Schema.Literal("commit"),
     message: ComputeCommitMessage,
     expectedHead: ComputeCommit,
+    /** Answers `uncommitted` instead. A worker from before it was added commits all the same. */
+    list: Schema.optionalKey(Schema.Literal(true)),
+    /** These stay uncommitted. */
+    without: Schema.optionalKey(Schema.Array(ComputePath)),
   }),
   // Adds checked commits to the root's repository as `branch`, or as the next free name beside it.
   Schema.Struct({
@@ -120,10 +130,12 @@ export const ComputeWorkspaceCommand = Schema.Union([
   }),
   // Deletes the workspace's folders, only while the snapshot with the content `saved` has all that is
   // in them and Git doesn't ignore. `check` only asks. Null is for a copy that no thread worked in.
+  // `folderOnly` leaves what the thread's account has beside them, such as its caches.
   Schema.Struct({
     kind: Schema.Literal("empty"),
     saved: Schema.NullOr(ComputeDigest),
     check: Schema.optionalKey(Schema.Literal(true)),
+    folderOnly: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.Struct({ kind: Schema.Literal("installSkills"), manifest: ComputeDigest }),
   // Puts a staged blob where jobs can read it, outside every root.
@@ -165,7 +177,12 @@ export type ComputeWorkspaceCommand = typeof ComputeWorkspaceCommand.Type;
 
 export const ComputeWorkerCommand = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("sample") }),
-  Schema.Struct({ kind: Schema.Literal("dispatch"), operation: ComputeInlineOperation }),
+  Schema.Struct({
+    kind: Schema.Literal("dispatch"),
+    operation: ComputeInlineOperation,
+    /** What it reads leaves the sandbox: only from the roots, and no file T3 keeps back. */
+    toPublish: Schema.optionalKey(Schema.Boolean),
+  }),
   Schema.Struct({
     kind: Schema.Literal("dispatch"),
     operation: ComputeProcessOperation,
@@ -306,17 +323,22 @@ export const ComputeWorkerResult = Schema.Union([
     head: Schema.NullOr(ComputeCommit),
     uncommitted: NonNegativeInt,
     uncommittedFiles: Schema.optionalKey(Schema.Array(Schema.String)),
+    /** The uncommitted ones that no commit can take. */
+    leftOut: Schema.optionalKey(ComputeLeftOut),
     /** How many commits come after `start` and `tip`. Null when `head` does not build on `start`. */
     ahead: Schema.NullOr(NonNegativeInt),
     pack: Schema.NullOr(ComputeDigest),
   }),
   Schema.Struct({ kind: Schema.Literal("committed"), head: ComputeCommit }),
+  /** What a commit would take. `files` is a blob with the path and content of each. */
+  Schema.Struct({ kind: Schema.Literal("uncommitted"), files: ComputeDigest }),
   Schema.Struct({
     kind: Schema.Literal("changes"),
     changes: ComputeChanges,
     /** Of the `commit` that was asked for. */
     commit: Schema.optionalKey(ComputeCommitDetails),
   }),
+  Schema.Struct({ kind: Schema.Literal("foundFiles"), found: ComputeFoundFiles }),
   Schema.Struct({
     kind: Schema.Literal("received"),
     /** Null when `HEAD` had them all. */

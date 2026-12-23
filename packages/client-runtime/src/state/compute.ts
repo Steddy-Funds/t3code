@@ -833,7 +833,7 @@ export function computeConnectionNote(
           : resolve(msg("Sandbox ended")),
         detail: [
           endedDetail(status, time, resolve),
-          ...(leftOut ? [(silent ? computeLeftOutLabel : computeLostLabel)(leftOut, resolve)] : []),
+          ...(leftOut ? [computeLostLabel(leftOut, status.ended, resolve)] : []),
         ].join(" "),
       };
     case "unreachable":
@@ -967,7 +967,8 @@ export function computeSandboxRow(
   if (connection !== "stopped" || (state !== "bound" && state !== "blocked")) return null;
   if (cannotContinue) {
     const row = blockedRow(cannotContinue, resolve);
-    if (!changedSinceSave) return row;
+    if (!changedSinceSave || (ended?.silentSinceMs !== undefined && savedAtMs !== undefined))
+      return row;
     return savedAtMs === undefined
       ? resolve(msg`${{ row }} · none of its files were saved`)
       : resolve(msg`${{ row }} · changes after ${{ time: formatTime(savedAtMs) }} are lost`);
@@ -1201,9 +1202,15 @@ export const computeMoveLeavesLabel = (
 export const computeLeftOutLabel = (leftOut: ComputeLeftOut, resolve: M) =>
   resolve(msg`Not saved: ${{ files: computeLeftOutNames(leftOut, resolve) }}`);
 
-/** The same files, once their sandbox has ended. */
-export const computeLostLabel = (leftOut: ComputeLeftOut, resolve: M) =>
-  resolve(msg`Lost: ${{ files: computeLeftOutNames(leftOut, resolve) }}`);
+/** The same files, once their sandbox has ended. One that only stopped answering still has them. */
+export const computeLostLabel = (
+  leftOut: ComputeLeftOut,
+  ended: ComputeBindingStatus["ended"],
+  resolve: M,
+) =>
+  ended?.silentSinceMs === undefined
+    ? resolve(msg`Lost: ${{ files: computeLeftOutNames(leftOut, resolve) }}`)
+    : computeLeftOutLabel(leftOut, resolve);
 /** What the machine kept of the changes that went into the sandbox with the thread. */
 export const computeStayedLabel = (stayed: ComputeLeftOut, machine: string, resolve: M) =>
   resolve(msg`Stayed on ${{ machine }}: ${{ files: computeLeftOutNames(stayed, resolve) }}`);

@@ -169,6 +169,9 @@ it("says above the composer what the next message does, and nothing while the sa
   expect(row({ ...lost, ended: silent, continues: true })).toBe(
     "The sandbox stopped answering · your next message starts a new one with the files of 14:20",
   );
+  const full = { reason: "no_starts" } as const;
+  expect(row({ ...lost, cannotContinue: full })).toContain("are lost");
+  expect(row({ ...lost, ended: silent, cannotContinue: full })).not.toContain("lost");
   expect(row({ ...ended, continues: true })).toBe(
     "Sandbox ended · your next message starts a new one",
   );

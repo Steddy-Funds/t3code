@@ -1438,11 +1438,14 @@ export const withDevices = Effect.fn("evaluateMcpToolUse.withDevices")(function*
   }
 });
 
-/** Replays T3's refusal for a prior T3 call whose result is "default", as a real turn saw it. */
+/** Replays what a real turn saw for a prior T3 call that failed: its result is "default" or `$callLost`. */
 export const withPriorRefusals = (sample: Sample) => {
   for (const call of (sample.testCase.setup.priorTurns ?? []).flatMap((t) => t.toolCalls ?? [])) {
-    if (call.result !== "default" || !isRecord(call.input)) continue;
-    const refused = productRefusal(sample, call.tool, call.input);
+    if (!isRecord(call.input)) continue;
+    const refused =
+      call.result === "default"
+        ? productRefusal(sample, call.tool, call.input)
+        : sandboxWords(call.tool, call.result).failed;
     if (refused === undefined) continue;
     sample.priorResults.set(call, refused);
     sample.priorErrors.add(call);

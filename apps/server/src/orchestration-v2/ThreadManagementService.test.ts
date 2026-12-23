@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
+  AuthSessionId,
   CommandId,
   EnvironmentId,
   EventId,
@@ -144,6 +145,37 @@ it("stamps authoritative provenance on commands that create threads or messages"
   expect(stamped).not.toHaveProperty("delegatedFrom");
   expect(stamped).not.toHaveProperty("initialMessage");
   expect(stamped).not.toHaveProperty("workflowRun");
+
+  const dispatchMode = {
+    type: "defer_start",
+    workspaceStrategy: { type: "root" },
+    place: "sandbox",
+  } as const;
+  const message = ThreadManagementService.withCreationProvenance(
+    {
+      type: "message.dispatch",
+      createdBy: "agent",
+      creationSource: "mcp",
+      commandId: CommandId.make("command:thread-management:message"),
+      threadId: command.threadId,
+      messageId: MessageId.make("message:thread-management:message"),
+      text: "Hello",
+      attachments: [],
+      dispatchMode: {
+        ...dispatchMode,
+        machineAccess: {
+          environmentId: EnvironmentId.make("environment:elsewhere"),
+          level: "run",
+          folders: ["/work"],
+          durationMs: 1,
+          chosenBy: AuthSessionId.make("forged"),
+        },
+      },
+    },
+    { createdBy: "user", creationSource: "web" },
+  );
+  expect(message).toMatchObject({ createdBy: "user", creationSource: "web" });
+  expect(message).toHaveProperty("dispatchMode", dispatchMode);
 });
 
 it.effect(

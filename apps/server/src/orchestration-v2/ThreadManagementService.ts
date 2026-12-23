@@ -121,7 +121,13 @@ export function withCreationProvenance(
       } = command;
       return { ...rest, ...provenance };
     }
-    case "message.dispatch":
+    case "message.dispatch": {
+      const { dispatchMode } = command;
+      if (dispatchMode.type !== "defer_start") return { ...command, ...provenance };
+      // A launch checks the right to give a machine. This command doesn't.
+      const { machineAccess: _machineAccess, ...rest } = dispatchMode;
+      return { ...command, dispatchMode: rest, ...provenance };
+    }
     case "runtime-request.respond":
     case "thread.fork":
     case "thread.merge_back":

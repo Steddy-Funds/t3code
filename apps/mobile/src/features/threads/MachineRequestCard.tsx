@@ -72,7 +72,7 @@ function PendingMachineRequest({
   const send = useAtomCommand(computeEnvironment.answerMachine, { reportFailure: false });
   const [busy, setBusy] = useState<"allow" | "decline" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { title, reach } = machineRequestCopy(request, agent, m);
+  const { title, reason, reach, runs } = machineRequestCopy(request, agent, m);
   const answer = async (choice: "allow" | "decline") => {
     setBusy(choice);
     setError(null);
@@ -82,13 +82,13 @@ function PendingMachineRequest({
     });
     setBusy(null);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
-      setError(machineRequestFailureMessage(squashAtomCommandFailure(result), m));
+      setError(machineRequestFailureMessage(squashAtomCommandFailure(result), request, m));
   };
   return (
     <View className="mb-3 gap-3 rounded-[20px] border border-border bg-card-alt p-4">
       <View className="gap-1">
         <Text className="font-t3-bold text-base text-foreground">{title}</Text>
-        <Text className="font-sans text-sm text-foreground">{request.reason}</Text>
+        <Text className="font-sans text-sm text-foreground">{reason}</Text>
       </View>
       <View className="gap-1">
         <Text className="font-sans text-xs text-foreground-muted">{reach}</Text>
@@ -97,6 +97,15 @@ function PendingMachineRequest({
             {folder}
           </Text>
         ))}
+        {runs ? <Text className="font-sans text-xs text-foreground-muted">{runs.note}</Text> : null}
+        {runs?.command === undefined ? null : (
+          <Text className="font-mono text-xs text-foreground" selectable>
+            {runs.command}
+          </Text>
+        )}
+        {runs?.after === undefined ? null : (
+          <Text className="font-sans text-xs text-foreground-muted">{runs.after}</Text>
+        )}
       </View>
       {error !== null ? (
         <Text accessibilityRole="alert" className="font-sans text-sm text-danger-foreground">

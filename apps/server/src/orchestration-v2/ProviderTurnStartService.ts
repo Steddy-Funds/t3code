@@ -127,6 +127,7 @@ import {
   returnProblemText,
   takenBackText,
 } from "../compute/Launch.ts";
+import { startMachineText } from "../compute/MachineAccess.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as SandboxTurnStart from "./SandboxTurnStart.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
@@ -1621,7 +1622,7 @@ export const layer: Layer.Layer<
       if (resolvedPolicy._tag === "Failure") {
         const error = resolvedPolicy.failure;
         if (error._tag === "RuntimePolicyResolveError" && error.computeFailure) {
-          if (yield* waitForNext(projection, run, providerThread.driver)) return;
+          if (yield* waitForNext(projection, run, providerThread.driver, error.computeCode)) return;
           yield* blockSandboxStart(
             "compute-start-failure",
             error.computeCode ?? "unavailable",
@@ -2328,6 +2329,9 @@ export const layer: Layer.Layer<
       const turnContext = [
         yield* leftSandboxNote,
         yield* stayedOnMachineNote,
+        run.machineAccess
+          ? yield* startMachineText(projectionStore, compute, threadId, run.id)
+          : "",
         earlierAttachmentsNote,
         !compactionMessageIds().has(run.userMessageId) &&
         previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })

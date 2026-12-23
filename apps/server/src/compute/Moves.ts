@@ -16,7 +16,7 @@ import * as Fiber from "effect/Fiber";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 
-import { readChoices } from "./Allowance.ts";
+import { linkRights, readChoices } from "./Allowance.ts";
 import type { bindings } from "./Bindings.ts";
 import type { capacity } from "./Capacity.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
@@ -83,6 +83,7 @@ export function moves(
   { stop }: Pick<ReturnType<typeof capacity>, "stop">,
   { endJobs }: Pick<ReturnType<typeof jobs>, "endJobs">,
   capture: ComputeService["Service"]["capture"],
+  emptyLater: (left: ComputeBinding) => Effect.Effect<void>,
 ) {
   const { store, policy } = ports;
   const running = new Map<ThreadId, Fiber.Fiber<void>>();
@@ -219,7 +220,7 @@ export function moves(
           () => Effect.succeed(false),
         ),
       );
-      if (moved) return { left: binding };
+      if (moved) return { left: { ...binding, ...last } };
       yield* Effect.sleep("1 second");
     }
   });
@@ -227,10 +228,12 @@ export function moves(
   /** Another thread there may have work that is not saved. Then it ends once nobody needs it. */
   const stopOld = Effect.fn("ComputeMoves.stopOld")(function* (
     threadId: ThreadId,
-    { target, workspaceId }: ComputeBinding,
+    left: ComputeBinding,
   ) {
+    const { target, workspaceId } = left;
     const others = yield* store.bindings.forTarget(target.targetId);
-    if (others.some(({ value }) => value.binding?.workspaceId !== workspaceId)) return;
+    if (others.some(({ value }) => value.binding?.workspaceId !== workspaceId))
+      return yield* emptyLater(left);
     yield* stop(
       { kind: "t3", threadId },
       { threadId, target: ref(target), clientRequestId: operationId() },
@@ -295,7 +298,7 @@ export function moves(
     const known =
       !to ||
       to.kind === "sandbox" ||
-      (yield* readChoices(ports))?.choices.some(
+      (yield* readChoices(ports, undefined, yield* linkRights(ports, threadId)))?.choices.some(
         ({ adapter }) => adapter.adapterId === to.adapterId,
       );
     if (to?.kind === "new" && actor.kind === "client") {

@@ -4,6 +4,8 @@ import {
   ComputeCommit,
   type ComputeRunInput,
   type ComputeSandboxStart,
+  type ComputeStartAccess,
+  type ComputeStartMachinesInput,
   type ComputeStartPlace,
   type ComputeStartProblem,
   type ComputeThreadStart,
@@ -22,10 +24,12 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import type { ComputeActor } from "../compute/ComputePorts.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { failure, isFailure } from "../compute/Core.ts";
+import { startWithMachine } from "../compute/MachineAccess.ts";
 import { linkRefusal } from "../compute/Refusals.ts";
-import { cannotStart, ComputeStartFailure, withShared } from "../compute/Start.ts";
+import { cannotStart, ComputeStartFailure, modeProblem, withShared } from "../compute/Start.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -69,15 +73,40 @@ export class SandboxRunError extends Schema.TaggedError<SandboxRunError>()("Sand
 }
 const isSandboxRunError = Schema.is(SandboxRunError);
 
+const ACCESS_TEXT = {
+  message: "Access to a machine starts with a thread's first message.",
+  mode: "Only a thread in Full access and out of Plan mode can use a machine. Change the mode, or start without the machine.",
+  folders:
+    "Access can't be given to one of these folders. Use full paths, outside folders with logins such as .ssh.",
+};
+
+/** Why a new thread can't get the machine chosen for it. Said before the thread is made. */
+export class StartAccessError extends Schema.TaggedError<StartAccessError>()("StartAccessError", {
+  reason: Schema.Literals(["message", "mode", "folders"]),
+}) {
+  override get message(): string {
+    return ACCESS_TEXT[this.reason];
+  }
+}
+
+type Person = Extract<ComputeActor, { readonly kind: "client" }>;
+
+/** A machine for a new thread, and the person who chose it. Only their own request makes one. */
+export interface ChosenMachine {
+  readonly access: ComputeStartAccess;
+  readonly chosenBy: Person;
+}
+
 export interface SandboxPreparation {
   readonly commandId: CommandId;
   readonly projectId: ProjectId;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
+  readonly startedBy?: Person | undefined;
 }
 
 interface SandboxPlace {
   readonly place: ComputeStartPlace;
-  readonly rule?: "message" | "link" | "folder";
+  readonly rule?: "message" | "step" | "link" | "folder";
   /** What an agent reads where the rule is "link". */
   readonly linkRefusal?: string;
   /** Why it can't have the sandbox it would get by default. */
@@ -128,11 +157,9 @@ export const make = Effect.gen(function* () {
     if (adapter.computeSignIn && !(yield* adapter.computeSignIn))
       return { reason: "agent_login" } satisfies ComputeStartProblem;
     const ceiling = settings.managedPolicy?.limits?.maxRuntimeMode ?? "full-access";
-    if (isRuntimeModeAbove("auto", runtimeMode) || isRuntimeModeAbove("auto", ceiling))
+    if (isRuntimeModeAbove("auto", ceiling))
       return { reason: "access_mode" } satisfies ComputeStartProblem;
-    if (interactionMode !== "default")
-      return { reason: "interaction_mode" } satisfies ComputeStartProblem;
-    return null;
+    return modeProblem({ runtimeMode, interactionMode });
   });
 
   const projectProblem = Effect.fn("SandboxThreadStart.projectProblem")(function* (
@@ -178,18 +205,24 @@ export const make = Effect.gen(function* () {
 
   /** Null where no thread can have a sandbox without someone being asked. */
   const threadStart = Effect.fn("SandboxThreadStart.threadStart")(function* (
-    input: ComputeThreadStartInput,
+    input: ComputeThreadStartInput & {
+      readonly linkOrigin?: ThreadLaunchInput["linkOrigin"] | undefined;
+    },
   ) {
     const { settings: saved, sources } = yield* settings.getSettings.pipe(
       Effect.map((all) => resolveProjectSettings(all, input.projectId)),
       Effect.mapError(() => failure("unavailable", "storage")),
     );
-    const place = yield* compute.startPlace(saved.sandboxSize);
+    const place = yield* compute.startPlace(
+      { size: saved.sandboxSize, docker: saved.sandboxDocker },
+      input.linkOrigin !== undefined,
+    );
     if (!place) return null;
     const problem = (yield* threadProblem(input)) ?? place.problem;
     const { newThreadPlace } = saved;
     const start: ComputeThreadStart = {
       ...place,
+      takesUncommitted: true,
       ...(newThreadPlace !== "server" && {
         default: newThreadPlace,
         setBy: sources.newThreadPlace === "project" ? "project" : "projects",
@@ -198,6 +231,54 @@ export const make = Effect.gen(function* () {
     };
     return start;
   });
+
+  const startMachines = Effect.fn("SandboxThreadStart.startMachines")(function* ({
+    projectId,
+    ...modes
+  }: ComputeStartMachinesInput) {
+    const project = Option.getOrUndefined(
+      yield* projects.getById(projectId).pipe(Effect.orElseSucceed(() => Option.none())),
+    );
+    return yield* compute.startMachines({ ...modes, projectFolder: project?.workspaceRoot });
+  });
+
+  /** Null where the thread needs no access: it runs on the machine that was chosen. */
+  const chooseMachine = Effect.fn("SandboxThreadStart.chooseMachine")(function* ({
+    chosen,
+    place,
+    initialMessage,
+    runtimeMode,
+    interactionMode,
+  }: Pick<ThreadLaunchInput, "runtimeMode" | "interactionMode" | "place"> & {
+    readonly chosen: ComputeStartAccess;
+    readonly initialMessage?: object | undefined;
+  }) {
+    if (!initialMessage) return yield* new StartAccessError({ reason: "message" });
+    if (place !== "sandbox" && compute.isThisMachine(chosen.environmentId)) return null;
+    const reason = compute.startAccessProblem({ runtimeMode, interactionMode, chosen });
+    if (reason) return yield* new StartAccessError({ reason });
+    return chosen;
+  });
+
+  /** Hands a prepared run to its agent, with the machine chosen for it. */
+  const release = (
+    { commandId, startedBy }: Pick<SandboxPreparation, "commandId" | "startedBy">,
+    threadId: ThreadId,
+    runId: RunId,
+  ) =>
+    startWithMachine(
+      threads,
+      compute,
+      { threadId, runId, attempt: commandId, startedBy },
+      threads
+        .dispatch({
+          type: "prepared-run.release",
+          commandId: CommandId.make(`${commandId}:release`),
+          threadId,
+          runId,
+        })
+        .pipe(Effect.asVoid),
+    );
 
   /** Where a new thread runs. `rule` keeps it on the machine whatever the default says. */
   const placeOf = Effect.fn("SandboxThreadStart.placeOf")(function* ({
@@ -227,20 +308,42 @@ export const make = Effect.gen(function* () {
       strategy.type === "existing_worktree" ||
       (strategy.type === "worktree" && Boolean(strategy.repositories?.length));
     // Without a message there is no turn yet that could wait for a sandbox.
-    const rule = !initialMessage ? "message" : linkOrigin ? "link" : inFolder ? "folder" : null;
+    const link =
+      initialMessage && linkOrigin && !workflowRun && place !== "machine"
+        ? yield* compute
+            .linkState(linkOrigin.sessionId)
+            .pipe(Effect.orElseSucceed(() => "not_allowed" as const))
+        : "allowed";
+    const refusedLink = linkOrigin && link !== "allowed" && { linkOrigin, state: link };
+    const rule = !initialMessage
+      ? "message"
+      : workflowRun
+        ? "step"
+        : refusedLink
+          ? "link"
+          : inFolder
+            ? "folder"
+            : null;
     const machine: SandboxPlace = {
       place: "machine",
       ...(rule && { rule }),
-      ...(rule === "link" &&
-        linkOrigin && { linkRefusal: linkRefusal(linkOrigin, yield* compute.thisMachine, "new") }),
+      ...(refusedLink && {
+        linkRefusal: linkRefusal(
+          refusedLink.linkOrigin,
+          yield* compute.thisMachine,
+          "new",
+          refusedLink.state,
+        ),
+      }),
     };
     // Neither has the right to make a sandbox without someone being asked.
-    if (!initialMessage || linkOrigin || workflowRun) return machine;
+    if (!initialMessage || refusedLink || workflowRun) return machine;
     if (place) return { ...machine, place };
     // A thread that exists stays where it is.
     if (reuseExistingThread || inFolder) return machine;
     const start = yield* threadStart({
       ...input,
+      ...(linkOrigin && { linkOrigin }),
       providerInstanceId: modelSelection.instanceId,
     }).pipe(
       Effect.tapError((cause) => Effect.logWarning("Could not read the sandbox default", cause)),
@@ -273,9 +376,16 @@ export const make = Effect.gen(function* () {
       const { commitSha } = yield* commitOf(branch ? `refs/heads/${branch}` : "HEAD");
       return source(commitSha, branch);
     }
-    const { baseRef, startFromOrigin } = strategy;
+    const { baseRef, startFromOrigin, uncommitted } = strategy;
     // Git would take it for the name of a branch, and the sandbox's branch would be called that.
     if (isCommitId(baseRef)) return source((yield* commitOf(baseRef)).commitSha, null);
+    if (uncommitted) {
+      // Changes of another branch than the one that was shown are not what was asked for.
+      const branch = yield* git.currentBranch(cwd);
+      if (baseRef !== "HEAD" && baseRef !== branch) return yield* cannotStart({ reason: "copy" });
+      const { commitSha } = yield* commitOf("HEAD");
+      return { ...source(commitSha, branch), uncommitted };
+    }
     const remote = yield* git
       .resolveWorktreeBaseRemote({ cwd, refName: baseRef })
       .pipe(Effect.orElseSucceed(() => null));
@@ -335,11 +445,12 @@ export const make = Effect.gen(function* () {
   }, Effect.asVoid);
 
   const prepare = Effect.fn("SandboxThreadStart.prepare")(function* (
-    { commandId, projectId, workspaceStrategy: strategy }: SandboxPreparation,
+    preparation: SandboxPreparation,
     threadId: ThreadId,
     runId: RunId,
     releaseWorkspace: Effect.Effect<void>,
   ) {
+    const { commandId, projectId, workspaceStrategy: strategy } = preparation;
     const { binding, ended, pickedAdapterId } = yield* compute
       .binding({ kind: "thread", threadId }, { threadId })
       .pipe(
@@ -351,7 +462,7 @@ export const make = Effect.gen(function* () {
       );
     const only = strategy.type === "existing_worktree" ? undefined : strategy.sandboxAdapterId;
     const withMark = (start: ComputeSandboxStart): ComputeSandboxStart =>
-      ended ? { continues: true, ...start } : start;
+      binding ? { continues: true, ...start } : start;
     const show = (start: ComputeSandboxStart) =>
       setupTracker.update(threadId, (snapshot) => ({ ...snapshot, sandbox: withMark(start) }));
     yield* setupTracker.begin({
@@ -376,8 +487,10 @@ export const make = Effect.gen(function* () {
       if (!thread || !project) return yield* cannotStart({ reason: "other" });
       // A person can choose a sandbox where it isn't the default, and things change before a retry.
       const input = { ...thread, projectId };
+      // While its sandbox may still answer, nothing has to be free for another one.
+      const mayAnswer = binding !== null && !ended;
       const start =
-        (pickedAdapterId ?? only)
+        (pickedAdapterId ?? only ?? mayAnswer)
           ? // What is wrong with a picked provider is said, with its name, where it would make one.
             { problem: yield* threadProblem(input) }
           : yield* threadStart(input);
@@ -408,6 +521,7 @@ export const make = Effect.gen(function* () {
             binding?.state === "bound"
             ? null
             : yield* fromRun ?? fromCommit,
+        fresh: fromRun !== null || (strategy.type === "worktree" && strategy.newSandbox === true),
         onProgress: Effect.fnUntraced(function* (stage, sandbox) {
           yield* show(sandbox);
           if (stage === "create") return;
@@ -425,14 +539,10 @@ export const make = Effect.gen(function* () {
       yield* setupTracker.stageStatus(threadId, "checkout", "done");
       yield* setupTracker.markUncancellable(threadId);
       yield* setupTracker.stageStatus(threadId, "agent", "running");
-      yield* threads
-        .dispatch({
-          type: "prepared-run.release",
-          commandId: CommandId.make(`${commandId}:release`),
-          threadId,
-          runId,
-        })
-        .pipe(Effect.andThen(releaseWorkspace), Effect.uninterruptible);
+      yield* release(preparation, threadId, runId).pipe(
+        Effect.andThen(releaseWorkspace),
+        Effect.uninterruptible,
+      );
       yield* setupTracker.stageStatus(threadId, "agent", "done");
       yield* setupTracker.finish(threadId, "done");
     }).pipe(
@@ -451,9 +561,12 @@ export const make = Effect.gen(function* () {
 
   return {
     threadStart,
+    startMachines,
+    chooseMachine,
     placeOf,
     checkRun,
     prepare,
+    release,
     drop: compute.dropSandbox,
     bound: compute.bound,
   };

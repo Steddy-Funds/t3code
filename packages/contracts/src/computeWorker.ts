@@ -5,6 +5,7 @@ import {
   NonNegativeInt,
   PortSchema,
   PositiveInt,
+  ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
@@ -12,12 +13,15 @@ import {
   ComputeAdapter,
   ComputeAdapterId,
   ComputeCommit,
+  ComputeCommitMessage,
   ComputeCreateRequest,
   ComputeDigest,
   ComputeExitProof,
   ComputeFailure,
   ComputeGrantId,
   ComputeJobId,
+  ComputeLentProviders,
+  ComputeMovedSpending,
   ComputeOperationId,
   ComputePath,
   ComputeRawGrant,
@@ -27,6 +31,7 @@ import {
   ComputeSandboxTarget,
   ComputeTargetRef,
   ComputeWorkspaceId,
+  computeRawPermissions,
 } from "./compute.ts";
 import {
   ComputeCommandOutput,
@@ -69,6 +74,8 @@ export const ComputeWorkspaceCommand = Schema.Union([
      * also what nobody has, for which the worker asks otherwise.
      */
     leaveOut: Schema.optionalKey(Schema.Literals(["unsavable", "unapproved"])),
+    /** Files that look as they did at an earlier save count as unchanged, without reading them. */
+    quick: Schema.optionalKey(Schema.Literal(true)),
     /** Branches that end at or before it have nothing of the sandbox's own. */
     start: Schema.optionalKey(ComputeCommit),
     /** The caller can read a base in two packs. Otherwise each new commit needs a full one. */
@@ -102,12 +109,25 @@ export const ComputeWorkspaceCommand = Schema.Union([
   }),
   // Only reads.
   Schema.Struct({ kind: Schema.Literal("searchFiles"), ...ComputeFileSearch.fields }),
+  // Commits what is uncommitted, except files T3 never takes out. Fails as `busy` past `expectedHead`.
+  Schema.Struct({
+    kind: Schema.Literal("commit"),
+    message: ComputeCommitMessage,
+    expectedHead: ComputeCommit,
+  }),
   // Adds checked commits to the root's repository as `branch`, or as the next free name beside it.
   Schema.Struct({
     kind: Schema.Literal("receive"),
     branch: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
     head: ComputeCommit,
     pack: ComputeDigest,
+  }),
+  // Deletes the workspace's folders, only while the snapshot with the content `saved` has all that is
+  // in them and Git doesn't ignore. `check` only asks. Null is for a copy that no thread worked in.
+  Schema.Struct({
+    kind: Schema.Literal("empty"),
+    saved: Schema.NullOr(ComputeDigest),
+    check: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.Struct({ kind: Schema.Literal("installSkills"), manifest: ComputeDigest }),
   // Puts a staged blob where jobs can read it, outside every root.
@@ -117,10 +137,19 @@ export const ComputeWorkspaceCommand = Schema.Union([
     digest: ComputeDigest,
     sizeBytes: NonNegativeInt,
   }),
+  /** Makes one archive of a folder or file within the roots. */
+  Schema.Struct({ kind: Schema.Literal("pack"), path: ComputePath }),
   Schema.Struct({
     kind: Schema.Literal("fetchBlob"),
     digest: ComputeDigest,
     offset: NonNegativeInt,
+  }),
+  // Takes the blob from another thread of `project` in the sandbox, and lets later ones take theirs
+  // from this one. The caller has the blob and could send it.
+  Schema.Struct({
+    kind: Schema.Literal("reuseBlob"),
+    digest: ComputeDigest,
+    project: ComputeDigest,
   }),
   Schema.Struct({
     kind: Schema.Literal("stageBlob"),
@@ -144,7 +173,12 @@ export const ComputeWorkerCommand = Schema.Union([
     /** The saved values that `operation` names. Nothing keeps or logs them. */
     environment: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   }),
-  Schema.Struct({ kind: Schema.Literals(["inspect", "cancel"]), jobId: ComputeJobId }),
+  Schema.Struct({
+    kind: Schema.Literals(["inspect", "cancel"]),
+    jobId: ComputeJobId,
+    /** How many characters of each stream to return, also from a job that still runs. */
+    output: Schema.optionalKey(PositiveInt),
+  }),
   Schema.Struct({
     kind: Schema.Literal("terminal"),
     jobId: ComputeJobId,
@@ -152,6 +186,46 @@ export const ComputeWorkerCommand = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("events"), jobId: ComputeJobId, after: NonNegativeInt }),
   Schema.Struct({ kind: Schema.Literal("tunnel"), serviceJobId: ComputeJobId, port: PortSchema }),
+  Schema.Struct({
+    kind: Schema.Literal("connect"),
+    host: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
+    port: PortSchema,
+  }),
+  // Only for a machine itself: makes a staged archive the whole content of `folder`.
+  /** Whether `folder` can be filled, and where it is. Only here may it start with `~/`. */
+  Schema.Struct({
+    kind: Schema.Literal("deliver"),
+    step: Schema.Literal("check"),
+    folder: ComputePath,
+  }),
+  /** Unpacks beside `folder`, which stays as it is. */
+  Schema.Struct({
+    kind: Schema.Literal("deliver"),
+    step: Schema.Literal("unpack"),
+    folder: ComputePath,
+    digest: ComputeDigest,
+    /** Another project's delivery is kept when this one takes its place. */
+    projectId: ProjectId,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("deliver"),
+    step: Schema.Literal("swap"),
+    folder: ComputePath,
+  }),
+  /** Removes what was sent and not put in place. */
+  Schema.Struct({
+    kind: Schema.Literal("deliver"),
+    step: Schema.Literal("discard"),
+    folder: ComputePath,
+    /** Kept folders that the agent has heard of. Any other is named again next time. */
+    named: Schema.optionalKey(Schema.Array(ComputePath)),
+  }),
+  /** Only for a machine itself: runs the grant's own command, which this does not name. */
+  Schema.Struct({
+    kind: Schema.Literal("start"),
+    jobId: ComputeJobId,
+    expiresAtMs: PositiveInt,
+  }),
   ComputeWorkspaceCommand,
 ]);
 export type ComputeWorkerCommand = typeof ComputeWorkerCommand.Type;
@@ -182,6 +256,7 @@ export const ComputeWorkerJobStatus = Schema.Union([
   Schema.Struct({
     state: Schema.Literal("running"),
     handle: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+    output: Schema.optionalKey(ComputeCommandOutput),
   }),
   Schema.Struct({
     state: Schema.Literal("exited"),
@@ -206,15 +281,34 @@ export const ComputeWorkerResult = Schema.Union([
     status: ComputeWorkerJobStatus,
   }),
   Schema.Struct({ kind: Schema.Literal("manifest"), digest: ComputeDigest }),
+  Schema.Struct({
+    kind: Schema.Literal("packed"),
+    digest: ComputeDigest,
+    sizeBytes: NonNegativeInt,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("delivered"),
+    files: NonNegativeInt,
+    /** Where earlier content went that nobody else has: changed since, or another project's. */
+    kept: Schema.optionalKey(Schema.Array(ComputePath)),
+  }),
+  /** Where a folder is that can be filled, once the approved command in `running` has ended. */
+  Schema.Struct({
+    kind: Schema.Literal("folder"),
+    path: ComputePath,
+    running: Schema.optionalKey(ComputeJobId),
+  }),
   Schema.Struct({ kind: Schema.Literal("approval"), exceptions: ComputeCaptureExceptions }),
   Schema.Struct({
     kind: Schema.Literal("commits"),
     head: Schema.NullOr(ComputeCommit),
     uncommitted: NonNegativeInt,
+    uncommittedFiles: Schema.optionalKey(Schema.Array(Schema.String)),
     /** How many commits come after `start` and `tip`. Null when `head` does not build on `start`. */
     ahead: Schema.NullOr(NonNegativeInt),
     pack: Schema.NullOr(ComputeDigest),
   }),
+  Schema.Struct({ kind: Schema.Literal("committed"), head: ComputeCommit }),
   Schema.Struct({
     kind: Schema.Literal("changes"),
     changes: ComputeChanges,
@@ -261,17 +355,34 @@ export const ComputeProvision = Schema.Struct({
   operationId: ComputeOperationId,
   validUntilMs: PositiveInt,
   policyRevision: PositiveInt,
+  /** Fails rather than use one of the plan's last starts of the day. A person's own has no such limit. */
+  keepStarts: Schema.optionalKey(NonNegativeInt),
+  /** The most a start may cost once the plan has no more. While that can be paid, none are kept. */
+  paidStartMicros: Schema.optionalKey(PositiveInt),
+  /** Nothing smaller will do. Only a machine that lends its providers would choose that itself. */
+  whole: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ComputeProvision = typeof ComputeProvision.Type;
 
 // There is no start, wake, arbitrary URL or host command in the adapter protocol.
 export const ComputeAdapterCommand = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("enrollment") }),
-  Schema.Struct({ kind: Schema.Literal("inventory") }),
+  Schema.Struct({
+    kind: Schema.Literal("inventory"),
+    /** Those whose work is all saved, only sent to a machine that lends its providers. */
+    saved: Schema.optionalKey(Schema.Array(ComputeTargetRef)),
+  }),
+  /** What the machine lends. It first counts what is `moved` to its budget, each once. */
+  Schema.Struct({ kind: Schema.Literal("lent"), moved: Schema.optionalKey(ComputeMovedSpending) }),
   Schema.Struct({ kind: Schema.Literal("create"), request: ComputeProvision }),
   /** What became of a create whose answer was lost. It never creates. */
   Schema.Struct({ kind: Schema.Literal("recover"), request: ComputeProvision }),
   Schema.Struct({ kind: Schema.Literal("stop"), target: ComputeTargetRef }),
+  Schema.Struct({
+    kind: Schema.Literal("extend"),
+    target: ComputeTargetRef,
+    validUntilMs: PositiveInt,
+  }),
   Schema.Struct({ kind: Schema.Literal("worker"), request: ComputeWorkerRequest }),
 ]);
 export type ComputeAdapterCommand = typeof ComputeAdapterCommand.Type;
@@ -310,8 +421,10 @@ export type ComputePeerRequest = typeof ComputePeerRequest.Type;
 export const ComputeAdapterResult = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("enrollment"), adapter: ComputeAdapter }),
   Schema.Struct({ kind: Schema.Literal("inventory"), targets: Schema.Array(ComputeSandboxTarget) }),
+  Schema.Struct({ kind: Schema.Literal("lent"), lent: ComputeLentProviders }),
   Schema.Struct({ kind: Schema.Literal("created"), target: ComputeSandboxTarget }),
   Schema.Struct({ kind: Schema.Literal("stopping") }),
+  Schema.Struct({ kind: Schema.Literal("extended") }),
   Schema.Struct({ kind: Schema.Literal("worker"), result: ComputeWorkerResult }),
 ]);
 export type ComputeAdapterResult = typeof ComputeAdapterResult.Type;
@@ -334,6 +447,10 @@ export const ComputeRawPeerRequest = Schema.Struct({
   Schema.makeFilter(
     ({ scope, request, expiresAtMs }) => {
       const { command, target, context } = request;
+      const allowed = computeRawPermissions(scope);
+      const exec = allowed.includes("exec");
+      const starts = scope.deploy?.command !== undefined;
+      const fills = (exec || scope.deploy !== undefined) && context.roots.length === 1;
       if (
         scope.target.targetId !== target.targetId ||
         scope.target.generation !== target.generation ||
@@ -345,16 +462,25 @@ export const ComputeRawPeerRequest = Schema.Struct({
           const permission = computeRawPermission(command.operation);
           return (
             permission !== null &&
-            scope.operations.includes(permission) &&
+            allowed.includes(permission) &&
             (!("jobId" in command) ||
               (command.resources === null && command.expiresAtMs <= expiresAtMs))
           );
         }
-        case "events":
         case "terminal":
+          return exec;
+        case "events":
         case "cancel":
         case "inspect":
-          return scope.operations.includes("exec");
+          return exec || starts;
+        case "start":
+          return starts && context.roots.length === 1 && command.expiresAtMs <= expiresAtMs;
+        // Files go to one folder, named from the first piece on.
+        case "fetchBlob":
+        case "stageBlob":
+          return fills;
+        case "deliver":
+          return fills && context.roots[0] === command.folder;
         default:
           return false;
       }

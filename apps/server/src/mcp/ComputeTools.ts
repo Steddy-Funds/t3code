@@ -9,9 +9,16 @@ import { McpSchema } from "effect/ai";
 import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore, type ComputeStoreError } from "../compute/ComputeStore.ts";
 import { isFull } from "../compute/Authority.ts";
-import { failure, mayRunInSandbox, publicResult } from "../compute/Core.ts";
+import { failure, isUnasked, mayRunInSandbox, publicResult } from "../compute/Core.ts";
 import { askForMachine } from "../compute/MachineAccess.ts";
-import { outside, refusal, stoppedRefusal } from "../compute/Refusals.ts";
+import {
+  answersAgain,
+  outside,
+  refusal,
+  SILENT_NEXT,
+  silentRefusal,
+  stoppedRefusal,
+} from "../compute/Refusals.ts";
 import { nextMessageIds } from "../compute/SwitchMessage.ts";
 import {
   computeTools,
@@ -28,13 +35,16 @@ import * as Invocation from "./McpInvocationContext.ts";
 type Access = Invocation.McpInvocationScope["compute"];
 type Boundary = Pick<Invocation.McpInvocationScope, "compute" | "machines">;
 
+/** Gives more on a machine than to fill one folder there. */
+const isRaw = ({ scope }: ComputeGrant) => scope.kind === "raw" && !scope.deploy;
+
 /** The raw machines an ancestor can use, now or after its user changes its mode back. */
 const rawHeld = Effect.fn("ComputeTools.rawHeld")(function* (
   service: ComputeService["Service"],
   threadId: ThreadId,
   live: readonly ComputeGrant[],
 ) {
-  const raw = live.filter(({ scope }) => scope.kind === "raw");
+  const raw = live.filter(isRaw);
   if (!raw.length) return raw;
   const authority = yield* service.authority({ kind: "thread", threadId }, { threadId }).pipe(
     Effect.catchIf(
@@ -47,6 +57,12 @@ const rawHeld = Effect.fn("ComputeTools.rawHeld")(function* (
     ? raw.filter(({ grantId }) => authority.grants.some((g) => g.grantId === grantId))
     : raw;
 });
+
+/**
+ * How long a call may take that waits for a silent sandbox. Codex's calls go through `fetch`, which
+ * gives up after five minutes without an answer. The thread's next turn waits on, without a limit.
+ */
+const HOLD_MS = 4 * 60_000;
 
 /** Reading an earlier run costs nothing, so it needs neither the setting nor a grant. */
 const readsRuns = Effect.fn("ComputeTools.readsRuns")(
@@ -80,8 +96,9 @@ const boundary = Effect.fn("ComputeTools.boundary")(function* (
     const machines = yield* service
       .machines(caller, { threadId })
       .pipe(Effect.orElseSucceed(() => []));
+    const maySwitch = yield* service.maySwitch(threadId).pipe(Effect.orElseSucceed(() => false));
     return {
-      compute: "bound_root",
+      compute: maySwitch ? "bound_root" : "bound_ask",
       machines: machines.map(({ environmentId }) => environmentId),
     };
   }
@@ -118,8 +135,8 @@ const boundary = Effect.fn("ComputeTools.boundary")(function* (
   if (above.some(({ grantId }) => !grants.some((own) => own.grantId === grantId)))
     return { compute: grants.length ? "granted" : "restricted" };
   if (!grants.length) return yield* readsRuns(store, service, threadId);
-  if (grants.every(({ issuer }) => issuer === "setting")) return { compute: "offered" };
-  return mayRunInSandbox(authority) && grants.every(({ scope }) => scope.kind !== "raw")
+  if (grants.every(isUnasked)) return { compute: "offered" };
+  return mayRunInSandbox(authority) && !grants.some(isRaw)
     ? { compute: "open" }
     : { compute: "granted" };
 }, publicResult);
@@ -141,7 +158,7 @@ export const permitted = (access: Access, method: string, name: string) => {
   if (!Invocation.isComputeConfined(access)) return true;
   if (method !== "tools/list" && method !== "tools/call") return false;
   if (access === "restricted") return isDelegationTool(name);
-  if (access !== "granted") return isBoundTool(name, access === "bound_root");
+  if (access !== "granted") return isBoundTool(name, access !== "bound");
   // Remote forwarding and indirect launches do not carry the compute delegation edge.
   return !/^(?:t3_thread_(?:send|launch|handoff|fork)|create_threads|t3_environment_link|schedule_task|workflow_|t3_workflow_|tool_call)/.test(
     name,
@@ -188,8 +205,14 @@ export const registrations = Effect.fnUntraced(function* ({
           ),
         ),
       );
-  return yield* Effect.forEach(computeTools, ({ name, description, inputSchema, invoke }) =>
-    decodeTool({ name, description, inputSchema, ...toolMeta(name) }).pipe(
+  /** The run a thread is in, or null once a person has stopped it. */
+  const runOf = (threadId: ThreadId) =>
+    threads.getThreadRecords(threadId, ["runs"]).pipe(
+      Effect.map(({ runs }) => runs.find(({ status }) => status === "running")?.id ?? null),
+      Effect.orElseSucceed(() => null),
+    );
+  return yield* Effect.forEach(computeTools, ({ name, description, inputSchema, hints, invoke }) =>
+    decodeTool({ name, description, inputSchema, annotations: hints, ...toolMeta(name) }).pipe(
       Effect.orDie,
       Effect.map((tool) => ({
         tool,
@@ -210,13 +233,46 @@ export const registrations = Effect.fnUntraced(function* ({
             // One with a `target` runs on a machine, whatever became of the sandbox.
             const elsewhere = Predicate.hasProperty(payload, "target");
             const inSandbox = !outside.has(name) && !elsewhere;
-            const explain = Effect.fnUntraced(function* (error: ComputeFailure) {
+            const explain = Effect.fnUntraced(function* (
+              error: ComputeFailure,
+              calledAtMs: number,
+            ) {
               if (inSandbox && (error.code === "unavailable" || error.code === "outcome_unknown")) {
-                const status = yield* service
+                const cutOff = error.code === "outcome_unknown";
+                const read = service
                   .binding(actor, { threadId })
                   .pipe(Effect.orElseSucceed(() => null));
-                if (status?.connection === "stopped") {
-                  return stoppedRefusal(status, error.code === "outcome_unknown");
+                let status = yield* read;
+                const run = yield* runOf(threadId);
+                if (status?.connection === "connecting" || status?.connection === "unreachable") {
+                  const heldMs = (yield* Clock.currentTimeMillis) - calledAtMs;
+                  yield* service
+                    .outwait(threadId)
+                    .pipe(Effect.timeoutOption(Math.max(0, HOLD_MS - heldMs)), Effect.ignore);
+                  status = yield* read;
+                  if (status?.connection === "ready") return answersAgain(error);
+                }
+                const stopped = status?.connection === "stopped";
+                const goesOn = stopped
+                  ? status?.ended?.silentSinceMs !== undefined &&
+                    (status.continues || status.cannotContinue)
+                  : status?.continuesIfSilent !== undefined;
+                if (status && (stopped || goesOn)) {
+                  const says = (by?: "itself" | "task") =>
+                    stopped || !by ? stoppedRefusal(status, cutOff, by) : silentRefusal(cutOff, by);
+                  if (!goesOn) return says();
+                  if (current.thread?.subagent) return says("task");
+                  // Once for all calls that waited, and not after a person stopped the turn.
+                  const queued =
+                    run !== null &&
+                    run === (yield* runOf(threadId)) &&
+                    (yield* queue(threadId)(
+                      `silent:${run}`,
+                      SILENT_NEXT,
+                      "The sandbox stopped answering",
+                    ));
+                  if (queued) return says("itself");
+                  if (stopped) return says();
                 }
               }
               if (error.code !== "denied") return refusal(name, error);
@@ -225,28 +281,33 @@ export const registrations = Effect.fnUntraced(function* ({
                 .pipe(Effect.orElseSucceed(() => undefined));
               return refusal(name, error, mode && { ...mode, elsewhere });
             });
-            return invoke(service, actor, payload, {
-              next: queue(threadId),
-              ask: (input) => askForMachine(threads, service, actor, input),
-              move: (input) =>
-                propose(current, input).pipe(
-                  Effect.as(null),
-                  Effect.catch(({ message }) => Effect.succeed(message)),
-                ),
-            }).pipe(
-              Effect.matchEffect({
-                onFailure: (error) =>
-                  explain(error).pipe(
-                    Effect.map(
-                      (refused) =>
-                        new McpSchema.CallToolResult({ isError: true, content: content(refused) }),
+            return Effect.flatMap(Clock.currentTimeMillis, (calledAtMs) =>
+              invoke(service, actor, payload, {
+                next: queue(threadId),
+                ask: (input) => askForMachine(threads, service, actor, input),
+                move: (input) =>
+                  propose(current, input).pipe(
+                    Effect.as(null),
+                    Effect.catch(({ message }) => Effect.succeed(message)),
+                  ),
+              }).pipe(
+                Effect.matchEffect({
+                  onFailure: (error) =>
+                    explain(error, calledAtMs).pipe(
+                      Effect.map(
+                        (refused) =>
+                          new McpSchema.CallToolResult({
+                            isError: true,
+                            content: content(refused),
+                          }),
+                      ),
                     ),
-                  ),
-                onSuccess: (result) =>
-                  Effect.succeed(
-                    new McpSchema.CallToolResult({ content: content(result ?? { ok: true }) }),
-                  ),
-              }),
+                  onSuccess: (result) =>
+                    Effect.succeed(
+                      new McpSchema.CallToolResult({ content: content(result ?? { ok: true }) }),
+                    ),
+                }),
+              ),
             );
           }),
       })),

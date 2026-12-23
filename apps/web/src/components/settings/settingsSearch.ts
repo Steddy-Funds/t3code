@@ -1272,6 +1272,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "thread-records",
+    title: msg("Thread records"),
+    to: "/settings/threads",
+    scope: "environment",
+    searchTerms: [
+      msg("asks decisions tracker memory notes goals Cloudflare Artifacts account token"),
+    ],
+  },
+  {
     id: "thread-title-instructions",
     title: msg("Thread title instructions"),
     to: "/settings/threads",
@@ -1885,7 +1894,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     sandboxesOnly: true,
     searchTerms: [
       msg(
-        "sandbox compute docker boat api key account sign in budget spending cap price rates limits",
+        "sandbox compute docker boat api key account sign in budget spending cap price rates limits linked machine used by",
       ),
     ],
   },

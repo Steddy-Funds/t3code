@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { useNavigation } from "@react-navigation/native";
 import {
   COMPUTE_APPROVAL_NOTE,
   COMPUTE_NOT_SAVED,
@@ -10,14 +11,16 @@ import {
   computeErrorMessage,
   computeFailureCopy,
   computeLeftOutLabel,
+  computeLeftOutLines,
   computeLeftOutNames,
+  computeMoveLeavesLabel,
   computeMoving,
   computeNeedsAttention,
   computeProviderName,
   computeSavedFiles,
-  computeSavedWayOn,
   computeSaveProblemLabel,
   computeSharedLabel,
+  computeStayedLabel,
   computeShortName,
   computeStateLabel,
   computeTimeLeft,
@@ -54,8 +57,8 @@ import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { useNowMinuteMs } from "../../lib/clock";
 import {
-  computeAdminAtom,
   computeEnvironment,
+  computeReturnAtom,
   useSandboxHostName,
   useThreadCompute,
 } from "../../state/compute";
@@ -70,7 +73,7 @@ import {
   type SandboxStep,
   useThreadMachineName,
 } from "./SandboxSheet";
-import { SandboxSwitch, SwitchToMachine } from "./SandboxSwitch";
+import { SandboxSwitch, StartSandboxAgain, SwitchToMachine } from "./SandboxSwitch";
 
 /** Above the composer: the sandbox this thread runs in or left, and nothing on any other thread. */
 export function ThreadSandboxBar({
@@ -115,7 +118,7 @@ function BoundSandbox({
   const [step, setStep] = useState<SandboxStep | null>(null);
   const name = status.targetName;
   const connection = status.connection;
-  const host = useSandboxHostName(threadRef.environmentId, binding.environmentId);
+  const host = useSandboxHostName(threadRef.environmentId)(binding.environmentId);
   const sandbox = name ? computeShortName(name) : gt`Sandbox`;
   const left = computeTimeLeft(status, useNowMinuteMs(), m);
   const unsaved = connection === "ready" && status.saveProblem !== undefined;
@@ -157,7 +160,7 @@ function BoundSandbox({
           status={status}
           binding={binding}
           host={host}
-          timeLeft={left?.label ?? null}
+          left={left}
           open={setStep}
         />
       ) : null}
@@ -184,14 +187,13 @@ function SandboxNote({
   const m = useMessages();
   const lost = connection === "stopped" || connection === "unreachable";
   const note = computeConnectionNote(binding, status, savedAtLabel, m);
-  const wayOn = computeSavedWayOn(binding, status, m);
   return note ? (
     <View accessibilityLiveRegion="polite" className="gap-0.5 pl-5 pb-1">
       <Text className="text-xs text-foreground">{note.title}</Text>
       <Text className="text-xs text-foreground-muted">{note.detail}</Text>
-      {wayOn ? <Text className="text-xs text-foreground-muted">{wayOn}</Text> : null}
       {lost && !continues ? (
-        <View className="-ml-5">
+        <View className="-ml-5 flex-row flex-wrap">
+          <MoveButton threadRef={threadRef} status={status} binding={binding} />
           <ReturnButton
             environmentId={threadRef.environmentId}
             tone="text"
@@ -200,7 +202,33 @@ function SandboxNote({
           />
         </View>
       ) : null}
+      <StartSandboxAgain threadRef={threadRef} status={status} />
     </View>
+  ) : null;
+}
+
+/** Opens the choice of the sandbox the thread goes on in, for those who may move it. */
+function MoveButton({
+  threadRef,
+  status,
+  binding,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly status: ComputeBindingStatus;
+  readonly binding: ComputeBinding;
+}) {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const actions = computeActions(binding, status.connection);
+  const allowed = useAtomValue(computeEnvironment.move.permissionAtom(threadRef.environmentId));
+  return allowed && (actions.has("move") || actions.has("replace")) ? (
+    <Button
+      label={status.connection === "stopped" ? gt`Choose a sandbox…` : gt`Move to another sandbox…`}
+      tone="text"
+      size="compact"
+      disabled={computeMoving(status)}
+      onPress={() => navigation.navigate("ThreadSandboxChoice", threadRef)}
+    />
   ) : null;
 }
 
@@ -226,6 +254,7 @@ function SandboxMove({
   const { move } = status;
   const moving = computeMoving(status);
   const withoutFiles = computeMoveWithout(status);
+  const givesUp = move?.unsaved === "approval" ? withoutFiles : undefined;
   const change = async (to: ComputeMoveTo | null) => {
     setPending(true);
     setError(null);
@@ -254,11 +283,23 @@ function SandboxMove({
         <View className="-ml-5 flex-row flex-wrap">
           {moving ? null : (
             <Button
-              label={move.unsaved === "approval" && withoutFiles ? gt`Move anyway` : gt`Try again`}
+              label={givesUp ? gt`Move anyway` : gt`Try again`}
               tone="text"
               size="compact"
               disabled={pending}
-              onPress={() => void change(move.to)}
+              onPress={() =>
+                void (givesUp
+                  ? Dialog.confirm({
+                      title: gt`Move anyway?`,
+                      message: [
+                        computeMoveLeavesLabel(status, m),
+                        ...computeLeftOutLines(givesUp, binding.roots, m),
+                      ].join("\n"),
+                      confirmText: gt`Move anyway`,
+                      onConfirm: () => void change(move.to),
+                    })
+                  : change(move.to))
+              }
             />
           )}
           <Button
@@ -275,7 +316,7 @@ function SandboxMove({
 }
 
 /** Saves what the last save left out, once a person has said yes to the files it asks for. */
-function SaveToo({
+export function SaveToo({
   threadRef: { environmentId, threadId },
   status: { connection, leftOut, saveProblem },
   binding,
@@ -348,14 +389,14 @@ function SandboxDetails({
   status,
   binding,
   host,
-  timeLeft,
+  left,
   open,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
   readonly host: string;
-  readonly timeLeft: string | null;
+  readonly left: ReturnType<typeof computeTimeLeft>;
   readonly open: (step: SandboxStep) => void;
 }) {
   const gt = useGT();
@@ -372,6 +413,7 @@ function SandboxDetails({
   const reason = ended ? computeEndReason(ended, savedAtLabel, m) : null;
   const [other] = sharedWith;
   const sharer = useThreadShell(other ? { environmentId, threadId: other } : null);
+  const machine = useThreadMachineName(environmentId);
   const digest = binding.snapshotDigest;
   const { data: page } = useEnvironmentQuery(
     digest === null
@@ -392,7 +434,8 @@ function SandboxDetails({
           {root}
         </Text>
       ))}
-      {timeLeft ? <Text className="text-xs text-foreground-muted">{timeLeft}</Text> : null}
+      {left ? <Text className="text-xs text-foreground-muted">{left.label}</Text> : null}
+      {left?.reason ? <Text className="text-xs text-warning-foreground">{left.reason}</Text> : null}
       {connection === "ready" && saveProblem ? (
         <Text accessibilityLiveRegion="polite" className="text-xs text-warning-foreground">
           {computeSaveProblemLabel(saveProblem, savedAtMs, savedAtLabel, m)}
@@ -407,6 +450,11 @@ function SandboxDetails({
           <Text className="text-xs text-warning-foreground">{computeLeftOutLabel(leftOut, m)}</Text>
           <SaveToo threadRef={{ environmentId, threadId }} status={status} binding={binding} />
         </>
+      ) : null}
+      {status.stayed ? (
+        <Text className="text-xs text-foreground-muted">
+          {computeStayedLabel(status.stayed, machine, m)}
+        </Text>
       ) : null}
       {other ? (
         <Text className="text-xs text-foreground-muted">
@@ -432,18 +480,18 @@ function SandboxDetails({
           )}
         </Text>
       ) : null}
-      <SwitchToMachine threadRef={{ environmentId, threadId }} status={status} />
       <SandboxActions
         threadRef={{ environmentId, threadId }}
         status={status}
         binding={binding}
         open={open}
       />
+      <SwitchToMachine threadRef={{ environmentId, threadId }} status={status} />
     </View>
   );
 }
 
-/** What a person can do with the sandbox here. Choosing and sharing one stays on the web. */
+/** What a person can do with the sandbox here. Making and sharing one stays on the web. */
 function SandboxActions({
   threadRef,
   status,
@@ -459,11 +507,12 @@ function SandboxActions({
   const m = useMessages();
   const { environmentId } = threadRef;
   const mayBring = useAtomValue(computeEnvironment.bringCommits.permissionAtom(environmentId));
-  // The price and the provider of a new sandbox are an administrator's to see.
-  const admin = useAtomValue(computeAdminAtom(environmentId));
+  const mayLeave = useAtomValue(computeEnvironment.unbind.permissionAtom(environmentId));
+  const [more, setMore] = useState(false);
   const { work } = status;
   const commits = work ? computeWorkLabel(work, m) : null;
   const uncommitted = commits === null ? (work?.uncommitted ?? 0) : 0;
+  const takesMessage = useAtomValue(computeReturnAtom(environmentId));
   const pullRequest = useThreadPr(useThreadShell(threadRef));
   return (
     <>
@@ -473,9 +522,9 @@ function SandboxActions({
         </Text>
       ) : null}
       <View className="-ml-5 flex-row flex-wrap">
-        {commits !== null ? (
+        {commits !== null || (uncommitted > 0 && takesMessage) ? (
           <Button
-            label={commits}
+            label={commits ?? gt`Commit…`}
             tone="text"
             size="compact"
             disabled={!mayBring}
@@ -497,21 +546,22 @@ function SandboxActions({
             onPress={() => askAgent(threadRef, pullRequestPrompt(work.branch))}
           />
         ) : null}
-        {admin && computeActions(binding, status.connection).has("move") ? (
-          <Button
-            label={gt`New sandbox…`}
+        <MoveButton threadRef={threadRef} status={status} binding={binding} />
+        {more ? (
+          <ReturnButton
+            environmentId={environmentId}
             tone="text"
             size="compact"
-            disabled={computeMoving(status)}
-            onPress={() => open("new")}
+            onPress={() => open("return")}
+          />
+        ) : mayLeave ? (
+          <Button
+            label={gt({ context: "menu with more actions" })`More`}
+            tone="text"
+            size="compact"
+            onPress={() => setMore(true)}
           />
         ) : null}
-        <ReturnButton
-          environmentId={environmentId}
-          tone="text"
-          size="compact"
-          onPress={() => open("return")}
-        />
       </View>
     </>
   );

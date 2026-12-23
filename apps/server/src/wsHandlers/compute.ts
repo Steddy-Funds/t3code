@@ -25,6 +25,7 @@ export const computeHandlers = Effect.fn("ws.computeHandlers")(function* (sessio
     [WS_METHODS.computeList]: (input) => compute.list(computeActor, input),
     [WS_METHODS.computeBind]: (input) => compute.bind(computeActor, input),
     [WS_METHODS.computeUnbind]: (input) => compute.unbind(computeActor, input),
+    [WS_METHODS.computeReturn]: (input) => threadLaunch.returnToMachine(computeActor, input),
     [WS_METHODS.computeGrant]: (input) => compute.grant(computeActor, input),
     [WS_METHODS.computeGrants]: (input) => compute.grants(computeActor, input),
     [WS_METHODS.computeRevoke]: (input) => compute.revoke(computeActor, input),
@@ -40,6 +41,7 @@ export const computeHandlers = Effect.fn("ws.computeHandlers")(function* (sessio
     [WS_METHODS.computeCancelSetUp]: () => compute.cancelSetUp(computeActor),
     [WS_METHODS.computeRemoveProvider]: (input) => compute.removeProvider(computeActor, input),
     [WS_METHODS.computeOrderProviders]: (input) => compute.orderProviders(computeActor, input),
+    [WS_METHODS.computeAllowLink]: (input) => compute.allowLink(computeActor, input),
     [WS_METHODS.computeSubscribeSandboxes]: () => compute.subscribeSandboxes(computeActor),
     [WS_METHODS.computeCreate]: (input) => compute.create(computeActor, input),
     [WS_METHODS.computeLease]: (input) => compute.lease(computeActor, input),
@@ -61,5 +63,6 @@ export const computeHandlers = Effect.fn("ws.computeHandlers")(function* (sessio
     [WS_METHODS.computeMove]: (input) => compute.move(computeActor, input),
     [WS_METHODS.computeSwitch]: (input) => switchAs(threads, compute, computeActor, input),
     [WS_METHODS.computeThreadStart]: (input) => threadLaunch.threadStart(input),
+    [WS_METHODS.computeStartMachines]: (input) => threadLaunch.startMachines(input),
   });
 });

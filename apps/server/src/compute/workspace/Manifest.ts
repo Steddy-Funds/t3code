@@ -98,6 +98,11 @@ export const manifestBytes = (manifest: ManifestContent) => {
     }),
   );
 };
+/** What was captured. The revision alone makes each manifest of an untouched workspace new. */
+export const contentDigest = (manifest: ManifestContent) => {
+  const { bases, entries, withheld, withheldCount, leftOut } = manifest;
+  return fingerprint([bases, sortEntries(entries), withheld, withheldCount, leftOut]);
+};
 /** Lists what each root leaves behind, by root index. */
 export function withheldFields(roots: readonly (readonly string[])[]) {
   const all = roots.flatMap((paths, root) => paths.map((path) => ({ root, path })));
@@ -117,10 +122,10 @@ export const wasShown = (left: ComputeLeftOut, shown: ComputeLeftOut | undefined
     shown.files.some((file) => file.root === root && file.path === path),
   );
 /** The manifest without the files that `values` names as holding a saved value. */
-export function withoutFiles(
-  manifest: ManifestContent,
+export function withoutFiles<A extends ManifestContent>(
+  manifest: A,
   values: ReadonlyMap<ComputeSnapshotEntry, ComputeSavedValue>,
-): ManifestContent {
+): A {
   const { entries, leftOut } = manifest;
   // Every state of a path goes, since an older one alone would look like the file as it is now.
   const at = ({ root, path }: { readonly root: number; readonly path: string }) =>

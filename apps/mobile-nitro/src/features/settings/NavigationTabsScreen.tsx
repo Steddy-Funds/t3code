@@ -18,9 +18,8 @@ import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
-import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { Note, SettingsPage } from "./controls.tsx";
+import { IconActionButton, Note, SettingsPage } from "./controls.tsx";
 
 export const NAVIGATION_TAB_ICONS: Readonly<Record<NavigationTab, string>> = {
   threads: "text.bubble",
@@ -28,34 +27,6 @@ export const NAVIGATION_TAB_ICONS: Readonly<Record<NavigationTab, string>> = {
   usage: "chart.bar.xaxis",
   issues: "smallcircle.filled.circle",
 };
-
-function IconActionButton(props: {
-  readonly icon: string;
-  readonly disabled?: boolean;
-  readonly onPress: () => void;
-}) {
-  const theme = useTheme();
-  const disabled = props.disabled === true;
-  return (
-    <Pressable
-      onPress={props.onPress}
-      disabled={disabled}
-      layout={{
-        width: 34,
-        height: 34,
-        justifyContent: "center",
-        alignItems: "center",
-      }}
-      style={{
-        background: theme.screen,
-        cornerRadius: 17,
-        opacity: disabled ? 0.35 : 1,
-      }}
-    >
-      <Icon name={props.icon} size={15} color={theme.foreground} />
-    </Pressable>
-  );
-}
 
 export function NavigationTabsScreen() {
   const m = useMessages();

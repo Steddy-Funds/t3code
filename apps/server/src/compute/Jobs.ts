@@ -1,10 +1,12 @@
 import {
+  computeRawPermissions,
   type ComputeFailure,
   type ComputeGrantScope,
   type ComputeJob,
   type ComputeJobEventsInput,
   type ComputeJobId,
   type ComputeJobInput,
+  type ComputeJobResult,
   type ComputeTargetRef,
   type ComputeTerminalInput,
   type ComputeWorkerCommand,
@@ -18,7 +20,13 @@ import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
-import { charge, finishAllocation, releaseAllocation } from "./Accounting.ts";
+import {
+  cameWithSandbox,
+  conclude,
+  finishAllocation,
+  releaseAllocation,
+  settleEnded,
+} from "./Accounting.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -38,8 +46,9 @@ import {
   written,
   type Store,
 } from "./Core.ts";
-import { hasEnded } from "./Placement.ts";
+import { hasEnded, isGivenUp } from "./Placement.ts";
 import { channel, rawChannel, type ControllerPorts } from "./Routing.ts";
+import { hideSavedValues } from "./SavedValues.ts";
 
 type JobScope = Exclude<ComputeGrantScope, { kind: "create" }>;
 
@@ -108,18 +117,24 @@ export const closeTarget = Effect.fn("ComputeController.closeTarget")(function* 
         state: "failed",
         failure: failure("outcome_unknown", "workspace"),
       });
-  for (const hold of yield* store.holds.forTarget(targetId))
-    if (sameTarget(hold.value.target, target)) yield* releaseAllocation(store, hold);
+  const made = (yield* store.targets.get(targetId))?.value;
+  const mayAnswer = made !== undefined && isGivenUp(made, yield* Clock.currentTimeMillis);
+  for (const hold of yield* store.holds.forTarget(targetId)) {
+    if (!sameTarget(hold.value.target, target)) continue;
+    // Nobody could work there without it if it answers again.
+    if (mayAnswer && (yield* cameWithSandbox(store, hold.value))) continue;
+    yield* releaseAllocation(store, hold);
+  }
 });
 
 /** The provider's answer never came, and what it was asked for is over. The money may be spent. */
 const closeCreate = Effect.fn("ComputeController.closeCreate")(function* (
   store: Store,
-  { operationId, adapterId }: ComputeReceipt,
+  receipt: ComputeReceipt,
   reservedMicros: number,
 ) {
-  if (adapterId) yield* charge(store, adapterId, reservedMicros, "commit");
-  yield* updateReceipt(store, operationId, {
+  yield* conclude(store, receipt, reservedMicros);
+  yield* updateReceipt(store, receipt.operationId, {
     state: "failed",
     failure: failure("outcome_unknown", "expired"),
   });
@@ -151,6 +166,7 @@ export const closeEnded = Effect.fn("ComputeController.closeEnded")(function* (s
     const current = (yield* store.targets.get(target.targetId))?.value;
     if (current && hasEnded(current, target, now)) yield* close(closeTarget(store, target));
   }
+  yield* settleEnded(store);
 });
 
 export const recordRefusal = Effect.fn("ComputeController.recordRefusal")(function* (
@@ -211,7 +227,7 @@ export function jobs(ports: ControllerPorts) {
       scope.kind === "create" ||
       !sameTarget(scope.target, job.target) ||
       (scope.kind === "raw"
-        ? !scope.operations.includes("exec")
+        ? scope.deploy?.command === undefined && !computeRawPermissions(scope).includes("exec")
         : !scope.operations.includes(permission))
     )
       return yield* failure("denied", "grant");
@@ -223,12 +239,14 @@ export function jobs(ports: ControllerPorts) {
         !scope.operations.includes("preview"))
     )
       return yield* failure("denied", "job");
-    return { authority: { ...authority, namespace: receipt.namespace }, job, scope };
+    // A machine knows a job by its grant, and another one can cover the same folder.
+    const grants = grant && scope.kind === "raw" ? [grant] : authority.grants;
+    return { authority: { ...authority, namespace: receipt.namespace, grants }, job, scope };
   }, publicResult);
 
-  const connect = (
+  const send = (
     authority: ComputeAuthority,
-    job: ComputeJob,
+    job: Pick<ComputeJob, "threadId" | "target" | "bindingRevision" | "workspaceId">,
     scope: JobScope,
     command: ComputeWorkerCommand,
   ) => {
@@ -255,9 +273,12 @@ export function jobs(ports: ControllerPorts) {
 
   // Uses the grant that admitted the job, live or not. A job must stay stoppable, and its exit
   // provable, after that grant is revoked or expires.
-  const ask = Effect.fn("ComputeController.askJob")(function* (jobId: ComputeJobId, end = false) {
+  const ask = Effect.fn("ComputeController.askJob")(function* (
+    jobId: ComputeJobId,
+    { end, output }: { readonly end?: true; readonly output?: number } = {},
+  ) {
     const { value: job } = yield* required(yield* store.jobs.get(jobId), "job");
-    if (complete(job)) return { job, running: false };
+    if (complete(job) && !output) return { job, running: false };
     const { value: receipt } = yield* required(
       yield* store.operations.get(job.operationId),
       "idempotency",
@@ -273,7 +294,7 @@ export function jobs(ports: ControllerPorts) {
       grantId && isShared({ grantId })
         ? (yield* store.workspaces.get(job.workspaceId))?.value.roots
         : undefined;
-    const { connection, request } = yield* connect(
+    const { connection, request } = yield* send(
       {
         threadId: job.threadId,
         namespace: receipt.namespace,
@@ -284,7 +305,11 @@ export function jobs(ports: ControllerPorts) {
       },
       job,
       { ...grant.scope, roots: own ?? grant.scope.roots },
-      { kind: end || job.state === "cancel_requested" ? "cancel" : "inspect", jobId },
+      {
+        kind: end || job.state === "cancel_requested" ? "cancel" : "inspect",
+        jobId,
+        ...(output && { output }),
+      },
     );
     const result = yield* connection
       .request(request)
@@ -304,6 +329,7 @@ export function jobs(ports: ControllerPorts) {
     return {
       job: yield* recordStatus(store, jobId, status),
       running: status.state === "running",
+      ...(status.state !== "unknown" && status.output && { output: status.output }),
     };
   }, publicResult);
   const settle = (jobId: ComputeJobId) => ask(jobId).pipe(Effect.map(({ job }) => job));
@@ -315,7 +341,7 @@ export function jobs(ports: ControllerPorts) {
     yield* Effect.forEach(
       rows,
       ({ value: { jobId } }) =>
-        ask(jobId, true).pipe(
+        ask(jobId, { end: true }).pipe(
           Effect.timeoutOrElse({
             duration: "30 seconds",
             orElse: () => Effect.fail(failure("unavailable", "channel")),
@@ -388,7 +414,7 @@ export function jobs(ports: ControllerPorts) {
   ) {
     const { authority, job, scope } = yield* access(actor, input, previewPort);
     if (complete(job)) return yield* failure("unavailable", "job");
-    const { connection, request } = yield* connect(authority, job, scope, command);
+    const { connection, request } = yield* send(authority, job, scope, command);
     const recheck = Effect.fn("ComputeController.recheckJob")(function* () {
       const live = yield* access(actor, input, previewPort);
       if (complete(live.job) || fingerprint(live.scope) !== fingerprint(scope))
@@ -415,6 +441,24 @@ export function jobs(ports: ControllerPorts) {
   ) {
     yield* access(actor, input);
     return yield* settle(input.jobId);
+  }, publicResult);
+
+  const jobOutput = Effect.fn("ComputeService.jobOutput")(function* (
+    actor: ComputeActor,
+    input: ComputeJobInput & { readonly chars: number },
+  ): Effect.fn.Return<ComputeJobResult, ComputeFailure | ComputeStoreError> {
+    const { job: known } = yield* access(actor, input);
+    const asked = ask(input.jobId, { output: input.chars });
+    // Only its worker has the output, and what became of the job is known without it.
+    const { job, output } = yield* complete(known)
+      ? asked.pipe(
+          Effect.timeout("15 seconds"),
+          Effect.orElseSucceed(() => ({ job: known, output: undefined })),
+        )
+      : asked;
+    if (!output) return { kind: "job", job };
+    const values = yield* ports.workspaces.savedValues(input.threadId);
+    return { kind: "job", job, output: hideSavedValues(values).output(output, job) };
   }, publicResult);
 
   const cancel = Effect.fn("ComputeService.cancel")(function* (
@@ -495,6 +539,43 @@ export function jobs(ports: ControllerPorts) {
       }),
     );
 
+  const bindingAccess = Effect.fn("ComputeController.bindingAccess")(function* (
+    actor: ComputeActor,
+    threadId: ThreadId,
+  ) {
+    const authority = yield* policy.resolve(actor, threadId);
+    const { binding, revision: bindingRevision } = (yield* readBinding(store, threadId)).status;
+    if (!binding) return yield* failure("stale_binding", "workspace");
+    const { target, workspaceId } = binding;
+    for (const { scope } of authority.grants)
+      if (
+        scope.kind === "sandbox" &&
+        sameTarget(scope.target, target) &&
+        scope.operations.includes("preview")
+      )
+        return { authority, scope, place: { threadId, target, workspaceId, bindingRevision } };
+    return yield* failure("denied", "grant");
+  }, publicResult);
+
+  const connect: ComputeService["Service"]["connect"] = (
+    actor,
+    { threadId, host, port },
+    outgoing,
+  ) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const { authority, scope, place } = yield* bindingAccess(actor, threadId);
+        const command = { kind: "connect", host, port } as const;
+        const { connection, request } = yield* send(authority, place, scope, command);
+        const recheck = Effect.fn("ComputeController.recheckBinding")(function* () {
+          const live = yield* bindingAccess(actor, threadId);
+          if (fingerprint([live.scope, live.place]) !== fingerprint([scope, place]))
+            return yield* failure("denied", "grant");
+        });
+        return connection.tunnel(request, outgoing).pipe(revokeIdle(recheck));
+      }),
+    );
+
   const service = Effect.fn("ComputeService.service")(function* (
     actor: ComputeActor,
     { threadId, port, tabJobId }: Parameters<ComputeService["Service"]["service"]>[1],
@@ -534,7 +615,9 @@ export function jobs(ports: ControllerPorts) {
     terminal,
     jobEvents,
     tunnel,
+    connect,
     job: inspect,
+    jobOutput,
     cancel,
   };
 }

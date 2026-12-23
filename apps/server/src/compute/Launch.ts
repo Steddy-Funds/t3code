@@ -460,14 +460,15 @@ function switchedText(
     docker
       ? "Docker containers, images and volumes of the sandbox did not come along, with any data in them."
       : "",
-    worktree
-      ? `This is this thread's own worktree: change files here. ${commits} ${worktree === "new" ? target : ""}`.trim()
-      : `This is the project's folder, which can hold the user's own changes: leave those alone. If you will change files, first call t3_worktree_handoff with a new \`branch\`${base}: you go on in a worktree of your own${branch ? " with your commits" : ""}, and this folder stays as it is.${unknown} Only if the user wants the changes in this folder, make them here, and commit only your own, by name. ${target}`,
+    // Before the worktree: an agent that reads of that first moves there with all its work.
     oneWay
       ? `${noSandbox[oneWay]}, so you can't go back to one by yourself. Finish the task here.`
       : reason
-        ? "Finish the task here. Call switch_to_sandbox only when much work is left that needs nothing on this machine, and no thread you started is at work here."
+        ? "Do here what needs this machine. Then decide, before you change a file: if much work is left that needs nothing on this machine, and no thread you started is at work here, call switch_to_sandbox and do that work there. Otherwise finish the task here."
         : "",
+    worktree
+      ? `This is this thread's own worktree: change files here. ${commits} ${worktree === "new" ? target : ""}`.trim()
+      : `This is the project's folder, which can hold the user's own changes: leave those alone. If you finish the task here and will change files, first call t3_worktree_handoff with a new \`branch\`${base}: you go on in a worktree of your own${branch ? " with your commits" : ""}, and this folder stays as it is.${unknown} Only if the user wants the changes in this folder, make them here, and commit only your own, by name. ${target}`,
   ];
 }
 

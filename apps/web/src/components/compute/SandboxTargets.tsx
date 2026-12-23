@@ -3,12 +3,13 @@ import {
   computeProviderName,
   computeTargetProvider,
   computeResourcesLabel,
+  computeSharedLabel,
   computeStartPriceLabel,
 } from "@t3tools/client-runtime/state/compute";
 import { computeSizeLabel } from "@t3tools/client-runtime/state/compute-providers";
 import type { NewSandbox } from "@t3tools/client-runtime/state/compute-start";
 import type { ComputeEligibility, EnvironmentId } from "@t3tools/contracts";
-import { T, useGT, useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import type { ReactNode } from "react";
 
 import { Badge } from "../ui/badge";
@@ -125,13 +126,6 @@ export function Choice({
   );
 }
 
-export function SharedSandbox() {
-  return (
-    <p>
-      <T>
-        This sandbox runs for another thread. Each thread has its own folder, but threads in one
-        sandbox can read and change each other’s files.
-      </T>
-    </p>
-  );
+export function SharedSandbox({ target }: Pick<ComputeEligibility, "target">) {
+  return <p>{computeSharedLabel(target, useMessages())}</p>;
 }

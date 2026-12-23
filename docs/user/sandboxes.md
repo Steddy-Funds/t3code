@@ -201,7 +201,7 @@ Run a single command in a sandbox while the thread stays where it is, such as a 
 
 In a sandbox, the command gets a copy of the thread's files as they are now, uncommitted changes included. Very large files, files that may hold credentials, and files Git ignores aren't copied. The copy is the command's own: files the thread left in that sandbox earlier stay as they are, and several commands can run at once. When the command ends, the copy is deleted with everything the command changed, so print what you want to keep. On a machine, it runs in a folder there, nothing is copied, and what it changes stays.
 
-A sandbox that runs for another thread is marked, and is never chosen for you: threads in one sandbox can read each other's files.
+A sandbox that runs for another thread is marked, and is never chosen for you. Each thread has its own folder and account there, so the others can't read or change its files. They [share its CPU, memory, network and local servers](#threads-that-share-a-sandbox). In a sandbox with Docker, or one made before threads had their own accounts, they can read and change each other's files.
 
 The command goes on when you close the window, and its result is there when you come back. A restart of T3 Code can end it, and the conversation then says how it ended. The agent hears with your next message which command you ran and how it ended, but not its output.
 

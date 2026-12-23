@@ -6,6 +6,7 @@ import {
   computeErrorMessage,
   computeMoveLeavesLabel,
   computeOutcomeUnknown,
+  computeSharedLabel,
   computeShortName,
   computeStateLabel,
   grantableTargets,
@@ -533,13 +534,7 @@ function Targets({
         </Line>
       ))}
       {existing?.shared ? (
-        <Line>
-          {m(
-            msg(
-              "This sandbox runs for another thread. Each thread has its own folder, but threads in one sandbox can read and change each other’s files.",
-            ),
-          )}
-        </Line>
+        <Line>{computeSharedLabel(existing.target, m)}</Line>
       ) : null}
     </>
   );

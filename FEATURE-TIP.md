@@ -157,6 +157,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | The @ picker finds files that are only in the thread's sandbox; a run against a real sandbox and pictures follow (built on #171)                                                                 | #220                                                             | c235b03 |
 | A project's own Claude skills and commands work in a sandbox (built on #146)                                                                                                                     | #225                                                             | f8a53de |
 | The skills go to a new sandbox along with its files, so the first turn starts sooner; the time is measured in the live round (built on #257)                                                     | #262                                                             | ddf837e |
+| Shared sandboxes stop with their last thread, and keep each thread's job files and output (built on #169)                                                                                        | #261                                                             | c0e133e |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

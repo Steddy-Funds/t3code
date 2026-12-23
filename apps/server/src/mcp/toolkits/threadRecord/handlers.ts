@@ -7,11 +7,15 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 
+import * as ServerConfig from "../../../config.ts";
 import { scrubSecrets } from "../../../feedback/scrubFeedback.ts";
 import * as ThreadArtifacts from "../../../persistence/ThreadArtifacts.ts";
+import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ArtifactFolder from "../../../threadRecords/ArtifactFolder.ts";
 import * as CloudflareArtifacts from "../../../threadRecords/CloudflareArtifacts.ts";
+import { readNoteFile } from "../../../threadRecords/readNoteFile.ts";
 import { isUnfinished, renderRecord } from "../../../threadRecords/threadRecordText.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -19,6 +23,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
   assertFullAccess,
   type Caller,
+  loadCaller,
   readCaller,
   threadNotFound,
   unavailable,
@@ -32,6 +37,12 @@ const OTHER_THREADS =
 
 const RECORDS_OFF =
   "Thread records are off on this machine. The user can turn them on in Settings → Threads.";
+
+const CHANGED =
+  "Saved with some text replaced: it looked like a secret, a token or an email address, or was one very long run. Compare with `t3_record_read`.";
+
+/** Files where a colon is followed by a type. */
+const TYPED_CODE = /\.(?:tspx?|ts)$/u;
 
 const noRecord = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
@@ -59,6 +70,32 @@ const make = Effect.gen(function* () {
   const folder = yield* ArtifactFolder.ArtifactFolder;
   const cloudflare = yield* CloudflareArtifacts.CloudflareArtifacts;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const projects = yield* ProjectService.ProjectService;
+  const context = yield* Effect.context<Path.Path | ServerConfig.ServerConfig>();
+
+  /** The caller's own file, read for it: a thread without full access keeps to its checkout. */
+  const readFile = Effect.fnUntraced(function* (path: string) {
+    const { caller } = yield* loadCaller();
+    if (caller === undefined) return yield* unavailable();
+    const checkout =
+      caller.worktreePath ??
+      Option.getOrUndefined(
+        yield* projects.getById(caller.projectId).pipe(Effect.mapError(unavailable)),
+      )?.workspaceRoot;
+    if (checkout === undefined) return yield* unavailable();
+    return yield* readNoteFile({
+      path,
+      checkout,
+      anywhere: caller.runtimeMode === "full-access",
+    }).pipe(
+      Effect.mapError(({ reason, message }) =>
+        reason === "outside" || reason === "private"
+          ? new OrchestratorMcpFailure({ code: "capability_denied", message })
+          : noRecord(message),
+      ),
+      Effect.provideContext(context),
+    );
+  });
 
   const recorded = Effect.fnUntraced(function* (threadId: ThreadId) {
     const artifact = Option.getOrNull(yield* artifacts.get(threadId));
@@ -143,7 +180,7 @@ const make = Effect.gen(function* () {
             (artifact.record === null
               ? "No record yet, only notes."
               : `${stopped}${renderRecord(shell.title, artifact.record, names)}`),
-          path: yield* folder.recordPath(threadId),
+          path: yield* folder.recordPath(threadId, note?.name),
           notes: names,
           parents,
           updatedAt: artifact.updatedAt,
@@ -211,14 +248,17 @@ const make = Effect.gen(function* () {
           .list({ query: input.query, offset, limit: limit + 1 })
           .pipe(Effect.mapError(unavailable));
         return {
-          records: rows.slice(0, limit).map(({ threadId, title, record, updatedAt }) => ({
-            threadId,
-            title,
-            link: McpInvocationContext.threadLinkFor(context.scope, threadId, title),
-            goal: record.goal,
-            unfinishedAsks: record.asks.filter(isUnfinished).length,
-            updatedAt,
-          })),
+          records: rows
+            .slice(0, limit)
+            .map(({ threadId, title, record, matchedNotes, updatedAt }) => ({
+              threadId,
+              title,
+              link: McpInvocationContext.threadLinkFor(context.scope, threadId, title),
+              goal: record?.goal ?? "",
+              unfinishedAsks: record?.asks.filter(isUnfinished).length ?? 0,
+              matchedNotes,
+              updatedAt,
+            })),
           nextCursor: rows.length > limit ? offset + limit : null,
         };
       }),
@@ -237,16 +277,24 @@ const make = Effect.gen(function* () {
           return yield* noRecord(RECORDS_OFF);
         }
         const { threadId } = thread;
+        if ((input.text === undefined) === (input.path === undefined)) {
+          return yield* noRecord("Pass exactly one of `text` or `path`.");
+        }
+        const given = input.path === undefined ? (input.text ?? "") : yield* readFile(input.path);
+        const text = scrubSecrets(given, { namedTypes: TYPED_CODE.test(input.name) });
         yield* artifacts
           .setNote({
             threadId,
             name: input.name,
-            text: scrubSecrets(input.text),
+            text,
             now: DateTime.formatIso(yield* DateTime.now),
           })
           .pipe(Effect.mapError(unavailable));
         const notes = yield* artifacts.notes(threadId).pipe(Effect.mapError(unavailable));
-        return { notes: notes.map(({ name }) => name) };
+        return {
+          notes: notes.map(({ name }) => name),
+          ...(text === given ? {} : { warning: CHANGED }),
+        };
       }),
     ),
   } satisfies McpToolAccess.Handlers<typeof ThreadRecordToolkit.tools>;

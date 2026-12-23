@@ -79,10 +79,11 @@ export interface ThreadArtifactSnapshot {
 const StoredListing = Schema.Struct({
   threadId: ThreadId,
   title: Schema.String,
-  record: Schema.String,
+  record: Schema.NullOr(Schema.String),
+  matchedNotes: Schema.fromJsonString(Schema.Array(Schema.String)),
   updatedAt: Schema.String,
 });
-type ListedArtifact = Omit<typeof StoredListing.Type, "record"> & { readonly record: ThreadRecord };
+type ListedArtifact = Omit<typeof StoredListing.Type, "record"> & Pick<ThreadArtifact, "record">;
 
 export class ThreadArtifacts extends Context.Service<
   ThreadArtifacts,
@@ -93,7 +94,7 @@ export class ThreadArtifacts extends Context.Service<
     readonly notes: (
       threadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<ThreadArtifactNote>, ThreadArtifactsError>;
-    /** Records of threads that still exist, last changed first. */
+    /** Records and notes of threads that still exist, last changed first. Each word of `query` is somewhere in them. */
     readonly list: (input: {
       readonly query: string | undefined;
       readonly offset: number;
@@ -203,8 +204,19 @@ const toError = (operation: string) => (cause: unknown) =>
     ? PersistenceDecodeError.fromSchemaError(operation, cause)
     : new PersistenceSqlError({ operation, cause });
 
+/** A lowercase word as SQLite's `lower` leaves it, which only knows A to Z: `Écran`, `ÉCRAN`. */
+const formsOf = (word: string) => [
+  ...new Set(
+    [word, word.charAt(0).toUpperCase() + word.slice(1), word.toUpperCase()].map((form) =>
+      form.replaceAll(/[A-Z]/gu, (letter) => letter.toLowerCase()),
+    ),
+  ),
+];
+
 const decodeRecord = Schema.decodeEffect(Schema.fromJsonString(ThreadRecord));
-const decodeArtifact = Effect.fnUntraced(function* (row: typeof StoredArtifact.Type) {
+const decodeArtifact = Effect.fnUntraced(function* <Row extends { readonly record: string | null }>(
+  row: Row,
+) {
   return { ...row, record: row.record === null ? null : yield* decodeRecord(row.record) };
 });
 /** The rows that decode; a damaged one is logged and left as it is. */
@@ -344,16 +356,55 @@ const make = Effect.gen(function* () {
     `,
   });
   const findListed = SqlSchema.findAll({
-    Request: Schema.Struct({ query: Schema.String, offset: Schema.Int, limit: Schema.Int }),
+    Request: Schema.Struct({
+      words: Schema.fromJsonString(Schema.Array(Schema.Array(Schema.String))),
+      offset: Schema.Int,
+      limit: Schema.Int,
+    }),
     Result: StoredListing,
-    execute: ({ query, offset, limit }) => sql`
+    execute: ({ words, offset, limit }) => sql`
+      WITH form AS (
+        SELECT word.key AS word, form.value AS text
+        FROM json_each(${words}) AS word, json_each(word.value) AS form
+      ),
+      held AS (
+        SELECT DISTINCT note.thread_id, note.name, form.word
+        FROM thread_artifact_notes AS note
+        JOIN form ON instr(note.name, form.text) > 0 OR instr(lower(note.text), form.text) > 0
+      ),
+      matched AS (
+        SELECT thread_id, json_group_array(name ORDER BY words DESC, name) AS names
+        FROM (SELECT thread_id, name, COUNT(*) AS words FROM held GROUP BY thread_id, name)
+        GROUP BY thread_id
+      )
       SELECT artifact.thread_id AS "threadId", thread.title AS "title",
-        artifact.record_json AS "record", artifact.updated_at AS "updatedAt"
+        artifact.record_json AS "record", COALESCE(matched.names, '[]') AS "matchedNotes",
+        artifact.updated_at AS "updatedAt"
       FROM thread_artifacts AS artifact
       JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = artifact.thread_id
-      WHERE artifact.record_json IS NOT NULL AND thread.deleted_at IS NULL
-        AND (${query} = '' OR instr(lower(thread.title), ${query}) > 0
-          OR instr(lower(artifact.record_json), ${query}) > 0)
+      LEFT JOIN matched ON matched.thread_id = artifact.thread_id
+      WHERE thread.deleted_at IS NULL
+        AND (artifact.record_json IS NOT NULL OR EXISTS (
+          SELECT 1 FROM thread_artifact_notes AS note WHERE note.thread_id = artifact.thread_id
+        ))
+        AND NOT EXISTS (
+          SELECT 1 FROM json_each(${words}) AS word
+          WHERE NOT EXISTS (
+            SELECT 1 FROM form
+            WHERE form.word = word.key AND (instr(lower(thread.title), form.text) > 0
+              OR EXISTS (
+                SELECT 1 FROM json_tree(
+                  CASE WHEN json_valid(artifact.record_json) THEN artifact.record_json END
+                ) AS part
+                WHERE part.key IN ('goal', 'summary', 'quote', 'note', 'text', 'answer')
+                  AND instr(lower(part.atom), form.text) > 0
+              ))
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM held
+            WHERE held.thread_id = artifact.thread_id AND held.word = word.key
+          )
+        )
       ORDER BY artifact.updated_at DESC
       LIMIT ${limit} OFFSET ${offset}
     `,
@@ -374,13 +425,11 @@ const make = Effect.gen(function* () {
     list: Effect.fn("ThreadArtifacts.list")(
       function* ({ query, offset, limit }) {
         const rows = yield* findListed({
-          query: query?.trim().toLowerCase() ?? "",
+          words: [...new Set(query?.toLowerCase().match(/\S+/gu))].map(formsOf),
           offset,
           limit,
         });
-        return yield* readable(rows, (row) =>
-          decodeRecord(row.record).pipe(Effect.map((record) => ({ ...row, record }))),
-        );
+        return yield* readable(rows, decodeArtifact);
       },
       Effect.mapError(toError("ThreadArtifacts.list")),
     ),

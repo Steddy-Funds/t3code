@@ -122,13 +122,16 @@ export type ThreadRecordChanges = typeof ThreadRecordChanges.Type;
 const THREAD_RECORD_NOTE_MAX_CHARS = 60_000;
 
 export const ThreadRecordNoteName = Schema.String.check(
-  Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,59}$/),
-).annotate({ description: "Lowercase letters, digits and dashes." });
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,59}(\/[a-z0-9][a-z0-9._-]{0,79}\.[a-z0-9]{1,15})?$/),
+).annotate({
+  description:
+    "Lowercase, such as `checklist`, or `plaid-unlink/bank-link.tsp` to keep a file type.",
+});
 
 export const ThreadRecordListInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
   query: Schema.optional(Schema.String).annotate({
-    description: "Words in the title or the record.",
+    description: "Each word must be in the title, the record or a note.",
   }),
   cursor: Schema.optional(NonNegativeInt),
   limit: Schema.optional(PositiveInt.check(Schema.isLessThanOrEqualTo(100))),
@@ -142,6 +145,8 @@ export const ThreadRecordListResult = Schema.Struct({
       link: Schema.String,
       goal: Schema.String,
       unfinishedAsks: NonNegativeInt,
+      /** Notes with a word of `query` in their name or text, most words first. */
+      matchedNotes: Schema.Array(Schema.String),
       updatedAt: IsoDateTime,
     }),
   ),
@@ -158,7 +163,7 @@ export const ThreadRecordReadResult = Schema.Struct({
   threadId: ThreadId,
   link: Schema.String,
   text: Schema.String,
-  /** The Markdown file on the machine that holds the record. */
+  /** The file on the machine that holds the record, or the note that was read. */
   path: Schema.String,
   notes: Schema.Array(Schema.String),
   updatedAt: IsoDateTime,
@@ -223,7 +228,16 @@ export class ThreadRecordRemoveError extends Schema.TaggedError<ThreadRecordRemo
 
 export const ThreadRecordNoteInput = Schema.Struct({
   name: ThreadRecordNoteName,
-  text: Schema.String.check(Schema.isMaxLength(THREAD_RECORD_NOTE_MAX_CHARS)).annotate({
-    description: "Markdown, replacing the note. Empty deletes it.",
+  text: Schema.optional(
+    Schema.String.check(Schema.isMaxLength(THREAD_RECORD_NOTE_MAX_CHARS)),
+  ).annotate({ description: "Replaces the note. Empty deletes it." }),
+  path: Schema.optional(Schema.String).annotate({
+    description: "Instead of `text`: the file to save, absolute or from this thread's checkout.",
   }),
+});
+
+export const ThreadRecordNoteResult = Schema.Struct({
+  notes: Schema.Array(Schema.String),
+  /** Set when the saved text is not what was passed. */
+  warning: Schema.optionalKey(Schema.String),
 });

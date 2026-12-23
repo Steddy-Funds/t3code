@@ -167,6 +167,8 @@ registration under the Linux process launcher, so #117 stays reverted.
 | A command that a restart ended says so and keeps its output (built on #202)                                                                                                                      | #267                                                             | c306c37 |
 | Small faults in the sandbox dialogs, the Compute page and the banners above the composer (built on #202, #234)                                                                                   | #269                                                             | ba89ae4 |
 | An agent takes its own thread to a sandbox, and goes on in another one when its sandbox ended (built on #172, #249)                                                                              | #215, #242                                                       | b0ee181 |
+| T3 saves a sandbox about every ten minutes in a long turn, one at a time per sandbox, only with 1 GB of memory free; seen in tests only, the live run follows (built on #248)                    | #270                                                             | 00eeca9 |
+| Two web messages say what happened: a command run somewhere else, and a sandbox start (built on #202)                                                                                            | #271                                                             | 695dde5 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

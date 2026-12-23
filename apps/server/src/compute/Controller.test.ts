@@ -2446,6 +2446,9 @@ it.effect.each(["saved", "brought", "unsaved"] as const)(
       assert.equal(yield* news, "");
       assert.notProperty(yield* read, "continued");
 
+      // It is lost long before its time, so its time can't be the reason.
+      state.targets = state.targets.map((row) => ({ ...row, expiresAtMs: now + 1_800_000 }));
+      yield* service.list(owner, { threadId });
       state.targets = [];
       yield* service.list(owner, { threadId });
       assert.deepEqual((yield* read).ended, { reason: "gone", again: true });

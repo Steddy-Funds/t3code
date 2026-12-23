@@ -433,8 +433,7 @@ function OpenPorts({
       { reportFailure: false },
     );
     setPending(false);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
-      setError(computeErrorMessage(squashAtomCommandFailure(result), m));
+    if (result._tag === "Failure") setError(computeRequestError(result, m));
   };
   return (
     <View>

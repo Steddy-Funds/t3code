@@ -422,8 +422,7 @@ function OpenPorts({
     setError(null);
     const result = await closePort({ environmentId, input: { threadId, localPort } });
     setPending(false);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
-      setError(computeErrorMessage(squashAtomCommandFailure(result), m));
+    if (result._tag === "Failure") setError(computeRequestError(result, m));
   };
   return (
     <View>

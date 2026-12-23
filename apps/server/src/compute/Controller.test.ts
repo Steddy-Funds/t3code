@@ -2028,8 +2028,8 @@ it.effect("lets other threads into a sandbox a person made, but not into an agen
     const guest: ComputeActor = { kind: "thread", threadId: thirdId };
     const open = service
       .list(guest, { threadId: thirdId })
-      .pipe(Effect.map((rows) => rows.map(({ targetId }) => targetId)));
-    const input = { ...create, ttlSeconds: 4 * 3600 };
+      .pipe(Effect.map((rows) => rows.map(({ target }) => target.targetId)));
+    const input = { ...create, maxCostMicros: 100, ttlSeconds: 4 * 3600 };
     const byAgent = yield* service.create(owner, input);
     assert.deepEqual(yield* open, []);
     const joining = { ...bind, threadId: thirdId, target: ref(byAgent) };

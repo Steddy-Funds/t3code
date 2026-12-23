@@ -14,7 +14,8 @@ import {
 import { computeProviderName } from "@t3tools/client-runtime/state/compute";
 import type { ComputeProvider } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
+import { KeyboardController } from "react-native-keyboard-controller";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import type { AppSymbolName } from "../../../components/ui/AppSymbol";
@@ -44,6 +45,13 @@ export function ComputeLoading({ error }: { readonly error: string | null }) {
   );
 }
 
+/**
+ * A dialog that opens while the keyboard goes keeps Android from telling the app that it went, and
+ * the tab bar stays hidden.
+ */
+const afterKeyboard = (show: () => void) =>
+  Platform.OS === "android" ? void KeyboardController.dismiss().then(show) : show();
+
 /** Asks for an amount, and again when what was typed is none or has two readings. */
 export function useAskAmount() {
   const gt = useGT();
@@ -67,20 +75,26 @@ export function useAskAmount() {
       ...(message !== undefined && { message }),
       initialValue: value === null ? "" : computeAmountText(value / unit, locale),
       confirmText,
+      keyboardType: "decimal-pad",
       onConfirm: (text) => {
         const amount = computeAmount(text, locale, unit, min);
         const reading = computeAmountReading(text, locale, m);
         if (onNone && text.trim() === "") onNone();
         else if (amount === null)
-          Dialog.alert(title, min === 0 ? gt`Type an amount` : gt`Type a number above 0`);
+          afterKeyboard(() =>
+            Dialog.alert(title, min === 0 ? gt`Type an amount` : gt`Type a number above 0`),
+          );
         else if (reading === null) onAmount(amount);
         else
-          void Dialog.confirm({
-            title,
-            message: reading,
-            confirmText,
-            onConfirm: () => onAmount(amount),
-          });
+          afterKeyboard(
+            () =>
+              void Dialog.confirm({
+                title,
+                message: reading,
+                confirmText,
+                onConfirm: () => onAmount(amount),
+              }),
+          );
       },
     });
   };

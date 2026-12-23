@@ -211,6 +211,7 @@ export const readBinding = Effect.fn("ComputeController.readBinding")(function* 
 /** What anyone but T3 may see of a binding's record. */
 export const publicStatus = ({
   untold: _,
+  committedAtMs: __,
   ...status
 }: ComputeBindingStatus): ComputeBindingStatus => status;
 /**

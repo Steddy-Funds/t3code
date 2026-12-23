@@ -129,3 +129,45 @@ export const scrubFeedback = (
   sensitive: ReadonlyArray<string>,
   maxChars = FEEDBACK_TEXT_MAX_CHARS,
 ): string => scrubFeedbackText(text, sensitive, maxChars).text;
+
+const PRIVATE_KEY =
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gu;
+const AUTH_HEADER = /\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{16,}/giu;
+const SECRET_KEY_PREFIX = /\b[spr]k_test_[A-Za-z0-9]{8,}/gu;
+// As long as an AWS secret access key, which may hold slashes.
+const AWS_SECRET = /(?<![A-Za-z0-9/+=])[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=])/gu;
+// Nothing a person wrote, and long enough to make the patterns below slow.
+const UNBROKEN = /[!-~]{2000,}/gu;
+const ASSIGNED_SECRET =
+  /(?:password|passwd|passphrase|pwd|secret|api[_-]?key|access[_-]?key|private[_-]?key|token)["']?\s*[:=]\s*(?:"[^"\n]{4,}"|'[^'\n]{4,}'|[^\s"',;]{6,})/giu;
+const COMMIT_OR_UUID = /^(?:[0-9a-f]{40}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/iu;
+const THREAD_LINK = /(t3-thread:\/\/[^\s)]+)/u;
+
+/**
+ * Removes secrets and email addresses from text that keeps its length, paths, commit hashes and
+ * thread links, which are the evidence a thread record cites.
+ */
+export const scrubSecrets = (text: string): string =>
+  redactAll(text.replaceAll(UNBROKEN, "[long text left out]"), [
+    PRIVATE_KEY,
+    CREDENTIAL_URL,
+    TOKEN_PREFIX,
+    SECRET_KEY_PREFIX,
+    JWT,
+    EMAIL,
+    AUTH_HEADER,
+    ASSIGNED_SECRET,
+  ])
+    .split(THREAD_LINK)
+    .map((part, index) =>
+      index % 2 === 1
+        ? part
+        : part
+            .replaceAll(AWS_SECRET, (run) =>
+              looksRandom(run) && /[A-Z]/u.test(run) && !COMMIT_OR_UUID.test(run) ? REDACTED : run,
+            )
+            .replaceAll(LONG_RUN, (run) =>
+              run.length >= 32 && looksRandom(run) && !COMMIT_OR_UUID.test(run) ? REDACTED : run,
+            ),
+    )
+    .join("");

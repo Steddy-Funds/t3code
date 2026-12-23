@@ -1,4 +1,5 @@
 import {
+  COMPUTE_MACHINE,
   ComputeWorkspaceId,
   computeReuseIsIncluded,
   type ComputeBinding,
@@ -47,13 +48,16 @@ export const verifyAccess = Effect.fn("ComputeController.verifyAccess")(function
   if (!computeReuseIsIncluded(value, { cpuMillicores: 1, memoryBytes: 1, diskBytes: 1 }, 1, now)) {
     if (!hold) return yield* failure("no_capacity", "lease");
     const quote = (yield* store.operations.get(hold.value.operationId))?.value.quote;
+    // The machine that lends one pays its price, and checks that itself.
+    const lent = value.provider === COMPUTE_MACHINE;
     if (
       !quote ||
       quote.validUntilMs <= now ||
       value.cost.kind !== "metered" ||
-      quote.source !== "budget" ||
-      quote.hourlyMicros < value.cost.hourlyMicros ||
-      value.cost.validUntilMs < hold.value.expiresAtMs
+      (!lent &&
+        (quote.source !== "budget" ||
+          quote.hourlyMicros < value.cost.hourlyMicros ||
+          value.cost.validUntilMs < hold.value.expiresAtMs))
     )
       return yield* failure("budget_exceeded", "rate");
   }

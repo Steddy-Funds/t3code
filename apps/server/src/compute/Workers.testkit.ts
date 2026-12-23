@@ -119,7 +119,7 @@ export const testProviders = (environmentId: EnvironmentId) => {
       cancel: Effect.void,
     },
     room: (id) => Effect.sync(() => room.get(id) ?? 0),
-    noStarts: (id, keepStarts) =>
+    noStarts: (id, { keepStarts, paidStartMicros }) =>
       Effect.gen(function* () {
         const why = silent.get(id);
         if (why) return yield* why;
@@ -128,7 +128,7 @@ export const testProviders = (environmentId: EnvironmentId) => {
         const micros = prices.get(account);
         if (startsAgainAtMs !== undefined)
           return { startsAgainAtMs, ...(micros && { extraStart: { micros } }) };
-        return keepStarts && kept.has(id) ? { startsKept: true } : null;
+        return keepStarts && !paidStartMicros && kept.has(id) ? { startsKept: true } : null;
       }),
     use: (id, _, account) =>
       Effect.sync(() => {

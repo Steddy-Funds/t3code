@@ -15990,6 +15990,15 @@
     ["provider"],
     " heute sind für deine eigenen Threads reserviert"
   ],
+  "12d451918451a707": [
+    ["provider"],
+    " sagt nicht, wann es wieder mehr gibt. Aufgaben, auch geplante, können früher starten, wenn zusätzliche Starts dort bezahlt werden können."
+  ],
+  "fbc18dab2c5965f0": [
+    "Aufgaben, auch geplante, können spätestens um ",
+    ["time"],
+    " wieder starten, oder früher, wenn zusätzliche Starts dort bezahlt werden können."
+  ],
   "ace73a1bb8e254aa": [["provider"], " sagt nicht, wann es wieder mehr gibt."],
   "9871e7e2c4466030": [
     "Aufgaben, auch geplante, können spätestens um ",
@@ -16391,6 +16400,20 @@
   "c56e785c4113d6ed": [["cost"], " für die Sandbox"],
   "7a2f3c01c674b630": "Protokoll des Agenten",
   "18c3e61535380907": ["Sandbox · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Bis zu ",
+    ["price"],
+    " für die ersten ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Stunde"],
+        "other": [["count"], " Stunden"]
+      }
+    ],
+    ", mehr bei weiterer Nutzung"
+  ],
   "f109cc3aef13d280": "Erneut ausführen geht nicht: Die Dateien wurden entfernt.",
   "672685c2763f1515": "Die Befehle und Dateiänderungen des Agenten und die Terminals dieses Threads ziehen in die Sandbox um. Die Unterhaltung bleibt hier.",
   "fbef88b9aac20aa4": "Ordner",
@@ -16467,6 +16490,7 @@
   "9543493432101abc": "Kostenlos",
   "2652b66160997e5d": "Wird eingerichtet",
   "94bc15c79340d20d": "Keine Größe eingeschaltet",
+  "8441339d55f4e824": ["Limit erreicht · ", ["spent"], " von ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " ausgegeben"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " von ", ["cap"]],
   "2dcfbbbd9ee49aa7": [
@@ -16741,6 +16765,8 @@
   "7d78550a67f82540": "Nicht gestoppt: Ein Teil der Arbeit in dieser Sandbox konnte nicht gespeichert werden. Beim Stoppen ohne Speichern geht er verloren.",
   "3fe90907c73fcf26": [["provider"], " (entfernt)"],
   "d0585e172d2900d1": "Stellt gerade nichts bereit",
+  "34df4cf270dbaf98": ["Kostenlos bis ", ["price"], " pro Stunde"],
+  "9cf65426fb7cadb5": [["low"], " bis ", ["high"], " pro Stunde"],
   "7c36d8e222819bc2": "Dort noch nicht erlaubt",
   "8e7d2778e922e4a0": "Nicht mehr verknüpft",
   "cb25955b13a0cdf1": "Erneut verknüpft, noch nicht bestätigt",

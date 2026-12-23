@@ -72,6 +72,8 @@ export const ComputeWorkspaceCommand = Schema.Union([
      * also what nobody has, for which the worker asks otherwise.
      */
     leaveOut: Schema.optionalKey(Schema.Literals(["unsavable", "unapproved"])),
+    /** Files that look as they did at an earlier save count as unchanged, without reading them. */
+    quick: Schema.optionalKey(Schema.Literal(true)),
     /** Branches that end at or before it have nothing of the sandbox's own. */
     start: Schema.optionalKey(ComputeCommit),
     /** The caller can read a base in two packs. Otherwise each new commit needs a full one. */
@@ -352,6 +354,8 @@ export const ComputeProvision = Schema.Struct({
   policyRevision: PositiveInt,
   /** Fails rather than use one of the plan's last starts of the day. A person's own has no such limit. */
   keepStarts: Schema.optionalKey(NonNegativeInt),
+  /** The most a start may cost once the plan has no more. While that can be paid, none are kept. */
+  paidStartMicros: Schema.optionalKey(PositiveInt),
   /** Nothing smaller will do. Only a machine that lends its providers would choose that itself. */
   whole: Schema.optionalKey(Schema.Literal(true)),
 });

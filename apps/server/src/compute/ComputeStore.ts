@@ -122,8 +122,11 @@ export class ComputeStore extends Context.Service<
       /** Its create and its stops, the newest first. */
       readonly ofTarget: (targetId: ComputeTargetId) => Rows<ComputeReceipt>;
     };
-    /** When the last run or job on a sandbox ended. Zero when none has. */
-    readonly lastEnded: (targetId: ComputeTargetId) => Effect.Effect<number, PersistenceSqlError>;
+    /** When the last run or job on a sandbox, or in one workspace there, ended. Zero when none has. */
+    readonly lastEnded: (
+      targetId: ComputeTargetId,
+      workspaceId?: ComputeWorkspaceId,
+    ) => Effect.Effect<number, PersistenceSqlError>;
     readonly holds: Mutable<ComputeHoldId, ComputeHold> &
       Active<ComputeHold> & {
         readonly expired: (nowMs: number) => Rows<ComputeHold>;
@@ -422,14 +425,18 @@ export const make = Effect.gen(function* () {
         verb IN ('create', 'stop') AND json_extract(record_json, '$.target.targetId') = ${id}
         ORDER BY json_extract(record_json, '$.updatedAtMs') DESC`),
     },
-    lastEnded: Effect.fn("ComputeStore.lastEnded")(function* (targetId) {
+    lastEnded: Effect.fn("ComputeStore.lastEnded")(function* (targetId, workspaceId) {
+      const there =
+        workspaceId === undefined
+          ? sql`1`
+          : sql`json_extract(record_json, '$.workspaceId') = ${workspaceId}`;
       const [row] = yield* sql<{ readonly at: number }>`
         SELECT coalesce(max(at), 0) AS at FROM (
           SELECT json_extract(record_json, '$.endedAtMs') AS at FROM compute_runs
-          WHERE json_extract(record_json, '$.target.targetId') = ${targetId}
+          WHERE json_extract(record_json, '$.target.targetId') = ${targetId} AND ${there}
           UNION ALL
           SELECT json_extract(record_json, '$.exit.confirmedAtMs') FROM compute_jobs
-          WHERE target_id = ${targetId}
+          WHERE target_id = ${targetId} AND ${there}
         )
       `.pipe(NodeSqliteClient.readOnly, Effect.mapError(toPersistenceSqlError("compute_jobs")));
       return row?.at ?? 0;

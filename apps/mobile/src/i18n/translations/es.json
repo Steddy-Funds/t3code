@@ -15967,6 +15967,15 @@
     ["provider"],
     " se guardan para tus propios hilos"
   ],
+  "12d451918451a707": [
+    ["provider"],
+    " no indica cuándo habrá más. Las tareas, también las programadas, pueden iniciarse antes si allí se pueden pagar inicios adicionales."
+  ],
+  "fbc18dab2c5965f0": [
+    "Las tareas, también las programadas, pueden volver a iniciarse a las ",
+    ["time"],
+    " como muy tarde, o antes si allí se pueden pagar inicios adicionales."
+  ],
   "ace73a1bb8e254aa": [["provider"], " no indica cuándo habrá más."],
   "9871e7e2c4466030": [
     "Las tareas, también las programadas, pueden volver a iniciarse a las ",
@@ -16357,6 +16366,20 @@
   "c56e785c4113d6ed": [["cost"], " por el sandbox"],
   "7a2f3c01c674b630": "Registro del agente",
   "18c3e61535380907": ["Sandbox · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Hasta ",
+    ["price"],
+    " por las primeras ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hora"],
+        "other": [["count"], " horas"]
+      }
+    ],
+    ", más mientras se use"
+  ],
   "f109cc3aef13d280": "No se puede volver a ejecutar: se eliminaron sus archivos.",
   "672685c2763f1515": "Los comandos y cambios de archivos del agente y las terminales de este hilo pasan al sandbox. La conversación se queda aquí.",
   "fbef88b9aac20aa4": "Carpetas",
@@ -16433,6 +16456,7 @@
   "9543493432101abc": "Gratis",
   "2652b66160997e5d": "Configurándose",
   "94bc15c79340d20d": "Ningún tamaño activado",
+  "8441339d55f4e824": ["Límite alcanzado · ", ["spent"], " de ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " gastados"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " de ", ["cap"]],
   "2dcfbbbd9ee49aa7": [
@@ -16707,6 +16731,8 @@
   "7d78550a67f82540": "No se detuvo: parte del trabajo de este sandbox no se pudo guardar. Si lo detienes sin guardar, se pierde.",
   "3fe90907c73fcf26": [["provider"], " (eliminado)"],
   "d0585e172d2900d1": "Ahora mismo no presta nada",
+  "34df4cf270dbaf98": ["Gratis hasta ", ["price"], " por hora"],
+  "9cf65426fb7cadb5": ["De ", ["low"], " a ", ["high"], " por hora"],
   "7c36d8e222819bc2": "Aún no permitida allí",
   "8e7d2778e922e4a0": "Ya no está vinculado",
   "cb25955b13a0cdf1": "Vinculado de nuevo, aún sin confirmar",

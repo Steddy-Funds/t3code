@@ -80,6 +80,7 @@ import {
 } from "../../apps/server/src/compute/Launch.ts";
 import { allowedText } from "../../apps/server/src/compute/MachineAccess.ts";
 import {
+  CALL_LOST,
   linkRefusal,
   refusal,
   STAYS_HERE,
@@ -717,8 +718,8 @@ const decodeMode = Schema.decodeUnknownOption(
   }),
 );
 /**
- * Fail a call: `$computeFailure`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"` (`$linkEnded`),
- * `$sandboxStopped: {ended}` (`$cutOff`: sent; `$goesOn: "itself" | "task"`: T3 leaves a silent one), and
+ * Fail a call: `$callLost`, `$computeFailure`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"`
+ * (`$linkEnded`), `$sandboxStopped: {ended}` (`$cutOff`: sent; `$goesOn: "itself" | "task"`: T3 leaves a silent one), and
  * `$sandboxSilent: "itself" | "task"` before T3 knows whether it answers again.
  * In a task summary: `{"$parentUnsaved": ["path"]}`, `{"$noRoom": <quota>}`, `{"$startsKept": <time>}`.
  */
@@ -729,6 +730,7 @@ const sandboxWords = (
   role: CaseSetup["role"],
 ): { failed?: string; mock: unknown } => {
   if (!isRecord(mock)) return { mock };
+  if (mock.$callLost === true) return { mock, failed: CALL_LOST };
   if (typeof mock.$machineRefused === "string")
     return { mock, failed: machineRefused(mock.$machineRefused).message };
   const move = Option.getOrUndefined(decodeFirstSandbox(mock.$firstSandbox));
@@ -1504,11 +1506,14 @@ export const withDevices = Effect.fn("evaluateMcpToolUse.withDevices")(function*
   }
 });
 
-/** Replays T3's refusal for a prior T3 call whose result is "default", as a real turn saw it. */
+/** Replays what a real turn saw for a prior T3 call that failed: its result is "default" or `$callLost`. */
 export const withPriorRefusals = (sample: Sample) => {
   for (const call of (sample.testCase.setup.priorTurns ?? []).flatMap((t) => t.toolCalls ?? [])) {
-    if (call.result !== "default" || !isRecord(call.input)) continue;
-    const refused = productRefusal(sample, call.tool, call.input);
+    if (!isRecord(call.input)) continue;
+    const refused =
+      call.result === "default"
+        ? productRefusal(sample, call.tool, call.input)
+        : sandboxWords(call.tool, call.result).failed;
     if (refused === undefined) continue;
     sample.priorResults.set(call, refused);
     sample.priorErrors.add(call);

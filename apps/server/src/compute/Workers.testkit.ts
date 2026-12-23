@@ -159,6 +159,27 @@ const makeWorker = Effect.fn("compute.testWorker")(function* (name: string) {
   return { target, channel };
 });
 
+/** A folder on this machine that has no changes. */
+export const captureHere =
+  (
+    store: ControllerPorts["store"],
+    verifiedAtMs: number,
+  ): ControllerPorts["workspaces"]["captureHere"] =>
+  (_, root, policyRevision) => {
+    const snapshot = {
+      digest: "f".repeat(64),
+      workspaceId: ComputeWorkspaceId.make("here"),
+      revision: 1,
+      policyRevision,
+      bases: [{ root, commit: null, treeDigest: "e".repeat(64) }],
+      entries: [],
+      withheld: [],
+      withheldCount: 0,
+      verifiedAtMs,
+    };
+    return store.snapshots.insert(snapshot).pipe(Effect.as(snapshot), publicResult);
+  };
+
 /**
  * Two real workers behind the real controller, with `threadId` bound to the first. They share this
  * machine and one workspace folder, so `commands` shows which worker each call reached.
@@ -349,22 +370,7 @@ export const makeWorkers = Effect.gen(function* () {
           withheldCount: 0,
           verifiedAtMs: startedAtMs,
         }),
-      captureHere: (_, folder, policyRevision) =>
-        Effect.gen(function* () {
-          const snapshot = {
-            digest: "f".repeat(64),
-            workspaceId: ComputeWorkspaceId.make("here"),
-            revision: 1,
-            policyRevision,
-            bases: [{ root: folder, commit: null, treeDigest: "e".repeat(64) }],
-            entries: [],
-            withheld: [],
-            withheldCount: 0,
-            verifiedAtMs: startedAtMs,
-          };
-          yield* store.snapshots.insert(snapshot);
-          return snapshot;
-        }).pipe(publicResult),
+      captureHere: captureHere(store, startedAtMs),
       restore: (access, { revision, digest }) => {
         const { workspaceId, target, roots } = access;
         return state.restoring(access).pipe(

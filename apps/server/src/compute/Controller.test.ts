@@ -103,7 +103,7 @@ import { makeSupervisor } from "./worker/Supervisor.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
 import { captureExceptions, leftOutFields } from "./workspace/Manifest.ts";
 import { runOf } from "./workspace/Workspaces.testkit.ts";
-import { makeWorkers, testProviders } from "./Workers.testkit.ts";
+import { captureHere, makeWorkers, testProviders } from "./Workers.testkit.ts";
 import { workspaceAccess } from "./WorkspaceAccess.ts";
 
 const layer = ComputeStore.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
@@ -601,7 +601,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           () => ({ files: [], patch: state.patch, truncated: false, withheld: 0 }),
         ),
       commitChanges: () => Effect.fail(failure("unsupported_surface", "workspace")),
-      captureHere: () => Effect.die("unexpected capture here"),
+      captureHere: captureHere(store, now),
       projectFolder: () => Effect.succeed("/src"),
       arrive: () => Effect.sync(() => state.arrival),
       isCheckedOut: () => Effect.succeed(false),
@@ -4227,7 +4227,7 @@ it.effect("says that nothing is saved while a merge is open or the sandbox stays
 
 it.effect("copies the newest save to a sandbox made for a person's command, or stops it", () =>
   Effect.gen(function* () {
-    const { service, state, calls, status, next } = yield* movable;
+    const { service, store, state, calls, status, next } = yield* movable;
     const { new: fresh } = yield* service.elsewherePlaces(admin, { threadId });
     if (!fresh || "problem" in fresh) return assert.fail("the thread may have a new sandbox");
     const { adapterId, product, maxCostMicros } = fresh;
@@ -4245,10 +4245,13 @@ it.effect("copies the newest save to a sandbox made for a person's command, or s
     state.whileCreating = Effect.sync(() => {
       state.leftOut = [{ root: 0, path: "out", reason: "link" }];
     });
-    const { sourceSnapshotDigest } = yield* start("runs");
-    assert.equal(sourceSnapshotDigest, (yield* status).binding?.snapshotDigest);
+    const { workspaceId } = yield* start("runs");
+    const copied = (yield* store.workspaces.get(workspaceId))?.value.parentSnapshot;
+    assert.equal(copied, (yield* status).binding?.snapshotDigest);
     assert.equal(yield* next, "running");
     assert.notInclude(calls, "stop");
+    // The thread's own next sandbox is made where it was before.
+    assert.notProperty(yield* status, "pickedAdapterId");
 
     state.createdName = "refusing";
     state.refuses = failure("no_capacity", "quota");

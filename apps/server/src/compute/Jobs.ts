@@ -235,7 +235,12 @@ export function jobs(ports: ControllerPorts) {
     const byUser = receipt.byUser === true;
     // A machine knows a job by its grant, and another one can cover the same folder.
     const grants = grant && scope.kind === "raw" ? [grant] : authority.grants;
-    return { authority: { ...authority, namespace: receipt.namespace, grants }, job, scope, byUser };
+    return {
+      authority: { ...authority, namespace: receipt.namespace, grants },
+      job,
+      scope,
+      byUser,
+    };
   }, publicResult);
 
   const send = (

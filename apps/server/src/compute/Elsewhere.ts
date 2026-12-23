@@ -30,6 +30,7 @@ import {
   failure,
   fingerprint,
   openThread,
+  pickedProvider,
   publicResult,
   readBinding,
   ref,
@@ -62,7 +63,11 @@ export function elsewhere(
   ports: ControllerPorts,
   calls: {
     readonly list: Call<ComputeListInput, ReadonlyArray<ComputeEligibility>>;
-    readonly create: Call<ComputeCreateInput, ComputeSandboxTarget>;
+    readonly create: (
+      actor: ComputeActor,
+      input: ComputeCreateInput,
+      forCommand: true,
+    ) => Effect.Effect<ComputeSandboxTarget, ComputeFailure>;
     readonly capture: Call<ComputeCaptureInput, ComputeCaptureResult>;
     readonly discard: (
       threadId: ThreadId,
@@ -126,8 +131,12 @@ export function elsewhere(
   /** The new sandbox T3 would make now, of the thread's own rights. */
   const planNew = Effect.fnUntraced(function* (authority: ComputeAuthority) {
     const { threadId, grants, interactionMode, runtimeMode } = authority;
-    const rights = grants.flatMap(({ scope }) => (scope.kind === "create" ? [scope] : []));
-    const next = yield* nextSandbox(store, threadId, rights.length ? rights : undefined);
+    const picked = yield* pickedProvider(store, threadId);
+    // First where a person had the thread's own sandboxes made.
+    const rights = grants
+      .flatMap(({ scope }) => (scope.kind === "create" ? [scope] : []))
+      .toSorted((a, b) => Number(b.adapterId === picked) - Number(a.adapterId === picked));
+    const next = yield* nextSandbox(ports, threadId, rights.length ? rights : undefined);
     if (!next || rights.length) return next;
     if (interactionMode === "plan") return { problem: { reason: "interaction_mode" } as const };
     if (runtimeMode !== "full-access") return { problem: { reason: "access_mode" } as const };
@@ -229,9 +238,11 @@ export function elsewhere(
   ) {
     const { threadId } = input;
     const { adapterId, product, maxCostMicros } = place;
-    const next = yield* nextSandbox(store, threadId, [
-      { kind: "create", adapterId, products: [product] },
-    ]);
+    const { grants } = yield* policy.resolve(actor, threadId);
+    const rights = grants.flatMap(({ scope }) =>
+      scope.kind === "create" && scope.adapterId === adapterId ? [scope] : [],
+    );
+    const next = rights.length ? yield* nextSandbox(ports, threadId, rights) : null;
     if (!next) return yield* failure("denied", "grant");
     if ("problem" in next) {
       const quota = "quota" in next.problem ? next.problem.quota : undefined;
@@ -242,15 +253,21 @@ export function elsewhere(
       });
     }
     // The person agreed to what the dialog showed them.
-    if (next.plan.maxCostMicros > maxCostMicros) return yield* failure("budget_exceeded", "rate");
+    if (next.rate.product !== product || next.plan.maxCostMicros > maxCostMicros)
+      return yield* failure("budget_exceeded", "rate");
     return yield* calls
-      .create(actor, {
-        ...next.plan,
-        threadId,
-        clientRequestId: requestId(input, "create"),
-        adapterId,
-        product,
-      })
+      .create(
+        actor,
+        {
+          ...next.plan,
+          threadId,
+          clientRequestId: requestId(input, "create"),
+          adapterId,
+          product,
+          ...(next.docker && { docker: true as const }),
+        },
+        true,
+      )
       .pipe(
         // The command never got there, whatever became of the sandbox.
         Effect.mapError((error) =>

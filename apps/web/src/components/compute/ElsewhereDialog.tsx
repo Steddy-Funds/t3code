@@ -4,6 +4,7 @@ import {
   computeResourcesLabel,
   formatMicros,
 } from "@t3tools/client-runtime/state/compute";
+import { computeDurationLabel } from "@t3tools/client-runtime/state/compute-choice";
 import {
   computeNewSandboxLabel,
   computeNewSandboxProblem,
@@ -27,7 +28,7 @@ import { RadioGroup } from "../ui/radio-group";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
 import { Choice, SandboxChoice, SharedSandbox } from "./SandboxTargets";
-import { SandboxView, useDurationLabel } from "./SandboxView";
+import { SandboxView } from "./SandboxView";
 import { useSandboxRequest } from "./useSandboxRequest";
 
 const COMMAND_MAX_CHARS = 32_768;
@@ -203,7 +204,6 @@ function Places({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const duration = useDurationLabel();
   const hostName = useSandboxHostName(threadRef.environmentId);
   const runtimeMode = useThreadShell(threadRef)?.runtimeMode ?? "full-access";
   const problem = fresh && "problem" in fresh ? fresh.problem : null;
@@ -235,8 +235,8 @@ function Places({
               </span>
               <span className="text-muted-foreground text-xs tabular-nums">
                 {fresh.maxCostMicros === 0
-                  ? gt`Runs for up to ${{ time: duration(fresh.ttlSeconds) }}`
-                  : gt`Runs for up to ${{ time: duration(fresh.ttlSeconds) }} and costs at most ${{ price: formatMicros(fresh.maxCostMicros) }}`}
+                  ? gt`Runs for up to ${{ time: computeDurationLabel(fresh.ttlSeconds, m) }}`
+                  : gt`Runs for up to ${{ time: computeDurationLabel(fresh.ttlSeconds, m) }} and costs at most ${{ price: formatMicros(fresh.maxCostMicros) }}`}
               </span>
             </Choice>
           ) : null}

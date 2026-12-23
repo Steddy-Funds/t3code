@@ -113,16 +113,17 @@ const lastingProblem = 15 * 60_000;
 /** A capture that finds nothing new makes no snapshot, but knows that the last one is complete. */
 export const lastSave = Effect.fn("ComputeController.lastSave")(function* (
   store: Store,
-  { binding, savedAtMs, untold }: ComputeBindingStatus,
+  { binding, savedAtMs, untold, listed }: ComputeBindingStatus,
 ) {
   if (!binding?.snapshotDigest) return null;
   const snapshot = (yield* store.snapshots.get(binding.snapshotDigest))?.value;
   const atMs = savedAtMs ?? snapshot?.verifiedAtMs;
   // After a move or a new start, what the snapshot lacks is not in the sandbox either.
   const last = snapshot?.workspaceId === binding.workspaceId ? snapshot.leftOut : undefined;
-  const leftOut = untold?.leftOut ?? last;
+  const leftOut = untold?.leftOut ?? (listed === undefined ? last : listed);
   if (atMs === undefined) return null;
-  return { atMs, partly: Boolean(snapshot?.refsLeft || leftOut), ...(leftOut && { leftOut }) };
+  const partly = Boolean(snapshot?.refsLeft || last || leftOut);
+  return { atMs, partly, ...(leftOut && { leftOut }) };
 });
 
 /** Whether files may have changed since the last save, or it could not take everything. */

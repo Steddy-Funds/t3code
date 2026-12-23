@@ -212,6 +212,7 @@ export const readBinding = Effect.fn("ComputeController.readBinding")(function* 
 export const publicStatus = ({
   untold: _,
   committedAtMs: __,
+  listed: ___,
   ...status
 }: ComputeBindingStatus): ComputeBindingStatus => status;
 /**

@@ -265,7 +265,7 @@ T3 Code shows an agent `***` in place of the value, also after you replaced or r
 
 ## Saved files
 
-T3 Code saves the sandbox's files after each turn that changed something, and again in the last minutes before a sandbox ends. **Save now** in the sandbox's card saves them at once. The saved files are what lets a thread go on in another sandbox after its own has ended. If a save fails, the thread keeps the last good one.
+T3 Code saves the sandbox's files after each turn that changed something, about every ten minutes in a long turn, and again in the last minutes before a sandbox ends. **Save now** in the sandbox's card saves them at once. The saved files are what lets a thread go on in another sandbox after its own has ended. If a save fails, the thread keeps the last good one.
 
 Saves and commits leave out files that hold credentials, such as `.env`. Select **Files saved** in the card, or **Saved files** in the mobile apps, to see what the last save has and which files stay behind. Files Git ignores aren't saved either.
 

@@ -26,6 +26,7 @@ import {
   linkOfIssuer,
   pickedProvider,
   publicResult,
+  readBinding,
   taskParent,
   type Store,
 } from "./Core.ts";
@@ -92,8 +93,12 @@ interface Wanted {
 /**
  * What T3 makes for a thread of a project. A task can do without the size its project asks for.
  */
-export const sizesFor = ({ size }: ProjectSandbox, isTask = false): Wanted => {
-  if (size === "standard") return { sizes: SHARING.on ? SHARED_SIZES : [OWN_SIZE], least: null };
+export const sizesFor = (
+  { size, own = false }: ProjectSandbox & { readonly own?: boolean },
+  isTask = false,
+): Wanted => {
+  if (size === "standard")
+    return { sizes: own || !SHARING.on ? [OWN_SIZE] : SHARED_SIZES, least: null };
   const chosen = SANDBOX_SIZES[size];
   if (!isTask) return { sizes: [chosen], least: chosen };
   const smaller = SHARED_SIZES.filter((one) => one.cpuMillicores < chosen.cpuMillicores);
@@ -106,9 +111,11 @@ export const wantedFor = Effect.fn("ComputeAllowance.wantedFor")(function* (
   threadId: ThreadId,
 ) {
   const project = yield* policy.projectSandbox(threadId);
+  const own = (yield* readBinding(store, threadId)).status.ownSandbox === true;
   const isTask = (yield* taskParent(store, threadId)) !== null;
   return {
-    ...sizesFor(project, isTask),
+    own,
+    ...sizesFor({ size: project.size, own }, isTask),
     chosen: project.size !== "standard",
   };
 });

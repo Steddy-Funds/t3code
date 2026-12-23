@@ -105,7 +105,7 @@ const shortage = (
 };
 export type Shortage = NonNullable<ReturnType<typeof shortage>>;
 
-type Wanted = Pick<Effect.Success<ReturnType<typeof wantedFor>>, "least">;
+type Wanted = Pick<Effect.Success<ReturnType<typeof wantedFor>>, "least" | "own">;
 
 /** As if those T3 is still connecting to were back, with the room they had when last measured. */
 const onceConnected = (observation: Observation): Observation => {
@@ -134,6 +134,8 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
     {
       readonly project: ProjectId | null;
       readonly only: ComputeAdapterId | undefined;
+      /** It takes only tasks of the thread it is made for. */
+      readonly apart: boolean;
       readonly ready: Deferred.Deferred<void>;
       /** How many threads can work in the one that is made. */
       readonly room: number;
@@ -180,12 +182,14 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
   const suits = Effect.fn("ComputeSharing.suits")(function* (
     target: Pick<
       ComputeSandboxTarget,
-      "targetId" | "generation" | "adapterId" | "provider" | "sample"
+      "targetId" | "generation" | "adapterId" | "unshared" | "provider" | "sample"
     >,
-    { least }: Wanted,
+    { own, least }: Wanted,
     only: ComputeAdapterId | null | undefined,
   ) {
     if (only && target.adapterId !== only) return false;
+    // Only its parent's, since T3 lets no other thread into one.
+    if (own && !target.unshared) return false;
     if (!least) return true;
     return (yield* store.operations.ofTarget(target.targetId)).some(
       ({ value: { verb, target: made, quote } }) =>
@@ -387,6 +391,8 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
               project !== null &&
               one.project === project &&
               (!only || one.only === only) &&
+              !one.apart &&
+              !wanted.own &&
               one.expected + 1 <= one.room,
           );
           if (other) {
@@ -399,6 +405,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
           opening.set(threadId, {
             project,
             only,
+            apart: wanted.own,
             ready: yield* Deferred.make<void>(),
             room,
             expected: 1,

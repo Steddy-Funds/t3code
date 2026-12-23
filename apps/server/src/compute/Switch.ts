@@ -30,6 +30,7 @@ import {
   readBinding,
   ref,
   required,
+  wantOwnSandbox,
   written,
 } from "./Core.ts";
 import { isSending, withoutByUser, type jobs } from "./Jobs.ts";
@@ -492,6 +493,11 @@ export function switches(
 
   return {
     switchTo,
+    wantOwnSandbox: Effect.fn("ComputeService.wantOwnSandbox")(
+      (threadId: ThreadId, asked: boolean) =>
+        store.transaction(wantOwnSandbox(store, threadId, asked)),
+      publicResult,
+    ),
     maySwitch,
     stranded,
     childrenAtWork: policy.childrenAtWork,

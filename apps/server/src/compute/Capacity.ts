@@ -45,6 +45,7 @@ import {
   isUnasked,
   lineage,
   linkOfIssuer,
+  madeByThread,
   newReceipt,
   openThread,
   operationId,
@@ -312,7 +313,12 @@ export function capacity(
           const others = yield* store.operations.provisions(now);
           if (others.some(({ value }) => value.target && sameTarget(value.target, target)))
             return yield* failure("request_conflict", "generation");
-          yield* recordTarget(store, adapter, target, now);
+          const byAgent = madeByThread(receipt) && !receipt.clientRequestId.startsWith(START);
+          const own =
+            byAgent ||
+            (owner && (yield* readBinding(store, owner.threadId)).status.ownSandbox === true);
+          const made: ComputeSandboxTarget = { ...target, ...(own && { unshared: true }) };
+          yield* recordTarget(store, adapter, made, now);
           yield* getTarget(store, target);
           // Revoked or switched off while the provider was creating: nothing more comes from it.
           const grant =

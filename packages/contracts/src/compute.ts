@@ -1125,6 +1125,12 @@ export const ComputeBindingStatus = Schema.Struct({
    * fork or child starts with its parent's.
    */
   pickedAdapterId: Schema.optionalKey(ComputeAdapterId),
+  /**
+   * Its agent asked for a sandbox that no other work shares, or made one and moved in, so T3 makes
+   * all of its sandboxes `unshared`. Moving into a shared one by name ends that. A fork or child
+   * starts with its parent's wish.
+   */
+  ownSandbox: Schema.optionalKey(Schema.Literal(true)),
   /** Only `compute.binding` returns what the sandbox is doing. `stopped` also covers one that is gone. */
   connection: Schema.optionalKey(
     Schema.Literals(["ready", "connecting", "stopped", "unreachable"]),
@@ -1221,6 +1227,7 @@ export const ComputeSessionContext = Schema.Struct({
   stayed: Schema.optionalKey(ComputeLeftOut),
   /** Its jobs may use Docker. */
   docker: Schema.optionalKey(Schema.Literal(true)),
+  unshared: ComputeSandboxTarget.fields.unshared,
   /** What the user calls the sandbox and the machine that runs it. */
   sandboxName: Schema.optionalKey(Id),
   hostName: Schema.optionalKey(Id),

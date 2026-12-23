@@ -659,13 +659,14 @@ export function starts(
     if (ending) yield* Fiber.await(ending);
     endings.delete(threadId);
     const find = Effect.gen(function* () {
-      const { least } = yield* wants(threadId);
+      const { least, own } = yield* wants(threadId);
       const { binding } = (yield* readBinding(store, threadId)).status;
       // Made for an earlier start or move, so its project may have asked for something else then.
       const asWanted = (made: ComputeSandboxTarget, has: ComputeResources) =>
         (binding !== null && sameTarget(binding.target, made)) ||
-        !least ||
-        (has.cpuMillicores >= least.cpuMillicores && has.memoryBytes >= least.memoryBytes);
+        ((!own || made.unshared === true) &&
+          (!least ||
+            (has.cpuMillicores >= least.cpuMillicores && has.memoryBytes >= least.memoryBytes)));
       // The thread's own files would take the place of what its jobs do or left there.
       const isFree = Effect.fnUntraced(function* (made: ComputeSandboxTarget) {
         if (binding && sameTarget(binding.target, made)) return true;

@@ -141,7 +141,7 @@ const host = Effect.fn(function* () {
         [ -e worker.mjs ] || exit 1
         [ -e cut ] && head -c 1000 "$6" > "home$(basename "$7")" && exit 0
         case "$7" in
-          *-1)
+          *-1-[1-3])
             [ -e hangs ] && rm hangs && exec sleep 60
             [ -e fails ] && rm fails && exit 1
             [ ! -e refuses ] || exit 1 ;;
@@ -1377,22 +1377,30 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         assert.lengthOf(warnings, 0);
         // Only the part that never arrives takes the connection, and each piece of it is a move.
         yield* write("refuses", "");
-        assert.deepEqual(yield* send(large()), [5, 32, 1, 35]);
-        assert.include(JSON.stringify(warnings), '"missing":1');
+        assert.deepEqual(yield* send(large()), [6, 32, 1, 35]);
+        assert.lengthOf(warnings, 1);
         yield* Effect.promise(() => NodeFSP.rm(NodePath.join(folder, "refuses")));
 
+        const hanging = Effect.fnUntraced(function* (bytes: Buffer, workspace: string) {
+          yield* write("hangs", "");
+          const others = yield* Deferred.make<void>();
+          let parts = 0;
+          const sending = yield* send(
+            bytes,
+            workspace,
+            Effect.suspend(() => (++parts === 3 ? Deferred.succeed(others, undefined) : Effect.void)),
+          ).pipe(Effect.forkChild);
+          yield* Deferred.await(others);
+          return sending;
+        });
+        // One that takes much longer than the others gets a second try beside it.
+        const late = yield* hanging(large(), "workspace");
+        yield* TestClock.adjust("8 seconds");
+        assert.deepEqual(yield* Fiber.join(late), [5, 0, 1, 4]);
+
         // What arrived for one that is stopped is there for the next.
-        yield* write("hangs", "");
         const bytes = large();
-        const arrived = yield* Deferred.make<void>();
-        let parts = 0;
-        const stopped = yield* send(
-          bytes,
-          "stopped",
-          Effect.suspend(() => (++parts === 3 ? Deferred.succeed(arrived, undefined) : Effect.void)),
-        ).pipe(Effect.forkChild);
-        yield* Deferred.await(arrived);
-        yield* Fiber.interrupt(stopped);
+        yield* Fiber.interrupt(yield* hanging(bytes, "stopped"));
         assert.deepEqual(yield* send(bytes), [1, 0, 1, 1]);
 
         yield* write("cut", "");

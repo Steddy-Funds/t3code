@@ -7,6 +7,8 @@ import type {
   ComputeWorkerRequest,
   ComputeWorkerResult,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
@@ -22,10 +24,13 @@ import { CopyMoved } from "./WorkspaceAccess.ts";
 
 /** Smaller ones are there sooner over the connection, which is already open. */
 const largeBytes = 8 * 1024 ** 2;
-/** Boat's command gives up after 30 seconds, whatever the size, also where several share a line. */
+/** Small, since single calls of Boat's command hang on a fast line, and end only after 30 seconds. */
 const partBytes = 32 * chunkBytes;
 /** Of all uploads of this server together. */
-const atOnce = 4;
+const atOnce = 8;
+const tries = 3;
+/** One that takes this long, and three times as long as others did, gets another beside it. */
+const lateMs = 8_000;
 const range = (count: number) => Array.from({ length: count }, (_, index) => index);
 
 interface Line {
@@ -37,21 +42,14 @@ interface Line {
 
 export const makeUpload = Effect.gen(function* () {
   const slots = yield* Semaphore.make(atOnce);
-  const lonely = yield* Semaphore.make(1);
-  /** Takes the slots one after the other: all at once are never free while others upload. */
-  const alone = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    range(atOnce)
-      .reduce((held) => slots.withPermit(held), effect)
-      .pipe(lonely.withPermit);
-
   /**
    * Keeps the chunks of a blob in `folder` until the final one comes. The worker gets that one
    * after the others arrived, and checks the digest. What the command can't bring goes over the
    * connection, and if the digest is wrong, all of it.
    */
   return (folder: string, { put, request, run }: Line) => {
-    /** The parts in the sandbox. They stay for the next caller if this one is stopped. */
-    const there = new Map<ComputeDigest, Set<number>>();
+    /** Which try brought each part. They stay for the next caller if this one is stopped. */
+    const there = new Map<ComputeDigest, Map<number, number>>();
     return Effect.fn("ComputeUpload.request")(function* (message: ComputeWorkerRequest) {
       const { command, context } = message;
       if (command.kind !== "stageBlob" || (command.final && command.offset === 0))
@@ -70,36 +68,59 @@ export const makeUpload = Effect.gen(function* () {
       }
       const moved = yield* CopyMoved;
       const parts = range(Math.ceil(offset / partBytes));
-      const arrived = there.get(digest) ?? new Set<number>();
+      const arrived = there.get(digest) ?? new Map<number, number>();
       const missing = () => parts.filter((index) => !arrived.has(index));
       const byCommand = Effect.gen(function* () {
         there.set(digest, arrived);
-        const send = (index: number) =>
-          put(part(index), partPath(digest, index)).pipe(
-            Effect.andThen(Effect.sync(() => arrived.add(index))),
-            Effect.andThen(moved),
-          );
-        let failed = 0;
+        const took: number[] = [];
+        const isLate = (ms: number) => {
+          const usual = took.toSorted((a, b) => a - b)[Math.floor(took.length / 2)];
+          return usual !== undefined && ms >= Math.max(lateMs, 3 * usual);
+        };
+        const bring = (index: number, nth: number): Effect.Effect<void, ComputeFailure> =>
+          Effect.gen(function* () {
+            const startedAt = yield* Clock.currentTimeMillis;
+            const elapsed = Effect.map(Clock.currentTimeMillis, (now) => now - startedAt);
+            const failed = yield* Deferred.make<void>();
+            const late = elapsed.pipe(
+              Effect.delay("1 second"),
+              Effect.repeat({ until: isLate }),
+            );
+            const one = put(part(index), partPath(digest, index, nth)).pipe(
+              Effect.andThen(elapsed),
+              Effect.map((ms) => {
+                took.push(ms);
+                arrived.set(index, nth);
+              }),
+              Effect.tapError(() => Deferred.succeed(failed, undefined)),
+            );
+            if (nth === tries) return yield* one;
+            const next = Effect.raceFirst(Deferred.await(failed), late).pipe(
+              Effect.andThen(bring(index, nth + 1)),
+            );
+            yield* Effect.race(one, next);
+          });
+        let lost = 0;
         yield* Effect.forEach(
           missing(),
           (index) =>
-            Effect.suspend(() => (failed < atOnce ? send(index) : Effect.void)).pipe(
+            Effect.suspend(() =>
+              lost < atOnce ? Effect.andThen(bring(index, 1), moved) : Effect.void,
+            ).pipe(
               slots.withPermit,
-              Effect.catch(() => Effect.sync(() => void failed++)),
+              Effect.catch(({ code, reason }) => {
+                lost++;
+                return Effect.logWarning("Part of a large file goes over the slower connection", {
+                  part: index + 1,
+                  parts: parts.length,
+                  code,
+                  reason,
+                });
+              }),
             ),
           { concurrency: atOnce, discard: true },
         );
-        yield* Effect.forEach(missing(), (index) => alone(send(index)), { discard: true });
-      }).pipe(
-        Effect.catch(({ code, reason }) =>
-          Effect.logWarning("Part of a large file goes over the slower connection", {
-            code,
-            reason,
-            parts: parts.length,
-            missing: missing().length,
-          }),
-        ),
-      );
+      });
       const byConnection = (indexes: ReadonlyArray<number>) =>
         Effect.forEach(
           indexes.flatMap((index) =>
@@ -131,7 +152,7 @@ export const makeUpload = Effect.gen(function* () {
         if (offset >= largeBytes) yield* byCommand;
         yield* byConnection(missing());
         if (!arrived.size) return yield* request(message);
-        return yield* run(joinParts(workspaceId, digest, [...arrived], partBytes)).pipe(
+        return yield* run(joinParts(workspaceId, digest, arrived, partBytes)).pipe(
           // The script removes them, whatever becomes of it.
           Effect.ensuring(Effect.sync(() => there.delete(digest))),
           Effect.andThen(request(message)),

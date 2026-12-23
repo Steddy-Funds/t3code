@@ -21,19 +21,22 @@ const WORKER_GROUP = `${JOB_GROUPS}-worker`;
 
 /** Parts of large files on their way in. The home folder of Boat's user is closed to jobs. */
 const PARTS = "/home/user/.t3-part-";
-export const partPath = (blob: ComputeDigest, index: number) => `${PARTS}${blob}-${index}`;
+/** Each try has its own, so that a late one can't change what is being read. */
+export const partPath = (blob: ComputeDigest, index: number, nth: number) =>
+  `${PARTS}${blob}-${index}-${nth}`;
 
 /** Puts parts of a blob at their place in the file that the worker keeps until its final chunk. */
 export const joinParts = (
   id: ComputeWorkspaceId,
   blob: ComputeDigest,
-  parts: ReadonlyArray<number>,
+  /** The try that brought each of them. */
+  parts: ReadonlyMap<number, number>,
   partBytes: number,
 ) => `umask 077
 trap 'rm -f ${PARTS}${blob}-*' EXIT
-for index in ${parts.join(" ")}; do
-  dd if=${PARTS}${blob}-$index of=${STATE}/${partialPath(id, blob)} \\
-    bs=${partBytes} seek=$index conv=notrunc 2> /dev/null
+for part in ${Array.from(parts, (part) => part.join("-")).join(" ")}; do
+  dd if=${PARTS}${blob}-$part of=${STATE}/${partialPath(id, blob)} \\
+    bs=${partBytes} seek=\${part%-*} conv=notrunc 2> /dev/null
 done`;
 
 /** Reports this guest, then waits: a script the host hasn't released must change nothing. */

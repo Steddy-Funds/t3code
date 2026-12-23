@@ -15762,8 +15762,15 @@
   "54cb42617a374258": [["provider"], " är utloggad"],
   "ccf58550e32a948e": ["Logga in på ", ["provider"], " på ", ["machine"], "."],
   "18df38bcaa1e2e2a": ["Dagens sista starter hos ", ["provider"], " sparas till dina egna trådar"],
-  "12d451918451a707": [["provider"], " anger inte när det finns fler. Uppgifter, även schemalagda, kan starta tidigare om extra starter kan betalas där."],
-  "fbc18dab2c5965f0": ["Uppgifter, även schemalagda, kan starta igen senast ", ["time"], ", eller tidigare om extra starter kan betalas där."],
+  "12d451918451a707": [
+    ["provider"],
+    " anger inte när det finns fler. Uppgifter, även schemalagda, kan starta tidigare om extra starter kan betalas där."
+  ],
+  "fbc18dab2c5965f0": [
+    "Uppgifter, även schemalagda, kan starta igen senast ",
+    ["time"],
+    ", eller tidigare om extra starter kan betalas där."
+  ],
   "ace73a1bb8e254aa": [["provider"], " anger inte när det finns fler."],
   "9871e7e2c4466030": ["Uppgifter, även schemalagda, kan starta igen senast ", ["time"], "."],
   "025a19ff3bac49c1": [["provider"], " körs inte"],

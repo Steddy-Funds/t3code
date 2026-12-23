@@ -26,6 +26,7 @@ import {
   sandboxScope,
 } from "./Core.ts";
 import { canRetryOffload, environmentOf, valuesFor, type dispatches } from "./Dispatch.ts";
+import { withoutByUser } from "./Jobs.ts";
 import { authorizeOperation } from "./Policy.ts";
 import { OWN_SIZE } from "./Limits.ts";
 import type { ControllerPorts } from "./Routing.ts";
@@ -126,7 +127,7 @@ export function offloads(
     const only = yield* pickedProvider(store, threadId);
     if (only && second.adapterId !== only) return false;
     if (!(yield* staysIn(threadId, second, needed))) return false;
-    const running = yield* store.jobs.forThread(threadId);
+    const running = yield* withoutByUser(store, yield* store.jobs.forThread(threadId));
     if (running.some(({ value }) => sameTarget(value.target, second))) return true;
     return yield* connect(threadId, second).pipe(
       Effect.as(true),
@@ -229,7 +230,7 @@ export function offloads(
     const { threadId, bindingRevision, operation } = asked;
     let { target, snapshotDigest } = asked;
     if (target && snapshotDigest)
-      return yield* dispatch(actor, { ...asked, target, snapshotDigest }, asked);
+      return yield* dispatch(actor, { ...asked, target, snapshotDigest }, undefined, asked);
     if (asked.holdId && !target) return yield* failure("invalid_request", "lease");
     const authority = yield* policy.resolve(actor, threadId);
     const again = yield* newReceipt(authority.namespace, "offload", asked);
@@ -238,6 +239,7 @@ export function offloads(
       return yield* dispatch(
         actor,
         { ...asked, target: before.target, snapshotDigest: before.snapshotDigest },
+        undefined,
         asked,
       );
     const binding = yield* checkBound(ports, authority, bindingRevision);
@@ -265,6 +267,7 @@ export function offloads(
       return yield* dispatch(
         actor,
         { ...asked, operation: there, target: chosen, snapshotDigest: snapshotDigest! },
+        undefined,
         asked,
       );
     }).pipe(

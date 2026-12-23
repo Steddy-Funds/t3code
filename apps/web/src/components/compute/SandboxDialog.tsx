@@ -97,7 +97,7 @@ import { CreateSandboxForm, ReserveSandboxForm } from "./SandboxSpend";
 import { Reservations, useTargets } from "./SandboxReservations";
 import { SandboxStart, useSandboxStart } from "./SandboxStart";
 import { LastSaved, SaveToo, useSandboxSnapshot, Withheld } from "./SandboxStatus";
-import { SandboxTargets } from "./SandboxTargets";
+import { SandboxTargets, SharedSandbox } from "./SandboxTargets";
 import { Fact, SandboxFiles, SandboxName, SandboxView } from "./SandboxView";
 import { UnsavedThreads } from "./UnsavedThreads";
 import { useSandboxCapture, useSandboxRequest } from "./useSandboxRequest";
@@ -479,17 +479,6 @@ function ChoiceGone() {
   return (
     <p role="status" className="text-warning-foreground">
       {m(COMPUTE_CHOICE_GONE)}
-    </p>
-  );
-}
-
-function SharedSandbox() {
-  return (
-    <p>
-      <T>
-        This sandbox runs for another thread. Each thread has its own folder, but threads in one
-        sandbox can read and change each other’s files.
-      </T>
     </p>
   );
 }
@@ -1151,7 +1140,7 @@ function UnbindSandbox({ threadRef, status, binding, go, onClose }: BoundProps) 
             {gt`${plural({ count }, { one: part`${{ count }} commit stays in the sandbox.`, other: part`${{ count }} commits stay in the sandbox.` })}`}
           </span>
           <Button variant="outline" size="xs" onClick={() => go({ kind: "commits" })}>
-            {status.work?.remote ? <T>Push them first</T> : <T>Get them first</T>}
+            {status.work?.remote ? <T>Push first</T> : <T>Bring along first</T>}
           </Button>
         </div>
       ) : null}

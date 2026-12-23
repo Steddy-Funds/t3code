@@ -3941,8 +3941,8 @@
       }
     ]
   ],
-  "5cfa3261268ae98a": "Zuerst pushen",
-  "e3b48a8f55e6018f": "Zuerst holen",
+  "e6f48dd0bf1dc7aa": "Zuerst pushen",
+  "ae39098083f76cad": "Zuerst mitnehmen",
   "375363f10c25d4ae": [
     "Der Thread macht mit seinen Dateien auf ",
     ["machine"],
@@ -7901,6 +7901,7 @@
   "595d9869a41b4e95": "Bereit",
   "a1bd9d4d442fff07": "Blockiert",
   "935239d77b9d9be1": "Wird verschoben",
+  "baf4d890167dae94": "Schon die davor ist ausgefallen, weniger als eine Stunde früher. Deshalb wartet T3 Code auf dich.",
   "dc5e6321a4f44ff9": [
     ["count"],
     " Dateien mit Zugangsdaten bleiben zurück: ",
@@ -7930,7 +7931,7 @@
   "bb7a26ba59c29ef6": "Dieser Thread hat keinen Zugriff auf diese Sandbox. Ein Admin kann ihn gewähren.",
   "3f6535c9e48600a1": "Die Verknüpfung mit diesem Rechner hat sich geändert. Verknüpfe ihn unter Einstellungen → Umgebungen neu.",
   "3f89b1f80a043a55": "Der Zugriff ist abgelaufen. Ein Admin kann ihn erneut gewähren.",
-  "3a99b77070cfba6d": "Einer dieser Ordner kann nicht verwendet werden. Wähle in einer Sandbox Ordner unterhalb von /home/t3-job.",
+  "fb4370729d1e5e7d": "Einer dieser Ordner kann nicht verwendet werden. In einer Sandbox müssen alle im selben Home-Ordner liegen.",
   "c6e2d07a0c4fd888": "Diese Sandbox existiert nicht mehr.",
   "3588e10cfa6cf965": "Ein anderer Thread hat diese Sandbox reserviert.",
   "73a4e89b9bfbd8b8": "Docker Sandboxes kann auf diesem Rechner einen Browser öffnen, deshalb wurde nichts erstellt. Führe dort „sbx settings set browser.enabled false“ aus und versuche es erneut.",
@@ -7964,6 +7965,7 @@
   "15d9609f0f761c59": "Was dieser Commit geändert hat, lässt sich nicht anzeigen, weil der Commit davor fehlt.",
   "6275f3b4d0a1be3c": "Das existiert nicht mehr.",
   "ca525ade4402ab9c": "Der Server hat diese Werte abgelehnt.",
+  "ae4c604b6b244c4b": "Die Verbindung brach ab, bevor dies fertig war. Es kann also geklappt haben. Prüfe das, sobald du wieder verbunden bist, bevor du es noch einmal versuchst.",
   "5db444c5824d8e43": "Die gewählte Sandbox ist beendet oder kann nicht mehr verwendet werden. Wähle eine andere.",
   "d6b6e91336ab03ec": "Für diesen Thread ist keine andere Sandbox bereit.",
   "c2e60f56d82c0c52": "Es läuft keine Sandbox.",
@@ -16144,6 +16146,8 @@
       }
     ]
   ],
+  "5fa0862a51b06f70": ["Kann nicht committet werden: ", ["files"]],
+  "1c917e01dcc20e16": ["In der Sandbox geblieben: ", ["files"]],
   "2bb2cedd9b9f7fb5": "Von Git ignorierte Dateien, andere Branches und Stashes gehen verloren, wenn die Sandbox stoppt.",
   "2f8304c9228b6536": "Wenn du die Sandbox ohne ihre Arbeit verlässt, geht diese verloren",
   "18beeb53ddd1833a": "Diese Verbindung darf die Versionskontrolle nicht ändern, daher kann die Arbeit der Sandbox nicht mitkommen.",
@@ -16658,7 +16662,6 @@
   "62c7b2b7b10819ab": "Kein eigenes Limit",
   "402ae18a3ac33913": "Leer lassen, wenn es kein eigenes Limit geben soll.",
   "65b2bd09ed92bcab": [["provider"], " entfernen?"],
-  "dbc2cdfdaafc5a58": "Die Verbindung brach ab, bevor dies fertig war. Es kann trotzdem wirksam geworden sein.",
   "f0d321812ac7d718": "Wird entfernt…",
   "ac0d4652dffb894c": "Entfernen…",
   "f519495f9431e9ee": "Dateien lesen und ändern",

@@ -16,6 +16,8 @@ import type {
   ComputeFailure,
   ComputeFile,
   ComputeFiles,
+  ComputeFileSearch,
+  ComputeFoundFiles,
   ComputeGrant,
   ComputeGrantInput,
   ComputeGrantScope,
@@ -264,6 +266,7 @@ type ReadWorkspace = {
     ComputeInlineOperation,
     { kind: "read" | "list" | "search" | "skill" }
   >;
+  readonly toPublish?: boolean;
 };
 
 export type ComputeGuestWorkspaceRequest = Omit<ComputeWorkerRequest, "command"> & {
@@ -426,6 +429,12 @@ export interface ComputeWorkspacePort {
     access: ComputeWorkspaceAccess,
     input: ComputeCaptureRequest,
   ) => Result<ComputeSnapshotManifest | ComputeCaptureExceptions>;
+  /** The thread's folder on this machine as it is now, to be put at `root` in a sandbox. */
+  readonly captureHere: (
+    threadId: ThreadId,
+    root: string,
+    policyRevision: number,
+  ) => Result<ComputeSnapshotManifest>;
   /** From a sandbox, or from what one that is gone had saved. */
   readonly commits: (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
@@ -443,6 +452,10 @@ export interface ComputeWorkspacePort {
   readonly changes: (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
   ) => Result<ComputeChanges>;
+  readonly searchFiles: (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+    search: ComputeFileSearch,
+  ) => Result<ComputeFoundFiles>;
   readonly commitChanges: (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
     commit: string,

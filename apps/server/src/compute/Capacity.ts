@@ -8,7 +8,7 @@ import {
   ComputeHoldId,
   type ComputeLeaseInput,
   type ComputeListInput,
-  type ComputeOperationId,
+  ComputeOperationId,
   type ComputePlaceInput,
   type ComputeProvision,
   type ComputeReleaseInput,
@@ -539,11 +539,16 @@ export function capacity(
   const create = Effect.fn("ComputeService.create")(function* (
     actor: ComputeActor,
     input: ComputeCreateInput,
-    /** A linked machine makes it as large as asked, or not at all. */
-    asAsked = false,
+    how: {
+      /** A linked machine makes it as large as asked, or not at all. */
+      readonly asAsked?: boolean;
+      /** For one command that a person runs beside the thread, which never goes in there itself. */
+      readonly forCommand?: true;
+    } = {},
   ) {
     const { threadId, adapterId, docker, clientRequestId } = input;
-    const byItself = clientRequestId.startsWith(START);
+    const { asAsked, forCommand } = how;
+    const byItself = forCommand || clientRequestId.startsWith(START);
     // Asked each time, since what is stored of a linked server can be from before its last update.
     const known = docker && (yield* store.adapters.get(adapterId))?.value;
     const enrolled = known
@@ -576,7 +581,7 @@ export function capacity(
         const old = yield* replay(store, receipt);
         if (old?.target) return { existing: yield* getTarget(store, old.target) } as const;
         yield* openThread(store, threadId);
-        if (byPerson) yield* pickProvider(store, threadId, adapterId);
+        if (byPerson && !forCommand) yield* pickProvider(store, threadId, adapterId);
         const adapter = yield* getAdapter(store, adapterId, "create");
         if (docker) {
           const { binding } = (yield* readBinding(store, threadId)).status;
@@ -697,7 +702,7 @@ export function capacity(
         }
         const jobs = [...before, ...(yield* store.jobs.forTarget(target.targetId))];
         const running = jobs.flatMap(({ value: job }) =>
-          over.has(job.jobId) ? [] : [job.threadId],
+          over.has(job.jobId) ? [] : [job],
         );
         if (
           (yield* store.holds.forTarget(target.targetId)).some(
@@ -705,11 +710,16 @@ export function capacity(
           ) ||
           // After a person's stop they get another one.
           (by !== "client" && isExpecting(arrivals, target, threadId)) ||
-          [...bound, ...running].some((id) => id !== threadId)
+          [...bound, ...running.map((job) => job.threadId)].some((id) => id !== threadId)
         )
           return yield* failure("busy", "lease");
         if (bound.length) return yield* failure("busy", by === "thread" ? "workspace" : "lease");
-        if (running.length) return yield* failure("busy", "job");
+        if (running[0])
+          return yield* new ComputeFailure({
+            code: "busy",
+            reason: "job",
+            operationId: ComputeOperationId.make(running[0].jobId),
+          });
         // Only a person gives up files that can't be saved, and by the names of their threads.
         if (by !== "client" && lost.length > 0) {
           if (by === "thread" && !lost.includes(threadId)) return yield* failure("busy", "lease");
@@ -742,7 +752,7 @@ export function capacity(
       if (!sandboxScope(authority, input.target, "stop")) return yield* failure("denied", "grant");
       return authority;
     });
-    yield* stopAs(input, allowed, actor.kind);
+    return yield* stopAs(input, allowed, actor.kind);
   });
 
   /** T3 ends one it made for the thread by itself, whatever the thread may still do. */

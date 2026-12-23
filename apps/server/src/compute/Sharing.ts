@@ -30,6 +30,7 @@ import {
   taskParent,
   threadRoot,
 } from "./Core.ts";
+import { withoutByUser } from "./Jobs.ts";
 import {
   BOATS_OWN_MEMORY,
   IDLE_SHARE,
@@ -220,7 +221,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
         arriving.delete(threadId) ||
         binding.state !== "bound" ||
         (yield* policy.inTurn(threadId)) ||
-        (yield* store.jobs.forThread(threadId)).some(
+        (yield* withoutByUser(store, yield* store.jobs.forThread(threadId))).some(
           ({ value: job }) => job.kind !== "service" && job.kind !== "terminal",
         );
       const over =
@@ -287,7 +288,7 @@ export function sharing(ports: ControllerPorts, arrivals: Arrivals) {
     target: ComputeSandboxTarget,
     needed: ComputeResources,
   ) {
-    const running = yield* store.jobs.forThread(threadId);
+    const running = yield* withoutByUser(store, yield* store.jobs.forThread(threadId));
     if (running.some(({ value }) => sameTarget(value.target, target))) return true;
     const now = yield* Clock.currentTimeMillis;
     if (target.expiresAtMs !== null && target.expiresAtMs - now < LASTS) return false;

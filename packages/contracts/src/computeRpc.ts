@@ -29,12 +29,13 @@ import {
   ComputeGrantId,
   ComputeCreateGrant,
   ComputeCreateRequest,
-  ComputeSandboxGrant,
+  ComputeSandboxScope,
   ComputeHold,
   ComputeHoldId,
   ComputeInventory,
   type ComputeJob,
   ComputeLeftOut,
+  ComputeMachine,
   ComputeMachineRequest,
   ComputeMoveTo,
   ComputePath,
@@ -72,6 +73,8 @@ import {
   ComputeCommits,
   ComputeFile,
   ComputeFiles,
+  ComputeFileSearch,
+  ComputeFoundFiles,
   ComputeRun,
   ComputeSnapshotEntry,
   ComputeSnapshotSummary,
@@ -217,7 +220,7 @@ export const ComputeGrantInput = Schema.Struct({
   ...Request,
   expiresAtMs: PositiveInt,
   scope: Schema.Union([
-    ComputeSandboxGrant,
+    ComputeSandboxScope,
     ComputeCreateGrant,
     Schema.Struct({ ...ComputeRawScope.fields, environmentId: EnvironmentId }).check(
       computeDeployStandsAlone,
@@ -580,6 +583,11 @@ export const ComputeFilesInput = Schema.Struct({
   path: Schema.String.check(Schema.isMaxLength(4096)),
 });
 export type ComputeFilesInput = typeof ComputeFilesInput.Type;
+export const ComputeSearchFilesInput = Schema.Struct({
+  ...ComputeChangesInput.fields,
+  ...ComputeFileSearch.fields,
+});
+export type ComputeSearchFilesInput = typeof ComputeSearchFilesInput.Type;
 
 /** A repeated call only pushes: commits that already came out stay as they are. */
 export const ComputeBringCommitsInput = Schema.Struct({
@@ -601,6 +609,53 @@ export const ComputeJobEventsInput = Schema.Struct({
   after: NonNegativeInt,
 });
 export type ComputeJobEventsInput = typeof ComputeJobEventsInput.Type;
+
+/** Where a person can run one command without moving the thread. */
+export const ComputeElsewherePlaces = Schema.Struct({
+  /** The best first. None of them needs a reservation. */
+  sandboxes: Schema.Array(ComputeEligibility),
+  /** What a new one would be and cost, or what is in the way. Absent where none can be made. */
+  new: Schema.optionalKey(
+    Schema.Union([
+      Schema.Struct({ problem: ComputeStartProblem }),
+      Schema.Struct({
+        ...ComputeCreateRequest.fields,
+        provider: ComputeProvider,
+        name: TrimmedNonEmptyString,
+        hourlyMicros: NonNegativeInt,
+        /** What its start costs besides, where the plan has none left. */
+        maxStartMicros: Schema.optionalKey(PositiveInt),
+      }),
+    ]),
+  ),
+  /** Those the thread may run commands on. */
+  machines: Schema.Array(ComputeMachine),
+});
+export type ComputeElsewherePlaces = typeof ComputeElsewherePlaces.Type;
+
+export const ComputeElsewherePlace = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("sandbox"), target: ComputeTargetRef }),
+  /** The server decides its size and time. What costs more than was shown fails. */
+  Schema.Struct({
+    kind: Schema.Literal("new"),
+    ...Struct.pick(ComputeCreateRequest.fields, ["adapterId", "product", "maxCostMicros"]),
+    maxStartMicros: Schema.optionalKey(PositiveInt),
+  }),
+  Schema.Struct({ kind: Schema.Literal("machine"), target: ComputeTargetRef }),
+]);
+export type ComputeElsewherePlace = typeof ComputeElsewherePlace.Type;
+
+/** A repeated call answers with the row of the first. */
+export const ComputeRunElsewhereInput = Schema.Struct({
+  ...Request,
+  place: ComputeElsewherePlace,
+  command: TrimmedNonEmptyString.check(Schema.isMaxLength(32_768)),
+});
+export type ComputeRunElsewhereInput = typeof ComputeRunElsewhereInput.Type;
+
+/** The row in the thread. It says how the command goes on, also when its files can't be copied. */
+export const ComputeElsewhereCommand = Schema.Struct({ threadId: ThreadId, itemId: TurnItemId });
+export type ComputeElsewhereCommand = typeof ComputeElsewhereCommand.Type;
 
 export const COMPUTE_WS_METHODS = {
   computeBinding: "compute.binding",
@@ -639,11 +694,15 @@ export const COMPUTE_WS_METHODS = {
   computeFiles: "compute.files",
   computeFile: "compute.file",
   computeChanges: "compute.changes",
+  computeSearchFiles: "compute.searchFiles",
   computeCommitChanges: "compute.commitChanges",
   computeRun: "compute.run",
   computeReplace: "compute.replace",
   computeMove: "compute.move",
   computeSwitch: "compute.switch",
+  computeElsewherePlaces: "compute.elsewherePlaces",
+  computeRunElsewhere: "compute.runElsewhere",
+  computeStopElsewhere: "compute.stopElsewhere",
 } as const;
 
 const M = COMPUTE_WS_METHODS;
@@ -770,6 +829,11 @@ export const WsComputeRpcs = [
   Rpc.make(M.computeFiles, { payload: ComputeFilesInput, success: ComputeFiles, error }),
   Rpc.make(M.computeFile, { payload: ComputeFilesInput, success: ComputeFile, error }),
   Rpc.make(M.computeChanges, { payload: ComputeChangesRequest, success: ComputeChanges, error }),
+  Rpc.make(M.computeSearchFiles, {
+    payload: ComputeSearchFilesInput,
+    success: ComputeFoundFiles,
+    error,
+  }),
   Rpc.make(M.computeCommitChanges, {
     payload: ComputeCommitChangesInput,
     success: ComputeCommitChanges,
@@ -783,4 +847,19 @@ export const WsComputeRpcs = [
   }),
   Rpc.make(M.computeMove, { payload: ComputeMoveInput, success: ComputeBindingStatus, error }),
   Rpc.make(M.computeSwitch, { payload: ComputeSwitchInput, success: ComputeBindingStatus, error }),
+  Rpc.make(M.computeElsewherePlaces, {
+    payload: ComputeThreadInput,
+    success: ComputeElsewherePlaces,
+    error,
+  }),
+  Rpc.make(M.computeRunElsewhere, {
+    payload: ComputeRunElsewhereInput,
+    success: ComputeElsewhereCommand,
+    error,
+  }),
+  Rpc.make(M.computeStopElsewhere, {
+    payload: ComputeElsewhereCommand,
+    success: Schema.Void,
+    error,
+  }),
 ] as const;

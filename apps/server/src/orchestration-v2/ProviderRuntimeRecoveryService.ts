@@ -639,8 +639,11 @@ export const make = Effect.gen(function* () {
       runs = runs
         .filter((run) => !keptRuns.some((kept) => kept.id === run.id))
         .map((run) => waited.find(({ id }) => id === run.id) ?? run);
-      // Nothing was cut whose continuation would let it go later, so it starts as it would have.
-      const startsNext = runs.length === 0 && keptRuns.length === 0;
+      // It is what a cut turn goes on with too, instead of a continuation.
+      const nextRun =
+        keptRuns.length === 0
+          ? queuedRuns.find((run) => run.queueHeld !== true && isOwnNext(run))
+          : undefined;
       const heldRuns = [
         ...retryableRuns,
         ...queuedRunsInDeliveryOrder({ runs: queuedRuns, messages: queuedMessages }),
@@ -651,7 +654,7 @@ export const make = Effect.gen(function* () {
           continue;
         }
         if (run.queueHeld === true && retryableRuns.length === 0) continue;
-        if (startsNext && isOwnNext(run)) continue;
+        if (run.id === nextRun?.id) continue;
         events.push({
           id: yield* allocateEventId(),
           type: "run.updated",
@@ -1103,7 +1106,7 @@ export const make = Effect.gen(function* () {
         });
       }
       const continuationRun =
-        continueAfterRestart && trigger === "startup"
+        continueAfterRestart && trigger === "startup" && nextRun === undefined
           ? restartContinuationRun(
               { ...projection, providerSessions: sessionsLiveAtStart(projection, stoppedThisPass) },
               now,
@@ -1342,6 +1345,16 @@ export const make = Effect.gen(function* () {
           if (
             !resolveProjectSettings(enabled, projection.thread.projectId).settings
               .continueThreadsAfterServerUpdate
+          )
+            return;
+          // The turn goes on with the message that waits for its end.
+          if (
+            projection.runs.some(
+              (run) =>
+                run.status === "queued" &&
+                run.queueHeld !== true &&
+                isNextMessage(threadId, run.userMessageId),
+            )
           )
             return;
           const run = restartContinuationRun(

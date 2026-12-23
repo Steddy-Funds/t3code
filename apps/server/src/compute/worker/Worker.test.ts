@@ -75,7 +75,12 @@ const client = (channel: ComputeWorkerChannel, root: string) => {
   });
   const run = Effect.fnUntraced(function* (
     operation: ComputeProcessOperation,
-    options: { ttlMs?: number; memoryBytes?: number; roots?: string[] } = {},
+    options: {
+      ttlMs?: number;
+      memoryBytes?: number;
+      roots?: string[];
+      threadId?: ThreadId;
+    } = {},
   ) {
     const jobId = ComputeJobId.make(`job-${++counter}`);
     const result = yield* channel.request(
@@ -91,14 +96,19 @@ const client = (channel: ComputeWorkerChannel, root: string) => {
             diskBytes: 1024 ** 3,
           },
         },
-        options.roots ? { roots: options.roots } : {},
+        {
+          ...(options.roots && { roots: options.roots }),
+          ...(options.threadId && { threadId: options.threadId }),
+        },
       ),
     );
     assert(result.kind === "job" && result.jobId === jobId);
     return { jobId, status: result.status };
   });
-  const exec = (command: string, options?: { detached?: boolean; ttlMs?: number }) =>
-    run({ kind: "exec", command, cwd: root, detached: options?.detached ?? false }, options);
+  const exec = (
+    command: string,
+    options?: { detached?: boolean; ttlMs?: number; threadId?: ThreadId },
+  ) => run({ kind: "exec", command, cwd: root, detached: options?.detached ?? false }, options);
   const events = (jobId: ComputeJobId, after = 0) =>
     channel.events(message({ kind: "events", jobId, after }));
   return { channel, root, message, run, exec, events };
@@ -388,17 +398,18 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
   it.effect("keeps the output of all jobs within one budget, newest finished jobs first", () =>
     Effect.gen(function* () {
       const { channel, message, exec } = yield* worker;
-      const finished = yield* Effect.forEach(Array.from({ length: 10 }), () =>
-        exec("head -c 5000000 /dev/zero | tr '\\0' x"),
-      );
-      const kept = yield* Effect.forEach(finished, ({ jobId }) =>
-        channel.request(message({ kind: "inspect", jobId })),
-      );
-      const sizes = kept.map((result) => {
+      const print = "head -c 5000000 /dev/zero | tr '\\0' x";
+      const other = { threadId: ThreadId.make("other") };
+      const theirs = yield* exec(print, other);
+      const finished = yield* Effect.forEach(Array.from({ length: 10 }), () => exec(print));
+      const sizeOf = Effect.fnUntraced(function* (jobId: ComputeJobId, context = {}) {
+        const result = yield* channel.request(message({ kind: "inspect", jobId }, context));
         assert(result.kind === "job" && result.status.state === "exited");
         assert.isTrue(result.status.output?.truncated);
         return result.status.output?.stdout.length;
       });
+      const sizes = yield* Effect.forEach(finished, ({ jobId }) => sizeOf(jobId));
+      assert.equal(yield* sizeOf(theirs.jobId, other), 256 * 1024);
       assert.equal(sizes[0], 0);
       assert.equal(sizes.at(-1), 256 * 1024);
     }),

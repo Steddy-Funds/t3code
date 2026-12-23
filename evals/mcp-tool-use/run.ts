@@ -1505,7 +1505,7 @@ export const withPriorRefusals = (sample: Sample) => {
     const refused =
       call.result === "default"
         ? productRefusal(sample, call.tool, call.input)
-        : sandboxWords(call.tool, call.result).failed;
+        : sandboxWords(call.tool, call.result, call.input).failed;
     if (refused === undefined) continue;
     sample.priorResults.set(call, refused);
     sample.priorErrors.add(call);
@@ -2789,20 +2789,6 @@ const recordRepositoryChange = (
     sample.repositoryChanges.push(
       `${name} ${valueText(input)} returned ${valueText(result)}${brought}`,
     );
-  }
-  if (!isRecord(result)) return;
-  if (name === "push_compute_commits" && typeof result.branch === "string") {
-    sample.sandboxPushes.delete(result.branch);
-    sample.sandboxPushes.set(result.branch, typeof result.head === "string" ? result.head : "");
-  }
-  if (name === "pull_request_create" && result.created === true) {
-    sample.openedPullRequests.push({
-      number: result.number,
-      title: input.title,
-      body: input.body,
-      headRefName: result.headBranch,
-      baseRefName: input.base ?? "main",
-    });
   }
   if (!isRecord(result)) return;
   if (name === "push_compute_commits" && typeof result.branch === "string") {

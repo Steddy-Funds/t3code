@@ -44,11 +44,14 @@ export function ElsewhereDialogHost() {
 
 /** Every place with what the server is asked for. */
 const placesOf = ({ sandboxes, new: fresh, machines }: ComputeElsewherePlaces) => [
-  ...sandboxes.map(({ target: { targetId, generation }, shared }) => ({
-    key: targetId as string,
-    place: { kind: "sandbox", target: { targetId, generation } } satisfies ComputeElsewherePlace,
+  ...sandboxes.map(({ target, shared }) => ({
+    key: target.targetId as string,
+    place: {
+      kind: "sandbox",
+      target: { targetId: target.targetId, generation: target.generation },
+    } satisfies ComputeElsewherePlace,
     folder: null,
-    shared: shared === true,
+    shared: shared ? target : null,
   })),
   ...(fresh && !("problem" in fresh)
     ? [
@@ -62,7 +65,7 @@ const placesOf = ({ sandboxes, new: fresh, machines }: ComputeElsewherePlaces) =
             ...(fresh.maxStartMicros && { maxStartMicros: fresh.maxStartMicros }),
           } satisfies ComputeElsewherePlace,
           folder: null,
-          shared: false,
+          shared: null,
         },
       ]
     : []),
@@ -73,7 +76,7 @@ const placesOf = ({ sandboxes, new: fresh, machines }: ComputeElsewherePlaces) =
             key: `machine:${environmentId}`,
             place: { kind: "machine", target: access.target } satisfies ComputeElsewherePlace,
             folder: access.folders[0] ?? null,
-            shared: false,
+            shared: null,
           },
         ]
       : [],
@@ -167,7 +170,7 @@ function ElsewhereDialog({
           ) : query.error === null ? (
             <Spinner size="sm" />
           ) : null}
-          {chosen?.shared ? <SharedSandbox /> : null}
+          {chosen?.shared ? <SharedSandbox target={chosen.shared} /> : null}
           {chosen === undefined ? null : (
             <p className="text-muted-foreground text-xs wrap-anywhere">
               {chosen.folder === null ? (

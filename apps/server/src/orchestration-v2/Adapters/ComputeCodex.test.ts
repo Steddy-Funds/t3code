@@ -228,7 +228,11 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
     const server = McpHttpServer.layerMcpTransport(
       Layer.mergeAll(
         McpHttpServer.layerToolSearch,
-        McpHttpServer.layerComputeTools({ propose: () => Effect.die("no move here") }),
+        McpHttpServer.layerComputeTools({
+          propose: () => Effect.die("no move here"),
+          checkMove: () => Effect.die("no move here"),
+          projectProblem: () => Effect.succeed(null),
+        }),
         pictured,
       ),
     ).pipe(
@@ -276,6 +280,7 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
       Layer.provide(ServerSettings.layerTest()),
       Layer.provide(
         McpToolAccessTestkit.liveThreads({
+          getThreadRecords: () => Effect.succeed({ runs: [], turnItems: [] } as never),
           dispatch: (command) =>
             Effect.suspend(() => {
               sent.push(command);
@@ -323,7 +328,7 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
     assert.isFalse(cut.success);
     assert.match(
       JSON.stringify(cut.contentItems),
-      /reached its time limit.*may have run until then.*saved as of 1970-01-01T00:00:00.000Z.*goes on in a new sandbox/,
+      /may have run, in part.*reached its time limit.*saved as of 1970-01-01T00:00:00.000Z.*next message to you goes on in another sandbox/,
     );
     const barred = yield* bridge.call({
       ...call,

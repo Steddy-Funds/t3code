@@ -139,6 +139,8 @@ import {
   isRestartNoteContinuation,
   elsewhereCommandsNote,
   pendingElsewhereCommands,
+  latestStartedRun,
+  mergeRestartCancelledBackgroundWork,
   pendingRestartCancelledBackgroundWork,
   stoppedRunIdsOnProviderThread,
   pendingStoppedDelegatedTasks,
@@ -149,6 +151,7 @@ import {
   stoppedDelegatedTasksNote,
   stoppedPullRequestWatchesNote,
 } from "./RestartBackgroundNote.ts";
+import { runningWork } from "./RunningWork.ts";
 
 export class ProviderTurnStartError extends Schema.TaggedError<ProviderTurnStartError>()(
   "ProviderTurnStartError",
@@ -1800,6 +1803,44 @@ export const layer: Layer.Layer<
           return;
         }
       }
+      const ended =
+        changesSession && computeBinding
+          ? yield* runningWork(projectionStore, threadId).pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning("Could not read what a move ends", { threadId, cause }).pipe(
+                  Effect.as([]),
+                ),
+              ),
+            )
+          : [];
+      const endedIn = ended.length
+        ? latestStartedRun(
+            projection.runs.filter(({ id }) => id !== run.id),
+            providerThread.id,
+          )
+        : undefined;
+      const lostToMove = endedIn && {
+        runId: endedIn.id,
+        restartCancelledBackgroundWork: mergeRestartCancelledBackgroundWork(
+          endedIn.restartCancelledBackgroundWork ?? [],
+          ended.map(({ awaited: _, ...work }) => ({ ...work, moved: true as const })),
+        ),
+      };
+      if (lostToMove)
+        // Kept with the run it came from, so that a start that fails from here on still tells.
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "run.background-work-cancelled",
+              threadId,
+              runId: lostToMove.runId,
+              providerInstanceId: providerThread.providerInstanceId,
+              occurredAt: yield* DateTime.now,
+              payload: lostToMove,
+            },
+          ],
+        });
       if (changesSession) {
         // First, because it unloads what is stored under the session it leaves.
         yield* providerSessions
@@ -2228,7 +2269,11 @@ export const layer: Layer.Layer<
           projection.messages.filter(isSlashCommandMessage).map((candidate) => candidate.id),
         ));
       const restartCancelledWork = pendingRestartCancelledBackgroundWork({
-        runs: projection.runs,
+        runs: lostToMove
+          ? projection.runs.map((run) =>
+              run.id === lostToMove.runId ? { ...run, ...lostToMove } : run,
+            )
+          : projection.runs,
         providerTurns: projection.providerTurns,
         compactionMessageIds,
         run,

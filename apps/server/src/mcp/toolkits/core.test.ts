@@ -1,3 +1,4 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   ChatImageAttachment,
@@ -24,9 +25,11 @@ import {
 } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import { FetchHttpClient } from "effect/http";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -49,9 +52,11 @@ import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapter
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
+import * as ThreadArtifacts from "../../persistence/ThreadArtifacts.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import { EMPTY_RECORD } from "../../threadRecords/threadRecordText.ts";
 import * as McpHttpServer from "../McpHttpServer.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "../McpToolAccess.testkit.ts";
@@ -459,6 +464,37 @@ it.effect("rejects an unknown organize target instead of archiving the calling t
       _tag: "Failure",
       failure: { message: expect.stringContaining('Unknown argument "threadIds"') },
     });
+  }).pipe(
+    Effect.provide(
+      layerThreadServer({
+        seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId)],
+        wrapThreads: (real) => ({
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push(command);
+            }).pipe(Effect.andThen(real.dispatch(command))),
+        }),
+      }),
+    ),
+  );
+});
+
+it.effect("lets a thread in a sandbox settle itself and organize nothing else", () => {
+  const dispatched: Array<unknown> = [];
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const organize = (args: Record<string, unknown>) =>
+      server.callTool({ name: "t3_thread_organize", arguments: args }).pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, {
+          ...scope,
+          compute: "bound_root",
+        }),
+        Effect.provideService(McpSchema.McpServerClient, client),
+      );
+    for (const args of [{ action: "archive" }, { action: "settle", threadId: "other-thread" }])
+      expect(declaredFailure(yield* organize(args))).toMatchObject({ code: "capability_denied" });
+    expect(dispatched).toEqual([]);
+    expect((yield* organize({ action: "settle" })).isError).not.toBe(true);
   }).pipe(
     Effect.provide(
       layerThreadServer({
@@ -1366,6 +1402,7 @@ it.effect(
     const parent = ThreadId.make("record-parent");
     const child = ThreadId.make("record-child");
     const other = ThreadId.make("record-other");
+    const gone = ThreadId.make("record-gone");
     const shell = (id: ThreadId, runtimeMode: "auto" | "full-access" = "auto") =>
       McpToolAccessTestkit.liveThreadShell(id, {
         runtimeMode,
@@ -1418,10 +1455,22 @@ it.effect(
         fullAccessThreadId,
       );
       expect(allowed.structuredContent).toMatchObject({ threadId: other, text: "Other" });
+
+      const artifacts = yield* ThreadArtifacts.ThreadArtifacts;
+      const now = "2026-12-23T10:00:00.000Z";
+      yield* artifacts.setNote({ threadId: gone, name: "design", text: "Kept", now });
+      const read = (caller: ThreadId) =>
+        call("t3_record_read", { threadId: gone, note: "design" }, caller);
+      expect((yield* read(fullAccessThreadId)).structuredContent).toMatchObject({
+        text: "Kept",
+        deletedAt: now,
+      });
+      expect(declaredFailure(yield* read(parent))).toMatchObject(denied);
     }).pipe(
       Effect.provide(
         McpHttpServer.layerThreadRecordToolkit.pipe(
           Layer.provide(ServerSettings.layerTest({ threadRecords: { enabled: true } })),
+          Layer.provideMerge(ThreadArtifacts.layer),
           Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
           Layer.provideMerge(
             layerCoreSupport({
@@ -1429,6 +1478,7 @@ it.effect(
               seedThreads: [
                 shell(parent),
                 shell(other),
+                { ...shell(gone), deletedAt: DateTime.makeUnsafe("2026-12-23T10:00:00.000Z") },
                 {
                   ...shell(child),
                   lineage: {
@@ -1445,6 +1495,154 @@ it.effect(
       ),
     );
   },
+);
+
+it.effect("saves a design file as it is, from where the thread may read, and finds it again", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+    const checkout = path.join(root, "checkout");
+    yield* fs.makeDirectory(path.join(checkout, "ux"), { recursive: true });
+    const write = (file: string, content: string | Uint8Array) =>
+      typeof content === "string"
+        ? fs.writeFileString(path.join(root, file), content)
+        : fs.writeFile(path.join(root, file), content);
+    const feature = "\uFEFFFeature: Unlink a bank\r\n\r\n  Scenario: The quokka stays, Écran  \r\n";
+    const tsp = `// ${"é".repeat(200_000)}\nstruct Link {\n  accessToken: AccessToken,\n}`;
+    yield* write("checkout/ux/link.feature", feature);
+    yield* write("checkout/link.tsp", tsp);
+    yield* write("checkout/leak.md", "Mail someone@example.com");
+    yield* write("checkout/empty.md", "");
+    yield* write("checkout/image.png", new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+    yield* write("checkout/nul.txt", "a\0b");
+    yield* write("checkout/huge.md", "a ".repeat(300_001));
+    yield* write("outside.md", "Outside");
+    yield* fs.symlink(path.join(root, "outside.md"), path.join(checkout, "linked.md"));
+    yield* fs.symlink(root, path.join(checkout, "up"));
+    yield* fs.link(path.join(root, "outside.md"), path.join(checkout, "hard.md"));
+
+    const own = ThreadId.make("design-own");
+    const shell = (id: ThreadId, runtimeMode: "auto" | "full-access") => ({
+      ...McpToolAccessTestkit.liveThreadShell(id, {
+        runtimeMode,
+        activeRunId: RunId.make(`run:${id}`),
+      }),
+      worktreePath: checkout,
+    });
+    yield* Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const config = yield* ServerConfig.ServerConfig;
+      const call = (name: string, args: Record<string, unknown>, caller: ThreadId = own) =>
+        server.callTool({ name, arguments: args }).pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, {
+            ...scope,
+            thread: { ...scope.thread!, threadId: caller },
+          }),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+      const save = (file: string, caller?: ThreadId) =>
+        call("t3_record_note", { name: "taken", path: file }, caller);
+
+      const files = [
+        ["plaid-unlink/link.feature", "ux/link.feature", feature],
+        ["plaid-unlink/link.tsp", path.join(checkout, "link.tsp"), tsp],
+      ] as const;
+      for (const [name, file, text] of files) {
+        const saved = yield* call("t3_record_note", { name, path: file });
+        expect(saved.isError).toBe(false);
+        expect(saved.structuredContent).not.toHaveProperty("warning");
+        const read = yield* call("t3_record_read", { note: name });
+        expect((read.structuredContent as { readonly text: string }).text === text).toBe(true);
+        expect(read.structuredContent).toMatchObject({
+          path: expect.stringMatching(new RegExp(`/notes/${name}$`, "u")),
+        });
+      }
+
+      const refusals = [
+        ["../outside.md", "capability_denied", "outside"],
+        ["../nowhere.md", "capability_denied", "outside"],
+        [path.join(root, "outside.md"), "capability_denied", "outside"],
+        ["linked.md", "capability_denied", "outside"],
+        ["up/outside.md", "capability_denied", "outside"],
+        ["up/nowhere/x.md", "capability_denied", "outside"],
+        ["hard.md", "invalid_request", "hard link"],
+        ["nowhere.md", "invalid_request", "No file"],
+        ["ux", "invalid_request", "No file"],
+        ["image.png", "invalid_request", "binary"],
+        ["nul.txt", "invalid_request", "binary"],
+        ["huge.md", "invalid_request", "too large"],
+        ["empty.md", "invalid_request", "empty"],
+      ] as const;
+      for (const [file, code, reason] of refusals) {
+        expect(declaredFailure(yield* save(file)), file).toMatchObject({
+          code,
+          message: expect.stringContaining(reason),
+        });
+      }
+      for (const args of [{}, { text: "a", path: "link.tsp" }]) {
+        const failed = yield* call("t3_record_note", { name: "taken", ...args });
+        expect(declaredFailure(failed)).toMatchObject({ code: "invalid_request" });
+      }
+      const listed = (query: string) =>
+        call("t3_record_list", { query }, fullAccessThreadId).pipe(
+          Effect.map(({ structuredContent }) =>
+            (
+              structuredContent as {
+                readonly records: ReadonlyArray<{
+                  readonly threadId: ThreadId;
+                  readonly matchedNotes: ReadonlyArray<string>;
+                }>;
+              }
+            ).records.map(({ threadId, matchedNotes }) => [threadId, ...matchedNotes]),
+          ),
+        );
+      const [featureNote, tspNote] = [files[0][0], files[1][0]];
+      const sql = yield* SqlClient.SqlClient;
+      const record = JSON.stringify({ ...EMPTY_RECORD, goal: 'Move "vault" links' });
+      yield* sql`UPDATE thread_artifacts SET record_json = ${record} WHERE thread_id = ${own}`;
+      const searches = [
+        ["Outside", []],
+        ["QUOKKA", [[own, featureNote]]],
+        ["Écran", [[own, featureNote]]],
+        ["ÉCRAN", [[own, featureNote]]],
+        ["quokka nowhere", []],
+        // The record's words count, the names of its fields don't.
+        ['"vault" quokka', [[own, featureNote]]],
+        ["cursor quokka", []],
+        // One word is only in the title, the other only in a note.
+        ["design-own quokka", [[own, featureNote]]],
+        ["plaid unlink", [[own, featureNote, tspNote]]],
+        ["accesstoken  plaid", [[own, tspNote, featureNote]]],
+      ] as const;
+      for (const [query, found] of searches) expect(yield* listed(query), query).toEqual(found);
+
+      expect((yield* save("leak.md")).structuredContent).toMatchObject({
+        notes: ["plaid-unlink/link.feature", "plaid-unlink/link.tsp", "taken"],
+        warning: expect.stringContaining("replaced"),
+      });
+      expect((yield* save("../outside.md", fullAccessThreadId)).isError).toBe(false);
+      const key = path.join(config.secretsDir, "key");
+      yield* fs.makeDirectory(config.secretsDir, { recursive: true });
+      yield* fs.writeFileString(key, "Private");
+      expect(declaredFailure(yield* save(key, fullAccessThreadId))).toMatchObject({
+        code: "capability_denied",
+      });
+    }).pipe(
+      Effect.provide(
+        McpHttpServer.layerThreadRecordToolkit.pipe(
+          Layer.provide(ServerSettings.layerTest({ threadRecords: { enabled: true } })),
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provideMerge(
+            layerCoreSupport({
+              prefix: "t3-mcp-design-",
+              seedThreads: [shell(own, "auto"), shell(fullAccessThreadId, "full-access")],
+            }),
+          ),
+        ),
+      ),
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("replays an attachment send after the client loses the reply", () => {

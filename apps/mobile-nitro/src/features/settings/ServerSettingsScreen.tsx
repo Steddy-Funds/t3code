@@ -11,8 +11,6 @@ import {
   supportsSharedSettingsSync,
 } from "@t3tools/client-runtime/state/shared-settings";
 import {
-  SANDBOX_DOCKER_NOTE,
-  SANDBOX_DOCKER_TITLE,
   SANDBOX_SIZE_NOTE,
   SANDBOX_SIZE_TITLE,
   sandboxSizeChoices,
@@ -82,7 +80,6 @@ const PAGE_PROJECT_KEYS: Record<ServerSettingsPage, readonly ProjectScopedServer
   threads: [
     "newThreadPlace",
     "defaultThreadEnvMode",
-    "sandboxDocker",
     "sandboxSize",
     "defaultRuntimeMode",
     "responseStreamingMode",
@@ -762,9 +759,6 @@ export function ServerSettingsScreen() {
             {choices("defaultThreadEnvMode", m(msg("Default workspace")), WORKSPACE_CHOICES, true)}
             {hasSandboxes ? (
               <>
-                <GroupedSection title={m(msg("Sandboxes"))}>
-                  {toggle("sandboxDocker", m(SANDBOX_DOCKER_TITLE), m(SANDBOX_DOCKER_NOTE))}
-                </GroupedSection>
                 {choices(
                   "sandboxSize",
                   m(SANDBOX_SIZE_TITLE),

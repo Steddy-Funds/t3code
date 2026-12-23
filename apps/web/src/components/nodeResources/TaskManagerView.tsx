@@ -28,7 +28,6 @@ import { useKnownTerminalSessions } from "~/state/terminalSessions";
 
 import { documentVisibleAtom } from "./documentVisible";
 import { focusLineage } from "./machineFocus";
-import { WorkerPower } from "./WorkerPower";
 import { MachineSectionMessage } from "./primitives/MachineSection";
 import type { ProcessViewMode } from "./primitives/ProcessViewToggle";
 import {
@@ -250,7 +249,6 @@ function TaskManagerOverview({
           ? { onOpenTerminal: () => setTerminalChoice(true) }
           : {})}
       />
-      <WorkerPower environmentId={environmentId} />
       {terminalOpen ? (
         <TaskManagerTerminal
           environmentId={environmentId}

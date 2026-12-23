@@ -21,6 +21,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import type { OrchestratorV2Error } from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { scrubSecrets } from "../feedback/scrubFeedback.ts";
 import * as ThreadArtifacts from "../persistence/ThreadArtifacts.ts";
@@ -285,8 +286,15 @@ const maxChars = (kind: RecordEntry["kind"], other: number) => {
   return kind === "agent" || kind === "other agent" || kind === "guest" ? other : USER_CHARS;
 };
 
-const titleOf = (thread: { readonly title: string } | null) =>
-  scrubSecrets(thread?.title ?? "Deleted thread");
+const titleOf = (
+  thread: { readonly title: string; readonly deletedAt: unknown } | null,
+  { deletedTitle }: ThreadArtifacts.ThreadArtifact,
+) =>
+  scrubSecrets(
+    (thread === null || thread.deletedAt !== null ? deletedTitle : null) ??
+      thread?.title ??
+      "Deleted thread",
+  );
 
 const takeBatch = (entries: ReadonlyArray<CursorEntry>) => {
   let chars = 0;
@@ -346,6 +354,8 @@ export class ThreadRecordWorker extends Context.Service<
       events: Stream.Stream<OrchestrationV2DomainEvent, OrchestratorV2Error>,
     ) => Effect.Effect<void, never, Scope.Scope>;
     readonly observe: (event: OrchestrationV2DomainEvent) => Effect.Effect<void>;
+    /** Has T3 erase the messages of deleted threads, once their records have read the rest. */
+    readonly settleDeleted: () => Effect.Effect<void, WorkError>;
     readonly updateNext: () => Effect.Effect<void, WorkError>;
     readonly saveChanged: () => Effect.Effect<void, WorkError>;
     /** Deletes everything kept for a thread, on Cloudflare too. Its record starts over from now. */
@@ -371,6 +381,7 @@ const make = Effect.gen(function* () {
   const textGeneration = yield* TextGeneration.TextGeneration;
   const folder = yield* ArtifactFolder.ArtifactFolder;
   const cloudflare = yield* CloudflareArtifacts.CloudflareArtifacts;
+  const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
 
   // An update reads a record and writes it back a minute later; a restored copy must not land between.
   const recordLock = yield* Semaphore.make(1);
@@ -444,7 +455,7 @@ const make = Effect.gen(function* () {
     const nowMs = DateTime.toEpochMillis(nowUtc);
     const unchanged = { threadId, activity, record: artifact.record, change: null, now };
     const thread = yield* projections.findThread(threadId);
-    if (thread === null || thread.deletedAt !== null) {
+    if (thread === null) {
       return yield* artifacts.finish({ ...unchanged, dueAt: null });
     }
 
@@ -499,7 +510,7 @@ const make = Effect.gen(function* () {
     }
 
     const next = yield* generate(
-      thread.title,
+      titleOf(thread, artifact),
       record,
       batch.filter(({ text }) => text !== ""),
     );
@@ -542,7 +553,7 @@ const make = Effect.gen(function* () {
     if (isNew) yield* artifacts.savingTo(threadId, [...savedRepos, saved]);
     const thread = yield* projections.findThread(threadId);
     const remote = yield* cloudflare
-      .remote({ ...saved, description: titleOf(thread).slice(0, 200) })
+      .remote({ ...saved, description: titleOf(thread, artifact).slice(0, 200) })
       .pipe(
         // A mistyped account or a refused token leaves nothing there to remove later.
         Effect.tapError((error) =>
@@ -591,7 +602,7 @@ const make = Effect.gen(function* () {
     const snapshot = yield* artifacts.snapshot(threadId);
     if (Option.isNone(snapshot)) return;
     const { artifact, versions } = snapshot.value;
-    const title = titleOf(yield* projections.findThread(threadId));
+    const title = titleOf(yield* projections.findThread(threadId), artifact);
     const { commit } = yield* folder.write(title, snapshot.value);
     yield* artifacts.written({
       threadId,
@@ -602,6 +613,20 @@ const make = Effect.gen(function* () {
   });
 
   const nowMs = DateTime.now.pipe(Effect.map(DateTime.toEpochMillis));
+
+  const settleDeleted = Effect.fn("ThreadRecordWorker.settleDeleted")(function* () {
+    yield* artifacts.noticeDeleted(yield* nowMs);
+    for (const threadId of yield* artifacts.readDeleted(!(yield* enabled))) {
+      yield* artifacts.releaseDeleted(threadId);
+      yield* maintenance
+        .purgeDeletedThread(threadId)
+        .pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not erase a deleted thread's messages", { threadId, cause }),
+          ),
+        );
+    }
+  });
 
   /** Updates at most one record: the thread that waited longest. */
   const updateNext = Effect.fn("ThreadRecordWorker.updateNext")(function* () {
@@ -646,6 +671,7 @@ const make = Effect.gen(function* () {
 
   const removeRecord = Effect.fn("ThreadRecordWorker.remove")(
     function* (threadId: ThreadId) {
+      yield* artifacts.noticeDeleted(yield* nowMs);
       const artifact = yield* artifacts.get(threadId);
       if (Option.isNone(artifact)) {
         return yield* new ThreadRecordRemoveError({ reason: "notFound" });
@@ -731,11 +757,12 @@ const make = Effect.gen(function* () {
   ) {
     yield* forkParked(Stream.runForEach(events, observe));
     // Two loops, so slow pushes do not hold up the writer.
-    yield* forever(updateNext());
+    yield* forever(settleDeleted().pipe(Effect.andThen(updateNext())));
     yield* forever(saveChanged());
   });
   return ThreadRecordWorker.of({
     observe,
+    settleDeleted,
     updateNext,
     saveChanged,
     start,

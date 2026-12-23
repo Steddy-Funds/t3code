@@ -66,7 +66,7 @@ function makeAll(
     refusals,
   );
   const shared = sharing(ports, arrivals);
-  const { makeRoom, stopUnused } = reclaim(
+  const { makeRoom, canMakeRoom, stopUnused } = reclaim(
     ports,
     previews,
     arrivals,
@@ -78,11 +78,11 @@ function makeAll(
     ports,
     { ...sandboxes, recoverCreate, discard },
     { ...bound, leave, startFromParent },
-    { makeRoom },
+    { makeRoom, canMakeRoom },
     files,
     shared,
   );
-  const { startPlace, startSandbox, dropSandbox } = started;
+  const { startPlace, startProblem, startSandbox, dropSandbox } = started;
   const { move, settled, resume } = moves(
     ports,
     started,
@@ -106,6 +106,7 @@ function makeAll(
     ),
     thisMachine: ports.policy.thisMachine,
     startPlace,
+    startProblem,
     linkState: lending.linkState,
     startSandbox,
     dropSandbox,

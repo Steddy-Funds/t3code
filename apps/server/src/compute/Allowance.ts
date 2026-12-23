@@ -21,7 +21,6 @@ import { boatSize } from "./boat/BoatDriver.ts";
 import type { ComputeLinkState, ProjectSandbox } from "./ComputePorts.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import {
-  askedForDocker,
   failure,
   isUnasked,
   linkOfIssuer,
@@ -91,12 +90,10 @@ interface Wanted {
 }
 
 /**
- * What T3 makes for a thread of a project. Only its own tasks join one with Docker, so that needs less
- * room. A task can do without the size its project asks for.
+ * What T3 makes for a thread of a project. A task can do without the size its project asks for.
  */
-export const sizesFor = ({ size, docker }: ProjectSandbox, isTask = false): Wanted => {
-  if (size === "standard")
-    return { sizes: docker || !SHARING.on ? [OWN_SIZE] : SHARED_SIZES, least: null };
+export const sizesFor = ({ size }: ProjectSandbox, isTask = false): Wanted => {
+  if (size === "standard") return { sizes: SHARING.on ? SHARED_SIZES : [OWN_SIZE], least: null };
   const chosen = SANDBOX_SIZES[size];
   if (!isTask) return { sizes: [chosen], least: chosen };
   const smaller = SHARED_SIZES.filter((one) => one.cpuMillicores < chosen.cpuMillicores);
@@ -109,11 +106,9 @@ export const wantedFor = Effect.fn("ComputeAllowance.wantedFor")(function* (
   threadId: ThreadId,
 ) {
   const project = yield* policy.projectSandbox(threadId);
-  const docker = project.docker || (yield* askedForDocker(store, threadId));
   const isTask = (yield* taskParent(store, threadId)) !== null;
   return {
-    docker,
-    ...sizesFor({ size: project.size, docker }, isTask),
+    ...sizesFor(project, isTask),
     chosen: project.size !== "standard",
   };
 });
@@ -551,7 +546,7 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
   } = {},
 ) {
   const { store } = ports;
-  const { docker, chosen, ...wanted } = yield* wantedFor(ports, threadId);
+  const { chosen, ...wanted } = yield* wantedFor(ports, threadId);
   const own = { ...wanted, sizes: alone && !chosen ? [OWN_SIZE] : wanted.sizes };
   const atLeast = (size?: ComputeResources | null) =>
     needed ? mapResources((key) => Math.max(size?.[key] ?? 0, needed[key])) : null;
@@ -571,7 +566,8 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
         ? yield* pickedProblem(store, picked)
         : ({ reason: "emptying" } satisfies ComputeStartProblem),
     };
-  let first: ComputeStartProblem | null = null;
+  let first: { readonly problem: ComputeStartProblem; readonly adapter: ComputeAdapter } | null =
+    null;
   const paid = [];
   for (const choice of choices) {
     const { adapter } = choice;
@@ -579,20 +575,20 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
     const problem = "plan" in allowed ? against && (yield* against(adapter)) : allowed.problem;
     if ("plan" in allowed) {
       const maxStartMicros = mostForStart(budget, adapter.adapterId);
-      const next = { adapter, docker, ...allowed, ...(maxStartMicros && { maxStartMicros }) };
+      const next = { adapter, ...allowed, ...(maxStartMicros && { maxStartMicros }) };
       if (!problem) return { ...next, startMicros: undefined };
       const startMicros = priceOf(problem);
       if (startMicros !== undefined) {
         const costMicros = allowed.plan.maxCostMicros + startMicros;
         const overCap = capProblem(budget, adapter.adapterId, costMicros);
-        if (overCap) first ??= overCap;
+        if (overCap) first ??= { problem: overCap, adapter };
         else paid.push({ ...next, startMicros });
         continue;
       }
     }
-    first ??= problem ?? null;
+    if (problem) first ??= { problem, adapter };
   }
-  return paid[0] ?? (first && { problem: first });
+  return paid[0] ?? first;
 });
 
 /** What a thread that came over a link may create, or undefined for any other thread. */

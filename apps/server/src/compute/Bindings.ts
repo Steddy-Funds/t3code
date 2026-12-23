@@ -45,8 +45,8 @@ import {
 } from "./Core.ts";
 import { STOP_AHEAD_MS } from "./Drivers.ts";
 import { refusalKey, type Refusals } from "./Extension.ts";
+import { isLost, isLostAgain, readEnded } from "./Ended.ts";
 import { isSending, withoutByUser, type jobs } from "./Jobs.ts";
-import { isSilentAgain, readEnded } from "./Ended.ts";
 import type { jobFiles } from "./OffloadWork.ts";
 import { connectionOf, isGivenUp } from "./Placement.ts";
 import { isQuiet, ownJobs } from "./Reclaim.ts";
@@ -69,8 +69,11 @@ type StartFromParent = Omit<ComputeBindInput, "source"> & {
   /** They are the thread's own, from the sandbox it left for the machine. */
   readonly own?: true;
 };
-/** With the uncommitted changes of the project's checkout. Only the server's start of a thread asks. */
-type BindWithChanges = ComputeBindInput & { readonly uncommitted?: true };
+/**
+ * With the uncommitted changes of the project's checkout, or of the thread's own worktree. Only the
+ * server's start of a thread asks.
+ */
+type BindWithChanges = ComputeBindInput & { readonly uncommitted?: true | "own" };
 /** The step of a planned move that changes sandboxes. Its snapshot was begun at `quietSinceMs`. */
 type PlannedMove = Omit<ComputeReplaceInput, "acceptRecoveryGap"> & {
   readonly quietSinceMs: number;
@@ -86,6 +89,8 @@ type Preparing = {
   readonly snapshot: ComputeSnapshotManifest | null;
   /** The thread worked in a sandbox that has ended or doesn't answer. */
   readonly after: ComputeBindingStatus | null;
+  /** It had ended or was given up by then. Otherwise a person moves the thread. */
+  readonly over: boolean;
   readonly silent: ComputeContinued["silent"] | null;
   readonly planned: boolean;
   /** It brings files there, which nobody needs if it fails. */
@@ -99,7 +104,7 @@ const carried = ({ work }: ComputeBindingStatus): Pick<ComputeBindingStatus, "wo
 /** Until a sandbox has what the last one left, only this record keeps that. */
 const kept = ({ onMachine, switching }: ComputeBindingStatus) => ({
   ...(onMachine && { onMachine }),
-  ...(onMachine && switching && { switching }),
+  ...(switching && { switching }),
 });
 
 /** T3 connects again and tries a save once more by itself, so a short fault is no news. */
@@ -108,16 +113,17 @@ const lastingProblem = 15 * 60_000;
 /** A capture that finds nothing new makes no snapshot, but knows that the last one is complete. */
 export const lastSave = Effect.fn("ComputeController.lastSave")(function* (
   store: Store,
-  { binding, savedAtMs, untold }: ComputeBindingStatus,
+  { binding, savedAtMs, untold, listed }: ComputeBindingStatus,
 ) {
   if (!binding?.snapshotDigest) return null;
   const snapshot = (yield* store.snapshots.get(binding.snapshotDigest))?.value;
   const atMs = savedAtMs ?? snapshot?.verifiedAtMs;
   // After a move or a new start, what the snapshot lacks is not in the sandbox either.
   const last = snapshot?.workspaceId === binding.workspaceId ? snapshot.leftOut : undefined;
-  const leftOut = untold?.leftOut ?? last;
+  const leftOut = untold?.leftOut ?? (listed === undefined ? last : listed);
   if (atMs === undefined) return null;
-  return { atMs, partly: Boolean(snapshot?.refsLeft || leftOut), ...(leftOut && { leftOut }) };
+  const partly = Boolean(snapshot?.refsLeft || last || leftOut);
+  return { atMs, partly, ...(leftOut && { leftOut }) };
 });
 
 /** Whether files may have changed since the last save, or it could not take everything. */
@@ -366,7 +372,7 @@ export function bindings(
       ...(ifSilent && "continues" in ifSilent && { continuesIfSilent: true }),
       ...(ifSilent && "cannotContinue" in ifSilent && { continuesIfSilent: false }),
       ...(ifSilent &&
-        isSilentAgain(status.continued, target, now) && { againIfSilent: true as const }),
+        isLostAgain(status.continued, target, now) && { againIfSilent: true as const }),
       ...(saved && { savedAtMs: saved.atMs }),
       ...(saved?.leftOut && hide.leftOut({ leftOut: saved.leftOut })),
       ...(workspace?.stayed && { stayed: hide.leftOut({ leftOut: workspace.stayed }).leftOut }),
@@ -467,7 +473,8 @@ export function bindings(
           tools: { node: sandbox.sample.node, projects: context.projects },
         }),
       ...(inherited &&
-        inherited.entries.length && {
+        inherited.entries.length &&
+        !workspace.changesOwn && {
           startChanges: (yield* taskParent(store, threadId))
             ? ("parent" as const)
             : (workspace.changesFrom ?? ("run" as const)),
@@ -655,6 +662,7 @@ export function bindings(
           prior && (over || silent) && (yield* store.workspaces.get(prior.workspaceId)) !== null
             ? status
             : null,
+        over,
         silent:
           prior && silent ? { jobs: yield* jobsLeft(store, prior, old?.silentSinceMs) } : null,
         planned: "quietSinceMs" in input,
@@ -668,8 +676,9 @@ export function bindings(
     state: Preparing,
     workspace: ComputeWorkspace,
     skillDigest: string | null,
+    withUncommitted: boolean,
   ) {
-    const { next, revision, receipt, snapshot, after, planned, silent } = state;
+    const { next, revision, receipt, snapshot, after, over, planned, silent } = state;
     const live = yield* policy.resolve(actor, next.threadId);
     yield* openThread(store, next.threadId);
     const { row, status } = yield* readBinding(store, next.threadId, revision);
@@ -686,8 +695,15 @@ export function bindings(
     const from = saved ? { savedAtMs: saved.atMs } : {};
     const left = before?.binding && (yield* store.targets.get(before.binding.target.targetId));
     const refsLeft = (snapshot?.refsLeft ?? 0) + (workspace.refsLost ?? 0);
+    // One that was emptied did not end.
+    const lost =
+      over &&
+      after?.binding &&
+      after.binding.emptiedAtMs === undefined &&
+      (yield* isLost(store, after.binding));
     const continued = before && {
       ...from,
+      ...(lost && { lost }),
       ...(planned && { planned: true as const }),
       ...(silent && { silent }),
       ...(before.binding?.emptiedAtMs !== undefined && { cleared: true as const }),
@@ -699,6 +715,9 @@ export function bindings(
     };
     const machine = status.onMachine;
     const restored = machine !== undefined && machine.snapshotDigest === snapshot?.digest;
+    const { startCommit: commit, startBranch: branch } = workspace;
+    const first = !machine && !before && status.switching?.to === "sandbox" && commit;
+    const wasOn = status.switching?.wasOn;
     const result: ComputeBindingStatus = {
       ...(snapshot && status.work ? { work: status.work } : carried(status)),
       ...(machine && {
@@ -710,6 +729,23 @@ export function bindings(
           commitsLeft: true as const,
           ...(restored && { restored: true as const }),
           ...(restored && refsLeft && { refsLeft }),
+        },
+      }),
+      ...(first && {
+        cameBack: {
+          atMs: yield* Clock.currentTimeMillis,
+          machine: yield* policy.thisMachine,
+          branches: [],
+          started: {
+            commit,
+            ...(branch && { branch }),
+            ...(wasOn && wasOn !== branch && { wasOn }),
+            ...(!withUncommitted
+              ? { uncommitted: "stayed" as const }
+              : workspace.changesFrom && {
+                  uncommitted: workspace.changesOwn ? ("own" as const) : ("shared" as const),
+                }),
+          },
         },
       }),
       ...(machine?.snapshotDigest && !restored && { onMachine: machine }),
@@ -754,7 +790,11 @@ export function bindings(
             .pipe(files.alone(next));
         const workspace =
           "source" in input
-            ? yield* ports.workspaces.prepare(access, input.source, "uncommitted" in input)
+            ? yield* ports.workspaces.prepare(
+                access,
+                input.source,
+                "uncommitted" in input ? input.uncommitted : undefined,
+              )
             : snapshot
               ? yield* ports.workspaces.restore(access, snapshot)
               : yield* failure("snapshot_mismatch", "digest");
@@ -766,11 +806,20 @@ export function bindings(
         )
           return yield* failure("snapshot_mismatch", "workspace");
         const context = yield* ports.workspaces.context(access, next);
-        const { changesFrom: _, ...rest } = workspace;
+        const { changesFrom: _, changesOwn: __, ...rest } = workspace;
         const parentSnapshot =
           "parentSnapshot" in input && !input.own ? input.parentSnapshot : undefined;
+        // What was another thread's own work there is not this one's.
         const filled = parentSnapshot ? { ...rest, parentSnapshot } : workspace;
-        return yield* store.transaction(publish(actor, state, filled, context.skillDigest));
+        return yield* store.transaction(
+          publish(
+            actor,
+            state,
+            filled,
+            context.skillDigest,
+            "uncommitted" in input && input.uncommitted !== undefined,
+          ),
+        );
       }, publicResult),
       (result, exit) => {
         if ("replayed" in result || Exit.isSuccess(exit)) return Effect.void;

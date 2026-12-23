@@ -33,7 +33,7 @@ import * as NodePtyAdapter from "../../terminal/NodePtyAdapter.ts";
 import type { ComputeWorkerChannel } from "../ComputePorts.ts";
 import { OWN_DISK } from "../Core.ts";
 import { readManifest } from "../workspace/Manifest.ts";
-import { makeOwnDisk, NO_DISK } from "./Bootstrap.ts";
+import { MAKE_OWN_DISK, NO_DISK } from "./Bootstrap.ts";
 import { makeFileHelper } from "./FileHelper.ts";
 import { files } from "./Files.ts";
 import { encodeFrame } from "./Frames.ts";
@@ -161,7 +161,7 @@ chmod 755 /opt/image/choom
 for at in home var/lib; do mount -t tmpfs t3 /$at; done
 mount -t tmpfs -o size=256m,nr_inodes=8192 t3 /var/cache
 # Only the machine's own root may mount an image, so threads get the same folders without one.
-{ ${makeOwnDisk(false)}} 2> /var/cache/said
+{ ${MAKE_OWN_DISK}} 2> /var/cache/said
 umask 022
 echo secret > /var/lib/t3-compute/secret
 printf '#!/bin/sh\necho skill ran as $(id -u)\n' > /opt/t3-compute/skills/run.sh

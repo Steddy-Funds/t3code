@@ -2,7 +2,6 @@ import type {
   MachineHistory,
   MachineStatusSnapshot,
   MachineTotalsSummary,
-  NodePowerStatus,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 
@@ -35,7 +34,7 @@ export interface ClusterSource {
   /** Names the hardware: sources with one id are routes to one machine and count once. */
   readonly id: string;
   readonly label: string;
-  readonly state: "reachable" | "unreachable" | "asleep";
+  readonly state: "reachable" | "unreachable";
   /**
    * The machine whose cores and memory a sandbox runs on, so its numbers are that machine's and add
    * nothing. Null for hardware of its own, whichever machine manages it.
@@ -72,7 +71,6 @@ export interface ClusterTotal {
   readonly pending: boolean;
   readonly missing: {
     readonly unreachable: number;
-    readonly asleep: number;
     /** Reachable, without a CPU or memory reading. */
     readonly unmeasured: number;
   };
@@ -193,7 +191,7 @@ const percentOf = (sum: ClusterPool | null) =>
 
 /** The route that says most about a machine: one with a reading, then any that reaches it. */
 const routeRank = ({ state, reading }: ClusterSource) =>
-  state === "reachable" ? (reading === null ? 1 : 0) : state === "asleep" ? 2 : 3;
+  state === "reachable" ? (reading === null ? 1 : 0) : 2;
 
 /**
  * CPU and memory over every machine, now and for the last five minutes. Machines sample at their
@@ -226,7 +224,7 @@ export function foldCluster(
     if (samples.length > 0) logs.set(id, { ...log, samples });
   }
 
-  const missing = { unreachable: 0, asleep: 0, unmeasured: 0 };
+  const missing = { unreachable: 0, unmeasured: 0 };
   const current: Sample[] = [];
   const measured: ClusterMachine[] = [];
   let reporting = 0;
@@ -307,26 +305,4 @@ export function machineSource(
         }
       : null,
   };
-}
-
-/**
- * The hubs' sleeping workers. A hub names a worker and nothing else, so one that is also a listed
- * machine is known by that name, and takes the machine's id to be counted once.
- */
-export function sleepingWorkers(
-  hubs: ReadonlyArray<NodePowerStatus>,
-  machines: ReadonlyArray<{ readonly id: string; readonly label: string }>,
-): ReadonlyArray<ClusterSource> {
-  return hubs.flatMap((status) => {
-    if (!("nodes" in status)) return [];
-    return status.nodes
-      .filter((node) => node.state === "asleep")
-      .map(({ slot }): ClusterSource => ({
-        id: machines.find(({ label }) => label.toLowerCase() === slot)?.id ?? `worker:${slot}`,
-        label: slot,
-        state: "asleep",
-        sharesHostId: null,
-        reading: null,
-      }));
-  });
 }

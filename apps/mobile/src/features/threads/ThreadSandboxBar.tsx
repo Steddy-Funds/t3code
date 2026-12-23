@@ -90,7 +90,7 @@ export function ThreadSandboxBar({
         binding={status.binding}
       />
     );
-  return !startShown && status?.onMachine ? (
+  return !startShown && (status?.onMachine || status?.switching) ? (
     <View className="px-4 pb-2">
       <SandboxSwitch
         key={status.switching?.clientRequestId}

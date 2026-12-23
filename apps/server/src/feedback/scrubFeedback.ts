@@ -52,10 +52,16 @@ const looksRandom = (value: string) =>
   (value.match(/\d/gu)?.length ?? 0) >= 2 && /[A-Za-z]/u.test(value) && entropy(value) >= 3.5;
 
 /** Replaces the union of what the patterns and values match, so overlaps redact whole. */
-const redactAll = (text: string, patterns: ReadonlyArray<RegExp>) => {
+const redactAll = (
+  text: string,
+  patterns: ReadonlyArray<RegExp>,
+  isKept: (match: RegExpExecArray) => boolean = () => false,
+) => {
   const spans = patterns
     .flatMap((pattern) =>
-      Array.from(text.matchAll(pattern), (match) => [match.index, match.index + match[0].length]),
+      Array.from(text.matchAll(pattern))
+        .filter((match) => !isKept(match))
+        .map((match) => [match.index, match.index + match[0].length]),
     )
     .sort(([a = 0], [b = 0]) => a - b);
   let result = "";
@@ -139,25 +145,76 @@ const AWS_SECRET = /(?<![A-Za-z0-9/+=])[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=])/gu;
 // Nothing a person wrote, and long enough to make the patterns below slow.
 const UNBROKEN = /[!-~]{2000,}/gu;
 const ASSIGNED_SECRET =
-  /(?:password|passwd|passphrase|pwd|secret|api[_-]?key|access[_-]?key|private[_-]?key|token)["']?\s*[:=]\s*(?:"[^"\n]{4,}"|'[^'\n]{4,}'|[^\s"',;]{6,})/giu;
+  /(?:password|passwd|passphrase|pwd|secret|api[_-]?key|access[_-]?key|private[_-]?key|token)["']?\s*[:=]\s*(?:"[^"\n]{4,}"|'[^'\n]{4,}'|(?<bare>[^\s"',;]{6,}))/giu;
 const COMMIT_OR_UUID = /^(?:[0-9a-f]{40}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/iu;
 const THREAD_LINK = /(t3-thread:\/\/[^\s)]+)/u;
 
+// TypeScript's, then those of TSP, the user's design language.
+const BUILT_IN_TYPES = new Set(
+  `string number boolean bigint symbol object unknown undefined null void never any
+  Array ReadonlyArray Record Map Set Partial Readonly Promise Date Uint8Array
+  int uint float bool str bytes decimal instant date time datetime duration uuid json list dict set
+  tuple stream many vector range patch vec2 vec3 vec4 mat2 mat3 mat4 Option Result Iterator Mutex
+  RwLock Atomic Channel Task registry callable`.split(/\s+/u),
+);
+const SIZED_NUMBER = /^(?:[ui](?:[1-9]\d{0,2}|size)|f(?:16|32|64))$/u;
+const TYPE_NAME = /^(?:(?:^|\.)(?:[A-Z]|[A-Z][A-Za-z]*[a-z][A-Za-z]*))+$/u;
+const MAX_TYPE_CHARS = 200;
+const ONE_TYPE = String.raw`[?!*]?[A-Za-z_][\w.]*(?:<[\w \t,<>|&?[\].]*>|\[[\w \t,<>|&?[\].]*\])*`;
+const TYPE = new RegExp(String.raw`^${ONE_TYPE}(?:[ \t]*[|&][ \t]*${ONE_TYPE})*`, "u");
+// What may follow a type, so that nothing of the value is left: a closing bracket, the end of the
+// field or line, a comment, or an empty default.
+const AFTER_TYPE = new RegExp(
+  [
+    String.raw`^[)}\]\x60][)}\]\x60:=>{]*(?=[\s"',;]|$)`,
+    String.raw`^[ \t]*(?:$|[\n\r;,])`,
+    String.raw`^[ \t]+(?:[)}\]\x60]|=>|/[/*])`,
+    String.raw`^[ \t]*\|[ \t]*(?:$|[\n\r])`,
+    String.raw`^[ \t]*=[ \t]*(?:None|null|undefined)(?=[\s,;)}\]]|$)`,
+  ].join("|"),
+  "u",
+);
+
+/** Whether `token: AccessToken` and the like only names a type: a design is full of those. */
+const namesType = (match: RegExpExecArray, namedTypes: boolean) => {
+  const value = match.groups?.bare;
+  if (value === undefined) return false;
+  const start = match.index + match[0].length - value.length;
+  if (!match.input.slice(match.index, start).trimEnd().endsWith(":")) return false;
+  const cut = start + MAX_TYPE_CHARS;
+  // The mark keeps a cut from passing for the end of the value.
+  const rest = match.input.slice(start, cut) + (match.input.length > cut ? "…" : "");
+  const type = TYPE.exec(rest)?.[0];
+  return (
+    type !== undefined &&
+    AFTER_TYPE.test(rest.slice(type.length)) &&
+    (type.match(/[\w.]+/gu) ?? []).every(
+      (name) =>
+        BUILT_IN_TYPES.has(name) || SIZED_NUMBER.test(name) || (namedTypes && TYPE_NAME.test(name)),
+    )
+  );
+};
+
 /**
  * Removes secrets and email addresses from text that keeps its length, paths, commit hashes and
- * thread links, which are the evidence a thread record cites.
+ * thread links, which are the evidence a thread record cites. `namedTypes` is for code, where
+ * `token: AccessToken` names a type of its own.
  */
-export const scrubSecrets = (text: string): string =>
-  redactAll(text.replaceAll(UNBROKEN, "[long text left out]"), [
-    PRIVATE_KEY,
-    CREDENTIAL_URL,
-    TOKEN_PREFIX,
-    SECRET_KEY_PREFIX,
-    JWT,
-    EMAIL,
-    AUTH_HEADER,
-    ASSIGNED_SECRET,
-  ])
+export const scrubSecrets = (text: string, { namedTypes = false } = {}): string =>
+  redactAll(
+    text.replaceAll(UNBROKEN, "[long text left out]"),
+    [
+      PRIVATE_KEY,
+      CREDENTIAL_URL,
+      TOKEN_PREFIX,
+      SECRET_KEY_PREFIX,
+      JWT,
+      EMAIL,
+      AUTH_HEADER,
+      ASSIGNED_SECRET,
+    ],
+    (match) => namesType(match, namedTypes),
+  )
     .split(THREAD_LINK)
     .map((part, index) =>
       index % 2 === 1

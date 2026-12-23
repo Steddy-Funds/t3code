@@ -355,7 +355,6 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         const drivers = yield* start;
         const route = yield* routeTo(drivers, "boat");
         assert.deepEqual(route.adapter.capabilities, ["inventory", "channel", "create", "stop"]);
-        assert.isTrue(route.adapter.docker);
         assert.deepEqual(yield* drivers.inventory(route), []);
       }
       const all = yield* calls;
@@ -633,6 +632,9 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       // Nobody looked between the fourth minute and the eighth, so it counts from there again.
       const seen = yield* Effect.forEach([0, 1, 2, 3, 4, 8, 9, 10, 11, 12, 13.1], look);
       assert.deepEqual(seen, ["connecting", ...Array(9).fill("unreachable"), "lost"]);
+      // A restart of T3 doesn't start the five minutes over.
+      const restarted = yield* attach;
+      assert.equal(yield* (yield* looksAt(restarted.drivers, restarted.route))(13.2), "lost");
 
       yield* Effect.promise(() => NodeFSP.rm(NodePath.join(folder, "stuck")));
       yield* dropPipe;

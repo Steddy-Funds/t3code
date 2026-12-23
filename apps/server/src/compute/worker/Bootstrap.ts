@@ -85,13 +85,13 @@ END
 /** What `start` says if threads get no disk of their own. */
 export const NO_DISK = "t3-disk none";
 
+const IMAGE = `${OWN_DISK}.img`;
+
 /**
  * Puts what threads have on a disk of its own, once: from then on `STATE` is there, and where it
  * leads stays. Without that disk the same folders are on the main one, and the start goes on.
  */
-export const makeOwnDisk = (docker: boolean) => {
-  const image = `${OWN_DISK}.img`;
-  return `# Who can read the image can read every thread's files, and who can read the lock can hold it.
+export const MAKE_OWN_DISK = `# Who can read the image can read every thread's files, and who can read the lock can hold it.
 umask 077
 (
 flock 9
@@ -101,11 +101,11 @@ if [ ! -e ${STATE} ]; then
     free=$(df --output=avail -B1M ${OWN_DISK} | tail -n 1) &&
     # All of it at once, which writes nothing. Space that is only found to be missing later loses
     # what threads wrote without an error, so mkfs may not give any back either.
-    fallocate -l $((free * ${docker ? 50 : 75} / 100))M ${image} &&
-    mkfs.ext4 -q -F -m 1 -i 8192 -E nodiscard ${image} &&
-    mount -o loop,nosuid,nodev,noatime ${image} ${OWN_DISK}
+    fallocate -l $((free * 75 / 100))M ${IMAGE} &&
+    mkfs.ext4 -q -F -m 1 -i 8192 -E nodiscard ${IMAGE} &&
+    mount -o loop,nosuid,nodev,noatime ${IMAGE} ${OWN_DISK}
   } || {
-    rm -f ${image}
+    rm -f ${IMAGE}
     echo "${NO_DISK}" >&2
   }
   mkdir -p -m 0755 ${OWN_DISK}/home
@@ -115,7 +115,6 @@ if [ ! -e ${STATE} ]; then
 fi
 ) 9> ${OWN_DISK}.lock
 `;
-};
 
 /**
  * Ends whatever an earlier worker left running, brings the worker up to date and starts it. It can
@@ -140,7 +139,7 @@ export const start = (
     /** The digest of its archive. */
     readonly worker: ComputeDigest;
   },
-) => `${ownDisk ? makeOwnDisk(docker) : ""}umask 022
+) => `${ownDisk ? MAKE_OWN_DISK : ""}umask 022
 mkdir -p -m 0700 ${STATE}
 echo ${owner} > ${STATE}/owner
 for group in ${WORKER_GROUP} ${JOB_GROUPS}; do

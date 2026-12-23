@@ -31,8 +31,8 @@ export function ClusterTotal(props: { readonly onSelect: (machine: OrderedMachin
   const openSandbox = useAtomSet(openFleetSandboxAtom);
   const [width, setWidth] = useState(0);
   const { cpu, memory, history, reporting, missing, pending } = total;
-  const { asleep, unreachable } = missing;
-  const all = reporting + unreachable + asleep + missing.unmeasured;
+  const { unreachable } = missing;
+  const all = reporting + unreachable + missing.unmeasured;
 
   const opens = (id: string) => {
     const machine = listed.find(({ environmentId }) => environmentId === id);
@@ -67,7 +67,6 @@ export function ClusterTotal(props: { readonly onSelect: (machine: OrderedMachin
             : [
                 gt`${{ reporting }} of ${{ all }} reporting`,
                 ...(unreachable > 0 ? [gt`${{ unreachable }} unreachable`] : []),
-                ...(asleep > 0 ? [gt({ context: "machines" })`${{ asleep }} asleep`] : []),
               ].join(" · ")}
         </Text>
         {total.sharesHost ? (

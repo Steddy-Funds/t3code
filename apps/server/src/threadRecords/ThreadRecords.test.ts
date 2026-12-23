@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
+import { assert, it, vi } from "@effect/vitest";
 import {
   ComposerContextId,
   EnvironmentId,
@@ -40,6 +40,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { scrubSecrets } from "../feedback/scrubFeedback.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
 import * as ThreadArtifacts from "../persistence/ThreadArtifacts.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -153,6 +154,42 @@ it("removes secrets and keeps the evidence a record cites", () => {
   assert.notInclude(scrubSecrets("Authorization: Bearer abcdefghijklmnop.qrstuv"), "qrstuv");
 });
 
+it("keeps the types of a design and removes secrets in the same places", () => {
+  const secret = "hunter2x9";
+  const design = (scrub: (text: string) => string, types: ReadonlyArray<string>) => {
+    for (const type of types) {
+      for (const at of [
+        "  token: @;",
+        "  password: @",
+        "apiKey: @,",
+        "(secret: @)",
+        "{ token: @ }",
+      ]) {
+        const line = at.replace("@", type);
+        assert.equal(scrub(line), line);
+        assert.notInclude(scrub(at.replace("@", secret)), secret, at);
+        assert.notInclude(scrub(at.replace("@", `${type} | ${secret}`)), type, at);
+        assert.notInclude(scrub(at.replace("@", `"${secret}"`)), secret, at);
+      }
+      for (const line of [`token = ${type}`, `token: "${type}"`]) {
+        assert.match(scrub(line), /^\[redacted\]/u, line);
+      }
+    }
+  };
+  const typed = (text: string) => scrubSecrets(text, { namedTypes: true });
+  const builtIn = ["string", "string | undefined", "string[]", "Option<string>", "?string"];
+  design(scrubSecrets, builtIn);
+  design(typed, [...builtIn, "AccessToken", "Option<AccessToken>"]);
+  assert.equal(scrubSecrets("token: AccessToken,"), "[redacted],");
+  for (const line of [`token: string)${secret}`, `token: string=${secret}`]) {
+    assert.equal(typed(line), "[redacted]");
+  }
+  assert.equal(scrubSecrets("password: u12.u34"), "[redacted]");
+  assert.equal(typed("token: Schema.Type,"), "token: Schema.Type,");
+  assert.equal(typed(`password: ${"Ab".repeat(100)}x9-hunter`), "[redacted]");
+  assert.equal(typed("token: ghp_abcdefghijklmnop1234567890"), "[redacted]");
+});
+
 /** As orch's site_event_body and message_text write it. */
 const PAGE_REVIEW = [
   "[NOTIFY site:gallery from orch at 10:02:00 id=site:gallery#1]",
@@ -255,7 +292,7 @@ it("reads page input only as orch sends it", () => {
 });
 
 const testLayer = () =>
-  Layer.mergeAll(ThreadArtifacts.layer, ArtifactFolder.layer).pipe(
+  Layer.mergeAll(ThreadArtifacts.layer, ArtifactFolder.layer, ProjectionMaintenance.layer).pipe(
     Layer.provideMerge(ServerEnvironment.layer),
     Layer.provideMerge(
       Layer.mergeAll(
@@ -623,25 +660,37 @@ it.effect("keeps every version, also those between two writes and after losing t
     const worker = yield* ThreadRecordWorker.ThreadRecordWorker.pipe(
       Effect.provide(workerWith(echo([]))),
     );
+    // Git would leave the file out for one of these, and change its line ends for the other.
+    const gitConfig = yield* fileSystem.makeTempDirectoryScoped();
+    yield* fileSystem.makeDirectory(path.join(gitConfig, "git"));
+    yield* fileSystem.writeFileString(path.join(gitConfig, "git/ignore"), "*.feature\n");
+    yield* fileSystem.writeFileString(path.join(gitConfig, "git/attributes"), "* text eol=lf\n");
+    yield* Effect.acquireRelease(
+      Effect.sync(() => vi.stubEnv("XDG_CONFIG_HOME", gitConfig)),
+      () => Effect.sync(() => vi.unstubAllEnvs()),
+    );
+    const design = "plaid-unlink/bank-link.feature";
+    const first = "\uFEFFFeature: Unlink a bank\r\n\r\n  Scenario: One bank  \r\n";
+    const second = `${first}  Scenario: Two banks`;
     const note = (name: string, text: string) =>
       artifacts.setNote({ threadId, name, text, now: "2026-11-12T10:00:00.000Z" });
-    yield* note("design", "Tabs");
-    yield* note("design", "Tabs, no sidebar");
-    yield* note("design", "Tabs, no sidebar");
-    yield* note("design", "");
+    yield* note(design, first);
+    yield* note(design, second);
+    yield* note(design, second);
+    yield* note(design, "");
     const all = { threadId, note: undefined, offset: 0, limit: 50 };
     const readBack = Effect.gen(function* () {
-      const changes = yield* folder.history({ ...all, note: "design" });
+      const changes = yield* folder.history({ ...all, note: design });
       assert.deepEqual(
         changes.map(({ summary }) => summary),
-        ["note design deleted", "note design changed", "note design added"],
+        [`note ${design} deleted`, `note ${design} changed`, `note ${design} added`],
       );
       const texts = yield* Effect.forEach(changes, ({ version }) =>
-        folder.readVersion({ threadId, note: "design", version }),
+        folder.readVersion({ threadId, note: design, version }),
       );
-      assert.deepEqual(texts.map(Option.getOrNull), [null, "Tabs, no sidebar", "Tabs"]);
+      assert.deepEqual(texts.map(Option.getOrNull), [null, second, first]);
       assert.isTrue(
-        Option.isNone(yield* folder.readVersion({ threadId, note: "design", version: "--help" })),
+        Option.isNone(yield* folder.readVersion({ threadId, note: design, version: "--help" })),
       );
     });
     yield* worker.saveChanged();
@@ -651,19 +700,28 @@ it.effect("keeps every version, also those between two writes and after losing t
     yield* note("later", "Still here");
     yield* worker.saveChanged();
     const beside = path.dirname(yield* folder.recordPath(threadId));
-    for (const file of ["beside.md", "notes/beside.md", "notes/later.md"]) {
+    yield* fileSystem.makeDirectory(path.join(beside, "notes/plaid-unlink"), { recursive: true });
+    for (const file of [
+      "beside.md",
+      "notes/beside.md",
+      "notes/later.md",
+      "notes/plaid-unlink/beside.tsp",
+    ]) {
       yield* fileSystem.writeFileString(path.join(beside, file), "Not through the tools");
     }
-    yield* note("last", "Added after");
+    yield* note("plaid-unlink/last.tsp", "Added after");
     yield* worker.saveChanged();
     yield* readBack;
     const [latest] = yield* folder.history(all);
-    assert.equal(latest?.summary, "note last added");
+    assert.equal(latest?.summary, "note plaid-unlink/last.tsp added");
     const versionOf = (name: string) =>
       folder.readVersion({ threadId, note: name, version: latest?.version ?? "" });
     assert.isTrue(Option.isNone(yield* versionOf("beside")));
     assert.isTrue(Option.isNone(yield* versionOf("../beside")));
+    assert.isTrue(Option.isNone(yield* versionOf("plaid-unlink/beside.tsp")));
     assert.equal(Option.getOrNull(yield* versionOf("later")), "Still here");
+    const onDisk = yield* folder.recordPath(threadId, "plaid-unlink/last.tsp");
+    assert.equal(yield* fileSystem.readFileString(onDisk), "Added after");
   }).pipe(Effect.provide(testLayer())),
 );
 
@@ -712,7 +770,12 @@ it.effect.each(restoreCases)(
       const now = "2026-11-12T10:00:00.000Z";
       const long = " and a reason that is long enough to be worth a record".repeat(10);
 
-      yield* artifacts.setNote({ threadId, name: "design", text: "Tabs", now });
+      yield* artifacts.setNote({
+        threadId,
+        name: "plaid-unlink/bank-link.feature",
+        text: "Tabs",
+        now,
+      });
       yield* artifacts.setNote({ threadId, name: "old", text: "Gone later", now });
       yield* artifacts.setNote({ threadId, name: "same", text: "On both", now });
       yield* turn(1, 1, `Owner tabs${long}`);
@@ -722,7 +785,12 @@ it.effect.each(restoreCases)(
       if (beforeCloudflare === true) {
         yield* sql`UPDATE artifacts_backup SET saved_revision = 0, saved_commit = NULL`;
       }
-      yield* artifacts.setNote({ threadId, name: "design", text: "Tabs, no sidebar", now });
+      yield* artifacts.setNote({
+        threadId,
+        name: "plaid-unlink/bank-link.feature",
+        text: "Tabs, no sidebar",
+        now,
+      });
       yield* artifacts.setNote({ threadId, name: "old", text: "", now });
       yield* turn(2, 3, `Next release${long}`);
       yield* worker.saveChanged();
@@ -767,7 +835,7 @@ it.effect.each(restoreCases)(
       );
       assert.deepEqual(
         (yield* artifacts.notes(threadId)).map(({ name, text }) => `${name}: ${text}`),
-        ["after: Written since", "design: Tabs, no sidebar"],
+        ["after: Written since", "plaid-unlink/bank-link.feature: Tabs, no sidebar"],
       );
       assert.equal(restored.savedRevision, restored.revision);
       const saved = yield* git("-C", remote, "show", "main:RECORD.md");
@@ -945,4 +1013,130 @@ it.effect("keeps every version without Cloudflare when an older folder is put ba
     );
     assert.deepEqual(texts.map(Option.getOrNull), ["Three", "Two", "One"]);
   }).pipe(Effect.provide(testLayer())),
+);
+
+type DeletionCase = { readonly name: string; readonly off?: boolean; readonly late?: boolean };
+const deletionCases: ReadonlyArray<DeletionCase> = [
+  { name: "" },
+  { name: ", but not while records are off", off: true },
+  { name: ", but not for longer than a day", late: true },
+];
+
+it.effect.each(deletionCases)(
+  "reads the rest of a deleted thread before its messages are erased$name",
+  ({ off, late }) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(DateTime.toEpochMillis(at(30)));
+      const sql = yield* SqlClient.SqlClient;
+      const sink = yield* EventSink.EventSinkV2;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const artifacts = yield* ThreadArtifacts.ThreadArtifacts;
+      const folder = yield* ArtifactFolder.ArtifactFolder;
+      const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+      const thread = yield* threadDriver();
+      const seen: Array<string> = [];
+      const worker = yield* ThreadRecordWorker.ThreadRecordWorker.pipe(
+        Effect.provide(workerWith(echo(seen))),
+      );
+      const { title } = makeThread(threadId, at(0));
+      yield* thread.run(1, 1, "running");
+      yield* worker.observe(yield* thread.says(1, 1, `Owner tabs ${"and why ".repeat(80)}`));
+      yield* TestClock.adjust("61 seconds");
+      yield* worker.updateNext();
+      yield* thread.says(1, 2, "And ship it next week");
+
+      const deleted = threadCreatedEvent("deleted", {
+        ...makeThread(threadId, at(0)),
+        deletedAt: at(31),
+      });
+      yield* sink.write({ events: [{ ...deleted, type: "thread.deleted" }] });
+      const left = sql<{ readonly n: number }>`
+        SELECT count(*) AS n FROM orchestration_v2_projection_messages
+      `.pipe(Effect.map(([row]) => row?.n));
+      if (off === true) yield* settings.updateSettings({ threadRecords: { enabled: false } });
+      if (late === true) yield* TestClock.adjust("25 hours");
+      // T3 asks for this right after the deletion.
+      yield* maintenance.purgeDeletedThread(threadId);
+      assert.equal(yield* left, late === true ? 0 : 2);
+
+      yield* worker.settleDeleted();
+      yield* worker.updateNext();
+      yield* worker.settleDeleted();
+      assert.equal(yield* left, 0);
+      assert.lengthOf(seen, off === true || late === true ? 1 : 2);
+      if (off === true || late === true) return;
+      assert.include(seen[1], "And ship it next week");
+
+      yield* worker.saveChanged();
+      const saved = yield* fileSystem.readFileString(yield* folder.recordPath(threadId));
+      assert.include(saved, `# ${title}`);
+      yield* artifacts.setNote({
+        threadId,
+        name: "tabs/owner.feature",
+        text: "Scenario: an owner opens a tab",
+        now: DateTime.formatIso(at(32)),
+      });
+      const [design] = yield* artifacts.list({ query: "scenario owner", offset: 0, limit: 5 });
+      assert.deepEqual(design?.matchedNotes, ["tabs/owner.feature"]);
+      const [listed] = yield* artifacts.list({ query: title, offset: 0, limit: 5 });
+      assert.equal(listed?.title, title);
+      assert.isNotNull(listed?.deletedAt);
+
+      yield* worker.remove(threadId);
+      assert.deepEqual(yield* artifacts.list({ query: "", offset: 0, limit: 5 }), []);
+      const removed = Option.getOrThrow(yield* artifacts.get(threadId));
+      assert.equal(removed.deletedTitle, "Deleted thread");
+      yield* worker.settleDeleted();
+      yield* worker.updateNext();
+      assert.lengthOf(seen, 2, "and it is not written down again");
+    }).pipe(Effect.provide(testLayer())),
+);
+
+it.effect(
+  "reads a thread deleted a second time, live threads first, and keeps no needless title",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(DateTime.toEpochMillis(at(30)));
+      const sql = yield* SqlClient.SqlClient;
+      const sink = yield* EventSink.EventSinkV2;
+      const artifacts = yield* ThreadArtifacts.ThreadArtifacts;
+      yield* threadDriver();
+      const live = ThreadId.make("thread-live");
+      yield* sink.write({ events: [threadCreatedEvent("live", makeThread(live, at(0)))] });
+      const setDeleted = (deletedAt: DateTime.Utc | null) => sql`
+      UPDATE orchestration_v2_projection_threads
+      SET deleted_at = ${deletedAt === null ? null : DateTime.formatIso(deletedAt)}
+      WHERE thread_id = ${threadId}
+    `;
+      const now = DateTime.toEpochMillis(at(30));
+      const touch = (id: ThreadId, dueAt: number) =>
+        artifacts.touch({ threadId: id, attach: true, dueAt, now: DateTime.formatIso(at(30)) });
+      const awaited = Effect.map(ThreadArtifacts.awaitedDeletedThreads(sql, now), (ids) => [
+        ...ids,
+      ]);
+
+      yield* touch(threadId, now - 5_000);
+      yield* setDeleted(at(29));
+      yield* artifacts.noticeDeleted(now);
+      yield* touch(live, now - 1_000);
+      const first = yield* artifacts.takeDue({ now, leaseUntil: now + 60_000 });
+      assert.equal(Option.getOrThrow(first).threadId, live);
+
+      yield* artifacts.releaseDeleted(threadId);
+      assert.deepEqual(yield* awaited, []);
+      const released = Option.getOrThrow(yield* artifacts.get(threadId));
+      assert.equal(released.deletedTitle, "Deleted thread", "nothing was recorded there");
+
+      // Imported anew and deleted again before the worker looked.
+      yield* setDeleted(at(30));
+      assert.deepEqual(yield* awaited, [threadId]);
+      yield* artifacts.noticeDeleted(now);
+      assert.deepEqual(yield* artifacts.readDeleted(true), [threadId]);
+
+      yield* sql`DROP TABLE thread_artifact_deletions`;
+      assert.deepEqual(yield* awaited, [threadId]);
+      yield* sql`DROP TABLE thread_artifacts`;
+      assert.deepEqual(yield* awaited, []);
+    }).pipe(Effect.provide(testLayer())),
 );

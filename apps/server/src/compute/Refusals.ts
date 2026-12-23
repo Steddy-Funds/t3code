@@ -11,10 +11,9 @@ import { LINK_CLIENT_NAME_PREFIX } from "../peer/PeerLinks.ts";
 import { priceOf } from "./Allowance.ts";
 import type { ComputeAuthority, ComputeLinkState } from "./ComputePorts.ts";
 import { sameTarget } from "./Core.ts";
-import { DOCKER_BY_USER } from "./Launch.ts";
 import { cannotStart, noStartsText } from "./Start.ts";
 
-/** Refused calls here leave the thread outside a sandbox, where its other tools still work. */
+/** Refused calls here leave the thread where it is, where its other tools still work. */
 export const outside: ReadonlySet<string> = new Set([
   "list_compute",
   "place_compute",
@@ -25,6 +24,11 @@ export const outside: ReadonlySet<string> = new Set([
 
 export const NOT_A_SANDBOX =
   "a container, bwrap or a worktree you set up yourself is not a T3 sandbox";
+
+/** Said where a move into a sandbox did not happen. It ends only work that has to be in one. */
+export const STAYS_HERE = `This thread still works on this machine. If the user, their instructions or the project's setting wants this work in a sandbox, stop now and tell the user what stood in the way. If you schedule another try, let it end after a few, and tell the user when. Run nothing for it here, also no install, test or baseline, and change no file: ${NOT_A_SANDBOX}. Only if you chose the sandbox yourself, go on here.`;
+const STAYS_IN_IT =
+  "This thread still works in its own sandbox. Do there what needs no other, and tell the user what stood in the way of the rest.";
 
 type Refused = Pick<
   ComputeFailure,
@@ -148,13 +152,9 @@ function explain(failure: Refused) {
           );
         case "submodule":
           return forAgent("Nothing was saved: T3 can't save a project with a changed submodule.");
-        case "generation":
-          return forAgent(
-            `Nothing was created or charged: this thread already works in a sandbox, and can't go into a second one by itself. ${DOCKER_BY_USER}`,
-          );
         case "docker":
-          return forUser(
-            "That provider can't give a sandbox Docker, or T3 Code on the machine that runs its sandboxes is too old for it. Nothing was created or charged.",
+          return forAgent(
+            "Sandboxes have no Docker, so nothing was created or charged. Do the work that needs it on the user's machine.",
           );
         default:
           return forAgent("That does not work in a sandbox.");
@@ -369,8 +369,7 @@ function narrowed({ runtimeMode, interactionMode, ownModes, elsewhere }: Mode) {
 
 const NO_SWITCH: Record<string, string> = {
   switch_to_machine: "This thread already works on a machine.",
-  switch_to_sandbox:
-    "This thread did not come here from a sandbox, so there is none to go back to. Go on here.",
+  switch_to_sandbox: "This thread already works in a sandbox. Go on here.",
 };
 
 function explainStop({ code, reason, operationId }: Refused) {
@@ -388,7 +387,7 @@ function explainStop({ code, reason, operationId }: Refused) {
   }
 }
 
-function message(tool: string, failure: Refused, mode?: Mode) {
+function message(tool: string, failure: Refused, mode?: Mode, inSandbox = false) {
   const noSwitch = failure.reason === "workspace" && NO_SWITCH[tool];
   if (noSwitch && failure.code === "invalid_request") return noSwitch;
   const byMode =
@@ -406,8 +405,7 @@ function message(tool: string, failure: Refused, mode?: Mode) {
   if (tool === "offload_compute" && failure.code === "busy" && failure.reason === "job")
     return `${what} Then call again with the same clientRequestId and the same input.`;
   if (!stop) return what;
-  if (outside.has(tool))
-    return `${what} Stop here and tell the user. Do not do the work on this machine instead, unless they say so: ${NOT_A_SANDBOX}.`;
+  if (outside.has(tool)) return `${what} ${inSandbox ? STAYS_IN_IT : STAYS_HERE}`;
   return byMode
     ? `${what} Do what the mode allows, and tell the user what is left and why.`
     : `${what} Stop here and tell the user.`;
@@ -424,11 +422,11 @@ export const CALL_LOST =
   "No answer came back from this call, so it may have run. If it had a clientRequestId, call again with the same one and the same input: that checks the first call and does nothing twice. Otherwise look at what it did before you call again.";
 
 /** What an agent reads when its compute tool was refused: why, and what to do now. */
-export const refusal = (tool: string, failure: Refused, mode?: Mode) => ({
+export const refusal = (tool: string, failure: Refused, mode?: Mode, inSandbox?: boolean) => ({
   code: failure.code,
   reason: failure.reason,
   operationId: failure.operationId,
-  message: message(tool, failure, mode),
+  message: message(tool, failure, mode, inSandbox),
 });
 
 /**
@@ -543,19 +541,43 @@ const ENDED: Record<NonNullable<ComputeBindingStatus["ended"]>["reason"], string
   gone: "has ended, and T3 can't tell why",
 };
 
+/** Whether an agent goes on by itself after its sandbox ended. After a person's Stop it doesn't. */
+export const mayGoOn = ({ ended, continues }: ComputeBindingStatus) =>
+  continues === true && ended !== undefined && ended.reason !== "stopped" && !ended.again;
+
 /** What a thread says to itself when T3 takes it out of a sandbox that no longer answers. */
 export const SILENT_NEXT =
   "This thread's sandbox stopped answering during the last turn. Go on with that turn's work where it was cut off, in the sandbox you have now.";
 
 /** Why T3 leaves it to the user to go on, and asks the agent to stop. */
-const SILENT_AGAIN =
-  "The one before it failed too, less than an hour earlier, so T3 doesn't go on by itself.";
+const LOST_AGAIN =
+  "The one before it failed too, less than an hour earlier, so don't go on by yourself. T3 doesn't go on by itself.";
+
+/**
+ * What takes a thread out of a silent sandbox: T3, a task's next message, or what the agent had
+ * asked for earlier in the turn.
+ */
+/** Whose message makes a thread go on. For an hour after a second lost sandbox, only a person's. */
+const goesOnOnce = (own: boolean, again = false) =>
+  own
+    ? "Once the user writes again, this thread goes on"
+    : again
+      ? "Once the user writes to this task, or anyone after an hour, it goes on"
+      : "The next message to you goes on";
+const stopHere = (own: boolean) =>
+  own
+    ? "Stop here and tell the user."
+    : "Stop here and tell the thread or user that gave you this task what is left to do.";
+
+type GoesOn = "itself" | "task" | "asked";
+const ASKED =
+  "What you asked for earlier in this turn still happens when it ends. End it now, without further work.";
 
 /**
  * After a call that found the sandbox silent, before it is clear whether that answers again.
- * Without `goesOn` it is the second in a row.
+ * Without `goesOn` it is the second in a row. `own` is one of the user's own threads.
  */
-export const silentRefusal = (cutOff: boolean, goesOn?: "itself" | "task") => ({
+export const silentRefusal = (cutOff: boolean, own: boolean, goesOn?: GoesOn) => ({
   code: "unavailable",
   reason: "channel",
   message: `This thread's sandbox doesn't answer. What ran in it may still run there. ${
@@ -563,11 +585,13 @@ export const silentRefusal = (cutOff: boolean, goesOn?: "itself" | "task") => ({
       ? "This call was cut off. Its command may have run and changed files."
       : "This call did nothing."
   } Calling again won't help. ${
-    goesOn === "itself"
-      ? "T3 goes on by itself as soon as this turn ends: there if the sandbox answers again, or else in another one with the files saved last. The user doesn't have to send anything for that. End your turn now with one sentence that says so."
-      : goesOn === undefined
-        ? `${SILENT_AGAIN} Once the user writes again, this thread goes on: there if the sandbox answers again, or else in another one with the files saved last. Stop here and tell the user.`
-        : "This task goes on with its next message: there if the sandbox answers again, or else in another one with the files saved last. End your turn now. Say in your answer that the sandbox doesn't answer, what is done and what is left."
+    goesOn === "asked"
+      ? ASKED
+      : goesOn === "itself"
+        ? "T3 goes on by itself as soon as this turn ends: there if the sandbox answers again, or else in another one with the files saved last. The user doesn't have to send anything for that. End your turn now with one sentence that says so."
+        : goesOn === undefined
+          ? `${LOST_AGAIN} ${goesOnOnce(own, true)}: there if the sandbox answers again, or else in another one with the files saved last. ${stopHere(own)}`
+          : "This task goes on with its next message: there if the sandbox answers again, or else in another one with the files saved last. End your turn now. Say in your answer that the sandbox doesn't answer, what is done and what is left."
   }`,
 });
 
@@ -582,12 +606,13 @@ export const answersAgain = ({ code, operationId }: Refused) => ({
 
 /**
  * For a call to a sandbox that has ended or was given up. One that was `cutOff` had already been
- * sent there. `goesOn` says who takes the thread out of a silent one: T3, or a task's next message.
+ * sent there. `own` is one of the user's own threads, which can go on by itself.
  */
 export const stoppedRefusal = (
   status: ComputeBindingStatus,
   cutOff: boolean,
-  goesOn?: "itself" | "task",
+  own: boolean,
+  goesOn?: GoesOn,
 ) => {
   const { ended, savedAtMs, changedSinceSave, continues, cannotContinue } = status;
   const silent = ended?.silentSinceMs !== undefined;
@@ -597,18 +622,29 @@ export const stoppedRefusal = (
       : changedSinceSave
         ? `Its files are saved as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. Anything changed after that ${silent ? "stayed there" : "is gone"}.`
         : "All of its files are saved.";
+  // First, since an agent that reads it later tells the user that the command never ran.
+  const started = cutOff
+    ? "Your command may have run, in part or to its end, and changed files: tell the user so. This call was cut off. "
+    : "";
   const what = silent
     ? "stopped answering, so T3 gave it up. What ran in it may still run there."
     : `${ENDED[ended?.reason ?? "gone"]}. Everything that ran in it ended too.`;
-  const call = cutOff
-    ? `This call was cut off. Its command may have run ${silent ? "" : "until then "}and changed files.`
-    : "This call did nothing.";
-  const next = continues
-    ? "Once the user writes again, this thread goes on in a new sandbox with what was saved."
+  const files =
+    savedAtMs === undefined
+      ? "the commits that were brought out of it, or else from where the thread began"
+      : "what was saved";
+  const wait = continues
+    ? `${goesOnOnce(own, ended?.again)} in another sandbox with ${files}.`
     : cannotContinue
       ? `This thread can't get a new one yet: ${cannotStart(cannotContinue).message}`
       : "The user chooses where this thread goes on, with Sandbox… in its menu.";
+  // T3 itself takes a thread out of a silent one, unless a person stopped the turn meanwhile.
+  const waits = !own || !mayGoOn(status) || silent;
+  const next = waits
+    ? `Calling again won't help. ${ended?.again ? `${LOST_AGAIN} ` : ""}${wait} ${stopHere(own)}`
+    : `Call switch_to_sandbox with what is left to do, then end your turn. You go on in another sandbox with ${files}.`;
   const end = {
+    asked: ASKED,
     itself:
       "T3 goes on in another sandbox by itself as soon as this turn ends, and says then what is missing. The user doesn't have to send anything for that. End your turn now with one sentence that says so.",
     task: "This task goes on in another sandbox with its next message. End your turn now. Say in your answer that the sandbox stopped answering, what is done and what is left.",
@@ -616,6 +652,6 @@ export const stoppedRefusal = (
   return {
     code: "unavailable",
     reason: "generation",
-    message: `This thread's sandbox ${what} ${call} ${saved} Calling again won't help. ${goesOn ? end[goesOn] : `${ended?.again ? `${SILENT_AGAIN} ` : ""}${next} Stop here and tell the user.`}`,
+    message: `${started}This thread's sandbox ${what} ${cutOff ? "" : "This call did nothing. "}${saved} ${goesOn ? `Calling again won't help. ${end[goesOn]}` : next}`,
   };
 };

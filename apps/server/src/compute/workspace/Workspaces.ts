@@ -16,6 +16,7 @@ import {
   type ComputeSnapshotManifest,
   type ComputeWorkspace,
   type ComputeWorkspaceSource,
+  type OrchestrationV2AppThread,
   type ServerProviderSkill,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -42,6 +43,7 @@ import { RepositoryIdentityResolver } from "../../project/RepositoryIdentityReso
 import { resolveExtractedTextPath } from "../../provider/DocumentText.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import { makeIsManagedWorktreePath } from "../../worktreesDirectory.ts";
 import type {
   ComputeArrival,
   ComputeCaptureRequest,
@@ -165,6 +167,7 @@ const make = Effect.gen(function* () {
   const identities = yield* RepositoryIdentityResolver;
   const settings = yield* ServerSettingsService;
   const providers = yield* ProviderRegistry;
+  const isManaged = yield* makeIsManagedWorktreePath;
   const blobs = yield* Effect.promise(() => openBlobs(path.join(stateDir, "compute", "blobs")));
   const logs = runLogs(stateDir);
   const { download, upload, uploadMany } = yield* makeTransfer(blobs);
@@ -214,16 +217,37 @@ const make = Effect.gen(function* () {
     return project?.workspaceRoot ?? (yield* failure("not_found", "workspace"));
   });
 
-  /** The thread's own worktree, unless that is the project's folder. */
+  /** Whether a thread works for `threadId`: its subagent or side chat, or one of theirs. */
+  const worksFor = Effect.fnUntraced(function* (id: ThreadId, threadId: ThreadId) {
+    const seen = new Set<ThreadId>();
+    let at: ThreadId | null = id;
+    while (at && at !== threadId && !seen.has(at)) {
+      seen.add(at);
+      const lineage: OrchestrationV2AppThread["lineage"] | undefined = (yield* storage(
+        projections.findThread(at),
+      ))?.lineage;
+      at =
+        lineage?.relationshipToParent === "subagent" || lineage?.sideChat
+          ? lineage.parentThreadId
+          : null;
+    }
+    return at === threadId;
+  });
+
   const ownWorktree = Effect.fn("ComputeWorkspaces.ownWorktree")(function* (threadId: ThreadId) {
     const { worktreePath, projectId } = yield* storage(projections.getThread(threadId));
     const project = Option.getOrNull(yield* storage(projects.get(projectId)));
-    if (!worktreePath || !project) return undefined;
+    if (!worktreePath || !project || !(yield* isManaged(worktreePath))) return undefined;
     const real = (folder: string) =>
       fileSystem.realPath(folder).pipe(Effect.orElseSucceed(() => folder));
-    return (yield* real(worktreePath)) === (yield* real(project.workspaceRoot))
-      ? undefined
-      : worktreePath;
+    const folder = yield* real(worktreePath);
+    if (folder === (yield* real(project.workspaceRoot))) return undefined;
+    const all = yield* storage(projections.getThreadWorktreePaths({ includeArchived: true }));
+    for (const other of all) {
+      if (other.threadId === threadId || (yield* real(other.worktreePath)) !== folder) continue;
+      if (!(yield* worksFor(other.threadId, threadId))) return undefined;
+    }
+    return worktreePath;
   });
 
   /** The workspace of the sandbox that the thread leaves for this one. */
@@ -323,7 +347,8 @@ const make = Effect.gen(function* () {
     });
     if (result.kind !== "ack") return yield* failure("snapshot_mismatch", "protocol");
     const source = (yield* storage(store.workspaces.get(snapshot.workspaceId)))?.value;
-    const { startCommit, startBranch, parentSnapshot, changesFrom, filledAtMs } = source ?? {};
+    const { startCommit, startBranch, parentSnapshot, changesFrom, changesOwn, filledAtMs } =
+      source ?? {};
     const last = yield* workspaceBefore(threadId);
     const origin = {
       ...(filledAtMs !== undefined && { filledAtMs }),
@@ -331,6 +356,7 @@ const make = Effect.gen(function* () {
       ...(startBranch && { startBranch }),
       ...(parentSnapshot && { parentSnapshot }),
       ...(changesFrom && { changesFrom }),
+      ...(changesOwn && { changesOwn }),
       // Another thread's record, or one from before a return, says nothing about the folder now.
       ...(parentSnapshot &&
         parentSnapshot === last?.parentSnapshot &&
@@ -401,7 +427,7 @@ const make = Effect.gen(function* () {
   const prepare = Effect.fn("ComputeWorkspaces.prepare")(function* (
     access: ComputeWorkspaceAccess,
     source: ComputeWorkspaceSource,
-    uncommitted?: boolean,
+    uncommitted?: true | "own",
   ): Effect.fn.Return<ComputeWorkspace, ReturnType<typeof failure>> {
     const { threadId, workspaceId, target, roots, policyRevision } = access;
     if (source.kind === "worker") {
@@ -467,7 +493,11 @@ const make = Effect.gen(function* () {
       filledAtMs,
       ...(startCommit && { startCommit }),
       ...(startCommit && startBranch && { startBranch }),
-      ...(entries.length && { parentSnapshot: snapshot.digest, changesFrom: "machine" as const }),
+      ...(entries.length && {
+        parentSnapshot: snapshot.digest,
+        changesFrom: "machine" as const,
+        ...(uncommitted === "own" && changesFolder && { changesOwn: true as const }),
+      }),
       ...(changesFolder && { changesFolder }),
       ...(leftOut && { stayed: leftOut }),
     };
@@ -777,7 +807,16 @@ const make = Effect.gen(function* () {
       "request" in from
         ? yield* sent(from)
         : {
-            ...(yield* attempt(() => savedCommits(from, blobs, inherited?.value))),
+            ...(yield* attempt(() =>
+              savedCommits(
+                from,
+                blobs,
+                // Its own changes are work of the thread like any it does in the sandbox.
+                inherited && workspace.changesOwn
+                  ? { ...inherited.value, entries: [] }
+                  : inherited?.value,
+              ),
+            )),
             since: start,
           };
     const { head, packs } = result;
@@ -1388,6 +1427,7 @@ const make = Effect.gen(function* () {
     commitChanges,
     arrive: arriveIn,
     projectFolder,
+    ownWorktree,
     copyBytes: projectBytes,
     receive,
     machineCommits,

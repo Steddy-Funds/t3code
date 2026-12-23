@@ -250,7 +250,7 @@ const make = Effect.gen(function* () {
     function* (threadId: ThreadId) {
       const projectId = (yield* threads.findThread(threadId))?.projectId ?? null;
       const { settings } = resolveProjectSettings(yield* getSettings, projectId);
-      return { docker: settings.sandboxDocker, size: settings.sandboxSize };
+      return { size: settings.sandboxSize };
     },
     Effect.mapError(() => failure("unavailable", "storage")),
   );

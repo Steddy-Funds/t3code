@@ -22,7 +22,6 @@ import {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import * as Result from "effect/Result";
 import * as Struct from "effect/Struct";
 
 import {
@@ -40,7 +39,6 @@ import { keptStarts, limitExtraStart, productSize, wantedFor } from "./Allowance
 import type { ComputeActor, ComputeAuthority, ComputeRoute } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import {
-  askedForDocker,
   failure,
   fingerprint,
   isFailure,
@@ -82,7 +80,6 @@ import {
 } from "./Routing.ts";
 import type { KeptStarts, PayStart } from "./SandboxProvider.ts";
 import { isExpecting, type Arrivals } from "./Sharing.ts";
-import { isGone } from "./WorkspaceAccess.ts";
 
 /** What a thread may do in a sandbox it created. */
 const CREATED_OPERATIONS: ReadonlyArray<ComputeSandboxPermission> = [
@@ -480,7 +477,7 @@ export function capacity(
     modes: Pick<ComputeAuthority, "namespace" | "runtimeMode" | "interactionMode">,
     input: CreateRequest,
   ) {
-    const { adapterId, product, docker, ttlSeconds, keepStarts, paidStartMicros, whole } = input;
+    const { adapterId, product, ttlSeconds, keepStarts, paidStartMicros, whole } = input;
     const adapter = yield* getAdapter(store, adapterId, "create");
     const least: Partial<ComputeResources> = productSize(adapter.provider, product) ?? {};
     const resources = mapResources((key) => Math.max(input.resources[key], least[key] ?? 0));
@@ -507,7 +504,6 @@ export function capacity(
         state: "dispatched",
         adapterId,
         product,
-        ...(docker && { docker }),
         quote,
       }),
     );
@@ -517,7 +513,6 @@ export function capacity(
       adapterId,
       product,
       resources,
-      ...(docker && { docker }),
       ttlSeconds,
       maxCostMicros: quote.reservedMicros,
       validUntilMs: quote.validUntilMs,
@@ -537,19 +532,6 @@ export function capacity(
   ) {
     const { threadId, adapterId, docker, clientRequestId } = input;
     const byItself = forCommand || clientRequestId.startsWith(START);
-    // Asked each time, since what is stored of a linked server can be from before its last update.
-    const known = docker && (yield* store.adapters.get(adapterId))?.value;
-    const enrolled = known
-      ? yield* transport(ports, known.environmentId)
-          .enrolled(known.environmentId, adapterId)
-          .pipe(
-            Effect.timeoutOrElse({
-              duration: "5 seconds",
-              orElse: () => Effect.fail(failure("unavailable", "link")),
-            }),
-            Effect.result,
-          )
-      : null;
     const dispatch = store.transaction(
       Effect.gen(function* () {
         const authority = yield* policy.resolve(actor, threadId);
@@ -568,26 +550,17 @@ export function capacity(
         };
         const old = yield* replay(store, receipt);
         if (old?.target) return { existing: yield* getTarget(store, old.target) } as const;
+        if (docker) return yield* failure("unsupported_surface", "docker");
         yield* openThread(store, threadId);
         if (byPerson && !forCommand) yield* pickProvider(store, threadId, adapterId);
         const adapter = yield* getAdapter(store, adapterId, "create");
-        if (docker) {
-          const { binding } = (yield* readBinding(store, threadId)).status;
-          // It couldn't go in there, and would have paid for it. T3 itself moves threads.
-          if (!byItself && binding && !(yield* isGone(store, binding)))
-            return yield* failure("unsupported_surface", "generation");
-          if (enrolled && Result.isFailure(enrolled)) return yield* enrolled.failure;
-          if (!enrolled?.success.docker) return yield* failure("unsupported_surface", "docker");
-        }
-        const dockerAsked = docker && (!byItself || (yield* askedForDocker(store, threadId)));
         const request: CreateRequest = {
           ...input,
           ...(yield* keptStarts(ports, threadId, adapterId)),
           ...(adapter.provider === COMPUTE_MACHINE &&
             (!byItself || (yield* wantedFor(ports, threadId)).least) && { whole: true as const }),
         };
-        const asked = { ...receipt, ...(dockerAsked && { dockerAsked: true as const }) };
-        return yield* reserveCreate(asked, authority, request);
+        return yield* reserveCreate(receipt, authority, request);
       }),
     );
     // Once sent it runs to its end, whoever stops waiting for it.

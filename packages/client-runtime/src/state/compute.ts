@@ -677,10 +677,6 @@ export function computeResourcesLabel(resources: ComputeResources, resolve: M): 
   );
 }
 
-export const SANDBOX_DOCKER_TITLE = msg("Docker in sandboxes");
-export const SANDBOX_DOCKER_NOTE = msg(
-  "New sandboxes can run Docker and Docker Compose. Only one thread and its subagents use each of them.",
-);
 export const SANDBOX_SIZE_TITLE = msg("Sandbox size");
 export const SANDBOX_SIZE_NOTE = msg(
   "What a thread’s new sandbox gets. A larger one takes more of the limits and can cost more.",
@@ -832,7 +828,7 @@ export function computeStateLabel(
 }
 
 /** Why a thread that would go on in another sandbox by itself waits for a person. */
-export const SILENT_AGAIN = msg(
+export const LOST_AGAIN = msg(
   "The one before it failed too, less than an hour earlier, so T3 Code waits for you.",
 );
 
@@ -869,7 +865,7 @@ export function computeConnectionNote(
           ? resolve(msg("This sandbox stopped answering"))
           : resolve(msg("Sandbox ended")),
         detail: [
-          ...(status.ended?.again ? [resolve(SILENT_AGAIN)] : []),
+          ...(status.ended?.again ? [resolve(LOST_AGAIN)] : []),
           endedDetail(status, time, resolve),
           ...(leftOut ? [computeLostLabel(leftOut, status.ended, resolve)] : []),
         ].join(" "),
@@ -882,7 +878,7 @@ export function computeConnectionNote(
             ? resolve(msg("It may still be running. None of its files are saved."))
             : resolve(msg`It may still be running. Its files are saved up to ${{ time }}.`),
           ...(status.againIfSilent
-            ? [resolve(SILENT_AGAIN)]
+            ? [resolve(LOST_AGAIN)]
             : status.continuesIfSilent
               ? [resolve(msg("If it stays silent, T3 Code goes on in another one."))]
               : []),
@@ -906,7 +902,7 @@ function blockedDetail({ reason, adapterName }: ComputeStartProblem, resolve: M)
     case "size":
       return resolve(msg("This project’s sandbox size doesn’t fit"));
     case "no_docker":
-      return resolve(msg("No provider here can run Docker in a sandbox"));
+      return resolve(msg("Sandboxes have no Docker"));
     case "spending_cap":
       return resolve(msg("The spending limit is reached."));
     case "emptying":
@@ -1817,6 +1813,26 @@ export function grantableTargets(
       !granted.some((other) => sameComputeTarget(other, target)),
   );
 }
+
+/**
+ * What another thread's sandbox means for this one's files. One from before threads had accounts of
+ * their own is never offered to others.
+ */
+export const computeSharedFilesLabel = (
+  { docker }: Pick<ComputeSandboxTarget, "docker">,
+  resolve: M,
+): string =>
+  docker
+    ? resolve(
+        msg(
+          "This sandbox runs for another thread. Each thread has its own folder, but threads in one sandbox can read and change each other’s files.",
+        ),
+      )
+    : resolve(
+        msg(
+          "This sandbox runs for another thread. Each thread has its own folder and account, so the others can’t read or change its files. They share CPU, memory, network and local servers.",
+        ),
+      );
 
 /** Why a sandbox request failed and what to do next, in the active language. */
 export function computeFailureCopy(

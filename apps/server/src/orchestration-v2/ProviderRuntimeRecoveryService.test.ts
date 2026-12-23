@@ -46,6 +46,8 @@ it.effect.each([
   "queued-own-next",
   "preparing-own-next",
   "preparing-sandbox-own-next",
+  "preparing-sandbox-continues",
+  "preparing-sandbox-continues-task-result",
   "starting-own-next",
 ] as const)("recovers $0 work after restart", (scenario) => {
   const status = scenario.startsWith("starting")
@@ -58,13 +60,19 @@ it.effect.each([
   // What an agent that changed places left itself to go on with.
   const ownNext = scenario.endsWith("own-next");
   const inSandbox = scenario.startsWith("preparing-sandbox");
-  const ended = scenario === "preparing-sandbox" ? "failed" : "cancelled";
+  // Waits for its next sandbox, up to an hour after the second one was lost.
+  const continues = scenario.startsWith("preparing-sandbox-continues");
+  // Written by a person, it can be tried again.
+  const failed = scenario === "preparing-sandbox" || scenario === "preparing-sandbox-continues";
+  const taskResult = scenario === "preparing-sandbox-continues-task-result";
+  const ended = failed ? "failed" : "cancelled";
   const resent =
     scenario === "starting-scheduled" ||
     scenario === "running-delegated" ||
+    taskResult ||
     (ownNext && status !== "queued");
   const terminalized =
-    (status === "preparing" && !ownNext) ||
+    (status === "preparing" && !ownNext && !taskResult) ||
     scenario === "starting-own-request" ||
     scenario === "starting-steered" ||
     scenario === "running-delegated-capped" ||
@@ -145,6 +153,7 @@ it.effect.each([
         queuePosition: 1,
         providerInstanceId: ProviderInstanceId.make("codex"),
         ...(inSandbox ? { place: "sandbox", providerThreadId: "provider-thread" } : {}),
+        ...(continues ? { continuesSandbox: true } : {}),
         ...(scenario === "running-resume"
           ? { usageLimitContinuationOfRunId: RunId.make("run_queued_restart_limited") }
           : {}),
@@ -190,12 +199,13 @@ it.effect.each([
     ],
     subagents: [],
     messages:
-      status === "starting" || status === "running" || ownNext
+      status === "starting" || status === "running" || ownNext || continues
         ? [
             {
               id: userMessageId,
               ...(ownNext ? { notification: { kind: "test" } } : {}),
-              ...(ownNext || scenario.startsWith("running-delegated")
+              ...(taskResult ? { delegatedCompletion: { taskIds: [] } } : {}),
+              ...(ownNext || taskResult || scenario.startsWith("running-delegated")
                 ? { createdBy: "agent", creationSource: "mcp" }
                 : scenario === "running-resume"
                   ? { createdBy: "agent", creationSource: "server" }
@@ -223,7 +233,7 @@ it.effect.each([
               status: "completed",
             },
           ]
-        : ownNext && status === "preparing"
+        : (ownNext || continues) && status === "preparing"
           ? [
               {
                 id: "item:wait",
@@ -320,7 +330,8 @@ it.effect.each([
       written.map((effect) => effect.request),
       resent ? [{ type: "provider-turn.start", runId }] : [],
     );
-    if (ownNext) {
+    if (ownNext || taskResult) {
+      assert.notProperty(runEvent?.payload, "continuesSandbox");
       assert.notProperty(runEvent?.payload, "workspacePreparation");
       assert.notProperty(runEvent?.payload, "place");
       // Its wait is over, once, and is no background work its agent hears it lost.
@@ -365,7 +376,7 @@ it.effect.each([
           event.payload.type === "error" &&
           event.payload.failure.sandbox !== undefined,
       ),
-      scenario === "preparing-sandbox",
+      failed,
     );
     // The unsent auto-resume gets a fresh request id so the limit worker sends it again.
     if (scenario === "running-resume") {

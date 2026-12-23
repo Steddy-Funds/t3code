@@ -6985,40 +6985,42 @@ it.effect("saves an offloaded job's files again and again, and keeps those of th
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("stops a sandbox with another thread's job files only for a person who gives them up", () =>
-  Effect.gen(function* () {
-    const { service, store, state, grant, calls } = yield* fixture([docker, boat]);
-    const { revision: bindingRevision } = yield* service.bind(owner, bind);
-    const bound = { threadId, bindingRevision };
-    const captured = yield* service.capture(owner, { ...bound, clientRequestId: "files" });
-    if (captured.kind !== "captured") return assert.fail("expected verified snapshot");
-    const sent = yield* service.offload(owner, {
-      ...bound,
-      clientRequestId: "job",
-      target: ref(boat),
-      snapshotDigest: captured.snapshot.digest,
-      operation: { kind: "test", cwd: "/src", command: "test" },
-    });
-    if (sent.kind !== "job") return assert.fail("offload needs a tracked job");
-    yield* recordStatus(store, sent.job.jobId, { state: "exited", exit: terminated });
-    const theirs = grant("theirs", {
-      kind: "sandbox",
-      target: ref(boat),
-      operations: ["stop"],
-      roots: ["/src"],
-    });
-    yield* store.grants.insert({ ...theirs, threadId: thirdId });
-    state.whileSaving = Effect.fail(failure("invalid_request", "quota"));
-    const stop = { threadId: thirdId, clientRequestId: "stop", target: ref(boat) };
-    const agent = service.stop({ kind: "thread", threadId: thirdId }, stop);
-    assert.deepInclude(yield* Effect.flip(agent), { code: "busy", reason: "lease" });
-    const asked = yield* Effect.flip(service.stop(admin, stop));
-    assert.deepInclude(asked, { code: "approval_required", reason: "unsaved" });
-    assert.deepEqual(asked.unsaved, [{ threadId }]);
-    assert.notInclude(calls, "stop");
-    yield* service.stop(admin, { ...stop, withoutSaving: [threadId] });
-    assert.include(calls, "stop");
-  }).pipe(Effect.provide(layer)),
+it.effect(
+  "stops a sandbox with another thread's job files only for a person who gives them up",
+  () =>
+    Effect.gen(function* () {
+      const { service, store, state, grant, calls } = yield* fixture([docker, boat]);
+      const { revision: bindingRevision } = yield* service.bind(owner, bind);
+      const bound = { threadId, bindingRevision };
+      const captured = yield* service.capture(owner, { ...bound, clientRequestId: "files" });
+      if (captured.kind !== "captured") return assert.fail("expected verified snapshot");
+      const sent = yield* service.offload(owner, {
+        ...bound,
+        clientRequestId: "job",
+        target: ref(boat),
+        snapshotDigest: captured.snapshot.digest,
+        operation: { kind: "test", cwd: "/src", command: "test" },
+      });
+      if (sent.kind !== "job") return assert.fail("offload needs a tracked job");
+      yield* recordStatus(store, sent.job.jobId, { state: "exited", exit: terminated });
+      const theirs = grant("theirs", {
+        kind: "sandbox",
+        target: ref(boat),
+        operations: ["stop"],
+        roots: ["/src"],
+      });
+      yield* store.grants.insert({ ...theirs, threadId: thirdId });
+      state.whileSaving = Effect.fail(failure("invalid_request", "quota"));
+      const stop = { threadId: thirdId, clientRequestId: "stop", target: ref(boat) };
+      const agent = service.stop({ kind: "thread", threadId: thirdId }, stop);
+      assert.deepInclude(yield* Effect.flip(agent), { code: "busy", reason: "lease" });
+      const asked = yield* Effect.flip(service.stop(admin, stop));
+      assert.deepInclude(asked, { code: "approval_required", reason: "unsaved" });
+      assert.deepEqual(asked.unsaved, [{ threadId }]);
+      assert.notInclude(calls, "stop");
+      yield* service.stop(admin, { ...stop, withoutSaving: [threadId] });
+      assert.include(calls, "stop");
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each(["runs", "ended"] as const)(

@@ -793,12 +793,7 @@ function StopSandbox({
       error={unsaved ? null : error}
       onBack={onBack}
       footer={
-        <Button
-          variant="destructive"
-          size="sm"
-          disabled={pending}
-          onClick={() => void request({})}
-        >
+        <Button variant="destructive" size="sm" disabled={pending} onClick={() => void request({})}>
           <T>Stop sandbox</T>
         </Button>
       }

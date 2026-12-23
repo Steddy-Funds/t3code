@@ -1106,7 +1106,8 @@ it.effect("packs once for starts at one time, and again when a rule keeps anothe
           return blobs.create((path) => NodeFS.promises.writeFile(path, objects.join()));
         });
       const both = [packOf("a", "file", "secret"), packOf("a", "file", "secret")];
-      const [one, two] = await Promise.all(both);
+      const one = await both[0];
+      const two = await both[1];
       assert.deepStrictEqual([one, made], [two, 1]);
       assert.notDeepEqual(await packOf("a", "file"), one);
       assert.strictEqual(made, 2);

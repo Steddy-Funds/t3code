@@ -171,6 +171,7 @@ If T3 Code or an agent made the sandbox, your next message starts a new one with
 A sandbox can run on at its provider and still not answer. T3 Code waits 5 minutes for it, which is longer than a short network problem or a restart takes, and the line above the message box says so. You can stop the turn meanwhile. After that:
 
 - **The thread goes on in another sandbox from its last save.** An agent that was working goes on by itself, and a message you sent goes there too. A task goes on with its next message. The usual rules for a new sandbox apply: included starts first, your limits, and no paid start you haven't allowed. If none can be had, the thread says why and waits. It never goes on on your machine by itself.
+- **After a second silent sandbox in a row, the thread waits for you.** If the next one stops answering within an hour too, the thread says so and goes on in another one only when you send a message or choose **Start again**. So a bad hour at the provider doesn't use up your starts while you are away.
 - **Later changes stay in the old sandbox.** The thread says from when its files are, and which commands may still run there. A command that was sent just before may have run.
 - **T3 Code doesn't stop the old sandbox,** because it may hold newer files. It gets no more time, ends when the time it has is over, and counts toward your limits until then.
 

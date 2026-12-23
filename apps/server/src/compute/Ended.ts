@@ -16,6 +16,20 @@ import type { ControllerPorts } from "./Routing.ts";
 
 /** How long before its time the last answer of a sandbox can be that ran until it was stopped. */
 const answersWithin = STOP_AHEAD_MS + 3 * 60_000;
+/** A provider with a bad hour would use up the starts of a thread nobody watches. */
+const AGAIN_WITHIN_MS = 60 * 60_000;
+
+/**
+ * Whether a sandbox that stays silent is the second in a row: the thread got it less than an hour
+ * before, for one that had not answered. Only a person has it replaced then.
+ */
+export const isSilentAgain = (
+  { continued }: Pick<ComputeBindingStatus, "continued">,
+  target: ComputeSandboxTarget | undefined,
+  now: number,
+) =>
+  continued?.silent !== undefined &&
+  (target?.silentSinceMs ?? now) - continued.atMs < AGAIN_WITHIN_MS;
 
 const reasonOf = (
   receipts: ReadonlyArray<ComputeReceipt>,
@@ -38,6 +52,7 @@ const reasonOf = (
 export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
   ports: ControllerPorts,
   { threadId, target: bound, emptiedAtMs }: ComputeBinding,
+  { continued }: ComputeBindingStatus,
   target: ComputeSandboxTarget | undefined,
   /** A person asked for the next one. */
   asked: boolean,
@@ -49,7 +64,9 @@ export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
   );
   // Its sandbox did not stop, so there is no time when it did.
   const emptied = emptiedAtMs !== undefined;
-  const ended = emptied ? { reason: "idle" as const } : reasonOf(receipts, target, now);
+  const end = emptied ? { reason: "idle" as const } : reasonOf(receipts, target, now);
+  const again = "silentSinceMs" in end && isSilentAgain({ continued }, target, now);
+  const ended = { ...end, ...(again && { again }) };
   // One that a person made is not replaced without them.
   const creator = receipts.find(({ verb }) => verb === "create");
   const next =

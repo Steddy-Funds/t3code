@@ -1737,7 +1737,7 @@ it("tells an agent to stop where only the user can help, and what still fits whe
   ] as const)
     assert.match(
       refusalText("create_compute", failure),
-      /If you chose the sandbox yourself, go on here\..*stop and tell the user.*is not a T3 sandbox/,
+      /stop now and tell the user.*is not a T3 sandbox\. Only if you chose the sandbox yourself, go on here\./,
     );
   assert.match(
     refusalText("compute_exec", { code: "denied", reason: "grant" }),

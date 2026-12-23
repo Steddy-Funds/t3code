@@ -1496,8 +1496,8 @@ it.effect("saves a design file as it is, from where the thread may read, and fin
         call("t3_record_note", { name: "taken", path: file }, caller);
 
       const files = [
-        ["unlink/link.feature", "ux/link.feature", feature],
-        ["unlink/link.tsp", path.join(checkout, "link.tsp"), tsp],
+        ["plaid-unlink/link.feature", "ux/link.feature", feature],
+        ["plaid-unlink/link.tsp", path.join(checkout, "link.tsp"), tsp],
       ] as const;
       for (const [name, file, text] of files) {
         const saved = yield* call("t3_record_note", { name, path: file });
@@ -1505,6 +1505,9 @@ it.effect("saves a design file as it is, from where the thread may read, and fin
         expect(saved.structuredContent).not.toHaveProperty("warning");
         const read = yield* call("t3_record_read", { note: name });
         expect((read.structuredContent as { readonly text: string }).text === text).toBe(true);
+        expect(read.structuredContent).toMatchObject({
+          path: expect.stringMatching(new RegExp(`/notes/${name}$`, "u")),
+        });
       }
 
       const refusals = [
@@ -1531,17 +1534,33 @@ it.effect("saves a design file as it is, from where the thread may read, and fin
         const failed = yield* call("t3_record_note", { name: "taken", ...args });
         expect(declaredFailure(failed)).toMatchObject({ code: "invalid_request" });
       }
-      const listed = (query: string) => call("t3_record_list", { query }, fullAccessThreadId);
-      expect((yield* listed("Outside")).structuredContent).toMatchObject({ records: [] });
-      expect((yield* listed("QUOKKA")).structuredContent).toMatchObject({
-        records: [{ threadId: own, matchedNotes: ["unlink/link.feature"] }],
-      });
-      expect((yield* listed("unlink/link")).structuredContent).toMatchObject({
-        records: [{ threadId: own, matchedNotes: ["unlink/link.feature", "unlink/link.tsp"] }],
-      });
+      const listed = (query: string) =>
+        call("t3_record_list", { query }, fullAccessThreadId).pipe(
+          Effect.map(({ structuredContent }) =>
+            (
+              structuredContent as {
+                readonly records: ReadonlyArray<{
+                  readonly threadId: ThreadId;
+                  readonly matchedNotes: ReadonlyArray<string>;
+                }>;
+              }
+            ).records.map(({ threadId, matchedNotes }) => [threadId, ...matchedNotes]),
+          ),
+        );
+      const [featureNote, tspNote] = [files[0][0], files[1][0]];
+      const searches = [
+        ["Outside", []],
+        ["QUOKKA", [[own, featureNote]]],
+        ["quokka nowhere", []],
+        // One word is only in the title, the other only in a note.
+        ["design-own quokka", [[own, featureNote]]],
+        ["plaid unlink", [[own, featureNote, tspNote]]],
+        ["accesstoken  plaid", [[own, tspNote, featureNote]]],
+      ] as const;
+      for (const [query, found] of searches) expect(yield* listed(query), query).toEqual(found);
 
       expect((yield* save("leak.md")).structuredContent).toMatchObject({
-        notes: ["taken", "unlink/link.feature", "unlink/link.tsp"],
+        notes: ["plaid-unlink/link.feature", "plaid-unlink/link.tsp", "taken"],
         warning: expect.stringContaining("replaced"),
       });
       expect((yield* save("../outside.md", fullAccessThreadId)).isError).toBe(false);

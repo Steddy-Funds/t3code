@@ -40,7 +40,7 @@ beside its own thread's record.
 Ask an agent to save its design files to the record, for example "save the feature files to the record".
 Text files up to 600 KB, such as Gherkin, TSP and Markdown, keep their name and type in a folder per
 feature. Each later save adds a version, and an unchanged file adds none. Ask a full-access agent to
-find a design in any of your threads by a word that is in it.
+find a design in any of your threads by words that are in it.
 
 A saved file is the same as yours unless something in it looks like a secret or an email address.
 That is replaced, and the agent is told.

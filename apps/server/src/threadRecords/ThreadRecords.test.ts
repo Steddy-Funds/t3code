@@ -716,7 +716,7 @@ it.effect("keeps every version, also those between two writes and after losing t
     assert.isTrue(Option.isNone(yield* versionOf("../beside")));
     assert.isTrue(Option.isNone(yield* versionOf("plaid-unlink/beside.tsp")));
     assert.equal(Option.getOrNull(yield* versionOf("later")), "Still here");
-    const onDisk = path.join(beside, "notes/plaid-unlink/last.tsp");
+    const onDisk = yield* folder.recordPath(threadId, "plaid-unlink/last.tsp");
     assert.equal(yield* fileSystem.readFileString(onDisk), "Added after");
   }).pipe(Effect.provide(testLayer())),
 );

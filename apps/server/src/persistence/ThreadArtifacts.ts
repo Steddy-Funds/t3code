@@ -94,7 +94,7 @@ export class ThreadArtifacts extends Context.Service<
     readonly notes: (
       threadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<ThreadArtifactNote>, ThreadArtifactsError>;
-    /** Records and notes of threads that still exist, last changed first. */
+    /** Records and notes of threads that still exist, last changed first. Each word of `query` is somewhere in them. */
     readonly list: (input: {
       readonly query: string | undefined;
       readonly offset: number;
@@ -347,12 +347,22 @@ const make = Effect.gen(function* () {
     `,
   });
   const findListed = SqlSchema.findAll({
-    Request: Schema.Struct({ query: Schema.String, offset: Schema.Int, limit: Schema.Int }),
+    Request: Schema.Struct({
+      words: Schema.fromJsonString(Schema.Array(Schema.String)),
+      offset: Schema.Int,
+      limit: Schema.Int,
+    }),
     Result: StoredListing,
-    execute: ({ query, offset, limit }) => sql`
-      WITH matched AS (
-        SELECT thread_id, json_group_array(name) AS names FROM thread_artifact_notes
-        WHERE ${query} <> '' AND (instr(name, ${query}) > 0 OR instr(lower(text), ${query}) > 0)
+    execute: ({ words, offset, limit }) => sql`
+      WITH word AS (SELECT value AS text FROM json_each(${words})),
+      held AS (
+        SELECT note.thread_id, note.name, word.text AS word
+        FROM thread_artifact_notes AS note
+        JOIN word ON instr(note.name, word.text) > 0 OR instr(lower(note.text), word.text) > 0
+      ),
+      matched AS (
+        SELECT thread_id, json_group_array(name ORDER BY words DESC, name) AS names
+        FROM (SELECT thread_id, name, COUNT(*) AS words FROM held GROUP BY thread_id, name)
         GROUP BY thread_id
       )
       SELECT artifact.thread_id AS "threadId", thread.title AS "title",
@@ -365,8 +375,15 @@ const make = Effect.gen(function* () {
         AND (artifact.record_json IS NOT NULL OR EXISTS (
           SELECT 1 FROM thread_artifact_notes AS note WHERE note.thread_id = artifact.thread_id
         ))
-        AND (${query} = '' OR instr(lower(thread.title), ${query}) > 0
-          OR instr(lower(artifact.record_json), ${query}) > 0 OR matched.names IS NOT NULL)
+        AND NOT EXISTS (
+          SELECT 1 FROM word
+          WHERE instr(lower(thread.title), word.text) = 0
+            AND instr(lower(COALESCE(artifact.record_json, '')), word.text) = 0
+            AND NOT EXISTS (
+              SELECT 1 FROM held
+              WHERE held.thread_id = artifact.thread_id AND held.word = word.text
+            )
+        )
       ORDER BY artifact.updated_at DESC
       LIMIT ${limit} OFFSET ${offset}
     `,
@@ -387,7 +404,7 @@ const make = Effect.gen(function* () {
     list: Effect.fn("ThreadArtifacts.list")(
       function* ({ query, offset, limit }) {
         const rows = yield* findListed({
-          query: query?.trim().toLowerCase() ?? "",
+          words: [...new Set(query?.toLowerCase().match(/\S+/gu))],
           offset,
           limit,
         });

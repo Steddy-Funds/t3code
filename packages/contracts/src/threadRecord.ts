@@ -131,7 +131,7 @@ export const ThreadRecordNoteName = Schema.String.check(
 export const ThreadRecordListInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
   query: Schema.optional(Schema.String).annotate({
-    description: "Words in the title, the record or its notes.",
+    description: "Each word must be in the title, the record or a note.",
   }),
   cursor: Schema.optional(NonNegativeInt),
   limit: Schema.optional(PositiveInt.check(Schema.isLessThanOrEqualTo(100))),
@@ -145,7 +145,7 @@ export const ThreadRecordListResult = Schema.Struct({
       link: Schema.String,
       goal: Schema.String,
       unfinishedAsks: NonNegativeInt,
-      /** Notes with `query` in their name or text. */
+      /** Notes with a word of `query` in their name or text, most words first. */
       matchedNotes: Schema.Array(Schema.String),
       updatedAt: IsoDateTime,
     }),
@@ -163,7 +163,7 @@ export const ThreadRecordReadResult = Schema.Struct({
   threadId: ThreadId,
   link: Schema.String,
   text: Schema.String,
-  /** The Markdown file on the machine that holds the record. */
+  /** The file on the machine that holds the record, or the note that was read. */
   path: Schema.String,
   notes: Schema.Array(Schema.String),
   updatedAt: IsoDateTime,

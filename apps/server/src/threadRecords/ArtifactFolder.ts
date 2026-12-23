@@ -79,7 +79,8 @@ export class ArtifactFolder extends Context.Service<
     /** One fixed folder outside any project, so a writer run there reads no project instructions. */
     readonly root: string;
     readonly repoName: (threadId: ThreadId) => Effect.Effect<string>;
-    readonly recordPath: (threadId: ThreadId) => Effect.Effect<string>;
+    /** The record's file, or with `note` that note's. */
+    readonly recordPath: (threadId: ThreadId, note?: string) => Effect.Effect<string>;
     /** Whether the folder's history is there and has `commit`; with null, any history. */
     readonly holds: (
       threadId: ThreadId,
@@ -422,8 +423,9 @@ const make = Effect.gen(function* () {
   return ArtifactFolder.of({
     root,
     repoName,
-    recordPath: Effect.fn("ArtifactFolder.recordPath")(function* (threadId) {
-      return path.join(yield* folderOf(threadId), RECORD_FILE);
+    recordPath: Effect.fn("ArtifactFolder.recordPath")(function* (threadId, note) {
+      const file = note === undefined ? RECORD_FILE : noteFile(note);
+      return path.join(yield* folderOf(threadId), file);
     }),
     holds,
     write,

@@ -180,7 +180,7 @@ const make = Effect.gen(function* () {
             (artifact.record === null
               ? "No record yet, only notes."
               : `${stopped}${renderRecord(shell.title, artifact.record, names)}`),
-          path: yield* folder.recordPath(threadId),
+          path: yield* folder.recordPath(threadId, note?.name),
           notes: names,
           parents,
           updatedAt: artifact.updatedAt,

@@ -40,7 +40,7 @@ import {
 } from "./Limits.ts";
 import { dimensions, mapResources, providerBudgets } from "./Placement.ts";
 import { takesNew, transport, type ControllerPorts } from "./Routing.ts";
-import type { NoStarts } from "./SandboxProvider.ts";
+import type { KeptStarts, NoStarts } from "./SandboxProvider.ts";
 
 type Rate = ComputeBudget["policy"]["rates"][number];
 interface ComputeChoice {
@@ -291,21 +291,19 @@ export const mostForStart = ({ providers }: ComputeBudget, adapterId: ComputeAda
   providers?.find((one) => one.adapterId === adapterId)?.extraStarts?.maxMicros;
 
 const KEPT_STARTS = 100;
-/**
- * How many of a plan's starts of the day the thread has to leave for people's own. None while one
- * of those could still be paid for once the plan has no more, even at the highest price allowed.
- */
+/** The plan's starts that the thread has to leave for people's own, and what one of those may cost. */
 export const keptStarts = Effect.fn("ComputeAllowance.keptStarts")(function* (
   { store, policy }: Pick<ControllerPorts, "store" | "policy">,
   threadId: ThreadId,
   adapterId: ComputeAdapterId,
-) {
-  if (yield* policy.isPersons(threadId)) return 0;
+): Effect.fn.Return<KeptStarts, ComputeFailure | ComputeStoreError> {
+  if (yield* policy.isPersons(threadId)) return {};
   const budget = (yield* currentBudget(store))?.value;
   const micros = budget && mostForStart(budget, adapterId);
-  if (micros === undefined) return KEPT_STARTS;
+  if (micros === undefined) return { keepStarts: KEPT_STARTS };
   const paid = yield* limitExtraStart(store, adapterId, { extraStart: { micros } });
-  return priceOf(paid) === undefined ? KEPT_STARTS : 0;
+  const paidStartMicros = priceOf(paid);
+  return { keepStarts: KEPT_STARTS, ...(paidStartMicros && { paidStartMicros }) };
 });
 
 /** How long a sandbox made now runs at first, and what it costs until then. */
@@ -495,8 +493,8 @@ export const startProblem = Effect.fn("ComputeAllowance.startProblem")(
       if (provider !== "sbx") return yield* failure("unavailable", "provider");
       return null;
     }
-    const keep = yield* keptStarts(ports, threadId, adapterId).pipe(publicResult);
-    const none = yield* ports.providers.noStarts(adapterId, keep);
+    const kept = yield* keptStarts(ports, threadId, adapterId).pipe(publicResult);
+    const none = yield* ports.providers.noStarts(adapterId, kept);
     const problem: ComputeStartProblem | null = none && {
       reason: "no_starts",
       ...(yield* limitExtraStart(ports.store, adapterId, none).pipe(publicResult)),

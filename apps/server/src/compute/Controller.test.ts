@@ -405,8 +405,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
         if (state.unknown || state.silent === provider)
           return yield* failure("unavailable", "provider");
         if (state.providerRefuses) return yield* state.providerRefuses;
-        const { validUntilMs, policyRevision, keepStarts } = input;
-        if (keepStarts && added.kept.has(adapter(provider).adapterId))
+        const { validUntilMs, policyRevision, keepStarts, paidStartMicros } = input;
+        if (keepStarts && !paidStartMicros && added.kept.has(adapter(provider).adapterId))
           return yield* new ComputeFailure({ code: "busy", reason: "rate", startsKept: true });
         const { hourlyMicros } = state;
         const made = target(state.createdName, provider);

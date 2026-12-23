@@ -469,10 +469,10 @@ export function sandboxStartCopy(
           line:
             startsAgainAtMs === undefined
               ? resolve(
-                  msg`${{ provider }} doesn’t say when there are more. Tasks and schedules can start sooner if you allow more extra starts that cost money.`,
+                  msg`${{ provider }} doesn’t say when there are more. Tasks and schedules can start sooner if extra starts there can be paid for.`,
                 )
               : resolve(
-                  msg`Tasks and schedules can start again by ${{ time: computeTimeLabel(startsAgainAtMs) }}, or sooner if you allow more extra starts that cost money.`,
+                  msg`Tasks and schedules can start again by ${{ time: computeTimeLabel(startsAgainAtMs) }}, or sooner if extra starts there can be paid for.`,
                 ),
         });
       return copy(title, {

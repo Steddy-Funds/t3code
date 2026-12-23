@@ -91,6 +91,8 @@ const Managed = Schema.Struct({
   bootId: Schema.optionalKey(Schema.String),
   /** What its create was marked with. */
   mark: Schema.optionalKey(Schema.String),
+  /** Set while it is given up, so that a restart of T3 doesn't begin to wait for it again. */
+  silentSinceMs: Schema.optionalKey(NonNegativeInt),
 });
 type Managed = typeof Managed.Type;
 
@@ -614,7 +616,10 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       line: null,
       next: yield* nextChannel,
       waitingSince: created ? null : startedAt,
-      silent: null,
+      silent:
+        sandbox.silentSinceMs === undefined
+          ? null
+          : { sinceMs: sandbox.silentSinceMs, lookedAtMs: Infinity },
       fiber: null,
       doubtful: false,
       attempt: { step: "reach" },
@@ -835,6 +840,12 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
               ? givenUpSince(session, answers, yield* Clock.currentTimeMillis)
               : null;
           if (line && silentSinceMs !== null) yield* Deferred.succeed(line.over, undefined);
+          const sandbox = managed.get(targetId);
+          if (sandbox && (sandbox.silentSinceMs ?? null) !== silentSinceMs) {
+            const { silentSinceMs: _, ...rest } = sandbox;
+            managed.set(targetId, { ...rest, ...(silentSinceMs !== null && { silentSinceMs }) });
+            yield* save.pipe(Effect.ignore({ log: true }));
+          }
           return [
             {
               ...targetOf(route, known, row),

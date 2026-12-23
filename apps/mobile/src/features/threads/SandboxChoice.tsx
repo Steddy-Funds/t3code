@@ -520,7 +520,9 @@ function Targets({
         </Text>
       ))}
       {existing?.shared ? (
-        <Text className="text-sm text-foreground">{computeSharedFilesLabel(existing.target, m)}</Text>
+        <Text className="text-sm text-foreground">
+          {computeSharedFilesLabel(existing.target, m)}
+        </Text>
       ) : null}
     </>
   );

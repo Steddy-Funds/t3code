@@ -533,9 +533,7 @@ function Targets({
           {`${computeShortName(target.name)} · ${computeTargetStatusLabel("starting", m)}`}
         </Line>
       ))}
-      {existing?.shared ? (
-        <Line>{computeSharedFilesLabel(existing.target, m)}</Line>
-      ) : null}
+      {existing?.shared ? <Line>{computeSharedFilesLabel(existing.target, m)}</Line> : null}
     </>
   );
 }

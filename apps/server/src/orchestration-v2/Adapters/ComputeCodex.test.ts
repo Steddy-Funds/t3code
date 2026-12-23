@@ -280,6 +280,7 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
       Layer.provide(ServerSettings.layerTest()),
       Layer.provide(
         McpToolAccessTestkit.liveThreads({
+          getThreadRecords: () => Effect.succeed({ runs: [], turnItems: [] } as never),
           dispatch: (command) =>
             Effect.suspend(() => {
               sent.push(command);

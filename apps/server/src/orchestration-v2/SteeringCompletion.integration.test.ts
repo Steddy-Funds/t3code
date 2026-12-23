@@ -5,6 +5,7 @@ import {
   COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS,
   ComposerContextId,
   CommandId,
+  ComputeClientRequestId,
   EnvironmentId,
   MessageId,
   EventId,
@@ -46,6 +47,8 @@ import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { sandboxBinding } from "../compute/ComputeService.testkit.ts";
+import * as ComputeStore from "../compute/ComputeStore.ts";
 import { nextMessageIds } from "../compute/SwitchMessage.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
@@ -3590,40 +3593,72 @@ it.effect("keeps a queued message queued when promoted into a run that Stop reac
   }),
 );
 
-it.effect("holds what an agent leaves for its next turn once Stop reached this one", () =>
-  Effect.gen(function* () {
-    const { started, layer, startFirstTurn } = yield* nextTurnSelectionHarness("next-after-stop");
-    yield* Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-      const threadId = yield* startFirstTurn;
-      yield* orchestrator.dispatch({
-        type: "run.interrupt",
-        commandId: CommandId.make("stop"),
-        threadId,
-        runId: started[0]!.runId,
-        holdQueue: true,
-      });
-      const { commandId, messageId } = nextMessageIds(threadId, "asked");
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        commandId,
-        threadId,
-        messageId,
-        text: "Go on there",
-        attachments: [],
-        dispatchMode: { type: "queue_after_active" },
-        createdBy: "agent",
-        creationSource: "mcp",
-      });
-      yield* worker.drain();
+it.effect.each([
+  ["in the turn", 1_000],
+  ["before the turn", 999],
+] as const)(
+  "drops what an agent leaves for its next turn once Stop reached this one, with its switch asked for %s",
+  ([asked, requestedAtMs]) =>
+    Effect.gen(function* () {
+      const { started, layer, startFirstTurn } = yield* nextTurnSelectionHarness("next-after-stop");
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const { bindings } = yield* ComputeStore.ComputeStore;
+        yield* TestClock.setTime(1_000);
+        const threadId = yield* startFirstTurn;
+        const switching = {
+          clientRequestId: ComputeClientRequestId.make("switch"),
+          to: "machine",
+          requestedAtMs,
+          byAgent: true,
+        } as const;
+        const binding = sandboxBinding(threadId);
+        yield* bindings.insert({ threadId, revision: 1, binding, switching });
+        const leave = (id: string) =>
+          orchestrator.dispatch({
+            type: "message.dispatch",
+            ...nextMessageIds(threadId, id),
+            threadId,
+            text: "Go on there",
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: "agent",
+            creationSource: "mcp",
+          });
+        yield* leave("before");
+        yield* orchestrator.dispatch({
+          type: "run.interrupt",
+          commandId: CommandId.make("stop"),
+          threadId,
+          runId: started[0]!.runId,
+          holdQueue: true,
+        });
+        yield* Effect.flip(leave("while it ends"));
+        yield* worker.drain();
+        yield* Effect.flip(leave("after"));
 
-      const { runs } = yield* orchestrator.getThreadProjection(threadId);
-      assert.lengthOf(started, 1);
-      const next = runs.find((run) => run.userMessageId === messageId);
-      assert.deepInclude(next, { status: "queued", queueHeld: true });
-    }).pipe(Effect.provide(layer));
-  }),
+        const { runs } = yield* orchestrator.getThreadProjection(threadId);
+        assert.lengthOf(started, 1);
+        assert.deepEqual(
+          runs.slice(1).map(({ status }) => status),
+          ["cancelled"],
+        );
+        const left = (yield* bindings.get(threadId))!.value;
+        if (asked === "in the turn") {
+          assert.isUndefined(left.switching);
+          assert.deepEqual(left.takenBack, { to: "machine", atMs: 1_000 });
+        } else assert.deepEqual(left.switching, switching);
+      }).pipe(
+        Effect.provide(
+          // The same store as the harness has, since both use this database layer.
+          Layer.merge(
+            layer,
+            ComputeStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+          ),
+        ),
+      );
+    }),
 );
 
 // regression: #32891 a restart that Stop already reached is lost

@@ -217,7 +217,7 @@ import {
 } from "./NotificationMailbox.ts";
 import { ComputeStore } from "../compute/ComputeStore.ts";
 import { readBinding } from "../compute/Core.ts";
-import { isNextMessage } from "../compute/SwitchMessage.ts";
+import { isNextMessage, stopSwitch } from "../compute/SwitchMessage.ts";
 import { EventSinkV2 } from "./EventSink.ts";
 import {
   decideGuestMessageSend,
@@ -9463,6 +9463,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             payload: { ...sourcePlan, status: "completed" },
           });
 
+    // A stopped run goes on until its provider ends it, and its agent can still ask to go on.
+    const latest = latestExecutedRun(projection.runs);
+    if (
+      latest &&
+      isNextMessage(command.threadId, command.messageId) &&
+      (yield* runWasStopped(command.threadId, latest.id).pipe(mapDispatchError(command)))
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Run ${latest.id} was stopped, so nothing goes on after it.`,
+      });
+    }
+
     if (loadPauseHolds) dispatchMode = { type: "queue_after_active" };
     let steerWhenReadyRunId: RunId | undefined;
     if (dispatchMode.type === "steer_active") {
@@ -9756,11 +9770,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command.createdBy === "agent" &&
         command.creationSource === "provider" &&
         !(yield* stopReachedRun(command, command.threadId, activeRun.id));
-      // A stopped run goes on until its provider ends it, and its agent can still ask to go on.
-      const nextAfterStop =
-        activeRun !== undefined &&
-        isNextMessage(command.threadId, command.messageId) &&
-        (yield* runWasStopped(command.threadId, activeRun.id).pipe(mapDispatchError(command)));
       let steerFollowUpQueuePosition: number | undefined;
       if (command.steerFollowUpAfterRunOrdinal !== undefined) {
         const afterRunOrdinal = command.steerFollowUpAfterRunOrdinal;
@@ -9803,7 +9812,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         // A restart cancels its run; nobody knows whether the provider read the steer, so a person decides.
         ...(worktreeMissingRun !== undefined ||
         loadPauseHolds ||
-        nextAfterStop ||
         steerFollowUpSource?.status === "cancelled" ||
         (heldRunsToRelease.length === 0 &&
           queueIsHeld &&
@@ -16184,6 +16192,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: thread,
       });
     }
+    if (latest?.startedAt)
+      yield* stopSwitch(computeStore, thread.id, latest.startedAt, input.now).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("A switch asked for in a stopped turn stays", {
+            threadId: thread.id,
+            error,
+          }),
+        ),
+      );
     const queuedRuns = runs.filter((run) => run.status === "queued");
     const queuedMessages =
       queuedRuns.length === 0
@@ -16213,7 +16230,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (run.status !== "queued") continue;
       if (
         bufferedMessageIds.has(run.userMessageId) ||
-        run.userMessageId.startsWith(LOAD_PAUSE_CONTINUATION_ID_PREFIX)
+        run.userMessageId.startsWith(LOAD_PAUSE_CONTINUATION_ID_PREFIX) ||
+        isNextMessage(thread.id, run.userMessageId)
       ) {
         yield* dispatchQueuedRunCancel(
           {

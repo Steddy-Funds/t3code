@@ -7,13 +7,14 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import { isLoadPauseInterrupt } from "../orchestration-v2/LoadPausePolicy.ts";
 import type { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
-import { operationId } from "./Core.ts";
+import { operationId, readBinding, written, type Store } from "./Core.ts";
 
 const idOf = (threadId: ThreadId, requestId: string) =>
   `mcp:${encodeURIComponent(threadId)}:bind-compute:${encodeURIComponent(requestId)}`;
@@ -149,6 +150,20 @@ export const withdrawNext = Effect.fn("SwitchMessage.withdrawNext")(
     yield* cancel(threads, threadId, waiting(threadId, runs));
   },
   Effect.ignore({ log: true }),
+);
+
+/** Takes back the switch that the agent of a stopped turn asked for in it, and tells it later. */
+export const stopSwitch = Effect.fn("SwitchMessage.stopSwitch")(
+  function* (store: Store, threadId: ThreadId, startedAt: DateTime.Utc, now: DateTime.Utc) {
+    const { row, status } = yield* readBinding(store, threadId);
+    const { switching, ...rest } = status;
+    if (!row || !switching?.byAgent || switching.problem) return;
+    // One asked for before is what this turn itself waited for.
+    if (switching.requestedAtMs < DateTime.toEpochMillis(startedAt)) return;
+    const takenBack = { to: switching.to, atMs: DateTime.toEpochMillis(now) };
+    yield* written(yield* store.bindings.replace({ ...rest, takenBack }, row.version));
+  },
+  Effect.retry({ while: (error) => "code" in error && error.code === "busy", times: 3 }),
 );
 
 /** A switch that a person asks for or takes back, and with it what its agent would go on with. */

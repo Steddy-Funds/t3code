@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
+import { assert, it, vi } from "@effect/vitest";
 import {
   ComposerContextId,
   EnvironmentId,
@@ -152,6 +152,42 @@ it("removes secrets and keeps the evidence a record cites", () => {
   }
   assert.notInclude(scrubSecrets("DB_PASSWORD=correct-horse"), "correct-horse");
   assert.notInclude(scrubSecrets("Authorization: Bearer abcdefghijklmnop.qrstuv"), "qrstuv");
+});
+
+it("keeps the types of a design and removes secrets in the same places", () => {
+  const secret = "hunter2x9";
+  const design = (scrub: (text: string) => string, types: ReadonlyArray<string>) => {
+    for (const type of types) {
+      for (const at of [
+        "  token: @;",
+        "  password: @",
+        "apiKey: @,",
+        "(secret: @)",
+        "{ token: @ }",
+      ]) {
+        const line = at.replace("@", type);
+        assert.equal(scrub(line), line);
+        assert.notInclude(scrub(at.replace("@", secret)), secret, at);
+        assert.notInclude(scrub(at.replace("@", `${type} | ${secret}`)), type, at);
+        assert.notInclude(scrub(at.replace("@", `"${secret}"`)), secret, at);
+      }
+      for (const line of [`token = ${type}`, `token: "${type}"`]) {
+        assert.match(scrub(line), /^\[redacted\]/u, line);
+      }
+    }
+  };
+  const typed = (text: string) => scrubSecrets(text, { namedTypes: true });
+  const builtIn = ["string", "string | undefined", "string[]", "Option<string>", "?string"];
+  design(scrubSecrets, builtIn);
+  design(typed, [...builtIn, "AccessToken", "Option<AccessToken>"]);
+  assert.equal(scrubSecrets("token: AccessToken,"), "[redacted],");
+  for (const line of [`token: string)${secret}`, `token: string=${secret}`]) {
+    assert.equal(typed(line), "[redacted]");
+  }
+  assert.equal(scrubSecrets("password: u12.u34"), "[redacted]");
+  assert.equal(typed("token: Schema.Type,"), "token: Schema.Type,");
+  assert.equal(typed(`password: ${"Ab".repeat(100)}x9-hunter`), "[redacted]");
+  assert.equal(typed("token: ghp_abcdefghijklmnop1234567890"), "[redacted]");
 });
 
 /** As orch's site_event_body and message_text write it. */
@@ -624,25 +660,37 @@ it.effect("keeps every version, also those between two writes and after losing t
     const worker = yield* ThreadRecordWorker.ThreadRecordWorker.pipe(
       Effect.provide(workerWith(echo([]))),
     );
+    // Git would leave the file out for one of these, and change its line ends for the other.
+    const gitConfig = yield* fileSystem.makeTempDirectoryScoped();
+    yield* fileSystem.makeDirectory(path.join(gitConfig, "git"));
+    yield* fileSystem.writeFileString(path.join(gitConfig, "git/ignore"), "*.feature\n");
+    yield* fileSystem.writeFileString(path.join(gitConfig, "git/attributes"), "* text eol=lf\n");
+    yield* Effect.acquireRelease(
+      Effect.sync(() => vi.stubEnv("XDG_CONFIG_HOME", gitConfig)),
+      () => Effect.sync(() => vi.unstubAllEnvs()),
+    );
+    const design = "plaid-unlink/bank-link.feature";
+    const first = "\uFEFFFeature: Unlink a bank\r\n\r\n  Scenario: One bank  \r\n";
+    const second = `${first}  Scenario: Two banks`;
     const note = (name: string, text: string) =>
       artifacts.setNote({ threadId, name, text, now: "2026-11-12T10:00:00.000Z" });
-    yield* note("design", "Tabs");
-    yield* note("design", "Tabs, no sidebar");
-    yield* note("design", "Tabs, no sidebar");
-    yield* note("design", "");
+    yield* note(design, first);
+    yield* note(design, second);
+    yield* note(design, second);
+    yield* note(design, "");
     const all = { threadId, note: undefined, offset: 0, limit: 50 };
     const readBack = Effect.gen(function* () {
-      const changes = yield* folder.history({ ...all, note: "design" });
+      const changes = yield* folder.history({ ...all, note: design });
       assert.deepEqual(
         changes.map(({ summary }) => summary),
-        ["note design deleted", "note design changed", "note design added"],
+        [`note ${design} deleted`, `note ${design} changed`, `note ${design} added`],
       );
       const texts = yield* Effect.forEach(changes, ({ version }) =>
-        folder.readVersion({ threadId, note: "design", version }),
+        folder.readVersion({ threadId, note: design, version }),
       );
-      assert.deepEqual(texts.map(Option.getOrNull), [null, "Tabs, no sidebar", "Tabs"]);
+      assert.deepEqual(texts.map(Option.getOrNull), [null, second, first]);
       assert.isTrue(
-        Option.isNone(yield* folder.readVersion({ threadId, note: "design", version: "--help" })),
+        Option.isNone(yield* folder.readVersion({ threadId, note: design, version: "--help" })),
       );
     });
     yield* worker.saveChanged();
@@ -652,19 +700,28 @@ it.effect("keeps every version, also those between two writes and after losing t
     yield* note("later", "Still here");
     yield* worker.saveChanged();
     const beside = path.dirname(yield* folder.recordPath(threadId));
-    for (const file of ["beside.md", "notes/beside.md", "notes/later.md"]) {
+    yield* fileSystem.makeDirectory(path.join(beside, "notes/plaid-unlink"), { recursive: true });
+    for (const file of [
+      "beside.md",
+      "notes/beside.md",
+      "notes/later.md",
+      "notes/plaid-unlink/beside.tsp",
+    ]) {
       yield* fileSystem.writeFileString(path.join(beside, file), "Not through the tools");
     }
-    yield* note("last", "Added after");
+    yield* note("plaid-unlink/last.tsp", "Added after");
     yield* worker.saveChanged();
     yield* readBack;
     const [latest] = yield* folder.history(all);
-    assert.equal(latest?.summary, "note last added");
+    assert.equal(latest?.summary, "note plaid-unlink/last.tsp added");
     const versionOf = (name: string) =>
       folder.readVersion({ threadId, note: name, version: latest?.version ?? "" });
     assert.isTrue(Option.isNone(yield* versionOf("beside")));
     assert.isTrue(Option.isNone(yield* versionOf("../beside")));
+    assert.isTrue(Option.isNone(yield* versionOf("plaid-unlink/beside.tsp")));
     assert.equal(Option.getOrNull(yield* versionOf("later")), "Still here");
+    const onDisk = yield* folder.recordPath(threadId, "plaid-unlink/last.tsp");
+    assert.equal(yield* fileSystem.readFileString(onDisk), "Added after");
   }).pipe(Effect.provide(testLayer())),
 );
 
@@ -713,7 +770,12 @@ it.effect.each(restoreCases)(
       const now = "2026-11-12T10:00:00.000Z";
       const long = " and a reason that is long enough to be worth a record".repeat(10);
 
-      yield* artifacts.setNote({ threadId, name: "design", text: "Tabs", now });
+      yield* artifacts.setNote({
+        threadId,
+        name: "plaid-unlink/bank-link.feature",
+        text: "Tabs",
+        now,
+      });
       yield* artifacts.setNote({ threadId, name: "old", text: "Gone later", now });
       yield* artifacts.setNote({ threadId, name: "same", text: "On both", now });
       yield* turn(1, 1, `Owner tabs${long}`);
@@ -723,7 +785,12 @@ it.effect.each(restoreCases)(
       if (beforeCloudflare === true) {
         yield* sql`UPDATE artifacts_backup SET saved_revision = 0, saved_commit = NULL`;
       }
-      yield* artifacts.setNote({ threadId, name: "design", text: "Tabs, no sidebar", now });
+      yield* artifacts.setNote({
+        threadId,
+        name: "plaid-unlink/bank-link.feature",
+        text: "Tabs, no sidebar",
+        now,
+      });
       yield* artifacts.setNote({ threadId, name: "old", text: "", now });
       yield* turn(2, 3, `Next release${long}`);
       yield* worker.saveChanged();
@@ -768,7 +835,7 @@ it.effect.each(restoreCases)(
       );
       assert.deepEqual(
         (yield* artifacts.notes(threadId)).map(({ name, text }) => `${name}: ${text}`),
-        ["after: Written since", "design: Tabs, no sidebar"],
+        ["after: Written since", "plaid-unlink/bank-link.feature: Tabs, no sidebar"],
       );
       assert.equal(restored.savedRevision, restored.revision);
       const saved = yield* git("-C", remote, "show", "main:RECORD.md");
@@ -1004,6 +1071,14 @@ it.effect.each(deletionCases)(
       yield* worker.saveChanged();
       const saved = yield* fileSystem.readFileString(yield* folder.recordPath(threadId));
       assert.include(saved, `# ${title}`);
+      yield* artifacts.setNote({
+        threadId,
+        name: "tabs/owner.feature",
+        text: "Scenario: an owner opens a tab",
+        now: DateTime.formatIso(at(32)),
+      });
+      const [design] = yield* artifacts.list({ query: "scenario owner", offset: 0, limit: 5 });
+      assert.deepEqual(design?.matchedNotes, ["tabs/owner.feature"]);
       const [listed] = yield* artifacts.list({ query: title, offset: 0, limit: 5 });
       assert.equal(listed?.title, title);
       assert.isNotNull(listed?.deletedAt);

@@ -169,6 +169,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | An agent takes its own thread to a sandbox, and goes on in another one when its sandbox ended, and hears how to get one with Docker (built on #172, #249)                                        | #215, #242                                                       | b0ee181 |
 | T3 saves a sandbox about every ten minutes in a long turn, one at a time per sandbox, only with 1 GB of memory free; seen in tests only, the live run follows (built on #248)                    | #270                                                             | 00eeca9 |
 | Two web messages say what happened: a command run somewhere else, and a sandbox start (built on #202)                                                                                            | #271                                                             | 695dde5 |
+| Agents save design files (Gherkin, TSP) as they are in a thread's record, and find them by the words in them (built on #181)                                                                     | #274                                                             | 06af331 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

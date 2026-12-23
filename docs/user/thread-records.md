@@ -32,8 +32,18 @@ through Antigravity or Cursor, then Codex. This counts toward those plans.
 ## Who can read it
 
 An agent reads the record of its own thread and of the threads that started it. A full-access agent
-can also search and read the records of your other threads. An agent can save notes, such as a design
-or a checklist, beside its own thread's record.
+can also search and read the records of your other threads. An agent can save notes, such as a checklist,
+beside its own thread's record.
+
+## Keep designs
+
+Ask an agent to save its design files to the record, for example "save the feature files to the record".
+Text files up to 600 KB, such as Gherkin, TSP and Markdown, keep their type and their name, in
+lowercase, in a folder per feature. Each later save adds a version, and an unchanged file adds none.
+Ask a full-access agent to find a design in any of your threads by words that are in it.
+
+A saved file is the same as yours unless something in it looks like a secret or an email address.
+That is replaced, and the agent is told.
 
 ## Look back at earlier versions
 

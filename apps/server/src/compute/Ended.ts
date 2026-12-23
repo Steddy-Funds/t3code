@@ -10,6 +10,7 @@ import { choiceOf, goesOn, otherChoices } from "./Allowance.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import { madeByThread, pickedProvider, sameTarget } from "./Core.ts";
 import { STOP_AHEAD_MS } from "./Drivers.ts";
+import { isGivenUp } from "./Placement.ts";
 import { stopReason } from "./Reclaim.ts";
 import type { ControllerPorts } from "./Routing.ts";
 
@@ -23,6 +24,8 @@ const reasonOf = (
 ): NonNullable<ComputeBindingStatus["ended"]> => {
   const stop = receipts.find(({ verb, state }) => verb === "stop" && state !== "failed");
   if (stop) return { reason: stopReason(stop) ?? "stopped", atMs: stop.updatedAtMs };
+  if (target && isGivenUp(target, now))
+    return { reason: "gone", silentSinceMs: target.silentSinceMs };
   const { expiresAtMs = null, lastPingAtMs = null } = target ?? {};
   return expiresAtMs !== null &&
     expiresAtMs - STOP_AHEAD_MS <= now &&

@@ -598,6 +598,43 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
     }),
   );
 
+  it.effect("gives one up that stays silent for five minutes, until it answers after all", () =>
+    Effect.gen(function* () {
+      const { attach, write, folder, before, called, dropPipe } = yield* interrupted();
+      yield* write("stuck", "");
+      const { drivers, route, channel } = yield* attach;
+      yield* called("installed", before);
+      const clock = yield* Clock.Clock;
+      const look = (minute: number) => {
+        const at = () => clock.currentTimeMillisUnsafe() + minute * 60_000;
+        return Effect.map(
+          drivers.inventory(route).pipe(
+            Effect.provideService(Clock.Clock, {
+              currentTimeMillisUnsafe: at,
+              currentTimeMillis: Effect.sync(at),
+              currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+              currentTimeNanos: clock.currentTimeNanos,
+              monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+              monotonicTimeNanos: clock.monotonicTimeNanos,
+              sleep: (duration) => clock.sleep(duration),
+            }),
+          ),
+          ([row]) => row?.connection,
+        );
+      };
+      // Nobody looked between the fourth minute and the eighth, so it counts from there again.
+      const seen = yield* Effect.forEach([0, 1, 2, 3, 4, 8, 9, 10, 11, 12, 13.1], look);
+      assert.deepEqual(seen, ["connecting", ...Array(9).fill("unreachable"), "lost"]);
+
+      yield* Effect.promise(() => NodeFSP.rm(NodePath.join(folder, "stuck")));
+      yield* dropPipe;
+      yield* channel;
+      const [row] = yield* drivers.inventory(route);
+      assert.equal(row?.connection, "ready");
+      assert.notProperty(row, "silentSinceMs");
+    }),
+  );
+
   it.effect("never wakes a sandbox that stopped, nor uses one that was started again", () =>
     Effect.gen(function* () {
       const asleep = yield* interrupted();

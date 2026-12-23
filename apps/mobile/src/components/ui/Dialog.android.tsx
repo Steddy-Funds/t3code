@@ -161,6 +161,7 @@ export function Host() {
         presented.kind === "text-input" ? presented.request.initialValue : undefined
       }
       inputPlaceholder={presented.kind === "text-input" ? presented.request.placeholder : undefined}
+      inputDecimal={presented.kind === "text-input" && presented.request.keyboardType !== undefined}
       onCancel={handleCancel}
       onConfirm={handleConfirm}
     />
@@ -254,7 +255,10 @@ function DialogPresentation(props: DialogPresentationProps) {
                 value={inputState}
                 selection={inputSelection}
                 textStyle={inputTypography}
-                keyboardOptions={{ imeAction: "done" }}
+                keyboardOptions={{
+                  imeAction: "done",
+                  ...(props.inputDecimal && { keyboardType: "decimal" as const }),
+                }}
                 keyboardActions={{
                   onDone: confirm,
                 }}
@@ -314,6 +318,7 @@ interface DialogPresentationProps {
   >;
   readonly inputInitialValue?: string;
   readonly inputPlaceholder?: string;
+  readonly inputDecimal?: boolean;
   readonly onCancel: () => void;
   readonly onConfirm: (inputValue?: string) => void;
 }

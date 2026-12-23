@@ -136,10 +136,10 @@ function AddProvider({
           <SheetHeader title={gt`Add provider`} dismissDisabled={false} onClose={onClose} />
         }
       >
-        <Text textRole="headline" className="font-t3-bold text-foreground">
+        <Text textRole="headline" className="px-1 font-t3-bold text-foreground">
           {gt`${{ provider: draft.name.trim() }} is added.`}
         </Text>
-        <Text accessibilityLiveRegion="polite" className="text-base text-foreground-muted">
+        <Text accessibilityLiveRegion="polite" className="px-1 text-base text-foreground-muted">
           {computeCheckLabel(check, m)}
         </Text>
         <Button fullWidth tone="primary" label={gt`Done`} onPress={onClose} />

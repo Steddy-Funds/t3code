@@ -160,6 +160,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | Shared sandboxes stop with their last thread, and keep each thread's job files and output (built on #169)                                                                                        | #261                                                             | c0e133e |
 | The machine request card, Stop and saved values say it when the connection cut an answer off (built on #245)                                                                                     | #260                                                             | 37866e2 |
 | A thread leaves a silent sandbox although an old stop of it had failed; the live repeat follows (built on #249)                                                                                  | #263                                                             | 9da519c |
+| A machine that lends a sandbox gives it more time by its own limits, and its price says who pays (built on #196)                                                                                 | #244                                                             | 2f85c76 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

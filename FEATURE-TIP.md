@@ -153,6 +153,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | An agent's screenshots go into its pull request, also from a sandbox (built on #206)                                                                                                             | #221                                                             | 5203636 |
 | The files of a thread's skills go into a sandbox as one, so a thread starts sooner; the first start through the server follows in the live round (built on #146)                                 | #257                                                             | 6b71f1e |
 | Agents hear of sharing only while it is on, and a stop says what stood in its way or was lost (built on #223)                                                                                    | #251                                                             | 31390ff |
+| Run one command in a sandbox or on another machine while the thread stays; a live run with a restart and two linked machines follows (built on #146)                                             | #202                                                             | 4a66ace |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

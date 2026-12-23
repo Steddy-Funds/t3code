@@ -2603,7 +2603,7 @@ describe("ComputeWorkspaces context", () => {
         assert.deepEqual((yield* workspaces.commits(access, asked)).problems, []);
         const commit = commitAll(root, "a skill in the sandbox");
         const { problems } = yield* workspaces.commits(access, asked);
-        assert.sameDeepMembers(problems, [
+        assert.sameDeepMembers([...problems], [
           { rule: "withheld_file", commit, path: fresh },
           { rule: "unsafe_link", commit, path: linked },
         ]);

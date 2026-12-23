@@ -124,6 +124,8 @@ interface Session {
   /** When the connection was lost. Null while its create is under way. */
   waitingSince: number | null;
   fiber: Fiber.Fiber<void> | null;
+  /** The latest worker came by the provider's command and hasn't answered, so it may be damaged. */
+  doubtful: boolean;
   /** How far the latest attempt came and what it read, for the log. */
   attempt: Attempt;
 }
@@ -483,8 +485,9 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       worker: digest(bundle),
     });
     // The connection can take ten times as long, so it only brings the worker if this doesn't.
+    const byCommand = session.doubtful ? undefined : driver.put;
     const brought = yield* Effect.suspend(
-      () => driver.put?.(sandbox.resourceId, workerFile, workerPath(owner)) ?? Effect.fail(lost),
+      () => byCommand?.(sandbox.resourceId, workerFile, workerPath(owner)) ?? Effect.fail(lost),
     ).pipe(Effect.timeout("10 seconds"), Effect.isSuccess, Effect.forkScoped);
     const { child, guest, answer } = yield* enter(sandbox, script, created, attempt).pipe(
       Effect.catchIf(isBusy, () =>
@@ -501,8 +504,9 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     }
     const node = yield* nodeFor(sandbox, guest);
     const { bytes, send } = yield* frameStream;
+    session.doubtful = yield* Fiber.join(brought);
     yield* answer(
-      ((yield* Fiber.join(brought))
+      (session.doubtful
         ? Stream.make(go(0, node?.size))
         : Stream.make(go(bundle.length, node?.size), bundle)
       ).pipe(Stream.concat(node ? node.bytes : Stream.empty), Stream.concat(bytes)),
@@ -521,6 +525,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       send,
       within: "6 minutes",
     });
+    session.doubtful = false;
     const { put } = (yield* instanceOf(sandbox)).driver;
     const request = !put
       ? channel.request
@@ -602,6 +607,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       next: yield* nextChannel,
       waitingSince: created ? null : startedAt,
       fiber: null,
+      doubtful: false,
       attempt: { step: "reach" },
     };
     sessions.set(targetId, session);

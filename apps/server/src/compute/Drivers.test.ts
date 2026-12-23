@@ -141,7 +141,9 @@ const host = Effect.fn(function* () {
         [ -e worker.mjs ] || exit 1
         [ -e cut ] && head -c 1000 "$6" > "home$(basename "$7")" && exit 0
         case "$7" in
-          */.t3-worker-*) [ ! -e line ] || exit 1 ;;
+          */.t3-worker-*)
+            [ ! -e line ] || exit 1
+            [ ! -e damages ] || { echo other > "home$(basename "$7")"; exit 0; } ;;
           *-1-[1-3])
             [ -e hangs ] && rm hangs && exec sleep 60
             [ -e fails ] && rm fails && exit 1
@@ -157,7 +159,14 @@ const host = Effect.fn(function* () {
           *supervise*)
             cat boot >&2
             read -r line
-            echo "$line" > went
+            echo "$line" >> went
+            case "$line" in "go 0 "*)
+              # The script's own lines that take the file, with a stand-in for tar.
+              mkdir -p guest
+              { echo 'set -eu; worker_bytes=0; unpack_worker() { cat "$2" >> unpacked; }'
+                printf %s "$4" | sed -n '/^if \\[ $worker_bytes = 0/,/^fi$/p'
+              } | sed "s#/home/user/#$PWD/home#g; s#/var/lib/t3-compute#$PWD/guest#g" | sh || exit 1
+            esac
             exec '${process.execPath}' worker.mjs "$4" "$line" ;;
         esac
         mkdir -p bin && printf '#!/bin/sh\nshift; exec "$@"\n' > bin/sudo && chmod +x bin/sudo
@@ -1327,17 +1336,36 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       const { start, write, calls, called, dropPipe, folder } = yield* host();
       yield* write("worker.mjs", WORKER);
       yield* write("boot", bootOf("7"));
-      const went = Effect.promise(() => NodeFSP.readFile(NodePath.join(folder, "went"), "utf8"));
+      const read = (name: string) =>
+        Effect.promise(() => NodeFSP.readFile(NodePath.join(folder, name), "utf8"));
       const drivers = yield* start;
       const route = yield* routeTo(drivers, "boat");
       yield* drivers.create(route, yield* provision("boat"));
       yield* called("installed");
-      assert.equal(yield* went, "go 0 0\n");
+      assert.equal(yield* read("went"), "go 0 0\n");
+      assert.equal(yield* read("unpacked"), "worker");
       yield* write("line", "");
       const before = (yield* calls).length;
       yield* dropPipe;
       yield* called("installed", before);
-      assert.equal(yield* went, "go 6 0\n");
+      assert.equal(yield* read("went"), "go 0 0\ngo 6 0\n");
+    }),
+  );
+
+  it.effect("never unpacks a damaged worker, and brings the next one by the connection", () =>
+    Effect.gen(function* () {
+      const { start, write, called, folder } = yield* host();
+      yield* write("worker.mjs", WORKER);
+      yield* write("boot", bootOf("7"));
+      yield* write("damages", "");
+      const drivers = yield* start;
+      yield* drivers.create(yield* routeTo(drivers, "boat"), yield* provision("boat"));
+      yield* called("installed");
+      const went = yield* Effect.promise(() =>
+        NodeFSP.readFile(NodePath.join(folder, "went"), "utf8"),
+      );
+      assert.equal(went, "go 0 0\ngo 6 0\n");
+      assert.isFalse(NodeFS.existsSync(NodePath.join(folder, "unpacked")));
     }),
   );
 

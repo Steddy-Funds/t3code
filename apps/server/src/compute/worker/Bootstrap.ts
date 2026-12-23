@@ -28,6 +28,8 @@ export const partPath = (blob: ComputeDigest, index: number, nth: number) =>
 /** Where the worker's archive waits for `start` if the provider's own command brings it. */
 const WORKERS = "/home/user/.t3-worker-";
 export const workerPath = (owner: string) => `${WORKERS}${owner}`;
+/** Only root can change this copy between the check and the unpacking. */
+const WORKER = `${STATE}/worker.tar`;
 
 /** Puts parts of a blob at their place in the file that the worker keeps until its final chunk. */
 export const joinParts = (
@@ -148,13 +150,14 @@ unpack_worker() {
   tar "$@" --no-same-owner -C ${ROOT}/worker/node_modules
 }
 if [ $worker_bytes = 0 ]; then
-  echo "${worker}  ${workerPath(owner)}" | sha256sum -c --status
-  unpack_worker -xf ${workerPath(owner)}
+  cp ${workerPath(owner)} ${WORKER}
+  echo "${worker}  ${WORKER}" | sha256sum -c --status
+  unpack_worker -xf ${WORKER}
 else
   # tar would read on past the end of its archive.
   head -c $worker_bytes | unpack_worker -xf -
 fi
-rm -f ${WORKERS}*
+rm -f ${WORKERS}* ${WORKER}
 [ $node_bytes = 0 ] || head -c $node_bytes | unpack_node -xf -
 [ -z "$download" ] || wait $download
 if [ -d ${ROOT}/node.part ]; then

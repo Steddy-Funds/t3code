@@ -489,8 +489,28 @@ const ENDED: Record<NonNullable<ComputeBindingStatus["ended"]>["reason"], string
   gone: "has ended, and T3 can't tell why",
 };
 
-/** For a call to a sandbox that has ended. One that was `cutOff` had already been sent there. */
-export const stoppedRefusal = (status: ComputeBindingStatus, cutOff: boolean) => {
+/** What a thread says to itself when T3 takes it out of a sandbox that no longer answers. */
+export const SILENT_NEXT =
+  "This thread's sandbox stopped answering during the last turn, so T3 goes on in another one. Go on with that turn's work where it was cut off.";
+
+/** After a call that found the sandbox silent, once that answers again. */
+export const answersAgain = ({ code, operationId }: Refused) => ({
+  code,
+  reason: "channel" as const,
+  operationId,
+  message:
+    "The sandbox did not answer for a while. It does again now, and this thread goes on in it. This call may have run: check that first if it changes anything. If it did not, call again, with a new clientRequestId if the tool takes one.",
+});
+
+/**
+ * For a call to a sandbox that has ended. One that was `cutOff` had already been sent there. `next`
+ * says who goes on after one that stopped answering: the thread by itself, or whoever gave a task.
+ */
+export const stoppedRefusal = (
+  status: ComputeBindingStatus,
+  cutOff: boolean,
+  goesOn?: "itself" | "task",
+) => {
   const { ended, savedAtMs, changedSinceSave, continues, cannotContinue } = status;
   const saved =
     savedAtMs === undefined
@@ -501,6 +521,21 @@ export const stoppedRefusal = (status: ComputeBindingStatus, cutOff: boolean) =>
   const call = cutOff
     ? "This call was cut off. Its command may have run until then and changed files."
     : "This call did nothing.";
+  if (ended?.silentSinceMs !== undefined && goesOn)
+    return {
+      code: "unavailable",
+      reason: "generation",
+      message: [
+        "This thread's sandbox stopped answering, and T3 gave it up. What runs there may go on.",
+        cutOff ? "This call was cut off, and may have run." : "This call did nothing.",
+        savedAtMs === undefined
+          ? "None of its files were saved."
+          : `Its files are saved as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}.`,
+        goesOn === "itself"
+          ? "T3 goes on in another sandbox with those by itself as soon as this turn ends, and tells you then what is missing. End your turn now, with one sentence that says so. Do nothing else first."
+          : "This task goes on in another sandbox with those when it gets its next message. End your turn now: say in your answer that the sandbox stopped answering, what is done and what is left.",
+      ].join(" "),
+    };
   const next = continues
     ? "Once the user writes again, this thread goes on in a new sandbox with what was saved."
     : cannotContinue

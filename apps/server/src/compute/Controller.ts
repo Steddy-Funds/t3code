@@ -22,7 +22,7 @@ import { connectionOf } from "./Placement.ts";
 import { providers } from "./Providers.ts";
 import { reclaim, watchPreview, type Previews } from "./Reclaim.ts";
 import { returns } from "./Return.ts";
-import { refresh, type ControllerPorts } from "./Routing.ts";
+import { outwait, refresh, type ControllerPorts } from "./Routing.ts";
 import { emptying } from "./Emptying.ts";
 import { runs } from "./Runs.ts";
 import { sharing, type Arrivals } from "./Sharing.ts";
@@ -99,6 +99,7 @@ function makeAll(
     ...sandboxes,
     ...advice(ports, sandboxes.list, shared),
     ...bound,
+    outwait: (threadId) => outwait(ports.store, threadId),
     thisMachine: ports.policy.thisMachine,
     startPlace,
     linkState: lending.linkState,

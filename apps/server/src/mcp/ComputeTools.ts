@@ -11,7 +11,13 @@ import { ComputeStore, type ComputeStoreError } from "../compute/ComputeStore.ts
 import { isFull } from "../compute/Authority.ts";
 import { failure, isUnasked, mayRunInSandbox, publicResult } from "../compute/Core.ts";
 import { askForMachine } from "../compute/MachineAccess.ts";
-import { outside, refusal, stoppedRefusal } from "../compute/Refusals.ts";
+import {
+  answersAgain,
+  outside,
+  refusal,
+  SILENT_NEXT,
+  stoppedRefusal,
+} from "../compute/Refusals.ts";
 import { nextMessageIds } from "../compute/SwitchMessage.ts";
 import {
   computeTools,
@@ -192,6 +198,12 @@ export const registrations = Effect.fnUntraced(function* ({
           ),
         ),
       );
+  /** The run a thread is in, or null once a person has stopped it. */
+  const runOf = (threadId: ThreadId) =>
+    threads.getThreadRecords(threadId, ["runs"]).pipe(
+      Effect.map(({ runs }) => runs.find(({ status }) => status === "running")?.id ?? null),
+      Effect.orElseSucceed(() => null),
+    );
   return yield* Effect.forEach(computeTools, ({ name, description, inputSchema, hints, invoke }) =>
     decodeTool({ name, description, inputSchema, annotations: hints, ...toolMeta(name) }).pipe(
       Effect.orDie,
@@ -216,11 +228,33 @@ export const registrations = Effect.fnUntraced(function* ({
             const inSandbox = !outside.has(name) && !elsewhere;
             const explain = Effect.fnUntraced(function* (error: ComputeFailure) {
               if (inSandbox && (error.code === "unavailable" || error.code === "outcome_unknown")) {
-                const status = yield* service
+                const cutOff = error.code === "outcome_unknown";
+                const read = service
                   .binding(actor, { threadId })
                   .pipe(Effect.orElseSucceed(() => null));
+                let status = yield* read;
+                const run = yield* runOf(threadId);
+                if (status?.connection === "connecting" || status?.connection === "unreachable") {
+                  yield* service.outwait(threadId).pipe(Effect.ignore);
+                  status = yield* read;
+                  if (status?.connection === "ready") return answersAgain(error);
+                }
                 if (status?.connection === "stopped") {
-                  return stoppedRefusal(status, error.code === "outcome_unknown");
+                  const { target } = status.binding ?? {};
+                  const silent = status.ended?.silentSinceMs !== undefined;
+                  if (!silent || !target || !(status.continues || status.cannotContinue))
+                    return stoppedRefusal(status, cutOff);
+                  if (current.thread?.subagent) return stoppedRefusal(status, cutOff, "task");
+                  // Once for all calls that waited, and not after a person stopped the turn.
+                  const queued =
+                    run !== null &&
+                    run === (yield* runOf(threadId)) &&
+                    (yield* queue(threadId)(
+                      `silent:${target.targetId}:${target.generation}`,
+                      SILENT_NEXT,
+                      "The sandbox stopped answering",
+                    ));
+                  return stoppedRefusal(status, cutOff, queued ? "itself" : undefined);
                 }
               }
               if (error.code !== "denied") return refusal(name, error);

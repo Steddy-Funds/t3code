@@ -16,6 +16,11 @@ export const STEP = HOUR;
 export const LEFT_IN_USE = 2 * HOUR;
 /** One that has not answered for this long gets no more time, however unfinished its jobs look. */
 export const SILENT_FOR = 15 * MINUTE;
+/**
+ * One that has not answered for this long is given up, and its threads go on in another. A worker
+ * that starts again after a dropped line or a restart of T3 answers within two minutes or so.
+ */
+export const GIVEN_UP_AFTER = 5 * MINUTE;
 
 /** Without use by any of its threads. */
 export const idleAfter = HOUR;

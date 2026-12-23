@@ -25,6 +25,7 @@ export const ComputeGrantId = Id.pipe(Schema.brand("ComputeGrantId"));
 export type ComputeGrantId = typeof ComputeGrantId.Type;
 export const ComputeJobId = Id.pipe(Schema.brand("ComputeJobId"));
 export type ComputeJobId = typeof ComputeJobId.Type;
+const ComputeJobKind = Schema.Literals(["exec", "test", "git", "terminal", "service"]);
 export const ComputeHoldId = Id.pipe(Schema.brand("ComputeHoldId"));
 export type ComputeHoldId = typeof ComputeHoldId.Type;
 export const ComputeOperationId = Id.pipe(Schema.brand("ComputeOperationId"));
@@ -341,6 +342,10 @@ export const ComputeSandboxStart = Schema.Struct({
   downloadsImage: Schema.optionalKey(Schema.Literal(true)),
   /** The thread's earlier sandbox ended, and it goes on in this one. */
   continues: Schema.optionalKey(Schema.Literal(true)),
+  /** The earlier one doesn't answer. T3 waits for it a while before it makes another. */
+  silent: Schema.optionalKey(Schema.Literal(true)),
+  /** How many of the thread's commands and services may still run in that one. */
+  stillRuns: Schema.optionalKey(NonNegativeInt),
   /** When the files it got were saved. */
   restoredAtMs: Schema.optionalKey(NonNegativeInt),
   /** Nothing was saved, so it got the thread's own branch, or what the thread started from. */
@@ -550,6 +555,8 @@ export const ComputeSandboxTarget = Schema.Struct({
   channelReady: Schema.Boolean,
   /** What the machine that runs it knows of the worker there. `lost` is final for a generation. */
   connection: Schema.optionalKey(Schema.Literals(["ready", "connecting", "unreachable", "lost"])),
+  /** Beside `lost`: T3 gave it up because it had not answered since then. It may still run. */
+  silentSinceMs: Schema.optionalKey(NonNegativeInt),
   lastPingAtMs: Schema.NullOr(NonNegativeInt),
   /** When its provider last listed it here. */
   listedAtMs: Schema.optionalKey(NonNegativeInt),
@@ -888,7 +895,7 @@ export const ComputeWork = Schema.Struct({
 });
 export type ComputeWork = typeof ComputeWork.Type;
 
-const ComputeContinued = Schema.Struct({
+export const ComputeContinued = Schema.Struct({
   atMs: NonNegativeInt,
   /** T3 moved it while the old sandbox still ran, so only files a snapshot leaves out are missing. */
   planned: Schema.optionalKey(Schema.Literal(true)),
@@ -903,7 +910,14 @@ const ComputeContinued = Schema.Struct({
   leftOut: Schema.optionalKey(ComputeLeftOut),
   /** The one it left had Docker, and its containers, images and volumes are in no snapshot. */
   docker: Schema.optionalKey(Schema.Literal(true)),
+  /** The one it left did not answer. It may still run, with newer files and these jobs. */
+  silent: Schema.optionalKey(
+    Schema.Struct({
+      jobs: Schema.Array(Schema.Struct({ jobId: ComputeJobId, kind: ComputeJobKind })),
+    }),
+  ),
 });
+export type ComputeContinued = typeof ComputeContinued.Type;
 
 /** What a thread that worked on the machine has in its new sandbox. */
 const ComputeCameBack = Schema.Struct({
@@ -1079,10 +1093,14 @@ export const ComputeBindingStatus = Schema.Struct({
     Schema.Struct({
       reason: Schema.Literals(["time", "idle", "settled", "stopped", "gone"]),
       atMs: Schema.optionalKey(NonNegativeInt),
+      /** T3 gave it up because it had not answered since then. It may still run. */
+      silentSinceMs: Schema.optionalKey(NonNegativeInt),
     }),
   ),
   /** The sandbox ended, and the thread's next message makes a new one by itself. */
   continues: Schema.optionalKey(Schema.Boolean),
+  /** It is `unreachable`, and the thread goes on in another one by itself if that lasts. */
+  continuesIfSilent: Schema.optionalKey(Schema.Literal(true)),
   /** Where that one is made. */
   next: Schema.optionalKey(ComputeStartChoice),
   /** It would, but for this. A message sent now gives the failed start. */
@@ -1107,7 +1125,6 @@ export const ComputeBindingStatus = Schema.Struct({
 );
 export type ComputeBindingStatus = typeof ComputeBindingStatus.Type;
 
-const ComputeJobKind = Schema.Literals(["exec", "test", "git", "terminal", "service"]);
 
 /** What a project names for its own commands, under the root it is in. */
 export const ComputeProjectTools = Schema.Struct({

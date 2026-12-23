@@ -462,6 +462,7 @@ export function bindings(
     return {
       ...(sandbox && { sandboxName: sandbox.name }),
       ...(sandbox?.docker && { docker: true as const }),
+      ...(sandbox?.unshared && { unshared: true as const }),
       ...(host && { hostName: host.name }),
       ...(names.length && { savedValues: names }),
       machines: mayAskToDeploy ? machines : machines.filter(({ access }) => access),
@@ -633,6 +634,7 @@ export function bindings(
             ...carried(status),
             ...kept(status),
             ...(status.pickedAdapterId && { pickedAdapterId: status.pickedAdapterId }),
+            ...(status.ownSandbox && { ownSandbox: true }),
             threadId,
             revision,
             binding: next,
@@ -751,6 +753,7 @@ export function bindings(
       ...from,
       ...(continued && { continued }),
       ...(status.pickedAdapterId && { pickedAdapterId: status.pickedAdapterId }),
+      ...(status.ownSandbox && { ownSandbox: true }),
       threadId: next.threadId,
       revision: next.revision,
       binding: { ...next, state: "bound", skillDigest, snapshotDigest: workspace.snapshotDigest },
@@ -904,6 +907,7 @@ export function bindings(
             // The next sandbox is still the thread's own choice.
             ...((switched || status.onMachine) &&
               status.pickedAdapterId && { pickedAdapterId: status.pickedAdapterId }),
+            ...(status.ownSandbox && { ownSandbox: true }),
             ...(switched && {
               onMachine: {
                 ...switched.record,

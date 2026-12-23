@@ -286,6 +286,25 @@ export const pickProvider = Effect.fn("ComputeController.pickProvider")(function
   return next;
 });
 
+/**
+ * Says whether the thread wants its sandbox for itself. One that had a sandbox can have in its files
+ * what was to stay apart, so it keeps that wish.
+ */
+export const wantOwnSandbox = Effect.fn("ComputeController.wantOwnSandbox")(function* (
+  store: Store,
+  threadId: ThreadId,
+  asked: boolean,
+) {
+  const { row, status } = yield* readBinding(store, threadId);
+  const { ownSandbox: before = false, ...rest } = status;
+  const own = asked || (before && (status.binding !== null || status.onMachine !== undefined));
+  if (own === before) return;
+  const next: ComputeBindingStatus = { ...rest, ...(own && { ownSandbox: true }) };
+  yield* written(
+    yield* row ? store.bindings.replace(next, row.version) : store.bindings.insert(next),
+  );
+});
+
 /** Whether a linked machine asked for it. A thread that came over a link has its files here. */
 export const isLent = ({ link, threadId }: ComputeReceipt) =>
   link !== undefined && threadId === null;

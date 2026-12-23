@@ -306,19 +306,13 @@ export function bindings(
     const now = yield* Clock.currentTimeMillis;
     const connection = place && connectionOf(target, place, now);
     const ended =
-      status.binding && connection === "stopped"
-        ? yield* readEnded(
-            ports,
-            status.binding,
-            status,
-            target,
-            status.switching?.to === "sandbox",
-          )
+      place && connection === "stopped"
+        ? yield* readEnded(ports, status, place, target, status.switching?.to === "sandbox")
         : null;
     const ifSilent =
       status.binding?.state === "bound" &&
       (connection === "connecting" || connection === "unreachable")
-        ? yield* readEnded(ports, status.binding, status, target, false)
+        ? yield* readEnded(ports, status, status.binding.target, target, false)
         : null;
     // The last save can still have such a file, so it isn't lost with the sandbox.
     const saved = yield* lastSave(store, connection === "stopped" ? publicStatus(status) : status);

@@ -786,6 +786,7 @@ export function starts(
     const target = bound && (yield* store.targets.get(bound.targetId))?.value;
     const now = yield* Clock.currentTimeMillis;
     return (
+      bound !== undefined &&
       target !== undefined &&
       (isGivenUp(target, now) || connectionOf(target, bound, now) !== "stopped") &&
       isSilentAgain(status, target, now)

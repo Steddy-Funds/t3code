@@ -7879,7 +7879,7 @@
   "595d9869a41b4e95": "Listo",
   "a1bd9d4d442fff07": "Bloqueado",
   "935239d77b9d9be1": "Moviendo",
-  "63263751d38d24e7": "El anterior también dejó de responder, menos de una hora antes, así que T3 Code te espera.",
+  "baf4d890167dae94": "El anterior también falló, menos de una hora antes, así que T3 Code te espera.",
   "dc5e6321a4f44ff9": [
     ["count"],
     " archivos con credenciales no se copian: ",

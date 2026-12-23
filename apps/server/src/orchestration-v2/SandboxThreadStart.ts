@@ -103,7 +103,7 @@ export interface SandboxPreparation {
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
   readonly startedBy?: Person | undefined;
   /** T3 starts a turn again that was cut off. */
-  readonly restarts?: boolean;
+  readonly restarts?: boolean | undefined;
 }
 
 interface SandboxPlace {

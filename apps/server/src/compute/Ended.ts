@@ -24,7 +24,7 @@ const AGAIN_WITHIN_MS = 60 * 60_000;
  * before, for one that had not answered. Only a person has it replaced then.
  */
 export const isSilentAgain = (
-  { continued }: Pick<ComputeBindingStatus, "continued">,
+  { continued }: { readonly continued?: ComputeBindingStatus["continued"] | undefined },
   target: ComputeSandboxTarget | undefined,
   now: number,
 ) =>
@@ -51,8 +51,8 @@ const reasonOf = (
 /** Why a thread's sandbox ended, and whether the thread goes on in a new one by itself. */
 export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
   ports: ControllerPorts,
-  { threadId, target: bound, emptiedAtMs }: ComputeBinding,
-  { continued }: ComputeBindingStatus,
+  { threadId, binding, continued }: ComputeBindingStatus,
+  bound: ComputeBinding["target"],
   target: ComputeSandboxTarget | undefined,
   /** A person asked for the next one. */
   asked: boolean,
@@ -63,7 +63,7 @@ export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
     value.target && sameTarget(value.target, bound) ? [value] : [],
   );
   // Its sandbox did not stop, so there is no time when it did.
-  const emptied = emptiedAtMs !== undefined;
+  const emptied = binding?.emptiedAtMs !== undefined;
   const end = emptied ? { reason: "idle" as const } : reasonOf(receipts, target, now);
   const again = "silentSinceMs" in end && isSilentAgain({ continued }, target, now);
   const ended = { ...end, ...(again && { again }) };

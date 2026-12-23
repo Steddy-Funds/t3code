@@ -577,7 +577,8 @@ function Lent({ entry: { name, lent } }: { readonly entry: ComputeProviderEntry 
                 {computeProviderTitle(one, m)}
                 {" · "}
                 {one.enabled
-                  ? (computeProviderTrouble(one, m) ?? computeLentPrice([one.hourlyMicros], name, m))
+                  ? (computeProviderTrouble(one, m) ??
+                    computeLentPrice([one.hourlyMicros], name, m))
                   : gt({ context: "a provider that is turned off" })`Off`}
               </li>
             ))}

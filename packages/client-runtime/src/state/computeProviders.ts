@@ -569,11 +569,7 @@ export const computeSizePrice = (hourlyMicros: number, resolve: M): string =>
     : resolve(msg`${{ price: formatHourly(hourlyMicros) }} an hour`);
 
 /** From which to which price `machine` lends. It pays, so its name stands beside. */
-export function computeLentPrice(
-  prices: readonly number[],
-  machine: string,
-  resolve: M,
-): string {
+export function computeLentPrice(prices: readonly number[], machine: string, resolve: M): string {
   const [low, high] = [Math.min(...prices), Math.max(...prices)];
   if (high === 0) return computeSizePrice(0, resolve);
   const price =

@@ -19,7 +19,7 @@ With administrator access:
 
 1. In **Settings → Compute**, on a computer, phone or tablet, choose **Install and turn on**, or **Turn on** if Docker Sandboxes is already installed. It is free and needs a [Docker account](#install-docker-sandboxes). New threads then [start in a sandbox](#start-new-threads-in-a-sandbox). For anything else choose **Add provider**. For Boat, paste an API key, or use the account its CLI is signed in to on that machine. T3 Code tries the account before it adds the provider. You can add several Boat accounts, each with its own name, sizes and spending limit.
 2. To put a thread you already have into a sandbox, right-click it and choose **Sandbox…**, then **Create a sandbox…**. The first time, give the thread access to create that kind of sandbox. You see the most it can cost before you confirm.
-3. The thread that creates a sandbox can work in a folder of its own there until its access to create sandboxes ends. One billed by the hour is reserved for that thread until it ends. Its whole time limit is set aside from your spending limit at the start. Once it has stopped, only the time it ran counts, and the rest is free again. T3 Code stops it shortly before its time limit ends. If it still runs after that, the extra time counts too, until your spending limit is full. With [**Create without asking**](#start-new-threads-in-a-sandbox) on, other threads can work in it too, unless it has [Docker](#docker-and-larger-sandboxes). Otherwise, and for other folders or skills, give access yourself. Folders must then be below `/home/t3-job`, where threads aren't [kept apart](#threads-that-share-a-sandbox).
+3. The thread that creates a sandbox can work in a folder of its own there until its access to create sandboxes ends. One billed by the hour is reserved for that thread until it ends. Its whole time limit is set aside from your spending limit at the start. Once it has stopped, only the time it ran counts, and the rest is free again. T3 Code stops it shortly before its time limit ends. If it still runs after that, the extra time counts too, until your spending limit is full. With [**Create without asking**](#start-new-threads-in-a-sandbox) on, other threads can work in it too, unless it has [Docker](#docker-and-larger-sandboxes). Otherwise, and for other folders or skills, give access yourself. Leave the folders empty and the thread gets one of its own, [kept apart](#threads-that-share-a-sandbox) from other threads. To let it work in another thread's folder, name that one.
 
 The first provider also sets limits for everything on that machine: $10 for 30 days, 8 CPU, 16 GB of memory and 80 GB of disk in use together, and 7 days for one sandbox, which [stops much sooner when nobody uses it](#when-a-sandbox-ends). Change them on the same page. Prices come from the provider. For Boat, the kinds `small`, `default` and `large` are turned on.
 
@@ -150,7 +150,7 @@ Some things are shared:
 
 Put code you don't trust in a sandbox without other threads: ask the agent for a new one. T3 Code sends no thread there except the tasks that agent hands out, but you or an agent can still choose it for one.
 
-Sandboxes made before this version, and folders you give access to yourself, work as before: commands there can read and change the files of every thread in them.
+In sandboxes made before this version, commands can read and change the files of every thread. The same goes for threads that you give access to one home folder yourself. Access you gave before this version often names `/home/t3-job/project`, one folder for every thread that has it, and a thread that works there keeps it.
 
 ## When a sandbox ends
 
@@ -346,7 +346,7 @@ Messages don't run in a sandbox billed by the hour once its reservation is over.
 ## If something doesn't work
 
 - **Creating a Docker sandbox takes minutes**: when Docker has published a new image, the first sandbox after that waits for its download. The next ones start faster.
-- **One of these folders can't be used**: for access you give yourself, choose folders below `/home/t3-job`.
+- **One of these folders can't be used**: for access you give yourself, leave the folders empty for one of the thread's own, or name only folders in the same home folder of that sandbox.
 - **No running sandbox has room**: stop work in one, or create another. Or raise the limits in **Settings → Compute**: they count all sandboxes together.
 - **This project's sandbox size doesn't fit**: choose a smaller [size](#docker-and-larger-sandboxes) for the project, raise the limits, or turn on a larger size for a provider in **Settings → Compute**.
 - **The sandbox can't be reached**: nothing runs on your machine in its place. Choose **Try again** in the card when the sandbox is back, move the thread to another one, or leave the sandbox.

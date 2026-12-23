@@ -19,6 +19,7 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
+  type ComputeBindingStatus,
   type ComputeBudget,
   type ComputeGrant,
   type ComputeHold,
@@ -43,10 +44,12 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { T3_MCP_TOOL_NAMES } from "@t3tools/shared/t3McpToolPresentation";
-import { makeBoundary, permitted } from "../mcp/ComputeTools.ts";
+import { makeBoundary, permitted, registrations } from "../mcp/ComputeTools.ts";
+import { McpInvocationContext } from "../mcp/McpInvocationContext.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import {
   atWorkIn,
@@ -1577,6 +1580,81 @@ it.effect.each([{ connection: "stopped" }, { connection: "ready" }] as const)(
         }),
       ),
   ),
+);
+
+it.effect.each([
+  ["goes on in another by itself", /by itself as soon as this turn ends/, 2],
+  ["a task tells who gave it", /with its next message.*what is done/, 0],
+  ["a person stopped the turn meanwhile", /Once the user writes again/, 0],
+  ["it answers again", /does again now.*may have run/, 0],
+] as const)(
+  "waits out a silent sandbox in a tool call: %s",
+  ([what, says, sent]) => {
+    const bound = { threadId: owner, revision: 1, binding: sandboxBinding(owner) };
+    let status: ComputeBindingStatus = { ...bound, connection: "unreachable" };
+    let run = "first";
+    const messages = new Set<string>();
+    let queued = 0;
+    const threads = {
+      getThreadRecords: () => Effect.sync(() => ({ runs: [{ id: run, status: "running" }] })),
+      dispatch: ({ messageId }: { readonly messageId: string }) =>
+        Effect.sync(() => {
+          queued++;
+          messages.add(messageId);
+        }),
+    };
+    return Effect.gen(function* () {
+      const tools = yield* registrations({ propose: () => Effect.die("another machine") });
+      const read = tools.find(({ tool }) => tool.name === "compute_read")!;
+      const call = (clientRequestId: string) =>
+        read.handle({ bindingRevision: 1, clientRequestId, path: "a" }).pipe(
+          Effect.provideService(McpInvocationContext, {
+            environmentId,
+            requestNamespace: "silent",
+            thread: {
+              threadId: owner,
+              providerSessionId: "silent",
+              providerInstanceId: ProviderInstanceId.make("codex"),
+              subagent: what.startsWith("a task"),
+            },
+            client: undefined,
+            capabilities: new Set(["orchestration"] as const),
+            issuedAt: 1,
+            compute: "bound_root",
+          }),
+        );
+      const answers = yield* Effect.all([call("a"), call("b")], { concurrency: 2 });
+      for (const { isError, content } of answers) {
+        assert.isTrue(isError);
+        assert.match(JSON.stringify(content), says);
+      }
+      assert.equal(queued, sent);
+      assert.equal(messages.size, sent ? 1 : 0);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          Layer.succeed(ThreadManagementService, threads as never),
+          layerStub({
+            binding: () => Effect.sync(() => status),
+            dispatch: () => Effect.fail(failure("outcome_unknown", "channel")),
+            outwait: () =>
+              Effect.sync(() => {
+                if (what.startsWith("a person")) run = "second";
+                status = what.startsWith("it answers")
+                  ? { ...bound, connection: "ready" }
+                  : {
+                      ...bound,
+                      connection: "stopped",
+                      ended: { reason: "gone", silentSinceMs: 1 },
+                      continues: true,
+                    };
+                return true;
+              }),
+          }),
+        ),
+      ),
+    );
+  },
 );
 
 it.effect("takes a switch back when nothing could go on there", () => {

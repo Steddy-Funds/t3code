@@ -37,6 +37,7 @@ import {
   type ComputeSandboxItem,
   computeUsedByLabel,
   formatMicros,
+  SILENT_AGAIN,
 } from "./compute.ts";
 import { computeSizeLabel as productSizeLabel } from "./computeProviders.ts";
 
@@ -285,6 +286,7 @@ export function sandboxStageLabel(
 ): string {
   switch (id) {
     case "fetch":
+      if (sandbox?.silentAgain) return resolve(msg("The sandbox doesn’t answer"));
       return sandbox?.silent
         ? resolve(
             msg("The sandbox doesn’t answer · T3 Code goes on in another one if it stays silent"),
@@ -532,6 +534,10 @@ export function sandboxStartCopy(
         { line: resolve(msg`Start it on ${{ machine: host }}.`) },
       );
     case "no_answer":
+      if (sandbox.silentAgain)
+        return copy(resolve(msg("This sandbox stopped answering")), {
+          line: resolve(SILENT_AGAIN),
+        });
       return sandbox.targetName === undefined
         ? copy(resolve(msg`${{ provider }} didn’t answer`))
         : copy(resolve(msg("The new sandbox didn’t answer")), {

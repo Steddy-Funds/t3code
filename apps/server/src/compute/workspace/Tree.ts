@@ -277,6 +277,7 @@ async function compare(
         throw submodule();
       return;
     }
+    if (found.kind === "special") throw unsupportedRoot();
     if (found.kind === "denied") return unreadable(path);
     if (found.kind === "large") {
       if (!validPath(path)) throw unsupportedRoot();

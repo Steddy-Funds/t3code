@@ -166,6 +166,9 @@ it("says above the composer what the next message does, and nothing while the sa
   expect(row({ connection: "unreachable", continuesIfSilent: true })).toContain(
     "goes on in another one if it stays silent",
   );
+  expect(row({ connection: "unreachable", continuesIfSilent: true, againIfSilent: true })).toBe(
+    "The sandbox doesn’t answer",
+  );
   const silent = { reason: "gone", silentSinceMs: 1 } as const;
   expect(row({ ...lost, ended: silent, continues: true })).toBe(
     "The sandbox stopped answering · your next message starts a new one with the files of 14:20",
@@ -548,10 +551,12 @@ it("explains a sandbox reason under a service's own error, and leaves other erro
   expect(computeErrorCopy({ _tag: "ProjectError", code: "not_found" }, mSource)).toBeNull();
 });
 
-it("says that a request the connection cut off may still have taken effect", () => {
+it("says that a request the connection cut off may have worked, and what to do", () => {
   expect(
     computeRequestError(AsyncResult.failure(Cause.interrupt()), mSource, () => "Try another key."),
-  ).toBe("The connection dropped before this finished. It may still have taken effect.");
+  ).toBe(
+    "The connection dropped before this finished, so it may have worked. Once you’re connected again, check whether it did before you try again.",
+  );
 });
 
 it.each([

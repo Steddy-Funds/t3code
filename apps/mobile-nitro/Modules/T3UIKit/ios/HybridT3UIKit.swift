@@ -485,6 +485,15 @@ final class HybridT3UIKit: HybridT3UIKitSpec {
     }
   }
 
+  func disableAutocorrect(input: any HybridViewSpec) throws {
+    DispatchQueue.main.async { MainActor.assumeIsolated {
+      guard let field = (input.view as UIView) as? UITextField else { return }
+      field.autocorrectionType = .no
+      field.autocapitalizationType = .none
+      field.spellCheckingType = .no
+    } }
+  }
+
   func androidBottomChromeLine() throws -> Double { 0 }
 
   func isListScrolling() throws -> Bool {

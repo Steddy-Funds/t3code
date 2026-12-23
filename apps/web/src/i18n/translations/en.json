@@ -6427,6 +6427,7 @@
   "51739a26cade1165": "Unable to link pull request",
   "18d85c7136c84604": "Unable to unlink pull request",
   "4a2528bddfc4b083": "The request failed.",
+  "ae4c604b6b244c4b": "The connection dropped before this finished, so it may have worked. Once you’re connected again, check whether it did before you try again.",
   "5db444c5824d8e43": "The sandbox you chose has ended or can’t be used any more. Choose another one.",
   "d6b6e91336ab03ec": "No other sandbox is ready for this thread.",
   "89345e9a975112a8": "Mermaid diagram",
@@ -24339,10 +24340,7 @@
   "fe0324e210a1089d": "Open public pages in agent browser tabs on Cloudflare's hosted Chrome, logged out. Local and private addresses, and tabs opened with a browser profile, stay on this machine's browser.",
   "626c134e040f07a5": "Save an account ID and an API token to turn this on.",
   "50cba52275bb16d4": "Account ID",
-  "dea78cfb0f4aeabd": "Enter the 32-character account ID from the Cloudflare dashboard.",
-  "b015f0d4e85f837c": "Cloudflare account ID",
   "5ead74de469fa726": "A Cloudflare API token with the Browser Rendering Edit permission.",
-  "00b0d7d8defa1eed": "Cloudflare API token",
   "8231c17eca6f6d68": "Remove API token",
   "4b600395ccdec9fc": "Connection",
   "3ab31a0f85df9efb": "Check connection",
@@ -24930,7 +24928,6 @@
   "63077f8611d432c2": "Since",
   "d07634a4ac85dee3": "Ends when",
   "177fdb5d0e003e7b": "· or thread deleted",
-  "795f6b613f378165": "Remove",
   "61c2535a2f3ed797": "Removing a claim returns its load to Other; it doesn't stop the process.",
   "e74436478082cf49": "This server is older and can't remove claims.",
   "95c79025ae1dbe78": "CPU & load",
@@ -25011,6 +25008,7 @@
   "595d9869a41b4e95": "Ready",
   "a1bd9d4d442fff07": "Blocked",
   "935239d77b9d9be1": "Moving",
+  "baf4d890167dae94": "The one before it failed too, less than an hour earlier, so T3 Code waits for you.",
   "dc5e6321a4f44ff9": [
     ["count"],
     " files with credentials stay behind: ",
@@ -25040,7 +25038,7 @@
   "bb7a26ba59c29ef6": "This thread has no access to that sandbox. An admin can grant it.",
   "3f6535c9e48600a1": "The link to that machine changed. Link it again in Settings → Environments.",
   "3f89b1f80a043a55": "The access expired. An admin can grant it again.",
-  "3a99b77070cfba6d": "One of these folders can’t be used. In a sandbox, pick folders below /home/t3-job.",
+  "fb4370729d1e5e7d": "One of these folders can’t be used. In a sandbox, all of them have to be in the same home folder.",
   "c6e2d07a0c4fd888": "That sandbox no longer exists.",
   "3588e10cfa6cf965": "Another thread has reserved that sandbox.",
   "73a4e89b9bfbd8b8": "Docker Sandboxes can open a browser on that machine, so nothing was created. Run “sbx settings set browser.enabled false” there and try again.",
@@ -25198,8 +25196,8 @@
     ["machine"],
     " and can read, change or delete anything that user can. The folders below do not limit them. Threads this one starts with full access get the same."
   ],
-  "afb537569a4c256b": ["Folders below ", ["home"], ", one a line"],
   "c827aebafc46df29": "Folders, one a line",
+  "646052391ebbf042": "A folder of the thread’s own",
   "b3d4e521b8e628a1": "Repository with the skills",
   "81b5b5ceb47304bb": "No project here has a Git remote",
   "5bc2d24a95a4f0ca": "Give access…",
@@ -25807,6 +25805,7 @@
   "034c7e16b16c6e4f": "This agent",
   "a809f494fadae08d": "Starting in a sandbox",
   "963a6b09890c0169": "Threads in the same sandbox can change each other's files and running commands.",
+  "c61c7664438d5d71": "Threads with the same home folder can change each other's files and running commands.",
   "0b9ef2fedfa06934": ["Push ", ["branch"], "…"],
   "01d6f43b17c2aeac": [
     [
@@ -25828,6 +25827,8 @@
       }
     ]
   ],
+  "5fa0862a51b06f70": ["Can’t be committed: ", ["files"]],
+  "1c917e01dcc20e16": ["Stayed in the sandbox: ", ["files"]],
   "2bb2cedd9b9f7fb5": "Files Git ignores, other branches and stashes are lost when the sandbox stops.",
   "2f8304c9228b6536": "If you leave without the sandbox’s work, it is lost",
   "18beeb53ddd1833a": "This connection can’t change source control, so the sandbox’s work can’t come along.",
@@ -26006,8 +26007,6 @@
     ". Changes made in the sandbox don’t come along."
   ],
   "5af3cce488d3f75c": "This sandbox runs for another thread. Each thread has its own folder, but threads in one sandbox can read and change each other’s files.",
-  "d8c3e5c650d93e02": "Push them first",
-  "f5be9300a44952d7": "Get them first",
   "29bdcddd899ad270": ["Reserved by one thread until ", ["until"]],
   "d8d73d1a96f8b7c2": ["Should have stopped at ", ["time"]],
   "04278b7bc6735998": "That sandbox is about to stop.",
@@ -26153,6 +26152,8 @@
   "441e9e95d412c9c9": "The thread goes on with the files saved last. The current branch comes along with its last 100 commits. So do other local branches and stashes.",
   "3f569994b3adf505": "Files Git ignores and files that hold credentials don’t come along. This sandbox runs on while other threads use it.",
   "334c7e4f8021db21": "Files Git ignores and files that hold credentials don’t come along. They are lost when this sandbox stops after the move.",
+  "0fb3ec7b1900cc02": "Push first",
+  "c9fd3af6a8fb361e": "Bring along first",
   "aa6259452b23c975": "The sandbox’s work can’t come along",
   "0020ecd80f39f857": "See why",
   "b51cd3bbc970bded": "Nothing was changed. A new worktree keeps both.",
@@ -26557,7 +26558,6 @@
     " can then no longer open pages in its browser, including those you make yourself."
   ],
   "2c7ed4241d278fa7": "Docker Sandboxes isn’t set up there yet. Go on with it on the web or desktop.",
-  "dbc2cdfdaafc5a58": "The connection dropped before this finished. It may still have taken effect.",
   "94505880fdc31b8f": "Ready",
   "f519495f9431e9ee": "Read and change files",
   "a50810e722b2aefc": "Run commands",

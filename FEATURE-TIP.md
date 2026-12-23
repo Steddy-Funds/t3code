@@ -146,6 +146,10 @@ registration under the Linux process launcher, so #117 stays reverted.
 | A record of what the user asked for, decided and said in each thread, with its history; off until turned on per machine                                                                          | #181                                                             | d62ecc5 |
 | Threads go on in another sandbox when theirs has not answered for 5 minutes; live round running (built on #150)                                                                                  | #249                                                             | ac74fea |
 | The first turn in a new Boat sandbox starts sooner; a whole live thread start follows (built on #146)                                                                                            | #256                                                             | 17d0690 |
+| A person's commit in a sandbox leaves out files that can't come out, and names them (built on #146)                                                                                              | #233                                                             | 6274b9d |
+| A push or return that the connection cut off says it may have worked; phone details. Changes native code of the Nitro app: needs a new build, no iOS or Android build made yet (built on #168)   | #245                                                             | 14a04cd |
+| Access to a sandbox that a person gives leads to a folder of the thread's own there (built on #169)                                                                                              | #258                                                             | 1ed9ddf |
+| A call that hangs on a sandbox T3 has given up ends at once; the live repeat follows (built on #249)                                                                                             | #259                                                             | 6e070c7 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

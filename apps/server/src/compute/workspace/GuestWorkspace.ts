@@ -640,10 +640,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       case "splitBlob": {
         await loadState(context);
         const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
-        const whole = await blobs.read(command.digest);
-        let end = 0;
-        for (const size of command.sizes) await blobs.put(whole.subarray(end, (end += size)));
-        if (end !== whole.length) throw failure("invalid_request", "digest");
+        await blobs.split(command.digest, command.sizes);
         return { kind: "ack" };
       }
     }

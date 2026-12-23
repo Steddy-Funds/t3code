@@ -26,6 +26,8 @@ export interface Blobs {
   /** Reads and verifies the whole blob. */
   readonly read: (id: ComputeDigest) => Promise<Buffer>;
   readonly verify: (id: ComputeDigest) => Promise<void>;
+  /** Cuts a blob into blobs of these sizes. They are not safe from a crash of the machine. */
+  readonly split: (id: ComputeDigest, sizes: readonly number[]) => Promise<void>;
   readonly stream: (id: ComputeDigest) => AsyncIterable<Buffer>;
   readonly chunk: (
     id: ComputeDigest,
@@ -159,23 +161,36 @@ export async function openBlobs(directory: string): Promise<Blobs> {
     }
     await publish(partial, id);
   };
+  const read = async (id: ComputeDigest) => {
+    const bytes = (await size(id)) === null ? null : await NodeFSP.readFile(path(id));
+    if (!bytes || digest(bytes) !== id) throw failure("snapshot_mismatch", "digest");
+    return bytes;
+  };
   return {
     path,
     size,
     renew,
+    read,
     verify,
     create,
+    split: async (id, sizes) => {
+      const whole = await read(id);
+      let end = 0;
+      for (const length of sizes) {
+        const piece = whole.subarray(end, (end += length));
+        const temporary = NodePath.join(directory, `${NodeCrypto.randomUUID()}.part`);
+        // Not synced: the disk of a new sandbox can take half a second for each.
+        await NodeFSP.writeFile(temporary, piece, { mode: 0o600 });
+        await NodeFSP.rename(temporary, path(digest(piece)));
+      }
+      if (end !== whole.length) throw failure("invalid_request", "digest");
+    },
     stream: (id) => NodeFS.createReadStream(path(id)),
     put: async (bytes) => {
       const id = digest(bytes);
       if (!(await renew(id)))
         await create((temporary) => NodeFSP.writeFile(temporary, bytes, { mode: 0o600 }), id);
       return id;
-    },
-    read: async (id) => {
-      const bytes = (await size(id)) === null ? null : await NodeFSP.readFile(path(id));
-      if (!bytes || digest(bytes) !== id) throw failure("snapshot_mismatch", "digest");
-      return bytes;
     },
     chunk: async (id, offset) => {
       const total = await size(id);

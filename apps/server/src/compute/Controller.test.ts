@@ -2545,6 +2545,13 @@ it.effect("goes on in another sandbox once T3 gave up one that stays silent", ()
     );
     yield* service.list(owner, { threadId });
     assert.equal((yield* status).binding?.target.targetId, "next");
+
+    // T3 knew why it left the first one, so losing this one is not the same twice in a row.
+    state.targets = state.targets.map((row) => ({ ...row, expiresAtMs: now + 1_800_000 }));
+    yield* service.list(owner, { threadId });
+    state.targets = [];
+    yield* service.list(owner, { threadId });
+    assert.deepEqual((yield* status).ended, { reason: "gone" });
   }).pipe(Effect.provide(layer)),
 );
 

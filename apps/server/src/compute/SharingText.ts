@@ -7,13 +7,13 @@ export const SHARING_TEXTS = {
     place:
       "for a bind or an offload soon after. One marked `shared` needs no reservation. A retry must",
     isolation:
-      "in a folder of its own in your sandbox, at no cost while that has room. On a machine the default is 'shared':",
+      "If you work in a sandbox, omit it: each task then starts with all your files, uncommitted edits included, in a folder of its own in your sandbox, at no cost while that has room. On a machine the default is 'shared': your own files, where tasks that write at once get in each other's way. 'worktree': files of its own, in a sandbox or a new checkout, by `place`, from your commit without uncommitted edits.",
   },
   off: {
     list: "Those of the user's other threads are not among them. From a sandbox, a thread can send a single job to another with offload_compute. A task handed out from a sandbox gets a new one by itself, so choose none for it.",
     place: "for a bind or an offload soon after. A retry must",
     isolation:
-      "in a new sandbox, which costs a start and hourly time. 'shared' costs nothing. On a machine it's the default:",
+      "In a sandbox, 'shared' costs nothing and suits one task at a time. Omit it for several at once: each starts with all your files, uncommitted edits too, in a new sandbox, for a start and hourly time. 'shared', the default on a machine, is your own files, where tasks writing at once get in each other's way. 'worktree': its own files, in a sandbox or new checkout, by `place`, from your commit, no edits.",
   },
 } as const;
 

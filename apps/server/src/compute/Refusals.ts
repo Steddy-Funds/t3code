@@ -373,7 +373,12 @@ const NO_SWITCH: Record<string, string> = {
     "This thread did not come here from a sandbox, so there is none to go back to. Go on here.",
 };
 
+const WORKS_THERE =
+  "This thread works in that sandbox itself, and a stop would cut it off, so nothing was stopped. T3 saves the work and stops the sandbox by itself some time after the work there is over. Tell the user so if they asked for the stop.";
+
 function message(tool: string, failure: Refused, mode?: Mode) {
+  if (tool === "stop_compute" && failure.code === "busy" && failure.reason === "workspace")
+    return WORKS_THERE;
   const noSwitch = failure.reason === "workspace" && NO_SWITCH[tool];
   if (noSwitch && failure.code === "invalid_request") return noSwitch;
   const byMode =

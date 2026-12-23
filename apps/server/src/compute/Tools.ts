@@ -372,7 +372,7 @@ export const computeTools = [
   ),
   tool(
     "stop_compute",
-    "Stop an owned sandbox after all jobs have exited. One billed by the hour then costs only the time it ran.",
+    "Stop a sandbox this thread made and has left, after all jobs there have exited. One billed by the hour then costs only the time it ran. It is not for the sandbox you work in: T3 stops that by itself after the work.",
     ComputeStopInput.mapFields(Struct.omit(["threadId", "withoutSaving"])),
     (s, a, i) => s.stop(a, i),
   ),

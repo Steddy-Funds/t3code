@@ -103,10 +103,7 @@ const DelegateTaskTool = Tool.make("delegate_task", {
     "Start one child agent with only `task`. No parent history. Separate checkout or PR per child: `isolation:'worktree'`. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
   parameters: OrchestratorMcpDelegateTaskInput.mapFields(
     Struct.evolve({
-      isolation: (field) =>
-        field.annotate({
-          description: `If you work in a sandbox, omit it: each task then starts with all your files, uncommitted edits included, ${sharingText.isolation} your own files, where tasks that write at once get in each other's way. 'worktree': files of its own, in a sandbox or a new checkout, by \`place\`, from your commit without uncommitted edits.`,
-        }),
+      isolation: (field) => field.annotate({ description: sharingText.isolation }),
     }),
   ),
   success: OrchestratorMcpDelegateTaskResult,

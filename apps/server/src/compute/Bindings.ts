@@ -627,9 +627,7 @@ export function bindings(
         receipt,
         snapshot,
         after:
-          prior &&
-          (over || silent) &&
-          (yield* store.workspaces.get(prior.workspaceId)) !== null
+          prior && (over || silent) && (yield* store.workspaces.get(prior.workspaceId)) !== null
             ? status
             : null,
         silent: prior && silent ? { jobs: yield* jobsLeft(store, prior) } : null,

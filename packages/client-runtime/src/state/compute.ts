@@ -960,7 +960,9 @@ export function computeSandboxRow(
 ): string | null {
   if (state === "bound" && connection === "unreachable")
     return continuesIfSilent
-      ? resolve(msg("The sandbox doesn’t answer · T3 Code goes on in another one if it stays silent"))
+      ? resolve(
+          msg("The sandbox doesn’t answer · T3 Code goes on in another one if it stays silent"),
+        )
       : resolve(msg("The sandbox doesn’t answer"));
   if (connection !== "stopped" || (state !== "bound" && state !== "blocked")) return null;
   if (cannotContinue) {
@@ -972,7 +974,11 @@ export function computeSandboxRow(
   }
   if (continues && ended?.silentSinceMs !== undefined)
     return savedAtMs === undefined
-      ? resolve(msg("The sandbox stopped answering · your next message starts a new one without its files"))
+      ? resolve(
+          msg(
+            "The sandbox stopped answering · your next message starts a new one without its files",
+          ),
+        )
       : resolve(
           msg`The sandbox stopped answering · your next message starts a new one with the files of ${{ time: formatTime(savedAtMs) }}`,
         );

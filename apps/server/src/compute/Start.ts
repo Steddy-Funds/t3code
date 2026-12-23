@@ -896,7 +896,12 @@ export function starts(
           return yield* restore(enter(input, target, start, opened(threadId, target))).pipe(
             Effect.onError(() => endLater(threadId, target)),
             Effect.catch((error) =>
-              there.pipe(Effect.filterOrFail((back) => back !== null, () => error)),
+              there.pipe(
+                Effect.filterOrFail(
+                  (back) => back !== null,
+                  () => error,
+                ),
+              ),
             ),
           );
         }),

@@ -24033,10 +24033,12 @@
   "6d5c7dd4a5067865": "现在发送的消息会稍等片刻，直到连接恢复。",
   "2128d4379cae7cfc": "此会话的文件夹已清理",
   "d4db931e295c3be4": "其文件已保存，你的下一条消息会从这些文件继续。",
+  "99c3452a4afa301e": "This sandbox stopped answering",
   "123db36a7facd2a8": "沙箱已结束",
   "81988266c964a2e5": "此沙箱没有响应",
   "ef1f320b38dfa694": "它可能仍在运行。其中的文件都没有保存。",
   "732f4361f43b4ee6": ["它可能仍在运行。其文件已保存至 ", ["time"], "。"],
+  "a3bccb7bba9cec39": "If it stays silent, T3 Code goes on in another one.",
   "7d761d9c26b5742e": "支出限额已到期",
   "d341b987aa7f64d2": "没有空间再创建沙箱",
   "1917eb2be237fefe": "已达到支出限额",
@@ -24078,6 +24080,11 @@
   "8638f0282525a90b": "此会话无法使用新沙箱。",
   "781a2676312853ca": [["row"], " · 其文件均未保存"],
   "01aac8d85409915b": [["row"], " · ", ["time"], " 之后的更改已丢失"],
+  "f0dddaa1b903a4f2": "The sandbox stopped answering · your next message starts a new one without its files",
+  "6057be6d66cbf797": [
+    "The sandbox stopped answering · your next message starts a new one with the files of ",
+    ["time"]
+  ],
   "d5d3e5edf9bca8d7": "沙箱已结束 · 其提供方已关闭或移除",
   "527c9815aa870c0d": ["下一个沙箱：", ["sandbox"]],
   "905bb67ff00ce3ee": "所选提供方已关闭或移除",
@@ -24131,11 +24138,13 @@
   "1571cdbd139708bd": "沙箱已结束 · 已达到支出限额",
   "b1f02b4075307538": "沙箱已结束 · 其提供方不接受新沙箱",
   "e6ddb8a5ae0608e8": "沙箱已结束 · 此会话无法使用新沙箱",
+  "0cf1e2b6c621b3ec": "The sandbox doesn’t answer · T3 Code goes on in another one if it stays silent",
   "57c0851097293634": "沙箱已结束 · 你的下一条消息会启动新沙箱",
   "b7e784a1d85ea324": "沙箱已结束 · 你的下一条消息会启动不含其更改的新沙箱",
   "4cc8fddceaa79fea": "沙箱已结束 · 其中的文件都没有保存",
   "5a9c04be7755925c": ["沙箱已结束 · 你的下一条消息会使用 ", ["time"], " 的文件启动新沙箱"],
   "d947726d10a549b7": ["沙箱已结束 · 其文件已保存至 ", ["time"]],
+  "af8d57b5a754b657": ["No answer since ", ["time"], ". It may still run and have newer files."],
   "1f817b97337cbb80": "不是由 T3 Code 停止的。",
   "b9c9b7fe0602fb16": ["已于 ", ["time"], " 到达时限后停止。"],
   "921fc5ec4c3fb92d": ["因无人使用，已于 ", ["time"], " 停止。"],
@@ -24226,8 +24235,22 @@
   "1c1f6a7782fe141d": "复制项目",
   "f39cd41fb306c90f": ["复制 ", ["branch"]],
   "d0fc55816c85150e": [["provider"], " · 可能正在下载新镜像"],
+  "6f47c5c7a8de67d2": "the old one stopped answering and may have newer files",
+  "827bda78f051ad24": [
+    "the old one stopped answering and may have newer files and ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " running command"],
+        "other": [["count"], " running commands"]
+      }
+    ]
+  ],
   "fd9f22f821fc72e3": ["新沙箱已就绪 · ", ["time"], " 的文件"],
+  "19e6e5fe96684911": "New sandbox ready · with the last commits",
   "10e1f71186a33649": "新沙箱已就绪 · 未保存的工作已丢失",
+  "24360e07801dc8cb": "New sandbox ready · without the old one’s work",
   "0b9356f3d96dddc2": "新沙箱已就绪 · 旧沙箱中的工作已丢失",
   "85084a869b90f29c": "沙箱已就绪",
   "fb859805b81676bd": "正在沙箱中启动",

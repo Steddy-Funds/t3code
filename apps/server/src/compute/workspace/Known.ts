@@ -79,6 +79,7 @@ export async function updateKnown(path: string, known: LeafCache, read: LeafCach
   let same = known.size > 0;
   for (const [file, leaf] of read) {
     const listed = known.get(file) === leaf;
+    if (leaf.value.kind !== "file") continue;
     if (!listed && leaf.stats.changedAtMs > leaf.stats.readAtMs - settledMs) continue;
     next.set(file, leaf);
     same &&= listed;

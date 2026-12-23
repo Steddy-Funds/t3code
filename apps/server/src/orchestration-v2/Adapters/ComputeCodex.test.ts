@@ -405,7 +405,10 @@ it.live("waits for a silent call, and says that one whose connection broke may h
         const request = yield* HttpServerRequest.HttpServerRequest;
         const { id, method, params } = yield* decodeRequest(yield* request.text);
         if (id === undefined) return HttpServerResponse.empty({ status: 202 });
-        if (params?.name === "compute_read") yield* Effect.sleep("2 seconds");
+        if (params?.name === "compute_read") {
+          // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- The limit is undici's own timer, which no test clock moves.
+          yield* Effect.sleep("2 seconds");
+        }
         if (params?.name === "compute_git") return HttpServerResponse.empty({ status: 401 });
         if (params?.name === "compute_exec")
           NodeHttpServerRequest.toIncomingMessage(request).socket.destroy();

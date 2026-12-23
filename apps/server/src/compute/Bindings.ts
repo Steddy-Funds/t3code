@@ -160,8 +160,9 @@ const jobsLeft = Effect.fn("ComputeController.jobsLeft")(function* (
     // T3 took them as ended when it gave the sandbox up.
     ...(silentSinceMs === undefined ? [] : yield* store.jobs.closedSince(targetId, silentSinceMs)),
   ];
-  return jobs.flatMap(({ value: { jobId, kind, threadId: by, target: ranIn } }) =>
-    by === threadId && sameTarget(ranIn, target) ? [{ jobId, kind }] : [],
+  return (yield* withoutByUser(store, jobs)).flatMap(
+    ({ value: { jobId, kind, threadId: by, target: ranIn } }) =>
+      by === threadId && sameTarget(ranIn, target) ? [{ jobId, kind }] : [],
   );
 });
 

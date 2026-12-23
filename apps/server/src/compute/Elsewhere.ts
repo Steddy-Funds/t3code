@@ -20,6 +20,7 @@ import {
   type ComputeWorkspaceId,
   type ThreadId,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import { nextSandbox, startProblem } from "./Allowance.ts";
@@ -40,6 +41,7 @@ import {
 } from "./Core.ts";
 import type { ByUser } from "./Dispatch.ts";
 import { complete } from "./Jobs.ts";
+import { isGivenUp } from "./Placement.ts";
 import { awaitConnection, type ControllerPorts } from "./Routing.ts";
 import { modeProblem } from "./Start.ts";
 import { verifyAccess, workspaceAccess, workspaceId } from "./WorkspaceAccess.ts";
@@ -381,6 +383,18 @@ export function elsewhere(
     return job.threadId === threadId ? job : yield* failure("denied", "job");
   }, publicResult);
 
+  /** T3 takes what runs in a sandbox it gave up as ended, though it may still run there. */
+  const elsewhereMayGoOn = Effect.fn("ComputeService.elsewhereMayGoOn")(function* ({
+    target,
+  }: ComputeJob) {
+    const made = (yield* store.targets.get(target.targetId))?.value;
+    return (
+      made !== undefined &&
+      sameTarget(made, target) &&
+      isGivenUp(made, yield* Clock.currentTimeMillis)
+    );
+  }, publicResult);
+
   const clearElsewhere = Effect.fn("ComputeService.clearElsewhere")(function* (
     input: ComputeJobInput,
   ) {
@@ -392,5 +406,12 @@ export function elsewhere(
       yield* clearFolder(job.threadId, job.target, job.workspaceId);
   }, publicResult);
 
-  return { elsewherePlaces, elsewherePlace, startElsewhere, elsewhereJob, clearElsewhere };
+  return {
+    elsewherePlaces,
+    elsewherePlace,
+    startElsewhere,
+    elsewhereJob,
+    elsewhereMayGoOn,
+    clearElsewhere,
+  };
 }

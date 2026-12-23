@@ -337,7 +337,10 @@ function elsewhereOutcome({ status, exitCode, elsewhere }: ElsewhereCommand): st
   // From the provider it is about the sandbox that was to be made for it.
   if (failure?.code === "outcome_unknown" && failure.reason !== "provider")
     return "nobody knows how it ended";
-  return elsewhere?.jobId === undefined ? "it did not start" : "it was cut off";
+  if (elsewhere?.jobId === undefined) return "it did not start";
+  return failure?.code === "unavailable" && failure.reason === "channel"
+    ? "nobody knows how it ended"
+    : "it was cut off";
 }
 
 export function elsewhereCommandsNote(items: ReadonlyArray<ElsewhereCommand>): string {

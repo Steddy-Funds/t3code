@@ -349,6 +349,8 @@ export class ComputeService extends Context.Service<
     readonly startElsewhere: Call<ComputeStartElsewhere, ComputeJob>;
     /** The job as last recorded, also after the thread lost its right to the place. */
     readonly elsewhereJob: (input: ComputeJobInput) => Effect.Effect<ComputeJob, ComputeFailure>;
+    /** Whether it ended only because T3 gave up its silent sandbox. */
+    readonly elsewhereMayGoOn: (job: ComputeJob) => Effect.Effect<boolean, ComputeFailure>;
     /** Deletes the copy in a sandbox that an ended command had to itself. */
     readonly clearElsewhere: (input: ComputeJobInput) => Effect.Effect<void, ComputeFailure>;
     /** Waits while the thread changes sandboxes. A turn that began meanwhile would be refused. */

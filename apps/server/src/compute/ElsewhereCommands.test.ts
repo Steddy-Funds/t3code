@@ -83,10 +83,23 @@ const makeServer = Effect.gen(function* () {
   );
   const records = yield* Queue.unbounded<RecordCommand>();
   const cleared = yield* Queue.unbounded<void>();
+  /** Whether T3 gives the sandbox up while a command runs there. */
+  const silence = { givenUp: false };
   const layer = ElsewhereCommands.layer.pipe(
     Layer.provide([
       layerStub({
         ...workers.service,
+        job: (actor, input) =>
+          workers.service
+            .job(actor, input)
+            .pipe(
+              Effect.map((job) =>
+                silence.givenUp && job.exit
+                  ? { ...job, state: "failed", exit: { ...job.exit, kind: "terminated" } }
+                  : job,
+              ),
+            ),
+        elsewhereMayGoOn: () => Effect.sync(() => silence.givenUp),
         clearElsewhere: (input) =>
           workers.service
             .clearElsewhere(input)
@@ -134,7 +147,7 @@ const makeServer = Effect.gen(function* () {
     place: { kind: "sandbox" as const, target: workers.second },
     command,
   });
-  return { ...workers, threads, start, next, request, cleared: Queue.take(cleared) };
+  return { ...workers, silence, threads, start, next, request, cleared: Queue.take(cleared) };
 }).pipe(Effect.provide(NodePtyAdapter.layer.pipe(Layer.provideMerge(NodeServices.layer))));
 
 const sent = ({ elsewhere }: RecordCommand) => elsewhere.jobId !== undefined;
@@ -142,7 +155,7 @@ const over = ({ status }: RecordCommand) => status !== "running";
 
 it.live("a person's command runs to its end or their Stop while the thread stays unbound", () =>
   Effect.gen(function* () {
-    const { service, client, second, root, state, start, next, request, cleared } =
+    const { service, client, second, root, state, silence, start, next, request, cleared } =
       yield* makeServer;
     const { commands } = yield* start;
     // The app's own way to a job stays closed to a thread without a sandbox.
@@ -180,6 +193,11 @@ it.live("a person's command runs to its end or their Stop while the thread stays
     assert.equal((yield* next(beside, over)).status, "completed");
     yield* commands.stop(client, endless);
     assert.equal((yield* next(endless, over)).status, "cancelled");
+
+    silence.givenUp = true;
+    const silent = yield* commands.run(client, request("silent", "true"));
+    const { failure } = (yield* next(silent, over)).elsewhere;
+    assert.deepInclude(failure, { code: "unavailable", reason: "channel" });
   }).pipe(Effect.scoped),
 );
 

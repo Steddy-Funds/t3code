@@ -96,11 +96,18 @@ const make = Effect.gen(function* () {
       ...(output && { output }),
     });
 
-  const settle = (row: Row, { state, exit }: ComputeJob, output: string) => {
+  const settle = (row: Row, job: ComputeJob, output: string) => {
+    const { state, exit } = job;
     if (state === "not_started") return fail(row, failure("unavailable", "job"), output);
-    // Nobody stopped it, so its sandbox or its time there ended.
+    // Nobody stopped it, so its sandbox or its time there ended, or the sandbox went silent.
     if (exit?.kind === "terminated" && state !== "cancelled")
-      return fail(row, failure("denied", "expired"), output);
+      return Effect.flatMap(compute.elsewhereMayGoOn(job), (mayGoOn) =>
+        fail(
+          row,
+          mayGoOn ? failure("unavailable", "channel") : failure("denied", "expired"),
+          output,
+        ),
+      );
     return record(row, "ended", {
       status: state === "cancelled" ? "cancelled" : state === "succeeded" ? "completed" : "failed",
       ...(output && { output }),

@@ -11,6 +11,7 @@ import {
   AuthStandardClientScopes,
   AuthSessionId,
   ComputeAdapterId,
+  ComputeClientRequestId,
   ComputeGrantId,
   ComputeJobId,
   ComputeOperationId,
@@ -2515,6 +2516,20 @@ it.effect("goes on in another sandbox once T3 gave up one that stays silent", ()
   Effect.gen(function* () {
     const made = yield* silenced;
     const { service, store, state, status, binding, jobId, old, next, find, shown, goOn } = made;
+    // A person's command from before the thread came there. The agent isn't told of it as its own.
+    const own = (yield* store.jobs.get(jobId))!.value;
+    const sent = (yield* store.operations.get(own.operationId))!.value;
+    const operationId = ComputeOperationId.make("person");
+    const person = { ...own, jobId: ComputeJobId.make("person"), operationId };
+    yield* store.operations.insert({
+      ...sent,
+      operationId,
+      clientRequestId: ComputeClientRequestId.make("person"),
+      jobId: person.jobId,
+      byUser: true,
+    });
+    yield* store.jobs.insert(person);
+    assert.isFalse(yield* service.elsewhereMayGoOn(person));
     assert.isTrue((yield* status).continuesIfSilent);
     const going = yield* Effect.forkChild(goOn);
     yield* TestClock.adjust("4 minutes");
@@ -2537,6 +2552,7 @@ it.effect("goes on in another sandbox once T3 gave up one that stays silent", ()
     const session = (yield* service.session(owner, { threadId }))!;
     assert.notProperty(session, "endedJobs");
     assert.include(newsText(session), `may go on in the old sandbox: service ${jobId}`);
+    assert.isTrue(yield* service.elsewhereMayGoOn(person));
 
     // It has newer files, so it isn't stopped. What pays for it counts until its time is up.
     assert.equal(yield* old, "running");

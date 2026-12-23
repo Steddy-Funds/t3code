@@ -798,7 +798,7 @@ function ExtraStartsRow({
   return (
     <SettingsRow
       title={gt`Use extra starts that cost money`}
-      description={gt`When the plan has no starts left, new sandboxes are paid from the wallet of this account.`}
+      description={gt`When the plan has no starts left, new sandboxes are paid from the wallet of this account. While that is possible, agents’ tasks also use the last starts of the day, which T3 Code otherwise keeps for your own threads.`}
       status={
         limits
           ? gt`${{ used }} of ${{ cap: formatMicros(limits.capMicros) }} spent this month`

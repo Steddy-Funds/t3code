@@ -25648,6 +25648,15 @@
   "54cb42617a374258": [["provider"], " is signed out"],
   "ccf58550e32a948e": ["Sign in to ", ["provider"], " on ", ["machine"], "."],
   "18df38bcaa1e2e2a": [["provider"], "’s last starts today are kept for your own threads"],
+  "12d451918451a707": [
+    ["provider"],
+    " doesn’t say when there are more. Tasks and schedules can start sooner if extra starts there can be paid for."
+  ],
+  "fbc18dab2c5965f0": [
+    "Tasks and schedules can start again by ",
+    ["time"],
+    ", or sooner if extra starts there can be paid for."
+  ],
   "ace73a1bb8e254aa": [["provider"], " doesn’t say when there are more."],
   "9871e7e2c4466030": ["Tasks and schedules can start again by ", ["time"], "."],
   "025a19ff3bac49c1": [["provider"], " isn’t running"],
@@ -26387,7 +26396,7 @@
   "d253b9898166cedc": "Change",
   "f7d14c96c5d91e13": "Save",
   "b15992010c4b43b6": "Use extra starts that cost money",
-  "4a0ba2ad5147fc4c": "When the plan has no starts left, new sandboxes are paid from the wallet of this account.",
+  "65f926785e418cc2": "When the plan has no starts left, new sandboxes are paid from the wallet of this account. While that is possible, agents’ tasks also use the last starts of the day, which T3 Code otherwise keeps for your own threads.",
   "45a082cf9b1b7d25": [["used"], " of ", ["cap"], " spent this month"],
   "bff6fd32338d47dc": [["used"], " spent this month"],
   "512617d484c474c4": "Most for one start",

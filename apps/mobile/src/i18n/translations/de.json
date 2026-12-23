@@ -15990,6 +15990,15 @@
     ["provider"],
     " heute sind für deine eigenen Threads reserviert"
   ],
+  "12d451918451a707": [
+    ["provider"],
+    " sagt nicht, wann es wieder mehr gibt. Aufgaben, auch geplante, können früher starten, wenn zusätzliche Starts dort bezahlt werden können."
+  ],
+  "fbc18dab2c5965f0": [
+    "Aufgaben, auch geplante, können spätestens um ",
+    ["time"],
+    " wieder starten, oder früher, wenn zusätzliche Starts dort bezahlt werden können."
+  ],
   "ace73a1bb8e254aa": [["provider"], " sagt nicht, wann es wieder mehr gibt."],
   "9871e7e2c4466030": [
     "Aufgaben, auch geplante, können spätestens um ",

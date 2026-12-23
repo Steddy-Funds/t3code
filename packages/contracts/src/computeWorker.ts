@@ -350,6 +350,8 @@ export const ComputeProvision = Schema.Struct({
   policyRevision: PositiveInt,
   /** Fails rather than use one of the plan's last starts of the day. A person's own has no such limit. */
   keepStarts: Schema.optionalKey(NonNegativeInt),
+  /** The most a start may cost once the plan has no more. While that can be paid, none are kept. */
+  paidStartMicros: Schema.optionalKey(PositiveInt),
   /** Nothing smaller will do. Only a machine that lends its providers would choose that itself. */
   whole: Schema.optionalKey(Schema.Literal(true)),
 });

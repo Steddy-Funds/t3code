@@ -26076,6 +26076,15 @@
     ["provider"],
     " heute sind für deine eigenen Threads reserviert"
   ],
+  "12d451918451a707": [
+    ["provider"],
+    " sagt nicht, wann es wieder mehr gibt. Aufgaben, auch geplante, können früher starten, wenn zusätzliche Starts dort bezahlt werden können."
+  ],
+  "fbc18dab2c5965f0": [
+    "Aufgaben, auch geplante, können spätestens um ",
+    ["time"],
+    " wieder starten, oder früher, wenn zusätzliche Starts dort bezahlt werden können."
+  ],
   "ace73a1bb8e254aa": [["provider"], " sagt nicht, wann es wieder mehr gibt."],
   "9871e7e2c4466030": [
     "Aufgaben, auch geplante, können spätestens um ",
@@ -26857,7 +26866,7 @@
   "d253b9898166cedc": "Ändern",
   "f7d14c96c5d91e13": "Speichern",
   "b15992010c4b43b6": "Zusätzliche Starts nutzen, die Geld kosten",
-  "4a0ba2ad5147fc4c": "Wenn der Tarif keine Starts mehr hat, werden neue Sandboxes aus dem Guthaben dieses Kontos bezahlt.",
+  "65f926785e418cc2": "Wenn der Tarif keine Starts mehr hat, werden neue Sandboxes aus dem Guthaben dieses Kontos bezahlt. Solange das möglich ist, nutzen Aufgaben von Agenten auch die letzten Starts des Tages, die T3 Code sonst für deine eigenen Threads reserviert.",
   "45a082cf9b1b7d25": [["used"], " von ", ["cap"], " in diesem Monat ausgegeben"],
   "bff6fd32338d47dc": [["used"], " in diesem Monat ausgegeben"],
   "512617d484c474c4": "Höchstens für einen Start",

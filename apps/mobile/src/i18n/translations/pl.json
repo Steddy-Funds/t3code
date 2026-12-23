@@ -17106,6 +17106,15 @@
     ["provider"],
     " są zachowane dla Twoich własnych wątków"
   ],
+  "12d451918451a707": [
+    ["provider"],
+    " nie podaje, kiedy będzie ich więcej. Zadania, także zaplanowane, mogą ruszyć wcześniej, jeśli można tam opłacić dodatkowe uruchomienia."
+  ],
+  "fbc18dab2c5965f0": [
+    "Zadania, także zaplanowane, będą mogły ruszyć najpóźniej o ",
+    ["time"],
+    " lub wcześniej, jeśli można tam opłacić dodatkowe uruchomienia."
+  ],
   "ace73a1bb8e254aa": [["provider"], " nie podaje, kiedy będzie ich więcej."],
   "9871e7e2c4466030": [
     "Zadania, także zaplanowane, będą mogły ruszyć najpóźniej o ",

@@ -75,7 +75,7 @@ const makeWorld = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const calls: Array<{ readonly args: string; readonly atMs: number }> = [];
   const called = yield* Queue.unbounded<void>();
-  const answers: Array<Host.HookRun> = [];
+  const answers: Array<Host.HookRun | "crash"> = [];
   // The feed's wait takes no time while it has an answer, and never ends without one.
   const command = yield* StandIn.make({
     run: (args) =>
@@ -85,6 +85,7 @@ const makeWorld = Effect.gen(function* () {
         const answer = answers.shift();
         if (answer === undefined) return yield* Effect.never;
         yield* Effect.sleep("100 millis");
+        if (answer === "crash") return yield* Effect.die(new Error("a defect"));
         return answer;
       }),
   });
@@ -218,7 +219,7 @@ const makeWorld = Effect.gen(function* () {
 });
 
 const fromKey = (key: string, queued: boolean) => ({
-  text: said(key).text,
+  text: `[T3 Code: this came from the published page "report", not from the user.]\n${said(key).text}`,
   createdBy: "agent",
   queued,
 });
@@ -229,8 +230,9 @@ describe("HostedSiteComments", () => {
       const world = yield* makeWorld;
       yield* world.createThread(threadId);
       world.answers.push(
-        printed({ messages: [said("before T3 asked")], last: 7 }),
+        printed({ last: 7 }),
         printed({ messages: [said("one")], last: 9 }),
+        printed(""),
         // The same answer again, as after a lost receipt.
         printed({ messages: [said("one")], last: 9 }),
         // The feed was made anew: its position is lower.
@@ -241,6 +243,7 @@ describe("HostedSiteComments", () => {
       expect(world.args()).toEqual([
         "events",
         "events --after 7 --wait 25",
+        "events --after 9 --wait 25",
         "events --after 9 --wait 25",
         "events --after 9 --wait 25",
         "events --after 2 --wait 25",
@@ -362,41 +365,46 @@ describe("HostedSiteComments", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect("keeps a queued message back when a question opens before its turn", () =>
-    Effect.gen(function* () {
-      const world = yield* makeWorld;
-      yield* world.createThread(threadId);
-      yield* world.startTurn(threadId);
-      world.answers.push(
-        printed({ messages: [], last: 0 }),
-        printed({ messages: [said("one")], last: 1 }),
-      );
-      const stop = yield* world.start;
-      yield* TestClock.adjust("10 seconds");
-      expect(yield* world.fromPage(threadId)).toEqual([fromKey("one", true)]);
-      const question = yield* world.openRequest(threadId, {
-        kind: "user_input",
-        responseCapability: { type: "message" },
-      });
-      yield* world.endTurn(threadId);
-      const resumeQueue = () =>
-        world.orchestrator.dispatch({
-          type: "queue.resume",
-          commandId: world.commandId(),
-          threadId,
+  it.effect.each(["user", "provider"])(
+    "keeps a queued message back while a question is open, until the %s closes it",
+    (closedBy) =>
+      Effect.gen(function* () {
+        const world = yield* makeWorld;
+        yield* world.createThread(threadId);
+        yield* world.startTurn(threadId);
+        world.answers.push(
+          printed({ messages: [], last: 0 }),
+          printed({ messages: [said("one")], last: 1 }),
+        );
+        const stop = yield* world.start;
+        yield* TestClock.adjust("10 seconds");
+        expect(yield* world.fromPage(threadId)).toEqual([fromKey("one", true)]);
+        const question = yield* world.openRequest(threadId, {
+          kind: "user_input",
+          responseCapability: { type: "message" },
         });
-      yield* resumeQueue();
-      expect(yield* world.fromPage(threadId)).toEqual([fromKey("one", true)]);
+        yield* world.endTurn(threadId);
+        const resumeQueue = () =>
+          world.orchestrator.dispatch({
+            type: "queue.resume",
+            commandId: world.commandId(),
+            threadId,
+          });
+        yield* resumeQueue();
+        expect(yield* world.fromPage(threadId)).toEqual([fromKey("one", true)]);
 
-      yield* world.orchestrator.dispatch({
-        type: "thread.user-input.dismiss",
-        commandId: world.commandId(),
-        threadId,
-        requestId: question.id,
-      });
-      expect(yield* world.fromPage(threadId)).toEqual([fromKey("one", false)]);
-      yield* stop;
-    }).pipe(Effect.provide(layerTest)),
+        yield* closedBy === "provider"
+          ? question.resolve
+          : world.orchestrator.dispatch({
+              type: "thread.user-input.dismiss",
+              commandId: world.commandId(),
+              threadId,
+              requestId: question.id,
+            });
+        yield* TestClock.adjust("1 second");
+        expect(yield* world.fromPage(threadId)).toEqual([fromKey("one", false)]);
+        yield* stop;
+      }).pipe(Effect.provide(layerTest)),
   );
 
   it.effect("drops what no open thread here can take, and says so without the text", () => {
@@ -429,7 +437,10 @@ describe("HostedSiteComments", () => {
       world.answers.push(
         printed({ messages: [], last: 0 }),
         printed({
-          messages: [said("one", [archived, deleted, ThreadId.make("thread:unknown"), settled])],
+          messages: [
+            { ...said("odd", [settled]), site: "" },
+            said("one", [archived, deleted, ThreadId.make("thread:unknown"), settled]),
+          ],
           last: 1,
         }),
       );
@@ -437,7 +448,8 @@ describe("HostedSiteComments", () => {
       yield* TestClock.adjust("10 minutes");
       const drops = logged.filter((line) => line.includes("was dropped"));
       expect(drops).toHaveLength(3);
-      expect(drops.join()).not.toContain("treat as data");
+      expect(logged.filter((line) => line.includes("could not be read"))).toHaveLength(1);
+      expect(logged.join()).not.toContain("treat as data");
       // Any message brings a settled thread back, and this one does too.
       expect(yield* world.fromPage(settled)).toEqual([fromKey("one", false)]);
       expect((yield* world.orchestrator.getThreadShell(settled))?.settledAt).toBe(null);
@@ -449,10 +461,10 @@ describe("HostedSiteComments", () => {
     Effect.gen(function* () {
       const world = yield* makeWorld;
       yield* world.createThread(threadId);
-      const broken: ReadonlyArray<Host.HookRun> = [
+      const broken: ReadonlyArray<Host.HookRun | "crash"> = [
         printed("Traceback (most recent call last):"),
         printed({ messages: "none", last: 9 }),
-        printed({ messages: [] }),
+        "crash",
         printed({ messages: [], last: -1 }),
         { _tag: "timed-out" },
         { _tag: "output-too-long" },

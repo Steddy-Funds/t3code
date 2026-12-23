@@ -20339,15 +20339,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     // A read after a push releases the wakes held for it, as does a stopped or unlinked watch. An
-    // answered or dismissed request releases what a page said meanwhile. The command has
-    // committed, so a failed start must not fail it: the reactor would resend the wake.
+    // answered card releases what a page said meanwhile. The command has committed, so a failed
+    // start must not fail it: the reactor would resend the wake.
     // Like a send, it can beat the run-end reaction, so the ended run's unread steers go first.
     if (
       command.type === "thread.pull-request-watch.sync" ||
       command.type === "thread.pull-request.watch" ||
       command.type === "thread.pull-request.unlink" ||
-      command.type === "runtime-request.respond" ||
-      command.type === "thread.user-input.dismiss" ||
       command.type === "secret_request.record" ||
       command.type === "link_request.record" ||
       command.type === "machine_request.record"
@@ -20357,7 +20355,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         Effect.catchCause((cause) =>
           Cause.hasInterruptsOnly(cause)
             ? Effect.interrupt
-            : Effect.logWarning("Failed to start the queue after a watch or a request changed", {
+            : Effect.logWarning("Failed to start the queue after a watch or a card changed", {
                 threadId: command.threadId,
                 cause,
               }),
@@ -20880,6 +20878,39 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             Effect.logWarning("Failed to deliver deferred steering", { cause }),
           ),
           (effect, stored) => threadReactions.run(stored.event.threadId, effect),
+        ),
+      ),
+      withoutParentSpan,
+      Effect.forkScoped,
+    );
+
+  // A closed request releases what a page said meanwhile. Its provider or its session's end can
+  // close it too, with no command.
+  yield* eventSink
+    .stream({ afterSequence: terminalEventsAfterSequence, eventType: "runtime-request.updated" })
+    .pipe(
+      Stream.filter(
+        ({ event }) =>
+          event.type === "runtime-request.updated" && event.payload.status !== "pending",
+      ),
+      Stream.runForEach(({ event: { threadId } }) =>
+        threadReactions.run(
+          threadId,
+          threadDispatch
+            .withLock(
+              threadId,
+              requeueUnreadSteers(threadId).pipe(
+                Effect.andThen(startNextQueuedRun(threadId, { latestRunEnded: true })),
+              ),
+            )
+            .pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("Failed to start the queue after a request closed", {
+                  threadId,
+                  cause,
+                }),
+              ),
+            ),
         ),
       ),
       withoutParentSpan,

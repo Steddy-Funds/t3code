@@ -46,10 +46,7 @@ export const hostedPage = (
 export const make = Effect.fnUntraced(function* (options: {
   readonly prefix?: ReadonlyArray<string>;
   /** Gets the arguments after the prefix. */
-  readonly run: (
-    args: ReadonlyArray<string>,
-    env: Readonly<Record<string, string>>,
-  ) => Effect.Effect<Host.HookRun>;
+  readonly run: (args: ReadonlyArray<string>, env: Host.HookEnv) => Effect.Effect<Host.HookRun>;
 }) {
   const settingsWith = (hostedCommand: ReadonlyArray<string>): ServerSettings => ({
     ...DEFAULT_SERVER_SETTINGS,

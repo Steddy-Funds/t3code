@@ -62,6 +62,7 @@ export const layer = McpToolAccess.toLayer(
                 threadId: caller.caller.id,
                 projectCwd: yield* projectCwd(caller.caller),
                 folder,
+                onlyInProject: caller.caller.runtimeMode !== "full-access",
                 name: input.name,
               })
               .pipe(Effect.mapError(siteFailure));

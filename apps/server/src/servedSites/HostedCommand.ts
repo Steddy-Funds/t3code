@@ -39,7 +39,7 @@ export class HostedCommand extends Context.Service<
     readonly prefix: Effect.Effect<HostedPrefix>;
     /** `prefix`, then its new value after every change. */
     readonly prefixes: Stream.Stream<HostedPrefix>;
-    /** Runs one action and decodes the JSON it prints. */
+    /** Runs one action and decodes the JSON it prints; printing nothing counts as `null`. */
     readonly call: <S extends Schema.ConstraintDecoder<unknown>>(
       answer: S,
       input: HostedCall,
@@ -84,9 +84,10 @@ const make = Effect.gen(function* () {
         env: {
           T3CODE_HOME: config.baseDir,
           T3_ENVIRONMENT_ID: environmentId,
-          ...(input.threadId === undefined ? {} : { T3_SITE_THREAD_ID: input.threadId }),
-          ...(input.byUser === true ? { T3_SITE_BY: "user" } : {}),
-          ...(input.projectCwd === undefined ? {} : { T3_SITE_PROJECT_CWD: input.projectCwd }),
+          // Always set, so none of these is inherited from whoever started this server.
+          T3_SITE_THREAD_ID: input.threadId,
+          T3_SITE_BY: input.byUser === true ? "user" : undefined,
+          T3_SITE_PROJECT_CWD: input.projectCwd,
         },
         cwd: config.baseDir,
         timeout: input.timeout,
@@ -110,7 +111,9 @@ const make = Effect.gen(function* () {
           if (run.code !== 0) {
             return yield* failed(`exited ${run.code}${stderr === "" ? "." : `: ${stderr}`}`);
           }
-          return yield* Schema.decodeEffect(Schema.fromJsonString(answer))(run.stdout).pipe(
+          return yield* Schema.decodeEffect(Schema.fromJsonString(answer))(
+            run.stdout.trim() || "null",
+          ).pipe(
             // The schema error quotes the answer, which can hold what somebody wrote on a page.
             Effect.mapError(() => failed("did not print the expected JSON.")),
           );

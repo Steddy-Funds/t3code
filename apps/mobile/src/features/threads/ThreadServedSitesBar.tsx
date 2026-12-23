@@ -222,7 +222,7 @@ ${{ command: site.stopCommand }}`,
                 </View>
               ) : null}
             </SiteLink>
-            {site.kind === "page" && canTakeDown ? (
+            {site.kind === "page" && !gone && canTakeDown ? (
               <Button
                 label={gt({ context: "button, takes a published page offline" })`Take down`}
                 tone="text"

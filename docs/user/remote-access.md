@@ -206,7 +206,10 @@ and `url` starts with `https://`:
 - `events [--after <position>] [--wait <seconds>]` prints
   `{"messages": [{"key", "site", "url", "threads", "text"}], "last": <position>}`:
   the comments since that position, which T3 Code has saved. Without `--after` it
-  prints only `last`.
+  prints only `last`. While T3 Code keeps asking, the command delivers nothing
+  itself; once T3 Code stops, it takes over from that position. It leaves out of
+  a later answer what it delivered itself, so no comment arrives twice. An agent
+  reads each comment under a line that says it came from the page, not from you.
 
 ## Desktop-managed SSH
 

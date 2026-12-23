@@ -7,6 +7,7 @@ import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -56,7 +57,7 @@ const harness = Effect.fnUntraced(function* (
   } = {},
 ) {
   const calls: Array<string> = [];
-  const envs: Array<Readonly<Record<string, string>>> = [];
+  const envs: Array<Host.HookEnv> = [];
   const listed = yield* Queue.unbounded<void>();
   const state = {
     pages: new Map((options.pages ?? []).map((page) => [page.name, page])),
@@ -113,6 +114,7 @@ const publish = (overrides: Partial<HostedSites.HostedPublishInput> = {}) => ({
   threadId: mine,
   projectCwd: "/repo",
   folder: "out",
+  onlyInProject: false,
   name: "report",
   ...overrides,
 });
@@ -124,10 +126,12 @@ describe("HostedSites", () => {
       const page = yield* sites.publish(publish());
       expect(page).toEqual(hostedPage({ name: "report", threadId: mine }));
       expect(calls).toEqual(["list", "publish report /repo/out", "list"]);
-      expect(envs[1]).toEqual({
+      expect(envs[1]).toStrictEqual({
         T3CODE_HOME: "/t3-base",
         T3_ENVIRONMENT_ID: "environment:hosted",
         T3_SITE_THREAD_ID: mine,
+        // Overrides one this server was started with.
+        T3_SITE_BY: undefined,
         T3_SITE_PROJECT_CWD: "/repo",
       });
       expect(yield* sites.list).toEqual([page]);
@@ -170,8 +174,31 @@ describe("HostedSites", () => {
           "remove report",
           "list",
         ]);
-        expect(envs.some((env) => "T3_SITE_BY" in env)).toBe(false);
+        expect(envs.some((env) => env.T3_SITE_BY !== undefined)).toBe(false);
       }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps a thread without full access to the folders in its project", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const root = yield* fileSystem.realPath(yield* fileSystem.makeTempDirectoryScoped());
+      const projectCwd = `${root}/repo`;
+      yield* fileSystem.makeDirectory(`${projectCwd}/out`, { recursive: true });
+      yield* fileSystem.makeDirectory(`${root}/home`);
+      yield* fileSystem.symlink(`${root}/home`, `${projectCwd}/link`);
+      const { sites, calls } = yield* harness();
+      for (const folder of ["../home", `${root}/home`, "link", "missing"]) {
+        const input = publish({ projectCwd, folder, onlyInProject: true });
+        expect(yield* Effect.flip(sites.publish(input))).toMatchObject({ reason: "invalid" });
+      }
+      expect(calls).toEqual([]);
+      yield* sites.publish(publish({ projectCwd, onlyInProject: true }));
+      yield* sites.publish(publish({ projectCwd, folder: "../home", name: "home" }));
+      expect(calls.filter((call) => call !== "list")).toEqual([
+        `publish report ${projectCwd}/out`,
+        `publish home ${root}/home`,
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect("takes no pod down, whoever asks", () =>

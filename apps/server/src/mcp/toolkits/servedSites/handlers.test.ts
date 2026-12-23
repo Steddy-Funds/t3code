@@ -97,7 +97,8 @@ const harness = (
       list: Effect.succeed([page("report", threadId), page("secret", otherThreadId)]),
       publish: (input) =>
         Effect.sync(() => {
-          calls.push(`publish ${input.folder} from ${input.projectCwd}`);
+          const limit = input.onlyInProject ? ", nowhere else" : "";
+          calls.push(`publish ${input.folder} from ${input.projectCwd}${limit}`);
           return page(input.name ?? "docs", input.threadId);
         }),
       takeDown: (input) =>
@@ -185,6 +186,17 @@ it.effect("takes a stop command only from a full-access thread", () =>
     expect(withCommand.at(-1)?.result).toMatchObject({ code: "invalid_request" });
     expect(without.at(-1)?.result).toMatchObject({ id: "mine" });
     expect(calls).toEqual(["publish"]);
+  }),
+);
+
+it.effect("lets only a full-access thread publish a folder outside its project", () =>
+  Effect.gen(function* () {
+    const { calls, dependencies, toolkit } = harness(undefined, "approval-required");
+    const kit = yield* toolkit;
+    yield* kit
+      .handle("t3_site_publish", { folder: "/home/someone" })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+    expect(calls).toEqual(["publish /home/someone from /worktree, nowhere else"]);
   }),
 );
 

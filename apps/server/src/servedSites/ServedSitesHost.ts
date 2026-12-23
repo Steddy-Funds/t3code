@@ -104,13 +104,16 @@ export type HookRun =
   | { readonly _tag: "output-too-long" }
   | { readonly _tag: "spawn-failed"; readonly detail: string };
 
+/** Added to this server's own environment; `undefined` takes a variable out of it. */
+export type HookEnv = Readonly<Record<string, string | undefined>>;
+
 export class SiteHookRunner extends Context.Service<
   SiteHookRunner,
   {
     /** Runs argv without a shell. On timeout: SIGTERM, then SIGKILL 5 s later. */
     readonly run: (input: {
       readonly argv: ReadonlyArray<string>;
-      readonly env: Readonly<Record<string, string>>;
+      readonly env: HookEnv;
       readonly cwd: string;
       readonly timeout: Duration.Duration;
       /** Stops a hook whose stdout grows past this. Without it, stdout is cut at 64K characters. */

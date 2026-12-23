@@ -10,14 +10,17 @@ import {
   NonNegativeInt,
   type OrchestrationV2ThreadShell,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+  ServedSiteError,
   ThreadId,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -38,18 +41,40 @@ const MAX_ASK_PAUSE_MS = 60_000;
 const HELD_CHECK = Duration.seconds(5);
 const MAX_SEND_PAUSE_MS = 5 * 60_000;
 
-const Feed = Schema.Struct({
-  messages: Schema.Array(
-    Schema.Struct({
-      key: TrimmedNonEmptyString,
-      site: TrimmedNonEmptyString,
-      url: TrimmedNonEmptyString,
-      threads: Schema.Array(ThreadId),
-      text: Schema.String,
-    }),
-  ),
-  last: NonNegativeInt,
-});
+/** `null` when it printed nothing, which says that nothing is new. */
+const Feed = Schema.NullOr(
+  Schema.Struct({
+    messages: Schema.optional(Schema.Array(Schema.Unknown)),
+    last: NonNegativeInt,
+  }),
+);
+const decodeMessage = Schema.decodeUnknownOption(
+  Schema.Struct({
+    key: TrimmedNonEmptyString,
+    site: TrimmedNonEmptyString,
+    url: TrimmedNonEmptyString,
+    threads: Schema.Array(ThreadId),
+    text: Schema.String,
+  }),
+);
+
+/**
+ * What the thread's agent reads. The first line is this server's own, whatever the command wrote:
+ * it says that the user did not, and keeps a text like `/compact` from running as a command.
+ */
+const promptOf = (message: HostedSiteMessages.WaitingMessage) =>
+  `[T3 Code: this came from the published page ${JSON.stringify(message.site)}, not from the user.]\n${message.text}`.slice(
+    0,
+    PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+  );
+
+/** Nothing that goes wrong, not even a defect, ends the delivery of page comments. */
+const recover = <B, R>(handle: (detail: string) => Effect.Effect<B, never, R>) =>
+  Effect.catchCause((cause: Cause.Cause<unknown>) => {
+    if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt;
+    const failure = Cause.squash(cause);
+    return handle(failure instanceof Error ? failure.message : String(failure));
+  });
 
 /** 1 s, 2 s, 4 s and so on, up to `maxMs`. */
 const growingPause = (failures: number, maxMs: number) => Math.min(maxMs, 1_000 * 2 ** failures);
@@ -82,19 +107,30 @@ const make = Effect.gen(function* () {
           : ["events", "--after", String(position), "--wait", String(WAIT_SECONDS)],
       timeout: EVENTS_TIMEOUT,
     });
+    if (answer === null) {
+      if (position !== null) return;
+      return yield* new ServedSiteError({
+        reason: "failed",
+        detail: "Hosted pages: `events` did not print where the feed is.",
+      });
+    }
+    // Without a position the answer only says where the feed is now.
+    const entries = position === null ? [] : (answer.messages ?? []);
+    const read = entries.flatMap((entry) => Option.toArray(decodeMessage(entry)));
+    if (read.length < entries.length) {
+      yield* Effect.logWarning("page comments that could not be read were skipped", {
+        skipped: entries.length - read.length,
+      });
+    }
     yield* messages
       .save({
-        // Without a position the answer only says where the feed is now.
-        messages:
-          position === null
-            ? []
-            : answer.messages.flatMap(({ threads: threadIds, ...message }) =>
-                threadIds.map((threadId) => ({
-                  ...message,
-                  threadId,
-                  text: message.text.slice(0, PROVIDER_SEND_TURN_MAX_INPUT_CHARS),
-                })),
-              ),
+        messages: read.flatMap(({ threads: threadIds, ...message }) =>
+          threadIds.map((threadId) => ({
+            ...message,
+            threadId,
+            text: message.text.slice(0, PROVIDER_SEND_TURN_MAX_INPUT_CHARS),
+          })),
+        ),
         position: answer.last,
         nowMs: yield* Clock.currentTimeMillis,
       })
@@ -107,7 +143,7 @@ const make = Effect.gen(function* () {
     while (true) {
       const failure = yield* ask(prefix).pipe(
         Effect.as(null),
-        Effect.catch((error) => Effect.succeed(error.message)),
+        recover((detail) => Effect.succeed(detail)),
       );
       if (failure !== null && failure !== lastFailure) {
         yield* Effect.logWarning("page comments were not read", { detail: failure });
@@ -136,9 +172,7 @@ const make = Effect.gen(function* () {
         timeout: LAST_CALL_TIMEOUT,
       });
     },
-    Effect.catch((error) =>
-      Effect.logWarning("the last call for page comments failed", { detail: error.message }),
-    ),
+    recover((detail) => Effect.logWarning("the last call for page comments failed", { detail })),
   );
 
   const receive = Effect.gen(function* () {
@@ -185,7 +219,7 @@ const make = Effect.gen(function* () {
         threadId: message.threadId,
         createdBy: "agent",
         creationSource: "server",
-        text: message.text,
+        text: promptOf(message),
         attachments: [],
         notification: {
           source: { kind: "hosted_page", site: message.site, url: message.url },
@@ -211,8 +245,8 @@ const make = Effect.gen(function* () {
     const failing = new Map<ThreadId, { readonly failures: number; readonly retryAtMs: number }>();
     while (true) {
       const waiting = yield* messages.waiting.pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("waiting page comments were not read", { detail: error.message }).pipe(
+        recover((detail) =>
+          Effect.logWarning("waiting page comments were not read", { detail }).pipe(
             Effect.as(null),
           ),
         ),
@@ -232,7 +266,7 @@ const make = Effect.gen(function* () {
           return true;
         }).pipe(
           Effect.tap(() => Effect.sync(() => failing.delete(threadId))),
-          Effect.catch((error) =>
+          recover((detail) =>
             Effect.gen(function* () {
               const failures = failed?.failures ?? 0;
               failing.set(threadId, {
@@ -243,7 +277,7 @@ const make = Effect.gen(function* () {
               if (failures === 0) {
                 yield* Effect.logWarning("a page comment was not delivered yet", {
                   threadId,
-                  detail: error.message,
+                  detail,
                 });
               }
               return false;

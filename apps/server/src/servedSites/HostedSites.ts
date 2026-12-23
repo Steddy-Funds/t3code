@@ -11,6 +11,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -23,6 +24,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as HostedCommand from "./HostedCommand.ts";
 import { slugSiteName } from "./rules.ts";
 
@@ -41,6 +43,8 @@ export interface HostedPublishInput {
   readonly projectCwd: string;
   /** Absolute, or relative to `projectCwd`. */
   readonly folder: string;
+  /** The thread has no full access, so `folder` has to be inside `projectCwd`. */
+  readonly onlyInProject: boolean;
   readonly name?: string | undefined;
 }
 
@@ -86,6 +90,7 @@ const make = Effect.gen(function* () {
   const command = yield* HostedCommand.HostedCommand;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const path = yield* Path.Path;
+  const fileSystem = yield* FileSystem.FileSystem;
   const scope = yield* Effect.scope;
   const sites = yield* SubscriptionRef.make<ReadonlyArray<HostedSite> | null>(null);
   const listing = yield* Semaphore.make(1);
@@ -177,9 +182,25 @@ const make = Effect.gen(function* () {
           ),
         );
 
+  /** The folder to publish. In a thread without full access, no link or `..` leads out of the project. */
+  const publishedFolder = Effect.fnUntraced(function* (input: HostedPublishInput) {
+    const folder = path.resolve(input.projectCwd, input.folder);
+    if (!input.onlyInProject) return folder;
+    const [realFolder, realProject] = yield* Effect.all([
+      fileSystem.realPath(folder),
+      fileSystem.realPath(input.projectCwd),
+    ]).pipe(Effect.mapError(() => invalid(`There is no folder ${input.folder}.`)));
+    if (!isWithinRoot(path, realFolder, realProject)) {
+      return yield* invalid(
+        `${input.folder} is outside this thread's project. Only a full-access thread publishes it.`,
+      );
+    }
+    return realFolder;
+  });
+
   const publishNow = Effect.fn("HostedSites.publish")(function* (input: HostedPublishInput) {
     const prefix = yield* configured;
-    const folder = path.resolve(input.projectCwd, input.folder);
+    const folder = yield* publishedFolder(input);
     const name = slugSiteName(input.name ?? path.basename(folder));
     return yield* names.withLock(
       name,

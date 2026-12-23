@@ -87,7 +87,7 @@ const harness = Effect.fn("harness")(function* (options: Options = {}) {
     rows: new Map((options.stored ?? []).map((site) => [site.id, site])),
     routes: new Map(options.routes ?? []),
     unserveFailures: options.unserveFailures ?? 0,
-    hookEnv: [] as Array<Readonly<Record<string, string>>>,
+    hookEnv: [] as Array<Host.HookEnv>,
     serves: [] as Array<{ servePort: number; localPort: number }>,
     unserves: [] as Array<number>,
     hookArgv: [] as Array<ReadonlyArray<string>>,

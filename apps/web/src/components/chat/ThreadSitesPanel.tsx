@@ -310,7 +310,7 @@ function HostedSiteRow(props: HostedSiteRowProps) {
       {url === null ? null : <CopySiteUrl url={url} />}
       <span className="flex-1" />
       {status === null ? null : <StatusLabel status={{ label: status, detail: null }} />}
-      {site.kind === "page" && props.canTakeDown ? (
+      {site.kind === "page" && !gone && props.canTakeDown ? (
         <ThreadDetailsControl
           size="xs"
           variant="ghost"

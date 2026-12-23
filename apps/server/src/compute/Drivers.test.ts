@@ -598,30 +598,37 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
     }),
   );
 
+  /** Finds how the only sandbox is connected, as if so many minutes had gone by. */
+  const looksAt = Effect.fnUntraced(function* (drivers: Drivers, route: ComputeRoute) {
+    const clock = yield* Clock.Clock;
+    return (minute: number) => {
+      const at = () => clock.currentTimeMillisUnsafe() + minute * 60_000;
+      return Effect.map(
+        drivers.inventory(route).pipe(
+          Effect.provideService(Clock.Clock, {
+            currentTimeMillisUnsafe: at,
+            currentTimeMillis: Effect.sync(at),
+            currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+            currentTimeNanos: clock.currentTimeNanos,
+            monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+            monotonicTimeNanos: clock.monotonicTimeNanos,
+            // The wait for a measurement that never comes.
+            sleep: (duration) =>
+              Duration.toMillis(duration) === 5000 ? Effect.void : clock.sleep(duration),
+          }),
+        ),
+        ([row]) => row?.connection,
+      );
+    };
+  });
+
   it.effect("gives one up that stays silent for five minutes, until it answers after all", () =>
     Effect.gen(function* () {
       const { attach, write, folder, before, called, dropPipe } = yield* interrupted();
       yield* write("stuck", "");
       const { drivers, route, channel } = yield* attach;
       yield* called("installed", before);
-      const clock = yield* Clock.Clock;
-      const look = (minute: number) => {
-        const at = () => clock.currentTimeMillisUnsafe() + minute * 60_000;
-        return Effect.map(
-          drivers.inventory(route).pipe(
-            Effect.provideService(Clock.Clock, {
-              currentTimeMillisUnsafe: at,
-              currentTimeMillis: Effect.sync(at),
-              currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
-              currentTimeNanos: clock.currentTimeNanos,
-              monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
-              monotonicTimeNanos: clock.monotonicTimeNanos,
-              sleep: (duration) => clock.sleep(duration),
-            }),
-          ),
-          ([row]) => row?.connection,
-        );
-      };
+      const look = yield* looksAt(drivers, route);
       // Nobody looked between the fourth minute and the eighth, so it counts from there again.
       const seen = yield* Effect.forEach([0, 1, 2, 3, 4, 8, 9, 10, 11, 12, 13.1], look);
       assert.deepEqual(seen, ["connecting", ...Array(9).fill("unreachable"), "lost"]);
@@ -632,6 +639,40 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       const [row] = yield* drivers.inventory(route);
       assert.equal(row?.connection, "ready");
       assert.notProperty(row, "silentSinceMs");
+    }),
+  );
+
+  it.effect("lets go of a call that waits on the open line of one it gives up", () =>
+    Effect.gen(function* () {
+      const { attach, folder, target, calls, called } = yield* interrupted();
+      const { drivers, route, channel } = yield* attach;
+      const { request } = yield* channel;
+      const pid = yield* Effect.promise(() => NodeFSP.readFile(NodePath.join(folder, "pid")));
+      process.kill(Number(pid), "SIGSTOP");
+      const command = yield* request({
+        version: 1,
+        operationId: operationId(),
+        target,
+        context: {
+          threadId: ThreadId.make("thread"),
+          bindingRevision: 1,
+          policyRevision: 1,
+          workspaceId: ComputeWorkspaceId.make("workspace"),
+          roots: ["/"],
+        },
+        command: { kind: "sample" },
+      }).pipe(failed, Effect.forkChild({ startImmediately: true }));
+      const before = (yield* calls).length;
+      const look = yield* looksAt(drivers, route);
+      assert.deepEqual(yield* Effect.forEach([1, 2.5, 4, 5.5], look), Array(4).fill("unreachable"));
+      assert.isUndefined(command.pollUnsafe());
+      assert.equal(yield* look(6.1), "lost");
+      assert.deepEqual(yield* Fiber.join(command), { code: "unavailable", reason: "channel" });
+
+      yield* called("installed", before);
+      yield* channel;
+      const [row] = yield* drivers.inventory(route);
+      assert.equal(row?.connection, "ready");
     }),
   );
 

@@ -7900,6 +7900,7 @@
   "595d9869a41b4e95": "Bereit",
   "a1bd9d4d442fff07": "Blockiert",
   "935239d77b9d9be1": "Wird verschoben",
+  "baf4d890167dae94": "Schon die davor ist ausgefallen, weniger als eine Stunde früher. Deshalb wartet T3 Code auf dich.",
   "dc5e6321a4f44ff9": [
     ["count"],
     " Dateien mit Zugangsdaten bleiben zurück: ",

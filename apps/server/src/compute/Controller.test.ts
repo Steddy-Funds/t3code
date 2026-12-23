@@ -2558,6 +2558,9 @@ it.effect.each([
   Effect.gen(function* () {
     yield* Effect.addFinalizer(() => Effect.sync(() => void (SHARING.on = true)));
     const { service, ports, start, state, calls } = yield* roomy;
+    const { total } = state.createdSample!;
+    const large = mapResources((key) => 2 * total[key]);
+    state.createdSample = { ...state.createdSample!, total: large, available: large };
     const together = [threadId, thirdId, fourthId];
     const startAll = Effect.forEach(together, start, { concurrency: "unbounded" });
     assert.deepEqual(yield* startAll, ["box 1", "box 1", "box 1"]);

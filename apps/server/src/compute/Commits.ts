@@ -57,7 +57,7 @@ export function commitsOut(
         if (row) yield* store.bindings.replace({ ...status, committedAtMs }, row.version);
       }),
     );
-  }, Effect.ignore);
+  }, (effect) => Effect.ignore(effect));
 
   const read = Effect.fn("ComputeController.readCommits")(function* (
     actor: ComputeActor,

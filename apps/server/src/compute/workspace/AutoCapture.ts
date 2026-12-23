@@ -132,8 +132,8 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
   const save = Effect.fnUntraced(function* (threadId: ThreadId) {
     // While it waited, its turn may have saved it, or it moved.
     const status = (yield* store.bindings.get(threadId))?.value;
-    const binding = status?.binding;
-    if (binding?.state !== "bound" || running.has(threadId)) return;
+    if (status?.binding?.state !== "bound" || running.has(threadId)) return;
+    const { binding } = status;
     running.add(threadId);
     yield* Effect.gen(function* () {
       yield* liveTarget(store, binding.target);
@@ -144,7 +144,7 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
           : yield* captureQuietly(capture, binding, `${UNATTENDED}${now}`);
       if (result !== "later") saved.add(threadId);
     }).pipe(Effect.ensuring(Effect.sync(() => running.delete(threadId))));
-  }, Effect.ignore);
+  }, (effect) => Effect.ignore(effect));
 
   const pass = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;

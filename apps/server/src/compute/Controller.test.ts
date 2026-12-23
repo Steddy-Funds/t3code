@@ -6416,6 +6416,7 @@ it.effect("saves the threads of a sandbox in a line after a start, those that ch
     assert.lengthOf(started, 2);
     yield* answersAt(store, expiresAtMs - 12 * 60_000);
     yield* TestClock.setTime(expiresAtMs - 12 * 60_000);
+    for (let passed = 0; passed < 30_000; passed += 10_000) yield* pass;
     assert.sameMembers(started, [...changed, threadId]);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );

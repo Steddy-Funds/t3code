@@ -1,4 +1,5 @@
 import {
+  computeStartPriceLabel,
   computeTakeUncommittedLabel,
   computeUncommitted,
   computeUncommittedCount,
@@ -78,6 +79,11 @@ export function SandboxChoiceContent({ choice }: { readonly choice: ComputeStart
     <span className="flex min-w-0 flex-col ps-4.5">
       <span className="wrap-anywhere">{choice.name}</span>
       {cost ? <span className="text-muted-foreground text-xs">{cost}</span> : null}
+      {choice.maxStartMicros ? (
+        <span className="text-muted-foreground text-xs wrap-anywhere">
+          {computeStartPriceLabel(choice.maxStartMicros, m)}
+        </span>
+      ) : null}
     </span>
   );
 }

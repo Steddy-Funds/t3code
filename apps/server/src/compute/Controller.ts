@@ -12,6 +12,7 @@ import { capacity, notStopping } from "./Capacity.ts";
 import { ComputeService } from "./ComputeService.ts";
 import { failure, fingerprint, publicResult, ref, updateReceipt, type Store } from "./Core.ts";
 import { dispatches } from "./Dispatch.ts";
+import { elsewhere } from "./Elsewhere.ts";
 import type { Refusals } from "./Extension.ts";
 import { hub } from "./Hub.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
@@ -133,6 +134,13 @@ function makeAll(
     ...machineAccess(ports),
     dispatch,
     offload,
+    ...elsewhere(ports, {
+      list: sandboxes.list,
+      create: sandboxes.create,
+      discard,
+      capture: saved.capture,
+      dispatch,
+    }),
   });
   return {
     controller,

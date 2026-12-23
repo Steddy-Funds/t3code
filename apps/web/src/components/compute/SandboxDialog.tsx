@@ -97,7 +97,7 @@ import { CreateSandboxForm, ReserveSandboxForm } from "./SandboxSpend";
 import { Reservations, useTargets } from "./SandboxReservations";
 import { SandboxStart, useSandboxStart } from "./SandboxStart";
 import { LastSaved, SaveToo, useSandboxSnapshot, Withheld } from "./SandboxStatus";
-import { SandboxTargets } from "./SandboxTargets";
+import { SandboxTargets, SharedSandbox } from "./SandboxTargets";
 import { Fact, SandboxFiles, SandboxName, SandboxView } from "./SandboxView";
 import { UnsavedThreads } from "./UnsavedThreads";
 import { useSandboxCapture, useSandboxRequest } from "./useSandboxRequest";
@@ -479,17 +479,6 @@ function ChoiceGone() {
   return (
     <p role="status" className="text-warning-foreground">
       {m(COMPUTE_CHOICE_GONE)}
-    </p>
-  );
-}
-
-function SharedSandbox() {
-  return (
-    <p>
-      <T>
-        This sandbox runs for another thread. Each thread has its own folder, but threads in one
-        sandbox can read and change each other’s files.
-      </T>
     </p>
   );
 }

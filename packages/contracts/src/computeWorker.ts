@@ -126,10 +126,12 @@ export const ComputeWorkspaceCommand = Schema.Union([
   }),
   // Deletes the workspace's folders, only while the snapshot with the content `saved` has all that is
   // in them and Git doesn't ignore. `check` only asks. Null is for a copy that no thread worked in.
+  // `folderOnly` leaves what the thread's account has beside them, such as its caches.
   Schema.Struct({
     kind: Schema.Literal("empty"),
     saved: Schema.NullOr(ComputeDigest),
     check: Schema.optionalKey(Schema.Literal(true)),
+    folderOnly: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.Struct({ kind: Schema.Literal("installSkills"), manifest: ComputeDigest }),
   // Puts a staged blob where jobs can read it, outside every root.

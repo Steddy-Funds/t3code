@@ -532,9 +532,11 @@ export function capacity(
   const create = Effect.fn("ComputeService.create")(function* (
     actor: ComputeActor,
     input: ComputeCreateInput,
+    /** For one command that a person runs beside the thread, which never goes in there itself. */
+    forCommand?: true,
   ) {
     const { threadId, adapterId, docker, clientRequestId } = input;
-    const byItself = clientRequestId.startsWith(START);
+    const byItself = forCommand || clientRequestId.startsWith(START);
     // Asked each time, since what is stored of a linked server can be from before its last update.
     const known = docker && (yield* store.adapters.get(adapterId))?.value;
     const enrolled = known
@@ -567,7 +569,7 @@ export function capacity(
         const old = yield* replay(store, receipt);
         if (old?.target) return { existing: yield* getTarget(store, old.target) } as const;
         yield* openThread(store, threadId);
-        if (byPerson) yield* pickProvider(store, threadId, adapterId);
+        if (byPerson && !forCommand) yield* pickProvider(store, threadId, adapterId);
         const adapter = yield* getAdapter(store, adapterId, "create");
         if (docker) {
           const { binding } = (yield* readBinding(store, threadId)).status;

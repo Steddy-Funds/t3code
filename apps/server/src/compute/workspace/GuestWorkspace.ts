@@ -49,9 +49,9 @@ import {
   withheldFields,
   WorkspaceBase,
 } from "./Manifest.ts";
-import { checkReplaceable, clearStaging, occupied, stageRoot, type StagedRoot } from "./Restore.ts";
 import { readKnown, updateKnown, writeKnown } from "./Known.ts";
 import { pack } from "./Pack.ts";
+import { checkReplaceable, clearStaging, occupied, stageRoot, type StagedRoot } from "./Restore.ts";
 import { readRoot, saveChanges, type LeafCache, type LeftFile, type RootState } from "./Tree.ts";
 import { checkWhole } from "./Whole.ts";
 
@@ -462,13 +462,14 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
 
   const empty = async (
     context: ComputeWorkerContext,
-    { saved, check }: Command<"empty">,
+    { saved, check, folderOnly }: Command<"empty">,
     user: JobUser | undefined,
   ): Promise<ComputeWorkerResult> => {
-    // Threads without an account of their own have their files in one home.
-    if (!user?.temporary || !user.home) throw failure("unsupported_surface", "roots");
-    const { home, temporary } = user;
     const { roots, workspaceId } = context;
+    // Threads without an account of their own have their files in one home.
+    if (!folderOnly && !(user?.temporary && user.home))
+      throw failure("unsupported_surface", "roots");
+    const home = user?.home ?? NodePath.dirname(roots[0]!);
     const stale = () => failure("stale_binding", "workspace");
     const state = await readRecord(statePath(context), readState);
     if (state && state.bindingRevision > context.bindingRevision) throw stale();
@@ -499,7 +500,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       // Root's, so it also gets into folders the account closed. It starts in one that only root can
       // replace, and follows no link.
       const nowhere = () => new NodeStream.Writable({ write: (_chunk, _encoding, done) => done() });
-      const gone = [...own, ...caches.map((at) => NodePath.join(home, at))]
+      const gone = [...own, ...(folderOnly ? [] : caches.map((at) => NodePath.join(home, at)))]
         .map((path) => path.replace(/[\\*?[]/g, "\\$&"))
         .flatMap((path) => ["-o", "-path", path, "-o", "-path", `${path}/*`])
         .slice(1);
@@ -510,8 +511,10 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         { cwd: "/" },
         nowhere(),
       );
-      const attached = NodePath.join(temporary, "attachments");
-      await runTo("find", ["-P", attached, ...below, "-delete"], { cwd: "/" }, nowhere());
+      if (!folderOnly && user?.temporary) {
+        const attached = NodePath.join(user.temporary, "attachments");
+        await runTo("find", ["-P", attached, ...below, "-delete"], { cwd: "/" }, nowhere());
+      }
       for (const root of own) await NodeFSP.rm(claimPath(root), { force: true });
     }
     await NodeFSP.rm(folder(context), { recursive: true, force: true });

@@ -11,6 +11,7 @@ import {
   AuthStandardClientScopes,
   AuthSessionId,
   ComputeAdapterId,
+  ComputeClientRequestId,
   ComputeGrantId,
   ComputeJobId,
   ComputeOperationId,
@@ -124,7 +125,7 @@ import { makeSupervisor } from "./worker/Supervisor.ts";
 import { captureUnattended } from "./workspace/AutoCapture.ts";
 import { captureExceptions, leftOutFields } from "./workspace/Manifest.ts";
 import { runOf } from "./workspace/Workspaces.testkit.ts";
-import { makeWorkers, testProviders } from "./Workers.testkit.ts";
+import { captureHere, makeWorkers, testProviders } from "./Workers.testkit.ts";
 import { workspaceAccess } from "./WorkspaceAccess.ts";
 import { sandboxAttachmentPath } from "./workspace/Attach.ts";
 
@@ -685,6 +686,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
           () => ({ files: [], patch: state.patch, truncated: false, withheld: 0 }),
         ),
       commitChanges: () => Effect.fail(failure("unsupported_surface", "workspace")),
+      captureHere: captureHere(store, now),
       projectFolder: () => Effect.succeed("/src"),
       arrive: () => Effect.sync(() => state.arrival),
       isCheckedOut: () => Effect.succeed(false),
@@ -2519,6 +2521,20 @@ it.effect("goes on in another sandbox once T3 gave up one that stays silent", ()
   Effect.gen(function* () {
     const made = yield* silenced;
     const { service, store, state, status, binding, jobId, old, next, find, shown, goOn } = made;
+    // A person's command from before the thread came there. The agent isn't told of it as its own.
+    const own = (yield* store.jobs.get(jobId))!.value;
+    const sent = (yield* store.operations.get(own.operationId))!.value;
+    const operationId = ComputeOperationId.make("person");
+    const person = { ...own, jobId: ComputeJobId.make("person"), operationId };
+    yield* store.operations.insert({
+      ...sent,
+      operationId,
+      clientRequestId: ComputeClientRequestId.make("person"),
+      jobId: person.jobId,
+      byUser: true,
+    });
+    yield* store.jobs.insert(person);
+    assert.isFalse(yield* service.elsewhereMayGoOn(person));
     assert.isTrue((yield* status).continuesIfSilent);
     const going = yield* Effect.forkChild(goOn);
     yield* TestClock.adjust("4 minutes");
@@ -2541,6 +2557,7 @@ it.effect("goes on in another sandbox once T3 gave up one that stays silent", ()
     const session = (yield* service.session(owner, { threadId }))!;
     assert.notProperty(session, "endedJobs");
     assert.include(newsText(session), `may go on in the old sandbox: service ${jobId}`);
+    assert.isTrue(yield* service.elsewhereMayGoOn(person));
 
     // It has newer files, so it isn't stopped. What pays for it counts until its time is up.
     assert.equal(yield* old, "running");
@@ -2871,14 +2888,31 @@ it.effect.each(["moved", "switched to the machine", "returned"] as const)(
             yield* switchTo({ ...made, service }, "machine", "there");
             assert.isNotNull(yield* service.applySwitch(threadId));
           }
+          const emptied = () =>
+            requests.flatMap(({ command, context, target }) =>
+              command.kind === "empty" ? [{ target, workspaceId: context.workspaceId }] : [],
+            );
+          if (how === "switched to the machine") {
+            // A person's command there uses the caches that go too.
+            const { jobId } = yield* service.startElsewhere(admin, {
+              input: {
+                threadId,
+                clientRequestId: "person",
+                place: { kind: "sandbox", target: ref(binding.target) },
+                command: "npm test",
+              },
+              onStep: () => Effect.void,
+            });
+            yield* pass(2);
+            assert.deepEqual(emptied(), []);
+            yield* recordStatus(store, jobId, { state: "exited", exit: terminated });
+            yield* pass(5);
+          }
           yield* pass(2);
           assert.equal((yield* status).binding?.provider, how === "moved" ? "boat" : undefined);
           assert.equal(yield* old, "running");
-          const emptied = requests.flatMap(({ command, context, target }) =>
-            command.kind === "empty" ? [{ target, workspaceId: context.workspaceId }] : [],
-          );
           const { target, workspaceId } = binding;
-          assert.deepEqual(emptied, how === "returned" ? [] : [{ target, workspaceId }]);
+          assert.deepEqual(emptied(), how === "returned" ? [] : [{ target, workspaceId }]);
         }),
       );
     }).pipe(Effect.provide(layer)),
@@ -6477,6 +6511,102 @@ it.effect("says that nothing is saved while a merge is open or the sandbox stays
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("copies the newest save to a sandbox made for a person's command, or stops it", () =>
+  Effect.gen(function* () {
+    const { service, store, state, calls, status, next } = yield* movable;
+    const { new: fresh } = yield* service.elsewherePlaces(admin, { threadId });
+    if (!fresh || "problem" in fresh) return assert.fail("the thread may have a new sandbox");
+    const { adapterId, product, maxCostMicros } = fresh;
+    const start = (clientRequestId: string) =>
+      service.startElsewhere(admin, {
+        input: {
+          threadId,
+          clientRequestId,
+          place: { kind: "new", adapterId, product, maxCostMicros },
+          command: "npm test",
+        },
+        onStep: () => Effect.void,
+      });
+    // The thread goes on working, and is saved, while its command waits for the sandbox.
+    state.whileCreating = Effect.sync(() => {
+      state.leftOut = [{ root: 0, path: "out", reason: "link" }];
+    });
+    const { workspaceId } = yield* start("runs");
+    assert.isFalse(yield* service.working(threadId));
+    const copied = (yield* store.workspaces.get(workspaceId))?.value.parentSnapshot;
+    assert.equal(copied, (yield* status).binding?.snapshotDigest);
+    assert.equal(yield* next, "running");
+    assert.notInclude(calls, "stop");
+    // The thread's own next sandbox is made where it was before.
+    assert.notProperty(yield* status, "pickedAdapterId");
+
+    state.createdName = "refusing";
+    state.refuses = failure("no_capacity", "quota");
+    assert.equal((yield* start("refused").pipe(Effect.flip)).code, "no_capacity");
+    assert.equal(calls.filter((call) => call === "stop").length, 1);
+    assert.equal(yield* next, "running");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("ends nothing for a switch that waits for the files of a person's command", () =>
+  Effect.gen(function* () {
+    const made = yield* movable;
+    const { service, state, status, send } = made;
+    const server = yield* send("server");
+    const { new: fresh } = yield* service.elsewherePlaces(admin, { threadId });
+    if (!fresh || "problem" in fresh) return assert.fail("the thread may have a new sandbox");
+    const { adapterId, product, maxCostMicros } = fresh;
+    const copying = yield* Deferred.make<void>();
+    const copied = yield* Deferred.make<void>();
+    state.whileRestoring = Deferred.succeed(copying, undefined).pipe(
+      Effect.andThen(Deferred.await(copied)),
+    );
+    const command = yield* service
+      .startElsewhere(admin, {
+        input: {
+          threadId,
+          clientRequestId: "person",
+          place: { kind: "new", adapterId, product, maxCostMicros },
+          command: "npm test",
+        },
+        onStep: () => Effect.void,
+      })
+      .pipe(Effect.forkChild);
+    yield* eventually(Deferred.isDone(copying));
+    yield* switchTo(made, "machine", "during the copy");
+    const held = yield* Effect.forkChild(service.applySwitch(threadId));
+    yield* eventually(Effect.sync(() => held.pollUnsafe() !== undefined));
+    assert.isNull(yield* Fiber.join(held));
+    const { problem } = (yield* status).switching!;
+    assert.isDefined(problem);
+    assert.notProperty(problem, "jobsEnded");
+    if (server.kind !== "job") return assert.fail("a service must have a tracked job");
+    const { jobId } = server.job;
+    assert.equal((yield* made.store.jobs.get(jobId))?.value.state, "running");
+
+    yield* Deferred.succeed(copied, undefined);
+    yield* Fiber.join(command);
+    yield* switchTo(made, "machine", "after it");
+    assert.isNotNull(yield* service.applySwitch(threadId));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("offers a person's command no sandbox where it would take the agent's reservation", () =>
+  Effect.gen(function* () {
+    const { service, store } = yield* fixture([
+      {
+        ...docker,
+        cost: { kind: "metered", rateRevision: 1, hourlyMicros: 1, validUntilMs: now + 60_000 },
+      },
+    ]);
+    yield* service.setBudget(admin, { ...budget, policy: { ...budget.policy, capMicros: 100 } });
+    const { holdId } = yield* service.place(owner, request);
+    const { sandboxes } = yield* service.elsewherePlaces(admin, { threadId });
+    assert.isEmpty(sandboxes);
+    assert.equal((yield* store.holds.get(holdId))?.value.state, "held");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("starts a task from its parent's files, in a sandbox of what is left", () =>
   Effect.gen(function* () {
     const { service, start, state, store } = yield* bySetting();
@@ -7482,6 +7612,16 @@ it.effect.each(["runs", "ended"] as const)(
       const left = { threadId, bindingRevision: (yield* status).revision };
       yield* service.unbind(admin, { ...left, clientRequestId: "leave" });
       const { roots } = binding;
+      // A person's own command is in nobody's way.
+      const command = yield* service.startElsewhere(admin, {
+        input: {
+          threadId,
+          clientRequestId: "person",
+          place: { kind: "sandbox", target: first },
+          command: "npm test",
+        },
+        onStep: () => Effect.void,
+      });
       const operations = ["bind", "capture", "offload", "replace"] as const;
       yield* store.grants.insert(
         grant("boat", { kind: "sandbox", target: ref(boat), operations, roots }),
@@ -7515,7 +7655,8 @@ it.effect.each(["runs", "ended"] as const)(
         assert.equal(yield* old, "running");
         return;
       }
-      yield* recordStatus(store, jobId, { state: "exited", exit: terminated });
+      for (const id of [jobId, command.jobId])
+        yield* recordStatus(store, id, { state: "exited", exit: terminated });
       state.whileSaving = Effect.fail(failure("invalid_request", "quota"));
       yield* service.dropSandbox(threadId);
       yield* TestClock.adjust("1 minute");
@@ -7980,6 +8121,7 @@ const lending = Effect.fn("compute.lending")(function* (capMicros = 10) {
       providers: testProviders(own).providers,
       peers,
       lent: (machine) => peers.lent(machine).pipe(Effect.orElseSucceed(() => null)),
+      workspaces: { ...hub.ports.workspaces, captureHere: captureHere(store, now) },
       policy: {
         ...hub.ports.policy,
         resolve: (actor, id) => effectiveAuthority(store, hub.threads, actor, id),
@@ -8134,7 +8276,13 @@ it.effect("lends its providers to a linked machine that a person allows, and to 
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-it.effect.each(["saved", "not saved", "saved before it went on", "never answered"] as const)(
+it.effect.each([
+  "saved",
+  "not saved",
+  "saved before it went on",
+  "never answered",
+  "a person's command runs",
+] as const)(
   "stops the sandbox of a linked machine silent for an hour only if its work is saved: %s",
   (work) =>
     Effect.gen(function* () {
@@ -8169,6 +8317,30 @@ it.effect.each(["saved", "not saved", "saved before it went on", "never answered
             );
             yield* pass(62);
             assert.include(hub.calls, "stop");
+            return;
+          }
+          if (work === "a person's command runs") {
+            const { new: fresh } = yield* spoke.elsewherePlaces(admin, { threadId });
+            if (!fresh || "problem" in fresh) return assert.fail("it may have a new sandbox");
+            assert.deepInclude(fresh, { provider: COMPUTE_MACHINE, name: "Workshop" });
+            const { adapterId, product, maxCostMicros } = fresh;
+            const place = { kind: "new" as const, adapterId, product, maxCostMicros };
+            const { jobId } = yield* spoke.startElsewhere(admin, {
+              input: { threadId, clientRequestId: "run", place, command: "npm test" },
+              onStep: () => Effect.void,
+            });
+            const { peers } = spokePorts;
+            const told: unknown[] = [];
+            const inventory: typeof peers.inventory = (route, saved) =>
+              Effect.suspend(() => {
+                told.push(saved);
+                return peers.inventory(route, saved);
+              });
+            yield* reconcile({ ...spokePorts, peers: { ...peers, inventory } });
+            assert.deepEqual(told, [[]]);
+            // The other machine pays for it by the hour, which isn't in the way of the clean-up.
+            yield* recordStatus(spokePorts.store, jobId, { state: "exited", exit: terminated });
+            yield* spoke.clearElsewhere({ threadId, jobId });
             return;
           }
           yield* startWith(spoke);

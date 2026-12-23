@@ -17697,6 +17697,7 @@
   "e68042d4609a7f5f": "Ce fil n’a accès à aucun bac à sable ni à une autre machine. Un administrateur peut lui donner accès.",
   "ac53c91bb3569854": "Elle a été interrompue avant la fin.",
   "60ad93e19a1901b3": "Elle n’a pas démarré : aucune réponse n’est arrivée au sujet du nouveau bac à sable. Il est peut-être en marche.",
+  "1ca1f35f75d6711f": "Elle n’a pas démarré : son nouveau bac à sable n’a pas été créé ou n’existe déjà plus.",
   "e5a4b71b21a9083a": "La réponse s’est perdue, donc on ne sait pas si elle s’est exécutée.",
   "0abbe10c37927656": "Elle a été interrompue, car son temps sur place ou l’accès de ce fil à cet endroit a pris fin.",
   "9cb96f3cc4c994f1": "Elle a été interrompue, car T3 Code a redémarré ou perdu la connexion.",

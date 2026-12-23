@@ -17516,6 +17516,7 @@
   "e68042d4609a7f5f": "Den här tråden har inte åtkomst till någon sandlåda eller annan dator. En administratör kan ge den åtkomst.",
   "ac53c91bb3569854": "Det avbröts innan det var klart.",
   "60ad93e19a1901b3": "Det startade inte: inget svar kom om den nya sandlådan. Den kan vara igång.",
+  "1ca1f35f75d6711f": "Det startade inte: den nya sandlådan skapades inte eller finns inte längre.",
   "e5a4b71b21a9083a": "Svaret gick förlorat, så ingen vet om det kördes.",
   "0abbe10c37927656": "Det avbröts eftersom tiden där eller trådens åtkomst till platsen tog slut.",
   "9cb96f3cc4c994f1": "Det avbröts eftersom T3 Code startade om eller tappade anslutningen.",

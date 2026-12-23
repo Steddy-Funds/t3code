@@ -17648,6 +17648,7 @@
   "e68042d4609a7f5f": "Este thread não tem acesso a um sandbox nem a outra máquina. Um administrador pode dar acesso.",
   "ac53c91bb3569854": "Foi interrompido antes de terminar.",
   "60ad93e19a1901b3": "Não foi iniciado: não houve resposta sobre o novo sandbox. Ele pode estar em execução.",
+  "1ca1f35f75d6711f": "Não foi iniciado: o novo sandbox não foi criado ou já não existe.",
   "e5a4b71b21a9083a": "A resposta se perdeu, então não se sabe se ele foi executado.",
   "0abbe10c37927656": "Foi interrompido porque o tempo dele ali ou o acesso deste thread ao local terminou.",
   "9cb96f3cc4c994f1": "Foi interrompido porque o T3 Code reiniciou ou perdeu a conexão.",

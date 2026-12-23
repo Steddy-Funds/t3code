@@ -7158,7 +7158,7 @@
   "bb7a26ba59c29ef6": "此会话无权访问该沙箱。管理员可以授权。",
   "3f6535c9e48600a1": "与该机器的关联已更改。请在 设置 → 环境 中重新关联。",
   "3f89b1f80a043a55": "访问权限已过期。管理员可以重新授权。",
-  "3a99b77070cfba6d": "其中有文件夹无法使用。在沙箱中，请选择 /home/t3-job 下的文件夹。",
+  "fb4370729d1e5e7d": "One of these folders can’t be used. In a sandbox, all of them have to be in the same home folder.",
   "c6e2d07a0c4fd888": "该沙箱已不存在。",
   "3588e10cfa6cf965": "另一个会话已预留该沙箱。",
   "73a4e89b9bfbd8b8": "Docker Sandboxes 可以在该机器上打开浏览器，因此没有创建任何内容。请在那台机器上运行“sbx settings set browser.enabled false”，然后重试。",

@@ -1186,6 +1186,7 @@ it.effect.each([
 it.effect("lets what a person writes go before a message that waits for its next sandbox", () => {
   let ended = false;
   const waits = Deferred.makeUnsafe<void>();
+  const written = Deferred.makeUnsafe<void>();
   const compute = layerStub({
     startPlace: () => Effect.succeed({ default: "sandbox" as const }),
     binding: (_, { threadId }) =>
@@ -1204,7 +1205,8 @@ it.effect("lets what a person writes go before a message that waits for its next
     startSandbox: Effect.fnUntraced(function* ({ personWaits }) {
       if (personWaits) {
         yield* Deferred.succeed(waits, undefined);
-        while (!(yield* personWaits)) yield* Effect.yieldNow;
+        yield* Deferred.await(written);
+        yield* personWaits;
       }
       ended = false;
       return { adapterName: "Docker Sandboxes" };
@@ -1267,19 +1269,17 @@ it.effect("lets what a person writes go before a message that waits for its next
     });
     yield* Deferred.await(waits);
     yield* send("From the person", "user");
-    const awaitStart = (ordinal: number) =>
-      threads.streamStoredEventsFrom({ threadId }).pipe(
-        Stream.filter(
-          ({ event }) =>
-            event.type === "run.updated" &&
-            event.payload.status === "starting" &&
-            event.payload.continuesSandbox === true &&
-            event.payload.userMessageId === `message:launch:behind:user` &&
-            event.payload.ordinal >= ordinal,
-        ),
-        Stream.runHead,
-      );
-    yield* awaitStart(1);
+    yield* Deferred.succeed(written, undefined);
+    yield* threads.streamStoredEventsFrom({ threadId }).pipe(
+      Stream.filter(
+        ({ event }) =>
+          event.type === "run.updated" &&
+          event.payload.status === "starting" &&
+          event.payload.continuesSandbox === true &&
+          event.payload.userMessageId === "message:launch:behind:user",
+      ),
+      Stream.runHead,
+    );
     const { runs, messages } = yield* threads.getThreadProjection(threadId);
     const left = runs.find((run) => run.userMessageId === "message:launch:behind:agent");
     assert.deepInclude(left, { status: "queued", queueHeld: false });

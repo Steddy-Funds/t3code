@@ -1644,19 +1644,19 @@ const make = Effect.gen(function* () {
    * Whether a person waits for a run they didn't write, which is held back after a second lost
    * sandbox. What they wrote into it goes on with it. What they wrote after it goes first.
    */
-  const personWaitsFor = (run: OrchestrationV2Run) =>
-    Effect.gen(function* () {
+  const personWaitsFor = Effect.fn("ThreadLaunchService.personWaitsFor")(
+    function* (run: OrchestrationV2Run) {
       if (yield* isByPerson(projections, run)) return true;
       if (!(yield* personQueued(run.threadId))) return false;
       return (yield* stepBack(run.threadId, run.id)) ? yield* Effect.interrupt : true;
-    }).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning("Could not read whether a person waits", {
-          threadId: run.threadId,
-          error,
-        }).pipe(Effect.as(false)),
+    },
+    (effect, { threadId }) =>
+      Effect.catch(effect, (error) =>
+        Effect.logWarning("Could not read whether a person waits", { threadId, error }).pipe(
+          Effect.as(false),
+        ),
       ),
-    );
+  );
 
   /** Starts what a person wrote behind a run that stepped back for it. */
   const startPersonsFirst = Effect.fn("ThreadLaunchService.startPersonsFirst")(function* (

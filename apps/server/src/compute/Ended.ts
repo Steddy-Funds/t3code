@@ -24,7 +24,7 @@ const AGAIN_WITHIN_MS = 60 * 60_000;
  * before, for one that had not answered. Only a person has it replaced then.
  */
 export const isSilentAgain = (
-  { continued }: { readonly continued?: ComputeBindingStatus["continued"] | undefined },
+  continued: ComputeBindingStatus["continued"],
   target: ComputeSandboxTarget | undefined,
   now: number,
 ) =>
@@ -65,7 +65,7 @@ export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
   // Its sandbox did not stop, so there is no time when it did.
   const emptied = binding?.emptiedAtMs !== undefined;
   const end = emptied ? { reason: "idle" as const } : reasonOf(receipts, target, now);
-  const again = "silentSinceMs" in end && isSilentAgain({ continued }, target, now);
+  const again = "silentSinceMs" in end && isSilentAgain(continued, target, now);
   const ended = { ...end, ...(again && { again }) };
   // One that a person made is not replaced without them.
   const creator = receipts.find(({ verb }) => verb === "create");

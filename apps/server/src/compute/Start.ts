@@ -789,7 +789,7 @@ export function starts(
       bound !== undefined &&
       target !== undefined &&
       (isGivenUp(target, now) || connectionOf(target, bound, now) !== "stopped") &&
-      isSilentAgain(status, target, now)
+      isSilentAgain(status.continued, target, now)
     );
   }, publicResult);
 

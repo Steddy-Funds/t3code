@@ -347,7 +347,7 @@ export function bindings(
       ...ended,
       ...(ifSilent && "continues" in ifSilent && { continuesIfSilent: true }),
       ...(ifSilent && "cannotContinue" in ifSilent && { continuesIfSilent: false }),
-      ...(ifSilent && isSilentAgain(status, target, now) && { againIfSilent: true as const }),
+      ...(ifSilent && isSilentAgain(status.continued, target, now) && { againIfSilent: true as const }),
       ...(saved && { savedAtMs: saved.atMs }),
       ...(saved?.leftOut && hide.leftOut({ leftOut: saved.leftOut })),
       ...(workspace?.stayed && { stayed: hide.leftOut({ leftOut: workspace.stayed }).leftOut }),

@@ -5,7 +5,7 @@ import {
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
 
-import { computeErrorMessage, computeFailureOf } from "./state/compute.ts";
+import { computeFailureOf, computeRequestError } from "./state/compute.ts";
 
 export type MachineRequestItem = Extract<
   OrchestrationV2TurnItem,
@@ -136,16 +136,18 @@ export function machineRequestAllowLabel({ durationMs }: ComputeMachineRequest, 
 export const machineRequestAdministratorLabel = (machine: string, resolve: M) =>
   resolve(msg`Only an administrator of ${{ machine }} can allow this.`);
 
-export function machineRequestFailureMessage(
-  error: unknown,
+export const machineRequestFailureMessage = (
+  result: Parameters<typeof computeRequestError>[0],
   { deploy }: ComputeMachineRequest,
   resolve: M,
-): string {
-  const failure = computeFailureOf(error);
-  if (failure?.code === "request_conflict") return resolve(msg("This request is no longer open."));
-  if (failure?.code === "denied" && failure.reason === "permission")
-    return deploy
-      ? resolve(msg("This thread's mode no longer allows this. Switch it back and try again."))
-      : resolve(msg("This thread is no longer in Full access. Switch it back and try again."));
-  return computeErrorMessage(error, resolve);
-}
+): string =>
+  computeRequestError(result, resolve, (error) => {
+    const failure = computeFailureOf(error);
+    if (failure?.code === "request_conflict")
+      return resolve(msg("This request is no longer open."));
+    if (failure?.code === "denied" && failure.reason === "permission")
+      return deploy
+        ? resolve(msg("This thread's mode no longer allows this. Switch it back and try again."))
+        : resolve(msg("This thread is no longer in Full access. Switch it back and try again."));
+    return null;
+  });

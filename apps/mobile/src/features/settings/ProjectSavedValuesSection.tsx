@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
+import { computeRequestError } from "@t3tools/client-runtime/state/compute";
 import {
-  isAtomCommandInterrupted,
+  isAtomCommandOutcomeUnknown,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -54,7 +55,9 @@ export function ProjectSavedValuesSection(props: {
       },
     });
     setSaving(false);
-    if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+    if (result._tag === "Success") return;
+    if (isAtomCommandOutcomeUnknown(result))
+      return Dialog.alert(props.title, computeRequestError(result, m));
     const error = squashAtomCommandFailure(result);
     Dialog.alert(
       gt`Could not save the change to ${{ name }}`,

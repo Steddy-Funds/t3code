@@ -307,7 +307,13 @@ export function bindings(
     const connection = place && connectionOf(target, place, now);
     const ended =
       status.binding && connection === "stopped"
-        ? yield* readEnded(ports, status.binding, status, target, status.switching?.to === "sandbox")
+        ? yield* readEnded(
+            ports,
+            status.binding,
+            status,
+            target,
+            status.switching?.to === "sandbox",
+          )
         : null;
     const ifSilent =
       status.binding?.state === "bound" &&

@@ -49,6 +49,7 @@ import type { bindings } from "./Bindings.ts";
 import type { capacity } from "./Capacity.ts";
 import type { ProjectSandbox } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
+import type { ComputeStoreError } from "./ComputeStore.ts";
 import {
   failure,
   fingerprint,
@@ -66,6 +67,7 @@ import {
   updateReceipt,
   written,
 } from "./Core.ts";
+import type { jobFiles } from "./OffloadWork.ts";
 import { connectionOf, dimensions, hasEnded } from "./Placement.ts";
 import type { reclaim } from "./Reclaim.ts";
 import { awaitConnection, relinked, transport, type ControllerPorts } from "./Routing.ts";
@@ -231,11 +233,19 @@ export function parentUnsaved({ code, reason }: ComputeFailure, paths: readonly 
   });
 }
 
+/** Docker downloads an image it has published since, and `sbx` doesn't say so. */
+const IMAGE_DOWNLOAD_AFTER = "30 seconds";
+
 export interface ComputeStartInput {
   readonly threadId: ThreadId;
   /** Null when it can't be read. Then only a saved snapshot can fill the sandbox. */
   readonly source:
-    | { readonly commit: string; readonly branch?: string }
+    | {
+        readonly commit: string;
+        readonly branch?: string;
+        /** With what the project's checkout has beside that commit, which it is on. */
+        readonly uncommitted?: true;
+      }
     /** Its parent's files, from `parentFiles`, or a run's, from `runSource`. */
     | { readonly snapshotDigest: ComputeDigest }
     | null;
@@ -338,6 +348,7 @@ export function starts(
     leave,
   }: Pick<ReturnType<typeof bindings>, "bind" | "startFromParent" | "replace" | "leave">,
   { makeRoom }: Pick<ReturnType<typeof reclaim>, "makeRoom">,
+  { keepAll }: Pick<ReturnType<typeof jobFiles>, "keepAll">,
   { choose, opened, arrived }: ReturnType<typeof sharing>,
 ) {
   const { store, policy } = ports;
@@ -404,7 +415,10 @@ export function starts(
    */
   const latest = Effect.fn("ComputeStart.latest")(function* (
     threadId: ThreadId,
-    usable: (target: ComputeSandboxTarget, size: ComputeResources) => boolean = () => true,
+    usable: (
+      target: ComputeSandboxTarget,
+      size: ComputeResources,
+    ) => Effect.Effect<boolean, ComputeFailure | ComputeStoreError> = () => Effect.succeed(true),
   ) {
     const silent = new Set<ComputeAdapterId>();
     let target: ComputeSandboxTarget | null = null;
@@ -421,8 +435,8 @@ export function starts(
         made.value &&
         made.value.status !== "stopping" &&
         !hasEnded(made.value, made.value, now) &&
-        (!quote || usable(made.value, sizeOf(made.value, quote.resources))) &&
-        !(yield* isTaken(store, threadId, made.value, roots))
+        !(yield* isTaken(store, threadId, made.value, roots)) &&
+        (!quote || (yield* usable(made.value, sizeOf(made.value, quote.resources))))
       )
         target = made.value;
     }
@@ -536,7 +550,15 @@ export function starts(
               ...(wanted.docker && { docker: true }),
               ...plan,
               ...(maxStartMicros !== undefined && { maxStartMicros }),
-            }),
+            }).pipe(
+              Effect.raceFirst(
+                onProgress("create", { ...here, downloadsImage: true }).pipe(
+                  Effect.delay(IMAGE_DOWNLOAD_AFTER),
+                  Effect.when(Effect.succeed(provider === "sbx")),
+                  Effect.andThen(Effect.never),
+                ),
+              ),
+            ),
           ),
           logged(threadId, "create"),
           Effect.result,
@@ -624,9 +646,15 @@ export function starts(
         ((made.docker === true) === docker &&
           (!least ||
             (has.cpuMillicores >= least.cpuMillicores && has.memoryBytes >= least.memoryBytes)));
-      return yield* latest(
-        threadId,
-        (made, has) => (usable?.(made) ?? true) && asWanted(made, has),
+      // The thread's own files would take the place of what its jobs do or left there.
+      const isFree = Effect.fnUntraced(function* (made: ComputeSandboxTarget) {
+        if (binding && sameTarget(binding.target, made)) return true;
+        const jobs = yield* store.jobs.forThread(threadId);
+        if (jobs.some(({ value }) => sameTarget(value.target, made))) return false;
+        return !(yield* keepAll(ref(made))).includes(threadId);
+      });
+      return yield* latest(threadId, (made, has) =>
+        (usable?.(made) ?? true) && asWanted(made, has) ? isFree(made) : Effect.succeed(false),
       );
     });
     return yield* find.pipe(
@@ -726,10 +754,12 @@ export function starts(
       });
       return {};
     }
+    const { uncommitted, ...revision } = source;
     yield* bind(actor, {
       ...request,
       expectedRevision,
-      source: { kind: "revision", ...source },
+      source: { kind: "revision", ...revision },
+      ...(uncommitted && { uncommitted }),
     });
     return {};
   }, publicResult);

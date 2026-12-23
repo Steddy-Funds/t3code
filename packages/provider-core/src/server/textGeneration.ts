@@ -100,6 +100,8 @@ export interface ReviewGuideGenerationInput {
   baseBranch: string;
   baseCommit: string;
   settledReview: string;
+  /** The change as text, for a provider whose agent gets no tools to read the checkout with. */
+  readChange: Effect.Effect<string, TextGenerationError>;
   instructions?: string | undefined;
   stack?: ReadonlyArray<ReviewGuideStackLayer> | undefined;
   modelSelection: ModelSelection;

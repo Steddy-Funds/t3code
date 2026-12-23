@@ -9,6 +9,8 @@ import * as Effect from "effect/Effect";
 import { digest, failure, isFailure, operationId } from "../Core.ts";
 
 const limit = 1024 * 1024;
+export { limit as readLimit };
+export const listLimit = 4096;
 const descriptorPaths = NodeFS.existsSync("/proc/self/fd");
 const noFollow = NodeFS.constants.O_NOFOLLOW | NodeFS.constants.O_NONBLOCK;
 
@@ -298,7 +300,7 @@ async function run(
       const entries: Array<{ path: string; type: "file" | "directory" | "symlink" }> = [];
       for await (const entry of await NodeFSP.opendir(path)) {
         if (withheld(entry.name, jobRights)) continue;
-        if (entries.length >= 4096) return { kind: "entries", entries, truncated: true };
+        if (entries.length >= listLimit) return { kind: "entries", entries, truncated: true };
         if (entry.isSymbolicLink() || entry.isFile() || entry.isDirectory())
           entries.push({
             path: NodePath.join(path, entry.name),

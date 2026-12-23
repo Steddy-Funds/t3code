@@ -69,6 +69,7 @@ import {
 } from "./Core.ts";
 import { latestEnd } from "./Extension.ts";
 import { closeTarget, type jobs } from "./Jobs.ts";
+import type { jobFiles } from "./OffloadWork.ts";
 import { budgetQuote, dimensions, includedQuote, mapResources, placements } from "./Placement.ts";
 import {
   getAdapter,
@@ -155,6 +156,7 @@ export const stopTarget = Effect.fn("ComputeController.stopTarget")(function* (
 export function capacity(
   ports: ControllerPorts,
   notRunning: ReturnType<typeof jobs>["notRunning"],
+  keepAll: ReturnType<typeof jobFiles>["keepAll"],
   arrivals: Arrivals = new Map(),
 ) {
   const { store, policy } = ports;
@@ -646,10 +648,14 @@ export function capacity(
   const stopAs = Effect.fnUntraced(function* (
     input: ComputeStopInput,
     allowed: Effect.Effect<Parameters<typeof route>[1], ComputeFailure>,
-    byPerson = false,
+    by: ComputeActor["kind"],
   ) {
-    const { threadId, target } = input;
+    const { threadId, target, withoutSaving = [] } = input;
     yield* allowed;
+    const lost = yield* keepAll(target);
+    // Whoever asked for the stop gets it, also where files of its own job can't be saved.
+    if (by === "t3" && lost.length > 0) return yield* failure("busy", "unsaved");
+    const others = lost.filter((id) => id !== threadId);
     const over = yield* notRunning(yield* store.jobs.forTarget(target.targetId));
     const state = yield* store.transaction(
       Effect.gen(function* () {
@@ -682,10 +688,17 @@ export function capacity(
             ({ value: job }) => !over.has(job.jobId),
           ) ||
           // After a person's stop they get another one.
-          (!byPerson && isExpecting(arrivals, target, threadId)) ||
-          bound.length
+          (by !== "client" && isExpecting(arrivals, target, threadId)) ||
+          bound.length ||
+          (by !== "client" && others.length > 0)
         )
           return yield* failure("busy", "lease");
+        if (!others.every((id) => withoutSaving.includes(id)))
+          return yield* new ComputeFailure({
+            code: "approval_required",
+            reason: "unsaved",
+            unsaved: others.map((id) => ({ threadId: id })),
+          });
         const stopping = { ...value, status: "stopping" as const, channelReady: false };
         yield* written(yield* store.targets.replace(stopping, version));
         yield* written(yield* store.operations.insert({ ...receipt, state: "dispatched", target }));
@@ -704,7 +717,7 @@ export function capacity(
       if (!sandboxScope(authority, input.target, "stop")) return yield* failure("denied", "grant");
       return authority;
     });
-    yield* stopAs(input, allowed, actor.kind === "client");
+    yield* stopAs(input, allowed, actor.kind);
   });
 
   /** T3 ends one it made for the thread by itself, whatever the thread may still do. */
@@ -717,7 +730,11 @@ export function capacity(
       runtimeMode: "full-access",
       interactionMode: "default",
     } as const;
-    yield* stopAs({ threadId, target, clientRequestId: operationId() }, Effect.succeed(rights));
+    yield* stopAs(
+      { threadId, target, clientRequestId: operationId() },
+      Effect.succeed(rights),
+      "t3",
+    );
   });
 
   return {

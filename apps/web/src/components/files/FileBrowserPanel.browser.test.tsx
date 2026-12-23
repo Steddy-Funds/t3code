@@ -34,6 +34,7 @@ function setup(overrides: Partial<DirectoryState> = {}): DirectoryState {
     rootFailure: null,
     isPending: false,
     loadingDirectories: new Set(),
+    truncated: false,
     ...overrides,
   };
   return directory;

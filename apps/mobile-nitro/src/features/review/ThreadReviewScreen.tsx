@@ -44,6 +44,7 @@ import { alert, chooseOption } from "../../ui/uikit.ts";
 import { ListMessage } from "../forge/ForgeUI.tsx";
 import { useThreadWorkspace } from "../files/threadWorkspace.ts";
 import { BehindSandbox } from "../thread/SandboxCopy.tsx";
+import { SandboxChanges } from "./SandboxChanges.tsx";
 import { ChangedFilesInspectorPane } from "./ChangedFilesInspectorPane.tsx";
 import { getCachedNativeReviewDiffData } from "./nativeReviewDiffAdapter.ts";
 import {
@@ -94,7 +95,11 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
   const routeParams = useRoute().params as DetailRoutes["ThreadReview"];
   const { environmentId, threadId } = props?.inspector ?? routeParams;
   return (
-    <BehindSandbox threadRef={{ environmentId, threadId }} title={m(msg("Review changes"))}>
+    <BehindSandbox
+      threadRef={{ environmentId, threadId }}
+      title={m(msg("Review changes"))}
+      renderSandbox={(screen) => <SandboxChanges {...screen} />}
+    >
       <ThreadReview {...props} />
     </BehindSandbox>
   );

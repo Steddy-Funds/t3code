@@ -22,8 +22,10 @@ import { EnvironmentAuth, isServerAuthCredentialError } from "../auth/Environmen
 import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore } from "../compute/ComputeStore.ts";
 import { failure, fingerprint } from "../compute/Core.ts";
+import { deployHost } from "../compute/DeployHost.ts";
 import { rawHost } from "../compute/RawHost.ts";
 import { makeSupervisor } from "../compute/worker/Supervisor.ts";
+import { ServerConfig } from "../config.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { LINK_EXPIRES_AT_HEADER } from "../mcp/McpInvocationContext.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
@@ -96,8 +98,9 @@ const layerRoutes = (receiver: Receiver) =>
           : message.command.kind === "worker"
             ? message.command.request
             : null;
-      if ((worker?.command.kind === "tunnel") !== (tunnel !== undefined)) return refuse(400);
-      if (worker?.command.kind === "tunnel" || worker?.command.kind === "events") {
+      const tunnels = worker?.command.kind === "tunnel" || worker?.command.kind === "connect";
+      if (tunnels !== (tunnel !== undefined)) return refuse(400);
+      if (worker && (tunnels || worker.command.kind === "events")) {
         const { channel } = yield* receiveWorker(receiver, caller.sessionId, message);
         const revoked = Effect.gen(function* () {
           const current = yield* verify;
@@ -172,7 +175,7 @@ export const layer = routes(
       environmentId: yield* (yield* ServerEnvironment).getEnvironmentId,
       store: yield* ComputeStore,
       lender: (yield* ComputeService).lender,
-      raw: rawHost(processJobs, supervisor.channel),
+      raw: rawHost(processJobs, supervisor.channel, deployHost((yield* ServerConfig).stateDir)),
     };
   }),
 );

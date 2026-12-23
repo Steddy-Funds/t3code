@@ -37,6 +37,8 @@ import { beforeEach, expect, vi } from "vite-plus/test";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { layerUnbound } from "../compute/ComputeService.testkit.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as Broker from "../mcp/PreviewAutomationBroker.ts";
 import * as DesktopChannel from "./DesktopBrowserChannel.ts";
 import * as Manager from "./Manager.ts";
@@ -45,6 +47,7 @@ import * as ServerBrowser from "./ServerBrowser.ts";
 import * as BrowserRun from "./BrowserRun.ts";
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
+import * as PreviewTunnel from "./PreviewTunnel.ts";
 import { SessionControl } from "./SessionControl.ts";
 
 const fakeContextsLayer = Layer.succeed(ServerBrowser.ServerBrowserContextsProvider, {
@@ -64,6 +67,7 @@ const fakeContextsLayer = Layer.succeed(ServerBrowser.ServerBrowserContextsProvi
       contexts.push(context);
       return context as unknown as BrowserContext;
     },
+    proxiedContext: () => Promise.reject(new Error("These threads are in no sandbox.")),
     async scratchPage() {
       return encoderPageOverride ?? (makeEncoderPage() as unknown as Page);
     },
@@ -436,6 +440,9 @@ const asSession = (providerSessionId: string) => ({
 const dependencies = Layer.mergeAll(
   Broker.layer,
   Manager.layer.pipe(Layer.provide(layerUnbound)),
+  PreviewTunnel.layer.pipe(
+    Layer.provide([layerUnbound, ManagedPolicy.layerTest(), ServerSettings.layerTest()]),
+  ),
   Layer.succeed(ServerEnvironment.ServerEnvironment, {
     getEnvironmentId: Effect.succeed(scope.environmentId),
     getDescriptor: Effect.die("unused descriptor"),

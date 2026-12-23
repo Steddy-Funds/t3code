@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
+  type ComputeChangesInput,
   type EnvironmentId,
   type ProjectEntriesFailure,
   type ProjectEntry,
@@ -15,14 +16,22 @@ import { useEffect, useRef, useState } from "react";
 import { environmentCatalog } from "~/connection/catalog";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { computeEnvironment } from "~/state/compute";
 import { projectEnvironment } from "~/state/projects";
 
 const isProjectListEntriesError = Schema.is(ProjectListEntriesError);
 
-export function useDirectoryEntries(environmentId: EnvironmentId, cwd: string) {
+/** Reads `cwd` folder by folder: from the environment, or from `sandbox`, the thread's own. */
+export function useDirectoryEntries(
+  environmentId: EnvironmentId,
+  cwd: string,
+  sandbox?: ComputeChangesInput,
+  onSavedAt?: (savedAtMs: number | null) => void,
+) {
   const m = useMessages();
   const [directories, setDirectories] = useState(new Map<string, readonly ProjectEntry[]>());
   const [errors, setErrors] = useState(new Map<string, string>());
+  const [truncated, setTruncated] = useState(false);
   const [rootFailure, setRootFailure] = useState<ProjectEntriesFailure | null>(null);
   const [pending, setPending] = useState(1);
   const [loadingDirectories, setLoadingDirectories] = useState<ReadonlySet<string>>(
@@ -37,6 +46,8 @@ export function useDirectoryEntries(environmentId: EnvironmentId, cwd: string) {
   const requested = useRef(new Set<string>());
   // Listed folders a refresh has not read again yet. `revalidate` reads one once it is on screen.
   const stale = useRef(new Set<string>());
+  // Folders that come from the last save, and when that was.
+  const savedAt = useRef(new Map<string, number>());
   const active = useRef(true);
   const running = useRef(0);
   const waiting = useRef<Array<() => void>>([]);
@@ -45,20 +56,25 @@ export function useDirectoryEntries(environmentId: EnvironmentId, cwd: string) {
     loaded.current.add(directoryPath);
     requested.current.add(directoryPath);
     stale.current.delete(directoryPath);
-    const atom = projectEnvironment.listEntries({ environmentId, input: { cwd, directoryPath } });
+    const prefix = directoryPath === "" ? "" : `${directoryPath}/`;
+    const read = () => {
+      const options = { refresh: true, reportFailure: false, reportDefect: false };
+      if (!sandbox) {
+        const input = { cwd, directoryPath };
+        const entries = projectEnvironment.listEntries({ environmentId, input });
+        return executeAtomQuery(appAtomRegistry, entries, options);
+      }
+      const input = { ...sandbox, path: directoryPath };
+      const files = computeEnvironment.files({ environmentId, input });
+      return executeAtomQuery(appAtomRegistry, files, options);
+    };
     const detached = detachedRequests.current.get(directoryPath);
     const request = (async () => {
       // A shared query still waiting would join the removed folder's read.
       if (detached) await detached;
       if (running.current >= 4) await new Promise<void>((resolve) => waiting.current.push(resolve));
       else running.current++;
-      const result = active.current
-        ? await executeAtomQuery(appAtomRegistry, atom, {
-            refresh: true,
-            reportFailure: false,
-            reportDefect: false,
-          })
-        : undefined;
+      const result = active.current ? await read() : undefined;
       const next = waiting.current.shift();
       if (next) next();
       else running.current--;
@@ -68,16 +84,26 @@ export function useDirectoryEntries(environmentId: EnvironmentId, cwd: string) {
         // A request is dropped from `requests` when its folder disappears, so its read is stale.
         if (!active.current || !result || requests.current.get(directoryPath) !== request) return;
         if (result._tag === "Success") {
-          const children = result.value.entries.filter(
-            (entry) =>
-              entry.path.slice(0, Math.max(0, entry.path.lastIndexOf("/"))) === directoryPath,
-          );
+          const children = result.value.entries.flatMap((entry): ProjectEntry[] => {
+            if ("name" in entry)
+              return [
+                {
+                  path: `${prefix}${entry.name}`,
+                  kind: entry.kind === "directory" ? "directory" : "file",
+                },
+              ];
+            const parent = entry.path.slice(0, Math.max(0, entry.path.lastIndexOf("/")));
+            return parent === directoryPath ? [entry] : [];
+          });
+          if (result.value.truncated) setTruncated(true);
+          if ("savedAtMs" in result.value && result.value.savedAtMs !== undefined)
+            savedAt.current.set(directoryPath, result.value.savedAtMs);
+          else savedAt.current.delete(directoryPath);
           const listed = listings.current.get(directoryPath);
           const next = new Map(listings.current).set(directoryPath, children);
           const childDirectories = new Set(
             children.filter((entry) => entry.kind === "directory").map((entry) => entry.path),
           );
-          const prefix = directoryPath === "" ? "" : `${directoryPath}/`;
           const removed = [...requested.current].filter((path) => {
             if (path === directoryPath || !path.startsWith(prefix)) return false;
             const slash = path.indexOf("/", prefix.length);
@@ -88,6 +114,7 @@ export function useDirectoryEntries(environmentId: EnvironmentId, cwd: string) {
             loaded.current.delete(path);
             requested.current.delete(path);
             stale.current.delete(path);
+            savedAt.current.delete(path);
             const detachedRequest = requests.current.get(path);
             if (detachedRequest) detachedRequests.current.set(path, detachedRequest);
             requests.current.delete(path);
@@ -123,6 +150,11 @@ export function useDirectoryEntries(environmentId: EnvironmentId, cwd: string) {
             return remaining;
           });
           if (directoryPath === "") setRootFailure(null);
+          // One that is not on screen is read again before it is.
+          const times = [...savedAt.current].flatMap(([path, atMs]) =>
+            stale.current.has(path) ? [] : [atMs],
+          );
+          onSavedAt?.(times.length > 0 ? Math.min(...times) : null);
         } else {
           loaded.current.delete(directoryPath);
           const cause = Cause.squash(result.cause);
@@ -238,6 +270,8 @@ export function useDirectoryEntries(environmentId: EnvironmentId, cwd: string) {
     isPending: pending > 0,
     loadingDirectories,
     ready: directories.has(""),
+    /** Whether some folder holds more than was listed. */
+    truncated,
     error: [...errors].find(([path]) => reachableDirectories.has(path))?.[1] ?? null,
     /** Why the workspace root itself could not be listed, when the server said. */
     rootFailure: errors.has("") ? rootFailure : null,

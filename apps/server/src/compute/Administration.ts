@@ -44,6 +44,7 @@ import {
 } from "./Core.ts";
 import type { hub } from "./Hub.ts";
 import { requestCancel, type jobs } from "./Jobs.ts";
+import type { jobFiles } from "./OffloadWork.ts";
 import { inventoryView, sandboxesView } from "./Placement.ts";
 import { idleSince } from "./Reclaim.ts";
 import {
@@ -168,6 +169,7 @@ export const withPolicy = Effect.fn("ComputeController.withPolicy")(function* (
 export const unsavedWork = Effect.fn("ComputeController.unsavedWork")(function* (
   store: Store,
   capture: ComputeService["Service"]["capture"],
+  keepAll: ReturnType<typeof jobFiles>["keepAll"],
   target: ComputeTargetRef,
   id: string,
   withoutSaving: readonly ThreadId[],
@@ -192,6 +194,8 @@ export const unsavedWork = Effect.fn("ComputeController.unsavedWork")(function* 
       ...(last?.leftOut && { leftOut: last.leftOut }),
     });
   }
+  for (const threadId of yield* keepAll(target))
+    if (!unsaved.some((one) => one.threadId === threadId)) unsaved.push({ threadId });
   return unsaved;
 });
 
@@ -199,6 +203,7 @@ export function administration(
   ports: ControllerPorts,
   deliverCancel: ReturnType<typeof jobs>["deliverCancel"],
   capture: ComputeService["Service"]["capture"],
+  keepAll: ReturnType<typeof jobFiles>["keepAll"],
   { waitsFor, borrowerOf }: Pick<ReturnType<typeof hub>, "waitsFor" | "borrowerOf">,
 ) {
   const { store, policy } = ports;
@@ -475,7 +480,14 @@ export function administration(
           linked: [{ machine, name }],
         });
       }
-      const unsaved = yield* unsavedWork(store, capture, target, clientRequestId, withoutSaving);
+      const unsaved = yield* unsavedWork(
+        store,
+        capture,
+        keepAll,
+        target,
+        clientRequestId,
+        withoutSaving,
+      );
       if (!unsaved.every(({ threadId }) => withoutSaving.includes(threadId)))
         return yield* new ComputeFailure({ code: "approval_required", reason: "unsaved", unsaved });
     });

@@ -10,6 +10,7 @@ import type {
   ToolCall,
 } from "@cursor/sdk";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
+import { rewriteOwnText, splitAttachedContext } from "@t3tools/shared/composerContextReferences";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivity";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -2859,10 +2860,12 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
         const resolveCursorSkillText = Effect.fn("CursorAdapter.resolveCursorSkillText")(function* (
           rawText: string,
           cwd: string | undefined,
+          historyLength = 0,
         ) {
+          const own = splitAttachedContext(rawText.slice(historyLength)).text;
           if (
             cursorSkills === undefined &&
-            (hasCursorSkillMention(rawText) || cursorSlashSkillNames(rawText).size > 0)
+            (hasCursorSkillMention(own) || cursorSlashSkillNames(own).size > 0)
           ) {
             const skills = yield* discoverCursorSkills(cwd, adapterOptions.environment).pipe(
               Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -2876,8 +2879,10 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
           }
           if (cursorSkills === undefined) return rawText;
           const skillsByName = cursorSkills;
-          const text = rewriteCursorSkillMentions(rawText, new Set(skillsByName.keys()));
-          const invoked = yield* Effect.forEach(cursorSlashSkillNames(text), (name) => {
+          const names = new Set(skillsByName.keys());
+          const rewrite = (part: string) => rewriteCursorSkillMentions(part, names);
+          const text = rewriteOwnText(rawText, rewrite, historyLength);
+          const invoked = yield* Effect.forEach(cursorSlashSkillNames(rewrite(own)), (name) => {
             const skill = skillsByName.get(name);
             return skill?.userInvocationOnly === true
               ? fileSystem.readFileString(skill.path).pipe(
@@ -2911,6 +2916,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               text: yield* resolveCursorSkillText(
                 rawText,
                 turnInput.runtimePolicy.cwd ?? undefined,
+                turnInput.inlineContextLength,
               ),
               attachments: turnInput.message.attachments,
               resolveAttachmentPath: host.resolveAttachmentPath,

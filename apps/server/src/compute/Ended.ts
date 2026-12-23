@@ -36,6 +36,8 @@ export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
   ports: ControllerPorts,
   { threadId, target: bound, emptiedAtMs }: ComputeBinding,
   target: ComputeSandboxTarget | undefined,
+  /** A person asked for the next one. */
+  asked: boolean,
 ) {
   const { store } = ports;
   const now = yield* Clock.currentTimeMillis;
@@ -48,7 +50,7 @@ export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
   // One that a person made is not replaced without them.
   const creator = receipts.find(({ verb }) => verb === "create");
   const next =
-    emptied || (creator && madeByThread(creator)) ? yield* goesOn(ports, threadId) : null;
+    asked || emptied || (creator && madeByThread(creator)) ? yield* goesOn(ports, threadId) : null;
   if (!next) return { ended };
   const fails = "problem" in next;
   const here = fails ? yield* pickedProvider(store, threadId) : next.adapter.adapterId;

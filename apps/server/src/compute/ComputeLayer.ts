@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import { MCP_CLIENT_SUBJECT } from "../auth/EnvironmentAuth.ts";
+import { ServerConfig } from "../config.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import * as PeerComputeRelay from "../peer/PeerComputeRelay.ts";
 import { LINK_CLIENT_NAME_PREFIX } from "../peer/PeerLinks.ts";
@@ -21,6 +22,7 @@ import type { ComputePeerPort } from "./ComputePorts.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import * as Controller from "./Controller.ts";
 import { failure } from "./Core.ts";
+import { deployHost } from "./DeployHost.ts";
 import * as Drivers from "./Drivers.ts";
 import * as Policy from "./Policy.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";
@@ -100,7 +102,13 @@ export const layer = Controller.layer(
             : [],
         );
       }),
-      machine: ownMachine(rawHost((yield* HostProcess.Platform) !== "win32", supervisor.channel)),
+      machine: ownMachine(
+        rawHost(
+          (yield* HostProcess.Platform) !== "win32",
+          supervisor.channel,
+          deployHost((yield* ServerConfig).stateDir),
+        ),
+      ),
       drivers,
       providers: drivers,
       workspaces: yield* Workspaces.ComputeWorkspaces,

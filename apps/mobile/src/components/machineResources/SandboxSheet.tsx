@@ -65,7 +65,7 @@ function Details({
   const m = useMessages();
   const navigation = useNavigation();
   const { target, source, environmentId, threadIds, state } = sandbox;
-  const host = useSandboxHostName(environmentId, target.environmentId);
+  const host = useSandboxHostName(environmentId)(target.environmentId);
   const titles = useAtomValue(machineThreadTitlesAtom(environmentId));
   const stopAt = sandbox.stopAt ?? sandbox;
   const mayStop = useAtomValue(computeEnvironment.stopSandbox.permissionAtom(stopAt.environmentId));

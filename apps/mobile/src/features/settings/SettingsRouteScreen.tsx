@@ -274,6 +274,7 @@ function useSettingsIndexSections(): SettingsListSection[] {
       title: gt`Agents`,
       rows: [
         serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
+        serverPage("SettingsCompute", "server.rack", gt`Compute`),
         serverPage("SettingsThreads", "text.bubble", gt`Threads`),
         page("SettingsPinClasses", "pin", gt`Pin classes`),
         page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),

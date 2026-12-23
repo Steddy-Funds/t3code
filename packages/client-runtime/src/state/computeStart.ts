@@ -291,7 +291,12 @@ export function sandboxStageDetail(
   sandbox: ComputeSandboxStart,
   resolve: M,
 ): string | null {
-  if (id === "fetch" && sandbox.provider !== undefined) return providerName(sandbox, resolve);
+  if (id === "fetch" && sandbox.provider !== undefined) {
+    const provider = providerName(sandbox, resolve);
+    return sandbox.downloadsImage
+      ? resolve(msg`${{ provider }} · likely downloading a new image`)
+      : provider;
+  }
   return id === "checkout" ? (sandbox.commit?.slice(0, 8) ?? null) : null;
 }
 
@@ -615,6 +620,12 @@ function moveProblem(
   }
 }
 
+/** Whether the thread's next sandbox waits for higher limits, which an administrator can set. */
+export const computeLimited = ({ cannotContinue }: Pick<ComputeBindingStatus, "cannotContinue">) =>
+  cannotContinue?.reason === "limits_ended" ||
+  cannotContinue?.reason === "spending_cap" ||
+  cannotContinue?.reason === "no_room";
+
 /** What a person who tries a failed move again gives up: the files it just named, if it did. */
 export const computeMoveWithout = ({
   move,
@@ -663,23 +674,6 @@ export function computeActivityLabel(
     : resolve(msg`Idle ${{ hours: Math.floor(minutes / 60) }} h`);
 }
 
-const DEFAULT_SANDBOX = { cpuMillicores: 4000, memoryBytes: 8 * 1024 ** 3 };
-
-/** How many more sandboxes of the size a new thread gets fit into what is left of `limit`. */
-export const computeSandboxesLeft = (
-  limit: Pick<ComputeResources, "cpuMillicores" | "memoryBytes">,
-  inUse: Pick<ComputeResources, "cpuMillicores" | "memoryBytes">,
-): number =>
-  Math.max(
-    0,
-    Math.floor(
-      Math.min(
-        (limit.cpuMillicores - inUse.cpuMillicores) / DEFAULT_SANDBOX.cpuMillicores,
-        (limit.memoryBytes - inUse.memoryBytes) / DEFAULT_SANDBOX.memoryBytes,
-      ),
-    ),
-  );
-
 /** Whether new sandboxes can be made at a provider: not at one switched off or being emptied. */
 export const takesNew = ({ enabled, draining, off, capabilities }: ComputeAdapter) =>
   enabled && !draining && !off && capabilities.includes("create");
@@ -700,7 +694,9 @@ export function sandboxWanted(
 /** A new sandbox at one provider, which T3 makes without a grant. */
 export interface NewSandbox {
   readonly key: string;
-  readonly adapter: ComputeAdapter;
+  /** Without its machine where only the server's offer is known. */
+  readonly adapter: Pick<ComputeAdapter, "adapterId" | "provider" | "name"> &
+    Partial<Pick<ComputeAdapter, "environmentId">>;
   readonly hourlyMicros: number;
   /** The most its start may cost, once the plan has none left. */
   readonly startMicros?: number;
@@ -708,12 +704,28 @@ export interface NewSandbox {
   readonly size?: Pick<ComputeResources, "cpuMillicores" | "memoryBytes">;
 }
 
-/** With the product T3 takes at each provider: the cheapest that holds what the thread wants. */
+/** Whether what a person picked is one of `newSandboxes`. */
+export const isNewSandbox = (key: string) => key.startsWith("new:");
+
+/**
+ * With the product T3 takes at each provider: the cheapest that holds what the thread wants. Who may
+ * not read the inventory gets them from the server's offer for the thread.
+ */
 export const newSandboxes = (
-  { adapters, budget, sizes }: ComputeInventory,
+  seen: ComputeInventory | ComputeThreadStart,
   { size, isTask }: ReturnType<typeof sandboxWanted>,
-): readonly NewSandbox[] =>
-  (budget?.policy.createWithoutAsking ?? [])
+): readonly NewSandbox[] => {
+  if (!("adapters" in seen))
+    return (seen.problem ? [] : (seen.choices ?? [])).map((choice) => ({
+      key: `new:${choice.adapterId}`,
+      adapter: choice,
+      // The server rounds the cost of the whole time up.
+      hourlyMicros: Math.floor((choice.maxCostMicros * 3600) / choice.ttlSeconds),
+      ...(choice.maxStartMicros && { startMicros: choice.maxStartMicros }),
+      ...(choice.size && { size: choice.size }),
+    }));
+  const { adapters, budget, sizes } = seen;
+  return (budget?.policy.createWithoutAsking ?? [])
     .flatMap((adapterId): NewSandbox[] => {
       const adapter = adapters.find((candidate) => candidate.adapterId === adapterId);
       const products = (budget?.policy.rates ?? [])
@@ -742,6 +754,7 @@ export const newSandboxes = (
       ];
     })
     .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
+};
 
 type SwitchStatus = Pick<
   ComputeBindingStatus,
@@ -756,6 +769,13 @@ export function computeSwitchCost(
   resolve: M,
 ): string {
   const loses = connection === "stopped" && changedSinceSave;
+  // The server saves a sandbox before the thread leaves it, and keeps the thread there if it can't.
+  const waits =
+    savedAtMs === undefined
+      ? msg("The thread can switch once the sandbox answers. None of its files are saved so far.")
+      : msg`The thread can switch once the sandbox answers. Its files are saved up to ${{ time: formatTime(savedAtMs) }}, later changes aren’t.`;
+  if (connection === "unreachable")
+    return [resolve(waits), oneWay ? resolve(NO_WAY_BACK) : null].filter(Boolean).join(" ");
   return [
     loses
       ? resolve(msg`The next message runs on ${{ machine }}.`)
@@ -810,6 +830,8 @@ export function computeSwitchNote(
   formatTime: (atMs: number) => string,
   resolve: M,
 ): ComputeSwitchNote | null {
+  // What is said about its ended sandbox tells that a new one comes.
+  if (binding && switching?.to === "sandbox") return null;
   if (switching && !switching.onwardTo) {
     if (switching.problem)
       return {

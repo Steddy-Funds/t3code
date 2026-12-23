@@ -34,7 +34,7 @@ import {
   type Store,
   threadRoot,
 } from "./Core.ts";
-import { LONGEST } from "./Limits.ts";
+import { LONGEST, SHARING } from "./Limits.ts";
 import { takesNew } from "./Routing.ts";
 import type { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 
@@ -85,6 +85,27 @@ export const childrenAtWork = Effect.fn("ComputePolicy.childrenAtWork")(function
       titles.push(child.title);
   }
   return titles;
+}, publicResult);
+
+/** Another thread in a turn on this machine in `folder`. `own` if this one started it. */
+export const atWorkIn = Effect.fn("ComputePolicy.atWorkIn")(function* (
+  store: Store,
+  threads: ReadThreads & ReadRuns & Pick<ProjectionStoreV2["Service"], "getThreadWorktreePaths">,
+  threadId: ThreadId,
+  folder: string,
+) {
+  const all = yield* threads
+    .getThreadWorktreePaths()
+    .pipe(Effect.mapError(() => failure("unavailable", "storage")));
+  for (const { threadId: id, worktreePath } of all) {
+    if (id === threadId || worktreePath !== folder) continue;
+    if ((yield* store.bindings.get(id))?.value.binding) continue;
+    if (!(yield* inTurn(threads, id))) continue;
+    const { title } = yield* readThread(threads, id);
+    const started = yield* store.delegations.below(threadId);
+    return { threadId: id, title, own: started.some(({ value }) => value.threadId === id) };
+  }
+  return null;
 }, publicResult);
 
 /** No guest, workflow or other server answers for it. */
@@ -181,7 +202,8 @@ const sharedGrants = Effect.fn("ComputePolicy.sharedGrants")(function* (
     const operations = scope.operations.filter((op) => !KEPT.has(op));
     const grantId = sharedGrantId(value.grantId);
     const here = bound && sameTarget(bound.target, scope.target);
-    if (!here && (!mayJoin || !scope.roots.includes(threadRoot(value.threadId)))) return [];
+    if (!here && (!SHARING.on || !mayJoin || !scope.roots.includes(threadRoot(value.threadId))))
+      return [];
     if (
       !here &&
       !above.has(value.threadId) &&
@@ -203,6 +225,10 @@ export const isFull = ({
 }: Pick<ComputeAuthority, "runtimeMode" | "interactionMode">) =>
   runtimeMode === "full-access" && interactionMode === "default";
 
+/** Modes in which an agent changes files by itself. A person can let it deploy in them too. */
+export const mayEdit = (mode: RuntimeMode, interaction: ProviderInteractionMode) =>
+  interaction === "default" && mode !== "approval-required";
+
 function scopeGrants(
   all: readonly ComputeGrant[],
   mode: RuntimeMode,
@@ -221,13 +247,17 @@ function scopeGrants(
       sameTarget(grant.scope.target, worksIn),
   );
   if (mayRunInSandbox({ runtimeMode: mode, interactionMode: interaction }))
-    return ownGrants(grants, bound?.target).filter((grant) => grant.scope.kind !== "raw");
+    return ownGrants(grants, bound?.target).filter(
+      ({ scope }) => scope.kind !== "raw" || scope.deploy !== undefined,
+    );
   const allowed = new Set<ComputeSandboxPermission>(["bind", "read", "skills"]);
-  if (interaction !== "plan" && mode !== "approval-required") {
+  const edits = mayEdit(mode, interaction);
+  if (edits) {
     allowed.add("write");
     allowed.add("capture");
   }
   return grants.flatMap((grant): ComputeGrant[] => {
+    if (grant.scope.kind === "raw") return grant.scope.deploy && edits ? [grant] : [];
     if (grant.scope.kind !== "sandbox") return [];
     // It can stay in one it shares, but not go to another.
     if (isShared(grant) && !(bound && sameTarget(bound.target, grant.scope.target))) return [];
@@ -340,6 +370,8 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
     scope.kind === "sandbox" && withDocker.some(({ value }) => sameTarget(value, scope.target));
   // With Docker its commands become root there, whatever its mode, and reach the wider thread's work.
   const mayBeRoot = () => mayRunInSandbox({ runtimeMode, interactionMode });
+  // Machine rights need a server on which full access is allowed, whatever the thread's mode is.
+  const capped = runtimeCeiling !== undefined && runtimeCeiling !== "full-access";
   const inMode = (all: readonly ComputeGrant[]) =>
     actor.kind === "t3"
       ? [...all]
@@ -363,7 +395,11 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
     const above = runtimeMode;
     if (edge) {
       const inherited = new Set(edge.inheritedGrantIds);
-      grants = grants.filter((g) => inherited.has(g.grantId));
+      // A person gave the right to deploy to the one thread that asked.
+      grants = grants.filter(
+        ({ grantId, scope }) =>
+          inherited.has(grantId) && !(scope.kind === "raw" && scope.deploy !== undefined),
+      );
       runtimeMode = narrower(runtimeMode, edge.runtimeMode);
       if (edge.interactionMode === "plan") interactionMode = "plan";
     }
@@ -380,7 +416,7 @@ export const effectiveAuthority = Effect.fn("ComputePolicy.effectiveAuthority")(
     const direct = (yield* store.grants.forThread(thread.id)).flatMap(({ value: grant }) =>
       grant.revokedAtMs !== null ||
       grant.expiresAtMs <= now ||
-      (grant.scope.kind === "raw" && (!ownPrimary(thread) || edge))
+      (grant.scope.kind === "raw" && (capped || !ownPrimary(thread) || edge))
         ? []
         : [grant],
     );

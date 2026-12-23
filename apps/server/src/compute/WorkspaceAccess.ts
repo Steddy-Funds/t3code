@@ -1,4 +1,5 @@
 import {
+  COMPUTE_MACHINE,
   ComputeWorkspaceId,
   computeReuseIsIncluded,
   type ComputeBinding,
@@ -46,13 +47,16 @@ export const verifyAccess = Effect.fn("ComputeController.verifyAccess")(function
   if (!computeReuseIsIncluded(value, { cpuMillicores: 1, memoryBytes: 1, diskBytes: 1 }, 1, now)) {
     if (!hold) return yield* failure("no_capacity", "lease");
     const quote = (yield* store.operations.get(hold.value.operationId))?.value.quote;
+    // The machine that lends one pays its price, and checks that itself.
+    const lent = value.provider === COMPUTE_MACHINE;
     if (
       !quote ||
       quote.validUntilMs <= now ||
       value.cost.kind !== "metered" ||
-      quote.source !== "budget" ||
-      quote.hourlyMicros < value.cost.hourlyMicros ||
-      value.cost.validUntilMs < hold.value.expiresAtMs
+      (!lent &&
+        (quote.source !== "budget" ||
+          quote.hourlyMicros < value.cost.hourlyMicros ||
+          value.cost.validUntilMs < hold.value.expiresAtMs))
     )
       return yield* failure("budget_exceeded", "rate");
   }
@@ -149,7 +153,7 @@ export function workspaceAccess(
   ports: ControllerPorts,
   actor: ComputeActor,
   authority: ComputeAuthority,
-  binding: ComputeBinding,
+  binding: Pick<ComputeBinding, "threadId" | "workspaceId" | "target" | "roots" | "revision">,
   permission: ComputeSandboxPermission,
 ): ComputeWorkspaceAccess {
   const { threadId, workspaceId, target, roots, revision } = binding;
@@ -161,11 +165,12 @@ export function workspaceAccess(
     const scope = sandboxScope(live, target, permission);
     if (!scope || !roots.every((root) => scope.roots.includes(root)))
       return yield* failure("denied", "grant");
-    // Settling a thread ends its work, not the saving of it.
-    if (permission !== "capture") yield* openThread(ports.store, threadId);
+    // Settling a thread ends its work, not the saving of it or a look at it.
+    if (permission !== "capture" && permission !== "read") yield* openThread(ports.store, threadId);
     const { status } = yield* readBinding(ports.store, threadId, revision);
-    // What a failed start left is deleted for a thread that works nowhere yet.
-    if (!status.binding && command.kind !== "empty")
+    // What its job left elsewhere is saved also once the thread itself works on the machine, and
+    // what a failed start left is deleted for a thread that works nowhere yet.
+    if (!status.binding && permission !== "capture" && command.kind !== "empty")
       return yield* failure("stale_binding", "workspace");
     if (
       command.kind === "installSkills" &&

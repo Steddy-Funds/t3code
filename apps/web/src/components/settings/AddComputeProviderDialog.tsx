@@ -1,18 +1,18 @@
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { computeProviderName } from "@t3tools/client-runtime/state/compute";
 import {
-  COMPUTE_MICROS,
-  type ComputeSignIn,
+  COMPUTE_EMPTY_KEY,
+  type ComputeProviderDraft,
   computeCapNote,
   computeClosesBrowser,
-  computeFirstLimits,
-  computeFirstSizes,
+  computeDraftSave,
+  computeIsPaid,
+  computeKindBusy,
+  computeKindNote,
   computeNewMachine,
-  computeNewProvider,
-  computeNewTotal,
   computeOwnLimits,
+  computeProviderDraft,
   computeProviderFailureCopy,
-  computeProviderNewName,
   computeReplaceable,
 } from "@t3tools/client-runtime/state/compute-providers";
 import {
@@ -28,10 +28,10 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { useComputeProviderRequests } from "~/state/computeProviders";
 import { useLinkedEnvironments } from "~/state/peerLinks";
 import { formatLastDay } from "~/timestampFormat";
-import { parseAmount } from "../compute/sandbox.logic";
 import { useSandboxRequest } from "../compute/useSandboxRequest";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -49,9 +49,8 @@ import {
   ComputeSizesField,
   ComputeCheckResult,
   ComputeNotAllowed,
-  emptyKey,
-  signInReady,
 } from "./ComputeProviderFields";
+import { DockerSetupNotes } from "./DockerSetup";
 import { SettingsGroup } from "./SettingsGroup";
 import { SettingsRow } from "./settingsLayout";
 
@@ -59,7 +58,7 @@ export function AddComputeProviderDialog({
   environmentId,
   machine,
   compute,
-  setup: { kinds, links },
+  setup: { kinds, docker, links },
   onCheckAgain,
   onClose,
 }: {
@@ -72,9 +71,16 @@ export function AddComputeProviderDialog({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { saveProvider } = useComputeProviderRequests(environmentId);
   const { providers, observedAtMs } = compute;
-  const budget = computeOwnLimits(compute);
+  const { saveProvider, setUpProvider } = useComputeProviderRequests(environmentId);
+  /** T3 Code installs this one itself. */
+  const installs = ({ provider, problem }: (typeof kinds)[number]) =>
+    provider === "sbx" &&
+    problem === "not_installed" &&
+    Boolean(docker?.installer) &&
+    !providers.some((entry) => entry.provider === "sbx" && entry.environmentId === environmentId);
+  const canAdd = (option: (typeof kinds)[number]) =>
+    (option.problem === undefined || installs(option)) && !computeKindBusy(option, docker);
   const linked = useLinkedEnvironments(environmentId);
   const machines =
     links === undefined
@@ -90,94 +96,80 @@ export function AddComputeProviderDialog({
           );
   /** A kind of provider, or the id of a linked machine. */
   const [choice, setChoice] = useState<string | undefined>(
-    () => kinds.find(({ problem }) => problem === undefined)?.provider,
+    () => (kinds.find(({ problem }) => problem === undefined) ?? kinds.find(canAdd))?.provider,
   );
   const kind = kinds.find((candidate) => candidate.provider === choice);
   const lender = machines.find((candidate) => candidate.environmentId === choice);
   const replaceable = lender ? computeReplaceable(compute, environmentId, lender, m) : [];
-  const [signIn, setSignIn] = useState<ComputeSignIn>(emptyKey);
+  const [replaces, setReplaces] = useState<readonly ComputeAdapterId[]>([]);
+  const [draft, setDraft] = useState<ComputeProviderDraft | null>(null);
+  const change = (next: Partial<ComputeProviderDraft>) =>
+    setDraft((current) => current && { ...current, ...next });
   const { pending, error, send, clear } = useSandboxRequest((failure) =>
-    computeProviderFailureCopy(
-      failure,
-      kind?.provider ?? COMPUTE_MACHINE,
-      signIn.by,
-      { providers },
-      m,
-    ),
+    draft
+      ? computeProviderFailureCopy(
+          failure,
+          kind?.provider ?? COMPUTE_MACHINE,
+          draft.signIn.by,
+          compute,
+          m,
+        )
+      : null,
   );
-  const paid = kind?.sizes.some(({ hourlyMicros }) => hourlyMicros !== 0) ?? false;
-  const missing = kinds.filter(({ problem }) => problem === "not_installed");
+  const limits = computeOwnLimits(compute) ?? undefined;
+  const missing = kinds.filter((kind) => kind.problem === "not_installed" && !installs(kind));
   const [askedAtMs, setAskedAtMs] = useState<number | null>(null);
   const checking = askedAtMs === observedAtMs;
-  const [step, setStep] = useState(0);
-  const [name, setName] = useState("");
-  const [sizes, setSizes] = useState(() => computeFirstSizes(kind?.sizes ?? []));
-  const [createWithoutAsking, setCreateWithoutAsking] = useState(true);
-  const [cap, setCap] = useState("");
-  const [replaces, setReplaces] = useState<readonly ComputeAdapterId[]>([]);
   const [added, setAdded] = useState<ComputeProviderEntry | null>(null);
 
+  const now = useNowMinuteMs();
+  const locale = useFormattingLocale();
   const setUp = () => {
     clear();
-    if (lender) {
-      setName(lender.name);
-      setReplaces(replaceable.map(({ adapterId }) => adapterId));
-      setStep(1);
-    }
-    if (!kind) return;
-    // A total of $0 leaves nothing to suggest, and the provider could never start anything.
-    const left = budget?.policy.capMicros
-      ? Math.max(0, budget.policy.capMicros - budget.committedMicros - budget.reservedMicros)
-      : computeFirstLimits(Date.now()).capMicros;
-    setName(computeProviderNewName(kind.provider, providers, m));
-    setSizes(computeFirstSizes(kind.sizes));
-    setSignIn(emptyKey);
-    setCap(String(left / COMPUTE_MICROS));
-    setStep(1);
+    if (kind) setDraft(computeProviderDraft(kind, compute, now, locale, m));
+    if (!lender) return;
+    setReplaces(replaceable.map(({ adapterId }) => adapterId));
+    setDraft({
+      name: lender.name,
+      signIn: COMPUTE_EMPTY_KEY,
+      sizes: [],
+      createWithoutAsking: true,
+      cap: "",
+    });
   };
 
-  const capMicros = paid && cap.trim() !== "" ? parseAmount(cap, COMPUTE_MICROS, 0) : null;
-  const capInvalid = paid && (cap.trim() === "" ? budget === null : capMicros === null);
-  const total = computeNewTotal(budget ?? undefined, capMicros, useNowMinuteMs());
-  const ready =
-    name.trim() !== "" &&
-    (lender !== undefined ||
-      (kind !== undefined &&
-        !capInvalid &&
-        sizes.some(({ on }) => on) &&
-        (!kind.accounts || signInReady(signIn))));
+  const next = kind && draft ? computeDraftSave(kind, draft, limits, now, locale) : null;
+  const save =
+    lender && draft?.name.trim()
+      ? computeNewMachine(lender.environmentId, {
+          name: draft.name,
+          createWithoutAsking: draft.createWithoutAsking,
+          replaces,
+        })
+      : next?.save;
   const add = () => {
-    if (!ready || pending) return;
-    if (lender)
-      void send(
-        saveProvider(
-          computeNewMachine(lender.environmentId, { name, createWithoutAsking, replaces }),
-        ),
-        (saved) => {
-          const entry = saved.providers.find(
-            (one) => one.provider === COMPUTE_MACHINE && one.environmentId === lender.environmentId,
-          );
-          if (entry?.state === "not_allowed") setAdded(entry);
-          else onClose();
-        },
-      );
+    if (!save || pending) return;
+    if (lender) {
+      void send(saveProvider(save), (saved) => {
+        const entry = saved.providers.find(
+          (one) => one.provider === COMPUTE_MACHINE && one.environmentId === lender.environmentId,
+        );
+        if (entry?.state === "not_allowed") setAdded(entry);
+        else onClose();
+      });
+      return;
+    }
     if (!kind) return;
     const known = new Set(providers.map(({ adapterId }) => adapterId));
-    void send(
-      saveProvider(
-        computeNewProvider(
-          kind,
-          { name, signIn, sizes, createWithoutAsking, capMicros, total },
-          budget !== null,
-          Date.now(),
-        ),
-      ),
-      (saved) => {
-        const entry = saved.providers.find(({ adapterId }) => !known.has(adapterId));
-        if (kind.accounts && entry?.setup?.check) setAdded(entry);
-        else onClose();
-      },
-    );
+    if (kind.provider === "sbx" && docker) {
+      void send(setUpProvider(save), onClose);
+      return;
+    }
+    void send(saveProvider(save), (saved) => {
+      const entry = saved.providers.find(({ adapterId }) => !known.has(adapterId));
+      if (kind.accounts && entry?.setup?.check) setAdded(entry);
+      else onClose();
+    });
   };
   const title = kind ? computeProviderName(kind.provider, m) : (lender?.name ?? "");
 
@@ -202,23 +194,25 @@ export function AddComputeProviderDialog({
               gt({ context: "wizard step" })`Provider`,
               gt({ context: "wizard step" })`Set up`,
             ]}
-            currentStep={added ? 2 : step}
+            currentStep={added ? 2 : draft ? 1 : 0}
             summaries={[title]}
-            isStepDisabled={(next) => pending || added !== null || (next === 1 && !kind && !lender)}
-            onStepChange={(next) => (next === 0 ? setStep(0) : step === 0 && setUp())}
+            isStepDisabled={(chosen) =>
+              pending || added !== null || (chosen === 1 && !kind && !lender)
+            }
+            onStepChange={(chosen) => (chosen === 0 ? setDraft(null) : draft === null && setUp())}
           />
         </WizardHeader>
         <WizardPanel>
           {added ? (
             <div className="grid gap-1">
-              <p className="text-sm font-medium">{gt`${{ provider: name }} is added.`}</p>
+              <p className="text-sm font-medium">{gt`${{ provider: draft?.name ?? title }} is added.`}</p>
               {added.setup?.check ? (
                 <ComputeCheckResult check={added.setup.check} />
               ) : (
                 <ComputeNotAllowed machine={title} />
               )}
             </div>
-          ) : step === 0 ? (
+          ) : draft === null ? (
             <>
               <RadioGroup
                 value={choice ?? null}
@@ -231,16 +225,12 @@ export function AddComputeProviderDialog({
                     key={option.provider}
                     value={option.provider}
                     provider={option.provider}
-                    disabled={option.problem !== undefined}
+                    disabled={!canAdd(option)}
                     title={computeProviderName(option.provider, m)}
                     note={
-                      option.problem === "not_installed"
-                        ? gt`Not installed on ${{ machine }}`
-                        : option.problem === "added"
-                          ? gt`Already added`
-                          : option.sizes.some(({ hourlyMicros }) => hourlyMicros !== 0)
-                            ? gt`Paid by the hour`
-                            : gt`Free, runs on ${{ machine }}`
+                      installs(option) && !computeKindBusy(option, docker)
+                        ? gt`Free. T3 Code installs it on ${{ machine }}.`
+                        : computeKindNote(option, docker, machine, m)
                     }
                   />
                 ))}
@@ -288,8 +278,8 @@ export function AddComputeProviderDialog({
                     className="w-full @min-[32rem]/settings-row:w-56"
                     aria-label={gt`Name`}
                     disabled={pending}
-                    value={name}
-                    onChange={(event) => setName(event.currentTarget.value)}
+                    value={draft.name}
+                    onChange={(event) => change({ name: event.currentTarget.value })}
                   />
                 }
               />
@@ -299,10 +289,10 @@ export function AddComputeProviderDialog({
                     <ComputeSignInField
                       provider={kind.provider}
                       machineAccount={kind.machineAccount}
-                      value={signIn}
+                      value={draft.signIn}
                       disabled={pending}
-                      onChange={(next) => {
-                        setSignIn(next);
+                      onChange={(signIn) => {
+                        change({ signIn });
                         clear();
                       }}
                       onSubmit={add}
@@ -313,7 +303,11 @@ export function AddComputeProviderDialog({
               ) : null}
               {lender ? null : (
                 <SettingsRow title={gt`Sizes`}>
-                  <ComputeSizesField sizes={sizes} disabled={pending} onChange={setSizes} />
+                  <ComputeSizesField
+                    sizes={draft.sizes}
+                    disabled={pending}
+                    onChange={(sizes) => change({ sizes })}
+                  />
                 </SettingsRow>
               )}
               <SettingsRow
@@ -326,37 +320,50 @@ export function AddComputeProviderDialog({
                 control={
                   <Switch
                     aria-label={gt`Create without asking`}
-                    checked={createWithoutAsking}
+                    checked={draft.createWithoutAsking}
                     disabled={pending}
-                    onCheckedChange={setCreateWithoutAsking}
+                    onCheckedChange={(createWithoutAsking) => change({ createWithoutAsking })}
                   />
                 }
               />
-              {paid ? (
+              {kind && next && computeIsPaid(kind.sizes) ? (
                 <SettingsRow
                   title={gt`Spend at most`}
                   status={
-                    budget ? computeCapNote(budget, total, formatLastDay, m) : gt`For 30 days`
+                    limits
+                      ? computeCapNote(limits, next.total, now, formatLastDay, m)
+                      : gt`For 30 days`
                   }
                   control={
                     <>
                       $
                       <ComputeAmountInput
                         label={gt`Spend at most, in dollars`}
-                        value={cap}
-                        invalid={capInvalid}
+                        value={draft.cap}
+                        invalid={next.capInvalid}
                         reason={gt`Type an amount`}
                         disabled={pending}
-                        onChange={setCap}
+                        onChange={(cap) => change({ cap })}
                       />
                     </>
                   }
                 />
               ) : null}
               {kind?.provider === "sbx" ? (
-                <p className="px-4 py-2 text-muted-foreground text-xs">
-                  {computeClosesBrowser(machine, m)}
-                </p>
+                <div className="px-4 py-2 text-muted-foreground text-xs">
+                  {docker ? (
+                    <DockerSetupNotes
+                      machine={machine}
+                      installer={docker.installer}
+                      installed={!installs(kind)}
+                      startsInSandbox={
+                        draft.createWithoutAsking && limits?.policy.startInSandbox !== false
+                      }
+                    />
+                  ) : (
+                    computeClosesBrowser(machine, m)
+                  )}
+                </div>
               ) : null}
               {lender && replaceable.length > 0 ? (
                 <SettingsRow
@@ -394,20 +401,26 @@ export function AddComputeProviderDialog({
           ) : (
             <>
               <Button
-                variant={step === 0 ? "ghost-muted" : "outline"}
+                variant={draft ? "outline" : "ghost-muted"}
                 size="sm"
                 disabled={pending}
-                onClick={() => (step === 0 ? onClose() : setStep(0))}
+                onClick={() => (draft ? setDraft(null) : onClose())}
               >
-                {step === 0 ? gt`Cancel` : gt`Back`}
+                {draft ? gt`Back` : gt`Cancel`}
               </Button>
-              {step === 0 ? (
+              {draft === null ? (
                 <Button size="sm" disabled={!kind && !lender} onClick={setUp}>
                   <T>Next</T>
                 </Button>
               ) : (
-                <Button size="sm" disabled={!ready || pending} onClick={add}>
-                  {!pending ? gt`Add` : kind?.accounts ? gt`Trying the account…` : gt`Adding...`}
+                <Button size="sm" disabled={!save || pending} onClick={add}>
+                  {!pending
+                    ? kind && installs(kind)
+                      ? gt`Install and add`
+                      : gt`Add`
+                    : kind?.accounts
+                      ? gt`Trying the account…`
+                      : gt`Adding...`}
                 </Button>
               )}
             </>

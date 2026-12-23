@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   type ComputeNewThread,
+  type ComputeNewThreadModes,
   createComputeEnvironmentAtoms,
   createThreadSandboxAtoms,
 } from "@t3tools/client-runtime/state/compute";
@@ -9,6 +10,7 @@ import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/stat
 import {
   type ComputeCaptureExceptions,
   type ComputeEligibility,
+  type ComputeStartMachines,
   type ComputeThreadStart,
   type EnvironmentId,
   type OrchestrationV2Run,
@@ -63,17 +65,10 @@ const sandboxes = createThreadSandboxAtoms({
 
 export const computeAdminAtom = sandboxes.adminAtom;
 export const computeSwitchAtom = sandboxes.switchAtom;
+export const computeReturnAtom = sandboxes.returnAtom;
 export const allSandboxesAtom = sandboxes.allAtom;
 export const readThreadSandboxed = sandboxes.read;
 export const confirmThreadSandboxed = sandboxes.confirm;
-
-const canUseSandboxAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make(
-    (get) =>
-      get(sandboxes.supportedAtom(environmentId)) &&
-      get(computeEnvironment.bind.permissionAtom(environmentId)),
-  ).pipe(Atom.withLabel(`compute:usable:${environmentId}`)),
-);
 
 /**
  * How many sandboxes a machine's threads have at a linked one, which end with that link. None where
@@ -96,10 +91,10 @@ export const readSandboxesAt = (environmentId: EnvironmentId, linked: Environmen
     : Promise.resolve(0);
 
 export const readCanUseSandbox = (environmentId: EnvironmentId) =>
-  appAtomRegistry.get(canUseSandboxAtom(environmentId));
+  appAtomRegistry.get(sandboxes.usableAtom(environmentId));
 
-export const useComputeSupported = (environmentId: EnvironmentId | null) =>
-  useAtomValue(sandboxes.supportedAtom(environmentId));
+export const useComputeProvidersSupported = (environmentId: EnvironmentId | null) =>
+  useAtomValue(sandboxes.providersSupportedAtom(environmentId));
 
 export const hasComputeSettingsAtom = Atom.make((get) =>
   get(environmentSummaries.identitiesAtom).some(({ environmentId }) =>
@@ -173,10 +168,21 @@ export function useNewSandboxOffer({ environmentId, threadId }: ScopedThreadRef)
   );
 }
 
+/** The machines a new thread like this one can be given, or null where this person can give none. */
+export function useStartMachines(
+  thread: ComputeNewThreadModes | null,
+): ComputeStartMachines | null {
+  const allowed = useAtomValue(sandboxes.mayGiveMachineAtom(thread?.environmentId ?? null));
+  return useEnvironmentQueryData(
+    thread !== null && allowed ? sandboxes.startMachinesAtom(thread) : null,
+  );
+}
+
 export type SandboxDialogStep =
   | "new"
   | "move"
   | "return"
+  | "saved"
   | "commits"
   | "access"
   | { readonly kind: "approve"; readonly exceptions: ComputeCaptureExceptions }

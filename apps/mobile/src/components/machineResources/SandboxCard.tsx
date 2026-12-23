@@ -67,7 +67,7 @@ function Card({
   const m = useMessages();
   const open = useAtomSet(openFleetSandboxAtom);
   const { target, source, environmentId, threadIds, state } = sandbox;
-  const host = useSandboxHostName(environmentId, target.environmentId);
+  const host = useSandboxHostName(environmentId)(target.environmentId);
   const live = state !== "silent" && state !== "ended";
   const totals = live ? (hostTotals ?? source.reading?.totals ?? null) : null;
   const threads = useAtomValue(machineThreadsAtom(environmentId)).filter(

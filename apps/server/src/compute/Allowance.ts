@@ -30,7 +30,14 @@ import {
   taskParent,
   type Store,
 } from "./Core.ts";
-import { FIRST_TTL_SECONDS, LEAST, MOST_OF_CAP, OWN_SIZE, SHARED_SIZES } from "./Limits.ts";
+import {
+  FIRST_TTL_SECONDS,
+  LEAST,
+  MOST_OF_CAP,
+  OWN_SIZE,
+  SHARED_SIZES,
+  SHARING,
+} from "./Limits.ts";
 import { dimensions, mapResources, providerBudgets } from "./Placement.ts";
 import { takesNew, transport, type ControllerPorts } from "./Routing.ts";
 import type { NoStarts } from "./SandboxProvider.ts";
@@ -92,7 +99,8 @@ interface Wanted {
  * room. A task can do without the size its project asks for.
  */
 export const sizesFor = ({ size, docker }: ProjectSandbox, isTask = false): Wanted => {
-  if (size === "standard") return { sizes: docker ? [OWN_SIZE] : SHARED_SIZES, least: null };
+  if (size === "standard")
+    return { sizes: docker || !SHARING.on ? [OWN_SIZE] : SHARED_SIZES, least: null };
   const chosen = SANDBOX_SIZES[size];
   if (!isTask) return { sizes: [chosen], least: chosen };
   const smaller = SHARED_SIZES.filter((one) => one.cpuMillicores < chosen.cpuMillicores);

@@ -7,6 +7,8 @@ import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 type LastRead = WeakMap<AtomRegistry.AtomRegistry, WeakMap<object, string | null>>;
 const readRevisions: LastRead = new WeakMap();
 const readDetails: LastRead = new WeakMap();
+/** Queries to read once more when the read that runs ends. */
+const owed = new WeakMap<AtomRegistry.AtomRegistry, WeakSet<object>>();
 const lastReadOf = (lastRead: LastRead, registry: AtomRegistry.AtomRegistry) => {
   let byQuery = lastRead.get(registry);
   if (byQuery === undefined) {
@@ -30,13 +32,27 @@ const isWaiting = (value: unknown) => AsyncResult.isAsyncResult(value) && value.
 
 const makeRevisionedFamily = (query: Atom.Atom<unknown>) =>
   Atom.family((key: string) => {
-    const { revision, startedUnder, detail } = JSON.parse(key) as {
+    const { revision, startedUnder, detail, queued } = JSON.parse(key) as {
       readonly revision?: string | null;
       readonly startedUnder?: string;
       readonly detail?: string;
+      readonly queued?: boolean;
     };
     return Atom.readable(
       (get) => {
+        const { registry } = get;
+        const later = owed.get(registry) ?? new WeakSet();
+        owed.set(registry, later);
+        // Deferred: this builds while React renders, and a refresh would synchronously
+        // re-render the query's other readers, which React rejects.
+        const refreshSoon = (wasWaiting: boolean) =>
+          queueMicrotask(() => {
+            // No node, as after the registry is disposed: nothing cached to refetch.
+            if (!isCached(registry, query)) return;
+            // A fetch that began since, as another reader's refresh, reads the same workspace.
+            if (!wasWaiting && isWaiting(registry.get(query))) return;
+            registry.refresh(query);
+          });
         // Only a node's first build compares: a node still mounted under the old
         // revision rebuilds when the query refetches, and must not refetch it again.
         if (Option.isNone(get.self())) {
@@ -59,22 +75,16 @@ const makeRevisionedFamily = (query: Atom.Atom<unknown>) =>
           // A first read before its status loads: the status that arrives may be newer.
           else if (!details.has(query)) details.set(query, null);
           const value = get(query);
-          // Deferred: this builds while React renders, and a refresh would synchronously
-          // re-render the query's other readers, which React rejects.
+          if (!cached) later.delete(query);
           if (stale && cached) {
-            const registry = get.registry;
-            const wasWaiting = isWaiting(value);
-            queueMicrotask(() => {
-              // No node, as after the registry is disposed: nothing cached to refetch.
-              if (!isCached(registry, query)) return;
-              // A fetch that began since, as another reader's refresh, reads the same workspace.
-              if (!wasWaiting && isWaiting(registry.get(query))) return;
-              registry.refresh(query);
-            });
+            if (queued && isWaiting(value)) later.add(query);
+            else refreshSoon(isWaiting(value));
           }
           return value;
         }
-        return get(query);
+        const value = get(query);
+        if (queued && !isWaiting(value) && later.delete(query)) refreshSoon(false);
+        return value;
       },
       // Refreshing the reader refetches the query it reads.
       (refresh) => refresh(query),
@@ -105,7 +115,12 @@ const revisionedFamily = (query: Atom.Atom<unknown>) => {
 export function revisionedQuery<A>(
   query: Atom.Atom<A>,
   revision: string | null | undefined,
-  options: { readonly startedUnder?: string | undefined; readonly detail?: string } = {},
+  options: {
+    readonly startedUnder?: string | undefined;
+    readonly detail?: string;
+    /** Lets a read that runs finish and then reads once more: one can outlast a revision. */
+    readonly queued?: true;
+  } = {},
 ): Atom.Atom<A> {
   if (revision === undefined && options.startedUnder === undefined) return query;
   return revisionedFamily(query)(JSON.stringify({ revision, ...options })) as Atom.Atom<A>;

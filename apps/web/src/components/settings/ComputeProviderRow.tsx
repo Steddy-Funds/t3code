@@ -7,24 +7,36 @@ import {
 } from "@t3tools/client-runtime/state/compute";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
+  COMPUTE_EMPTY_KEY,
   COMPUTE_FIRST_EXTRA_STARTS,
   COMPUTE_MICROS,
   type ComputeProviderSave,
+  type ComputeRemoveAnswers,
   type ComputeSignIn,
+  computeAccountLabel,
+  computeAmount,
+  computeAmountText,
   computeCapNote,
   computeLentLabel,
   computeChosenSizes,
+  computeIsPaid,
   computeMonthStart,
+  computeNewLinkNote,
   computeNewTotal,
   computeOfferedSizes,
+  computeOverdueConfirm,
   computeOverdueLabel,
+  computeOverdueNote,
   computePlanLeft,
   computeProviderChange,
   computeProviderCost,
   computeProviderFailureCopy,
   computeProviderTitle,
   computeProviderTrouble,
+  computeRemoveAnswers,
+  computeRemoveNote,
   computeReplaceable,
+  computeSignInReady,
   computeSizeChoices,
   computeSizePrice,
 } from "@t3tools/client-runtime/state/compute-providers";
@@ -35,19 +47,19 @@ import {
   type ComputeProviderCheck,
   type ComputeProviderEntry,
   type ComputeProviders,
-  type ComputeRemoveProviderInput,
+  type ComputeSetup,
   type EnvironmentId,
 } from "@t3tools/contracts";
 import { ChevronDownIcon, GripVerticalIcon } from "lucide-react";
-import { part, plural, T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { useId, useState } from "react";
 
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
 import { useComputeProviderRequests } from "~/state/computeProviders";
 import { useSandboxHostName } from "~/state/compute";
 import { formatLastDay } from "~/timestampFormat";
-import { parseAmount } from "../compute/sandbox.logic";
 import { UnsavedThreads } from "../compute/UnsavedThreads";
 import { useSandboxRequest } from "../compute/useSandboxRequest";
 import {
@@ -68,14 +80,14 @@ import {
   ComputeAmountInput,
   ComputeError,
   ComputePeriodSelect,
+  ComputePriceInput,
   ComputeProviderIcon,
   ComputeSignInField,
   ComputeSizesField,
   ComputeCheckResult,
   ComputeNotAllowed,
-  emptyKey,
-  signInReady,
 } from "./ComputeProviderFields";
+import { DockerSetupNotes } from "./DockerSetup";
 import { SettingsRow } from "./settingsLayout";
 
 interface RowProps {
@@ -85,6 +97,13 @@ interface RowProps {
   readonly entry: ComputeProviderEntry;
 }
 type Setup = NonNullable<ComputeProviderEntry["setup"]>;
+
+/** What T3 Code's own set-up can put right. */
+const canSetUpAgain = (docker: ComputeSetup | undefined, state: ComputeProviderEntry["state"]) =>
+  docker !== undefined &&
+  (state === "signed_out" ||
+    state === "not_running" ||
+    (state === "not_installed" && docker.installer !== null));
 
 /** Changes one provider, a request at a time. */
 function useProviderChange(
@@ -98,10 +117,27 @@ function useProviderChange(
     computeProviderFailureCopy(failure, entry.provider, signInBy, compute, m),
   );
   const offered = computeOfferedSizes(entry, compute.setup?.kinds ?? []);
+  const docker =
+    entry.provider === "sbx" && entry.environmentId === environmentId
+      ? compute.setup?.docker
+      : undefined;
   return {
     ...request,
+    // A set-up saves the provider as it was at the press, so nothing else may change it meanwhile.
+    pending: request.pending || Boolean(docker?.state),
     requests,
     offered,
+    /** Where T3 Code sets this one up itself. */
+    docker,
+    setUpAgain: () => {
+      if (entry.setup)
+        void request.send(
+          requests.setUpProvider({
+            ...computeProviderChange(entry, entry.setup, offered, {}),
+            ...(entry.state === "not_installed" && { closeBrowser: true as const }),
+          }),
+        );
+    },
     save: (
       change: Parameters<typeof computeProviderChange>[3],
       onDone?: (saved: ComputeProviders) => void,
@@ -131,7 +167,7 @@ export function ComputeProviderRow({
   const gt = useGT();
   const m = useMessages();
   const panelId = useId();
-  const { pending, error, save } = useProviderChange(props);
+  const { pending, error, save, docker } = useProviderChange(props);
   const {
     attributes,
     listeners,
@@ -149,6 +185,7 @@ export function ComputeProviderRow({
       ? name
       : gt`${{ provider: name }} on ${{ machine: hostName(entry.environmentId) }}`;
   const trouble = computeProviderTrouble(entry, m);
+  const setsUpAgain = canSetUpAgain(docker, entry.state);
   const problem = trouble ?? computeOverdueLabel(entry, m);
   const planLeft = setup?.check ? computePlanLeft(setup.check, formatLastDay, m) : null;
   const facts = (
@@ -158,21 +195,25 @@ export function ComputeProviderRow({
         className="size-4 shrink-0 text-muted-foreground"
       />
       <SharedTooltipTrigger
-        render={<span className="w-60 min-w-0 shrink truncate text-sm font-medium" />}
+        render={
+          <span className="min-w-0 flex-1 truncate text-sm font-medium @min-[34rem]/provider:w-60 @min-[34rem]/provider:flex-none @min-[34rem]/provider:shrink" />
+        }
         label={title}
       >
         {title}
       </SharedTooltipTrigger>
       {problem ? (
-        <span className="min-w-0 flex-1 truncate text-sm text-destructive">{problem}</span>
+        <span className="w-full min-w-0 ps-6 text-sm text-destructive @min-[34rem]/provider:w-auto @min-[34rem]/provider:flex-1 @min-[34rem]/provider:truncate @min-[34rem]/provider:ps-0">
+          {problem}
+        </span>
       ) : (
-        <span className="flex min-w-0 flex-1 gap-x-4 text-sm text-muted-foreground">
+        <span className="flex w-full min-w-0 flex-wrap gap-x-4 ps-6 text-sm text-muted-foreground empty:hidden @min-[34rem]/provider:w-auto @min-[34rem]/provider:flex-1 @min-[34rem]/provider:flex-nowrap @min-[34rem]/provider:ps-0">
           {setup ? (
-            <span className="min-w-0 flex-1 truncate">
+            <span className="min-w-0 @min-[34rem]/provider:flex-1 @min-[34rem]/provider:truncate">
               {entry.lent ? computeLentLabel(entry.lent, m) : computeProviderCost(setup, m)}
             </span>
           ) : null}
-          <span className="w-24 shrink-0 truncate">
+          <span className="shrink-0 truncate empty:hidden @min-[34rem]/provider:w-24 @min-[34rem]/provider:empty:block">
             {entry.running > 0 ? gt`${{ count: entry.running }} running` : null}
           </span>
         </span>
@@ -184,11 +225,11 @@ export function ComputeProviderRow({
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn(
-        "border-b border-border/50 last:border-b-0",
+        "@container/provider border-b border-border/50 last:border-b-0",
         isDragging && "relative z-10 bg-background shadow-md",
       )}
     >
-      <div className="flex min-h-12 items-center gap-2 px-3 py-2 sm:px-4">
+      <div className="flex min-h-12 flex-wrap items-center gap-2 px-3 py-2 sm:px-4 @min-[34rem]/provider:flex-nowrap">
         {sortable ? (
           <button
             ref={setActivatorNodeRef}
@@ -204,7 +245,7 @@ export function ComputeProviderRow({
         {setup ? (
           <button
             type="button"
-            className="flex min-w-0 flex-1 items-center gap-2 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 @min-[34rem]/provider:flex-nowrap rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             aria-expanded={open}
             aria-controls={open ? panelId : undefined}
             onClick={() => onOpenChange(!open)}
@@ -212,24 +253,39 @@ export function ComputeProviderRow({
             {facts}
           </button>
         ) : (
-          <div className="flex min-w-0 flex-1 items-center gap-2">{facts}</div>
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 @min-[34rem]/provider:flex-nowrap">
+            {facts}
+          </div>
         )}
         {setup ? (
           <>
-            {open || trouble === null ? null : entry.state === "signed_out" ||
-              entry.state === "needs_setting" ||
-              entry.state === "new_link" ? (
-              <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
-                {entry.state === "needs_setting"
-                  ? gt`Show command`
-                  : entry.state === "new_link"
-                    ? gt`Confirm…`
-                    : setup.account?.by === "key"
-                      ? gt`Replace key`
-                      : gt`Sign in`}
-              </Button>
-            ) : (
-              <CheckAgain {...props} />
+            {trouble === null || docker?.state || open ? null : (
+              <span
+                className={cn(
+                  "order-last w-full @min-[34rem]/provider:order-none @min-[34rem]/provider:w-auto @min-[34rem]/provider:ps-0",
+                  sortable ? "ps-14" : "ps-6",
+                )}
+              >
+                {setsUpAgain ? (
+                  <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
+                    {entry.state === "signed_out" ? gt`Sign in` : gt`Set up again`}
+                  </Button>
+                ) : entry.state === "signed_out" ||
+                  entry.state === "needs_setting" ||
+                  entry.state === "new_link" ? (
+                  <Button size="xs" variant="outline" onClick={() => onOpenChange(true)}>
+                    {entry.state === "needs_setting"
+                      ? gt`Show command`
+                      : entry.state === "new_link"
+                        ? gt`Confirm…`
+                        : setup.account?.by === "key"
+                          ? gt`Replace key`
+                          : gt`Sign in`}
+                  </Button>
+                ) : (
+                  <CheckAgain {...props} />
+                )}
+              </span>
             )}
             <Switch
               aria-label={title}
@@ -299,11 +355,11 @@ function ProviderEditor({
   const gt = useGT();
   const m = useMessages();
   const overdue = computeOverdueLabel(entry, m);
-  const { pending, error, save, offered } = useProviderChange(props);
+  const { pending, error, save, offered, docker, setUpAgain } = useProviderChange(props);
   const [removing, setRemoving] = useState(false);
   const limits = compute.setup?.budget;
   const kind = compute.setup?.kinds.find(({ provider }) => provider === entry.provider);
-  const paid = offered.some(({ hourlyMicros }) => hourlyMicros !== 0);
+  const paid = computeIsPaid(offered);
   const lending = entry.provider === COMPUTE_MACHINE;
   const hostName = useSandboxHostName(environmentId);
   const replaceable =
@@ -319,7 +375,7 @@ function ProviderEditor({
       {entry.state === "new_link" ? (
         <SettingsRow
           title={gt`Is this still the same machine?`}
-          description={gt`${{ machine: hostName(entry.environmentId) }} was linked again after its earlier link had ended. Once you confirm, new sandboxes are made there again, with a copy of the project.`}
+          description={computeNewLinkNote(hostName(entry.environmentId), m)}
           control={
             <Button
               size="sm"
@@ -365,6 +421,35 @@ function ProviderEditor({
               />
               <CheckAgain {...props} />
             </>
+          }
+        />
+      ) : null}
+      {docker && docker.state === null && canSetUpAgain(docker, entry.state) ? (
+        <SettingsRow
+          title={
+            entry.state === "not_installed"
+              ? gt`Install it again`
+              : entry.state === "signed_out"
+                ? gt`Sign in to Docker`
+                : gt`Set up again`
+          }
+          status={
+            <DockerSetupNotes
+              machine={machine}
+              installer={docker.installer}
+              installed={entry.state !== "not_installed"}
+              startsInSandbox={false}
+              keepsBrowser={entry.state !== "not_installed"}
+            />
+          }
+          control={
+            <Button size="sm" disabled={pending} onClick={setUpAgain}>
+              {entry.state === "not_installed"
+                ? gt`Install`
+                : entry.state === "signed_out"
+                  ? gt`Sign in`
+                  : gt`Set up again`}
+            </Button>
           }
         />
       ) : null}
@@ -440,7 +525,13 @@ function ProviderEditor({
       ) : null}
       <div className="flex flex-col items-start gap-2 px-3 pt-2 sm:px-4">
         <ComputeError>{error}</ComputeError>
-        <Button size="sm" variant="ghost-destructive" onClick={() => setRemoving(true)}>
+        <Button
+          size="sm"
+          variant="ghost-destructive"
+          className="-ms-2.5"
+          disabled={pending}
+          onClick={() => setRemoving(true)}
+        >
           <T>Remove…</T>
         </Button>
       </div>
@@ -494,23 +585,14 @@ function RemoveDialog({
 }) {
   const { environmentId, entry, machine } = props;
   const gt = useGT();
+  const m = useMessages();
   const { pending, error, send, requests } = useProviderChange(props);
   const [unsaved, setUnsaved] = useState<ReturnType<typeof computeUnsavedOf>>(null);
   const [overdue, setOverdue] = useState<ReturnType<typeof computeOverdueOf>>(null);
-  const [agreed, setAgreed] = useState<
-    Pick<ComputeRemoveProviderInput, "withoutSaving" | "overdueGone">
-  >({});
+  const [agreed, setAgreed] = useState<ComputeRemoveAnswers>({});
   const running = entry.running > 0;
-  const sandboxes = overdue?.map(({ name }) => name).join(", ");
-  const listed = overdue?.some((one) => one.listed);
   const remove = async () => {
-    const answers = {
-      ...agreed,
-      ...(unsaved && { withoutSaving: unsaved.threads.map(({ threadId }) => threadId) }),
-      ...(overdue && {
-        overdueGone: [...(agreed.overdueGone ?? []), ...overdue.map(({ targetId }) => targetId)],
-      }),
-    };
+    const answers = computeRemoveAnswers(agreed, unsaved, overdue);
     setUnsaved(null);
     setOverdue(null);
     const result = await send(
@@ -542,15 +624,7 @@ function RemoveDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>{gt`Remove ${{ provider: title }}?`}</AlertDialogTitle>
           <AlertDialogDescription>
-            {listed
-              ? gt`${{ provider: title }} still lists ${{ sandboxes }} as running, although its time is up. Stop it there first. After this, T3 Code can’t stop it.`
-              : overdue
-                ? gt`T3 Code couldn’t see that these sandboxes have stopped: ${{ sandboxes }}. Check at ${{ provider: title }} that none of them runs. After this, T3 Code can’t stop them.`
-                : running
-                  ? gt`${plural({ count: entry.running }, { one: part`${{ count: entry.running }} sandbox still runs there.`, other: part`${{ count: entry.running }} sandboxes still run there.` })}`
-                  : setup.account?.by === "key"
-                    ? gt`Its API key is deleted from ${{ machine }}.`
-                    : gt`You can add it again at any time.`}
+            {overdue ? computeOverdueNote(overdue, title, m) : computeRemoveNote(entry, machine, m)}
           </AlertDialogDescription>
           {unsaved ? (
             <UnsavedThreads environmentId={environmentId} unsaved={unsaved} />
@@ -569,13 +643,11 @@ function RemoveDialog({
                 : gt`Removing…`
               : unsaved
                 ? gt`Remove without saving`
-                : listed
-                  ? gt`Remove anyway`
-                  : overdue
-                    ? gt`None runs, remove`
-                    : running
-                      ? gt`Stop them and remove`
-                      : gt`Remove`}
+                : overdue
+                  ? computeOverdueConfirm(overdue, m)
+                  : running
+                    ? gt`Stop them and remove`
+                    : gt`Remove`}
           </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>
@@ -585,15 +657,17 @@ function RemoveDialog({
 
 /** Who the provider is signed in as, a test of it, and the way to another key or account. */
 function AccountRow({
-  setup: { account = { by: "machine" } },
+  setup,
   machineAccount,
   ...props
 }: RowProps & { readonly setup: Setup; readonly machineAccount: string | undefined }) {
   const { entry } = props;
+  const { account } = setup;
+  const byKey = account?.by === "key";
   const gt = useGT();
   const m = useMessages();
   const signedOut = entry.state === "signed_out";
-  const [signIn, setSignIn] = useState<ComputeSignIn | null>(signedOut ? emptyKey : null);
+  const [signIn, setSignIn] = useState<ComputeSignIn | null>(signedOut ? COMPUTE_EMPTY_KEY : null);
   const { pending, error, save, send, requests, clear } = useProviderChange(props, signIn?.by);
   const [check, setCheck] = useState<ComputeProviderCheck | null>(null);
   const start = (next: ComputeSignIn | null) => {
@@ -616,12 +690,10 @@ function AccountRow({
       status={
         signedOut ? (
           <span className="text-destructive">
-            {[account.name, computeProviderTrouble(entry, m)].filter(Boolean).join(" · ")}
+            {[account?.name, computeProviderTrouble(entry, m)].filter(Boolean).join(" · ")}
           </span>
         ) : (
-          [account.name, account.by === "key" ? gt`API key saved` : gt`This machine's sign-in`]
-            .filter(Boolean)
-            .join(" · ")
+          computeAccountLabel(setup, m)
         )
       }
       control={
@@ -642,9 +714,9 @@ function AccountRow({
               size="sm"
               variant="outline"
               disabled={pending}
-              onClick={() => start(account.by === "key" ? emptyKey : { by: "machine" })}
+              onClick={() => start(COMPUTE_EMPTY_KEY)}
             >
-              {account.by === "key" ? gt`Replace` : gt`Change`}
+              {byKey ? gt`Replace` : gt`Change`}
             </Button>
           </>
         ) : null
@@ -669,7 +741,7 @@ function AccountRow({
           {check ? <ComputeCheckResult check={check} /> : null}
           {signIn ? (
             <div className="flex gap-2">
-              <Button size="sm" disabled={pending || !signInReady(signIn)} onClick={submit}>
+              <Button size="sm" disabled={pending || !computeSignInReady(signIn)} onClick={submit}>
                 {pending
                   ? gt`Trying the account…`
                   : gt({ context: "button, save an API key or account" })`Save`}
@@ -710,23 +782,18 @@ function ExtraStartsRow({
     least: 0 | 1,
     onAmount: (next: number) => void,
   ) => (
-    <label className="flex items-center gap-2">
+    <div className="flex items-center gap-2">
       <span className="text-muted-foreground">{label}</span>
-      <span className="flex items-center gap-1.5">
-        $
-        <DraftInput
-          size="sm"
-          className="w-20"
-          inputMode="decimal"
-          disabled={pending}
-          value={String(micros / COMPUTE_MICROS)}
-          onCommit={(text) => {
-            const next = parseAmount(text, COMPUTE_MICROS, least);
-            if (next !== null && next !== micros) onAmount(next);
-          }}
-        />
-      </span>
-    </label>
+      <ComputePriceInput
+        label={label}
+        micros={micros}
+        min={least}
+        disabled={pending}
+        onCommit={(next) => {
+          if (next !== null && next !== micros) onAmount(next);
+        }}
+      />
+    </div>
   );
   return (
     <SettingsRow
@@ -780,19 +847,28 @@ function CapRow({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const locale = useFormattingLocale();
   const now = useNowMinuteMs();
-  const saved = capMicros === undefined ? "" : String(capMicros / COMPUTE_MICROS);
+  const saved =
+    capMicros === undefined ? "" : computeAmountText(capMicros / COMPUTE_MICROS, locale);
   const [draft, setDraft] = useState(saved);
   const savedMonthly = monthlyFromMs !== undefined;
   const [monthly, setMonthly] = useState(savedMonthly);
   const none = draft.trim() === "";
-  const next = none ? null : parseAmount(draft, COMPUTE_MICROS, 0);
+  const next = none ? null : computeAmount(draft, locale, COMPUTE_MICROS, 0);
   const invalid = !none && next === null;
-  const total = computeNewTotal(limits, next, now);
+  const total = draft === saved ? undefined : computeNewTotal(limits, next, now);
   return (
     <SettingsRow
       title={gt`Spend at most`}
-      status={computeCapNote(limits, total, formatLastDay, m, monthly ? renewsAtMs : undefined)}
+      status={computeCapNote(
+        limits,
+        total,
+        now,
+        formatLastDay,
+        m,
+        monthly ? renewsAtMs : undefined,
+      )}
       control={
         <form
           className="flex flex-wrap items-center gap-2 text-sm @min-[32rem]/settings-row:justify-end"

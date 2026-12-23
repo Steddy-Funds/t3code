@@ -50,6 +50,7 @@ import {
   WorkspaceBase,
 } from "./Manifest.ts";
 import { checkReplaceable, clearStaging, occupied, stageRoot, type StagedRoot } from "./Restore.ts";
+import { readKnown, updateKnown, writeKnown } from "./Known.ts";
 import { pack } from "./Pack.ts";
 import { readRoot, saveChanges, type LeafCache, type LeftFile, type RootState } from "./Tree.ts";
 import { checkWhole } from "./Whole.ts";
@@ -196,6 +197,8 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
   const folder = (context: ComputeWorkerContext) =>
     NodePath.join(stateDir, workspaceFolder(context.workspaceId));
   const statePath = (context: ComputeWorkerContext) => NodePath.join(folder(context), "state.json");
+  /** Only for the worker, as the state: whoever can change it can keep a file out of a save. */
+  const knownPath = (context: ComputeWorkerContext) => NodePath.join(folder(context), "known.json");
   const claimPath = (root: string) => NodePath.join(stateDir, "roots", `${digest(root)}.json`);
 
   const loadState = async (context: ComputeWorkerContext): Promise<WorkspaceState> => {
@@ -222,6 +225,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     previous: WorkspaceState,
     blobs: Blobs,
     user: JobUser | undefined,
+    cache: LeafCache,
   ): Promise<ComputeWorkerResult> => {
     const { roots } = context;
     const { start = null, twoPacks = false, approved = [], leaveOut, unmerged } = command;
@@ -230,7 +234,6 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       `${root}\0${path}`;
     for (const { digest, ...at } of approved)
       approvals.set(keyOf(at), (approvals.get(keyOf(at)) ?? new Set()).add(digest));
-    const cache: LeafCache = new Map();
     const read = async () => {
       const result = [];
       for (const [at, root] of roots.entries()) {
@@ -346,9 +349,14 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     const state = await loadState(context);
     if (command.revision < state.revision) throw failure("stale_binding", "workspace");
     const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
+    const known: LeafCache = command.quick ? await readKnown(knownPath(context)) : new Map();
+    const read: LeafCache = new Map(known);
     for (let tries = 1; ; tries++) {
+      if (!command.quick) read.clear();
       try {
-        return await captureOnce(context, command, state, blobs, user);
+        const result = await captureOnce(context, command, state, blobs, user, read);
+        await updateKnown(knownPath(context), known, read);
+        return result;
       } catch (error) {
         // A process is still writing. Only two identical reads make one snapshot.
         if (!isBusy(error) || tries === 3) throw error;
@@ -422,6 +430,8 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       for (const { discard } of staged) await discard();
     }
     await writeRecord(statePath(context), { ...state, revision: manifest.revision, bases });
+    // No program had them open yet, so these need no time to settle.
+    await writeKnown(knownPath(context), new Map(staged.flatMap(({ files }) => [...files])));
     return done();
   };
 

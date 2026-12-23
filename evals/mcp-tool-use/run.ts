@@ -35,6 +35,7 @@ import * as Schedule from "effect/Schedule";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Struct from "effect/Struct";
 import { Tool } from "effect/ai";
 import * as McpSchema from "effect/ai/McpSchema";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
@@ -85,6 +86,7 @@ import {
   statusForAgent,
   stoppedRefusal,
 } from "../../apps/server/src/compute/Refusals.ts";
+import { SHARING_TEXTS, sharingText } from "../../apps/server/src/compute/SharingText.ts";
 import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
 import { computeTools } from "../../apps/server/src/compute/Tools.ts";
 import { userInstructionsText } from "../../apps/server/src/compute/workspace/Instructions.ts";
@@ -444,6 +446,8 @@ export const McpToolUseCase = Schema.Struct({
         "switched",
       ]),
     ),
+    /** Threads and tasks share sandboxes, as T3's `SHARING` can have it: its tools say so. */
+    sharing: Schema.optional(Schema.Literal(true)),
     /** Fields of a sandboxed thread's `ComputeSessionContext` that differ from `SANDBOX`. */
     sandbox: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
     /** What get_compute_binding says of that sandbox beside its binding. */
@@ -673,6 +677,17 @@ const sandboxTools: ReadonlyArray<ApiTool> = computeTools.map((tool) => ({
   description: tool.description,
   input_schema: tool.inputSchema,
 }));
+/** The tools as they read while threads share sandboxes. */
+const whileSharing = (tools: ReadonlyArray<ApiTool>): ReadonlyArray<ApiTool> => {
+  const inJson = (value: string) => JSON.stringify(value).slice(1, -1);
+  const { on } = SHARING_TEXTS;
+  return JSON.parse(
+    Struct.keys(on).reduce(
+      (json, key) => json.replaceAll(inJson(sharingText[key]), () => inJson(on[key])),
+      JSON.stringify(tools),
+    ),
+  );
+};
 const decodeComputeFailure = Schema.decodeUnknownOption(Contracts.ComputeFailure);
 const decodeComputeQuota = Schema.decodeUnknownOption(Contracts.ComputeQuotaUse);
 const decodeBindingStatus = Schema.decodeUnknownOption(Contracts.ComputeBindingStatus);
@@ -4134,10 +4149,18 @@ const main = Effect.gen(function* () {
       ),
     );
   }
-  const baseFor = (testCase: McpToolUseCase) =>
-    inSandbox(testCase.setup)
+  const baseFor = (testCase: McpToolUseCase) => {
+    const built = inSandbox(testCase.setup)
       ? buildSandboxBase(flags.model, testCase.setup)
       : inWorldCwd(bases.get(baseKey(testCase)) ?? base, testCase.setup.world?.cwd);
+    if (!testCase.setup.sharing) return built;
+    return {
+      ...built,
+      nativeTools: whileSharing(built.nativeTools),
+      t3: whileSharing(built.t3),
+      deferred: whileSharing(built.deferred),
+    };
+  };
   const effort = flags.effort ?? base.codex?.reasoning.effort ?? "high";
   if (flags["dry-run"]) {
     // One JSON line per case. Without --case this also checks that every case builds.

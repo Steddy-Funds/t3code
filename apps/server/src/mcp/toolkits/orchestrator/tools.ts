@@ -50,6 +50,7 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
+import { sharingText } from "../../../compute/SharingText.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
@@ -100,7 +101,14 @@ const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
 const DelegateTaskTool = Tool.make("delegate_task", {
   description:
     "Start one child agent with only `task`. No parent history. Separate checkout or PR per child: `isolation:'worktree'`. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
-  parameters: OrchestratorMcpDelegateTaskInput,
+  parameters: OrchestratorMcpDelegateTaskInput.mapFields(
+    Struct.evolve({
+      isolation: (field) =>
+        field.annotate({
+          description: `If you work in a sandbox, omit it: each task then starts with all your files, uncommitted edits included, ${sharingText.isolation} your own files, where tasks that write at once get in each other's way. 'worktree': files of its own, in a sandbox or a new checkout, by \`place\`, from your commit without uncommitted edits.`,
+        }),
+    }),
+  ),
   success: OrchestratorMcpDelegateTaskResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",

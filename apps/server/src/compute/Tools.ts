@@ -55,6 +55,7 @@ import {
 import { machineNamed } from "./MachineAccess.ts";
 import { NOT_A_SANDBOX, notStarted, statusForAgent } from "./Refusals.ts";
 import { RUNS_AT_A_TIME, type ComputeRunOpened } from "./Runs.ts";
+import { sharingText } from "./SharingText.ts";
 import { switchRequestId } from "./SwitchMessage.ts";
 import { problemText } from "./workspace/Commits.ts";
 
@@ -327,14 +328,14 @@ export const computeTools = [
   ),
   tool(
     "list_compute",
-    "List the running sandboxes this thread may use, in the order T3 Code would choose them, with what is free in each, and what a `new` one would cost. If the work needs a certain size, pass it as `resources`: all of these then have it. Use one with room before you create another, unless the user asked for a new one. `full` names those of this project that run but have no room for this thread, and why: tell the user if they expected you to use one. A `shared` one runs for another thread. bind_compute with a revision source gives this thread a folder and an account of its own there, with its own project's files. The two can't read or stop each other's work, but they share CPU, memory and network, local servers included. It needs no reservation, so what is free can change. From a sandbox, a thread can send a single job to another with offload_compute. A task handed out from a sandbox runs in that one while it has room, so choose none for it. Never starts a sandbox.",
+    `List the running sandboxes this thread may use, in the order T3 Code would choose them, with what is free in each, and what a \`new\` one would cost. If the work needs a certain size, pass it as \`resources\`: all of these then have it. Use one with room before you create another, unless the user asked for a new one. ${sharingText.list} Never starts a sandbox.`,
     ComputeListInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.advise(a, i),
     true,
   ),
   tool(
     "place_compute",
-    "Reserve room in a running sandbox from list_compute, for a bind or an offload soon after. One marked `shared` needs no reservation. A retry must use the same clientRequestId. Without room it fails and starts nothing.",
+    `Reserve room in a running sandbox from list_compute, ${sharingText.place} use the same clientRequestId. Without room it fails and starts nothing.`,
     ComputePlaceInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.place(a, i),
   ),

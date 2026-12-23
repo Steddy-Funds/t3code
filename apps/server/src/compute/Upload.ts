@@ -77,15 +77,12 @@ export const makeUpload = Effect.gen(function* () {
           const usual = took.toSorted((a, b) => a - b)[Math.floor(took.length / 2)];
           return usual !== undefined && ms >= Math.max(lateMs, 3 * usual);
         };
-        const bring = (index: number, nth: number): Effect.Effect<void, ComputeFailure> =>
-          Effect.gen(function* () {
+        const bring: (index: number, nth: number) => Effect.Effect<void, ComputeFailure> =
+          Effect.fnUntraced(function* (index, nth) {
             const startedAt = yield* Clock.currentTimeMillis;
             const elapsed = Effect.map(Clock.currentTimeMillis, (now) => now - startedAt);
             const failed = yield* Deferred.make<void>();
-            const late = elapsed.pipe(
-              Effect.delay("1 second"),
-              Effect.repeat({ until: isLate }),
-            );
+            const late = elapsed.pipe(Effect.delay("1 second"), Effect.repeat({ until: isLate }));
             const one = put(part(index), partPath(digest, index, nth)).pipe(
               Effect.andThen(elapsed),
               Effect.map((ms) => {
@@ -130,9 +127,7 @@ export const makeUpload = Effect.gen(function* () {
             const start = index * partBytes + at;
             if (start >= offset) return;
             // Another caller with the same blob was done first. The final chunk tells.
-            const chunk = yield* Effect.option(
-              attempt(() => readChunk(part(index), Infinity, at)),
-            );
+            const chunk = yield* Effect.option(attempt(() => readChunk(part(index), Infinity, at)));
             if (Option.isNone(chunk)) return;
             yield* request({
               ...message,

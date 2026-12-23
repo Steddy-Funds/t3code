@@ -1352,7 +1352,9 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
                 return moved;
               }),
             ),
-            Effect.provide(Logger.layer([Logger.make(({ message }) => void warnings.push(message))])),
+            Effect.provide(
+              Logger.layer([Logger.make(({ message }) => void warnings.push(message))]),
+            ),
           );
           const stored = yield* Effect.promise(() => NodeFSP.readFile(NodePath.join(store, id)));
           assert.isTrue(stored.equals(bytes));
@@ -1388,15 +1390,19 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
           const sending = yield* send(
             bytes,
             workspace,
-            Effect.suspend(() => (++parts === 3 ? Deferred.succeed(others, undefined) : Effect.void)),
+            Effect.suspend(() =>
+              ++parts === 3 ? Deferred.succeed(others, undefined) : Effect.void,
+            ),
           ).pipe(Effect.forkChild);
           yield* Deferred.await(others);
           return sending;
         });
         // One that takes much longer than the others gets a second try beside it.
-        const late = yield* hanging(large(), "workspace");
-        yield* TestClock.adjust("8 seconds");
-        assert.deepEqual(yield* Fiber.join(late), [5, 0, 1, 4]);
+        yield* Effect.gen(function* () {
+          const late = yield* hanging(large(), "workspace");
+          yield* TestClock.adjust("8 seconds");
+          assert.deepEqual(yield* Fiber.join(late), [5, 0, 1, 4]);
+        }).pipe(Effect.provide(TestClock.layer()));
 
         // What arrived for one that is stopped is there for the next.
         const bytes = large();

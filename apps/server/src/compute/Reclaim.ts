@@ -155,13 +155,17 @@ const inUse = Effect.fn("ComputeReclaim.inUse")(function* (store: Store, target:
   );
 });
 
-/** Whether T3 can end a sandbox once its last thread left. One a person made or reserved is theirs. */
-export const isSpare = Effect.fn("ComputeReclaim.isSpare")(function* (
+/**
+ * The thread T3 made a sandbox for, if T3 can end it now that its last thread left. Null for one that
+ * a person made or reserved, which is theirs.
+ */
+export const spareOf = Effect.fn("ComputeReclaim.spareOf")(function* (
   store: Store,
   target: ComputeTargetRef,
 ) {
-  if ((yield* store.bindings.forTarget(target.targetId)).length > 0) return false;
-  return (yield* startOf(store, target)) !== undefined && !(yield* inUse(store, target));
+  if ((yield* store.bindings.forTarget(target.targetId)).length > 0) return null;
+  const maker = (yield* startOf(store, target))?.threadId;
+  return maker && !(yield* inUse(store, target)) ? maker : null;
 });
 
 /** What a thread and its subagents run in its workspace. A fork there keeps its own when they move. */

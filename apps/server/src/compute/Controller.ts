@@ -90,13 +90,13 @@ function makeAll(
     ports,
     started,
     { moveTo },
-    sandboxes,
+    { ...sandboxes, discard },
     running,
     saved.capture,
     emptyLater,
   );
   const administered = administration(ports, deliverCancel, saved.capture, files.keepAll, lending);
-  const switched = switches(ports, { ...bound, leave }, { settled }, sandboxes, running, saved);
+  const switched = switches(ports, { ...bound, leave }, { settled }, { discard }, running, saved);
   const binding = Effect.fn("ComputeController.binding")(function* (
     actor: ComputeActor,
     input: ComputeThreadInput,

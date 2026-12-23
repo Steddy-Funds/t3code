@@ -145,6 +145,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.editPredictionPrepare]: AuthFilesystemWriteScope,
   [WS_METHODS.editPredictionPredict]: AuthFilesystemWriteScope,
   [WS_METHODS.editPredictionResolveScope]: AuthFilesystemWriteScope,
+  [WS_METHODS.serverRemoveThreadRecord]: AuthSettingsWriteScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
   // The agent's commands can read the stored key, as they can read what a sent message names.
   [WS_METHODS.secretsStorePasted]: AuthOrchestrationOperateScope,

@@ -17115,6 +17115,15 @@
     ["provider"],
     " są zachowane dla Twoich własnych wątków"
   ],
+  "12d451918451a707": [
+    ["provider"],
+    " nie podaje, kiedy będzie ich więcej. Zadania, także zaplanowane, mogą ruszyć wcześniej, jeśli można tam opłacić dodatkowe uruchomienia."
+  ],
+  "fbc18dab2c5965f0": [
+    "Zadania, także zaplanowane, będą mogły ruszyć najpóźniej o ",
+    ["time"],
+    " lub wcześniej, jeśli można tam opłacić dodatkowe uruchomienia."
+  ],
   "ace73a1bb8e254aa": [["provider"], " nie podaje, kiedy będzie ich więcej."],
   "9871e7e2c4466030": [
     "Zadania, także zaplanowane, będą mogły ruszyć najpóźniej o ",
@@ -17530,6 +17539,22 @@
   "c56e785c4113d6ed": [["cost"], " za piaskownicę"],
   "7a2f3c01c674b630": "Dziennik agenta",
   "18c3e61535380907": ["Piaskownica · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Do ",
+    ["price"],
+    " za pierwsze ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " godzinę"],
+        "few": [["count"], " godziny"],
+        "many": [["count"], " godzin"],
+        "other": [["count"], " godziny"]
+      }
+    ],
+    ", więcej przy dalszym użyciu"
+  ],
   "f109cc3aef13d280": "Nie można uruchomić ponownie: pliki zostały usunięte.",
   "672685c2763f1515": "Polecenia i zmiany plików agenta oraz terminale tego wątku przenoszą się do piaskownicy. Rozmowa zostaje tutaj.",
   "fbef88b9aac20aa4": "Foldery",
@@ -17617,6 +17642,7 @@
   "9543493432101abc": "Za darmo",
   "2652b66160997e5d": "Trwa konfiguracja",
   "94bc15c79340d20d": "Żaden rozmiar nie jest włączony",
+  "8441339d55f4e824": ["Osiągnięto limit · ", ["spent"], " z ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · wydano ", ["spent"]],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " z ", ["cap"]],
   "2dcfbbbd9ee49aa7": [
@@ -17906,6 +17932,8 @@
   "7d78550a67f82540": "Nie zatrzymano: części pracy w tej piaskownicy nie udało się zapisać. Zatrzymanie bez zapisywania oznacza jej utratę.",
   "3fe90907c73fcf26": [["provider"], " (usunięty)"],
   "d0585e172d2900d1": "Teraz nic nie udostępnia",
+  "34df4cf270dbaf98": ["Od darmowych do ", ["price"], " za godzinę"],
+  "9cf65426fb7cadb5": ["Od ", ["low"], " do ", ["high"], " za godzinę"],
   "7c36d8e222819bc2": "Jeszcze bez zezwolenia",
   "8e7d2778e922e4a0": "Już niepowiązane",
   "cb25955b13a0cdf1": "Powiązano ponownie, jeszcze niepotwierdzone",

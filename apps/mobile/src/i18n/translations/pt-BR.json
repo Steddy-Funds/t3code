@@ -15939,6 +15939,15 @@
     ["provider"],
     " ficam guardados para as suas próprias threads"
   ],
+  "12d451918451a707": [
+    ["provider"],
+    " não informa quando haverá mais. Tarefas, inclusive as agendadas, podem iniciar antes se for possível pagar por inícios extras ali."
+  ],
+  "fbc18dab2c5965f0": [
+    "Tarefas, inclusive as agendadas, podem voltar a iniciar até ",
+    ["time"],
+    ", ou antes se for possível pagar por inícios extras ali."
+  ],
   "ace73a1bb8e254aa": [["provider"], " não informa quando haverá mais."],
   "9871e7e2c4466030": [
     "Tarefas, inclusive as agendadas, podem voltar a iniciar até ",
@@ -16333,6 +16342,20 @@
   "c56e785c4113d6ed": [["cost"], " pelo sandbox"],
   "7a2f3c01c674b630": "Log do agente",
   "18c3e61535380907": ["Sandbox · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Até ",
+    ["price"],
+    " pelas primeiras ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " hora"],
+        "other": [["count"], " horas"]
+      }
+    ],
+    ", mais enquanto estiver em uso"
+  ],
   "f109cc3aef13d280": "Não é possível executar de novo: os arquivos foram removidos.",
   "672685c2763f1515": "Os comandos e as alterações de arquivos do agente e os terminais desta thread passam para o sandbox. A conversa fica aqui.",
   "fbef88b9aac20aa4": "Pastas",
@@ -16410,6 +16433,7 @@
   "9543493432101abc": "Grátis",
   "2652b66160997e5d": "Em configuração",
   "94bc15c79340d20d": "Nenhum tamanho ativado",
+  "8441339d55f4e824": ["Limite atingido · ", ["spent"], " de ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " gastos"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " de ", ["cap"]],
   "2dcfbbbd9ee49aa7": [
@@ -16679,6 +16703,8 @@
   "7d78550a67f82540": "Não foi parado: parte do trabalho deste sandbox não pôde ser salva. Parar sem salvar faz com que ela se perca.",
   "3fe90907c73fcf26": [["provider"], " (removido)"],
   "d0585e172d2900d1": "Não empresta nada no momento",
+  "34df4cf270dbaf98": ["De grátis a ", ["price"], " por hora"],
+  "9cf65426fb7cadb5": ["De ", ["low"], " a ", ["high"], " por hora"],
   "7c36d8e222819bc2": "Ainda não permitida lá",
   "8e7d2778e922e4a0": "Não está mais vinculado",
   "cb25955b13a0cdf1": "Vinculado de novo, ainda não confirmado",

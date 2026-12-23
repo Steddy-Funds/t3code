@@ -1,4 +1,5 @@
 import {
+  COMPUTE_MACHINE,
   type ComputeBinding,
   type ComputeBindingStatus,
   type ComputeBudget,
@@ -547,7 +548,7 @@ const LEASE_DELAY_SECONDS = 20;
 
 /** The longest reservation the server takes at `nowMs`, and one that lasts until the sandbox stops. */
 export function computeLeaseSeconds(
-  { cost, expiresAtMs }: Pick<ComputeEligibleTarget, "cost" | "expiresAtMs">,
+  { cost, expiresAtMs, provider }: Pick<ComputeEligibleTarget, "cost" | "expiresAtMs" | "provider">,
   budget: Pick<ComputeBudget, "policy" | "monthlyFromMs"> | undefined,
   nowMs: number,
 ): { readonly max: number; readonly untilStop: number | null } {
@@ -556,7 +557,8 @@ export function computeLeaseSeconds(
   const limits =
     cost.kind === "included"
       ? [cost.maxTtlSeconds]
-      : budget
+      : // The limits here are for what this server pays, which isn't what a linked machine lends.
+        budget && provider !== COMPUTE_MACHINE
         ? [
             budget.policy.maxTtlSeconds,
             // What runs on after a month counts in the next one.

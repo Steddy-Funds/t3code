@@ -1,8 +1,9 @@
+import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { McpClient, McpProtocol } from "effect/ai";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { McpClient, McpProtocol, McpSchema } from "effect/ai";
+import type { McpClientError } from "effect/ai/McpClientError";
 import * as HttpClient from "effect/http/HttpClient";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 import type * as FileSystem from "effect/FileSystem";
@@ -15,6 +16,7 @@ import { compareSemverVersions } from "@t3tools/shared/semver";
 import { failure } from "../../compute/Core.ts";
 import { HarnessRefused, harnessVersion } from "../../compute/HarnessProfile.ts";
 import { computeInstructions, newsText } from "../../compute/Launch.ts";
+import { CALL_LOST } from "../../compute/Refusals.ts";
 import { isBoundTool } from "../../compute/Tools.ts";
 import type { RunLog } from "../../compute/workspace/RunLogs.ts";
 
@@ -66,15 +68,19 @@ export const preflight = Effect.fn("ComputeCodex.preflight")(function* (
   );
 });
 
-const refused: CodexSchema.DynamicToolCallResponse = {
+const failed = (text: string): CodexSchema.DynamicToolCallResponse => ({
   success: false,
-  contentItems: [
-    {
-      type: "inputText",
-      text: "T3 did not run this call. Try it once more. If that fails too, stop and tell the user.",
-    },
-  ],
-};
+  contentItems: [{ type: "inputText", text }],
+});
+const refused = failed(
+  "T3 did not run this call. Try it once more. If that fails too, stop and tell the user.",
+);
+
+/** T3 turned the request away before a tool started. After any other failure it may have run. */
+const turnedAway = ({ reason }: McpClientError) =>
+  (reason._tag === "HttpError" && reason.status < 500) ||
+  (reason._tag === "ProtocolError" && reason.code === McpSchema.INVALID_PARAMS_ERROR_CODE) ||
+  (reason._tag === "ClosedError" && reason.sessionExpired === true);
 
 export const connect = Effect.fn("ComputeCodex.connect")(
   function* (config: McpProviderSessionConfig | undefined) {
@@ -89,8 +95,8 @@ export const connect = Effect.fn("ComputeCodex.connect")(
           headers: { authorization: config.authorizationHeader },
         }),
       ),
-      Effect.provide(FetchHttpClient.layer),
-      Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+      // Unlike `fetch`, it waits for as long as a tool runs, and it follows no redirect.
+      Effect.provide(NodeHttpClient.layerNodeHttpOptions({ keepAlive: false })),
       Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
     );
     const tools = (yield* client.listTools()).filter((t) => isBoundTool(t.name, true));
@@ -116,7 +122,7 @@ export const connect = Effect.fn("ComputeCodex.connect")(
       calls.add(id);
       return yield* client.callTool({ tool, arguments: args }, { timeout: "15 minutes" }).pipe(
         Effect.match({
-          onFailure: () => refused,
+          onFailure: (error) => (turnedAway(error) ? refused : failed(CALL_LOST)),
           onSuccess: (result) => ({
             success: result.isError !== true,
             contentItems: result.content.flatMap(

@@ -45,6 +45,7 @@ import type { ComputeService } from "./ComputeService.ts";
 import { OFFLOADS_KEPT } from "./ComputeStore.ts";
 import { failure, MAX_OUTPUT_CHARS, operationId, OUTPUT_CHARS, outOfMemoryText } from "./Core.ts";
 import {
+  changedInMerge,
   childrenProblem,
   noWayBackProblem,
   noWayBackText,
@@ -54,6 +55,7 @@ import {
 import { machineNamed } from "./MachineAccess.ts";
 import { NOT_A_SANDBOX, notStarted, statusForAgent } from "./Refusals.ts";
 import { RUNS_AT_A_TIME, type ComputeRunOpened } from "./Runs.ts";
+import { sharingText } from "./SharingText.ts";
 import { switchRequestId } from "./SwitchMessage.ts";
 import { problemText } from "./workspace/Commits.ts";
 
@@ -229,6 +231,15 @@ function startedJob<A extends Pick<ComputeJobResult, "job" | "output">>(result: 
 const started = (result: ComputeDispatchResult) =>
   result.kind === "job" ? startedJob(result) : result;
 
+/** The file is written, so a status that can't be read only leaves out the note. */
+const withSaveProblem = <A extends object>(service: Service, actor: Caller, result: A) =>
+  service.binding(actor, { threadId: actor.threadId }).pipe(
+    Effect.map(({ saveProblem }) =>
+      saveProblem?.reason === "merge" ? { ...result, note: changedInMerge } : result,
+    ),
+    Effect.orElseSucceed(() => result),
+  );
+
 const listedRun = ({ runtime, ...run }: ComputeRunRecord) => ({
   ...Struct.pick(run, ["threadId", "runId", "startedAtMs", "endedAtMs", "outcome", "costMicros"]),
   ...(run.failureCode && { failureCode: run.failureCode }),
@@ -260,7 +271,11 @@ const dispatchTools = ops.map((schema) => {
       }).pipe(
         Effect.mapError(() => failure("invalid_request", "protocol")),
         Effect.flatMap((input) => service.dispatch(actor, input)),
-        Effect.map(started),
+        Effect.flatMap((result) =>
+          result.kind === "changed" && !target
+            ? withSaveProblem(service, actor, result)
+            : Effect.succeed(started(result)),
+        ),
       ),
     readOnlyKinds.has(kind.literal),
   );
@@ -313,14 +328,14 @@ export const computeTools = [
   ),
   tool(
     "list_compute",
-    "List the running sandboxes this thread may use, in the order T3 Code would choose them, with what is free in each, and what a `new` one would cost. If the work needs a certain size, pass it as `resources`: all of these then have it. Use one with room before you create another, unless the user asked for a new one. `full` names those of this project that run but have no room for this thread, and why: tell the user if they expected you to use one. A `shared` one runs for another thread. bind_compute with a revision source gives this thread a folder and an account of its own there, with its own project's files. The two can't read or stop each other's work, but they share CPU, memory and network, local servers included. It needs no reservation, so what is free can change. From a sandbox, a thread can send a single job to another with offload_compute. A task handed out from a sandbox runs in that one while it has room, so choose none for it. Never starts a sandbox.",
+    `List the running sandboxes this thread may use, in the order T3 Code would choose them, with what is free in each, and what a \`new\` one would cost. If the work needs a certain size, pass it as \`resources\`: all of these then have it. Use one with room before you create another, unless the user asked for a new one. ${sharingText.list} Never starts a sandbox.`,
     ComputeListInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.advise(a, i),
     true,
   ),
   tool(
     "place_compute",
-    "Reserve room in a running sandbox from list_compute, for a bind or an offload soon after. One marked `shared` needs no reservation. A retry must use the same clientRequestId. Without room it fails and starts nothing.",
+    `Reserve room in a running sandbox from list_compute, ${sharingText.place} use the same clientRequestId. Without room it fails and starts nothing.`,
     ComputePlaceInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.place(a, i),
   ),
@@ -357,7 +372,7 @@ export const computeTools = [
   ),
   tool(
     "stop_compute",
-    "Stop an owned sandbox after all jobs have exited. One billed by the hour then costs only the time it ran.",
+    "Stop a sandbox this thread made and has left, after all jobs there have exited. One billed by the hour then costs only the time it ran. It is not for the sandbox you work in: T3 stops that by itself after the work.",
     ComputeStopInput.mapFields(Struct.omit(["threadId", "withoutSaving"])),
     (s, a, i) => s.stop(a, i),
   ),
@@ -390,7 +405,7 @@ export const computeTools = [
   ),
   tool(
     "push_compute_commits",
-    "Bring this sandbox's commits to the thread's branch in the user's repository and push it, never forced. This is the only way work leaves the sandbox: `git push` has no login there. Commit first, since uncommitted files stay behind. `name` is two to five words for the branch, which becomes t3/<name>. The first one stays. For work in layers, one pull request on top of another, push the first layer before you commit the next, then pass `branch` with two to five words for the next layer's own branch. Calls without `branch` go to the newest layer. To change an earlier one, check it out, commit there, push with its exact name, t3/…, as `branch`, then merge it into the layers above: T3 takes no rewritten commits. If `problems` come back, nothing was changed: do what they say and call again. Afterwards open the pull request with pull_request_create, for each layer with its own branch as `head` and the branch below it as `base`.",
+    "Bring this sandbox's commits to the thread's branch in the user's repository and push it, never forced. This is the only way work leaves the sandbox: `git push` has no login there. Commit first, since uncommitted files stay behind. Only screenshots for the pull request stay uncommitted: pull_request_create takes them as `images`. `name` is two to five words for the branch, which becomes t3/<name>. The first one stays. For work in layers, one pull request on top of another, push the first layer before you commit the next, then pass `branch` with two to five words for the next layer's own branch. Calls without `branch` go to the newest layer. To change an earlier one, check it out, commit there, push with its exact name, t3/…, as `branch`, then merge it into the layers above: T3 takes no rewritten commits. If `problems` come back, nothing was changed: do what they say and call again. Afterwards open the pull request with pull_request_create, for each layer with its own branch as `head` and the branch below it as `base`.",
     Schema.Struct({
       bindingRevision: ComputeBringCommitsInput.fields.bindingRevision,
       name: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(100))),
@@ -425,13 +440,13 @@ export const computeTools = [
   ),
   tool(
     "offload_compute",
-    `Run a job on a separate writable copy of a verified snapshot, in another sandbox. Its output comes back by itself, at most the last ${MAX_OUTPUT_CHARS} characters of each stream. Files it changed stay there until you call bring_offload_work, also after a later job: T3 saves those of the last ${OFFLOADS_KEPT}. This thread can have one such job at a time in each sandbox. The next one there is refused while anything of this thread still runs there. Once that has ended, call again with the same clientRequestId and the same input.`,
+    `Run a job in a second sandbox, on a copy of this thread's files, when it needs more CPU or memory than is free here. Run what fits here with compute_exec: a new sandbox can cost money. \`cwd\` is a folder here, as for compute_exec. Leave out \`target\` and \`snapshotDigest\`: T3 saves the files, uncommitted ones included, and picks the sandbox: the one of this thread's last job, ${sharingText.offload} within the user's limits, which takes minutes. It is never smaller than this one. Say in \`resources\` what the job needs if you know, such as more memory after one ran out. Create or reserve none yourself. Pass them only for a certain sandbox or an older save. What Git ignores, such as node_modules, does not go along, so begin the command with the install. \`snapshot\` in the result lists what else stayed behind. The output comes back by itself, at most the last ${MAX_OUTPUT_CHARS} characters of each stream. For the files it changed, call bring_offload_work: T3 saves them when the job ends and keeps those of the last ${OFFLOADS_KEPT} jobs. One such job runs at a time in each sandbox. The next there is refused while anything of this thread still runs there. Once that has ended, call again with the same clientRequestId and the same input.`,
     ComputeOffloadInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.offload(a, i).pipe(Effect.map(started)),
   ),
   tool(
     "bring_offload_work",
-    "Get the files that a job of offload_compute changed, once it has exited, also when a later job went to the same sandbox. They become a branch of your repository, t3-offload/<name>, on top of the commit the job started from, and you merge it with Git. Files that Git ignores, such as build output, and those that can hold logins stay there. Do it before that sandbox ends, since its files end with it. If the answer has a `problem`, fix it in the job's folder, using compute_exec with the job's `target`, and call again. T3 keeps what it brought: if the branch is gone, or this thread got a new sandbox, call again with the same jobId instead of running the job again.",
+    "Get the files that a job of offload_compute changed, once it has exited, also when a later job went to the same sandbox. They become a branch of your repository, t3-offload/<name>, on top of the commit the job started from, and you merge it with Git. Files that Git ignores, such as build output, and those that can hold logins stay there. If the answer has a `problem`, fix it in the job's folder, using compute_exec with the job's `target`, and call again. T3 keeps what it brought: if the branch is gone, or this thread got a new sandbox, call again with the same jobId instead of running the job again.",
     ComputeJobInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) =>
       s
@@ -495,7 +510,7 @@ export const computeTools = [
   ),
   tool(
     "switch_to_machine",
-    "Take this whole thread out of its sandbox to one of the user's machines: the one T3 runs on, or a linked one by name from get_compute_binding. No approval is needed. From the next turn on you work there as the user, with your normal tools and the user's logins, in a worktree of this thread's own where the user starts new threads of the project in one, and otherwise in the project's folder. Your first message there says which. The project's folder can hold the user's own changes, so before you change files there, call t3_worktree_handoff as that message says. Do it when the work needs what only that machine has, such as a login, `gh`, `orch`, a service or the user's own files, or when the user asks for that machine. If the task needs the machine throughout, as when the user's rules have you build and test with a tool only it has, switch before you start any of it. Never do it to get around a refusal or a failure in the sandbox, or for what the sandbox can do. Commit first: commits come along as a branch of the project. Uncommitted work is saved and is there again once you call switch_to_sandbox. Where T3 may not make a sandbox without asking there is no way back by itself, and uncommitted work holds the switch. Commands in the sandbox end. It is refused while a thread you started works in the same files: wait for that one or cancel it first. Call it last and end your turn. `reason` says in one sentence what for, and `continuationPrompt` is your next message there.",
+    "Take this whole thread out of its sandbox to one of the user's machines: the one T3 runs on, or a linked one by name from get_compute_binding. No approval is needed. From the next turn on you work there as the user, with your normal tools and the user's logins, in a worktree of this thread's own where the user starts new threads of the project in one, and otherwise in the project's folder. Your first message there says which. The project's folder can hold the user's own changes, so before you change files there, call t3_worktree_handoff as that message says. Do it when the work needs what only that machine has, such as a login, `gh`, `orch`, a service or the user's own files, or when the user asks for that machine. If the task needs the machine throughout, as when the user's rules have you build and test with a tool only it has, switch before you start any of it. Never do it to get around a refusal or a failure in the sandbox, or for what the sandbox can do. Commit first: commits come along as a branch of the project. Uncommitted work is saved and is there again once you call switch_to_sandbox. Where T3 may not make a sandbox without asking there is no way back by itself, and uncommitted work holds the switch. Commands in the sandbox end, and so do jobs in a second one. It is refused while a thread you started works in the same files: wait for that one or cancel it first. Call it last and end your turn. `reason` says in one sentence what for, and `continuationPrompt` is your next message there.",
     Schema.Struct({
       machine: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
       clientRequestId: ComputeSwitchInput.fields.clientRequestId,

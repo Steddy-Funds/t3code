@@ -12,17 +12,20 @@ import { capacity, notStopping } from "./Capacity.ts";
 import { ComputeService } from "./ComputeService.ts";
 import { failure, fingerprint, publicResult, ref, updateReceipt, type Store } from "./Core.ts";
 import { dispatches } from "./Dispatch.ts";
+import { elsewhere } from "./Elsewhere.ts";
 import type { Refusals } from "./Extension.ts";
 import { hub } from "./Hub.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
 import { machineAccess } from "./MachineAccess.ts";
 import { moves } from "./Moves.ts";
+import { offloads } from "./Offload.ts";
 import { holdsJobFiles, jobFiles } from "./OffloadWork.ts";
 import { connectionOf } from "./Placement.ts";
 import { providers } from "./Providers.ts";
-import { reclaim, watchPreview, type Previews } from "./Reclaim.ts";
+import { publishedFiles } from "./PublishedFile.ts";
+import { reclaim, sinceSave, watchPreview, type Previews } from "./Reclaim.ts";
 import { returns } from "./Return.ts";
-import { refresh, type ControllerPorts } from "./Routing.ts";
+import { refresh, waitOut, type ControllerPorts } from "./Routing.ts";
 import { emptying } from "./Emptying.ts";
 import { runs } from "./Runs.ts";
 import { sharing, type Arrivals } from "./Sharing.ts";
@@ -49,12 +52,8 @@ function makeAll(
     arrivals,
   );
   const lending = hub(ports, { reserveCreate, provide, recoverCreate });
-  const {
-    dispatch,
-    offload,
-    started: startedJob,
-  } = dispatches(ports, access, deliverCancel, files);
-  const saved = snapshots(ports, access, files, { dispatch, started: startedJob });
+  const sent = dispatches(ports, access, deliverCancel, files);
+  const saved = snapshots(ports, access, files, sent);
   const { emptyLater, emptyUnused } = emptying(ports, saved.capture);
   const { leave, left, mayLeave, startFromParent, moveTo, ...bound } = bindings(
     ports,
@@ -77,8 +76,8 @@ function makeAll(
     { ...sandboxes, recoverCreate, discard },
     { ...bound, leave, startFromParent },
     { makeRoom },
-    files,
     shared,
+    files,
   );
   const { startPlace, startSandbox, dropSandbox } = started;
   const { move, settled, resume } = moves(
@@ -99,6 +98,9 @@ function makeAll(
     ...sandboxes,
     ...advice(ports, sandboxes.list, shared),
     ...bound,
+    outwait: Effect.fn("ComputeController.outwait")((threadId) =>
+      waitOut(ports.store, threadId, Effect.void),
+    ),
     thisMachine: ports.policy.thisMachine,
     startPlace,
     linkState: lending.linkState,
@@ -109,6 +111,7 @@ function makeAll(
     ...switched,
     turnStopped,
     ...saved,
+    ...publishedFiles(ports),
     ...threadFiles(ports),
     returnToMachine: returns(ports, { leave, left, mayLeave }, saved),
     ...runs(ports),
@@ -126,14 +129,22 @@ function makeAll(
     connect,
     service,
     ...machineAccess(ports),
-    dispatch,
-    offload,
+    dispatch: sent.dispatch,
+    ...offloads(ports, sent, saved, started, shared, arrivals),
+    ...elsewhere(ports, {
+      list: sandboxes.list,
+      create: sandboxes.create,
+      discard,
+      capture: saved.capture,
+      dispatch: sent.dispatch,
+    }),
   });
   return {
     controller,
     resumeMoves: resume,
     stopUnused,
     emptyUnused,
+    keepEnded: files.keepEnded,
     stopLeft: lending.stopLeft,
   };
 }
@@ -267,7 +278,8 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
           }),
         ),
       );
-      const { controller, resumeMoves, stopUnused, emptyUnused, stopLeft } = makeAll(ports);
+      const { controller, resumeMoves, stopUnused, emptyUnused, keepEnded, stopLeft } =
+        makeAll(ports);
       yield* resumeMoves.pipe(
         Effect.catch((error) =>
           Effect.logWarning("Moves to other sandboxes not resumed", { code: error.code }),
@@ -289,7 +301,10 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
         Effect.forever,
         Effect.forkScoped,
       );
-      yield* captureUnattended(ports.store, controller.capture).pipe(Effect.forkScoped);
+      yield* captureUnattended(ports.store, controller.capture, (binding, status) =>
+        sinceSave(ports, binding, status),
+      ).pipe(Effect.forkScoped);
+      yield* keepEnded.pipe(Effect.forkScoped);
       yield* stopUnused.pipe(Effect.forkScoped);
       yield* emptyUnused.pipe(Effect.forkScoped);
       yield* stopLeft.pipe(Effect.forkScoped);

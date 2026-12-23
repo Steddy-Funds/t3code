@@ -8,7 +8,7 @@ import {
   ComputeHoldId,
   type ComputeLeaseInput,
   type ComputeListInput,
-  type ComputeOperationId,
+  ComputeOperationId,
   type ComputePlaceInput,
   type ComputeProvision,
   type ComputeReleaseInput,
@@ -70,7 +70,14 @@ import {
 import { latestEnd } from "./Extension.ts";
 import { closeTarget, type jobs } from "./Jobs.ts";
 import type { jobFiles } from "./OffloadWork.ts";
-import { budgetQuote, dimensions, includedQuote, mapResources, placements } from "./Placement.ts";
+import {
+  budgetQuote,
+  connectionOf,
+  dimensions,
+  includedQuote,
+  mapResources,
+  placements,
+} from "./Placement.ts";
 import {
   getAdapter,
   getTarget,
@@ -80,7 +87,7 @@ import {
   transport,
   type ControllerPorts,
 } from "./Routing.ts";
-import type { PayStart } from "./SandboxProvider.ts";
+import type { KeptStarts, PayStart } from "./SandboxProvider.ts";
 import { isExpecting, type Arrivals } from "./Sharing.ts";
 import { isGone } from "./WorkspaceAccess.ts";
 
@@ -102,7 +109,7 @@ const CREATED_OPERATIONS: ReadonlyArray<ComputeSandboxPermission> = [
 ];
 
 type CreateRequest = typeof ComputeCreateRequest.Type &
-  Pick<ComputeProvision, "keepStarts" | "whole">;
+  Pick<ComputeProvision, keyof KeptStarts | "whole">;
 
 interface CreateOwner {
   readonly actor: ComputeActor;
@@ -480,7 +487,7 @@ export function capacity(
     modes: Pick<ComputeAuthority, "namespace" | "runtimeMode" | "interactionMode">,
     input: CreateRequest,
   ) {
-    const { adapterId, product, docker, ttlSeconds, keepStarts, whole } = input;
+    const { adapterId, product, docker, ttlSeconds, keepStarts, paidStartMicros, whole } = input;
     const adapter = yield* getAdapter(store, adapterId, "create");
     const least: Partial<ComputeResources> = productSize(adapter.provider, product) ?? {};
     const resources = mapResources((key) => Math.max(input.resources[key], least[key] ?? 0));
@@ -523,6 +530,7 @@ export function capacity(
       validUntilMs: quote.validUntilMs,
       policyRevision: quote.policyRevision,
       ...(keepStarts && { keepStarts }),
+      ...(paidStartMicros && { paidStartMicros }),
       ...(whole && { whole }),
     };
     return { route: route(adapter, modes, operationId), provision } as const;
@@ -531,9 +539,16 @@ export function capacity(
   const create = Effect.fn("ComputeService.create")(function* (
     actor: ComputeActor,
     input: ComputeCreateInput,
+    how: {
+      /** A linked machine makes it as large as asked, or not at all. */
+      readonly asAsked?: boolean;
+      /** For one command that a person runs beside the thread, which never goes in there itself. */
+      readonly forCommand?: true;
+    } = {},
   ) {
     const { threadId, adapterId, docker, clientRequestId } = input;
-    const byItself = clientRequestId.startsWith(START);
+    const { asAsked, forCommand } = how;
+    const byItself = forCommand || clientRequestId.startsWith(START);
     // Asked each time, since what is stored of a linked server can be from before its last update.
     const known = docker && (yield* store.adapters.get(adapterId))?.value;
     const enrolled = known
@@ -566,7 +581,7 @@ export function capacity(
         const old = yield* replay(store, receipt);
         if (old?.target) return { existing: yield* getTarget(store, old.target) } as const;
         yield* openThread(store, threadId);
-        if (byPerson) yield* pickProvider(store, threadId, adapterId);
+        if (byPerson && !forCommand) yield* pickProvider(store, threadId, adapterId);
         const adapter = yield* getAdapter(store, adapterId, "create");
         if (docker) {
           const { binding } = (yield* readBinding(store, threadId)).status;
@@ -579,9 +594,11 @@ export function capacity(
         const dockerAsked = docker && (!byItself || (yield* askedForDocker(store, threadId)));
         const request: CreateRequest = {
           ...input,
-          keepStarts: yield* keptStarts(policy, threadId),
+          ...(yield* keptStarts(ports, threadId, adapterId)),
           ...(adapter.provider === COMPUTE_MACHINE &&
-            (!byItself || (yield* wantedFor(ports, threadId)).least) && { whole: true as const }),
+            (asAsked || !byItself || (yield* wantedFor(ports, threadId)).least) && {
+              whole: true as const,
+            }),
         };
         const asked = { ...receipt, ...(dockerAsked && { dockerAsked: true as const }) };
         return yield* reserveCreate(asked, authority, request);
@@ -652,11 +669,14 @@ export function capacity(
   ) {
     const { threadId, target, withoutSaving = [] } = input;
     yield* allowed;
-    const lost = yield* keepAll(target);
-    // Whoever asked for the stop gets it, also where files of its own job can't be saved.
-    if (by === "t3" && lost.length > 0) return yield* failure("busy", "unsaved");
-    const others = lost.filter((id) => id !== threadId);
-    const over = yield* notRunning(yield* store.jobs.forTarget(target.targetId));
+    const before = yield* store.jobs.forTarget(target.targetId);
+    // First, so that what one left that has just ended is saved too.
+    const { over, silent } = yield* notRunning(before);
+    // One that was sent there may still run where nobody can ask, and none of it is saved.
+    const cut = before.flatMap(({ value: job }) =>
+      job.sourceSnapshotDigest && silent.has(job.jobId) ? [job.threadId] : [],
+    );
+    const lost = [...new Set([...(yield* keepAll(target)), ...cut])];
     const state = yield* store.transaction(
       Effect.gen(function* () {
         const authority = yield* allowed;
@@ -680,24 +700,37 @@ export function capacity(
           // A child that has finished keeps its binding, but uses the sandbox no longer.
           if (!child || (yield* store.runs.active(row.threadId))) bound.push(row.threadId);
         }
+        const jobs = [...before, ...(yield* store.jobs.forTarget(target.targetId))];
+        const running = jobs.flatMap(({ value: job }) => (over.has(job.jobId) ? [] : [job]));
         if (
           (yield* store.holds.forTarget(target.targetId)).some(
             ({ value: hold }) => hold.threadId !== threadId,
           ) ||
-          (yield* store.jobs.forTarget(target.targetId)).some(
-            ({ value: job }) => !over.has(job.jobId),
-          ) ||
           // After a person's stop they get another one.
           (by !== "client" && isExpecting(arrivals, target, threadId)) ||
-          bound.length ||
-          (by !== "client" && others.length > 0)
+          [...bound, ...running.map((job) => job.threadId)].some((id) => id !== threadId)
         )
           return yield* failure("busy", "lease");
-        if (!others.every((id) => withoutSaving.includes(id)))
+        if (bound.length) return yield* failure("busy", by === "thread" ? "workspace" : "lease");
+        if (running[0])
+          return yield* new ComputeFailure({
+            code: "busy",
+            reason: "job",
+            operationId: ComputeOperationId.make(running[0].jobId),
+          });
+        // Only a person gives up files that can't be saved, and by the names of their threads.
+        if (by !== "client" && lost.length > 0) {
+          if (by === "thread" && !lost.includes(threadId)) return yield* failure("busy", "lease");
+          const now = yield* Clock.currentTimeMillis;
+          return yield* cut.length > 0 || connectionOf(value, target, now) !== "ready"
+            ? failure("unavailable", "channel")
+            : failure("busy", "unsaved");
+        }
+        if (!lost.every((id) => withoutSaving.includes(id)))
           return yield* new ComputeFailure({
             code: "approval_required",
             reason: "unsaved",
-            unsaved: others.map((id) => ({ threadId: id })),
+            unsaved: lost.map((id) => ({ threadId: id })),
           });
         const stopping = { ...value, status: "stopping" as const, channelReady: false };
         yield* written(yield* store.targets.replace(stopping, version));
@@ -717,7 +750,7 @@ export function capacity(
       if (!sandboxScope(authority, input.target, "stop")) return yield* failure("denied", "grant");
       return authority;
     });
-    yield* stopAs(input, allowed, actor.kind);
+    return yield* stopAs(input, allowed, actor.kind);
   });
 
   /** T3 ends one it made for the thread by itself, whatever the thread may still do. */

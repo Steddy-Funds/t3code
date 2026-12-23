@@ -12,7 +12,7 @@ import { isMissing, type Blobs } from "./Blobs.ts";
 import { bytesOf, git, gitBlobs, runTo, type GitOptions, type JobUser } from "./Git.ts";
 import { sortEntries, type WorkspaceBase } from "./Manifest.ts";
 import { namePolicy, safeLink } from "./Policy.ts";
-import { headEntries, indexEntries, readRoot } from "./Tree.ts";
+import { headEntries, indexEntries, readRoot, type LeafCache } from "./Tree.ts";
 
 type Entry = ComputeSnapshotEntry;
 
@@ -203,8 +203,9 @@ async function verify(
   user: JobUser | undefined,
   base: WorkspaceBase,
   entries: readonly Entry[],
+  files: LeafCache,
 ) {
-  const actual = await readRoot(tree, user);
+  const actual = await readRoot(tree, user, files);
   if (
     actual.git !== base.git ||
     actual.branch !== (base.git ? base.branch : null) ||
@@ -232,8 +233,11 @@ async function verify(
   return lost.length;
 }
 
-const run = (args: readonly [string, ...string[]], cwd: string, user: JobUser | undefined) =>
-  runTo(args[0], args.slice(1), { cwd, user }, new NodeStream.PassThrough().resume());
+export const runAs = (
+  args: readonly [string, ...string[]],
+  cwd: string,
+  user: JobUser | undefined,
+) => runTo(args[0], args.slice(1), { cwd, user }, new NodeStream.PassThrough().resume());
 
 async function mountPoints() {
   const mounts = await NodeFSP.readFile("/proc/self/mountinfo", "utf8").catch(() => "");
@@ -252,6 +256,8 @@ export async function checkReplaceable(roots: readonly string[]) {
 export interface StagedRoot {
   /** Other branches and stashes of the snapshot that did not come back. */
   readonly refsLost: number;
+  /** What the proof read, by the paths the files have once published. */
+  readonly files: LeafCache;
   readonly publish: () => Promise<void>;
   readonly discard: () => Promise<void>;
 }
@@ -278,17 +284,22 @@ export async function stageRoot(
   const copy = NodePath.join(staging, name);
   const discard = async () => {
     await NodeFSP.rm(built, { recursive: true, force: true });
-    await run(["rm", "-rf", "--", staging], "/", user);
+    await runAs(["rm", "-rf", "--", staging], "/", user);
   };
   const sorted = sortEntries(entries);
+  const files: LeafCache = new Map();
   let refsLost = 0;
+  // Only the last one is kept, or each job sent here would leave a whole copy. The one before goes
+  // first, so that the disk never holds it beside the new one.
+  const earlier = `${name.replace(/[\\*?[]/g, "\\$&")}.t3-previous-*`;
   try {
+    await removeBeside(root, earlier, user);
     const tree = NodePath.join(built, name);
     await NodeFSP.mkdir(tree, { recursive: true, mode: 0o755 });
     await build(tree, base, sorted, blobs, author);
-    await run(["mkdir", "-p", "--", parent], "/", user);
+    await runAs(["mkdir", "-p", "--", parent], "/", user);
     if ((await NodeFSP.realpath(parent)) !== parent) throw failure("denied", "roots");
-    await run(["mkdir", "-m", "700", "--", staging], "/", user);
+    await runAs(["mkdir", "-m", "700", "--", staging], "/", user);
     const archive = new NodeStream.PassThrough();
     await Promise.all([
       runTo("tar", ["-cf", "-", "--", name], { cwd: built }, archive),
@@ -303,33 +314,47 @@ export async function stageRoot(
     // Both read every file. Neither may still run when the copy is discarded.
     const [refreshed, verified] = await Promise.allSettled([
       base.git && git(["update-index", "-q", "--refresh"], { cwd: copy, user, allow: [1] }),
-      verify(copy, user, base, sorted),
+      verify(copy, user, base, sorted, files),
     ]);
     if (refreshed.status === "rejected") throw refreshed.reason;
     if (verified.status === "rejected") throw verified.reason;
     refsLost = verified.value;
   } catch (error) {
+    // Asked while the failed copy still fills it: tar and Git say no more than that they failed.
+    const full = (await isFull(scratch)) || (await isFull(parent));
     await discard();
-    throw error;
+    throw full ? failure("no_capacity", "storage") : error;
   }
   return {
     refsLost,
+    files: new Map([...files].map(([path, leaf]) => [root + path.slice(copy.length), leaf])),
     discard,
     publish: async () => {
       if (await occupied(root))
-        await run(["mv", "-T", "--", root, `${root}.t3-previous-${id.slice(0, 8)}`], "/", user);
-      await run(["mv", "-T", "--", copy, root], "/", user);
+        await runAs(["mv", "-T", "--", root, `${root}.t3-previous-${id.slice(0, 8)}`], "/", user);
+      await runAs(["mv", "-T", "--", copy, root], "/", user);
     },
   };
 }
 
-/** Drops builds a crash left beside `root`. Call only while no other restore is running. */
-export async function clearStaging(root: string, user: JobUser | undefined) {
+/** Less than this is what a full disk still has, once the last write to it has failed. */
+const FULL_BELOW = 8 * 1024 ** 2;
+const isFull = (folder: string) =>
+  NodeFSP.statfs(folder).then(
+    ({ bavail, bsize }) => bavail * bsize < FULL_BELOW,
+    () => false,
+  );
+
+async function removeBeside(root: string, named: string, user: JobUser | undefined) {
   const parent = NodePath.dirname(root);
   if (!(await NodeFSP.stat(parent).catch(() => null))) return;
-  const left = ["-mindepth", "1", "-maxdepth", "1", "-name", `${stagingName}*`];
-  await run(["find", parent, ...left, "-exec", "rm", "-rf", "--", "{}", "+"], "/", user);
+  const left = ["-mindepth", "1", "-maxdepth", "1", "-name", named];
+  await runAs(["find", parent, ...left, "-exec", "rm", "-rf", "--", "{}", "+"], "/", user);
 }
+
+/** Drops builds a crash left beside `root`. Call only while no other restore is running. */
+export const clearStaging = (root: string, user: JobUser | undefined) =>
+  removeBeside(root, `${stagingName}*`, user);
 
 export async function occupied(root: string) {
   try {

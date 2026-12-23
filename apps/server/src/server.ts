@@ -252,6 +252,7 @@ import {
   watchManagedTunnelOrigin,
 } from "./cloud/managedTunnelStartup.ts";
 import * as ComputeLayer from "./compute/ComputeLayer.ts";
+import * as ElsewhereCommands from "./compute/ElsewhereCommands.ts";
 import * as AuthSessions from "./persistence/AuthSessions.ts";
 import * as CloudCliTokenManager from "./cloud/CliTokenManager.ts";
 import * as CloudCliState from "./cloud/CliState.ts";
@@ -293,6 +294,8 @@ import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as ThreadSnoozeLog from "./orchestration-v2/ThreadSnoozeLog.ts";
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
 import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
+import * as ThreadRecords from "./threadRecords/ThreadRecords.ts";
+import * as ThreadRecordWorker from "./threadRecords/ThreadRecordWorker.ts";
 import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
 import { OrchestratorV2 } from "./orchestration-v2/Orchestrator.ts";
 import * as BackgroundCompactionService from "./orchestration-v2/BackgroundCompactionService.ts";
@@ -829,6 +832,19 @@ const layerIdleCompactionWorker = Layer.effectDiscard(
   IdleCompactionService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(ProjectionStoreV2.layer));
 
+const layerThreadRecordWorker = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const orchestrator = yield* OrchestratorV2;
+    const worker = yield* ThreadRecordWorker.ThreadRecordWorker;
+    yield* worker.start(orchestrator.streamDomainEvents);
+  }),
+).pipe(
+  Layer.provideMerge(ThreadRecordWorker.layer),
+  Layer.provide(ThreadRecords.layer),
+  Layer.provide(ProcessRunner.layer),
+  Layer.provide(ProjectionStoreV2.layer),
+);
+
 const layerBackgroundCompactionWorker = Layer.effectDiscard(
   Effect.gen(function* () {
     const orchestrator = yield* OrchestratorV2;
@@ -895,6 +911,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerIdleCompactionWorker,
   LoadMonitor.layer,
   LoadPauseWorker.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+  layerThreadRecordWorker,
   StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   DatabaseStorage.layer.pipe(
     Layer.provide(ProjectionMaintenance.layer),
@@ -940,6 +957,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerProviderInstallationRefresh,
   ProviderInstallation.layer,
   ReplayMarkers.layer,
+  ElsewhereCommands.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
   ServedSites.layer.pipe(
     Layer.provide(layerNativeTelemetry),

@@ -18,6 +18,7 @@ import {
 import { type M, msg, part, plural } from "gt-i18n";
 
 import {
+  computeCostMicros,
   computeFailureCopy,
   computeFailureOf,
   computeGiB,
@@ -566,13 +567,20 @@ export const computeSizePrice = (hourlyMicros: number, resolve: M): string =>
     ? resolve(msg({ context: "price of a sandbox" })`Free`)
     : resolve(msg`${{ price: formatHourly(hourlyMicros) }} an hour`);
 
-/** What a linked machine lends now, and its lowest price. */
+/** What a linked machine lends now, and from which to which price. */
 export function computeLentLabel({ providers }: ComputeLentProviders, resolve: M): string {
   const usable = providers.filter(({ enabled, state }) => enabled && state === "ready");
   if (usable.length === 0) return resolve(msg("Lends nothing right now"));
   const names = usable.map((one) => computeProviderTitle(one, resolve)).join(", ");
-  const price = Math.min(...usable.map(({ hourlyMicros }) => hourlyMicros));
-  return `${names} · ${computeSizePrice(price, resolve)}`;
+  const prices = usable.map(({ hourlyMicros }) => hourlyMicros);
+  const [low, high] = [Math.min(...prices), Math.max(...prices)];
+  const price =
+    low === high
+      ? computeSizePrice(low, resolve)
+      : low === 0
+        ? resolve(msg`Free to ${{ price: formatHourly(high) }} an hour`)
+        : resolve(msg`${{ low: formatHourly(low) }} to ${{ high: formatHourly(high) }} an hour`);
+  return `${names} · ${price}`;
 }
 
 /** Whether T3 Code is setting this kind up on its machine right now, so nothing else may add it. */
@@ -703,6 +711,8 @@ export function computeSpentLabel(
 export function computeProviderCost(
   { sizes, capMicros, usedMicros }: Pick<Setup, "sizes" | "capMicros" | "usedMicros">,
   resolve: M,
+  /** Its own limit has no room for another sandbox. */
+  usedUp = false,
 ): string {
   if (sizes.length === 0) return resolve(msg("No size turned on"));
   const price = computeSizePrice(
@@ -711,10 +721,33 @@ export function computeProviderCost(
   );
   if (sizes.every(({ hourlyMicros }) => hourlyMicros === 0)) return price;
   const spent = formatMicros(usedMicros);
+  if (capMicros !== undefined && usedUp)
+    return resolve(msg`Limit reached · ${{ spent }} of ${{ cap: formatMicros(capMicros) }}`);
   return capMicros === undefined
     ? resolve(msg`${{ price }} · ${{ spent }} spent`)
     : resolve(msg`${{ price }} · ${{ spent }} of ${{ cap: formatMicros(capMicros) }}`);
 }
+
+/** Whether what is left of a limit is less than any sandbox with a price costs, reserved whole. */
+export function computeCapUsedUp(
+  leftMicros: number,
+  prices: readonly { readonly hourlyMicros: number }[],
+  maxTtlSeconds: number,
+): boolean {
+  const paid = prices.map(({ hourlyMicros }) => hourlyMicros).filter((micros) => micros > 0);
+  // The longest T3 makes one for by itself.
+  const ttlSeconds = Math.min(maxTtlSeconds, 4 * 60 * 60);
+  return paid.length > 0 && leftMicros < computeCostMicros(Math.min(...paid), ttlSeconds);
+}
+
+/** Whether the limit for everything has no room for even the smallest sandbox T3 makes. */
+export const computeQuotaUsedUp = (
+  quota: ComputeBudget["policy"]["quota"],
+  inUse: NonNullable<ComputeProviders["setup"]>["inUse"],
+): boolean =>
+  quota.cpuMillicores - inUse.cpuMillicores < 1000 ||
+  quota.memoryBytes - inUse.memoryBytes < 2 * 1024 ** 3 ||
+  quota.diskBytes - inUse.diskBytes < 1024 ** 3;
 
 /** One line under a provider's name. Without `setup` it says only what state the provider is in. */
 export function computeProviderLine(entry: ComputeProviderEntry, resolve: M): string {

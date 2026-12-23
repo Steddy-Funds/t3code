@@ -19,6 +19,7 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
+  type ComputeBindingStatus,
   type ComputeBudget,
   type ComputeGrant,
   type ComputeHold,
@@ -32,7 +33,9 @@ import {
   type OrchestrationV2Run,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
@@ -43,10 +46,12 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { T3_MCP_TOOL_NAMES } from "@t3tools/shared/t3McpToolPresentation";
-import { makeBoundary, permitted } from "../mcp/ComputeTools.ts";
+import { makeBoundary, permitted, registrations } from "../mcp/ComputeTools.ts";
+import { McpInvocationContext } from "../mcp/McpInvocationContext.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import {
   atWorkIn,
@@ -59,7 +64,7 @@ import { ComputeService } from "./ComputeService.ts";
 import { layerStub, sandboxBinding } from "./ComputeService.testkit.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { failure, fingerprint, operationId, ref, sandboxScope, threadRoot } from "./Core.ts";
-import { notQueued } from "./Launch.ts";
+import { changedInMerge, notQueued } from "./Launch.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
 import { rawHost } from "./RawHost.ts";
 import { refusal } from "./Refusals.ts";
@@ -1579,6 +1584,98 @@ it.effect.each([{ connection: "stopped" }, { connection: "ready" }] as const)(
   ),
 );
 
+it.effect.each([
+  ["goes on in another by itself", /by itself as soon as this turn ends/, 2],
+  ["a task tells who gave it", /with its next message.*what is done/, 0],
+  ["a person stopped the turn meanwhile", /Once the user writes again/, 0],
+  ["it answers again", /does again now.*may have run/, 0],
+  ["not longer than a call may take", /by itself as soon as this turn ends: there if/, 2],
+  ["a task, not longer than that", /with its next message: there if/, 0],
+  ["the second in a row", /doesn't go on by itself\. Once the user writes again/, 0],
+  ["the second in a row, not longer than that", /doesn't go on by itself.*: there if/, 0],
+] as const)("waits out a silent sandbox in a tool call: %s", ([what, says, sent]) => {
+  const bound = { threadId: owner, revision: 1, binding: sandboxBinding(owner) };
+  let status: ComputeBindingStatus = {
+    ...bound,
+    connection: "unreachable",
+    continuesIfSilent: true,
+    ...(what.startsWith("the second") && { againIfSilent: true }),
+  };
+  let run = "first";
+  const messages = new Set<string>();
+  let queued = 0;
+  let waiting = 0;
+  const bothWait = Deferred.makeUnsafe<void>();
+  const threads = {
+    getThreadRecords: () => Effect.sync(() => ({ runs: [{ id: run, status: "running" }] })),
+    dispatch: ({ messageId }: { readonly messageId: string }) =>
+      Effect.sync(() => {
+        queued++;
+        messages.add(messageId);
+      }),
+  };
+  return Effect.gen(function* () {
+    const tools = yield* registrations({ propose: () => Effect.die("another machine") });
+    const read = tools.find(({ tool }) => tool.name === "compute_read")!;
+    const call = (clientRequestId: string) =>
+      read.handle({ bindingRevision: 1, clientRequestId, path: "a" }).pipe(
+        Effect.provideService(McpInvocationContext, {
+          environmentId,
+          requestNamespace: "silent",
+          thread: {
+            threadId: owner,
+            providerSessionId: "silent",
+            providerInstanceId: ProviderInstanceId.make("codex"),
+            subagent: what.startsWith("a task"),
+          },
+          client: undefined,
+          capabilities: new Set(["orchestration"] as const),
+          issuedAt: 1,
+          compute: "bound_root",
+        }),
+      );
+    const calls = yield* Effect.forkChild(Effect.all([call("a"), call("b")], { concurrency: 2 }));
+    yield* Deferred.await(bothWait);
+    yield* TestClock.adjust("4 minutes");
+    const answers = yield* Fiber.join(calls);
+    for (const { isError, content } of answers) {
+      assert.isTrue(isError);
+      assert.match(JSON.stringify(content), says);
+    }
+    assert.equal(queued, sent);
+    assert.equal(messages.size, sent ? 1 : 0);
+  }).pipe(
+    Effect.provide(
+      Layer.merge(
+        Layer.succeed(ThreadManagementService, threads as never),
+        layerStub({
+          binding: () => Effect.sync(() => status),
+          dispatch: () => Effect.fail(failure("outcome_unknown", "channel")),
+          outwait: Effect.fnUntraced(function* () {
+            if (++waiting === 2) yield* Deferred.succeed(bothWait, undefined);
+            yield* Deferred.await(bothWait);
+            if (what.includes("not longer")) return yield* Effect.never;
+            if (what.startsWith("a person")) run = "second";
+            status = what.startsWith("it answers")
+              ? { ...bound, connection: "ready" }
+              : {
+                  ...bound,
+                  connection: "stopped",
+                  ended: {
+                    reason: "gone",
+                    silentSinceMs: 1,
+                    ...(what === "the second in a row" && { again: true }),
+                  },
+                  continues: true,
+                };
+            return true;
+          }),
+        }),
+      ),
+    ),
+  );
+});
+
 it.effect("takes a switch back when nothing could go on there", () => {
   const asked: Array<ComputeSwitchInput["to"]> = [];
   const back = computeTools.find(({ name }) => name === "switch_to_sandbox")!;
@@ -1612,6 +1709,42 @@ it.effect("takes a switch back when nothing could go on there", () => {
   );
 });
 
+it.effect.each([
+  { state: "a merge is open", reason: "merge" as const, note: { note: changedInMerge } },
+  { state: "too much has changed", reason: "size" as const, note: {} },
+  { state: "its state can't be read", reason: null, note: {} },
+])("says that a file is changed when $state", ({ reason, note }) =>
+  Effect.gen(function* () {
+    const write = computeTools.find(({ name }) => name === "compute_write")!;
+    const answer = yield* write.invoke(
+      yield* ComputeService,
+      { kind: "thread", threadId: owner },
+      { bindingRevision: 1, clientRequestId: "write", path: "a", content: "", encoding: "utf8" },
+      {
+        next: () => Effect.succeed(false),
+        ask: () => Effect.void,
+        move: () => Effect.succeed(null),
+      },
+    );
+    assert.deepEqual(answer, { kind: "changed", paths: ["a"], ...note });
+  }).pipe(
+    Effect.provide(
+      layerStub({
+        dispatch: () => Effect.succeed({ kind: "changed", paths: ["a"] }),
+        binding: (_, { threadId }) =>
+          reason
+            ? Effect.succeed({
+                threadId,
+                revision: 1,
+                binding: sandboxBinding(owner),
+                saveProblem: { reason, sinceMs: 1 },
+              })
+            : Effect.fail(failure("unavailable", "channel")),
+      }),
+    ),
+  ),
+);
+
 it("tells an agent to stop where only the user can help, and what still fits where not", () => {
   const gib = 2 ** 30;
   const size = (cpus: number) => ({
@@ -1639,7 +1772,33 @@ it("tells an agent to stop where only the user can help, and what still fits whe
     refusalText("compute_exec", { code: "denied", reason: "grant" }),
     /tell the user\.$/,
   );
+  // The thread's own sandbox still runs what no second one takes.
+  for (const failure of [
+    { ...refused, quota },
+    { ...refused, reason: "cap" },
+    { code: "unavailable", reason: "provider" },
+  ] as const)
+    assert.match(refusalText("offload_compute", failure), /run it there with compute_exec\./);
+  // One as small as the thread's own is of no use, and after a job ran out of memory it would end the same.
+  const needed = { cpuMillicores: 2000, memoryBytes: 8 * gib };
+  const tooLarge = { code: "no_capacity", reason: "quota", needed } as const;
+  assert.match(
+    refusalText("offload_compute", tooLarge),
+    /at least 2 CPU and 8 GB of memory, but the user's limits or providers.*with compute_exec/,
+  );
+  assert.match(
+    refusalText("offload_compute", { ...refused, reason: "cap", needed }),
+    /the user's spending cap/,
+  );
+  assert.match(
+    refusalText("offload_compute", { ...tooLarge, needed: { ...needed, outOfMemory: true } }),
+    /ran out of memory.*so that it needs less memory.*`resources`/,
+  );
+  const silent = { code: "unavailable", reason: "channel" } as const;
+  assert.match(refusalText("stop_compute", silent), /^Not stopped.*doesn't answer/);
+  assert.notInclude(refusalText("offload_compute", silent), "compute_exec");
   const barred = { code: "denied", reason: "grant" } as const;
+  assert.notInclude(refusalText("offload_compute", barred), "compute_exec");
   const plan = { runtimeMode: "full-access", interactionMode: "plan", ownModes: true } as const;
   // It can go on with what the mode allows, but not on this machine.
   assert.match(refusalText("compute_exec", barred, plan), /turn plan mode off.*Do what the mode/);

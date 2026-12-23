@@ -222,12 +222,8 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   ),
   title: Schema.optional(OrchestratorMcpTitle),
   role: Schema.optional(OrchestratorMcpTaskRole),
-  isolation: Schema.optional(
-    Schema.Literals(["shared", "worktree"]).annotate({
-      description:
-        "If you work in a sandbox, omit it: each task then starts with all your files, uncommitted edits included, in a folder of its own in your sandbox, at no cost while that has room. On a machine the default is 'shared': your own files, where tasks that write at once get in each other's way. 'worktree': files of its own, in a sandbox or a new checkout, by `place`, from your commit without uncommitted edits.",
-    }),
-  ),
+  /** The server describes it, since that depends on whether sandboxes are shared. */
+  isolation: Schema.optional(Schema.Literals(["shared", "worktree"])),
   place: OrchestratorMcpPlace,
   newSandbox: Schema.optional(Schema.Boolean).annotate({
     description:

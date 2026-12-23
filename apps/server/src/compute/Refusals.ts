@@ -28,7 +28,14 @@ export const NOT_A_SANDBOX =
 
 type Refused = Pick<
   ComputeFailure,
-  "code" | "reason" | "quota" | "operationId" | "startsAgainAtMs" | "startsKept" | "extraStart"
+  | "code"
+  | "reason"
+  | "quota"
+  | "operationId"
+  | "startsAgainAtMs"
+  | "startsKept"
+  | "extraStart"
+  | "needed"
 >;
 
 /** Only the user can change what is in the way. */
@@ -122,6 +129,10 @@ function explain(failure: Refused) {
       }
     case "no_capacity":
       switch (reason) {
+        case "storage":
+          return forAgent(
+            "The disk of that sandbox is full, so the files did not get there and nothing ran. Delete what nobody needs there, using compute_exec with it as `target`, or use another sandbox.",
+          );
         case "lease":
           return forAgent("That sandbox has to be reserved with lease_compute first.");
         case "ttl":
@@ -191,7 +202,7 @@ function explain(failure: Refused) {
           ? forAgent("Other threads still use that sandbox.")
           : reason === "unsaved"
             ? forAgent(
-                "An earlier job of this thread left files in its folder there, and T3 can't save them, so nothing took their place. bring_offload_work for that job says why. Fix that there, using compute_exec with that `target`, or use another sandbox.",
+                "An earlier job of this thread left files in its folder there that T3 can't save, so nothing took their place. bring_offload_work for that job brings the others and names these. Shrink them there, or delete those nobody needs, using compute_exec with that job's `target`. Then call again.",
               )
             : reason === "roots"
               ? forAgent(
@@ -367,11 +378,58 @@ function narrowed({ runtimeMode, interactionMode, ownModes, elsewhere }: Mode) {
   return `This thread is ${now}. ${ownModes ? `The user can ${change} beside the message box.` : "It has that mode from the thread that started it."}`;
 }
 
+/**
+ * Whether only a second sandbox is out of reach. The thread's own may still do for the job, unless
+ * that one didn't answer, which is "channel".
+ */
+const noSecond = ({ code, reason }: Refused, stop: boolean) =>
+  code === "budget_exceeded" ||
+  reason === "rate" ||
+  (stop && (code === "no_capacity" || reason === "provider" || reason === "signed_out"));
+
+/** Why T3 has no second sandbox of the size a job needs, and what the job can do without one. */
+function noneAsLarge({ code, reason }: Refused, needed: NonNullable<Refused["needed"]>) {
+  const { cpuMillicores, memoryBytes, outOfMemory } = needed;
+  const looked = `a sandbox with at least ${cpuMillicores / 1000} CPU and ${Math.ceil(memoryBytes / 2 ** 30)} GB of memory`;
+  const why =
+    code !== "budget_exceeded"
+      ? "the user's limits or providers allow none that large"
+      : reason === "cap"
+        ? "it would pass the user's spending cap for sandboxes"
+        : "the user's quota for all sandboxes together has no room for it now";
+  return outOfMemory
+    ? `Nothing ran. A job of this thread ran out of memory, so T3 looked for ${looked}, but ${why}. It starts none of the same size, where the job would end the same way. Run it in this thread's own sandbox with compute_exec so that it needs less memory, for example with fewer workers or in parts. For another job, call again and say in \`resources\` what that one needs. If neither helps, stop here and tell the user.`
+    : `Nothing ran. T3 looked for ${looked}, but ${why}. A second sandbox is never smaller than this thread's own. If the job can run in that one, run it there with compute_exec. If not, stop here and tell the user.`;
+}
+
 const NO_SWITCH: Record<string, string> = {
   switch_to_machine: "This thread already works on a machine.",
   switch_to_sandbox:
     "This thread did not come here from a sandbox, so there is none to go back to. Go on here.",
 };
+
+function explainStop({ code, reason, operationId }: Refused) {
+  switch (`${code} ${reason}`) {
+    case "busy workspace":
+      return forAgent(
+        "This thread works in that sandbox itself, and a stop would cut it off, so nothing was stopped. T3 saves the work and stops the sandbox by itself some time after the work there is over. Tell the user so if they asked for the stop.",
+      );
+    case "busy job":
+      return forAgent(
+        `This thread's own job${operationId ? ` ${operationId}` : ""} still runs there, so nothing was stopped. Wait for it, or end it with compute_cancel. Then call again.`,
+      );
+    case "busy unsaved":
+      return forAgent(
+        "Not stopped: a job of this thread left files there that T3 can't save. bring_offload_work for that job brings the others and says which these are. Shrink them in the job's folder, or delete those nobody needs, using compute_exec with the sandbox as `target`. Then call again.",
+      );
+    case "unavailable channel":
+      return forAgent(
+        "Not stopped: that sandbox doesn't answer, so T3 can't save what a job of a thread left there, or tell whether one still runs. Trying again in a few minutes is fine. If it stays silent, tell the user: they can stop it in Settings, Compute, and see there whose files that gives up.",
+      );
+    default:
+      return null;
+  }
+}
 
 function message(tool: string, failure: Refused, mode?: Mode) {
   const noSwitch = failure.reason === "workspace" && NO_SWITCH[tool];
@@ -383,11 +441,16 @@ function message(tool: string, failure: Refused, mode?: Mode) {
       ? explainDeploy(failure)
       : tool === "request_machine_access"
         ? explainAsk(failure)
-        : null;
+        : tool === "stop_compute"
+          ? explainStop(failure)
+          : null;
   const { what, stop } = byMode ? forUser(byMode) : (own ?? explain(failure));
   // An offload can go again under its request id. Other commands only get the old refusal back.
   if (tool === "offload_compute" && failure.code === "busy" && failure.reason === "job")
     return `${what} Then call again with the same clientRequestId and the same input.`;
+  if (tool === "offload_compute" && failure.needed) return noneAsLarge(failure, failure.needed);
+  if (tool === "offload_compute" && noSecond(failure, stop))
+    return `${failure.code === "busy" ? noStartsText(failure) : what} If the job can run in this thread's own sandbox, run it there with compute_exec. If not, stop here and tell the user.`;
   if (!stop) return what;
   if (outside.has(tool))
     return `${what} Stop here and tell the user. Do not do the work on this machine instead, unless they say so: ${NOT_A_SANDBOX}.`;
@@ -401,6 +464,10 @@ export const notStarted = ({ code, reason }: Refused) =>
   code === "denied"
     ? "The files are there, but the command did not run: the user's permission has ended. If it still has to run, ask again with request_machine_access, then deploy with a new clientRequestId."
     : `The files are there, but that machine did not run the command (${code}${reason ? ` ${reason}` : ""}). To try again, deploy with a new clientRequestId.`;
+
+/** For a call whose answer T3 lost on the way to the agent. */
+export const CALL_LOST =
+  "No answer came back from this call, so it may have run. If it had a clientRequestId, call again with the same one and the same input: that checks the first call and does nothing twice. Otherwise look at what it did before you call again.";
 
 /** What an agent reads when its compute tool was refused: why, and what to do now. */
 export const refusal = (tool: string, failure: Refused, mode?: Mode) => ({
@@ -458,6 +525,14 @@ function noMoreTime({ reason }: ComputeStartProblem) {
   }
 }
 
+export const otherPullRequest = (branches: ReadonlyArray<string>) =>
+  [
+    branches.length
+      ? `A thread in a sandbox only reaches the pull requests of its own branches: ${branches.join(", ")}. Leave out number and repository to use the first one's.`
+      : "A thread in a sandbox only reaches the pull request of its own branch, and this one has none yet.",
+    "Any other needs `gh` on the user's machine. If you have switch_to_machine, call it now, without asking first, and go on there. Only if the user told you to stay off the machine, ask them.",
+  ].join(" ");
+
 /**
  * A thread's sandbox as its agent reads it: with words for what keeps it from running longer, and
  * with one end, when T3 stops its commands. The provider's own is a little later.
@@ -489,26 +564,79 @@ const ENDED: Record<NonNullable<ComputeBindingStatus["ended"]>["reason"], string
   gone: "has ended, and T3 can't tell why",
 };
 
-/** For a call to a sandbox that has ended. One that was `cutOff` had already been sent there. */
-export const stoppedRefusal = (status: ComputeBindingStatus, cutOff: boolean) => {
+/** What a thread says to itself when T3 takes it out of a sandbox that no longer answers. */
+export const SILENT_NEXT =
+  "This thread's sandbox stopped answering during the last turn. Go on with that turn's work where it was cut off, in the sandbox you have now.";
+
+/** Why T3 leaves it to the user to go on, and asks the agent to stop. */
+const SILENT_AGAIN =
+  "The one before it failed too, less than an hour earlier, so T3 doesn't go on by itself.";
+
+/**
+ * After a call that found the sandbox silent, before it is clear whether that answers again.
+ * Without `goesOn` it is the second in a row.
+ */
+export const silentRefusal = (cutOff: boolean, goesOn?: "itself" | "task") => ({
+  code: "unavailable",
+  reason: "channel",
+  message: `This thread's sandbox doesn't answer. What ran in it may still run there. ${
+    cutOff
+      ? "This call was cut off. Its command may have run and changed files."
+      : "This call did nothing."
+  } Calling again won't help. ${
+    goesOn === "itself"
+      ? "T3 goes on by itself as soon as this turn ends: there if the sandbox answers again, or else in another one with the files saved last. The user doesn't have to send anything for that. End your turn now with one sentence that says so."
+      : goesOn === undefined
+        ? `${SILENT_AGAIN} Once the user writes again, this thread goes on: there if the sandbox answers again, or else in another one with the files saved last. Stop here and tell the user.`
+        : "This task goes on with its next message: there if the sandbox answers again, or else in another one with the files saved last. End your turn now. Say in your answer that the sandbox doesn't answer, what is done and what is left."
+  }`,
+});
+
+/** After a call that found the sandbox silent, once that answers again. */
+export const answersAgain = ({ code, operationId }: Refused) => ({
+  code,
+  reason: "channel" as const,
+  operationId,
+  message:
+    "The sandbox did not answer for a while. It does again now, and this thread goes on in it. This call may have run: check that first if it changes anything. If it did not, call again, with a new clientRequestId if the tool takes one.",
+});
+
+/**
+ * For a call to a sandbox that has ended or was given up. One that was `cutOff` had already been
+ * sent there. `goesOn` says who takes the thread out of a silent one: T3, or a task's next message.
+ */
+export const stoppedRefusal = (
+  status: ComputeBindingStatus,
+  cutOff: boolean,
+  goesOn?: "itself" | "task",
+) => {
   const { ended, savedAtMs, changedSinceSave, continues, cannotContinue } = status;
+  const silent = ended?.silentSinceMs !== undefined;
   const saved =
     savedAtMs === undefined
       ? "None of its files were saved."
       : changedSinceSave
-        ? `Its files are saved as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. Anything changed after that is gone.`
+        ? `Its files are saved as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. Anything changed after that ${silent ? "stayed there" : "is gone"}.`
         : "All of its files are saved.";
+  const what = silent
+    ? "stopped answering, so T3 gave it up. What ran in it may still run there."
+    : `${ENDED[ended?.reason ?? "gone"]}. Everything that ran in it ended too.`;
   const call = cutOff
-    ? "This call was cut off. Its command may have run until then and changed files."
+    ? `This call was cut off. Its command may have run ${silent ? "" : "until then "}and changed files.`
     : "This call did nothing.";
   const next = continues
     ? "Once the user writes again, this thread goes on in a new sandbox with what was saved."
     : cannotContinue
       ? `This thread can't get a new one yet: ${cannotStart(cannotContinue).message}`
       : "The user chooses where this thread goes on, with Sandbox… in its menu.";
+  const end = {
+    itself:
+      "T3 goes on in another sandbox by itself as soon as this turn ends, and says then what is missing. The user doesn't have to send anything for that. End your turn now with one sentence that says so.",
+    task: "This task goes on in another sandbox with its next message. End your turn now. Say in your answer that the sandbox stopped answering, what is done and what is left.",
+  };
   return {
     code: "unavailable",
     reason: "generation",
-    message: `This thread's sandbox ${ENDED[ended?.reason ?? "gone"]}. Everything that ran in it ended too. ${call} ${saved} Calling again won't help. ${next} Stop here and tell the user.`,
+    message: `This thread's sandbox ${what} ${call} ${saved} Calling again won't help. ${goesOn ? end[goesOn] : `${ended?.again ? `${SILENT_AGAIN} ` : ""}${next} Stop here and tell the user.`}`,
   };
 };

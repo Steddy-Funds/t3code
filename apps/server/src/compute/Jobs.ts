@@ -20,7 +20,13 @@ import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
-import { conclude, finishAllocation, releaseAllocation, settleEnded } from "./Accounting.ts";
+import {
+  cameWithSandbox,
+  conclude,
+  finishAllocation,
+  releaseAllocation,
+  settleEnded,
+} from "./Accounting.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -40,7 +46,7 @@ import {
   written,
   type Store,
 } from "./Core.ts";
-import { hasEnded } from "./Placement.ts";
+import { hasEnded, isGivenUp } from "./Placement.ts";
 import { channel, rawChannel, type ControllerPorts } from "./Routing.ts";
 import { hideSavedValues } from "./SavedValues.ts";
 
@@ -111,8 +117,14 @@ export const closeTarget = Effect.fn("ComputeController.closeTarget")(function* 
         state: "failed",
         failure: failure("outcome_unknown", "workspace"),
       });
-  for (const hold of yield* store.holds.forTarget(targetId))
-    if (sameTarget(hold.value.target, target)) yield* releaseAllocation(store, hold);
+  const made = (yield* store.targets.get(targetId))?.value;
+  const mayAnswer = made !== undefined && isGivenUp(made, yield* Clock.currentTimeMillis);
+  for (const hold of yield* store.holds.forTarget(targetId)) {
+    if (!sameTarget(hold.value.target, target)) continue;
+    // Nobody could work there without it if it answers again.
+    if (mayAnswer && (yield* cameWithSandbox(store, hold.value))) continue;
+    yield* releaseAllocation(store, hold);
+  }
 });
 
 /** The provider's answer never came, and what it was asked for is over. The money may be spent. */
@@ -182,6 +194,25 @@ export const requestCancel = Effect.fn("ComputeController.requestCancel")(functi
   yield* written(yield* store.jobs.replace({ ...job, state: "cancel_requested" }, version));
 });
 
+/** Without a person's own commands. The thread's work and its files don't depend on those. */
+export const withoutByUser = (store: Store, rows: readonly Stored<ComputeJob>[]) =>
+  Effect.filter(rows, ({ value }) =>
+    Effect.map(store.operations.get(value.operationId), (sent) => sent?.value.byUser !== true),
+  );
+
+/** Whether a job's files or its start are still on the way. The job has no record until then. */
+export const isSending = (store: Store, threadId: ThreadId) =>
+  Effect.map(store.operations.pending(), (ops) =>
+    ops.some(
+      ({ value }) =>
+        !value.peerSession &&
+        value.threadId === threadId &&
+        !value.jobId &&
+        value.state !== "unknown" &&
+        (value.verb === "dispatch" || value.verb === "offload"),
+    ),
+  );
+
 export function jobs(ports: ControllerPorts) {
   const { store, policy } = ports;
   const owned = Effect.fn("ComputeController.ownedJob")(function* (
@@ -227,9 +258,15 @@ export function jobs(ports: ControllerPorts) {
         !scope.operations.includes("preview"))
     )
       return yield* failure("denied", "job");
+    const byUser = receipt.byUser === true;
     // A machine knows a job by its grant, and another one can cover the same folder.
     const grants = grant && scope.kind === "raw" ? [grant] : authority.grants;
-    return { authority: { ...authority, namespace: receipt.namespace, grants }, job, scope };
+    return {
+      authority: { ...authority, namespace: receipt.namespace, grants },
+      job,
+      scope,
+      byUser,
+    };
   }, publicResult);
 
   const send = (
@@ -344,7 +381,10 @@ export function jobs(ports: ControllerPorts) {
     );
   }, publicResult);
 
-  /** The jobs that no longer stand in the way, because their worker does not say that they run. */
+  /**
+   * The jobs that no longer stand in the way, because their worker does not say that they run. It
+   * can't be told of those in `silent`.
+   */
   const notRunning = Effect.fn("ComputeController.notRunning")(function* (
     rows: readonly Stored<ComputeJob>[],
   ) {
@@ -353,12 +393,16 @@ export function jobs(ports: ControllerPorts) {
       ({ value: { jobId } }) =>
         ask(jobId).pipe(
           Effect.timeout("15 seconds"),
-          Effect.map(({ running }) => (running ? [] : [jobId])),
-          Effect.orElseSucceed(() => [jobId]),
+          Effect.map(({ job, running }) => (running ? [] : [{ jobId, silent: !complete(job) }])),
+          Effect.orElseSucceed(() => [{ jobId, silent: true }]),
         ),
       { concurrency: 4 },
     );
-    return new Set(asked.flat());
+    const over = asked.flat();
+    return {
+      over: new Set(over.map(({ jobId }) => jobId)),
+      silent: new Set(over.flatMap(({ jobId, silent }) => (silent ? [jobId] : []))),
+    };
   });
 
   // The stored request is what counts. Reconciliation repeats the send until the exit is confirmed.
@@ -400,13 +444,17 @@ export function jobs(ports: ControllerPorts) {
     command: ComputeWorkerCommand,
     previewPort?: number,
   ) {
-    const { authority, job, scope } = yield* access(actor, input, previewPort);
-    if (complete(job)) return yield* failure("unavailable", "job");
+    const { authority, job, scope, byUser } = yield* access(actor, input, previewPort);
+    // The worker still has the output of a person's command that ended while nobody followed it.
+    const over = (current: ComputeJob) =>
+      complete(current) && !(byUser && command.kind === "events");
+    if (over(job)) return yield* failure("unavailable", "job");
     const { connection, request } = yield* send(authority, job, scope, command);
     const recheck = Effect.fn("ComputeController.recheckJob")(function* () {
       const live = yield* access(actor, input, previewPort);
-      if (complete(live.job) || fingerprint(live.scope) !== fingerprint(scope))
+      if (over(live.job) || fingerprint(live.scope) !== fingerprint(scope))
         return yield* failure("denied", "grant");
+      if (live.byUser) return;
       const { status } = yield* readBinding(store, job.threadId, job.bindingRevision);
       // A thread that is moving still has its jobs here until the move is published.
       if (

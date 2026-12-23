@@ -110,8 +110,14 @@ export function ChoiceRow(props: {
       title={props.title}
       {...(props.description === undefined ? {} : { description: props.description })}
       {...(props.disabled === undefined ? {} : { disabled: props.disabled })}
+      // Hidden, it keeps its room: Android can cut the last line of a title that gets narrower.
       trailing={
-        props.selected ? <Icon name="checkmark" size={17} color={theme.primaryText} /> : undefined
+        <Icon
+          name="checkmark"
+          size={17}
+          color={theme.primaryText}
+          opacity={props.selected ? 1 : 0}
+        />
       }
     />
   );

@@ -12,9 +12,12 @@ import type {
   ComputeCommits,
   ComputeCommitsInput,
   ComputeDigest,
+  ComputeDispatchResult,
   ComputeFailure,
   ComputeFile,
   ComputeFiles,
+  ComputeFileSearch,
+  ComputeFoundFiles,
   ComputeGrant,
   ComputeGrantInput,
   ComputeGrantScope,
@@ -23,6 +26,7 @@ import type {
   ComputeLentProviders,
   ComputeMachine,
   ComputeMovedSpending,
+  ComputeOffloadInput,
   ComputeOperationId,
   ComputeProjectTools,
   ComputeProvision,
@@ -34,6 +38,7 @@ import type {
   ComputeSandboxTarget,
   ComputeSkillSource,
   ComputeSnapshotManifest,
+  ComputeSnapshotSummary,
   ComputeStartMachinesInput,
   ComputeStartProblem,
   ComputeTargetRef,
@@ -261,6 +266,7 @@ type ReadWorkspace = {
     ComputeInlineOperation,
     { kind: "read" | "list" | "search" | "skill" }
   >;
+  readonly toPublish?: boolean;
 };
 
 export type ComputeGuestWorkspaceRequest = Omit<ComputeWorkerRequest, "command"> & {
@@ -286,7 +292,7 @@ export interface ComputeWorkspaceAccess {
 
 export type ComputeCaptureRequest = Pick<
   Extract<ComputeWorkspaceCommand, { kind: "capture" }>,
-  "exceptions" | "approved" | "leaveOut" | "unreplaced" | "unmerged"
+  "exceptions" | "approved" | "leaveOut" | "quick" | "unreplaced" | "unmerged"
 >;
 
 export interface ComputeCommitsRequest extends ComputeCommitsInput {
@@ -344,6 +350,15 @@ export interface ComputeChildWork {
    */
   readonly note?: string;
 }
+
+/** An offload with its files saved and its place chosen. */
+export type ComputePlacedOffload = ComputeOffloadInput &
+  Required<Pick<ComputeOffloadInput, "snapshotDigest" | "target">>;
+
+/** With what T3 saved of the thread's files for it, if it did, and what stayed behind. */
+export type ComputeOffloadResult = ComputeDispatchResult & {
+  readonly snapshot?: ComputeSnapshotSummary;
+};
 
 /** What an offloaded job changed. Without a branch it changed nothing. */
 export type ComputeOffloadWork = Pick<ComputeChildWork, "branch" | "problem" | "note">;
@@ -414,6 +429,12 @@ export interface ComputeWorkspacePort {
     access: ComputeWorkspaceAccess,
     input: ComputeCaptureRequest,
   ) => Result<ComputeSnapshotManifest | ComputeCaptureExceptions>;
+  /** The thread's folder on this machine as it is now, to be put at `root` in a sandbox. */
+  readonly captureHere: (
+    threadId: ThreadId,
+    root: string,
+    policyRevision: number,
+  ) => Result<ComputeSnapshotManifest>;
   /** From a sandbox, or from what one that is gone had saved. */
   readonly commits: (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
@@ -431,6 +452,10 @@ export interface ComputeWorkspacePort {
   readonly changes: (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
   ) => Result<ComputeChanges>;
+  readonly searchFiles: (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+    search: ComputeFileSearch,
+  ) => Result<ComputeFoundFiles>;
   readonly commitChanges: (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
     commit: string,

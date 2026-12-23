@@ -2,6 +2,7 @@ import {
   COMPUTE_MACHINE,
   type ComputeAdapter,
   type ComputeBinding,
+  type ComputeBindingStatus,
   type ComputeJobId,
   type ComputeQuotaUse,
   type ComputeSandboxTarget,
@@ -41,12 +42,13 @@ import {
   written,
   type Store,
 } from "./Core.ts";
-import type { jobFiles } from "./OffloadWork.ts";
 import { extension, refusalKey, type Refusals } from "./Extension.ts";
 import { doneIdleAfter, drainIdleAfter, idleAfter, retryAfter, settledAfter } from "./Limits.ts";
-import { dimensions } from "./Placement.ts";
+import type { jobFiles } from "./OffloadWork.ts";
+import { dimensions, isGivenUp } from "./Placement.ts";
 import { getAdapter, route, type ControllerPorts } from "./Routing.ts";
-import { isExpecting, type Arrivals } from "./Sharing.ts";
+import { onlySavedValues } from "./SavedValues.ts";
+import { isExpecting, secondFor, type Arrivals } from "./Sharing.ts";
 import { isTold, RECLAIM, saveAll } from "./workspace/AutoCapture.ts";
 
 const monitor = {
@@ -154,12 +156,16 @@ const inUse = Effect.fn("ComputeReclaim.inUse")(function* (store: Store, target:
   );
 });
 
-/** Whether T3 can end a sandbox once its last thread left. One a person made or reserved is theirs. */
+/**
+ * Whether T3 can end a sandbox once its last thread left, also as a second one. One a person made or
+ * reserved is theirs.
+ */
 export const isSpare = Effect.fn("ComputeReclaim.isSpare")(function* (
   store: Store,
   target: ComputeTargetRef,
 ) {
   if ((yield* store.bindings.forTarget(target.targetId)).length > 0) return false;
+  if ((yield* secondFor(store, target)).length > 0) return false;
   return (yield* startOf(store, target)) !== undefined && !(yield* inUse(store, target));
 });
 
@@ -197,6 +203,48 @@ export const isQuiet = Effect.fn("ComputeReclaim.isQuiet")(function* (
   return sinceMs === undefined || (yield* ownJobs(store, binding)).length === 0;
 });
 
+/** The home of an account that only one thread's commands run as. */
+const OWN_HOME = /^\/home\/t3-[0-9a-f]{8}\//;
+
+/**
+ * What a save would find new in a bound thread's files. `unsure` where something may write there
+ * that T3 hears nothing of, or where the last save lacks something.
+ */
+export const sinceSave = Effect.fn("ComputeReclaim.sinceSave")(
+  function* (
+    ports: Pick<ControllerPorts, "store" | "policy">,
+    binding: ComputeBinding,
+    status: ComputeBindingStatus,
+  ) {
+    const { store } = ports;
+    const { workspaceId, roots } = binding;
+    const { targetId } = binding.target;
+    const saved = yield* lastSave(store, status);
+    if (!saved) return "changed" as const;
+    const committed = (yield* store.bindings.forTarget(targetId)).some(
+      ({ value }) =>
+        value.binding?.workspaceId === workspaceId && (value.committedAtMs ?? 0) >= saved.atMs,
+    );
+    const jobs = yield* store.jobs.forTarget(targetId);
+    if (
+      committed ||
+      jobs.some(({ value }) => value.workspaceId === workspaceId) ||
+      (yield* store.lastEnded(targetId, workspaceId)) > saved.atMs ||
+      !(yield* isQuiet(ports, binding, saved.atMs))
+    )
+      return "changed" as const;
+    const sure =
+      status.savedAtMs !== undefined &&
+      !status.saveProblem &&
+      !saved.partly &&
+      // A container goes on after the command that started it.
+      !(yield* store.targets.get(targetId))?.value.docker &&
+      roots.every((root) => OWN_HOME.test(root));
+    return sure ? ("nothing" as const) : ("unsure" as const);
+  },
+  Effect.orElseSucceed(() => "unsure" as const),
+);
+
 /** When the last run or job in a sandbox ended, or null while it is in use or if none ever ran. */
 export const idleSince = Effect.fn("ComputeReclaim.idleSince")(function* (
   store: Store,
@@ -215,6 +263,7 @@ const settledSince = Effect.fn("ComputeReclaim.settledSince")(function* (
   const users = [creator];
   for (const { value } of yield* store.bindings.forTarget(target.targetId))
     if (value.binding && value.binding.state !== "blocked") users.push(value.threadId);
+  users.push(...(yield* secondFor(store, target)));
   let since = 0;
   for (const user of users) {
     // A subagent is done when the thread it works for is.
@@ -297,8 +346,7 @@ export function reclaim(
         if (!isTold(saved?.untold, now)) return false;
         if (complete.has(workspaceId)) continue;
         // No later save takes a file with a saved value, so the sandbox would never stop.
-        const { count, files } = saved?.leftOut ?? { count: 0, files: [] };
-        const onlyValues = count > 0 && files.filter((file) => file.savedValue).length === count;
+        const onlyValues = saved?.leftOut && onlySavedValues(saved.leftOut);
         if (saved && onlyValues && !saved.refsLeft && saved.atMs >= now) {
           complete.add(workspaceId);
           continue;
@@ -310,7 +358,7 @@ export function reclaim(
         else open.add(workspaceId);
       }
       if ([...open].some((id) => !complete.has(id))) return false;
-      if ((yield* keepAll(target)).length > 0) return false;
+      if ((yield* keepAll(target, { forGood: true })).length > 0) return false;
       return yield* stop(target, creator, reason, now);
     },
     (effect, target, _creator, _reason, now) => {
@@ -329,13 +377,17 @@ export function reclaim(
     },
   );
 
-  /** What this server created and still runs. A linked server's own are listed here too. */
+  /**
+   * What this server created and still runs. A linked server's own are listed here too. One that was
+   * given up can hold newer files, so it gets no more time and ends when that is over, not before.
+   */
   const running = Effect.fn("ComputeReclaim.running")(function* (now: number) {
     const found = [];
     for (const { value: receipt } of yield* store.operations.provisions(now)) {
       const { target: created, threadId } = receipt;
       const target = created && (yield* store.targets.get(created.targetId))?.value;
-      if (target && sameTarget(target, created) && target.status === "running" && threadId)
+      if (!target || (isGivenUp(target, now) && target.expiresAtMs !== null)) continue;
+      if (sameTarget(target, created) && target.status === "running" && threadId)
         found.push({ target, receipt: { ...receipt, threadId } });
     }
     return found;
@@ -375,15 +427,16 @@ export function reclaim(
   });
 
   /** Whether it is the task's own, which others can't be waiting for. */
-  const isTasksAlone = Effect.fn("ComputeReclaim.isTasksAlone")(function* ({
-    targetId,
-  }: ComputeTargetRef) {
-    const there = (yield* store.bindings.forTarget(targetId)).map(({ value }) => value);
+  const isTasksAlone = Effect.fn("ComputeReclaim.isTasksAlone")(function* (
+    target: ComputeTargetRef,
+  ) {
+    const there = (yield* store.bindings.forTarget(target.targetId)).map(({ value }) => value);
     if (new Set(there.map(({ binding }) => binding?.workspaceId)).size !== 1) return false;
     for (const { threadId } of there)
       if ((yield* taskParent(store, threadId)) === null || (yield* policy.isSideChat(threadId)))
         return false;
-    return true;
+    // The thread that gave it the task sends its next job there.
+    return (yield* secondFor(store, target)).length === 0;
   });
 
   /** Since when nobody has used it, and whether somebody does now. */
@@ -491,6 +544,7 @@ export function reclaim(
           !receipt.clientRequestId.startsWith(START) ||
           stopping.has(fingerprint(ref(target))) ||
           users.includes(threadId) ||
+          (yield* secondFor(store, target)).includes(threadId) ||
           !(yield* allGoOn(receipt, users))
         )
           continue;

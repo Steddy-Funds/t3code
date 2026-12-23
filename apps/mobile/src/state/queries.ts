@@ -16,6 +16,7 @@ import type {
   EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
   ProjectId,
+  ScopedThreadRef,
   ThreadPullRequestLink,
   VcsListRefsInput,
   VcsListRefsResult,
@@ -42,6 +43,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useMemo, useState } from "react";
 
 import { appAtomRegistry } from "./atom-registry";
+import { useSandboxFileSearch } from "./compute";
 import { orchestrationEnvironment } from "./orchestration";
 import { olderSettledThreads, threadFamilies } from "./threads";
 import { projectEnvironment } from "./projects";
@@ -473,7 +475,24 @@ export function usePaginatedBranches(
   };
 }
 
-export function useComposerPathSearch(target: ComposerPathSearchTarget) {
+/** The files a message can name: of the sandbox `threadRef` works in, or of its machine. */
+export function useComposerPathSearch(
+  target: ComposerPathSearchTarget,
+  threadRef: ScopedThreadRef | null,
+) {
+  const query = normalizeComposerPathSearchQuery(target.query);
+  const typed = useDebouncedValue(query, COMPOSER_PATH_SEARCH_DEBOUNCE_MS);
+  const found = useSandboxFileSearch(
+    query === null ? null : threadRef,
+    typed,
+    COMPOSER_PATH_SEARCH_LIMIT,
+  );
+  const onMachine = useMachinePathSearch(found === null ? target : { ...target, query: null });
+  if (found === null) return onMachine;
+  return { ...onMachine, entries: found.entries, error: null, isPending: found.query !== query };
+}
+
+function useMachinePathSearch(target: ComposerPathSearchTarget) {
   const resolve = useMessages();
   const query = normalizeComposerPathSearchQuery(target.query);
   const normalizedTarget = { environmentId: target.environmentId, cwd: target.cwd, query };

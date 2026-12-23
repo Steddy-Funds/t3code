@@ -40,6 +40,7 @@ import {
 } from "../persistence/Errors.ts";
 import { ComputeReceipt, type ComputeReceiptKey, ComputeSettlement } from "./ComputeReceipt.ts";
 import { ensureComputeTables } from "./ComputeTables.ts";
+import { LONGEST } from "./Limits.ts";
 
 export type ComputeStoreError = PersistenceDecodeError | PersistenceSqlError;
 
@@ -122,8 +123,11 @@ export class ComputeStore extends Context.Service<
       /** Its create and its stops, the newest first. */
       readonly ofTarget: (targetId: ComputeTargetId) => Rows<ComputeReceipt>;
     };
-    /** When the last run or job on a sandbox ended. Zero when none has. */
-    readonly lastEnded: (targetId: ComputeTargetId) => Effect.Effect<number, PersistenceSqlError>;
+    /** When the last run or job on a sandbox, or in one workspace there, ended. Zero when none has. */
+    readonly lastEnded: (
+      targetId: ComputeTargetId,
+      workspaceId?: ComputeWorkspaceId,
+    ) => Effect.Effect<number, PersistenceSqlError>;
     readonly holds: Mutable<ComputeHoldId, ComputeHold> &
       Active<ComputeHold> & {
         readonly expired: (nowMs: number) => Rows<ComputeHold>;
@@ -133,9 +137,17 @@ export class ComputeStore extends Context.Service<
         readonly forHold: (holdId: ComputeHoldId) => Rows<ComputeJob>;
         /** What was cut off since the last run that reached the thread's agent began. */
         readonly cutOff: (threadId: ThreadId) => Rows<ComputeJob>;
+        /** Those of a sandbox that ended, or that T3 took as ended, from then on. */
+        readonly closedSince: (targetId: ComputeTargetId, atMs: number) => Rows<ComputeJob>;
         readonly forGrant: (grantId: ComputeGrantId) => Rows<ComputeJob>;
         /** Those sent there with a copy of a thread's files, ended ones too, the newest first. */
         readonly offloaded: (targetId: ComputeTargetId, threadId?: ThreadId) => Rows<ComputeJob>;
+        /** The thread's last one, in whichever sandbox. */
+        readonly lastOffload: (threadId: ThreadId) => Read<ComputeJob>;
+        /** The thread's last one that ran out of memory. */
+        readonly lastOutOfMemory: (threadId: ThreadId) => Read<ComputeJob>;
+        /** Ended ones whose files the thread never asked for, the newest first. */
+        readonly unbrought: (threadId: ThreadId) => Rows<ComputeJob>;
       };
     readonly settlements: Mutable<ThreadId, ComputeSettlement>;
     readonly workspaces: Mutable<ComputeWorkspaceId, ComputeWorkspace>;
@@ -274,7 +286,10 @@ export const make = Effect.gen(function* () {
   const snapshots = table("compute_snapshots", "digest", ComputeSnapshotManifest, (s) => s.digest);
   const leftNothing = sql`(json_extract(job.record_json, '$.exit') IS NULL
     OR json_extract(workspace.record_json, '$.unchanged') IS NOT NULL)`;
-  const boundSnapshots = sql`SELECT json_extract(record_json, '$.binding.snapshotDigest')
+  const notAsked = sql`json_extract(workspace.record_json, '$.brought') IS NULL
+    AND json_extract(workspace.record_json, '$.unchanged') IS NULL`;
+  const boundSnapshots = (sinceMs: number) => sql`SELECT
+      json_extract(record_json, '$.binding.snapshotDigest')
     FROM compute_bindings
     WHERE json_extract(record_json, '$.binding.snapshotDigest') IS NOT NULL
     UNION SELECT json_extract(record_json, '$.onMachine.snapshotDigest')
@@ -295,9 +310,11 @@ export const make = Effect.gen(function* () {
         LEFT JOIN compute_workspaces AS workspace
           ON workspace.workspace_id = json_extract(job.record_json, '$.workspaceId')
       WHERE json_extract(job.record_json, '$.sourceSnapshotDigest') IS NOT NULL
-        AND target.status NOT IN ('stopped', 'deleted')
-        AND json_extract(target.record_json, '$.generation')
-          = json_extract(job.record_json, '$.target.generation')
+        AND (target.status NOT IN ('stopped', 'deleted')
+            AND json_extract(target.record_json, '$.generation')
+              = json_extract(job.record_json, '$.target.generation')
+          -- The thread can still ask for them, though their sandbox has ended.
+          OR ${notAsked} AND json_extract(job.record_json, '$.startedAtMs') > ${sinceMs - LONGEST})
         AND job.thread_id NOT IN (
           SELECT thread_id FROM orchestration_v2_projection_threads WHERE deleted_at IS NOT NULL)
       WINDOW newest AS (PARTITION BY job.thread_id
@@ -420,14 +437,18 @@ export const make = Effect.gen(function* () {
         verb IN ('create', 'stop') AND json_extract(record_json, '$.target.targetId') = ${id}
         ORDER BY json_extract(record_json, '$.updatedAtMs') DESC`),
     },
-    lastEnded: Effect.fn("ComputeStore.lastEnded")(function* (targetId) {
+    lastEnded: Effect.fn("ComputeStore.lastEnded")(function* (targetId, workspaceId) {
+      const there =
+        workspaceId === undefined
+          ? sql`1`
+          : sql`json_extract(record_json, '$.workspaceId') = ${workspaceId}`;
       const [row] = yield* sql<{ readonly at: number }>`
         SELECT coalesce(max(at), 0) AS at FROM (
           SELECT json_extract(record_json, '$.endedAtMs') AS at FROM compute_runs
-          WHERE json_extract(record_json, '$.target.targetId') = ${targetId}
+          WHERE json_extract(record_json, '$.target.targetId') = ${targetId} AND ${there}
           UNION ALL
           SELECT json_extract(record_json, '$.exit.confirmedAtMs') FROM compute_jobs
-          WHERE target_id = ${targetId}
+          WHERE target_id = ${targetId} AND ${there}
         )
       `.pipe(NodeSqliteClient.readOnly, Effect.mapError(toPersistenceSqlError("compute_jobs")));
       return row?.at ?? 0;
@@ -456,10 +477,17 @@ export const make = Effect.gen(function* () {
             OR state = 'cancelled' AND ${sent("$.endedWithTurn")})
           AND json_extract(record_json, '$.kind') <> 'terminal'
           AND json_extract(record_json, '$.exit.kind') = 'terminated'
+          AND NOT EXISTS (
+            SELECT 1 FROM compute_operations AS sent
+            WHERE sent.operation_id = compute_jobs.operation_id
+              AND json_extract(sent.record_json, '$.byUser'))
           AND json_extract(record_json, '$.exit.confirmedAtMs') > (
             SELECT max(json_extract(record_json, '$.startedAtMs')) FROM compute_runs
             WHERE json_extract(record_json, '$.threadId') = ${id} AND ${reachedAgent})
           ORDER BY json_extract(record_json, '$.exit.confirmedAtMs') DESC LIMIT 20`),
+      closedSince: (id, atMs) =>
+        jobs.select(sql`target_id = ${id} AND active = 0
+          AND json_extract(record_json, '$.exit.confirmedAtMs') >= ${atMs}`),
       forGrant: (id) =>
         jobs.select(sql`active = 1 AND operation_id IN (
           SELECT operation_id FROM compute_operations
@@ -469,6 +497,24 @@ export const make = Effect.gen(function* () {
           AND ${threadId === undefined ? sql`1` : sql`thread_id = ${threadId}`}
           AND json_extract(record_json, '$.sourceSnapshotDigest') IS NOT NULL
           ORDER BY json_extract(record_json, '$.startedAtMs') DESC, rowid DESC`),
+      lastOffload: (id) =>
+        jobs.one(sql`thread_id = ${id}
+          AND json_extract(record_json, '$.sourceSnapshotDigest') IS NOT NULL
+          ORDER BY json_extract(record_json, '$.startedAtMs') DESC, rowid DESC LIMIT 1`),
+      lastOutOfMemory: (id) =>
+        jobs.one(sql`thread_id = ${id}
+          AND json_extract(record_json, '$.exit.outOfMemory') IS NOT NULL
+          AND ${sent("$.byUser")} IS NULL
+          ORDER BY json_extract(record_json, '$.exit.confirmedAtMs') DESC, rowid DESC LIMIT 1`),
+      unbrought: (id) =>
+        jobs.select(sql`thread_id = ${id}
+          AND json_extract(record_json, '$.sourceSnapshotDigest') IS NOT NULL
+          AND json_extract(record_json, '$.exit') IS NOT NULL
+          AND EXISTS (SELECT 1 FROM compute_workspaces AS workspace
+            WHERE workspace.workspace_id = json_extract(compute_jobs.record_json, '$.workspaceId')
+              AND ${notAsked})
+          ORDER BY json_extract(record_json, '$.startedAtMs') DESC, rowid DESC
+          LIMIT ${OFFLOADS_KEPT}`),
     },
     settlements: settlements.mutable,
     workspaces: workspaces.mutable,
@@ -476,13 +522,13 @@ export const make = Effect.gen(function* () {
       ...snapshots.immutable,
       inUse: (sinceMs) =>
         snapshots.select(sql`json_extract(record_json, '$.verifiedAtMs') >= ${sinceMs}
-          OR digest IN (${boundSnapshots} UNION ${runSnapshots}
+          OR digest IN (${boundSnapshots(sinceMs)} UNION ${runSnapshots}
             AND json_extract(compute_runs.record_json, '$.endedAtMs') IS NULL)`),
       removeUnused: Effect.fn("ComputeStore.removeUnusedSnapshots")(function* (beforeMs) {
         yield* sql`
           DELETE FROM compute_snapshots
           WHERE json_extract(record_json, '$.verifiedAtMs') < ${beforeMs}
-            AND digest NOT IN (${boundSnapshots} UNION ${runSnapshots})
+            AND digest NOT IN (${boundSnapshots(beforeMs)} UNION ${runSnapshots})
         `.pipe(Effect.mapError(toPersistenceSqlError("compute_snapshots")));
       }),
     },

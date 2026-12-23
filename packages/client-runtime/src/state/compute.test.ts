@@ -51,6 +51,7 @@ import {
   createThreadSandboxAtoms,
   formatMicros,
 } from "./compute.ts";
+import { computeCapUsedUp, computeLentLabel } from "./computeProviders.ts";
 import { createSandboxFleetAtom, fleetUnsavedNote } from "./computeFleet.ts";
 import { computeAmount, computeAmountReading } from "./computeProviders.ts";
 import { revisionedQuery } from "./revisionedQuery.ts";
@@ -162,6 +163,19 @@ it("says above the composer what the next message does, and nothing while the sa
   expect(row({ connection: "connecting" })).toBeNull();
   expect(row(ended, "replacing")).toBeNull();
   expect(row({ connection: "unreachable" })).toBe("The sandbox doesn’t answer");
+  expect(row({ connection: "unreachable", continuesIfSilent: true })).toContain(
+    "goes on in another one if it stays silent",
+  );
+  expect(row({ connection: "unreachable", continuesIfSilent: true, againIfSilent: true })).toBe(
+    "The sandbox doesn’t answer",
+  );
+  const silent = { reason: "gone", silentSinceMs: 1 } as const;
+  expect(row({ ...lost, ended: silent, continues: true })).toBe(
+    "The sandbox stopped answering · your next message starts a new one with the files of 14:20",
+  );
+  const full = { reason: "no_starts" } as const;
+  expect(row({ ...lost, cannotContinue: full })).toContain("are lost");
+  expect(row({ ...lost, ended: silent, cannotContinue: full })).not.toContain("lost");
   expect(row({ ...ended, continues: true })).toBe(
     "Sandbox ended · your next message starts a new one",
   );
@@ -469,10 +483,89 @@ it.effect("reads changes again after the read that runs, and keeps what did not 
   }),
 );
 
+it.effect(
+  "searches a sandbox's files one text at a time, and leaves an old server to the machine",
+  () =>
+    Effect.gen(function* () {
+      const environmentId = EnvironmentId.make("env");
+      const threadId = ThreadId.make("thread");
+      const asked: string[] = [];
+      const answers = new Map(
+        yield* Effect.forEach(["a", "abc", "old"], (query) =>
+          Effect.map(Deferred.make<void>(), (answer) => [query, answer] as const),
+        ),
+      );
+      const { compute, registry } = yield* connect(environmentId, {
+        [WS_METHODS.computeBinding]: () => Effect.succeed({ threadId, revision: 1, binding }),
+        [WS_METHODS.computeSearchFiles]: ({ query }: { readonly query: string }) =>
+          Effect.gen(function* () {
+            asked.push(query);
+            yield* Deferred.await(answers.get(query)!);
+            if (query === "old")
+              return yield* new ComputeFailure({ code: "unsupported_surface", reason: "protocol" });
+            return { entries: [{ path: `${query}.md`, kind: "file" }], truncated: false };
+          }),
+      });
+      const search = createThreadSandboxAtoms({
+        compute,
+        config: () => Atom.make({ environment: { capabilities: { computeV1: true } } }),
+        runs: () => Atom.make([]),
+        registry,
+      }).fileSearchAtom({ environmentId, threadId }, 20);
+      registry.mount(search);
+      const until = (done: (query: string | null | undefined) => boolean) =>
+        AtomRegistry.toStream(registry, search).pipe(
+          Stream.takeUntil((found) => done(found?.query)),
+          Stream.runDrain,
+        );
+      const answer = (query: string) => Deferred.succeed(answers.get(query)!, undefined);
+      yield* until((query) => query === null);
+      for (const text of ["a", "ab", "abc"]) registry.set(search, text);
+      yield* answer("a");
+      yield* until((query) => query === "a");
+      yield* answer("abc");
+      yield* until((query) => query === "abc");
+      expect(asked).toEqual(["a", "abc"]);
+      registry.set(search, "old");
+      expect(registry.get(search)?.entries).toEqual([{ path: "abc.md", kind: "file" }]);
+      yield* answer("old");
+      yield* until((query) => query === undefined);
+    }),
+);
+
 it("never shows a small price as free, and rounds a stay up as the server charges it", () => {
   expect(formatMicros(400)).toContain("0.0004");
   expect(formatMicros(0)).toContain("0.00");
   expect(computeCostMicros(1_000_000, 1)).toBe(278);
+});
+
+it("calls a limit used up once no sandbox with a price fits, as the server reserves it whole", () => {
+  const prices = [{ hourlyMicros: 0 }, { hourlyMicros: 50_000 }, { hourlyMicros: 100_000 }];
+  const day = 24 * 60 * 60;
+  expect(computeCapUsedUp(200_000, prices, day)).toBe(false);
+  expect(computeCapUsedUp(199_999, prices, day)).toBe(true);
+  expect(computeCapUsedUp(0, [{ hourlyMicros: 0 }], day)).toBe(false);
+});
+
+it("shows the span of what a linked machine lends, not only that one of it is free", () => {
+  const lent = (...prices: number[]) => ({
+    link: "link",
+    allowed: true,
+    providers: prices.map((hourlyMicros) => ({
+      provider: "boat" as const,
+      name: "Boat",
+      enabled: true,
+      state: "ready" as const,
+      hourlyMicros,
+      room: 1,
+      idle: false,
+    })),
+  });
+  expect(computeLentLabel(lent(0, 70_000), mSource)).toBe("Boat, Boat · Free to $0.070 an hour");
+  expect(computeLentLabel(lent(50_000, 100_000), mSource)).toBe(
+    "Boat, Boat · $0.050 to $0.10 an hour",
+  );
+  expect(computeLentLabel(lent(0), mSource)).toBe("Boat · Free");
 });
 
 it("reserves a sandbox until it stops, also when the server answers late", () => {
@@ -484,7 +577,8 @@ it("reserves a sandbox until it stops, also when the server answers late", () =>
     hourlyMicros: 500_000,
     validUntilMs: expiresAtMs,
   };
-  const { max, untilStop } = computeLeaseSeconds({ expiresAtMs, cost }, undefined, 0);
+  const sandbox = { expiresAtMs, cost, provider: "boat" };
+  const { max, untilStop } = computeLeaseSeconds(sandbox, undefined, 0);
   expect(max).toBe(untilStop);
   expect(15_000 + max * 1000).toBeLessThanOrEqual(expiresAtMs);
   expect(max * 1000).toBeGreaterThan(expiresAtMs - minute / 2);
@@ -507,10 +601,12 @@ it("explains a sandbox reason under a service's own error, and leaves other erro
   expect(computeErrorCopy({ _tag: "ProjectError", code: "not_found" }, mSource)).toBeNull();
 });
 
-it("says that a request the connection cut off may still have taken effect", () => {
+it("says that a request the connection cut off may have worked, and what to do", () => {
   expect(
     computeRequestError(AsyncResult.failure(Cause.interrupt()), mSource, () => "Try another key."),
-  ).toBe("The connection dropped before this finished. It may still have taken effect.");
+  ).toBe(
+    "The connection dropped before this finished, so it may have worked. Once you’re connected again, check whether it did before you try again.",
+  );
 });
 
 it.each([

@@ -1,4 +1,5 @@
 import {
+  COMPUTE_MACHINE,
   ComputeWorkspaceId,
   computeReuseIsIncluded,
   type ComputeBinding,
@@ -16,6 +17,7 @@ import * as Effect from "effect/Effect";
 import { ownedHold } from "./Accounting.ts";
 import type { ComputeActor, ComputeAuthority, ComputeWorkspaceAccess } from "./ComputePorts.ts";
 import {
+  commandRoot,
   failure,
   fingerprint,
   lineage,
@@ -46,13 +48,16 @@ export const verifyAccess = Effect.fn("ComputeController.verifyAccess")(function
   if (!computeReuseIsIncluded(value, { cpuMillicores: 1, memoryBytes: 1, diskBytes: 1 }, 1, now)) {
     if (!hold) return yield* failure("no_capacity", "lease");
     const quote = (yield* store.operations.get(hold.value.operationId))?.value.quote;
+    // The machine that lends one pays its price, and checks that itself.
+    const lent = value.provider === COMPUTE_MACHINE;
     if (
       !quote ||
       quote.validUntilMs <= now ||
       value.cost.kind !== "metered" ||
-      quote.source !== "budget" ||
-      quote.hourlyMicros < value.cost.hourlyMicros ||
-      value.cost.validUntilMs < hold.value.expiresAtMs
+      (!lent &&
+        (quote.source !== "budget" ||
+          quote.hourlyMicros < value.cost.hourlyMicros ||
+          value.cost.validUntilMs < hold.value.expiresAtMs))
     )
       return yield* failure("budget_exceeded", "rate");
   }
@@ -155,18 +160,28 @@ export function workspaceAccess(
   const { threadId, workspaceId, target, roots, revision } = binding;
   const skills = sandboxScope(authority, target, "skills");
   const source = skills?.skills ?? null;
+  const covers = (allowed: readonly string[]) =>
+    roots.every(
+      (root) =>
+        allowed.includes(root) || allowed.some((own) => commandRoot(own, workspaceId) === root),
+    );
   const admit = Effect.fnUntraced(function* (command: WorkspaceCommand, id: ComputeOperationId) {
     const connection = yield* channel(ports, authority, target, id);
     const live = yield* ports.policy.resolve(actor, threadId);
     const scope = sandboxScope(live, target, permission);
-    if (!scope || !roots.every((root) => scope.roots.includes(root)))
-      return yield* failure("denied", "grant");
+    if (!scope || !covers(scope.roots)) return yield* failure("denied", "grant");
     // Settling a thread ends its work, not the saving of it or a look at it.
     if (permission !== "capture" && permission !== "read") yield* openThread(ports.store, threadId);
     const { status } = yield* readBinding(ports.store, threadId, revision);
-    // What its job left elsewhere is saved also once the thread itself works on the machine, and
-    // what a failed start left is deleted for a thread that works nowhere yet.
-    if (!status.binding && permission !== "capture" && command.kind !== "empty")
+    // What its job left elsewhere is saved also once the thread itself works on the machine, and what
+    // a failed start left is deleted for a thread that works nowhere yet. From the machine a person's
+    // command can go to a sandbox too.
+    if (
+      !status.binding &&
+      permission !== "capture" &&
+      permission !== "offload" &&
+      command.kind !== "empty"
+    )
       return yield* failure("stale_binding", "workspace");
     if (
       command.kind === "installSkills" &&
@@ -176,8 +191,7 @@ export function workspaceAccess(
       return yield* failure("denied", "skill_bundle");
     if (command.kind === "dispatch") {
       const allowed = yield* authorizeOperation(live, target, command.operation);
-      if (allowed.raw || !roots.every((root) => allowed.roots.includes(root)))
-        return yield* failure("denied", "roots");
+      if (allowed.raw || !covers(allowed.roots)) return yield* failure("denied", "roots");
     }
     yield* verifyAccess(ports, live, target);
     return { connection, atMs: yield* Clock.currentTimeMillis };

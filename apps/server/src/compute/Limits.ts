@@ -7,6 +7,12 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const GIB = 1024 ** 3;
 
+/**
+ * Whether threads and tasks join a sandbox that runs for another one. Off until T3's worker needs
+ * the same memory however many were there. Tests turn it on.
+ */
+export const SHARING = { on: false };
+
 /** The first time it is paid for. */
 export const FIRST_TTL_SECONDS = (4 * HOUR) / 1000;
 /** Counted from its start. */
@@ -16,6 +22,11 @@ export const STEP = HOUR;
 export const LEFT_IN_USE = 2 * HOUR;
 /** One that has not answered for this long gets no more time, however unfinished its jobs look. */
 export const SILENT_FOR = 15 * MINUTE;
+/**
+ * One that has not answered for this long is given up, and its threads go on in another. A worker
+ * that starts again after a dropped line or a restart of T3 answers within two minutes or so.
+ */
+export const GIVEN_UP_AFTER = 5 * MINUTE;
 
 /** Without use by any of its threads. */
 export const idleAfter = HOUR;

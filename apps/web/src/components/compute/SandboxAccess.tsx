@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   computeTargetProvider,
   computeShortName,
@@ -25,7 +26,12 @@ import { type ReactNode, useState } from "react";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { ensureLocalApi } from "~/localApi";
-import { computeEnvironment, useSandboxHostName, useThreadSandboxed } from "~/state/compute";
+import {
+  computeEnvironment,
+  computeOwnFolderAtom,
+  useSandboxHostName,
+  useThreadSandboxed,
+} from "~/state/compute";
 import { useProjects, useQuietThreadShell } from "~/state/entities";
 import { useLinkedEnvironments } from "~/state/peerLinks";
 import { useEnvironmentQuery, useEnvironmentQueryData } from "~/state/query";
@@ -216,8 +222,8 @@ const WORK_OPERATIONS: readonly ComputeSandboxPermission[] = [
 ];
 type ExtraOperation = "offload" | "lease" | "stop" | "skills";
 
-/** Where a sandbox's jobs keep their files. It refuses folders outside. */
-const SANDBOX_HOME = "/home/t3-job";
+/** For servers that don't pick a folder themselves. Threads with it work as one account. */
+const SHARED_FOLDER = "/home/t3-job/project";
 
 const createKey = (rate: ComputeBudget["policy"]["rates"][number]) =>
   `create:${rate.adapterId}:${rate.product}`;
@@ -248,6 +254,7 @@ export function GrantForm({
       ? createKey({ ...preset, hourlyMicros: 0 })
       : (preset.target?.targetId ?? null),
   );
+  const picksFolder = useAtomValue(computeOwnFolderAtom(environmentId));
   const [typedFolders, setFolders] = useState<string | null>(null);
   const [extras, setExtras] = useState<ReadonlySet<ExtraOperation>>(new Set());
   const [skills, setSkills] = useState({ repository: "", commit: "", paths: "" });
@@ -307,18 +314,19 @@ export function GrantForm({
   const product = products.find((rate) => createKey(rate) === value);
   const machineId = value?.startsWith("raw:") ? EnvironmentId.make(value.slice(4)) : undefined;
   const machine = machineId === undefined ? "" : hostName(machineId);
-  const folders = typedFolders ?? (sandbox ? `${SANDBOX_HOME}/project` : "");
+  const folders = typedFolders ?? (sandbox && !picksFolder ? SHARED_FOLDER : "");
   const roots = parseLines(folders);
 
   const scope: ComputeGrantInput["scope"] | null = product
     ? { kind: "create", adapterId: product.adapterId, products: [product.product] }
-    : roots.length === 0 || (sandbox && extras.has("skills") && !skillsReady)
+    : (roots.length === 0 && !(sandbox && picksFolder)) ||
+        (sandbox && extras.has("skills") && !skillsReady)
       ? null
       : sandbox
         ? {
             kind: "sandbox",
             target: { targetId: sandbox.targetId, generation: sandbox.generation },
-            roots,
+            ...(roots.length > 0 && { roots }),
             operations: [...WORK_OPERATIONS, ...extras],
             ...(extras.has("skills") ? { skills: skillSource } : {}),
           }
@@ -395,10 +403,17 @@ export function GrantForm({
           </SelectPopup>
         </Select>
       )}
-      {sandbox ? (
+      {sandbox?.docker ? (
         <p className="text-muted-foreground">
           <T>
             Threads in the same sandbox can change each other&apos;s files and running commands.
+          </T>
+        </p>
+      ) : sandbox && roots.length > 0 ? (
+        <p className="text-muted-foreground">
+          <T>
+            Threads with the same home folder can change each other&apos;s files and running
+            commands.
           </T>
         </p>
       ) : null}
@@ -407,14 +422,13 @@ export function GrantForm({
       )}
       {product ? null : (
         <label className="flex flex-col gap-1.5">
-          {sandbox
-            ? gt`Folders below ${{ home: SANDBOX_HOME }}, one a line`
-            : gt`Folders, one a line`}
+          {gt`Folders, one a line`}
           <Textarea
             size="sm"
             rows={3}
             spellCheck={false}
             value={folders}
+            placeholder={sandbox && picksFolder ? gt`A folder of the thread’s own` : undefined}
             onChange={(event) => setFolders(event.currentTarget.value)}
           />
         </label>

@@ -104,11 +104,15 @@ const computeRpcScopes = {
   [WS_METHODS.computeFiles]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
   [WS_METHODS.computeFile]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
   [WS_METHODS.computeChanges]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
+  [WS_METHODS.computeSearchFiles]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
   [WS_METHODS.computeCommitChanges]: [AuthOrchestrationReadScope, AuthFilesystemReadScope],
   [WS_METHODS.computeRun]: [AuthOrchestrationOperateScope],
   [WS_METHODS.computeReplace]: computeOperationScopes.replace,
   [WS_METHODS.computeMove]: computeOperationScopes.replace,
   [WS_METHODS.computeSwitch]: computeOperationScopes.replace,
+  [WS_METHODS.computeElsewherePlaces]: [AuthOrchestrationReadScope],
+  [WS_METHODS.computeRunElsewhere]: computeOperationScopes.offload,
+  [WS_METHODS.computeStopElsewhere]: [AuthOrchestrationOperateScope, AuthTerminalOperateScope],
 } as const satisfies { readonly [M in `compute.${string}`]: ComputeScopes };
 
 /** Incremental client enforcement; the server still authorizes every request. */
@@ -144,6 +148,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.editPredictionPrepare]: AuthFilesystemWriteScope,
   [WS_METHODS.editPredictionPredict]: AuthFilesystemWriteScope,
   [WS_METHODS.editPredictionResolveScope]: AuthFilesystemWriteScope,
+  [WS_METHODS.serverRemoveThreadRecord]: AuthSettingsWriteScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
   // The agent's commands can read the stored key, as they can read what a sent message names.
   [WS_METHODS.secretsStorePasted]: AuthOrchestrationOperateScope,

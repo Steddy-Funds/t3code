@@ -21,11 +21,14 @@ import type {
   ComputeDispatchInput,
   ComputeDispatchResult,
   ComputeEligibility,
+  ComputeElsewherePlaces,
   ComputeDigest,
   ComputeFailure,
   ComputeFile,
   ComputeFiles,
+  ComputeFoundFiles,
   ComputeFilesInput,
+  ComputeSearchFilesInput,
   ComputeGrant,
   ComputeGrantInput,
   ComputeGrantScope,
@@ -58,6 +61,7 @@ import type {
   ComputeReturnResult,
   ComputeRevokeInput,
   ComputeRun,
+  ComputeRunElsewhereInput,
   ComputeRunInput,
   ComputeRunRecord,
   ComputeSandboxStart,
@@ -95,6 +99,7 @@ import type {
   ComputeChildWorkInput,
   ComputeLender,
   ComputeLinkState,
+  ComputeOffloadResult,
   ComputeOffloadWork,
   ComputeReturnPlaces,
   ComputeRunRequest,
@@ -102,6 +107,8 @@ import type {
 } from "./ComputePorts.ts";
 import type { ComputeAdvice } from "./Advice.ts";
 import type { NoWayBack } from "./Allowance.ts";
+import type { ComputeStartElsewhere } from "./Elsewhere.ts";
+import type { ComputePublishedFileInput } from "./PublishedFile.ts";
 import type {
   ComputeRunFileInput,
   ComputeRunOpened,
@@ -127,6 +134,8 @@ export class ComputeService extends Context.Service<
     readonly hasDocker: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
     /** Whether a bound thread has a run or a job that is not over. A finished subagent stays bound. */
     readonly working: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
+    /** Waits while its sandbox doesn't answer. False if it neither answers nor is given up. */
+    readonly outwait: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
     /** Runs after a bind, replace or unbind is saved; that call waits for the listener. */
     readonly onBindingChange: (
       listener: (threadId: ThreadId) => Effect.Effect<void>,
@@ -179,6 +188,8 @@ export class ComputeService extends Context.Service<
         readonly takenBack?: ComputeBindingStatus["takenBack"];
         /** Why the way back that was asked for last did not happen. */
         readonly problem?: ComputeSwitchProblem;
+        /** Those whose files it never brought from its second sandbox. */
+        readonly leftJobs?: NonNullable<ComputeSessionContext["leftJobs"]>;
       },
       ComputeFailure
     >;
@@ -285,15 +296,22 @@ export class ComputeService extends Context.Service<
      * the child has no sandbox of its own.
      */
     readonly bringChildWork: Call<ComputeChildWorkInput, ComputeChildWork | null>;
+    /**
+     * A file of the bound thread's folders as it is, to publish beside its commits: only for who may
+     * push those, and never one with a saved value.
+     */
+    readonly readToPublish: Call<ComputePublishedFileInput, Uint8Array>;
     /** Brings the files an offloaded job of the thread changed to a branch where the thread works. */
     readonly bringOffloadWork: Call<ComputeJobInput, ComputeOffloadWork>;
     /** Each comes from the sandbox, or from the last save when that ended or does not answer. */
     readonly files: Call<ComputeFilesInput, ComputeFiles>;
     readonly file: Call<ComputeFilesInput, ComputeFile>;
     readonly changes: Call<ComputeChangesRequest, ComputeChanges>;
+    readonly searchFiles: Call<ComputeSearchFilesInput, ComputeFoundFiles>;
     readonly commitChanges: Call<ComputeCommitChangesInput, ComputeCommitChanges>;
     readonly snapshot: Call<ComputeSnapshotInput, ComputeSnapshotPage>;
-    readonly offload: Call<ComputeOffloadInput, ComputeDispatchResult>;
+    /** Runs a job in a second sandbox of the thread, which T3 chooses or makes if none is named. */
+    readonly offload: Call<ComputeOffloadInput, ComputeOffloadResult>;
     readonly replace: Call<ComputeReplaceInput, ComputeBindingStatus>;
     /** Asks for a move, which goes on by itself, also after a restart, or takes one back. */
     readonly move: Call<ComputeMoveInput, ComputeBindingStatus>;
@@ -336,6 +354,18 @@ export class ComputeService extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<string>, ComputeFailure>;
     /** Whether the next turn waits for a sandbox to come back to. */
     readonly returning: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
+    /** Where a person can run one command while the thread stays where it is. */
+    readonly elsewherePlaces: Call<ComputeThreadInput, ComputeElsewherePlaces>;
+    /** What the chosen place is called. Fails where the command could not start there now. */
+    readonly elsewherePlace: Call<ComputeRunElsewhereInput, string>;
+    /** Copies the thread's files there, unless it is a machine, and starts the command. */
+    readonly startElsewhere: Call<ComputeStartElsewhere, ComputeJob>;
+    /** The job as last recorded, also after the thread lost its right to the place. */
+    readonly elsewhereJob: (input: ComputeJobInput) => Effect.Effect<ComputeJob, ComputeFailure>;
+    /** Whether it ended only because T3 gave up its silent sandbox. */
+    readonly elsewhereMayGoOn: (job: ComputeJob) => Effect.Effect<boolean, ComputeFailure>;
+    /** Deletes the copy in a sandbox that an ended command had to itself. */
+    readonly clearElsewhere: (input: ComputeJobInput) => Effect.Effect<void, ComputeFailure>;
     /** Waits while the thread changes sandboxes. A turn that began meanwhile would be refused. */
     readonly settled: (threadId: ThreadId) => Effect.Effect<void, ComputeFailure>;
     /** Stops the commands a stopped turn waited for. What it left in the background goes on. */

@@ -1,8 +1,10 @@
 import type {
   ComputeBinding,
+  ComputeBindingStatus,
   ComputeCommitProblem,
   ComputeFailure,
   ComputeJob,
+  ComputeJobId,
   ComputeJobInput,
   ComputeSandboxPermission,
   ComputeSnapshotManifest,
@@ -11,13 +13,16 @@ import type {
   ComputeWorkspaceId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 
 import type { ComputeActor, ComputeAuthority, ComputeOffloadWork } from "./ComputePorts.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import {
   failure,
+  fingerprint,
   publicResult,
   readBinding,
   required,
@@ -25,15 +30,21 @@ import {
   type Store,
   written,
 } from "./Core.ts";
-import { complete, type jobs } from "./Jobs.ts";
+import { complete, withoutByUser, type jobs } from "./Jobs.ts";
+import { STOP_AHEAD_MS } from "./Drivers.ts";
+import { LONGEST, retryAfter } from "./Limits.ts";
+import { hasEnded } from "./Placement.ts";
 import type { ControllerPorts } from "./Routing.ts";
+import { onlySavedValues } from "./SavedValues.ts";
 import { isShut } from "./ThreadFiles.ts";
-import { longestSave, silence } from "./workspace/AutoCapture.ts";
+import { lastMinutes, longestSave, silence } from "./workspace/AutoCapture.ts";
 import { problemText, undoneText } from "./workspace/Commits.ts";
-import { approvedIn } from "./workspace/Manifest.ts";
+import { approvedIn, sortEntries } from "./workspace/Manifest.ts";
 import { checkBound, hidesFrom, workspaceAccess } from "./WorkspaceAccess.ts";
 
 type Jobs = ReturnType<typeof jobs>;
+
+const BEING_SAVED = -1;
 
 /** Whether these files can't be saved, however often it is tried. */
 const cannotSave = (error: ComputeFailure) =>
@@ -64,7 +75,7 @@ interface JobSave {
 }
 
 /** The last job of each thread in a sandbox, whose files are still in the thread's folder there. */
-const lastJobs = Effect.fnUntraced(function* (store: Store, target: ComputeTargetRef) {
+export const lastJobs = Effect.fnUntraced(function* (store: Store, target: ComputeTargetRef) {
   const last = new Map<ThreadId, ComputeJob>();
   for (const { value: job } of yield* store.jobs.offloaded(target.targetId))
     if (sameTarget(job.target, target) && !last.has(job.threadId)) last.set(job.threadId, job);
@@ -75,17 +86,25 @@ const lastJobs = Effect.fnUntraced(function* (store: Store, target: ComputeTarge
 const isTold = ({ brought, unchanged }: ComputeWorkspace) =>
   brought !== undefined || unchanged === true;
 
-/** Whether a job still works in a sandbox, or left files there that were never saved. */
+/** Whether a save lacks files that could be saved in another way. Nobody can save one with a saved value. */
+const lacksFiles = ({ leftOut }: ComputeSnapshotManifest) =>
+  leftOut !== undefined && leftOut.count > 0 && !onlySavedValues(leftOut);
+
+/** Whether a job still works in a sandbox, or left files there that are in no save. */
 export const holdsJobFiles = Effect.fn("ComputeController.holdsJobFiles")(function* (
   store: Store,
   target: ComputeTargetRef,
 ) {
+  // Also a person's own command, which leaves no files.
+  const running = yield* store.jobs.forTarget(target.targetId);
+  if (running.some(({ value }) => sameTarget(value.target, target))) return true;
   for (const job of (yield* lastJobs(store, target)).values()) {
-    if (!complete(job)) return true;
     const { exit, sourceSnapshotDigest: source, workspaceId } = job;
     const held = (yield* store.workspaces.get(workspaceId))?.value;
     if (!exit || !source || !held || isTold(held)) continue;
     if (!held.snapshotDigest || held.snapshotDigest === source) return true;
+    const save = yield* store.snapshots.get(held.snapshotDigest);
+    if (!save || lacksFiles(save.value)) return true;
   }
   return false;
 });
@@ -202,7 +221,8 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
     permission: ComputeSandboxPermission,
   ) {
     // Also a plain command works in that folder.
-    for (const { value } of yield* store.jobs.forThread(next.threadId))
+    const running = yield* withoutByUser(store, yield* store.jobs.forThread(next.threadId));
+    for (const { value } of running)
       if (sameTarget(value.target, next.target) && !complete(yield* settle(value.jobId)))
         return yield* failure("busy", "job");
     for (const { value: job } of yield* store.jobs.offloaded(next.target.targetId, next.threadId)) {
@@ -214,71 +234,159 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
       const source = yield* store.snapshots.get(sourceSnapshotDigest);
       // Too many jobs came after it, and its files can no longer be told from the thread's.
       if (!source) return;
-      yield* saved(actor, authority, next, job, source.value, permission, true).pipe(
+      const save = yield* saved(actor, authority, next, job, source.value, permission, true).pipe(
         publicResult,
         // Without the job's files there, nothing is lost.
-        Effect.catchIf(isReplaced, () => Effect.void),
+        Effect.catchIf(isReplaced, () => Effect.succeed(null)),
         Effect.mapError((error) => (cannotSave(error) ? failure("busy", "unsaved") : error)),
       );
+      if (save && !save.replaced && lacksFiles(save.snapshot) && !isTold(held))
+        return yield* failure("busy", "unsaved");
       // Those of earlier jobs were saved before this one's took their place.
       return;
     }
   }, publicResult);
 
+  const saveLast = Effect.fnUntraced(function* (job: ComputeJob) {
+    const { threadId, target, sourceSnapshotDigest } = job;
+    const source = sourceSnapshotDigest && (yield* store.snapshots.get(sourceSnapshotDigest));
+    if (!source || !(yield* store.workspaces.get(job.workspaceId))) return "whole" as const;
+    return yield* Effect.gen(function* () {
+      const actor = { kind: "t3", threadId } as const;
+      const authority = yield* policy.resolve(actor, threadId);
+      const { revision } = (yield* readBinding(store, threadId)).status;
+      const binding = { threadId, revision };
+      const { snapshot } = yield* saved(
+        actor,
+        authority,
+        binding,
+        job,
+        source.value,
+        "capture",
+        true,
+      );
+      if (lacksFiles(snapshot)) return "partly" as const;
+      return snapshot.leftOut?.count ? ("without values" as const) : ("whole" as const);
+    }).pipe(
+      alone({ threadId, target }),
+      publicResult,
+      // The files are gone, or the thread is, or its right to them.
+      Effect.catchIf(
+        ({ code }) => code === "not_found" || code === "denied",
+        () => Effect.succeed("whole" as const),
+      ),
+      Effect.tapError(({ code, reason }) =>
+        Effect.logWarning("A job's files are not saved", { threadId, code, reason }),
+      ),
+      Effect.orElseSucceed(() => "failed" as const),
+      Effect.raceFirst(silence(store, target).pipe(Effect.as("failed" as const))),
+      Effect.timeoutOrElse({
+        duration: longestSave,
+        orElse: () => Effect.succeed("failed" as const),
+      }),
+    );
+  });
+
   /**
    * Before a sandbox is stopped: saves what the last job of each thread left there, and names the
    * threads that would lose something, unless they asked for the files and were told what is left.
+   * No later save takes a file with a saved value, so with `forGood` that alone names none.
    */
   const keepAll = Effect.fn("ComputeController.keepAllJobFiles")(function* (
     target: ComputeTargetRef,
+    { forGood = false }: { readonly forGood?: boolean } = {},
   ) {
     const lost = yield* Effect.forEach(
       (yield* lastJobs(store, target)).values(),
       Effect.fnUntraced(function* (job) {
-        const { threadId, sourceSnapshotDigest } = job;
+        if (!job.exit) return [];
+        const is = yield* saveLast(job);
+        if (is === "whole" || (forGood && is === "without values")) return [];
         const held = (yield* store.workspaces.get(job.workspaceId))?.value;
-        const source = sourceSnapshotDigest && (yield* store.snapshots.get(sourceSnapshotDigest));
-        if (!job.exit || !held || !source) return [];
-        const save = Effect.gen(function* () {
-          const actor = { kind: "t3", threadId } as const;
-          const authority = yield* policy.resolve(actor, threadId);
-          const { revision } = (yield* readBinding(store, threadId)).status;
-          const { snapshot } = yield* saved(
-            actor,
-            authority,
-            { threadId, revision },
-            job,
-            source.value,
-            "capture",
-            true,
-          );
-          const { files = [], count = 0 } = snapshot.leftOut ?? {};
-          // No save ever takes a file with a saved value.
-          return files.filter(({ savedValue }) => savedValue).length === count;
-        }).pipe(
-          alone({ threadId, target }),
-          publicResult,
-          // The files are gone, or the thread is, or its right to them.
-          Effect.catchIf(
-            ({ code }) => code === "not_found" || code === "denied",
-            () => Effect.succeed(true),
-          ),
-          Effect.tapError(({ code, reason }) =>
-            Effect.logWarning("A job's files are not saved", { threadId, code, reason }),
-          ),
-          Effect.orElseSucceed(() => false),
-          Effect.raceFirst(silence(store, target).pipe(Effect.as(false))),
-          Effect.timeoutOrElse({ duration: longestSave, orElse: () => Effect.succeed(false) }),
-        );
-        return (yield* save) || isTold(held) ? [] : [threadId];
+        return !held || isTold(held) ? [] : [job.threadId];
       }),
       { concurrency: 4 },
     );
     return lost.flat();
   }, publicResult);
 
-  return { alone, saved, asked, keep, keepAll };
+  /**
+   * Saves what each job left once it has ended, since its sandbox can end without a word, and through
+   * the last minutes of a sandbox also what a job has made so far. That one doesn't stand in for
+   * the save after its end, in case the sandbox gets more time.
+   */
+  const keepEnded = Effect.gen(function* () {
+    const nextAtMs = new Map<ComputeJobId, number>();
+    const pass = Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      for (const { value: target } of yield* store.targets.all()) {
+        if (target.status !== "running" || !target.channelReady) continue;
+        const { expiresAtMs } = target;
+        const ends = expiresAtMs !== null && expiresAtMs - STOP_AHEAD_MS - now <= lastMinutes;
+        for (const job of (yield* lastJobs(store, target)).values()) {
+          const { jobId } = job;
+          const next = nextAtMs.get(jobId) ?? 0;
+          const ended = complete(job) && job.exit !== null;
+          if (next === BEING_SAVED || !(ends || (ended && next <= now))) continue;
+          nextAtMs.set(jobId, BEING_SAVED);
+          // Not awaited: a sandbox that hangs must not hold up the others.
+          yield* saveLast(job).pipe(
+            publicResult,
+            Effect.orElseSucceed(() => "failed" as const),
+            Effect.tap((is) =>
+              Effect.sync(() =>
+                nextAtMs.set(jobId, is === "failed" ? now + retryAfter : ended ? Infinity : 0),
+              ),
+            ),
+            Effect.onInterrupt(() => Effect.sync(() => nextAtMs.delete(jobId))),
+            Effect.forkChild,
+          );
+        }
+      }
+    });
+    yield* pass.pipe(
+      publicResult,
+      Effect.catch(({ code }) => Effect.logWarning("Files of jobs not saved yet", { code })),
+      Effect.repeat(Schedule.spaced("30 seconds")),
+    );
+  });
+
+  return { alone, saved, asked, keep, keepAll, keepEnded };
 }
+
+/** Everything a job could have changed: its commits, branches, stashes and files. */
+const contentOf = ({ bases, entries }: ComputeSnapshotManifest) =>
+  fingerprint([bases.map(({ treeDigest }) => treeDigest), sortEntries(entries)]);
+
+/**
+ * The jobs of a thread's last sandbox whose files it never asked for, once it works elsewhere, and
+ * whether they can still come.
+ */
+export const leftJobs = Effect.fn("ComputeController.leftJobs")(function* (
+  store: Store,
+  { threadId, revision }: Pick<ComputeBindingStatus, "threadId" | "revision">,
+) {
+  const now = yield* Clock.currentTimeMillis;
+  const jobs = (yield* store.jobs.unbrought(threadId)).flatMap(({ value }) =>
+    value.bindingRevision < revision && value.startedAtMs > now - LONGEST ? [value] : [],
+  );
+  const last = Math.max(...jobs.map((job) => job.bindingRevision));
+  const left: Array<{ readonly jobId: ComputeJobId; readonly saved: boolean }> = [];
+  for (const { jobId, target, workspaceId, sourceSnapshotDigest, bindingRevision } of jobs) {
+    if (bindingRevision !== last || !sourceSnapshotDigest) continue;
+    const saved = (yield* store.workspaces.get(workspaceId))?.value.snapshotDigest;
+    const kept = saved && saved !== sourceSnapshotDigest ? yield* store.snapshots.get(saved) : null;
+    const source = kept && (yield* store.snapshots.get(sourceSnapshotDigest));
+    if (kept && source && contentOf(kept.value) === contentOf(source.value)) continue;
+    const place = (yield* store.targets.get(target.targetId))?.value;
+    left.push({
+      jobId,
+      // Where its sandbox runs, they are about to be saved.
+      saved: kept !== null || (place !== undefined && !hasEnded(place, target, now)),
+    });
+  }
+  return left.length ? { leftJobs: left } : {};
+});
 
 export const offloadWork = (
   ports: ControllerPorts,

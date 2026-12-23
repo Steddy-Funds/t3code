@@ -123,13 +123,16 @@ export function computeInstructions(context: ComputeSessionContext) {
       ? "Docker and Docker Compose work here. compute_cancel and a restart of T3 end your command, not the containers it started: stop those with `docker compose down`. Keep a database in a named volume, not in a folder of the project, where its files would belong to another user. Mount files into a container only from your project's folder. It doesn't see your /tmp: a folder mounted from there lacks your files, and a file becomes an empty folder, without an error. Containers, images and volumes are gone after a move and when the sandbox ends."
       : "",
     "Use T3 compute tools for every workspace operation. A target override applies to one call. Keep the same clientRequestId on retry.",
+    grants.some(({ scope }) => scope.kind === "sandbox" && scope.operations.includes("offload"))
+      ? "A job that needs more CPU or memory than this sandbox has free can run in a second one: call offload_compute, and T3 finds or makes it."
+      : "",
     "If the worker is unavailable, report the failure and stop. An authorized raw exec runs with the host user’s full shell privileges. File roots constrain file tools only.",
     "A running command holds up nothing in the sandbox, but a call you make after one that you wait for starts only when that one is done. Start anything longer than a few seconds with `detached`, and go on reading, searching and using Git. Writes happen in the order you make them.",
     `${docker ? "Only this thread and its subagents can work in this sandbox." : "Other threads can work in this sandbox too."} Keep to your own \`roots\`, and stop only processes you started. All share its ports: when one is taken, use another.`,
     "A restart of T3 or of the sandbox ends every running job and service. Files and commits stay.",
     "To look at a page you serve here, start its server with compute_service, call preview_open with that port as `target`, then preview_snapshot with includeImage=true. The user sees the same tab. It opens only this sandbox's localhost, and `save` and preview_status do not work here.",
     "Read a file attached to a message with compute_read, at the path the message gives, even outside the roots. Before you change files in a subfolder, read its own AGENTS.md or CLAUDE.md: only those of the roots are below.",
-    "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `gh` may be installed, but nothing here is signed in, so it and `git push` fail.",
+    "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. Leave screenshots of the change uncommitted and pass them there as `images`. `gh` may be installed, but nothing here is signed in, so it and `git push` fail.",
     `The pull_request_* tools and ci_logs work without a login, but only for the pull requests of this thread's own branches: read and edit them, answer their comments, see their checks. ${machines?.length && !machinesForDeploy ? "Any other needs `gh` on one of the `machines` below." : "Tell the user if the work needs any other."}`,
     "The Git history here is a copy of at most the last 100 commits, without a remote on purpose: `git fetch`, `git pull` and `origin/…` don't work, and `git log`, `git blame` and merge bases end at its oldest commit. For an earlier one Git says `bad object` or `unknown revision`: nothing is damaged.",
     projectToolsText(tools),
@@ -159,6 +162,7 @@ export function computeInstructions(context: ComputeSessionContext) {
 export const newsText = (context: ComputeSessionContext) =>
   [
     continuedText(context),
+    leftJobsText(context, "Call it with the jobId for those you need."),
     cameBackText(context),
     leftOutText(context),
     saveProblemText(context),
@@ -232,6 +236,10 @@ const saveProblems = {
   size: "because more than 2 GB has changed. Let Git ignore what can be made again, or delete it.",
 };
 
+/** Said with each file changed while Git still lists conflicts. */
+export const changedInMerge =
+  "T3 can't save this sandbox while a merge, rebase, cherry-pick or stash is unfinished, so this change is lost if the sandbox ends first. If you leave that unfinished, say in your reply that this work isn't saved.";
+
 /** Said once for each cause. */
 function saveProblemText({ saveProblem, savedAtMs }: ComputeSessionContext) {
   if (!saveProblem || saveProblem.reason === "other") return "";
@@ -275,6 +283,25 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
       `While this thread had nothing to do, T3 saved everything in its folder and then deleted that folder, to make room for other threads. It goes on from that save: its files, commits, local branches and stashes are in ${binding.roots.join(", ")}, uncommitted changes included. No work is lost.`,
       "Files that Git ignores, such as node_modules, are not there, and what you left outside that folder may be gone. Install and start again what you still need.",
     ].join(" ");
+  if (continued.silent) {
+    const { jobs } = continued.silent;
+    return [
+      `This thread's last sandbox stopped answering, so T3 went on in another one. That one may still run, but you can't reach it.`,
+      savedAtMs === undefined
+        ? "None of its files were saved. This one has the thread's own branch, where its commits were already brought out, or else the commit the thread began with."
+        : `This one has its files, commits, local branches and stashes as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. What changed later stayed there.`,
+      `Your files are now in ${binding.roots.join(", ")}, wherever they were before. Files that Git ignores, such as node_modules, and commits on no branch did not come along.`,
+      jobs.length
+        ? `These may go on in the old sandbox: ${jobs.map(({ jobId, kind }) => `${kind} ${jobId}`).join(", ")}. Before you repeat one that changes something elsewhere, such as a push or a deploy, check whether it already happened.`
+        : "",
+      refsText(refsLeft),
+      withheld,
+      left,
+      "Before you go on, compare `git status` and `git log` with what you remember. Redo what is missing and start what you still need.",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
   const files =
     savedAtMs === undefined
       ? "None of its files were saved. This one has the thread's own branch, where its commits were already brought out, or else the commit the thread began with. All other work is gone."
@@ -290,6 +317,16 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
   ]
     .filter(Boolean)
     .join(" ");
+}
+
+function leftJobsText({ leftJobs }: Pick<ComputeSessionContext, "leftJobs">, next: string) {
+  if (!leftJobs?.length) return "";
+  const jobs = leftJobs.map(
+    ({ jobId, saved }) =>
+      `- ${jobId}: ${saved ? "T3 has them" : "not saved before that sandbox ended or stopped answering"}`,
+  );
+  const come = leftJobs.some(({ saved }) => saved) ? ` ${next}` : "";
+  return `These jobs of offload_compute left files that bring_offload_work never brought here.${come}\n${jobs.join("\n")}`;
 }
 
 const files = (count: number) => (count === 1 ? "1 changed file" : `${count} changed files`);
@@ -498,6 +535,10 @@ export const returnedText = (
       : `Files, commits, branches and stashes changed in the sandbox stayed there${here.length ? `, except ${here.join(", and ")}` : ""}.`,
     ...(switched ? switchedText(switched, returned, worktree) : []),
     "Its paths, commands and services are not here either. Before you go on, compare `git status` and `git log` with what you remember.",
+    leftJobsText(
+      returned,
+      "It works once this thread is in a sandbox again. If you need them now, tell the user.",
+    ),
   ]
     .filter(Boolean)
     .join(" ");
@@ -510,5 +551,5 @@ function endedJobsText({ endedJobs }: ComputeSessionContext) {
     ({ jobId, kind, endedAtMs }) =>
       `- ${kind} ${jobId}, ${DateTime.formatIso(DateTime.makeUnsafe(endedAtMs))}`,
   );
-  return `These jobs have ended since your last turn began, because the turn was stopped, T3 or the sandbox restarted, the thread moved or their time was up. Nothing started them again. Start those you still need.\n${jobs.join("\n")}`;
+  return `These jobs have ended since your last turn began, because the turn was stopped, T3 or the sandbox restarted, the thread moved or their time was up. Nothing started them again. Start those you still need, but first look whether one still runs.\n${jobs.join("\n")}`;
 }

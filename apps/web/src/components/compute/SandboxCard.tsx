@@ -10,6 +10,7 @@ import {
   computeMoving,
   computeNeedsAttention,
   computeProviderName,
+  computeSecondLabel,
   computeSharedLabel,
   computeShortName,
   computeStateLabel,
@@ -331,7 +332,7 @@ export function SandboxCard({
   readonly onShow: (step: SandboxDialogStep) => void;
   readonly onLeave?: () => void;
 }) {
-  const { connection, targetName, hourlyMicros, leftOut, sharedWith = [] } = status;
+  const { connection, targetName, hourlyMicros, leftOut, sharedWith = [], second } = status;
   const { environmentId } = threadRef;
   const m = useMessages();
   const hostName = useSandboxHostName(environmentId);
@@ -399,6 +400,11 @@ export function SandboxCard({
         <WithheldLine threadRef={threadRef} digest={binding.snapshotDigest} />
         {sharedWith[0] ? (
           <SharedLine environmentId={environmentId} first={sharedWith[0]} others={sharedWith} />
+        ) : null}
+        {second ? (
+          <span className="text-muted-foreground wrap-anywhere">
+            {computeSecondLabel(second, m)}
+          </span>
         ) : null}
         <Reservations threadRef={threadRef} status={status} />
         <NotReserved

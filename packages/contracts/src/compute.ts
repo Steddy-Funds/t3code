@@ -25,6 +25,7 @@ export const ComputeGrantId = Id.pipe(Schema.brand("ComputeGrantId"));
 export type ComputeGrantId = typeof ComputeGrantId.Type;
 export const ComputeJobId = Id.pipe(Schema.brand("ComputeJobId"));
 export type ComputeJobId = typeof ComputeJobId.Type;
+const ComputeJobKind = Schema.Literals(["exec", "test", "git", "terminal", "service"]);
 export const ComputeHoldId = Id.pipe(Schema.brand("ComputeHoldId"));
 export type ComputeHoldId = typeof ComputeHoldId.Type;
 export const ComputeOperationId = Id.pipe(Schema.brand("ComputeOperationId"));
@@ -212,6 +213,13 @@ export const ComputeOverdueSandbox = Schema.Struct({
 });
 export type ComputeOverdueSandbox = typeof ComputeOverdueSandbox.Type;
 
+/** How much a job gets at least. The disk can't be chosen at every provider. */
+export const ComputeJobSize = Schema.Struct({
+  cpuMillicores: PositiveInt,
+  memoryBytes: PositiveInt,
+});
+export type ComputeJobSize = typeof ComputeJobSize.Type;
+
 // Only bounded categories cross the transport. Provider errors may contain credentials or output.
 export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("ComputeFailure", {
   code: ComputeFailureCode,
@@ -233,6 +241,14 @@ export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("Comput
   startsKept: Schema.optionalKey(Schema.Boolean),
   /** Then there is one that costs money. */
   extraStart: Schema.optionalKey(ComputeExtraStart),
+  /** Of a job for a second sandbox: the least one had to have, as a smaller one is of no use. */
+  needed: Schema.optionalKey(
+    Schema.Struct({
+      ...ComputeJobSize.fields,
+      /** Because a job of the thread ran out of memory with less. */
+      outOfMemory: Schema.optionalKey(Schema.Literal(true)),
+    }),
+  ),
 }) {
   override get message(): string {
     return this.reason === undefined ? this.code : `${this.code} (${this.reason})`;
@@ -326,6 +342,8 @@ export const ComputeStartChoice = Schema.Struct({
   /** What its start may cost besides, once the plan has none left. */
   maxStartMicros: Schema.optionalKey(PositiveInt),
   ttlSeconds: PositiveInt,
+  /** While it is in use it gets more time after `ttlSeconds`, and costs more then. */
+  runsOn: Schema.optionalKey(Schema.Literal(true)),
   /** What it gets, as far as limits leave room. */
   size: Schema.optionalKey(Schema.Struct({ cpuMillicores: PositiveInt, memoryBytes: PositiveInt })),
 });
@@ -341,6 +359,12 @@ export const ComputeSandboxStart = Schema.Struct({
   downloadsImage: Schema.optionalKey(Schema.Literal(true)),
   /** The thread's earlier sandbox ended, and it goes on in this one. */
   continues: Schema.optionalKey(Schema.Literal(true)),
+  /** The earlier one doesn't answer. T3 waits for it a while before it makes another. */
+  silent: Schema.optionalKey(Schema.Literal(true)),
+  /** It was the second in a row, so another one takes a person. */
+  silentAgain: Schema.optionalKey(Schema.Literal(true)),
+  /** How many of the thread's commands and services may still run in that one. */
+  stillRuns: Schema.optionalKey(NonNegativeInt),
   /** When the files it got were saved. */
   restoredAtMs: Schema.optionalKey(NonNegativeInt),
   /** Nothing was saved, so it got the thread's own branch, or what the thread started from. */
@@ -550,6 +574,8 @@ export const ComputeSandboxTarget = Schema.Struct({
   channelReady: Schema.Boolean,
   /** What the machine that runs it knows of the worker there. `lost` is final for a generation. */
   connection: Schema.optionalKey(Schema.Literals(["ready", "connecting", "unreachable", "lost"])),
+  /** Beside `lost`: T3 gave it up because it had not answered since then. It may still run. */
+  silentSinceMs: Schema.optionalKey(NonNegativeInt),
   lastPingAtMs: Schema.NullOr(NonNegativeInt),
   /** When its provider last listed it here. */
   listedAtMs: Schema.optionalKey(NonNegativeInt),
@@ -647,18 +673,29 @@ export const ComputeSkillSource = Schema.Struct({
 });
 export type ComputeSkillSource = typeof ComputeSkillSource.Type;
 
-export const ComputeSandboxGrant = Schema.Struct({
+const SandboxGrantFields = {
   kind: Schema.Literal("sandbox"),
   target: ComputeTargetRef,
   roots: ComputeRoots,
   operations: Schema.Array(ComputeSandboxPermission).check(Schema.isMinLength(1)),
   skills: Schema.optionalKey(ComputeSkillSource),
-}).check(
-  Schema.makeFilter(
-    ({ skills, operations }) => skills === undefined || operations.includes("skills"),
-    { expected: "skills permission for an approved skill source" },
-  ),
+};
+const skillsArePermitted = Schema.makeFilter(
+  ({
+    skills,
+    operations,
+  }: {
+    readonly skills?: ComputeSkillSource;
+    readonly operations: readonly ComputeSandboxPermission[];
+  }) => skills === undefined || operations.includes("skills"),
+  { expected: "skills permission for an approved skill source" },
 );
+export const ComputeSandboxGrant = Schema.Struct(SandboxGrantFields).check(skillsArePermitted);
+/** Without `roots`, the thread gets the folder it works in there, or else one of its own. */
+export const ComputeSandboxScope = Schema.Struct({
+  ...SandboxGrantFields,
+  roots: Schema.optionalKey(ComputeRoots),
+}).check(skillsArePermitted);
 
 export const ComputeCreateGrant = Schema.Struct({
   kind: Schema.Literal("create"),
@@ -888,7 +925,7 @@ export const ComputeWork = Schema.Struct({
 });
 export type ComputeWork = typeof ComputeWork.Type;
 
-const ComputeContinued = Schema.Struct({
+export const ComputeContinued = Schema.Struct({
   atMs: NonNegativeInt,
   /** T3 moved it while the old sandbox still ran, so only files a snapshot leaves out are missing. */
   planned: Schema.optionalKey(Schema.Literal(true)),
@@ -903,7 +940,14 @@ const ComputeContinued = Schema.Struct({
   leftOut: Schema.optionalKey(ComputeLeftOut),
   /** The one it left had Docker, and its containers, images and volumes are in no snapshot. */
   docker: Schema.optionalKey(Schema.Literal(true)),
+  /** The one it left did not answer. It may still run, with newer files and these jobs. */
+  silent: Schema.optionalKey(
+    Schema.Struct({
+      jobs: Schema.Array(Schema.Struct({ jobId: ComputeJobId, kind: ComputeJobKind })),
+    }),
+  ),
 });
+export type ComputeContinued = typeof ComputeContinued.Type;
 
 /** What a thread that worked on the machine has in its new sandbox. */
 const ComputeCameBack = Schema.Struct({
@@ -1031,6 +1075,8 @@ export const ComputeBindingStatus = Schema.Struct({
   saveProblem: Schema.optionalKey(ComputeSaveProblem),
   /** What only saves by T3 itself have left out, so a person may not know. Never returned. */
   untold: Schema.optionalKey(Schema.Struct({ sinceMs: NonNegativeInt, leftOut: ComputeLeftOut })),
+  /** When a person last committed there, which no run or job tells of. Never returned. */
+  committedAtMs: Schema.optionalKey(NonNegativeInt),
   /** The thread went on here after its last sandbox ended. Its agent is told once. */
   continued: Schema.optionalKey(ComputeContinued),
   move: Schema.optionalKey(ComputeMove),
@@ -1079,10 +1125,21 @@ export const ComputeBindingStatus = Schema.Struct({
     Schema.Struct({
       reason: Schema.Literals(["time", "idle", "settled", "stopped", "gone"]),
       atMs: Schema.optionalKey(NonNegativeInt),
+      /** T3 gave it up because it had not answered since then. It may still run. */
+      silentSinceMs: Schema.optionalKey(NonNegativeInt),
+      /** So was the one before it, less than an hour earlier. T3 makes no next one by itself then. */
+      again: Schema.optionalKey(Schema.Literal(true)),
     }),
   ),
   /** The sandbox ended, and the thread's next message makes a new one by itself. */
   continues: Schema.optionalKey(Schema.Boolean),
+  /**
+   * It doesn't answer, and the thread goes on in another one by itself if that lasts. False if it
+   * would, but has no start for that now. Absent where a person decides.
+   */
+  continuesIfSilent: Schema.optionalKey(Schema.Boolean),
+  /** Beside it: that would be the second in a row, as in `ended.again`, so it takes a person. */
+  againIfSilent: Schema.optionalKey(Schema.Literal(true)),
   /** Where that one is made. */
   next: Schema.optionalKey(ComputeStartChoice),
   /** It would, but for this. A message sent now gives the failed start. */
@@ -1098,6 +1155,16 @@ export const ComputeBindingStatus = Schema.Struct({
   oneWay: Schema.optionalKey(Schema.Literal(true)),
   /** The other threads in the same sandbox. */
   sharedWith: Schema.optionalKey(Schema.Array(ThreadId)),
+  /** The sandbox beside it where the thread's offloaded jobs go, while that runs. */
+  second: Schema.optionalKey(
+    Schema.Struct({
+      name: Id,
+      cost: Schema.Union([
+        Schema.Struct({ kind: Schema.Literals(["included", "unknown"]) }),
+        Schema.Struct({ kind: Schema.Literal("metered"), hourlyMicros: NonNegativeInt }),
+      ]),
+    }),
+  ),
 }).check(
   Schema.makeFilter(
     ({ threadId, revision, binding }) =>
@@ -1106,8 +1173,6 @@ export const ComputeBindingStatus = Schema.Struct({
   ),
 );
 export type ComputeBindingStatus = typeof ComputeBindingStatus.Type;
-
-const ComputeJobKind = Schema.Literals(["exec", "test", "git", "terminal", "service"]);
 
 /** What a project names for its own commands, under the root it is in. */
 export const ComputeProjectTools = Schema.Struct({
@@ -1169,6 +1234,10 @@ export const ComputeSessionContext = Schema.Struct({
   switchProblem: Schema.optionalKey(ComputeSwitchProblem),
   /** Set if it is new since the thread's last run. */
   takenBack: Schema.optionalKey(ComputeTakenBack),
+  /** With `continued` or `cameBack`: jobs whose files were never brought, and whether they still can be. */
+  leftJobs: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ jobId: ComputeJobId, saved: Schema.Boolean })),
+  ),
   /** Those the thread's last run had not heard of. */
   leftOut: Schema.optionalKey(ComputeLeftOut),
   /** Set if it is new since the thread's last run. */

@@ -188,8 +188,9 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         return await run();
       } finally {
         free();
-        // Node would let the lists of all files pile up to hundreds of megabytes first.
-        globalThis.gc?.();
+        // The lists of all files pile up to hundreds of megabytes, and only this kind of collection
+        // also gives the emptied pages back to the system.
+        globalThis.gc?.({ type: "major", execution: "sync", flavor: "last-resort" });
       }
     });
   const folder = (context: ComputeWorkerContext) =>

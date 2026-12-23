@@ -55,7 +55,6 @@ import {
   oneWayProblem,
   subagentsProblem,
 } from "./Launch.ts";
-import { SHARING } from "./Limits.ts";
 import { machineNamed } from "./MachineAccess.ts";
 import { NOT_A_SANDBOX, notStarted, STAYS_HERE, statusForAgent } from "./Refusals.ts";
 import { RUNS_AT_A_TIME, type ComputeRunOpened } from "./Runs.ts";
@@ -540,10 +539,6 @@ const toSandbox = Effect.fn("ComputeTools.toSandbox")(function* (
     : { ...asked, next: `${runningText(running)} ${asked.next}` };
 });
 
-const TAKES_ONE = SHARING.on
-  ? "T3 takes one that runs for this project and has room, or makes one, puts the project in a folder and an account of your own there, and you go on there from your next turn. If the user wants a new one, or one that no other work of theirs shares, use create_compute and bind_compute instead."
-  : "T3 makes one for this thread, puts the project there, and you go on there from your next turn.";
-
 export const computeTools = [
   tool(
     "get_compute_binding",
@@ -765,7 +760,7 @@ export const computeTools = [
   ),
   tool(
     "switch_to_sandbox",
-    `Move this whole thread from the user's machine into a T3 sandbox, in this one call: ${TAKES_ONE} Call it first when the user, their instructions or the project's setting wants this work in a sandbox, also when only one thing is to run there, such as a package the user doesn't trust. Moving is no trouble for one thing: switch_to_machine brings you back once it is done. Code there reaches a copy of the project, never the user's machine, other files or logins. A container, bwrap or folder you set up yourself is not a T3 sandbox. You may also choose it yourself when much work is left that needs nothing on this machine. Don't when little is left, or when the work needs what only this machine has, such as a login, \`gh\`, \`orch\`, Docker, a service or the user's own files. The sandbox starts from the commit this thread's folder is on. \`baseRef\` names another branch or commit for a thread that never had a sandbox: one of a remote, such as \`origin/main\`, is fetched first. Leave it out unless the work belongs on another base than this folder's. Uncommitted changes in this thread's worktree come along. In the project's folder they can be the user's own, so they stay there untouched. What you still have running here ends with the move. The result names the commit, how far it is behind and ahead of the branch it follows, and what stays. A thread that worked in a sandbox before gets the files that one had, uncommitted ones included, and the commits made on this machine since as a branch to merge: commit what you did here first. It is refused, and nothing is started, while a thread you started works in the same files here, while a subagent of yours still runs, or when no sandbox can start. Call it last and end your turn. \`continuationPrompt\` is your next message there.`,
+    `Move this whole thread from the user's machine into a T3 sandbox, in this one call: ${sharingText.move} Call it first when the user, their instructions or the project's setting wants this work in a sandbox, also when only one thing is to run there, such as a package the user doesn't trust. Moving is no trouble for one thing: switch_to_machine brings you back once it is done. Code there reaches a copy of the project, never the user's machine, other files or logins. A container, bwrap or folder you set up yourself is not a T3 sandbox. You may also choose it yourself when much work is left that needs nothing on this machine. Don't when little is left, or when the work needs what only this machine has, such as a login, \`gh\`, \`orch\`, Docker, a service or the user's own files. The sandbox starts from the commit this thread's folder is on. \`baseRef\` names another branch or commit for a thread that never had a sandbox: one of a remote, such as \`origin/main\`, is fetched first. Leave it out unless the work belongs on another base than this folder's. Uncommitted changes in this thread's worktree come along. In the project's folder they can be the user's own, so they stay there untouched. What you still have running here ends with the move. The result names the commit, how far it is behind and ahead of the branch it follows, and what stays. A thread that worked in a sandbox before gets the files that one had, uncommitted ones included, and the commits made on this machine since as a branch to merge: commit what you did here first. It is refused, and nothing is started, while a thread you started works in the same files here, while a subagent of yours still runs, or when no sandbox can start. Call it last and end your turn. \`continuationPrompt\` is your next message there.`,
     Schema.Struct({
       continuationPrompt: TrimmedNonEmptyString,
       baseRef: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(500))),

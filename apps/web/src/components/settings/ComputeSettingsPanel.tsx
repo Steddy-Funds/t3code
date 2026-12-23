@@ -375,7 +375,7 @@ function Providers({
             </EmptyContent>
           ) : null}
           {setup ? (
-            <EmptyContent className="flex-row justify-center">
+            <EmptyContent className="flex-row flex-wrap justify-center">
               {docker && offered ? (
                 <Button
                   size="sm"

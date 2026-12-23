@@ -579,7 +579,7 @@ export function capacity(
         const dockerAsked = docker && (!byItself || (yield* askedForDocker(store, threadId)));
         const request: CreateRequest = {
           ...input,
-          keepStarts: yield* keptStarts(policy, threadId),
+          keepStarts: yield* keptStarts(ports, threadId, adapterId),
           ...(adapter.provider === COMPUTE_MACHINE &&
             (!byItself || (yield* wantedFor(ports, threadId)).least) && { whole: true as const }),
         };

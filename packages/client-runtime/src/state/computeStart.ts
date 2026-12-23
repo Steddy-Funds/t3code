@@ -462,7 +462,20 @@ export function sandboxStartCopy(
           line: computeExtraStartLabel(extraStart, resolve),
         });
       if (!startsKept) return copy(computeNoStartsLabel(provider, startsAgainAtMs, resolve));
-      return copy(resolve(msg`${{ provider }}’s last starts today are kept for your own threads`), {
+      const title = resolve(msg`${{ provider }}’s last starts today are kept for your own threads`);
+      if (!isLent)
+        return copy(title, {
+          fix: "settings",
+          line:
+            startsAgainAtMs === undefined
+              ? resolve(
+                  msg`${{ provider }} doesn’t say when there are more. Tasks and schedules can start sooner if you allow more extra starts that cost money.`,
+                )
+              : resolve(
+                  msg`Tasks and schedules can start again by ${{ time: computeTimeLabel(startsAgainAtMs) }}, or sooner if you allow more extra starts that cost money.`,
+                ),
+        });
+      return copy(title, {
         line:
           startsAgainAtMs === undefined
             ? resolve(msg`${{ provider }} doesn’t say when there are more.`)

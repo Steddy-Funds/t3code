@@ -60,11 +60,6 @@ const firstPrice = ({ steps }: ComputeChoice) => steps[0]?.rate.hourlyMicros ?? 
 /** Between choosing the time and charging for it. A create past the limits' end is refused. */
 const SPARE_SECONDS = 5;
 
-/** How many of a plan's starts of the day only people's own threads may use. */
-const KEPT_STARTS = 100;
-export const keptStarts = (policy: ControllerPorts["policy"], threadId: ThreadId) =>
-  Effect.map(policy.isPersons(threadId), (persons) => (persons ? 0 : KEPT_STARTS));
-
 /** What a sandbox of this product has whatever is asked for, where its provider fixes the size. */
 export const productSize = (provider: ComputeProvider, product: string) =>
   provider === "boat" ? boatSize(product) : null;
@@ -295,6 +290,24 @@ export const priceOf = (none: NoStarts | null | undefined) =>
 export const mostForStart = ({ providers }: ComputeBudget, adapterId: ComputeAdapterId) =>
   providers?.find((one) => one.adapterId === adapterId)?.extraStarts?.maxMicros;
 
+const KEPT_STARTS = 100;
+/**
+ * How many of a plan's starts of the day the thread has to leave for people's own. None while one
+ * of those could still be paid for once the plan has no more, even at the highest price allowed.
+ */
+export const keptStarts = Effect.fn("ComputeAllowance.keptStarts")(function* (
+  { store, policy }: Pick<ControllerPorts, "store" | "policy">,
+  threadId: ThreadId,
+  adapterId: ComputeAdapterId,
+) {
+  if (yield* policy.isPersons(threadId)) return 0;
+  const budget = (yield* currentBudget(store))?.value;
+  const micros = budget && mostForStart(budget, adapterId);
+  if (micros === undefined) return KEPT_STARTS;
+  const paid = yield* limitExtraStart(store, adapterId, { extraStart: { micros } });
+  return priceOf(paid) === undefined ? KEPT_STARTS : 0;
+});
+
 /** How long a sandbox made now runs at first, and what it costs until then. */
 export const longest = (
   {
@@ -482,7 +495,7 @@ export const startProblem = Effect.fn("ComputeAllowance.startProblem")(
       if (provider !== "sbx") return yield* failure("unavailable", "provider");
       return null;
     }
-    const keep = yield* keptStarts(ports.policy, threadId);
+    const keep = yield* keptStarts(ports, threadId, adapterId).pipe(publicResult);
     const none = yield* ports.providers.noStarts(adapterId, keep);
     const problem: ComputeStartProblem | null = none && {
       reason: "no_starts",

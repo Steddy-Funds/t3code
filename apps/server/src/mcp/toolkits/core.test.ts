@@ -39,6 +39,7 @@ import { McpSchema, McpServer } from "effect/ai";
 
 import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
+import type { ComputeAuthority } from "../../compute/ComputePorts.ts";
 import { layerStub } from "../../compute/ComputeService.testkit.ts";
 import { failure } from "../../compute/Core.ts";
 import * as ServerConfig from "../../config.ts";
@@ -1509,6 +1510,8 @@ it.effect("keeps a thread in a sandbox to its own line, and its files to the san
     const parent = ThreadId.make("sandbox-parent");
     const full = ThreadId.make("sandbox-full");
     const narrow = ThreadId.make("sandbox-narrow");
+    // Full access itself, under a thread whose mode was lowered.
+    const lowered = ThreadId.make("sandbox-lowered");
     const other = ThreadId.make("sandbox-other");
     const shell = (id: ThreadId, runtimeMode: "auto" | "full-access" = "full-access") => ({
       ...McpToolAccessTestkit.liveThreadShell(id, {
@@ -1516,7 +1519,7 @@ it.effect("keeps a thread in a sandbox to its own line, and its files to the san
         activeRunId: RunId.make(`run:${id}`),
       }),
       worktreePath: checkout,
-      ...(id === full || id === narrow
+      ...(id === full || id === narrow || id === lowered
         ? {
             lineage: {
               rootThreadId: parent,
@@ -1530,6 +1533,11 @@ it.effect("keeps a thread in a sandbox to its own line, and its files to the san
       new TextEncoder().encode("The sandbox's, with hunter2"),
     );
     const sandbox = layerStub({
+      authority: (_, { threadId }) =>
+        Effect.succeed({
+          runtimeMode: threadId === lowered ? "auto" : "full-access",
+          interactionMode: "default",
+        } as ComputeAuthority),
       readToPublish: () => file,
       hideSavedValues: (_, found) =>
         Effect.succeed(String(found).replaceAll("hunter2", "***") as typeof found),
@@ -1565,7 +1573,11 @@ it.effect("keeps a thread in a sandbox to its own line, and its files to the san
       expect(read.structuredContent).not.toHaveProperty("path");
 
       const denied = { code: "capability_denied" };
-      expect(declaredFailure(yield* call("t3_record_read", plan, narrow))).toMatchObject(denied);
+      for (const caller of [narrow, lowered])
+        expect(declaredFailure(yield* call("t3_record_read", plan, caller))).toMatchObject(denied);
+      expect(declaredFailure(yield* call("t3_record_read", {}, lowered))).toMatchObject({
+        message: expect.stringContaining("its parent's is closed to it"),
+      });
       expect((yield* call("t3_record_read", {}, narrow)).structuredContent).toMatchObject({
         threadId: narrow,
         parents: [],
@@ -1574,21 +1586,27 @@ it.effect("keeps a thread in a sandbox to its own line, and its files to the san
         const failed = yield* call(name, { threadId: other }, parent, "bound_root");
         expect(declaredFailure(failed)).toMatchObject(denied);
         const elsewhere = { environmentId: EnvironmentId.make("another-machine") };
-        expect((yield* call(name, elsewhere, parent, "bound_root")).isError).toBe(true);
+        expect(declaredFailure(yield* call(name, elsewhere, parent, "bound_root"))).toMatchObject({
+          message: expect.stringContaining("record of another machine"),
+        });
       }
 
       // Whatever keeps the sandbox from answering, the machine's file of that name is not read.
-      for (const refused of [
-        failure("unavailable"),
-        failure("outcome_unknown"),
-        failure("stale_binding"),
-        failure("not_found"),
-        failure("denied", "withheld"),
-        failure("denied", "saved_value"),
-        failure("invalid_request", "quota"),
-      ]) {
+      for (const [refused, reason] of [
+        [failure("unavailable"), "has ended or did not answer"],
+        [failure("outcome_unknown"), "has ended or did not answer"],
+        [failure("stale_binding"), "sandbox changed"],
+        [failure("not_found"), "There is no file"],
+        [failure("denied", "grant"), "In this thread's mode"],
+        [failure("denied", "roots"), "outside"],
+        [failure("denied", "withheld"), "suggests logins"],
+        [failure("denied", "saved_value"), "saved for this project"],
+        [failure("invalid_request", "quota"), "plan.md"],
+      ] as const) {
         file = refused;
-        expect((yield* save).isError).toBe(true);
+        expect(declaredFailure(yield* save)).toMatchObject({
+          message: expect.stringContaining(reason),
+        });
       }
       file = Effect.succeed(new Uint8Array([0x89, 0x50, 0x00]));
       expect(declaredFailure(yield* save)).toMatchObject({ code: "invalid_request" });
@@ -1604,7 +1622,13 @@ it.effect("keeps a thread in a sandbox to its own line, and its files to the san
           Layer.provideMerge(
             layerCoreSupport({
               prefix: "t3-mcp-sandbox-record-",
-              seedThreads: [shell(parent), shell(full), shell(narrow, "auto"), shell(other)],
+              seedThreads: [
+                shell(parent),
+                shell(full),
+                shell(narrow, "auto"),
+                shell(lowered),
+                shell(other),
+              ],
             }),
           ),
         ),

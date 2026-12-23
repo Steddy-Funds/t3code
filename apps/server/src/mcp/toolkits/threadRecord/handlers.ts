@@ -1,4 +1,5 @@
 import {
+  type ComputeFailure,
   OrchestratorMcpFailure,
   type OrchestrationV2ThreadShell,
   type ThreadId,
@@ -85,16 +86,32 @@ const lineOf = Effect.fnUntraced(function* (
   return line;
 });
 
-/**
- * The records a caller reads as its own: its thread's, then those it came from. In a sandbox the
- * code it runs may learn what it reads, so there only a full-access thread gets the others.
- */
-const ownLine = Effect.fnUntraced(function* ({ threads, caller, scope, limits }: Caller) {
-  const line = yield* lineOf(threads, caller ?? null);
-  return McpInvocationContext.isComputeBound(scope.compute) && !isFull(limits)
-    ? line.slice(0, 1)
-    : line;
-});
+/** Why a file of the sandbox was not read. The machine's file of that name never stands in for it. */
+const sandboxFileFailure = (path: string, { code, reason }: ComputeFailure) => {
+  const denied = (message: string) =>
+    new OrchestratorMcpFailure({ code: "capability_denied", message });
+  if (reason === "quota") return noRecord(new NoteFileError({ path, reason: "tooLarge" }).message);
+  if (reason === "withheld")
+    return denied(`\`${path}\` stays in the sandbox: its name suggests logins.`);
+  if (reason === "saved_value")
+    return denied(
+      `\`${path}\` holds a login or key saved for this project, so no note may hold it.`,
+    );
+  if (reason === "roots") return denied(`\`${path}\` is outside this sandbox's \`roots\`.`);
+  if (reason === "grant" || reason === "permission")
+    return denied(
+      "In this thread's mode no file can be taken out of the sandbox. Pass what it says as `text`.",
+    );
+  if (code === "not_found") return noRecord(`There is no file \`${path}\` in this sandbox.`);
+  if (code === "stale_binding")
+    return noRecord(
+      `\`${path}\` was not saved: this thread's sandbox changed. Look whether the file is still there, then try again.`,
+    );
+  return new OrchestratorMcpFailure({
+    code: "orchestration_error",
+    message: `\`${path}\` was not saved: the sandbox has ended or did not answer. Try again, or pass what it says as \`text\`.`,
+  });
+};
 
 const make = Effect.gen(function* () {
   const artifacts = yield* ThreadArtifacts.ThreadArtifacts;
@@ -104,6 +121,23 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const compute = yield* ComputeService;
   const context = yield* Effect.context<Path.Path | ServerConfig.ServerConfig>();
+
+  /**
+   * The records a caller reads as its own: its thread's, then those it came from. In a sandbox the
+   * code it runs may learn what it reads, so there only a full-access thread gets the others. That
+   * counts the modes of the threads above it, as the sandbox's own rights do.
+   */
+  const ownLine = Effect.fnUntraced(function* ({ threads, caller, scope, limits }: Caller) {
+    const line = yield* lineOf(threads, caller ?? null);
+    if (!McpInvocationContext.isComputeBound(scope.compute) || line.length < 2) return line;
+    const threadId = line[0]!;
+    const full =
+      isFull(limits) &&
+      (yield* compute
+        .authority({ kind: "thread", threadId }, { threadId })
+        .pipe(Effect.map(isFull), Effect.mapError(unavailable)));
+    return full ? line : [threadId];
+  });
 
   /** The caller's own file, read for it: a thread without full access keeps to its checkout. */
   const readFile = Effect.fnUntraced(function* (path: string) {
@@ -134,23 +168,7 @@ const make = Effect.gen(function* () {
     const actor = { kind: "thread", threadId } as const;
     const bytes = yield* compute
       .readToPublish(actor, { threadId, path, maxBytes: MAX_NOTE_BYTES })
-      .pipe(
-        Effect.mapError(({ code, reason }) => {
-          if (reason === "quota")
-            return noRecord(new NoteFileError({ path, reason: "tooLarge" }).message);
-          if (reason === "saved_value" || reason === "withheld")
-            return new OrchestratorMcpFailure({
-              code: "capability_denied",
-              message:
-                reason === "withheld"
-                  ? `\`${path}\` stays in the sandbox: its name suggests logins.`
-                  : `\`${path}\` holds a login or key saved for this project, so no note may hold it.`,
-            });
-          return code === "unavailable" || code === "outcome_unknown"
-            ? unavailable()
-            : noRecord(`No file that can be read at \`${path}\` in this sandbox.`);
-        }),
-      );
+      .pipe(Effect.mapError((error) => sandboxFileFailure(path, error)));
     return yield* noteText(path, bytes).pipe(Effect.mapError(({ message }) => noRecord(message)));
   });
 
@@ -200,6 +218,10 @@ const make = Effect.gen(function* () {
     if (found === null) {
       const { threadRecords } = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
       if (!threadRecords.enabled) return yield* noRecord(RECORDS_OFF);
+      if (inSandbox && context.caller?.lineage.parentThreadId != null && line.length === 1)
+        return yield* noRecord(
+          "This thread has no record of its own, and its parent's is closed to it: that needs full access in a sandbox. What you need of it is in your task, or your parent can tell you.",
+        );
       return yield* noRecord(
         "This thread has no record yet. T3 starts one about a minute after the user's second message, or their first when it is long.",
       );

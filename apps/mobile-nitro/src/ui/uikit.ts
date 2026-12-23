@@ -2,6 +2,7 @@ import { type ImageViewerItem, T3UIKit } from "app-t3uikit";
 import * as Base64 from "effect/encoding/Base64";
 import { msg } from "gt-i18n";
 import { Platform } from "nitro-ui-core";
+import type { TextInputRef } from "nitro-ui-renderer";
 
 import { m } from "../i18n/messages.ts";
 import { copyText as copyPlatformText, t3Platform } from "../platform/native.ts";
@@ -291,6 +292,13 @@ export const hitchRecorder = {
 export function impactHaptic(): void {
   native ??= new T3UIKit();
   native.impactHaptic();
+}
+
+/** The `ref` of a TextInput for a name or hash, which the keyboard must not correct. */
+export function typeLiterally(input: TextInputRef | null): void {
+  if (input === null) return;
+  native ??= new T3UIKit();
+  native.disableAutocorrect(input);
 }
 
 /** See T3UIKit.setFocusedTextSelection: places the focused input's caret after a `setText`. */

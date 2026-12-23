@@ -3980,8 +3980,8 @@
       }
     ]
   ],
-  "5cfa3261268ae98a": "Les pousser d’abord",
-  "e3b48a8f55e6018f": "Les récupérer d’abord",
+  "e6f48dd0bf1dc7aa": "Pousser d’abord",
+  "ae39098083f76cad": "Récupérer d’abord",
   "375363f10c25d4ae": [
     "Le fil continue avec ses fichiers sur ",
     ["machine"],
@@ -7970,6 +7970,7 @@
   "15d9609f0f761c59": "Impossible d’afficher ce que ce commit a modifié, car le commit précédent est manquant.",
   "6275f3b4d0a1be3c": "Cela n’existe plus.",
   "ca525ade4402ab9c": "Le serveur a refusé ces valeurs.",
+  "ae4c604b6b244c4b": "La connexion a été coupée avant la fin, l’opération a donc peut-être réussi. Une fois reconnecté, vérifiez-le avant de réessayer.",
   "5db444c5824d8e43": "Le bac à sable choisi est terminé ou ne peut plus être utilisé. Choisissez-en un autre.",
   "d6b6e91336ab03ec": "Aucun autre bac à sable n’est prêt pour ce fil.",
   "c2e60f56d82c0c52": "Aucun bac à sable n’est actif.",

@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  computeErrorMessage,
   computeLeftOutLines,
+  computeRequestError,
   computeSavedWayOn,
   computeWithheldLabel,
   savedAtLabel,
@@ -118,8 +118,8 @@ export function useSandboxRequest() {
     setPending(false);
     if (settled._tag === "Success") {
       if (shown.current) onDone?.(settled.value);
-    } else if (!isAtomCommandInterrupted(settled)) {
-      const message = computeErrorMessage(squashAtomCommandFailure(settled), m);
+    } else {
+      const message = computeRequestError(settled, m);
       setError(message);
       tellIfClosed(message);
     }
@@ -568,7 +568,7 @@ function Return({ threadRef, status, binding, machine, request, go, onClose }: S
           </Text>
           <View className="-ml-5">
             <Button
-              label={status.work?.remote ? gt`Push them first` : gt`Get them first`}
+              label={status.work?.remote ? gt`Push first` : gt`Bring along first`}
               tone="text"
               size="compact"
               disabled={request.pending}

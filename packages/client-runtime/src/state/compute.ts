@@ -65,10 +65,13 @@ import { createCommandPermissions } from "./commandPermissions.ts";
 import { formatGiB } from "./machineFormat.ts";
 import { revisionedQuery } from "./revisionedQuery.ts";
 import {
+  type AtomCommandResult,
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
   createGuardedEnvironmentRpcQueryAtomFamily,
+  isAtomCommandOutcomeUnknown,
+  squashAtomCommandFailure,
 } from "./runtime.ts";
 
 const isComputeFailure = Schema.is(ComputeFailure);
@@ -1679,4 +1682,20 @@ export function computeErrorMessage(error: unknown, resolve: M): string {
     errorDisplayMessage(error, resolve) ??
     resolve(msg("The request failed."))
   );
+}
+
+/** Why a request failed. `copy` words the reasons its view knows more about. */
+export function computeRequestError(
+  result: Extract<AtomCommandResult<unknown, unknown>, { readonly _tag: "Failure" }>,
+  resolve: M,
+  copy?: (error: unknown) => string | null,
+): string {
+  if (isAtomCommandOutcomeUnknown(result))
+    return resolve(
+      msg(
+        "The connection dropped before this finished, so it may have worked. Once you’re connected again, check whether it did before you try again.",
+      ),
+    );
+  const error = squashAtomCommandFailure(result);
+  return copy?.(error) ?? computeErrorMessage(error, resolve);
 }

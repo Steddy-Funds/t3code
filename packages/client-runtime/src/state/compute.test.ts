@@ -41,6 +41,7 @@ import {
   computeCostMicros,
   computeErrorCopy,
   computeLeaseSeconds,
+  computeRequestError,
   computeSandboxRow,
   computeStateLabel,
   computeTimeLeft,
@@ -489,6 +490,14 @@ it("explains a sandbox reason under a service's own error, and leaves other erro
     "That no longer exists.",
   );
   expect(computeErrorCopy({ _tag: "ProjectError", code: "not_found" }, mSource)).toBeNull();
+});
+
+it("says that a request the connection cut off may have worked, and what to do", () => {
+  expect(
+    computeRequestError(AsyncResult.failure(Cause.interrupt()), mSource, () => "Try another key."),
+  ).toBe(
+    "The connection dropped before this finished, so it may have worked. Once you’re connected again, check whether it did before you try again.",
+  );
 });
 
 it("counts on how long ago a sandbox was seen while its server can't be reached", () => {

@@ -4088,8 +4088,8 @@
       }
     ]
   ],
-  "5cfa3261268ae98a": "Najpierw wypchnij",
-  "e3b48a8f55e6018f": "Najpierw pobierz",
+  "e6f48dd0bf1dc7aa": "Najpierw wypchnij",
+  "ae39098083f76cad": "Najpierw pobierz",
   "375363f10c25d4ae": [
     "Wątek będzie kontynuowany z plikami na komputerze ",
     ["machine"],
@@ -8654,6 +8654,7 @@
   "15d9609f0f761c59": "Nie można pokazać, co zmienił ten commit, ponieważ brakuje poprzedniego commita.",
   "6275f3b4d0a1be3c": "To już nie istnieje.",
   "ca525ade4402ab9c": "Serwer odrzucił te wartości.",
+  "ae4c604b6b244c4b": "Połączenie zostało przerwane przed zakończeniem, więc operacja mogła się udać. Po ponownym połączeniu sprawdź to, zanim spróbujesz jeszcze raz.",
   "5db444c5824d8e43": "Wybrana piaskownica zakończyła działanie lub nie można już jej używać. Wybierz inną.",
   "d6b6e91336ab03ec": "Żadna inna piaskownica nie jest gotowa dla tego wątku.",
   "c2e60f56d82c0c52": "Żadna piaskownica nie działa.",

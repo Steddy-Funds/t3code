@@ -3936,8 +3936,8 @@
       }
     ]
   ],
-  "5cfa3261268ae98a": "Pusha dem först",
-  "e3b48a8f55e6018f": "Hämta dem först",
+  "e6f48dd0bf1dc7aa": "Pusha först",
+  "ae39098083f76cad": "Hämta först",
   "375363f10c25d4ae": [
     "Tråden fortsätter med sina filer på ",
     ["machine"],
@@ -7848,6 +7848,7 @@
   "15d9609f0f761c59": "Det går inte att visa vad denna commit ändrade, eftersom föregående commit saknas.",
   "6275f3b4d0a1be3c": "Det finns inte längre.",
   "ca525ade4402ab9c": "Servern godtog inte värdena.",
+  "ae4c604b6b244c4b": "Anslutningen bröts innan detta blev klart, så det kan ha lyckats. Kontrollera det när du är ansluten igen, innan du försöker på nytt.",
   "5db444c5824d8e43": "Sandlådan du valde har avslutats eller kan inte längre användas. Välj en annan.",
   "d6b6e91336ab03ec": "Ingen annan sandlåda är redo för den här tråden.",
   "c2e60f56d82c0c52": "Ingen sandlåda körs.",

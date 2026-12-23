@@ -1135,7 +1135,7 @@ function UnbindSandbox({ threadRef, status, binding, go, onClose }: BoundProps) 
             {gt`${plural({ count }, { one: part`${{ count }} commit stays in the sandbox.`, other: part`${{ count }} commits stay in the sandbox.` })}`}
           </span>
           <Button variant="outline" size="xs" onClick={() => go({ kind: "commits" })}>
-            {status.work?.remote ? <T>Push them first</T> : <T>Get them first</T>}
+            {status.work?.remote ? <T>Push first</T> : <T>Bring along first</T>}
           </Button>
         </div>
       ) : null}

@@ -3961,8 +3961,8 @@
       }
     ]
   ],
-  "5cfa3261268ae98a": "Fazer push antes",
-  "e3b48a8f55e6018f": "Trazê-los antes",
+  "e6f48dd0bf1dc7aa": "Fazer push antes",
+  "ae39098083f76cad": "Trazer antes",
   "375363f10c25d4ae": [
     "A thread continua com os arquivos dela em ",
     ["machine"],
@@ -7901,6 +7901,7 @@
   "15d9609f0f761c59": "Não é possível mostrar o que este commit alterou porque falta o commit anterior.",
   "6275f3b4d0a1be3c": "Isso não existe mais.",
   "ca525ade4402ab9c": "O servidor recusou estes valores.",
+  "ae4c604b6b244c4b": "A conexão caiu antes de isto terminar, então pode ter funcionado. Quando a conexão voltar, verifique isso antes de tentar de novo.",
   "5db444c5824d8e43": "O sandbox escolhido terminou ou não pode mais ser usado. Escolha outro.",
   "d6b6e91336ab03ec": "Nenhum outro sandbox está pronto para esta thread.",
   "c2e60f56d82c0c52": "Nenhum sandbox está em execução.",

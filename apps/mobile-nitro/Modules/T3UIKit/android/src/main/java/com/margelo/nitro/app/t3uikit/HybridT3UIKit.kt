@@ -67,7 +67,9 @@ import com.margelo.nitro.renderer.ActivityAttachment
 import com.margelo.nitro.renderer.AndroidHost
 import com.margelo.nitro.renderer.HybridViewController
 import com.margelo.nitro.renderer.HybridViewControllerSpec
+import com.margelo.nitro.renderer.HybridViewSpec
 import com.margelo.nitro.renderer.ListScrollActivity
+import com.margelo.nitro.renderer.NativeView
 import com.margelo.nitro.renderer.TextInputColors
 import com.margelo.nitro.renderer.TextInputTheme
 import java.io.File
@@ -1338,6 +1340,13 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
       val edit = activity.currentFocus as? EditText ?: return@post
       val len = edit.text?.length ?: 0
       edit.setSelection(start.toInt().coerceIn(0, len), end.toInt().coerceIn(0, len))
+    }
+  }
+
+  override fun disableAutocorrect(input: HybridViewSpec) {
+    mainHandler.post {
+      val edit = (input as? NativeView)?.nativeState?.view as? EditText ?: return@post
+      edit.inputType = edit.inputType or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
     }
   }
 

@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { computeErrorMessage } from "@t3tools/client-runtime/state/compute";
+import { computeRequestError } from "@t3tools/client-runtime/state/compute";
 import {
   COMMIT_PROMPT,
   type ComputeCommitsNotice,
@@ -11,10 +11,7 @@ import {
   pullRequestPrompt,
   shortCommit,
 } from "@t3tools/client-runtime/state/compute-work";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+import { isAtomCommandOutcomeUnknown } from "@t3tools/client-runtime/state/runtime";
 import type {
   ComputeBinding,
   ComputeBindingStatus,
@@ -304,8 +301,9 @@ export function SandboxCommits({
       if (!closed) {
         setRefused(null);
         query.refresh();
-      } else if (!isAtomCommandInterrupted(result))
-        announce.failed(branch, push, computeErrorMessage(squashAtomCommandFailure(result), m));
+      } else if (isAtomCommandOutcomeUnknown(result))
+        announce.unknown(computeRequestError(result, m));
+      else announce.failed(branch, push, computeRequestError(result, m));
     } else if (result.value.problems.length > 0 || result.value.pushProblem) {
       setRefused(result.value);
       if (closed) announce.failed(branch, push, result.value.pushProblem?.message);
@@ -540,6 +538,11 @@ function useAnnounceBranch(threadRef: ScopedThreadRef) {
           title: push ? gt`Couldn’t push ${{ branch }}` : gt`Couldn’t bring ${{ branch }}`,
           description,
         }),
+      );
+    },
+    unknown: (description: string) => {
+      toastManager.add(
+        stackedThreadToast({ type: "warning", title: gt`Commits from the sandbox`, description }),
       );
     },
     done: (branch: string, push: boolean) => {

@@ -322,6 +322,9 @@ export declare class T3UIKit extends HybridObject {
    */
   setFocusedTextSelection(start: number, end: number): void;
 
+  /** Turns autocorrect, suggestions and automatic capitals off in Nitro UI's TextInput. */
+  disableAutocorrect(input: View): void;
+
   /** Whether any native List is currently being dragged or decelerating. */
   isListScrolling(): boolean;
 

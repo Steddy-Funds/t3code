@@ -69,6 +69,7 @@ import { Icon } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
+import { typeLiterally } from "../../ui/uikit.ts";
 import { ChoiceRow } from "../settings/controls.tsx";
 import {
   Field,
@@ -590,6 +591,7 @@ function StartFiles({
             <Line>{typed}</Line>
           ) : (
             <TextInput
+              ref={typeLiterally}
               placeholder={m(msg("Full commit hash"))}
               defaultValue={typed}
               onTextChanged={({ text }) => setTyped(text)}

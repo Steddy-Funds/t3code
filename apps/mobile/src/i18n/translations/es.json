@@ -3963,8 +3963,8 @@
       }
     ]
   ],
-  "5cfa3261268ae98a": "Hacer push primero",
-  "e3b48a8f55e6018f": "Traerlos primero",
+  "e6f48dd0bf1dc7aa": "Hacer push primero",
+  "ae39098083f76cad": "Traer primero",
   "375363f10c25d4ae": [
     "El hilo continúa con sus archivos en ",
     ["machine"],
@@ -7914,6 +7914,7 @@
   "15d9609f0f761c59": "No se puede mostrar qué cambió este commit porque falta el commit anterior.",
   "6275f3b4d0a1be3c": "Eso ya no existe.",
   "ca525ade4402ab9c": "El servidor rechazó estos valores.",
+  "ae4c604b6b244c4b": "La conexión se cortó antes de que esto terminara, así que puede haber funcionado. Cuando vuelvas a tener conexión, compruébalo antes de intentarlo de nuevo.",
   "5db444c5824d8e43": "El sandbox que elegiste terminó o ya no se puede usar. Elige otro.",
   "d6b6e91336ab03ec": "No hay otro sandbox listo para este hilo.",
   "c2e60f56d82c0c52": "No hay ningún sandbox en ejecución.",

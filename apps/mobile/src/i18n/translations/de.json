@@ -3941,8 +3941,8 @@
       }
     ]
   ],
-  "5cfa3261268ae98a": "Zuerst pushen",
-  "e3b48a8f55e6018f": "Zuerst holen",
+  "e6f48dd0bf1dc7aa": "Zuerst pushen",
+  "ae39098083f76cad": "Zuerst mitnehmen",
   "375363f10c25d4ae": [
     "Der Thread macht mit seinen Dateien auf ",
     ["machine"],
@@ -7931,6 +7931,7 @@
   "15d9609f0f761c59": "Was dieser Commit geändert hat, lässt sich nicht anzeigen, weil der Commit davor fehlt.",
   "6275f3b4d0a1be3c": "Das existiert nicht mehr.",
   "ca525ade4402ab9c": "Der Server hat diese Werte abgelehnt.",
+  "ae4c604b6b244c4b": "Die Verbindung brach ab, bevor dies fertig war. Es kann also geklappt haben. Prüfe das, sobald du wieder verbunden bist, bevor du es noch einmal versuchst.",
   "5db444c5824d8e43": "Die gewählte Sandbox ist beendet oder kann nicht mehr verwendet werden. Wähle eine andere.",
   "d6b6e91336ab03ec": "Für diesen Thread ist keine andere Sandbox bereit.",
   "c2e60f56d82c0c52": "Es läuft keine Sandbox.",

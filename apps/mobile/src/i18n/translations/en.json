@@ -3901,8 +3901,8 @@
       }
     ]
   ],
-  "5cfa3261268ae98a": "Push them first",
-  "e3b48a8f55e6018f": "Get them first",
+  "e6f48dd0bf1dc7aa": "Push first",
+  "ae39098083f76cad": "Bring along first",
   "375363f10c25d4ae": [
     "The thread continues with its files on ",
     ["machine"],
@@ -7768,6 +7768,7 @@
   "15d9609f0f761c59": "What this commit changed can’t be shown, because the commit before it is missing.",
   "6275f3b4d0a1be3c": "That no longer exists.",
   "ca525ade4402ab9c": "The server refused these values.",
+  "ae4c604b6b244c4b": "The connection dropped before this finished, so it may have worked. Once you’re connected again, check whether it did before you try again.",
   "5db444c5824d8e43": "The sandbox you chose has ended or can’t be used any more. Choose another one.",
   "d6b6e91336ab03ec": "No other sandbox is ready for this thread.",
   "c2e60f56d82c0c52": "No sandbox is running.",

@@ -2,6 +2,7 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import {
   computeErrorMessage,
   computeLeftOutLines,
+  computeRequestError,
   computeSavedWayOn,
   computeWithheldLabel,
   savedAtLabel,
@@ -61,7 +62,7 @@ import { environmentThreadShells } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { alert } from "../../ui/uikit.ts";
+import { alert, typeLiterally } from "../../ui/uikit.ts";
 import { Switch } from "../settings/controls.tsx";
 import { queueComposerDraft } from "./Composer.tsx";
 
@@ -111,8 +112,8 @@ export function useSandboxRequest() {
     setPending(false);
     if (settled._tag === "Success") {
       if (navigation.isFocused()) onDone?.(settled.value);
-    } else if (!isAtomCommandInterrupted(settled)) {
-      const message = computeErrorMessage(squashAtomCommandFailure(settled), m);
+    } else {
+      const message = computeRequestError(settled, m);
       if (navigation.isFocused()) setError(message);
       else alert(mNow(msg("Sandbox")), message);
     }
@@ -658,7 +659,7 @@ function Return({
           </Line>
           <View layout={{ marginLeft: -20 }}>
             <Button
-              label={work?.remote ? m(msg("Push them first")) : m(msg("Get them first"))}
+              label={work?.remote ? m(msg("Push first")) : m(msg("Bring along first"))}
               tone="text"
               compact
               disabled={request.pending}
@@ -843,6 +844,7 @@ function Commits({ threadRef, status: { work }, binding, machine, request, onClo
             ) : (
               <TextInput
                 key={found.branch}
+                ref={typeLiterally}
                 defaultValue={typed ?? found.branch}
                 onTextChanged={({ text }) => setTyped(text)}
                 layout={{ height: 44 }}

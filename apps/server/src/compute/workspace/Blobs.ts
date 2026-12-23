@@ -179,7 +179,7 @@ export async function openBlobs(directory: string): Promise<Blobs> {
       for (const length of sizes) {
         const piece = whole.subarray(end, (end += length));
         const temporary = NodePath.join(directory, `${NodeCrypto.randomUUID()}.part`);
-        // Not synced: the disk of a new sandbox can take half a second for each.
+        // Not synced, since hundreds of small files would each wait for the disk.
         await NodeFSP.writeFile(temporary, piece, { mode: 0o600 });
         await NodeFSP.rename(temporary, path(digest(piece)));
       }

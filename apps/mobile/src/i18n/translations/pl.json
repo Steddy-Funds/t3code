@@ -17270,6 +17270,8 @@
       }
     ]
   ],
+  "5fa0862a51b06f70": ["Nie można zacommitować: ", ["files"]],
+  "1c917e01dcc20e16": ["Zostało w piaskownicy: ", ["files"]],
   "2bb2cedd9b9f7fb5": "Pliki ignorowane przez Git, inne gałęzie i stashe przepadną, gdy piaskownica się zatrzyma.",
   "2f8304c9228b6536": "Jeśli opuścisz piaskownicę bez jej pracy, przepadnie",
   "18beeb53ddd1833a": "To połączenie nie może zmieniać kontroli wersji, więc pracy z piaskownicy nie da się zabrać.",

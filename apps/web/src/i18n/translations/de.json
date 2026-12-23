@@ -26235,6 +26235,8 @@
       }
     ]
   ],
+  "5fa0862a51b06f70": ["Kann nicht committet werden: ", ["files"]],
+  "1c917e01dcc20e16": ["In der Sandbox geblieben: ", ["files"]],
   "2bb2cedd9b9f7fb5": "Von Git ignorierte Dateien, andere Branches und Stashes gehen verloren, wenn die Sandbox stoppt.",
   "2f8304c9228b6536": "Wenn du die Sandbox ohne ihre Arbeit verlässt, geht diese verloren",
   "18beeb53ddd1833a": "Diese Verbindung darf die Versionskontrolle nicht ändern, daher kann die Arbeit der Sandbox nicht mitkommen.",

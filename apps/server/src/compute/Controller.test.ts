@@ -6762,8 +6762,9 @@ const answersAt = Effect.fnUntraced(function* (
 ) {
   const row = yield* store.targets.get(targetId);
   if (!row) return assert.fail("expected the sandbox");
-  const available = { ...total, memoryBytes };
-  const seen = { ...sample, available, sampledAtMs: time, receivedAtMs: time };
+  const all = { ...total, memoryBytes: Math.max(total.memoryBytes, memoryBytes) };
+  const free = { total: all, available: { ...total, memoryBytes } };
+  const seen = { ...free, sampledAtMs: time, receivedAtMs: time };
   yield* store.targets.replace({ ...row.value, lastPingAtMs: time, sample: seen }, row.version);
 });
 

@@ -120,11 +120,9 @@ export const saveAll = Effect.fn("ComputeSnapshots.saveAll")(function* (
 const savesAtOnce = 2;
 
 /**
- * Saves bound threads through the last minutes of their sandbox, also in the middle of a turn, and
- * once after a start: the server may have stopped before a turn's own snapshot was done. T3 may
- * still be connecting to the sandbox then, so that one waits until it answers. After a start the
- * threads of a sandbox wait in a line, which nothing else that saves does. In a long turn it saves
- * one thread of a sandbox at a time, and only while nothing else there is saved or waits for it.
+ * Saves bound threads once after a start, in a line for each sandbox, as T3 may have stopped before
+ * a turn's own save was done. Then in a long turn, one thread of a sandbox at a time and only while
+ * nothing else there is saved or waits for it, and through the last minutes of the sandbox.
  */
 export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")(function* (
   store: Store,

@@ -23,6 +23,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServedSitesRepository from "../persistence/ServedSites.ts";
 import * as Settings from "../serverSettings.ts";
+import * as HostedSites from "./HostedSites.ts";
 import * as ServedSites from "./ServedSites.ts";
 import * as Host from "./ServedSitesHost.ts";
 
@@ -86,7 +87,7 @@ const harness = Effect.fn("harness")(function* (options: Options = {}) {
     rows: new Map((options.stored ?? []).map((site) => [site.id, site])),
     routes: new Map(options.routes ?? []),
     unserveFailures: options.unserveFailures ?? 0,
-    hookEnv: [] as Array<Readonly<Record<string, string>>>,
+    hookEnv: [] as Array<Host.HookEnv>,
     serves: [] as Array<{ servePort: number; localPort: number }>,
     unserves: [] as Array<number>,
     hookArgv: [] as Array<ReadonlyArray<string>>,
@@ -107,6 +108,9 @@ const harness = Effect.fn("harness")(function* (options: Options = {}) {
       list: Effect.sync(() => [...state.rows.values()]),
       upsert: (site) => Effect.sync(() => void state.rows.set(site.id, site)),
       remove: (id) => Effect.sync(() => void state.rows.delete(id)),
+    }),
+    Layer.mock(HostedSites.HostedSites)({
+      changes: Stream.concat(Stream.succeed(null), Stream.never),
     }),
     Layer.succeed(Host.SiteTailscale, {
       magicDnsName: Effect.succeed(MAGIC_DNS),
@@ -192,7 +196,7 @@ const harness = Effect.fn("harness")(function* (options: Options = {}) {
     Layer.mock(Settings.ServerSettingsService)({
       getSettings: Effect.succeed({
         ...DEFAULT_SERVER_SETTINGS,
-        servedSites: { publicExposeCommand: options.hookPrefix ?? [] },
+        servedSites: { publicExposeCommand: options.hookPrefix ?? [], hostedCommand: [] },
       }),
     }),
     Layer.mock(ServerEnvironment.ServerEnvironment)({

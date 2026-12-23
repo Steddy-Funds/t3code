@@ -119,13 +119,13 @@ export type ExposeOutcome =
   | { readonly _tag: "refused"; readonly error: string }
   | { readonly _tag: "failed"; readonly error: string };
 
-const stderrTail = (stderr: string) => stderr.trim().slice(0, STDERR_LIMIT);
+export const hookStderrTail = (stderr: string) => stderr.trim().slice(0, STDERR_LIMIT);
 
 const EXPOSE_FAILED = "Expose hook failed.";
 
 /** `detail: stderr`, or just `detail` when stderr is empty. */
 const withStderr = (detail: string, stderr: string) => {
-  const tail = stderrTail(stderr);
+  const tail = hookStderrTail(stderr);
   return tail === "" ? detail : `${detail}: ${tail}`;
 };
 
@@ -137,11 +137,13 @@ export const interpretExpose = (run: HookRun): ExposeOutcome => {
   switch (run._tag) {
     case "timed-out":
       return { _tag: "failed", error: "Expose hook timed out." };
+    case "output-too-long":
+      return { _tag: "failed", error: `${EXPOSE_FAILED}\nIt printed too much.` };
     case "spawn-failed":
       return { _tag: "failed", error: `${EXPOSE_FAILED}\nCould not run it: ${run.detail}` };
     case "exited": {
       if (run.code === 3) {
-        const tail = stderrTail(run.stderr);
+        const tail = hookStderrTail(run.stderr);
         const headline = "Public URL refused by the expose hook.";
         return { _tag: "refused", error: tail === "" ? headline : `${headline}\n${tail}` };
       }

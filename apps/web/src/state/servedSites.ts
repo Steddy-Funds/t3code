@@ -1,13 +1,11 @@
 import {
   createServedSitesEnvironmentAtoms,
+  NO_THREAD_SITES,
   servedSiteUrl as siteUrl,
+  type ThreadSites,
+  threadSites,
 } from "@t3tools/client-runtime/state/servedSites";
-import {
-  type EnvironmentId,
-  isServedSiteTearingDown,
-  type ServedSite,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { type EnvironmentId, isServedSiteTearingDown, type ThreadId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -20,13 +18,11 @@ export const servedSitesEnvironment = createServedSitesEnvironmentAtoms(connecti
 
 export { siteUrl };
 
-const NO_SITES: ReadonlyArray<ServedSite> = [];
-
-/** The thread's served sites; empty when its server cannot serve sites. */
-export function useThreadServedSites(input: {
+/** The thread's sites; empty when its server cannot serve sites. */
+export function useThreadSites(input: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
-}): ReadonlyArray<ServedSite> {
+}): ThreadSites {
   const supported =
     useEnvironment(input.environmentId)?.serverConfig?.environment.capabilities.servedSites !==
     undefined;
@@ -35,9 +31,7 @@ export function useThreadServedSites(input: {
       ? servedSitesEnvironment.list({ environmentId: input.environmentId, input: {} })
       : null,
   );
-  if (data === null) return NO_SITES;
-  const sites = data.sites.filter((site) => site.threadId === input.threadId);
-  return sites.length === 0 ? NO_SITES : sites;
+  return data === null ? NO_THREAD_SITES : threadSites(data, input.threadId);
 }
 
 const NO_LINES: ReadonlyArray<string> = [];
@@ -51,14 +45,17 @@ const liveSiteLinesAtom = Atom.family((key: string) => {
   const [environmentId, threadId] = key.split("\u0000") as [EnvironmentId, ThreadId];
   return Atom.make((get) => {
     const result = get(servedSitesEnvironment.list({ environmentId, input: {} }));
-    const sites = AsyncResult.getOrElse(result, () => null)?.sites ?? [];
-    const next = sites.flatMap((site) => {
-      const url =
-        site.threadId === threadId && site.status === "live" && !isServedSiteTearingDown(site)
-          ? siteUrl(site)
-          : null;
+    const { served, hosted } = threadSites(
+      AsyncResult.getOrElse(result, () => null),
+      threadId,
+    );
+    const next = served.flatMap((site) => {
+      const url = site.status === "live" && !isServedSiteTearingDown(site) ? siteUrl(site) : null;
       return url === null ? [] : [`${site.name}: ${url}`];
     });
+    for (const site of hosted) {
+      if (site.status === "live") next.push(`${site.name}: ${site.url}`);
+    }
     if (next.length === 0) return NO_LINES;
     const previous = Option.getOrNull(get.self<ReadonlyArray<string>>());
     return previous !== null && sameLines(previous, next) ? previous : next;

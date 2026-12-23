@@ -31,6 +31,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
 
 import { makeMuseAdapter } from "./adapter.ts";
@@ -135,7 +136,21 @@ describe("MuseAdapter", () => {
         yield* sessions.set({ ...baseConfig, capabilities: new Set(browser ? ["preview"] : []) });
         const fake = yield* makeMuse();
         fake.host.initializeResult.grantedCapabilities.push("sessionMcp");
-        const { harness, thread } = yield* openMuse(fake, { initialNativeThreadId: nativeId });
+        let hostEnvironment: NodeJS.ProcessEnv | undefined;
+        const { harness, thread } = yield* openMuse(fake, {
+          initialNativeThreadId: nativeId,
+          runtimePolicy: {
+            environment: { T3CODE_ENVIRONMENT_ID: Redacted.make("environment-own") },
+          },
+          adapterOverrides: {
+            createHost: async (options) => {
+              hostEnvironment = options.environment;
+              return fake.host;
+            },
+          },
+        });
+        assert.strictEqual(hostEnvironment?.T3CODE_THREAD_ID, THREAD_ID);
+        assert.strictEqual(hostEnvironment?.T3CODE_ENVIRONMENT_ID, "environment-own");
         const call = yield* fake.takeCall(nativeId ? "session/resume" : "session/start");
         assert.deepStrictEqual(call.params.config, {
           mcpServers: {

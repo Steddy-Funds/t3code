@@ -1804,6 +1804,12 @@ export const OrchestrationV2NotificationSource = kindUnionWithFallback(
     }),
     Schema.Struct({ kind: Schema.Literal("background_task") }),
     Schema.Struct({ kind: Schema.Literal("system") }),
+    /** What somebody said on a page the thread published. Never the user's own message. */
+    Schema.Struct({
+      kind: Schema.Literal("hosted_page"),
+      site: TrimmedNonEmptyString,
+      url: TrimmedNonEmptyString,
+    }),
   ],
   (kind) => Schema.Struct({ kind }),
   () => ({ kind: "background_task" }),

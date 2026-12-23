@@ -2959,6 +2959,9 @@
   "2839fda8f264bc95": "请使用字母、数字和下划线，且不要以数字开头。",
   "a25bd35d23a77e9a": "命令已使用此名称。请换一个。",
   "9be7fe1b4a4908ea": ["请输入 ", ["min"], " 到 ", ["max"], " 个字符。"],
+  "919ef6f81dd41eb6": "已休眠",
+  "af454b4f598cd40d": "正在启动",
+  "da9506e74dac8d21": "已移除",
   "90164b8a5bf68c9f": [
     "无法确认服务器已在 t3@",
     ["version"],
@@ -22778,6 +22781,8 @@
   "af1ff96dc76cb2de": "Sites",
   "fa4adafe43f0c461": "Public URLs need servedSites.publicExposeCommand in the server's settings.json.",
   "59e5d2811cc6d5c8": "Force stop",
+  "2d3b9cf8724b9664": "Pod",
+  "416e944a2c3d6026": "下线",
   "d41a3dde48850362": ["Copy ", ["url"]],
   "203505f945abe562": "Stop retrying; the public or tailnet route may stay up.",
   "0d004eb297932008": "Run the agent's stop command?",

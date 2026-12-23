@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  EnvironmentId,
   EventId,
   type ManagedPolicySummary,
   type ModelSelection,
@@ -25,6 +26,7 @@ import { layerStub, layerUnbound } from "../compute/ComputeService.testkit.ts";
 import { failure } from "../compute/Core.ts";
 import { sandboxBinding } from "../compute/workspace/Workspaces.testkit.ts";
 import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -189,6 +191,11 @@ const layerWithPolicy = (
       }),
     ),
     Layer.provide(seededProjectStoreLayer(options?.trackedFolders)),
+    Layer.provide(
+      Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+        getEnvironmentId: Effect.succeed(EnvironmentId.make("environment-own")),
+      }),
+    ),
   );
 
 const layerTest = layerWithPolicy();
@@ -236,7 +243,7 @@ it.effect("resolves the checkpoint root without walking the workspace until turn
 });
 
 it.effect(
-  "hands a turn its checkout's forge variables, kept secret until an adapter reads them",
+  "hands a turn this server's id and its checkout's forge variables, kept secret until an adapter reads them",
   () => {
     const checkouts: Array<string> = [];
     const agentEnvironment = Layer.succeed(
@@ -257,7 +264,10 @@ it.effect(
       const turn = yield* policy.resolve({ thread, modelSelection });
       assert.deepEqual(checkouts, ["/project-root"]);
       assert.notInclude(JSON.stringify(turn), "work-token");
-      assert.deepEqual(ProviderAdapter.runtimePolicyEnvironment(turn), { GH_TOKEN: "work-token" });
+      assert.deepEqual(ProviderAdapter.runtimePolicyEnvironment(turn), {
+        GH_TOKEN: "work-token",
+        T3CODE_ENVIRONMENT_ID: "environment-own",
+      });
     }).pipe(Effect.provide(layerWithPolicy(undefined, { agentEnvironment })));
   },
 );
@@ -267,7 +277,7 @@ it.effect("leaves a provider instance's own GitHub token in charge of its agents
     const policy = yield* RuntimePolicy.RuntimePolicyV2;
     const thread = makeThread({ now: yield* DateTime.now, worktreePath: null });
     const turn = yield* policy.resolve({ thread, modelSelection });
-    assert.isUndefined(turn.environment);
+    assert.notProperty(ProviderAdapter.runtimePolicyEnvironment(turn), "GH_TOKEN");
   }).pipe(
     Effect.provide(
       layerWithPolicy(undefined, {
@@ -404,6 +414,9 @@ it.layer(Layer.empty)("RuntimePolicy in a sandbox", (it) => {
 
       const accepted = yield* resolve({ thread, modelSelection });
       assert.deepEqual([accepted.cwd, accepted.compute], [null, undefined]);
+      assert.deepEqual(ProviderAdapter.runtimePolicyEnvironment(accepted), {
+        T3CODE_ENVIRONMENT_ID: "environment-own",
+      });
       // Refused before the sandbox is asked for a session.
       const other = { ...modelSelection, instanceId: grokInstanceId };
       const refused = resolve({ thread, modelSelection: other, openSandbox: true });

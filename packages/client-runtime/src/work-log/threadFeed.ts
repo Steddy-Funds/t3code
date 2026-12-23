@@ -685,6 +685,8 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
       case "background_task":
       case "system":
         return "zap";
+      case "hosted_page":
+        return "globe";
       default:
         source satisfies never;
         return "zap";

@@ -1,9 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   createServedSitesEnvironmentAtoms,
+  NO_THREAD_SITES,
   servedSiteUrl,
+  type ThreadSites,
+  threadSites,
 } from "@t3tools/client-runtime/state/servedSites";
-import type { EnvironmentId, ServedSite, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useEnvironmentQuery } from "./query";
@@ -13,13 +16,11 @@ export const servedSitesEnvironment = createServedSitesEnvironmentAtoms(connecti
 
 export { servedSiteUrl };
 
-const NO_SITES: ReadonlyArray<ServedSite> = [];
-
-/** The thread's served sites; empty when its server cannot serve sites. */
-export function useThreadServedSites(input: {
+/** The thread's sites; empty when its server cannot serve sites. */
+export function useThreadSites(input: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
-}): ReadonlyArray<ServedSite> {
+}): ThreadSites {
   const config = useAtomValue(serverEnvironment.configValueAtom(input.environmentId));
   const supported = config?.environment.capabilities.servedSites !== undefined;
   const { data } = useEnvironmentQuery(
@@ -27,7 +28,5 @@ export function useThreadServedSites(input: {
       ? servedSitesEnvironment.list({ environmentId: input.environmentId, input: {} })
       : null,
   );
-  if (data === null) return NO_SITES;
-  const sites = data.sites.filter((site) => site.threadId === input.threadId);
-  return sites.length === 0 ? NO_SITES : sites;
+  return data === null ? NO_THREAD_SITES : threadSites(data, input.threadId);
 }

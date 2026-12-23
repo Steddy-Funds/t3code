@@ -210,8 +210,8 @@ export interface JobHome {
 export interface SupervisorOptions {
   readonly target: ComputeTargetRef | null;
   readonly environment: NodeJS.ProcessEnv;
-  /** Tells each job its thread under this name, as T3 tells an agent that runs here. */
-  readonly threadVariable?: string;
+  /** Tells each job whose it is, as T3 tells an agent that runs here. */
+  readonly identity?: (threadId: string) => Readonly<Record<string, string>>;
   /** Whose roots these are. Refuses roots that aren't below the home of one account. */
   readonly accounts?: (roots: readonly string[]) => Effect.Effect<JobHome, ComputeFailure>;
   /** A folder on the disk that threads work on. Without it, the home folder. */
@@ -444,7 +444,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
       ...(account?.docker !== undefined && { COMPOSE_PROJECT_NAME: account.name }),
       ...savedValues,
       [JOB_MARKER]: job.marker,
-      ...(options.threadVariable && { [options.threadVariable]: job.context.threadId }),
+      ...options.identity?.(job.context.threadId),
       ...(operation.kind === "git" ? { GIT_TERMINAL_PROMPT: "0" } : {}),
       ...(operation.kind === "service" ? { PORT: String(operation.port) } : {}),
     };

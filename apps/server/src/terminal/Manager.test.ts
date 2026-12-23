@@ -293,6 +293,7 @@ const createManager = (
 
       const manager = yield* TerminalManager.makeWithOptions({
         logsDir,
+        environmentId: "environment-own",
         historyLineLimit,
         ptyAdapter,
         ...(options.historyByteLimit !== undefined
@@ -2316,6 +2317,7 @@ it.layer(
           PORT: "5173",
           T3CODE_PORT: "3773",
           T3CODE_THREAD_ID: "server-thread",
+          T3CODE_ENVIRONMENT_ID: "launching-server",
           VITE_DEV_SERVER_URL: "http://localhost:5173",
           TEST_TERMINAL_KEEP: "keep-me",
           TMUX: "/tmp/tmux-1000/default,1234,0",
@@ -2328,7 +2330,11 @@ it.layer(
       yield* manager.open(
         openInput({
           terminalId: "explicit",
-          env: { TMUX_PANE: "%9", T3CODE_THREAD_ID: "client-thread" },
+          env: {
+            TMUX_PANE: "%9",
+            T3CODE_THREAD_ID: "client-thread",
+            T3CODE_ENVIRONMENT_ID: "other",
+          },
         }),
       );
       const spawnInput = ptyAdapter.spawnInputs[0];
@@ -2339,6 +2345,10 @@ it.layer(
       expect(spawnInput.env.T3CODE_PORT).toBeUndefined();
       expect(spawnInput.env.T3CODE_THREAD_ID).toBe("thread-1");
       expect(ptyAdapter.spawnInputs[1]?.env.T3CODE_THREAD_ID).toBe("thread-1");
+      expect(ptyAdapter.spawnInputs.map((input) => input.env.T3CODE_ENVIRONMENT_ID)).toEqual([
+        "environment-own",
+        "environment-own",
+      ]);
       expect(spawnInput.env.VITE_DEV_SERVER_URL).toBeUndefined();
       expect(spawnInput.env.TEST_TERMINAL_KEEP).toBe("keep-me");
       expect(spawnInput.env.TMUX).toBeUndefined();

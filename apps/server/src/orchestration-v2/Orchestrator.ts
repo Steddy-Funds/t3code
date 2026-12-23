@@ -1280,11 +1280,20 @@ const sentByOtherAgent = (
 
 function nextQueuedRun(
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages">,
+  waits: (run: OrchestrationV2Run) => boolean = () => false,
 ): OrchestrationV2Run | undefined {
   return queuedRunsInDeliveryOrder(projection).find(
-    (run) => run.queueHeld !== true && !pullRequestWatchWakeAwaitsRead(projection, run),
+    (run) =>
+      run.queueHeld !== true && !pullRequestWatchWakeAwaitsRead(projection, run) && !waits(run),
   );
 }
+
+const isSaidOnPage = (
+  projection: Pick<OrchestrationV2ThreadProjection, "messages">,
+  run: OrchestrationV2Run,
+) =>
+  projection.messages.find((message) => message.id === run.userMessageId)?.notification?.source
+    .kind === "hosted_page";
 
 // Delegated completions, monitor notifications and queued messages that name no model never choose a
 // model, so a queued one runs on the thread's current pick rather than the one frozen at queue time.
@@ -2730,6 +2739,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  /**
+   * `nextQueuedRun`, except that what a page says stays queued while the thread waits for its user:
+   * the turn it starts could move past the question or the card. Later queued work goes ahead of it.
+   */
+  const nextStartableRun = Effect.fnUntraced(function* (
+    projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages">,
+  ) {
+    const next = nextQueuedRun(projection);
+    if (next === undefined || !isSaidOnPage(projection, next)) return next;
+    const shell = yield* projectionStore.getThreadShell(projection.thread.id);
+    return shell === null || shell.pendingRuntimeRequest === null
+      ? next
+      : nextQueuedRun(projection, (run) => isSaidOnPage(projection, run));
+  });
+
   const failQueuedRunStart = Effect.fn("Orchestrator.failQueuedRunStart")(function* (
     threadId: ThreadId,
     cause: unknown,
@@ -2742,7 +2766,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     const queuedRun =
       queuedRunId === undefined
-        ? nextQueuedRun(projection)
+        ? yield* nextStartableRun(projection)
         : projection.runs.find((run) => run.id === queuedRunId && run.status === "queued");
     if (queuedRun === undefined) return;
     // A steer that fell back to the queue keeps its user item, hidden while the
@@ -2968,7 +2992,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       let storedQueuedRun =
         options?.queuedRunId === undefined
-          ? nextQueuedRun(projection)
+          ? yield* nextStartableRun(projection)
           : projection.runs.find(
               (run) => run.id === options.queuedRunId && run.status === "queued",
             );
@@ -2980,7 +3004,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           queuedRunCancellationEvents(projection, storedQueuedRun, yield* DateTime.now),
         );
         projection = yield* readCommandProjection(threadId, recentRuns);
-        storedQueuedRun = nextQueuedRun(projection);
+        storedQueuedRun = yield* nextStartableRun(projection);
       }
       // A wake that outlived some of its pull requests tells only the current ones.
       const currentWake =
@@ -20314,20 +20338,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     }
 
-    // A read after a push releases the wakes held for it, as does a stopped or unlinked watch. The
-    // command has committed, so a failed start must not fail it: the reactor would resend the wake.
+    // A read after a push releases the wakes held for it, as does a stopped or unlinked watch. An
+    // answered card releases what a page said meanwhile. The command has committed, so a failed
+    // start must not fail it: the reactor would resend the wake.
     // Like a send, it can beat the run-end reaction, so the ended run's unread steers go first.
     if (
       command.type === "thread.pull-request-watch.sync" ||
       command.type === "thread.pull-request.watch" ||
-      command.type === "thread.pull-request.unlink"
+      command.type === "thread.pull-request.unlink" ||
+      command.type === "secret_request.record" ||
+      command.type === "link_request.record" ||
+      command.type === "machine_request.record"
     ) {
       yield* requeueUnreadSteers(command.threadId).pipe(
         Effect.andThen(startNextQueuedRun(command.threadId, { latestRunEnded: true })),
         Effect.catchCause((cause) =>
           Cause.hasInterruptsOnly(cause)
             ? Effect.interrupt
-            : Effect.logWarning("Failed to start the queue after a pull request watch change", {
+            : Effect.logWarning("Failed to start the queue after a watch or a card changed", {
                 threadId: command.threadId,
                 cause,
               }),
@@ -20850,6 +20878,39 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             Effect.logWarning("Failed to deliver deferred steering", { cause }),
           ),
           (effect, stored) => threadReactions.run(stored.event.threadId, effect),
+        ),
+      ),
+      withoutParentSpan,
+      Effect.forkScoped,
+    );
+
+  // A closed request releases what a page said meanwhile. Its provider or its session's end can
+  // close it too, with no command.
+  yield* eventSink
+    .stream({ afterSequence: terminalEventsAfterSequence, eventType: "runtime-request.updated" })
+    .pipe(
+      Stream.filter(
+        ({ event }) =>
+          event.type === "runtime-request.updated" && event.payload.status !== "pending",
+      ),
+      Stream.runForEach(({ event: { threadId } }) =>
+        threadReactions.run(
+          threadId,
+          threadDispatch
+            .withLock(
+              threadId,
+              requeueUnreadSteers(threadId).pipe(
+                Effect.andThen(startNextQueuedRun(threadId, { latestRunEnded: true })),
+              ),
+            )
+            .pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("Failed to start the queue after a request closed", {
+                  threadId,
+                  cause,
+                }),
+              ),
+            ),
         ),
       ),
       withoutParentSpan,

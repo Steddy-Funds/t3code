@@ -105,6 +105,8 @@ export function workEntryIconName(entry: WorkLogPresentationEntry): WorkEntryIco
         return "zap";
       case "system":
         return "t3-code";
+      case "hosted_page":
+        return "message-circle";
       default:
         payload.source satisfies never;
         return "zap";

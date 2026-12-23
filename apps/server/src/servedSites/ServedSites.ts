@@ -35,6 +35,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServedSitesRepository from "../persistence/ServedSites.ts";
 import { tableLiveness } from "../resourceTelemetry/ProcessOwnership.ts";
 import * as Settings from "../serverSettings.ts";
+import * as HostedSites from "./HostedSites.ts";
 import {
   chooseServePort,
   dedupeSiteName,
@@ -82,7 +83,7 @@ export class ServedSites extends Context.Service<
     /** Publishes a listening local port on the tailnet, and publicly through the hook. */
     readonly publish: (input: PublishInput) => Effect.Effect<ServedSite, ServedSiteError>;
     readonly list: Effect.Effect<ReadonlyArray<ServedSite>>;
-    /** The current list, then the list after every change. */
+    /** The current lists of served and hosted sites, then both after every change. */
     readonly changes: Stream.Stream<ServedSitesSnapshot>;
     readonly stop: (input: ServedSiteStopInput) => Effect.Effect<ServedSite, ServedSiteError>;
     readonly dismiss: (input: ServedSiteDismissInput) => Effect.Effect<void, ServedSiteError>;
@@ -102,6 +103,7 @@ const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const random = yield* SecureRandom.SecureRandom;
   const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
+  const hostedSites = yield* HostedSites.HostedSites;
   const scope = yield* Effect.scope;
 
   const sites = yield* SubscriptionRef.make<ReadonlyArray<ServedSite>>([]);
@@ -181,9 +183,9 @@ const make = Effect.gen(function* () {
       detail:
         run._tag === "exited"
           ? `The public URL hook's unexpose exited ${run.code}${run.stderr.trim() === "" ? "" : `: ${run.stderr.trim().slice(0, 500)}`}`
-          : run._tag === "timed-out"
-            ? "The public URL hook's unexpose timed out."
-            : `Could not run the public URL hook: ${run.detail}`,
+          : run._tag === "spawn-failed"
+            ? `Could not run the public URL hook: ${run.detail}`
+            : "The public URL hook's unexpose timed out.",
     });
   });
 
@@ -649,7 +651,12 @@ const make = Effect.gen(function* () {
       Deferred.await(reconciled).pipe(Effect.andThen(detached(publishNow(input)))),
     ),
     list: SubscriptionRef.get(sites),
-    changes: SubscriptionRef.changes(sites).pipe(Stream.map((list) => ({ sites: list }))),
+    changes: Stream.zipLatestWith(
+      SubscriptionRef.changes(sites),
+      hostedSites.changes,
+      (list, hosted): ServedSitesSnapshot =>
+        hosted === null ? { sites: list } : { sites: list, hosted },
+    ),
     stop: Effect.fn("ServedSites.stopDetached")((input) =>
       Deferred.await(reconciled).pipe(Effect.andThen(detached(stopNow(input)))),
     ),

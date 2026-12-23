@@ -13,6 +13,8 @@ const pieces = { concurrency: 8, discard: true } as const;
 /** The offsets of all pieces but the last one, which has to come at the end. */
 const before = (last: number, from = 0) =>
   Array.from({ length: Math.max(0, last - from) }, (_, index) => (from + index) * chunkBytes);
+/** What `uploadMany` joins at most: both sides hold it in memory. */
+const joinedLimit = { count: 10_000, bytes: 32 * 1024 ** 2 };
 const lastOf = (size: number) => Math.max(0, Math.ceil(size / chunkBytes) - 1);
 
 /** Sends the file at `path` to the worker's store, unless that has it. */
@@ -110,5 +112,39 @@ export const makeTransfer = Effect.fn("ComputeTransfer.make")(function* (blobs: 
       { concurrency, discard: true },
     );
   });
-  return { download, upload };
+
+  /** As `upload`, but sends the small ones as one blob, since each alone takes two round trips. */
+  const uploadMany = Effect.fn("ComputeTransfer.uploadMany")(function* (
+    access: ComputeWorkspaceAccess,
+    ids: Iterable<ComputeDigest>,
+  ) {
+    const all = new Set(ids);
+    const small = new Map<ComputeDigest, Buffer>();
+    let total = 0;
+    for (const digest of all) {
+      const size = (yield* attempt(() => blobs.size(digest))) ?? 0;
+      if (size > chunkBytes || total + size > joinedLimit.bytes) continue;
+      if (small.size === joinedLimit.count) break;
+      small.set(digest, yield* attempt(() => blobs.read(digest)));
+      total += size;
+    }
+    const pieces = [...small.values()];
+    const joined = yield* attempt(() => blobs.put(Buffer.concat(pieces)));
+    const split = access.request({
+      kind: "splitBlob",
+      digest: joined,
+      sizes: pieces.map((piece) => piece.length),
+    });
+    const sent = yield* split.pipe(
+      Effect.catchIf(
+        (error) => error.code === "snapshot_mismatch",
+        () => send(access, joined, blobs.path(joined), total).pipe(Effect.andThen(split)),
+      ),
+      Effect.as(true),
+      // An older linked server on the way refuses the command.
+      Effect.orElseSucceed(() => false),
+    );
+    yield* upload(access, sent ? [...all].filter((digest) => !small.has(digest)) : all);
+  });
+  return { download, upload, uploadMany };
 });

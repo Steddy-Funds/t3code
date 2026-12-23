@@ -154,6 +154,12 @@ export const ComputeWorkspaceCommand = Schema.Union([
     base64: Chunk,
     final: Schema.Boolean,
   }),
+  // Cuts a staged blob into blobs of these sizes. The worker names each by its own digest.
+  Schema.Struct({
+    kind: Schema.Literal("splitBlob"),
+    digest: ComputeDigest,
+    sizes: Schema.Array(NonNegativeInt).check(Schema.isMaxLength(10_000)),
+  }),
 ]);
 export type ComputeWorkspaceCommand = typeof ComputeWorkspaceCommand.Type;
 

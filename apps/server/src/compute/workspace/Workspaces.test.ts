@@ -2360,7 +2360,7 @@ describe("ComputeWorkspaces context", () => {
       git(skills, "commit", "-qam", "later");
       write(skills, "skills/build/references/guide.md", "unapproved guide\n");
       const source = { repository: remote, commit, selection: ["build", "off"] };
-      const { access, root, stateDir } = sandbox(dir, "work-a", { skills: source });
+      const { access, root, state, stateDir } = sandbox(dir, "work-a", { skills: source });
       // A link is followed inside the root only. One that leads out does not block the thread.
       NodeFS.mkdirSync(root, { recursive: true });
       NodeFS.symlinkSync("docs/agents.md", NodePath.join(root, "AGENTS.md"));
@@ -2404,6 +2404,9 @@ describe("ComputeWorkspaces context", () => {
           assert.isFalse(fits(version), version);
         const { skillDigest } = context;
         if (!skillDigest) throw new Error("Expected a bundle");
+        const staged = ({ sent }: typeof state) =>
+          sent.filter(({ kind }) => kind === "stageBlob").length;
+        assert.equal(staged(state), 1);
 
         const home = NodePath.join(stateDir, "skills", skillDigest, "home");
         const script = NodePath.join(home, "skills/build/scripts/go.sh");
@@ -2439,8 +2442,11 @@ describe("ComputeWorkspaces context", () => {
         assert.strictEqual(again.skillDigest, skillDigest);
         assert.strictEqual(NodeFS.readFileSync(script, "utf8"), "#!/bin/sh\necho approved\n");
         const next = sandbox(dir, "work-b", { skills: source });
+        // An older linked server on the way.
+        next.state.fail = ({ kind }) => kind === "splitBlob";
         const moved = yield* workspaces.context(next.access, boundTo(next.access, skillDigest));
         assert.strictEqual(moved.skillDigest, skillDigest);
+        assert.isAbove(staged(next.state), 1);
         assert.isTrue(exists(next.stateDir, `skills/${skillDigest}/home/skills/build/SKILL.md`));
       }).pipe(Effect.provide(layerMain(dir)));
     }).pipe(Effect.scoped),

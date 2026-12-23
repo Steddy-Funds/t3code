@@ -2,6 +2,7 @@ import {
   COMPUTE_MACHINE,
   type ComputeAdapter,
   type ComputeBinding,
+  type ComputeBindingStatus,
   type ComputeJobId,
   type ComputeQuotaUse,
   type ComputeSandboxTarget,
@@ -196,6 +197,43 @@ export const isQuiet = Effect.fn("ComputeReclaim.isQuiet")(function* (
   }
   return sinceMs === undefined || (yield* ownJobs(store, binding)).length === 0;
 });
+
+/** The home of an account that only one thread's commands run as. */
+const OWN_HOME = /^\/home\/t3-[0-9a-f]{8}\//;
+
+/**
+ * What a save would find new in a bound thread's files. `unsure` where something may write there
+ * that T3 hears nothing of, or where the last save lacks something.
+ */
+export const sinceSave = Effect.fn("ComputeReclaim.sinceSave")(
+  function* (
+    ports: Pick<ControllerPorts, "store" | "policy">,
+    binding: ComputeBinding,
+    status: ComputeBindingStatus,
+  ) {
+    const { store } = ports;
+    const { workspaceId, roots } = binding;
+    const { targetId } = binding.target;
+    const saved = yield* lastSave(store, status);
+    if (!saved || (status.committedAtMs ?? 0) >= saved.atMs) return "changed" as const;
+    const jobs = yield* store.jobs.forTarget(targetId);
+    if (
+      jobs.some(({ value }) => value.workspaceId === workspaceId) ||
+      (yield* store.lastEnded(targetId, workspaceId)) > saved.atMs ||
+      !(yield* isQuiet(ports, binding, saved.atMs))
+    )
+      return "changed" as const;
+    const sure =
+      status.savedAtMs !== undefined &&
+      !status.saveProblem &&
+      !saved.partly &&
+      // A container goes on after the command that started it.
+      !(yield* store.targets.get(targetId))?.value.docker &&
+      roots.every((root) => OWN_HOME.test(root));
+    return sure ? ("nothing" as const) : ("unsure" as const);
+  },
+  Effect.orElseSucceed(() => "unsure" as const),
+);
 
 /** When the last run or job in a sandbox ended, or null while it is in use or if none ever ran. */
 export const idleSince = Effect.fn("ComputeReclaim.idleSince")(function* (

@@ -113,7 +113,7 @@ import { SHARED_SIZES } from "./Limits.ts";
 import { rawTarget } from "./Policy.ts";
 import { mapResources } from "./Placement.ts";
 import { ownMachine, rawHost } from "./RawHost.ts";
-import { reclaim, type Previews } from "./Reclaim.ts";
+import { reclaim, sinceSave, type Previews } from "./Reclaim.ts";
 import { admitRun, recordAttempt } from "./records/RunRecords.ts";
 import { liveTarget, type ControllerPorts } from "./Routing.ts";
 import type { ComputeSavedValue } from "./SavedValues.ts";
@@ -6316,11 +6316,14 @@ it.effect("saves a bound sandbox after a start and through its last minutes", ()
     yield* service.bind(owner, bind);
     const captured: ThreadId[] = [];
     let answer = failure("unavailable", "channel");
-    yield* captureUnattended(store, (_, input) => {
+    const capture = (_: ComputeActor, input: { readonly threadId: ThreadId }) => {
       if (input.threadId === otherId) return Effect.never;
       captured.push(input.threadId);
       return Effect.fail(answer);
-    }).pipe(Effect.forkScoped);
+    };
+    yield* captureUnattended(store, capture, () => Effect.succeed("changed")).pipe(
+      Effect.forkScoped,
+    );
     const at = Effect.fnUntraced(function* (time: number) {
       yield* answersAt(store, time);
       yield* TestClock.setTime(time);
@@ -6342,6 +6345,79 @@ it.effect("saves a bound sandbox after a start and through its last minutes", ()
     yield* store.targets.replace({ ...value, expiresAtMs: expiresAtMs + 3_600_000 }, version);
     assert.equal(yield* at(expiresAtMs + 40 * 60_000), 6);
     assert.equal(yield* at(expiresAtMs + 48 * 60_000), 7);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("saves the threads of a sandbox in a line after a start, those that changed first", () =>
+  Effect.gen(function* () {
+    const expiresAtMs = now + 60 * 60_000;
+    const { ports, service, store } = yield* fixture([{ ...docker, expiresAtMs }]);
+    // Its folder is no account's own, so another thread can have written there.
+    const { revision: bindingRevision, binding } = yield* service.bind(owner, bind);
+    if (!binding) return assert.fail("expected a binding");
+    yield* service.capture(owner, { threadId, bindingRevision, clientRequestId: "turn:a" });
+    const add = Effect.fnUntraced(function* (id: ThreadId) {
+      const saved = (yield* store.bindings.get(threadId))!.value;
+      const workspaceId = ComputeWorkspaceId.make(`workspace ${id}`);
+      const own = { ...saved.binding!, threadId: id, workspaceId, roots: [threadRoot(id)] };
+      yield* store.bindings.insert({ ...saved, threadId: id, binding: own });
+      return own;
+    });
+    yield* add(ThreadId.make("quiet"));
+    const ran = [otherId, fourthId];
+    for (const id of ran) {
+      const { workspaceId, target } = yield* add(id);
+      const attemptId = RunAttemptId.make(`attempt ${id}`);
+      const times = { startedAtMs: now, endedAtMs: now + 5000, outcome: "succeeded" as const };
+      yield* store.runs.insert({ ...runOf(id), attemptId, workspaceId, target, ...times });
+    }
+    const committed = yield* service.bind(admin, { ...bind, threadId: thirdId });
+    const bound = { threadId: thirdId, bindingRevision: committed.revision };
+    yield* service.capture(admin, { ...bound, clientRequestId: "turn:b" });
+    yield* TestClock.adjust("10 seconds");
+    const message = { expectedHead: "b".repeat(40), message: "Mine" };
+    yield* service.bringCommits(admin, { ...bound, ...message, push: false });
+    assert.notProperty(yield* service.binding(admin, { threadId: thirdId }), "committedAtMs");
+    const changed = [...ran, thirdId];
+
+    let started: ThreadId[] = [];
+    let atOnce = 0;
+    const start = (save: Effect.Effect<void>) =>
+      captureUnattended(
+        store,
+        (_, input) => {
+          started.push(input.threadId);
+          atOnce++;
+          return save.pipe(
+            Effect.andThen(Effect.fail(failure("approval_required", "workspace"))),
+            Effect.ensuring(Effect.sync(() => atOnce--)),
+          );
+        },
+        (own, status) => sinceSave(ports, own, status),
+      ).pipe(Effect.forkScoped);
+    const pass = Effect.gen(function* () {
+      yield* answersAt(store, yield* Clock.currentTimeMillis);
+      yield* TestClock.adjust("10 seconds");
+    });
+
+    const loop = yield* start(Effect.sleep("40 seconds"));
+    for (let passed = 0; passed < 180_000; passed += 10_000) {
+      yield* pass;
+      assert.isAtMost(atOnce, 2);
+    }
+    assert.sameMembers(started.slice(0, 3), changed);
+    assert.deepEqual(started.slice(3), [threadId]);
+    yield* Fiber.interrupt(loop);
+
+    // Two that hang keep the others waiting, but not once the sandbox is about to end.
+    started = [];
+    yield* start(Effect.never);
+    for (let passed = 0; passed < 60_000; passed += 10_000) yield* pass;
+    assert.lengthOf(started, 2);
+    yield* answersAt(store, expiresAtMs - 12 * 60_000);
+    yield* TestClock.setTime(expiresAtMs - 12 * 60_000);
+    for (let passed = 0; passed < 30_000; passed += 10_000) yield* pass;
+    assert.sameMembers(started, [...changed, threadId]);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
@@ -6505,7 +6581,9 @@ it.effect(
       });
       const start = Effect.gen(function* () {
         const service = makeController({ ...ports, workspaces: { ...ports.workspaces, capture } });
-        const loop = yield* captureUnattended(store, service.capture).pipe(Effect.forkScoped);
+        const loop = yield* captureUnattended(store, service.capture, () =>
+          Effect.succeed("changed"),
+        ).pipe(Effect.forkScoped);
         return { service, loop };
       });
       const at = Effect.fnUntraced(function* (time: number) {

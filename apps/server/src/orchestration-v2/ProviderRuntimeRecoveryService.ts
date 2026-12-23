@@ -20,6 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { sentByPerson } from "../compute/Authority.ts";
 import { isNextMessage } from "../compute/SwitchMessage.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
@@ -405,7 +406,38 @@ export const make = Effect.gen(function* () {
       // on. Its start asks for the place again, for which a run that waited for one starts over.
       const isOwnNext = ({ userMessageId }: Pick<OrchestrationV2Run, "userMessageId">) =>
         continueAfterRestart && isNextMessage(projection.thread.id, userMessageId);
-      const waited = runs.filter((run) => run.status === "preparing" && isOwnNext(run));
+      // What no person wrote can wait an hour for its next sandbox, and nobody would wake it then.
+      const continuing = continueAfterRestart
+        ? runs.filter((run) => run.status === "preparing" && run.continuesSandbox === true)
+        : [];
+      const continuingMessages =
+        continuing.length === 0
+          ? []
+          : [
+              ...(yield* projections
+                .getMessagesById(
+                  projection.thread.id,
+                  continuing.map((run) => run.userMessageId),
+                )
+                .pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new ProviderRuntimeRecoveryError({
+                        operation: "read-projections",
+                        threadId: projection.thread.id,
+                        cause,
+                      }),
+                  ),
+                )).values(),
+            ];
+      const waited = runs.filter(
+        (run) =>
+          run.status === "preparing" &&
+          (isOwnNext(run) ||
+            continuingMessages.some(
+              (message) => message.id === run.userMessageId && !sentByPerson(message),
+            )),
+      );
       runs = runs.map((run) => {
         if (!waited.includes(run)) return run;
         const {
@@ -488,10 +520,11 @@ export const make = Effect.gen(function* () {
             queuedMessages.some(
               (message) =>
                 message.id === run.userMessageId &&
-                !retryableMessageIds.has(message.id) &&
-                (message.notification === undefined || isOwnNext(run)) &&
-                message.delegatedCompletion === undefined &&
-                (message.scheduledTaskId !== undefined || message.creationSource === "mcp"),
+                (waited.some(({ id }) => id === run.id) ||
+                  (!retryableMessageIds.has(message.id) &&
+                    (message.notification === undefined || isOwnNext(run)) &&
+                    message.delegatedCompletion === undefined &&
+                    (message.scheduledTaskId !== undefined || message.creationSource === "mcp"))),
             ),
           )
         : [];

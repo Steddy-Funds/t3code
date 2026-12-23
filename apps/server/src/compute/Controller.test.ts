@@ -7695,8 +7695,9 @@ it.effect("keeps a second sandbox for its thread's next job after a task there i
 const withSilent = Effect.fnUntraced(function* (which: "box 1" | "box 2") {
   const made = yield* roomy;
   const { service, start, state } = made;
+  SHARING.on = false;
+  yield* Effect.addFinalizer(() => Effect.sync(() => void (SHARING.on = true)));
   state.inTurn = true;
-  state.project = { docker: false, size: "standard" };
   yield* start(threadId);
   const { revision: bindingRevision } = yield* service.binding(owner, { threadId });
   yield* service.capture(owner, { threadId, bindingRevision, clientRequestId: "save" });
@@ -7729,7 +7730,7 @@ it.effect("leaves a silent sandbox without its job in the second one", () =>
     assert.equal(brought.branch, "t3-offload/thread");
     assert.deepEqual((yield* send("next")).job.target, job.target);
     assert.equal(calls.filter((call) => call === "create").length, 3);
-  }).pipe(Effect.provide(layer)),
+  }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.effect(
@@ -7754,7 +7755,7 @@ it.effect(
       state.whileSaving = Effect.void;
       assert.equal((yield* send("next")).job.target.targetId, "box 3");
       assert.equal((yield* store.targets.get(job.target.targetId))?.value.status, "running");
-    }).pipe(Effect.provide(layer)),
+    }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.effect("saves a job's files as soon as it ends, and says which ones never came", () =>

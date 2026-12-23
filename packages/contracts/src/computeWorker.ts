@@ -172,6 +172,11 @@ export const ComputeWorkspaceCommand = Schema.Union([
     digest: ComputeDigest,
     sizes: Schema.Array(NonNegativeInt).check(Schema.isMaxLength(10_000)),
   }),
+  // Joins the small ones among these blobs, as many as one blob takes, to be fetched as one.
+  Schema.Struct({
+    kind: Schema.Literal("joinBlobs"),
+    digests: Schema.Array(ComputeDigest).check(Schema.isMaxLength(10_000)),
+  }),
 ]);
 export type ComputeWorkspaceCommand = typeof ComputeWorkspaceCommand.Type;
 
@@ -352,6 +357,12 @@ export const ComputeWorkerResult = Schema.Union([
     final: Schema.Boolean,
     /** The size of the whole blob. A worker from before it was added leaves it out. */
     total: Schema.optionalKey(NonNegativeInt),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("joined"),
+    digest: ComputeDigest,
+    /** Of each blob that was asked for, in that order. Null for those that are not in it. */
+    sizes: Schema.Array(Schema.NullOr(NonNegativeInt)),
   }),
 ]);
 export type ComputeWorkerResult = typeof ComputeWorkerResult.Type;

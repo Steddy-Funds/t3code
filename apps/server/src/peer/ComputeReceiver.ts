@@ -111,6 +111,7 @@ const restrictCommand = (message: ComputePeerRequest, request: ComputeWorkerRequ
     case "sample":
     case "inspect":
     case "fetchBlob":
+    case "joinBlobs":
       return true;
     case "capture":
     case "pack":

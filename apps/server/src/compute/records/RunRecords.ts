@@ -129,7 +129,7 @@ export const admitRun = Effect.fn("ComputeRuns.admit")(function* (
       ...(denied ? { failureCode: denied } : {}),
     }),
   );
-  if (!denied) yield* logLittleRoom(store, binding);
+  if (!denied) yield* logLittleRoom(store, binding).pipe(Effect.ignore);
 }, publicResult);
 
 type Progress = Partial<

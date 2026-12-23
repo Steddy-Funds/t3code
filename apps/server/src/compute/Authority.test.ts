@@ -1629,11 +1629,11 @@ it.effect.each([
         move: () => Effect.succeed(null),
       },
     );
-    assert.deepEqual(answer, { kind: "changed", ...note });
+    assert.deepEqual(answer, { kind: "changed", paths: ["a"], ...note });
   }).pipe(
     Effect.provide(
       layerStub({
-        dispatch: () => Effect.succeed({ kind: "changed" }),
+        dispatch: () => Effect.succeed({ kind: "changed", paths: ["a"] }),
         binding: (_, { threadId }) =>
           reason
             ? Effect.succeed({

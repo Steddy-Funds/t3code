@@ -36,17 +36,17 @@ const reasonOf = (
   target: ComputeSandboxTarget | undefined,
   now: number,
 ): NonNullable<ComputeBindingStatus["ended"]> => {
-  const { expiresAtMs = null, lastPingAtMs = null } = target ?? {};
   const silentSinceMs = target && isGivenUp(target, now) ? target.silentSinceMs : null;
-  // One that it outlived has failed, also where the provider's answer was lost.
+  // One that it answered long after has failed, also where what the provider said was lost.
   const stop = receipts.find(
     ({ verb, state, updatedAtMs }) =>
       verb === "stop" &&
       state !== "failed" &&
-      (silentSinceMs ?? lastPingAtMs ?? 0) - updatedAtMs < STOP_FAILED_MS,
+      (silentSinceMs === null || silentSinceMs - updatedAtMs < STOP_FAILED_MS),
   );
   if (stop) return { reason: stopReason(stop) ?? "stopped", atMs: stop.updatedAtMs };
   if (silentSinceMs !== null) return { reason: "gone", silentSinceMs };
+  const { expiresAtMs = null, lastPingAtMs = null } = target ?? {};
   return expiresAtMs !== null &&
     expiresAtMs - STOP_AHEAD_MS <= now &&
     (lastPingAtMs ?? 0) >= expiresAtMs - answersWithin

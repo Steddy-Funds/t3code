@@ -83,12 +83,11 @@ export function commitsOut(
       return yield* saved(status.binding.snapshotDigest);
     const binding = yield* checkBound(ports, authority, bindingRevision);
     const access = workspaceAccess(ports, actor, authority, binding, "capture");
-    const found = workspaces.commits(access, input);
+    const out = workspaces.commits(access, input);
+    // Under the lock too, so a save beside it never writes the same row.
+    const noted = input.message === undefined ? out : Effect.ensuring(out, noteCommit(input));
     return yield* lockOf(binding.workspaceId)
-      // Noted under the lock, so a save beside it never writes the same row.
-      .withPermit(
-        input.message === undefined ? found : Effect.ensuring(found, noteCommit(input)),
-      )
+      .withPermit(noted)
       .pipe(
         Effect.catchIf(
           // The sandbox may have made the commit. A second one from the save would not build on it.

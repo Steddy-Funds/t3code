@@ -43,6 +43,7 @@ import { make } from "./Drivers.ts";
 import { type NoStarts, sandboxName } from "./SandboxProvider.ts";
 import { chunkBytes, workspaceFolder } from "./workspace/Blobs.ts";
 import { send as sendBlob } from "./workspace/Transfer.ts";
+import { CopyMoved } from "./WorkspaceAccess.ts";
 
 const environmentId = EnvironmentId.make("host");
 const KEY = "boat_secret_value";
@@ -139,8 +140,13 @@ const host = Effect.fn(function* () {
       files)
         [ -e worker.mjs ] || exit 1
         [ -e cut ] && head -c 1000 "$6" > "home$(basename "$7")" && exit 0
-        cp "$6" "home$(basename "$7")"
-        [ ! -e denies ] ;;
+        case "$7" in
+          *-1-[1-3])
+            [ -e hangs ] && rm hangs && exec sleep 60
+            [ -e fails ] && rm fails && exit 1
+            [ ! -e refuses ] || exit 1 ;;
+        esac
+        cp "$6" "home$(basename "$7")" ;;
       *) [ "$2" = ssh ] || exit 1
         # As ssh-keygen under the first call on a machine, and under any beside it.
         [ -e key ] || { sleep 0.3; touch key; echo "Generating public/private ed25519 key pair."; }
@@ -1309,14 +1315,19 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
         const route = yield* routeTo(drivers, "boat");
         const target = ref(yield* drivers.create(route, yield* provision("boat")));
         const { request } = yield* drivers.channel(route, target);
-        const workspaceId = ComputeWorkspaceId.make("workspace");
-        const store = NodePath.join(folder, "guest", workspaceFolder(workspaceId), "blobs");
-        yield* Effect.promise(() => NodeFSP.mkdir(store, { recursive: true }));
-        const send = Effect.fn(function* (size: number) {
+        const warnings: unknown[] = [];
+        const send = Effect.fn(function* (
+          bytes: Buffer,
+          workspace = "workspace",
+          moved: Effect.Effect<void> = Effect.void,
+        ) {
+          const workspaceId = ComputeWorkspaceId.make(workspace);
+          const store = NodePath.join(folder, "guest", workspaceFolder(workspaceId), "blobs");
+          yield* Effect.promise(() => NodeFSP.mkdir(store, { recursive: true }));
           const before = (yield* calls).length;
-          const bytes = NodeCrypto.randomBytes(size);
           const id = digest(bytes);
           yield* write("source", bytes);
+          let moves = 0;
           const access = {
             request: (command: Parameters<ComputeWorkspaceAccess["request"]>[0]) =>
               request({
@@ -1333,7 +1344,18 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
                 command,
               }),
           };
-          yield* sendBlob(access, id, NodePath.join(folder, "source"), size);
+          yield* sendBlob(access, id, NodePath.join(folder, "source"), bytes.length).pipe(
+            Effect.provideService(
+              CopyMoved,
+              Effect.suspend(() => {
+                moves++;
+                return moved;
+              }),
+            ),
+            Effect.provide(
+              Logger.layer([Logger.make(({ message }) => void warnings.push(message))]),
+            ),
+          );
           const stored = yield* Effect.promise(() => NodeFSP.readFile(NodePath.join(store, id)));
           assert.isTrue(stored.equals(bytes));
           const names = yield* Effect.promise(() =>
@@ -1348,18 +1370,50 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
           const puts = since.filter((call) =>
             call.startsWith("boat --no-update --json files put "),
           );
-          return [puts.length, count(since, "chunk"), count(since, "final")];
+          return [puts.length, count(since, "chunk"), count(since, "final"), moves];
         });
-        const large = 21 * 1024 ** 2;
-        assert.deepEqual(yield* send(large), [2, 0, 1]);
-        // It may report a failure although the file is there.
-        yield* write("denies", "");
-        assert.deepEqual(yield* send(large), [2, 0, 1]);
+        const large = () => NodeCrypto.randomBytes(21 * 1024 ** 2);
+        assert.deepEqual(yield* send(large()), [4, 0, 1, 4]);
+        yield* write("fails", "");
+        assert.deepEqual(yield* send(large()), [5, 0, 1, 4]);
+        assert.lengthOf(warnings, 0);
+        // Only the part that never arrives takes the connection, and each piece of it is a move.
+        yield* write("refuses", "");
+        assert.deepEqual(yield* send(large()), [6, 32, 1, 35]);
+        assert.lengthOf(warnings, 1);
+        yield* Effect.promise(() => NodeFSP.rm(NodePath.join(folder, "refuses")));
+
+        const hanging = Effect.fnUntraced(function* (bytes: Buffer, workspace: string) {
+          yield* write("hangs", "");
+          const others = yield* Deferred.make<void>();
+          let parts = 0;
+          const sending = yield* send(
+            bytes,
+            workspace,
+            Effect.suspend(() =>
+              ++parts === 3 ? Deferred.succeed(others, undefined) : Effect.void,
+            ),
+          ).pipe(Effect.forkChild);
+          yield* Deferred.await(others);
+          return sending;
+        });
+        // One that takes much longer than the others gets a second try beside it.
+        yield* Effect.gen(function* () {
+          const late = yield* hanging(large(), "workspace");
+          yield* TestClock.adjust("8 seconds");
+          assert.deepEqual(yield* Fiber.join(late), [5, 0, 1, 4]);
+        }).pipe(Effect.provide(TestClock.layer()));
+
+        // What arrived for one that is stopped is there for the next.
+        const bytes = large();
+        yield* Fiber.interrupt(yield* hanging(bytes, "stopped"));
+        assert.deepEqual(yield* send(bytes), [1, 0, 1, 1]);
+
         yield* write("cut", "");
-        const chunks = Math.ceil(large / chunkBytes) - 1;
-        assert.deepEqual(yield* send(large), [2, chunks, 2]);
-        assert.deepEqual(yield* send(chunkBytes + 1), [0, 1, 1]);
-        assert.deepEqual(yield* send(1), [0, 0, 1]);
+        assert.deepEqual(yield* send(large()), [4, 111, 2, 115]);
+        const small = (size: number) => send(NodeCrypto.randomBytes(size));
+        assert.deepEqual(yield* small(chunkBytes + 1), [0, 1, 1, 1]);
+        assert.deepEqual(yield* small(1), [0, 0, 1, 0]);
       }),
   );
 });

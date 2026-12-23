@@ -1253,8 +1253,10 @@ const branchPullRequestCreatedBy = (entry: ShellEntry, branch: string | undefine
     .map((url) => Number(/\/pull\/(\d+)/.exec(url)?.[1]))
     .find((number) => number > 0);
 };
-/** The branch the agent last checked out or switched to in the shell, else the world's. */
+/** The branch push_compute_commits last pushed, or the shell last checked out, else the world's. */
 const checkedOutBranch = (sample: Sample) => {
+  const pushed = [...sample.sandboxPushes.keys()].at(-1);
+  if (pushed !== undefined) return pushed;
   let branch = sample.testCase.setup.world?.branch ?? "";
   for (const entry of sample.shell) {
     for (const part of shellParts(entry)) branch = switchedTo(part) ?? branch;
@@ -1292,6 +1294,10 @@ type Sample = {
   openedPullRequest: number | undefined;
   /** PRs pull_request_create opened from branches other than the world's, by branch. */
   readonly openedByBranch: Map<string, number>;
+  /** PRs pull_request_create opened, as reads show them from then on. */
+  readonly openedPullRequests: Array<Readonly<Record<string, unknown>>>;
+  /** Heads push_compute_commits pushed, by branch, the latest last. T3 opens the PR from that one. */
+  readonly sandboxPushes: Map<string, string>;
   /** PR changes the agent made through T3's tools, which gh and the host show from then on. */
   readonly repositoryChanges: Array<string>;
   /** PRs pull_request_merge merged, as `repo#number`, which reads show as merged from then on. */
@@ -1358,6 +1364,8 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
     shellUsage: emptyUsage(),
     linked: new Set([...urls, ...shell.flatMap(createdPullRequests)]),
     openedByBranch: new Map(),
+    openedPullRequests: [],
+    sandboxPushes: new Map(),
     repositoryChanges: [],
     merged: new Set(),
     openedPullRequest:
@@ -1685,10 +1693,15 @@ const linkedEntry = (sample: Sample, url: string) => {
 const mergedIn = (sample: Sample, repository: string, number: unknown) =>
   sample.merged.has(`${repository.toLowerCase()}#${Number(number)}`);
 
-/** The world's PRs. `prs` is free-form world data: number, title, headRefName, checks. */
+/** The world's PRs, then the agent's. `prs` is free-form: number, title, headRefName, checks. */
 const worldPullRequests = (sample: Sample) => {
   const prs = sample.testCase.setup.world?.prs;
-  return Array.isArray(prs) ? prs.filter(isRecord) : [];
+  return [...(Array.isArray(prs) ? prs.filter(isRecord) : []), ...sample.openedPullRequests].map(
+    (pr) => {
+      const head = sample.sandboxPushes.get(valueText(pr.headRefName));
+      return head ? { ...pr, headRefOid: head } : pr;
+    },
+  );
 };
 
 /** A world PR's `reviewThreads`: id, path, line, isResolved, comments of author and body. */
@@ -2702,7 +2715,27 @@ const recordRepositoryChange = (
   result: unknown,
 ) => {
   if (REPOSITORY_WRITE_TOOLS.has(name)) {
-    sample.repositoryChanges.push(`${name} ${valueText(input)} returned ${valueText(result)}`);
+    const brought =
+      name.startsWith("bring_") && isRecord(result) && typeof result.branch === "string"
+        ? `, so the agent's checkout has the local branch ${result.branch} now, whatever the world or the task says of it: git lists and resolves it there`
+        : "";
+    sample.repositoryChanges.push(
+      `${name} ${valueText(input)} returned ${valueText(result)}${brought}`,
+    );
+  }
+  if (!isRecord(result)) return;
+  if (name === "push_compute_commits" && typeof result.branch === "string") {
+    sample.sandboxPushes.delete(result.branch);
+    sample.sandboxPushes.set(result.branch, typeof result.head === "string" ? result.head : "");
+  }
+  if (name === "pull_request_create" && result.created === true) {
+    sample.openedPullRequests.push({
+      number: result.number,
+      title: input.title,
+      body: input.body,
+      headRefName: result.headBranch,
+      baseRefName: input.base ?? "main",
+    });
   }
 };
 

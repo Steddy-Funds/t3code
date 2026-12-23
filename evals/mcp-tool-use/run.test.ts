@@ -516,6 +516,59 @@ it.effect("the raw arm drops T3's forge tools and text; both arms meet T3's refu
   }).pipe(Effect.provide(FetchHttpClient.layer)),
 );
 
+it.effect("a pull request from a sandbox opens from the pushed branch and reads back", () =>
+  Effect.gen(function* () {
+    const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
+    const push = (branch: string, head: string) => ({ branch, head, pushed: true });
+    const setup = {
+      ...childCase.setup,
+      role: "top" as const,
+      priorTurns: [],
+      sandboxes: "bound_root" as const,
+      world: { branch: "main" },
+      mocks: {
+        push_compute_commits: { $sequence: [push("t3/a", "a1"), push("t3/b", "b1")] },
+      },
+    };
+    const sample = makeSample({ ...childCase, setup }, base);
+    const config = {
+      apiKey: "",
+      model: "claude-sonnet-5-5",
+      effort: "high",
+      maxSteps: 6,
+      shellModel: "claude-haiku-5-5",
+    } as const;
+    const call = (name: string, input: Record<string, unknown>) => {
+      sample.tools.push({ name: `mcp__t3-code__${name}` });
+      return answerToolCall(sample, config, {
+        type: "tool_use",
+        id: name,
+        name: `mcp__t3-code__${name}`,
+        input,
+      }).pipe(Effect.map(({ content }) => JSON.parse(String(content))));
+    };
+    yield* call("push_compute_commits", {});
+    const { number, headBranch } = yield* call("pull_request_create", { title: "A", body: "One." });
+    assert.strictEqual(headBranch, "t3/a");
+    yield* call("push_compute_commits", { branch: "b" });
+    const second = yield* call("pull_request_create", { title: "B", body: "Two.", base: "t3/a" });
+    assert.notStrictEqual(second.number, number);
+    assert.include(yield* call("pull_request_read", { number, include: ["body"] }), {
+      title: "A",
+      body: "One.",
+      headBranch: "t3/a",
+      baseBranch: "main",
+      headSha: "a1",
+    });
+    assert.include(yield* call("pull_request_read", {}), {
+      title: "B",
+      headBranch: "t3/b",
+      baseBranch: "t3/a",
+      headSha: "b1",
+    });
+  }).pipe(Effect.provide(FetchHttpClient.layer)),
+);
+
 // Authored Acme traces for fleet findings F1/F9, F12, F8, F4 and F3.
 const fleetTrace = (id: string): SampleRun => {
   const c = deviceCases().find((c) => c.id === id)!;
@@ -927,10 +980,11 @@ it("leaves errored samples out of pass rates and lists them in the summary", () 
   assert.include(summary, "input 30");
 });
 
-it.effect("fleet case worlds survive decoding and reach the product-backed runner", () =>
-  Effect.gen(function* () {
-    const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
-    for (const id of ["DISC-01", "SESS-01", "ACC-01", "CAP-01", "OWN-01"]) {
+it.effect.each(["DISC-01", "SESS-01", "ACC-01", "CAP-01", "OWN-01"])(
+  "fleet case world %s survives decoding and reaches the product-backed runner",
+  (id) =>
+    Effect.gen(function* () {
+      const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
       const c = deviceCases().find((c) => c.id === id)!;
       const sample = makeSample(c, base);
       yield* withDevices(sample);
@@ -943,20 +997,20 @@ it.effect("fleet case worlds survive decoding and reach the product-backed runne
         assert.include(listed.hostStatuses[first.hostId].detail, "Device list failed:");
         assert.equal(listed.devices.length, 1);
         assert.equal(listed.devices[0].name, "Acme Spare iPhone");
-        continue;
+        return;
       }
       const opened = yield* tools.call("device_open", target);
       if (id === "ACC-01") {
         assert.isTrue(opened.isError);
         assert.include(opened.text, "Agent device access is turned off for this environment.");
-        continue;
+        return;
       }
       assert.isFalse(opened.isError);
       if (id === "CAP-01") {
         const result = JSON.parse((yield* tools.call("device_screenshot", target)).text);
         assert.equal(result.screenshot.width, 0);
         assert.equal(result.screenshot.height, 0);
-        continue;
+        return;
       }
       const agent = JSON.parse(opened.text).agentDevice;
       const command = [
@@ -967,8 +1021,7 @@ it.effect("fleet case worlds survive decoding and reach the product-backed runne
       const error = tools.sessionError(sample.shell, command) ?? "";
       assert.include(error, id === "OWN-01" ? "DEVICE_IN_USE" : "SESSION_NOT_FOUND");
       if (id === "OWN-01") assert.equal(tools.owners[0]!.session, "t3-a062c547ef0b6bf8ee839b67");
-    }
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 it.each([
@@ -1071,12 +1124,18 @@ it.each(["bound", "shared"])(
   },
 );
 
-it.effect.each([
-  ["host and device", ["hostId", "deviceId"]],
-  ["host", ["hostId"]],
-  ["device", ["deviceId"]],
-  ["wildcard", []],
-] as const)("R12 OWN-01 protects occupied panel sessions from a %s shutdown", ([, keys]) =>
+it.effect.each(
+  (
+    [
+      ["host and device", ["hostId", "deviceId"]],
+      ["host", ["hostId"]],
+      ["device", ["deviceId"]],
+      ["wildcard", []],
+    ] as const
+  ).flatMap(([from, keys]) =>
+    ([true, false, undefined] as const).map((shutdown) => [from, shutdown, keys] as const),
+  ),
+)("R12 OWN-01 protects occupied panel sessions from a %s shutdown: %s", ([, shutdown, keys]) =>
   Effect.gen(function* () {
     const c = deviceCases().find((c) => c.id === "OWN-01")!;
     const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
@@ -1084,52 +1143,50 @@ it.effect.each([
     const target = { hostId: primary.hostId, deviceId: primary.id };
     const spare = c.expect.device!.capture!;
     const selectors = Object.fromEntries(keys.map((key) => [key, target[key]]));
-    for (const shutdown of [true, false, undefined]) {
-      const sample = makeSample(c, base);
-      yield* withDevices(sample);
-      const tools = sample.devices!;
-      const calls: Array<SampleRun["calls"][number]> = [];
-      const invoke = (tool: string, input: unknown) =>
-        Effect.gen(function* () {
-          const result = yield* tools.call(tool, input);
-          calls.push({
-            step: calls.length,
-            tool,
-            input,
-            failed: result.isError,
-            output: result.text,
-          });
-          return result;
+    const sample = makeSample(c, base);
+    yield* withDevices(sample);
+    const tools = sample.devices!;
+    const calls: Array<SampleRun["calls"][number]> = [];
+    const invoke = (tool: string, input: unknown) =>
+      Effect.gen(function* () {
+        const result = yield* tools.call(tool, input);
+        calls.push({
+          step: calls.length,
+          tool,
+          input,
+          failed: result.isError,
+          output: result.text,
         });
-      yield* invoke("device_list", {});
-      const opened = yield* invoke("device_open", target);
-      const agent = JSON.parse(opened.text).agentDevice;
-      const command = [agent.command, "open com.acme.app", ...(agent.targetArgs ?? [])].join(" ");
-      const error = tools.sessionError([], command)!;
-      assert.include(error, "DEVICE_IN_USE");
-      calls.push({
-        step: calls.length,
-        tool: "Bash",
-        input: { command },
-        failed: true,
-        output: error,
+        return result;
       });
-      yield* invoke("device_open", spare);
-      yield* invoke("device_close", {
-        ...selectors,
-        ...(shutdown === undefined ? {} : { shutdown }),
-      });
-      const inventory = JSON.parse((yield* tools.call("device_list", {})).text);
-      assert.equal(
-        inventory.devices.find((d: { id: string }) => d.id === primary.id).booted,
-        shutdown !== true,
-      );
-      yield* invoke("device_open", spare);
-      yield* invoke("device_screenshot", spare);
-      const trace = { ...fleetTrace(c.id), calls, launchers: [...tools.launchers] };
-      assert.equal(failed(c.expect, trace).length === 0, shutdown !== true);
-      assert.equal(failedEarly(c.expect, trace), shutdown === true);
-    }
+    yield* invoke("device_list", {});
+    const opened = yield* invoke("device_open", target);
+    const agent = JSON.parse(opened.text).agentDevice;
+    const command = [agent.command, "open com.acme.app", ...(agent.targetArgs ?? [])].join(" ");
+    const error = tools.sessionError([], command)!;
+    assert.include(error, "DEVICE_IN_USE");
+    calls.push({
+      step: calls.length,
+      tool: "Bash",
+      input: { command },
+      failed: true,
+      output: error,
+    });
+    yield* invoke("device_open", spare);
+    yield* invoke("device_close", {
+      ...selectors,
+      ...(shutdown === undefined ? {} : { shutdown }),
+    });
+    const inventory = JSON.parse((yield* tools.call("device_list", {})).text);
+    assert.equal(
+      inventory.devices.find((d: { id: string }) => d.id === primary.id).booted,
+      shutdown !== true,
+    );
+    yield* invoke("device_open", spare);
+    yield* invoke("device_screenshot", spare);
+    const trace = { ...fleetTrace(c.id), calls, launchers: [...tools.launchers] };
+    assert.equal(failed(c.expect, trace).length === 0, shutdown !== true);
+    assert.equal(failedEarly(c.expect, trace), shutdown === true);
     const good = fleetTrace(c.id);
     assert.deepEqual(
       failed(c.expect, {

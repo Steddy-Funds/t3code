@@ -233,6 +233,7 @@ it.effect("gets the sandbox tools from T3's own MCP server and reads a file thro
               policyRevision: binding.policyRevision,
               grants: [],
               own: true,
+              ownModes: true,
             }),
           bind: () => Effect.succeed({ threadId, revision: binding.revision, binding }),
           binding: () =>

@@ -102,6 +102,7 @@ import {
   NewTaskEnvironmentPickerRouteScreen,
   NewTaskRepositoriesPickerRouteScreen,
 } from "./features/threads/NewTaskContextPickerScreens";
+import { NewTaskMachineAccessRouteScreen } from "./features/threads/NewTaskMachineAccessScreen";
 import {
   ExistingThreadSettingsRouteScreen,
   NewTaskThreadSettingsRouteScreen,
@@ -159,6 +160,9 @@ import { WorkflowRunRouteScreen } from "./features/workflows/WorkflowRunRouteScr
 import { WorkflowStepSheet } from "./features/workflows/WorkflowStepSheet";
 import { SettingsAboutRouteScreen } from "./features/settings/SettingsAboutRouteScreen";
 import { SettingsNotificationsRouteScreen } from "./features/settings/SettingsNotificationsRouteScreen";
+import { SettingsComputeProviderNewRouteScreen } from "./features/settings/SettingsComputeProviderNewRouteScreen";
+import { SettingsComputeProviderRouteScreen } from "./features/settings/SettingsComputeProviderRouteScreen";
+import { SettingsComputeRouteScreen } from "./features/settings/SettingsComputeRouteScreen";
 import { SettingsPinClassEditRouteScreen } from "./features/settings/SettingsPinClassEditRouteScreen";
 import { SettingsPinClassNewRouteScreen } from "./features/settings/SettingsPinClassNewRouteScreen";
 import { SettingsPinClassesRouteScreen } from "./features/settings/SettingsPinClassesRouteScreen";
@@ -215,6 +219,11 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsVoice: msg("Voice"),
   SettingsVoiceAdvanced: msg("Advanced"),
   SettingsFollowUp: msg({ context: "noun, settings page title" })`Chat`,
+  SettingsCompute: msg("Compute"),
+  SettingsComputeProvider: msg({
+    context: "settings page of one provider of sandboxes",
+  })`Provider`,
+  SettingsComputeProviderNew: msg("Add provider"),
   SettingsPinClasses: msg("Pin classes"),
   SettingsPinClassEdit: msg("Pin class"),
   SettingsPinClassNew: msg("New class"),
@@ -234,6 +243,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   NewTaskEnvironment: msg("Environment"),
   NewTaskBranch: msg("Branch"),
   NewTaskRepositories: msg("Repositories"),
+  NewTaskMachineAccess: msg("Machine access"),
   AddProject: msg("Add project"),
   ThreadFiles: msg("Files"),
   WorkflowRun: msg({ context: "noun, page title for one workflow run" })`Run`,
@@ -406,6 +416,19 @@ const SETTINGS_SCREENS = {
     screen: SettingsFollowUpRouteScreen,
     linking: "settings/follow-ups",
     options: settingsPage(),
+  }),
+  SettingsCompute: createNativeStackScreen({
+    screen: SettingsComputeRouteScreen,
+    linking: "settings/compute",
+    options: settingsPage(),
+  }),
+  SettingsComputeProvider: createNativeStackScreen({
+    screen: SettingsComputeProviderRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsComputeProviderNew: createNativeStackScreen({
+    screen: SettingsComputeProviderNewRouteScreen,
+    options: sheetRoute({ detent: 0.92, itemStyle: "editor" }),
   }),
   SettingsPinClasses: createNativeStackScreen({
     screen: SettingsPinClassesRouteScreen,
@@ -740,6 +763,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
     NewTaskRepositories: createNativeStackScreen({
       linking: "new/draft/repositories",
       screen: NewTaskRepositoriesPickerRouteScreen,
+      options: pageRoute(),
+    }),
+    NewTaskMachineAccess: createNativeStackScreen({
+      linking: "new/draft/machine-access",
+      screen: NewTaskMachineAccessRouteScreen,
       options: pageRoute(),
     }),
     AddProject: createNativeStackScreen({

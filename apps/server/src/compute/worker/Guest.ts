@@ -48,7 +48,7 @@ export const serveWorker = Effect.fn("ComputeWorker.serve")(function* (pipe: {
         );
       return yield* send({ kind: "end", ...id });
     }
-    if (request.command.kind === "tunnel")
+    if (request.command.kind === "tunnel" || request.command.kind === "connect")
       return yield* sendData(
         send,
         request,

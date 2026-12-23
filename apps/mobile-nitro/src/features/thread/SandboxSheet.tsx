@@ -148,13 +148,12 @@ export function ReturnFromSandbox({
 }: { readonly threadRef: ScopedThreadRef } & Pick<ButtonProps, "tone" | "compact" | "fullWidth">) {
   const m = useMessages();
   const { environmentId } = threadRef;
-  const machine = useThreadMachineName(environmentId);
   return useAtomValue(computeEnvironment.unbind.permissionAtom(environmentId)) ? (
     <SandboxSheetButton
       {...button}
       threadRef={threadRef}
       step="return"
-      label={m(msg`Return to ${{ machine }}…`)}
+      label={m(msg("Leave the sandbox…"))}
     />
   ) : null;
 }
@@ -361,7 +360,7 @@ function ReturnWithWork({
 
   const leave = canLeaveIt ? (
     <Button
-      label={m(msg("Return without them"))}
+      label={m(msg("Leave without them"))}
       fullWidth
       disabled={pending}
       onPress={() =>
@@ -492,7 +491,7 @@ function ReturnWithWork({
       {canLeaveIt ? <ReturnLoss found={found} status={status} page={page} /> : null}
       <Footer error={error}>
         <Button
-          label={next === "try_again" ? m(msg("Try again")) : m(msg`Return to ${{ machine }}`)}
+          label={next === "try_again" ? m(msg("Try again")) : m(msg("Leave the sandbox"))}
           tone="primary"
           fullWidth
           disabled={!allowed || pending || found === null}
@@ -505,7 +504,7 @@ function ReturnWithWork({
   );
 }
 
-/** What `Return without them` gives up. */
+/** What `Leave without them` gives up. */
 function ReturnLoss({
   found,
   status: { leftOut, changedSinceSave },
@@ -681,7 +680,7 @@ function Return({
       {wayOn ? <Line>{wayOn}</Line> : null}
       <Footer error={request.error}>
         <Button
-          label={m(msg`Return to ${{ machine }}`)}
+          label={m(msg("Leave the sandbox"))}
           tone="primary"
           fullWidth
           disabled={request.pending}

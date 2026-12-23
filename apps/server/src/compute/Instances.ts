@@ -22,7 +22,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { boatAccount, makeBoat } from "./boat/BoatDriver.ts";
 import { failure, newAdapterId } from "./Core.ts";
-import type { SandboxProvider } from "./SandboxProvider.ts";
+import type { KeptStarts, SandboxProvider } from "./SandboxProvider.ts";
 import { makeSbx } from "./sbx/SbxDriver.ts";
 import { makeSbxSetup } from "./sbx/SbxSetup.ts";
 
@@ -166,6 +166,18 @@ export const makeInstances = Effect.fn("ComputeInstances.make")(function* (
       const { driver } = yield* machineOf(provider);
       if (!driver.closeBrowser || !(yield* driver.available)) return yield* unsupported();
       yield* driver.closeBrowser;
+    }),
+
+    /** Null only when a start there is known to be possible for one that leaves those `kept`. */
+    noStarts: Effect.fn("ComputeInstances.noStarts")(function* (
+      adapterId: ComputeAdapterId,
+      kept: KeptStarts,
+    ) {
+      const instance = yield* get(adapterId);
+      const { driver } = instance;
+      if (!driver.noStarts) return yield* Effect.as(checkOf(instance), null);
+      if (!(yield* driver.available)) return yield* unsupported();
+      return yield* driver.noStarts(kept);
     }),
 
     /** Tries an account before it is saved. */

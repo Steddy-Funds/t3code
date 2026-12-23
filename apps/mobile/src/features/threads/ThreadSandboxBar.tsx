@@ -160,7 +160,7 @@ function BoundSandbox({
           status={status}
           binding={binding}
           host={host}
-          timeLeft={left?.label ?? null}
+          left={left}
           open={setStep}
         />
       ) : null}
@@ -389,14 +389,14 @@ function SandboxDetails({
   status,
   binding,
   host,
-  timeLeft,
+  left,
   open,
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly status: ComputeBindingStatus;
   readonly binding: ComputeBinding;
   readonly host: string;
-  readonly timeLeft: string | null;
+  readonly left: ReturnType<typeof computeTimeLeft>;
   readonly open: (step: SandboxStep) => void;
 }) {
   const gt = useGT();
@@ -434,7 +434,8 @@ function SandboxDetails({
           {root}
         </Text>
       ))}
-      {timeLeft ? <Text className="text-xs text-foreground-muted">{timeLeft}</Text> : null}
+      {left ? <Text className="text-xs text-foreground-muted">{left.label}</Text> : null}
+      {left?.reason ? <Text className="text-xs text-warning-foreground">{left.reason}</Text> : null}
       {connection === "ready" && saveProblem ? (
         <Text accessibilityLiveRegion="polite" className="text-xs text-warning-foreground">
           {computeSaveProblemLabel(saveProblem, savedAtMs, savedAtLabel, m)}
@@ -506,6 +507,8 @@ function SandboxActions({
   const m = useMessages();
   const { environmentId } = threadRef;
   const mayBring = useAtomValue(computeEnvironment.bringCommits.permissionAtom(environmentId));
+  const mayLeave = useAtomValue(computeEnvironment.unbind.permissionAtom(environmentId));
+  const [more, setMore] = useState(false);
   const { work } = status;
   const commits = work ? computeWorkLabel(work, m) : null;
   const uncommitted = commits === null ? (work?.uncommitted ?? 0) : 0;
@@ -544,12 +547,21 @@ function SandboxActions({
           />
         ) : null}
         <MoveButton threadRef={threadRef} status={status} binding={binding} />
-        <ReturnButton
-          environmentId={environmentId}
-          tone="text"
-          size="compact"
-          onPress={() => open("return")}
-        />
+        {more ? (
+          <ReturnButton
+            environmentId={environmentId}
+            tone="text"
+            size="compact"
+            onPress={() => open("return")}
+          />
+        ) : mayLeave ? (
+          <Button
+            label={gt({ context: "menu with more actions" })`More`}
+            tone="text"
+            size="compact"
+            onPress={() => setMore(true)}
+          />
+        ) : null}
       </View>
     </>
   );

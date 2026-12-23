@@ -90,6 +90,26 @@ it.effect("atomically registers a connected host and correlates its response", (
   }),
 );
 
+it.effect("never sends a sandboxed thread's call to a client's browser", () =>
+  Effect.gen(function* () {
+    const broker = yield* makeBroker;
+    const requests = requestsFrom(yield* broker.connect(makeHost()));
+    yield* Stream.runForEach(requests, ({ connectionId, requestId }) =>
+      broker.respond({ clientId: "client-1", connectionId, requestId, ok: true }),
+    ).pipe(Effect.forkScoped);
+    yield* Effect.yieldNow;
+    const error = yield* broker
+      .invoke<void>({
+        scope: { ...scope, compute: "bound" },
+        operation: "snapshot",
+        input: {},
+        tabId: PreviewTabId.make("client-tab"),
+      })
+      .pipe(Effect.flip);
+    expect(error._tag).toBe("PreviewAutomationNoAvailableHostError");
+  }),
+);
+
 it.effect("targets multiple tabs explicitly while retaining a default tab", () =>
   Effect.gen(function* () {
     const broker = yield* makeBroker;

@@ -4,6 +4,7 @@ import {
   COMPUTE_CHUNK_MAX_BASE64,
   ComputeWorkerFrame,
   type ComputeFailure,
+  type ComputeWorkerCommand,
   type ComputeWorkerRequest,
 } from "@t3tools/contracts";
 import * as Base64 from "effect/encoding/Base64";
@@ -22,6 +23,8 @@ export type FrameSink = (frame: ComputeWorkerFrame) => Effect.Effect<void, Compu
 export const WINDOW = 8;
 const MAX_FRAME_BYTES = 16 * 1024 * 1024;
 const DATA_BYTES = (COMPUTE_CHUNK_MAX_BASE64 / 4) * 3;
+// A page can hold dozens of connections whose other end reads nothing. Each keeps a full window.
+const CONNECT_BYTES = 32 * 1024;
 const broken = () => failure("unavailable", "protocol");
 
 const encode = Schema.encodeEffect(Schema.fromJsonString(ComputeWorkerFrame));
@@ -64,10 +67,12 @@ export const decodeFrames = <E>(incoming: Stream.Stream<Uint8Array, E>) =>
     );
   });
 
-export const dataFrames = (chunk: Uint8Array) =>
-  Array.from({ length: Math.ceil(chunk.length / DATA_BYTES) }, (_, index) =>
-    Base64.encode(chunk.subarray(index * DATA_BYTES, (index + 1) * DATA_BYTES)),
+export const dataFrames = (chunk: Uint8Array, kind: ComputeWorkerCommand["kind"]) => {
+  const size = kind === "connect" ? CONNECT_BYTES : DATA_BYTES;
+  return Array.from({ length: Math.ceil(chunk.length / size) }, (_, index) =>
+    Base64.encode(chunk.subarray(index * size, (index + 1) * size)),
   );
+};
 
 export const decodeData = (base64: string) =>
   Result.match(Base64.decode(base64), {

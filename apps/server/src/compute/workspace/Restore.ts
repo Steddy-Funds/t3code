@@ -12,7 +12,7 @@ import { isMissing, type Blobs } from "./Blobs.ts";
 import { bytesOf, git, gitBlobs, runTo, type GitOptions, type JobUser } from "./Git.ts";
 import { sortEntries, type WorkspaceBase } from "./Manifest.ts";
 import { namePolicy, safeLink } from "./Policy.ts";
-import { headEntries, indexEntries, readRoot } from "./Tree.ts";
+import { headEntries, indexEntries, readRoot, type LeafCache } from "./Tree.ts";
 
 type Entry = ComputeSnapshotEntry;
 
@@ -203,8 +203,9 @@ async function verify(
   user: JobUser | undefined,
   base: WorkspaceBase,
   entries: readonly Entry[],
+  files: LeafCache,
 ) {
-  const actual = await readRoot(tree, user);
+  const actual = await readRoot(tree, user, files);
   if (
     actual.git !== base.git ||
     actual.branch !== (base.git ? base.branch : null) ||
@@ -252,6 +253,8 @@ export async function checkReplaceable(roots: readonly string[]) {
 export interface StagedRoot {
   /** Other branches and stashes of the snapshot that did not come back. */
   readonly refsLost: number;
+  /** What the proof read, by the paths the files have once published. */
+  readonly files: LeafCache;
   readonly publish: () => Promise<void>;
   readonly discard: () => Promise<void>;
 }
@@ -281,6 +284,7 @@ export async function stageRoot(
     await run(["rm", "-rf", "--", staging], "/", user);
   };
   const sorted = sortEntries(entries);
+  const files: LeafCache = new Map();
   let refsLost = 0;
   try {
     const tree = NodePath.join(built, name);
@@ -300,14 +304,21 @@ export async function stageRoot(
         new NodeStream.PassThrough().resume(),
       ),
     ]);
-    if (base.git) await git(["update-index", "-q", "--refresh"], { cwd: copy, user, allow: [1] });
-    refsLost = await verify(copy, user, base, sorted);
+    // Both read every file. Neither may still run when the copy is discarded.
+    const [refreshed, verified] = await Promise.allSettled([
+      base.git && git(["update-index", "-q", "--refresh"], { cwd: copy, user, allow: [1] }),
+      verify(copy, user, base, sorted, files),
+    ]);
+    if (refreshed.status === "rejected") throw refreshed.reason;
+    if (verified.status === "rejected") throw verified.reason;
+    refsLost = verified.value;
   } catch (error) {
     await discard();
     throw error;
   }
   return {
     refsLost,
+    files: new Map([...files].map(([path, leaf]) => [root + path.slice(copy.length), leaf])),
     discard,
     publish: async () => {
       if (await occupied(root))

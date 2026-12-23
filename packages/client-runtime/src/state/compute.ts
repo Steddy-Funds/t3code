@@ -1,11 +1,13 @@
 import {
+  COMPUTE_MACHINE,
   type ComputeBinding,
   type ComputeBindingStatus,
-  type ComputeBudgetPolicy,
+  type ComputeBudget,
   type ComputeCaptureExceptions,
   type ComputeChanges,
   type ComputeChangesInput,
   type ComputeEligibleTarget,
+  type ComputeExtraStart,
   ComputeFailure,
   ComputeFailureCode,
   ComputeFailureReason,
@@ -24,8 +26,10 @@ import {
   type ComputeSaveProblem,
   type ComputeSnapshotEntry,
   type ComputeStartProblem,
+  type ComputeStartMachinesInput,
   type ComputeTargetRef,
   type ComputeThreadStartInput,
+  type ComputeUnsaved,
   type EnvironmentId,
   type ExecutionEnvironmentCapabilities,
   type OrchestrationV2Run,
@@ -37,6 +41,7 @@ import {
   type VcsStatusResult,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { sha256 } from "@noble/hashes/sha2";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { type M, msg, part, plural } from "gt-i18n";
 import * as Cause from "effect/Cause";
@@ -65,10 +70,13 @@ import { createCommandPermissions } from "./commandPermissions.ts";
 import { formatGiB } from "./machineFormat.ts";
 import { revisionedQuery } from "./revisionedQuery.ts";
 import {
+  type AtomCommandResult,
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
   createGuardedEnvironmentRpcQueryAtomFamily,
+  isAtomCommandOutcomeUnknown,
+  squashAtomCommandFailure,
 } from "./runtime.ts";
 
 const isComputeFailure = Schema.is(ComputeFailure);
@@ -80,6 +88,9 @@ const carriesComputeFailure = Schema.is(
   }),
 );
 const requestKey = (...parts: readonly unknown[]) => JSON.stringify(parts);
+/** An unsettled request is remembered while the app runs, so not by its text, which can hold a key. */
+const requestDigest = (...parts: readonly unknown[]) =>
+  sha256(new TextEncoder().encode(requestKey(...parts))).join();
 
 /** The first attempt may have been applied, so only the same request id is safe to send again. */
 export function computeOutcomeUnknown(cause: Cause.Cause<unknown>): boolean {
@@ -93,18 +104,32 @@ export function computeOutcomeUnknown(cause: Cause.Cause<unknown>): boolean {
 
 /**
  * Gives each request its id. One whose outcome is unknown keeps its id, so sending the same input
- * again asks about the first attempt instead of creating, leasing or binding twice.
+ * again asks about the first attempt instead of creating, leasing or binding twice. In a `series`
+ * only until another request of it succeeds: the same input then undoes that one.
  */
 export function createComputeRequestIds(newId: () => string) {
   const unsettled = new Map<string, string>();
+  /** The unsettled ones that ended without an answer, each with its series. */
+  const cutOff = new Map<string, string>();
   return {
     idFor(key: string): string {
       const id = unsettled.get(key) ?? newId();
       unsettled.set(key, id);
+      cutOff.delete(key);
       return id;
     },
-    settled(key: string, exit: Exit.Exit<unknown, unknown>) {
-      if (exit._tag === "Success" || !computeOutcomeUnknown(exit.cause)) unsettled.delete(key);
+    settled(key: string, exit: Exit.Exit<unknown, unknown>, series = key) {
+      if (exit._tag === "Failure" && computeOutcomeUnknown(exit.cause)) {
+        cutOff.set(key, series);
+        return;
+      }
+      unsettled.delete(key);
+      if (exit._tag === "Failure") return;
+      for (const [other, itsSeries] of cutOff)
+        if (itsSeries === series) {
+          unsettled.delete(other);
+          cutOff.delete(other);
+        }
     },
   };
 }
@@ -161,6 +186,12 @@ export function createComputeEnvironmentAtoms<R, E>(
   const threadStart = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
     label: "compute:thread-start",
     tag: WS_METHODS.computeThreadStart,
+    staleTimeMs: 5_000,
+    refreshIntervalMs: 60_000,
+  });
+  const startMachines = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "compute:start-machines",
+    tag: WS_METHODS.computeStartMachines,
     staleTimeMs: 5_000,
     refreshIntervalMs: 60_000,
   });
@@ -377,13 +408,15 @@ export function createComputeEnvironmentAtoms<R, E>(
     type Request = Target<WithoutRequestId<Input>>;
     const run = (registry: AtomRegistry.AtomRegistry, { environmentId, input }: Request) =>
       Effect.suspend(() => {
-        const key = requestKey(tag, environmentId, input);
+        const key = requestDigest(tag, environmentId, input);
+        // Those that answer with the list of providers can each undo another.
+        const series = onSuccess === undefined ? key : requestKey("providers", environmentId);
         return base
           .run(registry, {
             environmentId,
             input: { ...input, clientRequestId: requestIds.idFor(key) } as unknown as Input,
           })
-          .pipe(Effect.onExit((exit) => Effect.sync(() => requestIds.settled(key, exit))));
+          .pipe(Effect.onExit((exit) => Effect.sync(() => requestIds.settled(key, exit, series))));
       });
     return { label: base.label, run, permissionAtom: base.permissionAtom };
   };
@@ -391,6 +424,12 @@ export function createComputeEnvironmentAtoms<R, E>(
   return {
     binding,
     threadStart,
+    startMachines,
+    /** Whether this connection may give a new thread a machine. */
+    startMachinesPermissionAtom: (environmentId: EnvironmentId | null) =>
+      createCommandPermissions(runtime, WS_METHODS.computeStartMachines).permissionAtom(
+        environmentId,
+      ),
     targets,
     grants,
     snapshot,
@@ -446,6 +485,7 @@ export function createComputeEnvironmentAtoms<R, E>(
     }),
     removeProvider: command(WS_METHODS.computeRemoveProvider, showProviders),
     orderProviders: command(WS_METHODS.computeOrderProviders, showProviders),
+    allowLink: command(WS_METHODS.computeAllowLink, showProviders),
     configureAdapter: command(WS_METHODS.computeConfigureAdapter),
   };
 }
@@ -472,6 +512,12 @@ export function computeProviderName(
       return adapterName;
   }
 }
+
+/** Who runs a sandbox, also where that provider belongs to a linked machine. */
+export const computeTargetProvider = (
+  { provider, via }: Pick<ComputeSandboxTarget, "provider" | "via">,
+  resolve: M,
+) => computeProviderName(via?.provider ?? provider, resolve, via?.name);
 
 /** Whole micros of a dollar; amounts under a cent keep their digits so none reads as free. */
 export function formatMicros(micros: number): string {
@@ -503,8 +549,8 @@ const LEASE_DELAY_SECONDS = 20;
 
 /** The longest reservation the server takes at `nowMs`, and one that lasts until the sandbox stops. */
 export function computeLeaseSeconds(
-  { cost, expiresAtMs }: Pick<ComputeEligibleTarget, "cost" | "expiresAtMs">,
-  policy: ComputeBudgetPolicy | undefined,
+  { cost, expiresAtMs, provider }: Pick<ComputeEligibleTarget, "cost" | "expiresAtMs" | "provider">,
+  budget: Pick<ComputeBudget, "policy" | "monthlyFromMs"> | undefined,
   nowMs: number,
 ): { readonly max: number; readonly untilStop: number | null } {
   const until = (endMs: number) => Math.floor((endMs - nowMs) / 1000) - LEASE_DELAY_SECONDS;
@@ -512,8 +558,13 @@ export function computeLeaseSeconds(
   const limits =
     cost.kind === "included"
       ? [cost.maxTtlSeconds]
-      : policy
-        ? [policy.maxTtlSeconds, until(policy.endsAtMs)]
+      : // The limits here are for what this server pays, which isn't what a linked machine lends.
+        budget && provider !== COMPUTE_MACHINE
+        ? [
+            budget.policy.maxTtlSeconds,
+            // What runs on after a month counts in the next one.
+            ...(budget.monthlyFromMs === undefined ? [until(budget.policy.endsAtMs)] : []),
+          ]
         : [];
   return {
     max: Math.min(until(cost.validUntilMs), untilStop ?? Number.POSITIVE_INFINITY, ...limits),
@@ -537,6 +588,18 @@ export function computeCostLabel(
   }
 }
 
+/** A time of day, with its date unless that is today. */
+export const computeTimeLabel = (atMs: number) => {
+  const day = new Intl.DateTimeFormat(undefined, { dateStyle: "short" });
+  // oxlint-disable-next-line effecttsgo/global-date -- The reader's own day, outside any Effect.
+  const isToday = day.format(atMs) === day.format(Date.now());
+  return new Intl.DateTimeFormat(undefined, {
+    ...(!isToday && { month: "short", day: "numeric" }),
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(atMs);
+};
+
 /** A size in GB, without the zero of a whole one. */
 export const computeGiB = (bytes: number) => Number(formatGiB(bytes));
 
@@ -548,14 +611,35 @@ export function computeNoStartsLabel(
 ): string {
   if (againAtMs === undefined)
     return provider === null
-      ? resolve(msg("The provider’s plan has no starts left for now"))
-      : resolve(msg`${{ provider }}’s plan has no starts left for now`);
-  const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(
-    againAtMs,
-  );
+      ? resolve(msg("The provider’s plan allows no start right now"))
+      : resolve(msg`${{ provider }}’s plan allows no start right now`);
+  const time = computeTimeLabel(againAtMs);
   return provider === null
     ? resolve(msg`The provider’s plan has no starts left until ${{ time }}`)
     : resolve(msg`${{ provider }}’s plan has no starts left until ${{ time }}`);
+}
+
+/** Beside a sandbox that is still to be made: the most its start may cost. */
+export const computeStartPriceLabel = (micros: number, resolve: M) =>
+  resolve(msg`Up to ${{ price: formatMicros(micros) }} to start it if the plan has no starts left`);
+
+/** What a start past the plan costs, and which limit is in its way. */
+export function computeExtraStartLabel({ micros, limit }: ComputeExtraStart, resolve: M): string {
+  const price = formatMicros(micros);
+  if (limit === undefined) return resolve(msg`The next start costs ${{ price }}.`);
+  const [used, most] = [formatMicros(limit.usedMicros), formatMicros(limit.limitMicros)];
+  switch (limit.kind) {
+    case "price":
+      return resolve(msg`The next start costs ${{ price }}, and the most for one is ${{ most }}.`);
+    case "month":
+      return resolve(
+        msg`The next start costs ${{ price }}. This month ${{ used }} of ${{ most }} for extra starts is spent.`,
+      );
+    case "spending":
+      return resolve(
+        msg`The next start costs ${{ price }}. ${{ used }} of ${{ most }} is spent or reserved.`,
+      );
+  }
 }
 
 export function computeResourcesLabel(resources: ComputeResources, resolve: M): string {
@@ -681,10 +765,12 @@ export function computeNeedsAttention(
 }
 
 export function computeStateLabel(
-  { state }: Pick<ComputeBinding, "state">,
+  { state, emptiedAtMs }: Pick<ComputeBinding, "state" | "emptiedAtMs">,
   connection: ComputeConnection | undefined,
   resolve: M,
 ): string {
+  if (emptiedAtMs !== undefined && connection === "stopped")
+    return resolve(msg({ context: "sandbox state, its files were saved and deleted" })`Cleared`);
   if (connection === "stopped" && (state === "bound" || state === "blocked"))
     return resolve(msg({ context: "sandbox state" })`Ended`);
   switch (state) {
@@ -713,7 +799,7 @@ export function computeStateLabel(
  * writes a time in the reader's format.
  */
 export function computeConnectionNote(
-  { state }: Pick<ComputeBinding, "state">,
+  { state, emptiedAtMs }: Pick<ComputeBinding, "state" | "emptiedAtMs">,
   status: SandboxStatus,
   formatTime: (atMs: number) => string,
   resolve: M,
@@ -728,6 +814,13 @@ export function computeConnectionNote(
         detail: resolve(msg("A message you send now waits a moment for it.")),
       };
     case "stopped":
+      if (emptiedAtMs !== undefined)
+        return {
+          title: resolve(msg("This thread’s folder was cleared")),
+          detail: status.continues
+            ? resolve(msg("Its files are saved, and your next message goes on from them."))
+            : endedDetail(status, time, resolve),
+        };
       return {
         title: resolve(msg("Sandbox ended")),
         detail: [
@@ -901,13 +994,41 @@ export const savedAtLabel = (atMs: number) =>
   }).format(atMs);
 
 const SOON_MS = 15 * 60_000;
+/** Work there would otherwise go on, so its end comes as a surprise. */
+const CUT_SHORT_MS = 60 * 60_000;
 
-/** How long a running sandbox still has, and whether that is short. Null for one without an end. */
+function cannotExtendDetail({ reason }: ComputeStartProblem, resolve: M): string {
+  switch (reason) {
+    case "spending_cap":
+      return resolve(msg("It can’t run longer because the spending limit is reached."));
+    case "limits_ended":
+      return resolve(msg("It can’t run longer because the spending limits end then."));
+    case "time_limit":
+      return resolve(
+        msg(
+          "It reaches its time limit then. Raise the limit in the sandbox settings, and it runs on.",
+        ),
+      );
+    case "signed_out":
+      return resolve(msg("It can’t run longer because its provider is signed out."));
+    default:
+      return resolve(msg("It can’t run longer."));
+  }
+}
+
+/**
+ * How long a running sandbox still has, whether that is short, and why it gets no more time. Null
+ * for one without an end.
+ */
 export function computeTimeLeft(
-  { connection, expiresAtMs }: Pick<ComputeBindingStatus, "connection" | "expiresAtMs">,
+  {
+    connection,
+    expiresAtMs,
+    cannotExtend,
+  }: Pick<ComputeBindingStatus, "connection" | "expiresAtMs" | "cannotExtend">,
   nowMs: number,
   resolve: M,
-): { readonly label: string; readonly soon: boolean } | null {
+): { readonly label: string; readonly soon: boolean; readonly reason: string | null } | null {
   if (connection !== "ready" || expiresAtMs === undefined) return null;
   const left = expiresAtMs - nowMs;
   const minutes = Math.max(1, Math.floor(left / 60_000));
@@ -917,7 +1038,8 @@ export function computeTimeLeft(
       hours === 0
         ? resolve(msg`${{ minutes }} min left`)
         : resolve(msg`${{ hours }} h ${{ minutes: minutes % 60 }} min left`),
-    soon: left < SOON_MS,
+    soon: left < (cannotExtend ? CUT_SHORT_MS : SOON_MS),
+    reason: cannotExtend ? cannotExtendDetail(cannotExtend, resolve) : null,
   };
 }
 
@@ -1229,7 +1351,7 @@ export function createThreadSandboxAtoms(options: {
     readonly environment: {
       readonly capabilities: Pick<
         ExecutionEnvironmentCapabilities,
-        "computeV1" | "computeSandboxRows" | "computeSwitch" | "computeReturn"
+        "computeV1" | "computeSandboxRows" | "computeProviders" | "computeSwitch" | "computeReturn"
       >;
     };
   } | null>;
@@ -1249,6 +1371,15 @@ export function createThreadSandboxAtoms(options: {
     ).pipe(Atom.withLabel(`compute:supported:${environmentId}`)),
   );
 
+  /** Whether its compute settings can be read and changed. Servers with sandboxes had none at first. */
+  const providersSupportedAtom = Atom.family((environmentId: EnvironmentId | null) =>
+    Atom.make(
+      (get) =>
+        environmentId !== null &&
+        get(options.config(environmentId))?.environment.capabilities.computeProviders === true,
+    ).pipe(Atom.withLabel(`compute:providers-supported:${environmentId}`)),
+  );
+
   /** Whether this connection may choose where threads there work. */
   const usableAtom = Atom.family((environmentId: EnvironmentId | null) =>
     Atom.make(
@@ -1256,8 +1387,17 @@ export function createThreadSandboxAtoms(options: {
     ).pipe(Atom.withLabel(`compute:usable:${environmentId}`)),
   );
 
+  /** Whether this connection may give a new thread there a machine. */
+  const mayGiveMachineAtom = Atom.family((environmentId: EnvironmentId | null) =>
+    Atom.make(
+      (get) =>
+        get(supportedAtom(environmentId)) &&
+        get(compute.startMachinesPermissionAtom(environmentId)),
+    ).pipe(Atom.withLabel(`compute:may-give-machine:${environmentId}`)),
+  );
+
   /** Whether this connection administers sandboxes there. */
-  const adminAtom = Atom.family((environmentId: EnvironmentId) =>
+  const adminAtom = Atom.family((environmentId: EnvironmentId | null) =>
     Atom.make(
       (get) => get(supportedAtom(environmentId)) && get(compute.adminAtom(environmentId)),
     ).pipe(Atom.withLabel(`compute:admin:${environmentId}`)),
@@ -1370,6 +1510,7 @@ export function createThreadSandboxAtoms(options: {
   const sandboxedAtom = (ref: ScopedThreadRef | null) => sandboxed(keyOf(ref));
   return {
     supportedAtom,
+    providersSupportedAtom,
     usableAtom,
     adminAtom,
     switchAtom,
@@ -1382,6 +1523,10 @@ export function createThreadSandboxAtoms(options: {
     /** Where a new thread like this one may run. */
     startAtom: ({ environmentId, ...input }: ComputeNewThread) =>
       compute.threadStart({ environmentId, input }),
+    mayGiveMachineAtom,
+    /** The machines a new thread like this one can be given. */
+    startMachinesAtom: ({ environmentId, ...input }: ComputeNewThreadModes) =>
+      compute.startMachines({ environmentId, input }),
     read: (ref: ScopedThreadRef) => registry.get(sandboxedAtom(ref)),
     /** `read`, after the server's first answer. Rejects when none comes. */
     confirm: async (ref: ScopedThreadRef) =>
@@ -1390,6 +1535,9 @@ export function createThreadSandboxAtoms(options: {
 }
 
 export type ComputeNewThread = ComputeThreadStartInput & { readonly environmentId: EnvironmentId };
+export type ComputeNewThreadModes = ComputeStartMachinesInput & {
+  readonly environmentId: EnvironmentId;
+};
 
 /** Whether the thread is bound, once the server has said so. Rejects when it gives no answer. */
 export const awaitBound = <E>(
@@ -1414,12 +1562,16 @@ export const NOT_FROM_SANDBOX = msg("Not from a sandbox");
 
 /** Where such an action was opened anyway. */
 export const RETURN_FROM_SANDBOX_FIRST = msg(
-  "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, return the thread there first. Files changed in the sandbox stay in the sandbox.",
+  "This would use the files on the thread’s machine, not the ones in its sandbox. To go ahead, leave the sandbox first. The thread can take its commits and changes along.",
 );
 
 /** The providers that take nothing new because an administrator is emptying them. */
 const emptiedAdapters = ({ adapters }: Pick<ComputeInventory, "adapters">) =>
   new Set(adapters.flatMap(({ adapterId, draining }) => (draining ? [adapterId] : [])));
+
+/** Beside a sandbox that a linked machine made here. Only that one knows what runs in it. */
+export const computeUsedByLabel = (machine: string, resolve: M) =>
+  resolve(msg`Used by ${{ machine }}`);
 
 /** A sandbox as either stream shows it: only administrators hear what it costs and reserves. */
 export interface ComputeSandboxItem extends Omit<ComputeSandboxRow, "target"> {
@@ -1463,7 +1615,8 @@ export function computeFailureCopy(
     reason,
     quota,
     startsAgainAtMs,
-  }: Pick<ComputeFailure, "code" | "reason" | "quota" | "startsAgainAtMs">,
+    extraStart,
+  }: Pick<ComputeFailure, "code" | "reason" | "quota" | "startsAgainAtMs" | "extraStart">,
   resolve: M,
 ): string {
   if (reason === "storage" && (code === "unavailable" || code === "unsupported_surface"))
@@ -1581,7 +1734,9 @@ export function computeFailureCopy(
                   ),
                 )
               : reason === "rate"
-                ? computeNoStartsLabel(null, startsAgainAtMs, resolve)
+                ? extraStart
+                  ? computeExtraStartLabel(extraStart, resolve)
+                  : computeNoStartsLabel(null, startsAgainAtMs, resolve)
                 : resolve(msg("Another sandbox change is in progress. Try again in a moment."));
     case "not_found":
       return reason === "expired"
@@ -1605,13 +1760,25 @@ export function computeFailureCopy(
 /** The sandbox reason inside any error, or null when the error is about something else. */
 export const computeFailureOf = (error: unknown) => (carriesComputeFailure(error) ? error : null);
 
-/** The threads whose work kept a sandbox from being stopped, or null for any other error. */
-export const computeUnsavedOf = (error: unknown) =>
-  isComputeFailure(error) && error.unsaved?.length ? error.unsaved : null;
+/** Whose work kept a sandbox from being stopped: that of threads here, or a linked machine's. */
+export interface ComputeUnsavedWork {
+  readonly threads: readonly ComputeUnsaved[];
+  readonly machine?: string | undefined;
+}
 
-/** The sandboxes only a linked machine can stop, or null for any other error. */
+/** Null for any other error. Without threads it can still be stopped without saving. */
+export const computeUnsavedOf = (error: unknown): ComputeUnsavedWork | null =>
+  isComputeFailure(error) && error.unsaved
+    ? { threads: error.unsaved, machine: error.linked?.[0]?.machine }
+    : null;
+
+/** The sandboxes only a linked machine can save, or null for any other error. */
 export const computeLinkedOf = (error: unknown) =>
   isComputeFailure(error) && error.linked?.length ? error.linked : null;
+
+/** The sandboxes past their time that only a person can say are gone, or null for any other error. */
+export const computeOverdueOf = (error: unknown) =>
+  isComputeFailure(error) && error.overdue?.length ? error.overdue : null;
 
 export function computeErrorCopy(error: unknown, resolve: M): string | null {
   return carriesComputeFailure(error) ? computeFailureCopy(error, resolve) : null;
@@ -1623,4 +1790,18 @@ export function computeErrorMessage(error: unknown, resolve: M): string {
     errorDisplayMessage(error, resolve) ??
     resolve(msg("The request failed."))
   );
+}
+
+/** Why a request failed. `copy` words the reasons its view knows more about. */
+export function computeRequestError(
+  result: Extract<AtomCommandResult<unknown, unknown>, { readonly _tag: "Failure" }>,
+  resolve: M,
+  copy?: (error: unknown) => string | null,
+): string {
+  if (isAtomCommandOutcomeUnknown(result))
+    return resolve(
+      msg("The connection dropped before this finished. It may still have taken effect."),
+    );
+  const error = squashAtomCommandFailure(result);
+  return copy?.(error) ?? computeErrorMessage(error, resolve);
 }

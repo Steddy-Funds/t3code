@@ -90,6 +90,7 @@ export class ComputeStore extends Context.Service<
       readonly all: () => Rows<ComputeSandboxTarget>;
       readonly forAdapter: (adapterId: ComputeAdapterId) => Rows<ComputeSandboxTarget>;
     };
+    /** Lists leave out those whose files there were deleted. */
     readonly bindings: Mutable<ThreadId, ComputeBindingStatus> & {
       readonly active: () => Rows<ComputeBindingStatus>;
       readonly forTarget: (targetId: ComputeTargetId) => Rows<ComputeBindingStatus>;
@@ -102,12 +103,18 @@ export class ComputeStore extends Context.Service<
       readonly forThread: (threadId: ThreadId) => Rows<ComputeGrant>;
       /** Those to the sandboxes the setting made, until they end. */
       readonly bySetting: (nowMs: number) => Rows<ComputeGrant>;
+      /** Those given with a start (`MachineAccess.startWithMachine`) whose run still waits for it. */
+      readonly beforeStart: () => Rows<ComputeGrant>;
     };
     readonly budget: Mutable<1, ComputeBudget>;
     readonly operations: Mutable<ComputeOperationId, ComputeReceipt> & {
       readonly byRequest: (key: ComputeReceiptKey) => Read<ComputeReceipt>;
       readonly pending: () => Rows<ComputeReceipt>;
+      /** Creates whose sandboxes may still run. */
       readonly provisions: (nowMs: number) => Rows<ComputeReceipt>;
+      /** Creates since then whose start cost money beyond the plan. */
+      readonly paidStarts: (adapterId: ComputeAdapterId, sinceMs: number) => Rows<ComputeReceipt>;
+      readonly unsettled: () => Rows<ComputeReceipt>;
       /** Creates that came over a link, whose sandboxes may still run. */
       readonly lent: (adapterId: ComputeAdapterId, nowMs: number) => Rows<ComputeReceipt>;
       /** Commands and changes the thread sent since then, and those still on their way. */
@@ -115,8 +122,11 @@ export class ComputeStore extends Context.Service<
       /** Its create and its stops, the newest first. */
       readonly ofTarget: (targetId: ComputeTargetId) => Rows<ComputeReceipt>;
     };
-    /** When the last run or job on a sandbox ended. Zero when none has. */
-    readonly lastEnded: (targetId: ComputeTargetId) => Effect.Effect<number, PersistenceSqlError>;
+    /** When the last run or job on a sandbox, or in one workspace there, ended. Zero when none has. */
+    readonly lastEnded: (
+      targetId: ComputeTargetId,
+      workspaceId?: ComputeWorkspaceId,
+    ) => Effect.Effect<number, PersistenceSqlError>;
     readonly holds: Mutable<ComputeHoldId, ComputeHold> &
       Active<ComputeHold> & {
         readonly expired: (nowMs: number) => Rows<ComputeHold>;
@@ -303,6 +313,8 @@ export const make = Effect.gen(function* () {
   const inThread = sql`json_extract(compute_runs.record_json, '$.threadId') NOT IN (
     SELECT thread_id FROM orchestration_v2_projection_threads WHERE deleted_at IS NOT NULL)`;
   const reachedAgent = sql`json_extract(record_json, '$.outcome') NOT IN ('admitted', 'denied')`;
+  const sent = (path: string) => sql`(SELECT json_extract(record_json, ${path})
+    FROM compute_operations WHERE operation_id = compute_jobs.operation_id)`;
   const skills = table("compute_skill_bundles", "digest", ComputeSkillBundle, (b) => b.digest);
   // What an attempt was admitted with is fixed; only its progress may change.
   const admitted = (json: string | Statement.Fragment) => sql`json_remove(${json},
@@ -341,7 +353,9 @@ export const make = Effect.gen(function* () {
     },
     bindings: {
       ...bindings.mutable,
-      active: () => bindings.select(sql`target_id IS NOT NULL`),
+      active: () =>
+        bindings.select(sql`target_id IS NOT NULL
+          AND json_extract(record_json, '$.binding.emptiedAtMs') IS NULL`),
       forTarget: (id) => bindings.select(sql`target_id = ${id}`),
     },
     delegations: {
@@ -358,10 +372,17 @@ export const make = Effect.gen(function* () {
     },
     grants: {
       ...grants.mutable,
-      forThread: (id) => grants.select(sql`thread_id = ${id}`),
+      forThread: (id) => grants.select(sql`thread_id = ${id} ORDER BY rowid`),
       bySetting: (now) =>
         grants.select(sql`json_extract(record_json, '$.issuer') = 'setting'
           AND json_extract(record_json, '$.expiresAtMs') > ${now}`),
+      beforeStart: () =>
+        grants.select(sql`json_extract(record_json, '$.revokedAtMs') IS NULL AND grant_id IN (
+          SELECT json_extract(given.record_json, '$.grantId') FROM compute_operations AS given
+          JOIN orchestration_v2_projection_turn_items AS card
+            ON card.turn_item_id = 'turn-item:machine-request:' || given.request_id
+          JOIN orchestration_v2_projection_runs AS run ON run.run_id = card.run_id
+          WHERE given.verb = 'grant' AND run.status = 'preparing')`),
     },
     budget: budget.mutable,
     operations: {
@@ -376,12 +397,21 @@ export const make = Effect.gen(function* () {
         operations.select(sql`
         verb = 'create' AND state <> 'failed'
         AND json_extract(record_json, '$.peerSession') IS NULL
-        AND json_extract(record_json, '$.quote.validUntilMs') > ${now}`),
+        AND (json_extract(record_json, '$.quote.validUntilMs') > ${now}
+          OR json_extract(record_json, '$.unsettled') = 1)`),
+      paidStarts: (id, sinceMs) =>
+        operations.select(sql`
+        verb = 'create' AND json_extract(record_json, '$.adapterId') = ${id}
+        AND json_extract(record_json, '$.quote.start.atMs') >= ${sinceMs}`),
+      unsettled: () => operations.select(sql`json_extract(record_json, '$.unsettled') = 1`),
       lent: (id, now) =>
         operations.select(sql`
         verb = 'create' AND state <> 'failed'
         AND json_extract(record_json, '$.lentTo.adapterId') = ${id}
-        AND json_extract(record_json, '$.lentTo.validUntilMs') > ${now}`),
+        AND (json_extract(record_json, '$.lentTo.validUntilMs') > ${now}
+          OR json_extract(record_json, '$.createdTarget.targetId') IN (
+            SELECT target_id FROM compute_targets WHERE adapter_id = ${id}
+            AND status IN ('starting', 'running', 'stopping', 'unknown')))`),
       sentSince: (id, sinceMs) =>
         operations.select(sql`
         thread_id = ${id} AND verb IN ('dispatch', 'offload')
@@ -393,14 +423,18 @@ export const make = Effect.gen(function* () {
         verb IN ('create', 'stop') AND json_extract(record_json, '$.target.targetId') = ${id}
         ORDER BY json_extract(record_json, '$.updatedAtMs') DESC`),
     },
-    lastEnded: Effect.fn("ComputeStore.lastEnded")(function* (targetId) {
+    lastEnded: Effect.fn("ComputeStore.lastEnded")(function* (targetId, workspaceId) {
+      const there =
+        workspaceId === undefined
+          ? sql`1`
+          : sql`json_extract(record_json, '$.workspaceId') = ${workspaceId}`;
       const [row] = yield* sql<{ readonly at: number }>`
         SELECT coalesce(max(at), 0) AS at FROM (
           SELECT json_extract(record_json, '$.endedAtMs') AS at FROM compute_runs
-          WHERE json_extract(record_json, '$.target.targetId') = ${targetId}
+          WHERE json_extract(record_json, '$.target.targetId') = ${targetId} AND ${there}
           UNION ALL
           SELECT json_extract(record_json, '$.exit.confirmedAtMs') FROM compute_jobs
-          WHERE target_id = ${targetId}
+          WHERE target_id = ${targetId} AND ${there}
         )
       `.pipe(NodeSqliteClient.readOnly, Effect.mapError(toPersistenceSqlError("compute_jobs")));
       return row?.at ?? 0;
@@ -418,12 +452,15 @@ export const make = Effect.gen(function* () {
       forThread: (id) => jobs.select(sql`thread_id = ${id} AND active = 1`),
       forTarget: (id) => jobs.select(sql`target_id = ${id} AND active = 1`),
       forHold: (id) => jobs.select(sql`hold_id = ${id} AND active = 1`),
+      // A command that failed while the last turn still ran had given its result there.
       cutOff: (id) =>
         jobs.select(sql`thread_id = ${id}
-          AND (state = 'failed' OR state = 'cancelled' AND EXISTS (
-            SELECT 1 FROM compute_operations AS sent
-            WHERE sent.operation_id = compute_jobs.operation_id
-              AND json_extract(sent.record_json, '$.endedWithTurn')))
+          AND (state = 'failed' AND (${sent("$.foreground")} IS NULL
+              OR json_extract(record_json, '$.exit.confirmedAtMs') > coalesce((
+                SELECT json_extract(record_json, '$.endedAtMs') FROM compute_runs
+                WHERE json_extract(record_json, '$.threadId') = ${id} AND ${reachedAgent}
+                ORDER BY json_extract(record_json, '$.startedAtMs') DESC LIMIT 1), 0))
+            OR state = 'cancelled' AND ${sent("$.endedWithTurn")})
           AND json_extract(record_json, '$.kind') <> 'terminal'
           AND json_extract(record_json, '$.exit.kind') = 'terminated'
           AND json_extract(record_json, '$.exit.confirmedAtMs') > (

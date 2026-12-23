@@ -1,5 +1,6 @@
 import type {
   HostPressure,
+  LinkedMachineStatus,
   MachineThresholds,
   MachineVerdict,
   MachineVerdictReason,
@@ -229,6 +230,16 @@ export function stepVerdict(
     return { verdict: "ok", since: now, reason: null, overSince, clearSince: null };
   }
   return { ...prev, overSince, clearSince };
+}
+
+const IDLE_BELOW = 0.5;
+
+/** Room for more work. A machine that is "ok" may still have several times as much as its cores do. */
+export function isIdle({ verdict, totals }: Pick<LinkedMachineStatus, "verdict" | "totals">) {
+  if (verdict !== "ok" || totals === null) return false;
+  const { load, cpuCount, cpuUtilization } = totals;
+  // Windows has no load average.
+  return (load && cpuCount > 0 ? load.five / cpuCount : (cpuUtilization ?? 1)) < IDLE_BELOW;
 }
 
 /** True when a client should hear about the step: the verdict or the reason's rule changed. */

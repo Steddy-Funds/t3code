@@ -26,6 +26,9 @@ import {
 import { AddEnvironmentScreen } from "./AddEnvironmentScreen.tsx";
 import { AppearanceScreen } from "./AppearanceScreen.tsx";
 import { ArchiveScreen } from "./ArchiveScreen.tsx";
+import { ComputeProviderNewScreen } from "./ComputeProviderNewScreen.tsx";
+import { ComputeProviderScreen } from "./ComputeProviderScreen.tsx";
+import { ComputeScreen } from "./ComputeScreen.tsx";
 import { ConnectOnboardingScreen } from "./ConnectOnboardingScreen.tsx";
 import { EnvironmentScreen } from "./EnvironmentScreen.tsx";
 import { EnvironmentsScreen } from "./EnvironmentsScreen.tsx";
@@ -79,6 +82,9 @@ const StandardVoiceAdvancedScreen = standardSettings(VoiceAdvancedScreen);
 const StandardVoiceModelsScreen = standardSettings(VoiceModelsScreen);
 const StandardCloudVoiceScreen = standardSettings(CloudVoiceScreen);
 const StandardProvidersScreen = standardSettings(ProvidersScreen);
+const StandardComputeScreen = standardSettings(ComputeScreen);
+const StandardComputeProviderScreen = standardSettings(ComputeProviderScreen);
+const StandardComputeProviderNewScreen = standardSettings(ComputeProviderNewScreen);
 const StandardSourceControlProviderScreen = standardSettings(SourceControlProviderScreen);
 const StandardIssueTrackerScreen = standardSettings(IssueTrackerScreen);
 const StandardScheduledTasksScreen = standardSettings(ScheduledTasksScreen);
@@ -198,6 +204,24 @@ export function SettingsTab() {
         component={StandardProvidersScreen}
         getId={() => "Providers"}
         options={{ title: m(msg("Providers")) }}
+      />
+      <SettingsStack.Screen
+        name="Compute"
+        component={StandardComputeScreen}
+        getId={() => "Compute"}
+        options={{ title: m(msg("Compute")) }}
+      />
+      <SettingsStack.Screen
+        name="ComputeProvider"
+        component={StandardComputeProviderScreen}
+        options={{
+          title: m(msg({ context: "settings page of one provider of sandboxes" })`Provider`),
+        }}
+      />
+      <SettingsStack.Screen
+        name="ComputeProviderNew"
+        component={StandardComputeProviderNewScreen}
+        options={{ title: m(msg("Add provider")) }}
       />
       <SettingsStack.Screen
         name="ServerSettings"

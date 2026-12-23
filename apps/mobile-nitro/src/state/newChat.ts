@@ -4,6 +4,7 @@ import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-label
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import {
   CommandId,
+  type ComputeStartAccess,
   type ComputeStartPlace,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_SERVER_SETTINGS,
@@ -83,6 +84,8 @@ export type NewChatDraft = {
   readonly pullRequestReference?: string;
   /** The sandbox run whose files the thread starts from, in a new sandbox in place of a branch. */
   readonly fromRun?: DraftFromRun;
+  /** The machine a person gives the thread at its start. It never goes to another project. */
+  readonly machineAccess?: ComputeStartAccess | undefined;
 };
 
 const freshDraft = (previous?: NewChatDraft): NewChatDraft => ({
@@ -326,8 +329,8 @@ export async function reopenRunAgain(chat: QueuedNewChat): Promise<boolean> {
 export function updateNewChat(patch: Partial<Omit<NewChatDraft, "threadId">>): void {
   const current = appAtomRegistry.get(newChatDraftAtom);
   if (current === null) return;
-  const { pullRequestReference, fromRun, uncommitted, ...rest } = current;
-  // A pull request belongs to the project it was opened on.
+  const { pullRequestReference, fromRun, uncommitted, machineAccess, ...rest } = current;
+  // A pull request belongs to the project it was opened on, and so does a machine's access.
   const sameProject =
     (patch.environmentId === undefined || patch.environmentId === current.environmentId) &&
     (patch.projectId === undefined || patch.projectId === current.projectId);
@@ -337,6 +340,7 @@ export function updateNewChat(patch: Partial<Omit<NewChatDraft, "threadId">>): v
     // Any other choice of what the thread starts from replaces the run and its sandbox.
     ...(fromRun === undefined ? {} : { workspaceMode: null, place: null }),
     ...(sameProject && uncommitted && patch.baseBranch === undefined ? { uncommitted } : {}),
+    ...(sameProject && machineAccess !== undefined ? { machineAccess } : {}),
     ...patch,
   });
 }
@@ -427,6 +431,8 @@ export async function startNewChat(input: {
   readonly isGitRepo: boolean | null;
   /** A non-Git project folder whose tracked Git repositories can still get a worktree. */
   readonly tracksGitRepositories: boolean;
+  /** The machine the composer shows it is given, where it can have it. */
+  readonly machineAccess?: ComputeStartAccess | undefined;
 }): Promise<{ readonly failure: string } | { readonly failure: null; readonly queued: boolean }> {
   const { draft, text } = input;
   if (draft.environmentId === null || draft.projectId === null) {
@@ -497,6 +503,7 @@ export async function startNewChat(input: {
     ...(workspaceMode === "worktree" && draft.repositories !== null
       ? { repositories: draft.repositories }
       : {}),
+    ...(input.machineAccess === undefined ? {} : { machineAccess: input.machineAccess }),
     createdAt: new Date().toISOString(),
   });
   if (outcome === null) {

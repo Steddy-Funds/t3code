@@ -12,6 +12,7 @@ import {
   buildCommitMessagePrompt,
   buildPrContentPrompt,
   buildReviewGuidePrompt,
+  buildThreadRecordPrompt,
   buildThreadTitlePrompt,
 } from "./textGenerationPrompts.ts";
 import {
@@ -125,6 +126,8 @@ export function fromRunner(
     readonly timesResponse?: boolean;
     /** The runner makes the model reply in `outputSchema`, so prompts need not ask for JSON. */
     readonly enforcesOutputSchema?: boolean;
+    /** The runner's agent has no tools for a review guide: the prompt carries the change. */
+    readonly reviewGuideWithoutTools?: boolean;
   },
 ): ProviderTextGeneration {
   const run: Runner = options?.timesResponse
@@ -235,16 +238,29 @@ export function fromRunner(
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = Effect.fn(
     `${name}.generateReviewGuide`,
   )(function* (input) {
+    const change = options?.reviewGuideWithoutTools ? yield* input.readChange : undefined;
     return yield* run({
       operation: "generateReviewGuide",
       cwd: input.cwd,
       modelSelection: input.modelSelection,
       investigate: { timeoutMs: INVESTIGATION_TIMEOUT_MS, projectCwd: input.projectCwd },
-      ...buildReviewGuidePrompt(input),
+      ...buildReviewGuidePrompt({ ...input, change }),
+    });
+  });
+
+  const generateThreadRecord: ProviderTextGeneration["generateThreadRecord"] = Effect.fn(
+    `${name}.generateThreadRecord`,
+  )(function* (input) {
+    return yield* run({
+      operation: "generateThreadRecord",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      ...buildThreadRecordPrompt(input),
     });
   });
 
   return {
+    generateThreadRecord,
     generateCommitMessage,
     generatePrContent,
     generateBranchName,

@@ -19,6 +19,7 @@ import { attempt } from "./Failure.ts";
 import { runTo } from "./Git.ts";
 import {
   baseBytes,
+  contentDigest,
   manifestBytes,
   packsOf,
   readBase,
@@ -300,6 +301,155 @@ describe("GuestWorkspace", () => {
     }).pipe(Effect.scoped),
   );
 
+  const whole = null;
+  const newer = "snapshot_mismatch";
+  const unsaved = "unsupported_surface";
+  const commitAll = (root: string) => {
+    git(root, "add", "-Af");
+    git(root, "commit", "-qm", "all");
+  };
+  it.effect.each<[string, string | null, (root: string) => void, ((root: string) => void)?]>([
+    [
+      "work that is saved, or ignored by Git",
+      whole,
+      (root) => {
+        write(root, "note.md", "note\n");
+        commitAll(root);
+        write(root, "loose.md", "loose\n");
+        write(root, "ignored/.env", "TOKEN=x\n");
+        repository(NodePath.join(root, "ignored/tool"));
+        git(root, "branch", "aside");
+        git(root, "stash", "-u");
+      },
+    ],
+    ["a change since the save", newer, () => {}, (root) => write(root, "note.md", "later\n")],
+    ["a new secret", unsaved, (root) => write(root, "config/server.key", "x")],
+    ["a changed secret", unsaved, (root) => write(root, ".env", "TOKEN=new\n")],
+    [
+      "a committed secret",
+      unsaved,
+      (root) => {
+        write(root, "server.key", "x");
+        commitAll(root);
+      },
+    ],
+    [
+      "a secret in an earlier commit",
+      unsaved,
+      (root) => {
+        write(root, "server.key", "x");
+        commitAll(root);
+        git(root, "rm", "-q", "server.key");
+        git(root, "commit", "-qm", "gone");
+      },
+    ],
+    [
+      "a folder closed to it",
+      // Nothing is closed to root, so then it is saved.
+      process.getuid?.() === 0 ? whole : unsaved,
+      (root) => {
+        write(root, "closed/note.md", "note\n");
+        NodeFS.chmodSync(NodePath.join(root, "closed"), 0);
+      },
+    ],
+    [
+      "a repository in a folder with tracked files",
+      unsaved,
+      (root) => {
+        git(NodePath.join(root, "folder"), "init", "-q");
+        commitAll(NodePath.join(root, "folder"));
+      },
+    ],
+    [
+      "new files that its case setting hides",
+      unsaved,
+      (root) => {
+        git(root, "config", "core.ignoreCase", "true");
+        write(root, "SAME.txt", "another\n");
+      },
+    ],
+    [
+      "new files that its own list hides",
+      unsaved,
+      (root) => {
+        git(root, "config", "core.excludesFile", ".git/description");
+        write(root, ".git/description", "loose.md\n");
+        write(root, "loose.md", "loose\n");
+      },
+    ],
+    ["a tag", unsaved, (root) => void git(root, "tag", "v1")],
+    ["a hook", unsaved, (root) => write(root, ".git/hooks/pre-commit", "true\n")],
+    ["a remote", unsaved, (root) => void git(root, "remote", "add", "origin", "https://x.test/y")],
+    [
+      "another worktree",
+      unsaved,
+      (root) => void git(root, "worktree", "add", "-q", "--no-checkout", "../beside"),
+    ],
+    [
+      "a commit on no branch",
+      unsaved,
+      (root) => {
+        write(root, "note.md", "note\n");
+        commitAll(root);
+        git(root, "reset", "-q", "--hard", "HEAD^");
+      },
+    ],
+  ])("empties a folder only when all in it is saved: %s", ([, refusal, work, later]) =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      const home = NodePath.join(dir, "home");
+      const root = NodePath.join(home, "project");
+      repository(root);
+      const [uid, gid] = [process.getuid!(), process.getgid!()];
+      const user = { uid, gid, home, temporary: NodePath.join(dir, "temporary") };
+      write(user.temporary, "attachments/note.txt", "x");
+      write(home, "own/kept.md", "outside the project\n");
+      const stateDir = NodePath.join(dir, "state");
+      const from = worker(stateDir, [root], "thread-a", "work-a", user);
+      const start = git(root, "rev-parse", "HEAD").trim();
+      const first = captured(yield* from.send({ kind: "capture", revision: 1 }));
+      const { blobs } = yield* download(from, first);
+      NodeFS.renameSync(root, NodePath.join(dir, "source"));
+      const restore = { kind: "restore", revision: 1, manifest: first } as const;
+
+      // A copy that was never used goes without a save. One with a save doesn't.
+      const unused = worker(stateDir, [root], "thread-a", "work-b", user);
+      yield* upload(unused, blobs);
+      yield* unused.send(restore);
+      yield* unused.send({ kind: "empty", saved: null });
+      assert.isFalse(NodeFS.existsSync(root));
+
+      const { send, ...guest } = worker(stateDir, [root], "thread-a", "work-c", user);
+      yield* upload({ send, ...guest }, blobs);
+      yield* send(restore);
+      work(root);
+      const capture = { kind: "capture", revision: 2, leaveOut: "unapproved", start } as const;
+      const id = captured(yield* send(capture));
+      const saved = contentDigest(readManifest(yield* fetchBlob({ send, ...guest }, id)));
+      later?.(root);
+      const listing = () => NodeChildProcess.spawnSync("find", [dir], { encoding: "utf8" }).stdout;
+      const before = listing();
+      const refused = yield* Effect.flip(send({ kind: "empty", saved: null }));
+      assert.strictEqual(refused.code, "stale_binding");
+      const checked = yield* Effect.exit(send({ kind: "empty", saved, check: true }));
+      assert.deepStrictEqual(listing(), before);
+      const empty = { kind: "empty", saved } as const;
+      if (refusal) {
+        assert.isTrue(Exit.isFailure(checked));
+        assert.strictEqual((yield* Effect.flip(send(empty))).code, refusal);
+        assert.deepStrictEqual(listing(), before);
+        return;
+      }
+      assert.isTrue(Exit.isSuccess(checked));
+      yield* send(empty);
+      assert.isFalse(NodeFS.existsSync(root));
+      assert.isFalse(exists(user.temporary, "attachments/note.txt"));
+      assert.isTrue(exists(home, "own/kept.md"));
+      // Its answer can get lost.
+      yield* send(empty);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("saves everything beside what has to stay behind", () =>
     Effect.gen(function* () {
       const dir = yield* scratch;
@@ -467,6 +617,99 @@ describe("GuestWorkspace", () => {
       assert.isFalse(exists(root, "after.md"));
       const kept = NodeFS.readdirSync(dir).find((name) => name.startsWith("work.t3-previous-"));
       assert.isTrue(exists(NodePath.join(dir, kept ?? "missing"), "after.md"));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("reads only what changed for a quick save, and misses nothing", () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      const root = NodePath.join(dir, "work");
+      const state = NodePath.join(dir, "state-b");
+      repository(root);
+      const from = worker(NodePath.join(dir, "state-a"), [root]);
+      const manifest = captured(yield* from.send({ kind: "capture", revision: 2 }));
+      const { blobs } = yield* download(from, manifest);
+      NodeFS.renameSync(root, `${root}-old`);
+      const to = worker(state, [root]);
+      yield* upload(to, blobs);
+      yield* to.send({ kind: "restore", revision: 2, manifest });
+
+      const save = Effect.fn(function* (quick: boolean) {
+        const command = { kind: "capture", revision: 3, ...(quick && { quick: true as const }) };
+        const { entries } = readManifest(
+          yield* fetchBlob(to, captured(yield* to.send(command as ComputeWorkspaceCommand))),
+        );
+        return Object.fromEntries(
+          // Git itself holds the others with other line endings.
+          entries.flatMap(({ path, value }) =>
+            value.kind === "file" && !path.endsWith(".txt") ? [[path, value.digest]] : [],
+          ),
+        );
+      });
+      const list = NodePath.join(state, "workspaces", digest("work-a"), "known.json");
+      const edit = (
+        change: (path: string, leaf: { object: string; value: { digest: string } }) => void,
+      ) => {
+        const known = JSON.parse(NodeFS.readFileSync(list, "utf8"));
+        for (const [path, leaf] of known.files) {
+          // The files are too new to count as quiet when they were read.
+          leaf.stats.readAtMs = leaf.stats.changedAtMs + 1000;
+          change(NodePath.relative(root, path), leaf);
+        }
+        NodeFS.writeFileSync(list, JSON.stringify(known));
+      };
+
+      // Same size and time as before, so only the time that nobody can set tells.
+      const file = NodePath.join(root, "folder/only.md");
+      const { atime, mtime, size } = NodeFS.statSync(file);
+      const content = "FOLDER\n";
+      assert.strictEqual(content.length, size);
+      edit(() => {});
+      NodeFS.writeFileSync(file, content);
+      NodeFS.utimesSync(file, atime, mtime);
+      const changed = { "folder/only.md": digest(content) };
+      assert.deepStrictEqual(yield* save(true), changed);
+
+      // A wrong list shows who goes by it.
+      edit((path, leaf) => {
+        if (path === "run.sh") leaf.object = "0".repeat(40);
+      });
+      assert.hasAllKeys(yield* save(true), ["run.sh", "folder/only.md"]);
+      const wrong = NodeFS.readFileSync(list);
+      assert.deepStrictEqual(yield* save(false), changed);
+      assert.deepStrictEqual(yield* save(true), changed);
+      NodeFS.writeFileSync(list, wrong.subarray(0, 700));
+      assert.deepStrictEqual(yield* save(true), changed);
+
+      // Content that went unseen isn't what the list says, and can't be saved as that.
+      NodeFS.writeFileSync(list, wrong);
+      edit((path, leaf) => {
+        if (path === "run.sh") leaf.value.digest = digest("before");
+      });
+      assert.deepStrictEqual(yield* save(true), changed);
+      assert.notInclude(NodeFS.readFileSync(list, "utf8"), digest("before"));
+
+      // The second write leaves the file's times alone.
+      const mapped = NodeChildProcess.spawn("python3", [
+        "-uc",
+        `import mmap
+with open(${JSON.stringify(file)}, "r+b") as f: m = mmap.mmap(f.fileno(), 0)
+for c in b"12": m[0] = c; print(c); input()`,
+      ]);
+      const wrote = mapped.stdout[Symbol.asyncIterator]();
+      yield* Effect.promise(() => wrote.next());
+      const before = NodeFS.statSync(file, { bigint: true }).ctimeNs;
+      yield* save(true);
+      assert.deepStrictEqual(yield* save(true), {
+        "folder/only.md": digest(`1${content.slice(1)}`),
+      });
+      mapped.stdin.write("\n");
+      yield* Effect.promise(() => wrote.next());
+      assert.strictEqual(NodeFS.statSync(file, { bigint: true }).ctimeNs, before);
+      assert.deepStrictEqual(yield* save(true), {
+        "folder/only.md": digest(`2${content.slice(1)}`),
+      });
+      mapped.kill();
     }).pipe(Effect.scoped),
   );
 

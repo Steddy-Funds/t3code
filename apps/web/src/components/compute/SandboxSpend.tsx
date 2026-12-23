@@ -4,15 +4,21 @@ import {
   computeOutcomeUnknown,
   computeProviderName,
   computeShortName,
+  formatHourly,
   formatMicros,
 } from "@t3tools/client-runtime/state/compute";
 import {
+  computeDurationLabel,
   computePriceLabel,
   computeReservation,
   computeReserveLabel,
   UNTIL_STOP,
 } from "@t3tools/client-runtime/state/compute-choice";
 import { takesNew } from "@t3tools/client-runtime/state/compute-start";
+import {
+  computeAmount,
+  computeAmountReading,
+} from "@t3tools/client-runtime/state/compute-providers";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import {
   isRuntimeModeAbove,
@@ -28,6 +34,7 @@ import { type ReactNode, useState } from "react";
 import { useNowMinuteMs } from "~/hooks/useNowMinute";
 import { useNowSecond } from "~/hooks/useNowSecond";
 import { useClientSettings } from "~/hooks/useSettings";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { computeAdminAtom, computeEnvironment, useSandboxHostName } from "~/state/compute";
 import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentQueryData } from "~/state/query";
@@ -36,8 +43,8 @@ import { formatDateTimeTimestamp } from "~/timestampFormat";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { isActiveGrant, parseAmount } from "./sandbox.logic";
-import { DurationField, SandboxView, useDurationLabel } from "./SandboxView";
+import { isActiveGrant } from "./sandbox.logic";
+import { DurationField, SandboxView } from "./SandboxView";
 import { useSandboxRequest } from "./useSandboxRequest";
 
 const GIB = 1024 ** 3;
@@ -55,7 +62,6 @@ export function ReserveSandboxForm({
   const { target } = option;
   const gt = useGT();
   const m = useMessages();
-  const duration = useDurationLabel();
   const format = useClientSettings((settings) => settings.timestampFormat);
   const admin = useAtomValue(computeAdminAtom(environmentId));
   const inventory = useEnvironmentQueryData(
@@ -70,7 +76,7 @@ export function ReserveSandboxForm({
   const { cost, expiresAtMs } = target;
   const { durations, choice, seconds, price, problem, input } = computeReservation(
     option,
-    inventory?.budget?.policy,
+    inventory?.budget ?? undefined,
     picked,
     sent,
     now,
@@ -121,7 +127,11 @@ export function ReserveSandboxForm({
           )}
         </p>
       ) : (
-        <Price hourlyMicros={cost.hourlyMicros} duration={duration(seconds)} total={price} />
+        <Price
+          hourlyMicros={cost.hourlyMicros}
+          duration={computeDurationLabel(seconds, m)}
+          total={price}
+        />
       )}
     </SandboxView>
   );
@@ -131,13 +141,23 @@ function Price({
   hourlyMicros,
   duration,
   total,
+  startMicros = 0,
 }: {
   readonly hourlyMicros: number;
   readonly duration: string;
   readonly total: number;
+  /** The most its start may cost, once the plan has none left. */
+  readonly startMicros?: number;
 }) {
+  const gt = useGT();
   const m = useMessages();
-  return <p className="tabular-nums">{computePriceLabel(hourlyMicros, total, { duration }, m)}</p>;
+  return (
+    <p className="tabular-nums">
+      {startMicros > 0
+        ? gt`At most ${{ total: formatMicros(total) }}: ${{ hourly: formatHourly(hourlyMicros) }} an hour for ${{ duration }}, and up to ${{ start: formatMicros(startMicros) }} to start it if the plan has no starts left`
+        : computePriceLabel(hourlyMicros, total, { duration }, m)}
+    </p>
+  );
 }
 
 /** Starts a new sandbox at a price the server's budget names. */
@@ -154,8 +174,8 @@ export function CreateSandboxForm({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const locale = useFormattingLocale();
   const now = useNowMinuteMs();
-  const duration = useDurationLabel();
   const hostName = useSandboxHostName(environmentId);
   const shell = useQuietThreadShell({ environmentId, threadId });
   // Other threads get this from the one they came from, if at all, so they are offered a grant.
@@ -195,9 +215,9 @@ export function CreateSandboxForm({
       : [];
   });
   const chosen = options.find(({ value }) => value === picked) ?? options[0];
-  const cpuMillicores = parseAmount(cpu, 1000);
-  const memoryBytes = parseAmount(memory, GIB);
-  const diskBytes = parseAmount(disk, GIB);
+  const cpuMillicores = computeAmount(cpu, locale, 1000);
+  const memoryBytes = computeAmount(memory, locale, GIB);
+  const diskBytes = computeAmount(disk, locale, GIB);
   const resources =
     cpuMillicores && memoryBytes && diskBytes ? { cpuMillicores, memoryBytes, diskBytes } : null;
   const inUse = inventory?.inUse;
@@ -210,7 +230,10 @@ export function CreateSandboxForm({
       inUse.diskBytes + resources.diskBytes > policy.quota.diskBytes)
       ? { asked: resources, inUse, limit: policy.quota, sandboxes: 0 }
       : undefined;
-  const price = chosen ? computeCostMicros(chosen.rate.hourlyMicros, seconds) : 0;
+  const startMicros =
+    inventory?.budget?.providers?.find(({ adapterId }) => adapterId === chosen?.rate.adapterId)
+      ?.extraStarts?.maxMicros ?? 0;
+  const price = chosen ? computeCostMicros(chosen.rate.hourlyMicros, seconds) + startMicros : 0;
   const allowed =
     chosen !== undefined &&
     ((mayCreateUnasked && policy?.createWithoutAsking?.includes(chosen.rate.adapterId)) ||
@@ -245,7 +268,8 @@ export function CreateSandboxForm({
                   product: chosen.rate.product,
                   resources,
                   ttlSeconds: seconds,
-                  maxCostMicros: price,
+                  maxCostMicros: price - startMicros,
+                  ...(startMicros > 0 && { maxStartMicros: startMicros }),
                 },
               }),
               onCreated,
@@ -296,8 +320,9 @@ export function CreateSandboxForm({
           <DurationField value={seconds} onChange={setSeconds} maxSeconds={policy.maxTtlSeconds} />
           <Price
             hourlyMicros={chosen.rate.hourlyMicros}
-            duration={duration(seconds)}
+            duration={computeDurationLabel(seconds, m)}
             total={price}
+            startMicros={startMicros}
           />
           {!allowed && grants !== null ? (
             <div className="flex items-center gap-3">
@@ -330,6 +355,9 @@ function Amount({
   readonly allowZero?: boolean;
   readonly onChange: (value: string) => void;
 }) {
+  const m = useMessages();
+  const locale = useFormattingLocale();
+  const reading = computeAmountReading(value, locale, m);
   return (
     <label className="flex min-w-0 flex-col gap-1.5">
       {label}
@@ -337,9 +365,16 @@ function Amount({
         size="sm"
         inputMode="decimal"
         value={value}
-        aria-invalid={parseAmount(value, 1_000_000, allowZero ? 0 : 1) === null || undefined}
+        aria-invalid={
+          computeAmount(value, locale, 1_000_000, allowZero ? 0 : 1) === null || undefined
+        }
         onChange={(event) => onChange(event.currentTarget.value)}
       />
+      {reading ? (
+        <span role="status" className="text-xs text-muted-foreground">
+          {reading}
+        </span>
+      ) : null}
     </label>
   );
 }

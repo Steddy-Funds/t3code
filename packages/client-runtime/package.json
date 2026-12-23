@@ -980,6 +980,10 @@
       "types": "./src/state/computeWork.ts",
       "default": "./src/state/computeWork.ts"
     },
+    "./state/compute-start-access": {
+      "types": "./src/state/computeStartAccess.ts",
+      "default": "./src/state/computeStartAccess.ts"
+    },
     "./state/machineResources": {
       "types": "./src/state/machineResources.ts",
       "default": "./src/state/machineResources.ts"
@@ -1037,6 +1041,7 @@
     "test": "vp test run"
   },
   "dependencies": {
+    "@noble/hashes": "catalog:",
     "@pierre/diffs": "catalog:",
     "@t3tools/contracts": "workspace:*",
     "@t3tools/issue-tracker-linear": "workspace:*",

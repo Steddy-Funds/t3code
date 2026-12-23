@@ -2022,6 +2022,42 @@ it.effect.each([
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("keeps a thread that wants a sandbox of its own apart, in its later ones too", () =>
+  Effect.gen(function* () {
+    const { service, start, state, store } = yield* roomy;
+    yield* service.wantOwnSandbox(threadId, true);
+    const together = [threadId, thirdId];
+    const [own, shared] = yield* Effect.forEach(together, start, { concurrency: "unbounded" });
+    assert.sameMembers([own, shared], ["box 1", "box 2"]);
+    assert.include(
+      computeInstructions((yield* service.session(owner, { threadId }))!),
+      "Only this thread and its subagents can work in this sandbox.",
+    );
+    yield* store.delegations.insert(childOf(threadId, otherId));
+    assert.equal(yield* start(otherId), own);
+    // One that never had a sandbox can ask again without it.
+    yield* service.wantOwnSandbox(fourthId, true);
+    yield* service.wantOwnSandbox(fourthId, false);
+    assert.equal(yield* start(fourthId), shared);
+
+    const endsAndGoesOn = Effect.fnUntraced(function* (name: string | undefined) {
+      state.targets = state.targets.filter((row) => row.name !== name);
+      yield* service.list(owner, { threadId });
+      return yield* start(threadId);
+    });
+    assert.equal(yield* endsAndGoesOn(own), "box 3");
+    const change = Effect.fnUntraced(function* (to: "machine" | "sandbox") {
+      const { revision: bindingRevision } = yield* service.binding(owner, { threadId });
+      yield* service.switchTo(owner, { threadId, bindingRevision, clientRequestId: to, to });
+    });
+    yield* change("machine");
+    assert.isNotNull(yield* service.applySwitch(threadId));
+    yield* service.wantOwnSandbox(threadId, false);
+    yield* change("sandbox");
+    assert.equal(yield* endsAndGoesOn("box 3"), "box 4");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each(["comes back", "stays away", "had no room"] as const)(
   "has a thread that starts right after a restart wait for a shared sandbox: one that %s",
   (how) =>

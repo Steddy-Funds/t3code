@@ -27,6 +27,7 @@ import {
   linkOfIssuer,
   pickedProvider,
   publicResult,
+  readBinding,
   taskParent,
   type Store,
 } from "./Core.ts";
@@ -110,10 +111,12 @@ export const wantedFor = Effect.fn("ComputeAllowance.wantedFor")(function* (
 ) {
   const project = yield* policy.projectSandbox(threadId);
   const docker = project.docker || (yield* askedForDocker(store, threadId));
+  const own = (yield* readBinding(store, threadId)).status.ownSandbox === true;
   const isTask = (yield* taskParent(store, threadId)) !== null;
   return {
     docker,
-    ...sizesFor({ size: project.size, docker }, isTask),
+    own,
+    ...sizesFor({ size: project.size, docker: docker || own }, isTask),
     chosen: project.size !== "standard",
   };
 });

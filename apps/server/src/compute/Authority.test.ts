@@ -415,7 +415,8 @@ it.effect("a subagent, fork or side chat starts in its source's sandbox at its r
       skillDigest: null,
     };
     const pickedAdapterId = ComputeAdapterId.make("picked");
-    yield* store.bindings.insert({ threadId: owner, revision: 3, binding, pickedAdapterId });
+    const wishes = { pickedAdapterId, ownSandbox: true as const };
+    yield* store.bindings.insert({ threadId: owner, revision: 3, binding, ...wishes });
     const start = Effect.fnUntraced(function* (
       name: string,
       origin: Partial<OrchestrationV2AppThread>,
@@ -441,7 +442,7 @@ it.effect("a subagent, fork or side chat starts in its source's sandbox at its r
         threadId: id,
         revision: 3,
         binding: { ...binding, threadId: id },
-        pickedAdapterId,
+        ...wishes,
       });
     // One that gets files of its own waits for them, and is still held to its parent's rights.
     const separate = ThreadId.make("separate");
@@ -450,7 +451,7 @@ it.effect("a subagent, fork or side chat starts in its source's sandbox at its r
       threadId: separate,
       revision: 0,
       binding: null,
-      pickedAdapterId,
+      ...wishes,
     });
     assert.equal((yield* store.delegations.get(separate))?.value.parentThreadId, owner);
     // Only the fork is a thread of its own.
@@ -1585,15 +1586,18 @@ it.effect("goes on from a sandbox that ended by itself, and starts nothing after
     continues: true,
   };
   let queued: ReadonlyArray<string> = [];
+  const wishes: boolean[] = [];
   const goOn = Effect.fnUntraced(function* (
     current: ComputeBindingStatus,
     own = true,
     continuationPrompt = "first",
+    ownSandbox?: boolean,
   ) {
     const service = yield* ComputeService.pipe(
       Effect.provide(
         layerStub({
           binding: () => Effect.succeed(current),
+          wantOwnSandbox: (_, asked) => Effect.sync(() => void wishes.push(asked)),
           authority: (_, { threadId }) =>
             Effect.succeed({
               threadId,
@@ -1612,7 +1616,7 @@ it.effect("goes on from a sandbox that ended by itself, and starts nothing after
       .invoke(
         service,
         { kind: "thread", threadId: child },
-        { continuationPrompt },
+        { continuationPrompt, ...(ownSandbox && { ownSandbox }) },
         {
           next: (_, text) =>
             Effect.sync(() => {
@@ -1648,8 +1652,9 @@ it.effect("goes on from a sandbox that ended by itself, and starts nothing after
       continues: true,
       savedAt: "1970-01-01T00:00:00.000Z",
     });
-    assert.match(JSON.stringify(yield* goOn(status, true, "second")), /This replaces what was set/);
+    assert.match(JSON.stringify(yield* goOn(status, true, "second", true)), /This replaces what was set/);
     assert.deepEqual(queued, ["second"]);
+    assert.deepEqual(wishes, [true]);
 
     const held = yield* goOn({ ...status, ended: { reason: "stopped" } });
     assert.match(JSON.stringify(held), /still happens/);
@@ -1995,13 +2000,14 @@ it.effect.each([
 
 it.effect("takes a switch back when nothing could go on there", () => {
   const asked: Array<ComputeSwitchInput["to"]> = [];
+  const wishes: boolean[] = [];
   let switching: ComputeSwitch | undefined;
   const back = computeTools.find(({ name }) => name === "switch_to_sandbox")!;
   return Effect.gen(function* () {
     const answer = yield* back.invoke(
       yield* ComputeService,
       { kind: "thread", threadId: owner },
-      { continuationPrompt: "Go on" },
+      { continuationPrompt: "Go on", ownSandbox: true },
       {
         next: () => Effect.succeed(false),
         ask: () => Effect.void,
@@ -2015,12 +2021,14 @@ it.effect("takes a switch back when nothing could go on there", () => {
     );
     assert.deepEqual(answer, { switched: false, problem: notQueued });
     assert.deepEqual(asked, ["sandbox", null]);
+    assert.deepEqual(wishes, [true]);
   }).pipe(
     Effect.provide(
       layerStub({
         childrenAtWork: () => Effect.succeed([]),
         returned: () => Effect.succeed({ machine: "Workshop" }),
         startProblem: () => Effect.succeed(null),
+        wantOwnSandbox: (_, own) => Effect.sync(() => void wishes.push(own)),
         binding: (_, { threadId }) =>
           Effect.sync(() => ({
             threadId,

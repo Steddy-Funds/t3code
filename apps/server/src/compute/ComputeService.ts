@@ -323,6 +323,11 @@ export class ComputeService extends Context.Service<
       input: ComputeSwitchInput,
       options?: SwitchOptions,
     ) => Effect.Effect<ComputeBindingStatus, ComputeFailure>;
+    /** Whether the sandboxes T3 makes for the thread are for it and its subagents alone. */
+    readonly wantOwnSandbox: (
+      threadId: ThreadId,
+      asked: boolean,
+    ) => Effect.Effect<void, ComputeFailure>;
     /** Whether the thread's agent may ask for a switch: the user's own, with full access. */
     readonly maySwitch: (threadId: ThreadId) => Effect.Effect<boolean, ComputeFailure>;
     /**

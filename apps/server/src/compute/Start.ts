@@ -661,12 +661,13 @@ export function starts(
     if (ending) yield* Fiber.await(ending);
     endings.delete(threadId);
     const find = Effect.gen(function* () {
-      const { least, docker } = yield* wants(threadId);
+      const { least, docker, own } = yield* wants(threadId);
       const { binding } = (yield* readBinding(store, threadId)).status;
       // Made for an earlier start or move, so its project may have asked for something else then.
       const asWanted = (made: ComputeSandboxTarget, has: ComputeResources) =>
         (binding !== null && sameTarget(binding.target, made)) ||
         ((made.docker === true) === docker &&
+          (!own || made.unshared === true) &&
           (!least ||
             (has.cpuMillicores >= least.cpuMillicores && has.memoryBytes >= least.memoryBytes)));
       // The thread's own files would take the place of what its jobs do or left there.

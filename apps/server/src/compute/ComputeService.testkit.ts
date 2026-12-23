@@ -112,6 +112,7 @@ const untouched: ComputeService["Service"] = {
   move: unexpected,
   switchTo: unexpected,
   applySwitch: unexpected,
+  wantOwnSandbox: unexpected,
   maySwitch: unexpected,
   stranded: unexpected,
   childrenAtWork: unexpected,

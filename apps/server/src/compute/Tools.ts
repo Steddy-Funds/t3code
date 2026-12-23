@@ -471,11 +471,17 @@ export function firstSandboxAnswer(
   };
 }
 
+interface ToSandbox {
+  readonly continuationPrompt: string;
+  readonly baseRef?: string;
+  readonly ownSandbox?: boolean;
+}
+
 /** Moves a thread that never had a sandbox from this machine into one. */
 const firstSandbox = Effect.fn("ComputeTools.firstSandbox")(function* (
   service: Service,
   actor: Caller,
-  { continuationPrompt, baseRef }: { continuationPrompt: string; baseRef?: string },
+  { continuationPrompt, baseRef }: ToSandbox,
   { next, checkMove }: Thread,
   running: ReadonlyArray<RunningWork>,
 ) {
@@ -543,7 +549,7 @@ const nextSandbox = Effect.fn("ComputeTools.nextSandbox")(function* (
   service: Service,
   actor: Caller,
   status: ComputeBindingStatus,
-  { continuationPrompt, baseRef }: { continuationPrompt: string; baseRef?: string },
+  { continuationPrompt, baseRef, ownSandbox }: ToSandbox,
   { next }: Thread,
 ) {
   const { threadId, savedAtMs, switching } = status;
@@ -552,6 +558,7 @@ const nextSandbox = Effect.fn("ComputeTools.nextSandbox")(function* (
   if (!own || !mayGoOn(status))
     return { switched: false, problem: stoppedRefusal(status, false, own).message };
   if (baseRef !== undefined) return { switched: false, problem: HAS_FILES };
+  if (ownSandbox) yield* service.wantOwnSandbox(threadId, true);
   if (!(yield* next(operationId(), continuationPrompt, "Go on in another sandbox")))
     return {
       switched: false,
@@ -572,11 +579,11 @@ const nextSandbox = Effect.fn("ComputeTools.nextSandbox")(function* (
 const toSandbox = Effect.fn("ComputeTools.toSandbox")(function* (
   s: Service,
   a: Caller,
-  input: { readonly continuationPrompt: string; readonly baseRef?: string },
+  input: ToSandbox,
   thread: Thread,
 ) {
   const { threadId } = a;
-  const { continuationPrompt, baseRef } = input;
+  const { continuationPrompt, baseRef, ownSandbox = false } = input;
   const status = yield* s.binding(a, { threadId });
   if (status.binding)
     return status.connection === "stopped"
@@ -589,6 +596,7 @@ const toSandbox = Effect.fn("ComputeTools.toSandbox")(function* (
   const subagents = running.filter(({ kind }) => kind === "subagent");
   if (subagents.length)
     return { switched: false, problem: subagentsProblem(subagents.map(({ label }) => label)) };
+  if (ownSandbox || status.ownSandbox) yield* s.wantOwnSandbox(threadId, ownSandbox);
   if (!status.onMachine) return yield* firstSandbox(s, a, input, thread, running);
   if (baseRef !== undefined) return { switched: false, problem: HAS_FILES };
   const { oneWay } = yield* s.returned(threadId);
@@ -832,6 +840,7 @@ export const computeTools = [
     Schema.Struct({
       continuationPrompt: TrimmedNonEmptyString,
       baseRef: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(500))),
+      ownSandbox: Schema.optionalKey(Schema.Boolean.annotate({ description: sharingText.own })),
     }),
     (s, a, input, thread) => lastCounts(s, a, thread, toSandbox(s, a, input, thread)),
   ),

@@ -173,6 +173,8 @@ registration under the Linux process launcher, so #117 stays reverted.
 | Removed: Docker inside sandboxes, and switching AWS workers on and off (undoes parts of #167 and all of #135)                                                                                    | #276                                                             | f7ca502 |
 | Agents read the record of a deleted thread (built on #181)                                                                                                                                       | #272                                                             | c370abf |
 | Pages an agent publishes and a thread's pod under Sites, and a comment on a page reaches its thread (`servedSites.hostedCommand`, off until set)                                                 | #281, #282, #283                                                 | 9b80801 |
+| Threads in a sandbox read their own record and save notes in it (built on #181)                                                                                                                  | #280                                                             | bfa21dc |
+| Programs in a closed sandbox terminal get a second to clean up before they are ended (built on #146)                                                                                             | #279                                                             | 1561b38 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

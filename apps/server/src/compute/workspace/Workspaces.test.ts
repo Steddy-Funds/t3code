@@ -2657,9 +2657,14 @@ describe("ComputeWorkspaces context", () => {
         const dir = yield* scratch;
         const ran = NodePath.join(dir, "ran");
         yield* Effect.gen(function* () {
-          const started = yield* startedFrom(dir, undefined, addOwnSkills(ran));
+          const started = yield* startedFrom(dir, undefined, (project) => {
+            addOwnSkills(ran)(project);
+            write(project, ".nvmrc", "22.9.0\n");
+          });
           const { access, root, project, bring } = started;
           const workspaces = yield* ComputeWorkspaces;
+          const { projects } = yield* workspaces.context(access, boundTo(access, null));
+          assert.deepEqual(projects, [{ root, node: { version: "22.9.0", file: ".nvmrc" } }]);
           const index = (from: ComputeWorkspaceAccess) =>
             Effect.map(
               workspaces.context(from, boundTo(from, null)),

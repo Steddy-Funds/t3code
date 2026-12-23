@@ -8,6 +8,7 @@ import {
   computeMoving,
   computeProviderName,
   computeShortName,
+  computeUnsavedOf,
   grantableTargets,
 } from "@t3tools/client-runtime/state/compute";
 import {
@@ -48,12 +49,14 @@ import {
   type ComputeBindingStatus,
   type ComputeCaptureExceptions,
   type ComputeEligibility,
+  type ComputeFailure,
   type ComputeInventory,
   type ComputeReturnResult,
   type ComputeSandboxTarget,
   type ComputeStartChoice,
   type EnvironmentId,
   type ScopedThreadRef,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages, plural, part } from "gt-react";
@@ -95,6 +98,7 @@ import { SandboxStart, useSandboxStart } from "./SandboxStart";
 import { LastSaved, SaveToo, useSandboxSnapshot, Withheld } from "./SandboxStatus";
 import { SandboxTargets } from "./SandboxTargets";
 import { Fact, SandboxFiles, SandboxName, SandboxView } from "./SandboxView";
+import { UnsavedThreads } from "./UnsavedThreads";
 import { useSandboxCapture, useSandboxRequest } from "./useSandboxRequest";
 
 type Step =
@@ -773,28 +777,27 @@ function StopSandbox({
   const gt = useGT();
   const stop = useAtomCommand(computeEnvironment.stop, { reportFailure: false });
   const { pending, error, send } = useSandboxRequest();
+  const [unsaved, setUnsaved] = useState<ComputeFailure["unsaved"] | null>(null);
+  const request = async (choice: { readonly withoutSaving?: readonly ThreadId[] }) => {
+    setUnsaved(null);
+    const { targetId, generation } = target;
+    const result = await send(
+      stop({ environmentId, input: { threadId, target: { targetId, generation }, ...choice } }),
+      onBack,
+    );
+    if (result._tag === "Failure") setUnsaved(computeUnsavedOf(squashAtomCommandFailure(result)));
+  };
   return (
     <SandboxView
       title={gt`Stop ${{ sandbox: computeShortName(target.name) }}?`}
-      error={error}
+      error={unsaved ? null : error}
       onBack={onBack}
       footer={
         <Button
           variant="destructive"
           size="sm"
           disabled={pending}
-          onClick={() =>
-            void send(
-              stop({
-                environmentId,
-                input: {
-                  threadId,
-                  target: { targetId: target.targetId, generation: target.generation },
-                },
-              }),
-              onBack,
-            )
-          }
+          onClick={() => void request({})}
         >
           <T>Stop sandbox</T>
         </Button>
@@ -803,6 +806,20 @@ function StopSandbox({
       <p>
         <T>No thread can use it afterwards. It cannot be started again from here.</T>
       </p>
+      {unsaved ? (
+        <div className="flex flex-col items-start gap-2">
+          <UnsavedThreads environmentId={environmentId} unsaved={unsaved} />
+          <Button
+            variant="destructive-outline"
+            size="sm"
+            onClick={() =>
+              void request({ withoutSaving: unsaved.map((thread) => thread.threadId) })
+            }
+          >
+            <T>Stop without saving</T>
+          </Button>
+        </div>
+      ) : null}
     </SandboxView>
   );
 }

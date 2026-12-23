@@ -804,8 +804,9 @@ export function bindings(
           const others = (yield* store.bindings.forTarget(status.binding.target.targetId)).some(
             ({ value }) => value.binding?.workspaceId !== workspaceId,
           );
-          // The save stays with the thread, so the threads that go on there get the room.
-          return { result, unneeded: others && (switched || cameAlong) ? status.binding : null };
+          // After a switch the thread keeps its save, so the threads that go on there get the room.
+          // After a return the folder may hold the only copy of what didn't come along.
+          return { result, unneeded: others && switched ? status.binding : null };
         }),
       )
       .pipe(announce(threadId));

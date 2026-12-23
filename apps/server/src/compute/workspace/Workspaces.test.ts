@@ -2401,6 +2401,11 @@ describe("ComputeWorkspaces context", () => {
         state.sent.length = 0;
         yield* workspaces.attach(access, attachment);
         assert.lengthOf(state.sent, 0);
+        // Its folder was emptied after it left, and it comes back to the same one.
+        NodeFS.rmSync(placed);
+        const back = { ...access, workspaceId: ComputeWorkspaceId.make("work-again") };
+        yield* workspaces.attach(back, attachment);
+        assert.isTrue(exists(stateDir, `attachments/${file}`));
         const next = sandbox(dir, "work-b");
         const moved = { ...next.access, target: { ...target, generation: 2 } };
         yield* workspaces.attach(moved, attachment);

@@ -356,7 +356,7 @@ export const computeTools = [
   tool(
     "stop_compute",
     "Stop an owned sandbox after all jobs have exited. One billed by the hour then costs only the time it ran.",
-    ComputeStopInput.mapFields(Struct.omit(["threadId"])),
+    ComputeStopInput.mapFields(Struct.omit(["threadId", "withoutSaving"])),
     (s, a, i) => s.stop(a, i),
   ),
   tool(

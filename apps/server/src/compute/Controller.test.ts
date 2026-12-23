@@ -2589,8 +2589,8 @@ it.effect("moves a thread without ending what its fork runs in the same folder",
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each(["moved", "switched to the machine"] as const)(
-  "deletes what a thread leaves in a sandbox that another one keeps: %s",
+it.effect.each(["moved", "switched to the machine", "returned"] as const)(
+  "deletes what a thread leaves in a sandbox that another one keeps, unless it returned: %s",
   (how) =>
     Effect.gen(function* () {
       const made = yield* movable;
@@ -2608,7 +2608,20 @@ it.effect.each(["moved", "switched to the machine"] as const)(
               clientRequestId: "move",
               to: { kind: "new", adapterId: boat.adapterId },
             });
-          else {
+          else if (how === "returned") {
+            made.state.arrival = { kind: "arrived", branch: null, commits: false, uncommitted: 0 };
+            const { kind } = yield* service.returnToMachine(
+              admin,
+              {
+                threadId,
+                bindingRevision: binding.revision,
+                clientRequestId: "return",
+                changes: false,
+              },
+              { own: "/own", use: () => Effect.void, create: () => Effect.die("has a worktree") },
+            );
+            assert.equal(kind, "returned");
+          } else {
             yield* switchTo({ ...made, service }, "machine", "there");
             assert.isNotNull(yield* service.applySwitch(threadId));
           }
@@ -2618,7 +2631,8 @@ it.effect.each(["moved", "switched to the machine"] as const)(
           const emptied = requests.flatMap(({ command, context, target }) =>
             command.kind === "empty" ? [{ target, workspaceId: context.workspaceId }] : [],
           );
-          assert.deepEqual(emptied, [{ target: binding.target, workspaceId: binding.workspaceId }]);
+          const { target, workspaceId } = binding;
+          assert.deepEqual(emptied, how === "returned" ? [] : [{ target, workspaceId }]);
         }),
       );
     }).pipe(Effect.provide(layer)),
@@ -6968,6 +6982,42 @@ it.effect("saves an offloaded job's files again and again, and keeps those of th
     yield* store.snapshots.removeUnused(Infinity);
     state.whileSaving = Effect.fail(failure("not_found", "roots"));
     assert.equal((yield* bring(oldest).pipe(Effect.flip)).reason, "roots");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("stops a sandbox with another thread's job files only for a person who gives them up", () =>
+  Effect.gen(function* () {
+    const { service, store, state, grant, calls } = yield* fixture([docker, boat]);
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const bound = { threadId, bindingRevision };
+    const captured = yield* service.capture(owner, { ...bound, clientRequestId: "files" });
+    if (captured.kind !== "captured") return assert.fail("expected verified snapshot");
+    const sent = yield* service.offload(owner, {
+      ...bound,
+      clientRequestId: "job",
+      target: ref(boat),
+      snapshotDigest: captured.snapshot.digest,
+      operation: { kind: "test", cwd: "/src", command: "test" },
+    });
+    if (sent.kind !== "job") return assert.fail("offload needs a tracked job");
+    yield* recordStatus(store, sent.job.jobId, { state: "exited", exit: terminated });
+    const theirs = grant("theirs", {
+      kind: "sandbox",
+      target: ref(boat),
+      operations: ["stop"],
+      roots: ["/src"],
+    });
+    yield* store.grants.insert({ ...theirs, threadId: thirdId });
+    state.whileSaving = Effect.fail(failure("invalid_request", "quota"));
+    const stop = { threadId: thirdId, clientRequestId: "stop", target: ref(boat) };
+    const agent = service.stop({ kind: "thread", threadId: thirdId }, stop);
+    assert.deepInclude(yield* Effect.flip(agent), { code: "busy", reason: "lease" });
+    const asked = yield* Effect.flip(service.stop(admin, stop));
+    assert.deepInclude(asked, { code: "approval_required", reason: "unsaved" });
+    assert.deepEqual(asked.unsaved, [{ threadId }]);
+    assert.notInclude(calls, "stop");
+    yield* service.stop(admin, { ...stop, withoutSaving: [threadId] });
+    assert.include(calls, "stop");
   }).pipe(Effect.provide(layer)),
 );
 

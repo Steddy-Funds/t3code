@@ -186,7 +186,12 @@ export type ComputeLeaseInput = typeof ComputeLeaseInput.Type;
 
 export const ComputeReleaseInput = Schema.Struct({ ...Request, holdId: ComputeHoldId });
 export type ComputeReleaseInput = typeof ComputeReleaseInput.Type;
-export const ComputeStopInput = Schema.Struct({ ...Request, target: ComputeTargetRef });
+export const ComputeStopInput = Schema.Struct({
+  ...Request,
+  target: ComputeTargetRef,
+  /** As for `ComputeStopSandboxInput`, but only for what jobs of other threads left. */
+  withoutSaving: Schema.optionalKey(Schema.Array(ThreadId)),
+});
 export type ComputeStopInput = typeof ComputeStopInput.Type;
 
 /** An administrator ends a sandbox, also one that threads still use. */

@@ -608,11 +608,12 @@ export function capacity(
     allowed: Effect.Effect<Parameters<typeof route>[1], ComputeFailure>,
     by: ComputeActor["kind"],
   ) {
-    const { threadId, target } = input;
+    const { threadId, target, withoutSaving = [] } = input;
     yield* allowed;
     const lost = yield* keepAll(target);
-    // Whoever asked for the stop gets it, also where a job's files can't be saved.
+    // Whoever asked for the stop gets it, also where files of its own job can't be saved.
     if (by === "t3" && lost.length > 0) return yield* failure("busy", "unsaved");
+    const others = lost.filter((id) => id !== threadId);
     const over = yield* notRunning(yield* store.jobs.forTarget(target.targetId));
     const state = yield* store.transaction(
       Effect.gen(function* () {
@@ -646,9 +647,16 @@ export function capacity(
           ) ||
           // After a person's stop they get another one.
           (by !== "client" && isExpecting(arrivals, target, threadId)) ||
-          bound.length
+          bound.length ||
+          (by !== "client" && others.length > 0)
         )
           return yield* failure("busy", "lease");
+        if (!others.every((id) => withoutSaving.includes(id)))
+          return yield* new ComputeFailure({
+            code: "approval_required",
+            reason: "unsaved",
+            unsaved: others.map((id) => ({ threadId: id })),
+          });
         const stopping = { ...value, status: "stopping" as const, channelReady: false };
         yield* written(yield* store.targets.replace(stopping, version));
         yield* written(yield* store.operations.insert({ ...receipt, state: "dispatched", target }));

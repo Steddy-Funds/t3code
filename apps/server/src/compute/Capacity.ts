@@ -701,9 +701,7 @@ export function capacity(
           if (!child || (yield* store.runs.active(row.threadId))) bound.push(row.threadId);
         }
         const jobs = [...before, ...(yield* store.jobs.forTarget(target.targetId))];
-        const running = jobs.flatMap(({ value: job }) =>
-          over.has(job.jobId) ? [] : [job],
-        );
+        const running = jobs.flatMap(({ value: job }) => (over.has(job.jobId) ? [] : [job]));
         if (
           (yield* store.holds.forTarget(target.targetId)).some(
             ({ value: hold }) => hold.threadId !== threadId,

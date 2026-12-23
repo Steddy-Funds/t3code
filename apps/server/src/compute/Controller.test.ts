@@ -7811,9 +7811,23 @@ it.effect("gives a job a second sandbox that is large enough, or says that there
     const first = yield* send("first");
     assert.deepEqual(yield* sizeOfJob(first), ["box 2", 4, 8]);
     yield* end(first.job.jobId);
+    // A person's own commands there say nothing about what the thread's next job needs.
+    const byPerson = (clientRequestId: string) =>
+      made.service.startElsewhere(admin, {
+        input: {
+          threadId,
+          clientRequestId,
+          place: { kind: "sandbox", target: first.job.target },
+          command: "npm test",
+        },
+        onStep: () => Effect.void,
+      });
+    const command = yield* byPerson("runs out of memory");
+    yield* end(command.jobId, { limit: { of: "sandbox", bytes: 8 * GIB } });
     const again = yield* send("again");
     assert.deepEqual(again.job.target, first.job.target);
     yield* end(again.job.jobId);
+    yield* byPerson("still runs");
     const resources = { cpuMillicores: 2000, memoryBytes: 10 * GIB };
     const larger = yield* send("larger", { resources });
     assert.deepEqual(yield* sizeOfJob(larger), ["box 3", 4, 10]);

@@ -1,8 +1,9 @@
 // Shell run as root in a running sandbox. Any failing line fails the attempt to reach it.
 import type { ComputeDigest, ComputeTargetRef, ComputeWorkspaceId } from "@t3tools/contracts";
 
+import { OWN_DISK } from "../Core.ts";
 import { partialPath } from "../workspace/Blobs.ts";
-import { JOB_GROUPS } from "./Processes.ts";
+import { JOB_GROUPS, STATE, TEMPORARY } from "./Processes.ts";
 
 // Node 26 builds need libatomic, which the sbx image lacks.
 export const NODE = "24.24.0";
@@ -16,7 +17,6 @@ export const nodeUrl = (arch: string) =>
   `https://nodejs.org/dist/v${NODE}/node-v${NODE}-linux-${arch}.tar.gz`;
 const ROOT = "/opt/t3-compute";
 const NODE_BIN = `${ROOT}/node/bin`;
-const STATE = "/var/lib/t3-compute";
 const WORKER_GROUP = `${JOB_GROUPS}-worker`;
 
 /** Parts of large files on their way in. The home folder of Boat's user is closed to jobs. */
@@ -82,6 +82,41 @@ table inet t3_compute {
 END
 `;
 
+/** What `start` says if threads get no disk of their own. */
+export const NO_DISK = "t3-disk none";
+
+/**
+ * Puts what threads have on a disk of its own, once: from then on `STATE` is there, and where it
+ * leads stays. Without that disk the same folders are on the main one, and the start goes on.
+ */
+export const makeOwnDisk = (docker: boolean) => {
+  const image = `${OWN_DISK}.img`;
+  return `# Who can read the image can read every thread's files, and who can read the lock can hold it.
+umask 077
+(
+flock 9
+if [ ! -e ${STATE} ]; then
+  mkdir -p -m 0755 ${OWN_DISK}
+  grep -q " ${OWN_DISK} " /proc/mounts || {
+    free=$(df --output=avail -B1M ${OWN_DISK} | tail -n 1) &&
+    # All of it at once, which writes nothing. Space that is only found to be missing later loses
+    # what threads wrote without an error, so mkfs may not give any back either.
+    fallocate -l $((free * ${docker ? 50 : 75} / 100))M ${image} &&
+    mkfs.ext4 -q -F -m 1 -i 8192 -E nodiscard ${image} &&
+    mount -o loop,nosuid,nodev,noatime ${image} ${OWN_DISK}
+  } || {
+    rm -f ${image}
+    echo "${NO_DISK}" >&2
+  }
+  mkdir -p -m 0755 ${OWN_DISK}/home
+  mkdir -p ${OWN_DISK}/tmp ${OWN_DISK}/state
+  ln -sfn ${OWN_DISK}/tmp ${TEMPORARY}
+  ln -s ${OWN_DISK}/state ${STATE}
+fi
+) 9> ${OWN_DISK}.lock
+`;
+};
+
 /**
  * Ends whatever an earlier worker left running, brings the worker up to date and starts it. It can
  * run again at any point: files, workspace records and skills stay. It joins the worker's group
@@ -94,16 +129,18 @@ export const start = (
   {
     docker,
     local,
+    ownDisk,
     ownMemoryBytes,
     worker,
   }: {
     readonly docker: boolean;
     readonly local: boolean;
+    readonly ownDisk: boolean;
     readonly ownMemoryBytes: number;
     /** The digest of its archive. */
     readonly worker: ComputeDigest;
   },
-) => `umask 022
+) => `${ownDisk ? makeOwnDisk(docker) : ""}umask 022
 mkdir -p -m 0700 ${STATE}
 echo ${owner} > ${STATE}/owner
 for group in ${WORKER_GROUP} ${JOB_GROUPS}; do

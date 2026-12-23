@@ -50,7 +50,15 @@ import {
 import { makeInstances, type ComputeInstances, type InstanceOptions } from "./Instances.ts";
 import { GIVEN_UP_AFTER } from "./Limits.ts";
 import type { SandboxRow } from "./SandboxProvider.ts";
-import { BOOT_GUARD, go, NODE, NODE_BUILDS, start, workerPath } from "./worker/Bootstrap.ts";
+import {
+  BOOT_GUARD,
+  go,
+  NO_DISK,
+  NODE,
+  NODE_BUILDS,
+  start,
+  workerPath,
+} from "./worker/Bootstrap.ts";
 import { makeUpload } from "./Upload.ts";
 import { workerBundle, type WorkerBundle } from "./worker/Bundle.ts";
 import { connectWorker, frameStream } from "./worker/Host.ts";
@@ -85,6 +93,7 @@ const Managed = Schema.Struct({
   createdAt: Schema.NullOr(Schema.String),
   product: Schema.String,
   docker: Schema.optionalKey(Schema.Literal(true)),
+  ownDisk: Schema.optionalKey(Schema.Literal(true)),
   expiresAtMs: NonNegativeInt,
   cost: ComputeReuseCost,
   /** The boot T3 first reached it in. Another one means that it stopped in between. */
@@ -403,6 +412,11 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
           /^t3-boot ([0-9a-f-]{36}) (\d+\.\d+) (\S+) (\S+)$/.exec(line) ?? [];
         if (bootId && machine && node)
           return Deferred.succeed(booted, { bootId, uptime: Number(uptime), machine, node });
+        if (line === NO_DISK)
+          return Effect.logWarning("A sandbox got no disk of its own for its threads", {
+            name: row.name,
+            reason: attempt?.stderr,
+          });
         if (attempt && line.trim()) attempt.stderr = quoted(line);
         return Effect.void;
       }),
@@ -487,6 +501,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
     const owner = operationId();
     const script = start(target, owner, {
       docker: sandbox.docker === true,
+      ownDisk: sandbox.ownDisk === true,
       local: driver.local,
       ownMemoryBytes: driver.ownMemoryBytes,
       worker: digest(bundle),
@@ -724,10 +739,12 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
 
   const targetOf = (
     { adapter: { environmentId, provider } }: ComputeRoute,
-    { targetId, generation, adapterId, resourceId, product, docker, expiresAtMs, cost }: Managed,
+    sandbox: Managed,
     row: SandboxRow,
-  ) =>
-    ({
+  ) => {
+    const { targetId, generation, adapterId, resourceId, product, docker, ownDisk } = sandbox;
+    const { expiresAtMs, cost } = sandbox;
+    return {
       kind: "sandbox",
       targetId,
       generation,
@@ -737,6 +754,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       resourceId,
       product,
       ...(docker && { docker }),
+      ...(ownDisk && { ownDisk }),
       name: row.name.trim().slice(0, 256) || resourceId,
       status: row.status,
       channelReady: false,
@@ -745,7 +763,8 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       expiresAtMs,
       sample: null,
       cost,
-    }) satisfies ComputeSandboxTarget;
+    } satisfies ComputeSandboxTarget;
+  };
 
   /** From here on the sandbox is T3's own, until it ends. */
   const adopt = Effect.fn("ComputeDrivers.adopt")(function* (
@@ -761,6 +780,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
   ) {
     const { adapterId } = route.adapter;
     const { resourceId, createdAt } = row;
+    const { ownDisk } = (yield* instanceOf(route.adapter)).driver;
     const targetId = ComputeTargetId.make(fingerprint([adapterId, resourceId]));
     const sandbox: Managed = {
       adapterId,
@@ -770,6 +790,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       createdAt,
       product,
       ...(docker && { docker }),
+      ...(ownDisk && { ownDisk }),
       expiresAtMs,
       cost,
       ...(row.claim && { mark: row.claim }),

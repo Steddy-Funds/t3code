@@ -29,6 +29,7 @@ import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import {
   fingerprint,
+  homeOf,
   lineage,
   madeByThread,
   newReceipt,
@@ -202,9 +203,6 @@ export const isQuiet = Effect.fn("ComputeReclaim.isQuiet")(function* (
   return sinceMs === undefined || (yield* ownJobs(store, binding)).length === 0;
 });
 
-/** The home of an account that only one thread's commands run as. */
-const OWN_HOME = /^\/home\/t3-[0-9a-f]{8}\//;
-
 /**
  * What a save would find new in a bound thread's files. `unsure` where something may write there
  * that T3 hears nothing of, or where the last save lacks something.
@@ -238,7 +236,8 @@ export const sinceSave = Effect.fn("ComputeReclaim.sinceSave")(
       !saved.partly &&
       // A container goes on after the command that started it.
       !(yield* store.targets.get(targetId))?.value.docker &&
-      roots.every((root) => OWN_HOME.test(root));
+      // An account that only one thread's commands run as.
+      roots.every((root) => homeOf(root)?.shared === false);
     return sure ? ("nothing" as const) : ("unsure" as const);
   },
   Effect.orElseSucceed(() => "unsure" as const),

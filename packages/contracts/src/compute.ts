@@ -556,6 +556,8 @@ export const ComputeSandboxTarget = Schema.Struct({
    * only children of the thread it was made for may join. It stays so until the sandbox ends.
    */
   unshared: Schema.optionalKey(Schema.Literal(true)),
+  /** Its threads' homes are on a disk that its provider's own snapshots leave out. */
+  ownDisk: Schema.optionalKey(Schema.Literal(true)),
   name: Id,
   status: Schema.Literals([
     "starting",

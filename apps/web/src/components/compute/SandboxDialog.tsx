@@ -412,7 +412,7 @@ function ChooseSandbox({
             hostName={hostName}
           />
           {chosen ? <Folders roots={chosen.roots} /> : null}
-          {chosen?.shared ? <SharedSandbox /> : null}
+          {chosen?.shared ? <SharedSandbox target={chosen.target} /> : null}
           {chosen &&
           !reserveFirst &&
           chosen.operations.some((op) => op === "lease" || op === "stop") ? (
@@ -980,7 +980,7 @@ function MoveSandbox({
             }}
             hostName={hostName}
           />
-          {existing?.shared ? <SharedSandbox /> : null}
+          {existing?.shared ? <SharedSandbox target={existing.target} /> : null}
         </>
       ) : targets.error === null && starting.length === 0 ? (
         <p>{computeNoChoiceLabel(true, admin, m)}</p>

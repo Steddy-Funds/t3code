@@ -89,15 +89,17 @@ export function SandboxView({
         {description ? <DialogDescription>{description}</DialogDescription> : null}
       </DialogHeader>
       <DialogPanel>
-        <div className="flex flex-col gap-4 text-sm">
-          {children}
-          {error ? (
-            <p role="alert" className="text-destructive">
-              {error}
-            </p>
-          ) : null}
-        </div>
+        <div className="flex flex-col gap-4 text-sm">{children}</div>
       </DialogPanel>
+      {/* Not in the panel, where a long list scrolls it out of sight. */}
+      {error ? (
+        <p
+          role="alert"
+          className="max-h-32 shrink-0 overflow-y-auto px-6 pb-4 text-destructive text-sm wrap-anywhere"
+        >
+          {error}
+        </p>
+      ) : null}
       <DialogFooter>
         {onBack ? (
           <Button variant="outline" size="sm" onClick={onBack}>

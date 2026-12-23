@@ -574,6 +574,9 @@ function SaveButton({ next, pending }: { readonly next: boolean; readonly pendin
   );
 }
 
+/** A number and its unit stay on one line. */
+const AMOUNT = "inline-flex items-center gap-2 whitespace-nowrap";
+
 function QuotaRow({
   environmentId,
   policy,
@@ -615,30 +618,36 @@ function QuotaRow({
             if (next) save({ quota: next });
           }}
         >
-          <ComputeAmountInput
-            label="CPU"
-            value={draft.cpu}
-            invalid={cpuMillicores === null}
-            reason={reason}
-            onChange={(cpu) => setDraft((current) => ({ ...current, cpu }))}
-          />
-          CPU
-          <ComputeAmountInput
-            label={gt`Memory, GB`}
-            value={draft.memory}
-            invalid={memoryBytes === null}
-            reason={reason}
-            onChange={(memory) => setDraft((current) => ({ ...current, memory }))}
-          />
-          <T>GB memory</T>
-          <ComputeAmountInput
-            label={gt`Disk, GB`}
-            value={draft.disk}
-            invalid={diskBytes === null}
-            reason={reason}
-            onChange={(disk) => setDraft((current) => ({ ...current, disk }))}
-          />
-          <T>GB disk</T>
+          <span className={AMOUNT}>
+            <ComputeAmountInput
+              label="CPU"
+              value={draft.cpu}
+              invalid={cpuMillicores === null}
+              reason={reason}
+              onChange={(cpu) => setDraft((current) => ({ ...current, cpu }))}
+            />
+            CPU
+          </span>
+          <span className={AMOUNT}>
+            <ComputeAmountInput
+              label={gt`Memory, GB`}
+              value={draft.memory}
+              invalid={memoryBytes === null}
+              reason={reason}
+              onChange={(memory) => setDraft((current) => ({ ...current, memory }))}
+            />
+            <T>GB memory</T>
+          </span>
+          <span className={AMOUNT}>
+            <ComputeAmountInput
+              label={gt`Disk, GB`}
+              value={draft.disk}
+              invalid={diskBytes === null}
+              reason={reason}
+              onChange={(disk) => setDraft((current) => ({ ...current, disk }))}
+            />
+            <T>GB disk</T>
+          </span>
           {changed ? <SaveButton next={next !== null} pending={pending} /> : null}
         </form>
       }

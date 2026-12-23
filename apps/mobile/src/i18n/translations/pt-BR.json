@@ -3938,6 +3938,7 @@
   "5737875718619901": "Sandbox",
   "e5392e17260c6c81": "Crie um ou dê acesso a esta thread na web ou no desktop.",
   "31b87996cd01b9bb": "Este sandbox está rodando para outra thread. Cada thread tem sua própria pasta, mas as threads em um mesmo sandbox podem ler e alterar os arquivos umas das outras.",
+  "525c9e132b99a9db": "Este sandbox está rodando para outra thread. Cada thread tem sua própria pasta e sua própria conta, então as outras não podem ler nem alterar os arquivos dela. Elas compartilham CPU, memória, rede e servidores locais.",
   "a5d2a75e2d91a7f2": "Começar do commit atual do projeto",
   "35982e94b93330d6": "Começar de outro commit",
   "ab273d734159cd94": "Começar de um commit",
@@ -15943,7 +15944,10 @@
     [
       "count",
       "plural",
-      { "one": [["count"], " comando em execução"], "other": [["count"], " comandos em execução"] }
+      {
+        "one": [["count"], " comando em execução"],
+        "other": [["count"], " comandos em execução"]
+      }
     ]
   ],
   "fd9f22f821fc72e3": ["Novo sandbox pronto · arquivos de ", ["time"]],
@@ -16420,7 +16424,6 @@
   "bfa5124be12107ff": "Último snapshot",
   "4382ef22379bd6f1": "A branch atual é levada, com seus últimos 100 commits. As outras branches locais e os stashes também.",
   "c44244265efa491d": "Crie um ou dê acesso a esta thread na web ou no desktop.",
-  "5af3cce488d3f75c": "Este sandbox está rodando para outra thread. Cada thread tem sua própria pasta, mas as threads em um mesmo sandbox podem ler e alterar os arquivos umas das outras.",
   "8fedcc748d6b02a4": "As alterações sem commit não são incluídas.",
   "1272acf24550e47a": "Os arquivos que esta thread deixou no sandbox vão para uma pasta ao lado dos novos.",
   "98c4241702fd8c7f": "Durante",

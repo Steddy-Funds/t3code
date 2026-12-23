@@ -898,7 +898,9 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
 /** What the row is called where only its label shows. */
 function elsewhereCommandLabel(command: string, place: string): string {
   const line = command.replaceAll(/\s+/g, " ").trim();
-  return `${line.length > 120 ? `${line.slice(0, 119).toWellFormed()}…` : line} · ${place}`;
+  // T3 names its sandboxes with 32 digits, and the apps show the first eight.
+  const name = place.replace(/^(t3-[0-9a-f]{8})[0-9a-f]{24}$/, "$1");
+  return `${line.length > 120 ? `${line.slice(0, 119).toWellFormed()}…` : line} · ${name}`;
 }
 
 // Validate before resolving the request: adapters may otherwise coerce unusable answers.

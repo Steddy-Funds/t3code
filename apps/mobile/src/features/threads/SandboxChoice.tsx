@@ -7,6 +7,7 @@ import {
   computeCostLabel,
   computeMoveLeavesLabel,
   computeOutcomeUnknown,
+  computeSharedFilesLabel,
   computeShortName,
   computeStateLabel,
   grantableTargets,
@@ -520,10 +521,7 @@ function Targets({
       ))}
       {existing?.shared ? (
         <Text className="text-sm text-foreground">
-          <T>
-            This sandbox runs for another thread. Each thread has its own folder, but threads in one
-            sandbox can read and change each other’s files.
-          </T>
+          {computeSharedFilesLabel(existing.target, m)}
         </Text>
       ) : null}
     </>

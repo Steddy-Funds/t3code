@@ -26034,7 +26034,6 @@
     ["machine"],
     ". Changes made in the sandbox don’t come along."
   ],
-  "5af3cce488d3f75c": "This sandbox runs for another thread. Each thread has its own folder, but threads in one sandbox can read and change each other’s files.",
   "29bdcddd899ad270": ["Reserved by one thread until ", ["until"]],
   "d8d73d1a96f8b7c2": ["Should have stopped at ", ["time"]],
   "04278b7bc6735998": "That sandbox is about to stop.",
@@ -26055,6 +26054,8 @@
   "8664629518d1d573": "Change limits",
   "4613958e305723c0": [["more"], " more"],
   "71b92dfc83a9577d": [["title"], " and ", ["others"], " more"],
+  "31b87996cd01b9bb": "This sandbox runs for another thread. Each thread has its own folder, but threads in one sandbox can read and change each other’s files.",
+  "525c9e132b99a9db": "This sandbox runs for another thread. Each thread has its own folder and account, so the others can’t read or change its files. They share CPU, memory, network and local servers.",
   "74e10e966c378336": "Sandbox",
   "e04aca799b09967b": ["T3 Code installs docker/tap/sbx on ", ["machine"], " with Homebrew."],
   "8a4219ff3a957f97": [

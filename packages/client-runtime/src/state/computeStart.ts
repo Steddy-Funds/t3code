@@ -842,12 +842,12 @@ export const newSandboxes = (
 
 type SwitchStatus = Pick<
   ComputeBindingStatus,
-  "connection" | "savedAtMs" | "changedSinceSave" | "leftOut" | "oneWay"
+  "connection" | "savedAtMs" | "changedSinceSave" | "leftOut" | "oneWay" | "ended"
 >;
 
 /** What a switch to the machine means for the thread's sandbox, said before a person asks for it. */
 export function computeSwitchCost(
-  { connection, savedAtMs, changedSinceSave, leftOut, oneWay }: SwitchStatus,
+  { connection, savedAtMs, changedSinceSave, leftOut, oneWay, ended }: SwitchStatus,
   machine: string,
   formatTime: (atMs: number) => string,
   resolve: M,
@@ -866,7 +866,12 @@ export function computeSwitchCost(
       : resolve(
           msg`The next message runs on ${{ machine }}. The sandbox is saved for when the thread goes back.`,
         ),
-    loses ? lostWork({ savedAtMs, leftOut }, formatTime, resolve) : null,
+    loses
+      ? ended?.silentSinceMs !== undefined && savedAtMs !== undefined
+        ? // It may still run, and have what is newer.
+          resolve(msg`Its files are saved up to ${{ time: formatTime(savedAtMs) }}.`)
+        : lostWork({ savedAtMs, leftOut }, formatTime, resolve)
+      : null,
     oneWay ? resolve(NO_WAY_BACK) : null,
   ]
     .filter(Boolean)

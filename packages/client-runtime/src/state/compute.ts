@@ -1818,6 +1818,26 @@ export function grantableTargets(
   );
 }
 
+/**
+ * What another thread's sandbox means for this one's files. One from before threads had accounts of
+ * their own is never offered to others.
+ */
+export const computeSharedFilesLabel = (
+  { docker }: Pick<ComputeSandboxTarget, "docker">,
+  resolve: M,
+): string =>
+  docker
+    ? resolve(
+        msg(
+          "This sandbox runs for another thread. Each thread has its own folder, but threads in one sandbox can read and change each other’s files.",
+        ),
+      )
+    : resolve(
+        msg(
+          "This sandbox runs for another thread. Each thread has its own folder and account, so the others can’t read or change its files. They share CPU, memory, network and local servers.",
+        ),
+      );
+
 /** Why a sandbox request failed and what to do next, in the active language. */
 export function computeFailureCopy(
   {

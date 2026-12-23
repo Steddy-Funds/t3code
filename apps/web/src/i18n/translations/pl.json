@@ -28185,7 +28185,6 @@
     ["machine"],
     ". Zmiany wprowadzone w piaskownicy nie zostaną przeniesione."
   ],
-  "5af3cce488d3f75c": "Ta piaskownica działa dla innego wątku. Każdy wątek ma własny folder, ale wątki w jednej piaskownicy mogą odczytywać i zmieniać pliki pozostałych.",
   "29bdcddd899ad270": ["Zarezerwowana przez jeden wątek do ", ["until"]],
   "d8d73d1a96f8b7c2": ["Powinna była się zatrzymać: ", ["time"]],
   "04278b7bc6735998": "Ta piaskownica zaraz się zatrzyma.",
@@ -28206,6 +28205,8 @@
   "8664629518d1d573": "Zmień limity",
   "4613958e305723c0": ["jeszcze ", ["more"]],
   "71b92dfc83a9577d": [["title"], " i jeszcze ", ["others"]],
+  "31b87996cd01b9bb": "Ta piaskownica działa dla innego wątku. Każdy wątek ma własny folder, ale wątki w jednej piaskownicy mogą odczytywać i zmieniać pliki pozostałych.",
+  "525c9e132b99a9db": "Ta piaskownica działa dla innego wątku. Każdy wątek ma własny folder i własne konto, więc pozostałe nie mogą odczytywać ani zmieniać jego plików. Wątki współdzielą procesor, pamięć, sieć i lokalne serwery.",
   "74e10e966c378336": "Piaskownica",
   "e04aca799b09967b": ["T3 Code instaluje docker/tap/sbx na ", ["machine"], " za pomocą Homebrew."],
   "8a4219ff3a957f97": [

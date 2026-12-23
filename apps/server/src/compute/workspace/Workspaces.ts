@@ -1316,8 +1316,7 @@ const make = Effect.gen(function* () {
       return { instructions, projects, skillIndex: "", skillDigest: null };
     const disabled = yield* disabledSkills(access.threadId);
     const ownIndex = text(projectSkillIndex(found, disabled));
-    if (!access.skills)
-      return { instructions, projects, skillIndex: ownIndex, skillDigest: null };
+    if (!access.skills) return { instructions, projects, skillIndex: ownIndex, skillDigest: null };
     const bundle = yield* skillBundle(
       access.threadId,
       access.skills,

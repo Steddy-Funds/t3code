@@ -1,5 +1,6 @@
 import type {
   ComputeBindingStatus,
+  ComputeFailureCode,
   OrchestrationV2DomainEvent,
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
@@ -232,18 +233,28 @@ export const make = Effect.gen(function* () {
         moved,
       );
     }),
-    /** For a turn that found its sandbox ended. One that was cut off does not begin again itself. */
+    /**
+     * For a turn that found its sandbox ended or got no answer from it, which it then waits for. One
+     * that was cut off begins again by itself only where the sandbox may still run.
+     */
     waitForNext: Effect.fn("SandboxTurnStart.waitForNext")(function* (
       projection: Projection,
       run: OrchestrationV2Run,
       driver: Driver,
+      code: ComputeFailureCode | undefined,
     ) {
-      if (run.restartContinuationOfRunId || isPrepared(projection, run)) return false;
+      if (isPrepared(projection, run)) return false;
       const { id: threadId } = projection.thread;
-      const { continues, cannotContinue } = yield* compute
+      const { connection, continues, continuesIfSilent, cannotContinue, ended } = yield* compute
         .binding({ kind: "thread", threadId }, { threadId })
         .pipe(Effect.orElseSucceed((): Partial<ComputeBindingStatus> => ({})));
-      if (!continues && !cannotContinue) return false;
+      const silent =
+        code === "unavailable" &&
+        (connection === "connecting" || connection === "unreachable") &&
+        continuesIfSilent !== undefined;
+      if (!silent && !continues && !cannotContinue) return false;
+      if (run.restartContinuationOfRunId && !silent && ended?.silentSinceMs === undefined)
+        return false;
       return yield* wait(projection, run, driver, {
         place: "sandbox",
         continuesSandbox: true,

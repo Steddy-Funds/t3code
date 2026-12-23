@@ -42,6 +42,7 @@ const untouched: ComputeService["Service"] = {
   binding: unexpected,
   bound: unexpected,
   working: unexpected,
+  outwait: unexpected,
   onBindingChange: unexpected,
   authority: unexpected,
   authorized: unexpected,

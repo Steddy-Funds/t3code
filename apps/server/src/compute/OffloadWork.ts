@@ -11,6 +11,7 @@ import type {
   ComputeWorkspaceId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 
@@ -22,6 +23,7 @@ import {
   readBinding,
   required,
   sameTarget,
+  storedGrantId,
   type Store,
   written,
 } from "./Core.ts";
@@ -74,6 +76,17 @@ export const lastJobs = Effect.fnUntraced(function* (store: Store, target: Compu
 /** Whether its thread asked for the files of a job, and was told what is left. */
 const isTold = ({ brought, unchanged }: ComputeWorkspace) =>
   brought !== undefined || unchanged === true;
+
+/**
+ * Whether the right a job ran by was taken away or is over. One that a thread only shares can also be
+ * away for a while, as when no provider takes new sandboxes.
+ */
+const hasLostRight = Effect.fnUntraced(function* (store: Store, { operationId }: ComputeJob) {
+  const grantId = (yield* store.operations.get(operationId))?.value.grantId;
+  const grant = grantId && (yield* store.grants.get(storedGrantId(grantId)))?.value;
+  if (!grant) return false;
+  return grant.revokedAtMs !== null || grant.expiresAtMs <= (yield* Clock.currentTimeMillis);
+});
 
 /** Whether a job still works in a sandbox, or left files there that were never saved. */
 export const holdsJobFiles = Effect.fn("ComputeController.holdsJobFiles")(function* (
@@ -263,8 +276,19 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
           publicResult,
           // The files are gone, or the thread is, or its right to them.
           Effect.catchIf(
-            ({ code }) => code === "not_found" || code === "denied",
+            ({ code }) => code === "not_found",
             () => Effect.succeed(true),
+          ),
+          Effect.catchIf(
+            ({ code }) => code === "denied",
+            (error) =>
+              hasLostRight(store, job).pipe(
+                publicResult,
+                Effect.filterOrFail(
+                  (isLost) => isLost,
+                  () => error,
+                ),
+              ),
           ),
           Effect.tapError(({ code, reason }) =>
             Effect.logWarning("A job's files are not saved", { threadId, code, reason }),

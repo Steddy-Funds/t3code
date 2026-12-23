@@ -7659,6 +7659,74 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect.each(["away for now", "revoked"] as const)(
+  "gives up a task's job files with its right to a shared sandbox only once that is over: %s",
+  (right) =>
+    Effect.gen(function* () {
+      const { ports, start, store, state, grant } = yield* roomy;
+      const { capture } = ports.workspaces;
+      const service = makeController({
+        ...ports,
+        workspaces: {
+          ...ports.workspaces,
+          // As a save does, which asks the worker with the thread's rights.
+          capture: (access, options) =>
+            Effect.andThen(
+              access.request({ kind: "capture", revision: 1 }),
+              capture(access, options),
+            ),
+        },
+      });
+      assert.equal(yield* start(threadId), "box 1");
+      const target = (yield* service.binding(owner, { threadId })).binding!.target;
+      yield* store.delegations.insert(childOf(threadId, otherId));
+      const roots = [threadRoot(otherId)];
+      const operations = ["bind", "capture", "offload"] as const;
+      const own = grant("boat", { kind: "sandbox", target: ref(boat), operations, roots });
+      yield* store.grants.insert({ ...own, threadId: otherId });
+      state.targets = [...state.targets, boat];
+      yield* service.list(other, { threadId: otherId });
+      const { revision: bindingRevision } = yield* service.bind(other, {
+        ...bind,
+        threadId: otherId,
+        target: ref(boat),
+      });
+      const bound = { threadId: otherId, bindingRevision };
+      const captured = yield* service.capture(other, { ...bound, clientRequestId: "files" });
+      if (captured.kind !== "captured") return assert.fail("expected verified snapshot");
+      const sent = yield* service.offload(other, {
+        ...bound,
+        clientRequestId: "job",
+        target,
+        snapshotDigest: captured.snapshot.digest,
+        operation: { kind: "test", cwd: roots[0]!, command: "test" },
+      });
+      if (sent.kind !== "job") return assert.fail("offload needs a tracked job");
+      yield* recordStatus(store, sent.job.jobId, { state: "exited", exit: terminated });
+
+      const { policy } = (yield* store.budget.get(1))!.value;
+      yield* service.setBudget(admin, {
+        clientRequestId: "none by itself",
+        expectedRevision: 2,
+        policy: { ...policy, revision: 3, createWithoutAsking: [] },
+      });
+      if (right === "revoked") {
+        const [made] = yield* store.grants.bySetting(now);
+        const { grantId, revision: expectedRevision } = made!.value;
+        const input = { threadId, grantId, expectedRevision, clientRequestId: "revoke" };
+        yield* service.revoke(admin, input);
+      }
+      const lost = yield* service.stopSandbox(admin, { clientRequestId: "stop", target }).pipe(
+        Effect.as([]),
+        Effect.catch(({ unsaved = [] }) => Effect.succeed(unsaved)),
+      );
+      assert.equal(
+        lost.some((work) => work.threadId === otherId),
+        right === "away for now",
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each(["runs", "ended"] as const)(
   "loses nothing of a job that %s where its thread began, once the thread's own sandbox is gone",
   (job) =>

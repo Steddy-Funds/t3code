@@ -189,7 +189,8 @@ export const readChoices = Effect.fn("ComputeAllowance.readChoices")(function* (
     const [cheapest] = rates;
     if (!adapter || !cheapest || (ownOnly && adapter.linkId !== null)) continue;
     // A machine that lends its own goes down to the smaller ones itself, but to none below `least`.
-    const asked = adapter.provider !== COMPUTE_MACHINE ? sizes : least ? [least] : sizes.slice(0, 1);
+    const asked =
+      adapter.provider !== COMPUTE_MACHINE ? sizes : least ? [least] : sizes.slice(0, 1);
     const steps = stepsFor(adapter.provider, rates, { sizes: asked, least });
     // Where only larger ones have a price, it is the cheapest of those.
     if (!steps.length) steps.push({ size: least ?? OWN_SIZE, rate: cheapest });

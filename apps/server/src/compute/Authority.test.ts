@@ -1774,7 +1774,7 @@ it("tells an agent to stop where only the user can help, and what still fits whe
     assert.match(refusalText("offload_compute", failure), /run it there with compute_exec\./);
   // One as small as the thread's own is of no use, and after a job ran out of memory it would end the same.
   const needed = { cpuMillicores: 2000, memoryBytes: 8 * gib };
-  const tooLarge = { code: "no_capacity", reason: "limit", needed } as const;
+  const tooLarge = { code: "no_capacity", reason: "quota", needed } as const;
   assert.match(
     refusalText("offload_compute", tooLarge),
     /at least 2 CPU and 8 GB of memory, but the user's limits or providers.*with compute_exec/,

@@ -368,9 +368,7 @@ export function jobs(ports: ControllerPorts) {
       ({ value: { jobId } }) =>
         ask(jobId).pipe(
           Effect.timeout("15 seconds"),
-          Effect.map(({ job, running }) =>
-            running ? [] : [{ jobId, silent: !complete(job) }],
-          ),
+          Effect.map(({ job, running }) => (running ? [] : [{ jobId, silent: !complete(job) }])),
           Effect.orElseSucceed(() => [{ jobId, silent: true }]),
         ),
       { concurrency: 4 },

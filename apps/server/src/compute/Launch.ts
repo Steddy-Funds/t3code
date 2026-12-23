@@ -322,7 +322,8 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
 function leftJobsText({ leftJobs }: Pick<ComputeSessionContext, "leftJobs">, next: string) {
   if (!leftJobs?.length) return "";
   const jobs = leftJobs.map(
-    ({ jobId, saved }) => `- ${jobId}: ${saved ? "T3 has them" : "not saved before that sandbox ended or stopped answering"}`,
+    ({ jobId, saved }) =>
+      `- ${jobId}: ${saved ? "T3 has them" : "not saved before that sandbox ended or stopped answering"}`,
   );
   const come = leftJobs.some(({ saved }) => saved) ? ` ${next}` : "";
   return `These jobs of offload_compute left files that bring_offload_work never brought here.${come}\n${jobs.join("\n")}`;

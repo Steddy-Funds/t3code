@@ -3287,7 +3287,7 @@ const overTime = Effect.fnUntraced(function* <E>(
   const pass = Effect.fnUntraced(function* (minutes: number) {
     for (let step = 0; step < minutes * 6; step++) {
       const time = yield* Clock.currentTimeMillis;
-      const seen = { ...sample, sampledAtMs: time, receivedAtMs: time };
+      const seen = { ...(state.createdSample ?? sample), sampledAtMs: time, receivedAtMs: time };
       state.targets = state.targets.map(answeringAt(time, seen));
       yield* TestClock.adjust("10 seconds");
     }
@@ -7460,7 +7460,10 @@ it.effect("starts no sandbox for a refused job, and one alone for a call that is
     state.inTurn = true;
     yield* start(threadId);
     const { send } = sender(made, threadId);
-    assert.equal((yield* send("no such value", { savedValues: ["NONE"] }).pipe(Effect.flip)).reason, "saved_value");
+    assert.equal(
+      (yield* send("no such value", { savedValues: ["NONE"] }).pipe(Effect.flip)).reason,
+      "saved_value",
+    );
     assert.equal(creates(), 1);
 
     const { whileCreating } = state;
@@ -7589,7 +7592,9 @@ it.effect("gives a job a second sandbox that is large enough, or says that there
     yield* start(threadId);
     state.project = { docker: false, size: "standard" };
     const { send, end } = sender(made, threadId);
-    const sizeOfJob = Effect.fnUntraced(function* ({ job }: Effect.Success<ReturnType<typeof send>>) {
+    const sizeOfJob = Effect.fnUntraced(function* ({
+      job,
+    }: Effect.Success<ReturnType<typeof send>>) {
       const { total } = (yield* store.targets.get(job.target.targetId))!.value.sample!;
       return [job.target.targetId, total.cpuMillicores / 1000, total.memoryBytes / GIB];
     });
@@ -7604,7 +7609,7 @@ it.effect("gives a job a second sandbox that is large enough, or says that there
     const larger = yield* send("larger", { resources });
     assert.deepEqual(yield* sizeOfJob(larger), ["box 3", 4, 10]);
     // The same size would end the same way.
-    yield* end(larger.job.jobId, { limit: { of: "sandbox", bytes: 9.8 * GIB } });
+    yield* end(larger.job.jobId, { limit: { of: "sandbox", bytes: Math.floor(9.8 * GIB) } });
     const none = yield* send("too large").pipe(Effect.flip);
     assert.deepInclude(none, {
       code: "budget_exceeded",
@@ -7691,6 +7696,7 @@ const withSilent = Effect.fnUntraced(function* (which: "box 1" | "box 2") {
   const made = yield* roomy;
   const { service, start, state } = made;
   state.inTurn = true;
+  state.project = { docker: false, size: "standard" };
   yield* start(threadId);
   const { revision: bindingRevision } = yield* service.binding(owner, { threadId });
   yield* service.capture(owner, { threadId, bindingRevision, clientRequestId: "save" });
@@ -7708,36 +7714,47 @@ const withSilent = Effect.fnUntraced(function* (which: "box 1" | "box 2") {
 
 it.effect("leaves a silent sandbox without its job in the second one", () =>
   Effect.gen(function* () {
-    const { service, start, store, send, end, job, calls } = yield* withSilent("box 1");
+    const { service, start, state, store, send, end, job, calls } = yield* withSilent("box 1");
     // The files it brings would take the place of the job's, so it doesn't go there itself.
     assert.equal(yield* start(threadId), "box 3");
     assert.equal((yield* store.jobs.get(job.jobId))?.value.state, "running");
     const session = (yield* service.session(owner, { threadId }))!;
-    assert.deepEqual(session.leftJobs, [{ jobId: job.jobId, saved: true }]);
-    assert.notInclude(newsText(session), `old sandbox: ${job.kind}`);
+    assert.include(newsText(session), "stopped answering");
+    assert.notInclude(newsText(session), job.jobId);
     assert.deepInclude((yield* service.binding(owner, { threadId })).second, { name: "box 2" });
     assert.equal((yield* send("next").pipe(Effect.flip)).reason, "job");
     yield* end(job.jobId);
+    state.tree = "f".repeat(64);
+    const brought = yield* service.bringOffloadWork(owner, { threadId, jobId: job.jobId });
+    assert.equal(brought.branch, "t3-offload/thread");
     assert.deepEqual((yield* send("next")).job.target, job.target);
     assert.equal(calls.filter((call) => call === "create").length, 3);
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("sends the next job elsewhere once the second sandbox is silent, and doesn't stop that", () =>
-  Effect.gen(function* () {
-    const { service, store, send, job } = yield* withSilent("box 2");
-    const status = yield* service.binding(owner, { threadId });
-    assert.deepInclude(status, { connection: "ready" });
-    assert.notProperty(status, "second");
-    // Its files may still be there, in no save.
-    const actor: ComputeActor = { kind: "thread", threadId };
-    const byAgent = service.stop(actor, { threadId, clientRequestId: "stop", target: job.target });
-    assert.deepInclude(yield* Effect.flip(byAgent), { code: "unavailable", reason: "channel" });
-    const asks = service.stopSandbox(admin, { clientRequestId: "stop", target: job.target });
-    assert.deepInclude(yield* Effect.flip(asks), { reason: "unsaved", unsaved: [{ threadId }] });
-    assert.equal((yield* send("next")).job.target.targetId, "box 3");
-    assert.equal((yield* store.targets.get(job.target.targetId))?.value.status, "running");
-  }).pipe(Effect.provide(layer)),
+it.effect(
+  "sends the next job elsewhere once the second sandbox is silent, and doesn't stop that",
+  () =>
+    Effect.gen(function* () {
+      const { service, state, store, send, job } = yield* withSilent("box 2");
+      const status = yield* service.binding(owner, { threadId });
+      assert.deepInclude(status, { connection: "ready" });
+      assert.notProperty(status, "second");
+      // Its files may still be there, in no save.
+      state.whileSaving = Effect.fail(failure("unavailable", "channel"));
+      const actor: ComputeActor = { kind: "thread", threadId };
+      const byAgent = service.stop(actor, {
+        threadId,
+        clientRequestId: "stop",
+        target: job.target,
+      });
+      assert.deepInclude(yield* Effect.flip(byAgent), { code: "unavailable", reason: "channel" });
+      const asks = service.stopSandbox(admin, { clientRequestId: "stop", target: job.target });
+      assert.deepInclude(yield* Effect.flip(asks), { reason: "unsaved", unsaved: [{ threadId }] });
+      state.whileSaving = Effect.void;
+      assert.equal((yield* send("next")).job.target.targetId, "box 3");
+      assert.equal((yield* store.targets.get(job.target.targetId))?.value.status, "running");
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("saves a job's files as soon as it ends, and says which ones never came", () =>

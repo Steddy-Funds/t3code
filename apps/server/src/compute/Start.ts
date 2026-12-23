@@ -494,9 +494,7 @@ export function starts(
     const { found, ...wanted } = yield* wants(threadId, {
       ...(rights && { rights }),
       ...(needed && { needed }),
-    }).pipe(
-      Effect.mapError(() => cannotStart({ reason: "other" }, start)),
-    );
+    }).pipe(Effect.mapError(() => cannotStart({ reason: "other" }, start)));
     const choices = found?.choices.filter(({ adapter }) => !only || adapter.adapterId === only);
     if (!found || !choices?.length) {
       const problem: ComputeStartProblem = only

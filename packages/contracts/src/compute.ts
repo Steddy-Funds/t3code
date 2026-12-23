@@ -95,7 +95,7 @@ export const ComputeFailureReason = Schema.Literals([
   /** Git still lists conflicts there, of a merge, rebase, cherry-pick or stash. */
   "merge",
   "submodule",
-  /** The provider, or the server that runs its sandboxes, can't make one with Docker. */
+  /** No sandbox is made with Docker, and a task with less access can't use one that has it. */
   "docker",
   /** No saved value of that name may be used there. */
   "saved_value",

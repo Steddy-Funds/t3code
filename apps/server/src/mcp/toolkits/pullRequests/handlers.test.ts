@@ -36,8 +36,10 @@ import * as Stream from "effect/Stream";
 import { McpSchema, type Tool } from "effect/ai";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
-import { layerEmptyStore } from "../../../compute/ComputeService.testkit.ts";
+import { layerEmptyStore, layerStub } from "../../../compute/ComputeService.testkit.ts";
+import type { ComputeService } from "../../../compute/ComputeService.ts";
 import { ComputeStore } from "../../../compute/ComputeStore.ts";
+import { failure } from "../../../compute/Core.ts";
 import {
   gitManagerTestLayer,
   pullRequestServiceTestLayer,
@@ -53,6 +55,7 @@ import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequest
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
 import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
+import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as WorkspaceFolders from "../../../workspace/WorkspaceFolders.ts";
 import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -163,6 +166,7 @@ interface HarnessOptions {
   readonly reject?: (command: OrchestrationCommand) => string | null;
   readonly projects?: ReadonlyArray<OrchestrationProjectShell>;
   readonly pullRequests?: Partial<PullRequestService.PullRequestService["Service"]>;
+  readonly compute?: Partial<ComputeService["Service"]>;
   readonly git?: Partial<GitManager.GitManager["Service"]>;
   /** Makes the caller a thread in a sandbox, with its commits out on this branch or not at all. */
   readonly sandboxBranch?: string | null;
@@ -195,6 +199,7 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
   const realOrchestrator = yield* Orchestrator.OrchestratorV2;
   const realThreads = yield* ThreadManagement.ThreadManagementService;
   const realWorkspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
+  const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const commands = yield* Ref.make<ReadonlyArray<OrchestrationCommand>>([]);
   const guideRequests = yield* Ref.make<ReadonlyArray<PullRequestRef>>([]);
   const syncRequests = yield* Ref.make<ReadonlyArray<number>>([]);
@@ -231,6 +236,8 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
     });
   const layerDependencies = Layer.mergeAll(
     Layer.succeed(ComputeStore, computeStore),
+    layerStub(options.compute ?? {}),
+    Layer.succeed(GitVcsDriver.GitVcsDriver, gitDriver),
     Layer.succeed(
       PullRequestSyncReactor.PullRequestSyncReactor,
       PullRequestSyncReactor.PullRequestSyncReactor.of({
@@ -2111,6 +2118,293 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
         expect(reviews[1]).not.toHaveProperty("expectedHeadSha");
       }),
     );
+
+    describe("pictures", () => {
+      const png = (mark: number) =>
+        Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, mark]);
+      const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 1]);
+      const at = "https://github.com/t3tools/t3code/blob/pr-images/43";
+      const thread = {
+        ...makeThread([
+          makeLink(43, { source: "created", headBranch: "tools" }),
+          makeLink(44, { source: "agent", headBranch: "theirs" }),
+        ]),
+        branch: "tools",
+      };
+
+      /** A project whose remote is a bare repository beside it, and its pull request's body. */
+      const setup = Effect.fn("setup")(function* () {
+        const files = yield* FileSystem.FileSystem;
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const dir = yield* files.makeTempDirectoryScoped({ prefix: "t3-pr-pictures-" });
+        const folder = `${dir}/project`;
+        const remote = `${dir}/remote.git`;
+        const git = (cwd: string, ...args: ReadonlyArray<string>) =>
+          driver
+            .execute({ operation: "test", cwd, args })
+            .pipe(Effect.map(({ stdout }) => stdout.trim()));
+        const hook = (path: string, script: string) =>
+          files
+            .writeFileString(path, `#!/bin/sh\n${script}\n`)
+            .pipe(Effect.andThen(files.chmod(path, 0o755)));
+        yield* git(dir, "init", "-q", "--bare", remote);
+        yield* git(dir, "init", "-q", folder);
+        yield* git(folder, "remote", "add", "origin", remote);
+        yield* hook(`${folder}/.git/hooks/pre-push`, "exit 1");
+        const state = {
+          body: "",
+          /** An earlier read, which is served until it is invalidated. */
+          held: null as string | null,
+          opened: [] as Array<string>,
+          whileOpening: "",
+          editFails: false,
+        };
+        const options: HarnessOptions = {
+          thread: { ...thread, worktreePath: folder },
+          git: {
+            createPullRequest: ({ title, body }) =>
+              Effect.sync(() => {
+                state.opened.push(body);
+                state.body = body + state.whileOpening;
+                return {
+                  status: "created" as const,
+                  url: "https://github.com/t3tools/t3code/pull/43",
+                  number: 43,
+                  baseBranch: "main",
+                  headBranch: "tools",
+                  title,
+                };
+              }),
+          },
+          pullRequests: {
+            invalidate: () => Effect.sync(() => void (state.held = null)),
+            detail: () =>
+              Effect.sync(() => ({ ...detail, number: 43, body: state.held ?? state.body })),
+            update: ({ body = state.body }) =>
+              state.editFails
+                ? Effect.fail(
+                    new PullRequestOperationError({
+                      operation: "update",
+                      detail: "GitHub is down.",
+                    }),
+                  )
+                : Effect.sync(() => void (state.body = body)),
+          },
+        };
+        const inRemote = (...args: ReadonlyArray<string>) =>
+          git(dir, `--git-dir=${remote}`, ...args);
+        /** The pictures that are up, and how many commits hold them. */
+        const up = Effect.all([
+          inRemote("ls-tree", "--name-only", "pr-images/43"),
+          inRemote("rev-list", "--count", "pr-images/43"),
+        ]);
+        return { files, dir, folder, remote, hook, git, inRemote, state, options, up };
+      });
+
+      it.effect("go to a branch of their own and into the body, all of them or none", () =>
+        Effect.gen(function* () {
+          const { files, dir, folder, remote, hook, inRemote, state, options, up } = yield* setup();
+          const { call } = yield* makeHarness(options);
+          yield* files.writeFile(`${folder}/page.png`, png(1));
+          yield* files.writeFile(`${folder}/narrow.png`, png(2));
+          const created = yield* call("pull_request_create", {
+            title: "Add a page",
+            body: "Adds a page.\n\n{{image 2}}\n\nMore.",
+            images: [
+              { path: "page.png", caption: "The [new] page" },
+              { path: `${folder}/narrow.png`, caption: "Narrow" },
+            ],
+          });
+          expect(created).not.toHaveProperty("note");
+          expect(state.opened).toEqual(["Adds a page.\n\n\n\nMore."]);
+          expect(state.body).toBe(
+            `Adds a page.\n\n![Narrow](${at}/2.png?raw=true)\n\nMore.\n\n![The \\[new\\] page](${at}/1.png?raw=true)`,
+          );
+          expect(yield* up).toEqual(["1.png\n2.png", "1"]);
+
+          // The bytes say what it is, and a new set takes the place of the old one.
+          yield* files.writeFile(`${folder}/again.png`, jpeg);
+          const replaced = {
+            body: `Adds a page.\n\n\n\nMore.\n\n![Again](${at}/1.jpg?raw=true)`,
+            up: ["1.jpg", "1"],
+          };
+          yield* call("pull_request_update", { images: [{ path: "again.png", caption: "Again" }] });
+          expect({ body: state.body, up: yield* up }).toEqual(replaced);
+
+          yield* files.writeFile(`${dir}/outside.png`, png(3));
+          yield* files.symlink(`${dir}/outside.png`, `${folder}/link.png`);
+          yield* files.writeFileString(`${folder}/text.png`, "no picture");
+          yield* files.writeFile(`${folder}/large.png`, png(4));
+          yield* files.truncate(`${folder}/large.png`, 5 * 1024 * 1024 + 1);
+          for (const [path, why] of [
+            ["../outside.png", "is not a file in this thread's folder"],
+            ["link.png", "is not a file in this thread's folder"],
+            ["text.png", "is not a PNG, JPEG or WebP"],
+            ["large.png", "is larger than 5 MB"],
+            ["gone.png", "is not there"],
+          ] as const) {
+            const { note } = yield* call("pull_request_update", {
+              images: [
+                { path: "page.png", caption: "Page" },
+                { path, caption: "Other" },
+              ],
+            });
+            expect(note).toContain(`${path} ${why}`);
+            expect(note).toContain("pull_request_update with number 43");
+          }
+          yield* hook(`${remote}/hooks/pre-receive`, "echo 'No pictures here' >&2; exit 1");
+          const refused = yield* call("pull_request_update", {
+            images: [{ path: "page.png", caption: "Page" }],
+          });
+          expect(refused.note).toContain("No pictures here");
+          expect(refused.note).not.toContain("try again");
+          expect({ body: state.body, up: yield* up }).toEqual(replaced);
+
+          const theirs = yield* call("pull_request_update", {
+            number: 44,
+            body: "Mine now.",
+            images: [{ path: "page.png", caption: "Page" }],
+          }).pipe(Effect.flip);
+          expect(theirs.message).toContain("#44");
+          expect(state.body).toBe(replaced.body);
+          expect(yield* inRemote("for-each-ref", "--format=%(refname)")).toBe(
+            "refs/heads/pr-images/43",
+          );
+        }).pipe(Effect.scoped),
+      );
+
+      it.effect("leave what others wrote in the text meanwhile", () =>
+        Effect.gen(function* () {
+          const { files, folder, state, options, up } = yield* setup();
+          const { call } = yield* makeHarness(options);
+          yield* files.writeFile(`${folder}/page.png`, png(1));
+          yield* files.writeFile(`${folder}/page.jpg`, jpeg);
+          const images = [{ path: "page.png", caption: "Page" }];
+          const link = `![Page](${at}/1.png?raw=true)`;
+          state.whileOpening = "\n\nFrom a bot.";
+          yield* call("pull_request_create", {
+            title: "Add a page",
+            body: "{{image 1}}\n\nAdds a page.",
+            images,
+          });
+          expect(state.body).toBe(`\n\nAdds a page.\n\nFrom a bot.\n\n${link}`);
+
+          state.held = "- [ ] Checked";
+          state.body = "- [x] Checked";
+          yield* call("pull_request_update", { images });
+          expect(state.body).toBe(`- [x] Checked\n\n${link}`);
+
+          // Two at once: the text names the files that are up.
+          yield* Effect.all(
+            [
+              call("pull_request_update", { images }),
+              call("pull_request_update", { images: [{ path: "page.jpg", caption: "Page" }] }),
+            ],
+            { concurrency: 2 },
+          );
+          expect(state.body).toContain(`/${(yield* up)[0]}?raw=true`);
+
+          state.editFails = true;
+          const { note } = yield* call("pull_request_update", { images });
+          expect(note).toContain("are pushed, but its text doesn't show them yet: ");
+          expect(note).toContain("GitHub is down.");
+          expect(yield* up).toEqual(["1.png", "1"]);
+        }).pipe(Effect.scoped),
+      );
+
+      it.effect("go nowhere when the remote pushes to another repository too, or instead", () =>
+        Effect.gen(function* () {
+          const { files, dir, folder, remote, inRemote, git, state, options } = yield* setup();
+          const { call } = yield* makeHarness(options);
+          const fork = `${dir}/fork.git`;
+          yield* git(dir, "init", "-q", "--bare", fork);
+          yield* files.writeFile(`${folder}/page.png`, png(1));
+          state.body = "Adds a page.";
+          for (const pushesTo of [[fork], [fork, remote]]) {
+            for (const [index, url] of pushesTo.entries()) {
+              const add = index === 0 ? [] : ["--add"];
+              yield* git(folder, "remote", "set-url", ...add, "--push", "origin", url);
+            }
+            const { note } = yield* call("pull_request_update", {
+              images: [{ path: "page.png", caption: "Page" }],
+            });
+            expect(note).toContain("no Git remote that pushes to t3tools/t3code and nowhere else");
+            expect(note).not.toContain("try again");
+          }
+          expect(state.body).toBe("Adds a page.");
+          expect(yield* inRemote("for-each-ref")).toBe("");
+          expect(yield* git(dir, `--git-dir=${fork}`, "for-each-ref")).toBe("");
+        }).pipe(Effect.scoped),
+      );
+
+      it.effect("come from the sandbox of a thread that may push from it", () =>
+        Effect.gen(function* () {
+          const { state, options, up } = yield* setup();
+          let mayPush = false;
+          const { call } = yield* makeHarness({
+            ...options,
+            sandboxBranch: "tools",
+            compute: {
+              readToPublish: (_, { path }) =>
+                mayPush && path === "/work/page.png"
+                  ? Effect.succeed(png(1))
+                  : Effect.fail(failure("denied", "grant")),
+            },
+          });
+          const args = {
+            title: "Add a page",
+            body: "Adds a page.",
+            images: [{ path: "/work/page.png", caption: "Page" }],
+          };
+          const refused = yield* call("pull_request_create", args);
+          expect(refused).toMatchObject({ number: 43, created: true });
+          expect(refused.note).toContain("may not push");
+          expect(state.body).toBe("Adds a page.");
+          mayPush = true;
+          expect(yield* call("pull_request_update", { images: args.images })).not.toHaveProperty(
+            "note",
+          );
+          expect(state.body).toBe(`Adds a page.\n\n![Page](${at}/1.png?raw=true)`);
+          expect(yield* up).toEqual(["1.png", "1"]);
+        }).pipe(Effect.scoped),
+      );
+
+      it.effect("are left out on another host, and the PR is made all the same", () =>
+        Effect.gen(function* () {
+          const { options } = yield* setup();
+          const { call } = yield* makeHarness({
+            ...options,
+            project: makeProject({
+              canonicalKey: "gitlab.com/acme/app",
+              locator: {
+                source: "git-remote",
+                remoteName: "origin",
+                remoteUrl: "https://gitlab.com/acme/app.git",
+              },
+              provider: SourceControlProviderKind.make("gitlab"),
+            }),
+            git: {
+              createPullRequest: ({ title }) =>
+                Effect.succeed({
+                  status: "created" as const,
+                  url: "https://gitlab.com/acme/app/-/merge_requests/43",
+                  number: 43,
+                  baseBranch: "main",
+                  headBranch: "tools",
+                  title,
+                }),
+            },
+          });
+          const created = yield* call("pull_request_create", {
+            title: "Add a page",
+            body: "Adds a page.",
+            images: [{ path: "page.png", caption: "Page" }],
+          });
+          expect(created).toMatchObject({ number: 43, created: true });
+          expect(created.note).toContain("only to a pull request on GitHub");
+        }).pipe(Effect.scoped),
+      );
+    });
 
     it.effect("updates labels, requests reviewers by login, and closes the PR", () =>
       Effect.gen(function* () {

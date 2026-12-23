@@ -1,7 +1,7 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
-  computeErrorMessage,
+  computeRequestError,
   computeTargetProvider,
   computeUnsavedOf,
   type ComputeUnsavedWork,
@@ -16,10 +16,7 @@ import {
   fleetUnsavedLoss,
   fleetUnsavedNote,
 } from "@t3tools/client-runtime/state/compute-fleet";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { ThreadId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
@@ -87,11 +84,9 @@ function Details({
     });
     setStopping(false);
     if (result._tag === "Success") return onClose();
-    if (isAtomCommandInterrupted(result)) return;
-    const failure = squashAtomCommandFailure(result);
-    const left = computeUnsavedOf(failure);
+    const left = computeUnsavedOf(squashAtomCommandFailure(result));
     setUnsaved(left);
-    if (left === null) setError(computeErrorMessage(failure, m));
+    if (left === null) setError(computeRequestError(result, m));
   };
   const stops = mayStop && state !== "ended";
   const losses = unsaved && [

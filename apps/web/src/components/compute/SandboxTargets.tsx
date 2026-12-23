@@ -8,7 +8,7 @@ import {
 import { computeSizeLabel } from "@t3tools/client-runtime/state/compute-providers";
 import type { NewSandbox } from "@t3tools/client-runtime/state/compute-start";
 import type { ComputeEligibility, EnvironmentId } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import type { ReactNode } from "react";
 
 import { Badge } from "../ui/badge";
@@ -38,20 +38,8 @@ export function SandboxTargets({
       value={value ?? ""}
       onValueChange={(next) => onChange(String(next))}
     >
-      {options.map(({ target, available }) => (
-        <Choice
-          key={target.targetId}
-          value={target.targetId}
-          name={<SandboxName name={target.name} />}
-          cost={target.cost}
-        >
-          <span className="text-muted-foreground text-xs wrap-anywhere">
-            {computeTargetProvider(target, m)} · {hostName(target.environmentId)}
-          </span>
-          <span className="text-muted-foreground text-xs tabular-nums">
-            {gt`${{ resources: computeResourcesLabel(available, m) }} free`}
-          </span>
-        </Choice>
+      {options.map((option) => (
+        <SandboxChoice key={option.target.targetId} option={option} hostName={hostName} />
       ))}
       {fresh.map(({ key, adapter, hourlyMicros, size, startMicros }) => (
         <Choice
@@ -80,7 +68,28 @@ export function SandboxTargets({
   );
 }
 
-function Choice({
+export function SandboxChoice({
+  option: { target, available },
+  hostName,
+}: {
+  readonly option: ComputeEligibility;
+  readonly hostName: (environmentId: EnvironmentId) => string;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  return (
+    <Choice value={target.targetId} name={<SandboxName name={target.name} />} cost={target.cost}>
+      <span className="text-muted-foreground text-xs wrap-anywhere">
+        {computeTargetProvider(target, m)} · {hostName(target.environmentId)}
+      </span>
+      <span className="text-muted-foreground text-xs tabular-nums">
+        {gt`${{ resources: computeResourcesLabel(available, m) }} free`}
+      </span>
+    </Choice>
+  );
+}
+
+export function Choice({
   value,
   name,
   cost,
@@ -88,22 +97,22 @@ function Choice({
 }: {
   readonly value: string;
   readonly name: ReactNode;
-  readonly cost: Parameters<typeof computeCostLabel>[0];
+  readonly cost?: Parameters<typeof computeCostLabel>[0];
   readonly children: ReactNode;
 }) {
   const m = useMessages();
-  const isLent = cost.kind === "metered" && cost.paidBy !== undefined;
+  const isLent = cost?.kind === "metered" && cost.paidBy !== undefined;
   return (
     <label className="flex items-start gap-2.5">
       <Radio className="mt-0.5" value={value} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-center gap-2">
           <span className="flex min-w-0 font-medium">{name}</span>
-          {isLent ? null : (
+          {cost && !isLent ? (
             <Badge variant={cost.kind === "included" ? "secondary" : "warning"} size="sm">
               {computeCostLabel(cost, m)}
             </Badge>
-          )}
+          ) : null}
         </span>
         {isLent ? (
           <span className="text-muted-foreground text-xs wrap-anywhere">
@@ -113,5 +122,16 @@ function Choice({
         {children}
       </span>
     </label>
+  );
+}
+
+export function SharedSandbox() {
+  return (
+    <p>
+      <T>
+        This sandbox runs for another thread. Each thread has its own folder, but threads in one
+        sandbox can read and change each other’s files.
+      </T>
+    </p>
   );
 }

@@ -349,6 +349,8 @@ export const ComputeSandboxStart = Schema.Struct({
   continues: Schema.optionalKey(Schema.Literal(true)),
   /** The earlier one doesn't answer. T3 waits for it a while before it makes another. */
   silent: Schema.optionalKey(Schema.Literal(true)),
+  /** It was the second in a row, so another one takes a person. */
+  silentAgain: Schema.optionalKey(Schema.Literal(true)),
   /** How many of the thread's commands and services may still run in that one. */
   stillRuns: Schema.optionalKey(NonNegativeInt),
   /** When the files it got were saved. */
@@ -661,18 +663,29 @@ export const ComputeSkillSource = Schema.Struct({
 });
 export type ComputeSkillSource = typeof ComputeSkillSource.Type;
 
-export const ComputeSandboxGrant = Schema.Struct({
+const SandboxGrantFields = {
   kind: Schema.Literal("sandbox"),
   target: ComputeTargetRef,
   roots: ComputeRoots,
   operations: Schema.Array(ComputeSandboxPermission).check(Schema.isMinLength(1)),
   skills: Schema.optionalKey(ComputeSkillSource),
-}).check(
-  Schema.makeFilter(
-    ({ skills, operations }) => skills === undefined || operations.includes("skills"),
-    { expected: "skills permission for an approved skill source" },
-  ),
+};
+const skillsArePermitted = Schema.makeFilter(
+  ({
+    skills,
+    operations,
+  }: {
+    readonly skills?: ComputeSkillSource;
+    readonly operations: readonly ComputeSandboxPermission[];
+  }) => skills === undefined || operations.includes("skills"),
+  { expected: "skills permission for an approved skill source" },
 );
+export const ComputeSandboxGrant = Schema.Struct(SandboxGrantFields).check(skillsArePermitted);
+/** Without `roots`, the thread gets the folder it works in there, or else one of its own. */
+export const ComputeSandboxScope = Schema.Struct({
+  ...SandboxGrantFields,
+  roots: Schema.optionalKey(ComputeRoots),
+}).check(skillsArePermitted);
 
 export const ComputeCreateGrant = Schema.Struct({
   kind: Schema.Literal("create"),
@@ -1106,6 +1119,8 @@ export const ComputeBindingStatus = Schema.Struct({
       atMs: Schema.optionalKey(NonNegativeInt),
       /** T3 gave it up because it had not answered since then. It may still run. */
       silentSinceMs: Schema.optionalKey(NonNegativeInt),
+      /** So was the one before it, less than an hour earlier. T3 makes no next one by itself then. */
+      again: Schema.optionalKey(Schema.Literal(true)),
     }),
   ),
   /** The sandbox ended, and the thread's next message makes a new one by itself. */
@@ -1115,6 +1130,8 @@ export const ComputeBindingStatus = Schema.Struct({
    * would, but has no start for that now. Absent where a person decides.
    */
   continuesIfSilent: Schema.optionalKey(Schema.Boolean),
+  /** Beside it: that would be the second in a row, as in `ended.again`, so it takes a person. */
+  againIfSilent: Schema.optionalKey(Schema.Literal(true)),
   /** Where that one is made. */
   next: Schema.optionalKey(ComputeStartChoice),
   /** It would, but for this. A message sent now gives the failed start. */

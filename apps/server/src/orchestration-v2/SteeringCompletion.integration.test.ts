@@ -3652,10 +3652,7 @@ it.effect.each([
       }).pipe(
         Effect.provide(
           // The same store as the harness has, since both use this database layer.
-          Layer.merge(
-            layer,
-            ComputeStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
-          ),
+          Layer.merge(layer, ComputeStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
         ),
       );
     }),

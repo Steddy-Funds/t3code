@@ -1117,74 +1117,71 @@ it.effect("starts a thread in its sandbox, and again for the next message after 
 it.effect.each([
   ["got none of the kept starts", { reason: "no_starts", startsKept: true }, {}],
   ["lost its second sandbox in a row", { reason: "no_answer" }, { silentAgain: true }],
-] as const)(
-  "starts anew for a person who writes behind a run that %s",
-  ([, problem, refused]) => {
-    const asking = [Deferred.makeUnsafe<void>(), Deferred.makeUnsafe<void>()];
-    const written = Deferred.makeUnsafe<void>();
-    let store: ProjectionStore.ProjectionStoreV2["Service"] | null = null;
-    const asked: boolean[] = [];
-    const compute = layerStarts(({ threadId, personWaits = Effect.succeed(false) }) =>
-      Effect.gen(function* () {
-        const persons = yield* "silentAgain" in refused
-          ? personWaits
-          : isPersons(store!, threadId, true).pipe(Effect.orDie);
-        asked.push(persons);
-        if (persons) return { adapterName: "Boat" };
-        // The second one is refused only after the person has written.
-        const [now, ...later] = asking;
-        if (now) yield* Deferred.succeed(now, undefined);
-        asking.splice(0, asking.length, ...later);
-        if (asking.length === 0) yield* Deferred.await(written);
-        return yield* cannotStart(problem, refused);
-      }),
-    );
-    const second = asking[1]!;
-    const harness = makeSandboxFixture({
-      adapters: [{ ...codexAdapter, computeV1: true }],
-      compute: compute.layer,
-      git: sandboxGit,
-    });
-    return Effect.gen(function* () {
-      store = yield* ProjectionStore.ProjectionStoreV2;
-      const launches = yield* ThreadLaunch.ThreadLaunchService;
-      const threads = yield* ThreadManagement.ThreadManagementService;
-      const launch = (name: string) =>
-        launches.launch(
-          byOtherAgent(
-            launchInput({
-              command: `command:kept:${name}`,
-              thread: `thread:kept:${name}`,
-              message: "Build it",
-            }),
-          ),
-        );
-      const write = (threadId: ThreadId) =>
-        threads.sendToThread({
-          createdBy: "user",
-          creationSource: "web",
-          projectId,
-          commandId: CommandId.make(`command:kept:write:${threadId}`),
-          threadId,
-          messageId: MessageId.make(`message:kept:write:${threadId}`),
-          text: "Go on",
-          attachments: [],
-          mode: "auto",
-        });
-      const after = yield* launch("after");
-      yield* awaitRunStatus(after.threadId, "failed");
-      yield* write(after.threadId);
-      yield* awaitRunStatus(after.threadId, "starting");
+] as const)("starts anew for a person who writes behind a run that %s", ([, problem, refused]) => {
+  const asking = [Deferred.makeUnsafe<void>(), Deferred.makeUnsafe<void>()];
+  const written = Deferred.makeUnsafe<void>();
+  let store: ProjectionStore.ProjectionStoreV2["Service"] | null = null;
+  const asked: boolean[] = [];
+  const compute = layerStarts(({ threadId, personWaits = Effect.succeed(false) }) =>
+    Effect.gen(function* () {
+      const persons = yield* "silentAgain" in refused
+        ? personWaits
+        : isPersons(store!, threadId, true).pipe(Effect.orDie);
+      asked.push(persons);
+      if (persons) return { adapterName: "Boat" };
+      // The second one is refused only after the person has written.
+      const [now, ...later] = asking;
+      if (now) yield* Deferred.succeed(now, undefined);
+      asking.splice(0, asking.length, ...later);
+      if (asking.length === 0) yield* Deferred.await(written);
+      return yield* cannotStart(problem, refused);
+    }),
+  );
+  const second = asking[1]!;
+  const harness = makeSandboxFixture({
+    adapters: [{ ...codexAdapter, computeV1: true }],
+    compute: compute.layer,
+    git: sandboxGit,
+  });
+  return Effect.gen(function* () {
+    store = yield* ProjectionStore.ProjectionStoreV2;
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const launch = (name: string) =>
+      launches.launch(
+        byOtherAgent(
+          launchInput({
+            command: `command:kept:${name}`,
+            thread: `thread:kept:${name}`,
+            message: "Build it",
+          }),
+        ),
+      );
+    const write = (threadId: ThreadId) =>
+      threads.sendToThread({
+        createdBy: "user",
+        creationSource: "web",
+        projectId,
+        commandId: CommandId.make(`command:kept:write:${threadId}`),
+        threadId,
+        messageId: MessageId.make(`message:kept:write:${threadId}`),
+        text: "Go on",
+        attachments: [],
+        mode: "auto",
+      });
+    const after = yield* launch("after");
+    yield* awaitRunStatus(after.threadId, "failed");
+    yield* write(after.threadId);
+    yield* awaitRunStatus(after.threadId, "starting");
 
-      const during = yield* launch("during");
-      yield* Deferred.await(second);
-      yield* write(during.threadId);
-      yield* Deferred.succeed(written, undefined);
-      yield* awaitRunStatus(during.threadId, "starting");
-      assert.deepEqual(asked, [false, true, false, true]);
-    }).pipe(Effect.provide(harness.layer));
-  },
-);
+    const during = yield* launch("during");
+    yield* Deferred.await(second);
+    yield* write(during.threadId);
+    yield* Deferred.succeed(written, undefined);
+    yield* awaitRunStatus(during.threadId, "starting");
+    assert.deepEqual(asked, [false, true, false, true]);
+  }).pipe(Effect.provide(harness.layer));
+});
 
 it.effect("asks for a chosen machine once the sandbox is ready, also when they try again", () => {
   const person = (id: string) =>
@@ -1650,7 +1647,10 @@ const makeSwitchedFixture = (
   /** Sends a message, and gives what waits until its run has a status: `starting` after its wait. */
   const say = Effect.fnUntraced(function* (author: "agent" | "user", text: string) {
     const threads = yield* ThreadManagement.ThreadManagementService;
-    const { commandId, messageId } = nextMessageIds(threadId, text);
+    const { commandId, messageId } =
+      author === "agent"
+        ? nextMessageIds(threadId, text)
+        : { commandId: CommandId.make(`command:${text}`), messageId: MessageId.make(text) };
     yield* threads.sendToThread({
       projectId,
       commandId,

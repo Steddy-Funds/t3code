@@ -2809,7 +2809,7 @@ const movable = Effect.gen(function* () {
     policy: {
       ...nextBudget.policy,
       capMicros: 10,
-      endsAtMs: now + 3_600_000,
+      endsAtMs: now + 7_200_000,
       maxTtlSeconds: 3000,
       quota: { cpuMillicores: 8000, memoryBytes: 16 * GIB, diskBytes: 100 * GIB },
       rates: [docker, boat].map(({ adapterId }) => ({ ...budget.policy.rates[0]!, adapterId })),

@@ -242,37 +242,39 @@ export const registrations = Effect.fnUntraced(function* ({
                 if (status && (stopped || goesOn)) {
                   // A second one in a row is left only when a person writes.
                   const again = status.ended?.again || status.againIfSilent;
-                  const by = yield* switchLock.withLock(
-                    threadId,
-                    Effect.gen(function* () {
-                      const asked = (yield* read)?.switching;
-                      const moves = asked && !asked.problem;
-                      const waits = yield* nextWaits(threads, threadId);
-                      if (waits === "agent" || (moves && (asked.byAgent || asked.onwardTo)))
-                        return "asked";
-                      if (!goesOn || again) return;
-                      if (waits) return "itself";
-                      if (current.thread?.subagent) return "task";
-                      // Not where a person moves the thread, or the turn has ended.
-                      if (moves || run === null || run !== (yield* runOf(threadId))) return;
-                      return (yield* queueNext(
-                        threads,
-                        threadId,
-                        `${SILENT}${operationId()}`,
-                        SILENT_NEXT,
-                        "The sandbox stopped answering",
-                      ))
-                        ? "itself"
-                        : undefined;
-                    }).pipe(Effect.uninterruptible),
-                  ).pipe(
-                    // A switch holds it while it asks another machine. Codex gives up on a call
-                    // after 5 minutes, and this one can have waited for most of them.
-                    Effect.timeoutOrElse({
-                      duration: "20 seconds",
-                      orElse: () => Effect.succeed("asked" as const),
-                    }),
-                  );
+                  const by = yield* switchLock
+                    .withLock(
+                      threadId,
+                      Effect.gen(function* () {
+                        const asked = (yield* read)?.switching;
+                        const moves = asked && !asked.problem;
+                        const waits = yield* nextWaits(threads, threadId);
+                        if (waits === "agent" || (moves && (asked.byAgent || asked.onwardTo)))
+                          return "asked";
+                        if (!goesOn || again) return;
+                        if (waits) return "itself";
+                        if (current.thread?.subagent) return "task";
+                        // Not where a person moves the thread, or the turn has ended.
+                        if (moves || run === null || run !== (yield* runOf(threadId))) return;
+                        return (yield* queueNext(
+                          threads,
+                          threadId,
+                          `${SILENT}${operationId()}`,
+                          SILENT_NEXT,
+                          "The sandbox stopped answering",
+                        ))
+                          ? "itself"
+                          : undefined;
+                      }).pipe(Effect.uninterruptible),
+                    )
+                    .pipe(
+                      // A switch holds it while it asks another machine. Codex gives up on a call
+                      // after 5 minutes, and this one can have waited for most of them.
+                      Effect.timeoutOrElse({
+                        duration: "20 seconds",
+                        orElse: () => Effect.succeed("asked" as const),
+                      }),
+                    );
                   const own = current.compute !== "bound";
                   if (stopped) return stoppedRefusal(status, cutOff, own, by);
                   if (by || again) return silentRefusal(cutOff, own, by);

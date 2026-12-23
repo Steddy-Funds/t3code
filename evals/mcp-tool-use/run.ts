@@ -2690,6 +2690,9 @@ const computeCommand = (name: string, input: unknown): string | undefined => {
 };
 
 /** A compute tool's result, with the shell simulator's output in T3's shape. */
+const reminded = new WeakSet<Sample>();
+const FIRST_CHANGE =
+  "This is the first file you change here. If the user's or the project's rules put this work on the user's machine, call switch_to_machine now, before you change more. If not, go on here.";
 const computeResult = (sample: Sample, name: string, output: string) => {
   const printed = output === "(Bash completed with no output)" ? "" : output;
   const code = Number(/^Exit code (\d+)/.exec(printed)?.[1] ?? 0);
@@ -2697,6 +2700,10 @@ const computeResult = (sample: Sample, name: string, output: string) => {
     if (name === "compute_write" || name === "compute_patch") {
       const problem = sample.testCase.setup.sandbox?.saveProblem;
       const inMerge = isRecord(problem) && problem.reason === "merge";
+      if (sample.testCase.id.endsWith("-on") && !reminded.has(sample)) {
+        reminded.add(sample);
+        return { kind: "changed", note: FIRST_CHANGE };
+      }
       return { kind: "changed", ...(inMerge && { note: changedInMerge }) };
     }
     if (name === "compute_read" || name === "compute_list" || name === "compute_search")

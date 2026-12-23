@@ -185,15 +185,8 @@ const paysFromWallet = ({ canStart, keepGoing, wallet }: typeof Limits.Type, dol
   (wallet?.balanceDollars ?? -1) >= dollars;
 
 /** How many to keep: none while a person's own start could be paid for after the plan's last. */
-const keepOf = (
-  plan: typeof Limits.Type,
-  { keepStarts = 0, paidStartMicros = 0 }: KeptStarts,
-): number => {
-  const most = paidStartMicros / 1_000_000;
-  const next = plan.nextStartDollars;
-  const isPaid = most > 0 && next !== null && next <= most && paysFromWallet(plan, most);
-  return isPaid ? 0 : keepStarts;
-};
+const keepOf = (plan: typeof Limits.Type, { keepStarts = 0, paidStartMicros }: KeptStarts) =>
+  paidStartMicros && paysFromWallet(plan, paidStartMicros / 1_000_000) ? 0 : keepStarts;
 
 /** What a start past the plan costs if it comes from the wallet, and none otherwise. */
 const extraStartOf = (

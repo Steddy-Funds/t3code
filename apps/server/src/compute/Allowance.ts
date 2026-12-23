@@ -546,7 +546,8 @@ export const nextSandbox = Effect.fn("ComputeAllowance.nextSandbox")(function* (
         ? yield* pickedProblem(store, picked)
         : ({ reason: "emptying" } satisfies ComputeStartProblem),
     };
-  let first: { readonly problem: ComputeStartProblem; readonly adapter: ComputeAdapter } | null = null;
+  let first: { readonly problem: ComputeStartProblem; readonly adapter: ComputeAdapter } | null =
+    null;
   const paid = [];
   for (const choice of choices) {
     const { adapter } = choice;

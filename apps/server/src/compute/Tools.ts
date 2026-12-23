@@ -40,7 +40,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
-import type { McpComputeAccess } from "../mcp/McpInvocationContext.ts";
+import { isComputeBound, type McpComputeAccess } from "../mcp/McpInvocationContext.ts";
 import type { ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -786,7 +786,7 @@ const switched = new Set(["switch_to_sandbox", "list_compute_runs", "read_comput
 /** Of the compute tools a thread may call, those that are of use to it where it is. */
 export function isListedTool(access: McpComputeAccess, name: string) {
   if (access === "switched") return switched.has(name);
-  if (name === "switch_to_sandbox") return access !== "bound" && access !== "bound_root";
+  if (name === "switch_to_sandbox") return !isComputeBound(access);
   if (name === "switch_to_machine") return access === "bound_root";
   return access !== "offered" || entry.has(name);
 }

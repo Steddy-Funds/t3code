@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import {
+  ComputeJobId,
   EnvironmentId,
   ProviderInstanceId,
   type RuntimeMode,
@@ -11,7 +12,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
-import { layerUnbound } from "../../../compute/ComputeService.testkit.ts";
+import { layerStub, layerUnbound } from "../../../compute/ComputeService.testkit.ts";
+import type { ComputeService } from "../../../compute/ComputeService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ServedSites from "../../../servedSites/ServedSites.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -51,6 +53,7 @@ const harness = (
   },
   runtimeMode: RuntimeMode = "full-access",
   boundary: Pick<McpInvocationContext.McpInvocationScope, "compute"> = {},
+  layerCompute: Layer.Layer<ComputeService, Layer.Error<typeof layerUnbound>> = layerUnbound,
 ) => {
   const calls: Array<string> = [];
   const mine = site("mine", threadId);
@@ -77,7 +80,7 @@ const harness = (
         }),
     }),
     Layer.mock(ProjectService.ProjectService)({}),
-    layerUnbound,
+    layerCompute,
     Layer.mock(ServedSites.ServedSites)({
       publish: (input) =>
         Effect.sync(() => {
@@ -173,6 +176,33 @@ it.effect("a thread in a sandbox reaches no process, port or command of the mach
     ]).pipe(Effect.provide(dependencies));
     expect(results).toEqual([true, true, true, true]);
     expect(calls).toEqual([]);
+  }),
+);
+
+it.effect("publishes a page of a sandbox only for a full-access thread", () =>
+  Effect.gen(function* () {
+    const publish = Effect.fnUntraced(function* (runtimeMode: RuntimeMode) {
+      const service = { threadId, serviceJobId: ComputeJobId.make("job"), port: 3000 };
+      const { dependencies, toolkit } = harness(
+        undefined,
+        runtimeMode,
+        { compute: "bound" },
+        layerStub({
+          authority: () =>
+            Effect.succeed({ runtimeMode, interactionMode: "default", ownModes: true } as never),
+          service: () => Effect.succeed(service),
+        }),
+      );
+      const results = yield* (yield* toolkit)
+        .handle("t3_site_publish", { port: 3000 })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+      return results.at(-1)?.result;
+    });
+    expect(yield* publish("full-access")).toMatchObject({ id: "mine" });
+    expect(yield* publish("auto")).toMatchObject({
+      code: "invalid_request",
+      message: expect.stringContaining("The user can switch it to Full access"),
+    });
   }),
 );
 

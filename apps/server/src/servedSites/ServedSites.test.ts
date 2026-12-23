@@ -4,6 +4,7 @@ import {
   ComputeJobId,
   EnvironmentId,
   type ResourceMonitorProcessTableEntry,
+  type RuntimeMode,
   type ServedSite,
   ServedSiteError,
   ServedSiteId,
@@ -726,15 +727,20 @@ describe("ServedSites", () => {
     ),
   );
 
-  it.effect("publishes a sandbox's service until the thread may no longer use it", () =>
+  it.effect.each<{ readonly name: string; readonly runtimeMode: RuntimeMode }>([
+    { name: "loses its right to it", runtimeMode: "full-access" },
+    { name: "leaves Full access", runtimeMode: "auto" },
+  ])("publishes a sandbox's service until the thread $name", (left) =>
     Effect.scoped(
       Effect.gen(function* () {
         const { state, publish, settled } = yield* harness();
+        const mode = { runtimeMode: "full-access" as RuntimeMode, interactionMode: "default" };
         let allowed = true;
         const service = { threadId, serviceJobId: ComputeJobId.make("job"), port: 5173 };
         const compute = yield* ComputeService.pipe(
           Effect.provide(
             layerStub({
+              authority: () => Effect.sync(() => mode as never),
               job: () =>
                 Effect.suspend(() =>
                   allowed ? Effect.succeed(null as never) : Effect.fail(failure("denied")),
@@ -753,8 +759,9 @@ describe("ServedSites", () => {
         expect(site).toMatchObject({ status: "live", servePort: 5173, pids: [] });
         expect(state.routes.get(5173)).toBe(site.localPort);
         expect(yield* ask(site.localPort)).toBe("hi");
-        allowed = false;
-        expect(yield* ask(site.localPort)).toBe("ECONNRESET");
+        mode.runtimeMode = left.runtimeMode;
+        allowed = left.runtimeMode !== "full-access";
+        expect(yield* ask(site.localPort)).toBe(allowed ? "hi" : "ECONNRESET");
         yield* TestClock.adjust("5 seconds");
         yield* settled(site.id, "removed");
         expect(state.routes.has(5173)).toBe(false);

@@ -6,7 +6,9 @@ import * as FiberSet from "effect/FiberSet";
 import * as Schedule from "effect/Schedule";
 import * as NodeNet from "node:net";
 
+import { isFull } from "../compute/Authority.ts";
 import type { ComputeService } from "../compute/ComputeService.ts";
+import { failure } from "../compute/Core.ts";
 import { carrySocket } from "../preview/PreviewTunnel.ts";
 import type { SandboxServer } from "./ServedSites.ts";
 
@@ -28,12 +30,12 @@ export const sandboxServer = (
   const { threadId, serviceJobId: jobId, port } = service;
   const actor = { kind: "thread", threadId } as const;
   // T3 learns that a service exited by itself only when it asks for its job.
-  const over = compute
-    .job(actor, { threadId, jobId })
-    .pipe(
-      Effect.andThen(compute.service(actor, { threadId, port, tabJobId: jobId })),
-      Effect.match({ onFailure: isOver, onSuccess: (found) => found === null }),
-    );
+  const over = compute.authority(actor, { threadId }).pipe(
+    Effect.filterOrFail(isFull, () => failure("denied", "grant")),
+    Effect.andThen(compute.job(actor, { threadId, jobId })),
+    Effect.andThen(compute.service(actor, { threadId, port, tabJobId: jobId })),
+    Effect.match({ onFailure: isOver, onSuccess: (found) => found === null }),
+  );
   return {
     listen: Effect.gen(function* () {
       const connections = yield* FiberSet.make<void>();

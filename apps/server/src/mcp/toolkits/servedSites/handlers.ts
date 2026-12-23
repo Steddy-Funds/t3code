@@ -2,7 +2,9 @@ import { OrchestratorMcpFailure, type ServedSiteError, type ThreadId } from "@t3
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import { isFull } from "../../../compute/Authority.ts";
 import { ComputeService } from "../../../compute/ComputeService.ts";
+import { failure } from "../../../compute/Core.ts";
 import { refusal } from "../../../compute/Refusals.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import { sandboxServer } from "../../../servedSites/SandboxServer.ts";
@@ -46,18 +48,26 @@ export const layer = McpToolAccess.toLayer(
         );
       }
       const actor = { kind: "thread", threadId } as const;
-      const service = yield* compute.service(actor, { threadId, port: input.port }).pipe(
-        Effect.catch((error) =>
-          error.reason === "job"
-            ? invalid(
-                `No server that you started with compute_service has port ${input.port}. Start it that way, then publish it.`,
-              )
-            : compute.authority(actor, { threadId }).pipe(
-                Effect.orElseSucceed(() => undefined),
-                Effect.flatMap((mode) => invalid(refusal("t3_site_publish", error, mode).message)),
-              ),
-        ),
-      );
+      const authority = yield* compute
+        .authority(actor, { threadId })
+        .pipe(Effect.mapError((error) => invalid(refusal("t3_site_publish", error).message)));
+      // The page is at this machine's address, so it is outside what a sandboxed mode may use.
+      const mode = { ...authority, elsewhere: true };
+      if (!isFull(authority)) {
+        const denied = failure("denied", "grant");
+        return yield* invalid(refusal("t3_site_publish", denied, mode).message);
+      }
+      const service = yield* compute
+        .service(actor, { threadId, port: input.port })
+        .pipe(
+          Effect.mapError((error) =>
+            error.reason === "job"
+              ? invalid(
+                  `No server that you started with compute_service has port ${input.port}. Start it that way, then publish it.`,
+                )
+              : invalid(refusal("t3_site_publish", error, mode).message),
+          ),
+        );
       if (service === null) return yield* unavailable();
       return sandboxServer(compute, service);
     });

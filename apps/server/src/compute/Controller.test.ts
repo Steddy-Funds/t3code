@@ -1584,14 +1584,14 @@ it.effect.each([
   ["a task that may pay there", "sbx", { sbx: 50_000 }],
   ["a task that may pay elsewhere", "boat", { boat: 50_000 }],
   ["a task without enough left this month", "boat", { sbx: 49_999 }],
-] as const)("%s starts at %s when only a plan's kept starts are left", ([whose, provider, months]) =>
+] as const)("%s starts at %s when only a plan's kept starts are left", ([whose, provider, caps]) =>
   Effect.gen(function* () {
     const { service, start, state, added, store } = yield* byBoth();
     state.persons = whose === "a person's thread";
     added.kept.add(docker.adapterId);
     const { value, version } = (yield* store.budget.get(1))!;
     const providers = [docker, boat].map(({ adapterId, provider }) => {
-      const capMicros = new Map<string, number>(Object.entries(months)).get(provider);
+      const capMicros = new Map<string, number>(Object.entries(caps)).get(provider);
       const extraStarts = capMicros && { maxMicros: 50_000, capMicros };
       return { adapterId, usedMicros: 0, ...(extraStarts && { extraStarts }) };
     });

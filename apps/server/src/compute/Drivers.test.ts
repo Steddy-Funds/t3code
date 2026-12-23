@@ -1174,7 +1174,11 @@ it.layer(live, { excludeTestServices: true })("compute drivers", (it) => {
       assert.equal(yield* paid(0.07), "made");
       const mayBePaid = { keepGoing: wallet, wallet: { balanceDollars: 0.07 } };
       assert.deepEqual(yield* attempt(last, undefined, mayBePaid), kept(madeAt(5) + day));
-      for (const left of [paid(0.06), paid(5, { mode: "invoice", enabled: true }), paid(5, wallet, 1)])
+      for (const left of [
+        paid(0.06),
+        paid(5, { mode: "invoice", enabled: true }),
+        paid(5, wallet, 1),
+      ])
         assert.deepEqual(yield* left, kept(madeAt(5) + day));
       const changed = { planIncluded: "none", last24hUsageSeconds: "1", canStart: "yes" };
       assert.equal(yield* attempt({ limit: 1408, remaining: "many" }, undefined, changed), "made");

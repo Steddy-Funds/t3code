@@ -299,7 +299,7 @@ const make = Effect.gen(function* () {
     snapshot: ComputeSnapshotManifest,
     { project }: Turns,
   ) {
-    yield* contents(snapshot, (ids) => upload(access, ids, project));
+    yield* contents(snapshot, (ids) => uploadMany(access, ids, project));
     yield* upload(access, [snapshot.digest]);
   });
 

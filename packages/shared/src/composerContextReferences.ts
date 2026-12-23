@@ -16,8 +16,11 @@ import type { Nodes } from "mdast";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
-import { expandAssistantCitationsForProvider } from "./assistantCitations.ts";
-import { graphemeCutIndex, trimCutPrefix } from "./String.ts";
+import {
+  ASSISTANT_CITATIONS_TAG,
+  expandAssistantCitationsForProvider,
+} from "./assistantCitations.ts";
+import { breakMentions, graphemeCutIndex, trimCutPrefix } from "./String.ts";
 import { replaceThreadLinks, threadLinkCandidates, threadLinkLabelText } from "./threadLinks.ts";
 
 const CONTEXT_PROTOCOL = "t3-context:";
@@ -351,6 +354,36 @@ export function replaceComposerContextReferences(
 
 const CONTEXT_ENVELOPE_TAG = "t3_context";
 const CONTEXT_ENTRY_TAG = "context";
+export const ATTACHED_CONTEXT = new RegExp(
+  String.raw`\n\n(<(${CONTEXT_ENVELOPE_TAG}|${ASSISTANT_CITATIONS_TAG})(?: version="1")?>\n[^]*?\n</\2>)`,
+  "g",
+);
+
+/** Rewrites the records and quotes that `projectComposerContextForProvider` added to a prompt. */
+export const replaceAttachedContext = (prompt: string, replace: (block: string) => string) =>
+  prompt.replace(ATTACHED_CONTEXT, (_match, block: string) => replace(block));
+
+/** Takes them back out of the prompt. */
+export function splitAttachedContext(prompt: string): { text: string; attached: string } {
+  const attached: string[] = [];
+  const text = replaceAttachedContext(prompt, (block) => {
+    attached.push(block);
+    return "";
+  });
+  return { text, attached: attached.join("\n\n") };
+}
+
+/** Rewrites the sender's words only: not that context, nor the history in the first `from` characters. */
+export function rewriteOwnText(prompt: string, rewrite: (text: string) => string, from = 0) {
+  const own = prompt.slice(from);
+  let result = prompt.slice(0, from);
+  let cursor = 0;
+  for (const { 0: attached, index } of own.matchAll(ATTACHED_CONTEXT)) {
+    result += rewrite(own.slice(cursor, index)) + attached;
+    cursor = index + attached.length;
+  }
+  return result + rewrite(own.slice(cursor));
+}
 
 function kindDisplayName(kind: ComposerContextKind): string {
   const spaced = kind.replace(/-/g, " ");
@@ -366,7 +399,9 @@ function formatComposerContextProviderMarker(
     .replace(/[\r\n;\]]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return `[${kindDisplayName(kind)}: ${escapeComposerContextPayloadText(cleanLabel)}; ref=${contextId}]`;
+  // The sender picks a file or skill, but not the words on other chips, such as a pull request's title.
+  const inert = kind === "mention" || kind === "skill" ? cleanLabel : breakMentions(cleanLabel);
+  return `[${kindDisplayName(kind)}: ${escapeComposerContextPayloadText(inert)}; ref=${contextId}]`;
 }
 
 // Escape envelope tags so payload text cannot close the envelope and forge records.

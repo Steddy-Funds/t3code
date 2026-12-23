@@ -3,9 +3,12 @@ import {
   type ComputeCommandOutput,
   type ComputeCommits,
   type ComputeDispatchResult,
+  type ComputeJob,
   type ComputeLeftOut,
   type ComputeOperation,
 } from "@t3tools/contracts";
+
+import type { UndoneChanges } from "./workspace/Commits.ts";
 
 export interface ComputeSavedValue {
   readonly name: string;
@@ -139,9 +142,9 @@ export function hideSavedValues(values: Values) {
     const shown = hideParts(bytes, latin1, cut);
     return shown === bytes ? content : Buffer.from(shown, "latin1").toString("base64");
   };
-  const output = ({ stdout, stderr, truncated }: ComputeCommandOutput) => {
-    // It loses its beginning.
-    const cut = { start: truncated };
+  const output = ({ stdout, stderr, truncated }: ComputeCommandOutput, { exit }: ComputeJob) => {
+    // It loses its beginning, and of a command that still runs the rest is to come.
+    const cut = { start: truncated, end: exit === null };
     return { stdout: hide(stdout, cut), stderr: hide(stderr, cut), truncated };
   };
   const inPath = <A extends { readonly path: string }>(at: A): A => ({
@@ -156,7 +159,7 @@ export function hideSavedValues(values: Values) {
     if (!secrets.length) return found;
     switch (found.kind) {
       case "job":
-        return found.output ? { ...found, output: output(found.output) } : found;
+        return found.output ? { ...found, output: output(found.output, found.job) } : found;
       case "content": {
         const { content, encoding, truncated } = found;
         const start = operation.kind === "read" && (operation.offset ?? 0) > 0;
@@ -186,24 +189,34 @@ export function hideSavedValues(values: Values) {
         return { ...found, paths: found.paths.map((path) => hide(path)) };
     }
   };
-  const commits = <A extends ComputeCommits>(found: A): A => {
-    const { branch, instead, pushProblem } = found;
+  const row = (commit: ComputeCommits["commits"][number]) => ({
+    ...commit,
+    subject: hide(commit.subject).slice(0, LONGEST_LINE),
+    author: hide(commit.author).slice(0, LONGEST_LINE),
+  });
+  const commits = <A extends ComputeCommits & { readonly undone?: UndoneChanges }>(found: A): A => {
+    const { branch, instead, pushProblem, undone, uncommittedFiles } = found;
     return {
       ...found,
       branch: hide(branch),
-      commits: found.commits.map((commit) => {
-        const { subject, author } = commit;
-        return {
-          ...commit,
-          subject: hide(subject).slice(0, LONGEST_LINE),
-          author: hide(author).slice(0, LONGEST_LINE),
-        };
-      }),
+      commits: found.commits.map(row),
+      ...(found.brought && { brought: found.brought.map(row) }),
       ciFiles: found.ciFiles.map((path) => hide(path)),
-      problems: found.problems.map((problem) =>
-        problem.path ? { ...problem, path: hide(problem.path) } : problem,
-      ),
+      ...(uncommittedFiles && { uncommittedFiles: uncommittedFiles.map((path) => hide(path)) }),
+      problems: found.problems.map((problem) => ({
+        ...problem,
+        ...(problem.path && { path: hide(problem.path) }),
+        ...(problem.layer && {
+          layer: { ...problem.layer, branch: hide(problem.layer.branch) },
+        }),
+      })),
       ...(instead && { instead: { ...instead, branch: hide(instead.branch) } }),
+      ...(undone && {
+        undone: {
+          deleted: undone.deleted.map((path) => hide(path)),
+          restored: undone.restored.map((path) => hide(path)),
+        },
+      }),
       ...(pushProblem && {
         pushProblem: {
           ...pushProblem,
@@ -217,5 +230,17 @@ export function hideSavedValues(values: Values) {
     found.leftOut
       ? { ...found, leftOut: { ...found.leftOut, files: found.leftOut.files.map(inPath) } }
       : found;
-  return { text: (text: string) => hide(text), inPath, result, commits, leftOut };
+  /** All texts in plain data. What T3 cut before it came here can end in the middle of a value. */
+  const texts = <A>(found: A): A => {
+    const within = (part: unknown): unknown =>
+      typeof part === "string"
+        ? hide(part, { end: true })
+        : Array.isArray(part)
+          ? part.map(within)
+          : part !== null && typeof part === "object"
+            ? Object.fromEntries(Object.entries(part).map(([key, value]) => [key, within(value)]))
+            : part;
+    return secrets.length ? (within(found) as A) : found;
+  };
+  return { text: (text: string) => hide(text), texts, output, inPath, result, commits, leftOut };
 }

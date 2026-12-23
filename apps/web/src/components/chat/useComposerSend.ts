@@ -31,6 +31,7 @@ import {
   AuthOrchestrationOperateScope,
   type ComposerContextRecord,
   type ComputeAdapterId,
+  type ComputeStartAccess,
   DEFAULT_MODEL,
   type EnvironmentId,
   type ModelSelection,
@@ -282,6 +283,10 @@ interface ComposerSendInput {
   readonly fromRun: DraftFromRun | undefined;
   /** The provider picked for a new sandbox; undefined leaves the choice to the server. */
   readonly sandboxAdapterId: ComputeAdapterId | undefined;
+  /** A new sandbox takes the checkout's uncommitted changes along. */
+  readonly takesUncommitted: boolean;
+  /** The machine this person gives the new thread, as its composer shows it. */
+  readonly machineAccess: ComputeStartAccess | undefined;
   readonly startFromOrigin: boolean;
   readonly localCheckoutBranchMismatch: {
     readonly threadBranch: string;
@@ -393,6 +398,8 @@ export function useComposerSend(input: ComposerSendInput) {
     place,
     fromRun,
     sandboxAdapterId,
+    takesUncommitted,
+    machineAccess,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
@@ -1789,6 +1796,7 @@ export function useComposerSend(input: ComposerSendInput) {
                         ? { fromRun: { threadId: fromRun.threadId, runId: fromRun.runId } }
                         : {}),
                       sandboxAdapterId,
+                      machineAccess,
                     },
                   }
                 : {
@@ -1805,6 +1813,7 @@ export function useComposerSend(input: ComposerSendInput) {
                         ? plainProjectBaseBranch && { plainProjectBaseBranch }
                         : { baseBranch: baseBranchForWorktree }),
                       ...(startFromOrigin ? { startFromOrigin: true } : {}),
+                      ...(takesUncommitted ? { uncommitted: true } : {}),
                       ...(worktreeRepositories ? { repositories: worktreeRepositories } : {}),
                     },
                     runSetupScript: true,

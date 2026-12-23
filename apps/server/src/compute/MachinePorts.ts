@@ -36,7 +36,6 @@ import { channel, type ControllerPorts } from "./Routing.ts";
 import { checkBound, isGone } from "./WorkspaceAccess.ts";
 import { isOpened } from "./worker/Sockets.ts";
 
-const DAY = 24 * 60 * 60_000;
 /** Calls that wait in the sandbox for the next connection, so that some at once don't queue. */
 const WAITING = 4;
 const MOST_CONNECTIONS = 64;
@@ -78,9 +77,7 @@ export function machinePorts(ports: ControllerPorts) {
     actor: ComputeActor,
     input: { readonly threadId: ThreadId; readonly machine: string },
     { roots }: ComputeBinding,
-  ) =>
-    // It uses no folder, but the call has to name one.
-    machineRight(ports, actor, input, { name: "port", roots, covers: () => true, lastsMs: DAY });
+  ) => machineRight(ports, actor, input, roots);
 
   /** Whoever works as the same account reaches the port too, so each needs the right. */
   const checkSharers = Effect.fn("ComputeController.checkPortSharers")(function* (

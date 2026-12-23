@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { buildHomeProjectScopes } from "@t3tools/client-runtime/state/home-project-scopes";
 import { computePlace, computePlaceBlocked } from "@t3tools/client-runtime/state/compute-start";
+import { computeAccessChoice } from "@t3tools/client-runtime/state/compute-start-access";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
@@ -14,13 +15,14 @@ import {
   EnvironmentId,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { msg } from "gt-i18n";
 import { useMemo } from "react";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { composerDraftsAtom } from "../../state/composerDrafts.ts";
 import { environmentCatalog } from "../../state/environments.ts";
 import { filesystemEnvironment } from "../../state/filesystem.ts";
-import { useNewThreadPlace } from "../../state/compute.ts";
+import { useNewThreadPlace, useStartMachines } from "../../state/compute.ts";
 import {
   defaultNewThreadModel,
   defaultNewThreadRuntimeMode,
@@ -223,6 +225,30 @@ export function useNewChatContext(draft: NewChatDraft) {
     placeOffer && !fromRun
       ? computePlaceBlocked(placeOffer, chosenPlace, picksWorktree)
       : undefined;
+  const startMachines = useStartMachines(
+    environmentId !== null && project !== null
+      ? {
+          environmentId,
+          projectId: project.id,
+          runtimeMode,
+          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+        }
+      : null,
+  );
+  const accessChoice =
+    environmentId !== null && project !== null
+      ? computeAccessChoice({
+          environmentId,
+          place: place ?? undefined,
+          offer: startMachines,
+          chosen: draft.machineAccess,
+        })
+      : null;
+  const chosenMachineId = accessChoice?.chosen?.environmentId;
+  const accessMachineName =
+    accessChoice?.machines.find((machine) => machine.environmentId === chosenMachineId)?.name ??
+    targets.find((candidate) => candidate.environmentId === chosenMachineId)?.label ??
+    m(msg("Another machine"));
   // A sandbox starts from a base branch and leaves the checkout alone, as a new worktree does.
   const workspaceMode = fromRun
     ? "local"
@@ -265,6 +291,8 @@ export function useNewChatContext(draft: NewChatDraft) {
     runtimeMode,
     place,
     placeBlocked,
+    accessChoice,
+    accessMachineName,
     baseBranch,
     startFromOrigin,
     repositoryChoices: repositories.choices,

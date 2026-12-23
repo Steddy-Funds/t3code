@@ -1,12 +1,17 @@
 import type {
   ChatAttachment,
   ComputeAdapter,
+  ComputeAllowLinkInput,
   ComputeAskMachineInput,
   ComputeBindInput,
   ComputeBindingStatus,
   ComputeBudget,
   ComputeCaptureInput,
   ComputeCaptureResult,
+  ComputeChanges,
+  ComputeChangesRequest,
+  ComputeCommitChanges,
+  ComputeCommitChangesInput,
   ComputeCommits,
   ComputeCommitsInput,
   ComputeConfigureAdapterInput,
@@ -19,6 +24,9 @@ import type {
   ComputeEligibility,
   ComputeDigest,
   ComputeFailure,
+  ComputeFile,
+  ComputeFiles,
+  ComputeFilesInput,
   ComputeGrant,
   ComputeGrantInput,
   ComputeGrantScope,
@@ -29,11 +37,15 @@ import type {
   ComputeJobEvent,
   ComputeJobEventsInput,
   ComputeJobInput,
+  ComputeJobResult,
   ComputeLeaseInput,
   ComputeListInput,
   ComputeMachine,
   ComputeMachineRequest,
   ComputeOnMachine,
+  ComputeStartAccess,
+  ComputeStartMachines,
+  ComputeStartMachinesInput,
   ComputeOffloadInput,
   ComputeOrderProvidersInput,
   ComputeOpenPort,
@@ -45,12 +57,15 @@ import type {
   ComputeRemoveProviderInput,
   ComputeMoveInput,
   ComputeReplaceInput,
+  ComputeReturnInput,
+  ComputeReturnResult,
   ComputeRevokeInput,
   ComputeRun,
   ComputeRunInput,
   ComputeRunRecord,
   ComputeSandboxStart,
   ComputeSaveProviderInput,
+  ComputeSetUpProviderInput,
   ComputeSandboxes,
   ComputeSandboxTarget,
   ComputeSessionContext,
@@ -66,9 +81,8 @@ import type {
   ComputeThreadInput,
   ComputeThreadStart,
   ComputeUnbindInput,
-  PreviewService,
   EnvironmentId,
-  SandboxSize,
+  PreviewService,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -82,7 +96,12 @@ import type {
   ComputeBringRequest,
   ComputeChildWork,
   ComputeChildWorkInput,
+  ComputeLender,
+  ComputeLinkState,
+  ComputeOffloadWork,
+  ComputeReturnPlaces,
   ComputeRunRequest,
+  ProjectSandbox,
 } from "./ComputePorts.ts";
 import type { ComputeAdvice } from "./Advice.ts";
 import type { NoWayBack } from "./Allowance.ts";
@@ -94,6 +113,10 @@ import type {
   ComputeRunSource,
 } from "./Runs.ts";
 import type { ComputeStartFailure, ComputeStartInput } from "./Start.ts";
+
+export interface StartMachinesInput extends Omit<ComputeStartMachinesInput, "projectId"> {
+  readonly projectFolder: string | undefined;
+}
 
 type Call<I, O> = (actor: ComputeActor, input: I) => Effect.Effect<O, ComputeFailure>;
 
@@ -116,10 +139,25 @@ export class ComputeService extends Context.Service<
     readonly authorized: Call<ComputeThreadInput, ReadonlyArray<ComputeGrantScope>>;
     /** Names of the saved values that the thread's commands may get. */
     readonly savedValues: Call<ComputeThreadInput, ReadonlyArray<string>>;
+    /** Without the project's saved values, for what an agent in the thread's sandbox reads. */
+    readonly hideSavedValues: <A>(threadId: ThreadId, found: A) => Effect.Effect<A, ComputeFailure>;
     /** Those the thread may use now, and those it may ask the user for. */
     readonly machines: Call<ComputeThreadInput, ReadonlyArray<ComputeMachine>>;
     /** What a card would ask the user for. Records nothing and gives nothing. */
     readonly machineRequest: Call<ComputeAskMachineInput, ComputeMachineRequest>;
+    /** What a person can choose from for a new thread. */
+    readonly startMachines: (
+      input: StartMachinesInput,
+    ) => Effect.Effect<ComputeStartMachines, ComputeFailure>;
+    /** Why no thread in these modes could get that choice, however long one waits. */
+    readonly startAccessProblem: (
+      input: Omit<StartMachinesInput, "projectFolder"> & { readonly chosen: ComputeStartAccess },
+    ) => "mode" | "folders" | null;
+    /** That choice as a card asks for it. Records nothing and gives nothing. */
+    readonly startRequest: (
+      chosen: ComputeStartAccess,
+    ) => Effect.Effect<ComputeMachineRequest, ComputeFailure>;
+    readonly isThisMachine: (environmentId: EnvironmentId) => boolean;
     /** Fills a folder on a machine with what the thread's sandbox built. Asks nobody. */
     readonly deploy: Call<ComputeDeployInput, ComputeDeployment>;
     /** Lets the thread's sandbox reach a port of a machine at its own `localhost`. Asks nobody. */
@@ -134,7 +172,7 @@ export class ComputeService extends Context.Service<
     >;
     /** For a thread that left its sandbox: this machine, and the branch its commits were brought to. */
     readonly returned: (threadId: ThreadId) => Effect.Effect<
-      {
+      Pick<ComputeBindingStatus, "cameAlong"> & {
         readonly machine: string;
         readonly branch?: string;
         /** Set where it switched, and can go back to what it left. */
@@ -158,6 +196,15 @@ export class ComputeService extends Context.Service<
     readonly place: Call<ComputePlaceInput, ComputeHold>;
     readonly bind: Call<ComputeBindInput, ComputeBindingStatus>;
     readonly unbind: Call<ComputeUnbindInput, ComputeBindingStatus>;
+    /**
+     * Unbinds and takes the sandbox's commits along, and its uncommitted changes if that is asked.
+     * Where they can't come, the result says why and nothing has changed.
+     */
+    readonly returnToMachine: (
+      actor: ComputeActor,
+      input: ComputeReturnInput,
+      places: ComputeReturnPlaces,
+    ) => Effect.Effect<ComputeReturnResult, ComputeFailure>;
     readonly grant: Call<ComputeGrantInput, ComputeGrant>;
     readonly grants: Call<ComputeThreadInput, ReadonlyArray<ComputeGrant>>;
     readonly revoke: Call<ComputeRevokeInput, ComputeGrant>;
@@ -169,8 +216,14 @@ export class ComputeService extends Context.Service<
     ) => Stream.Stream<ComputeProviders, ComputeFailure>;
     readonly testProvider: Call<ComputeTestProviderInput, ComputeProviderCheck>;
     readonly saveProvider: Call<ComputeSaveProviderInput, ComputeProviders>;
+    /** Goes on by itself. `subscribeProviders` says how far it is and what it needs. */
+    readonly setUpProvider: Call<ComputeSetUpProviderInput, ComputeProviders>;
+    readonly cancelSetUp: (actor: ComputeActor) => Effect.Effect<ComputeProviders, ComputeFailure>;
     readonly removeProvider: Call<ComputeRemoveProviderInput, ComputeProviders>;
     readonly orderProviders: Call<ComputeOrderProvidersInput, ComputeProviders>;
+    readonly allowLink: Call<ComputeAllowLinkInput, ComputeProviders>;
+    /** What linked machines use of this one's own providers. */
+    readonly lender: ComputeLender;
     readonly inventory: (actor: ComputeActor) => Effect.Effect<ComputeInventory, ComputeFailure>;
     readonly subscribeInventory: (
       actor: ComputeActor,
@@ -187,6 +240,8 @@ export class ComputeService extends Context.Service<
     readonly stopSandbox: Call<ComputeStopSandboxInput, void>;
     readonly dispatch: Call<ComputeDispatchInput, ComputeDispatchResult>;
     readonly job: Call<ComputeJobInput, ComputeJob>;
+    /** The same with the last `chars` of each stream, as long as its worker still has them. */
+    readonly jobOutput: Call<ComputeJobInput & { readonly chars: number }, ComputeJobResult>;
     readonly cancel: Call<ComputeJobInput, ComputeJob>;
     readonly terminal: Call<ComputeTerminalInput, void>;
     readonly jobEvents: (
@@ -236,6 +291,13 @@ export class ComputeService extends Context.Service<
      * the child has no sandbox of its own.
      */
     readonly bringChildWork: Call<ComputeChildWorkInput, ComputeChildWork | null>;
+    /** Brings the files an offloaded job of the thread changed to a branch where the thread works. */
+    readonly bringOffloadWork: Call<ComputeJobInput, ComputeOffloadWork>;
+    /** Each comes from the sandbox, or from the last save when that ended or does not answer. */
+    readonly files: Call<ComputeFilesInput, ComputeFiles>;
+    readonly file: Call<ComputeFilesInput, ComputeFile>;
+    readonly changes: Call<ComputeChangesRequest, ComputeChanges>;
+    readonly commitChanges: Call<ComputeCommitChangesInput, ComputeCommitChanges>;
     readonly snapshot: Call<ComputeSnapshotInput, ComputeSnapshotPage>;
     readonly offload: Call<ComputeOffloadInput, ComputeDispatchResult>;
     readonly replace: Call<ComputeReplaceInput, ComputeBindingStatus>;
@@ -289,11 +351,16 @@ export class ComputeService extends Context.Service<
     ) => Effect.Effect<void, ComputeFailure>;
     /** What this machine is called. */
     readonly thisMachine: Effect.Effect<string>;
-    /** Where new threads start. Null where no sandbox can be made without asking. */
-    /** With the prices of a sandbox of that size. */
+    /**
+     * Where new threads of such a project start, and what a sandbox costs them. Null where none can be
+     * made without asking. `ownOnly` leaves out what linked machines lend.
+     */
     readonly startPlace: (
-      size?: SandboxSize,
+      project?: ProjectSandbox,
+      ownOnly?: boolean,
     ) => Effect.Effect<ComputeThreadStart | null, ComputeFailure>;
+    /** Only threads that came over an allowed link may start in a sandbox. */
+    readonly linkState: (link: string) => Effect.Effect<ComputeLinkState, ComputeFailure>;
     /**
      * Saves what a sandboxed thread's task starts from: that thread's files as they are now. Null
      * where the task starts from a commit or has files already.

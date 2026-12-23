@@ -16,6 +16,7 @@ import { makeGuestWorkspace } from "../workspace/GuestWorkspace.ts";
 import { makeAccounts } from "./Accounts.ts";
 import { encodeFrame } from "./Frames.ts";
 import { serveWorker } from "./Guest.ts";
+import { imageNode } from "./Processes.ts";
 import { makeSupervisor } from "./Supervisor.ts";
 
 const readTarget = Schema.decodeUnknownEffect(ComputeTargetRef);
@@ -32,7 +33,7 @@ const send = (frame: ComputeWorkerFrame) =>
   );
 
 const main = Effect.gen(function* () {
-  const [mode, targetId, generation, jobPath = "", docker] = process.argv.slice(2);
+  const [mode, targetId, generation, jobPath = "", ownMemoryBytes, docker] = process.argv.slice(2);
   const target = yield* readTarget({ targetId, generation: Number(generation) });
   const serve = (supervisor: Effect.Success<ReturnType<typeof makeSupervisor>>) =>
     serveWorker({
@@ -51,12 +52,14 @@ const main = Effect.gen(function* () {
     yield* makeSupervisor({
       target,
       environment: { ...process.env, SHELL: "/bin/bash", TMPDIR: "/tmp" },
+      node: yield* Effect.promise(() => imageNode(jobPath)),
       accounts: yield* makeAccounts({
         target,
         path: jobPath,
         withDocker: docker === "docker",
+        ownMemoryBytes: Number(ownMemoryBytes),
         environment: process.env,
-        helper: [
+        command: [
           process.execPath,
           process.argv[1] ?? "",
           "files",

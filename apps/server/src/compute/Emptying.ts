@@ -24,7 +24,8 @@ import {
   threadRoot,
   written,
 } from "./Core.ts";
-import { doneIdleAfter, isQuiet, ownJobs, retryAfter } from "./Reclaim.ts";
+import { doneIdleAfter, retryAfter } from "./Limits.ts";
+import { isQuiet, ownJobs } from "./Reclaim.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { captureQuietly, EMPTY } from "./workspace/AutoCapture.ts";
 import { contentDigest } from "./workspace/Manifest.ts";

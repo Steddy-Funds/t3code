@@ -9,6 +9,7 @@ import {
   ComputeFailure,
   type ComputeInventory,
   ComputeProviderInstanceId,
+  type ComputeStartProblem,
   EnvironmentId,
   type OrchestrationV2Run,
   RunId,
@@ -17,6 +18,7 @@ import {
 } from "@t3tools/contracts";
 import { mSource } from "gt-i18n";
 import * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -25,6 +27,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { RpcClientError } from "effect/rpc";
 import { vi } from "vite-plus/test";
 
 import { AVAILABLE_CONNECTION_STATE, BearerConnectionTarget } from "../connection/model.ts";
@@ -38,14 +41,19 @@ import {
   computeCostMicros,
   computeErrorCopy,
   computeLeaseSeconds,
+  computeRequestError,
   computeSandboxRow,
   computeStateLabel,
+  computeTimeLeft,
+  computeUnsavedOf,
   createComputeEnvironmentAtoms,
   createComputeRequestIds,
   createThreadSandboxAtoms,
   formatMicros,
 } from "./compute.ts";
-import { createSandboxFleetAtom } from "./computeFleet.ts";
+import { createSandboxFleetAtom, fleetUnsavedNote } from "./computeFleet.ts";
+import { computeAmount, computeAmountReading } from "./computeProviders.ts";
+import { revisionedQuery } from "./revisionedQuery.ts";
 import { createEnvironmentSessionAtoms } from "./session.ts";
 
 const failed = (code: ComputeFailure["code"], reason?: ComputeFailure["reason"]) =>
@@ -64,6 +72,19 @@ describe("createComputeRequestIds", () => {
     ids.settled("lease a", (ids.idFor("lease a"), exit));
     expect(ids.idFor("lease a")).toBe(expected);
     expect(ids.idFor("lease b")).not.toBe(expected);
+  });
+
+  it("takes a cut-off order asked for again after another one as a new request", () => {
+    let next = 0;
+    const ids = createComputeRequestIds(() => `id-${++next}`);
+    const send = (order: string, exit: Exit.Exit<void, unknown>) => {
+      const id = ids.idFor(order);
+      ids.settled(order, exit, "orders");
+      return id;
+    };
+    expect(send("a, b", Exit.failCause(Cause.interrupt()))).toBe("id-1");
+    expect(send("b, a", Exit.void)).toBe("id-2");
+    expect(send("a, b", Exit.void)).toBe("id-3");
   });
 });
 
@@ -159,6 +180,27 @@ it("says above the composer what the next message does, and nothing while the sa
   expect(row(lost, "blocked")).toBe("Sandbox ended · its files are saved up to 14:20");
 });
 
+it("says earlier that a sandbox in use ends, and why, when it can't get more time", () => {
+  const minutes = 60_000;
+  const left = (min: number, reason?: ComputeStartProblem["reason"]) =>
+    computeTimeLeft(
+      {
+        connection: "ready",
+        expiresAtMs: min * minutes,
+        ...(reason && { cannotExtend: { reason } }),
+      },
+      0,
+      mSource,
+    );
+  expect(left(50)).toEqual({ label: "50 min left", soon: false, reason: null });
+  expect(left(50, "spending_cap")).toEqual({
+    label: "50 min left",
+    soon: true,
+    reason: "It can’t run longer because the spending limit is reached.",
+  });
+  expect(left(90, "other")?.soon).toBe(false);
+});
+
 it("never calls a sandbox ready from its binding alone", () => {
   expect(computeStateLabel(binding, undefined, mSource)).toBe("Checking");
   expect(computeStateLabel(binding, "ready", mSource)).toBe("Ready");
@@ -193,7 +235,7 @@ const connect = Effect.fn(function* (
     }),
   );
   const compute = createComputeEnvironmentAtoms(runtime, { newId: () => "request" });
-  return { compute, registry };
+  return { compute, registry, session: supervisor.session };
 });
 
 it.effect("shows a setting this client changed without waiting for the next inventory", () =>
@@ -269,6 +311,38 @@ it.effect.each([
   }),
 );
 
+it.effect.each([
+  { now: "has left its sandbox", bound: null, sent: ["request", "request"], ends: "returned" },
+  { now: "is still in its sandbox", bound: binding, sent: ["request"], ends: "outcome_unknown" },
+])("sends a return again after a lost line only if the thread $now", ({ bound, sent, ends }) =>
+  Effect.gen(function* () {
+    const environmentId = EnvironmentId.make("env");
+    const threadId = ThreadId.make("thread");
+    const requests: string[] = [];
+    const lost = new RpcClientError.RpcClientError({
+      reason: new RpcClientError.RpcClientDefect({ message: "lost", cause: "lost" }),
+    });
+    const client = {
+      [WS_METHODS.computeBinding]: () => Effect.succeed({ threadId, revision: 2, binding: bound }),
+      [WS_METHODS.computeReturn]: (input: { readonly clientRequestId: string }) =>
+        Effect.suspend(() => {
+          requests.push(input.clientRequestId);
+          if (requests.length > 1) return Effect.succeed({ kind: "returned" });
+          const next = Option.some({ client }) as never;
+          return SubscriptionRef.set(session, next).pipe(Effect.andThen(Effect.fail(lost)));
+        }),
+    };
+    const { compute, registry, session } = yield* connect(environmentId, client);
+    const input = { threadId, bindingRevision: binding.revision, changes: true };
+    const ended = yield* compute.returnToMachine.run(registry, { environmentId, input }).pipe(
+      Effect.map(({ kind }): string => kind),
+      Effect.catchTags({ ComputeFailure: ({ code }) => Effect.succeed(code) }),
+    );
+    expect(ended).toBe(ends);
+    expect(requests).toEqual(sent);
+  }),
+);
+
 it.effect("asks again whether a thread is in a sandbox after a failed read", () =>
   Effect.gen(function* () {
     let reads = 0;
@@ -335,6 +409,66 @@ it.effect("knows a started thread's sandbox from its first moment, and that it r
   }),
 );
 
+it.effect("reads changes again after the read that runs, and keeps what did not change", () =>
+  Effect.gen(function* () {
+    const environmentId = EnvironmentId.make("env");
+    const sandbox = { threadId: ThreadId.make("thread"), bindingRevision: 1 };
+    const found = {
+      files: [{ path: "a.md", change: "added", additions: 1, deletions: 0 }],
+      patch: "a patch",
+      truncated: false,
+      withheld: 0,
+      digest: "a".repeat(64),
+    };
+    const asked: Array<string | undefined> = [];
+    const [first, second, answered] = [
+      yield* Deferred.make<void>(),
+      yield* Deferred.make<void>(),
+      yield* Deferred.make<void>(),
+    ];
+    const { compute, registry } = yield* connect(environmentId, {
+      [WS_METHODS.computeChanges]: ({ known }: { readonly known?: string }) =>
+        Effect.gen(function* () {
+          asked.push(known);
+          yield* Deferred.succeed(asked.length === 1 ? first : second, undefined);
+          yield* Deferred.await(answered);
+          return known ? { ...found, files: [], patch: "", unchanged: true, savedAtMs: 5 } : found;
+        }),
+      [WS_METHODS.computeFiles]: ({ path }: { readonly path: string }) =>
+        Effect.succeed({
+          entries: path === "" ? [{ name: "src", kind: "directory" }] : [],
+          truncated: false,
+          ...(path !== "" && { savedAtMs: 7 }),
+        }),
+    });
+    const query = compute.changes({ environmentId, input: sandbox });
+    const under = (revision: string) => revisionedQuery(query, revision, { queued: true });
+    registry.mount(under("1"));
+    yield* Deferred.await(first);
+    registry.mount(under("2"));
+    registry.mount(under("3"));
+    yield* Effect.promise(() => Promise.resolve());
+    expect(asked).toEqual([undefined]);
+    yield* Deferred.succeed(answered, undefined);
+    yield* Deferred.await(second);
+    const shown = yield* AtomRegistry.toStreamResult(registry, under("3")).pipe(
+      Stream.filter(({ savedAtMs }) => savedAtMs !== undefined),
+      Stream.runHead,
+    );
+    expect(shown).toEqual(Option.some({ ...found, savedAtMs: 5 }));
+    expect(asked).toEqual([undefined, found.digest]);
+
+    // One folder of the tree comes from the last save, so the tree is only as new as that.
+    const tree = compute.folders(environmentId, sandbox, ["src"], "1");
+    registry.mount(tree);
+    yield* AtomRegistry.toStream(registry, tree).pipe(
+      Stream.takeUntil(({ loading }) => loading.size === 0),
+      Stream.runDrain,
+    );
+    expect(registry.get(tree).top?.savedAtMs).toBe(7);
+  }),
+);
+
 it("never shows a small price as free, and rounds a stay up as the server charges it", () => {
   expect(formatMicros(400)).toContain("0.0004");
   expect(formatMicros(0)).toContain("0.00");
@@ -371,6 +505,103 @@ it("explains a sandbox reason under a service's own error, and leaves other erro
     "That no longer exists.",
   );
   expect(computeErrorCopy({ _tag: "ProjectError", code: "not_found" }, mSource)).toBeNull();
+});
+
+it("says that a request the connection cut off may still have taken effect", () => {
+  expect(
+    computeRequestError(AsyncResult.failure(Cause.interrupt()), mSource, () => "Try another key."),
+  ).toBe("The connection dropped before this finished. It may still have taken effect.");
+});
+
+it.each([
+  ["1,000", "en", 1000, "Read as 1000, not 1"],
+  ["1.000", "en", 1, "Read as 1, not 1000"],
+  ["1.000", "de", 1000, "Read as 1000, not 1"],
+  ["1,250", "de", 1.25, "Read as 1,25, not 1250"],
+  ["10,50", "en", 10.5, null],
+  ["0.125", "de", 0.125, null],
+  ["1.000,50", "en", 1000.5, null],
+  ["1,000,000", "de", 1_000_000, null],
+  ["1 000", "fr", 1000, null],
+  ["1,00,0", "en", null, null],
+  ["ten", "en", null, null],
+])(
+  "reads the amount %s in %s, and says so where it has two readings",
+  (text, locale, value, said) => {
+    const micros = computeAmount(text, locale, 1_000_000);
+    expect(micros === null ? null : micros / 1_000_000).toBe(value);
+    expect(computeAmountReading(text, locale, mSource)).toBe(said);
+  },
+);
+
+it("offers to stop a sandbox without saving when only a linked machine can save it", () => {
+  const refused = new ComputeFailure({
+    code: "approval_required",
+    reason: "unsaved",
+    unsaved: [],
+    linked: [{ machine: "Laptop", name: "sandbox" }],
+  });
+  const unsaved = computeUnsavedOf(refused);
+  expect(unsaved).toEqual({ threads: [], machine: "Laptop" });
+  expect(unsaved && fleetUnsavedNote(unsaved, mSource)).toContain("only Laptop can save it");
+  expect(computeUnsavedOf(new ComputeFailure({ code: "busy" }))).toBeNull();
+});
+
+it("shows a sandbox at a linked machine's provider once, from the server that can save it", () => {
+  const [borrower, lender] = [EnvironmentId.make("laptop"), EnvironmentId.make("workshop")];
+  const row = (more: object) =>
+    AsyncResult.success({
+      observedAtMs: 5_000,
+      items: [
+        {
+          target: {
+            targetId: "sandbox",
+            environmentId: lender,
+            provider: "sbx",
+            name: "sandbox",
+            status: "running",
+            lastPingAtMs: 5_000,
+            sample: null,
+          },
+          holds: [],
+          threadIds: [],
+          activeJobs: 0,
+          ...more,
+        },
+      ],
+      adapters: [],
+      budget: null,
+    } as unknown as ComputeInventory);
+  const registry = AtomRegistry.make();
+  try {
+    const away = Atom.make(false);
+    const listed = {
+      [borrower]: Atom.make(row({ threadIds: ["thread"] })),
+      [lender]: Atom.make(row({ usedBy: "Laptop" })),
+    };
+    const fleet = createSandboxFleetAtom({
+      serversAtom: Atom.make([
+        { environmentId: borrower, label: "Laptop" },
+        { environmentId: lender, label: "Workshop" },
+      ]),
+      unreachable: (id) => (id === borrower ? away : Atom.make(false)),
+      sandboxes: (id) => listed[id]!,
+    });
+    registry.mount(fleet);
+    const shown = () =>
+      registry.get(fleet).sandboxes.map(({ environmentId, state }) => [environmentId, state]);
+    expect(shown()).toEqual([[borrower, "running"]]);
+    expect(registry.get(fleet).sandboxes[0]?.stopAt).toBeUndefined();
+    // Without administrator access there, the machine that pays stops it.
+    const { budget: _, ...sandboxes } = row({ threadIds: ["thread"] }).value;
+    registry.set(listed[borrower]!, AsyncResult.success(sandboxes as ComputeInventory));
+    expect(shown()).toEqual([[borrower, "running"]]);
+    expect(registry.get(fleet).sandboxes[0]?.stopAt?.environmentId).toBe(lender);
+    registry.set(away, true);
+    expect(shown()).toEqual([[lender, "running"]]);
+  } finally {
+    registry.dispose();
+  }
 });
 
 it("counts on how long ago a sandbox was seen while its server can't be reached", () => {

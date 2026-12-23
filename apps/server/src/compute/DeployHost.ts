@@ -1,8 +1,11 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A delivery needs exact modes, links, renames and inode numbers.
 import {
+  ComputeFailure,
+  ComputeOperationId,
   ProjectId,
   ThreadId,
   type ComputeDigest,
+  type ComputeJobId,
   type ComputeWorkerCommand,
   type ComputeWorkerResult,
 } from "@t3tools/contracts";
@@ -21,6 +24,7 @@ import * as Tar from "tar";
 import { digest, failure, fingerprint, isFailure } from "./Core.ts";
 import { foldedPath, inHome, validDeployFolder } from "./Policy.ts";
 import { inside } from "./worker/Files.ts";
+import type { CommandHold } from "./worker/Supervisor.ts";
 import { isMissing, openBlobs, sizeLimit } from "./workspace/Blobs.ts";
 
 const entryLimit = 200_000;
@@ -266,6 +270,17 @@ interface Unpacked {
 }
 /** By folder, what waits for its swap. A later delivery to that folder takes its place. */
 const waiting = new Map<string, Unpacked>();
+/** By folder, the approved command that runs there. */
+const commands = new Map<string, ComputeJobId>();
+const refuseWhileRunning = (folder: string) => {
+  const jobId = commands.get(folder);
+  if (jobId !== undefined)
+    throw new ComputeFailure({
+      code: "busy",
+      reason: "job",
+      operationId: ComputeOperationId.make(jobId),
+    });
+};
 /** By state folder: puts right once what the last run of this server left. */
 const starts = new Map<string, Promise<void>>();
 
@@ -364,6 +379,17 @@ export function deployHost(stateDir: string, home = NodeOS.homedir()) {
     }
   };
 
+  /** Takes what is in the folder now for what was delivered there. */
+  const adopt = async (folder: string) => {
+    const claim = await claimOf(folder);
+    const stats = await found(folder);
+    const last = stats && claim.deliveries.find(({ identity }) => identity === identityOf(stats));
+    if (!last) return;
+    const { digest: content } = await contentOf(folder);
+    if (content !== last.content)
+      await writeClaim({ ...claim, deliveries: [{ ...last, content }] });
+  };
+
   const swap = async (folder: string, { staging, made, files }: Unpacked) => {
     try {
       const claim = await claimOf(folder);
@@ -459,10 +485,12 @@ export function deployHost(stateDir: string, home = NodeOS.homedir()) {
       return unpacked;
     };
     switch (command.step) {
-      case "check":
+      case "check": {
         await clearOld(nowMs - DAY);
         await check(folder, (await claimOf(folder)).deliveries);
-        return { kind: "folder", path: folder };
+        const running = commands.get(folder);
+        return { kind: "folder", path: folder, ...(running !== undefined && { running }) };
+      }
       case "unpack": {
         const { digest: id, projectId } = command;
         const blobs = await openBlobs(store);
@@ -473,6 +501,7 @@ export function deployHost(stateDir: string, home = NodeOS.homedir()) {
         });
         return inTurn(folder, async () => {
           try {
+            refuseWhileRunning(folder);
             await unpackBeside(folder, archive, { ...from, projectId }, principal);
             return { kind: "ack" };
           } finally {
@@ -482,6 +511,7 @@ export function deployHost(stateDir: string, home = NodeOS.homedir()) {
       }
       case "swap":
         return inTurn(folder, async () => {
+          refuseWhileRunning(folder);
           const unpacked = mine();
           if (!unpacked) throw failure("snapshot_mismatch", "workspace");
           return { kind: "delivered", ...(await swap(folder, unpacked)) };
@@ -500,7 +530,27 @@ export function deployHost(stateDir: string, home = NodeOS.homedir()) {
     }
   };
 
-  return Effect.fn("DeployHost.request")(function* (
+  const hold = (folder: string, jobId: ComputeJobId): CommandHold => ({
+    begin: Effect.tryPromise({
+      try: () =>
+        inTurn(folder, async () => {
+          refuseWhileRunning(folder);
+          commands.set(folder, jobId);
+        }),
+      catch: explained,
+    }),
+    // What a build writes is no change of the user's. One that had to be stopped can be an app
+    // with data of theirs.
+    end: (stopped) =>
+      Effect.promise(() =>
+        inTurn(folder, async () => {
+          if (!stopped) await adopt(folder).catch(() => undefined);
+          commands.delete(folder);
+        }),
+      ),
+  });
+
+  const request = Effect.fn("DeployHost.request")(function* (
     from: DeploySender,
     folder: string,
     command: DeployCommand,
@@ -511,5 +561,6 @@ export function deployHost(stateDir: string, home = NodeOS.homedir()) {
       catch: explained,
     });
   });
+  return { request, hold };
 }
 export type DeployHost = ReturnType<typeof deployHost>;

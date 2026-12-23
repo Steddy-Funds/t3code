@@ -60,13 +60,17 @@ export const harnessVersion = Effect.fn("Compute.harnessVersion")(function* (
   const options = { cwd, env, extendEnv: false, forceKillAfter: "2 seconds" as const };
   const version = yield* spawner.string(ChildProcess.make(binary, ["--version"], options)).pipe(
     Effect.timeout("30 seconds"),
-    Effect.map((text) => /\d+\.\d+\.\d+/.exec(text)?.[0]),
+    // A wrapper may print other versions first.
+    Effect.map(
+      (text) =>
+        (/\d+\.\d+\.\d+(?=\S* \(Claude Code\))/.exec(text) ?? /\d+\.\d+\.\d+/.exec(text))?.[0],
+    ),
     Effect.orElseSucceed(() => undefined),
   );
   return (
     version ??
     (yield* new HarnessRefused({
-      detail: `${label[provider]} did not report its version on this server, so the sandbox thread can’t start.`,
+      detail: `${label[provider]} did not report its version on this server, so the sandbox thread can’t start. Check the ${label[provider]} path in Settings, then send the message again.`,
     }))
   );
 });

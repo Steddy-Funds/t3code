@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   AuthSessionId,
+  COMPUTE_MACHINE,
   ComputeAdapterId,
   ComputeGrantId,
   ComputeHoldId,
@@ -20,11 +21,13 @@ import {
   ThreadId,
   type ComputeBudget,
   type ComputeGrant,
+  type ComputeHold,
   type ComputeOperation,
   type ComputeProcessOperation,
   type ComputeRawPeerRequest,
   type ComputeSandboxPermission,
   type ComputeSandboxTarget,
+  type ComputeSwitchInput,
   type OrchestrationV2AppThread,
   type OrchestrationV2Run,
 } from "@t3tools/contracts";
@@ -45,11 +48,18 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
-import { childrenAtWork, delegation, effectiveAuthority } from "./Authority.ts";
+import {
+  atWorkIn,
+  childrenAtWork,
+  delegation,
+  effectiveAuthority,
+  isPersons,
+} from "./Authority.ts";
 import { ComputeService } from "./ComputeService.ts";
-import { layerStub } from "./ComputeService.testkit.ts";
+import { layerStub, sandboxBinding } from "./ComputeService.testkit.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { failure, fingerprint, operationId, ref, sandboxScope, threadRoot } from "./Core.ts";
+import { notQueued } from "./Launch.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
 import { rawHost } from "./RawHost.ts";
 import { refusal } from "./Refusals.ts";
@@ -84,6 +94,122 @@ const grant: ComputeGrant = {
   revokedAtMs: null,
   scope: { kind: "raw", target, roots, operations: ["exec", "read", "write"] },
 };
+
+const by = {
+  person: { createdBy: "user" },
+  agent: { createdBy: "agent" },
+  schedule: { createdBy: "user", scheduledTaskId: "task" },
+} as const;
+type Sent = readonly [status: string, by: keyof typeof by, steeredBy?: keyof typeof by];
+
+it.effect.each<[boolean, string, "user" | "agent" | "system", boolean, ReadonlyArray<Sent>]>([
+  [true, "a person's thread", "user", true, [["preparing", "person"]]],
+  [
+    true,
+    "one that goes on by itself",
+    "user",
+    true,
+    [
+      ["completed", "person"],
+      ["running", "agent"],
+    ],
+  ],
+  [false, "one that an agent started", "agent", true, [["preparing", "agent"]]],
+  [
+    true,
+    "a person who writes in that one",
+    "agent",
+    true,
+    [
+      ["failed", "agent"],
+      ["queued", "person"],
+    ],
+  ],
+  [
+    false,
+    "what its agent then does",
+    "agent",
+    true,
+    [
+      ["completed", "person"],
+      ["running", "agent"],
+    ],
+  ],
+  [true, "a person who writes into its turn", "agent", true, [["running", "agent", "person"]]],
+  [false, "an agent that writes into its turn", "agent", true, [["running", "agent", "agent"]]],
+  [
+    true,
+    "an imported thread that goes on by itself",
+    "system",
+    true,
+    [
+      ["completed", "person"],
+      ["running", "agent"],
+    ],
+  ],
+  [false, "one that T3 started", "system", true, [["running", "agent"]]],
+  [false, "a schedule's thread", "user", true, [["preparing", "schedule"]]],
+  [
+    false,
+    "one that goes on after it",
+    "user",
+    true,
+    [
+      ["completed", "schedule"],
+      ["running", "agent"],
+    ],
+  ],
+  [
+    false,
+    "a schedule in a person's thread",
+    "user",
+    true,
+    [
+      ["completed", "person"],
+      ["running", "schedule"],
+    ],
+  ],
+  [
+    true,
+    "a schedule that waits there",
+    "user",
+    true,
+    [
+      ["completed", "person"],
+      ["running", "agent"],
+      ["queued", "schedule"],
+    ],
+  ],
+  [false, "a task or a linked machine's thread", "user", false, [["preparing", "agent"]]],
+])("%s: a plan's kept starts are for %s", ([expected, , createdBy, own, sent]) =>
+  Effect.gen(function* () {
+    const messages = sent.flatMap(([, sender, steeredBy], at) => [
+      { id: `m${at}`, runId: `r${at}`, ...by[sender] },
+      ...(steeredBy ? [{ id: `s${at}`, runId: `r${at}`, ...by[steeredBy] }] : []),
+    ]);
+    const runs = sent.map(([status], at) => ({
+      id: `r${at}`,
+      status,
+      ordinal: at + 1,
+      userMessageId: `m${at}`,
+    }));
+    const getThreadRecords = (
+      _: ThreadId,
+      __: unknown,
+      filter?: Partial<Record<"messageIds" | "messageRunIds", ReadonlyArray<string>>>,
+    ) =>
+      Effect.succeed({
+        thread: { createdBy },
+        runs,
+        messages: messages.filter(
+          ({ id, runId }) =>
+            filter?.messageIds?.includes(id) || filter?.messageRunIds?.includes(runId),
+        ),
+      });
+    const threads = { getThreadRecords } as unknown as Parameters<typeof isPersons>[0];
+    assert.equal(yield* isPersons(threads, owner, own), expected);
+  }),
+);
 
 const family = Effect.gen(function* () {
   yield* TestClock.setTime(1_000);
@@ -193,11 +319,15 @@ const family = Effect.gen(function* () {
       ],
     });
   });
+  /** The user limits agents' tasks on the machine, and an agent started these threads. */
+  let limited = false;
+  const limit = () => (limited = true);
   const boundary = yield* makeBoundary.pipe(
     Effect.provide(
       layerStub({
         authority: (actor, { threadId }) => effectiveAuthority(store, threads, actor, threadId),
         machines: () => Effect.succeed([{ environmentId, name: "Workshop", access: null }]),
+        maySwitch: () => Effect.sync(() => !limited),
       }),
     ),
   );
@@ -210,7 +340,7 @@ const family = Effect.gen(function* () {
     });
   const access = (threadId: ThreadId) =>
     boundaryOf(threadId).pipe(Effect.map(({ compute }) => compute));
-  return { access, begin, boundaryOf, create, remove, resolve, store, threads };
+  return { access, begin, boundaryOf, create, limit, remove, resolve, store, threads };
 });
 
 const commands: ComputeProcessOperation[] = [
@@ -256,7 +386,7 @@ it.effect(
 
 it.effect("a subagent, fork or side chat starts in its source's sandbox at its revision", () =>
   Effect.gen(function* () {
-    const { boundaryOf, create, remove, resolve, store } = yield* family;
+    const { boundaryOf, create, limit, remove, resolve, store } = yield* family;
     const scope = {
       kind: "sandbox" as const,
       target: ref(target),
@@ -325,6 +455,11 @@ it.effect("a subagent, fork or side chat starts in its source's sandbox at its r
     // The user's own thread may start others, on the machines it may switch to. Its helpers may not.
     assert.deepEqual(yield* boundaryOf(owner, 3), {
       compute: "bound_root",
+      machines: [environmentId],
+    });
+    limit();
+    assert.deepEqual(yield* boundaryOf(owner, 3), {
+      compute: "bound_ask",
       machines: [environmentId],
     });
     assert.deepEqual(yield* boundaryOf(ThreadId.make("side"), 3), { compute: "bound" });
@@ -446,6 +581,12 @@ it.effect(
       yield* start("in a worktree", owner, { worktreePath: "/worktree" });
       assert.isNull(yield* store.bindings.get(onMachine));
       assert.deepEqual(yield* atWork, ["on the machine"]);
+      // One it started counts as its own, and the thread itself never as another.
+      const at = (threadId: ThreadId) => atWorkIn(store, threads, threadId, "/worktree");
+      const inWorktree = { threadId: ThreadId.make("in a worktree"), title: "in a worktree" };
+      assert.deepEqual(yield* at(owner), { ...inWorktree, own: true });
+      assert.deepEqual(yield* at(onMachine), { ...inWorktree, own: false });
+      assert.isNull(yield* at(inWorktree.threadId));
     }).pipe(Effect.provide(layer)),
 );
 
@@ -941,6 +1082,112 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("lets the threads of an allowed link make a sandbox here, and nothing else", () =>
+  Effect.gen(function* () {
+    const { create, resolve, store } = yield* family;
+    const provider = {
+      environmentId,
+      linkId: null,
+      provider: "sbx" as const,
+      instanceId: ComputeProviderInstanceId.make("sbx"),
+      revision: 1,
+      name: "Docker",
+      enabled: true,
+      capabilities: ["create" as const],
+    };
+    const own = ComputeAdapterId.make("own");
+    const lent = ComputeAdapterId.make("lent");
+    yield* store.adapters.insert({ ...provider, adapterId: own });
+    yield* store.adapters.insert({
+      ...provider,
+      adapterId: lent,
+      linkId: "elsewhere",
+      provider: COMPUTE_MACHINE,
+    });
+    const allowed = (links: string[]): ComputeBudget => ({
+      policy: {
+        revision: 1,
+        capMicros: 0,
+        startsAtMs: 0,
+        endsAtMs: 400_000,
+        maxTtlSeconds: 60,
+        quota: { cpuMillicores: 1, memoryBytes: 1, diskBytes: 1 },
+        rates: [{ adapterId: own, product: "small", hourlyMicros: 0 }],
+        createWithoutAsking: [lent, own],
+      },
+      reservedMicros: 0,
+      committedMicros: 0,
+      links,
+    });
+    yield* store.budget.insert(allowed(["link"]));
+    const from = (session: string) => ({
+      linkOrigin: {
+        sessionId: AuthSessionId.make(session),
+        label: "Laptop",
+        access: "full-access" as const,
+      },
+    });
+    const linked = ThreadId.make("linked");
+    const helper = ThreadId.make("helper");
+    const second = ThreadId.make("second");
+    const stranger = ThreadId.make("stranger");
+    const here = ThreadId.make("here");
+    yield* create(linked, null, true, from("link"));
+    yield* create(second, null, true, from("link"));
+    yield* create(stranger, null, true, from("other"));
+    yield* create(here, null);
+    // A machine someone gave it by mistake gives it nothing, and its subagents neither.
+    yield* store.grants.insert({
+      ...grant,
+      threadId: linked,
+      grantId: ComputeGrantId.make("machine"),
+    });
+    const child = yield* create(helper, linked, true, {
+      lineage: { rootThreadId: linked, parentThreadId: linked, relationshipToParent: "subagent" },
+    });
+    yield* store.delegations.insert(delegation(yield* resolve(linked), child, 1_000));
+    // A fork gets what its source has, and loses it with the source.
+    const fork = ThreadId.make("fork of linked");
+    const forked = yield* create(fork, linked, true, {
+      ...from("link"),
+      lineage: { rootThreadId: linked, parentThreadId: linked, relationshipToParent: "fork" },
+    });
+    yield* store.delegations.insert(delegation(yield* resolve(linked), forked, 1_000));
+    const scopes = (id: ThreadId) =>
+      resolve(id).pipe(Effect.map(({ grants }) => grants.map(({ scope }) => scope)));
+    const create1 = { kind: "create" as const, adapterId: own, products: ["small"] };
+    assert.deepEqual(yield* scopes(linked), [create1]);
+    assert.deepEqual(yield* scopes(helper), [create1]);
+    assert.deepEqual(yield* scopes(fork), [create1]);
+    assert.deepEqual(yield* scopes(stranger), []);
+    assert.deepInclude(yield* resolve(linked), { own: false, ownModes: true });
+    assert.isFalse((yield* resolve(helper)).ownModes);
+
+    // Nobody else is offered what it makes, and it isn't offered what others make.
+    const made = (threadId: ThreadId, issuer: string): ComputeGrant => ({
+      ...grant,
+      threadId,
+      issuer,
+      grantId: ComputeGrantId.make(`made by ${threadId}`),
+      scope: { kind: "sandbox", target: ref(target), roots, operations: ["bind", "exec"] },
+    });
+    const { issuer } = (yield* resolve(linked)).grants[0]!;
+    yield* store.grants.insert(made(linked, issuer));
+    const kinds = (id: ThreadId) =>
+      scopes(id).pipe(Effect.map((all) => all.map(({ kind }) => kind)));
+    assert.deepEqual(yield* kinds(linked), ["sandbox", "create"]);
+    assert.notInclude(yield* kinds(here), "sandbox");
+    yield* store.grants.insert(made(here, "setting"));
+    assert.deepEqual(yield* kinds(second), ["create"]);
+
+    const { version } = (yield* store.budget.get(1))!;
+    yield* store.budget.replace(allowed([]), version);
+    assert.deepEqual(yield* kinds(linked), ["sandbox"]);
+    assert.deepEqual(yield* scopes(helper), []);
+    assert.deepEqual(yield* scopes(fork), []);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("lets any top-level thread of this server hold a machine, and no other thread", () =>
   Effect.gen(function* () {
     const { create, resolve, store } = yield* family;
@@ -965,6 +1212,44 @@ it.effect("lets any top-level thread of this server hold a machine, and no other
       }),
     );
     assert.isFalse(yield* holds("linked", { linkOrigin: { sessionId: session, label: "Peer" } }));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("keeps the right to deploy to a thread that may edit, and from what it hands out", () =>
+  Effect.gen(function* () {
+    const { access, create, resolve, store } = yield* family;
+    const deploys = Effect.fnUntraced(function* (
+      name: string,
+      mode: Partial<OrchestrationV2AppThread>,
+    ) {
+      const threadId = ThreadId.make(name);
+      yield* create(threadId, null, true, mode);
+      const deploy: ComputeGrant = {
+        ...grant,
+        threadId,
+        grantId: ComputeGrantId.make(name),
+        scope: { kind: "raw", target, roots, operations: ["read"], deploy: { command: "make" } },
+      };
+      yield* store.grants.insert(deploy);
+      const authority = yield* resolve(threadId);
+      for (const operation of [...commands, { kind: "read" as const, path: "/work/a" }])
+        assert.equal(
+          (yield* authorizeOperation(authority, target, operation).pipe(Effect.flip)).reason,
+          "grant",
+        );
+      return authority.grants.length === 1;
+    });
+    assert.isTrue(yield* deploys("full", {}));
+    assert.isTrue(yield* deploys("auto", { runtimeMode: "auto" }));
+    assert.isFalse(yield* deploys("supervised", { runtimeMode: "approval-required" }));
+    assert.isFalse(yield* deploys("plan", { interactionMode: "plan" }));
+    for (const parent of ["full", "auto"]) {
+      const task = ThreadId.make(`task of ${parent}`);
+      yield* create(task, ThreadId.make(parent), parent === "full");
+      assert.deepEqual((yield* resolve(task)).grants, []);
+      // It never needed a machine, so it keeps its other tools.
+      assert.isUndefined(yield* access(task));
+    }
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1130,10 +1415,13 @@ it.effect(
         }
         for (const access of [undefined, "open", "offered"] as const)
           assert.isTrue(permitted(access, "tools/call", name));
-        assert.equal(
-          permitted("bound_root", "tools/call", name),
-          ["t3_thread_send", "t3_thread_launch", "create_threads", "schedule_task"].includes(name),
-        );
+        for (const access of ["bound_root", "bound_ask"] as const)
+          assert.equal(
+            permitted(access, "tools/call", name),
+            ["t3_thread_send", "t3_thread_launch", "create_threads", "schedule_task"].includes(
+              name,
+            ),
+          );
       }
       for (const name of [
         "pull_request_create",
@@ -1160,10 +1448,11 @@ it.effect(
       assert.isTrue(permitted("offered", "tools/list", "create_compute"));
       assert.isFalse(permitted("offered", "tools/list", "compute_exec"));
       const listed = (name: string) =>
-        (["bound", "bound_root", "switched", "open", "offered"] as const).filter((access) =>
-          permitted(access, "tools/list", name),
+        (["bound", "bound_root", "bound_ask", "switched", "open", "offered"] as const).filter(
+          (access) => permitted(access, "tools/list", name),
         );
       assert.deepEqual(listed("switch_to_machine"), ["bound_root"]);
+      assert.include(listed("request_machine_access"), "bound_ask");
       assert.deepEqual(listed("switch_to_sandbox"), ["switched"]);
       const all = [...new Set([...T3_MCP_TOOL_NAMES, ...names])];
       const ordinary = all.filter((name) => permitted(undefined, "tools/list", name));
@@ -1186,6 +1475,73 @@ it.effect(
       assert.isTrue(permitted("bound", "tools/call", "orchestrator_capabilities"));
       assert.isFalse(names.has("compute_grant"));
     }),
+);
+
+it.effect.each(["spending_cap", "limits_ended", "time_limit", "signed_out", "other"] as const)(
+  "tells an agent what holds its sandbox's end, and one end: %s",
+  Effect.fnUntraced(
+    function* (reason) {
+      const read = computeTools.find(({ name }) => name === "get_compute_binding")!;
+      const { status } = (yield* read.invoke(
+        yield* ComputeService,
+        { kind: "thread", threadId: owner },
+        {},
+        {
+          next: () => Effect.succeed(false),
+          ask: () => Effect.void,
+          move: () => Effect.succeed(null),
+        },
+      )) as {
+        readonly status: {
+          readonly expiresAtMs: number;
+          readonly cannotExtend: { readonly reason: string; readonly message: string };
+          readonly holds: ReadonlyArray<ComputeHold>;
+        };
+      };
+      const { message } = status.cannotExtend;
+      assert.equal(status.cannotExtend.reason, reason);
+      assert.include(message, "Settings, Compute");
+      assert.include(message, "more time by itself");
+      assert.equal(message.includes("runs on if the user"), reason !== "other");
+      // The second hold is on another sandbox, whose end is its own.
+      assert.deepEqual(
+        [status.expiresAtMs, ...status.holds.map((hold) => hold.expiresAtMs)],
+        [880_000, 880_000, 1_000_000],
+      );
+    },
+    (effect, reason) => {
+      const binding = sandboxBinding(owner);
+      const hold: ComputeHold = {
+        holdId: ComputeHoldId.make("own"),
+        threadId: owner,
+        target: binding.target,
+        kind: "exclusive",
+        state: "consumed",
+        resources: { cpuMillicores: 1000, memoryBytes: 1, diskBytes: 1 },
+        reservedMicros: 0,
+        operationId: operationId(),
+        createdAtMs: 0,
+        expiresAtMs: 1_000_000,
+      };
+      return Effect.provide(
+        effect,
+        layerStub({
+          binding: () =>
+            Effect.succeed({
+              threadId: owner,
+              revision: 1,
+              binding,
+              expiresAtMs: 880_000,
+              cannotExtend: { reason },
+              holds: [hold, { ...hold, holdId: ComputeHoldId.make("else"), target: ref(target) }],
+            }),
+          authorized: () => Effect.succeed([]),
+          savedValues: () => Effect.succeed([]),
+          machines: () => Effect.succeed([]),
+        }),
+      );
+    },
+  ),
 );
 
 it.effect.each([{ connection: "stopped" }, { connection: "ready" }] as const)(
@@ -1224,6 +1580,39 @@ it.effect.each([{ connection: "stopped" }, { connection: "ready" }] as const)(
   ),
 );
 
+it.effect("takes a switch back when nothing could go on there", () => {
+  const asked: Array<ComputeSwitchInput["to"]> = [];
+  const back = computeTools.find(({ name }) => name === "switch_to_sandbox")!;
+  return Effect.gen(function* () {
+    const answer = yield* back.invoke(
+      yield* ComputeService,
+      { kind: "thread", threadId: owner },
+      { clientRequestId: "back", continuationPrompt: "Go on" },
+      {
+        next: () => Effect.succeed(false),
+        ask: () => Effect.void,
+        move: () => Effect.succeed(null),
+      },
+    );
+    assert.deepEqual(answer, { switched: false, problem: notQueued });
+    assert.deepEqual(asked, ["sandbox", null]);
+  }).pipe(
+    Effect.provide(
+      layerStub({
+        childrenAtWork: () => Effect.succeed([]),
+        returned: () => Effect.succeed({ machine: "Workshop" }),
+        binding: (_, { threadId }) => Effect.succeed({ threadId, revision: 1, binding: null }),
+        switchTo: (_, { threadId, clientRequestId, to }) =>
+          Effect.sync(() => {
+            asked.push(to);
+            const switching = to && { clientRequestId, to, requestedAtMs: 1 };
+            return { threadId, revision: 1, binding: null, ...(switching && { switching }) };
+          }),
+      }),
+    ),
+  );
+});
+
 it("tells an agent to stop where only the user can help, and what still fits where not", () => {
   const gib = 2 ** 30;
   const size = (cpus: number) => ({
@@ -1252,15 +1641,14 @@ it("tells an agent to stop where only the user can help, and what still fits whe
     /tell the user\.$/,
   );
   const barred = { code: "denied", reason: "grant" } as const;
-  const plan = { runtimeMode: "full-access", interactionMode: "plan", own: true } as const;
+  const plan = { runtimeMode: "full-access", interactionMode: "plan", ownModes: true } as const;
   // It can go on with what the mode allows, but not on this machine.
   assert.match(refusalText("compute_exec", barred, plan), /turn plan mode off.*Do what the mode/);
   assert.match(refusalText("create_compute", barred, plan), /turn plan mode off.*Stop here/);
-  assert.notInclude(refusalText("compute_exec", barred, { ...plan, own: false }), "The user can");
-  // Full access brings a machine back, but no right that Auto has as well.
-  const auto = { ...plan, runtimeMode: "auto", interactionMode: "default" } as const;
-  assert.match(refusalText("compute_exec", barred, { ...auto, elsewhere: true }), /Full access/);
-  assert.notInclude(refusalText("compute_exec", barred, auto), "Full access");
+  assert.notInclude(
+    refusalText("compute_exec", barred, { ...plan, ownModes: false }),
+    "The user can",
+  );
   assert.notInclude(refusalText("bind_compute", { code: "stale_binding" }), "Stop here");
   const withheld = refusalText("compute_write", { code: "denied", reason: "withheld" });
   assert.match(withheld, /T3 keeps files with names.*Use another name/);

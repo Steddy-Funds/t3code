@@ -39,6 +39,7 @@ import type { ComputeLocalProviders } from "./Drivers.ts";
 import type { ComputeAccountInput } from "./Instances.ts";
 import { failure, fingerprint, newAdapterId, ref, sameTarget } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
+import type { ComputeSavedValue } from "./SavedValues.ts";
 import { encodeFrame } from "./worker/Frames.ts";
 import { serveWorker } from "./worker/Guest.ts";
 import { connectWorker } from "./worker/Host.ts";
@@ -64,8 +65,15 @@ const adapter: ComputeAdapter = {
 export const testProviders = (environmentId: EnvironmentId) => {
   const accounts = new Map<string, string>();
   const room = new Map<string, number>();
+  const idle = new Set<EnvironmentId>();
   /** Accounts whose plan has no more starts, and until when. */
   const used = new Map<string, number>();
+  /** What a start past its plan costs an account. */
+  const prices = new Map<string, number>();
+  /** Providers with only the starts left that are kept for people's own threads. */
+  const kept = new Set<string>();
+  /** Providers that can't say whether they have a start, and why. */
+  const silent = new Map<string, ComputeFailure>();
   const size = { cpuMillicores: 2000, memoryBytes: 4 * 1024 ** 3 };
   const kinds = [
     { provider: "sbx", accounts: false, sizes: [{ product: "small", hourlyMicros: 0 }] },
@@ -85,7 +93,14 @@ export const testProviders = (environmentId: EnvironmentId) => {
           const startsAgainAtMs = used.get(account);
           const left =
             startsAgainAtMs === undefined ? { canStart: 3 } : { canStart: 0, startsAgainAtMs };
-          return { account, ...left, hoursLeft: null, sizes };
+          const extraStartMicros = prices.get(account);
+          return {
+            account,
+            ...left,
+            ...(extraStartMicros && { extraStartMicros }),
+            hoursLeft: null,
+            sizes,
+          };
         });
   const named = (account: ComputeAccountInput) => (account.by === "key" ? account.key : "machine");
   const providers: ComputeLocalProviders = {
@@ -96,7 +111,24 @@ export const testProviders = (environmentId: EnvironmentId) => {
     check: (id) => checkOf(accounts.get(id) ?? "machine"),
     test: (_, account) => checkOf(named(account)),
     closeBrowser: () => Effect.undefined,
+    setup: {
+      look: Effect.succeed({ installer: null, state: null }),
+      changes: Stream.empty,
+      start: Effect.ignore,
+      cancel: Effect.void,
+    },
     room: (id) => Effect.sync(() => room.get(id) ?? 0),
+    noStarts: (id, keepStarts) =>
+      Effect.gen(function* () {
+        const why = silent.get(id);
+        if (why) return yield* why;
+        const account = accounts.get(id) ?? "machine";
+        const startsAgainAtMs = used.get(account);
+        const micros = prices.get(account);
+        if (startsAgainAtMs !== undefined)
+          return { startsAgainAtMs, ...(micros && { extraStart: { micros } }) };
+        return keepStarts && kept.has(id) ? { startsKept: true } : null;
+      }),
     use: (id, _, account) =>
       Effect.sync(() => {
         accounts.set(newAdapterId(id, environmentId), named(account));
@@ -106,7 +138,7 @@ export const testProviders = (environmentId: EnvironmentId) => {
         accounts.delete(newAdapterId(id, environmentId));
       }),
   };
-  return { providers, accounts, room, used };
+  return { providers, accounts, room, idle, used, prices, kept, silent };
 };
 
 const pipe = Effect.gen(function* () {
@@ -161,6 +193,7 @@ export const makeWorkers = Effect.gen(function* () {
   const state = {
     revoked: false,
     down: new Set<string>(),
+    savedValues: [] as ComputeSavedValue[],
     /** Runs while a worker prepares the workspace of a thread that enters it. */
     preparing: Effect.void as Effect.Effect<void, ComputeFailure>,
     /** Runs while the second worker restores a moved workspace. */
@@ -218,6 +251,7 @@ export const makeWorkers = Effect.gen(function* () {
     create: denied,
     recover: denied,
     stop: denied,
+    extend: denied,
     channel: (_, target) => {
       const worker = workers.find((candidate) => sameTarget(candidate.target, target));
       if (!worker || state.down.has(target.targetId))
@@ -246,8 +280,19 @@ export const makeWorkers = Effect.gen(function* () {
     store,
     drivers: transport,
     providers: testProviders(environmentId).providers,
-    peers: { ...transport, raw: denied },
+    peers: {
+      ...transport,
+      linkId: () => Effect.succeed(null),
+      renews: () => false,
+      raw: denied,
+      lent: denied,
+      packs: () => Effect.void,
+    },
     machine: denied,
+    isIdle: () => Effect.succeed(false),
+    lent: () => Effect.succeed(null),
+    linkName: () => Effect.succeed(null),
+    openLinks: Effect.succeed([]),
     verifyClient: () => Effect.void,
     policy: {
       resolve: (actor, id) =>
@@ -273,33 +318,46 @@ export const makeWorkers = Effect.gen(function* () {
       projectOf: () => Effect.succeed(null),
       isSideChat: () => Effect.succeed(false),
       lastWritten: () => Effect.succeed(null),
+      isPersons: () => Effect.succeed(true),
       thisMachine: Effect.succeed("Workshop"),
       machines: () =>
         Effect.succeed({
           mayAsk: false,
           maySwitch: false,
+          mayAskToDeploy: false,
           machines: [],
           projectId: ProjectId.make("project"),
         }),
       machineTarget: () => Effect.succeed(null),
+      rawTargets: Effect.succeed([]),
+      machineName: Effect.succeed,
+      rawProblem: () => null,
       childrenAtWork: () => Effect.succeed([]),
+      atWorkIn: () => Effect.succeed(null),
     },
     workspaces: {
       approvedSkills: () => Effect.succeed(null),
       keptBytes: () => Effect.succeed(1),
       runFile: () => Effect.succeed({ path: "/run", sizeBytes: 1 }),
       receive: () => Effect.succeed(null),
+      arrive: denied,
+      isCheckedOut: () => Effect.succeed(false),
       machineCommits: () => Effect.succeed({ head: null, uncommitted: 0, ahead: null, pack: null }),
       pack: denied,
       send: denied,
       commits: () => Effect.fail(failure("unsupported_surface", "workspace")),
+      files: () => Effect.fail(failure("unsupported_surface", "workspace")),
+      file: () => Effect.fail(failure("unsupported_surface", "workspace")),
+      changes: () => Effect.fail(failure("unsupported_surface", "workspace")),
+      commitChanges: () => Effect.fail(failure("unsupported_surface", "workspace")),
       projectFolder: () => Effect.succeed(root),
       copyBytes: () => Effect.succeed(0),
       branchName: () => Effect.succeed("t3/thread"),
       branch: () => Effect.succeed({ branchState: "none" as const, remote: null }),
       push: () => Effect.succeed({ pushed: false }),
       skillDisabled: () => Effect.succeed(false),
-      savedValues: () => Effect.succeed([]),
+      savedValues: () => Effect.sync(() => state.savedValues),
+      withoutValues: (_threadId, snapshot) => Effect.succeed(snapshot),
       prepare: ({ workspaceId, target }) =>
         Effect.suspend(() => state.preparing).pipe(
           Effect.as({ workspaceId, target, roots: [root], revision: 1, snapshotDigest: null }),

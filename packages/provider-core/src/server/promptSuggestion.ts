@@ -1,6 +1,7 @@
 import { isDelegatedAppThread } from "@t3tools/contracts";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
 import { causeErrorTag } from "@t3tools/shared/observability";
+import { breakMentions } from "@t3tools/shared/String";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import type * as Scope from "effect/Scope";
@@ -51,7 +52,8 @@ export function offerablePromptSuggestion(
   ) {
     return null;
   }
-  return text;
+  // Whoever accepts it sends it as their own words.
+  return breakMentions(text);
 }
 
 /**

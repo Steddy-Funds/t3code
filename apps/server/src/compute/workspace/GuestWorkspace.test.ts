@@ -7,6 +7,7 @@ import type {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -533,15 +534,32 @@ describe("GuestWorkspace", () => {
       // What stops the whole save has a name.
       git(root, "checkout", "-q", "other");
       write(root, "note.md", "theirs\n");
-      git(root, "add", "note.md");
-      git(root, "commit", "-q", "-m", "theirs", "note.md");
+      write(root, "same.txt", "theirs\n");
+      git(root, "add", "note.md", "same.txt");
+      git(root, "commit", "-q", "-m", "theirs", "note.md", "same.txt");
       git(root, "checkout", "-q", "-");
       write(root, "note.md", "ours\n");
       git(root, "add", "note.md");
-      git(root, "commit", "-q", "-m", "ours", "note.md");
+      git(root, "rm", "-q", "same.txt");
+      git(root, "commit", "-q", "-m", "ours", "note.md", "same.txt");
       assert.throws(() => git(root, "merge", "other"));
       const merging = send({ kind: "capture", revision: 5, leaveOut: "unapproved", approved });
       assert.strictEqual((yield* Effect.flip(merging)).reason, "merge");
+      // As it is, a file in conflict is only a changed one, also one that this side deleted.
+      const unfinished = yield* save(5, { leaveOut: "unapproved", approved, unmerged: true });
+      assert.deepStrictEqual(
+        unfinished.entries.flatMap(({ path, layer, value }) =>
+          path === "note.md" || path === "same.txt"
+            ? [[path, layer, value.kind === "file" && value.digest]]
+            : [],
+        ),
+        ["note.md", "same.txt"].map((path) => [
+          path,
+          "worktree",
+          digest(NodeFS.readFileSync(NodePath.join(root, path))),
+        ]),
+      );
+      assert.include(text(root, "note.md"), "<<<<<<<");
     }).pipe(Effect.scoped),
   );
 
@@ -608,6 +626,17 @@ describe("GuestWorkspace", () => {
       const options = { cwd: "/", timeoutMs: 200 };
       const run = () => runTo("sh", ["-c", "kill -STOP $$"], options, output);
       assert.strictEqual((yield* Effect.flip(attempt(run))).code, "unavailable");
+
+      // So is one that nobody waits for any more.
+      const left = new NodeStream.PassThrough();
+      const long = ["-c", "echo started; exec sleep 60"];
+      const reading = yield* attempt((signal) =>
+        runTo("sh", long, { cwd: "/", signal }, left),
+      ).pipe(Effect.forkChild);
+      yield* Effect.promise(() => new Promise((resolve) => left.once("readable", resolve)));
+      const closed = new Promise((resolve) => left.resume().once("close", resolve));
+      yield* Fiber.interrupt(reading);
+      yield* Effect.promise(() => closed);
     }),
   );
 

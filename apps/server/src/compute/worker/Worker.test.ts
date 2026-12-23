@@ -109,6 +109,7 @@ const client = (channel: ComputeWorkerChannel, root: string) => {
 const TREE = NodePath.resolve(import.meta.dirname, "../../../../..");
 const ACCOUNT = "/home/t3-job";
 const JOB_PATH = "/opt/image:/usr/bin:/bin:/opt/t3-compute/node/bin";
+const OWN_MEMORY = 1024 ** 3;
 // The namespace maps this user to root and its sub-IDs to the accounts below it.
 const NAMESPACE =
   "--user --map-root-user --map-auto --mount --pid --fork --kill-child --mount-proc".split(" ");
@@ -154,7 +155,7 @@ printf '#!/bin/sh\necho skill ran as $(id -u)\n' > /opt/t3-compute/skills/run.sh
 chmod 755 /opt/t3-compute/skills/run.sh
 install -d -o 4321 -g 4321 ${ACCOUNT} ${ACCOUNT}/work
 cd /
-exec /opt/t3-compute/node/bin/node /opt/tree/apps/server/src/compute/worker/main.ts supervise target-a 1 ${JOB_PATH}
+exec /opt/t3-compute/node/bin/node /opt/tree/apps/server/src/compute/worker/main.ts supervise target-a 1 ${JOB_PATH} ${OWN_MEMORY}
 `;
 
 /** The sandbox entry point as root of its own namespaces, with a separate job account. */
@@ -407,8 +408,12 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
 
   it.effect("fences a thread's older bindings but still lets them stop their jobs", () =>
     Effect.gen(function* () {
-      const { channel, message, root, exec } = yield* worker;
-      const { jobId } = yield* exec("sleep 60", { detached: true });
+      const { channel, message, root, exec, events } = yield* worker;
+      const { jobId } = yield* exec("echo started; sleep 60", { detached: true });
+      yield* events(jobId).pipe(Stream.take(1), Stream.runDrain);
+      const inspected = yield* channel.request(message({ kind: "inspect", jobId, output: 8_000 }));
+      assert(inspected.kind === "job" && inspected.status.state === "running");
+      assert.equal(inspected.status.output?.stdout, "started\n");
       const list = { kind: "dispatch", operation: { kind: "list", path: root } } as const;
       yield* channel.request(message(list, { bindingRevision: 2, policyRevision: 9 }));
       // A policy revision is a hash, so a newer one can be the lower number.
@@ -739,7 +744,13 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         `4321:4321\n4321\n4321\n${ACCOUNT}\n`,
       );
       // Root starts every job with the real `choom`, not the one on the job's PATH.
-      assert.equal(yield* output("echo $PATH; choom"), `${JOB_PATH}\nran as 4321\n`);
+      assert.equal(
+        yield* output("echo $PATH; choom"),
+        `${ACCOUNT}/.local/bin:${JOB_PATH}\nran as 4321\n`,
+      );
+      const sampled = yield* channel.request(message({ kind: "sample" }));
+      assert(sampled.kind === "sample");
+      assert.equal(`v${sampled.sample.node}\n`, yield* output("node --version"));
       assert.equal(yield* output("cat /proc/self/oom_score_adj"), "1000\n");
       assert.notMatch(yield* output("env"), /GH_TOKEN|BASH_ENV|host-only/);
       assert.equal(yield* output("/opt/t3-compute/skills/run.sh"), "skill ran as 4321\n");
@@ -788,6 +799,9 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.match(yield* output("cut -d' ' -f3 /proc/$(cat left.pid)/stat"), /^Z|No such file/);
       assert.match(yield* output("echo 0 > /sys/fs/cgroup/cgroup.procs"), /denied/i);
 
+      const forJobs = NodeOS.totalmem() - OWN_MEMORY;
+      assert.equal(yield* output("cat /sys/fs/cgroup/t3-compute/memory.max"), `${forJobs}\n`);
+
       const share =
         "import mmap,os,time; m=mmap.mmap(-1,96<<20); m.write(bytes(96<<20)); os.fork(); os.fork(); sum(m[::4096]); time.sleep(1)";
       const fill = "head -c 300m /dev/zero | tail | sleep 60";
@@ -810,8 +824,13 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.deepInclude(shared.status.exit, { kind: "exited", exitCode: 0 });
       assert.equal(late.status.exit.kind, "terminated");
       assert.equal(large.status.exit.kind, "terminated");
-      assert.include(large.status.output?.stderr, "more memory than it is allowed");
-      assert.equal(yield* output("ls -d /sys/fs/cgroup/t3-compute/*/ | wc -l"), "1\n");
+      assert.deepEqual(large.status.exit.outOfMemory?.limit, {
+        of: "job",
+        bytes: 64 * 1024 * 1024,
+      });
+      assert.include(large.status.output?.stderr, "more than the 0.1 GB of memory it may use");
+      assert.isUndefined(late.status.exit.outOfMemory);
+      assert.equal(yield* output("ls -d /sys/fs/cgroup/t3-compute/*/*/ | wc -l"), "1\n");
 
       const first = (name: string) => {
         const fresh = `${ACCOUNT}/fresh/${name}`;
@@ -963,6 +982,14 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.equal(
         yield* output(one, `cat ${folders.map((at) => `${at}/x`).join(" ")}`),
         "x\nx\nx\n",
+      );
+      const groups = "/sys/fs/cgroup/t3-compute";
+      assert.equal(
+        yield* output(
+          other,
+          `grep -ow cpu ${groups}/cgroup.subtree_control; cat ${groups}/t3-*/cpu.weight; cat ${groups}/t3-*/*/cgroup.procs | grep -xc ${pid}`,
+        ),
+        "cpu\n100\n100\n1\n",
       );
       const inspect = one.message({ kind: "inspect", jobId: running.jobId });
       assert.nestedPropertyVal(yield* channel.request(inspect), "status.state", "running");

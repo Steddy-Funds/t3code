@@ -1,7 +1,9 @@
 import {
   computeCostLabel,
   computeProviderName,
+  computeTargetProvider,
   computeResourcesLabel,
+  computeStartPriceLabel,
 } from "@t3tools/client-runtime/state/compute";
 import { computeSizeLabel } from "@t3tools/client-runtime/state/compute-providers";
 import type { NewSandbox } from "@t3tools/client-runtime/state/compute-start";
@@ -36,24 +38,6 @@ export function SandboxTargets({
       value={value ?? ""}
       onValueChange={(next) => onChange(String(next))}
     >
-      {fresh.map(({ key, adapter, hourlyMicros, size }) => (
-        <Choice
-          key={key}
-          value={key}
-          name={gt`New sandbox`}
-          cost={hourlyMicros === 0 ? { kind: "included" } : { kind: "metered", hourlyMicros }}
-        >
-          <span className="text-muted-foreground text-xs wrap-anywhere">
-            {computeProviderName(adapter.provider, m, adapter.name)} ·{" "}
-            {hostName(adapter.environmentId)}
-          </span>
-          {size ? (
-            <span className="text-muted-foreground text-xs tabular-nums">
-              {computeSizeLabel({ size }, m)}
-            </span>
-          ) : null}
-        </Choice>
-      ))}
       {options.map(({ target, available }) => (
         <Choice
           key={target.targetId}
@@ -62,11 +46,34 @@ export function SandboxTargets({
           cost={target.cost}
         >
           <span className="text-muted-foreground text-xs wrap-anywhere">
-            {computeProviderName(target.provider, m)} · {hostName(target.environmentId)}
+            {computeTargetProvider(target, m)} · {hostName(target.environmentId)}
           </span>
           <span className="text-muted-foreground text-xs tabular-nums">
             {gt`${{ resources: computeResourcesLabel(available, m) }} free`}
           </span>
+        </Choice>
+      ))}
+      {fresh.map(({ key, adapter, hourlyMicros, size, startMicros }) => (
+        <Choice
+          key={key}
+          value={key}
+          name={gt`New sandbox`}
+          cost={hourlyMicros === 0 ? { kind: "included" } : { kind: "metered", hourlyMicros }}
+        >
+          <span className="text-muted-foreground text-xs wrap-anywhere">
+            {computeProviderName(adapter.provider, m, adapter.name)}
+            {adapter.environmentId ? ` · ${hostName(adapter.environmentId)}` : null}
+          </span>
+          {size ? (
+            <span className="text-muted-foreground text-xs tabular-nums">
+              {computeSizeLabel({ size }, m)}
+            </span>
+          ) : null}
+          {startMicros ? (
+            <span className="text-muted-foreground text-xs">
+              {computeStartPriceLabel(startMicros, m)}
+            </span>
+          ) : null}
         </Choice>
       ))}
     </RadioGroup>

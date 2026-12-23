@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import * as Rpc from "effect/rpc/Rpc";
 
 import {
@@ -20,8 +21,10 @@ import {
   ComputeBudgetPolicy,
   ComputeClientRequestId,
   ComputeCommit,
+  ComputeCommitMessage,
   ComputeDigest,
   ComputeEligibility,
+  ComputeExtraStartLimits,
   ComputeFailure,
   ComputeGrant,
   ComputeGrantId,
@@ -31,6 +34,7 @@ import {
   ComputeHold,
   ComputeHoldId,
   ComputeInventory,
+  type ComputeJob,
   ComputeLeftOut,
   ComputeMachineRequest,
   ComputeMoveTo,
@@ -49,9 +53,12 @@ import {
   ComputeStartProblem,
   ComputeStrategy,
   ComputeSwitch,
+  ComputeTargetId,
   ComputeTargetRef,
+  computeDeployStandsAlone,
 } from "./compute.ts";
 import {
+  type ComputeCommandOutput,
   ComputeDispatchInput,
   ComputeDispatchResult,
   ComputeJobInput,
@@ -60,7 +67,11 @@ import {
 import {
   ComputeCaptureExceptions,
   ComputeCaptureResult,
+  ComputeChanges,
+  ComputeCommitChanges,
   ComputeCommits,
+  ComputeFile,
+  ComputeFiles,
   ComputeRun,
   ComputeSnapshotEntry,
   ComputeSnapshotSummary,
@@ -107,9 +118,66 @@ export type ComputeBindInput = typeof ComputeBindInput.Type;
 export const ComputeUnbindInput = Schema.Struct(BoundRequest);
 export type ComputeUnbindInput = typeof ComputeUnbindInput.Type;
 
+/**
+ * Unbinds a thread and takes the sandbox's work along: into the thread's own worktree, or else into
+ * a new one on the branch its commits come to. If there is nothing to take, no worktree is made.
+ */
+export const ComputeReturnInput = Schema.Struct({
+  ...BoundRequest,
+  /** Whether uncommitted changes come along. They stay uncommitted. */
+  changes: Schema.Boolean,
+  /** Leaves the thread's own worktree as it is. */
+  newWorktree: Schema.optionalKey(Schema.Literal(true)),
+  /** Asks a sandbox that doesn't answer for nothing newer. One that has ended is never asked. */
+  fromLastSave: Schema.optionalKey(Schema.Literal(true)),
+});
+export type ComputeReturnInput = typeof ComputeReturnInput.Type;
+
+/** After any other than `returned` the thread is still in its sandbox, and nothing has changed. */
+export const ComputeReturnResult = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("returned"),
+    status: ComputeBindingStatus,
+    /** Where the thread goes on, if not in the project's folder as before. */
+    worktreePath: Schema.optionalKey(Schema.String),
+    branch: Schema.optionalKey(Schema.String),
+    /** What the last save left out. It stays in the sandbox. */
+    leftOut: Schema.optionalKey(ComputeLeftOut),
+    /** Files with credentials. They stay there too. */
+    withheldCount: Schema.optionalKey(NonNegativeInt),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("clash"),
+    /** The first files of the thread's own worktree that are in the way, and how many there are. */
+    files: Schema.Array(Schema.String),
+    count: NonNegativeInt,
+    /** They are files of the sandbox that a new worktree can't take either. */
+    inNewWorktree: Schema.optionalKey(Schema.Literal(true)),
+    /** The worktree has commits the sandbox doesn't have. */
+    diverged: Schema.optionalKey(Schema.Boolean),
+    /** It is not on the branch it had when the thread went into its sandbox. Null for no branch. */
+    branch: Schema.optionalKey(
+      Schema.Struct({
+        now: Schema.NullOr(Schema.String),
+        before: Schema.NullOr(Schema.String),
+      }),
+    ),
+    /** The Git command that isn't finished there. */
+    unfinished: Schema.optionalKey(
+      Schema.Literals(["merge", "rebase", "cherry-pick", "revert", "bisect"]),
+    ),
+    /** Another thread that is in a turn there. */
+    thread: Schema.optionalKey(Schema.Struct({ threadId: ThreadId, title: Schema.String })),
+  }),
+  Schema.Struct({ kind: Schema.Literal("problems"), commits: ComputeCommits }),
+]);
+export type ComputeReturnResult = typeof ComputeReturnResult.Type;
+
 export const ComputeCreateInput = Schema.Struct({
   ...Request,
   ...ComputeCreateRequest.fields,
+  /** What a start beyond the provider's plan may cost, besides `maxCostMicros`. Absent: nothing. */
+  maxStartMicros: Schema.optionalKey(PositiveInt),
 });
 export type ComputeCreateInput = typeof ComputeCreateInput.Type;
 
@@ -123,7 +191,12 @@ export type ComputeLeaseInput = typeof ComputeLeaseInput.Type;
 
 export const ComputeReleaseInput = Schema.Struct({ ...Request, holdId: ComputeHoldId });
 export type ComputeReleaseInput = typeof ComputeReleaseInput.Type;
-export const ComputeStopInput = Schema.Struct({ ...Request, target: ComputeTargetRef });
+export const ComputeStopInput = Schema.Struct({
+  ...Request,
+  target: ComputeTargetRef,
+  /** As for `ComputeStopSandboxInput`, but only for what jobs of other threads left. */
+  withoutSaving: Schema.optionalKey(Schema.Array(ThreadId)),
+});
 export type ComputeStopInput = typeof ComputeStopInput.Type;
 
 /** An administrator ends a sandbox, also one that threads still use. */
@@ -133,6 +206,7 @@ export const ComputeStopSandboxInput = Schema.Struct({
   /**
    * A sandbox with work that can't be saved runs on, and the request fails with the reason
    * `unsaved`. These are the threads a person was shown then and gives up. Others are still saved.
+   * One of a linked machine names no threads. Any list, also an empty one, gives up its work.
    */
   withoutSaving: Schema.optionalKey(Schema.Array(ThreadId)),
 });
@@ -145,7 +219,9 @@ export const ComputeGrantInput = Schema.Struct({
   scope: Schema.Union([
     ComputeSandboxGrant,
     ComputeCreateGrant,
-    Schema.Struct({ ...ComputeRawScope.fields, environmentId: EnvironmentId }),
+    Schema.Struct({ ...ComputeRawScope.fields, environmentId: EnvironmentId }).check(
+      computeDeployStandsAlone,
+    ),
   ]),
 });
 export type ComputeGrantInput = typeof ComputeGrantInput.Type;
@@ -166,12 +242,13 @@ export const ComputeAskMachineInput = Schema.Struct({
   access: ComputeMachineRequest.fields.access,
   folders: Schema.optionalKey(ComputeRoots),
   minutes: Schema.optionalKey(PositiveInt),
+  deploy: ComputeMachineRequest.fields.deploy,
 });
 export type ComputeAskMachineInput = typeof ComputeAskMachineInput.Type;
 
 /** Puts what a sandbox built on a machine. */
 export const ComputeDeployInput = Schema.Struct({
-  threadId: ThreadId,
+  ...Request,
   bindingRevision: PositiveInt,
   /** Its name or environment ID. */
   machine: TrimmedNonEmptyString,
@@ -185,10 +262,16 @@ export type ComputeDeployInput = typeof ComputeDeployInput.Type;
 export interface ComputeDeployment {
   readonly machine: string;
   readonly folder: string;
-  readonly files: number;
-  readonly sizeBytes: number;
+  /** Absent when the call repeats one that had already started the command. */
+  readonly files?: number;
+  readonly sizeBytes?: number;
   /** Where earlier content is that was changed since, or came from another project. */
   readonly kept?: ReadonlyArray<string>;
+  /** The command that was approved with the folder. */
+  readonly job?: ComputeJob;
+  readonly output?: ComputeCommandOutput;
+  /** The files are there, but the command did not run. */
+  readonly notStarted?: Pick<ComputeFailure, "code" | "reason">;
 }
 
 export const ComputeOpenPortInput = Schema.Struct({
@@ -217,6 +300,11 @@ export const ComputeSetBudgetInput = Schema.Struct({
   clientRequestId: ComputeClientRequestId,
   expectedRevision: NonNegativeInt,
   policy: ComputeBudgetPolicy,
+  /**
+   * From when the spending starts again every month, at most a month ago. The policy's end is then
+   * ignored. Null: it ends when the policy says. Absent: unchanged.
+   */
+  monthlyFromMs: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
 });
 export type ComputeSetBudgetInput = typeof ComputeSetBudgetInput.Type;
 
@@ -256,6 +344,15 @@ export const ComputeSaveProviderInput = Schema.Struct({
   /** 0 for a new one. */
   expectedRevision: NonNegativeInt,
   provider: ComputeProvider,
+  /** Of the linked machine, for the kind `machine`. */
+  environmentId: Schema.optionalKey(EnvironmentId),
+  /** Only puts one in the state `new_link` on the link its machine has now. */
+  newLink: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * For the kind `machine`: own providers it replaces. In one step they go off, what they spent
+   * counts there, and their limit here becomes 0. Without its answer nothing changes.
+   */
+  replaces: Schema.optionalKey(Schema.Array(ComputeAdapterId).check(Schema.isMaxLength(64))),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
   enabled: Schema.Boolean,
   /** Absent: unchanged, or the machine's own for a new one. */
@@ -275,6 +372,13 @@ export const ComputeSaveProviderInput = Schema.Struct({
   closeBrowser: Schema.optionalKey(Schema.Literal(true)),
   capMicros: Schema.optionalKey(NonNegativeInt),
   /**
+   * `capMicros` starts again every month from then. Null: with the total for everything. Absent:
+   * unchanged.
+   */
+  monthlyFromMs: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+  /** Null: only starts its plan includes. Absent: unchanged. */
+  extraStarts: Schema.optionalKey(Schema.NullOr(ComputeExtraStartLimits)),
+  /**
    * A new total for everything, saved in the same step. Only with a person's yes to these two
    * values, and only while the budget is still the one they saw.
    */
@@ -285,17 +389,32 @@ export const ComputeSaveProviderInput = Schema.Struct({
       endsAtMs: PositiveInt,
     }),
   ),
-  /** The limits for everything, needed while there are none. Ignored after that. */
+  /**
+   * The limits for everything, needed for the first provider with a price. Ignored after that. A
+   * linked machine has its own.
+   */
   limits: Schema.optionalKey(
     Schema.Struct({
       capMicros: NonNegativeInt,
       endsAtMs: PositiveInt,
       maxTtlSeconds: PositiveInt,
       quota: ComputeResourceRequest,
+      /** As in `ComputeSetBudgetInput`. */
+      monthlyFromMs: Schema.optionalKey(NonNegativeInt),
     }),
   ),
 });
 export type ComputeSaveProviderInput = typeof ComputeSaveProviderInput.Type;
+
+/** Installs Docker Sandboxes on the server's machine, signs in and saves the provider. */
+export const ComputeSetUpProviderInput = Schema.Struct({
+  clientRequestId: ComputeClientRequestId,
+  /** Absent: goes on with what was asked for before. */
+  save: Schema.optionalKey(
+    Schema.Struct(Struct.omit(ComputeSaveProviderInput.fields, ["clientRequestId"])),
+  ),
+});
+export type ComputeSetUpProviderInput = typeof ComputeSetUpProviderInput.Type;
 
 export const ComputeRemoveProviderInput = Schema.Struct({
   clientRequestId: ComputeClientRequestId,
@@ -305,6 +424,8 @@ export const ComputeRemoveProviderInput = Schema.Struct({
   stopRunning: Schema.Boolean,
   /** As for stopping one sandbox. */
   withoutSaving: Schema.optionalKey(Schema.Array(ThreadId)),
+  /** Those of `overdue` that a person was asked about, and said to go on without. */
+  overdueGone: Schema.optionalKey(Schema.Array(ComputeTargetId)),
 });
 export type ComputeRemoveProviderInput = typeof ComputeRemoveProviderInput.Type;
 
@@ -315,6 +436,14 @@ export const ComputeOrderProvidersInput = Schema.Struct({
   strategy: ComputeStrategy,
 });
 export type ComputeOrderProvidersInput = typeof ComputeOrderProvidersInput.Type;
+
+/** Lets a linked machine create sandboxes here, or no longer. What runs goes on to its end. */
+export const ComputeAllowLinkInput = Schema.Struct({
+  clientRequestId: ComputeClientRequestId,
+  link: TrimmedNonEmptyString,
+  allowed: Schema.Boolean,
+});
+export type ComputeAllowLinkInput = typeof ComputeAllowLinkInput.Type;
 
 export const ComputeThreadStartInput = Schema.Struct({
   projectId: ProjectId,
@@ -332,8 +461,33 @@ export const ComputeThreadStart = Schema.Struct({
   problem: Schema.optionalKey(ComputeStartProblem),
   /** In the order they are tried. */
   choices: Schema.optionalKey(Schema.Array(ComputeStartChoice)),
+  /** The server can start one with the checkout's uncommitted changes. */
+  takesUncommitted: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ComputeThreadStart = typeof ComputeThreadStart.Type;
+
+export const ComputeStartMachinesInput = Schema.Struct({
+  projectId: ProjectId,
+  runtimeMode: RuntimeMode,
+  interactionMode: ProviderInteractionMode,
+});
+export type ComputeStartMachinesInput = typeof ComputeStartMachinesInput.Type;
+
+/** The machines a new thread can be given at its start. */
+export const ComputeStartMachines = Schema.Struct({
+  machines: Schema.Array(
+    Schema.Struct({
+      environmentId: EnvironmentId,
+      name: TrimmedNonEmptyString,
+      /** Where work on it would begin. Only known for this server's own machine. */
+      folder: Schema.optionalKey(ComputePath),
+    }),
+  ),
+  longestMs: PositiveInt,
+  /** Why a thread in these modes can't have any. */
+  problem: Schema.optionalKey(ComputeStartProblem),
+});
+export type ComputeStartMachines = typeof ComputeStartMachines.Type;
 
 export const ComputeCaptureInput = Schema.Struct({
   ...BoundRequest,
@@ -413,6 +567,30 @@ export const ComputeCommitsInput = Schema.Struct({
 });
 export type ComputeCommitsInput = typeof ComputeCommitsInput.Type;
 
+/** The thread's own files: from its sandbox, or from the last save when that can't be asked. */
+export const ComputeChangesInput = Schema.Struct({
+  threadId: ThreadId,
+  bindingRevision: PositiveInt,
+});
+export type ComputeChangesInput = typeof ComputeChangesInput.Type;
+export const ComputeChangesRequest = Schema.Struct({
+  ...ComputeChangesInput.fields,
+  /** The `digest` of the answer the caller still has. */
+  known: Schema.optionalKey(ComputeDigest),
+});
+export type ComputeChangesRequest = typeof ComputeChangesRequest.Type;
+export const ComputeCommitChangesInput = Schema.Struct({
+  ...ComputeChangesInput.fields,
+  commit: ComputeCommit,
+});
+export type ComputeCommitChangesInput = typeof ComputeCommitChangesInput.Type;
+export const ComputeFilesInput = Schema.Struct({
+  ...ComputeChangesInput.fields,
+  /** In the thread's folder. Empty for that folder. */
+  path: Schema.String.check(Schema.isMaxLength(4096)),
+});
+export type ComputeFilesInput = typeof ComputeFilesInput.Type;
+
 /** A repeated call only pushes: commits that already came out stay as they are. */
 export const ComputeBringCommitsInput = Schema.Struct({
   ...BoundRequest,
@@ -421,6 +599,8 @@ export const ComputeBringCommitsInput = Schema.Struct({
   /** The `branch` that was shown, or one a person typed. */
   branch: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
   push: Schema.Boolean,
+  /** What is uncommitted goes in first, as a commit with this message. */
+  message: Schema.optionalKey(ComputeCommitMessage),
 });
 export type ComputeBringCommitsInput = typeof ComputeBringCommitsInput.Type;
 
@@ -435,9 +615,11 @@ export type ComputeJobEventsInput = typeof ComputeJobEventsInput.Type;
 export const COMPUTE_WS_METHODS = {
   computeBinding: "compute.binding",
   computeThreadStart: "compute.threadStart",
+  computeStartMachines: "compute.startMachines",
   computeList: "compute.list",
   computeBind: "compute.bind",
   computeUnbind: "compute.unbind",
+  computeReturn: "compute.return",
   computeGrant: "compute.grant",
   computeGrants: "compute.grants",
   computeRevoke: "compute.revoke",
@@ -448,8 +630,11 @@ export const COMPUTE_WS_METHODS = {
   computeSubscribeProviders: "compute.subscribeProviders",
   computeTestProvider: "compute.testProvider",
   computeSaveProvider: "compute.saveProvider",
+  computeSetUpProvider: "compute.setUpProvider",
+  computeCancelSetUp: "compute.cancelSetUp",
   computeRemoveProvider: "compute.removeProvider",
   computeOrderProviders: "compute.orderProviders",
+  computeAllowLink: "compute.allowLink",
   computeSubscribeSandboxes: "compute.subscribeSandboxes",
   computeCreate: "compute.create",
   computeLease: "compute.lease",
@@ -461,6 +646,10 @@ export const COMPUTE_WS_METHODS = {
   computeCommits: "compute.commits",
   computeBringCommits: "compute.bringCommits",
   computeSnapshot: "compute.snapshot",
+  computeFiles: "compute.files",
+  computeFile: "compute.file",
+  computeChanges: "compute.changes",
+  computeCommitChanges: "compute.commitChanges",
   computeRun: "compute.run",
   computeReplace: "compute.replace",
   computeMove: "compute.move",
@@ -479,6 +668,11 @@ export const WsComputeRpcs = [
     success: Schema.NullOr(ComputeThreadStart),
     error,
   }),
+  Rpc.make(M.computeStartMachines, {
+    payload: ComputeStartMachinesInput,
+    success: ComputeStartMachines,
+    error,
+  }),
   Rpc.make(M.computeList, {
     payload: ComputeListInput,
     success: Schema.Array(ComputeEligibility),
@@ -486,6 +680,7 @@ export const WsComputeRpcs = [
   }),
   Rpc.make(M.computeBind, { payload: ComputeBindInput, success: ComputeBindingStatus, error }),
   Rpc.make(M.computeUnbind, { payload: ComputeUnbindInput, success: ComputeBindingStatus, error }),
+  Rpc.make(M.computeReturn, { payload: ComputeReturnInput, success: ComputeReturnResult, error }),
   Rpc.make(M.computeGrant, { payload: ComputeGrantInput, success: ComputeGrant, error }),
   Rpc.make(M.computeGrants, {
     payload: ComputeThreadInput,
@@ -526,6 +721,12 @@ export const WsComputeRpcs = [
     success: ComputeProviders,
     error,
   }),
+  Rpc.make(M.computeSetUpProvider, {
+    payload: ComputeSetUpProviderInput,
+    success: ComputeProviders,
+    error,
+  }),
+  Rpc.make(M.computeCancelSetUp, { payload: Empty, success: ComputeProviders, error }),
   Rpc.make(M.computeRemoveProvider, {
     payload: ComputeRemoveProviderInput,
     success: ComputeProviders,
@@ -533,6 +734,11 @@ export const WsComputeRpcs = [
   }),
   Rpc.make(M.computeOrderProviders, {
     payload: ComputeOrderProvidersInput,
+    success: ComputeProviders,
+    error,
+  }),
+  Rpc.make(M.computeAllowLink, {
+    payload: ComputeAllowLinkInput,
     success: ComputeProviders,
     error,
   }),
@@ -570,6 +776,14 @@ export const WsComputeRpcs = [
   Rpc.make(M.computeSnapshot, {
     payload: ComputeSnapshotInput,
     success: ComputeSnapshotPage,
+    error,
+  }),
+  Rpc.make(M.computeFiles, { payload: ComputeFilesInput, success: ComputeFiles, error }),
+  Rpc.make(M.computeFile, { payload: ComputeFilesInput, success: ComputeFile, error }),
+  Rpc.make(M.computeChanges, { payload: ComputeChangesRequest, success: ComputeChanges, error }),
+  Rpc.make(M.computeCommitChanges, {
+    payload: ComputeCommitChangesInput,
+    success: ComputeCommitChanges,
     error,
   }),
   Rpc.make(M.computeRun, { payload: ComputeRunInput, success: ComputeRun, error }),

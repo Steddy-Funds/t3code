@@ -173,7 +173,7 @@ function SandboxNotStarted({ snapshot, sandbox, environmentId, onStartAgain }: C
     m,
   );
   const { problem, otherChoices } = sandbox;
-  const noRoom = problem?.reason === "no_room";
+  const noRoom = problem?.reason === "no_room" && fix !== null;
   return (
     <>
       <SetupHeaderRow snapshot={snapshot} label={title} />
@@ -240,7 +240,7 @@ function SandboxNotStarted({ snapshot, sandbox, environmentId, onStartAgain }: C
                 variant="outline"
                 onClick={() => openSandboxDialog(threadRef, "return")}
               >
-                {gt`Return to ${{ machine }}…`}
+                {gt`Leave the sandbox…`}
               </Button>
             )}
           </div>

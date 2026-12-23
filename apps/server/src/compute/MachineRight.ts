@@ -1,5 +1,6 @@
 import {
   ComputeGrantId,
+  computeRawPermissions,
   type ComputeGrant,
   type ComputeRoots,
   type ThreadId,
@@ -9,24 +10,21 @@ import * as Effect from "effect/Effect";
 
 import type { ComputeActor } from "./ComputePorts.ts";
 import { failure, openThread } from "./Core.ts";
-import { checkByMode, machineNamed } from "./MachineAccess.ts";
+import { machineNamed } from "./MachineAccess.ts";
 import { rawChannel, type ControllerPorts } from "./Routing.ts";
 
+const DAY = 24 * 60 * 60_000;
+
 /**
- * The right to do one thing on a machine, and no more. It comes from access a person gave, or for
- * the user's own thread with full access from its mode. It is never stored. `covers` says whether
- * the folders of an access are enough, and `lastsMs` how long one from the mode is good for.
+ * The right to reach a machine's ports, and no more. It comes from access a person gave, or for a
+ * thread that may switch to a machine from its mode. It is never stored.
  */
 export const machineRight = Effect.fn("ComputeController.machineRight")(function* (
   ports: ControllerPorts,
   actor: ComputeActor,
   { threadId, machine }: { readonly threadId: ThreadId; readonly machine: string },
-  use: {
-    readonly name: string;
-    readonly roots: ComputeRoots;
-    readonly covers: (roots: readonly string[]) => boolean;
-    readonly lastsMs: number;
-  },
+  /** A port uses no folder, but the grant has to name one. */
+  roots: ComputeRoots,
 ) {
   const { store, policy } = ports;
   const authority = yield* policy.resolve(actor, threadId);
@@ -42,20 +40,21 @@ export const machineRight = Effect.fn("ComputeController.machineRight")(function
     ({ scope }) =>
       scope.kind === "raw" &&
       scope.target.targetId === target.targetId &&
-      scope.operations.includes("exec") &&
-      use.covers(scope.roots),
+      computeRawPermissions(scope).includes("exec"),
   );
-  if (!given) yield* checkByMode(found);
+  // Without access a person gave, a machine is used by the mode, within the limit for agents' tasks.
+  if (!given && !found.maySwitch)
+    return yield* failure("denied", found.mayAsk ? "task_limit" : "policy");
   const now = yield* Clock.currentTimeMillis;
   const grant: ComputeGrant = {
     threadId,
     issuer: "mode",
     revision: 1,
-    grantId: ComputeGrantId.make(`${use.name}:${target.targetId}`),
+    grantId: ComputeGrantId.make(`port:${target.targetId}`),
     // Not the grant's own name: it can end during something that goes on by the mode.
-    expiresAtMs: given?.expiresAtMs ?? now + use.lastsMs,
+    expiresAtMs: given?.expiresAtMs ?? now + DAY,
     revokedAtMs: null,
-    scope: { kind: "raw", target, roots: use.roots, operations: ["exec"] },
+    scope: { kind: "raw", target, roots, operations: ["exec"] },
   };
   const only = { ...authority, grants: [grant] };
   const channel = yield* rawChannel(ports, only, target);

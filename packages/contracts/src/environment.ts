@@ -257,10 +257,25 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   computeDeployV1: Schema.optionalKey(Schema.Boolean),
   /** Holds a port in its sandboxes, and connects to one of this machine for a linked server. */
   computePortsV1: Schema.optionalKey(Schema.Boolean),
+  /** Takes files, and starts a command, for a grant that allows only that. */
+  computeDeployGrantV1: Schema.optionalKey(Schema.Boolean),
+  /** Takes a worker's `output` request; an older server refuses the whole call. */
+  computeJobOutput: Schema.optionalKey(Schema.Boolean),
+  /** Takes the adapter command `extend`, which older servers can't read. */
+  computeExtendV1: Schema.optionalKey(Schema.Boolean),
+  /** Lends its own compute providers to a linked machine that its administrator allows. */
+  computeLendsV1: Schema.optionalKey(Schema.Boolean),
   /** Serves `compute.subscribeSandboxes`; on older servers only administrators see all sandboxes. */
   computeSandboxRows: Schema.optionalKey(Schema.Boolean),
+  /** Serves `compute.subscribeProviders` and what the Compute settings send; `computeV1` came first. */
+  computeProviders: Schema.optionalKey(Schema.Boolean),
   /** Serves `compute.switch`; an older server has no answer to it. */
   computeSwitch: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Serves `compute.return`, commits with the `message` of `compute.bringCommits`, and starts an ended
+   * sandbox again by `compute.switch`. Older servers drop the message silently.
+   */
+  computeReturn: Schema.optionalKey(Schema.Boolean),
   /** Relays its linked machines' status to its clients (`peerLinks.subscribeMachine`). */
   linkedMachines: Schema.optionalKey(Schema.Boolean),
   /** Saves `machineResources.buckets` and releases claims; older servers drop bucket patches silently. */

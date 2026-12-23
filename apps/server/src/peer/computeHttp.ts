@@ -18,11 +18,11 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
-import { EnvironmentAuth } from "../auth/EnvironmentAuth.ts";
+import { EnvironmentAuth, isServerAuthCredentialError } from "../auth/EnvironmentAuth.ts";
+import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore } from "../compute/ComputeStore.ts";
 import { failure, fingerprint } from "../compute/Core.ts";
 import { deployHost } from "../compute/DeployHost.ts";
-import { ComputeDrivers } from "../compute/Drivers.ts";
 import { rawHost } from "../compute/RawHost.ts";
 import { isTunnel } from "../compute/worker/Frames.ts";
 import { connectFrom } from "../compute/worker/Sockets.ts";
@@ -32,8 +32,13 @@ import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { allowLongUpload } from "../httpResponseErrorGuard.ts";
 import { LINK_EXPIRES_AT_HEADER } from "../mcp/McpInvocationContext.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
-import { receive, receiveWorker, type Receiver } from "./ComputeReceiver.ts";
-import { CORRELATION_HEADER, PEER_COMPUTE_PATH, TUNNEL_HEADER } from "./PeerComputeRelay.ts";
+import { isLent, receive, receiveWorker, type Receiver } from "./ComputeReceiver.ts";
+import {
+  CORRELATION_HEADER,
+  LINK_ENDED_HEADER,
+  PEER_COMPUTE_PATH,
+  TUNNEL_HEADER,
+} from "./PeerComputeRelay.ts";
 import { LINK_CLIENT_NAME_PREFIX } from "./PeerLinks.ts";
 
 const decode = Schema.decodeUnknownEffect(ComputePeerMessage);
@@ -58,11 +63,14 @@ const layerRoutes = (receiver: Receiver) =>
       )
         return refuse(403);
       const auth = yield* EnvironmentAuth;
-      const verify = auth
-        .authenticateMcpClient(request)
-        .pipe(Effect.mapError(() => failure("denied", "link")));
-      const caller = yield* verify;
-      if (!caller.peerLink || caller.access !== "full-access") return refuse(403);
+      const signedIn = auth.authenticateMcpClient(request);
+      const verify = signedIn.pipe(Effect.mapError(() => failure("denied", "link")));
+      const caller = yield* signedIn.pipe(
+        Effect.catchIf(isServerAuthCredentialError, () => Effect.succeed(null)),
+        Effect.mapError(() => failure("denied", "link")),
+      );
+      if (!caller) return HttpServerResponse.setHeader(refuse(401), LINK_ENDED_HEADER, "true");
+      if (!caller.peerLink) return refuse(403);
       const tunnel = request.headers[TUNNEL_HEADER];
       const message: ComputePeerMessage =
         tunnel !== undefined
@@ -76,6 +84,9 @@ const layerRoutes = (receiver: Receiver) =>
               ),
               Effect.flatMap(decode),
             );
+      const mayUse = ({ access }: typeof caller) =>
+        access === "full-access" || isLent(receiver, message);
+      if (!mayUse(caller)) return refuse(403);
       const outgoingHeaders = {
         ...headers,
         [CORRELATION_HEADER]: fingerprint(message),
@@ -98,7 +109,7 @@ const layerRoutes = (receiver: Receiver) =>
           if (
             !current.peerLink ||
             current.sessionId !== caller.sessionId ||
-            current.access !== "full-access" ||
+            !mayUse(current) ||
             ("scope" in message && message.expiresAtMs <= (yield* Clock.currentTimeMillis))
           )
             return yield* failure("denied", "link");
@@ -166,7 +177,7 @@ export const layer = routes(
     return {
       environmentId: yield* (yield* ServerEnvironment).getEnvironmentId,
       store: yield* ComputeStore,
-      drivers: yield* ComputeDrivers,
+      lender: (yield* ComputeService).lender,
       raw: rawHost(processJobs, supervisor.channel, deployHost(stateDir), connectFrom(port)),
     };
   }),

@@ -10,7 +10,13 @@ import { ChildProcessSpawner } from "effect/process";
 
 import { failure } from "../Core.ts";
 import { makeFileHelper } from "./FileHelper.ts";
-import { asAccount, MOUNTS, prepareJobGroups, type JobAccount } from "./Processes.ts";
+import {
+  asAccount,
+  MOUNTS,
+  prepareAccountGroup,
+  prepareJobGroups,
+  type JobAccount,
+} from "./Processes.ts";
 import type { JobHome } from "./Supervisor.ts";
 
 const exec = NodeUtil.promisify(NodeChildProcess.execFile);
@@ -56,15 +62,16 @@ async function prepare(name: string, path: string, docker?: number): Promise<Job
   const groups = docker === undefined ? gid : `${gid} ${docker}`;
   if ((await exec(file, args)).stdout !== `${uid}\n${groups}\n`)
     throw failure("denied", "permission");
+  await prepareAccountGroup(name);
   return account;
 }
 
-async function checkGuest() {
+async function checkGuest(ownMemoryBytes: number) {
   if (process.getuid?.() !== 0) throw failure("denied", "permission");
   for (const kind of ["hardlinks", "symlinks"])
     if ((await NodeFSP.readFile(`/proc/sys/fs/protected_${kind}`, "utf8")).trim() !== "1")
       throw failure("denied", "permission");
-  await prepareJobGroups();
+  await prepareJobGroups(ownMemoryBytes);
 }
 
 async function dockerGroup() {
@@ -84,14 +91,16 @@ const guarded = <A>(run: () => Promise<A>) =>
 export const makeAccounts = Effect.fn("ComputeWorker.accounts")(function* (options: {
   readonly target: ComputeTargetRef;
   readonly path: string;
+  /** What all jobs together leave to everything else. */
+  readonly ownMemoryBytes: number;
   /** This process's own, root's. */
   readonly environment: NodeJS.ProcessEnv;
-  readonly helper: readonly [string, ...string[]];
+  readonly command: readonly [string, ...string[]];
   /** Its jobs may use Docker, and become root with it. */
   readonly withDocker: boolean;
 }) {
-  const { target, path, environment, helper, withDocker } = options;
-  yield* guarded(checkGuest);
+  const { target, path, ownMemoryBytes, environment, command, withDocker } = options;
+  yield* guarded(() => checkGuest(ownMemoryBytes));
   const docker = withDocker ? yield* guarded(dockerGroup) : undefined;
   const scope = yield* Effect.scope;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -107,16 +116,16 @@ export const makeAccounts = Effect.fn("ComputeWorker.accounts")(function* (optio
         const made = homes.get(name);
         if (made) return made;
         const account = yield* guarded(() => prepare(name, path, docker));
-        const files = yield* makeFileHelper({
+        const helper = yield* makeFileHelper({
           target,
           // Jobs of the account can read this process's environment.
           environment: { PATH: environment.PATH ?? "", HOME: account.home },
-          command: asAccount(account, helper),
+          command: asAccount(account, command),
         }).pipe(
           Scope.provide(scope),
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         );
-        const home = { account, helper: files };
+        const home = { account, helper };
         homes.set(name, home);
         return home;
       }),

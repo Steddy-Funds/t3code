@@ -1,8 +1,12 @@
 import {
   ComputePeerResponse,
   ComputeWorkerFrame,
+  COMPUTE_MACHINE,
   computeRawPermission,
+  computeRawPermissions,
+  type ComputeAdapter,
   type ComputeAdapterCommand,
+  type ComputeAdapterId,
   type ComputeFailure,
   type ComputePeerMessage,
   type ComputePeerRequest,
@@ -11,6 +15,7 @@ import {
   type ComputeWorkerRequest,
   type EnvironmentId,
   type ExecutionEnvironmentCapabilities,
+  type RuntimeMode,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -23,6 +28,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as Struct from "effect/Struct";
 
 import type {
   ComputeAuthority,
@@ -30,7 +36,14 @@ import type {
   ComputeRoute,
   ComputeWorkerChannel,
 } from "../compute/ComputePorts.ts";
-import { failure, fingerprint, operationId, sameTarget } from "../compute/Core.ts";
+import {
+  failure,
+  fingerprint,
+  isOtherLink,
+  lentAdapterId,
+  operationId,
+  sameTarget,
+} from "../compute/Core.ts";
 import { isTunnel } from "../compute/worker/Frames.ts";
 import { LINK_EXPIRES_AT_HEADER } from "../mcp/McpInvocationContext.ts";
 import { PeerLinks } from "./PeerLinks.ts";
@@ -38,6 +51,9 @@ import { PeerLinks } from "./PeerLinks.ts";
 export const PEER_COMPUTE_PATH = "/api/peer/compute";
 export const TUNNEL_HEADER = "t3-compute-tunnel";
 export const CORRELATION_HEADER = "t3-compute-request";
+/** With a 401 of T3 Code itself, not of something on the way to it. */
+export const LINK_ENDED_HEADER = "t3-compute-link-ended";
+
 export class PeerComputeRelay extends Context.Service<PeerComputeRelay, ComputePeerPort>()(
   "t3/peer/PeerComputeRelay",
 ) {}
@@ -70,17 +86,20 @@ export const rawEnvelope = Effect.fn("PeerComputeRelay.rawEnvelope")(function* (
 ) {
   const { command } = request;
   const required = command.kind === "dispatch" ? computeRawPermission(command.operation) : "exec";
+  const full = authority.runtimeMode === "full-access";
   const grant = authority.grants.find(
-    (g) =>
-      g.scope.kind === "raw" &&
-      sameTarget(g.scope.target, target) &&
-      g.scope.target.linkId === target.linkId &&
+    ({ scope }) =>
+      scope.kind === "raw" &&
+      sameTarget(scope.target, target) &&
+      scope.target.linkId === target.linkId &&
       required &&
-      g.scope.operations.includes(required) &&
-      request.context.roots.every((root) => g.scope.kind === "raw" && g.scope.roots.includes(root)),
+      (scope.deploy
+        ? command.kind !== "dispatch"
+        : full && computeRawPermissions(scope).includes(required)) &&
+      request.context.roots.every((root) => scope.roots.includes(root)),
   );
   if (
-    authority.runtimeMode !== "full-access" ||
+    authority.runtimeMode === "approval-required" ||
     authority.interactionMode !== "default" ||
     !grant ||
     grant.scope.kind !== "raw" ||
@@ -97,23 +116,34 @@ export const rawEnvelope = Effect.fn("PeerComputeRelay.rawEnvelope")(function* (
   } satisfies ComputeRawPeerRequest;
 });
 
-const DELIVERS = ["fetchBlob", "stageBlob", "deliver"];
-/** Whether a server is too old for a message. */
-const isUnknownTo = (
-  { computeDeployV1, computePortsV1 }: ExecutionEnvironmentCapabilities,
-  message: ComputePeerMessage,
-) => {
-  const own = "scope" in message;
-  const request = own
-    ? message.request
-    : message.command.kind === "worker"
-      ? message.command.request
-      : null;
-  if (!request) return false;
-  const { kind } = request.command;
-  if (own ? DELIVERS.includes(kind) : kind === "pack") return !computeDeployV1;
-  return isTunnel(request) && kind !== "tunnel" && !computePortsV1;
+/** Below full access, a sandbox's machine packs its files only since threads there may deploy. */
+const canPack = (capabilities: ExecutionEnvironmentCapabilities, mode: RuntimeMode) =>
+  mode === "full-access" ? capabilities.computeDeployV1 : capabilities.computeDeployGrantV1;
+
+/** Whether a server is from before what a message asks for. */
+const isTooOld = (capabilities: ExecutionEnvironmentCapabilities, message: ComputePeerMessage) => {
+  if (!("scope" in message)) {
+    if (message.command.kind !== "worker") return false;
+    const { request } = message.command;
+    const { kind } = request.command;
+    if (kind === "pack") return !canPack(capabilities, message.runtimeMode);
+    return isTunnel(request) && kind !== "tunnel" && !capabilities.computePortsV1;
+  }
+  if (isTunnel(message.request)) return !capabilities.computePortsV1;
+  if (message.scope.deploy) return !capabilities.computeDeployGrantV1;
+  const delivery = ["fetchBlob", "stageBlob", "deliver"].includes(message.request.command.kind);
+  return delivery && !capabilities.computeDeployV1;
 };
+
+/** The request as the peer knows it. An older one gives a job's output only once it ended. */
+function understood(
+  request: ComputeWorkerRequest,
+  { capabilities }: { readonly capabilities: ExecutionEnvironmentCapabilities },
+): ComputeWorkerRequest {
+  const { command } = request;
+  if (capabilities.computeJobOutput || !("output" in command)) return request;
+  return { ...request, command: Struct.omit(command, ["output"]) };
+}
 
 const matches = (frame: ComputeWorkerFrame, request: ComputeWorkerRequest) =>
   "operationId" in frame &&
@@ -121,21 +151,63 @@ const matches = (frame: ComputeWorkerFrame, request: ComputeWorkerRequest) =>
   sameTarget(frame.target, request.target);
 
 function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
+  /** Links that are kept here but that their machine has ended. */
+  const ended = new Set<string>();
+  const linkId = Effect.fn("PeerComputeRelay.linkId")(function* (environmentId: EnvironmentId) {
+    if (!links.current) return yield* failure("unavailable", "link");
+    const current = yield* links
+      .current(environmentId)
+      .pipe(Effect.mapError(() => failure("unavailable", "link")));
+    if (!current || ended.has(current.incarnation)) return null;
+    const isOver = DateTime.isLessThanOrEqualTo(current.link.expiresAt, yield* DateTime.now);
+    return isOver ? null : current.incarnation;
+  });
+  const renews = (now: string, before: string) => links.renews?.(now, before) ?? false;
+  /** What holds for a sandbox there once the link is over, instead of the error. */
+  const orUnlinked =
+    <B>(
+      {
+        environmentId,
+        linkId: before,
+        provider,
+      }: Pick<ComputeAdapter, "environmentId" | "linkId" | "provider">,
+      over: Effect.Effect<B, ComputeFailure>,
+    ) =>
+    <A>(call: Effect.Effect<A, ComputeFailure>) =>
+      call.pipe(
+        Effect.catch((error) =>
+          linkId(environmentId).pipe(
+            // At a provider linked one by one they may still run after the machine is linked again.
+            Effect.map(
+              (now) =>
+                now === null ||
+                (provider === COMPUTE_MACHINE &&
+                  before !== null &&
+                  isOtherLink(now, before, renews)),
+            ),
+            Effect.orElseSucceed(() => false),
+            Effect.flatMap((isOver) => (isOver ? over : Effect.fail(error))),
+          ),
+        ),
+      );
   const resolve = Effect.fn("PeerComputeRelay.resolve")(function* (
     environmentId: EnvironmentId,
     linkId?: string | null,
+    adapterId?: ComputeAdapterId,
   ) {
+    // What it lends to a link it allows on its own.
+    const lends = adapterId === lentAdapterId(environmentId);
     const peer = yield* links
       .resolve(environmentId)
       .pipe(Effect.mapError(() => failure("unavailable", "link")));
     if (
       peer.link.environmentId !== environmentId ||
-      peer.link.access !== "full-access" ||
+      (!lends && peer.link.access !== "full-access") ||
       !peer.incarnation ||
       (linkId !== undefined && peer.incarnation !== linkId)
     )
       return yield* failure("denied", "link");
-    if (!peer.capabilities.computeAdapterV1)
+    if (!(lends ? peer.capabilities.computeLendsV1 : peer.capabilities.computeAdapterV1))
       return yield* failure("unsupported_surface", "protocol");
     return { ...peer, incarnation: peer.incarnation };
   });
@@ -144,9 +216,11 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
     linkId: string | null,
     outgoing?: Bytes,
   ) {
-    const { environmentId } = "scope" in message ? message.scope.target : message;
-    const peer = yield* resolve(environmentId, linkId);
-    if (isUnknownTo(peer.capabilities, message))
+    const peer = yield* "scope" in message
+      ? resolve(message.scope.target.environmentId, linkId)
+      : resolve(message.environmentId, linkId, message.adapterId);
+    const { environmentId } = peer.link;
+    if (isTooOld(peer.capabilities, message))
       return yield* failure("unsupported_surface", "protocol");
     const post = HttpClientRequest.post(peer.url + PEER_COMPUTE_PATH).pipe(
       HttpClientRequest.setHeader("authorization", `Bearer ${peer.token}`),
@@ -164,6 +238,7 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
         Effect.timeout("30 seconds"),
         Effect.mapError(() => failure("unavailable", "link")),
       );
+    if (response.status === 401 && response.headers[LINK_ENDED_HEADER]) ended.add(peer.incarnation);
     if (response.status === 401 || response.status === 403) return yield* failure("denied", "link");
     // An older server doesn't know every kind of tunnel.
     if (outgoing && response.status === 400)
@@ -248,8 +323,14 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
     );
 
   const port: ComputePeerPort = {
+    linkId,
+    renews,
+    packs: Effect.fn("PeerComputeRelay.packs")(function* (adapter, mode) {
+      const { capabilities } = yield* resolve(adapter.environmentId, undefined, adapter.adapterId);
+      if (!canPack(capabilities, mode)) return yield* failure("unsupported_surface", "protocol");
+    }),
     enrolled: Effect.fn("PeerComputeRelay.enrolled")(function* (environmentId, adapterId) {
-      const peer = yield* resolve(environmentId);
+      const peer = yield* resolve(environmentId, undefined, adapterId);
       const result = yield* call(
         {
           version: 1,
@@ -272,11 +353,18 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
         return yield* failure("unavailable", "protocol");
       return { ...result.adapter, linkId: peer.incarnation };
     }),
-    inventory: Effect.fn("PeerComputeRelay.inventory")(function* (route) {
-      const result = yield* call(envelope(route, { kind: "inventory" }), route.adapter.linkId);
-      if (result.kind !== "inventory") return yield* failure("unavailable", "protocol");
-      return result.targets;
-    }),
+    inventory: Effect.fn("PeerComputeRelay.inventory")(
+      function* (route, saved) {
+        const lends = route.adapter.provider === COMPUTE_MACHINE;
+        const result = yield* call(
+          envelope(route, { kind: "inventory", ...(lends && saved && { saved }) }),
+          route.adapter.linkId,
+        );
+        if (result.kind !== "inventory") return yield* failure("unavailable", "protocol");
+        return result.targets;
+      },
+      (effect, { adapter }) => effect.pipe(orUnlinked(adapter, Effect.succeed([]))),
+    ),
     create: Effect.fn("PeerComputeRelay.create")(function* (route, request) {
       const result = yield* call(
         envelope(route, { kind: "create", request }),
@@ -285,27 +373,41 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
       if (result.kind !== "created") return yield* failure("unavailable", "protocol");
       return result.target;
     }),
-    recover: Effect.fn("PeerComputeRelay.recover")(function* (route, request) {
-      const result = yield* call(
-        envelope(route, { kind: "recover", request }),
-        route.adapter.linkId,
-      );
-      if (result.kind !== "created") return yield* failure("unavailable", "protocol");
-      return result.target;
-    }),
+    recover: Effect.fn("PeerComputeRelay.recover")(
+      function* (route, request) {
+        const result = yield* call(
+          envelope(route, { kind: "recover", request }),
+          route.adapter.linkId,
+        );
+        if (result.kind !== "created") return yield* failure("unavailable", "protocol");
+        return result.target;
+      },
+      // What counts on the other machine is stopped there. What counts here may still cost.
+      (effect, { adapter }) =>
+        adapter.provider === COMPUTE_MACHINE
+          ? effect.pipe(orUnlinked(adapter, Effect.fail(failure("not_found", "provider"))))
+          : effect,
+    ),
     stop: Effect.fn("PeerComputeRelay.stop")(function* (route, target) {
       const result = yield* call(envelope(route, { kind: "stop", target }), route.adapter.linkId);
       if (result.kind !== "stopping") return yield* failure("unavailable", "protocol");
     }),
+    extend: Effect.fn("PeerComputeRelay.extend")(function* (route, target, validUntilMs) {
+      const { environmentId, linkId, adapterId } = route.adapter;
+      const { capabilities } = yield* resolve(environmentId, linkId, adapterId);
+      if (!capabilities.computeExtendV1) return yield* failure("unsupported_surface", "protocol");
+      const result = yield* call(envelope(route, { kind: "extend", target, validUntilMs }), linkId);
+      if (result.kind !== "extended") return yield* failure("unavailable", "protocol");
+    }),
     channel: Effect.fn("PeerComputeRelay.channel")(function* (route, target) {
-      const { linkId } = route.adapter;
-      yield* resolve(route.adapter.environmentId, linkId);
+      const { adapterId, environmentId, linkId } = route.adapter;
+      const peer = yield* resolve(environmentId, linkId, adapterId);
       const message = (request: ComputeWorkerRequest) =>
         envelope({ ...route, operationId: request.operationId }, { kind: "worker", request });
       const channel: ComputeWorkerChannel = {
         request: (request) =>
           sameTarget(request.target, target)
-            ? callWorker(message(request), linkId)
+            ? callWorker(message(understood(request, peer)), linkId)
             : Effect.fail(failure("denied", "generation")),
         events: (request) =>
           sameTarget(request.target, target)
@@ -318,11 +420,28 @@ function makeRelay(links: PeerLinks["Service"], http: HttpClient.HttpClient) {
       };
       return channel;
     }),
+    lent: Effect.fn("PeerComputeRelay.lent")(function* ({ environmentId, linkId }, moved) {
+      const result = yield* call(
+        {
+          version: 1,
+          operationId: operationId(),
+          namespace: fingerprint(["lent", linkId]),
+          runtimeMode: "approval-required",
+          interactionMode: "plan",
+          environmentId,
+          adapterId: lentAdapterId(environmentId),
+          command: { kind: "lent", ...(moved && { moved }) },
+        },
+        linkId,
+      );
+      if (result.kind !== "lent") return yield* failure("unavailable", "protocol");
+      return result.lent;
+    }),
     raw: Effect.fn("PeerComputeRelay.raw")(function* (authority, target) {
-      yield* resolve(target.environmentId, target.linkId);
+      const peer = yield* resolve(target.environmentId, target.linkId);
       const channel: ComputeWorkerChannel = {
         request: (request) =>
-          rawEnvelope(authority, target, request).pipe(
+          rawEnvelope(authority, target, understood(request, peer)).pipe(
             Effect.flatMap((message) => callWorker(message, target.linkId)),
           ),
         events: (request) =>

@@ -65,6 +65,8 @@ const FIRST_RETRY_MS = 5 * 60_000;
 const SILENT_MS = 15_000;
 /** Looks further apart than this don't tell that nothing answered between them. */
 const LOOKS_WITHIN_MS = 2 * 60_000;
+/** How long one that was silent has to answer before its earlier silence no longer counts. */
+const STEADY_MS = 30_000;
 export const STOP_AHEAD_MS = COMPUTE_STOP_AHEAD_MS;
 /** The longest wait before one that runs past its time is asked to stop once more. */
 const STOP_AGAIN_MS = 15 * 60_000;
@@ -130,8 +132,15 @@ interface Session {
   next: Deferred.Deferred<ComputeWorkerChannel, ComputeFailure>;
   /** When the connection was lost. Null while its create is under way. */
   waitingSince: number | null;
-  /** The first and the latest of the looks in a row that found it running and got no answer. */
-  silent: { readonly sinceMs: number; readonly lookedAtMs: number } | null;
+  /**
+   * The first of the looks in a row that found it running and got no answer, and the latest look.
+   * An answer ends the row only once it has lasted: `answersSinceMs` is when that began.
+   */
+  silent: {
+    readonly sinceMs: number;
+    readonly lookedAtMs: number;
+    readonly answersSinceMs?: number;
+  } | null;
   fiber: Fiber.Fiber<void> | null;
   /** The latest worker came by the provider's command and hasn't answered, so it may be damaged. */
   doubtful: boolean;
@@ -696,16 +705,26 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
   /**
    * Since when a running sandbox has not answered, once that is long enough to give it up. Time in
    * which nobody looked doesn't count: T3 was off, its machine slept, or the provider was out of
-   * reach too. The session goes on trying, and one that answers after all is back.
+   * reach too. The session goes on trying, and one that answers after all is back. One that only
+   * answered for a moment has been silent since before that.
    */
   const givenUpSince = (session: Session, answers: boolean, now: number) => {
     const { silent, line, waitingSince } = session;
     // A create that never had a worker has its own end.
-    if (answers || (!line && waitingSince === null)) {
+    if (!line && waitingSince === null) {
       session.silent = null;
       return null;
     }
-    const sinceMs = silent && now - silent.lookedAtMs <= LOOKS_WITHIN_MS ? silent.sinceMs : now;
+    const before = silent && now - silent.lookedAtMs <= LOOKS_WITHIN_MS ? silent : null;
+    if (answers) {
+      const { sinceMs, answersSinceMs = now } = before ?? {};
+      session.silent =
+        sinceMs !== undefined && now - answersSinceMs < STEADY_MS
+          ? { sinceMs, lookedAtMs: now, answersSinceMs }
+          : null;
+      return null;
+    }
+    const sinceMs = before?.sinceMs ?? now;
     session.silent = { sinceMs, lookedAtMs: now };
     return now - sinceMs >= GIVEN_UP_AFTER ? sinceMs : null;
   };

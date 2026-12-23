@@ -1,6 +1,7 @@
 import {
   computeCostLabel,
   computeProviderName,
+  computeTargetProvider,
   computeResourcesLabel,
   computeStartPriceLabel,
 } from "@t3tools/client-runtime/state/compute";
@@ -37,6 +38,21 @@ export function SandboxTargets({
       value={value ?? ""}
       onValueChange={(next) => onChange(String(next))}
     >
+      {options.map(({ target, available }) => (
+        <Choice
+          key={target.targetId}
+          value={target.targetId}
+          name={<SandboxName name={target.name} />}
+          cost={target.cost}
+        >
+          <span className="text-muted-foreground text-xs wrap-anywhere">
+            {computeTargetProvider(target, m)} · {hostName(target.environmentId)}
+          </span>
+          <span className="text-muted-foreground text-xs tabular-nums">
+            {gt`${{ resources: computeResourcesLabel(available, m) }} free`}
+          </span>
+        </Choice>
+      ))}
       {fresh.map(({ key, adapter, hourlyMicros, size, startMicros }) => (
         <Choice
           key={key}
@@ -45,8 +61,8 @@ export function SandboxTargets({
           cost={hourlyMicros === 0 ? { kind: "included" } : { kind: "metered", hourlyMicros }}
         >
           <span className="text-muted-foreground text-xs wrap-anywhere">
-            {computeProviderName(adapter.provider, m, adapter.name)} ·{" "}
-            {hostName(adapter.environmentId)}
+            {computeProviderName(adapter.provider, m, adapter.name)}
+            {adapter.environmentId ? ` · ${hostName(adapter.environmentId)}` : null}
           </span>
           {size ? (
             <span className="text-muted-foreground text-xs tabular-nums">
@@ -58,21 +74,6 @@ export function SandboxTargets({
               {computeStartPriceLabel(startMicros, m)}
             </span>
           ) : null}
-        </Choice>
-      ))}
-      {options.map(({ target, available }) => (
-        <Choice
-          key={target.targetId}
-          value={target.targetId}
-          name={<SandboxName name={target.name} />}
-          cost={target.cost}
-        >
-          <span className="text-muted-foreground text-xs wrap-anywhere">
-            {computeProviderName(target.provider, m)} · {hostName(target.environmentId)}
-          </span>
-          <span className="text-muted-foreground text-xs tabular-nums">
-            {gt`${{ resources: computeResourcesLabel(available, m) }} free`}
-          </span>
         </Choice>
       ))}
     </RadioGroup>

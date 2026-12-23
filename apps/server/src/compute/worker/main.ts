@@ -1,6 +1,6 @@
 // Entry point of the bundle a sandbox runs. As root it supervises: the pipe is its whole lifetime,
 // so when stdin closes every job is killed. With `files` it is that supervisor's helper, which
-// opens workspace files as a job account, where a planted link leads to nothing a job can't read.
+// opens workspace files and connections as a job account, so they reach only what a job can.
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeStream from "@effect/platform-node/NodeStream";
@@ -16,6 +16,7 @@ import { makeGuestWorkspace } from "../workspace/GuestWorkspace.ts";
 import { makeAccounts } from "./Accounts.ts";
 import { encodeFrame } from "./Frames.ts";
 import { serveWorker } from "./Guest.ts";
+import { imageNode } from "./Processes.ts";
 import { makeSupervisor } from "./Supervisor.ts";
 
 const readTarget = Schema.decodeUnknownEffect(ComputeTargetRef);
@@ -51,13 +52,14 @@ const main = Effect.gen(function* () {
     yield* makeSupervisor({
       target,
       environment: { ...process.env, SHELL: "/bin/bash", TMPDIR: "/tmp" },
+      node: yield* Effect.promise(() => imageNode(jobPath)),
       accounts: yield* makeAccounts({
         target,
         path: jobPath,
         withDocker: docker === "docker",
         ownMemoryBytes: Number(ownMemoryBytes),
         environment: process.env,
-        helper: [
+        command: [
           process.execPath,
           process.argv[1] ?? "",
           "files",

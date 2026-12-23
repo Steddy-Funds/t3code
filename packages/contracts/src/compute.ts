@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 import {
+  AuthSessionId,
   EnvironmentId,
   NonBlankString,
   NonNegativeInt,
@@ -99,8 +100,14 @@ export const ComputeFailureReason = Schema.Literals([
   "saved_value",
   /** A thread this one came from is gone, so nobody can tell whose saved values it may use. */
   "origin_gone",
+  /** The sandbox started before an update that this needs. */
+  "outdated",
+  /** Git or a file stopped it in the thread's own folder on the machine. Only a return says so. */
+  "folder",
   /** The task runs in a narrower mode than the thread that started it. */
   "narrower_task",
+  /** The user's limit for agents' tasks on a machine is below full access. */
+  "task_limit",
 ]);
 export type ComputeFailureReason = typeof ComputeFailureReason.Type;
 
@@ -212,7 +219,10 @@ export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("Comput
   operationId: Schema.optionalKey(ComputeOperationId),
   quota: Schema.optionalKey(ComputeQuotaUse),
   unsaved: Schema.optionalKey(Schema.Array(ComputeUnsaved)),
-  /** With `running`: what only the machines that made it can stop, as their threads work there. */
+  /**
+   * With `running`: what only the machines that made it can stop, as their threads work there. With
+   * `unsaved`: the sandbox whose work only its machine can save.
+   */
   linked: Schema.optionalKey(Schema.Array(ComputeLinkedSandbox)),
   /** With `running`: those past their time that only a person can say are gone. */
   overdue: Schema.optionalKey(Schema.Array(ComputeOverdueSandbox)),
@@ -232,6 +242,8 @@ export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()("Comput
 /** A kind of provider, such as `sbx`. A client that doesn't know one shows the adapter's name. */
 export const ComputeProvider = ProviderSlug;
 export type ComputeProvider = typeof ComputeProvider.Type;
+/** The kind, and the only product, of a linked machine that lends its own providers. */
+export const COMPUTE_MACHINE = "machine";
 /** One account or installation of a kind. The default one is named like its kind. */
 export const ComputeProviderInstanceId = ProviderSlug.pipe(
   Schema.brand("ComputeProviderInstanceId"),
@@ -268,6 +280,8 @@ export const ComputeStartProblem = Schema.Struct({
     "no_answer",
     "needs_setting",
     "host_version",
+    "not_allowed",
+    "not_lent",
     "copy",
     "provider_off",
     "provider_asks",
@@ -323,6 +337,8 @@ export const ComputeSandboxStart = Schema.Struct({
   adapterName: Schema.optionalKey(Id),
   targetName: Schema.optionalKey(Id),
   commit: Schema.optionalKey(Id),
+  /** The provider takes so long to create it that it is likely downloading a new image first. */
+  downloadsImage: Schema.optionalKey(Schema.Literal(true)),
   /** The thread's earlier sandbox ended, and it goes on in this one. */
   continues: Schema.optionalKey(Schema.Literal(true)),
   /** When the files it got were saved. */
@@ -405,6 +421,8 @@ export const ComputeSample = Schema.Struct({
   receivedAtMs: NonNegativeInt,
   total: ComputeResourceRequest,
   available: ComputeResources,
+  /** The Node a command finds before anything is installed. */
+  node: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
 });
 export type ComputeSample = typeof ComputeSample.Type;
 
@@ -458,6 +476,12 @@ export type ComputeBudgetPolicy = typeof ComputeBudgetPolicy.Type;
 export const ComputeStrategy = Schema.Literals(["order", "cheapest", "room", "idle"]);
 export type ComputeStrategy = typeof ComputeStrategy.Type;
 
+/** What providers of another machine have spent. `id` names one of them and its period. */
+export const ComputeMovedSpending = Schema.Array(
+  Schema.Struct({ id: Id, micros: NonNegativeInt }),
+).check(Schema.isMaxLength(256));
+export type ComputeMovedSpending = typeof ComputeMovedSpending.Type;
+
 export const ComputeBudget = Schema.Struct({
   policy: ComputeBudgetPolicy,
   reservedMicros: NonNegativeInt,
@@ -472,6 +496,8 @@ export const ComputeBudget = Schema.Struct({
         usedMicros: NonNegativeInt,
         /** Its own limit, inside the one for everything. */
         capMicros: Schema.optionalKey(NonNegativeInt),
+        /** A linked machine counts that already, and this one's limit is 0 until a person sets it. */
+        movedAway: Schema.optionalKey(Schema.Literal(true)),
         /** As for everything, with its own month. Absent: it starts again when everything does. */
         monthlyFromMs: Schema.optionalKey(NonNegativeInt),
         countsFromMs: Schema.optionalKey(NonNegativeInt),
@@ -482,6 +508,10 @@ export const ComputeBudget = Schema.Struct({
   ),
   /** Absent: `order`. */
   strategy: Schema.optionalKey(ComputeStrategy),
+  /** The links whose machines may create here, by their sessions. A link made anew has to ask again. */
+  links: Schema.optionalKey(Schema.Array(Id).check(Schema.isMaxLength(256))),
+  /** Of `committedMicros`, what linked machines had spent themselves before they switched to this one. */
+  moved: Schema.optionalKey(ComputeMovedSpending),
   /**
    * The spending starts again every month on this day and time, in UTC. The policy's start and end
    * are then those of the current month, and the server moves them on. Absent: it ends for good.
@@ -528,6 +558,10 @@ export const ComputeSandboxTarget = Schema.Struct({
   /** An average of `available` over the last minutes. A server reckons its own. */
   recentlyFree: Schema.optionalKey(ComputeResources),
   cost: ComputeReuseCost,
+  /** The provider that runs it, where that belongs to a linked machine. */
+  via: Schema.optionalKey(Schema.Struct({ provider: ComputeProvider, name: Id })),
+  /** That machine lends no more or empties the provider, as `draining` does for a whole one. */
+  leaving: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ComputeSandboxTarget = typeof ComputeSandboxTarget.Type;
 
@@ -605,6 +639,7 @@ export type ComputeRawPermission = typeof ComputeRawPermission.Type;
 export const ComputeCommit = Schema.String.check(
   Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/),
 );
+export const ComputeCommitMessage = TrimmedNonEmptyString.check(Schema.isMaxLength(10_000));
 export const ComputeSkillSource = Schema.Struct({
   repository: TrimmedNonEmptyString,
   commit: ComputeCommit,
@@ -631,15 +666,50 @@ export const ComputeCreateGrant = Schema.Struct({
   products: Schema.Array(Id).check(Schema.isMinLength(1), Schema.isMaxLength(256)),
 });
 
+const UNSEEN = /(?! )[\p{Cc}\p{Cf}\p{Cs}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/u;
+/** Whether a person who reads it sees all of it: nothing is invisible, reorders it or only looks like a space. */
+export const isReadable = (text: string) => !UNSEEN.test(text);
+
+/** A person approves the command by reading it. */
+const ReadableCommand = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(4096),
+  // Not a pattern: agents get those as JSON Schema, where `\p` has another meaning.
+  Schema.makeFilter((command: string) => isReadable(command.replace(/[\t\n]/g, "")), {
+    expected: "a command without invisible characters",
+  }),
+);
+
+/** Fills one folder with what a sandbox built and starts this command there. Nothing else. */
+export const ComputeDeployRight = Schema.Struct({ command: Schema.optionalKey(ReadableCommand) });
+export type ComputeDeployRight = typeof ComputeDeployRight.Type;
+
 export const ComputeRawScope = Schema.Struct({
   kind: Schema.Literal("raw"),
   roots: ComputeRoots,
   operations: Schema.Array(ComputeRawPermission).check(Schema.isMinLength(1)),
+  /**
+   * Replaces `operations`, which then only says what a T3 from before it takes the grant for: one
+   * that reads this folder. Ask `computeRawPermissions` what a scope allows.
+   */
+  deploy: Schema.optionalKey(ComputeDeployRight),
 });
+type RawRights = Pick<typeof ComputeRawScope.Type, "roots" | "operations" | "deploy">;
+export const computeDeployStandsAlone = Schema.makeFilter(
+  ({ roots, operations, deploy }: RawRights) =>
+    deploy === undefined ||
+    (roots.length === 1 && operations.length === 1 && operations[0] === "read"),
+  { expected: "one folder and no other right for a deploy" },
+);
+export const computeRawPermissions = ({
+  operations,
+  deploy,
+}: Pick<RawRights, "operations" | "deploy">): readonly ComputeRawPermission[] =>
+  deploy ? [] : operations;
+
 export const ComputeRawGrant = Schema.Struct({
   ...ComputeRawScope.fields,
   target: ComputeRawTarget,
-});
+}).check(computeDeployStandsAlone);
 export type ComputeRawGrant = typeof ComputeRawGrant.Type;
 
 export const ComputeGrantScope = Schema.Union([
@@ -657,9 +727,20 @@ export const ComputeMachine = Schema.Struct({
     Schema.Struct({
       target: ComputeTargetRef,
       operations: ComputeRawScope.fields.operations,
+      deploy: ComputeRawScope.fields.deploy,
       folders: ComputeRoots,
       expiresAtMs: PositiveInt,
     }),
+  ),
+  /** Folders that rights beside `access` let it fill with compute_deploy, without asking again. */
+  alsoDeploysTo: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        folder: ComputePath,
+        ...ComputeDeployRight.fields,
+        expiresAtMs: PositiveInt,
+      }),
+    ),
   ),
 });
 export type ComputeMachine = typeof ComputeMachine.Type;
@@ -676,8 +757,48 @@ export const ComputeMachineRequest = Schema.Struct({
   /** The only folders `read` opens. `run` starts in them and can leave them. */
   folders: ComputeRoots,
   durationMs: PositiveInt,
+  /**
+   * With `run`: reads and changes files in `folders`, without commands. An app that doesn't know
+   * this shows more than the thread gets, never less.
+   */
+  filesOnly: Schema.optionalKey(Schema.Literal(true)),
+  /** A person chose it for the thread's start. `reason` is then only for apps that don't know this. */
+  atStart: Schema.optionalKey(Schema.Literal(true)),
+  /** Asks for this alone. `access` is then `run`, which is how an older app shows it. */
+  deploy: Schema.optionalKey(ComputeDeployRight),
 });
 export type ComputeMachineRequest = typeof ComputeMachineRequest.Type;
+
+export const ComputeMachineLevel = Schema.Literals(["read", "write", "run"]);
+export type ComputeMachineLevel = typeof ComputeMachineLevel.Type;
+export const computeMachineLevel = ({
+  access,
+  filesOnly,
+}: Pick<ComputeMachineRequest, "access" | "filesOnly">): ComputeMachineLevel =>
+  access === "run" && filesOnly ? "write" : access;
+
+export const COMPUTE_LEVEL_OPERATIONS = {
+  read: ["read"],
+  write: ["read", "write"],
+  run: ["read", "write", "exec"],
+} as const satisfies Record<ComputeMachineLevel, readonly ComputeRawPermission[]>;
+
+/** What a person lets a new thread do on a machine, counted from the start of its first turn. */
+export const ComputeStartAccess = Schema.Struct({
+  environmentId: EnvironmentId,
+  level: ComputeMachineLevel,
+  folders: ComputeRoots,
+  durationMs: PositiveInt,
+});
+export type ComputeStartAccess = typeof ComputeStartAccess.Type;
+
+/** That choice as its run keeps it. It gives nothing: the thread's `machine_request` does. */
+export const ComputeChosenAccess = Schema.Struct({
+  ...ComputeStartAccess.fields,
+  /** Only this session gives it with a start, the first one or one tried again. */
+  chosenBy: AuthSessionId,
+});
+export type ComputeChosenAccess = typeof ComputeChosenAccess.Type;
 
 export const ComputeMachineRequestStatus = Schema.Literals([
   "pending",
@@ -756,6 +877,10 @@ export const ComputeWork = Schema.Struct({
   branch: Id,
   /** Its first commits came out, so the name stays, whatever becomes of the title or the branch. */
   named: Schema.optionalKey(Schema.Literal(true)),
+  /** The last of its other branches in the project, oldest first. `branch` is the newest. */
+  earlier: Schema.optionalKey(Schema.Array(Id)),
+  /** Those of its branches that are only here because their last push failed. */
+  pushFailed: Schema.optionalKey(Schema.Array(Id)),
   /** `here` is this machine's repository. `pushed` means the remote has all of it. */
   branchState: Schema.Literals(["none", "here", "pushed"]),
   /** Where the branch goes when it is pushed, as `host/owner/repository`. */
@@ -909,6 +1034,16 @@ export const ComputeBindingStatus = Schema.Struct({
   /** The thread went on here after its last sandbox ended. Its agent is told once. */
   continued: Schema.optionalKey(ComputeContinued),
   move: Schema.optionalKey(ComputeMove),
+  /** Set where the thread left a sandbox and its work came along to this machine. */
+  cameAlong: Schema.optionalKey(
+    Schema.Struct({
+      commits: Schema.Boolean,
+      /** Files that had uncommitted changes and have them here now. */
+      uncommitted: NonNegativeInt,
+      /** The save that came along. */
+      snapshotDigest: Schema.optionalKey(ComputeDigest),
+    }),
+  ),
   /** The thread came back from the machine. Its agent is told once. */
   cameBack: Schema.optionalKey(ComputeCameBack),
   switching: Schema.optionalKey(ComputeSwitch),
@@ -932,6 +1067,8 @@ export const ComputeBindingStatus = Schema.Struct({
   hourlyMicros: Schema.optionalKey(NonNegativeInt),
   /** What the last save had to leave out. It is still in the sandbox, unless that has ended. */
   leftOut: Schema.optionalKey(ComputeLeftOut),
+  /** Uncommitted changes that stayed on the machine when it took the others along. */
+  stayed: Schema.optionalKey(ComputeLeftOut),
   /** When the provider ends the sandbox. Absent for one that isn't made for a time. */
   expiresAtMs: Schema.optionalKey(PositiveInt),
   /** T3 would let it run on while it is in use, but for this. It ends at `expiresAtMs`. */
@@ -982,6 +1119,17 @@ export type ComputeBindingStatus = typeof ComputeBindingStatus.Type;
 
 const ComputeJobKind = Schema.Literals(["exec", "test", "git", "terminal", "service"]);
 
+/** What a project names for its own commands, under the root it is in. */
+export const ComputeProjectTools = Schema.Struct({
+  root: ComputePath,
+  node: Schema.optionalKey(Schema.Struct({ version: Schema.String, file: Schema.String })),
+  packageManager: Schema.optionalKey(
+    Schema.Struct({ name: Schema.String, version: Schema.String }),
+  ),
+  vitePlus: Schema.optionalKey(Schema.Literal(true)),
+});
+export type ComputeProjectTools = typeof ComputeProjectTools.Type;
+
 export const ComputeSessionContext = Schema.Struct({
   binding: ComputeBinding,
   /** What the thread may do now, at the revisions a run is admitted with. */
@@ -995,7 +1143,9 @@ export const ComputeSessionContext = Schema.Struct({
   instructions: Schema.String.check(Schema.isMaxLength(262144)),
   skillIndex: Schema.String.check(Schema.isMaxLength(262144)),
   /** Whose uncommitted changes the sandbox started with, if any. */
-  startChanges: Schema.optionalKey(Schema.Literals(["parent", "run"])),
+  startChanges: Schema.optionalKey(Schema.Literals(["parent", "run", "machine"])),
+  /** Those of the machine that stayed there. */
+  stayed: Schema.optionalKey(ComputeLeftOut),
   /** Its jobs may use Docker. */
   docker: Schema.optionalKey(Schema.Literal(true)),
   /** What the user calls the sandbox and the machine that runs it. */
@@ -1003,6 +1153,14 @@ export const ComputeSessionContext = Schema.Struct({
   hostName: Schema.optionalKey(Id),
   /** Those the thread may use now, and those it may ask for. */
   machines: Schema.optionalKey(Schema.Array(ComputeMachine)),
+  /** It goes to one of them without asking. */
+  maySwitch: Schema.optionalKey(Schema.Literal(true)),
+  /** The thread's mode lets it ask only to put files on them. */
+  machinesForDeploy: Schema.optionalKey(Schema.Boolean),
+  /** The Node the sandbox came with, and what the projects in it ask for. */
+  tools: Schema.optionalKey(
+    Schema.Struct({ node: Schema.String, projects: Schema.Array(ComputeProjectTools) }),
+  ),
   /** Set until the thread's first run in the new sandbox. */
   continued: Schema.optionalKey(ComputeContinued),
   /** Jobs that were cut off since the thread's last run, which its agent may still count on. */
@@ -1035,11 +1193,23 @@ export const ComputeSessionContext = Schema.Struct({
 });
 export type ComputeSessionContext = typeof ComputeSessionContext.Type;
 
+/** Why the kernel ended a job for lack of memory. What it did not say is left out. */
+export const ComputeOutOfMemory = Schema.Struct({
+  /** What was used up: the job's own share, that of all jobs together, or the whole sandbox. */
+  limit: Schema.optionalKey(
+    Schema.Struct({ of: Schema.Literals(["job", "jobs", "sandbox"]), bytes: NonNegativeInt }),
+  ),
+  /** The process it picked. The rest of the job ended with it. */
+  process: Schema.optionalKey(Id),
+});
+export type ComputeOutOfMemory = typeof ComputeOutOfMemory.Type;
+
 export const ComputeExitProof = Schema.Struct({
   kind: Schema.Literals(["exited", "terminated"]),
   confirmedAtMs: NonNegativeInt,
   exitCode: Schema.NullOr(Schema.Int),
   signal: Schema.NullOr(Id),
+  outOfMemory: Schema.optionalKey(ComputeOutOfMemory),
 });
 export type ComputeExitProof = typeof ComputeExitProof.Type;
 
@@ -1089,6 +1259,8 @@ export const ComputeInventoryItem = Schema.Struct({
   threadIds: Schema.Array(ThreadId),
   /** When the last run or job in it ended. Absent while one goes on. */
   idleSinceMs: Schema.optionalKey(NonNegativeInt),
+  /** The linked machine it was made for. Its threads and their work are only known there. */
+  usedBy: Schema.optionalKey(Id),
   holds: Schema.Array(ComputeHold),
 });
 export type ComputeInventoryItem = typeof ComputeInventoryItem.Type;
@@ -1155,10 +1327,38 @@ export const ComputeProviderState = Schema.Literals([
   "not_installed",
   "not_running",
   "needs_setting",
+  "not_allowed",
+  /** The link to its machine has ended. */
+  "not_linked",
+  /** Its machine was linked again after that, which an administrator has to confirm. */
+  "new_link",
   "no_answer",
   // An app that doesn't know a later state still shows the provider.
 ]).pipe(Schema.catchDecoding(() => Effect.succeedSome("no_answer" as const)));
 export type ComputeProviderState = typeof ComputeProviderState.Type;
+
+/** What a linked machine lends: no accounts, and no limits but the ones it answers with. */
+export const ComputeLentProviders = Schema.Struct({
+  /** Names this link to the machine's administrator, who allows it. */
+  link: Id,
+  allowed: Schema.Boolean,
+  /** None until it is allowed. */
+  providers: Schema.Array(
+    Schema.Struct({
+      provider: ComputeProvider,
+      name: Id,
+      enabled: Schema.Boolean,
+      state: ComputeProviderState,
+      /** Of its cheapest size. */
+      hourlyMicros: NonNegativeInt,
+      /** How many more sandboxes fit. */
+      room: NonNegativeInt,
+      /** It runs on that machine itself, which has little to do. */
+      idle: Schema.Boolean,
+    }),
+  ),
+});
+export type ComputeLentProviders = typeof ComputeLentProviders.Type;
 
 export const ComputeProviderEntry = Schema.Struct({
   adapterId: ComputeAdapterId,
@@ -1174,6 +1374,8 @@ export const ComputeProviderEntry = Schema.Struct({
   /** `needs_setting`: what to run on the server's machine. */
   command: Schema.optionalKey(Id),
   running: NonNegativeInt,
+  /** Of a linked machine that answers. */
+  lent: Schema.optionalKey(ComputeLentProviders),
   /** How many of those are past their time. */
   overdue: Schema.optionalKey(PositiveInt),
   /** Only for administrators. */
@@ -1188,6 +1390,8 @@ export const ComputeProviderEntry = Schema.Struct({
       createWithoutAsking: Schema.Boolean,
       capMicros: Schema.optionalKey(NonNegativeInt),
       usedMicros: NonNegativeInt,
+      /** A linked machine counts what was spent. */
+      movedAway: Schema.optionalKey(Schema.Literal(true)),
       /** Its own limit starts again every month on this day, and next at `renewsAtMs`. */
       monthlyFromMs: Schema.optionalKey(NonNegativeInt),
       renewsAtMs: Schema.optionalKey(PositiveInt),
@@ -1294,6 +1498,30 @@ export const ComputeProviders = Schema.Struct({
       kinds: Schema.Array(ComputeProviderKind),
       /** Absent on servers that can't set up Docker Sandboxes. */
       docker: Schema.optionalKey(ComputeSetup),
+      /** What removed providers spent that still counts here, and that a linked machine can count. */
+      removed: Schema.optionalKey(
+        Schema.Array(
+          Schema.Struct({
+            adapterId: ComputeAdapterId,
+            provider: ComputeProvider,
+            name: Id,
+            usedMicros: PositiveInt,
+            /** The linked machine it was on. Only that one can count it. */
+            environmentId: Schema.optionalKey(EnvironmentId),
+          }),
+        ),
+      ),
+      /** The linked machines, once there is something to lend, and whether they may use it. */
+      links: Schema.optionalKey(
+        Schema.Array(
+          Schema.Struct({
+            link: Id,
+            name: Id,
+            allowed: Schema.Boolean,
+            running: NonNegativeInt,
+          }),
+        ),
+      ),
     }),
   ),
 });
@@ -1301,13 +1529,20 @@ export type ComputeProviders = typeof ComputeProviders.Type;
 
 /** A sandbox for whoever operates threads: nothing of prices, limits or reservations. */
 export const ComputeSandboxRow = Schema.Struct({
-  ...Struct.pick(ComputeInventoryItem.fields, ["stale", "activeJobs", "threadIds", "idleSinceMs"]),
+  ...Struct.pick(ComputeInventoryItem.fields, [
+    "stale",
+    "activeJobs",
+    "threadIds",
+    "idleSinceMs",
+    "usedBy",
+  ]),
   target: Schema.Struct(
     Struct.pick(ComputeSandboxTarget.fields, [
       "targetId",
       "generation",
       "environmentId",
       "provider",
+      "via",
       "name",
       "status",
       "lastPingAtMs",

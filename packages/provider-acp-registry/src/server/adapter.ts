@@ -19,6 +19,7 @@ import {
 } from "./copilotAcp.ts";
 import { prefersHttpMcpTransport } from "./mcpTransport.ts";
 import { defaultInstanceIdForDriver, ProviderDriverKind } from "@t3tools/contracts";
+import { rewriteOwnText } from "@t3tools/shared/composerContextReferences";
 import { readCustomModelEntries } from "@t3tools/shared/model";
 import type { AcpRegistrySettings } from "../settings.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -358,16 +359,19 @@ export const makeAcpRegistryAdapter = Effect.fn("makeAcpRegistryAdapter")(functi
             ),
           ...(isDevin
             ? {
-                rewriteUserText: (text) =>
+                rewriteUserText: (text, { inlineContextLength }) =>
                   runtimeCoordinator.getAvailableCommands(options.instanceId).pipe(
                     Effect.map(
                       Option.match({
                         onNone: () => text,
-                        onSome: ({ skills }) =>
-                          rewriteDevinSkillMentions(
+                        onSome: ({ skills }) => {
+                          const names = new Set(skills.map((skill) => skill.name));
+                          return rewriteOwnText(
                             text,
-                            new Set(skills.map((skill) => skill.name)),
-                          ),
+                            (part) => rewriteDevinSkillMentions(part, names),
+                            inlineContextLength,
+                          );
+                        },
                       }),
                     ),
                   ),

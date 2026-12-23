@@ -63,7 +63,7 @@ import {
   openNewChatWithDraft,
   openTabDetail,
 } from "../../navigation/rootNavigation.ts";
-import { useThreadSandboxed } from "../../state/compute.ts";
+import { canUseSandboxAtom, useThreadSandboxed } from "../../state/compute.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { beginNewChat, newChatDraftAtom, selectNewChatProject } from "../../state/newChat.ts";
 import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
@@ -388,6 +388,7 @@ function OpenCommandPaletteContent() {
     (config) => config?.environment.capabilities.threadPromotion,
   );
   const sandboxed = useThreadSandboxed(activeThreadRef);
+  const canUseSandbox = useAtomValue(canUseSandboxAtom(activeThreadRef?.environmentId ?? null));
   const canMoveWorkspace =
     useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null) && !sandboxed;
 
@@ -609,6 +610,16 @@ function OpenCommandPaletteContent() {
             openTabDetail("Chats", "ThreadWorkspace", { ...activeThreadRef, mode: "project" }),
         });
       }
+      if (canUseSandbox && activeThread != null) {
+        actions.push({
+          key: "sandbox",
+          kind: "action",
+          title: m(msg("Sandbox…")),
+          searchTerms: ["sandbox", "move", "run"],
+          run: () =>
+            openTabDetail("Chats", "ThreadSandboxChoice", { ...activeThreadRef, bound: sandboxed }),
+        });
+      }
     }
 
     const projectItems: CommandPaletteItem[] = projects
@@ -676,6 +687,8 @@ function OpenCommandPaletteContent() {
     canOperate,
     boringSidebarEnabled,
     canMoveWorkspace,
+    canUseSandbox,
+    sandboxed,
     shareWithGuestAllowed,
     canTriage,
     labelByEnvironmentId,

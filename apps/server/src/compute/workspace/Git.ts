@@ -26,7 +26,7 @@ export interface GitOptions {
   readonly user?: JobUser | undefined;
   readonly input?: string | Uint8Array | NodeStream.Readable;
   readonly gitDir?: string;
-  /** Replaces the empty environment. Only for asking a user's own Git about their settings. */
+  /** Replaces the empty environment. Only where a user's own Git settings have to count. */
   readonly env?: NodeJS.ProcessEnv;
   /** Exit codes returned as null instead of failing. */
   readonly allow?: readonly number[];
@@ -302,7 +302,7 @@ export async function gitBlobs(
 
 /**
  * Indexes a pack outside any repository. A large one takes many seconds to go through, so the index
- * stays beside it.
+ * stays beside it, as `besidePack` names it.
  */
 export async function indexPack(pack: string, objectFormat: "sha1" | "sha256") {
   const { index } = besidePack(pack);
@@ -315,7 +315,7 @@ export async function indexPack(pack: string, objectFormat: "sha1" | "sha256") {
 }
 
 export async function keepIds(pack: string, ids: Iterable<string>) {
-  const made = `${pack}.new.ids`;
+  const made = `${pack}.${NodeCrypto.randomUUID()}.ids`;
   await NodeFSP.writeFile(made, [...ids].join("\n"), { mode: 0o600 });
   await NodeFSP.rename(made, besidePack(pack).ids);
 }

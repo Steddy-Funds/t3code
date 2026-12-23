@@ -11,6 +11,7 @@ import {
   ForwardCompatibleArray,
   OrchestrationMessageContext,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  ComputeStartAccess,
   ProjectId as ProjectIdSchema,
   ProviderInteractionMode as ProviderInteractionModeSchema,
   ProviderOptionSelection as ProviderOptionSelectionSchema,
@@ -514,6 +515,8 @@ export interface ComposerDraft {
   /** `/clear` armed this draft: its next message starts a fresh provider session. */
   readonly freshContext?: boolean;
   readonly workspaceSelection?: ComposerDraftWorkspaceSelection;
+  /** The machine a person gives the new thread at its start. It never goes to another project. */
+  readonly machineAccess?: ComputeStartAccess;
   readonly project?: ComposerDraftProject;
 }
 
@@ -540,6 +543,8 @@ export interface ComposerDraftWorkspaceSelection {
   readonly place?: "sandbox" | "machine";
   /** The sandbox run the thread starts from, in place of a branch. Goes with local mode. */
   readonly fromRun?: DraftFromRun;
+  /** A sandbox takes the checkout's uncommitted changes along. */
+  readonly uncommitted?: boolean;
   /**
    * Local mode chosen before refs named the current branch. It is never cleared when refs load:
    * a local task runs on the checkout, so the draft keeps following it (a later checkout change
@@ -560,6 +565,7 @@ export type ComposerDraftSettingsUpdate = Pick<
   | "interactionMode"
   | "freshContext"
   | "workspaceSelection"
+  | "machineAccess"
   | "project"
 >;
 
@@ -571,6 +577,7 @@ const ComposerDraftWorkspaceSelectionSchema = Schema.Struct({
   pullRequestReference: Schema.optional(Schema.String),
   place: Schema.optional(Schema.Literals(["sandbox", "machine"])),
   fromRun: Schema.optional(DraftFromRun),
+  uncommitted: Schema.optional(Schema.Boolean),
   followsCurrentCheckout: Schema.optional(Schema.Boolean),
   repositories: Schema.optional(Schema.Array(Schema.String)),
 });
@@ -597,6 +604,7 @@ const ComposerDraftSchema = Schema.Struct({
   interactionMode: Schema.optional(ProviderInteractionModeSchema),
   freshContext: Schema.optional(Schema.Boolean),
   workspaceSelection: Schema.optional(ComposerDraftWorkspaceSelectionSchema),
+  machineAccess: Schema.optional(ComputeStartAccess),
   project: Schema.optional(ComposerDraftProjectSchema),
 });
 
@@ -784,7 +792,8 @@ function isEmptyDraft(draft: ComposerDraft): boolean {
     draft.runtimeMode === undefined &&
     draft.interactionMode === undefined &&
     draft.freshContext !== true &&
-    draft.workspaceSelection === undefined
+    draft.workspaceSelection === undefined &&
+    draft.machineAccess === undefined
   );
 }
 
@@ -1373,13 +1382,17 @@ export async function removeDeliveredCloudQueuedMessage(
           (editor.workspaceSelection.mode !== message.creation?.workspaceMode ||
             editor.workspaceSelection.branch !== message.creation?.branch ||
             editor.workspaceSelection.place !== message.creation?.place ||
+            (editor.workspaceSelection.uncommitted ?? false) !==
+              (message.creation?.uncommitted ?? false) ||
             editor.workspaceSelection.worktreePath !== message.creation?.worktreePath ||
             editor.workspaceSelection.pullRequestReference !==
               message.creation?.pullRequestReference ||
             (editor.workspaceSelection.startFromOrigin ?? false) !==
               (message.creation?.startFromOrigin ?? false) ||
             JSON.stringify(editor.workspaceSelection.repositories) !==
-              JSON.stringify(message.creation?.repositories))))
+              JSON.stringify(message.creation?.repositories))) ||
+        (editor.machineAccess !== undefined &&
+          JSON.stringify(editor.machineAccess) !== JSON.stringify(message.creation?.machineAccess)))
     )
       continue;
     const drafts = { ...saved.drafts };
@@ -1835,6 +1848,7 @@ export function clearComposerDraftContentState(
     context: _context,
     modelSelection,
     workspaceSelection,
+    machineAccess: _machineAccess,
     project: _project,
     ...retained
   } = existing;
@@ -2001,7 +2015,8 @@ export function sameComposerDraftState(a: ComposerDraft, b: ComposerDraft): bool
     a.runtimeMode === b.runtimeMode &&
     a.interactionMode === b.interactionMode &&
     a.freshContext === b.freshContext &&
-    a.workspaceSelection === b.workspaceSelection
+    a.workspaceSelection === b.workspaceSelection &&
+    a.machineAccess === b.machineAccess
   );
 }
 
@@ -2031,7 +2046,8 @@ export function undoComposerDraftMergeState(
       | "runtimeMode"
       | "interactionMode"
       | "freshContext"
-      | "workspaceSelection",
+      | "workspaceSelection"
+      | "machineAccess",
   >(
     key: K,
   ): ComposerDraft[K] => (existing[key] === merged[key] ? snapshot[key] : existing[key]);
@@ -2053,6 +2069,7 @@ export function undoComposerDraftMergeState(
     interactionMode: undoSetting("interactionMode"),
     freshContext: undoSetting("freshContext"),
     workspaceSelection: undoSetting("workspaceSelection"),
+    machineAccess: undoSetting("machineAccess"),
   };
   return withComposerDraft(current, draftKey, draft);
 }
@@ -2173,7 +2190,7 @@ export function retargetNewTaskDraft(
     ) {
       return current;
     }
-    const { workspaceSelection, ...retained } = normalizeDraft(existing);
+    const { workspaceSelection, machineAccess: _, ...retained } = normalizeDraft(existing);
     // The PR checkout is recreated on the target machine, so only the old local path is dropped.
     const base = options?.keepWorktreeBase ? newWorktreeBase(workspaceSelection) : null;
     const keptWorkspaceSelection =

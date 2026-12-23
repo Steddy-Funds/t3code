@@ -33,6 +33,7 @@ import {
   taskParent,
   written,
 } from "./Core.ts";
+import { deployments, type Starts } from "./Deploy.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import type { jobs } from "./Jobs.ts";
 import { offloadWork, type jobFiles } from "./OffloadWork.ts";
@@ -150,6 +151,7 @@ export function snapshots(
   ports: ControllerPorts,
   jobAccess: ReturnType<typeof jobs>["access"],
   files: ReturnType<typeof jobFiles>,
+  starts: Starts,
 ) {
   const { store, policy } = ports;
   // The worker keeps only a workspace's last captured content, so a second capture, also one of a
@@ -411,7 +413,9 @@ export function snapshots(
   });
   const bringChildWork = childWork(ports, { lockOf, capture, bringCommits, readCommits });
   const bringOffloadWork = offloadWork(ports, { lockOf, jobAccess, files });
+  const { deploy } = deployments(ports, lockOf, starts);
   return {
+    deploy,
     parentFiles,
     capture,
     commits,

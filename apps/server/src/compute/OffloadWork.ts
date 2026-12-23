@@ -72,6 +72,33 @@ interface JobSave {
   readonly replaced?: true;
 }
 
+/** The last job of each thread in a sandbox, whose files are still in the thread's folder there. */
+const lastJobs = Effect.fnUntraced(function* (store: Store, target: ComputeTargetRef) {
+  const last = new Map<ThreadId, ComputeJob>();
+  for (const { value: job } of yield* store.jobs.offloaded(target.targetId))
+    if (sameTarget(job.target, target) && !last.has(job.threadId)) last.set(job.threadId, job);
+  return last;
+});
+
+/** Whether its thread asked for the files of a job, and was told what is left. */
+const isTold = ({ brought, unchanged }: ComputeWorkspace) =>
+  brought !== undefined || unchanged === true;
+
+/** Whether a job still works in a sandbox, or left files there that were never saved. */
+export const holdsJobFiles = Effect.fn("ComputeController.holdsJobFiles")(function* (
+  store: Store,
+  target: ComputeTargetRef,
+) {
+  for (const job of (yield* lastJobs(store, target)).values()) {
+    if (!complete(job)) return true;
+    const { exit, sourceSnapshotDigest: source, workspaceId } = job;
+    const held = (yield* store.workspaces.get(workspaceId))?.value;
+    if (!exit || !source || !held || isTold(held)) continue;
+    if (!held.snapshotDigest || held.snapshotDigest === source) return true;
+  }
+  return false;
+});
+
 /**
  * The files that offloaded jobs leave. A thread has one folder in a sandbox, so the next job there,
  * or the thread itself, takes the place of the last one's.
@@ -207,17 +234,6 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
     }
   }, publicResult);
 
-  /** Each thread's last job there. What earlier ones left was saved before it took their place. */
-  const lastJobs = (target: ComputeTargetRef) =>
-    Effect.map(store.jobs.offloaded(target.targetId), (rows) => [
-      ...new Map(
-        rows
-          .filter(({ value }) => sameTarget(value.target, target))
-          .map(({ value }) => [value.threadId, value] as const)
-          .toReversed(),
-      ).values(),
-    ]);
-
   const saveLast = Effect.fnUntraced(function* (job: ComputeJob) {
     const { threadId, target, sourceSnapshotDigest } = job;
     const source = sourceSnapshotDigest && (yield* store.snapshots.get(sourceSnapshotDigest));
@@ -269,13 +285,13 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
     { forGood = false }: { readonly forGood?: boolean } = {},
   ) {
     const lost = yield* Effect.forEach(
-      yield* lastJobs(target),
+      (yield* lastJobs(store, target)).values(),
       Effect.fnUntraced(function* (job) {
         if (!job.exit) return [];
         const is = yield* saveLast(job);
         if (is === "whole" || (forGood && is === "without values")) return [];
         const held = (yield* store.workspaces.get(job.workspaceId))?.value;
-        return held?.brought !== undefined || held?.unchanged ? [] : [job.threadId];
+        return !held || isTold(held) ? [] : [job.threadId];
       }),
       { concurrency: 4 },
     );
@@ -294,7 +310,7 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
         if (target.status !== "running" || !target.channelReady) continue;
         const { expiresAtMs } = target;
         const ends = expiresAtMs !== null && expiresAtMs - now <= lastMinutes;
-        for (const job of yield* lastJobs(target)) {
+        for (const job of (yield* lastJobs(store, target)).values()) {
           const { jobId, workspaceId, sourceSnapshotDigest } = job;
           const next = nextAtMs.get(jobId) ?? 0;
           const held = (yield* store.workspaces.get(workspaceId))?.value;

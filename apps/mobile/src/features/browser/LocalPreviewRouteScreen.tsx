@@ -169,7 +169,11 @@ export function LocalPreviewScreen(props: {
                   <EmptyState
                     variant="plain"
                     title={gt`${{ environment: environmentName }} doesn't share its localhost`}
-                    detail={gt`The preview tunnel is off there, so its local servers only open in the streamed browser.`}
+                    detail={
+                      service
+                        ? gt`The preview tunnel is off there.`
+                        : gt`The preview tunnel is off there, so its local servers only open in the streamed browser.`
+                    }
                   />
                 </View>
               </View>

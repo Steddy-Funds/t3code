@@ -20,9 +20,11 @@ import {
   computeErrorMessage,
   computeSandboxItems,
   type ComputeSandboxItem,
+  type ComputeUnsavedWork,
   computeLeftOutNames,
   computeShortName,
   computeThreadsLabel,
+  computeUsedByLabel,
   formatMicros,
 } from "./compute.ts";
 import type { ClusterSource } from "./machineCluster.ts";
@@ -37,7 +39,7 @@ const AWAY_REFRESH_MS = 60_000;
 /** A sandbox as a row of the machines view. */
 export interface FleetSandbox extends Pick<
   ComputeSandboxItem,
-  "target" | "threadIds" | "activeJobs" | "emptying"
+  "target" | "threadIds" | "activeJobs" | "emptying" | "usedBy"
 > {
   /** None too where this connection may not hear of them. */
   readonly holds: readonly ComputeHold[];
@@ -46,6 +48,8 @@ export interface FleetSandbox extends Pick<
   /** The server that manages it, whose threads use it. */
   readonly environmentId: EnvironmentId;
   readonly state: "running" | "idle" | "shared" | "reserved" | "silent" | "starting" | "ended";
+  /** The row of the server that stops it instead, where this connection may not do that here. */
+  readonly stopAt?: FleetSandbox;
   /** How long ago it last reported; null when it never did. */
   readonly seenAgeMs: number | null;
 }
@@ -62,10 +66,12 @@ const listed = ({ target, holds = [], activeJobs }: ComputeSandboxItem) =>
   (target.status !== "stopped" || holds.length > 0 || activeJobs > 0);
 
 function stateOf(item: ComputeSandboxItem, silent: boolean): FleetSandbox["state"] {
-  const { target, holds = [], activeJobs, threadIds, idleSinceMs } = item;
+  const { target, holds = [], activeJobs, threadIds, idleSinceMs, usedBy } = item;
   if (target.status === "starting") return "starting";
   if (target.status !== "running" && target.status !== "unknown") return "ended";
   if (silent || target.status === "unknown") return "silent";
+  // Only the machine it was made for knows whether anything runs in it.
+  if (usedBy !== undefined) return "running";
   if (idleSinceMs !== undefined || (activeJobs === 0 && threadIds.length === 0)) return "idle";
   if (threadIds.length > 1) return "shared";
   return holds.some(({ kind }) => kind === "exclusive") ? "reserved" : "running";
@@ -90,6 +96,7 @@ function fleetSandboxes(
         holds,
         threadIds,
         activeJobs,
+        ...(item.usedBy !== undefined && { usedBy: item.usedBy }),
         environmentId,
         emptying: state !== "ended" && item.emptying,
         state,
@@ -99,7 +106,8 @@ function fleetSandboxes(
           label: computeShortName(target.name),
           state: state === "silent" ? "unreachable" : "reachable",
           // Docker's sandboxes run on the host's own cores and memory; any other has a machine of its own.
-          sharesHostId: target.provider === "sbx" ? target.environmentId : null,
+          sharesHostId:
+            (target.via?.provider ?? target.provider) === "sbx" ? target.environmentId : null,
           reading: {
             receivedAtMs,
             sampleAgeMs: sample === null ? 0 : ageMs(sample.receivedAtMs),
@@ -114,6 +122,31 @@ function fleetSandboxes(
         },
       };
     });
+}
+
+/**
+ * Both servers list a sandbox that one made at the other's provider. The one whose threads work in
+ * it can save them, so its row stays while that server answers. It is stopped there too, unless only
+ * the other one takes this connection for an administrator.
+ */
+function withoutTwins(
+  sandboxes: readonly FleetSandbox[],
+  administered: ReadonlySet<EnvironmentId>,
+): readonly FleetSandbox[] {
+  const isElsewhere = ({ environmentId, target }: FleetSandbox) =>
+    environmentId !== target.environmentId;
+  const byId = (rows: readonly FleetSandbox[]) =>
+    new Map(rows.map((one) => [one.target.targetId, one] as const));
+  const lent = byId(sandboxes.filter(({ usedBy }) => usedBy !== undefined));
+  const heard = byId(sandboxes.filter((one) => isElsewhere(one) && one.state !== "silent"));
+  return sandboxes.flatMap((sandbox) => {
+    const { targetId } = sandbox.target;
+    if (sandbox.usedBy !== undefined) return heard.has(targetId) ? [] : [sandbox];
+    const twin = isElsewhere(sandbox) ? lent.get(targetId) : undefined;
+    if (twin === undefined) return [sandbox];
+    if (!heard.has(targetId)) return [];
+    return administered.has(sandbox.environmentId) ? [sandbox] : [{ ...sandbox, stopAt: twin }];
+  });
 }
 
 /** The sandboxes of every server where this connection may see them, in the order of the servers. */
@@ -131,6 +164,7 @@ export function createSandboxFleetAtom(options: {
     const sandboxes: FleetSandbox[] = [];
     const budgets: SandboxFleet["budgets"][number][] = [];
     const errors: SandboxFleet["errors"][number][] = [];
+    const administered = new Set<EnvironmentId>();
     let refreshInMs = Number.POSITIVE_INFINITY;
     for (const { environmentId, label } of get(options.serversAtom)) {
       const result = get(options.sandboxes(environmentId));
@@ -151,6 +185,7 @@ export function createSandboxFleetAtom(options: {
       if (awayMs !== null && own.length > 0)
         refreshInMs = Math.min(refreshInMs, AWAY_REFRESH_MS - (awayMs % AWAY_REFRESH_MS));
       sandboxes.push(...own);
+      if ("budget" in last.value) administered.add(environmentId);
       const budget = "budget" in last.value ? last.value.budget : null;
       if (budget !== null && own.length > 0) budgets.push({ label, budget });
     }
@@ -158,7 +193,7 @@ export function createSandboxFleetAtom(options: {
       const timer = setTimeout(() => get.refreshSelf(), refreshInMs);
       get.addFinalizer(() => clearTimeout(timer));
     }
-    return { sandboxes, budgets, errors };
+    return { sandboxes: withoutTwins(sandboxes, administered), budgets, errors };
   }).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("compute:fleet"));
 }
 
@@ -237,10 +272,11 @@ export function fleetSandboxLabel(sandbox: FleetSandbox, host: string, resolve: 
 
 /** The threads and jobs in it. `title`: that of the first thread, where it is to be named. */
 export function fleetSandboxUse(
-  { threadIds, activeJobs }: FleetSandbox,
+  { threadIds, activeJobs, usedBy }: FleetSandbox,
   resolve: M,
   title?: string,
 ): string {
+  if (usedBy !== undefined) return computeUsedByLabel(usedBy, resolve);
   const threads = threadIds.length;
   return [
     title === undefined
@@ -259,18 +295,35 @@ export function fleetSandboxUse(
 }
 
 /** What stopping it does, for the person who is about to. */
-export const fleetSandboxStopNote = ({ threadIds }: FleetSandbox, resolve: M) =>
-  threadIds.length === 0
-    ? resolve(msg("It cannot be started again from here."))
-    : resolve(
-        msg(
-          "Stopping ends what these threads run in it. Their files are saved first, which can take 10 minutes for a large project. If something can’t be saved, the sandbox isn’t stopped and you decide.",
-        ),
-      );
+export const fleetSandboxStopNote = (sandbox: FleetSandbox, resolve: M) => {
+  const { threadIds, usedBy } = sandbox.stopAt ?? sandbox;
+  return usedBy !== undefined
+    ? resolve(
+        msg`Only ${{ machine: usedBy }} can save the work in it. If some isn’t saved yet, the sandbox isn’t stopped and you decide.`,
+      )
+    : threadIds.length === 0
+      ? resolve(msg("It cannot be started again from here."))
+      : resolve(
+          msg(
+            "Stopping ends what these threads run in it. Their files are saved first, which can take 10 minutes for a large project. If something can’t be saved, the sandbox isn’t stopped and you decide.",
+          ),
+        );
+};
 
 /** Above the threads whose work could not be saved, each with its `fleetUnsavedLoss`. */
-export const fleetUnsavedNote = (count: number, resolve: M) =>
-  resolve(
+export function fleetUnsavedNote({ threads, machine }: ComputeUnsavedWork, resolve: M): string {
+  if (machine !== undefined)
+    return resolve(
+      msg`Not stopped: ${{ machine }} has work in this sandbox that isn’t saved, and only ${{ machine }} can save it. Stopping without saving may lose it.`,
+    );
+  const count = threads.length;
+  if (count === 0)
+    return resolve(
+      msg(
+        "Not stopped: some of the work in this sandbox couldn’t be saved. Stopping without saving loses it.",
+      ),
+    );
+  return resolve(
     msg`${plural(
       { count },
       {
@@ -279,6 +332,7 @@ export const fleetUnsavedNote = (count: number, resolve: M) =>
       },
     )}`,
   );
+}
 
 export function fleetUnsavedLoss(
   { savedAtMs, leftOut }: ComputeUnsaved,

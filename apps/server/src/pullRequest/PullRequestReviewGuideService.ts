@@ -14,6 +14,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import {
   PullRequestOperationError,
+  TextGenerationError,
   type PullRequestDetail,
   type PullRequestRef,
   type PullRequestReviewGuide,
@@ -40,7 +41,10 @@ import { resolveWorktreesDirectory } from "../worktreesDirectory.ts";
 import { PATCH_RENDER_PREFIX_ARGS } from "../vcs/GitVcsDriverCore.ts";
 import * as PullRequestService from "./PullRequestService.ts";
 import { ownPullRequestRepositories, pullRequestSyncKey } from "./pullRequestSyncKey.ts";
-import { reviewGuideInputFromPullRequest } from "./pullRequestReviewGuideInput.ts";
+import {
+  reviewGuideChangeText,
+  reviewGuideInputFromPullRequest,
+} from "./pullRequestReviewGuideInput.ts";
 import { normalizeReviewGuide, parseReviewGuideChange } from "./pullRequestReviewGuideNormalize.ts";
 
 const COMMIT_HASH_PATTERN = /^[0-9a-f]{7,64}$/;
@@ -395,6 +399,59 @@ const make = Effect.gen(function* () {
     return parseReviewGuideChange(nameOnly, patch);
   });
 
+  // Reads commits, never files of the checkout: in a commit a link is only the text of its target.
+  const readChangeText = Effect.fn("PullRequestReviewGuideService.readChangeText")(
+    function* (cwd: string, baseCommit: string) {
+      const read = (args: ReadonlyArray<string>, maxOutputBytes: number) =>
+        git
+          .execute({
+            operation: "PullRequestReviewGuideService.readChangeText",
+            cwd,
+            // The line numbers count on every unchanged line keeping its leading space.
+            args: ["-c", "core.quotePath=false", "-c", "diff.suppressBlankEmpty=false", ...args],
+            timeoutMs: 60_000,
+            maxOutputBytes,
+          })
+          .pipe(Effect.map((result) => result.stdout));
+      const diff = (args: ReadonlyArray<string>, maxOutputBytes: number) =>
+        read(
+          [
+            "diff",
+            ...PATCH_RENDER_PREFIX_ARGS,
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--submodule=short",
+            ...args,
+            `${baseCommit}...HEAD`,
+          ],
+          maxOutputBytes,
+        );
+      const [commits, files, patch, fullPatch] = yield* Effect.all(
+        [
+          read(
+            ["log", "--oneline", "--no-color", "--no-show-signature", `${baseCommit}..HEAD`],
+            4 * 1024 * 1024,
+          ),
+          diff(["--numstat"], 4 * 1024 * 1024),
+          diff(["--unified=3"], 64 * 1024 * 1024),
+          // Whole files around their changes; a change too large for that is told by its diff.
+          diff(["--unified=1000000"], 16 * 1024 * 1024).pipe(Effect.orElseSucceed(() => "")),
+        ],
+        { concurrency: 2 },
+      );
+      return reviewGuideChangeText({ commits, files, patch, fullPatch });
+    },
+    Effect.mapError(
+      (cause) =>
+        new TextGenerationError({
+          operation: "generateReviewGuide",
+          detail: "Could not read the pull request's change from its checkout.",
+          cause,
+        }),
+    ),
+  );
+
   const write = Effect.fn("PullRequestReviewGuideService.write")(function* (
     input: PullRequestRef,
     key: ThreadPullRequestKey,
@@ -435,6 +492,7 @@ const make = Effect.gen(function* () {
             generated: textGeneration.generateReviewGuide({
               ...reviewGuideInputFromPullRequest(detail, activity, checkout.baseCommit),
               cwd: checkout.path,
+              readChange: readChangeText(checkout.path, checkout.baseCommit),
               projectCwd: workspaceRoot,
               modelSelection,
               projectId: input.projectId,

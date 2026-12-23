@@ -36,6 +36,7 @@ export const ComputeReceiptKey = Schema.Struct({
     "saveProvider",
     "removeProvider",
     "orderProviders",
+    "allowLink",
     "create",
     "lease",
     "release",
@@ -74,6 +75,8 @@ export const ComputeReceipt = Schema.Struct({
   /** The money of its quote is still reserved, until what it was used for has verifiably ended. */
   unsettled: Schema.optionalKey(Schema.Literal(true)),
   peerSession: Schema.optionalKey(ComputeDigest),
+  /** The linked machine that a sandbox of this one's own providers is made for. */
+  link: Schema.optionalKey(TrimmedNonEmptyString),
   createdTarget: Schema.optionalKey(ComputeSandboxTarget),
   /** Of a create that came over a link. */
   lentTo: Schema.optionalKey(

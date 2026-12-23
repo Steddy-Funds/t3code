@@ -31,8 +31,8 @@ import {
   workspaceFolder,
   type Blobs,
 } from "./Blobs.ts";
-import { workspaceChanges } from "./Changes.ts";
-import { exportCommits, receiveCommits } from "./Commits.ts";
+import { changesOfCommit, workspaceChanges } from "./Changes.ts";
+import { commitAll, exportCommits, receiveCommits } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
 import { runTo, type JobUser } from "./Git.ts";
 import {
@@ -50,6 +50,7 @@ import {
   WorkspaceBase,
 } from "./Manifest.ts";
 import { checkReplaceable, clearStaging, occupied, stageRoot, type StagedRoot } from "./Restore.ts";
+import { pack } from "./Pack.ts";
 import { readRoot, saveChanges, type LeafCache, type LeftFile, type RootState } from "./Tree.ts";
 import { checkWhole } from "./Whole.ts";
 
@@ -555,6 +556,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           return capture(context, command, user);
         });
       case "commits":
+      case "commit":
       case "receive":
         return inAccount(user, async () => {
           const [root, ...others] = context.roots;
@@ -564,6 +566,8 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
           const repository = { cwd: root, user };
           if (command.kind === "commits") return exportCommits(repository, command, blobs);
+          if (command.kind === "commit")
+            return { kind: "committed", head: await commitAll(repository, command) };
           return { kind: "received", branch: await receiveCommits(repository, command, blobs) };
         });
       case "changes": {
@@ -572,8 +576,12 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         await rootDirectory([root], root);
         await loadState(context);
         // Not exclusive: a save can take minutes, and this only reads.
-        const changes = await workspaceChanges({ cwd: root, user, signal }, command.start);
-        return { kind: "changes", changes };
+        const repository = { cwd: root, user, signal };
+        if (command.commit) {
+          const { changes, ...commit } = await changesOfCommit(repository, command.commit);
+          return { kind: "changes", changes, commit };
+        }
+        return { kind: "changes", changes: await workspaceChanges(repository, command.start) };
       }
       case "restore":
         return inAccount(user, () => restore(context, command, user));
@@ -587,6 +595,13 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           await exclusive("skills", () => installSkills(skillsDir, command.manifest, blobs));
           await writeRecord(statePath(context), { ...state, skills: command.manifest });
           return { kind: "ack" };
+        });
+      case "pack":
+        // A capture clears the store, so the two must not overlap.
+        return inAccount(user, async () => {
+          await loadState(context);
+          const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
+          return { kind: "packed", ...(await pack(context.roots, command.path, blobs, user)) };
         });
       case "attach": {
         await loadState(context);

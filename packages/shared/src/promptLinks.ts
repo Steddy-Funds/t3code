@@ -1,5 +1,6 @@
 import { DEFAULT_HOSTED_APP_URL } from "./connectAuth.ts";
 import { trimMessageText } from "./model.ts";
+import { breakMentions } from "./String.ts";
 import { parseUrl } from "./url.ts";
 
 export const PROMPT_LINK_MAX_PROMPT_LENGTH = 8_000;
@@ -158,7 +159,11 @@ export function readPrompt(
   if (prompt.text.length === 0 && prompt.hiddenCharacters > 0) {
     return { ok: false, error: "prompt-only-hidden" };
   }
-  return { ok: true, value: prompt.text.length > 0 ? prompt : null };
+  // Whoever opens the link sends the text as their own words.
+  return {
+    ok: true,
+    value: prompt.text.length > 0 ? { ...prompt, text: breakMentions(prompt.text) } : null,
+  };
 }
 
 const optionalParam = (params: URLSearchParams, key: string) => params.get(key)?.trim() || null;
@@ -220,7 +225,8 @@ export function buildNewThreadLink(input: {
   readonly origin?: string;
 }): string {
   const url = new URL("/new", input.origin ?? DEFAULT_HOSTED_APP_URL);
-  url.searchParams.set("prompt", input.prompt);
+  // Text from another link has these, and they would count as hidden characters.
+  url.searchParams.set("prompt", input.prompt.replaceAll("\u2060", ""));
   if (input.repository) {
     const { host, path, url: repositoryUrl } = input.repository;
     url.searchParams.set("repo", host === SHORT_FORM_HOST ? path : repositoryUrl);

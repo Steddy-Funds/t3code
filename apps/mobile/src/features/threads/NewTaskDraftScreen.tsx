@@ -7,6 +7,10 @@ import {
 } from "@t3tools/client-runtime/state/compute-start";
 import { computeRunAgainLabel } from "@t3tools/client-runtime/state/compute-run";
 import {
+  computeAccessDetail,
+  computeAccessLabel,
+} from "@t3tools/client-runtime/state/compute-start-access";
+import {
   computeUncommittedDetail,
   computeUncommittedLabel,
   computeUncommittedShortLabel,
@@ -775,7 +779,11 @@ export function NewTaskDraftScreen(props: {
     navigation.navigate("NewTaskProject", { incomingShareId: props.incomingShareId });
   };
   const openContextPicker = (
-    routeName: "NewTaskBranch" | "NewTaskEnvironment" | "NewTaskRepositories",
+    routeName:
+      | "NewTaskBranch"
+      | "NewTaskEnvironment"
+      | "NewTaskRepositories"
+      | "NewTaskMachineAccess",
   ) => {
     if (isComposerInteractionLocked) {
       return;
@@ -955,6 +963,27 @@ export function NewTaskDraftScreen(props: {
   const sandboxLabel = fromRun
     ? computeRunAgainLabel(fromRun.files, savedAtLabel, m)
     : computeSandboxLabel(m);
+  const { accessChoice } = flow;
+  const accessLabel = accessChoice
+    ? computeAccessLabel(accessChoice, flow.accessMachineName, flow.runtimeMode, m)
+    : "";
+  const accessControl = accessChoice ? (
+    <View className="min-w-0 shrink">
+      <ComposerInlineControl
+        accessibilityHint={gt`Chooses a machine this thread may use`}
+        accessibilityLabel={[accessLabel, ...computeAccessDetail(accessChoice, m)].join(", ")}
+        chevronDirection="right"
+        disabled={
+          isComposerInteractionLocked ||
+          (accessChoice.problem !== undefined && accessChoice.chosen === undefined)
+        }
+        icon="desktopcomputer"
+        label={accessLabel}
+        maxWidth="100%"
+        onPress={() => openContextPicker("NewTaskMachineAccess")}
+      />
+    </View>
+  ) : null;
   const workspaceControls = (
     <View className="flex-row flex-wrap items-center gap-x-1 px-2">
       {placeOffer === null && !fromRun ? (
@@ -1078,19 +1107,30 @@ export function NewTaskDraftScreen(props: {
           />
         </View>
       )}
+      {accessControl}
       {uncommitted ? (
         <ComposerInlineControl
-          accessibilityLabel={computeUncommittedLabel(uncommitted.count, m)}
-          icon="exclamationmark.triangle"
-          label={computeUncommittedShortLabel(uncommitted.count, m)}
-          tone="warning"
+          accessibilityLabel={computeUncommittedLabel(uncommitted.count, m, flow.takesUncommitted)}
+          icon={flow.takesUncommitted ? "checkmark.circle" : "exclamationmark.triangle"}
+          label={computeUncommittedShortLabel(uncommitted.count, m, flow.takesUncommitted)}
+          {...(flow.takesUncommitted ? {} : { tone: "warning" as const })}
           showChevron={false}
-          onPress={() =>
+          onPress={() => {
+            const offered = flow.placeOffer?.takesUncommitted === true;
             Dialog.alert(
-              computeUncommittedLabel(uncommitted.count, m),
-              computeUncommittedDetail(uncommitted, m).join("\n"),
-            )
-          }
+              computeUncommittedLabel(uncommitted.count, m, flow.takesUncommitted),
+              computeUncommittedDetail(uncommitted, m, offered).join("\n"),
+              offered
+                ? [
+                    { text: gt`Cancel`, style: "cancel" },
+                    {
+                      text: flow.takesUncommitted ? gt`Leave them behind` : gt`Take them along`,
+                      onPress: () => flow.setTakesUncommitted(!flow.takesUncommitted),
+                    },
+                  ]
+                : undefined,
+            );
+          }}
         />
       ) : null}
     </View>
@@ -1123,7 +1163,11 @@ export function NewTaskDraftScreen(props: {
         </View>
       ) : null}
       {viewportHeight < SHORT_DRAFT_VIEWPORT_HEIGHT ? contextControls : null}
-      {flow.canChooseWorkspace ? workspaceControls : null}
+      {flow.canChooseWorkspace ? (
+        workspaceControls
+      ) : accessControl ? (
+        <View className="flex-row px-2">{accessControl}</View>
+      ) : null}
     </View>
   );
 

@@ -15,10 +15,13 @@ import {
   computeShortName,
   computeStateLabel,
   computeTimeLeft,
+  computeStayedLabel,
   computeWithheldLabel,
   NO_SANDBOX_SKILLS,
 } from "@t3tools/client-runtime/state/compute";
 import {
+  computeAdministratorLabel,
+  computeLimited,
   computeMoveNote,
   computeNextLabel,
   computeSwitchCost,
@@ -62,6 +65,7 @@ import { SandboxStart, useSandboxStart } from "./SandboxStart";
 import {
   AskAgain,
   LastSaved,
+  StartSandboxAgain,
   OtherProviders,
   SandboxMoveActions,
   SandboxSwitchActions,
@@ -161,7 +165,7 @@ export function ThreadDetailsSandbox({ threadRef }: { readonly threadRef: Scoped
 
 function Cube({
   tone,
-  icon = <BoxIcon aria-hidden />,
+  icon,
   label,
   hint,
   words,
@@ -203,7 +207,7 @@ function Cube({
         }
         label={hint}
       >
-        {icon}
+        {icon ?? <BoxIcon aria-hidden />}
         {words ? <span className="max-sm:hidden">{words}</span> : null}
       </SharedTooltipTrigger>
       <PopoverPopup align="start" width="md">
@@ -388,6 +392,11 @@ export function SandboxCard({
             />
           </div>
         ) : null}
+        {status.stayed ? (
+          <p className="text-muted-foreground wrap-anywhere">
+            {computeStayedLabel(status.stayed, hostName(environmentId), m)}
+          </p>
+        ) : null}
         <WithheldLine threadRef={threadRef} digest={binding.snapshotDigest} />
         {sharedWith[0] ? (
           <SharedLine environmentId={environmentId} first={sharedWith[0]} others={sharedWith} />
@@ -410,7 +419,7 @@ export function SandboxCard({
               <span className="font-medium">{going.title}</span>
               <span className="text-muted-foreground wrap-anywhere">{going.detail}</span>
             </div>
-            <div className="flex flex-wrap items-center gap-2 empty:hidden">
+            <div className="-ms-2 flex flex-wrap items-center gap-2 empty:hidden">
               {switches ? (
                 <SandboxSwitchActions threadRef={threadRef} status={status} />
               ) : (
@@ -448,6 +457,7 @@ function Happened({
   const gt = useGT();
   const m = useMessages();
   const admin = useAtomValue(computeAdminAtom(environmentId));
+  const machine = useSandboxHostName(environmentId)(environmentId);
   const formatTime = useSandboxTime();
   const note = computeConnectionNote(binding, status, formatTime, m);
   const reason = status.ended ? computeEndReason(status.ended, formatTime, m) : null;
@@ -461,10 +471,10 @@ function Happened({
   const next = computeNextLabel(status, m);
   const provider =
     blocked === "emptying" || blocked === "provider_off" || blocked === "provider_asks";
-  const limited = blocked === "limits_ended" || blocked === "spending_cap" || blocked === "no_room";
+  const limited = computeLimited(status);
   return (
     <div className="flex flex-col items-start gap-2">
-      <div className="flex w-full items-start justify-between gap-3">
+      <div className="flex w-full flex-col items-start gap-2">
         <div
           role="status"
           className="flex min-w-0 flex-col gap-0.5 text-muted-foreground wrap-anywhere"
@@ -472,6 +482,7 @@ function Happened({
           {reason ? <span>{reason}</span> : null}
           <span>{note.detail}</span>
           {next ? <span>{next}</span> : null}
+          {limited && !admin ? <span>{computeAdministratorLabel(machine, m)}</span> : null}
         </div>
         {status.connection === "unreachable" ? (
           <AskAgain threadRef={threadRef} />
@@ -486,6 +497,7 @@ function Happened({
           </Button>
         ) : null}
       </div>
+      <StartSandboxAgain threadRef={threadRef} status={status} />
       {status.otherChoices ? (
         <OtherProviders
           threadRef={threadRef}
@@ -620,17 +632,18 @@ function SwitchToMachine({
     return null;
   return (
     <div className="flex flex-col items-start gap-1">
-      <span className="text-muted-foreground wrap-anywhere">
-        {computeSwitchCost(status, machine, formatTime, m)}
-      </span>
       <Button
-        size="sm"
+        size="sm-multiline"
         variant="outline"
+        className="max-w-full wrap-anywhere"
         disabled={pending}
         onClick={() => switchTo("machine", onLeave ? { onDone: onLeave } : {})}
       >
         {gt`Switch to ${{ machine }}`}
       </Button>
+      <span className="text-muted-foreground wrap-anywhere">
+        {computeSwitchCost(status, machine, formatTime, m)}
+      </span>
       {error ? (
         <p role="alert" className="text-destructive">
           {error}
@@ -640,7 +653,7 @@ function SwitchToMachine({
   );
 }
 
-/** The next sandbox, the thread's own machine, and what few people need under More. */
+/** The next sandbox, and what few people need under More. */
 function WaysOn({
   threadRef,
   status,
@@ -650,7 +663,6 @@ function WaysOn({
   const { connection, continues, cannotContinue, targetName } = status;
   const { environmentId } = threadRef;
   const gt = useGT();
-  const machine = useSandboxHostName(environmentId)(environmentId);
   const admin = useAtomValue(computeAdminAtom(environmentId));
   const { copyToClipboard } = useCopyToClipboard({ target: NAME_TARGET });
   const actions = computeActions(binding, connection);
@@ -669,9 +681,6 @@ function WaysOn({
             <T>New sandbox…</T>
           </Button>
         ) : null}
-        <Button size="sm" variant="outline" onClick={() => onShow("return")}>
-          {gt`Return to ${{ machine }}…`}
-        </Button>
       </div>
       <Menu>
         <MenuTrigger render={<InlineButton tone="muted" className="self-start" />}>
@@ -679,6 +688,7 @@ function WaysOn({
           <ChevronDownIcon aria-hidden className="size-3" />
         </MenuTrigger>
         <MenuPopup align="start">
+          <MenuItem onClick={() => onShow("return")}>{gt`Leave the sandbox…`}</MenuItem>
           {actions.has("move") || actions.has("replace") ? (
             <MenuItem onClick={() => onShow("move")}>
               <T>Move to a sandbox I choose…</T>

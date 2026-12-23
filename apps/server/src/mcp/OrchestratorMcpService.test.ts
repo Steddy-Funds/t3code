@@ -3395,6 +3395,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       let ownSandbox: ThreadId | undefined;
       let mayCreate = true;
       let inDocker = false;
+      let linkState: "not_allowed" | "ended" = "not_allowed";
       const prepared: string[] = [];
       const layerTest = OrchestratorMcpService.layer.pipe(
         Layer.provide(
@@ -3411,6 +3412,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                     ],
                   }) as never,
               ),
+            linkState: () => Effect.sync(() => linkState),
             bringChildWork: (_, { childThreadId }) =>
               Effect.sync(() =>
                 childThreadId === ownSandbox ? { branch: "t3/look", uncommitted: 2 } : null,
@@ -3803,7 +3805,20 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           Effect.flip,
         );
         assert.include(barred.message, "This thread was started from Laptop, so");
-        assert.include(barred.message, "A thread started on Workshop can.");
+        assert.include(barred.message, "An administrator can allow all threads from Laptop");
+        const narrow = yield* delegate(fromLink, {
+          isolation: "worktree",
+          place: "sandbox",
+          runtimeMode: "auto-accept-edits",
+        }).pipe(Effect.flip);
+        assert.match(narrow.message, /^This access mode .* was started from Laptop, so/);
+        linkState = "ended";
+        const over = yield* delegate(fromLink, { isolation: "worktree", place: "sandbox" }).pipe(
+          Effect.flip,
+        );
+        assert.include(over.message, "from Laptop over a link that has ended, so");
+        assert.notInclude(over.message, "administrator");
+        linkState = "not_allowed";
         const rerouted = yield* delegate(fromLink, { isolation: "worktree" });
         assert.equal(rerouted.place, "machine");
         assert.include(rerouted.placeReason, "started from Laptop");
@@ -3922,7 +3937,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                     completionWake: "settled_only",
                   });
                   const parent = yield* orchestrator.getThreadProjection(parentThreadId);
-                  return { taskId: parent.subagents[0]!.id };
+                  return { taskId: parent.subagents[0]!.id, place: "machine" as const };
                 }).pipe(Effect.orDie),
               runStatus: () => Effect.succeed(null),
             }),

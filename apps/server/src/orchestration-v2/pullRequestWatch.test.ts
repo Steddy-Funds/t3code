@@ -926,8 +926,8 @@ describe("pullRequestWatchMessage", () => {
     } as const;
     assert.isNull(offerablePromptSuggestion(turn, text));
     assert.equal(
-      offerablePromptSuggestion(turn, "Update the PR description too"),
-      "Update the PR description too",
+      offerablePromptSuggestion(turn, "Update the PR description too, as in @a.md"),
+      "Update the PR description too, as in @\u2060a.md",
     );
   });
 });

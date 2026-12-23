@@ -3,6 +3,7 @@ import {
   MessageId,
   ThreadId,
   type ChatAttachment,
+  type ComputeStartAccess,
   type ModelSelection,
   type OrchestrationMessageContext,
   type ProjectId,
@@ -43,8 +44,11 @@ export interface ProjectThreadStartTurnSpec {
   readonly place?: "sandbox" | "machine";
   /** The run whose files and skills a sandbox starts with. Goes with the local mode. */
   readonly fromRun?: { readonly threadId: ThreadId; readonly runId: RunId };
+  /** A sandbox takes the checkout's uncommitted changes along. */
+  readonly uncommitted?: boolean;
   /** Tracked repositories a new worktree takes, by path; absent leaves the choice to the server. */
   readonly worktreeRepositories?: ReadonlyArray<string>;
+  readonly machineAccess?: ComputeStartAccess;
 }
 
 export function buildProjectThreadStartTurnInput(
@@ -84,6 +88,7 @@ export function buildProjectThreadStartTurnInput(
         ...(spec.fromRun === undefined
           ? {}
           : { fromRun: { threadId: spec.fromRun.threadId, runId: spec.fromRun.runId } }),
+        ...(spec.machineAccess === undefined ? {} : { machineAccess: spec.machineAccess }),
         createdAt: spec.createdAt,
       },
       ...(isWorktree
@@ -93,6 +98,7 @@ export function buildProjectThreadStartTurnInput(
               // The launch needs a base ref; the server ignores it for a plain project folder.
               baseBranch: spec.branch ?? "HEAD",
               ...(spec.startFromOrigin ? { startFromOrigin: true } : {}),
+              ...(spec.uncommitted ? { uncommitted: true } : {}),
               ...(spec.worktreeRepositories === undefined
                 ? {}
                 : { repositories: spec.worktreeRepositories.map((path) => ({ path })) }),

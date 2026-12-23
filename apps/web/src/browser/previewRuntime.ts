@@ -7,7 +7,6 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
-import { msg } from "gt-react";
 
 import { environmentCatalog } from "~/connection/catalog";
 import { isElectron } from "~/env";
@@ -35,7 +34,7 @@ const desktopLoadsLoopbackAtom = Atom.family((environmentId: EnvironmentId) =>
 
 export function previewRuntimeFor(threadRef: ScopedThreadRef): PreviewRuntime | undefined {
   const { environmentId } = threadRef;
-  // The environment's own browser can't reach into a sandbox. The desktop's tunnel can.
+  // A sandbox's page stays in this desktop's own browser, whose tunnel reaches it.
   if (isPreviewSupportedInRuntime() && readThreadSandboxed(threadRef)) return undefined;
   if (!readEnvironmentSupportsServerBrowser(environmentId)) return undefined;
   // Without its tunnel, another environment's tabs stream from it, as on the web.
@@ -67,23 +66,32 @@ export function useDesktopLoadsLoopback(environmentId: EnvironmentId): boolean {
   return useAtomValue(desktopLoadsLoopbackAtom(environmentId));
 }
 
-export const SANDBOX_BROWSER_HINT = msg(
-  "While this thread is in a sandbox, its browser works only in the desktop and mobile apps.",
-);
-
-/** The environment's own browser never opens a page for a thread in a sandbox. */
 export function isPreviewAvailableFor(threadRef: ScopedThreadRef): boolean {
   return (
-    isPreviewSupportedInRuntime() ||
-    (readEnvironmentSupportsServerBrowser(threadRef.environmentId) &&
-      !readThreadSandboxed(threadRef))
+    isPreviewSupportedInRuntime() || readEnvironmentSupportsServerBrowser(threadRef.environmentId)
   );
 }
 
 export function usePreviewAvailable(threadRef: ScopedThreadRef | null): boolean {
   const serverBrowser = useEnvironmentSupportsServerBrowser(threadRef?.environmentId ?? null);
+  return isPreviewSupportedInRuntime() || serverBrowser;
+}
+
+/**
+ * Whether the thread's browser can load files of the environment's machine. For a thread in a
+ * sandbox, the environment's own browser reaches nothing on that machine.
+ */
+export function isFilePreviewAvailableFor(threadRef: ScopedThreadRef): boolean {
+  return (
+    isPreviewSupportedInRuntime() ||
+    (isPreviewAvailableFor(threadRef) && !readThreadSandboxed(threadRef))
+  );
+}
+
+export function useFilePreviewAvailable(threadRef: ScopedThreadRef | null): boolean {
+  const available = usePreviewAvailable(threadRef);
   const sandboxed = useThreadSandboxed(threadRef);
-  return isPreviewSupportedInRuntime() || (serverBrowser && !sandboxed);
+  return isPreviewSupportedInRuntime() || (available && !sandboxed);
 }
 
 export function rendersServerTabNatively(

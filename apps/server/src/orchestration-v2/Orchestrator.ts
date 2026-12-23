@@ -217,6 +217,7 @@ import {
 } from "./NotificationMailbox.ts";
 import { ComputeStore } from "../compute/ComputeStore.ts";
 import { readBinding } from "../compute/Core.ts";
+import { isNextMessage, stopSwitch } from "../compute/SwitchMessage.ts";
 import { EventSinkV2 } from "./EventSink.ts";
 import {
   decideGuestMessageSend,
@@ -887,11 +888,20 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "feedback_request.record":
     case "handoff_request.record":
     case "machine_request.record":
+    case "elsewhere_command.record":
       return command.threadId;
     case "thread.fork":
     case "thread.merge_back":
       return command.targetThreadId;
   }
+}
+
+/** What the row is called where only its label shows. */
+function elsewhereCommandLabel(command: string, place: string): string {
+  const line = command.replaceAll(/\s+/g, " ").trim();
+  // T3 names its sandboxes with 32 digits, and the apps show the first eight.
+  const name = place.replace(/^(t3-[0-9a-f]{8})[0-9a-f]{24}$/, "$1");
+  return `${line.length > 120 ? `${line.slice(0, 119).toWellFormed()}…` : line} · ${name}`;
 }
 
 // Validate before resolving the request: adapters may otherwise coerce unusable answers.
@@ -9455,6 +9465,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             payload: { ...sourcePlan, status: "completed" },
           });
 
+    // A stopped run goes on until its provider ends it, and its agent can still ask to go on.
+    const latest = latestExecutedRun(projection.runs);
+    if (
+      latest &&
+      isNextMessage(command.threadId, command.messageId) &&
+      (yield* runWasStopped(command.threadId, latest.id).pipe(mapDispatchError(command)))
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Run ${latest.id} was stopped, so nothing goes on after it.`,
+      });
+    }
+
     if (loadPauseHolds) dispatchMode = { type: "queue_after_active" };
     let steerWhenReadyRunId: RunId | undefined;
     if (dispatchMode.type === "steer_active") {
@@ -13675,6 +13699,60 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  /** The row of a command a person runs elsewhere. It has no run, so no turn ends it or waits for it. */
+  const dispatchElsewhereCommandRecord = Effect.fn(
+    "orchestrationV2.dispatch.elsewhereCommandRecord",
+  )(function* (
+    command: Extract<OrchestrationV2InternalCommand, { readonly type: "elsewhere_command.record" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const { threadId, turnItemId, status, elsewhere, output, exitCode } = command;
+    const existing = yield* projectionStore
+      .getTurnItem({ threadId, itemId: turnItemId })
+      .pipe(mapDispatchError(command));
+    if (existing !== null && existing.status !== "running") {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Command ${turnItemId} has already ended.`,
+      });
+    }
+    const projection = yield* projectionStore
+      .getThreadRecords(threadId, [], { messageRoles: [] })
+      .pipe(mapDispatchError(command));
+    const now = yield* DateTime.now;
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "turn-item.updated",
+      threadId,
+      occurredAt: now,
+      payload: {
+        id: turnItemId,
+        threadId,
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: existing?.ordinal ?? (yield* nextTurnItemOrdinal(projection)),
+        status,
+        title: null,
+        startedAt: existing?.startedAt ?? now,
+        completedAt: status === "running" ? null : now,
+        updatedAt: now,
+        type: "command_execution",
+        input: command.command,
+        description: elsewhereCommandLabel(command.command, elsewhere.place),
+        elsewhere,
+        ...(output === undefined ? {} : { output }),
+        ...(exitCode === undefined ? {} : { exitCode }),
+      },
+    });
+  });
+
   /**
    * Closes the link and machine cards still waiting for the user. Their agent stopped
    * waiting long ago, so nobody is woken: stopping, settling or archiving the
@@ -15232,14 +15310,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: {
           ...state.preparationItem,
           status: "completed",
-          title: "Workspace ready",
-          output: "Workspace preparation completed.",
+          ...(command.place === "machine"
+            ? {
+                title: "No sandbox started",
+                output: "The sandbox did not start, so the turn runs on this machine.",
+              }
+            : { title: "Workspace ready", output: "Workspace preparation completed." }),
           exitCode: 0,
           completedAt: now,
           updatedAt: now,
         },
       });
       const { workspacePreparation: _ready, ...inSandbox } = state.run;
+      const { place: _place, continuesSandbox: _continues, ...onMachine } = inSandbox;
+      const run = command.place ? onMachine : state.run.place ? inSandbox : state.run;
       yield* emitEvent({
         type: "run.updated",
         threadId: command.threadId,
@@ -15247,7 +15331,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nodeId: state.rootNode.id,
         providerInstanceId: state.run.providerInstanceId,
         occurredAt: now,
-        payload: { ...(state.run.place ? inSandbox : state.run), status: "starting" },
+        payload: { ...run, status: "starting" },
       });
       yield* Ref.update(effects, (existing) => [
         ...existing,
@@ -16110,6 +16194,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: thread,
       });
     }
+    const movedOn =
+      latest?.startedAt &&
+      (yield* stopSwitch(computeStore, thread.id, latest.startedAt, input.now).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("A switch asked for in a stopped turn stays", {
+            threadId: thread.id,
+            error,
+          }).pipe(Effect.as(false)),
+        ),
+      ));
+    if (movedOn && thread.handoff?.state === "pending") {
+      const { handoff: _, ...stays } = thread;
+      thread = { ...stays, updatedAt: input.now };
+      yield* emitEvent({
+        type: "thread.metadata-updated",
+        threadId: thread.id,
+        occurredAt: input.now,
+        payload: thread,
+      });
+    }
     const queuedRuns = runs.filter((run) => run.status === "queued");
     const queuedMessages =
       queuedRuns.length === 0
@@ -16139,7 +16243,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (run.status !== "queued") continue;
       if (
         bufferedMessageIds.has(run.userMessageId) ||
-        run.userMessageId.startsWith(LOAD_PAUSE_CONTINUATION_ID_PREFIX)
+        run.userMessageId.startsWith(LOAD_PAUSE_CONTINUATION_ID_PREFIX) ||
+        isNextMessage(thread.id, run.userMessageId)
       ) {
         yield* dispatchQueuedRunCancel(
           {
@@ -19789,6 +19894,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "review_note.record":
       case "review_reply.record":
         yield* dispatchReviewItemRecord(command, events);
+        break;
+      case "elsewhere_command.record":
+        yield* dispatchElsewhereCommandRecord(command, events);
         break;
       default:
         return yield* dispatchUnsupported(command);

@@ -620,6 +620,128 @@ describe("GuestWorkspace", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("empties the copy it is asked for and nothing of another workspace", () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      const home = NodePath.join(dir, "home");
+      const root = NodePath.join(home, "work");
+      const beside = `${root}-command`;
+      repository(root);
+      const from = worker(NodePath.join(dir, "state-a"), [root]);
+      const id = captured(yield* from.send({ kind: "capture", revision: 2 }));
+      const state = NodePath.join(dir, "state-b");
+      const [uid, gid] = [process.getuid!(), process.getgid!()];
+      const user = { uid, gid, home, temporary: NodePath.join(dir, "temporary") };
+      write(user.temporary, "attachments/note.txt", "x");
+      write(home, ".cache/download", "x");
+      const copy = worker(state, [beside], "thread-a", "command", user);
+      yield* upload(copy, (yield* download(from, id)).blobs);
+      yield* copy.send({ kind: "restore", revision: 2, manifest: id });
+      const empty = { kind: "empty", saved: null, folderOnly: true } as const;
+      yield* worker(state, [beside], "thread-a", "another").send(empty);
+      assert.isTrue(exists(beside, "same.txt"));
+      yield* copy.send(empty);
+      assert.isFalse(NodeFS.existsSync(beside));
+      assert.isTrue(exists(root, "same.txt"));
+      assert.isTrue(exists(user.temporary, "attachments/note.txt"));
+      assert.isTrue(exists(home, ".cache/download"));
+      assert.deepStrictEqual(NodeFS.readdirSync(NodePath.join(state, "roots")), []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("reads only what changed for a quick save, and misses nothing", () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      const root = NodePath.join(dir, "work");
+      const state = NodePath.join(dir, "state-b");
+      repository(root);
+      const from = worker(NodePath.join(dir, "state-a"), [root]);
+      const manifest = captured(yield* from.send({ kind: "capture", revision: 2 }));
+      const { blobs } = yield* download(from, manifest);
+      NodeFS.renameSync(root, `${root}-old`);
+      const to = worker(state, [root]);
+      yield* upload(to, blobs);
+      yield* to.send({ kind: "restore", revision: 2, manifest });
+
+      const save = Effect.fn(function* (quick: boolean) {
+        const command = { kind: "capture", revision: 3, ...(quick && { quick: true as const }) };
+        const { entries } = readManifest(
+          yield* fetchBlob(to, captured(yield* to.send(command as ComputeWorkspaceCommand))),
+        );
+        return Object.fromEntries(
+          // Git itself holds the others with other line endings.
+          entries.flatMap(({ path, value }) =>
+            value.kind === "file" && !path.endsWith(".txt") ? [[path, value.digest]] : [],
+          ),
+        );
+      });
+      const list = NodePath.join(state, "workspaces", digest("work-a"), "known.json");
+      const edit = (
+        change: (path: string, leaf: { object: string; value: { digest: string } }) => void,
+      ) => {
+        const known = JSON.parse(NodeFS.readFileSync(list, "utf8"));
+        for (const [path, leaf] of known.files) {
+          // The files are too new to count as quiet when they were read.
+          leaf.stats.readAtMs = leaf.stats.changedAtMs + 1000;
+          change(NodePath.relative(root, path), leaf);
+        }
+        NodeFS.writeFileSync(list, JSON.stringify(known));
+      };
+
+      // Same size and time as before, so only the time that nobody can set tells.
+      const file = NodePath.join(root, "folder/only.md");
+      const { atime, mtime, size } = NodeFS.statSync(file);
+      const content = "FOLDER\n";
+      assert.strictEqual(content.length, size);
+      edit(() => {});
+      NodeFS.writeFileSync(file, content);
+      NodeFS.utimesSync(file, atime, mtime);
+      const changed = { "folder/only.md": digest(content) };
+      assert.deepStrictEqual(yield* save(true), changed);
+
+      // A wrong list shows who goes by it.
+      edit((path, leaf) => {
+        if (path === "run.sh") leaf.object = "0".repeat(40);
+      });
+      assert.hasAllKeys(yield* save(true), ["run.sh", "folder/only.md"]);
+      const wrong = NodeFS.readFileSync(list);
+      assert.deepStrictEqual(yield* save(false), changed);
+      assert.deepStrictEqual(yield* save(true), changed);
+      NodeFS.writeFileSync(list, wrong.subarray(0, 700));
+      assert.deepStrictEqual(yield* save(true), changed);
+
+      // Content that went unseen isn't what the list says, and can't be saved as that.
+      NodeFS.writeFileSync(list, wrong);
+      edit((path, leaf) => {
+        if (path === "run.sh") leaf.value.digest = digest("before");
+      });
+      assert.deepStrictEqual(yield* save(true), changed);
+      assert.notInclude(NodeFS.readFileSync(list, "utf8"), digest("before"));
+
+      // The second write leaves the file's times alone.
+      const mapped = NodeChildProcess.spawn("python3", [
+        "-uc",
+        `import mmap
+with open(${JSON.stringify(file)}, "r+b") as f: m = mmap.mmap(f.fileno(), 0)
+for c in b"12": m[0] = c; print(c); input()`,
+      ]);
+      const wrote = mapped.stdout[Symbol.asyncIterator]();
+      yield* Effect.promise(() => wrote.next());
+      const before = NodeFS.statSync(file, { bigint: true }).ctimeNs;
+      yield* save(true);
+      assert.deepStrictEqual(yield* save(true), {
+        "folder/only.md": digest(`1${content.slice(1)}`),
+      });
+      mapped.stdin.write("\n");
+      yield* Effect.promise(() => wrote.next());
+      assert.strictEqual(NodeFS.statSync(file, { bigint: true }).ctimeNs, before);
+      assert.deepStrictEqual(yield* save(true), {
+        "folder/only.md": digest(`2${content.slice(1)}`),
+      });
+      mapped.kill();
+    }).pipe(Effect.scoped),
+  );
+
   it.live("gives up on a child that a job has stopped", () =>
     Effect.gen(function* () {
       const output = new NodeStream.PassThrough().resume();

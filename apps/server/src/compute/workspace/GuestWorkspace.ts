@@ -49,8 +49,10 @@ import {
   withheldFields,
   WorkspaceBase,
 } from "./Manifest.ts";
-import { checkReplaceable, clearStaging, occupied, stageRoot, type StagedRoot } from "./Restore.ts";
+import { readKnown, updateKnown, writeKnown } from "./Known.ts";
 import { pack } from "./Pack.ts";
+import { checkReplaceable, clearStaging, occupied, stageRoot, type StagedRoot } from "./Restore.ts";
+import { searchWorkspace } from "./Search.ts";
 import { readRoot, saveChanges, type LeafCache, type LeftFile, type RootState } from "./Tree.ts";
 import { checkWhole } from "./Whole.ts";
 
@@ -121,33 +123,38 @@ const caches = [".cache", ".npm/_cacache", ".local/share/pnpm/store"];
 const isBusy = (error: unknown) => isFailure(error) && error.code === "busy";
 
 /**
- * How long a workspace waits for its turn at the processors. A thread can stop its own save, which
- * then keeps its place for many minutes, so after that the others go ahead beside it.
+ * How long something counts among those that run at once. A thread can stop its own save, which then
+ * goes on for many minutes and must not hold up the others.
  */
-const longestWait = 60_000;
+const longestPlace = 2 * 60_000;
+/** Each reads all files of a workspace, and more at once can keep the disk from everybody else. */
+const savesAtOnce = 2;
 
 function makePlaces(count: number) {
   let taken = 0;
-  const waiting = new Set<() => void>();
-  const take = () =>
-    new Promise<void>((resolve) => {
-      const late = AbortSignal.timeout(longestWait);
-      const go = () => {
-        late.removeEventListener("abort", go);
-        waiting.delete(go);
-        taken++;
-        resolve();
-      };
-      if (taken < count) return go();
-      waiting.add(go);
-      late.addEventListener("abort", go);
-    });
-  const free = () => {
-    taken--;
-    const [next] = waiting;
-    if (taken < count) next?.();
+  const waiting: Array<() => void> = [];
+  const next = () => {
+    while (taken < count && waiting.length) waiting.shift()?.();
   };
-  return { take, free };
+  /** Answers with what gives the place back. */
+  return () =>
+    new Promise<() => void>((resolve) => {
+      waiting.push(() => {
+        taken++;
+        let has = true;
+        const late = AbortSignal.timeout(longestPlace);
+        const free = () => {
+          late.removeEventListener("abort", free);
+          if (!has) return;
+          has = false;
+          taken--;
+          next();
+        };
+        late.addEventListener("abort", free);
+        resolve(free);
+      });
+      next();
+    });
 }
 
 export interface GuestWorkspaceOptions {
@@ -171,19 +178,28 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     return next;
   };
   const places = makePlaces(NodeOS.availableParallelism());
-  /** One at a time in each account, and in all accounts together as many as there are processors. */
-  const inAccount = <A>(user: JobUser | undefined, run: () => Promise<A>) =>
+  const saves = makePlaces(savesAtOnce);
+  /**
+   * One at a time in each account, and in all accounts together as many as there are processors.
+   * Saves have places of their own, so that a thread can start while others are saved.
+   */
+  const inAccount = <A>(user: JobUser | undefined, run: () => Promise<A>, take = places) =>
     exclusive(`account ${user?.uid ?? ""}`, async () => {
-      await places.take();
+      const free = await take();
       try {
         return await run();
       } finally {
-        places.free();
+        free();
+        // The lists of all files pile up to hundreds of megabytes, and only this kind of collection
+        // also gives the emptied pages back to the system.
+        globalThis.gc?.({ type: "major", execution: "sync", flavor: "last-resort" });
       }
     });
   const folder = (context: ComputeWorkerContext) =>
     NodePath.join(stateDir, workspaceFolder(context.workspaceId));
   const statePath = (context: ComputeWorkerContext) => NodePath.join(folder(context), "state.json");
+  /** Only for the worker, as the state: whoever can change it can keep a file out of a save. */
+  const knownPath = (context: ComputeWorkerContext) => NodePath.join(folder(context), "known.json");
   const claimPath = (root: string) => NodePath.join(stateDir, "roots", `${digest(root)}.json`);
 
   const loadState = async (context: ComputeWorkerContext): Promise<WorkspaceState> => {
@@ -210,6 +226,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     previous: WorkspaceState,
     blobs: Blobs,
     user: JobUser | undefined,
+    cache: LeafCache,
   ): Promise<ComputeWorkerResult> => {
     const { roots } = context;
     const { start = null, twoPacks = false, approved = [], leaveOut, unmerged } = command;
@@ -218,7 +235,6 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       `${root}\0${path}`;
     for (const { digest, ...at } of approved)
       approvals.set(keyOf(at), (approvals.get(keyOf(at)) ?? new Set()).add(digest));
-    const cache: LeafCache = new Map();
     const read = async () => {
       const result = [];
       for (const [at, root] of roots.entries()) {
@@ -334,9 +350,19 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     const state = await loadState(context);
     if (command.revision < state.revision) throw failure("stale_binding", "workspace");
     const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
+    const known: LeafCache = command.quick ? await readKnown(knownPath(context)) : new Map();
+    const read: LeafCache = new Map(known);
     for (let tries = 1; ; tries++) {
+      if (!command.quick) read.clear();
+      else if (tries === 3) {
+        // A file whose content went unseen never matches the list, however often it is read.
+        known.clear();
+        read.clear();
+      }
       try {
-        return await captureOnce(context, command, state, blobs, user);
+        const result = await captureOnce(context, command, state, blobs, user, read);
+        await updateKnown(knownPath(context), known, read);
+        return result;
       } catch (error) {
         // A process is still writing. Only two identical reads make one snapshot.
         if (!isBusy(error) || tries === 3) throw error;
@@ -410,6 +436,8 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       for (const { discard } of staged) await discard();
     }
     await writeRecord(statePath(context), { ...state, revision: manifest.revision, bases });
+    // No program had them open yet, so these need no time to settle.
+    await writeKnown(knownPath(context), new Map(staged.flatMap(({ files }) => [...files])));
     return done();
   };
 
@@ -435,13 +463,14 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
 
   const empty = async (
     context: ComputeWorkerContext,
-    { saved, check }: Command<"empty">,
+    { saved, check, folderOnly }: Command<"empty">,
     user: JobUser | undefined,
   ): Promise<ComputeWorkerResult> => {
-    // Threads without an account of their own have their files in one home.
-    if (!user?.temporary || !user.home) throw failure("unsupported_surface", "roots");
-    const { home, temporary } = user;
     const { roots, workspaceId } = context;
+    // Threads without an account of their own have their files in one home.
+    if (!folderOnly && !(user?.temporary && user.home))
+      throw failure("unsupported_surface", "roots");
+    const home = user?.home ?? NodePath.dirname(roots[0]!);
     const stale = () => failure("stale_binding", "workspace");
     const state = await readRecord(statePath(context), readState);
     if (state && state.bindingRevision > context.bindingRevision) throw stale();
@@ -472,7 +501,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       // Root's, so it also gets into folders the account closed. It starts in one that only root can
       // replace, and follows no link.
       const nowhere = () => new NodeStream.Writable({ write: (_chunk, _encoding, done) => done() });
-      const gone = [...own, ...caches.map((at) => NodePath.join(home, at))]
+      const gone = [...own, ...(folderOnly ? [] : caches.map((at) => NodePath.join(home, at)))]
         .map((path) => path.replace(/[\\*?[]/g, "\\$&"))
         .flatMap((path) => ["-o", "-path", path, "-o", "-path", `${path}/*`])
         .slice(1);
@@ -483,8 +512,10 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         { cwd: "/" },
         nowhere(),
       );
-      const attached = NodePath.join(temporary, "attachments");
-      await runTo("find", ["-P", attached, ...below, "-delete"], { cwd: "/" }, nowhere());
+      if (!folderOnly && user?.temporary) {
+        const attached = NodePath.join(user.temporary, "attachments");
+        await runTo("find", ["-P", attached, ...below, "-delete"], { cwd: "/" }, nowhere());
+      }
       for (const root of own) await NodeFSP.rm(claimPath(root), { force: true });
     }
     await NodeFSP.rm(folder(context), { recursive: true, force: true });
@@ -529,11 +560,15 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     checkRoots(context.roots);
     switch (command.kind) {
       case "capture":
-        return inAccount(user, async () => {
-          if (command.unreplaced) await checkOwn(context);
-          for (const root of context.roots) await rootDirectory([root], root);
-          return capture(context, command, user);
-        });
+        return inAccount(
+          user,
+          async () => {
+            if (command.unreplaced) await checkOwn(context);
+            for (const root of context.roots) await rootDirectory([root], root);
+            return capture(context, command, user);
+          },
+          saves,
+        );
       case "commits":
       case "commit":
       case "receive":
@@ -545,17 +580,19 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
           const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
           const repository = { cwd: root, user };
           if (command.kind === "commits") return exportCommits(repository, command, blobs);
-          if (command.kind === "commit")
-            return { kind: "committed", head: await commitAll(repository, command) };
+          if (command.kind === "commit") return commitAll(repository, command, blobs);
           return { kind: "received", branch: await receiveCommits(repository, command, blobs) };
         });
-      case "changes": {
+      case "changes":
+      case "searchFiles": {
         const [root, ...others] = context.roots;
         if (!root || others.length) throw failure("unsupported_surface", "roots");
         await rootDirectory([root], root);
         await loadState(context);
-        // Not exclusive: a save can take minutes, and this only reads.
+        // Not exclusive: a save can take minutes, and these only read.
         const repository = { cwd: root, user, signal };
+        if (command.kind === "searchFiles")
+          return { kind: "foundFiles", found: await searchWorkspace(repository, command) };
         if (command.commit) {
           const { changes, ...commit } = await changesOfCommit(repository, command.commit);
           return { kind: "changes", changes, commit };
@@ -605,6 +642,17 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         const { digest: id, offset, base64, final } = command;
         await blobs.stage(id, offset, Buffer.from(base64, "base64"), final);
         return { kind: "ack" };
+      }
+      case "splitBlob": {
+        await loadState(context);
+        const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
+        await blobs.split(command.digest, command.sizes);
+        return { kind: "ack" };
+      }
+      case "joinBlobs": {
+        await loadState(context);
+        const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
+        return { kind: "joined", ...(await blobs.join(command.digests)) };
       }
     }
   };

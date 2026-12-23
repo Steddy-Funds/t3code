@@ -1,5 +1,6 @@
 import type { ComputeSkillBundle, ComputeSkillSource } from "@t3tools/contracts";
 import { isSkillDisabled } from "@t3tools/shared/agentTools";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Bundle paths are POSIX on every host.
 import * as NodePath from "node:path";
@@ -70,20 +71,23 @@ function readSkillHomes(source: string): Homes {
   };
 }
 
+/** A skill's header, or null if it has none that can be read. */
+export function frontmatterOf(markdown: string): Readonly<Record<string, unknown>> | null {
+  const source = /^---\r?\n([^]*?)\r?\n---(?:\r?\n|$)/.exec(markdown)?.[1];
+  if (source === undefined) return null;
+  try {
+    const parsed: unknown = parseYaml(quoteColonPlainScalars(source));
+    return Predicate.isObject(parsed) ? parsed : {};
+  } catch {
+    return null;
+  }
+}
+
 function description(name: string, markdown: string) {
   const path = `skills/${name}/SKILL.md`;
-  const frontmatter = /^---\r?\n([^]*?)\r?\n---(?:\r?\n|$)/.exec(markdown)?.[1];
-  if (frontmatter === undefined) throw refuse(`${path}: no frontmatter`, { path });
-  let parsed: unknown;
-  try {
-    parsed = parseYaml(quoteColonPlainScalars(frontmatter));
-  } catch {
-    throw refuse(`${path}: unreadable frontmatter`, { path });
-  }
-  const text =
-    parsed !== null && typeof parsed === "object" && "description" in parsed
-      ? parsed.description
-      : undefined;
+  const header = frontmatterOf(markdown);
+  if (!header) throw refuse(`${path}: no readable frontmatter`, { path });
+  const text = header.description;
   return typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "";
 }
 

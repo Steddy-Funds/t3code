@@ -10,6 +10,7 @@ import {
   type ComputeSandboxTarget,
   type ComputeTargetRef,
   type EnvironmentId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -30,6 +31,7 @@ import {
   isOtherLink,
   operationId,
   publicResult,
+  readBinding,
   required,
   sameTarget,
   STOP_FAILED_MS,
@@ -37,6 +39,7 @@ import {
   type Store,
 } from "./Core.ts";
 import type { ComputeLocalProviders } from "./Drivers.ts";
+import { GIVEN_UP_AFTER } from "./Limits.ts";
 import { averageFree, connectionOf, isFresh } from "./Placement.ts";
 
 export interface ControllerPorts {
@@ -165,7 +168,7 @@ export const recordTarget = Effect.fn("ComputeController.recordTarget")(function
     return yield* failure("unavailable", "generation");
   if (existing && existing.value.generation > target.generation) return;
   const previous = existing && sameTarget(existing.value, target) ? existing.value : null;
-  const { sample } = target;
+  const { sample, cost } = target;
   const last = previous?.sample ?? null;
   const older = sample && last && last.sampledAtMs > sample.sampledAtMs;
   // The clock of the machine that took a reading may differ from ours, so it only puts its own
@@ -176,6 +179,8 @@ export const recordTarget = Effect.fn("ComputeController.recordTarget")(function
   const { recentlyFree: _, ...seen } = target;
   const next: ComputeSandboxTarget = {
     ...seen,
+    ...(adapter.provider === COMPUTE_MACHINE &&
+      cost.kind === "metered" && { cost: { ...cost, paidBy: adapter.name } }),
     ...(previous?.unshared && { unshared: true }),
     sample: isNew ? { ...sample, receivedAtMs } : last,
     ...(recentlyFree && { recentlyFree }),
@@ -336,6 +341,40 @@ export const refresh = Effect.fn("ComputeController.refresh")(function* (
     discard: true,
   });
   yield* settleEnded(store);
+}, publicResult);
+
+/** Longer than it takes to give a sandbox up, unless its provider can't say either what runs. */
+const OUTWAIT_MS = GIVEN_UP_AFTER + 2 * 60_000;
+
+/**
+ * Waits while a thread's sandbox doesn't answer, until it does or is given up. Answers false if
+ * neither came. `onWait` runs once, if there is something to wait for.
+ */
+export const waitOut = Effect.fn("ComputeController.waitOut")(function* (
+  store: Store,
+  threadId: ThreadId,
+  onWait: Effect.Effect<void>,
+) {
+  let until: number | null = null;
+  while (true) {
+    const { binding } = (yield* readBinding(store, threadId)).status;
+    const now = yield* Clock.currentTimeMillis;
+    const target = binding ? (yield* store.targets.get(binding.target.targetId))?.value : undefined;
+    const connection =
+      binding?.state === "bound" ? connectionOf(target, binding.target, now) : null;
+    // A person can move it out meanwhile.
+    const waits =
+      connection === "connecting" ||
+      connection === "unreachable" ||
+      (until !== null && binding?.state === "replacing");
+    if (!waits) return true;
+    if (until === null) {
+      until = now + OUTWAIT_MS;
+      yield* onWait;
+    }
+    if (now >= until) return false;
+    yield* Effect.sleep("1 second");
+  }
 }, publicResult);
 
 /** How long work waits for a sandbox that T3 is connecting to. */

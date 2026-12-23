@@ -278,6 +278,18 @@ export const sentByPerson = (
   message: Pick<OrchestrationV2ConversationMessage, "createdBy" | "scheduledTaskId">,
 ) => message.createdBy === "user" && message.scheduledTaskId === undefined;
 
+/** Whether a person wrote what a run answers, or into it since. */
+export const isByPerson = (
+  threads: Pick<ProjectionStoreV2["Service"], "getThreadRecords">,
+  { id, threadId }: Pick<OrchestrationV2Run, "id" | "threadId">,
+) =>
+  threads
+    .getThreadRecords(threadId, ["messages"], { messageRunIds: [id], messageRoles: ["user"] })
+    .pipe(
+      Effect.map(({ messages }) => messages.some(sentByPerson)),
+      Effect.orElseSucceed(() => false),
+    );
+
 const OPEN = new Set<OrchestrationV2Run["status"]>([
   "queued",
   "preparing",

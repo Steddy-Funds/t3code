@@ -42,6 +42,7 @@ vi.mock("./projects", () => ({
   },
 }));
 vi.mock("./atom-registry", () => ({ appAtomRegistry: {} }));
+vi.mock("./compute", () => ({ useSandboxFileSearch: () => null }));
 vi.mock("./orchestration", () => ({ orchestrationEnvironment: {} }));
 vi.mock("./threads", () => ({ useEnvironmentThread: vi.fn() }));
 vi.mock("./vcs", () => ({ vcsEnvironment: {} }));
@@ -75,13 +76,13 @@ beforeEach(() => {
 });
 
 it("keeps a file search pending until its grant loads, then shows matches", () => {
-  expect(useComposerPathSearch(target)).toMatchObject({
+  expect(useComposerPathSearch(target, null)).toMatchObject({
     entries: [],
     error: null,
     isPending: true,
   });
   state.session = { authenticated: true, scopes: [AuthFilesystemReadScope] };
-  expect(useComposerPathSearch(target)).toMatchObject({
+  expect(useComposerPathSearch(target, null)).toMatchObject({
     entries: [{ path: "src/index.ts", kind: "file" }],
     error: null,
     isPending: false,

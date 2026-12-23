@@ -1,4 +1,4 @@
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
   computeErrorMessage,
@@ -24,7 +24,7 @@ import type {
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";
 import { useMessages } from "../i18n/messages.ts";
@@ -155,6 +155,20 @@ export const useThreadSandboxed = (threadRef: ScopedThreadRef | null) =>
 /** `useThreadSandboxed` for a thread that is open, also while its sandbox is being made. */
 export const useOpenThreadSandboxed = (threadRef: ScopedThreadRef | null) =>
   useAtomValue(sandboxes.openSandboxedAtom(threadRef));
+
+/**
+ * The files of the thread's sandbox that match `typed`, or null where its machine's are the ones to
+ * show. The last ones stay until the next arrive.
+ */
+export function useSandboxFileSearch(
+  threadRef: ScopedThreadRef | null,
+  typed: string | null,
+  limit: number,
+) {
+  const [found, search] = useAtom(sandboxes.fileSearchAtom(threadRef, limit));
+  useEffect(() => search(typed), [search, typed]);
+  return found;
+}
 
 /** The thread's sandbox status, or null where sandboxes are unsupported or it is still loading. */
 export function useThreadCompute({ environmentId, threadId }: ScopedThreadRef) {

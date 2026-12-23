@@ -12,10 +12,11 @@ import {
   objectSizes,
   packedObjects,
   packObjects,
+  presentFiles,
   type GitOptions,
 } from "./Git.ts";
 import { packsOf, type WorkspaceBase } from "./Manifest.ts";
-import { namePolicy, validPath } from "./Policy.ts";
+import { mayLack, sandboxPolicy, validPath } from "./Policy.ts";
 import { headEntries } from "./Tree.ts";
 
 // Enough history for log, blame and local commits without shipping a whole repository.
@@ -70,15 +71,20 @@ const objectsOf = async (args: readonly string[], options: GitOptions) =>
     },
   );
 
-const isWithheld = (path: string | null) => Boolean(path) && namePolicy(path ?? "") === "withheld";
+const isWithheld = (path: string | null) =>
+  Boolean(path) && sandboxPolicy(path ?? "") === "withheld";
 
 /** The files of a commit that travel, and the names of those that don't. */
 async function contentOf(commit: string, options: GitOptions) {
   const required: string[] = [];
   const withheld: string[] = [];
-  for (const [path, { mode, object }] of await headEntries(commit, options))
-    if (mode === "160000") continue;
-    else if (!isWithheld(path)) required.push(object);
+  const files = [...(await headEntries(commit, options))].filter(
+    ([, { mode }]) => mode !== "160000",
+  );
+  const unsure = files.flatMap(([path, { object }]) => (mayLack(path) ? [object] : []));
+  const here = await presentFiles(unsure, options);
+  for (const [path, { object }] of files)
+    if (!isWithheld(path) && (!mayLack(path) || here.has(object))) required.push(object);
     else if (validPath(path)) withheld.push(path);
   return { required, withheld };
 }
@@ -151,12 +157,17 @@ async function weigh({ name, commit }: Ref, reached: readonly string[], options:
   };
 }
 
+type Pack = NonNullable<WorkspaceBase["pack"]>;
+/** Finds a pack of exactly these objects, or makes it. */
+export type FullPack = (ids: readonly string[], make: () => Promise<Pack>) => Promise<Pack>;
+
 /** Beside `earlier` only what it lacks, unless that is so much that a new full pack is better. */
 async function packFor(
   objects: readonly string[],
   options: GitOptions,
   blobs: Blobs,
   earlier: WorkspaceBase["pack"],
+  full: FullPack,
 ): Promise<Pick<WorkspaceBase, "pack" | "added">> {
   if (!objects.length) return { pack: null };
   const create = async (ids: readonly string[]) => {
@@ -175,7 +186,7 @@ async function packFor(
     const fits = earlier.sizeBytes + added.sizeBytes <= sizeLimit * 0.75;
     if (fits && added.sizeBytes <= earlier.sizeBytes / 2) return { pack: earlier, added };
   }
-  return { pack: await create(objects) };
+  return { pack: await full(objects, () => create(objects)) };
 }
 
 /**
@@ -192,10 +203,12 @@ export async function exportBase(
     refs = [],
     start = null,
     earlier = null,
+    full = (_, make) => make(),
   }: {
     readonly refs?: readonly Ref[];
     readonly start?: string | null;
     readonly earlier?: WorkspaceBase["pack"];
+    readonly full?: FullPack;
   } = {},
 ): Promise<WorkspaceBase> {
   const required = new Set(commit ? (await contentOf(commit, options)).required : []);
@@ -255,7 +268,7 @@ export async function exportBase(
     commit,
     ...(start && { start }),
     shallow: await shallowOf(own, own, options),
-    ...(await packFor([...objects], options, blobs, earlier)),
+    ...(await packFor([...objects], options, blobs, earlier, full)),
   };
   if (!refs.length) return base;
   const shallow = await shallowOf(beside, new Map([...own, ...beside]), options);

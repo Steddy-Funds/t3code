@@ -5,6 +5,7 @@ import {
   COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS,
   ComposerContextId,
   CommandId,
+  ComputeClientRequestId,
   EnvironmentId,
   MessageId,
   EventId,
@@ -46,6 +47,9 @@ import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { sandboxBinding } from "../compute/ComputeService.testkit.ts";
+import * as ComputeStore from "../compute/ComputeStore.ts";
+import { nextMessageIds } from "../compute/SwitchMessage.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
@@ -3587,6 +3591,87 @@ it.effect("keeps a queued message queued when promoted into a run that Stop reac
       assert.isTrue(queued?.queueHeld);
     }).pipe(Effect.provide(layer));
   }),
+);
+
+const onwardTo = EnvironmentId.make("workshop");
+it.effect.each([
+  ["asked for in the turn", { requestedAtMs: 1_000, byAgent: true }, true],
+  ["asked for before the turn", { requestedAtMs: 999, byAgent: true }, false],
+  ["to another machine", { requestedAtMs: 1_000, onwardTo, reason: "It needs a login" }, true],
+  ["to another machine that a person accepted", { requestedAtMs: 1_000, onwardTo }, false],
+] as const)(
+  "drops what an agent leaves for its next turn once Stop reached this one, with its switch %s",
+  ([, asked, takenBack]) =>
+    Effect.gen(function* () {
+      const { started, layer, startFirstTurn } = yield* nextTurnSelectionHarness("next-after-stop");
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const { bindings } = yield* ComputeStore.ComputeStore;
+        yield* TestClock.setTime(1_000);
+        const threadId = yield* startFirstTurn;
+        const switching = {
+          clientRequestId: ComputeClientRequestId.make("switch"),
+          to: "machine",
+          ...asked,
+        } as const;
+        const binding = sandboxBinding(threadId);
+        yield* bindings.insert({ threadId, revision: 1, binding, switching });
+        const leave = (id: string) =>
+          orchestrator.dispatch({
+            type: "message.dispatch",
+            ...nextMessageIds(threadId, id),
+            threadId,
+            text: "Go on there",
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: "agent",
+            creationSource: "mcp",
+          });
+        yield* leave("before");
+        if ("onwardTo" in asked)
+          yield* orchestrator.dispatch({
+            type: "thread.handoff.update",
+            commandId: CommandId.make("move"),
+            threadId,
+            expected: null,
+            handoff: {
+              state: "pending",
+              handoffId: "move",
+              environmentId: onwardTo,
+              label: "Workshop",
+            },
+          });
+        yield* orchestrator.dispatch({
+          type: "run.interrupt",
+          commandId: CommandId.make("stop"),
+          threadId,
+          runId: started[0]!.runId,
+          holdQueue: true,
+        });
+        yield* Effect.flip(leave("while it ends"));
+        yield* worker.drain();
+        yield* Effect.flip(leave("after"));
+
+        const { runs, thread } = yield* orchestrator.getThreadProjection(threadId);
+        assert.lengthOf(started, 1);
+        assert.equal(thread.handoff !== undefined, "onwardTo" in asked && !takenBack);
+        assert.deepEqual(
+          runs.slice(1).map(({ status }) => status),
+          ["cancelled"],
+        );
+        const left = (yield* bindings.get(threadId))!.value;
+        if (takenBack) {
+          assert.isUndefined(left.switching);
+          assert.deepEqual(left.takenBack, { to: "machine", atMs: 1_000 });
+        } else assert.deepEqual(left.switching, switching);
+      }).pipe(
+        Effect.provide(
+          // The same store as the harness has, since both use this database layer.
+          Layer.merge(layer, ComputeStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
+        ),
+      );
+    }),
 );
 
 // regression: #32891 a restart that Stop already reached is lost

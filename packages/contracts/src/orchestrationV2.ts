@@ -56,7 +56,9 @@ import { ChatAttachment } from "./chatAttachment.ts";
 import {
   ComputeAdapterId,
   ComputeChosenAccess,
+  ComputeFailure,
   ComputeGrantId,
+  ComputeJobId,
   ComputeMachineRequest,
   ComputeMachineRequestStatus,
   ComputeSandboxStart,
@@ -969,6 +971,8 @@ export const OrchestrationV2RestartCancelledBackgroundWork = Schema.Struct({
   id: Schema.optional(TrimmedNonEmptyString),
   /** The agent was waiting on this work, so its restart note wakes the agent even for a shell. */
   awaited: Schema.optional(Schema.Literal(true)),
+  /** It ended because the thread moved into a sandbox, so its note waits for the next turn. */
+  moved: Schema.optional(Schema.Literal(true)),
 });
 export type OrchestrationV2RestartCancelledBackgroundWork =
   typeof OrchestrationV2RestartCancelledBackgroundWork.Type;
@@ -2133,6 +2137,16 @@ export type OrchestrationV2ModelSwitch = typeof OrchestrationV2ModelSwitch.Type;
 
 const AssistantMessagePhase = Schema.Literals(["commentary", "partial_answer", "final_answer"]);
 
+export const OrchestrationV2CommandElsewhere = Schema.Struct({
+  /** The sandbox or machine, by name. */
+  place: TrimmedNonEmptyString,
+  /** Absent until it was sent there. */
+  jobId: Schema.optionalKey(ComputeJobId),
+  /** Why it did not start, or why nobody knows how it ended. */
+  failure: Schema.optionalKey(ComputeFailure),
+});
+export type OrchestrationV2CommandElsewhere = typeof OrchestrationV2CommandElsewhere.Type;
+
 const OrchestrationV2TurnItemBaseFields = {
   /** Wire-only cursor for collapsed work; persisted items keep their complete history. */
   deferredWork: Schema.optionalKey(
@@ -2471,6 +2485,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       monitor: Schema.optional(Schema.Boolean),
       /** The provider wakes the agent when this command finishes after its turn. */
       completionWake: Schema.optional(Schema.Literal("always")),
+      /** Set when a person ran it outside the thread's own folder. Then no run owns it. */
+      elsewhere: Schema.optional(OrchestrationV2CommandElsewhere),
     }),
     Schema.Struct({
       ...base,
@@ -4145,6 +4161,8 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     runId: RunId,
+    /** Its sandbox did not start, and it runs here instead. */
+    place: Schema.optionalKey(Schema.Literal("machine")),
   }),
   Schema.Struct({
     type: Schema.Literal("notification.delivery.accept"),
@@ -4700,6 +4718,18 @@ const OrchestrationV2InternalCommand = Schema.Union([
         notification: OrchestrationV2Notification,
       }),
     ),
+  }),
+  /** How a person's command elsewhere goes on. Internal so no client can claim that one ran. */
+  Schema.Struct({
+    type: Schema.Literal("elsewhere_command.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    turnItemId: TurnItemId,
+    command: Schema.String,
+    elsewhere: OrchestrationV2CommandElsewhere,
+    status: Schema.Literals(["running", "completed", "failed", "cancelled"]),
+    output: Schema.optional(Schema.String),
+    exitCode: Schema.optional(Schema.Int),
   }),
   /**
    * Records a review note an agent left. Internal so the note card's item can

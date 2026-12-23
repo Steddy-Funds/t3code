@@ -16,6 +16,8 @@ import type { ComputeService } from "./ComputeService.ts";
 import { ComputeStore } from "./ComputeStore.ts";
 import { failure, publicResult, sameTarget } from "./Core.ts";
 import { hasEnded } from "./Placement.ts";
+import { STAYS_HERE } from "./Refusals.ts";
+import { cannotStart } from "./Start.ts";
 import { projectToolsText } from "./workspace/ProjectTools.ts";
 
 export const launchBinding = Effect.gen(function* () {
@@ -84,7 +86,7 @@ export const DOCKER_BY_USER =
 
 const stayedText = (stayed: ComputeLeftOut | undefined) =>
   stayed
-    ? `These uncommitted files of the user stayed on their machine, so this sandbox doesn't have them as they are there. If your work needs one, say so in your reply:\n${leftList(stayed, [])}`
+    ? `These uncommitted files stayed on the user's machine, so this sandbox doesn't have them as they are there. If your work needs one, say so in your reply:\n${leftList(stayed, [])}`
     : "";
 
 export function computeInstructions(context: ComputeSessionContext) {
@@ -123,13 +125,13 @@ export function computeInstructions(context: ComputeSessionContext) {
       ? "Docker and Docker Compose work here. compute_cancel and a restart of T3 end your command, not the containers it started: stop those with `docker compose down`. Keep a database in a named volume, not in a folder of the project, where its files would belong to another user. Mount files into a container only from your project's folder. It doesn't see your /tmp: a folder mounted from there lacks your files, and a file becomes an empty folder, without an error. Containers, images and volumes are gone after a move and when the sandbox ends."
       : "",
     "Use T3 compute tools for every workspace operation. A target override applies to one call. Keep the same clientRequestId on retry.",
-    "If the worker is unavailable, report the failure and stop. An authorized raw exec runs with the host user’s full shell privileges. File roots constrain file tools only.",
+    "If the sandbox is unavailable, do what the tool's answer says. An authorized raw exec runs with the host user’s full shell privileges. File roots constrain file tools only.",
     "A running command holds up nothing in the sandbox, but a call you make after one that you wait for starts only when that one is done. Start anything longer than a few seconds with `detached`, and go on reading, searching and using Git. Writes happen in the order you make them.",
     `${docker ? "Only this thread and its subagents can work in this sandbox." : "Other threads can work in this sandbox too."} Keep to your own \`roots\`, and stop only processes you started. All share its ports: when one is taken, use another.`,
     "A restart of T3 or of the sandbox ends every running job and service. Files and commits stay.",
     "To look at a page you serve here, start its server with compute_service, call preview_open with that port as `target`, then preview_snapshot with includeImage=true. The user sees the same tab. It opens only this sandbox's localhost, and `save` and preview_status do not work here.",
     "Read a file attached to a message with compute_read, at the path the message gives, even outside the roots. Before you change files in a subfolder, read its own AGENTS.md or CLAUDE.md: only those of the roots are below.",
-    "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. `gh` may be installed, but nothing here is signed in, so it and `git push` fail.",
+    "Work leaves the sandbox in three steps: commit (Git has the user's name and email if their machine has them, so set neither; if a commit fails without them, ask the user for both), call push_compute_commits, then open the pull request with pull_request_create. Leave screenshots of the change uncommitted and pass them there as `images`. `gh` may be installed, but nothing here is signed in, so it and `git push` fail.",
     `The pull_request_* tools and ci_logs work without a login, but only for the pull requests of this thread's own branches: read and edit them, answer their comments, see their checks. ${machines?.length && !machinesForDeploy ? "Any other needs `gh` on one of the `machines` below." : "Tell the user if the work needs any other."}`,
     "The Git history here is a copy of at most the last 100 commits, without a remote on purpose: `git fetch`, `git pull` and `origin/…` don't work, and `git log`, `git blame` and merge bases end at its oldest commit. For an earlier one Git says `bad object` or `unknown revision`: nothing is damaged.",
     projectToolsText(tools),
@@ -160,6 +162,7 @@ export const newsText = (context: ComputeSessionContext) =>
   [
     continuedText(context),
     cameBackText(context),
+    agentFilesText(context),
     leftOutText(context),
     saveProblemText(context),
     switchProblemText(context),
@@ -168,6 +171,13 @@ export const newsText = (context: ComputeSessionContext) =>
   ]
     .filter(Boolean)
     .join("\n\n");
+
+/** Said once for each file. */
+function agentFilesText({ agentFilesLeft: files }: ComputeSessionContext) {
+  if (!files?.length) return "";
+  const more = files.length > 10 ? ` and ${files.length - 10} more` : "";
+  return `The project sets up its agents with files that T3 keeps out of a sandbox, so their rules, agents, hooks, permissions and servers don't apply here: ${files.slice(0, 10).join(", ")}${more}. If the work depends on one, tell the user.`;
+}
 
 const leftReasons = {
   size: "a new file over 32 MB",
@@ -232,6 +242,10 @@ const saveProblems = {
   size: "because more than 2 GB has changed. Let Git ignore what can be made again, or delete it.",
 };
 
+/** Said with each file changed while Git still lists conflicts. */
+export const changedInMerge =
+  "T3 can't save this sandbox while a merge, rebase, cherry-pick or stash is unfinished, so this change is lost if the sandbox ends first. If you leave that unfinished, say in your reply that this work isn't saved.";
+
 /** Said once for each cause. */
 function saveProblemText({ saveProblem, savedAtMs }: ComputeSessionContext) {
   if (!saveProblem || saveProblem.reason === "other") return "";
@@ -275,6 +289,25 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
       `While this thread had nothing to do, T3 saved everything in its folder and then deleted that folder, to make room for other threads. It goes on from that save: its files, commits, local branches and stashes are in ${binding.roots.join(", ")}, uncommitted changes included. No work is lost.`,
       "Files that Git ignores, such as node_modules, are not there, and what you left outside that folder may be gone. Install and start again what you still need.",
     ].join(" ");
+  if (continued.silent) {
+    const { jobs } = continued.silent;
+    return [
+      `This thread's last sandbox stopped answering, so T3 went on in another one. That one may still run, but you can't reach it.`,
+      savedAtMs === undefined
+        ? "None of its files were saved. This one has the thread's own branch, where its commits were already brought out, or else the commit the thread began with."
+        : `This one has its files, commits, local branches and stashes as of ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. What changed later stayed there.`,
+      `Your files are now in ${binding.roots.join(", ")}, wherever they were before. Files that Git ignores, such as node_modules, and commits on no branch did not come along.`,
+      jobs.length
+        ? `These may go on in the old sandbox: ${jobs.map(({ jobId, kind }) => `${kind} ${jobId}`).join(", ")}. Before you repeat one that changes something elsewhere, such as a push or a deploy, check whether it already happened.`
+        : "",
+      refsText(refsLeft),
+      withheld,
+      left,
+      "Before you go on, compare `git status` and `git log` with what you remember. Redo what is missing and start what you still need.",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
   const files =
     savedAtMs === undefined
       ? "None of its files were saved. This one has the thread's own branch, where its commits were already brought out, or else the commit the thread began with. All other work is gone."
@@ -286,7 +319,7 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
     refsText(refsLeft),
     withheld,
     left,
-    "Before you go on, compare `git status` and `git log` with what you remember. Redo what is missing and start what you still need.",
+    "Before you go on, compare `git status` and `git log` with what you remember. Redo what is missing, and install and start again what you still need.",
   ]
     .filter(Boolean)
     .join(" ");
@@ -294,10 +327,29 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
 
 const files = (count: number) => (count === 1 ? "1 changed file" : `${count} changed files`);
 
+const tookAlong = {
+  own: "The uncommitted changes of this thread's worktree came along.",
+  shared:
+    "The uncommitted changes of the worktree came along. T3 did not make it for this thread alone, so they can be someone else's: commit only your own, by name.",
+  stayed: "What was uncommitted in this thread's folder there stayed there.",
+};
+
 /** Said once, on the first turn in a sandbox after the thread worked on the machine. */
 function cameBackText({ cameBack, binding }: ComputeSessionContext) {
   if (!cameBack) return "";
-  const { machine, branches, uncommitted, commitsLeft, restored, refsLeft } = cameBack;
+  const { machine, started, branches, uncommitted, commitsLeft, restored, refsLeft } = cameBack;
+  if (started)
+    return [
+      `This thread moved from the user's machine ${machine} into a sandbox, and goes on here. Your files are in ${binding.roots.join(", ")}, wherever they were before, at commit ${started.commit}${started.branch ? ` on \`${started.branch}\`` : ""}.`,
+      started.wasOn
+        ? `When you asked for the move, that folder was on \`${started.wasOn}\`. Check that this work belongs on the commit it has now, and tell the user if not.`
+        : "",
+      started.uncommitted ? tookAlong[started.uncommitted] : "",
+      `What Git ignores, such as node_modules, and what ran there are not here: install and start what you need. Nothing can be fetched here.`,
+      "Compare `git status` and `git log` with what you remember before you go on.",
+    ]
+      .filter(Boolean)
+      .join(" ");
   return [
     `This thread worked on the user's machine ${machine} and is back in a sandbox, a new one. Your files are in ${binding.roots.join(", ")}.`,
     restored
@@ -321,6 +373,10 @@ function cameBackText({ cameBack, binding }: ComputeSessionContext) {
 /** What an agent can do about threads it started that work in the files it wants to leave. */
 export const childrenProblem = (children: ReadonlyArray<string>, tool: string) =>
   `Threads you started are still at work in the same files: ${children.map((title) => `"${title}"`).join(", ")}. What they change after you leave would not come along. Wait until they are done, or stop them with task_cancel, then call ${tool} again if you still need to.`;
+
+/** The same for its own subagents: they end with the session that the thread leaves. */
+export const subagentsProblem = (subagents: ReadonlyArray<string>) =>
+  `Subagents of yours still run here: ${subagents.map((label) => `"${label}"`).join(", ")}. They would end when this thread moves, with their work half done. Wait until they are done, or stop them, then call switch_to_sandbox again if you still need to.`;
 
 /** Why a switch was not asked for after all: nothing would have gone on in the other place. */
 export const notQueued =
@@ -399,12 +455,14 @@ export function takenBackText(takenBack: ComputeBindingStatus["takenBack"]) {
   if (!takenBack) return "";
   return takenBack.to === "machine"
     ? "The user took back the switch to the machine you asked for, so this thread still works in the sandbox. Don't ask for it again unless the user tells you to. Do what can be done here, and say what is left undone."
-    : "The user took back the return to a sandbox you asked for, so this thread still works on this machine. Don't ask for it again unless the user tells you to. Go on here.";
+    : "The user took back the move to a sandbox you asked for, so this thread still works on this machine. Don't ask for it again unless the user tells you to. Go on here.";
 }
 
 /** Said once, on the first turn that stays on this machine although it was to go to a sandbox. */
-export const returnProblemText = ({ children = [] }: ComputeSwitchProblem) =>
-  `This thread did not go back to a sandbox and still works on this machine. ${childrenProblem(children, "switch_to_sandbox")}`;
+export const returnProblemText = ({ children = [], start }: ComputeSwitchProblem) =>
+  start
+    ? `This thread did not go to a sandbox. ${cannotStart(start).message} ${STAYS_HERE} Don't call switch_to_sandbox again unless the user asks for it or what stood in the way is gone: each try can cost what a sandbox costs.`
+    : `This thread did not go to a sandbox and still works on this machine. ${childrenProblem(children, "switch_to_sandbox")}`;
 
 /**
  * A ref to start this thread's worktree from. Git records no base for it, where a branch would
@@ -430,7 +488,7 @@ export function lostText({ lost, savedAtMs }: Pick<ComputeOnMachine, "lost" | "s
 }
 
 function switchedText(
-  { uncommitted, withheldCount, docker, reason }: ComputeOnMachine,
+  { uncommitted, withheldCount, docker, reason, copiesStayed }: ComputeOnMachine,
   { branch, start, oneWay }: Returned,
   worktree: "own" | "new" | null,
 ) {
@@ -450,6 +508,10 @@ function switchedText(
     : worktree === "new" && start
       ? `It starts from ${start.commit}, the commit the sandbox started from.`
       : "";
+  const copies =
+    worktree === "own" && copiesStayed
+      ? `Uncommitted files here can be this thread's own from before it went into the sandbox, which had copies of them and worked on those. Git merges nothing over such a file. For each one, see \`git diff\`${branch ? ` and what \`${branch}\` has` : ""}: restore it if the later version is there, and keep it if not. One you don't know can be the user's.`
+      : "";
   return [
     uncommitted
       ? `${files(uncommitted)} there, in no commit, are saved${oneWay ? ", but you can't get them back by yourself: tell the user if this work needs them" : " and are back once you call switch_to_sandbox"}.`
@@ -467,7 +529,7 @@ function switchedText(
         ? "Do here what needs this machine. Then decide, before you change a file: if much work is left that needs nothing on this machine, and no thread you started is at work here, call switch_to_sandbox and do that work there. Otherwise finish the task here."
         : "",
     worktree
-      ? `This is this thread's own worktree: change files here. ${commits} ${worktree === "new" ? target : ""}`.trim()
+      ? `This is this thread's own worktree: change files here. ${[copies, commits, worktree === "new" && target].filter(Boolean).join(" ")}`.trim()
       : `This is the project's folder, which can hold the user's own changes: leave those alone. If you finish the task here and will change files, first call t3_worktree_handoff with a new \`branch\`${base}: you go on in a worktree of your own${branch ? " with your commits" : ""}, and this folder stays as it is.${unknown} Only if the user wants the changes in this folder, make them here, and commit only your own, by name. ${target}`,
   ];
 }
@@ -510,5 +572,5 @@ function endedJobsText({ endedJobs }: ComputeSessionContext) {
     ({ jobId, kind, endedAtMs }) =>
       `- ${kind} ${jobId}, ${DateTime.formatIso(DateTime.makeUnsafe(endedAtMs))}`,
   );
-  return `These jobs have ended since your last turn began, because the turn was stopped, T3 or the sandbox restarted, the thread moved or their time was up. Nothing started them again. Start those you still need.\n${jobs.join("\n")}`;
+  return `These jobs have ended since your last turn began, because the turn was stopped, T3 or the sandbox restarted, the thread moved or their time was up. Nothing started them again. Start those you still need, but first look whether one still runs.\n${jobs.join("\n")}`;
 }

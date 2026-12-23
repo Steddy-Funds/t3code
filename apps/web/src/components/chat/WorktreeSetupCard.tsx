@@ -155,11 +155,13 @@ export function SetupHeaderRow({
 export function StageRow({
   stage,
   label,
+  wrapLabel = false,
   setupRunning,
   setupEndedAt,
 }: {
   stage: WorktreeSetupStage;
   label: string;
+  wrapLabel?: boolean;
   setupRunning: boolean;
   setupEndedAt: string | null;
 }) {
@@ -182,10 +184,15 @@ export function StageRow({
           <StageIcon status={stage.status} />
         </span>
       }
+      wrapLabel={wrapLabel}
       label={
         <span
           ref={running ? observeVisibleAnimation : undefined}
-          className={cn("relative block truncate", stageRowClassName(stage.status))}
+          className={cn(
+            "relative block",
+            wrapLabel ? "wrap-anywhere" : "truncate",
+            stageRowClassName(stage.status),
+          )}
         >
           {label}
           {running ? <ShimmerOverlay>{label}</ShimmerOverlay> : null}

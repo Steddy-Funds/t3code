@@ -57,7 +57,7 @@ import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { makeController, recoverPreparations } from "./Controller.ts";
-import { digest } from "./Core.ts";
+import { digest, threadRoot } from "./Core.ts";
 import { deployHost } from "./DeployHost.ts";
 import {
   answerMachine,
@@ -470,6 +470,52 @@ it.live(
       assert.equal(yield* Fiber.join(gone), "");
       assert.equal((yield* run("after", "true").pipe(Effect.flip)).code, "denied");
     }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.live("gives each thread a folder of its own in a sandbox when a person names none", () =>
+  Effect.gen(function* () {
+    const { enterSandbox, service, store, threads } = yield* setup;
+    yield* enterSandbox;
+    const { binding } = yield* service.binding(administrator, { threadId });
+    assert.isNotNull(binding);
+    const give = Effect.fnUntraced(function* (id: ThreadId, roots?: readonly string[]) {
+      const { scope } = yield* service.grant(administrator, {
+        threadId: id,
+        clientRequestId: `give ${id} ${roots?.join() ?? "nothing named"}`,
+        expiresAtMs: (yield* Clock.currentTimeMillis) + HOUR,
+        scope: {
+          kind: "sandbox",
+          target: binding.target,
+          operations: ["bind", "read"],
+          ...(roots && { roots }),
+        },
+      });
+      return scope.kind === "sandbox" ? scope.roots : assert.fail();
+    });
+    const [first, second] = [ThreadId.make("thread:first"), ThreadId.make("thread:second")];
+    for (const id of [first, second])
+      yield* threads.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`create ${id}`),
+        threadId: id,
+        projectId: ProjectId.make("project"),
+        title: id,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+    assert.deepEqual(yield* give(first), [threadRoot(first)]);
+    assert.deepEqual(yield* give(second), [threadRoot(second)]);
+    assert.notEqual(threadRoot(first), threadRoot(second));
+    assert.deepEqual(yield* give(threadId), binding.roots);
+    const before = ["/home/t3-job/project"];
+    assert.deepEqual(yield* give(first, before), before);
+    assert.lengthOf(yield* store.grants.forThread(first), 2);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.live("gives nothing for a card that was declined, or that closed while it was allowed", () =>

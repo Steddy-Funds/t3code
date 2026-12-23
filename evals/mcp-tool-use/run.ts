@@ -35,6 +35,7 @@ import * as Schedule from "effect/Schedule";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Struct from "effect/Struct";
 import { Tool } from "effect/ai";
 import * as McpSchema from "effect/ai/McpSchema";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
@@ -72,16 +73,33 @@ import {
   withInlineContext,
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { failure } from "../../apps/server/src/compute/Core.ts";
-import { returnedText, takenBackText } from "../../apps/server/src/compute/Launch.ts";
+import {
+  changedInMerge,
+  returnedText,
+  returnProblemText,
+  subagentsProblem,
+  takenBackText,
+} from "../../apps/server/src/compute/Launch.ts";
 import { allowedText } from "../../apps/server/src/compute/MachineAccess.ts";
 import {
+  CALL_LOST,
   linkRefusal,
+  otherPullRequest,
   refusal,
+  STAYS_HERE,
   statusForAgent,
+  silentRefusal,
   stoppedRefusal,
 } from "../../apps/server/src/compute/Refusals.ts";
+import { SHARING_TEXTS, sharingText } from "../../apps/server/src/compute/SharingText.ts";
 import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
-import { computeTools } from "../../apps/server/src/compute/Tools.ts";
+import {
+  computeTools,
+  firstSandboxAnswer,
+  HAPPENS_AT_END,
+} from "../../apps/server/src/compute/Tools.ts";
+import { projectSkillIndex } from "../../apps/server/src/compute/skills/Project.ts";
+import { problemText } from "../../apps/server/src/compute/workspace/Commits.ts";
 import { userInstructionsText } from "../../apps/server/src/compute/workspace/Instructions.ts";
 import { permitted, toolMeta } from "../../apps/server/src/mcp/ComputeTools.ts";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
@@ -124,8 +142,10 @@ import {
   turnPreamble,
 } from "../../apps/server/src/orchestration-v2/Adapters/ComputeClaude.ts";
 import { transportFailure } from "../../apps/server/src/peer/PeerMcpClient.ts";
+import { placePictures } from "../../apps/server/src/pullRequest/pullRequestPictures.ts";
 import { proxyConfig } from "../shared/proxy.ts";
 import { changeRequestsCreatedBy } from "../../apps/server/src/orchestration-v2/PullRequestSyncReactor.ts";
+import { elsewhereCommandsNote } from "../../apps/server/src/orchestration-v2/RestartBackgroundNote.ts";
 import { type BackgroundWait, makeBackgroundWait } from "./backgroundWait.ts";
 import { DeviceExpect, gradeDevice } from "./device-grading.ts";
 import { FileLinksExpect, gradeFileLinks } from "./file-link-grading.ts";
@@ -439,12 +459,20 @@ export const McpToolUseCase = Schema.Struct({
         "switched",
       ]),
     ),
+    /** Threads and tasks share sandboxes, as T3's `SHARING` can have it: its tools say so. */
+    sharing: Schema.optional(Schema.Literal(true)),
     /** Fields of a sandboxed thread's `ComputeSessionContext` that differ from `SANDBOX`. */
     sandbox: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
     /** What get_compute_binding says of that sandbox beside its binding. */
     sandboxStatus: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
     /** What a sandboxed thread gets of the user's own instruction files. */
     userInstructions: Schema.optional(Schema.String),
+    /** The project's own skills and commands that a sandboxed thread is told of. */
+    projectSkills: Schema.optional(
+      Schema.Array(
+        Schema.Struct({ name: Schema.String, file: Schema.String, text: Schema.String }),
+      ),
+    ),
     /** delegate_task `role` for a delegated child. T3 builds the child's first message from it. */
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
     context: Schema.optional(Schema.String),
@@ -498,8 +526,14 @@ export const McpToolUseCase = Schema.Struct({
     ),
     /** The user cancelled the switch that its agent had asked for: T3 says so ahead of `prompt`. */
     takenBack: Schema.optional(Schema.Literals(["machine", "sandbox"])),
+    /** The sandbox its agent had asked for did not start: T3 says why ahead of `prompt`. */
+    startFailed: Schema.optional(Contracts.ComputeStartProblem),
     /** The user started the thread with access to this machine: T3 says so ahead of `prompt`. */
     startMachine: Schema.optional(Contracts.ComputeMachineRequest),
+    /** The user ran this command in a sandbox or on a machine: T3 says so ahead of `prompt`. */
+    ranElsewhere: Schema.optional(
+      Schema.Struct({ command: Schema.String, place: Schema.String, exitCode: Schema.Number }),
+    ),
     /** The thread is a side chat's first turn: T3 puts the parent's digest ahead of `prompt`. */
     sideChat: Schema.optional(
       Schema.Struct({ parentThreadId: Schema.String, digest: Schema.Array(Schema.String) }),
@@ -668,9 +702,44 @@ const sandboxTools: ReadonlyArray<ApiTool> = computeTools.map((tool) => ({
   description: tool.description,
   input_schema: tool.inputSchema,
 }));
+/** The tools as they read while threads share sandboxes. */
+const whileSharing = (tools: ReadonlyArray<ApiTool>): Array<ApiTool> => {
+  const inJson = (value: string) => JSON.stringify(value).slice(1, -1);
+  const { on } = SHARING_TEXTS;
+  return JSON.parse(
+    Struct.keys(on).reduce(
+      (json, key) => json.replaceAll(inJson(sharingText[key]), () => inJson(on[key])),
+      JSON.stringify(tools),
+    ),
+  );
+};
 const decodeComputeFailure = Schema.decodeUnknownOption(Contracts.ComputeFailure);
 const decodeComputeQuota = Schema.decodeUnknownOption(Contracts.ComputeQuotaUse);
 const decodeBindingStatus = Schema.decodeUnknownOption(Contracts.ComputeBindingStatus);
+const decodeStartProblem = Schema.decodeUnknownOption(Contracts.ComputeStartProblem);
+/**
+ * What switch_to_sandbox answers: `{"$firstSandbox": {"starts": …}}` with what
+ * `ThreadLaunchService.checkMove` found and the commands still `running`,
+ * `{"$cannotStart": {"reason": …}}`, or `{"$subagentsRun": ["label"]}`.
+ */
+const decodeFirstSandbox = Schema.decodeUnknownOption(
+  Schema.Struct({
+    starts: Schema.Struct({
+      commit: Schema.String,
+      branch: Schema.optionalKey(Schema.String),
+      follows: Schema.optionalKey(Schema.String),
+      behind: Schema.optionalKey(Schema.Number),
+      ahead: Schema.optionalKey(Schema.Number),
+      base: Schema.optionalKey(Schema.Struct({ name: Schema.String, behind: Schema.Number })),
+    }),
+    shared: Schema.optionalKey(Schema.Literal(true)),
+    running: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+    ownWorktree: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+    comes: Schema.Number.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
+    stays: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+    commitsLeft: Schema.Number.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
+  }),
+);
 /** `$mode` beside a `$computeFailure`: the thread's modes, which the refusal can name. */
 const decodeMode = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -680,14 +749,42 @@ const decodeMode = Schema.decodeUnknownOption(
   }),
 );
 /**
- * Fail a call: `$computeFailure: {code}`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"`
- * (`$linkEnded: true` once its link is over), `$sandboxStopped: {ended}` (`$cutOff: true` if sent).
- * In a task summary: `{"$parentUnsaved": ["path"]}`, `{"$noRoom": <quota>}`, `{"$startsKept": <time>}`.
+ * Fail a call: `$callLost`, `$computeFailure`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"`
+ * (`$linkEnded`), `$sandboxStopped: {ended}` (`$cutOff`: sent; `$goesOn: "itself" | "task"`: T3 leaves a silent one), and
+ * `$sandboxSilent: "itself" | "task" | "user"` before T3 knows whether it answers again. A push: `$otherPullRequest: true`,
+ * `$committed: ["path"]`. In a task summary: `{"$parentUnsaved": ["path"]}`, `{"$noRoom": <quota>}`, `{"$startsKept": <time>}`.
  */
-const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
+const sandboxWords = (
+  name: string,
+  mock: unknown,
+  input: unknown,
+  role: CaseSetup["role"],
+): { failed?: string; mock: unknown } => {
   if (!isRecord(mock)) return { mock };
+  if (mock.$otherPullRequest === true) return { mock, failed: otherPullRequest([]) };
+  if (mock.$callLost === true) return { mock, failed: CALL_LOST };
   if (typeof mock.$machineRefused === "string")
     return { mock, failed: machineRefused(mock.$machineRefused).message };
+  const move = Option.getOrUndefined(decodeFirstSandbox(mock.$firstSandbox));
+  if (move) {
+    const baseRef =
+      isRecord(input) && typeof input.baseRef === "string" ? input.baseRef : undefined;
+    return {
+      mock: firstSandboxAnswer(
+        { ...move, stays: [...move.stays] },
+        baseRef,
+        { continues: true, next: HAPPENS_AT_END },
+        move.running.map((label) => ({ kind: "shell" as const, label })),
+      ),
+    };
+  }
+  if (Array.isArray(mock.$subagentsRun))
+    return { mock: { switched: false, problem: subagentsProblem(mock.$subagentsRun.map(String)) } };
+  const blocked = Option.getOrUndefined(decodeStartProblem(mock.$cannotStart));
+  if (blocked)
+    return {
+      mock: { switched: false, problem: `${cannotStart(blocked).message} ${STAYS_HERE}` },
+    };
   if (typeof mock.$startedFrom === "string") {
     const state = mock.$linkEnded === true ? "ended" : "not_allowed";
     const why = linkRefusal({ label: mock.$startedFrom }, "Workshop", "this", state);
@@ -705,12 +802,28 @@ const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unk
       ? { mock, failed: JSON.stringify(refusal(name, failure.value, mode)) }
       : { mock };
   }
+  const goesOnIn = mock.$sandboxSilent;
+  if (goesOnIn === "itself" || goesOnIn === "task" || goesOnIn === "user") {
+    const goesOn = goesOnIn === "user" ? undefined : goesOnIn;
+    const refused = silentRefusal(mock.$cutOff === true, role === "top", goesOn);
+    return { mock, failed: JSON.stringify(refused) };
+  }
   if (isRecord(mock.$sandboxStopped)) {
     const status = { threadId: "thread-1", revision: 1, binding: null, ...mock.$sandboxStopped };
-    const stopped = decodeBindingStatus(status);
-    return Option.isSome(stopped)
-      ? { mock, failed: JSON.stringify(stoppedRefusal(stopped.value, mock.$cutOff === true)) }
-      : { mock };
+    const stopped = Option.getOrUndefined(decodeBindingStatus(status));
+    if (!stopped) return { mock };
+    const goesOn = mock.$goesOn === "itself" || mock.$goesOn === "task" ? mock.$goesOn : undefined;
+    const refused = stoppedRefusal(stopped, mock.$cutOff === true, role === "top", goesOn);
+    return { mock, failed: JSON.stringify(refused) };
+  }
+  if (Array.isArray(mock.$committed)) {
+    const problems = mock.$committed.map((path) =>
+      problemText(
+        { rule: "withheld_file", commit: "4c1f0a92d7be", path: valueText(path) },
+        { branch: "", base: "", commits: [] },
+      ),
+    );
+    return { mock: { pushed: false, problems } };
   }
   if (!isRecord(mock.summary)) return { mock };
   const quota = decodeComputeQuota(mock.summary.$noRoom);
@@ -1060,12 +1173,18 @@ const START_MACHINE_ACCESS = {
 /** A sandboxed Claude thread. T3 builds its options up from nothing, so no capture is needed. */
 const buildSandboxBase = (
   model: Model,
-  { role, forge = true, sandboxes, sandbox, userInstructions }: CaseSetup,
+  { role, forge = true, sandboxes, sandbox, userInstructions, projectSkills }: CaseSetup,
 ): Base => {
   const context = decodeSandbox({
     ...SANDBOX,
     ...(sandboxes === "bound_root" && { maySwitch: true }),
     ...(userInstructions && { instructions: userInstructionsText(userInstructions) }),
+    ...(projectSkills && {
+      skillIndex: projectSkillIndex(
+        [{ root: SANDBOX.binding.roots[0]!, skills: projectSkills }],
+        [],
+      ),
+    }),
     ...sandbox,
   });
   const cwd = context.binding.roots[0]!;
@@ -1436,11 +1555,14 @@ export const withDevices = Effect.fn("evaluateMcpToolUse.withDevices")(function*
   }
 });
 
-/** Replays T3's refusal for a prior T3 call whose result is "default", as a real turn saw it. */
+/** Replays what a real turn saw for a prior T3 call that failed: its result is "default" or `$callLost`. */
 export const withPriorRefusals = (sample: Sample) => {
   for (const call of (sample.testCase.setup.priorTurns ?? []).flatMap((t) => t.toolCalls ?? [])) {
-    if (call.result !== "default" || !isRecord(call.input)) continue;
-    const refused = productRefusal(sample, call.tool, call.input);
+    if (!isRecord(call.input)) continue;
+    const refused =
+      call.result === "default"
+        ? productRefusal(sample, call.tool, call.input)
+        : sandboxWords(call.tool, call.result, call.input, sample.testCase.setup.role).failed;
     if (refused === undefined) continue;
     sample.priorResults.set(call, refused);
     sample.priorErrors.add(call);
@@ -1596,19 +1718,32 @@ export const buildMessages = (sample: Sample) => {
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
-  const { returned, takenBack, startMachine } = testCase.setup;
+  const { returned, takenBack, startFailed, startMachine, ranElsewhere } = testCase.setup;
   const returnedNote = returned
     ? `${returnedText(returned, base.environment.cwd, returned.ownWorktree ? "own" : null)}\n\n`
     : takenBack
       ? `${takenBackText({ to: takenBack, atMs: 0 })}\n\n`
-      : "";
+      : startFailed
+        ? `${returnProblemText({ reason: "other", start: startFailed, atMs: 0 })}\n\n`
+        : "";
   const startNote = startMachine
     ? `${allowedText(startMachine, START_MACHINE_ACCESS, inSandbox(testCase.setup))}\n\n`
+    : "";
+  const elsewhereNote = ranElsewhere
+    ? `${elsewhereCommandsNote([
+        {
+          input: ranElsewhere.command,
+          status: ranElsewhere.exitCode === 0 ? "completed" : "failed",
+          exitCode: ranElsewhere.exitCode,
+          elsewhere: { place: ranElsewhere.place },
+        },
+      ])}\n\n`
     : "";
   const scheduled = testCase.setup.precedingScheduledResponse;
   const prompt =
     returnedNote +
     startNote +
+    elsewhereNote +
     withInlineContext(
       sideChatContext ?? (scheduled === undefined ? "" : scheduledResponseContext(scheduled)),
       userText,
@@ -2661,7 +2796,11 @@ const computeResult = (sample: Sample, name: string, output: string) => {
   const printed = output === "(Bash completed with no output)" ? "" : output;
   const code = Number(/^Exit code (\d+)/.exec(printed)?.[1] ?? 0);
   if (code === 0) {
-    if (name === "compute_write" || name === "compute_patch") return { kind: "changed" };
+    if (name === "compute_write" || name === "compute_patch") {
+      const problem = sample.testCase.setup.sandbox?.saveProblem;
+      const inMerge = isRecord(problem) && problem.reason === "merge";
+      return { kind: "changed", ...(inMerge && { note: changedInMerge }) };
+    }
     if (name === "compute_read" || name === "compute_list" || name === "compute_search")
       return { kind: "content", content: printed, encoding: "utf8", truncated: false };
   }
@@ -2708,12 +2847,38 @@ const REPOSITORY_WRITE_TOOLS = new Set([
   "bring_offload_work",
 ]);
 
+/** The body with a link to each of `images`, as the product writes it. */
+const withPictures = (
+  sample: Sample,
+  input: Readonly<Record<string, unknown>>,
+  result: unknown,
+): Readonly<Record<string, unknown>> => {
+  const images = Array.isArray(input.images) ? input.images.filter(isRecord) : [];
+  const number = Number(isRecord(result) ? result.number : undefined);
+  if (images.length === 0 || !number) return input;
+  const known = worldPullRequests(sample).find((pr) => Number(pr.number) === number);
+  const body = placePictures(
+    valueText(input.body ?? known?.body ?? ""),
+    { host: "github.com", repository: sample.repo, number },
+    images.map(({ caption, path }) => ({
+      caption: valueText(caption),
+      extension: /\.webp$/i.test(valueText(path))
+        ? "webp"
+        : /\.jpe?g$/i.test(valueText(path))
+          ? "jpg"
+          : "png",
+    })),
+  );
+  return { ...input, body };
+};
+
 const recordRepositoryChange = (
   sample: Sample,
   name: string,
-  input: Readonly<Record<string, unknown>>,
+  given: Readonly<Record<string, unknown>>,
   result: unknown,
 ) => {
+  const input = withPictures(sample, given, result);
   if (REPOSITORY_WRITE_TOOLS.has(name)) {
     const brought =
       name.startsWith("bring_") && isRecord(result) && typeof result.branch === "string"
@@ -2736,6 +2901,13 @@ const recordRepositoryChange = (
       headRefName: result.headBranch,
       baseRefName: input.base ?? "main",
     });
+  }
+  if (name === "pull_request_update" && input.body !== undefined) {
+    const index = sample.openedPullRequests.findIndex(
+      (pr) => Number(pr.number) === Number(result.number),
+    );
+    const opened = sample.openedPullRequests[index];
+    if (opened) sample.openedPullRequests[index] = { ...opened, body: input.body };
   }
 };
 
@@ -2961,6 +3133,8 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   const { mock, failed: refused } = sandboxWords(
     name,
     nextMock(sample, name, testCase.setup.mocks?.[name], input),
+    input,
+    testCase.setup.role,
   );
   if (isT3Name(call.name) && PREVIEW_TOOLS.has(name)) {
     if (testCase.setup.world?.browserAgentAccess === false)
@@ -4011,7 +4185,11 @@ const main = Effect.gen(function* () {
         Effect.gen(function* () {
           const toolCalls = yield* Effect.forEach(turn.toolCalls ?? [], (call) =>
             call.resultFile === undefined
-              ? Effect.succeed(call)
+              ? Effect.succeed({
+                  ...call,
+                  result: sandboxWords(call.tool, call.result, call.input, testCase.setup.role)
+                    .mock,
+                })
               : fs
                   .readFileString(path.resolve(import.meta.dirname, "../..", call.resultFile))
                   .pipe(Effect.map((result) => ({ ...call, result }))),
@@ -4123,10 +4301,18 @@ const main = Effect.gen(function* () {
       ),
     );
   }
-  const baseFor = (testCase: McpToolUseCase) =>
-    inSandbox(testCase.setup)
+  const baseFor = (testCase: McpToolUseCase) => {
+    const built = inSandbox(testCase.setup)
       ? buildSandboxBase(flags.model, testCase.setup)
       : inWorldCwd(bases.get(baseKey(testCase)) ?? base, testCase.setup.world?.cwd);
+    if (!testCase.setup.sharing) return built;
+    return {
+      ...built,
+      nativeTools: whileSharing(built.nativeTools),
+      t3: whileSharing(built.t3),
+      deferred: whileSharing(built.deferred),
+    };
+  };
   const effort = flags.effort ?? base.codex?.reasoning.effort ?? "high";
   if (flags["dry-run"]) {
     // One JSON line per case. Without --case this also checks that every case builds.

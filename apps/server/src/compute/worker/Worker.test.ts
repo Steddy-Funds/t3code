@@ -75,7 +75,12 @@ const client = (channel: ComputeWorkerChannel, root: string) => {
   });
   const run = Effect.fnUntraced(function* (
     operation: ComputeProcessOperation,
-    options: { ttlMs?: number; memoryBytes?: number; roots?: string[] } = {},
+    options: {
+      ttlMs?: number;
+      memoryBytes?: number;
+      roots?: string[];
+      threadId?: ThreadId;
+    } = {},
   ) {
     const jobId = ComputeJobId.make(`job-${++counter}`);
     const result = yield* channel.request(
@@ -91,14 +96,19 @@ const client = (channel: ComputeWorkerChannel, root: string) => {
             diskBytes: 1024 ** 3,
           },
         },
-        options.roots ? { roots: options.roots } : {},
+        {
+          ...(options.roots && { roots: options.roots }),
+          ...(options.threadId && { threadId: options.threadId }),
+        },
       ),
     );
     assert(result.kind === "job" && result.jobId === jobId);
     return { jobId, status: result.status };
   });
-  const exec = (command: string, options?: { detached?: boolean; ttlMs?: number }) =>
-    run({ kind: "exec", command, cwd: root, detached: options?.detached ?? false }, options);
+  const exec = (
+    command: string,
+    options?: { detached?: boolean; ttlMs?: number; threadId?: ThreadId },
+  ) => run({ kind: "exec", command, cwd: root, detached: options?.detached ?? false }, options);
   const events = (jobId: ComputeJobId, after = 0) =>
     channel.events(message({ kind: "events", jobId, after }));
   return { channel, root, message, run, exec, events };
@@ -256,6 +266,28 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         Effect.flip(files([root], { kind: "read", path: `${root}/s/${name}`, offset: 0 }));
       assert.equal((yield* raw("a")).reason, "roots");
       assert.equal((yield* raw("credentials.ts")).reason, "withheld");
+      // A job can read the project's own skills, but no settings, and nothing through a link to them.
+      yield* exec(
+        "mkdir -p s/.claude/skills/x; cd s/.claude; echo a > settings.json; echo b > skills/x/SKILL.md; ln -s ../../settings.json skills/x/up; ln -s .. skills/out",
+      );
+      const read = (path: string) =>
+        channel.request(
+          message({
+            kind: "dispatch",
+            operation: { kind: "read", path: `${root}/s/.claude/${path}`, offset: 0 },
+          }),
+        );
+      assert.deepInclude(yield* read("skills/x/SKILL.md"), { content: "b\n" });
+      for (const path of ["settings.json", "skills/x/up", "skills/out/settings.json"])
+        assert.equal((yield* Effect.flip(read(path))).code, "denied", path);
+      const listed = channel.request(
+        message({
+          kind: "dispatch",
+          operation: { kind: "list", path: `${root}/s/.claude/skills/out` },
+        }),
+      );
+      assert.equal((yield* Effect.flip(listed)).code, "denied");
+      assert.equal((yield* raw(".claude/skills/x/SKILL.md")).reason, "withheld");
       const outside = yield* run({ kind: "exec", command: "pwd", cwd: "/" }).pipe(Effect.flip);
       assert.deepInclude(outside, { code: "denied", reason: "roots" });
     }),
@@ -388,17 +420,18 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
   it.effect("keeps the output of all jobs within one budget, newest finished jobs first", () =>
     Effect.gen(function* () {
       const { channel, message, exec } = yield* worker;
-      const finished = yield* Effect.forEach(Array.from({ length: 10 }), () =>
-        exec("head -c 5000000 /dev/zero | tr '\\0' x"),
-      );
-      const kept = yield* Effect.forEach(finished, ({ jobId }) =>
-        channel.request(message({ kind: "inspect", jobId })),
-      );
-      const sizes = kept.map((result) => {
+      const print = "head -c 5000000 /dev/zero | tr '\\0' x";
+      const other = { threadId: ThreadId.make("other") };
+      const theirs = yield* exec(print, other);
+      const finished = yield* Effect.forEach(Array.from({ length: 10 }), () => exec(print));
+      const sizeOf = Effect.fnUntraced(function* (jobId: ComputeJobId, context = {}) {
+        const result = yield* channel.request(message({ kind: "inspect", jobId }, context));
         assert(result.kind === "job" && result.status.state === "exited");
         assert.isTrue(result.status.output?.truncated);
         return result.status.output?.stdout.length;
       });
+      const sizes = yield* Effect.forEach(finished, ({ jobId }) => sizeOf(jobId));
+      assert.equal(yield* sizeOf(theirs.jobId, other), 256 * 1024);
       assert.equal(sizes[0], 0);
       assert.equal(sizes.at(-1), 256 * 1024);
     }),
@@ -545,7 +578,7 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
     }),
   );
 
-  it.effect("replaces a file helper that stopped answering", () =>
+  it.effect("replaces a file helper that stopped answering, and ends one that is not used", () =>
     Effect.gen(function* () {
       const root = yield* Effect.acquireRelease(
         Effect.promise(async () =>
@@ -572,15 +605,34 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         message({ kind: "connect", host: "127.0.0.1", port: 80 }),
         Stream.never,
       );
+      const another = Effect.fnUntraced(function* (before: number) {
+        const answer = yield* request(list).pipe(Effect.forkScoped);
+        while ((yield* pid()) === before) yield* TestClock.adjust("10 millis");
+        assert.equal((yield* Fiber.join(answer)).kind, "entries");
+      });
       for (const call of [request(list), connecting.pipe(Stream.runDrain)]) {
         const first = yield* pid();
         process.kill(first, "SIGSTOP");
         const stuck = yield* call.pipe(Effect.flip, Effect.forkScoped);
         yield* TestClock.adjust("15 seconds");
         assert.equal((yield* Fiber.join(stuck)).code, "unavailable");
-        while ((yield* pid()) === first) yield* TestClock.adjust("10 millis");
-        assert.equal((yield* request(list)).kind, "entries");
+        yield* another(first);
       }
+      const last = yield* pid();
+      const isRunning = () => {
+        try {
+          return process.kill(last, 0);
+        } catch {
+          return false;
+        }
+      };
+      yield* TestClock.adjust("10 seconds");
+      assert.equal((yield* request(list)).kind, "entries");
+      yield* TestClock.adjust("15 seconds");
+      assert.isTrue(isRunning());
+      yield* TestClock.adjust("10 seconds");
+      while (isRunning()) yield* Effect.promise(() => NodeFSP.stat(root));
+      yield* another(last);
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   );
 
@@ -861,6 +913,9 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
           reason: "roots",
         });
       assert.equal((yield* channel.request(one.message(dispatch))).kind, "content");
+      const publish = { ...dispatch, toPublish: true } as const;
+      assert.deepInclude(yield* channel.request(one.message(publish)), { content: "secret\n" });
+      assert.equal((yield* Effect.flip(channel.request(other.message(publish)))).reason, "roots");
 
       yield* output(other, `ln -s ${one.root}/a.txt link; echo x > b.txt`);
       const at = { workspaceId: ComputeWorkspaceId.make("other") };
@@ -883,6 +938,11 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
         channel.request(thread.message({ kind: "dispatch", operation: attached }));
       assert.equal((yield* readAttached(other)).kind, "content");
       assert.equal((yield* Effect.flip(readAttached(one))).code, "not_found");
+      const attachment = { kind: "dispatch", operation: attached, toPublish: true } as const;
+      assert.equal(
+        (yield* Effect.flip(channel.request(other.message(attachment)))).reason,
+        "roots",
+      );
 
       const freeze = `import os, signal
 while True:

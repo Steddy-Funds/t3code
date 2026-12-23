@@ -111,6 +111,7 @@ const restrictCommand = (message: ComputePeerRequest, request: ComputeWorkerRequ
     case "sample":
     case "inspect":
     case "fetchBlob":
+    case "joinBlobs":
       return true;
     case "capture":
     case "pack":
@@ -180,8 +181,11 @@ const dispatch = Effect.fn("ComputeReceiver.dispatch")(function* (
       return { kind: "stopping" };
     }
     case "extend": {
-      yield* drivers.extend(route, command.target, command.validUntilMs);
-      return { kind: "extended" };
+      const { target, validUntilMs } = command;
+      return {
+        kind: "extended",
+        validUntilMs: yield* drivers.extend(route, target, validUntilMs),
+      };
     }
   }
 });

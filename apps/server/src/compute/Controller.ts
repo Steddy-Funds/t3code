@@ -12,6 +12,7 @@ import { capacity, notStopping } from "./Capacity.ts";
 import { ComputeService } from "./ComputeService.ts";
 import { failure, fingerprint, publicResult, ref, updateReceipt, type Store } from "./Core.ts";
 import { dispatches } from "./Dispatch.ts";
+import { elsewhere } from "./Elsewhere.ts";
 import type { Refusals } from "./Extension.ts";
 import { hub } from "./Hub.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
@@ -20,9 +21,10 @@ import { moves } from "./Moves.ts";
 import { holdsJobFiles, jobFiles } from "./OffloadWork.ts";
 import { connectionOf } from "./Placement.ts";
 import { providers } from "./Providers.ts";
-import { reclaim, watchPreview, type Previews } from "./Reclaim.ts";
+import { publishedFiles } from "./PublishedFile.ts";
+import { reclaim, sinceSave, watchPreview, type Previews } from "./Reclaim.ts";
 import { returns } from "./Return.ts";
-import { refresh, type ControllerPorts } from "./Routing.ts";
+import { refresh, waitOut, type ControllerPorts } from "./Routing.ts";
 import { emptying } from "./Emptying.ts";
 import { runs } from "./Runs.ts";
 import { sharing, type Arrivals } from "./Sharing.ts";
@@ -64,7 +66,7 @@ function makeAll(
     refusals,
   );
   const shared = sharing(ports, arrivals);
-  const { makeRoom, stopUnused } = reclaim(
+  const { makeRoom, canMakeRoom, stopUnused } = reclaim(
     ports,
     previews,
     arrivals,
@@ -76,22 +78,22 @@ function makeAll(
     ports,
     { ...sandboxes, recoverCreate, discard },
     { ...bound, leave, startFromParent },
-    { makeRoom },
+    { makeRoom, canMakeRoom },
     files,
     shared,
   );
-  const { startPlace, startSandbox, dropSandbox } = started;
+  const { startPlace, startProblem, startSandbox, dropSandbox } = started;
   const { move, settled, resume } = moves(
     ports,
     started,
     { moveTo },
-    sandboxes,
+    { ...sandboxes, discard },
     running,
     saved.capture,
     emptyLater,
   );
   const administered = administration(ports, deliverCancel, saved.capture, files.keepAll, lending);
-  const switched = switches(ports, { ...bound, leave }, { settled }, sandboxes, running, saved);
+  const switched = switches(ports, { ...bound, leave }, { settled }, { discard }, running, saved);
   const controller = ComputeService.of({
     ...administered,
     ...providers(ports, administered.stopSandbox, saved.capture, files.keepAll, lending),
@@ -99,8 +101,12 @@ function makeAll(
     ...sandboxes,
     ...advice(ports, sandboxes.list, shared),
     ...bound,
+    outwait: Effect.fn("ComputeController.outwait")((threadId) =>
+      waitOut(ports.store, threadId, Effect.void),
+    ),
     thisMachine: ports.policy.thisMachine,
     startPlace,
+    startProblem,
     linkState: lending.linkState,
     startSandbox,
     dropSandbox,
@@ -109,6 +115,7 @@ function makeAll(
     ...switched,
     turnStopped,
     ...saved,
+    ...publishedFiles(ports),
     ...threadFiles(ports),
     returnToMachine: returns(ports, { leave, left, mayLeave }, saved),
     ...runs(ports),
@@ -128,6 +135,13 @@ function makeAll(
     ...machineAccess(ports),
     dispatch,
     offload,
+    ...elsewhere(ports, {
+      list: sandboxes.list,
+      create: sandboxes.create,
+      discard,
+      capture: saved.capture,
+      dispatch,
+    }),
   });
   return {
     controller,
@@ -289,7 +303,9 @@ export const layer = <E, R>(dependencies: Effect.Effect<ControllerPorts, E, R>) 
         Effect.forever,
         Effect.forkScoped,
       );
-      yield* captureUnattended(ports.store, controller.capture).pipe(Effect.forkScoped);
+      yield* captureUnattended(ports.store, controller.capture, (binding, status) =>
+        sinceSave(ports, binding, status),
+      ).pipe(Effect.forkScoped);
       yield* stopUnused.pipe(Effect.forkScoped);
       yield* emptyUnused.pipe(Effect.forkScoped);
       yield* stopLeft.pipe(Effect.forkScoped);

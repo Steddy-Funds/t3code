@@ -1,5 +1,6 @@
 import {
   CommandId,
+  type ComputeBindingStatus,
   isRuntimeModeAbove,
   ComputeCommit,
   type ComputeRunInput,
@@ -102,6 +103,8 @@ export interface SandboxPreparation {
   readonly projectId: ProjectId;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
   readonly startedBy?: Person | undefined;
+  /** Set where no person wrote the message: whether one waits for the thread since. */
+  readonly personWaits?: Effect.Effect<boolean> | undefined;
 }
 
 interface SandboxPlace {
@@ -164,6 +167,8 @@ export const make = Effect.gen(function* () {
 
   const projectProblem = Effect.fn("SandboxThreadStart.projectProblem")(function* (
     projectId: ProjectId,
+    /** The worktree it starts from, which can be on a branch that differs. */
+    worktree?: string | null,
   ) {
     const noRepository: ComputeStartProblem = { reason: "no_repository" };
     if (yield* managedFolders.isScratchProject(projectId)) return noRepository;
@@ -184,7 +189,7 @@ export const make = Effect.gen(function* () {
       .pipe(Effect.orElseSucceed(() => false));
     if (!committed) return { reason: "no_commit" } satisfies ComputeStartProblem;
     const modules = yield* fileSystem
-      .readFileString(path.join(cwd, ".gitmodules"))
+      .readFileString(path.join(worktree ?? cwd, ".gitmodules"))
       .pipe(Effect.orElseSucceed(() => ""));
     if (modules.includes("[submodule"))
       return { reason: "submodules" } satisfies ComputeStartProblem;
@@ -265,6 +270,8 @@ export const make = Effect.gen(function* () {
     { commandId, startedBy }: Pick<SandboxPreparation, "commandId" | "startedBy">,
     threadId: ThreadId,
     runId: RunId,
+    /** Where it runs after all. */
+    place?: "machine",
   ) =>
     startWithMachine(
       threads,
@@ -276,6 +283,7 @@ export const make = Effect.gen(function* () {
           commandId: CommandId.make(`${commandId}:release`),
           threadId,
           runId,
+          ...(place && { place }),
         })
         .pipe(Effect.asVoid),
     );
@@ -450,19 +458,15 @@ export const make = Effect.gen(function* () {
     runId: RunId,
     releaseWorkspace: Effect.Effect<void>,
   ) {
-    const { commandId, projectId, workspaceStrategy: strategy } = preparation;
-    const { binding, ended, pickedAdapterId } = yield* compute
+    const { projectId, workspaceStrategy: strategy, commandId } = preparation;
+    const { binding, ended, switching, onMachine, pickedAdapterId } = yield* compute
       .binding({ kind: "thread", threadId }, { threadId })
-      .pipe(
-        Effect.orElseSucceed(() => ({
-          binding: null,
-          ended: undefined,
-          pickedAdapterId: undefined,
-        })),
-      );
+      .pipe(Effect.orElseSucceed((): Partial<ComputeBindingStatus> => ({})));
     const only = strategy.type === "existing_worktree" ? undefined : strategy.sandboxAdapterId;
+    // It works here and never had a sandbox, so nothing but its folder has its files.
+    const first = !binding && !onMachine && switching?.to === "sandbox";
     const withMark = (start: ComputeSandboxStart): ComputeSandboxStart =>
-      ended ? { continues: true, ...start } : start;
+      binding ? { continues: true, ...start } : start;
     const show = (start: ComputeSandboxStart) =>
       setupTracker.update(threadId, (snapshot) => ({ ...snapshot, sandbox: withMark(start) }));
     yield* setupTracker.begin({
@@ -473,6 +477,26 @@ export const make = Effect.gen(function* () {
       fiber: yield* Effect.fiber,
     });
     yield* show({});
+    const handOver = (place?: "machine") =>
+      release(preparation, threadId, runId, place).pipe(
+        Effect.andThen(releaseWorkspace),
+        Effect.uninterruptible,
+      );
+    /** What its agent chose by itself does not hold the work up. It goes on here and hears why. */
+    const goOnHere = Effect.fnUntraced(function* <E>(error: E) {
+      const problem = startFailureOf(error).start.problem ?? { reason: "other" };
+      const asked =
+        switching?.to === "sandbox" &&
+        (yield* compute.startFailed(threadId, problem).pipe(Effect.orElseSucceed(() => false)));
+      if (!asked) return yield* Effect.fail(error);
+      yield* Effect.logWarning("A thread stays on the machine, as its sandbox did not start", {
+        threadId,
+        error,
+      });
+      yield* compute.dropSandbox(threadId).pipe(Effect.ignore({ log: true }));
+      yield* handOver("machine");
+      yield* setupTracker.finish(threadId, "done");
+    });
     yield* Effect.gen(function* () {
       yield* setupTracker.stageStatus(threadId, "fetch", "running");
       yield* threads.dispatch({
@@ -487,17 +511,25 @@ export const make = Effect.gen(function* () {
       if (!thread || !project) return yield* cannotStart({ reason: "other" });
       // A person can choose a sandbox where it isn't the default, and things change before a retry.
       const input = { ...thread, projectId };
+      // While its sandbox may still answer, nothing has to be free for another one.
+      const mayAnswer = binding !== null && !ended;
       const start =
-        (pickedAdapterId ?? only)
+        (pickedAdapterId ?? only ?? mayAnswer)
           ? // What is wrong with a picked provider is said, with its name, where it would make one.
             { problem: yield* threadProblem(input) }
           : yield* threadStart(input);
       if (!start || start.problem) return yield* cannotStart(start?.problem ?? { reason: "other" });
       const snapshotDigest = yield* compute.parentFiles(threadId);
-      const fromCommit = readSource(strategy, project.workspaceRoot).pipe(
+      const fromFolder = readSource(strategy, project.workspaceRoot).pipe(
+        Effect.map((source) =>
+          first && strategy.type === "existing_worktree"
+            ? { ...source, uncommitted: "own" as const }
+            : source,
+        ),
         Effect.tapError((cause) => Effect.logWarning("Could not read the commit to copy", cause)),
         Effect.mapError(() => cannotStart({ reason: "copy" })),
       );
+      const fromCommit = first && switching.base ? Effect.succeed(switching.base) : fromFolder;
       const fromRun =
         strategy.type === "root" && strategy.fromRun
           ? runSource(strategy.fromRun, projectId).pipe(
@@ -520,6 +552,8 @@ export const make = Effect.gen(function* () {
             ? null
             : yield* fromRun ?? fromCommit,
         fresh: fromRun !== null || (strategy.type === "worktree" && strategy.newSandbox === true),
+        ...(preparation.personWaits &&
+          !preparation.startedBy && { personWaits: preparation.personWaits }),
         onProgress: Effect.fnUntraced(function* (stage, sandbox) {
           yield* show(sandbox);
           if (stage === "create") return;
@@ -537,13 +571,11 @@ export const make = Effect.gen(function* () {
       yield* setupTracker.stageStatus(threadId, "checkout", "done");
       yield* setupTracker.markUncancellable(threadId);
       yield* setupTracker.stageStatus(threadId, "agent", "running");
-      yield* release(preparation, threadId, runId).pipe(
-        Effect.andThen(releaseWorkspace),
-        Effect.uninterruptible,
-      );
+      yield* handOver();
       yield* setupTracker.stageStatus(threadId, "agent", "done");
       yield* setupTracker.finish(threadId, "done");
     }).pipe(
+      Effect.catch(goOnHere),
       Effect.mapError((error) =>
         isStartFailure(error)
           ? new ComputeStartFailure({ ...error, start: withMark(error.start) })
@@ -558,6 +590,9 @@ export const make = Effect.gen(function* () {
   });
 
   return {
+    agentProblem,
+    projectProblem,
+    readSource,
     threadStart,
     startMachines,
     chooseMachine,

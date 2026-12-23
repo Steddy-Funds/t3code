@@ -19,12 +19,14 @@ import {
   RunAttemptId,
   RunId,
   ThreadId,
+  type ComputeBindingStatus,
   type ComputeBudget,
   type ComputeGrant,
   type ComputeHold,
   type ComputeOperation,
   type ComputeProcessOperation,
   type ComputeRawPeerRequest,
+  type ComputeSwitch,
   type ComputeSandboxPermission,
   type ComputeSandboxTarget,
   type ComputeSwitchInput,
@@ -32,7 +34,9 @@ import {
   type OrchestrationV2Run,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
@@ -43,10 +47,12 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { T3_MCP_TOOL_NAMES } from "@t3tools/shared/t3McpToolPresentation";
-import { makeBoundary, permitted } from "../mcp/ComputeTools.ts";
+import { makeBoundary, permitted, registrations } from "../mcp/ComputeTools.ts";
+import { McpInvocationContext } from "../mcp/McpInvocationContext.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import {
   atWorkIn,
@@ -59,13 +65,13 @@ import { ComputeService } from "./ComputeService.ts";
 import { layerStub, sandboxBinding } from "./ComputeService.testkit.ts";
 import * as ComputeStore from "./ComputeStore.ts";
 import { failure, fingerprint, operationId, ref, sandboxScope, threadRoot } from "./Core.ts";
-import { notQueued } from "./Launch.ts";
+import { changedInMerge, notQueued } from "./Launch.ts";
 import { authorizeOperation, rawTarget } from "./Policy.ts";
 import { rawHost } from "./RawHost.ts";
-import { refusal } from "./Refusals.ts";
+import { refusal, SILENT_NEXT, stoppedRefusal } from "./Refusals.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { runs } from "./Runs.ts";
-import { computeTools } from "./Tools.ts";
+import { computeTools, type SandboxMove } from "./Tools.ts";
 
 const layer = EventSink.layer.pipe(
   Layer.provideMerge(
@@ -1452,7 +1458,13 @@ it.effect(
         );
       assert.deepEqual(listed("switch_to_machine"), ["bound_root"]);
       assert.include(listed("request_machine_access"), "bound_ask");
-      assert.deepEqual(listed("switch_to_sandbox"), ["switched"]);
+      assert.deepEqual(listed("switch_to_sandbox"), [
+        "bound_root",
+        "bound_ask",
+        "switched",
+        "open",
+        "offered",
+      ]);
       const all = [...new Set([...T3_MCP_TOOL_NAMES, ...names])];
       const ordinary = all.filter((name) => permitted(undefined, "tools/list", name));
       assert.sameMembers(
@@ -1476,10 +1488,192 @@ it.effect(
     }),
 );
 
-it.effect.each(["spending_cap", "limits_ended", "time_limit", "signed_out", "other"] as const)(
-  "tells an agent what holds its sandbox's end, and one end: %s",
+it.effect(
+  "moves a thread into its first sandbox with one call, and nothing once it can't go",
+  () => {
+    let switching: ComputeSwitch | undefined;
+    let queued: ReadonlyArray<string> = [];
+    let running: ReadonlyArray<{ readonly kind: "shell" | "subagent"; readonly label: string }> =
+      [];
+    const commit = "c".repeat(40);
+    const status = () => ({
+      threadId: child,
+      revision: 0,
+      binding: null,
+      ...(switching && { switching }),
+    });
+    const move = (continuationPrompt: string, check: SandboxMove) =>
+      Effect.gen(function* () {
+        const tool = computeTools.find(({ name }) => name === "switch_to_sandbox")!;
+        return yield* tool.invoke(
+          yield* ComputeService,
+          { kind: "thread", threadId: child },
+          { continuationPrompt },
+          {
+            next: (_, text) =>
+              Effect.sync(() => {
+                queued = [text];
+                return true;
+              }),
+            move: () => Effect.die("no linked machine"),
+            ask: () => Effect.die("no machine to ask for"),
+            checkMove: () => Effect.succeed(check),
+            projectProblem: Effect.succeed(null),
+            waits: Effect.sync(() => queued.length > 0),
+            withdrawNext: Effect.die("no linked machine"),
+            stillRuns: Effect.sync(() => running),
+          },
+        );
+      });
+    const fits = {
+      starts: { commit, follows: "origin/main", behind: 3, ahead: 0 },
+      ownWorktree: false,
+      comes: 0,
+      stays: ["notes.md"],
+      commitsLeft: 0,
+    };
+    return Effect.gen(function* () {
+      const refused = yield* move("first", { problem: "The project has submodules." });
+      assert.deepInclude(refused, { switched: false });
+      assert.isUndefined(switching);
+      assert.deepEqual(queued, []);
+
+      const going = yield* move("first", fits);
+      assert.deepInclude(going, {
+        continues: true,
+        staysHere: { uncommitted: 1, files: ["notes.md"] },
+      });
+      assert.match(JSON.stringify(going), /3 behind origin\/main.*baseRef `origin\/main`/);
+      assert.match(JSON.stringify(yield* move("second", fits)), /This replaces what was set/);
+      assert.deepEqual(queued, ["second"]);
+
+      running = [{ kind: "shell", label: "vp run dev" }];
+      assert.match(
+        JSON.stringify(yield* move("third", fits)),
+        /end when the thread moves: `vp run dev`/,
+      );
+      running = [...running, { kind: "subagent", label: "Read the logs" }];
+      const held = yield* move("fourth", fits);
+      assert.match(JSON.stringify(held), /still happens.*Read the logs/);
+      assert.isDefined(switching);
+      assert.deepEqual(queued, ["third"]);
+    }).pipe(
+      Effect.provide(
+        layerStub({
+          binding: () => Effect.sync(status),
+          childrenAtWork: () => Effect.succeed([]),
+          maySwitch: () => Effect.succeed(true),
+          switchTo: (_, { clientRequestId, to }) =>
+            Effect.sync(() => {
+              switching = { clientRequestId, to: to!, requestedAtMs: 0, byAgent: true };
+              return status();
+            }),
+        }),
+      ),
+    );
+  },
+);
+
+it.effect("goes on from a sandbox that ended by itself, and starts nothing after a Stop", () => {
+  const status: ComputeBindingStatus = {
+    threadId: child,
+    revision: 1,
+    binding: sandboxBinding(child),
+    connection: "stopped",
+    savedAtMs: 0,
+    ended: { reason: "time" },
+    continues: true,
+  };
+  let queued: ReadonlyArray<string> = [];
+  const goOn = Effect.fnUntraced(function* (
+    current: ComputeBindingStatus,
+    own = true,
+    continuationPrompt = "first",
+  ) {
+    const service = yield* ComputeService.pipe(
+      Effect.provide(
+        layerStub({
+          binding: () => Effect.succeed(current),
+          authority: (_, { threadId }) =>
+            Effect.succeed({
+              threadId,
+              namespace: "thread",
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              policyRevision: 1,
+              grants: [],
+              own,
+            }),
+        }),
+      ),
+    );
+    return yield* computeTools
+      .find(({ name }) => name === "switch_to_sandbox")!
+      .invoke(
+        service,
+        { kind: "thread", threadId: child },
+        { continuationPrompt },
+        {
+          next: (_, text) =>
+            Effect.sync(() => {
+              queued = [text];
+              return true;
+            }),
+          waits: Effect.sync(() => queued.length > 0),
+          withdrawNext: Effect.die("no linked machine"),
+          stillRuns: Effect.die("nothing runs on the machine"),
+          move: () => Effect.die("no linked machine"),
+          ask: () => Effect.die("no machine to ask for"),
+          checkMove: () => Effect.die("no first sandbox"),
+          projectProblem: Effect.die("no first sandbox"),
+        },
+      );
+  });
+  return Effect.gen(function* () {
+    const { connection: _, ended: __, ...running } = status;
+    const stays = yield* goOn(running).pipe(Effect.as(null), Effect.flip);
+    assert.equal(stays.code, "invalid_request");
+    for (const [current, own] of [
+      [{ ...status, ended: { reason: "stopped" } }, true],
+      [{ ...status, ended: { reason: "gone", again: true } }, true],
+      [status, false],
+    ] as const) {
+      assert.deepInclude(yield* goOn(current, own), { switched: false });
+      assert.notInclude(stoppedRefusal(current, true, own).message, "Call switch_to_sandbox");
+    }
+    assert.deepEqual(queued, []);
+
+    assert.include(stoppedRefusal(status, true, true).message, "Call switch_to_sandbox");
+    assert.deepInclude(yield* goOn(status), {
+      continues: true,
+      savedAt: "1970-01-01T00:00:00.000Z",
+    });
+    assert.match(JSON.stringify(yield* goOn(status, true, "second")), /This replaces what was set/);
+    assert.deepEqual(queued, ["second"]);
+
+    const held = yield* goOn({ ...status, ended: { reason: "stopped" } });
+    assert.match(JSON.stringify(held), /still happens/);
+    assert.deepEqual(queued, ["second"]);
+  });
+});
+
+it.effect.each([
+  ["spending_cap", null],
+  ["limits_ended", null],
+  ["time_limit", null],
+  ["signed_out", null],
+  ["other", null],
+  ["spending_cap", "Workshop"],
+  ["limits_ended", "Workshop"],
+  ["time_limit", "Workshop"],
+  ["signed_out", "Workshop"],
+  ["not_allowed", "Workshop"],
+  ["machine_version", "Workshop"],
+  ["other", "Workshop"],
+] as const)(
+  "tells an agent what holds its sandbox's end, whose limit it is, and one end: %s %s",
   Effect.fnUntraced(
-    function* (reason) {
+    function* ([reason, machine]) {
       const read = computeTools.find(({ name }) => name === "get_compute_binding")!;
       const { status } = (yield* read.invoke(
         yield* ComputeService,
@@ -1489,6 +1683,11 @@ it.effect.each(["spending_cap", "limits_ended", "time_limit", "signed_out", "oth
           next: () => Effect.succeed(false),
           ask: () => Effect.void,
           move: () => Effect.succeed(null),
+          checkMove: () => Effect.die("no first sandbox"),
+          projectProblem: Effect.succeed(null),
+          waits: Effect.succeed(false),
+          withdrawNext: Effect.void,
+          stillRuns: Effect.succeed([]),
         },
       )) as {
         readonly status: {
@@ -1499,7 +1698,8 @@ it.effect.each(["spending_cap", "limits_ended", "time_limit", "signed_out", "oth
       };
       const { message } = status.cannotExtend;
       assert.equal(status.cannotExtend.reason, reason);
-      assert.include(message, "Settings, Compute");
+      assert.equal(message.includes("Settings, Compute"), reason !== "machine_version");
+      if (machine) assert.include(message, reason === "other" ? machine : `on ${machine} before`);
       assert.include(message, "more time by itself");
       assert.equal(message.includes("runs on if the user"), reason !== "other");
       // The second hold is on another sandbox, whose end is its own.
@@ -1508,7 +1708,7 @@ it.effect.each(["spending_cap", "limits_ended", "time_limit", "signed_out", "oth
         [880_000, 880_000, 1_000_000],
       );
     },
-    (effect, reason) => {
+    (effect, [reason, machine]) => {
       const binding = sandboxBinding(owner);
       const hold: ComputeHold = {
         holdId: ComputeHoldId.make("own"),
@@ -1531,7 +1731,7 @@ it.effect.each(["spending_cap", "limits_ended", "time_limit", "signed_out", "oth
               revision: 1,
               binding,
               expiresAtMs: 880_000,
-              cannotExtend: { reason },
+              cannotExtend: { reason, ...(machine && { machine }) },
               holds: [hold, { ...hold, holdId: ComputeHoldId.make("else"), target: ref(target) }],
             }),
           authorized: () => Effect.succeed([]),
@@ -1556,6 +1756,11 @@ it.effect.each([{ connection: "stopped" }, { connection: "ready" }] as const)(
           next: () => Effect.succeed(false),
           ask: () => Effect.void,
           move: () => Effect.succeed(null),
+          checkMove: () => Effect.die("no first sandbox"),
+          projectProblem: Effect.succeed(null),
+          waits: Effect.succeed(false),
+          withdrawNext: Effect.void,
+          stillRuns: Effect.succeed([]),
         },
       );
       const { opened, attempts } = found as {
@@ -1579,18 +1784,233 @@ it.effect.each([{ connection: "stopped" }, { connection: "ready" }] as const)(
   ),
 );
 
+/** A thread in its turn, with the messages that wait for the end of it. */
+const threadInTurn = () => {
+  const runs = [{ id: "turn", status: "running", userMessageId: "turn" }];
+  const stops: Array<string> = [];
+  const receipts = new Set<string>();
+  const texts = new Map<string, string>();
+  const threads = {
+    getThreadRecords: () =>
+      Effect.sync(() => ({
+        runs: runs.map((run) => ({ ...run })),
+        turnItems: stops.map((message) => ({ type: "run_interrupt_request", message })),
+      })),
+    dispatch: (command: {
+      readonly commandId: string;
+      readonly messageId?: string;
+      readonly text?: string;
+      readonly runId?: string;
+    }) =>
+      Effect.sync(() => {
+        if (receipts.has(command.commandId)) return;
+        receipts.add(command.commandId);
+        const { messageId, text = "", runId } = command;
+        if (messageId) {
+          runs.push({ id: messageId, status: "queued", userMessageId: messageId });
+          texts.set(messageId, text);
+        }
+        for (const run of runs) if (run.id === runId) run.status = "cancelled";
+      }),
+  };
+  return {
+    runs,
+    stops,
+    layer: Layer.succeed(ThreadManagementService, threads as never),
+    waiting: () => runs.flatMap(({ id, status }) => (status === "queued" ? [texts.get(id)] : [])),
+  };
+};
+const callAs = (name: string, subagent = false) =>
+  Effect.gen(function* () {
+    const tools = yield* registrations({
+      propose: () => Effect.die("another machine"),
+      checkMove: () => Effect.die("no first sandbox"),
+      projectProblem: () => Effect.die("no first sandbox"),
+    });
+    return (tool: string, payload: Record<string, unknown>) =>
+      tools
+        .find((found) => found.tool.name === tool)!
+        .handle(payload)
+        .pipe(
+          Effect.provideService(McpInvocationContext, {
+            environmentId,
+            requestNamespace: name,
+            thread: {
+              threadId: owner,
+              providerSessionId: name,
+              providerInstanceId: ProviderInstanceId.make("codex"),
+              subagent,
+            },
+            client: undefined,
+            capabilities: new Set(["orchestration"] as const),
+            issuedAt: 1,
+            compute: "bound_root",
+          }),
+          Effect.map((result) => JSON.stringify(result)),
+        );
+  });
+
+it.effect.each([
+  ["goes on in another by itself", /by itself as soon as this turn ends/, 1],
+  ["a task tells who gave it", /with its next message.*what is done/, 0],
+  ["a person stopped the turn meanwhile", /Once the user writes again/, 0],
+  ["it answers again", /does again now.*may have run/, 0],
+  ["not longer than a call may take", /by itself as soon as this turn ends: there if/, 1],
+  ["a task, not longer than that", /with its next message: there if/, 0],
+  ["the second in a row", /doesn't go on by itself\. Once the user writes again/, 0],
+  ["the second in a row, not longer than that", /doesn't go on by itself.*: there if/, 0],
+] as const)("waits out a silent sandbox in a tool call: %s", ([what, says, sent]) => {
+  const bound = { threadId: owner, revision: 1, binding: sandboxBinding(owner) };
+  let status: ComputeBindingStatus = {
+    ...bound,
+    connection: "unreachable",
+    continuesIfSilent: true,
+    ...(what.startsWith("the second") && { againIfSilent: true }),
+  };
+  const { runs, layer, waiting: left } = threadInTurn();
+  let waiting = 0;
+  const bothWait = Deferred.makeUnsafe<void>();
+  return Effect.gen(function* () {
+    const tool = yield* callAs("silent", what.startsWith("a task"));
+    const call = (clientRequestId: string) =>
+      tool("compute_read", { bindingRevision: 1, clientRequestId, path: "a" });
+    const calls = yield* Effect.forkChild(Effect.all([call("a"), call("b")], { concurrency: 2 }));
+    yield* Deferred.await(bothWait);
+    yield* TestClock.adjust("4 minutes");
+    const answers = yield* Fiber.join(calls);
+    for (const answer of answers) {
+      assert.include(answer, '"isError":true');
+      assert.match(answer, says);
+    }
+    assert.lengthOf(left(), sent);
+  }).pipe(
+    Effect.provide(
+      Layer.merge(
+        layer,
+        layerStub({
+          binding: () => Effect.sync(() => status),
+          dispatch: () => Effect.fail(failure("outcome_unknown", "channel")),
+          outwait: Effect.fnUntraced(function* () {
+            if (++waiting === 2) yield* Deferred.succeed(bothWait, undefined);
+            yield* Deferred.await(bothWait);
+            if (what.includes("not longer")) return yield* Effect.never;
+            if (what.startsWith("a person")) runs[0]!.id = "second";
+            status = what.startsWith("it answers")
+              ? { ...bound, connection: "ready" }
+              : {
+                  ...bound,
+                  connection: "stopped",
+                  ended: {
+                    reason: "gone",
+                    silentSinceMs: 1,
+                    ...(what === "the second in a row" && { again: true }),
+                  },
+                  continues: true,
+                };
+            return true;
+          }),
+        }),
+      ),
+    ),
+  );
+});
+
+it.effect.each([
+  ["a silent call, then a switch", ["silent", "switch"], "switch"],
+  ["a switch, then a silent call", ["switch", "silent"], "switch"],
+  ["both at once", ["silent", "switch"], "switch"],
+  ["a silent call, then a switch that is refused", ["silent", "held", "silent"], "silent"],
+  ["a silent call, then a switch that fails", ["silent", "unknown", "silent"], "silent"],
+  ["a switch, then one that is refused", ["switch", "held"], "switch"],
+  ["a switch, then one that fails", ["switch", "unknown"], "switch"],
+  ["none, for a silent call after a Stop", ["silent"], null],
+  ["none, for a switch after a Stop", ["switch"], null],
+] as const)("a thread goes on with one message after its turn: %s", ([what, calls, left]) => {
+  const { stops, layer, waiting } = threadInTurn();
+  // The turn still runs then, until its provider has ended it.
+  if (left === null) stops.push("Stopped");
+  const bound = { threadId: owner, revision: 1, binding: sandboxBinding(owner) };
+  let switching: ComputeSwitch | undefined;
+  let atWork: ReadonlyArray<string> = [];
+  const status = (): ComputeBindingStatus => ({
+    ...bound,
+    // The last call decides too once T3 has given the sandbox up.
+    ...(calls.length === 3
+      ? { connection: "stopped", ended: { reason: "gone", silentSinceMs: 1 }, continues: true }
+      : { connection: "unreachable", continuesIfSilent: true }),
+    ...(switching && { switching }),
+  });
+  return Effect.gen(function* () {
+    const tool = yield* callAs("one");
+    const call = (kind: (typeof calls)[number], index: number) =>
+      Effect.suspend(() => {
+        const clientRequestId = `call-${index}`;
+        if (kind === "silent")
+          return tool("compute_read", { bindingRevision: 1, clientRequestId, path: "a" });
+        atWork = kind === "held" ? ["Its helper"] : [];
+        return tool("switch_to_machine", {
+          clientRequestId,
+          reason: "It needs a login",
+          continuationPrompt: "Deploy it",
+          ...(kind === "unknown" && { machine: "Nowhere" }),
+        });
+      });
+    const answers = yield* Effect.all(calls.map(call), {
+      concurrency: what === "both at once" ? 2 : 1,
+    });
+    assert.deepEqual(
+      waiting(),
+      left === null ? [] : [left === "switch" ? "Deploy it" : SILENT_NEXT],
+    );
+    assert.equal(switching?.to, left === "switch" ? "machine" : undefined);
+    // What the agent hears last is what happens.
+    const last = answers.at(-1)!;
+    if (left !== null && calls.at(-1) === "silent")
+      assert.match(last, left === "switch" ? /asked for earlier/ : /by itself as soon as/);
+    if (calls.at(-1) === "held") assert.match(last, /still happens/);
+  }).pipe(
+    Effect.provide(
+      Layer.merge(
+        layer,
+        layerStub({
+          binding: () => Effect.sync(status),
+          dispatch: () => Effect.fail(failure("unavailable", "channel")),
+          outwait: () => Effect.succeed(true),
+          maySwitch: () => Effect.succeed(true),
+          machines: () => Effect.succeed([{ environmentId, name: "Workshop" }] as never),
+          childrenAtWork: () => Effect.sync(() => atWork),
+          stranded: () => Effect.succeed(null),
+          switchTo: (_, { clientRequestId, to }, options) =>
+            Effect.sync(() => {
+              switching = to
+                ? { clientRequestId, to, requestedAtMs: 1, byAgent: true }
+                : options?.back;
+              return status();
+            }),
+        }),
+      ),
+    ),
+  );
+});
+
 it.effect("takes a switch back when nothing could go on there", () => {
   const asked: Array<ComputeSwitchInput["to"]> = [];
+  let switching: ComputeSwitch | undefined;
   const back = computeTools.find(({ name }) => name === "switch_to_sandbox")!;
   return Effect.gen(function* () {
     const answer = yield* back.invoke(
       yield* ComputeService,
       { kind: "thread", threadId: owner },
-      { clientRequestId: "back", continuationPrompt: "Go on" },
+      { continuationPrompt: "Go on" },
       {
         next: () => Effect.succeed(false),
         ask: () => Effect.void,
         move: () => Effect.succeed(null),
+        checkMove: () => Effect.die("no first sandbox"),
+        projectProblem: Effect.succeed(null),
+        waits: Effect.succeed(false),
+        withdrawNext: Effect.void,
+        stillRuns: Effect.succeed([]),
       },
     );
     assert.deepEqual(answer, { switched: false, problem: notQueued });
@@ -1600,17 +2020,66 @@ it.effect("takes a switch back when nothing could go on there", () => {
       layerStub({
         childrenAtWork: () => Effect.succeed([]),
         returned: () => Effect.succeed({ machine: "Workshop" }),
-        binding: (_, { threadId }) => Effect.succeed({ threadId, revision: 1, binding: null }),
+        startProblem: () => Effect.succeed(null),
+        binding: (_, { threadId }) =>
+          Effect.sync(() => ({
+            threadId,
+            revision: 1,
+            binding: null,
+            onMachine: { atMs: 1 } as never,
+            ...(switching && { switching }),
+          })),
         switchTo: (_, { threadId, clientRequestId, to }) =>
           Effect.sync(() => {
             asked.push(to);
-            const switching = to && { clientRequestId, to, requestedAtMs: 1 };
+            switching = to ? { clientRequestId, to, requestedAtMs: 1, byAgent: true } : undefined;
             return { threadId, revision: 1, binding: null, ...(switching && { switching }) };
           }),
       }),
     ),
   );
 });
+
+it.effect.each([
+  { state: "a merge is open", reason: "merge" as const, note: { note: changedInMerge } },
+  { state: "too much has changed", reason: "size" as const, note: {} },
+  { state: "its state can't be read", reason: null, note: {} },
+])("says that a file is changed when $state", ({ reason, note }) =>
+  Effect.gen(function* () {
+    const write = computeTools.find(({ name }) => name === "compute_write")!;
+    const answer = yield* write.invoke(
+      yield* ComputeService,
+      { kind: "thread", threadId: owner },
+      { bindingRevision: 1, clientRequestId: "write", path: "a", content: "", encoding: "utf8" },
+      {
+        next: () => Effect.succeed(false),
+        checkMove: () => Effect.succeed({} as never),
+        projectProblem: Effect.succeed(null),
+        waits: Effect.succeed(false),
+        withdrawNext: Effect.void,
+        stillRuns: Effect.succeed([]),
+        ask: () => Effect.void,
+        move: () => Effect.succeed(null),
+      },
+    );
+    assert.deepEqual(answer, { kind: "changed", paths: ["a"], ...note });
+  }).pipe(
+    Effect.provide(
+      layerStub({
+        dispatch: () => Effect.succeed({ kind: "changed", paths: ["a"] }),
+        binding: (_, { threadId }) =>
+          reason
+            ? Effect.succeed({
+                threadId,
+                revision: 1,
+                binding: sandboxBinding(owner),
+                saveProblem: { reason, sinceMs: 1 },
+              })
+            : Effect.fail(failure("unavailable", "channel")),
+      }),
+    ),
+  ),
+);
 
 it("tells an agent to stop where only the user can help, and what still fits where not", () => {
   const gib = 2 ** 30;
@@ -1624,7 +2093,7 @@ it("tells an agent to stop where only the user can help, and what still fits whe
   const refused = { code: "budget_exceeded", reason: "quota" } as const;
   const fits = refusalText("create_compute", { ...refused, quota });
   assert.include(fits, "at most 2 CPU, 2.0 GB memory");
-  assert.notInclude(fits, "Stop here");
+  assert.notInclude(fits, "tell the user what stood in the way");
   const full = { ...quota, inUse: size(8) };
   for (const failure of [
     { ...refused, quota: full },
@@ -1633,7 +2102,7 @@ it("tells an agent to stop where only the user can help, and what still fits whe
   ] as const)
     assert.match(
       refusalText("create_compute", failure),
-      /Stop here and tell the user\. Do not do the work on this machine.*is not a T3 sandbox/,
+      /stop now and tell the user.*is not a T3 sandbox\. Only if you chose the sandbox yourself, go on here\./,
     );
   assert.match(
     refusalText("compute_exec", { code: "denied", reason: "grant" }),
@@ -1643,12 +2112,16 @@ it("tells an agent to stop where only the user can help, and what still fits whe
   const plan = { runtimeMode: "full-access", interactionMode: "plan", ownModes: true } as const;
   // It can go on with what the mode allows, but not on this machine.
   assert.match(refusalText("compute_exec", barred, plan), /turn plan mode off.*Do what the mode/);
-  assert.match(refusalText("create_compute", barred, plan), /turn plan mode off.*Stop here/);
+  assert.match(refusalText("create_compute", barred, plan), /turn plan mode off.*go on here/);
   assert.notInclude(
     refusalText("compute_exec", barred, { ...plan, ownModes: false }),
     "The user can",
   );
+  assert.notInclude(refusalText("bind_compute", { code: "stale_binding" }), "go on here");
   assert.notInclude(refusalText("bind_compute", { code: "stale_binding" }), "Stop here");
+  const second = refusalText("create_compute", { ...refused, quota: full }, undefined, true);
+  assert.match(second, /still works in its own sandbox/);
+  assert.notInclude(second, "go on here");
   const withheld = refusalText("compute_write", { code: "denied", reason: "withheld" });
   assert.match(withheld, /T3 keeps files with names.*Use another name/);
 });

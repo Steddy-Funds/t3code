@@ -17,7 +17,9 @@ import {
   computeAmount,
   computeAmountText,
   computeCapNote,
+  computeCapUsedUp,
   computeLentLabel,
+  computeLentPrice,
   computeChosenSizes,
   computeIsPaid,
   computeMonthStart,
@@ -38,7 +40,6 @@ import {
   computeReplaceable,
   computeSignInReady,
   computeSizeChoices,
-  computeSizePrice,
 } from "@t3tools/client-runtime/state/compute-providers";
 import {
   COMPUTE_MACHINE,
@@ -188,6 +189,11 @@ export function ComputeProviderRow({
   const setsUpAgain = canSetUpAgain(docker, entry.state);
   const problem = trouble ?? computeOverdueLabel(entry, m);
   const planLeft = setup?.check ? computePlanLeft(setup.check, formatLastDay, m) : null;
+  const limits = props.compute.setup?.budget?.policy;
+  const usedUp =
+    setup?.capMicros !== undefined &&
+    limits !== undefined &&
+    computeCapUsedUp(setup.capMicros - setup.usedMicros, setup.sizes, limits.maxTtlSeconds);
   const facts = (
     <>
       <ComputeProviderIcon
@@ -196,24 +202,33 @@ export function ComputeProviderRow({
       />
       <SharedTooltipTrigger
         render={
-          <span className="min-w-0 flex-1 truncate text-sm font-medium @min-[34rem]/provider:w-60 @min-[34rem]/provider:flex-none @min-[34rem]/provider:shrink" />
+          <span className="min-w-0 flex-1 truncate text-sm font-medium @min-[44rem]/provider:w-48 @min-[44rem]/provider:flex-none @min-[44rem]/provider:shrink" />
         }
         label={title}
       >
         {title}
       </SharedTooltipTrigger>
       {problem ? (
-        <span className="w-full min-w-0 ps-6 text-sm text-destructive @min-[34rem]/provider:w-auto @min-[34rem]/provider:flex-1 @min-[34rem]/provider:truncate @min-[34rem]/provider:ps-0">
+        <span className="w-full min-w-0 ps-6 text-sm text-destructive @min-[44rem]/provider:w-auto @min-[44rem]/provider:flex-1 @min-[44rem]/provider:truncate @min-[44rem]/provider:ps-0">
           {problem}
         </span>
       ) : (
-        <span className="flex w-full min-w-0 flex-wrap gap-x-4 ps-6 text-sm text-muted-foreground empty:hidden @min-[34rem]/provider:w-auto @min-[34rem]/provider:flex-1 @min-[34rem]/provider:flex-nowrap @min-[34rem]/provider:ps-0">
+        <span className="flex w-full min-w-0 flex-wrap gap-x-4 ps-6 text-sm text-muted-foreground empty:hidden @min-[44rem]/provider:w-auto @min-[44rem]/provider:flex-1 @min-[44rem]/provider:flex-nowrap @min-[44rem]/provider:ps-0">
           {setup ? (
-            <span className="min-w-0 @min-[34rem]/provider:flex-1 @min-[34rem]/provider:truncate">
-              {entry.lent ? computeLentLabel(entry.lent, m) : computeProviderCost(setup, m)}
+            <span
+              className={cn(
+                "min-w-0 @min-[44rem]/provider:flex-1",
+                // Its price ends with who pays, which has to stay readable.
+                entry.lent ? "wrap-anywhere" : "@min-[44rem]/provider:truncate",
+                usedUp && "text-warning-foreground",
+              )}
+            >
+              {entry.lent
+                ? computeLentLabel(entry.lent, entry.name, m)
+                : computeProviderCost(setup, m, usedUp)}
             </span>
           ) : null}
-          <span className="shrink-0 truncate empty:hidden @min-[34rem]/provider:w-24 @min-[34rem]/provider:empty:block">
+          <span className="shrink-0 truncate empty:hidden @min-[44rem]/provider:w-24 @min-[44rem]/provider:empty:block">
             {entry.running > 0 ? gt`${{ count: entry.running }} running` : null}
           </span>
         </span>
@@ -229,7 +244,7 @@ export function ComputeProviderRow({
         isDragging && "relative z-10 bg-background shadow-md",
       )}
     >
-      <div className="flex min-h-12 flex-wrap items-center gap-2 px-3 py-2 sm:px-4 @min-[34rem]/provider:flex-nowrap">
+      <div className="flex min-h-12 flex-wrap items-center gap-2 px-3 py-2 sm:px-4 @min-[44rem]/provider:flex-nowrap">
         {sortable ? (
           <button
             ref={setActivatorNodeRef}
@@ -245,7 +260,7 @@ export function ComputeProviderRow({
         {setup ? (
           <button
             type="button"
-            className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 @min-[34rem]/provider:flex-nowrap rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 @min-[44rem]/provider:flex-nowrap rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             aria-expanded={open}
             aria-controls={open ? panelId : undefined}
             onClick={() => onOpenChange(!open)}
@@ -253,7 +268,7 @@ export function ComputeProviderRow({
             {facts}
           </button>
         ) : (
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 @min-[34rem]/provider:flex-nowrap">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 @min-[44rem]/provider:flex-nowrap">
             {facts}
           </div>
         )}
@@ -262,7 +277,7 @@ export function ComputeProviderRow({
             {trouble === null || docker?.state || open ? null : (
               <span
                 className={cn(
-                  "order-last w-full @min-[34rem]/provider:order-none @min-[34rem]/provider:w-auto @min-[34rem]/provider:ps-0",
+                  "order-last w-full @min-[44rem]/provider:order-none @min-[44rem]/provider:w-auto @min-[44rem]/provider:ps-0",
                   sortable ? "ps-14" : "ps-6",
                 )}
               >
@@ -562,7 +577,8 @@ function Lent({ entry: { name, lent } }: { readonly entry: ComputeProviderEntry 
                 {computeProviderTitle(one, m)}
                 {" · "}
                 {one.enabled
-                  ? (computeProviderTrouble(one, m) ?? computeSizePrice(one.hourlyMicros, m))
+                  ? (computeProviderTrouble(one, m) ??
+                    computeLentPrice([one.hourlyMicros], name, m))
                   : gt({ context: "a provider that is turned off" })`Off`}
               </li>
             ))}
@@ -798,7 +814,7 @@ function ExtraStartsRow({
   return (
     <SettingsRow
       title={gt`Use extra starts that cost money`}
-      description={gt`When the plan has no starts left, new sandboxes are paid from the wallet of this account.`}
+      description={gt`When the plan has no starts left, new sandboxes are paid from the wallet of this account. While that is possible, agents’ tasks also use the last starts of the day, which T3 Code otherwise keeps for your own threads.`}
       status={
         limits
           ? gt`${{ used }} of ${{ cap: formatMicros(limits.capMicros) }} spent this month`

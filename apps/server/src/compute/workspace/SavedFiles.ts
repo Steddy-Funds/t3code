@@ -3,20 +3,32 @@ import type {
   ComputeChanges,
   ComputeFile,
   ComputeFiles,
+  ComputeFileSearch,
   ComputeSnapshotEntry,
   ComputeSnapshotManifest,
 } from "@t3tools/contracts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
+import { withDirectoryAncestors } from "../../workspace/pathSearch.ts";
 import { digest, failure } from "../Core.ts";
 import { listLimit, readLimit } from "../worker/Files.ts";
 import type { Blobs } from "./Blobs.ts";
 import { treeChanges } from "./Changes.ts";
-import { git, gitLine, gitRecords, gitUntil, indexPack, type GitOptions } from "./Git.ts";
+import {
+  bytesOf,
+  git,
+  gitBlobs,
+  gitLine,
+  gitRecords,
+  gitUntil,
+  indexPack,
+  type GitOptions,
+} from "./Git.ts";
 import { packsOf, readBase, sortEntries } from "./Manifest.ts";
 import { namePolicy, validPath } from "./Policy.ts";
 import { applyIndex } from "./Restore.ts";
+import { searchPaths } from "./Search.ts";
 
 interface Save {
   readonly repository: GitOptions;
@@ -102,6 +114,61 @@ export async function savedFiles(save: Save, path: string): Promise<ComputeFiles
     .filter(([name]) => namePolicy(name) !== "withheld")
     .map(([name, kind]) => ({ name, kind }));
   return { entries: entries.slice(0, listLimit), truncated: entries.length > listLimit };
+}
+
+type SavedPaths = ReadonlyMap<string, "file" | "directory" | { readonly link: string }>;
+
+/** Everything a save has, with where each link points. */
+export async function savedPaths({ repository, commit, latest }: Save): Promise<SavedPaths> {
+  const found = new Map<string, "file" | "directory" | { readonly link: string }>();
+  const links: Array<readonly [path: string, id: string]> = [];
+  for (const record of commit ? await gitRecords([...listTree, "-r", commit], repository) : []) {
+    const [, mode, type, id = "", path = ""] = /^(\d+) (\w+) (\w+)\t(.*)$/s.exec(record) ?? [];
+    if (latest.has(path) || namePolicy(path) === "withheld") continue;
+    if (mode === "120000") links.push([path, id]);
+    else found.set(path, type === "blob" ? "file" : "directory");
+  }
+  const destinations = new Map<string, string>();
+  const ids = [...new Set(links.map(([, id]) => id))];
+  await gitBlobs(ids, repository, async (id, _size, content) => {
+    destinations.set(id, (await bytesOf(content)).toString("utf8"));
+  });
+  for (const [path, id] of links) found.set(path, { link: destinations.get(id) ?? "" });
+  for (const [path, { value }] of latest)
+    if (value.kind === "file") found.set(path, "file");
+    else if (value.kind === "symlink") found.set(path, { link: value.destination });
+  return found;
+}
+
+/** Finds what `searchWorkspace` finds in the sandbox. */
+export function searchSaved(paths: SavedPaths, search: ComputeFileSearch) {
+  const files = [...paths.keys()];
+  const folders = new Set(
+    withDirectoryAncestors(files.map((path) => ({ path, kind: "file" }))).flatMap(
+      ({ path, kind }) => (kind === "directory" ? [path] : []),
+    ),
+  );
+  return searchPaths(files, search, async (path) => {
+    const left = path.split("/");
+    const at: string[] = [];
+    let hops = 0;
+    // As a real path is found: any folder on the way can be a link too.
+    for (let part = left.shift(); part !== undefined; part = left.shift()) {
+      if (part === "" || part === ".") continue;
+      if (part === "..") {
+        if (at.pop() === undefined) return null;
+        continue;
+      }
+      const found = paths.get([...at, part].join("/"));
+      if (typeof found !== "object") at.push(part);
+      else if (NodePath.posix.isAbsolute(found.link) || ++hops > 40) return null;
+      else left.unshift(...found.link.split("/"));
+    }
+    const real = at.join("/");
+    const found = paths.get(real);
+    if (typeof found === "string") return found;
+    return real === "" || folders.has(real) ? "directory" : null;
+  });
 }
 
 /** The start of a file, or where a link points. */

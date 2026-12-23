@@ -2,9 +2,11 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import {
   computeActions,
+  computeCostLabel,
   computeErrorMessage,
   computeMoveLeavesLabel,
   computeOutcomeUnknown,
+  computeSharedFilesLabel,
   computeShortName,
   computeStateLabel,
   grantableTargets,
@@ -72,6 +74,7 @@ import { Icon } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
+import { typeLiterally } from "../../ui/uikit.ts";
 import { ChoiceRow } from "../settings/controls.tsx";
 import {
   Field,
@@ -407,7 +410,12 @@ function MoveSandbox({
                 leftOut={leftOut}
                 roots={binding.roots}
               />
-              <SaveToo threadRef={threadRef} status={status} binding={binding} />
+              <SaveToo
+                key={status.savedAtMs}
+                threadRef={threadRef}
+                status={status}
+                binding={binding}
+              />
             </View>
           ) : null}
         </>
@@ -525,15 +533,7 @@ function Targets({
           {`${computeShortName(target.name)} · ${computeTargetStatusLabel("starting", m)}`}
         </Line>
       ))}
-      {existing?.shared ? (
-        <Line>
-          {m(
-            msg(
-              "This sandbox runs for another thread. Each thread has its own folder, but threads in one sandbox can read and change each other’s files.",
-            ),
-          )}
-        </Line>
-      ) : null}
+      {existing?.shared ? <Line>{computeSharedFilesLabel(existing.target, m)}</Line> : null}
     </>
   );
 }
@@ -613,6 +613,7 @@ function StartFiles({
             <Line>{typed}</Line>
           ) : (
             <TextInput
+              ref={typeLiterally}
               placeholder={m(msg("Full commit hash"))}
               defaultValue={typed}
               onTextChanged={({ text }) => setTyped(text)}
@@ -714,14 +715,18 @@ function ReserveFirst({
   };
   const priced =
     cost.kind === "metered" && choice !== undefined
-      ? `${computePriceLabel(
-          cost.hourlyMicros,
-          price,
-          choice === UNTIL_STOP && expiresAtMs !== null
-            ? { until: savedAtLabel(expiresAtMs) }
-            : { duration: computeDurationLabel(seconds, m) },
-          m,
-        )}. `
+      ? `${
+          cost.paidBy
+            ? computeCostLabel(cost, m)
+            : computePriceLabel(
+                cost.hourlyMicros,
+                price,
+                choice === UNTIL_STOP && expiresAtMs !== null
+                  ? { until: savedAtLabel(expiresAtMs) }
+                  : { duration: computeDurationLabel(seconds, m) },
+                m,
+              )
+        }. `
       : "";
   return (
     <>

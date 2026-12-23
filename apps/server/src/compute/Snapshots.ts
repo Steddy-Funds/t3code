@@ -1,4 +1,5 @@
 import type {
+  ComputeBinding,
   ComputeBindingStatus,
   ComputeCaptureInput,
   ComputeCaptureResult,
@@ -21,6 +22,7 @@ import { childWork } from "./ChildWork.ts";
 import { commitsOut } from "./Commits.ts";
 import type { ComputeActor, ComputeAuthority } from "./ComputePorts.ts";
 import {
+  commandRoot,
   failure,
   fingerprint,
   newReceipt,
@@ -36,11 +38,21 @@ import {
 } from "./Core.ts";
 import { deployments, type Starts } from "./Deploy.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
+import type { ByUser } from "./Dispatch.ts";
 import type { jobs } from "./Jobs.ts";
 import { offloadWork, type jobFiles } from "./OffloadWork.ts";
 import { parentUnsaved } from "./Start.ts";
 import type { ControllerPorts } from "./Routing.ts";
-import { ASKED, EMPTY, isTold, longestSave, RECLAIM, UNATTENDED } from "./workspace/AutoCapture.ts";
+import {
+  ASKED,
+  BETWEEN,
+  EMPTY,
+  isTold,
+  longestSave,
+  QUICK,
+  RECLAIM,
+  UNATTENDED,
+} from "./workspace/AutoCapture.ts";
 import { approvedIn, contentDigest, sortEntries, wasShown } from "./workspace/Manifest.ts";
 import {
   checkBound,
@@ -100,34 +112,48 @@ export const restoreOffload = Effect.fn("ComputeController.restoreOffload")(func
   authority: ComputeAuthority,
   input: ComputeOffloadInput,
   workspaceId: ComputeWorkspaceId,
-  keep: ReturnType<typeof jobFiles>["keep"],
+  /** A person's command has a folder of its own, so it takes no other files' place. */
+  how: ReturnType<typeof jobFiles>["keep"] | ByUser,
 ) {
-  const { target, snapshotDigest } = input;
-  const binding = yield* checkBound(ports, authority, input.bindingRevision);
+  // A thread on this machine has no binding to take its files from.
+  const keep = typeof how === "function" ? how : null;
+  const here = typeof how === "function" ? undefined : how.here;
+  const { target, snapshotDigest, threadId } = input;
+  const binding = here ? null : yield* checkBound(ports, authority, input.bindingRevision);
   const scope = sandboxScope(authority, target, "offload");
   if (
     !scope ||
-    !sandboxScope(authority, binding.target, "offload") ||
-    sameTarget(target, binding.target)
+    (binding &&
+      (!sandboxScope(authority, binding.target, "offload") || sameTarget(target, binding.target)))
   )
     return yield* failure("denied", "grant");
   const { value: manifest } = yield* required(
     yield* ports.store.snapshots.get(snapshotDigest),
     "digest",
   );
-  if (binding.snapshotDigest !== snapshotDigest || manifest.bases.length !== scope.roots.length)
+  if (
+    (binding && binding.snapshotDigest !== snapshotDigest) ||
+    manifest.bases.length !== scope.roots.length
+  )
     return yield* failure("snapshot_mismatch", "workspace");
   const checked = yield* verifyAccess(ports, authority, target, input.holdId);
-  const copy = {
-    ...binding,
+  const copy: ComputeBinding = {
+    ...(binding ?? {
+      threadId,
+      revision: input.bindingRevision,
+      state: "bound" as const,
+      policyRevision: authority.policyRevision,
+      snapshotDigest,
+      skillDigest: null,
+    }),
     target,
     workspaceId,
-    roots: scope.roots,
+    roots: keep ? scope.roots : scope.roots.map((root) => commandRoot(root, workspaceId)),
     provider: checked.target.provider,
     environmentId: checked.target.environmentId,
   };
   const access = workspaceAccess(ports, actor, authority, copy, "offload");
-  yield* keep(actor, authority, copy, "offload");
+  if (keep) yield* keep(actor, authority, copy, "offload");
   const workspace = yield* ports.workspaces.restore(access, manifest);
   if (!matchesWorkspace(copy, workspace) || workspace.snapshotDigest !== snapshotDigest)
     return yield* failure("snapshot_mismatch", "digest");
@@ -145,6 +171,9 @@ const within = <A, E, R>(durationMs: number, effect: Effect.Effect<A, E, R>) =>
     }),
   );
 
+const isBetween = (actor: ComputeActor, { clientRequestId }: ComputeCaptureInput) =>
+  actor.kind === "t3" && clientRequestId.startsWith(BETWEEN);
+
 export function snapshots(
   ports: ControllerPorts,
   jobAccess: ReturnType<typeof jobs>["access"],
@@ -160,13 +189,28 @@ export function snapshots(
     locks.set(id, lock);
     return lock;
   };
+  const saving = new Set<{ readonly targetId: string }>();
   const { commits, bringCommits, noteWork, readCommits } = commitsOut(ports, lockOf);
   const saveFiles = Effect.fnUntraced(function* (actor: ComputeActor, input: ComputeCaptureInput) {
     const { binding } = (yield* readBinding(store, input.threadId)).status;
     if (!binding) return yield* captureOnce(actor, input);
     const startedAtMs = yield* Clock.currentTimeMillis;
-    const save = lockOf(binding.workspaceId).withPermit(captureOnce(actor, input));
+    const { targetId } = binding.target;
+    const between = isBetween(actor, input);
+    const save = Effect.acquireUseRelease(
+      Effect.suspend(() => {
+        if (between && [...saving].some((other) => other.targetId === targetId))
+          return Effect.fail(failure("unavailable", "workspace"));
+        const entry = { targetId };
+        saving.add(entry);
+        return Effect.succeed(entry);
+      }),
+      () => lockOf(binding.workspaceId).withPermit(captureOnce(actor, input)),
+      (entry) => Effect.sync(() => saving.delete(entry)),
+    );
     const exit = yield* Effect.exit(actor.kind === "client" ? save : within(longestSave, save));
+    // The turn goes on, and its own save tells how it went.
+    if (between) return yield* exit;
     // A capture that needs a decision still leaves the commits readable. A lost sandbox does not.
     if (Option.getOrNull(Exit.findErrorOption(exit))?.code !== "unavailable")
       yield* within(60_000, noteWork(actor, input)).pipe(
@@ -240,20 +284,23 @@ export function snapshots(
       approved: digests,
       // Only a person can be asked. Nobody else's save waits for an answer.
       leaveOut: actor.kind === "client" ? "unsavable" : "unapproved",
+      ...(actor.kind === "t3" && QUICK.test(input.clientRequestId) && { quick: true as const }),
     });
     if ("paths" in result) return { kind: "approval", exceptions: result };
     const allowed = [...approved, ...(input.exceptions?.paths ?? [])];
     const asked = actor.kind !== "t3" || ASKED.test(input.clientRequestId);
+    const between = isBetween(actor, input);
     /** Without what this save settles. A turn or a person sees what their own save left out. */
     const saved = ({
       saveProblem: _,
       untold,
+      listed = (previous?.workspaceId === result.workspaceId && previous.leftOut) || null,
       ...rest
     }: ComputeBindingStatus): ComputeBindingStatus => {
       const { leftOut } = result;
+      if (between) return { ...rest, ...(untold ? { untold } : { listed }) };
       if (asked || !leftOut) return rest;
-      const listed = previous?.workspaceId === result.workspaceId ? previous.leftOut : undefined;
-      if (wasShown(leftOut, untold ? untold.leftOut : listed))
+      if (wasShown(leftOut, untold?.leftOut ?? listed ?? undefined))
         return untold ? { ...rest, untold } : rest;
       return { ...rest, untold: { sinceMs: savedAtMs, leftOut } };
     };
@@ -284,7 +331,7 @@ export function snapshots(
       const next = saved(status);
       // Before a deadline, newer work counts for more than an older state of these files.
       const keeps = reclaims || filesOf(previous, lost) === filesOf(result, []);
-      if (keeps && !isTold(next.untold, savedAtMs)) {
+      if (keeps && (between || !isTold(next.untold, savedAtMs))) {
         if (row) yield* store.bindings.replace(next, row.version);
         return { kind: "captured", snapshot: summary(result) };
       }

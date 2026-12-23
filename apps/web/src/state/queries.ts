@@ -29,6 +29,7 @@ import type {
   ProjectContentMatch,
   ProjectEntry,
   ProjectEntryKind,
+  ScopedThreadRef,
   ThreadId,
   TurnItemId,
   VcsListRefsResult,
@@ -42,6 +43,7 @@ import { useEffect, useState } from "react";
 
 import type { MessageResolver } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { useSandboxFileSearch } from "./compute";
 import { useFilesystemReadAccess } from "./filesystem";
 import { orchestrationEnvironment } from "./orchestration";
 import { olderSettledThreads, threadFamilies } from "./threads";
@@ -460,18 +462,37 @@ export function useProjectPathSearch(
   };
 }
 
+/** The files a message can name: of the sandbox `threadRef` works in, or of its machine. */
 export function useComposerPathSearch(
   target: ComposerPathSearchTarget,
+  threadRef: ScopedThreadRef | null,
   providedResolve?: MessageResolver,
 ) {
   const currentMessages = useMessages();
   const resolve = providedResolve ?? currentMessages;
-  return useProjectPathSearch(
-    target,
+  const query = target.query?.trim() ?? null;
+  const typed = useDebouncedValue(query, PROJECT_PATH_SEARCH_DEBOUNCE_MS);
+  const found = useSandboxFileSearch(
+    query === null ? null : threadRef,
+    typed,
+    COMPOSER_PATH_SEARCH_LIMIT,
+  );
+  const onMachine = useProjectPathSearch(
+    found === null ? target : { ...target, query: null },
     COMPOSER_PATH_SEARCH_LIMIT,
     { allowEmptyQuery: true },
     resolve,
   );
+  if (found === null) return onMachine;
+  return {
+    ...onMachine,
+    entries: found.entries,
+    truncated: found.truncated,
+    error: null,
+    isPending: found.query !== query,
+    searchedTarget: { ...target, query: found.query },
+    searchedQuery: found.query ?? "",
+  };
 }
 
 interface ProjectContentSearchTarget {

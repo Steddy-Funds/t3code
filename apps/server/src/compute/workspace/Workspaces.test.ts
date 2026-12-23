@@ -698,6 +698,62 @@ it.effect("takes a thread's commits from its own worktree, and counts what stays
   }).pipe(Effect.scoped),
 );
 
+it.effect("finds a sandbox's files by name, and the same in its last save", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const { access, root } = yield* startedFrom(dir);
+      const workspaces = yield* ComputeWorkspaces;
+      NodeFS.rmSync(NodePath.join(root, "folder/only.md"));
+      write(root, "made/by-agent.md", "new\n");
+      write(root, "made/.env.local", "TOKEN=stays\n");
+      write(root, "ignored/by-agent.md", "ignored\n");
+      NodeFS.symlinkSync("by-agent.md", NodePath.join(root, "made/link.md"));
+      NodeFS.symlinkSync("../made", NodePath.join(root, "made/again"));
+      NodeFS.symlinkSync("again/by-agent.md", NodePath.join(root, "made/far.md"));
+      NodeFS.symlinkSync("/etc", NodePath.join(root, "made/outside"));
+      write(root, "scripts/art.ts", "has the letters of start.ts\n");
+      write(root, "deep/further/down/Start.ts", "the name itself\n");
+      const saved = snapshotOf(yield* workspaces.capture(access, { leaveOut: "unapproved" }));
+      for (const from of [access, saved]) {
+        const find = (query: string, limit = 20) => workspaces.searchFiles(from, { query, limit });
+        assert.deepEqual(yield* find("by-agent"), {
+          entries: [{ path: "made/by-agent.md", kind: "file" }],
+          truncated: false,
+        });
+        assert.deepEqual(yield* find("./made/"), {
+          entries: [
+            { path: "made/again", kind: "directory" },
+            { path: "made/far.md", kind: "file" },
+            { path: "made/link.md", kind: "file" },
+            { path: "made/by-agent.md", kind: "file" },
+          ],
+          truncated: false,
+        });
+        assert.deepEqual(yield* find("made", 1), {
+          entries: [{ path: "made", kind: "directory" }],
+          truncated: true,
+        });
+        assert.deepEqual((yield* find("only.md")).entries, []);
+        assert.deepEqual(
+          (yield* find("Start.ts")).entries.map(({ path }) => path),
+          ["deep/further/down/Start.ts", "scripts/art.ts"],
+        );
+      }
+      const search = { query: "by-agent", limit: 20 };
+      const silent = yield* workspaces
+        .searchFiles({ ...access, request: () => Effect.never }, search)
+        .pipe(Effect.flip, Effect.forkChild({ startImmediately: true }));
+      yield* TestClock.adjust("3 seconds");
+      assert.deepInclude(yield* Fiber.join(silent), { code: "unavailable", reason: "channel" });
+      NodeFS.renameSync(NodePath.join(root, ".git"), NodePath.join(dir, "no-longer"));
+      assert.deepEqual((yield* workspaces.searchFiles(access, search)).entries, [
+        { path: "made/by-agent.md", kind: "file" },
+      ]);
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
 it.effect("shows the files and changes of a sandbox, and the same from its last save", () =>
   Effect.gen(function* () {
     const dir = yield* scratch;
@@ -2445,7 +2501,7 @@ describe("ComputeWorkspaces context", () => {
       git(skills, "commit", "-qam", "later");
       write(skills, "skills/build/references/guide.md", "unapproved guide\n");
       const source = { repository: remote, commit, selection: ["build", "off"] };
-      const { access, root, stateDir } = sandbox(dir, "work-a", { skills: source });
+      const { access, root, state, stateDir } = sandbox(dir, "work-a", { skills: source });
       // A link is followed inside the root only. One that leads out does not block the thread.
       NodeFS.mkdirSync(root, { recursive: true });
       NodeFS.symlinkSync("docs/agents.md", NodePath.join(root, "AGENTS.md"));
@@ -2489,6 +2545,9 @@ describe("ComputeWorkspaces context", () => {
           assert.isFalse(fits(version), version);
         const { skillDigest } = context;
         if (!skillDigest) throw new Error("Expected a bundle");
+        const staged = ({ sent }: typeof state) =>
+          sent.filter(({ kind }) => kind === "stageBlob").length;
+        assert.equal(staged(state), 1);
 
         const home = NodePath.join(stateDir, "skills", skillDigest, "home");
         const script = NodePath.join(home, "skills/build/scripts/go.sh");
@@ -2524,8 +2583,11 @@ describe("ComputeWorkspaces context", () => {
         assert.strictEqual(again.skillDigest, skillDigest);
         assert.strictEqual(NodeFS.readFileSync(script, "utf8"), "#!/bin/sh\necho approved\n");
         const next = sandbox(dir, "work-b", { skills: source });
+        // An older linked server on the way.
+        next.state.fail = ({ kind }) => kind === "splitBlob";
         const moved = yield* workspaces.context(next.access, boundTo(next.access, skillDigest));
         assert.strictEqual(moved.skillDigest, skillDigest);
+        assert.isAbove(staged(next.state), 1);
         assert.isTrue(exists(next.stateDir, `skills/${skillDigest}/home/skills/build/SKILL.md`));
       }).pipe(Effect.provide(layerMain(dir)));
     }).pipe(Effect.scoped),

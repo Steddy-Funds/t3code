@@ -43,7 +43,7 @@ function remoteWords(stderr: string) {
   return [...new Set(lines)].join("\n");
 }
 
-function pushProblem(stderr: string): PushProblem {
+export function pushProblem(stderr: string): PushProblem {
   const reason = classifyGitFailure(stderr);
   const known = reason && problems[reason];
   if (known) return known;

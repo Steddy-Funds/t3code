@@ -166,6 +166,9 @@ it("says above the composer what the next message does, and nothing while the sa
   expect(row({ connection: "unreachable", continuesIfSilent: true })).toContain(
     "goes on in another one if it stays silent",
   );
+  expect(row({ connection: "unreachable", continuesIfSilent: true, againIfSilent: true })).toBe(
+    "The sandbox doesn’t answer",
+  );
   const silent = { reason: "gone", silentSinceMs: 1 } as const;
   expect(row({ ...lost, ended: silent, continues: true })).toBe(
     "The sandbox stopped answering · your next message starts a new one with the files of 14:20",
@@ -478,6 +481,56 @@ it.effect("reads changes again after the read that runs, and keeps what did not 
     );
     expect(registry.get(tree).top?.savedAtMs).toBe(7);
   }),
+);
+
+it.effect(
+  "searches a sandbox's files one text at a time, and leaves an old server to the machine",
+  () =>
+    Effect.gen(function* () {
+      const environmentId = EnvironmentId.make("env");
+      const threadId = ThreadId.make("thread");
+      const asked: string[] = [];
+      const answers = new Map(
+        yield* Effect.forEach(["a", "abc", "old"], (query) =>
+          Effect.map(Deferred.make<void>(), (answer) => [query, answer] as const),
+        ),
+      );
+      const { compute, registry } = yield* connect(environmentId, {
+        [WS_METHODS.computeBinding]: () => Effect.succeed({ threadId, revision: 1, binding }),
+        [WS_METHODS.computeSearchFiles]: ({ query }: { readonly query: string }) =>
+          Effect.gen(function* () {
+            asked.push(query);
+            yield* Deferred.await(answers.get(query)!);
+            if (query === "old")
+              return yield* new ComputeFailure({ code: "unsupported_surface", reason: "protocol" });
+            return { entries: [{ path: `${query}.md`, kind: "file" }], truncated: false };
+          }),
+      });
+      const search = createThreadSandboxAtoms({
+        compute,
+        config: () => Atom.make({ environment: { capabilities: { computeV1: true } } }),
+        runs: () => Atom.make([]),
+        registry,
+      }).fileSearchAtom({ environmentId, threadId }, 20);
+      registry.mount(search);
+      const until = (done: (query: string | null | undefined) => boolean) =>
+        AtomRegistry.toStream(registry, search).pipe(
+          Stream.takeUntil((found) => done(found?.query)),
+          Stream.runDrain,
+        );
+      const answer = (query: string) => Deferred.succeed(answers.get(query)!, undefined);
+      yield* until((query) => query === null);
+      for (const text of ["a", "ab", "abc"]) registry.set(search, text);
+      yield* answer("a");
+      yield* until((query) => query === "a");
+      yield* answer("abc");
+      yield* until((query) => query === "abc");
+      expect(asked).toEqual(["a", "abc"]);
+      registry.set(search, "old");
+      expect(registry.get(search)?.entries).toEqual([{ path: "abc.md", kind: "file" }]);
+      yield* answer("old");
+      yield* until((query) => query === undefined);
+    }),
 );
 
 it("never shows a small price as free, and rounds a stay up as the server charges it", () => {

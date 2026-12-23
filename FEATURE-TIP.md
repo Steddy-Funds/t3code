@@ -169,6 +169,8 @@ registration under the Linux process launcher, so #117 stays reverted.
 | T3 saves a sandbox about every ten minutes in a long turn, one at a time per sandbox, only with 1 GB of memory free; seen in tests only, the live run follows (built on #248)                    | #270                                                             | 00eeca9 |
 | Two web messages say what happened: a command run somewhere else, and a sandbox start (built on #202)                                                                                            | #271                                                             | 695dde5 |
 | Agents save design files (Gherkin, TSP) as they are in a thread's record, and find them by the words in them (built on #181)                                                                     | #274                                                             | 06af331 |
+| What a person writes goes before a message that waits for the thread's next sandbox (built on #242, #249)                                                                                        | #277                                                             | 36684d2 |
+| Removed: Docker inside sandboxes, and switching AWS workers on and off (undoes parts of #167 and all of #135)                                                                                    | #276                                                             | f7ca502 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

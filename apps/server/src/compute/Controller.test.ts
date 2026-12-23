@@ -2561,8 +2561,12 @@ it.effect("stays in a silent sandbox that answers again", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("has threads that leave a silent sandbox together share the next one", () =>
+it.effect.each([
+  { shares: true, next: ["box 2", "box 2", "box 2"] },
+  { shares: false, next: ["box 2", "box 3", "box 4"] },
+])("has threads leave a silent sandbox together, and share the next one: $shares", (each) =>
   Effect.gen(function* () {
+    yield* Effect.addFinalizer(() => Effect.sync(() => void (SHARING.on = true)));
     const { service, ports, start, state, calls } = yield* roomy;
     const { total } = state.createdSample!;
     const large = mapResources((key) => 2 * total[key]);
@@ -2580,6 +2584,8 @@ it.effect("has threads that leave a silent sandbox together share the next one",
       yield* service.list(owner, { threadId });
       yield* reconcile(ports);
     });
+    SHARING.on = each.shares;
+    state.sizedAsAsked = !each.shares;
     yield* find({ connection: "unreachable" });
     const going = yield* Effect.forkChild(startAll);
     yield* TestClock.adjust("1 minute");
@@ -2587,9 +2593,9 @@ it.effect("has threads that leave a silent sandbox together share the next one",
     state.createdSample = { ...state.createdSample, sampledAtMs: at, receivedAtMs: at };
     yield* find({ connection: "lost", silentSinceMs: now });
     yield* TestClock.adjust("10 seconds");
-    assert.deepEqual(yield* Fiber.join(going), ["box 2", "box 2", "box 2"]);
-    assert.equal(calls.filter((call) => call === "create").length, 2);
-  }).pipe(Effect.provide(layer)),
+    assert.sameMembers([...(yield* Fiber.join(going))], each.next);
+    assert.equal(calls.filter((call) => call === "create").length, 1 + new Set(each.next).size);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.effect("neither stops a sandbox that was given up nor gives it more time", () =>

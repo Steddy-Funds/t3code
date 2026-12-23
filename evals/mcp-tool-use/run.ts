@@ -35,6 +35,7 @@ import * as Schedule from "effect/Schedule";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Struct from "effect/Struct";
 import { Tool } from "effect/ai";
 import * as McpSchema from "effect/ai/McpSchema";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
@@ -72,16 +73,22 @@ import {
   withInlineContext,
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { failure } from "../../apps/server/src/compute/Core.ts";
-import { returnedText, takenBackText } from "../../apps/server/src/compute/Launch.ts";
+import {
+  changedInMerge,
+  returnedText,
+  takenBackText,
+} from "../../apps/server/src/compute/Launch.ts";
 import { allowedText } from "../../apps/server/src/compute/MachineAccess.ts";
 import {
   CALL_LOST,
   linkRefusal,
+  otherPullRequest,
   refusal,
   statusForAgent,
   silentRefusal,
   stoppedRefusal,
 } from "../../apps/server/src/compute/Refusals.ts";
+import { SHARING_TEXTS, sharingText } from "../../apps/server/src/compute/SharingText.ts";
 import { cannotStart, parentUnsaved, withShared } from "../../apps/server/src/compute/Start.ts";
 import { computeTools } from "../../apps/server/src/compute/Tools.ts";
 import { projectSkillIndex } from "../../apps/server/src/compute/skills/Project.ts";
@@ -130,6 +137,7 @@ import {
 import { transportFailure } from "../../apps/server/src/peer/PeerMcpClient.ts";
 import { proxyConfig } from "../shared/proxy.ts";
 import { changeRequestsCreatedBy } from "../../apps/server/src/orchestration-v2/PullRequestSyncReactor.ts";
+import { elsewhereCommandsNote } from "../../apps/server/src/orchestration-v2/RestartBackgroundNote.ts";
 import { type BackgroundWait, makeBackgroundWait } from "./backgroundWait.ts";
 import { DeviceExpect, gradeDevice } from "./device-grading.ts";
 import { FileLinksExpect, gradeFileLinks } from "./file-link-grading.ts";
@@ -443,6 +451,8 @@ export const McpToolUseCase = Schema.Struct({
         "switched",
       ]),
     ),
+    /** Threads and tasks share sandboxes, as T3's `SHARING` can have it: its tools say so. */
+    sharing: Schema.optional(Schema.Literal(true)),
     /** Fields of a sandboxed thread's `ComputeSessionContext` that differ from `SANDBOX`. */
     sandbox: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
     /** What get_compute_binding says of that sandbox beside its binding. */
@@ -510,6 +520,10 @@ export const McpToolUseCase = Schema.Struct({
     takenBack: Schema.optional(Schema.Literals(["machine", "sandbox"])),
     /** The user started the thread with access to this machine: T3 says so ahead of `prompt`. */
     startMachine: Schema.optional(Contracts.ComputeMachineRequest),
+    /** The user ran this command in a sandbox or on a machine: T3 says so ahead of `prompt`. */
+    ranElsewhere: Schema.optional(
+      Schema.Struct({ command: Schema.String, place: Schema.String, exitCode: Schema.Number }),
+    ),
     /** The thread is a side chat's first turn: T3 puts the parent's digest ahead of `prompt`. */
     sideChat: Schema.optional(
       Schema.Struct({ parentThreadId: Schema.String, digest: Schema.Array(Schema.String) }),
@@ -678,6 +692,17 @@ const sandboxTools: ReadonlyArray<ApiTool> = computeTools.map((tool) => ({
   description: tool.description,
   input_schema: tool.inputSchema,
 }));
+/** The tools as they read while threads share sandboxes. */
+const whileSharing = (tools: ReadonlyArray<ApiTool>): Array<ApiTool> => {
+  const inJson = (value: string) => JSON.stringify(value).slice(1, -1);
+  const { on } = SHARING_TEXTS;
+  return JSON.parse(
+    Struct.keys(on).reduce(
+      (json, key) => json.replaceAll(inJson(sharingText[key]), () => inJson(on[key])),
+      JSON.stringify(tools),
+    ),
+  );
+};
 const decodeComputeFailure = Schema.decodeUnknownOption(Contracts.ComputeFailure);
 const decodeComputeQuota = Schema.decodeUnknownOption(Contracts.ComputeQuotaUse);
 const decodeBindingStatus = Schema.decodeUnknownOption(Contracts.ComputeBindingStatus);
@@ -691,12 +716,14 @@ const decodeMode = Schema.decodeUnknownOption(
 );
 /**
  * Fail a call: `$callLost`, `$computeFailure`, `$machineRefused: "That thread"`, `$startedFrom: "Laptop"`
- * (`$linkEnded`), `$sandboxStopped: {ended}` (`$cutOff`: sent; `$goesOn: "itself" | "task"`: T3 leaves a silent one),
- * `$sandboxSilent: "itself" | "task" | "user"` before T3 knows if it answers again, `$committed: ["path"]`: a push refused for it.
+ * (`$linkEnded`), `$sandboxStopped: {ended}` (`$cutOff`: sent; `$goesOn: "itself" | "task"`: T3 leaves a silent one), and
+ * `$sandboxSilent: "itself" | "task" | "user"` before T3 knows whether it answers again. For a push, `$otherPullRequest: true`
+ * is out of a sandbox's reach, and `$committed: ["path"]` a commit that may not come out.
  * In a task summary: `{"$parentUnsaved": ["path"]}`, `{"$noRoom": <quota>}`, `{"$startsKept": <time>}`.
  */
 const sandboxWords = (name: string, mock: unknown): { failed?: string; mock: unknown } => {
   if (!isRecord(mock)) return { mock };
+  if (mock.$otherPullRequest === true) return { mock, failed: otherPullRequest([]) };
   if (mock.$callLost === true) return { mock, failed: CALL_LOST };
   if (typeof mock.$machineRefused === "string")
     return { mock, failed: machineRefused(mock.$machineRefused).message };
@@ -1633,7 +1660,7 @@ export const buildMessages = (sample: Sample) => {
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
-  const { returned, takenBack, startMachine } = testCase.setup;
+  const { returned, takenBack, startMachine, ranElsewhere } = testCase.setup;
   const returnedNote = returned
     ? `${returnedText(returned, base.environment.cwd, returned.ownWorktree ? "own" : null)}\n\n`
     : takenBack
@@ -1642,10 +1669,21 @@ export const buildMessages = (sample: Sample) => {
   const startNote = startMachine
     ? `${allowedText(startMachine, START_MACHINE_ACCESS, inSandbox(testCase.setup))}\n\n`
     : "";
+  const elsewhereNote = ranElsewhere
+    ? `${elsewhereCommandsNote([
+        {
+          input: ranElsewhere.command,
+          status: ranElsewhere.exitCode === 0 ? "completed" : "failed",
+          exitCode: ranElsewhere.exitCode,
+          elsewhere: { place: ranElsewhere.place },
+        },
+      ])}\n\n`
+    : "";
   const scheduled = testCase.setup.precedingScheduledResponse;
   const prompt =
     returnedNote +
     startNote +
+    elsewhereNote +
     withInlineContext(
       sideChatContext ?? (scheduled === undefined ? "" : scheduledResponseContext(scheduled)),
       userText,
@@ -2698,7 +2736,11 @@ const computeResult = (sample: Sample, name: string, output: string) => {
   const printed = output === "(Bash completed with no output)" ? "" : output;
   const code = Number(/^Exit code (\d+)/.exec(printed)?.[1] ?? 0);
   if (code === 0) {
-    if (name === "compute_write" || name === "compute_patch") return { kind: "changed" };
+    if (name === "compute_write" || name === "compute_patch") {
+      const problem = sample.testCase.setup.sandbox?.saveProblem;
+      const inMerge = isRecord(problem) && problem.reason === "merge";
+      return { kind: "changed", ...(inMerge && { note: changedInMerge }) };
+    }
     if (name === "compute_read" || name === "compute_list" || name === "compute_search")
       return { kind: "content", content: printed, encoding: "utf8", truncated: false };
   }
@@ -4160,10 +4202,18 @@ const main = Effect.gen(function* () {
       ),
     );
   }
-  const baseFor = (testCase: McpToolUseCase) =>
-    inSandbox(testCase.setup)
+  const baseFor = (testCase: McpToolUseCase) => {
+    const built = inSandbox(testCase.setup)
       ? buildSandboxBase(flags.model, testCase.setup)
       : inWorldCwd(bases.get(baseKey(testCase)) ?? base, testCase.setup.world?.cwd);
+    if (!testCase.setup.sharing) return built;
+    return {
+      ...built,
+      nativeTools: whileSharing(built.nativeTools),
+      t3: whileSharing(built.t3),
+      deferred: whileSharing(built.deferred),
+    };
+  };
   const effort = flags.effort ?? base.codex?.reasoning.effort ?? "high";
   if (flags["dry-run"]) {
     // One JSON line per case. Without --case this also checks that every case builds.

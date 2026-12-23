@@ -191,6 +191,22 @@ Pages the agent serves on `localhost` in the sandbox open in the [built-in brows
 
 Ask the agent to look at its page, and it opens the page in the browser on the T3 Code server and sees it as you do, in a tab of the same thread. It can open only what its own sandbox serves. If you or the page go to another site in a tab, the agent can't see the tab until it is back on a page of the sandbox. It can't click, type or upload there, and it can't send you the picture, so look at the tab yourself.
 
+## Run one command in a sandbox
+
+Run a single command in a sandbox while the thread stays where it is, such as a long test run you don't want on your machine.
+
+1. In a thread, open the command palette and choose **Run a command in a sandbox…**. To use a shortcut, set one for it in **Settings → Keybindings**.
+2. Enter the command and choose where it runs: a sandbox the thread has access to, a new one, or a machine it may run commands on. A new sandbox shows its price first, and later commands can use it again [until it ends](#when-a-sandbox-ends).
+3. Choose **Run**. The output appears in the conversation, with **Stop** beside it, and the exit code once the command has ended.
+
+In a sandbox, the command gets a copy of the thread's files as they are now, uncommitted changes included. Very large files, files that may hold credentials, and files Git ignores aren't copied. The copy is the command's own: files the thread left in that sandbox earlier stay as they are, and several commands can run at once. When the command ends, the copy is deleted with everything the command changed, so print what you want to keep. On a machine, it runs in a folder there, nothing is copied, and what it changes stays.
+
+A sandbox that runs for another thread is marked, and is never chosen for you: threads in one sandbox can read each other's files.
+
+The command goes on when you close the window, and its result is there when you come back. A restart of T3 Code can end it, and the conversation then says how it ended. The agent hears with your next message which command you ran and how it ended, but not its output.
+
+This is on the web and desktop, for people who may work in the thread. The thread needs **Full access** or **Auto**, and can't be in Plan mode. In **Auto**, the command can't run on a machine or in a sandbox that runs for another thread.
+
 ## Let agents move themselves
 
 With **Create without asking** on, tell the agent in any thread in **Full access** or **Auto** to do its work in a sandbox. It joins one that runs already and has room, in a folder of its own, or creates one within your spending limits. In **Auto** it creates one of its own. Then it goes on with the task there. Ask for a new sandbox if you don't want it to join one. It starts from the project's current commit, so have it commit what it needs first.
@@ -216,7 +232,7 @@ When a thread goes on to a linked machine, only its commits come along. If its s
 
 ## What is different in a sandbox
 
-- **Your machine's copy stays as it was.** The **Files** and **Changes** panels show the thread's own files instead, read-only: those in the sandbox while it runs, and those of the last save once it has ended or doesn't answer, with the time. **Changes** compares them with the commit the thread began at. Files that are left out of the last save can't be compared then, and **Changes** says so. Files that hold credentials are never shown. Both panels also open your machine's copy. To get the agent's work, [bring its commits out](#bring-commits-out). **Open in** is hidden until the thread returns. A link to a text file the agent made in the sandbox opens it from there on the web and desktop, read-only.
+- **Your machine's copy stays as it was.** The **Files** and **Changes** panels show the thread's own files instead, read-only: those in the sandbox while it runs, and those of the last save once it has ended or doesn't answer, with the time. **Changes** compares them with the commit the thread began at. Files that are left out of the last save can't be compared then, and **Changes** says so. Files that hold credentials are never shown. Typing `@` in the message box finds the same files by name. Both panels also open your machine's copy. To get the agent's work, [bring its commits out](#bring-commits-out). **Open in** is hidden until the thread returns. A link to a text file the agent made in the sandbox opens it from there on the web and desktop, read-only.
 - **The project's skills and commands are instructions, nothing more.** The agent reads the ones in `.claude/skills`, `.claude/commands`, and `.agents/skills` when they fit the task or you name one, such as `/deploy`, and runs their commands in the sandbox. Permissions, hooks, and models they set don't apply. The rest of the project's `.claude` and `.codex` folders, such as agents, rules, hooks, and settings, stays on your machine, and the agent is told which files those are.
 - **No system packages.** Commands run without `sudo`, so install tools inside the project or your home folder there. Docker works only in a [sandbox that was made with it](#docker-and-larger-sandboxes). T3 Code tells the agent which versions of Node and the package manager your project asks for, and how to get them.
 - **A copy of the Git history.** It holds at most the last 100 commits of a branch and has no remote, so the agent can't fetch or look further back.
@@ -272,7 +288,7 @@ A sandbox isn't signed in to your Git server. T3 Code takes the commits out and 
 1. In the sandbox's card, choose **Push … commits…**. The dialog lists the commits and the uncommitted files. To take those along too, enter a message once no turn is running, and they are committed in the sandbox first. You can also ask the agent to commit them. Files to which a [saved value](#give-commands-a-login-or-key) was added, files that only another user in the sandbox can read, and changes to the project's `.claude/skills` and `.claude/commands` stay there uncommitted, and the dialog names them. Commits that are already on your machine and not pushed yet are listed too. Select a commit to see its message and what it changed. Once commits are pushed, look at them on your Git server or on the branch: they can't be opened from here.
 2. Choose **Push to …**, or **Bring to** your machine to only make the branch there. Your checkout doesn't change.
 
-T3 Code only adds commits to that branch. If the agent rewrote commits that were already brought, or the branch is checked out somewhere, the commits go to a new branch beside it. The earlier commits stay in the list until you push or delete their branch. Git hooks on your machine don't run. The agent can open and update a pull request from that branch, but can't merge it.
+T3 Code only adds commits to that branch. If the agent rewrote commits that were already brought, or the branch is checked out somewhere, the commits go to a new branch beside it. The earlier commits stay in the list until you push or delete their branch. Git hooks on your machine don't run. The agent can open and update a pull request from that branch, but can't merge it. It can also [show pictures in it](./source-control.md#create-review-and-merge-pull-requests).
 
 For larger work, you can ask the agent for several pull requests on top of each other. Each gets a branch of its own. The thread shows the newest one, and what you push yourself goes there. If the push of an earlier one fails, the thread says so.
 

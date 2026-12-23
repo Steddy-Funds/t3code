@@ -48,6 +48,8 @@ import {
   ComputeCaptureExceptions,
   ComputeChanges,
   ComputeCommitDetails,
+  ComputeFileSearch,
+  ComputeFoundFiles,
 } from "./computeWorkspace.ts";
 
 export const COMPUTE_WORKER_VERSION = 1;
@@ -106,6 +108,8 @@ export const ComputeWorkspaceCommand = Schema.Union([
     /** Only what this commit changed. A worker from before it was added compares all files. */
     commit: Schema.optionalKey(ComputeCommit),
   }),
+  // Only reads.
+  Schema.Struct({ kind: Schema.Literal("searchFiles"), ...ComputeFileSearch.fields }),
   // Commits what is uncommitted, except files T3 never takes out and ones that only another user can
   // read. Fails as `busy` past `expectedHead`.
   Schema.Struct({
@@ -126,10 +130,12 @@ export const ComputeWorkspaceCommand = Schema.Union([
   }),
   // Deletes the workspace's folders, only while the snapshot with the content `saved` has all that is
   // in them and Git doesn't ignore. `check` only asks. Null is for a copy that no thread worked in.
+  // `folderOnly` leaves what the thread's account has beside them, such as its caches.
   Schema.Struct({
     kind: Schema.Literal("empty"),
     saved: Schema.NullOr(ComputeDigest),
     check: Schema.optionalKey(Schema.Literal(true)),
+    folderOnly: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.Struct({ kind: Schema.Literal("installSkills"), manifest: ComputeDigest }),
   // Puts a staged blob where jobs can read it, outside every root.
@@ -160,12 +166,23 @@ export const ComputeWorkspaceCommand = Schema.Union([
     base64: Chunk,
     final: Schema.Boolean,
   }),
+  // Cuts a staged blob into blobs of these sizes. The worker names each by its own digest.
+  Schema.Struct({
+    kind: Schema.Literal("splitBlob"),
+    digest: ComputeDigest,
+    sizes: Schema.Array(NonNegativeInt).check(Schema.isMaxLength(10_000)),
+  }),
 ]);
 export type ComputeWorkspaceCommand = typeof ComputeWorkspaceCommand.Type;
 
 export const ComputeWorkerCommand = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("sample") }),
-  Schema.Struct({ kind: Schema.Literal("dispatch"), operation: ComputeInlineOperation }),
+  Schema.Struct({
+    kind: Schema.Literal("dispatch"),
+    operation: ComputeInlineOperation,
+    /** What it reads leaves the sandbox: only from the roots, and no file T3 keeps back. */
+    toPublish: Schema.optionalKey(Schema.Boolean),
+  }),
   Schema.Struct({
     kind: Schema.Literal("dispatch"),
     operation: ComputeProcessOperation,
@@ -321,6 +338,7 @@ export const ComputeWorkerResult = Schema.Union([
     /** Of the `commit` that was asked for. */
     commit: Schema.optionalKey(ComputeCommitDetails),
   }),
+  Schema.Struct({ kind: Schema.Literal("foundFiles"), found: ComputeFoundFiles }),
   Schema.Struct({
     kind: Schema.Literal("received"),
     /** Null when `HEAD` had them all. */

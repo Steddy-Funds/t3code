@@ -116,6 +116,8 @@ interface Line {
   /** The latest measurement, and the one under way. */
   sample: ComputeSandboxTarget["sample"];
   asking: Fiber.Fiber<void> | null;
+  /** Done once its sandbox is given up: whoever still waits for an answer has to hear that. */
+  readonly over: Deferred.Deferred<void>;
 }
 
 interface Session {
@@ -545,10 +547,11 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
       heardAtMs: yield* Clock.currentTimeMillis,
       sample: null,
       asking: null,
+      over: yield* Deferred.make<void>(),
     };
     session.line = line;
     yield* Deferred.succeed(session.next, line.channel);
-    yield* Effect.raceFirst(closed, silence(known, line));
+    yield* Effect.raceAllFirst([closed, silence(known, line), Deferred.await(line.over)]);
   }, Effect.scoped);
 
   /**
@@ -831,6 +834,7 @@ export const make = Effect.fn("ComputeDrivers.make")(function* (options: DriverO
             session && row.status === "running"
               ? givenUpSince(session, answers, yield* Clock.currentTimeMillis)
               : null;
+          if (line && silentSinceMs !== null) yield* Deferred.succeed(line.over, undefined);
           return [
             {
               ...targetOf(route, known, row),

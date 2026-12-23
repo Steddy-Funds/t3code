@@ -25,7 +25,7 @@ import {
   type Store,
   written,
 } from "./Core.ts";
-import { complete, type jobs } from "./Jobs.ts";
+import { complete, withoutByUser, type jobs } from "./Jobs.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { isShut } from "./ThreadFiles.ts";
 import { longestSave, silence } from "./workspace/AutoCapture.ts";
@@ -64,7 +64,7 @@ interface JobSave {
 }
 
 /** The last job of each thread in a sandbox, whose files are still in the thread's folder there. */
-const lastJobs = Effect.fnUntraced(function* (store: Store, target: ComputeTargetRef) {
+export const lastJobs = Effect.fnUntraced(function* (store: Store, target: ComputeTargetRef) {
   const last = new Map<ThreadId, ComputeJob>();
   for (const { value: job } of yield* store.jobs.offloaded(target.targetId))
     if (sameTarget(job.target, target) && !last.has(job.threadId)) last.set(job.threadId, job);
@@ -80,8 +80,10 @@ export const holdsJobFiles = Effect.fn("ComputeController.holdsJobFiles")(functi
   store: Store,
   target: ComputeTargetRef,
 ) {
+  // Also a person's own command, which leaves no files.
+  const running = yield* store.jobs.forTarget(target.targetId);
+  if (running.some(({ value }) => sameTarget(value.target, target))) return true;
   for (const job of (yield* lastJobs(store, target)).values()) {
-    if (!complete(job)) return true;
     const { exit, sourceSnapshotDigest: source, workspaceId } = job;
     const held = (yield* store.workspaces.get(workspaceId))?.value;
     if (!exit || !source || !held || isTold(held)) continue;
@@ -202,7 +204,8 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
     permission: ComputeSandboxPermission,
   ) {
     // Also a plain command works in that folder.
-    for (const { value } of yield* store.jobs.forThread(next.threadId))
+    const running = yield* withoutByUser(store, yield* store.jobs.forThread(next.threadId));
+    for (const { value } of running)
       if (sameTarget(value.target, next.target) && !complete(yield* settle(value.jobId)))
         return yield* failure("busy", "job");
     for (const { value: job } of yield* store.jobs.offloaded(next.target.targetId, next.threadId)) {

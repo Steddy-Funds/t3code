@@ -8,6 +8,7 @@ import {
   type ComputeCommits,
   type ComputeDigest,
   type ComputeFailure,
+  type ComputeFileSearch,
   type ComputeLeftOut,
   type ComputeRunRecord,
   type ComputeSkillBundle,
@@ -50,6 +51,7 @@ import type {
 } from "../ComputePorts.ts";
 import { ComputeStore } from "../ComputeStore.ts";
 import { failure, fingerprint, required, sameTarget, written } from "../Core.ts";
+import { workspaceId as newWorkspaceId } from "../WorkspaceAccess.ts";
 import {
   addedSavedValue,
   countSavedValues,
@@ -82,7 +84,14 @@ import {
   type CommitImport,
 } from "./Commits.ts";
 import { attempt, isFailure } from "./Failure.ts";
-import { copyBytes, hasPacked, importChanges, importRevision, readAuthor } from "./Import.ts";
+import {
+  copyBytes,
+  hasPacked,
+  importChanges,
+  importFolder,
+  importRevision,
+  readAuthor,
+} from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
 import { staysInSandbox } from "./Policy.ts";
 import { readProjectTools } from "./ProjectTools.ts";
@@ -107,7 +116,14 @@ import { forgetRetiredValues } from "./RetiredValues.ts";
 import { arrive, changedSince, unchangedIn } from "./Return.ts";
 import { runLogName, runLogs } from "./RunLogs.ts";
 import { changesOfCommit } from "./Changes.ts";
-import { openSave, savedChanges, savedFile, savedFiles } from "./SavedFiles.ts";
+import {
+  openSave,
+  savedChanges,
+  savedFile,
+  savedFiles,
+  savedPaths,
+  searchSaved,
+} from "./SavedFiles.ts";
 import { makeTransfer, reuse, send } from "./Transfer.ts";
 import { headEntries } from "./Tree.ts";
 
@@ -145,7 +161,7 @@ const make = Effect.gen(function* () {
   const providers = yield* ProviderRegistry;
   const blobs = yield* Effect.promise(() => openBlobs(path.join(stateDir, "compute", "blobs")));
   const logs = runLogs(stateDir);
-  const { download, upload } = yield* makeTransfer(blobs);
+  const { download, upload, uploadMany } = yield* makeTransfer(blobs);
   const publish = yield* makePublish;
 
   yield* Clock.currentTimeMillis.pipe(
@@ -542,6 +558,47 @@ const make = Effect.gen(function* () {
     return withoutFiles(manifest, new Map(added));
   });
 
+  const captureHere = Effect.fn("ComputeWorkspaces.captureHere")(function* (
+    threadId: ThreadId,
+    root: string,
+    policyRevision: number,
+  ) {
+    const cwd = yield* projectFolder(threadId);
+    const { base, changes, withheld, left } = yield* attempt(() => importFolder(cwd, blobs)).pipe(
+      Effect.retry({ while: ({ code }) => code === "busy", times: 2 }),
+    );
+    const entries = changes.map(({ path, layer, value }) => ({
+      root: 0,
+      path,
+      layer,
+      value,
+      approval: "policy" as const,
+    }));
+    const content: ManifestContent = {
+      workspaceId: newWorkspaceId(),
+      revision: 1,
+      policyRevision,
+      bases: [
+        {
+          root,
+          commit: base.commit,
+          treeDigest: yield* attempt(() => blobs.put(baseBytes(base))),
+        },
+      ],
+      entries,
+      ...withheldFields([withheld]),
+      ...leftOutFields(left.map((file) => ({ root: 0, ...file }))),
+    };
+    yield* attempt(async () => checkSize(content, [base]));
+    const snapshot: ComputeSnapshotManifest = {
+      ...content,
+      digest: yield* attempt(() => blobs.put(manifestBytes(content))),
+      verifiedAtMs: yield* Clock.currentTimeMillis,
+    };
+    yield* written(yield* storage(store.snapshots.insert(snapshot)));
+    return snapshot;
+  });
+
   const capture = Effect.fn("ComputeWorkspaces.capture")(function* (
     access: ComputeWorkspaceAccess,
     asked: ComputeCaptureRequest,
@@ -778,33 +835,57 @@ const make = Effect.gen(function* () {
     return { content, digest, truncated };
   });
 
-  const compared = new Map<string, ComputeChanges>();
-  const comparing = yield* Semaphore.make(1);
-  /** Writes all changed files of a save once more, and never has another result. */
-  const savedChangesOf = (from: ComputeSnapshotManifest, start: string | undefined) => {
-    const key = fingerprint([from.digest, start]);
-    const unlessKnown = (otherwise: typeof compare) =>
-      Effect.suspend(() => {
-        const found = compared.get(key);
-        return found ? Effect.succeed(found) : otherwise;
-      });
-    const compare = fromSave(from, (save) => savedChanges(save, start)).pipe(
-      Effect.tap((found) =>
+  /** Keeps what was read from the last saves, one read at a time: a save never changes. */
+  const kept = <A>() => {
+    const known = new Map<string, A>();
+    const reading = Semaphore.makeUnsafe(1);
+    return (key: string, read: Effect.Effect<A, ReturnType<typeof failure>>) => {
+      const unlessKnown = (otherwise: typeof read) =>
+        Effect.suspend(() => {
+          const found = known.get(key);
+          return found === undefined ? otherwise : Effect.succeed(found);
+        });
+      const fresh = Effect.tap(read, (found) =>
         Effect.sync(() => {
-          compared.set(key, found);
-          for (const oldest of compared.keys()) if (compared.size > 8) compared.delete(oldest);
+          known.set(key, found);
+          for (const oldest of known.keys()) if (known.size > 8) known.delete(oldest);
         }),
-      ),
-    );
-    return unlessKnown(comparing.withPermit(unlessKnown(compare)));
+      );
+      return unlessKnown(reading.withPermit(unlessKnown(fresh)));
+    };
   };
+  const compared = kept<ComputeChanges>();
+  const listed = kept<Awaited<ReturnType<typeof savedPaths>>>();
+
+  const searchFiles = Effect.fn("ComputeWorkspaces.searchFiles")(function* (
+    from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
+    search: ComputeFileSearch,
+  ) {
+    if (!("request" in from)) {
+      const paths = yield* listed(from.digest, fromSave(from, savedPaths));
+      return yield* attempt(() => searchSaved(paths, search));
+    }
+    yield* root(from);
+    const result = yield* from.request({ kind: "searchFiles", ...search }).pipe(
+      // One that went silent must not hold up what is typed next: the last save has an answer.
+      Effect.timeoutOrElse({
+        duration: "3 seconds",
+        orElse: () => Effect.fail(failure("unavailable", "channel")),
+      }),
+    );
+    if (result.kind !== "foundFiles") return yield* failure("unavailable", "protocol");
+    return result.found;
+  });
 
   const changes = Effect.fn("ComputeWorkspaces.changes")(function* (
     from: ComputeWorkspaceAccess | ComputeSnapshotManifest,
   ) {
     const start = (yield* storage(store.workspaces.get(from.workspaceId)))?.value.startCommit;
     if (!("request" in from)) {
-      const found = yield* savedChangesOf(from, start);
+      const found = yield* compared(
+        fingerprint([from.digest, start]),
+        fromSave(from, (save) => savedChanges(save, start)),
+      );
       return {
         ...found,
         ...(from.leftOut && { leftOut: from.leftOut.count }),
@@ -1145,7 +1226,7 @@ const make = Effect.gen(function* () {
       Effect.catchIf(
         (error) => error.code === "snapshot_mismatch",
         () =>
-          upload(access, [bundle.digest, ...bundle.files.map((file) => file.digest)]).pipe(
+          uploadMany(access, [bundle.digest, ...bundle.files.map((file) => file.digest)]).pipe(
             Effect.andThen(install),
           ),
       ),
@@ -1269,10 +1350,12 @@ const make = Effect.gen(function* () {
   return ComputeWorkspaces.of({
     prepare,
     capture,
+    captureHere,
     commits,
     files,
     file,
     changes,
+    searchFiles,
     commitChanges,
     arrive: arriveIn,
     projectFolder,

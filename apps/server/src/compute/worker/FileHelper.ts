@@ -11,8 +11,8 @@ import { failure } from "../Core.ts";
 import { connectWorker, frameStream } from "./Host.ts";
 
 const PATIENCE = "15 seconds";
-/** Each takes some 50 MB, and a sandbox can have had many threads. */
-const UNUSED_MS = 2 * 60_000;
+/** Each takes some 50 MB, and short tasks can come faster than one every few seconds. */
+const UNUSED_MS = 20_000;
 
 interface Helper {
   readonly channel: ComputeWorkerChannel;

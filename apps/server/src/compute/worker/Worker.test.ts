@@ -593,11 +593,11 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
           return false;
         }
       };
-      yield* TestClock.adjust("1 minute");
+      yield* TestClock.adjust("10 seconds");
       assert.equal((yield* request(list)).kind, "entries");
-      yield* TestClock.adjust("90 seconds");
+      yield* TestClock.adjust("15 seconds");
       assert.isTrue(isRunning());
-      yield* TestClock.adjust("1 minute");
+      yield* TestClock.adjust("10 seconds");
       while (isRunning()) yield* Effect.promise(() => NodeFSP.stat(root));
       yield* another(last);
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),

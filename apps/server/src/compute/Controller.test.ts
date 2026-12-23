@@ -6930,18 +6930,18 @@ it.effect("saves a long turn about every ten minutes, and tells nothing new of i
     memoryBytes = GIB - 1;
     assert.isEmpty(yield* until(35));
     memoryBytes = GIB;
-    assert.deepEqual(yield* until(36), [35]);
+    assert.deepEqual(yield* until(36), [35.5]);
 
     // The turn ends just before the next one is due, and its save goes on past that.
-    yield* until(44.5);
+    assert.isEmpty(yield* until(45));
     const noted = state.whileSaving;
     state.whileSaving = noted.pipe(Effect.andThen(Effect.sleep("2 minutes")));
     const end = yield* turnEnds("turn:a").pipe(Effect.forkChild);
-    assert.deepEqual(yield* until(47), [44.5]);
+    assert.deepEqual(yield* until(47.5), [45]);
     yield* Fiber.join(end);
     state.whileSaving = noted;
     assert.deepEqual((yield* last).leftOut, [big]);
-    assert.deepEqual(yield* until(55), [54.5]);
+    assert.deepEqual(yield* until(56), [55]);
 
     // It is saved, and T3 knows of nothing that has changed since.
     yield* turnEnds("turn:b");
@@ -6986,7 +6986,7 @@ it.effect("saves long turns in one sandbox one at a time, and not beside another
     state.whileSaving = during;
     yield* pass(8.5);
     assert.equal(saves, 0);
-    yield* pass(12);
+    yield* pass(6);
     yield* Fiber.join(asked);
     assert.equal(saves, 2);
     assert.equal(most, 1);

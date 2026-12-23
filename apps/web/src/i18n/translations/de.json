@@ -6630,6 +6630,7 @@
   "51739a26cade1165": "Pull Request kann nicht verknüpft werden",
   "18d85c7136c84604": "Verknüpfung des Pull Requests kann nicht gelöst werden",
   "4a2528bddfc4b083": "Die Anfrage ist fehlgeschlagen.",
+  "ae4c604b6b244c4b": "Die Verbindung brach ab, bevor dies fertig war. Es kann also geklappt haben. Prüfe das, sobald du wieder verbunden bist, bevor du es noch einmal versuchst.",
   "5db444c5824d8e43": "Die gewählte Sandbox ist beendet oder kann nicht mehr verwendet werden. Wähle eine andere.",
   "d6b6e91336ab03ec": "Für diesen Thread ist keine andere Sandbox bereit.",
   "89345e9a975112a8": "Mermaid-Diagramm",
@@ -24678,10 +24679,7 @@
   "fe0324e210a1089d": "Open public pages in agent browser tabs on Cloudflare's hosted Chrome, logged out. Local and private addresses, and tabs opened with a browser profile, stay on this machine's browser.",
   "626c134e040f07a5": "Save an account ID and an API token to turn this on.",
   "50cba52275bb16d4": "Account ID",
-  "dea78cfb0f4aeabd": "Enter the 32-character account ID from the Cloudflare dashboard.",
-  "b015f0d4e85f837c": "Cloudflare account ID",
   "5ead74de469fa726": "A Cloudflare API token with the Browser Rendering Edit permission.",
-  "00b0d7d8defa1eed": "Cloudflare API token",
   "8231c17eca6f6d68": "Remove API token",
   "4b600395ccdec9fc": "Connection",
   "3ab31a0f85df9efb": "Check connection",
@@ -25275,7 +25273,6 @@
   "63077f8611d432c2": "Since",
   "d07634a4ac85dee3": "Ends when",
   "177fdb5d0e003e7b": "· or thread deleted",
-  "795f6b613f378165": "Remove",
   "61c2535a2f3ed797": "Removing a claim returns its load to Other; it doesn't stop the process.",
   "e74436478082cf49": "This server is older and can't remove claims.",
   "95c79025ae1dbe78": "CPU & Last",
@@ -25402,7 +25399,7 @@
   "bb7a26ba59c29ef6": "Dieser Thread hat keinen Zugriff auf diese Sandbox. Ein Admin kann ihn gewähren.",
   "3f6535c9e48600a1": "Die Verknüpfung mit diesem Rechner hat sich geändert. Verknüpfe ihn unter Einstellungen → Umgebungen neu.",
   "3f89b1f80a043a55": "Der Zugriff ist abgelaufen. Ein Admin kann ihn erneut gewähren.",
-  "3a99b77070cfba6d": "Einer dieser Ordner kann nicht verwendet werden. Wähle in einer Sandbox Ordner unterhalb von /home/t3-job.",
+  "fb4370729d1e5e7d": "Einer dieser Ordner kann nicht verwendet werden. In einer Sandbox müssen alle im selben Home-Ordner liegen.",
   "c6e2d07a0c4fd888": "Diese Sandbox existiert nicht mehr.",
   "3588e10cfa6cf965": "Ein anderer Thread hat diese Sandbox reserviert.",
   "73a4e89b9bfbd8b8": "Docker Sandboxes kann auf diesem Rechner einen Browser öffnen, deshalb wurde nichts erstellt. Führe dort „sbx settings set browser.enabled false“ aus und versuche es erneut.",
@@ -25564,8 +25561,8 @@
     ["machine"],
     " läuft, und können alles lesen, ändern oder löschen, was dieser Benutzer kann. Die Ordner unten schränken sie nicht ein. Threads, die dieser mit Vollzugriff startet, erhalten dasselbe."
   ],
-  "afb537569a4c256b": ["Ordner unterhalb von ", ["home"], ", einer pro Zeile"],
   "c827aebafc46df29": "Ordner, einer pro Zeile",
+  "646052391ebbf042": "Ein eigener Ordner für den Thread",
   "b3d4e521b8e628a1": "Repository mit den Skills",
   "81b5b5ceb47304bb": "Kein Projekt hier hat ein Git-Remote",
   "5bc2d24a95a4f0ca": "Zugriff geben…",
@@ -26214,6 +26211,7 @@
   "034c7e16b16c6e4f": "Dieser Agent",
   "a809f494fadae08d": "Startet in einer Sandbox",
   "963a6b09890c0169": "Threads in derselben Sandbox können gegenseitig ihre Dateien und laufenden Befehle ändern.",
+  "c61c7664438d5d71": "Threads mit demselben Home-Ordner können gegenseitig ihre Dateien und laufenden Befehle ändern.",
   "0b9ef2fedfa06934": [["branch"], " pushen…"],
   "01d6f43b17c2aeac": [
     [
@@ -26235,6 +26233,8 @@
       }
     ]
   ],
+  "5fa0862a51b06f70": ["Kann nicht committet werden: ", ["files"]],
+  "1c917e01dcc20e16": ["In der Sandbox geblieben: ", ["files"]],
   "2bb2cedd9b9f7fb5": "Von Git ignorierte Dateien, andere Branches und Stashes gehen verloren, wenn die Sandbox stoppt.",
   "2f8304c9228b6536": "Wenn du die Sandbox ohne ihre Arbeit verlässt, geht diese verloren",
   "18beeb53ddd1833a": "Diese Verbindung darf die Versionskontrolle nicht ändern, daher kann die Arbeit der Sandbox nicht mitkommen.",
@@ -26437,8 +26437,6 @@
     " weiter. In der Sandbox gemachte Änderungen kommen nicht mit."
   ],
   "5af3cce488d3f75c": "Diese Sandbox läuft für einen anderen Thread. Jeder Thread hat seinen eigenen Ordner, aber Threads in derselben Sandbox können die Dateien der anderen lesen und ändern.",
-  "d8c3e5c650d93e02": "Zuerst pushen",
-  "f5be9300a44952d7": "Zuerst holen",
   "29bdcddd899ad270": ["Von einem Thread reserviert bis ", ["until"]],
   "d8d73d1a96f8b7c2": ["Hätte um ", ["time"], " stoppen sollen"],
   "04278b7bc6735998": "Diese Sandbox endet gleich.",
@@ -26588,6 +26586,8 @@
   "441e9e95d412c9c9": "Der Thread macht mit den zuletzt gespeicherten Dateien weiter. Der aktuelle Branch kommt mit seinen letzten 100 Commits mit. Andere lokale Branches und Stashes kommen auch mit.",
   "3f569994b3adf505": "Von Git ignorierte Dateien und Dateien mit Zugangsdaten kommen nicht mit. Diese Sandbox läuft weiter, solange andere Threads sie nutzen.",
   "334c7e4f8021db21": "Von Git ignorierte Dateien und Dateien mit Zugangsdaten kommen nicht mit. Sie gehen verloren, wenn diese Sandbox nach dem Umzug stoppt.",
+  "0fb3ec7b1900cc02": "Zuerst pushen",
+  "c9fd3af6a8fb361e": "Zuerst mitnehmen",
   "aa6259452b23c975": "Die Arbeit aus der Sandbox kann nicht mitkommen",
   "0020ecd80f39f857": "Grund ansehen",
   "b51cd3bbc970bded": "Nichts wurde geändert. Ein neuer Worktree behält beides.",
@@ -27003,7 +27003,6 @@
     " können dann keine Seiten mehr in dessen Browser öffnen, auch nicht die, die du selbst erstellst."
   ],
   "2c7ed4241d278fa7": "Docker Sandboxes ist dort noch nicht eingerichtet. Mach in der Web- oder Desktop-App damit weiter.",
-  "dbc2cdfdaafc5a58": "Die Verbindung brach ab, bevor dies fertig war. Es kann trotzdem wirksam geworden sein.",
   "94505880fdc31b8f": "Bereit",
   "f519495f9431e9ee": "Dateien lesen und ändern",
   "a50810e722b2aefc": "Befehle ausführen",

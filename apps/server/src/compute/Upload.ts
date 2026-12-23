@@ -22,10 +22,13 @@ import { chunkBytes, readChunk, writeChunk } from "./workspace/Blobs.ts";
 import { attempt } from "./workspace/Failure.ts";
 import { CopyMoved } from "./WorkspaceAccess.ts";
 
-/** Smaller ones are there sooner over the connection, which is already open. */
-const largeBytes = 8 * 1024 ** 2;
-/** Small, since single calls of Boat's command hang on a fast line, and end only after 30 seconds. */
-const partBytes = 32 * chunkBytes;
+/** Smaller ones are there sooner over the connection, which is open but can take seconds for each chunk. */
+const largeBytes = 3 * chunkBytes;
+/**
+ * Small, so that a pack of a few MB also takes all of the calls at once. Single ones hang on a fast
+ * line, and end only after 30 seconds.
+ */
+const partBytes = 8 * chunkBytes;
 /** Of all uploads of this server together. */
 const atOnce = 8;
 const tries = 3;
@@ -43,9 +46,9 @@ interface Line {
 export const makeUpload = Effect.gen(function* () {
   const slots = yield* Semaphore.make(atOnce);
   /**
-   * Keeps the chunks of a blob in `folder` until the final one comes. The worker gets that one
-   * after the others arrived, and checks the digest. What the command can't bring goes over the
-   * connection, and if the digest is wrong, all of it.
+   * Keeps the chunks of a blob in `folder` until the final one comes. The worker gets that one, or
+   * an empty one in its place, after the others arrived, and checks the digest. What the command
+   * can't bring goes over the connection, and if the digest is wrong, all of it.
    */
   return (folder: string, { put, request, run }: Line) => {
     /** Which try brought each part. They stay for the next caller if this one is stopped. */
@@ -58,16 +61,16 @@ export const makeUpload = Effect.gen(function* () {
       const { workspaceId } = context;
       const kept = NodePath.join(folder, fingerprint([workspaceId, digest]));
       const part = (index: number) => NodePath.join(kept, String(index));
-      if (!final) {
-        yield* attempt(async () => {
-          await NodeFSP.mkdir(kept, { recursive: true, mode: 0o700 });
-          const at = offset % partBytes;
-          await writeChunk(part((offset - at) / partBytes), at, Buffer.from(base64, "base64"));
-        });
-        return { kind: "ack" } satisfies ComputeWorkerResult;
-      }
+      const bytes = Buffer.from(base64, "base64");
+      yield* attempt(async () => {
+        await NodeFSP.mkdir(kept, { recursive: true, mode: 0o700 });
+        const at = offset % partBytes;
+        await writeChunk(part((offset - at) / partBytes), at, bytes);
+      });
+      if (!final) return { kind: "ack" } satisfies ComputeWorkerResult;
       const moved = yield* CopyMoved;
-      const parts = range(Math.ceil(offset / partBytes));
+      const end = offset + bytes.length;
+      const parts = range(Math.ceil(end / partBytes));
       const arrived = there.get(digest) ?? new Map<number, number>();
       const missing = () => parts.filter((index) => !arrived.has(index));
       const byCommand = Effect.gen(function* () {
@@ -147,10 +150,13 @@ export const makeUpload = Effect.gen(function* () {
         if (offset >= largeBytes) yield* byCommand;
         yield* byConnection(missing());
         if (!arrived.size) return yield* request(message);
+        const last = arrived.has(parts.length - 1)
+          ? { ...message, command: { ...command, offset: end, base64: "" } }
+          : message;
         return yield* run(joinParts(workspaceId, digest, arrived, partBytes)).pipe(
           // The script removes them, whatever becomes of it.
           Effect.ensuring(Effect.sync(() => there.delete(digest))),
-          Effect.andThen(request(message)),
+          Effect.andThen(request(last)),
           Effect.catch(({ code, reason }) =>
             Effect.logWarning("A large file did not arrive whole and is sent again", {
               code,

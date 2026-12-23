@@ -4,8 +4,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   ComputeAdapterId,
+  ComputeGrantId,
   ComputeTargetId,
   ComputeWorkspaceId,
+  EnvironmentId,
   EventId,
   MessageId,
   ProjectId,
@@ -16,16 +18,20 @@ import {
   type ComputeCommitProblem,
   type ComputeSkillSource,
   type ComputeSnapshotManifest,
+  type ComputeWorkerRequest,
   type ServerProvider,
   type ServerProviderSkill,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+import * as Tar from "tar";
 
 import { extractedTextPath } from "../../attachmentPaths.ts";
 import * as ServerConfig from "../../config.ts";
@@ -38,9 +44,13 @@ import { ServerSettingsService } from "../../serverSettings.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import type { ComputeWorkspaceAccess } from "../ComputePorts.ts";
 import * as ComputeStore from "../ComputeStore.ts";
-import { failure, newReceipt } from "../Core.ts";
+import { digest, failure, fingerprint, newReceipt, operationId } from "../Core.ts";
+import { deployHost } from "../DeployHost.ts";
+import { rawTarget } from "../Policy.ts";
+import { ownMachine, rawHost } from "../RawHost.ts";
 import { hideSavedValues } from "../SavedValues.ts";
 import { files } from "../worker/Files.ts";
+import { CopyMoved } from "../WorkspaceAccess.ts";
 import { openBlobs } from "./Blobs.ts";
 import { problemText } from "./Commits.ts";
 import { baseBytes, manifestBytes, packsOf, readBase } from "./Manifest.ts";
@@ -118,6 +128,9 @@ function sandbox(
   };
   return { access, root, state, stateDir };
 }
+
+const bytesSent = ({ sent }: { readonly sent: readonly Command[] }) =>
+  sent.reduce((sum, one) => sum + (one.kind === "stageBlob" ? one.base64.length : 0), 0);
 
 const codexProvider: ServerProvider = {
   instanceId: ProviderInstanceId.make("codex"),
@@ -525,7 +538,7 @@ const startedFrom = Effect.fn(function* (dir: string, bulk?: Uint8Array) {
   yield* addThread(project);
   const workspaces = yield* ComputeWorkspaces;
   const store = yield* ComputeStore.ComputeStore;
-  const { access, root, state } = sandbox(dir, "work-a");
+  const { access, root, state, stateDir } = sandbox(dir, "work-a");
   const workspace = yield* workspaces.prepare(access, { kind: "revision", commit: "HEAD" });
   yield* store.workspaces.insert(workspace);
   const start = git(project, "rev-parse", "HEAD").trim();
@@ -539,7 +552,7 @@ const startedFrom = Effect.fn(function* (dir: string, bulk?: Uint8Array) {
       ...(expectedHead ? { expectedHead } : {}),
       ...(branch ? { branch } : {}),
     });
-  return { access, project, root, start, state, bring, workspace };
+  return { access, project, root, start, state, stateDir, bring, workspace };
 });
 const lfsPointer = "version https://git-lfs.github.com/spec/v1\n";
 const commitAll = (root: string, message: string) => {
@@ -929,6 +942,122 @@ it.effect("takes other branches and stashes along to a new sandbox, but not to t
   }).pipe(Effect.scoped),
 );
 
+it.effect.each([
+  "same commit",
+  "newer commit",
+  "other project",
+  "not in the repository",
+  "older server",
+] as const)("sends a thread that joins only what the sandbox lacks: %s", (how) =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const first = yield* startedFrom(dir, noise(1));
+      const { project, workspace } = first;
+      const store = yield* ComputeStore.ComputeStore;
+      const workspaces = yield* ComputeWorkspaces;
+      const { snapshotDigest } = workspace;
+      const binding = bindingOf(threadId, { snapshotDigest });
+      yield* store.bindings.insert({ threadId, revision: 1, binding });
+      let source = project;
+      if (how === "other project") {
+        source = NodePath.join(dir, "copy");
+        git(dir, "clone", "-q", project, source);
+      }
+      if (how === "newer commit") {
+        write(project, "same.txt", "newer\r\n");
+        commitAll(project, "newer");
+      }
+      if (how === "not in the repository") {
+        git(project, "reset", "-q", "--hard", "HEAD~1");
+        git(project, "reflog", "expire", "--expire=now", "--all");
+        git(project, "gc", "-q", "--prune=now");
+      }
+      yield* addThread(source, again, how === "other project" ? "copy" : "project");
+      const joining = sandbox(dir, "work-b", {
+        root: NodePath.join(dir, "joined"),
+        joined: { threadId: again, stateDir: first.stateDir },
+      });
+      if (how === "older server") joining.state.fail = ({ kind }) => kind === "reuseBlob";
+      yield* workspaces.prepare(joining.access, { kind: "revision", commit: "HEAD" });
+      const head = git(source, "rev-parse", "HEAD");
+      assert.strictEqual(git(joining.root, "rev-parse", "HEAD"), head);
+      assert.strictEqual(git(joining.root, "status", "--porcelain"), "");
+      git(joining.root, "fsck", "--connectivity-only");
+      const sent = bytesSent(joining.state);
+      if (how.endsWith("commit")) assert.isBelow(sent, 10_000);
+      else if (how === "not in the repository") assert.isAbove(sent, 0);
+      else assert.isAbove(sent, 400_000);
+      const held = git(joining.root, "cat-file", "--batch-all-objects", "--batch-check");
+      assert.strictEqual(held.includes(first.start), how !== "not in the repository");
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect.each(["project", "parent's files"] as const)(
+  "sends threads that start together in a new sandbox one pack between them: %s",
+  (from) =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      yield* Effect.gen(function* () {
+        const { project, workspace } = yield* startedFrom(dir, noise(1));
+        const store = yield* ComputeStore.ComputeStore;
+        const workspaces = yield* ComputeWorkspaces;
+        const saved = (yield* store.snapshots.get(workspace.snapshotDigest ?? ""))?.value;
+        if (!saved) return assert.fail("expected the first snapshot");
+        // Also those with another commit take what is there.
+        write(project, "same.txt", "newer\r\n");
+        commitAll(project, "newer");
+        const stateDir = NodePath.join(dir, "new");
+        // Accounts keep real threads apart while they unpack. These have none.
+        const unpacking = Semaphore.makeUnsafe(1);
+        const start = Effect.fnUntraced(function* (name: string) {
+          const id = ThreadId.make(name);
+          yield* addThread(project, id);
+          const root = NodePath.join(dir, name);
+          const { access, state } = sandbox(dir, name, {
+            root,
+            joined: { threadId: id, stateDir },
+          });
+          let moved = 0;
+          let waited: number | null = null;
+          const request: ComputeWorkspaceAccess["request"] = (command) => {
+            waited ??= moved;
+            const answer = access.request(command);
+            return (command.kind === "restore" ? unpacking.withPermit(answer) : answer).pipe(
+              Effect.tap(() => Effect.flatten(CopyMoved)),
+            );
+          };
+          const own = { ...access, request };
+          yield* (
+            from === "project"
+              ? workspaces.prepare(own, {
+                  kind: "revision",
+                  commit: name === "two" ? "HEAD~1" : "HEAD",
+                })
+              : workspaces.restore(own, saved)
+          ).pipe(
+            Effect.provideService(
+              CopyMoved,
+              Effect.sync(() => void moved++),
+            ),
+          );
+          assert.strictEqual(git(root, "status", "--porcelain"), "");
+          return { sent: bytesSent(state), waited: waited ?? 0 };
+        });
+        const started = yield* Effect.forEach(["one", "two", "three"], start, {
+          concurrency: "unbounded",
+        });
+        const [least, less, most] = started.toSorted((a, b) => a.sent - b.sent);
+        assert.isBelow((least?.sent ?? Infinity) + (less?.sent ?? Infinity), 20_000);
+        assert.isAbove(most?.sent ?? 0, 400_000);
+        // One that waits is not stuck while another's copy moves.
+        assert.isAbove(least?.waited ?? 0, 0);
+        assert.isAbove(less?.waited ?? 0, 0);
+      }).pipe(Effect.provide(layerMain(dir)));
+    }).pipe(Effect.scoped),
+);
+
 it.effect("sends after a commit only what the last full save lacks, and keeps that one", () =>
   Effect.gen(function* () {
     const dir = yield* scratch;
@@ -1000,10 +1129,8 @@ it.effect("sends after a commit only what the last full save lacks, and keeps th
       const again = yield* packs(yield* capture(next));
       assert.deepStrictEqual([again[0], again.length], [full, 2]);
       const kept = NodeFS.readdirSync(guestDir, { recursive: true, encoding: "utf8" });
-      assert.lengthOf(
-        kept.filter((name) => name.endsWith(".idx")),
-        1,
-      );
+      const beside = kept.flatMap((name) => /(\w+)\.id[sx]$/.exec(name)?.[1] ?? []);
+      assert.sameMembers([...new Set(beside)], again);
       // A main that can't read two gets all of it in one.
       const revision = saved.revision + 1;
       yield* next.request({ kind: "capture", revision, start });
@@ -1517,6 +1644,37 @@ it.effect("lets a file keep a saved value the project already had there, but not
       const job = { threadId, bindingRevision: 1, own, apply: false, packed: true };
       const { problems: none } = yield* workspaces.commits(left, { ...job, start: commit });
       assert.deepEqual(none, []);
+    }).pipe(Effect.provide(layerMain(dir)));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("saves a file that came along with a saved value in it, until it gets another", () =>
+  Effect.gen(function* () {
+    const dir = yield* scratch;
+    yield* Effect.gen(function* () {
+      const project = NodePath.join(dir, "project");
+      repository(project);
+      yield* addThread(project);
+      const token = "npm_0123456789abcdef";
+      write(project, "local.txt", `${token}\n`);
+      const settings = yield* ServerSettingsService;
+      yield* settings.updateSettings({
+        projectSavedValues: { [ProjectId.make("project")]: { NPM_TOKEN: { value: token } } },
+      });
+      const workspaces = yield* ComputeWorkspaces;
+      const store = yield* ComputeStore.ComputeStore;
+      const { access, root } = sandbox(dir, "work-a");
+      const source = { kind: "revision", commit: "HEAD" } as const;
+      yield* store.workspaces.insert(yield* workspaces.prepare(access, source, true));
+      const leftOut = workspaces
+        .capture(access, {})
+        .pipe(Effect.map((saved) => snapshotOf(saved).leftOut?.files.map(({ path }) => path)));
+      assert.isUndefined(yield* leftOut);
+      write(root, "local.txt", `more\n${token}\n`);
+      write(root, "copy.txt", token);
+      assert.deepEqual(yield* leftOut, ["copy.txt"]);
+      write(root, "local.txt", `${token}\n${token}\n`);
+      assert.deepEqual(yield* leftOut, ["copy.txt", "local.txt"]);
     }).pipe(Effect.provide(layerMain(dir)));
   }).pipe(Effect.scoped),
 );
@@ -2282,6 +2440,11 @@ describe("ComputeWorkspaces context", () => {
         state.sent.length = 0;
         yield* workspaces.attach(access, attachment);
         assert.lengthOf(state.sent, 0);
+        // Its folder was emptied after it left, and it comes back to the same one.
+        NodeFS.rmSync(placed);
+        const back = { ...access, workspaceId: ComputeWorkspaceId.make("work-again") };
+        yield* workspaces.attach(back, attachment);
+        assert.isTrue(exists(stateDir, `attachments/${file}`));
         const next = sandbox(dir, "work-b");
         const moved = { ...next.access, target: { ...target, generation: 2 } };
         yield* workspaces.attach(moved, attachment);
@@ -2432,6 +2595,202 @@ describe("ComputeWorkspaces context", () => {
           assert.isFalse(state.sent.some(({ kind }) => kind === "installSkills"));
         }
       }).pipe(Effect.provide(layerMain(dir)));
+    }).pipe(Effect.scoped),
+  );
+});
+
+/** A machine with the right to fill `folder`, and no process it could start. */
+const machine = Effect.fn(function* (dir: string, folder: string) {
+  const environmentId = EnvironmentId.make("my-mac");
+  const target = rawTarget(environmentId, "link", "my-mac");
+  const open = ownMachine(
+    rawHost(
+      true,
+      () => ({
+        request: () => Effect.die("a delivery started a process"),
+        events: () => Stream.die("a delivery started a process"),
+        tunnel: () => Stream.die("a delivery started a process"),
+      }),
+      deployHost(NodePath.join(dir, "t3")),
+    ),
+  );
+  const scope = { kind: "raw" as const, target, roots: [folder], operations: ["exec" as const] };
+  const channel = yield* open(
+    {
+      threadId,
+      namespace: fingerprint(["owner"]),
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      policyRevision: 1,
+      grants: [
+        {
+          threadId,
+          grantId: ComputeGrantId.make("grant"),
+          issuer: "admin",
+          revision: 1,
+          expiresAtMs: 1,
+          revokedAtMs: null,
+          scope,
+        },
+      ],
+    },
+    target,
+  );
+  return (command: ComputeWorkerRequest["command"]) =>
+    channel.request({
+      version: 1,
+      operationId: operationId(),
+      target: { targetId: target.targetId, generation: 1 },
+      command,
+      context: {
+        threadId,
+        bindingRevision: 1,
+        policyRevision: 1,
+        workspaceId: ComputeWorkspaceId.make("work"),
+        roots: [folder],
+      },
+    });
+});
+
+describe("a delivery to a machine", () => {
+  it.live("fills its folder, replaces only what it put there and keeps what was changed", () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      const folder = NodePath.join(dir, "mac", "apps", "notes");
+      const request = yield* machine(dir, folder);
+      yield* Effect.gen(function* () {
+        const main = yield* ComputeWorkspaces;
+        const { access, root } = sandbox(dir, "work");
+        const step = { kind: "deliver" as const, folder };
+        const deliverFor = Effect.fn(function* (projectId: string) {
+          yield* request({ ...step, step: "check" });
+          const { digest } = yield* Effect.tap(main.pack(access, "dist"), (archive) =>
+            main.send({ request }, archive),
+          );
+          yield* request({
+            ...step,
+            step: "unpack",
+            digest,
+            projectId: ProjectId.make(projectId),
+          });
+          const result = yield* request({ ...step, step: "swap" });
+          return result.kind === "delivered" ? result : assert.fail();
+        });
+        const deliver = deliverFor("notes");
+        write(root, "dist/run.sh", "echo one\n");
+        NodeFS.chmodSync(NodePath.join(root, "dist/run.sh"), 0o755);
+        write(root, "dist/assets/large.bin", Buffer.alloc(500_000, 7));
+        write(root, "dist/gone.txt", "only in the first");
+        NodeFS.symlinkSync("assets/large.bin", NodePath.join(root, "dist/latest"));
+        write(root, "beside.txt", "not part of it");
+
+        assert.deepEqual(yield* deliver, { kind: "delivered", files: 4 });
+        assert.equal(text(folder, "run.sh"), "echo one\n");
+        assert.equal(NodeFS.statSync(NodePath.join(folder, "run.sh")).mode & 0o777, 0o755);
+        assert.equal(NodeFS.statSync(NodePath.join(folder, "latest")).size, 500_000);
+
+        NodeFS.rmSync(NodePath.join(root, "dist/gone.txt"));
+        write(root, "dist/run.sh", "echo two\n");
+        assert.deepEqual(yield* deliver, { kind: "delivered", files: 3 });
+        assert.equal(text(folder, "run.sh"), "echo two\n");
+        assert.deepEqual(NodeFS.readdirSync(NodePath.dirname(folder)), ["notes"]);
+        assert.isFalse(exists(folder, "gone.txt"));
+
+        write(folder, "notes.db", "the user's notes");
+        const { kept = [] } = yield* deliver;
+        assert.lengthOf(kept, 1);
+        assert.equal(text(kept[0]!, "notes.db"), "the user's notes");
+        assert.isFalse(exists(folder, "notes.db"));
+
+        // Nothing says that the last answer arrived, so its folder is named until something does.
+        const { kept: all = [] } = yield* deliverFor("another project");
+        assert.deepEqual(all.slice(0, 1), kept);
+        assert.lengthOf(all, 2);
+        assert.equal(text(all[1]!, "run.sh"), "echo two\n");
+        yield* request({ ...step, step: "discard", named: all });
+        assert.deepEqual(yield* deliverFor("another project"), { kind: "delivered", files: 3 });
+        for (const path of all) NodeFS.rmSync(path, { recursive: true });
+
+        // T3 stopped between moving the last delivery away and putting the new one there.
+        const beside = (name: string) => NodePath.join(NodePath.dirname(folder), name);
+        const claims = NodePath.join(dir, "t3", "compute", "deploys", "folders");
+        const [claim = ""] = NodeFS.readdirSync(claims);
+        const [staging, aside] = [beside(".t3-deploy-half"), beside("notes.before-crash")];
+        NodeFS.renameSync(folder, aside);
+        write(staging, "run.sh", "ec");
+        const before = JSON.parse(text(claims, claim)) as object;
+        write(claims, claim, JSON.stringify({ ...before, staging, aside }));
+        assert.deepEqual(yield* deliverFor("another project"), { kind: "delivered", files: 3 });
+        assert.deepEqual(NodeFS.readdirSync(NodePath.dirname(folder)), ["notes"]);
+
+        // Another folder than the one that was delivered, though it can get the same inode number.
+        NodeFS.rmSync(folder, { recursive: true });
+        write(folder, "own.txt", "the user's own");
+        const refused = yield* request({ ...step, step: "check" }).pipe(Effect.flip);
+        assert.equal(`${refused.code} ${refused.reason}`, "busy roots");
+        assert.deepEqual(NodeFS.readdirSync(folder), ["own.txt"]);
+      }).pipe(Effect.provide(layerMain(dir)));
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("refuses an archive that reaches out of the folder, and any other folder", () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch;
+      const home = NodePath.join(dir, "mac");
+      const folder = NodePath.join(home, "notes");
+      write(home, "secret/key", "private");
+      type Entry = Pick<Tar.HeaderData, "path" | "type" | "linkpath">;
+      const deliver = Effect.fn(function* (
+        entries: readonly Entry[],
+        to = folder,
+        granted = folder,
+      ) {
+        const request = yield* machine(dir, granted);
+        const content = Buffer.from("planted");
+        const bytes = Buffer.concat([
+          ...entries.flatMap((entry) => {
+            const { type = "File" } = entry;
+            const size = type === "File" ? content.length : 0;
+            const block = Buffer.alloc(512);
+            new Tar.Header({ mode: 0o644, ...entry, type, size }).encode(block);
+            return size ? [block, content, Buffer.alloc(512 - size)] : [block];
+          }),
+          Buffer.alloc(1024),
+        ]);
+        const id = digest(bytes);
+        const base64 = bytes.toString("base64");
+        yield* request({ kind: "stageBlob", digest: id, offset: 0, base64, final: true });
+        const { code, reason } = yield* request({
+          kind: "deliver",
+          step: "unpack",
+          folder: to,
+          digest: id,
+          projectId: ProjectId.make("notes"),
+        }).pipe(Effect.flip);
+        return `${code} ${reason}`;
+      });
+      const link = (path: string, linkpath: string): Entry => ({
+        path,
+        linkpath,
+        type: "SymbolicLink",
+      });
+      const outside = "denied workspace";
+      assert.equal(yield* deliver([{ path: "../planted" }]), outside);
+      assert.equal(yield* deliver([{ path: `${home}/planted` }]), outside);
+      assert.equal(yield* deliver([link("out", "../secret")]), outside);
+      assert.equal(yield* deliver([link("out", `${home}/secret/key`)]), outside);
+      assert.equal(yield* deliver([link("a", "../secret"), { path: "a/planted" }]), outside);
+      assert.equal(yield* deliver([link("x", "."), link("y", "x/../secret")]), outside);
+      assert.equal(
+        yield* deliver([{ path: "key", linkpath: `${home}/secret/key`, type: "Link" }]),
+        outside,
+      );
+      assert.equal(yield* deliver([{ path: "ok" }], NodePath.join(home, "secret")), "denied grant");
+      // Where T3 remembers which folders it may replace.
+      const own = NodePath.join(dir, "t3", "compute", "deploys", "more");
+      assert.equal(yield* deliver([{ path: "ok" }], own, own), "invalid_request roots");
+      assert.deepEqual(NodeFS.readdirSync(home), ["secret"]);
+      assert.deepEqual(NodeFS.readdirSync(NodePath.join(home, "secret")), ["key"]);
     }).pipe(Effect.scoped),
   );
 });

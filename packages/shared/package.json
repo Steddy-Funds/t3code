@@ -178,6 +178,10 @@
       "types": "./src/Net.ts",
       "import": "./src/Net.ts"
     },
+    "./loopbackOwner": {
+      "types": "./src/loopbackOwner.ts",
+      "import": "./src/loopbackOwner.ts"
+    },
     "./DrainableWorker": {
       "types": "./src/DrainableWorker.ts",
       "import": "./src/DrainableWorker.ts"

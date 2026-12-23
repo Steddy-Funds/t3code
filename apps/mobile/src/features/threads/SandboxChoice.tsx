@@ -17,7 +17,9 @@ import {
   computeChoiceRows,
   computeCurrentCommit,
   computeDurationLabel,
+  computeMoveAnswer,
   computeMoveChoice,
+  computeMoveState,
   computeNoChoiceLabel,
   computePriceLabel,
   computeReservation,
@@ -60,6 +62,7 @@ import { NativeStackScreenOptions } from "../../native/StackHeader";
 import {
   computeAdminAtom,
   computeEnvironment,
+  useNewSandboxOffer,
   useSandboxHostName,
   useThreadComputeQuery,
 } from "../../state/compute";
@@ -154,15 +157,19 @@ export function SandboxChoiceSheet({
 }
 
 /** What the thread may move into, asked again until a sandbox that starts has answered. */
-function useSandboxChoice(
-  { environmentId, threadId }: ScopedThreadRef,
-  status: ComputeBindingStatus,
-) {
+function useSandboxChoice(threadRef: ScopedThreadRef, status: ComputeBindingStatus) {
+  const { environmentId, threadId } = threadRef;
   const admin = useAtomValue(computeAdminAtom(environmentId));
   const targets = useEnvironmentQuery(
     computeEnvironment.targets({ environmentId, input: { threadId } }),
   );
   const inventory = useEnvironmentQuery(admin ? computeEnvironment.inventory(environmentId) : null);
+  const { binding, connection } = status;
+  const offer = useNewSandboxOffer(
+    !admin && binding !== null && computeActions(binding, connection).has("move")
+      ? threadRef
+      : null,
+  );
   const [picked, setPicked] = useState<string | null>(null);
   const choice = computeSandboxChoice(status, targets.data, inventory.data, picked);
   const waits = choice.waits && !targets.isPending;
@@ -177,12 +184,14 @@ function useSandboxChoice(
     ...choice,
     admin,
     targets: targets.data,
+    offer: offer.data,
     inventory: inventory.data,
-    error: targets.error ?? inventory.error,
+    error: targets.error ?? inventory.error ?? offer.error,
     failed: targets.data === null && targets.error !== null,
     loading:
       (targets.data === null && targets.error === null) ||
-      (admin && inventory.data === null && inventory.error === null),
+      (admin && inventory.data === null && inventory.error === null) ||
+      (offer.isPending && !offer.isSuccess && offer.error === null),
     refresh: targets.refresh,
     picked,
     setPicked,
@@ -286,23 +295,31 @@ function MoveSandbox({
     useEnvironmentServerConfig(environmentId)?.settings,
     useThreadShell(threadRef),
   );
-  const [accepted, setAccepted] = useState(false);
+  const state = computeMoveState(binding, status);
+  const [asked, setAsked] = useState({ state, accepted: false });
+  const answer = computeMoveAnswer(state, asked, choice);
+  const { current, accepted, picked } = answer;
   const { planned, fresh, existing, gone, value, move, replace } = computeMoveChoice(
     binding,
     status,
-    choice.inventory,
-    choice,
-    { picked: choice.picked, accepted, wanted },
+    choice.inventory ?? choice.offer,
+    answer.choice,
+    { picked, accepted, wanted },
   );
   const sendMove = useAtomCommand(computeEnvironment.move, { reportFailure: false });
   const sendReplace = useAtomCommand(computeEnvironment.replace, { reportFailure: false });
   const page = useSandboxSnapshot(threadRef, binding.snapshotDigest);
   const { leftOut, sharedWith = [] } = status;
-  if (!planned && !computeActions(binding, status.connection).has("replace"))
+  const connecting = status.connection === "connecting";
+  if (connecting || (!planned && !computeActions(binding, status.connection).has("replace")))
     return (
       <>
         <Text className="text-sm text-foreground">
-          {computeStateLabel(binding, status.connection, m)}
+          {connecting ? (
+            <T>Reconnecting to the sandbox. The thread can move once it answers.</T>
+          ) : (
+            computeStateLabel(binding, status.connection, m)
+          )}
         </Text>
         <Footer error={null}>
           <Button
@@ -327,7 +344,13 @@ function MoveSandbox({
       </Text>
       <Targets
         environmentId={environmentId}
-        choice={choice}
+        choice={{
+          ...choice,
+          setPicked: (next) => {
+            choice.setPicked(next);
+            if (!current) setAsked({ state, accepted: false });
+          },
+        }}
         fresh={fresh}
         value={value}
         existing={existing}
@@ -393,8 +416,8 @@ function MoveSandbox({
           <SwitchRow
             label={gt`Lose the changes made since that snapshot`}
             value={accepted}
-            disabled={request.pending}
-            onChange={setAccepted}
+            disabled={request.pending || !current}
+            onChange={(next) => setAsked({ state, accepted: next })}
           />
         </>
       )}
@@ -650,7 +673,7 @@ function ReserveFirst({
   const { cost, expiresAtMs } = option.target;
   const { durations, choice, seconds, price, problem, input } = computeReservation(
     option,
-    inventory?.budget?.policy,
+    inventory?.budget ?? undefined,
     picked,
     sent,
     toServerClock(environmentId, useVisibleSecondClock(true)),

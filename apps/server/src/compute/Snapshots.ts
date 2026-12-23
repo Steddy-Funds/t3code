@@ -34,13 +34,14 @@ import {
   taskParent,
   written,
 } from "./Core.ts";
+import { deployments, type Starts } from "./Deploy.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
 import type { jobs } from "./Jobs.ts";
 import { offloadWork, type jobFiles } from "./OffloadWork.ts";
 import { parentUnsaved } from "./Start.ts";
 import type { ControllerPorts } from "./Routing.ts";
-import { ASKED, isTold, longestSave, RECLAIM, UNATTENDED } from "./workspace/AutoCapture.ts";
-import { approvedIn, sortEntries, wasShown } from "./workspace/Manifest.ts";
+import { ASKED, EMPTY, isTold, longestSave, RECLAIM, UNATTENDED } from "./workspace/AutoCapture.ts";
+import { approvedIn, contentDigest, sortEntries, wasShown } from "./workspace/Manifest.ts";
 import {
   checkBound,
   hidesFrom,
@@ -64,12 +65,6 @@ function summary(manifest: ComputeSnapshotManifest): ComputeSnapshotSummary {
     pathCount: manifest.entries.length,
   };
 }
-
-/** What was captured. The revision alone makes each manifest of an untouched workspace new. */
-const content = (manifest: ComputeSnapshotManifest) => {
-  const { bases, entries, withheld, withheldCount, leftOut } = manifest;
-  return fingerprint([bases, sortEntries(entries), withheld, withheldCount, leftOut]);
-};
 
 const filesOf = (
   { bases, entries, withheld, withheldCount }: ComputeSnapshotManifest,
@@ -154,6 +149,7 @@ export function snapshots(
   ports: ControllerPorts,
   jobAccess: ReturnType<typeof jobs>["access"],
   files: ReturnType<typeof jobFiles>,
+  starts: Starts,
 ) {
   const { store, policy } = ports;
   // The worker keeps only a workspace's last captured content, so a second capture, also one of a
@@ -261,7 +257,7 @@ export function snapshots(
         return untold ? { ...rest, untold } : rest;
       return { ...rest, untold: { sinceMs: savedAtMs, leftOut } };
     };
-    if (actor.kind !== "client" && previous && content(previous) === content(result)) {
+    if (actor.kind !== "client" && previous && contentDigest(previous) === contentDigest(result)) {
       const { row, status } = yield* readBinding(store, threadId, bindingRevision);
       if (row) yield* store.bindings.replace({ ...saved(status), savedAtMs }, row.version);
       return { kind: "captured", snapshot: summary(previous) };
@@ -278,7 +274,7 @@ export function snapshots(
       )
     )
       return yield* failure("snapshot_mismatch", "workspace");
-    const reclaims = input.clientRequestId.startsWith(RECLAIM);
+    const reclaims = [RECLAIM, EMPTY].some((id) => input.clientRequestId.startsWith(id));
     const lost =
       previous && !asked && (reclaims || input.clientRequestId.startsWith(UNATTENDED))
         ? lostFiles(previous, result)
@@ -302,6 +298,7 @@ export function snapshots(
         if (
           !row ||
           status.binding?.state !== "bound" ||
+          status.binding.emptiedAtMs !== undefined ||
           binding.snapshotDigest !== status.binding.snapshotDigest
         )
           return yield* failure("stale_binding", "workspace");
@@ -320,7 +317,11 @@ export function snapshots(
         );
         yield* written(
           yield* store.bindings.replace(
-            { ...saved(status), savedAtMs, binding: { ...binding, snapshotDigest: result.digest } },
+            {
+              ...saved(status),
+              savedAtMs,
+              binding: { ...status.binding, snapshotDigest: result.digest },
+            },
             row.version,
           ),
         );
@@ -344,10 +345,12 @@ export function snapshots(
     const {
       status: { binding },
     } = yield* readBinding(store, input.threadId);
-    // The right to the sandbox ends with it. What the thread itself goes on with stays readable.
+    // The right to the sandbox ends with it. What the thread itself goes on with stays readable, and
+    // so does everything saved of one whose folder was cleared.
     if (
       !binding ||
       (input.digest !== binding.snapshotDigest &&
+        binding.emptiedAtMs === undefined &&
         !sandboxScope(authority, binding.target, "capture"))
     )
       return yield* failure("denied", "grant");
@@ -408,7 +411,9 @@ export function snapshots(
   });
   const bringChildWork = childWork(ports, { lockOf, capture, bringCommits, readCommits });
   const bringOffloadWork = offloadWork(ports, { lockOf, jobAccess, files });
+  const { deploy } = deployments(ports, lockOf, starts);
   return {
+    deploy,
     parentFiles,
     capture,
     commits,

@@ -17,9 +17,9 @@ import { AsyncResult } from "effect/reactivity";
 
 import { resolveAssetUrl } from "~/assets/assetUrls";
 import {
+  isFilePreviewAvailableFor,
   isPreviewAvailableFor,
   previewRuntimeFor,
-  SANDBOX_BROWSER_HINT,
 } from "~/browser/previewRuntime";
 import {
   applyPreviewServerSnapshot,
@@ -37,7 +37,6 @@ import {
 import { resolveBrowserDefaults } from "./browserDefaults";
 import { getMessages, msg } from "gt-react";
 import { markedTextEnglish, type MarkedText } from "@t3tools/client-runtime/errors";
-import { readThreadSandboxed } from "~/state/compute";
 
 export const isBrowserPreviewFile = (path: string): boolean => /\.(?:html?|pdf)$/i.test(path);
 
@@ -135,13 +134,15 @@ export async function openFileInPreview<AssetError, PreviewError>(input: {
     AssetError | PreviewError | BrowserPreviewUnavailableError | BrowserSettingsReadError
   >
 > {
-  if (!isPreviewAvailableFor(input.threadRef)) {
+  if (!isFilePreviewAvailableFor(input.threadRef)) {
     return AsyncResult.failure(
       Cause.fail(
         new BrowserPreviewUnavailableError({
           message: (await getMessages())(
-            readThreadSandboxed(input.threadRef)
-              ? SANDBOX_BROWSER_HINT
+            isPreviewAvailableFor(input.threadRef)
+              ? msg(
+                  "While this thread is in a sandbox, its browser can't open files from your machine.",
+                )
               : msg("The integrated browser is unavailable in this runtime."),
           ),
         }),

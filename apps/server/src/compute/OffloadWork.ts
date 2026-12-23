@@ -16,7 +16,15 @@ import * as Semaphore from "effect/Semaphore";
 
 import type { ComputeActor, ComputeAuthority, ComputeOffloadWork } from "./ComputePorts.ts";
 import type { ComputeStoreError } from "./ComputeStore.ts";
-import { failure, publicResult, readBinding, required, sameTarget, written } from "./Core.ts";
+import {
+  failure,
+  publicResult,
+  readBinding,
+  required,
+  sameTarget,
+  type Store,
+  written,
+} from "./Core.ts";
 import { complete, type jobs } from "./Jobs.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { isShut } from "./ThreadFiles.ts";
@@ -54,6 +62,33 @@ interface JobSave {
   /** Other files are in their place now, so nothing about them can change any more. */
   readonly replaced?: true;
 }
+
+/** The last job of each thread in a sandbox, whose files are still in the thread's folder there. */
+const lastJobs = Effect.fnUntraced(function* (store: Store, target: ComputeTargetRef) {
+  const last = new Map<ThreadId, ComputeJob>();
+  for (const { value: job } of yield* store.jobs.offloaded(target.targetId))
+    if (sameTarget(job.target, target) && !last.has(job.threadId)) last.set(job.threadId, job);
+  return last;
+});
+
+/** Whether its thread asked for the files of a job, and was told what is left. */
+const isTold = ({ brought, unchanged }: ComputeWorkspace) =>
+  brought !== undefined || unchanged === true;
+
+/** Whether a job still works in a sandbox, or left files there that were never saved. */
+export const holdsJobFiles = Effect.fn("ComputeController.holdsJobFiles")(function* (
+  store: Store,
+  target: ComputeTargetRef,
+) {
+  for (const job of (yield* lastJobs(store, target)).values()) {
+    if (!complete(job)) return true;
+    const { exit, sourceSnapshotDigest: source, workspaceId } = job;
+    const held = (yield* store.workspaces.get(workspaceId))?.value;
+    if (!exit || !source || !held || isTold(held)) continue;
+    if (!held.snapshotDigest || held.snapshotDigest === source) return true;
+  }
+  return false;
+});
 
 /**
  * The files that offloaded jobs leave. A thread has one folder in a sandbox, so the next job there,
@@ -197,11 +232,8 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
   const keepAll = Effect.fn("ComputeController.keepAllJobFiles")(function* (
     target: ComputeTargetRef,
   ) {
-    const last = new Map<ThreadId, ComputeJob>();
-    for (const { value: job } of yield* store.jobs.offloaded(target.targetId))
-      if (sameTarget(job.target, target) && !last.has(job.threadId)) last.set(job.threadId, job);
     const lost = yield* Effect.forEach(
-      last.values(),
+      (yield* lastJobs(store, target)).values(),
       Effect.fnUntraced(function* (job) {
         const { threadId, sourceSnapshotDigest } = job;
         const held = (yield* store.workspaces.get(job.workspaceId))?.value;
@@ -238,8 +270,7 @@ export function jobFiles(ports: ControllerPorts, settle: Jobs["settle"]) {
           Effect.raceFirst(silence(store, target).pipe(Effect.as(false))),
           Effect.timeoutOrElse({ duration: longestSave, orElse: () => Effect.succeed(false) }),
         );
-        const isTold = held.brought !== undefined || held.unchanged === true;
-        return (yield* save) || isTold ? [] : [threadId];
+        return (yield* save) || isTold(held) ? [] : [threadId];
       }),
       { concurrency: 4 },
     );

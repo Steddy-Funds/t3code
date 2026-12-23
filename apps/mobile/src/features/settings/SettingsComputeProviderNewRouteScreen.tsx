@@ -11,6 +11,7 @@ import {
   computeKindBusy,
   computeKindNote,
   computeLastDay,
+  computeOwnLimits,
   computeProviderDraft,
   computeProviderFailureCopy,
 } from "@t3tools/client-runtime/state/compute-providers";
@@ -95,7 +96,7 @@ function AddProvider({
   environmentId,
   machine,
   compute,
-  setup: { budget, kinds, docker },
+  setup: { kinds, docker },
   onCheckAgain,
   onClose,
 }: {
@@ -124,7 +125,7 @@ function AddProvider({
   const [askedAtMs, setAskedAtMs] = useState<number | null>(null);
   const checking = askedAtMs === observedAtMs;
   const [check, setCheck] = useState<ComputeProviderCheck | null>(null);
-  const limits = budget?.policy;
+  const limits = computeOwnLimits(compute) ?? undefined;
   const kind = kinds.find((candidate) => candidate.provider === provider);
   const missing = kinds.filter(({ problem }) => problem === "not_installed");
 
@@ -140,7 +141,7 @@ function AddProvider({
           {gt`${{ provider: draft.name.trim() }} is added.`}
         </Text>
         <Text accessibilityLiveRegion="polite" className="px-1 text-base text-foreground-muted">
-          {computeCheckLabel(check, m)}
+          {computeCheckLabel(check, (endsAtMs) => computeLastDay(endsAtMs, now, locale), m)}
         </Text>
         <Button fullWidth tone="primary" label={gt`Done`} onPress={onClose} />
       </FitSheet>

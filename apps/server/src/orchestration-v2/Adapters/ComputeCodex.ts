@@ -119,8 +119,13 @@ export const connect = Effect.fn("ComputeCodex.connect")(
           onFailure: () => refused,
           onSuccess: (result) => ({
             success: result.isError !== true,
-            contentItems: result.content.flatMap((item) =>
-              item.type === "text" ? [{ type: "inputText" as const, text: item.text }] : [],
+            contentItems: result.content.flatMap(
+              (item): CodexSchema.DynamicToolCallResponse["contentItems"][number][] => {
+                if (item.type === "text") return [{ type: "inputText", text: item.text }];
+                if (item.type !== "image") return [];
+                const data = Buffer.from(item.data).toString("base64");
+                return [{ type: "inputImage", imageUrl: `data:${item.mimeType};base64,${data}` }];
+              },
             ),
           }),
         }),

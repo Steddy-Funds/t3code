@@ -1426,6 +1426,12 @@ describe("mobile composer drafts", () => {
         ...getComposerDraftSnapshot(key),
         runtimeMode: "approval-required",
         workspaceSelection: { mode: "worktree", branch: "feature/a", worktreePath: null },
+        machineAccess: {
+          environmentId: from.environmentId,
+          level: "read",
+          folders: ["/home/user/app"],
+          durationMs: 3_600_000,
+        },
       },
     });
     const createdAt = getComposerDraftSnapshot(key).project?.createdAt;
@@ -1437,6 +1443,7 @@ describe("mobile composer drafts", () => {
     expect(moved.runtimeMode).toBe("approval-required");
 
     expect(moved.workspaceSelection).toBeUndefined();
+    expect(moved.machineAccess).toBeUndefined();
     expect(moved.project).toEqual({ ...to, createdAt });
     expect(findNewTaskDraftKeys(appAtomRegistry.get(composerDraftsAtom), from)).toEqual([]);
     expect(findNewTaskDraftKeys(appAtomRegistry.get(composerDraftsAtom), to)).toEqual([key]);

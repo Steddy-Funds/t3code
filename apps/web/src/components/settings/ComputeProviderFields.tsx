@@ -9,23 +9,30 @@ import {
   computeAmountReading,
   computeAmountText,
   computeCheckLabel,
+  computeNotAllowedNote,
   computeSignInReady,
   computeSizeLabel,
   computeSizeName,
   computeSizePrice,
 } from "@t3tools/client-runtime/state/compute-providers";
 import { computeProviderName } from "@t3tools/client-runtime/state/compute";
-import type { ComputeProvider, ComputeProviderCheck } from "@t3tools/contracts";
-import { BoxIcon, ContainerIcon, ExternalLinkIcon, SailboatIcon } from "lucide-react";
+import {
+  COMPUTE_MACHINE,
+  type ComputeProvider,
+  type ComputeProviderCheck,
+} from "@t3tools/contracts";
+import { BoxIcon, ContainerIcon, ExternalLinkIcon, SailboatIcon, ServerIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, type ReactNode, useId, useState } from "react";
 
 import { useFormattingLocale } from "~/i18n/I18nProvider";
+import { formatLastDay } from "~/timestampFormat";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { DraftInput } from "../ui/draft-input";
 import { Input } from "../ui/input";
 import { Radio, RadioGroup } from "../ui/radio-group";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SecretInput } from "./SecretInput";
 
 function PageLink({ href, children }: { readonly href: string; readonly children: ReactNode }) {
@@ -54,8 +61,20 @@ export function ComputeProviderIcon({
   provider,
   ...props
 }: { readonly provider: ComputeProvider } & ComponentProps<typeof BoxIcon>) {
-  const Icon = provider === "sbx" ? ContainerIcon : provider === "boat" ? SailboatIcon : BoxIcon;
+  const Icon =
+    provider === "sbx"
+      ? ContainerIcon
+      : provider === "boat"
+        ? SailboatIcon
+        : provider === COMPUTE_MACHINE
+          ? ServerIcon
+          : BoxIcon;
   return <Icon aria-hidden {...props} />;
+}
+
+export function ComputeNotAllowed({ machine }: { readonly machine: string }) {
+  const m = useMessages();
+  return <p className="text-sm text-muted-foreground">{computeNotAllowedNote(machine, m)}</p>;
 }
 
 /** The two ways to an account: a key, or the one this machine's own command is signed in to. */
@@ -144,7 +163,7 @@ export function ComputeCheckResult({ check }: { readonly check: ComputeProviderC
   const m = useMessages();
   return (
     <p role="status" className="text-sm text-success-foreground">
-      {computeCheckLabel(check, m)}
+      {computeCheckLabel(check, formatLastDay, m)}
     </p>
   );
 }
@@ -163,26 +182,30 @@ export function ComputeSizesField({
   const change = (product: string, next: Partial<ComputeSizeChoice>) =>
     onChange(sizes.map((size) => (size.product === product ? { ...size, ...next } : size)));
   return (
-    <ul className="divide-y divide-border/50">
+    <ul className="@container/sizes divide-y divide-border/50">
       {sizes.map((size, index) => {
         const name = computeSizeName(index, size.product, m);
         const { product, on, hourlyMicros, typedMicros, unavailable } = size;
         const price = hourlyMicros ?? typedMicros;
         return (
-          <li key={product} className="flex min-h-9 items-center gap-3 text-sm">
+          <li key={product} className="flex min-h-9 items-center gap-3 py-1 text-sm">
             <label className="flex min-w-0 flex-1 items-center gap-2">
               {sizes.length > 1 ? (
-                <>
-                  <Checkbox
-                    checked={on}
-                    disabled={disabled || (!on && (price === null || unavailable))}
-                    onCheckedChange={(next) => change(product, { on: next })}
-                  />
-                  <span className="w-24 shrink-0 truncate">{name}</span>
-                </>
+                <Checkbox
+                  checked={on}
+                  disabled={disabled || (!on && (price === null || unavailable))}
+                  onCheckedChange={(next) => change(product, { on: next })}
+                />
               ) : null}
-              <span className="min-w-0 truncate text-muted-foreground">
-                {computeSizeLabel(size, m)}
+              <span className="flex min-w-0 flex-col @min-[24rem]/sizes:flex-row @min-[24rem]/sizes:gap-2">
+                {sizes.length > 1 ? (
+                  <span className="truncate @min-[24rem]/sizes:w-24 @min-[24rem]/sizes:shrink-0">
+                    {name}
+                  </span>
+                ) : null}
+                <span className="min-w-0 truncate text-muted-foreground">
+                  {computeSizeLabel(size, m)}
+                </span>
               </span>
             </label>
             {unavailable ? (
@@ -194,9 +217,10 @@ export function ComputeSizesField({
                 {computeSizePrice(hourlyMicros, m)}
               </span>
             ) : (
-              <PriceInput
+              <ComputePriceInput
                 label={gt`Price of ${{ size: name }} an hour in dollars`}
                 micros={typedMicros}
+                per={<T>an hour</T>}
                 disabled={disabled}
                 onCommit={(typed) =>
                   change(product, { typedMicros: typed, on: on && typed !== null })
@@ -211,14 +235,18 @@ export function ComputeSizesField({
 }
 
 /** Saves as it loses focus, so a price with two readings waits for a yes. */
-function PriceInput({
+export function ComputePriceInput({
   label,
   micros,
+  min = 0,
+  per,
   disabled,
   onCommit,
 }: {
   readonly label: string;
   readonly micros: number | null;
+  readonly min?: 0 | 1;
+  readonly per?: ReactNode;
   readonly disabled: boolean;
   readonly onCommit: (micros: number | null) => void;
 }) {
@@ -227,7 +255,7 @@ function PriceInput({
   const [unclear, setUnclear] = useState<string | null>(null);
   const commit = (text: string) => {
     setUnclear(null);
-    onCommit(computeAmount(text, locale, COMPUTE_MICROS, 0));
+    onCommit(computeAmount(text, locale, COMPUTE_MICROS, min));
   };
   return (
     <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
@@ -245,7 +273,7 @@ function PriceInput({
           computeAmountReading(text, locale, m) === null ? commit(text) : setUnclear(text)
         }
       />
-      <T>an hour</T>
+      {per}
       {unclear === null ? null : (
         <>
           <span role="status" className="text-xs">
@@ -307,4 +335,44 @@ export function ComputeError({ children }: { readonly children: ReactNode }) {
       {children}
     </p>
   ) : null;
+}
+
+/** After an amount: until when it lasts, or that it starts again every month. */
+export function ComputePeriodSelect({
+  once,
+  monthly,
+  disabled,
+  onChange,
+}: {
+  readonly once: string;
+  readonly monthly: boolean;
+  readonly disabled?: boolean;
+  readonly onChange: (monthly: boolean) => void;
+}) {
+  const gt = useGT();
+  const items = [
+    { value: false, label: once },
+    { value: true, label: gt({ context: "after an amount of money" })`every month` },
+  ];
+  return (
+    <Select
+      items={items}
+      value={monthly}
+      disabled={disabled}
+      onValueChange={(next) => {
+        if (next !== null) onChange(next);
+      }}
+    >
+      <SelectTrigger size="sm" className="w-36" aria-label={gt`How long the limit lasts`}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectPopup align="end" alignItemWithTrigger={false}>
+        {items.map(({ value, label }) => (
+          <SelectItem key={label} value={value}>
+            {label}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
 }

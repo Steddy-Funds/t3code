@@ -6,6 +6,9 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import type { ComputeOutOfMemory, ComputeSample } from "@t3tools/contracts";
 
+import { LEAST } from "../Limits.ts";
+import { attachmentsDirectory } from "../workspace/Attach.ts";
+
 // Inherited by every descendant, so one that leaves the process group is still found.
 export const JOB_MARKER = "T3_COMPUTE_JOB";
 
@@ -65,8 +68,9 @@ export function signalProcess(pid: number, signal: NodeJS.Signals) {
   }
 }
 
-/** The account a sandbox runs jobs as, apart from the supervisor that watches them. */
+/** An account a sandbox runs jobs as, apart from the supervisor that watches them. */
 export interface JobAccount {
+  readonly name: string;
   readonly uid: number;
   readonly gid: number;
   /** Docker's, where jobs may use it. Whoever is in it can become root. */
@@ -74,6 +78,11 @@ export interface JobAccount {
   readonly home: string;
   /** Where its jobs look for programs. Root never does: a job may be able to write there. */
   readonly path: string;
+  /**
+   * Holds what its jobs see as `/tmp`, `/var/tmp`, `/dev/shm` and the folder of attached files. Null
+   * leaves them those of the whole sandbox.
+   */
+  readonly temporary: string | null;
 }
 
 type Command = [string, ...string[]];
@@ -92,13 +101,37 @@ export interface JobGroup {
   readonly remove: () => Promise<void>;
 }
 
-/** Prepares the parent of all job groups. Together, jobs leave a tenth of the memory free. */
-export async function prepareJobGroups() {
-  const spare = NodeOS.freemem() - NodeOS.totalmem() / 10;
-  await NodeFSP.writeFile(`${CONTROL_GROUPS}/cgroup.subtree_control`, "+memory");
+const divide = async (path: string) => {
+  const control = `${path}/cgroup.subtree_control`;
+  await NodeFSP.writeFile(control, "+memory");
+  // A kernel without it shares the cores between processes, not accounts.
+  await NodeFSP.writeFile(control, "+cpu").catch(() => undefined);
+};
+
+/**
+ * Prepares the parent of all accounts' groups. Its limit holds as long as the worker runs, so it comes from
+ * the total: what is free right now depends on what the provider happens to do. Half is for jobs
+ * even in the smallest sandbox.
+ */
+export async function prepareJobGroups(ownMemoryBytes: number) {
+  const total = NodeOS.totalmem();
+  const forJobs = Math.max(total - ownMemoryBytes, total / 2);
+  await divide(CONTROL_GROUPS);
   await NodeFSP.mkdir(JOB_GROUPS);
-  await NodeFSP.writeFile(`${JOB_GROUPS}/cgroup.subtree_control`, "+memory");
-  await NodeFSP.writeFile(`${JOB_GROUPS}/memory.max`, String(Math.floor(spare)));
+  await divide(JOB_GROUPS);
+  await NodeFSP.writeFile(`${JOB_GROUPS}/memory.max`, String(Math.floor(forJobs)));
+}
+
+/**
+ * The parent of one account's job groups. All have the same weight, so those that are busy at once
+ * get equal parts of the CPU however many processes they run, and one alone gets all of it. The
+ * files that others read don't push what a thread counts for out of memory.
+ */
+export async function prepareAccountGroup(account: string) {
+  const path = NodePath.join(JOB_GROUPS, account);
+  await NodeFSP.mkdir(path, { recursive: true });
+  await divide(path);
+  await NodeFSP.writeFile(`${path}/memory.low`, String(LEAST.memoryBytes));
 }
 
 /** What the kernel's log says of the job it ended. Its line names the limit and the process. */
@@ -120,8 +153,12 @@ async function killedFor(name: string) {
   return { of, process: picked.trim() };
 }
 
-export async function makeJobGroup(name: string, memoryBytes: number): Promise<JobGroup> {
-  const path = NodePath.join(JOB_GROUPS, name);
+export async function makeJobGroup(
+  account: string,
+  name: string,
+  memoryBytes: number,
+): Promise<JobGroup> {
+  const path = NodePath.join(JOB_GROUPS, account, name);
   const set = (file: string, value: string) => NodeFSP.writeFile(`${path}/${file}`, value);
   const remove = () => NodeFSP.rmdir(path);
   await NodeFSP.mkdir(path);
@@ -165,8 +202,34 @@ export async function makeJobGroup(name: string, memoryBytes: number): Promise<J
   };
 }
 
+/** Shell for root. The image of Docker's sandboxes has no `mount`, but it has Python. */
+export const MOUNTS = `bind() { mount --bind "$1" "$2"; }
+tmpfs() { mount -t tmpfs -o nosuid,nodev t3-shm "$1"; }
+if ! command -v mount > /dev/null; then
+  call() {
+    python3 -I -c 'import ctypes, sys
+source, target, kind, flags = (arg.encode() for arg in sys.argv[1:])
+sys.exit(ctypes.CDLL(None).mount(source, target, kind, ctypes.c_ulong(int(flags)), None) != 0)' "$@"
+  }
+  bind() { call "$1" "$2" none 4096; }
+  tmpfs() { call t3-shm "$1" tmpfs 6; }
+fi
+`;
+const OWN_TEMPORARY = `${MOUNTS}set -e
+bind "$0/tmp" /tmp
+bind "$0/var" /var/tmp
+bind "$0/shm" /dev/shm
+bind "$0/attachments" ${attachmentsDirectory}
+exec "$@"`;
+
 /** Starts a command as the job account, for good: no groups but Docker's, and no way to gain privileges. */
-export const asAccount = ({ uid, gid, docker }: JobAccount, command: Command): Command => [
+export const asAccount = (
+  { uid, gid, docker, temporary }: JobAccount,
+  command: Readonly<Command>,
+): Command => [
+  ...(temporary
+    ? (["unshare", "--mount", "sh", "-c", OWN_TEMPORARY, temporary] as const)
+    : ([] as const)),
   "setpriv",
   `--reuid=${uid}`,
   `--regid=${gid}`,
@@ -212,7 +275,7 @@ export async function limited(
 
 /** The Node on the image's own path. That path is not trusted, so root doesn't run it. */
 export async function imageNode(path: string): Promise<string | undefined> {
-  const nobody = { uid: 65534, gid: 65534, home: "/", path };
+  const nobody = { name: "nobody", uid: 65534, gid: 65534, home: "/", path, temporary: null };
   const [file, ...args] = asAccount(nobody, ["env", `PATH=${path}`, "node", "--version"]);
   try {
     const { stdout } = await exec(file, args, {

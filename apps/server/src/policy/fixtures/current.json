@@ -6,6 +6,8 @@
     "addProjectBaseDirectory": { "value": "", "locked": true },
     "agentFeedback": { "value": { "mode": "off" }, "locked": true },
     "agentReviewNotesEnabled": { "value": false, "locked": true },
+    "agentTaskMachineMode": { "value": "approval-required", "locked": true },
+    "agentTaskSandboxMode": { "value": "auto", "locked": true },
     "autoResumeLimitedThreads": { "value": false, "locked": true },
     "autoUpdateProviders": { "value": false, "locked": true },
     "automaticGitFetchInterval": { "value": 30000, "locked": true },

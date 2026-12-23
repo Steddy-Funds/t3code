@@ -19,22 +19,27 @@ import {
 } from "@t3tools/client-runtime/state/compute-choice";
 import {
   COMPUTE_MICROS,
-  COMPUTE_STRATEGIES,
   COMPUTE_STRATEGY_LABELS,
   computeAmount,
   computeAmountText,
   computeClosesBrowser,
   computeCreatesUnasked,
   computeLimitChange,
+  computeLimitsEnded,
+  computeMonthStart,
+  computeOwnLimits,
   computePeriodStart,
+  computeSpentLabel,
   computeStartsInSandbox,
+  computeStrategies,
   computeTurnOn,
 } from "@t3tools/client-runtime/state/compute-providers";
-import { computeGiB, formatMicros } from "@t3tools/client-runtime/state/compute";
+import { computeGiB } from "@t3tools/client-runtime/state/compute";
 import type {
   ComputeBudget,
   ComputeBudgetPolicy,
   ComputeProviders,
+  ComputeSetBudgetInput,
   EnvironmentId,
 } from "@t3tools/contracts";
 import { PlusIcon } from "lucide-react";
@@ -63,7 +68,12 @@ import { Skeleton } from "../ui/skeleton";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
 import { AddComputeProviderDialog } from "./AddComputeProviderDialog";
-import { ComputeAmountInput, ComputeError, ComputeProviderIcon } from "./ComputeProviderFields";
+import {
+  ComputeAmountInput,
+  ComputeError,
+  ComputePeriodSelect,
+  ComputeProviderIcon,
+} from "./ComputeProviderFields";
 import { ComputeProviderRow } from "./ComputeProviderRow";
 import { DockerSetupNotes, DockerSetupProgress } from "./DockerSetup";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
@@ -82,6 +92,7 @@ export function ComputeSettingsPanel({
   const supported = useComputeProvidersSupported(environmentId);
   const { data: compute, error, refresh } = useComputeProviders(supported ? environmentId : null);
   const budget = compute?.setup?.budget;
+  const limits = compute && computeOwnLimits(compute);
   if (!supported) return <NotSupported machine={machine} />;
   return (
     <SettingsPageContainer className="gap-8">
@@ -99,12 +110,19 @@ export function ComputeSettingsPanel({
             compute={compute}
             onCheckAgain={refresh}
           />
-          {budget && compute.setup ? (
+          {limits && compute.setup ? (
             <Limits
               environmentId={environmentId}
               machine={machine}
-              budget={budget}
+              budget={limits}
               inUse={compute.setup.inUse}
+            />
+          ) : null}
+          {compute.setup?.links?.length ? (
+            <UsedBy
+              environmentId={environmentId}
+              links={compute.setup.links}
+              ready={limits !== null}
             />
           ) : null}
         </>
@@ -170,8 +188,11 @@ function useLimitChange(environmentId: EnvironmentId, policy: ComputeBudgetPolic
   return {
     pending,
     error,
-    save: (change: Partial<ComputeBudgetPolicy>) => {
-      if (!pending) void send(setBudget(computeLimitChange(policy, change)));
+    save: (
+      change: Partial<ComputeBudgetPolicy>,
+      month: Pick<ComputeSetBudgetInput, "monthlyFromMs"> = {},
+    ) => {
+      if (!pending) void send(setBudget({ ...computeLimitChange(policy, change), ...month }));
     },
   };
 }
@@ -256,7 +277,7 @@ function Providers({
   );
   const { providers, strategy } = arranged ?? compute;
   const several = setup !== undefined && providers.length > 1;
-  const strategies = COMPUTE_STRATEGIES.map((value) => ({
+  const strategies = computeStrategies(setup).map((value) => ({
     value,
     label: m(COMPUTE_STRATEGY_LABELS[value]),
   }));
@@ -446,7 +467,7 @@ function Providers({
 function Limits({
   environmentId,
   machine,
-  budget: { policy, committedMicros, reservedMicros },
+  budget,
   inUse,
 }: {
   readonly environmentId: EnvironmentId;
@@ -455,6 +476,7 @@ function Limits({
   readonly inUse: NonNullable<ComputeProviders["setup"]>["inUse"];
 }) {
   const gt = useGT();
+  const { policy } = budget;
   return (
     <SettingsSection title={gt`Limits for everything on ${{ machine }}`}>
       <QuotaRow
@@ -464,12 +486,72 @@ function Limits({
         status={gt`${{ cpu: inUse.cpuMillicores / 1000 }} CPU · ${{ memory: computeGiB(inUse.memoryBytes) }} GB in use`}
       />
       <SpendRow
-        key={`${policy.capMicros}:${policy.endsAtMs}`}
+        key={`${policy.capMicros}:${policy.endsAtMs}:${budget.monthlyFromMs}`}
         environmentId={environmentId}
-        policy={policy}
-        spentMicros={committedMicros + reservedMicros}
+        budget={budget}
       />
       <LongestRunRow environmentId={environmentId} policy={policy} />
+    </SettingsSection>
+  );
+}
+
+/** The linked machines whose threads get sandboxes here, and those that asked to. */
+function UsedBy({
+  environmentId,
+  links,
+  ready,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly links: NonNullable<NonNullable<ComputeProviders["setup"]>["links"]>;
+  readonly ready: boolean;
+}) {
+  const gt = useGT();
+  const { allowLink } = useComputeProviderRequests(environmentId);
+  const { pending, error, send } = useSandboxRequest();
+  const [asked, setAsked] = useState<string | null>(null);
+  return (
+    <SettingsSection
+      title={<T>Used by</T>}
+      description={gt`Linked machines you turn on get sandboxes from the providers here that have Create without asking on. The threads they start here get one too, instead of working in the project’s folder. What they use counts under the limits above.`}
+    >
+      {links.map(({ link, name, allowed, running }) => {
+        const control = (
+          <Switch
+            aria-label={name}
+            checked={allowed}
+            disabled={pending || !ready}
+            onCheckedChange={(next) => {
+              setAsked(link);
+              void send(allowLink({ link, allowed: next }));
+            }}
+          />
+        );
+        return (
+          <SettingsRow
+            key={link}
+            title={name}
+            status={
+              error && asked === link ? (
+                <ComputeError>{error}</ComputeError>
+              ) : running > 0 ? (
+                gt`${{ count: running }} running`
+              ) : allowed ? null : (
+                gt`Not allowed`
+              )
+            }
+            control={
+              ready ? (
+                control
+              ) : (
+                <SharedTooltipTrigger
+                  render={<span className="inline-flex">{control}</span>}
+                  label={gt`Add a provider first.`}
+                />
+              )
+            }
+          />
+        );
+      })}
     </SettingsSection>
   );
 }
@@ -556,39 +638,52 @@ function QuotaRow({
 
 function SpendRow({
   environmentId,
-  policy,
-  spentMicros,
+  budget,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly policy: ComputeBudgetPolicy;
-  readonly spentMicros: number;
+  readonly budget: ComputeBudget;
 }) {
+  const { policy, monthlyFromMs } = budget;
   const gt = useGT();
+  const m = useMessages();
   const locale = useFormattingLocale();
   const now = useNowMinuteMs();
   const { pending, error, save } = useLimitChange(environmentId, policy);
   const saved = {
     cap: computeAmountText(policy.capMicros / COMPUTE_MICROS, locale),
     lastDay: lastDayOf(policy.endsAtMs),
+    monthly: monthlyFromMs !== undefined,
   };
   const [draft, setDraft] = useState(saved);
   const capMicros = computeAmount(draft.cap, locale, COMPUTE_MICROS, 0);
   const endsAtMs = endOfDayMs(draft.lastDay);
   const dayInvalid = endsAtMs === null || endsAtMs <= now;
-  const ended = policy.endsAtMs <= now;
-  const changed = draft.cap !== saved.cap || draft.lastDay !== saved.lastDay;
+  const changed =
+    draft.cap !== saved.cap ||
+    draft.monthly !== saved.monthly ||
+    (!draft.monthly && draft.lastDay !== saved.lastDay);
+  const submit = () => {
+    if (capMicros === null) return;
+    if (draft.monthly)
+      save({ capMicros }, saved.monthly ? {} : { monthlyFromMs: computeMonthStart(budget, now) });
+    else if (endsAtMs !== null && !dayInvalid)
+      save(
+        { capMicros, endsAtMs, startsAtMs: computePeriodStart(policy, now) },
+        saved.monthly ? { monthlyFromMs: null } : {},
+      );
+  };
   return (
     <SettingsRow
       title={gt`Spend at most`}
       status={
         error ? (
           <ComputeError>{error}</ComputeError>
-        ) : ended ? (
+        ) : computeLimitsEnded(budget, now) ? (
           <ComputeError>
             {gt`Ended ${{ day: formatLastDay(policy.endsAtMs) }}. No new sandboxes.`}
           </ComputeError>
         ) : (
-          gt`${{ spent: formatMicros(spentMicros) }} spent or reserved`
+          computeSpentLabel(budget, formatLastDay, m)
         )
       }
       control={
@@ -596,8 +691,7 @@ function SpendRow({
           className="flex flex-wrap items-center gap-2 text-sm @min-[32rem]/settings-row:justify-end"
           onSubmit={(event) => {
             event.preventDefault();
-            if (capMicros !== null && endsAtMs !== null && !dayInvalid)
-              save({ capMicros, endsAtMs, startsAtMs: computePeriodStart(policy, now) });
+            submit();
           }}
         >
           $
@@ -608,23 +702,32 @@ function SpendRow({
             reason={gt`Type an amount`}
             onChange={(cap) => setDraft((current) => ({ ...current, cap }))}
           />
-          <T context="between an amount and a date">until</T>
-          <Input
-            type="date"
-            className="w-36"
-            size="sm"
-            nativeInput
-            aria-label={gt`Last day`}
-            aria-invalid={dayInvalid || undefined}
-            title={dayInvalid ? gt`Pick today or a later day` : undefined}
-            value={draft.lastDay}
-            onChange={(event) => {
-              const lastDay = event.currentTarget.value;
-              setDraft((current) => ({ ...current, lastDay }));
-            }}
+          <ComputePeriodSelect
+            once={gt({ context: "between an amount and a date" })`until`}
+            monthly={draft.monthly}
+            onChange={(monthly) => setDraft((current) => ({ ...current, monthly }))}
           />
+          {draft.monthly ? null : (
+            <Input
+              type="date"
+              className="w-36"
+              size="sm"
+              nativeInput
+              aria-label={gt`Last day`}
+              aria-invalid={dayInvalid || undefined}
+              title={dayInvalid ? gt`Pick today or a later day` : undefined}
+              value={draft.lastDay}
+              onChange={(event) => {
+                const lastDay = event.currentTarget.value;
+                setDraft((current) => ({ ...current, lastDay }));
+              }}
+            />
+          )}
           {changed ? (
-            <SaveButton next={capMicros !== null && !dayInvalid} pending={pending} />
+            <SaveButton
+              next={capMicros !== null && (draft.monthly || !dayInvalid)}
+              pending={pending}
+            />
           ) : null}
         </form>
       }

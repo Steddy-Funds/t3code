@@ -18,6 +18,7 @@ import { IssueScreen } from "../features/issues/IssueScreen.tsx";
 import { NewChatBranchScreen } from "../features/newChat/NewChatBranchScreen.tsx";
 import { NewChatEnvironmentScreen } from "../features/newChat/NewChatEnvironmentScreen.tsx";
 import { NewChatProjectScreen } from "../features/newChat/NewChatProjectScreen.tsx";
+import { NewChatMachineAccessScreen } from "../features/newChat/NewChatMachineAccessScreen.tsx";
 import { NewChatRepositoriesScreen } from "../features/newChat/NewChatRepositoriesScreen.tsx";
 import { NewChatScreen } from "../features/newChat/NewChatScreen.tsx";
 import { ThreadWorkspaceFolderScreen } from "../features/projects/AddProjectScreens.tsx";
@@ -88,6 +89,11 @@ export function detailScreens(m: MessageResolver) {
         name="NewChatRepositories"
         component={NewChatRepositoriesScreen}
         options={{ title: m(msg("Repositories")) }}
+      />
+      <DetailStack.Screen
+        name="NewChatMachineAccess"
+        component={NewChatMachineAccessScreen}
+        options={{ title: m(msg("Machine access")) }}
       />
       <DetailStack.Screen
         name="NewChatProject"
@@ -343,7 +349,7 @@ export function detailScreens(m: MessageResolver) {
           title:
             params.step === "commits"
               ? m(msg("Commits from the sandbox"))
-              : m(msg`Return to ${{ machine: params.machine }}?`),
+              : m(msg("Leave the sandbox?")),
         })}
       />
       <DetailStack.Screen

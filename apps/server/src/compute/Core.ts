@@ -1,4 +1,5 @@
 import {
+  COMPUTE_MACHINE,
   ComputeAdapterId,
   ComputeFailure,
   ComputeGrantId,
@@ -12,8 +13,9 @@ import {
   type ComputeGrantScope,
   type ComputeHold,
   type ComputeOutOfMemory,
-  type ComputeProviderInstanceId,
+  ComputeProviderInstanceId,
   type ComputeSandboxPermission,
+  type ComputeSandboxTarget,
   type ComputeTargetRef,
   type ComputeWork,
   type EnvironmentId,
@@ -37,6 +39,9 @@ export const ownBranches = (work: ComputeWork): readonly string[] => [
   ...(work.earlier ?? []).toReversed(),
 ];
 
+/** How long a listing may still say `running` after a stop, before the stop has failed. */
+export const STOP_FAILED_MS = 5 * 60_000;
+
 export const failure = (code: ComputeFailureCode, reason?: ComputeFailureReason) =>
   new ComputeFailure({ code, ...(reason === undefined ? {} : { reason }) });
 
@@ -53,6 +58,17 @@ export const publicResult = <A, R>(
 
 export const written = (result: boolean) =>
   result ? Effect.void : Effect.fail(failure("busy", "storage"));
+
+/** The same sandbox with another end, and its price held until then. */
+export const endingAt = <A extends Pick<ComputeSandboxTarget, "expiresAtMs" | "cost">>(
+  sandbox: A,
+  expiresAtMs: number,
+) => ({
+  ...sandbox,
+  expiresAtMs,
+  cost:
+    sandbox.cost.kind === "unknown" ? sandbox.cost : { ...sandbox.cost, validUntilMs: expiresAtMs },
+});
 
 export const required = <A>(row: Stored<A> | null, reason?: ComputeFailureReason) =>
   row === null ? Effect.fail(failure("not_found", reason)) : Effect.succeed(row);
@@ -100,6 +116,17 @@ export function outOfMemoryText({ limit, process: picked }: ComputeOutOfMemory) 
 export const newAdapterId = (instanceId: ComputeProviderInstanceId, environmentId: EnvironmentId) =>
   ComputeAdapterId.make(`${instanceId}:${environmentId}`);
 
+/** The one adapter that a linked machine knows of all that this one lends. */
+export const lentAdapterId = (environmentId: EnvironmentId) =>
+  newAdapterId(ComputeProviderInstanceId.make(COMPUTE_MACHINE), environmentId);
+
+/** A link that a person has to confirm before what was added over the earlier one uses it. */
+export const isOtherLink = (
+  now: string,
+  before: string,
+  renews: (now: string, before: string) => boolean,
+) => now !== before && !renews(now, before);
+
 export const operationId = () => ComputeOperationId.make(NodeCrypto.randomUUID());
 
 export const sandboxScope = (
@@ -127,6 +154,17 @@ const SHARED = "shared:";
 export const sharedGrantId = (createdBy: string) => ComputeGrantId.make(SHARED + createdBy);
 /** Whether a right is to a sandbox that the setting made for another thread. It is never stored. */
 export const isShared = ({ grantId }: Pick<ComputeGrant, "grantId">) => grantId.startsWith(SHARED);
+
+/** Gives a right by the setting. */
+export const SETTING = "setting";
+const LINKED = "link:";
+/** Gives the same to a thread that came over a link, for as long as that link is allowed. */
+export const linkIssuer = (link: string) => LINKED + link;
+export const linkOfIssuer = ({ issuer }: Pick<ComputeGrant, "issuer">) =>
+  issuer.startsWith(LINKED) ? issuer.slice(LINKED.length) : null;
+/** Whether nobody was asked for a right. */
+export const isUnasked = (grant: Pick<ComputeGrant, "issuer">) =>
+  grant.issuer === SETTING || linkOfIssuer(grant) !== null;
 
 /** The stored right behind one to a shared sandbox: that of the thread it was made for. */
 export const storedGrantId = (id: ComputeGrantId) =>
@@ -170,6 +208,12 @@ export const publicStatus = ({
   untold: _,
   ...status
 }: ComputeBindingStatus): ComputeBindingStatus => status;
+/**
+ * Where a thread works in a sandbox that T3 made. The home folder names the account that its
+ * commands run as, so no other thread there may have the same.
+ */
+export const threadRoot = (threadId: ThreadId) =>
+  `/home/t3-${fingerprint(threadId).slice(0, 8)}/project`;
 
 /** Begins the request id of every sandbox T3 makes for a thread by itself. */
 export const START = "start:";

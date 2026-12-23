@@ -4,6 +4,7 @@ import {
   computeErrorMessage,
   type ComputeNewThread,
   computeRequestError,
+  type ComputeNewThreadModes,
   createComputeEnvironmentAtoms,
   createThreadSandboxAtoms,
 } from "@t3tools/client-runtime/state/compute";
@@ -14,6 +15,7 @@ import {
   runAtomCommand,
 } from "@t3tools/client-runtime/state/runtime";
 import type {
+  ComputeStartMachines,
   ComputeThreadStart,
   EnvironmentId,
   OrchestrationV2Run,
@@ -175,6 +177,26 @@ export function useThreadComputeFailure({ environmentId, threadId }: ScopedThrea
   };
 }
 
+/**
+ * Where a new sandbox for a sandboxed thread can be made now. The server runs Git for each answer,
+ * so ask only while it is shown.
+ */
+export function useNewSandboxOffer(threadRef: ScopedThreadRef | null) {
+  const shell = useOptionalAtomValue(
+    threadRef && environmentThreadShells.quietThreadShellAtom(threadRef),
+  );
+  return useOptionalAtomValue(
+    shell &&
+      sandboxes.startAtom({
+        environmentId: shell.environmentId,
+        projectId: shell.projectId,
+        providerInstanceId: shell.modelSelection.instanceId,
+        runtimeMode: shell.runtimeMode,
+        interactionMode: shell.interactionMode,
+      }),
+  );
+}
+
 /** Where a new thread like this one may run, or null where no sandbox can be made for it. */
 export function useNewThreadPlace(thread: ComputeNewThread | null): ComputeThreadStart | null {
   const supported = useAtomValue(sandboxes.supportedAtom(thread?.environmentId ?? null));
@@ -182,4 +204,15 @@ export function useNewThreadPlace(thread: ComputeNewThread | null): ComputeThrea
     thread !== null && supported ? sandboxes.startAtom(thread) : null,
   );
   return start === null ? null : AsyncResult.getOrElse(start, () => null);
+}
+
+/** The machines a new thread like this one can be given, or null where this person can give none. */
+export function useStartMachines(
+  thread: ComputeNewThreadModes | null,
+): ComputeStartMachines | null {
+  const allowed = useAtomValue(sandboxes.mayGiveMachineAtom(thread?.environmentId ?? null));
+  const offer = useOptionalAtomValue(
+    thread !== null && allowed ? sandboxes.startMachinesAtom(thread) : null,
+  );
+  return offer === null ? null : AsyncResult.getOrElse(offer, () => null);
 }

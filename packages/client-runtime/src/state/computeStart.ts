@@ -1,4 +1,5 @@
 import {
+  COMPUTE_MACHINE,
   type ComputeAdapter,
   type ComputeBindingStatus,
   type ComputeInventory,
@@ -25,12 +26,16 @@ import { type M, msg, part, plural } from "gt-i18n";
 
 import { worktreeSetupStageLabel } from "../contractLabels.ts";
 import {
+  computeExtraStartLabel,
   computeGiB,
   computeLeftOutNames,
   computeNoStartsLabel,
   computeProviderName,
   computeSandboxItems,
+  computeStartPriceLabel,
+  computeTimeLabel,
   type ComputeSandboxItem,
+  computeUsedByLabel,
   formatMicros,
 } from "./compute.ts";
 import { computeSizeLabel as productSizeLabel } from "./computeProviders.ts";
@@ -74,14 +79,15 @@ export const scheduledTaskPlace = (
       ? undefined
       : (chosen ?? computePlace(start, undefined, checkoutPicked));
 
-export const computeNewSandboxLabel = (resolve: M) => resolve(msg("New sandbox"));
+/** Where a thread starts: T3 picks a running sandbox with room, or makes one. */
+export const computeSandboxLabel = (resolve: M) => resolve(msg("Sandbox"));
 
 /** The providers a new sandbox can be made at, where there is more than one to pick from. */
 export const computeStartChoices = ({ choices = [], problem }: ComputeThreadStart) =>
   problem === undefined && choices.length > 1 ? choices : [];
 
-export const computeNewSandboxAtLabel = ({ name }: ComputeStartChoice, resolve: M) =>
-  resolve(msg({ context: "a sandbox made at this provider" })`New sandbox · ${{ provider: name }}`);
+export const computeSandboxAtLabel = ({ name }: ComputeStartChoice, resolve: M) =>
+  resolve(msg({ context: "a sandbox at this provider" })`Sandbox · ${{ provider: name }}`);
 
 /** The most a new sandbox costs, or null where it is free. */
 export function computeMostCost(
@@ -112,7 +118,11 @@ export function computeMostCost(
 
 /** How large a new sandbox is and the most it costs, as far as either is known. */
 export const computeChoiceFacts = (choice: ComputeStartChoice, resolve: M) =>
-  [choice.size && productSizeLabel(choice, resolve), computeMostCost(choice, resolve)]
+  [
+    choice.size && productSizeLabel(choice, resolve),
+    computeMostCost(choice, resolve),
+    choice.maxStartMicros && computeStartPriceLabel(choice.maxStartMicros, resolve),
+  ]
     .filter(Boolean)
     .join(" · ");
 
@@ -145,7 +155,7 @@ export function runtimeModeName(mode: RuntimeMode, resolve: M): string {
   }
 }
 
-/** The short reason beside "New sandbox" where it can't be picked. */
+/** The short reason beside "Sandbox" where it can't be picked. */
 export function computePlaceReason(
   problem: ComputeStartProblem,
   runtimeMode: RuntimeMode,
@@ -343,12 +353,18 @@ export function sandboxStartCopy(
     canRetry: true,
     ...rest,
   });
-  if (phase === "running") return copy(resolve(msg("Creating a sandbox")));
+  if (phase === "running") return copy(resolve(msg("Starting in a sandbox")));
   if (phase === "cancelled") return copy(resolve(msg("Sandbox cancelled")));
   const { problem } = sandbox;
   const provider = providerName(sandbox, resolve);
   if (problem === undefined || problem.reason === "other")
     return copy(resolve(msg("The sandbox wasn’t created")), { line: error });
+  // A linked machine's providers and limits are there, where nobody gets from here.
+  const isLent = sandbox.provider === COMPUTE_MACHINE;
+  const host = isLent ? provider : machine;
+  const limits = isLent
+    ? { fix: null, line: computeAdministratorLabel(host, resolve) }
+    : { fix: "limits" as const };
   switch (problem.reason) {
     case "no_room": {
       const { quota } = problem;
@@ -357,17 +373,16 @@ export function sandboxStartCopy(
         quota.inUse.cpuMillicores + quota.asked.cpuMillicores <= quota.limit.cpuMillicores &&
         quota.inUse.memoryBytes + quota.asked.memoryBytes <= quota.limit.memoryBytes;
       return copy(resolve(msg("No room for another sandbox")), {
-        fix: "limits",
-        line:
-          quota === undefined
-            ? null
-            : diskOnly
-              ? resolve(
-                  msg`${{ machine }} allows ${{ disk: computeGiB(quota.limit.diskBytes) }} GB of disk for all sandboxes together.`,
-                )
-              : resolve(
-                  msg`${{ machine }} allows ${{ cpu: quota.limit.cpuMillicores / 1000 }} CPU and ${{ memory: computeGiB(quota.limit.memoryBytes) }} GB for all sandboxes together.`,
-                ),
+        ...limits,
+        ...(quota && {
+          line: diskOnly
+            ? resolve(
+                msg`${{ machine: host }} allows ${{ disk: computeGiB(quota.limit.diskBytes) }} GB of disk for all sandboxes together.`,
+              )
+            : resolve(
+                msg`${{ machine: host }} allows ${{ cpu: quota.limit.cpuMillicores / 1000 }} CPU and ${{ memory: computeGiB(quota.limit.memoryBytes) }} GB for all sandboxes together.`,
+              ),
+        }),
       });
     }
     case "size":
@@ -391,22 +406,21 @@ export function sandboxStartCopy(
     case "spending_cap": {
       const { spend, limitsEndAtMs } = problem;
       return copy(resolve(msg("Spending limit reached")), {
-        fix: "limits",
-        line:
-          spend === undefined || limitsEndAtMs === undefined
-            ? null
-            : resolve(
-                msg`${{ used: formatMicros(spend.usedMicros) }} of ${{ limit: formatMicros(spend.limitMicros) }} is spent or reserved until ${{ day: lastDay(limitsEndAtMs) }}.`,
-              ),
+        ...limits,
+        ...(spend &&
+          limitsEndAtMs !== undefined && {
+            line: resolve(
+              msg`${{ used: formatMicros(spend.usedMicros) }} of ${{ limit: formatMicros(spend.limitMicros) }} is spent or reserved until ${{ day: lastDay(limitsEndAtMs) }}.`,
+            ),
+          }),
       });
     }
     case "limits_ended":
       return copy(resolve(msg("Spending limits ended")), {
-        fix: "limits",
-        line:
-          problem.limitsEndAtMs === undefined
-            ? null
-            : resolve(msg`They ended on ${{ day: lastDay(problem.limitsEndAtMs) }}.`),
+        ...limits,
+        ...(problem.limitsEndAtMs !== undefined && {
+          line: resolve(msg`They ended on ${{ day: lastDay(problem.limitsEndAtMs) }}.`),
+        }),
       });
     case "emptying":
       return copy(resolve(msg`${{ provider }} is being emptied`), {
@@ -432,16 +446,38 @@ export function sandboxStartCopy(
         },
       );
     case "signed_out":
+      if (isLent)
+        return copy(resolve(msg`A provider on ${{ machine: host }} is signed out`), {
+          line: resolve(msg("Sign in to it there, in Settings → Compute.")),
+        });
       return copy(resolve(msg`${{ provider }} is signed out`), {
         fix: "settings",
         line: resolve(msg`Sign in to ${{ provider }} on ${{ machine }}.`),
       });
-    case "no_starts":
-      return copy(computeNoStartsLabel(provider, problem.startsAgainAtMs, resolve));
-    case "not_running":
-      return copy(resolve(msg`${{ provider }} isn’t running`), {
-        line: resolve(msg`Start it on ${{ machine }}.`),
+    case "no_starts": {
+      const { startsAgainAtMs, startsKept, extraStart } = problem;
+      if (extraStart)
+        return copy(computeNoStartsLabel(provider, startsAgainAtMs, resolve), {
+          fix: extraStart.limit?.kind === "spending" ? "limits" : "settings",
+          line: computeExtraStartLabel(extraStart, resolve),
+        });
+      if (!startsKept) return copy(computeNoStartsLabel(provider, startsAgainAtMs, resolve));
+      return copy(resolve(msg`${{ provider }}’s last starts today are kept for your own threads`), {
+        line:
+          startsAgainAtMs === undefined
+            ? resolve(msg`${{ provider }} doesn’t say when there are more.`)
+            : resolve(
+                msg`Tasks and schedules can start again by ${{ time: computeTimeLabel(startsAgainAtMs) }}.`,
+              ),
       });
+    }
+    case "not_running":
+      return copy(
+        isLent
+          ? resolve(msg`A provider on ${{ machine: host }} isn’t running`)
+          : resolve(msg`${{ provider }} isn’t running`),
+        { line: resolve(msg`Start it on ${{ machine: host }}.`) },
+      );
     case "no_answer":
       return sandbox.targetName === undefined
         ? copy(resolve(msg`${{ provider }} didn’t answer`))
@@ -449,9 +485,23 @@ export function sandboxStartCopy(
             line: resolve(msg("It was stopped. Try again to get another one.")),
           });
     case "needs_setting":
-      return copy(resolve(msg`${{ provider }} needs a setting`), {
-        line: resolve(msg`Run this on ${{ machine }}:`),
-        command: problem.command ?? null,
+      return copy(
+        isLent
+          ? resolve(msg`A provider on ${{ machine: host }} needs a setting`)
+          : resolve(msg`${{ provider }} needs a setting`),
+        {
+          line: resolve(msg`Run this on ${{ machine: host }}:`),
+          command: problem.command ?? null,
+        },
+      );
+    case "not_allowed":
+      return copy(resolve(msg`${{ provider }} doesn’t lend to ${{ machine }} yet`), {
+        fix: "settings",
+        line: resolve(msg`Allow ${{ machine }} there, in Settings → Compute.`),
+      });
+    case "not_lent":
+      return copy(resolve(msg`${{ provider }} lends nothing right now`), {
+        line: resolve(msg("None there has Create without asking on.")),
       });
     case "copy":
       return copy(
@@ -570,6 +620,12 @@ function moveProblem(
   }
 }
 
+/** Whether the thread's next sandbox waits for higher limits, which an administrator can set. */
+export const computeLimited = ({ cannotContinue }: Pick<ComputeBindingStatus, "cannotContinue">) =>
+  cannotContinue?.reason === "limits_ended" ||
+  cannotContinue?.reason === "spending_cap" ||
+  cannotContinue?.reason === "no_room";
+
 /** What a person who tries a failed move again gives up: the files it just named, if it did. */
 export const computeMoveWithout = ({
   move,
@@ -605,10 +661,11 @@ export const computeRoomTakers = (
 
 /** "Working", or how long nothing has run there. */
 export function computeActivityLabel(
-  { idleSinceMs }: Pick<ComputeSandboxItem, "idleSinceMs">,
+  { idleSinceMs, usedBy }: Pick<ComputeSandboxItem, "idleSinceMs" | "usedBy">,
   nowMs: number,
   resolve: M,
 ): string {
+  if (usedBy !== undefined) return computeUsedByLabel(usedBy, resolve);
   if (idleSinceMs === undefined) return resolve(msg({ context: "sandbox activity" })`Working`);
   const minutes = Math.floor((nowMs - idleSinceMs) / 60_000);
   if (minutes < 1) return resolve(msg({ context: "sandbox activity" })`Idle`);
@@ -616,21 +673,6 @@ export function computeActivityLabel(
     ? resolve(msg`Idle ${{ minutes }} min`)
     : resolve(msg`Idle ${{ hours: Math.floor(minutes / 60) }} h`);
 }
-
-/** How many more sandboxes of the size a new thread gets fit into what is left of `limit`. */
-export const computeSandboxesLeft = (
-  limit: Pick<ComputeResources, "cpuMillicores" | "memoryBytes">,
-  inUse: Pick<ComputeResources, "cpuMillicores" | "memoryBytes">,
-): number =>
-  Math.max(
-    0,
-    Math.floor(
-      Math.min(
-        (limit.cpuMillicores - inUse.cpuMillicores) / SANDBOX_SIZES.standard.cpuMillicores,
-        (limit.memoryBytes - inUse.memoryBytes) / SANDBOX_SIZES.standard.memoryBytes,
-      ),
-    ),
-  );
 
 /** Whether new sandboxes can be made at a provider: not at one switched off or being emptied. */
 export const takesNew = ({ enabled, draining, off, capabilities }: ComputeAdapter) =>
@@ -652,8 +694,12 @@ export function sandboxWanted(
 /** A new sandbox at one provider, which T3 makes without a grant. */
 export interface NewSandbox {
   readonly key: string;
-  readonly adapter: ComputeAdapter;
+  /** Without its machine where only the server's offer is known. */
+  readonly adapter: Pick<ComputeAdapter, "adapterId" | "provider" | "name"> &
+    Partial<Pick<ComputeAdapter, "environmentId">>;
   readonly hourlyMicros: number;
+  /** The most its start may cost, once the plan has none left. */
+  readonly startMicros?: number;
   /** Absent where only the server knows. */
   readonly size?: Pick<ComputeResources, "cpuMillicores" | "memoryBytes">;
 }
@@ -661,12 +707,25 @@ export interface NewSandbox {
 /** Whether what a person picked is one of `newSandboxes`. */
 export const isNewSandbox = (key: string) => key.startsWith("new:");
 
-/** With the product T3 takes at each provider: the cheapest that holds what the thread wants. */
+/**
+ * With the product T3 takes at each provider: the cheapest that holds what the thread wants. Who may
+ * not read the inventory gets them from the server's offer for the thread.
+ */
 export const newSandboxes = (
-  { adapters, budget, sizes }: ComputeInventory,
+  seen: ComputeInventory | ComputeThreadStart,
   { size, isTask }: ReturnType<typeof sandboxWanted>,
-): readonly NewSandbox[] =>
-  (budget?.policy.createWithoutAsking ?? [])
+): readonly NewSandbox[] => {
+  if (!("adapters" in seen))
+    return (seen.problem ? [] : (seen.choices ?? [])).map((choice) => ({
+      key: `new:${choice.adapterId}`,
+      adapter: choice,
+      // The server rounds the cost of the whole time up.
+      hourlyMicros: Math.floor((choice.maxCostMicros * 3600) / choice.ttlSeconds),
+      ...(choice.maxStartMicros && { startMicros: choice.maxStartMicros }),
+      ...(choice.size && { size: choice.size }),
+    }));
+  const { adapters, budget, sizes } = seen;
+  return (budget?.policy.createWithoutAsking ?? [])
     .flatMap((adapterId): NewSandbox[] => {
       const adapter = adapters.find((candidate) => candidate.adapterId === adapterId);
       const products = (budget?.policy.rates ?? [])
@@ -682,9 +741,20 @@ export const newSandboxes = (
       const { hourlyMicros, fixed } = taken;
       const asked = isTask && size === "standard" ? undefined : SANDBOX_SIZES[size];
       const gets = sizes && (fixed ?? asked);
-      return [{ key: `new:${adapterId}`, adapter, hourlyMicros, ...(gets && { size: gets }) }];
+      const startMicros = budget?.providers?.find((one) => one.adapterId === adapterId)?.extraStarts
+        ?.maxMicros;
+      return [
+        {
+          key: `new:${adapterId}`,
+          adapter,
+          hourlyMicros,
+          ...(startMicros && { startMicros }),
+          ...(gets && { size: gets }),
+        },
+      ];
     })
     .sort((a, b) => a.hourlyMicros - b.hourlyMicros);
+};
 
 type SwitchStatus = Pick<
   ComputeBindingStatus,
@@ -699,6 +769,13 @@ export function computeSwitchCost(
   resolve: M,
 ): string {
   const loses = connection === "stopped" && changedSinceSave;
+  // The server saves a sandbox before the thread leaves it, and keeps the thread there if it can't.
+  const waits =
+    savedAtMs === undefined
+      ? msg("The thread can switch once the sandbox answers. None of its files are saved so far.")
+      : msg`The thread can switch once the sandbox answers. Its files are saved up to ${{ time: formatTime(savedAtMs) }}, later changes aren’t.`;
+  if (connection === "unreachable")
+    return [resolve(waits), oneWay ? resolve(NO_WAY_BACK) : null].filter(Boolean).join(" ");
   return [
     loses
       ? resolve(msg`The next message runs on ${{ machine }}.`)

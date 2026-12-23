@@ -42,7 +42,9 @@ import {
   outOfMemoryText,
   sameTarget,
 } from "../Core.ts";
+import { publicRoute } from "../../htmlRender/publicProxy.ts";
 import { attachmentsDirectory } from "../workspace/Attach.ts";
+import { inFolder } from "../workspace/Git.ts";
 import { files, inside, resolvePath, rootDirectory } from "./Files.ts";
 import {
   asAccount,
@@ -99,7 +101,16 @@ const makeRoot = (account: JobAccount, roots: readonly string[], path: string) =
     catch: (error) => (isFailure(error) ? error : failure("denied", "roots")),
   });
 
-type ProcessCommand = Extract<ComputeWorkerCommand, { jobId: ComputeJobId; expiresAtMs: number }>;
+/**
+ * For a command that may leave programs running, which then stay: a stop ends only the command.
+ * `end` hears whether it was stopped, before anyone hears that it ended.
+ */
+export interface CommandHold {
+  readonly begin: Effect.Effect<void, ComputeFailure>;
+  readonly end: (stopped: boolean) => Effect.Effect<void>;
+}
+
+type ProcessCommand = Extract<ComputeWorkerCommand, { kind: "dispatch"; jobId: ComputeJobId }>;
 
 interface Job {
   readonly marker: string;
@@ -110,6 +121,7 @@ interface Job {
   readonly events: ComputeJobEvent[];
   readonly waiting: Set<() => void>;
   readonly finished: Deferred.Deferred<void>;
+  readonly hold: CommandHold | null;
   retained: number;
   dropped: boolean;
   sequence: number;
@@ -174,6 +186,10 @@ function commandOutput(job: Job, chars: number) {
   };
 }
 
+/** Nothing is left that a stop may end. */
+const isOver = ({ exit, hold, leader, stopping }: Job) =>
+  exit !== null || (hold !== null && leader !== null && !stopping);
+
 const status = (job: Job, chars = job.exit ? MAX_SENT_CHARS : 0): ComputeWorkerJobStatus => {
   const output =
     chars && job.kind !== "terminal"
@@ -184,17 +200,22 @@ const status = (job: Job, chars = job.exit ? MAX_SENT_CHARS : 0): ComputeWorkerJ
     : { state: "running", handle: `pid:${job.pid}`, ...output };
 };
 
+export interface JobHome {
+  /** Runs every job in it. */
+  readonly account: JobAccount;
+  /** Serves files and connections instead of this process, which may hold more rights than a job. */
+  readonly helper: Pick<ComputeWorkerChannel, "request" | "tunnel">;
+}
+
 export interface SupervisorOptions {
   readonly target: ComputeTargetRef | null;
   readonly environment: NodeJS.ProcessEnv;
   /** Tells each job its thread under this name, as T3 tells an agent that runs here. */
   readonly threadVariable?: string;
-  /** Runs every job as this account, and allows only roots below its home. */
-  readonly account?: JobAccount;
+  /** Whose roots these are. Refuses roots that aren't below the home of one account. */
+  readonly accounts?: (roots: readonly string[]) => Effect.Effect<JobHome, ComputeFailure>;
   /** The version of the image's own Node. */
   readonly node?: string | undefined;
-  /** Serves file operations instead of this process, which may hold more rights than a job. */
-  readonly files?: ComputeWorkerChannel["request"];
   /** Handles capture, restore, blobs and skill installation. */
   readonly workspace?: ComputeGuestWorkspace;
   /** Reads from the skill bundle installed for the request's workspace. */
@@ -280,14 +301,17 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     wake(job);
   });
   const stop = (job: Job) =>
-    job.exit ? Effect.void : stopProcesses(job).pipe(Effect.forkIn(scope), Effect.asVoid);
+    isOver(job) ? Effect.void : stopProcesses(job).pipe(Effect.forkIn(scope), Effect.asVoid);
 
   const settle = Effect.fn("ComputeWorker.settle")(function* (key: string, job: Job) {
     yield* waitFor(job, () => job.leader !== null || job.overdue);
     const { group } = job;
     let hiddenSince: number | null = null;
-    let gone = false;
-    while (!job.overdue) {
+    let gone = isOver(job);
+    // Only its last output is awaited. What it left running can keep the pipes open for good.
+    for (let tries = 0; gone && !job.closed && tries < 5; tries++)
+      yield* Effect.sleep("100 millis");
+    while (!gone && !job.overdue) {
       const live = yield* alive(job).pipe(Effect.option);
       const none = Option.isSome(live) && live.value.length === 0;
       // An open pipe means a descendant the scan can't see still holds it. A group misses none.
@@ -307,6 +331,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
       push(job, channel, `\nStopped: ${outOfMemoryText(outOfMemory)}\n`);
     }
     if (group) yield* Effect.promise(() => group.remove().catch(() => undefined));
+    if (job.hold) yield* job.hold.end(job.stopping);
     const { exitCode, signal } = job.leader ?? { exitCode: null, signal: null };
     job.exit = {
       kind: job.stopping ? "terminated" : "exited",
@@ -335,7 +360,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
 
   yield* Effect.addFinalizer(() =>
     Effect.forEach(
-      [...jobs.values()].filter((job) => !job.exit),
+      [...jobs.values()].filter((job) => !isOver(job)),
       (job) =>
         signalAll(job, "SIGKILL").pipe(Effect.repeat({ times: 3, schedule: Schedule.spaced(50) })),
       { concurrency: "unbounded", discard: true },
@@ -352,11 +377,12 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
   const start = Effect.fn("ComputeWorker.start")(function* (
     job: Job,
     { operation, resources, environment: savedValues }: ProcessCommand,
+    account: JobAccount | undefined,
   ) {
     const { roots } = job.context;
     // Without limits there is no control group to hold it.
-    if (options.account && !resources) return yield* failure("invalid_request", "quota");
-    if (options.account) yield* makeRoot(options.account, roots, operation.cwd);
+    if (account && !resources) return yield* failure("invalid_request", "quota");
+    if (account) yield* makeRoot(account, roots, operation.cwd);
     const cwd = yield* Effect.tryPromise({
       try: async () => {
         // Raw exec is a shell as the host user, so its roots limit file operations only.
@@ -382,28 +408,22 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
         : operation.kind === "terminal"
           ? [shell, "-l"]
           : [shell, "-c", operation.command];
-    let plain = options.account
-      ? asAccount(options.account, [
-          "env",
-          `PATH=${options.account.home}/.local/bin:${options.account.path}`,
-          ...wanted,
-        ])
+    let plain = account
+      ? asAccount(
+          account,
+          inFolder(cwd, ["env", `PATH=${account.home}/.local/bin:${account.path}`, ...wanted]),
+        )
       : wanted;
+    const startsIn = account ? "/" : cwd;
     // The terminal device belongs to whoever opened it, and programs like tmux open it by name.
-    if (options.account && operation.kind === "terminal")
-      plain = [
-        "sh",
-        "-c",
-        'chown "$0" "$(tty)" && exec "$@"',
-        String(options.account.uid),
-        ...plain,
-      ];
+    if (account && operation.kind === "terminal")
+      plain = ["sh", "-c", 'chown "$0" "$(tty)" && exec "$@"', String(account.uid), ...plain];
     if (resources)
       plain = yield* Effect.tryPromise({
         try: async () => {
           const held = await limited(plain, resources);
-          if (!options.account) return held;
-          job.group = await makeJobGroup(job.marker, resources.memoryBytes);
+          if (!account) return held;
+          job.group = await makeJobGroup(account.name, job.marker, resources.memoryBytes);
           return job.group.enter(held);
         },
         catch: () => failure("unavailable", "quota"),
@@ -411,6 +431,9 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     const [file, ...args] = plain;
     const env = {
       ...environment,
+      ...(account && { HOME: account.home, USER: account.name, LOGNAME: account.name }),
+      // Compose names its containers and volumes after the folder, which is `project` for each account.
+      ...(account?.docker !== undefined && { COMPOSE_PROJECT_NAME: account.name }),
       ...savedValues,
       [JOB_MARKER]: job.marker,
       ...(options.threadVariable && { [options.threadVariable]: job.context.threadId }),
@@ -422,7 +445,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
         .spawn({
           shell: file,
           args,
-          cwd,
+          cwd: startsIn,
           cols: operation.columns,
           rows: operation.rows,
           env: { ...env, TERM: "xterm-256color", COLORTERM: "truecolor" },
@@ -441,7 +464,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     const input = operation.kind === "exec" ? operation.stdin : undefined;
     yield* Effect.callback<void>((resume) => {
       const child = NodeChildProcess.spawn(file, args, {
-        cwd,
+        cwd: startsIn,
         env,
         detached: true,
         // Descendants inherit the last pipe, and `close` waits for it. So without a control group,
@@ -483,6 +506,8 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     key: string,
     request: ComputeWorkerRequest,
     command: ProcessCommand,
+    account: JobAccount | undefined,
+    hold: CommandHold | null,
   ) {
     const { operation, jobId, expiresAtMs } = command;
     const requestDigest = fingerprint([request.context, command]);
@@ -507,6 +532,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
       events: [],
       waiting: new Set(),
       finished: yield* Deferred.make<void>(),
+      hold,
       retained: 0,
       dropped: false,
       sequence: 0,
@@ -521,7 +547,13 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
       exit: null,
     };
     jobs.set(key, job);
-    yield* start(job, command).pipe(
+    const begun = hold
+      ? Effect.andThen(
+          hold.begin,
+          Effect.tapError(start(job, command, account), () => hold.end(true)),
+        )
+      : start(job, command, account);
+    yield* begun.pipe(
       Effect.tapError(() =>
         Effect.promise(async () => {
           jobs.delete(key);
@@ -547,7 +579,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     if (bindingRevision < latest) return yield* failure("stale_binding", "workspace");
   });
 
-  const channel = (principal: string): ComputeWorkerChannel => {
+  const channel = (principal: string, hold: CommandHold | null = null): ComputeWorkerChannel => {
     const keyOf = (jobId: ComputeJobId) => fingerprint([principal, jobId]);
     const own = ({ context }: ComputeWorkerRequest, jobId: ComputeJobId) => {
       const job = jobs.get(keyOf(jobId));
@@ -559,23 +591,22 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
         ? Effect.succeed(job)
         : Effect.fail(failure("denied", "job"));
     };
-    const admit = (request: ComputeWorkerRequest) => {
-      const { account, target } = options;
+    const admit = Effect.fn("ComputeWorker.admit")(function* (request: ComputeWorkerRequest) {
+      const { accounts, target } = options;
       if (target && !sameTarget(target, request.target))
-        return Effect.fail(failure("denied", "generation"));
-      if (
-        account &&
-        request.command.kind !== "sample" &&
-        !request.context.roots.every((root) => root !== account.home && inside(account.home, root))
-      )
-        return Effect.fail(failure("denied", "roots"));
-      return fence(request);
-    };
+        return yield* failure("denied", "generation");
+      const home =
+        accounts && request.command.kind !== "sample"
+          ? yield* accounts(request.context.roots)
+          : undefined;
+      yield* fence(request);
+      return home;
+    });
 
     const request = Effect.fn("ComputeWorker.request")(function* (
       message: ComputeWorkerRequest,
     ): Effect.fn.Return<ComputeWorkerResult, ComputeFailure> {
-      yield* admit(message);
+      const home = yield* admit(message);
       const { command, context } = message;
       switch (command.kind) {
         case "sample": {
@@ -584,7 +615,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
             kind: "sample",
             sample: yield* Effect.tryPromise({
               try: async () => ({
-                ...(await takeSample(environment.HOME ?? "/", now)),
+                ...(await takeSample(options.accounts ? "/home" : (environment.HOME ?? "/"), now)),
                 ...(options.node && { node: options.node }),
               }),
               catch: () => failure("unavailable", "stale_sample"),
@@ -593,7 +624,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
         }
         case "dispatch": {
           if ("jobId" in command) {
-            const job = yield* launch(keyOf(command.jobId), message, command);
+            const job = yield* launch(keyOf(command.jobId), message, command, home?.account, hold);
             const { operation } = command;
             const background =
               operation.kind === "terminal" ||
@@ -607,16 +638,16 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
             return { kind: "job", jobId: command.jobId, status: status(job, chars) };
           }
           const { operation } = command;
-          if (options.account && (operation.kind === "write" || operation.kind === "patch"))
+          if (home && (operation.kind === "write" || operation.kind === "patch"))
             yield* makeRoot(
-              options.account,
+              home.account,
               context.roots,
               operation.kind === "write" ? operation.path : operation.cwd,
             );
           if (operation.kind !== "skill")
             // Served here only by the file helper, which has just a job's rights.
             return yield* (
-              options.files?.(message) ??
+              home?.helper.request(message) ??
               files(context.roots, operation, {
                 jobRights: true,
                 attachments: attachmentsDirectory,
@@ -652,12 +683,16 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
             });
           return { kind: "ack" };
         }
+        case "deliver":
+        case "start":
+          return yield* failure("unsupported_surface", "workspace");
         case "events":
         case "tunnel":
+        case "connect":
           return yield* failure("invalid_request", "protocol");
         default:
           if (!options.workspace) return yield* failure("unsupported_surface", "workspace");
-          return yield* options.workspace({ ...message, command });
+          return yield* options.workspace({ ...message, command }, home?.account);
       }
     });
 
@@ -683,21 +718,28 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
         }),
       );
 
+    const reach = Effect.fnUntraced(function* (message: ComputeWorkerRequest) {
+      const { command } = message;
+      if (command.kind === "connect") return yield* connectPublic(command.host, command.port);
+      if (command.kind !== "tunnel") return yield* failure("invalid_request", "protocol");
+      const job = yield* own(message, command.serviceJobId);
+      if (!job || job.exit || job.port !== command.port) return yield* failure("denied", "job");
+      return yield* connect(command.port);
+    });
+
     const tunnel: ComputeWorkerChannel["tunnel"] = (message, outgoing) =>
       Stream.unwrap(
         Effect.gen(function* () {
-          yield* admit(message);
-          const { command } = message;
-          if (command.kind !== "tunnel") return yield* failure("invalid_request", "protocol");
-          const job = yield* own(message, command.serviceJobId);
-          if (!job || job.exit || job.port !== command.port) return yield* failure("denied", "job");
-          const socket = yield* connect(command.port);
+          const home = yield* admit(message);
+          if (message.command.kind === "connect" && home)
+            return home.helper.tunnel(message, outgoing);
+          const socket = yield* reach(message);
           yield* outgoing.pipe(
             Stream.runForEach((chunk) => socket.writer.write(chunk)),
             Effect.ignore,
             Effect.forkScoped,
           );
-          return Stream.paginate(undefined, () =>
+          const incoming = Stream.paginate(undefined, () =>
             socket.reader.pull.pipe(
               Effect.map(
                 (chunks) =>
@@ -712,6 +754,9 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
               Effect.orElseSucceed(() => [[], Option.none<undefined>()] as const),
             ),
           );
+          return message.command.kind === "connect"
+            ? Stream.concat(Stream.make(CONNECTED), incoming)
+            : incoming;
         }),
       );
 
@@ -721,13 +766,33 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
   return { channel };
 });
 
+const dial = Effect.fnUntraced(function* (to: Parameters<typeof NodeSocket.makeNet>[0]) {
+  const socket = yield* NodeSocket.makeNet({ ...to, openTimeout: "5 seconds" });
+  return { reader: yield* socket.reader, writer: yield* socket.writer };
+});
+
 const connect = Effect.fn("ComputeWorker.connect")(
   function* (port: number) {
-    const dial = Effect.fnUntraced(function* (host: string) {
-      const socket = yield* NodeSocket.makeNet({ host, port, openTimeout: "5 seconds" });
-      return { reader: yield* socket.reader, writer: yield* socket.writer };
-    });
-    return yield* dial("127.0.0.1").pipe(Effect.catch(() => dial("::1")));
+    return yield* dial({ host: "127.0.0.1", port }).pipe(
+      Effect.catch(() => dial({ host: "::1", port })),
+    );
   },
   Effect.mapError(() => failure("unavailable", "job")),
+);
+
+const CONNECTED = Uint8Array.of(0);
+
+const connectPublic = Effect.fn("ComputeWorker.connectPublic")(
+  function* (host: string, port: number) {
+    const route = yield* Effect.promise(() => publicRoute(host));
+    if (!route) return yield* failure("denied", "permission");
+    return yield* dial({ ...route, port }).pipe(
+      Effect.mapError(() => failure("unavailable", "channel")),
+    );
+  },
+  // Ends before the file helper is taken for frozen: a slow name server says nothing about it.
+  Effect.timeoutOrElse({
+    duration: "10 seconds",
+    orElse: () => Effect.fail(failure("unavailable", "channel")),
+  }),
 );

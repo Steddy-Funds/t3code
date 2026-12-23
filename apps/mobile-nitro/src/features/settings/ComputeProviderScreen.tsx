@@ -7,20 +7,34 @@ import {
   computeChosenSizes,
   computeIsPaid,
   computeLastDay,
+  computeLentLabel,
+  computeNewLinkNote,
   computeNewTotal,
+  computeNotAllowedNote,
   computeProviderTitle,
   computeProviderTrouble,
+  type ComputeRemoveAnswers,
+  computeOverdueConfirm,
+  computeOverdueLabel,
+  computeOverdueNote,
+  computeRemoveAnswers,
   computeRemoveNote,
   computeSizeChoices,
 } from "@t3tools/client-runtime/state/compute-providers";
 import {
+  computeOverdueOf,
   computeUnsavedOf,
   formatMicros,
   savedAtLabel,
 } from "@t3tools/client-runtime/state/compute";
 import { fleetUnsavedLoss, fleetUnsavedNote } from "@t3tools/client-runtime/state/compute-fleet";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { ComputeProviderCheck, ComputeProviderEntry, ThreadId } from "@t3tools/contracts";
+import {
+  COMPUTE_MACHINE,
+  type ComputeProviderCheck,
+  type ComputeProviderEntry,
+  type ThreadId,
+} from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
@@ -90,9 +104,13 @@ function ProviderEditor({ setup, ...props }: EditorProps) {
   const { environmentId, compute, entry } = props;
   const m = useMessages();
   const { pending, error, save, offered } = useComputeProviderChange(props);
-  const machine = useSandboxHostName(environmentId)(environmentId);
+  const hostName = useSandboxHostName(environmentId);
+  const machine = hostName(environmentId);
+  const host = hostName(entry.environmentId);
+  const lending = entry.provider === COMPUTE_MACHINE;
   const kind = compute.setup?.kinds.find(({ provider }) => provider === entry.provider);
   const trouble = computeProviderTrouble(entry, m);
+  const overdue = computeOverdueLabel(entry, m);
   const { command } = entry;
   const rename = async () => {
     const name = (
@@ -107,6 +125,16 @@ function ProviderEditor({ setup, ...props }: EditorProps) {
   return (
     <View layout={{ gap: SETTINGS_SECTION_GAP }}>
       <Note>{computeProviderTitle(entry, m)}</Note>
+      {overdue === null ? null : (
+        <Note tone="danger">
+          {[
+            overdue,
+            m(
+              msg`T3 Code keeps asking ${{ provider: computeProviderTitle(entry, m) }} to stop. Until it has, this can cost more than your limit.`,
+            ),
+          ].join("\n")}
+        </Note>
+      )}
       {command ? (
         <GroupedSection title={m(msg`Run this on ${{ machine }}`)}>
           <TextBlock lines={[command]} />
@@ -119,8 +147,25 @@ function ProviderEditor({ setup, ...props }: EditorProps) {
       ) : null}
       {entry.environmentId === environmentId && kind?.accounts ? (
         <Account {...props} setup={setup} machineAccount={kind.machineAccount} />
+      ) : entry.state === "new_link" ? (
+        <GroupedSection>
+          <TextBlock lines={[trouble, computeNewLinkNote(host, m)]} tone="danger" />
+          <ActionRow
+            icon="link"
+            title={m(msg("Use the new link"))}
+            busy={pending}
+            onPress={() => save({ newLink: true })}
+          />
+        </GroupedSection>
       ) : trouble === null ? null : (
-        <CheckAgain {...props} trouble={trouble} />
+        <CheckAgain
+          {...props}
+          trouble={
+            entry.state === "not_allowed"
+              ? [trouble, computeNotAllowedNote(host, m)].join("\n")
+              : trouble
+          }
+        />
       )}
       <GroupedSection>
         <GroupedRow
@@ -131,9 +176,19 @@ function ProviderEditor({ setup, ...props }: EditorProps) {
         />
         <ToggleRow
           title={m(msg("Create without asking"))}
-          description={m(
-            msg("Any thread in Auto or Full access may create these sizes, inside the limits."),
-          )}
+          description={
+            lending
+              ? m(
+                  msg(
+                    "Any thread in Auto or Full access may create sandboxes there, inside that machine's limits.",
+                  ),
+                )
+              : m(
+                  msg(
+                    "Any thread in Auto or Full access may create these sizes, inside the limits.",
+                  ),
+                )
+          }
           value={setup.createWithoutAsking}
           disabled={pending}
           onChange={(createWithoutAsking) => save({ createWithoutAsking })}
@@ -143,11 +198,19 @@ function ProviderEditor({ setup, ...props }: EditorProps) {
         ) : null}
       </GroupedSection>
       {error === null ? null : <Note tone="danger">{error}</Note>}
-      <ComputeSizeRows
-        sizes={computeSizeChoices(offered, setup.sizes)}
-        disabled={pending}
-        onChange={(sizes) => save({ sizes: computeChosenSizes(sizes) })}
-      />
+      {lending ? (
+        entry.lent?.allowed ? (
+          <GroupedSection title={m(msg("Providers"))}>
+            <TextBlock lines={[computeLentLabel(entry.lent, m)]} />
+          </GroupedSection>
+        ) : null
+      ) : (
+        <ComputeSizeRows
+          sizes={computeSizeChoices(offered, setup.sizes)}
+          disabled={pending}
+          onChange={(sizes) => save({ sizes: computeChosenSizes(sizes) })}
+        />
+      )}
       <Remove {...props} setup={setup} machine={machine} />
     </View>
   );
@@ -180,6 +243,8 @@ function Account({
   const { entry } = props;
   const { account } = setup;
   const m = useMessages();
+  const locale = useFormattingLocale();
+  const now = useNowMinuteMs();
   const askKey = useAskKey(entry.provider);
   const { pending, error, save, send, requests } = useComputeProviderChange(props);
   const [asked, setAsked] = useState<"test" | "sign-in">("test");
@@ -209,7 +274,9 @@ function Account({
     <>
       <GroupedSection
         title={m(msg("Account"))}
-        {...(check && { footer: computeCheckLabel(check, m) })}
+        {...(check && {
+          footer: computeCheckLabel(check, (endsAtMs) => computeLastDay(endsAtMs, now, locale), m),
+        })}
       >
         <TextBlock
           title={(signedOut ? account?.name : undefined) ?? computeAccountLabel(setup, m)}
@@ -267,11 +334,18 @@ function Cap({
   const locale = useFormattingLocale();
   const now = useNowMinuteMs();
   const askAmount = useAskAmount();
-  const limits = compute.setup?.budget?.policy;
+  const limits = compute.setup?.budget;
   if (!limits) return null;
   const saved = setup.capMicros ?? null;
   const note = (total: ReturnType<typeof computeNewTotal>) =>
-    computeCapNote(limits, total, now, (endsAtMs) => computeLastDay(endsAtMs, now, locale), m);
+    computeCapNote(
+      limits,
+      total,
+      now,
+      (endsAtMs) => computeLastDay(endsAtMs, now, locale),
+      m,
+      setup.renewsAtMs,
+    );
   const title = m(msg("Spend at most, in dollars"));
   const change = async (capMicros: number) => {
     const total = computeNewTotal(limits, capMicros, now);
@@ -315,35 +389,44 @@ function Remove({ setup, machine, ...props }: EditorProps & { readonly machine: 
   const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
   const { pending, error, send, requests } = useComputeProviderChange(props);
   const running = entry.running > 0;
-  const title = m(msg`Remove ${{ provider: computeProviderTitle(entry, m) }}?`);
+  const provider = computeProviderTitle(entry, m);
+  const title = m(msg`Remove ${{ provider }}?`);
   const nameOf = (threadId: ThreadId) =>
     appAtomRegistry.get(environmentThreadShells.threadShellAtom({ environmentId, threadId }))
       ?.title ?? m(msg`Thread ${{ id: threadId.slice(-8) }}`);
-  const remove = async (withoutSaving?: readonly ThreadId[]) => {
+  const remove = async (agreed: ComputeRemoveAnswers = {}) => {
     const result = await send(
       requests.removeProvider({
         adapterId: entry.adapterId,
         expectedRevision: setup.revision,
         stopRunning: running,
-        ...(withoutSaving && { withoutSaving }),
+        ...agreed,
       }),
     );
     if (!navigation.isFocused()) return;
     if (result._tag === "Success") return navigation.goBack();
-    const unsaved = computeUnsavedOf(squashAtomCommandFailure(result));
-    if (unsaved === null) return;
+    const failure = squashAtomCommandFailure(result);
+    const [unsaved, overdue] = [computeUnsavedOf(failure), computeOverdueOf(failure)];
+    if (unsaved === null && overdue === null) return;
     const confirmed = await confirmAlert({
       title,
       message: [
-        fleetUnsavedNote(unsaved.length, m),
-        ...unsaved.map(
-          (thread) => `${nameOf(thread.threadId)}: ${fleetUnsavedLoss(thread, savedAtLabel, m)}`,
-        ),
+        ...(overdue ? [computeOverdueNote(overdue, provider, m)] : []),
+        ...(unsaved
+          ? [
+              fleetUnsavedNote(unsaved, m),
+              ...unsaved.threads.map(
+                (thread) =>
+                  `${nameOf(thread.threadId)}: ${fleetUnsavedLoss(thread, savedAtLabel, m)}`,
+              ),
+            ]
+          : []),
       ].join("\n"),
-      confirmTitle: m(msg("Remove without saving")),
+      confirmTitle:
+        unsaved || !overdue ? m(msg("Remove without saving")) : computeOverdueConfirm(overdue, m),
       destructive: true,
     });
-    if (confirmed) await remove(unsaved.map(({ threadId }) => threadId));
+    if (confirmed) await remove(computeRemoveAnswers(agreed, unsaved, overdue));
   };
   const askRemove = async () => {
     const confirmed = await confirmAlert({

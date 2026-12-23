@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   computeRequestError,
   type ComputeNewThread,
+  type ComputeNewThreadModes,
   createComputeEnvironmentAtoms,
   createThreadSandboxAtoms,
 } from "@t3tools/client-runtime/state/compute";
@@ -10,6 +11,7 @@ import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/stat
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
+  type ComputeStartMachines,
   type ComputeThreadStart,
   type EnvironmentId,
   type OrchestrationV2Run,
@@ -23,7 +25,7 @@ import { useState } from "react";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { uuidv4 } from "../lib/uuid";
 import { appAtomRegistry } from "./atom-registry";
-import { useThreadShell } from "./entities";
+import { useQuietThreadShell, useThreadShell } from "./entities";
 import { useLinkedEnvironments } from "./peerLinks";
 import { environmentIdentitiesAtom } from "./presentation";
 import { useEnvironmentQuery } from "./query";
@@ -164,9 +166,37 @@ export function useRunsWithDetails(threadRef: ScopedThreadRef) {
   return allowed && runs.length > 0 ? runsWithDetails(runs) : NO_DETAIL_RUNS;
 }
 
+/**
+ * Where a new sandbox for a sandboxed thread can be made now. The server runs Git for each answer,
+ * so ask only while it is shown.
+ */
+export function useNewSandboxOffer(threadRef: ScopedThreadRef | null) {
+  const shell = useQuietThreadShell(threadRef);
+  return useEnvironmentQuery(
+    shell &&
+      sandboxes.startAtom({
+        environmentId: shell.environmentId,
+        projectId: shell.projectId,
+        providerInstanceId: shell.modelSelection.instanceId,
+        runtimeMode: shell.runtimeMode,
+        interactionMode: shell.interactionMode,
+      }),
+  );
+}
+
 /** Where a new thread like this one may run, or null where no sandbox can be made for it. */
 export function useNewThreadPlace(thread: ComputeNewThread | null): ComputeThreadStart | null {
   const supported = useAtomValue(sandboxes.supportedAtom(thread?.environmentId ?? null));
   return useEnvironmentQuery(thread !== null && supported ? sandboxes.startAtom(thread) : null)
     .data;
+}
+
+/** The machines a new thread like this one can be given, or null where this person can give none. */
+export function useStartMachines(
+  thread: ComputeNewThreadModes | null,
+): ComputeStartMachines | null {
+  const allowed = useAtomValue(sandboxes.mayGiveMachineAtom(thread?.environmentId ?? null));
+  return useEnvironmentQuery(
+    thread !== null && allowed ? sandboxes.startMachinesAtom(thread) : null,
+  ).data;
 }

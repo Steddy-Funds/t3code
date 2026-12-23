@@ -5,27 +5,31 @@ import {
 } from "@t3tools/client-runtime/state/compute-choice";
 import {
   COMPUTE_MICROS,
-  COMPUTE_STRATEGIES,
   COMPUTE_STRATEGY_LABELS,
   computeCreatesUnasked,
   computeDockerOffer,
   computeEndOfDay,
   computeLastDay,
   computeLimitChange,
+  computeLimitsEnded,
   computeMoveProvider,
   computePeriodStart,
   computeProviderLine,
+  computeSpentLabel,
   computeProviderTitle,
+  computeOwnLimits,
   computeStartsInSandbox,
+  computeStrategies,
   computeTurnOn,
 } from "@t3tools/client-runtime/state/compute-providers";
 import { computeGiB, formatMicros } from "@t3tools/client-runtime/state/compute";
-import type {
-  ComputeBudget,
-  ComputeBudgetPolicy,
-  ComputeProviderEntry,
-  ComputeProviders,
-  EnvironmentId,
+import {
+  COMPUTE_MACHINE,
+  type ComputeBudget,
+  type ComputeBudgetPolicy,
+  type ComputeProviderEntry,
+  type ComputeProviders,
+  type EnvironmentId,
 } from "@t3tools/contracts";
 import DateTimePicker from "@expo/ui/community/datetime-picker";
 import { useGT, useMessages } from "gt-react-native";
@@ -130,6 +134,7 @@ function MachineCompute({
     );
   const { providers, setup } = compute;
   const budget = setup?.budget;
+  const limits = computeOwnLimits(compute);
   return (
     <>
       {setup ? null : (
@@ -145,11 +150,11 @@ function MachineCompute({
         <NewThreads environmentId={environmentId} compute={compute} policy={budget.policy} />
       ) : null}
       <Providers environmentId={environmentId} machine={machine} compute={compute} />
-      {budget && setup ? (
+      {limits && setup ? (
         <Limits
           environmentId={environmentId}
           machine={machine}
-          budget={budget}
+          budget={limits}
           inUse={setup.inUse}
         />
       ) : null}
@@ -283,7 +288,7 @@ function Providers({
       ) : null}
       {several ? (
         <SettingsSection title={gt`Which provider to use`}>
-          {COMPUTE_STRATEGIES.map((value, index) => (
+          {computeStrategies(setup).map((value, index) => (
             <ListChoiceRow
               key={value}
               label={m(COMPUTE_STRATEGY_LABELS[value])}
@@ -318,7 +323,7 @@ function ProviderRow(props: {
   const host = useSandboxHostName(environmentId)(entry.environmentId);
   const name = computeProviderTitle(entry, m);
   const title =
-    entry.environmentId === environmentId
+    entry.environmentId === environmentId || entry.provider === COMPUTE_MACHINE
       ? name
       : gt`${{ provider: name }} on ${{ machine: host }}`;
   return (
@@ -357,7 +362,7 @@ function ProviderRow(props: {
 function Limits({
   environmentId,
   machine,
-  budget: { policy, committedMicros, reservedMicros },
+  budget,
   inUse,
 }: {
   readonly environmentId: EnvironmentId;
@@ -370,9 +375,10 @@ function Limits({
   const locale = useFormattingLocale();
   const now = useNowMinuteMs();
   const askAmount = useAskAmount();
+  const { policy } = budget;
   const { pending, error, save } = useLimitChange(environmentId, policy);
   const { quota, capMicros, maxTtlSeconds, endsAtMs } = policy;
-  const ended = endsAtMs <= now;
+  const ended = computeLimitsEnded(budget, now);
   // The server takes no limits that are over, so the last day comes first.
   const disabled = pending || ended;
   const quotaRow = (
@@ -399,7 +405,7 @@ function Limits({
     <View className="gap-6">
       <SettingsSection
         title={gt`Limits for everything on ${{ machine }}`}
-        footer={gt`${{ spent: formatMicros(committedMicros + reservedMicros) }} spent or reserved`}
+        footer={computeSpentLabel(budget, (atMs) => computeLastDay(atMs, now, locale), m)}
       >
         <ListActionRow
           label={gt`Spend at most`}
@@ -415,13 +421,15 @@ function Limits({
             })
           }
         />
-        <LastDay
-          key={endsAtMs}
-          endsAtMs={endsAtMs}
-          now={now}
-          disabled={pending}
-          onSave={(next) => save({ endsAtMs: next, startsAtMs: computePeriodStart(policy, now) })}
-        />
+        {budget.monthlyFromMs === undefined ? (
+          <LastDay
+            key={endsAtMs}
+            endsAtMs={endsAtMs}
+            now={now}
+            disabled={pending}
+            onSave={(next) => save({ endsAtMs: next, startsAtMs: computePeriodStart(policy, now) })}
+          />
+        ) : null}
         <ListActionRow
           label={gt`Longest run`}
           detail={computeDurationLabel(maxTtlSeconds, m)}

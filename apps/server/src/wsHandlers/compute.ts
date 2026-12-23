@@ -41,6 +41,7 @@ export const computeHandlers = Effect.fn("ws.computeHandlers")(function* (sessio
     [WS_METHODS.computeCancelSetUp]: () => compute.cancelSetUp(computeActor),
     [WS_METHODS.computeRemoveProvider]: (input) => compute.removeProvider(computeActor, input),
     [WS_METHODS.computeOrderProviders]: (input) => compute.orderProviders(computeActor, input),
+    [WS_METHODS.computeAllowLink]: (input) => compute.allowLink(computeActor, input),
     [WS_METHODS.computeSubscribeSandboxes]: () => compute.subscribeSandboxes(computeActor),
     [WS_METHODS.computeCreate]: (input) => compute.create(computeActor, input),
     [WS_METHODS.computeLease]: (input) => compute.lease(computeActor, input),
@@ -61,5 +62,6 @@ export const computeHandlers = Effect.fn("ws.computeHandlers")(function* (sessio
     [WS_METHODS.computeMove]: (input) => compute.move(computeActor, input),
     [WS_METHODS.computeSwitch]: (input) => switchAs(threads, compute, computeActor, input),
     [WS_METHODS.computeThreadStart]: (input) => threadLaunch.threadStart(input),
+    [WS_METHODS.computeStartMachines]: (input) => threadLaunch.startMachines(input),
   });
 });

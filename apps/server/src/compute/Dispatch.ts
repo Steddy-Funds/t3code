@@ -6,12 +6,14 @@ import {
   type ComputeDispatchInput,
   type ComputeDispatchResult,
   type ComputeFileResult,
+  type ComputeGrantId,
   type ComputeJob,
   type ComputeOffloadInput,
   type ComputeOperation,
   type ComputeWorkerCommand,
   type ComputeWorkerRequest,
   type ComputeWorkerResult,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -36,6 +38,7 @@ import {
   updateReceipt,
   written,
 } from "./Core.ts";
+import { latestEnd } from "./Extension.ts";
 import { recordRefusal, recordStatus, type jobs } from "./Jobs.ts";
 import type { jobFiles } from "./OffloadWork.ts";
 import { fits, unreserved } from "./Placement.ts";
@@ -62,6 +65,21 @@ const waitedFor = (operation: ComputeProcessOperation) =>
     ? !operation.detached
     : operation.kind === "test" || operation.kind === "git";
 
+/** Starts the command a person approved with a deploy. The machine takes it from the grant. */
+export interface ApprovedStart extends ComputeDispatchInput {
+  readonly approved: { readonly grantId: ComputeGrantId; readonly path: string };
+}
+
+const authorizeStart = Effect.fn("ComputeController.authorizeStart")(function* (
+  { grants }: ComputeAuthority,
+  { approved: { grantId } }: ApprovedStart,
+) {
+  const grant = grants.find((candidate) => candidate.grantId === grantId);
+  if (grant?.scope.kind !== "raw" || grant.scope.deploy?.command === undefined)
+    return yield* failure("denied", "grant");
+  return { grant, roots: grant.scope.roots, raw: grant.scope.target };
+});
+
 export function dispatches(
   ports: ControllerPorts,
   jobAccess: ReturnType<typeof jobs>["access"],
@@ -71,7 +89,7 @@ export function dispatches(
   const { store, policy } = ports;
   const authorize = Effect.fn("ComputeController.authorize")(function* (
     actor: ComputeActor,
-    input: ComputeDispatchInput,
+    input: ComputeDispatchInput | ApprovedStart,
   ) {
     const { threadId, bindingRevision, operation } = input;
     const authority = yield* policy.resolve(actor, threadId);
@@ -82,7 +100,10 @@ export function dispatches(
     const target = input.target ?? binding?.target;
     if (!target) return yield* failure("denied", "grant");
     if (binding) yield* checkBound(ports, authority, bindingRevision);
-    const { grant, raw, roots } = yield* authorizeOperation(authority, target, operation);
+    const { grant, raw, roots } =
+      "approved" in input
+        ? yield* authorizeStart(authority, input)
+        : yield* authorizeOperation(authority, target, operation);
     if (raw ? !input.target || input.holdId || !sameTarget(raw, target) : !binding)
       return yield* failure("denied", "grant");
     const selected =
@@ -104,6 +125,11 @@ export function dispatches(
   ) {
     const { hold, target: live } = yield* verifyAccess(ports, authority, target, request.holdId);
     const { cost, sample } = live;
+    const create = (yield* store.operations.ofTarget(target.targetId)).find(
+      ({ value }) => value.verb === "create" && value.target && sameTarget(value.target, target),
+    )?.value;
+    // A job keeps its sandbox in use, which then gets more time, and it ends with that anyway.
+    const latest = (create && latestEnd((yield* store.budget.get(1))?.value, create)) ?? 0;
     if (cost.kind === "included" && sample && !request.holdId) {
       yield* reconcileHolds(store);
       const holds = (yield* store.holds.forTarget(target.targetId)).map((row) => row.value);
@@ -115,7 +141,7 @@ export function dispatches(
         cost.validUntilMs,
         live.expiresAtMs ?? cost.validUntilMs,
       );
-      return { resources, expiresAtMs };
+      return { resources, expiresAtMs: Math.max(expiresAtMs, latest) };
     }
     if (!hold) return yield* failure("no_capacity", "lease");
     const { holdId, operationId, resources, expiresAtMs } = hold.value;
@@ -129,12 +155,34 @@ export function dispatches(
     )
       return yield* failure("denied", "expired");
     yield* written(yield* store.holds.replace({ ...hold.value, state: "consumed" }, hold.version));
-    return { resources, expiresAtMs, holdId, quote };
+    const endsAtMs =
+      operationId === create?.operationId ? Math.max(expiresAtMs, latest) : expiresAtMs;
+    return { resources, expiresAtMs: endsAtMs, holdId, quote };
   });
+
+  /** What the first call with this request id did, if there was one. */
+  const repeated = Effect.fn("ComputeController.repeated")(function* (
+    actor: ComputeActor,
+    { threadId, receipt }: { readonly threadId: ThreadId; readonly receipt: ComputeReceipt },
+  ) {
+    const old = yield* replay(store, receipt);
+    if (!old?.jobId) return { old, job: null };
+    return { old, job: (yield* jobAccess(actor, { threadId, jobId: old.jobId })).job };
+  });
+  /** The job of an earlier call with the same request id. */
+  const started = Effect.fn("ComputeController.started")(function* (
+    actor: ComputeActor,
+    input: ApprovedStart,
+  ) {
+    const { threadId } = input;
+    const { namespace } = yield* policy.resolve(actor, threadId);
+    const receipt = yield* newReceipt(namespace, "dispatch", input);
+    return (yield* repeated(actor, { threadId, receipt })).job;
+  }, publicResult);
 
   const dispatch = Effect.fn("ComputeService.dispatch")(function* (
     actor: ComputeActor,
-    input: ComputeDispatchInput | ComputeOffloadInput,
+    input: ComputeDispatchInput | ComputeOffloadInput | ApprovedStart,
   ): Effect.fn.Return<ComputeDispatchResult, ComputeFailure | ComputeStoreError> {
     const initial = yield* authorize(actor, input);
     const { authority, raw, target, grant, roots } = initial;
@@ -161,11 +209,16 @@ export function dispatches(
     const readValues =
       actor.kind === "thread" ? ports.workspaces.savedValues(threadId) : Effect.succeed([]);
     let values = yield* readValues;
-    const environmentOf = Effect.fnUntraced(function* ({ foreign, orphaned }: ComputeAuthority) {
+    const environmentOf = Effect.fnUntraced(function* ({
+      foreign,
+      orphaned,
+      narrowed,
+    }: ComputeAuthority) {
       const environment: Record<string, string> = {};
       for (const name of new Set(savedValuesOf(operation))) {
         const saved = values.find((value) => value.name === name);
         if (orphaned) return yield* failure("denied", "origin_gone");
+        if (narrowed && !raw) return yield* failure("denied", "narrower_task");
         if (raw || foreign || !saved?.enabled) return yield* failure("denied", "saved_value");
         environment[name] = saved.value;
       }
@@ -174,16 +227,17 @@ export function dispatches(
     yield* environmentOf(authority);
     const shown = (result: ComputeDispatchResult) =>
       hideSavedValues(values).result(result, operation);
-    const old = retried ? null : yield* replay(store, receipt);
-    if (old?.jobId)
-      return { kind: "job", job: (yield* jobAccess(actor, { threadId, jobId: old.jobId })).job };
+    const { old, job: earlier } = retried
+      ? { old: null, job: null }
+      : yield* repeated(actor, { threadId, receipt });
+    if (earlier) return { kind: "job", job: earlier };
     if (old?.changedPaths) return shown({ kind: "changed", paths: old.changedPaths });
     const mutation =
       processOperation(operation) || operation.kind === "write" || operation.kind === "patch";
     const selected = offload ? workspaceId() : initial.selected;
     if (!raw) yield* awaitConnection(ports, authority, target);
     const worker = raw
-      ? yield* rawChannel(ports, authority, raw)
+      ? yield* rawChannel(ports, { ...authority, grants: [grant] }, raw)
       : yield* channel(ports, authority, target, operationId);
     const abortPreparation = (error: ComputeFailure) =>
       offload
@@ -277,6 +331,7 @@ export function dispatches(
               ? yield* store.operations.replace(dispatched, retried ? retried.version + 1 : 1)
               : yield* store.operations.insert(dispatched),
           );
+          if ("approved" in input) return { kind: "start", jobId, expiresAtMs };
           return {
             kind: "dispatch",
             operation,
@@ -363,5 +418,5 @@ export function dispatches(
     return shown(result);
   }, publicResult);
 
-  return { dispatch, offload: dispatch };
+  return { dispatch, offload: dispatch, started };
 }

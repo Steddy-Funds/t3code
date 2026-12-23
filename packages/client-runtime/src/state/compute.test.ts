@@ -9,6 +9,7 @@ import {
   ComputeFailure,
   type ComputeInventory,
   ComputeProviderInstanceId,
+  type ComputeStartProblem,
   EnvironmentId,
   type OrchestrationV2Run,
   RunId,
@@ -43,12 +44,14 @@ import {
   computeRequestError,
   computeSandboxRow,
   computeStateLabel,
+  computeTimeLeft,
+  computeUnsavedOf,
   createComputeEnvironmentAtoms,
   createComputeRequestIds,
   createThreadSandboxAtoms,
   formatMicros,
 } from "./compute.ts";
-import { createSandboxFleetAtom } from "./computeFleet.ts";
+import { createSandboxFleetAtom, fleetUnsavedNote } from "./computeFleet.ts";
 import { computeAmount, computeAmountReading } from "./computeProviders.ts";
 import { revisionedQuery } from "./revisionedQuery.ts";
 import { createEnvironmentSessionAtoms } from "./session.ts";
@@ -120,6 +123,12 @@ it("says an ended sandbox ended, what is saved, and what the next message does",
       () => "Dec 22, 3:10 AM",
       mSource,
     )?.detail;
+  const cleared = { ...stopped, emptiedAtMs: 2 };
+  expect(computeStateLabel(cleared, "stopped", mSource)).toBe("Cleared");
+  const status = { connection: "stopped", continues: true } as const;
+  expect(computeConnectionNote(cleared, status, String, mSource)?.detail).toBe(
+    "Its files are saved, and your next message goes on from them.",
+  );
   const lost = { savedAtMs: 1, changedSinceSave: true } as const;
   expect(detail({ savedAtMs: 1 })).toBe("Its files are saved.");
   expect(detail(lost)).toBe("Its files are saved up to Dec 22, 3:10 AM. Later changes are lost.");
@@ -169,6 +178,27 @@ it("says above the composer what the next message does, and nothing while the sa
     "Sandbox ended · spending limit reached",
   );
   expect(row(lost, "blocked")).toBe("Sandbox ended · its files are saved up to 14:20");
+});
+
+it("says earlier that a sandbox in use ends, and why, when it can't get more time", () => {
+  const minutes = 60_000;
+  const left = (min: number, reason?: ComputeStartProblem["reason"]) =>
+    computeTimeLeft(
+      {
+        connection: "ready",
+        expiresAtMs: min * minutes,
+        ...(reason && { cannotExtend: { reason } }),
+      },
+      0,
+      mSource,
+    );
+  expect(left(50)).toEqual({ label: "50 min left", soon: false, reason: null });
+  expect(left(50, "spending_cap")).toEqual({
+    label: "50 min left",
+    soon: true,
+    reason: "It can’t run longer because the spending limit is reached.",
+  });
+  expect(left(90, "other")?.soon).toBe(false);
 });
 
 it("never calls a sandbox ready from its binding alone", () => {
@@ -503,6 +533,76 @@ it.each([
     expect(computeAmountReading(text, locale, mSource)).toBe(said);
   },
 );
+
+it("offers to stop a sandbox without saving when only a linked machine can save it", () => {
+  const refused = new ComputeFailure({
+    code: "approval_required",
+    reason: "unsaved",
+    unsaved: [],
+    linked: [{ machine: "Laptop", name: "sandbox" }],
+  });
+  const unsaved = computeUnsavedOf(refused);
+  expect(unsaved).toEqual({ threads: [], machine: "Laptop" });
+  expect(unsaved && fleetUnsavedNote(unsaved, mSource)).toContain("only Laptop can save it");
+  expect(computeUnsavedOf(new ComputeFailure({ code: "busy" }))).toBeNull();
+});
+
+it("shows a sandbox at a linked machine's provider once, from the server that can save it", () => {
+  const [borrower, lender] = [EnvironmentId.make("laptop"), EnvironmentId.make("workshop")];
+  const row = (more: object) =>
+    AsyncResult.success({
+      observedAtMs: 5_000,
+      items: [
+        {
+          target: {
+            targetId: "sandbox",
+            environmentId: lender,
+            provider: "sbx",
+            name: "sandbox",
+            status: "running",
+            lastPingAtMs: 5_000,
+            sample: null,
+          },
+          holds: [],
+          threadIds: [],
+          activeJobs: 0,
+          ...more,
+        },
+      ],
+      adapters: [],
+      budget: null,
+    } as unknown as ComputeInventory);
+  const registry = AtomRegistry.make();
+  try {
+    const away = Atom.make(false);
+    const listed = {
+      [borrower]: Atom.make(row({ threadIds: ["thread"] })),
+      [lender]: Atom.make(row({ usedBy: "Laptop" })),
+    };
+    const fleet = createSandboxFleetAtom({
+      serversAtom: Atom.make([
+        { environmentId: borrower, label: "Laptop" },
+        { environmentId: lender, label: "Workshop" },
+      ]),
+      unreachable: (id) => (id === borrower ? away : Atom.make(false)),
+      sandboxes: (id) => listed[id]!,
+    });
+    registry.mount(fleet);
+    const shown = () =>
+      registry.get(fleet).sandboxes.map(({ environmentId, state }) => [environmentId, state]);
+    expect(shown()).toEqual([[borrower, "running"]]);
+    expect(registry.get(fleet).sandboxes[0]?.stopAt).toBeUndefined();
+    // Without administrator access there, the machine that pays stops it.
+    const { budget: _, ...sandboxes } = row({ threadIds: ["thread"] }).value;
+    registry.set(listed[borrower]!, AsyncResult.success(sandboxes as ComputeInventory));
+    expect(shown()).toEqual([[borrower, "running"]]);
+    expect(registry.get(fleet).sandboxes[0]?.stopAt?.environmentId).toBe(lender);
+    registry.set(away, true);
+    expect(shown()).toEqual([[lender, "running"]]);
+  } finally {
+    registry.dispose();
+  }
+});
 
 it("counts on how long ago a sandbox was seen while its server can't be reached", () => {
   vi.useFakeTimers({ now: 1_000_000 });

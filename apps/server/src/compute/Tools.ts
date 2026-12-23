@@ -4,6 +4,7 @@ import {
   ComputeBringCommitsInput,
   ComputeCaptureInput,
   ComputeCreateInput,
+  ComputeDeployInput,
   ComputeDispatchInput,
   ComputeFileOperation,
   ComputeJobInput,
@@ -51,7 +52,7 @@ import {
   oneWayProblem,
 } from "./Launch.ts";
 import { machineNamed } from "./MachineAccess.ts";
-import { NOT_A_SANDBOX } from "./Refusals.ts";
+import { NOT_A_SANDBOX, notStarted, statusForAgent } from "./Refusals.ts";
 import { RUNS_AT_A_TIME, type ComputeRunOpened } from "./Runs.ts";
 import { switchRequestId } from "./SwitchMessage.ts";
 import { problemText } from "./workspace/Commits.ts";
@@ -210,8 +211,7 @@ function shownJob({ job, output }: ComputeJobResult, chars: number) {
 }
 
 /** What a call that started a job says: its output, or how to follow it when it isn't done. */
-function started(result: ComputeDispatchResult) {
-  if (result.kind !== "job") return result;
+function startedJob<A extends Pick<ComputeJobResult, "job" | "output">>(result: A) {
   const { job, output } = result;
   if (job.state !== "running")
     return { ...result, ...(output && { output: lastOf(output, MAX_OUTPUT_CHARS) }) };
@@ -226,6 +226,8 @@ function started(result: ComputeDispatchResult) {
     note: "It is not done and still runs. `output` is what it printed so far. compute_job with its jobId shows the last part of its output again, with what came since, and how it ended.",
   };
 }
+const started = (result: ComputeDispatchResult) =>
+  result.kind === "job" ? startedJob(result) : result;
 
 const listedRun = ({ runtime, ...run }: ComputeRunRecord) => ({
   ...Struct.pick(run, ["threadId", "runId", "startedAtMs", "endedAtMs", "outcome", "costMicros"]),
@@ -302,7 +304,7 @@ export const computeTools = [
     ComputeThreadInput.mapFields(Struct.omit(["threadId"])),
     (service, actor, input) =>
       Effect.all({
-        status: service.binding(actor, input),
+        status: Effect.map(service.binding(actor, input), statusForAgent),
         authorized: service.authorized(actor, input),
         savedValues: service.savedValues(actor, input),
         machines: service.machines(actor, input),
@@ -311,7 +313,7 @@ export const computeTools = [
   ),
   tool(
     "list_compute",
-    "List the running sandboxes this thread may use, in the order T3 Code would choose them, with what is free in each right now, and what a `new` one would cost. Use one with room before you create another, unless the user asked for a new one. A `shared` one runs for another thread. bind_compute with a revision source gives this thread a folder of its own there, with its own project's files. It needs no reservation, so what is free can change. Threads in one sandbox can read and change each other's files. From a sandbox of its own, a thread can send a single job to another with offload_compute. Never starts a sandbox.",
+    "List the running sandboxes this thread may use, in the order T3 Code would choose them, with what is free in each, and what a `new` one would cost. If the work needs a certain size, pass it as `resources`: all of these then have it. Use one with room before you create another, unless the user asked for a new one. `full` names those of this project that run but have no room for this thread, and why: tell the user if they expected you to use one. A `shared` one runs for another thread. bind_compute with a revision source gives this thread a folder and an account of its own there, with its own project's files. The two can't read or stop each other's work, but they share CPU, memory and network, local servers included. It needs no reservation, so what is free can change. From a sandbox, a thread can send a single job to another with offload_compute. A task handed out from a sandbox runs in that one while it has room, so choose none for it. Never starts a sandbox.",
     ComputeListInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.advise(a, i),
     true,
@@ -337,7 +339,7 @@ export const computeTools = [
   ),
   tool(
     "create_compute",
-    `Create a new sandbox within the approved budget, when list_compute shows none with room, the user asked for a new one, or the work needs Docker and none there has it. This can incur charges. Pass the values that list_compute gives for \`new\`. Add \`docker: true\` only for work that needs Docker or Docker Compose: only this thread and its subagents can use such a sandbox, and a thread that already works in a sandbox can't get one this way. Then use bind_compute to work in its /home/t3-job/project; creating alone moves nothing. Reuse the request ID on retry. If it is refused, stop and tell the user why: ${NOT_A_SANDBOX}.`,
+    `Create a new sandbox within the approved budget, when list_compute shows none with room, the user asked for a new one, or the work needs Docker and none there has it. This can incur charges. Pass the values that list_compute gives for \`new\`. Add \`docker: true\` only for work that needs Docker or Docker Compose: only this thread and its subagents can use such a sandbox, and a thread that already works in a sandbox can't get one this way. Then use bind_compute to work in it; creating alone moves nothing. Reuse the request ID on retry. If it is refused and the answer names no other way, stop and tell the user why: ${NOT_A_SANDBOX}.`,
     ComputeCreateInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.create(a, i),
   ),
@@ -349,14 +351,14 @@ export const computeTools = [
   ),
   tool(
     "release_compute",
-    "Release this thread's unused reservation. The one that came with a sandbox is not refunded and not given again.",
+    "Release this thread's unused reservation. The one that came with a sandbox returns no money and is not given again. A sandbox costs money until it is stopped.",
     ComputeReleaseInput.mapFields(Struct.omit(["threadId"])),
     (s, a, i) => s.release(a, i),
   ),
   tool(
     "stop_compute",
-    "Stop an owned sandbox after all jobs have exited.",
-    ComputeStopInput.mapFields(Struct.omit(["threadId"])),
+    "Stop an owned sandbox after all jobs have exited. One billed by the hour then costs only the time it ran.",
+    ComputeStopInput.mapFields(Struct.omit(["threadId", "withoutSaving"])),
     (s, a, i) => s.stop(a, i),
   ),
   tool(
@@ -401,7 +403,7 @@ export const computeTools = [
   ),
   tool(
     "bring_child_work",
-    "Get the commits of a child thread that has its own sandbox. They become a branch of your repository, t3-child/<name>, and you merge it with Git. It works while the child runs and after its sandbox ended. For a finished child, task_status has already done it. `uncommitted` in the result counts the child's changed files that are not on the branch. To get those too, as one more commit, call again with `uncommitted: true`.",
+    "Get the commits of a child thread that works in a sandbox. They become a branch of your repository, t3-child/<name>, and you merge it with Git. It works while the child runs and after its sandbox ended. For a finished child, task_status has already done it. `uncommitted` in the result counts the child's changed files that are not on the branch. To get those too, as one more commit, call again with `uncommitted: true`.",
     Schema.Struct({
       childThreadId: ThreadId,
       uncommitted: Schema.optionalKey(Schema.Boolean),
@@ -557,9 +559,21 @@ export const computeTools = [
   ),
   tool(
     "request_machine_access",
-    "Ask the user for a machine outside the sandbox: the one T3 runs on, or a linked one by name. Use it when the work needs something only that machine has, such as a login, `gh`, `orch` or the user's own files. Say what for in one sentence: the user reads it on a card. `run` gives a shell as the user, `read` only the files in `folders`. Without `folders`, a shell on T3's machine starts in this project's folder. Ask for one hour or less unless the work is known to take longer. Returns at once, and the answer comes as a message.",
+    "Ask the user for a machine outside the sandbox: the one T3 runs on, or a linked one by name. Use it when the work needs something only that machine has, such as a login, `gh`, `orch` or the user's own files. If you have switch_to_machine, use that for such work, and ask here only with `deploy`. Say what for in one sentence: the user reads it on a card. `run` gives a shell as the user, `read` only the files in `folders`. Without `folders`, a shell on T3's machine starts in this project's folder. To put files on it with compute_deploy, most threads with full access need no request. Pass `deploy` when compute_deploy told you to ask, or when a command has to run there after each copy. It then names that one command, such as `docker compose up -d --build`, and `folders` the one folder to fill, with access `run`. It gives nothing else on that machine. The user reads the command, so keep it short. A program it leaves running goes on after the command, also with the next deploy, so let the command end the last one first, and send its output to a file outside that folder. Docker, systemd or launchd also keep an app running when T3 or the machine restarts. Ask for one hour or less unless the work is known to take longer. Returns at once, and the answer comes as a message.",
     ComputeAskMachineInput.mapFields(Struct.omit(["threadId"])),
     (_, __, i, { ask }) => ask(i),
+  ),
+  tool(
+    "compute_deploy",
+    "Put what you built in this sandbox on a machine of the user's: a folder's contents, or one file. Use it only for a machine that the user or your task named, by its name from get_compute_binding. `path` is in the sandbox, `folder` on the machine, by its full path or from its home folder, such as ~/apps/notes. The result has the full path. The folder then holds exactly these files. Deploying again replaces all of it, so anything the program writes must live somewhere else. A folder with other files in it is refused. If something in it was changed since the last time, or another project put it there, the old one stays beside it at `kept`: tell the user. Everything in `path` goes along, `.env`, keys and `.git` too. Build for that machine's system and leave out what it does not need. It starts nothing there, unless the user allowed a command for this folder: that then runs in it, and `job` and `output` say how it went. Supply the current bindingRevision, and a new clientRequestId for each new version you put there.",
+    ComputeDeployInput.mapFields(Struct.omit(["threadId"])),
+    (s, a, i) =>
+      s.deploy(a, i).pipe(
+        Effect.map(({ notStarted: why, job, ...done }) => ({
+          ...(job ? startedJob({ ...done, job }) : done),
+          ...(why && { notStarted: notStarted(why) }),
+        })),
+      ),
   ),
   ...dispatchTools,
 ];
@@ -586,7 +600,6 @@ export function isListedTool(access: McpComputeAccess, name: string) {
   if (access === "switched") return switched.has(name);
   if (name === "switch_to_sandbox") return false;
   if (name === "switch_to_machine") return access === "bound_root";
-  if (name === "request_machine_access") return access !== "bound_root";
   return access !== "offered" || entry.has(name);
 }
 const byName = new Map(computeTools.map((t) => [t.name, t]));
@@ -602,6 +615,8 @@ const ownBranch = new Set([
   "ci_logs",
 ]);
 export const isOwnBranchTool = (name: string) => ownBranch.has(name);
+/** In a sandbox they show the pages it serves, and no other `preview_` tool is offered. */
+const ownPage = new Set(["preview_open", "preview_snapshot"]);
 const ownThread = new Set([
   "t3_thread_launch",
   "create_threads",
@@ -620,4 +635,5 @@ export const isBoundTool = (name: string, own: boolean) =>
   isOwnBranchTool(name) ||
   // It only reads, and `delegate_task` takes its providers and models from there.
   name === "orchestrator_capabilities" ||
+  ownPage.has(name) ||
   (own && ownThread.has(name));

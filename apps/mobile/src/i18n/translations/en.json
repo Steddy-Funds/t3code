@@ -15647,6 +15647,15 @@
   "54cb42617a374258": [["provider"], " is signed out"],
   "ccf58550e32a948e": ["Sign in to ", ["provider"], " on ", ["machine"], "."],
   "18df38bcaa1e2e2a": [["provider"], "’s last starts today are kept for your own threads"],
+  "12d451918451a707": [
+    ["provider"],
+    " doesn’t say when there are more. Tasks and schedules can start sooner if extra starts there can be paid for."
+  ],
+  "fbc18dab2c5965f0": [
+    "Tasks and schedules can start again by ",
+    ["time"],
+    ", or sooner if extra starts there can be paid for."
+  ],
   "ace73a1bb8e254aa": [["provider"], " doesn’t say when there are more."],
   "9871e7e2c4466030": ["Tasks and schedules can start again by ", ["time"], "."],
   "025a19ff3bac49c1": [["provider"], " isn’t running"],
@@ -16021,6 +16030,20 @@
   "c56e785c4113d6ed": [["cost"], " for the sandbox"],
   "7a2f3c01c674b630": "Agent’s log",
   "18c3e61535380907": ["Sandbox · ", ["provider"]],
+  "ae1304fa0f16efbb": [
+    "Up to ",
+    ["price"],
+    " for the first ",
+    [
+      "count",
+      "plural",
+      {
+        "one": "hour",
+        "other": [["count"], " hours"]
+      }
+    ],
+    ", more while in use"
+  ],
   "f109cc3aef13d280": "Can’t run again: its files were removed.",
   "672685c2763f1515": "The agent's commands and file changes and this thread's terminals move to the sandbox. The conversation stays here.",
   "fbef88b9aac20aa4": "Folders",
@@ -16097,6 +16120,7 @@
   "9543493432101abc": "Free",
   "2652b66160997e5d": "Being set up",
   "94bc15c79340d20d": "No size turned on",
+  "8441339d55f4e824": ["Limit reached · ", ["spent"], " of ", ["cap"]],
   "d795af9b4dd1de9f": [["price"], " · ", ["spent"], " spent"],
   "7a8628f111077e3f": [["price"], " · ", ["spent"], " of ", ["cap"]],
   "2dcfbbbd9ee49aa7": [
@@ -16371,6 +16395,8 @@
   "7d78550a67f82540": "Not stopped: some of the work in this sandbox couldn’t be saved. Stopping without saving loses it.",
   "3fe90907c73fcf26": [["provider"], " (removed)"],
   "d0585e172d2900d1": "Lends nothing right now",
+  "34df4cf270dbaf98": ["Free to ", ["price"], " an hour"],
+  "9cf65426fb7cadb5": [["low"], " to ", ["high"], " an hour"],
   "7c36d8e222819bc2": "Not allowed there yet",
   "8e7d2778e922e4a0": "Not linked any more",
   "cb25955b13a0cdf1": "Linked again, not confirmed yet",

@@ -41,6 +41,9 @@ export interface SandboxRow {
 /** When the plan has a start again, if that is known, and what one costs until then. */
 export type NoStarts = Pick<ComputeStartProblem, "startsAgainAtMs" | "startsKept" | "extraStart">;
 
+/** The plan's starts of the day to leave for people's own threads, and when to leave none. */
+export type KeptStarts = Pick<ComputeProvision, "keepStarts" | "paidStartMicros">;
+
 /**
  * Fails where an `extraStart` may not be paid. With `reserve` its price counts from then on, without
  * it this only asks.
@@ -71,7 +74,7 @@ export interface SandboxProvider {
   /** The complete listing, or a failure. A partial one could pass for proof that a sandbox ended. */
   readonly list: Effect.Effect<ReadonlyArray<SandboxRow>, ComputeFailure>;
   /** What `create` would say of the plan's starts now. Fails if it would fail for another reason. */
-  readonly noStarts?: (keepStarts: number) => Effect.Effect<NoStarts | null, ComputeFailure>;
+  readonly noStarts?: (kept: KeptStarts) => Effect.Effect<NoStarts | null, ComputeFailure>;
   /** Checks product, size and price before anything is sent. */
   readonly quote: (
     input: ComputeProvision,

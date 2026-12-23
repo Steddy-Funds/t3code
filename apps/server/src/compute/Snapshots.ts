@@ -40,7 +40,15 @@ import type { jobs } from "./Jobs.ts";
 import { offloadWork, type jobFiles } from "./OffloadWork.ts";
 import { parentUnsaved } from "./Start.ts";
 import type { ControllerPorts } from "./Routing.ts";
-import { ASKED, EMPTY, isTold, longestSave, RECLAIM, UNATTENDED } from "./workspace/AutoCapture.ts";
+import {
+  ASKED,
+  EMPTY,
+  isTold,
+  longestSave,
+  QUICK,
+  RECLAIM,
+  UNATTENDED,
+} from "./workspace/AutoCapture.ts";
 import { approvedIn, contentDigest, sortEntries, wasShown } from "./workspace/Manifest.ts";
 import {
   checkBound,
@@ -240,6 +248,7 @@ export function snapshots(
       approved: digests,
       // Only a person can be asked. Nobody else's save waits for an answer.
       leaveOut: actor.kind === "client" ? "unsavable" : "unapproved",
+      ...(actor.kind === "t3" && QUICK.test(input.clientRequestId) && { quick: true as const }),
     });
     if ("paths" in result) return { kind: "approval", exceptions: result };
     const allowed = [...approved, ...(input.exceptions?.paths ?? [])];

@@ -1,10 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { computeErrorMessage, savedAtLabel } from "@t3tools/client-runtime/state/compute";
+import { computeRequestError, savedAtLabel } from "@t3tools/client-runtime/state/compute";
 import { computeSwitchCost, computeSwitchNote } from "@t3tools/client-runtime/state/compute-start";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import type {
   ComputeBindingStatus,
   ComputeSwitchInput,
@@ -52,8 +48,7 @@ function useSwitch({ threadRef: { environmentId, threadId }, status: { revision 
       input: { threadId, bindingRevision: revision, to, ...options },
     });
     setPending(false);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
-      setError(computeErrorMessage(squashAtomCommandFailure(result), m));
+    if (result._tag === "Failure") setError(computeRequestError(result, m));
   };
   return { allowed, pending, error, switchTo };
 }

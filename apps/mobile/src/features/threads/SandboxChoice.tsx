@@ -358,7 +358,12 @@ function MoveSandbox({
                 leftOut={leftOut}
                 roots={binding.roots}
               />
-              <SaveToo threadRef={threadRef} status={status} binding={binding} />
+              <SaveToo
+                key={status.savedAtMs}
+                threadRef={threadRef}
+                status={status}
+                binding={binding}
+              />
             </View>
           ) : null}
         </>

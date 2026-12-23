@@ -1459,7 +1459,7 @@ it.effect("saves a design file as it is, from where the thread may read, and fin
       typeof content === "string"
         ? fs.writeFileString(path.join(root, file), content)
         : fs.writeFile(path.join(root, file), content);
-    const feature = "\uFEFFFeature: Unlink a bank\r\n\r\n  Scenario: The quokka stays  \r\n";
+    const feature = "\uFEFFFeature: Unlink a bank\r\n\r\n  Scenario: The quokka stays, Écran  \r\n";
     const tsp = `// ${"é".repeat(200_000)}\nstruct Link {\n  accessToken: AccessToken,\n}`;
     yield* write("checkout/ux/link.feature", feature);
     yield* write("checkout/link.tsp", tsp);
@@ -1516,6 +1516,7 @@ it.effect("saves a design file as it is, from where the thread may read, and fin
         [path.join(root, "outside.md"), "capability_denied", "outside"],
         ["linked.md", "capability_denied", "outside"],
         ["up/outside.md", "capability_denied", "outside"],
+        ["up/nowhere/x.md", "capability_denied", "outside"],
         ["hard.md", "invalid_request", "hard link"],
         ["nowhere.md", "invalid_request", "No file"],
         ["ux", "invalid_request", "No file"],
@@ -1551,6 +1552,8 @@ it.effect("saves a design file as it is, from where the thread may read, and fin
       const searches = [
         ["Outside", []],
         ["QUOKKA", [[own, featureNote]]],
+        ["Écran", [[own, featureNote]]],
+        ["ÉCRAN", [[own, featureNote]]],
         ["quokka nowhere", []],
         // One word is only in the title, the other only in a note.
         ["design-own quokka", [[own, featureNote]]],

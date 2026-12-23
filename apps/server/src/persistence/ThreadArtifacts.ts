@@ -204,6 +204,15 @@ const toError = (operation: string) => (cause: unknown) =>
     ? PersistenceDecodeError.fromSchemaError(operation, cause)
     : new PersistenceSqlError({ operation, cause });
 
+/** A lowercase word as SQLite's `lower` leaves it, which only knows A to Z: `Écran`, `ÉCRAN`. */
+const formsOf = (word: string) => [
+  ...new Set(
+    [word, word.charAt(0).toUpperCase() + word.slice(1), word.toUpperCase()].map((form) =>
+      form.replaceAll(/[A-Z]/gu, (letter) => letter.toLowerCase()),
+    ),
+  ),
+];
+
 const decodeRecord = Schema.decodeEffect(Schema.fromJsonString(ThreadRecord));
 const decodeArtifact = Effect.fnUntraced(function* <Row extends { readonly record: string | null }>(
   row: Row,
@@ -348,17 +357,20 @@ const make = Effect.gen(function* () {
   });
   const findListed = SqlSchema.findAll({
     Request: Schema.Struct({
-      words: Schema.fromJsonString(Schema.Array(Schema.String)),
+      words: Schema.fromJsonString(Schema.Array(Schema.Array(Schema.String))),
       offset: Schema.Int,
       limit: Schema.Int,
     }),
     Result: StoredListing,
     execute: ({ words, offset, limit }) => sql`
-      WITH word AS (SELECT value AS text FROM json_each(${words})),
+      WITH form AS (
+        SELECT word.key AS word, form.value AS text
+        FROM json_each(${words}) AS word, json_each(word.value) AS form
+      ),
       held AS (
-        SELECT note.thread_id, note.name, word.text AS word
+        SELECT DISTINCT note.thread_id, note.name, form.word
         FROM thread_artifact_notes AS note
-        JOIN word ON instr(note.name, word.text) > 0 OR instr(lower(note.text), word.text) > 0
+        JOIN form ON instr(note.name, form.text) > 0 OR instr(lower(note.text), form.text) > 0
       ),
       matched AS (
         SELECT thread_id, json_group_array(name ORDER BY words DESC, name) AS names
@@ -376,13 +388,16 @@ const make = Effect.gen(function* () {
           SELECT 1 FROM thread_artifact_notes AS note WHERE note.thread_id = artifact.thread_id
         ))
         AND NOT EXISTS (
-          SELECT 1 FROM word
-          WHERE instr(lower(thread.title), word.text) = 0
-            AND instr(lower(COALESCE(artifact.record_json, '')), word.text) = 0
-            AND NOT EXISTS (
-              SELECT 1 FROM held
-              WHERE held.thread_id = artifact.thread_id AND held.word = word.text
-            )
+          SELECT 1 FROM json_each(${words}) AS word
+          WHERE NOT EXISTS (
+            SELECT 1 FROM form
+            WHERE form.word = word.key AND (instr(lower(thread.title), form.text) > 0
+              OR instr(lower(COALESCE(artifact.record_json, '')), form.text) > 0)
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM held
+            WHERE held.thread_id = artifact.thread_id AND held.word = word.key
+          )
         )
       ORDER BY artifact.updated_at DESC
       LIMIT ${limit} OFFSET ${offset}
@@ -404,7 +419,7 @@ const make = Effect.gen(function* () {
     list: Effect.fn("ThreadArtifacts.list")(
       function* ({ query, offset, limit }) {
         const rows = yield* findListed({
-          words: [...new Set(query?.toLowerCase().match(/\S+/gu))],
+          words: [...new Set(query?.toLowerCase().match(/\S+/gu))].map(formsOf),
           offset,
           limit,
         });

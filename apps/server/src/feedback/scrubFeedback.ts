@@ -158,7 +158,7 @@ const BUILT_IN_TYPES = new Set(
   RwLock Atomic Channel Task registry callable`.split(/\s+/u),
 );
 const SIZED_NUMBER = /^(?:[ui](?:[1-9]\d{0,2}|size)|f(?:16|32|64))$/u;
-const TYPE_NAME = /^(?:[A-Z]|[A-Z][A-Za-z]*[a-z][A-Za-z]*)$/u;
+const TYPE_NAME = /^(?:(?:^|\.)(?:[A-Z]|[A-Z][A-Za-z]*[a-z][A-Za-z]*))+$/u;
 const MAX_TYPE_CHARS = 200;
 const ONE_TYPE = String.raw`[?!*]?[A-Za-z_][\w.]*(?:<[\w \t,<>|&?[\].]*>|\[[\w \t,<>|&?[\].]*\])*`;
 const TYPE = new RegExp(String.raw`^${ONE_TYPE}(?:[ \t]*[|&][ \t]*${ONE_TYPE})*`, "u");
@@ -181,12 +181,14 @@ const namesType = (match: RegExpExecArray, namedTypes: boolean) => {
   if (value === undefined) return false;
   const start = match.index + match[0].length - value.length;
   if (!match.input.slice(match.index, start).trimEnd().endsWith(":")) return false;
-  const rest = match.input.slice(start, start + MAX_TYPE_CHARS);
+  const cut = start + MAX_TYPE_CHARS;
+  // The mark keeps a cut from passing for the end of the value.
+  const rest = match.input.slice(start, cut) + (match.input.length > cut ? "…" : "");
   const type = TYPE.exec(rest)?.[0];
   return (
     type !== undefined &&
     AFTER_TYPE.test(rest.slice(type.length)) &&
-    (type.match(/\w+/gu) ?? []).every(
+    (type.match(/[\w.]+/gu) ?? []).every(
       (name) =>
         BUILT_IN_TYPES.has(name) || SIZED_NUMBER.test(name) || (namedTypes && TYPE_NAME.test(name)),
     )

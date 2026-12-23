@@ -1,3 +1,7 @@
+// oxlint-disable effecttsgo/node-builtin-import -- FileSystem has neither lstat nor the descriptor's own path.
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+
 import { decodeUtf8 } from "@t3tools/provider-core/server/collectStreamText";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
@@ -5,6 +9,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import {
+  type OpenMediaFile,
   openMediaFile,
   realPathWithoutNativeResolver,
   streamMediaFile,
@@ -47,6 +52,43 @@ export class NoteFileError extends Schema.TaggedError<NoteFileError>()("NoteFile
   }
 }
 
+const DESCRIPTORS = "/proc/self/fd";
+const knowsDescriptorPaths = NodeFS.existsSync(DESCRIPTORS);
+/** Enough that nobody swaps a folder in time for every one of them. */
+const PATH_CHECKS = 64;
+
+/**
+ * Whether the open file lies at `file`. A folder above it can be swapped for a link and back between
+ * any two looks at the path, so only the descriptor tells for sure, and only Linux can be asked.
+ */
+const liesAt = Effect.fn("liesAt")(function* (file: string, { handle, info }: OpenMediaFile) {
+  if (knowsDescriptorPaths) {
+    const descriptor = `${DESCRIPTORS}/${handle.fd}`;
+    return (yield* Effect.promise(() => NodeFSP.readlink(descriptor).catch(() => null))) === file;
+  }
+  for (let check = 0; check < PATH_CHECKS; check++) {
+    const now = yield* Effect.promise(() =>
+      NodeFSP.lstat(file, { bigint: true }).catch(() => null),
+    );
+    if (now?.dev !== info.dev || now.ino !== info.ino) return false;
+    if ((yield* realPathWithoutNativeResolver(file)) !== file) return false;
+  }
+  return true;
+});
+
+/** The deepest part of a path that is there, as a link or not. */
+const deepestExisting = (path: Path.Path, file: string) =>
+  Effect.promise(async () => {
+    let part = file;
+    const isThere = () =>
+      NodeFSP.lstat(part).then(
+        () => true,
+        () => false,
+      );
+    while (path.dirname(part) !== part && !(await isThere())) part = path.dirname(part);
+    return part;
+  });
+
 /**
  * Reads a file for an agent, which must not get at one it could not read itself: without
  * `anywhere`, only what lies inside `checkout` once every link and `..` is resolved.
@@ -66,17 +108,19 @@ export const readNoteFile = Effect.fn("readNoteFile")(function* (input: {
   const file = yield* realPathWithoutNativeResolver(requested);
   if (file === null) {
     // Whether a file outside exists is not for this agent to learn either.
-    const named = isInside(requested) || isWithinRoot(path, requested, input.checkout);
-    return yield* fail(named ? "missing" : "outside");
+    const part = yield* realPathWithoutNativeResolver(yield* deepestExisting(path, requested));
+    return yield* fail(input.anywhere || (part !== null && isInside(part)) ? "missing" : "outside");
   }
   if (!isInside(file)) return yield* fail("outside");
   const isServerInternalPath = yield* makeIsServerInternalPath;
   if (yield* isServerInternalPath(file)) return yield* fail("private");
 
-  // It refuses a file that was swapped since its path was resolved.
   const opened = yield* openMediaFile(file).pipe(Effect.orElseSucceed(() => null));
   if (opened === null) return yield* fail("missing");
-  if (!input.anywhere && opened.info.nlink !== 1n) return yield* fail("linked");
+  if (!input.anywhere) {
+    if (!(yield* liesAt(file, opened))) return yield* fail("outside");
+    if (opened.info.nlink !== 1n) return yield* fail("linked");
+  }
   const { size } = opened.info;
   if (size > BigInt(MAX_BYTES)) return yield* fail("tooLarge");
   const content = streamMediaFile(opened, 0n, size);

@@ -183,6 +183,9 @@ it("keeps the types of a design and removes secrets in the same places", () => {
   for (const line of [`token: string)${secret}`, `token: string=${secret}`]) {
     assert.equal(typed(line), "[redacted]");
   }
+  assert.equal(scrubSecrets("password: u12.u34"), "[redacted]");
+  assert.equal(typed("token: Schema.Type,"), "token: Schema.Type,");
+  assert.equal(typed(`password: ${"Ab".repeat(100)}x9-hunter`), "[redacted]");
   assert.equal(typed("token: ghp_abcdefghijklmnop1234567890"), "[redacted]");
 });
 

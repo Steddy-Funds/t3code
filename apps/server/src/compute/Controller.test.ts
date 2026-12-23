@@ -2646,6 +2646,11 @@ it.effect.each([
       state.targets = [];
       yield* service.list(owner, { threadId });
     }
+    const pick = Effect.fnUntraced(function* (pickedAdapterId: ComputeAdapterId) {
+      const { version, value } = (yield* store.bindings.get(threadId))!;
+      yield* store.bindings.replace({ ...value, pickedAdapterId }, version);
+    });
+    yield* pick(docker.adapterId);
     const shown: ComputeSandboxStart[] = [];
     let written = false;
     const going = yield* service
@@ -2659,8 +2664,7 @@ it.effect.each([
     yield* TestClock.adjust(waits);
     assert.deepEqual(shown, [{ silentAgain: true }]);
     if (until === "a person writes") {
-      const { version, value } = (yield* store.bindings.get(threadId))!;
-      yield* store.bindings.replace({ ...value, pickedAdapterId: boat.adapterId }, version);
+      yield* pick(boat.adapterId);
       written = true;
     }
     yield* TestClock.adjust("1 minute");

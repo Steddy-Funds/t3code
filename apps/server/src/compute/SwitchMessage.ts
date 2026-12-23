@@ -6,8 +6,10 @@ import {
   type OrchestrationV2Run,
   type ThreadId,
 } from "@t3tools/contracts";
+import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as Effect from "effect/Effect";
 
+import { isLoadPauseInterrupt } from "../orchestration-v2/LoadPausePolicy.ts";
 import type { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import type { ComputeActor } from "./ComputePorts.ts";
 import type { ComputeService } from "./ComputeService.ts";
@@ -62,6 +64,21 @@ const cancel = (threads: Threads, threadId: ThreadId, runs: ReadonlyArray<Orches
     { discard: true },
   );
 
+/** Whether a person stopped the turn, which can take a while to end. */
+const wasStopped = Effect.fn("SwitchMessage.wasStopped")(function* (
+  threads: Threads,
+  threadId: ThreadId,
+  runs: ReadonlyArray<OrchestrationV2Run>,
+) {
+  const run = latestExecutedRun(runs);
+  if (!run) return false;
+  const { turnItems } = yield* threads.getThreadRecords(threadId, ["turnItems"], {
+    turnItemTypes: ["run_interrupt_request"],
+    turnItemRunIds: [run.id],
+  });
+  return turnItems.some((item) => item.status !== "cancelled" && !isLoadPauseInterrupt(item));
+});
+
 /** Who left what the thread goes on with after this turn: its agent, or T3 for a silent sandbox. */
 export const nextWaits = (threads: Threads, threadId: ThreadId) =>
   threads.getThreadRecords(threadId, ["runs"]).pipe(
@@ -76,7 +93,8 @@ export const nextWaits = (threads: Threads, threadId: ThreadId) =>
 
 /**
  * Queues what the thread goes on with after this turn. It has one such message, so this replaces
- * the one that waits, whoever left that, but only once it is queued itself. Says whether it is.
+ * the one that waits, whoever left that, but only once it is queued itself. Says whether it is:
+ * after a Stop it is not.
  */
 export const queueNext = Effect.fn("SwitchMessage.queueNext")(
   function* (
@@ -87,6 +105,7 @@ export const queueNext = Effect.fn("SwitchMessage.queueNext")(
     summary?: string,
   ) {
     const { runs } = yield* threads.getThreadRecords(threadId, ["runs"]);
+    if (yield* wasStopped(threads, threadId, runs)) return false;
     const asked = nextMessageIds(threadId, requestId);
     // Its receipt would answer for a message that was cancelled, and nothing would be queued.
     const ids = runs.some(

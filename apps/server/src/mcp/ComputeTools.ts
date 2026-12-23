@@ -187,7 +187,7 @@ export const registrations = Effect.fnUntraced(function* ({
   const threads = yield* ThreadManagementService;
   // Each call looks at what the others left for the next turn.
   const switchLock = yield* KeyedLock.make<ThreadId>();
-  /** The run a thread is in, or null once a person has stopped it. */
+  /** The run a thread is in. */
   const runOf = (threadId: ThreadId) =>
     threads.getThreadRecords(threadId, ["runs"]).pipe(
       Effect.map(({ runs }) => runs.find(({ status }) => status === "running")?.id ?? null),
@@ -253,7 +253,7 @@ export const registrations = Effect.fnUntraced(function* ({
                       if (!goesOn || again) return;
                       if (waits) return "itself";
                       if (current.thread?.subagent) return "task";
-                      // Not where a person moves the thread, or has stopped the turn.
+                      // Not where a person moves the thread, or the turn has ended.
                       if (moves || run === null || run !== (yield* runOf(threadId))) return;
                       return (yield* queueNext(
                         threads,

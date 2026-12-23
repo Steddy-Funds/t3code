@@ -46,6 +46,7 @@ import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { nextMessageIds } from "../compute/SwitchMessage.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
@@ -3585,6 +3586,42 @@ it.effect("keeps a queued message queued when promoted into a run that Stop reac
       const queued = projection.runs.find((run) => run.id === queuedRun.id);
       assert.equal(queued?.status, "queued");
       assert.isTrue(queued?.queueHeld);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("holds what an agent leaves for its next turn once Stop reached this one", () =>
+  Effect.gen(function* () {
+    const { started, layer, startFirstTurn } = yield* nextTurnSelectionHarness("next-after-stop");
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const threadId = yield* startFirstTurn;
+      yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("stop"),
+        threadId,
+        runId: started[0]!.runId,
+        holdQueue: true,
+      });
+      const { commandId, messageId } = nextMessageIds(threadId, "asked");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId,
+        threadId,
+        messageId,
+        text: "Go on there",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      yield* worker.drain();
+
+      const { runs } = yield* orchestrator.getThreadProjection(threadId);
+      assert.lengthOf(started, 1);
+      const next = runs.find((run) => run.userMessageId === messageId);
+      assert.deepInclude(next, { status: "queued", queueHeld: true });
     }).pipe(Effect.provide(layer));
   }),
 );

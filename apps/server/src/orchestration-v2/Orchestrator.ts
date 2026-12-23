@@ -217,6 +217,7 @@ import {
 } from "./NotificationMailbox.ts";
 import { ComputeStore } from "../compute/ComputeStore.ts";
 import { readBinding } from "../compute/Core.ts";
+import { isNextMessage } from "../compute/SwitchMessage.ts";
 import { EventSinkV2 } from "./EventSink.ts";
 import {
   decideGuestMessageSend,
@@ -9748,6 +9749,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command.createdBy === "agent" &&
         command.creationSource === "provider" &&
         !(yield* stopReachedRun(command, command.threadId, activeRun.id));
+      // A stopped run goes on until its provider ends it, and its agent can still ask to go on.
+      const nextAfterStop =
+        activeRun !== undefined &&
+        isNextMessage(command.threadId, command.messageId) &&
+        (yield* runWasStopped(command.threadId, activeRun.id).pipe(mapDispatchError(command)));
       let steerFollowUpQueuePosition: number | undefined;
       if (command.steerFollowUpAfterRunOrdinal !== undefined) {
         const afterRunOrdinal = command.steerFollowUpAfterRunOrdinal;
@@ -9790,6 +9796,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         // A restart cancels its run; nobody knows whether the provider read the steer, so a person decides.
         ...(worktreeMissingRun !== undefined ||
         loadPauseHolds ||
+        nextAfterStop ||
         steerFollowUpSource?.status === "cancelled" ||
         (heldRunsToRelease.length === 0 &&
           queueIsHeld &&

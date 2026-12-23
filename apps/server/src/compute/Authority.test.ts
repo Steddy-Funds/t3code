@@ -1773,10 +1773,15 @@ it.effect.each([{ connection: "stopped" }, { connection: "ready" }] as const)(
 /** A thread in its turn, with the messages that wait for the end of it. */
 const threadInTurn = () => {
   const runs = [{ id: "turn", status: "running", userMessageId: "turn" }];
+  const stops: Array<string> = [];
   const receipts = new Set<string>();
   const texts = new Map<string, string>();
   const threads = {
-    getThreadRecords: () => Effect.sync(() => ({ runs: runs.map((run) => ({ ...run })) })),
+    getThreadRecords: () =>
+      Effect.sync(() => ({
+        runs: runs.map((run) => ({ ...run })),
+        turnItems: stops.map((message) => ({ type: "run_interrupt_request", message })),
+      })),
     dispatch: (command: {
       readonly commandId: string;
       readonly messageId?: string;
@@ -1796,6 +1801,7 @@ const threadInTurn = () => {
   };
   return {
     runs,
+    stops,
     layer: Layer.succeed(ThreadManagementService, threads as never),
     waiting: () => runs.flatMap(({ id, status }) => (status === "queued" ? [texts.get(id)] : [])),
   };
@@ -1903,8 +1909,12 @@ it.effect.each([
   ["a silent call, then a switch that fails", ["silent", "unknown", "silent"], "silent"],
   ["a switch, then one that is refused", ["switch", "held"], "switch"],
   ["a switch, then one that fails", ["switch", "unknown"], "switch"],
+  ["none, for a silent call after a Stop", ["silent"], null],
+  ["none, for a switch after a Stop", ["switch"], null],
 ] as const)("a thread goes on with one message after its turn: %s", ([what, calls, left]) => {
-  const { layer, waiting } = threadInTurn();
+  const { stops, layer, waiting } = threadInTurn();
+  // The turn still runs then, until its provider has ended it.
+  if (left === null) stops.push("Stopped");
   const bound = { threadId: owner, revision: 1, binding: sandboxBinding(owner) };
   let switching: ComputeSwitch | undefined;
   let atWork: ReadonlyArray<string> = [];
@@ -1932,11 +1942,14 @@ it.effect.each([
     const answers = yield* Effect.all(calls.map(call), {
       concurrency: what === "both at once" ? 2 : 1,
     });
-    assert.deepEqual(waiting(), [left === "switch" ? "Deploy it" : SILENT_NEXT]);
+    assert.deepEqual(
+      waiting(),
+      left === null ? [] : [left === "switch" ? "Deploy it" : SILENT_NEXT],
+    );
     assert.equal(switching?.to, left === "switch" ? "machine" : undefined);
     // What the agent hears last is what happens.
     const last = answers.at(-1)!;
-    if (calls.at(-1) === "silent")
+    if (left !== null && calls.at(-1) === "silent")
       assert.match(last, left === "switch" ? /asked for earlier/ : /T3 goes on by itself/);
     if (calls.at(-1) === "held") assert.match(last, /still happens/);
   }).pipe(

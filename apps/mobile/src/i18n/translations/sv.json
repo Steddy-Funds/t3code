@@ -16336,6 +16336,11 @@
   "4a85326f9631445e": "Provar kontot…",
   "a48b34d1adb829b6": "Lägger till...",
   "4ba472a56facdcf3": "Den här leverantören har tagits bort.",
+  "326f4fc4becb25ed": [
+    "T3 Code fortsätter be ",
+    ["provider"],
+    " att stoppa. Tills dess kan det kosta mer än din gräns."
+  ],
   "bb17337ea2e3faf6": "Klistra in nyckeln",
   "f7d14c96c5d91e13": "Spara",
   "83d8b9f8fb73587d": "Storlekar",
@@ -16387,6 +16392,7 @@
   "f302dd6801b4f249": "Längsta körtid",
   "23b292c2d7668656": ["Gränser för allt på ", ["machine"]],
   "acbafc74a70c4e1c": [["spent"], " använt eller reserverat"],
+  "af7057fe104f6a11": [["spent"], " använt eller reserverat · börjar om ", ["day"]],
   "64346e96037cbfd4": ["Slutade ", ["day"], ". Inga nya sandlådor."],
   "58f46a36b3d8d908": "Används tillsammans",
   "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB används"],
@@ -16408,26 +16414,6 @@
       }
     ]
   ],
-  "2dcfbbbd9ee49aa7": [
-    [
-      "startsLeft",
-      "plural",
-      {
-        "one": [["startsLeft"], " start kvar i dag"],
-        "other": [["startsLeft"], " starter kvar i dag"]
-      }
-    ]
-  ],
-  "d5cf3f6d1054309e": [
-    [
-      "hours",
-      "plural",
-      {
-        "one": [["hours"], " timme kvar"],
-        "other": [["hours"], " timmar kvar"]
-      }
-    ]
-  ],
   "eb2e189946330783": [
     [
       "count",
@@ -16440,6 +16426,21 @@
   ],
   "7d59925d43e72a4e": ["Dess API-nyckel raderas från ", ["machine"], "."],
   "d89380afe4ef3998": "Du kan lägga till den igen när som helst.",
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " visar fortfarande att ",
+    ["sandboxes"],
+    " körs, trots att tiden är ute. Stoppa den där först. Efter detta kan T3 Code inte stoppa den."
+  ],
+  "fb6f816d50210e1a": [
+    "T3 Code kunde inte se att de här sandlådorna har stoppats: ",
+    ["sandboxes"],
+    ". Kontrollera hos ",
+    ["provider"],
+    " att ingen av dem körs. Efter detta kan T3 Code inte stoppa dem."
+  ],
+  "6834025c038f028b": "Ta bort ändå",
+  "c9f484bacc8c5dfb": "Ingen körs, ta bort",
   "f4fa03ae9deda09c": "Av",
   "94505880fdc31b8f": "Redo",
   "6ab8ad23d0e3aee2": ["I ", ["duration"], " från start"],

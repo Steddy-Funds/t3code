@@ -243,7 +243,12 @@ function Account({
   const trouble = computeProviderTrouble(entry, m);
   return (
     <View className="gap-3">
-      <SettingsSection title={gt`Account`} {...(check && { footer: computeCheckLabel(check, (endsAtMs) => computeLastDay(endsAtMs, now, locale), m) })}>
+      <SettingsSection
+        title={gt`Account`}
+        {...(check && {
+          footer: computeCheckLabel(check, (endsAtMs) => computeLastDay(endsAtMs, now, locale), m),
+        })}
+      >
         <ListRowLayout
           label={
             signedOut

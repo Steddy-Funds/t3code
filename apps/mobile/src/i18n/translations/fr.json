@@ -16598,6 +16598,11 @@
   "4a85326f9631445e": "Essai du compte…",
   "a48b34d1adb829b6": "Ajout...",
   "4ba472a56facdcf3": "Ce fournisseur a été retiré.",
+  "326f4fc4becb25ed": [
+    "T3 Code continue de demander l’arrêt à ",
+    ["provider"],
+    ". D’ici là, cela peut coûter plus que votre limite."
+  ],
   "bb17337ea2e3faf6": "Collez la clé",
   "f7d14c96c5d91e13": "Enregistrer",
   "83d8b9f8fb73587d": "Tailles",
@@ -16649,6 +16654,7 @@
   "f302dd6801b4f249": "Durée maximale",
   "23b292c2d7668656": ["Limites pour tout sur ", ["machine"]],
   "acbafc74a70c4e1c": [["spent"], " dépensés ou réservés"],
+  "af7057fe104f6a11": [["spent"], " dépensés ou réservés · repart à zéro le ", ["day"]],
   "64346e96037cbfd4": ["Terminé le ", ["day"], ". Aucun nouveau bac à sable."],
   "58f46a36b3d8d908": "Utilisé au total",
   "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " Go utilisés"],
@@ -16670,26 +16676,6 @@
       }
     ]
   ],
-  "2dcfbbbd9ee49aa7": [
-    [
-      "startsLeft",
-      "plural",
-      {
-        "one": [["startsLeft"], " démarrage restant aujourd’hui"],
-        "other": [["startsLeft"], " démarrages restants aujourd’hui"]
-      }
-    ]
-  ],
-  "d5cf3f6d1054309e": [
-    [
-      "hours",
-      "plural",
-      {
-        "one": [["hours"], " heure restante"],
-        "other": [["hours"], " heures restantes"]
-      }
-    ]
-  ],
   "eb2e189946330783": [
     [
       "count",
@@ -16702,6 +16688,21 @@
   ],
   "7d59925d43e72a4e": ["Sa clé API est supprimée de ", ["machine"], "."],
   "d89380afe4ef3998": "Vous pouvez l’ajouter à nouveau à tout moment.",
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " indique encore ",
+    ["sandboxes"],
+    " comme en cours d’exécution, alors que son temps est écoulé. Arrêtez-le d’abord là-bas. Ensuite, T3 Code ne pourra plus l’arrêter."
+  ],
+  "fb6f816d50210e1a": [
+    "T3 Code n’a pas pu voir que ces bacs à sable se sont arrêtés : ",
+    ["sandboxes"],
+    ". Vérifiez chez ",
+    ["provider"],
+    " qu’aucun ne tourne. Ensuite, T3 Code ne pourra plus les arrêter."
+  ],
+  "6834025c038f028b": "Retirer quand même",
+  "c9f484bacc8c5dfb": "Aucun ne tourne, retirer",
   "f4fa03ae9deda09c": "Désactivé",
   "94505880fdc31b8f": "Prêt",
   "6ab8ad23d0e3aee2": ["Pendant ", ["duration"], " à partir du démarrage"],

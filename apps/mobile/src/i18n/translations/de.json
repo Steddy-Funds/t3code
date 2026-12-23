@@ -16591,6 +16591,11 @@
   "4a85326f9631445e": "Konto wird ausprobiert…",
   "a48b34d1adb829b6": "Wird hinzugefügt...",
   "4ba472a56facdcf3": "Dieser Anbieter wurde entfernt.",
+  "326f4fc4becb25ed": [
+    "T3 Code bittet ",
+    ["provider"],
+    " weiter um den Stopp. Bis dahin kann das mehr kosten als dein Limit."
+  ],
   "bb17337ea2e3faf6": "Schlüssel einfügen",
   "f7d14c96c5d91e13": "Speichern",
   "83d8b9f8fb73587d": "Größen",
@@ -16642,6 +16647,7 @@
   "f302dd6801b4f249": "Längste Laufzeit",
   "23b292c2d7668656": ["Limits für alles auf ", ["machine"]],
   "acbafc74a70c4e1c": [["spent"], " ausgegeben oder reserviert"],
+  "af7057fe104f6a11": [["spent"], " ausgegeben oder reserviert · beginnt neu am ", ["day"]],
   "64346e96037cbfd4": ["Beendet am ", ["day"], ". Keine neuen Sandboxes."],
   "58f46a36b3d8d908": "Zusammen in Verwendung",
   "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB in Verwendung"],
@@ -16663,26 +16669,6 @@
       }
     ]
   ],
-  "2dcfbbbd9ee49aa7": [
-    [
-      "startsLeft",
-      "plural",
-      {
-        "one": ["Heute noch ", ["startsLeft"], " Start"],
-        "other": ["Heute noch ", ["startsLeft"], " Starts"]
-      }
-    ]
-  ],
-  "d5cf3f6d1054309e": [
-    [
-      "hours",
-      "plural",
-      {
-        "one": ["Noch ", ["hours"], " Stunde"],
-        "other": ["Noch ", ["hours"], " Stunden"]
-      }
-    ]
-  ],
   "eb2e189946330783": [
     [
       "count",
@@ -16695,6 +16681,21 @@
   ],
   "7d59925d43e72a4e": ["Der API-Schlüssel wird von ", ["machine"], " gelöscht."],
   "d89380afe4ef3998": "Du kannst ihn jederzeit wieder hinzufügen.",
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " führt ",
+    ["sandboxes"],
+    " noch als laufend, obwohl die Zeit abgelaufen ist. Stoppe sie zuerst dort. Danach kann T3 Code sie nicht mehr stoppen."
+  ],
+  "fb6f816d50210e1a": [
+    "T3 Code konnte nicht sehen, dass diese Sandboxes gestoppt haben: ",
+    ["sandboxes"],
+    ". Prüfe bei ",
+    ["provider"],
+    ", dass keine davon läuft. Danach kann T3 Code sie nicht mehr stoppen."
+  ],
+  "6834025c038f028b": "Trotzdem entfernen",
+  "c9f484bacc8c5dfb": "Keine läuft, entfernen",
   "f4fa03ae9deda09c": "Aus",
   "94505880fdc31b8f": "Bereit",
   "6ab8ad23d0e3aee2": ["Für ", ["duration"], " ab dem Start"],

@@ -17734,6 +17734,11 @@
   "4a85326f9631445e": "Sprawdzanie konta…",
   "a48b34d1adb829b6": "Dodawanie...",
   "4ba472a56facdcf3": "Ten dostawca został usunięty.",
+  "326f4fc4becb25ed": [
+    "T3 Code nadal prosi ",
+    ["provider"],
+    " o zatrzymanie. Do tego czasu koszt może przekroczyć Twój limit."
+  ],
   "bb17337ea2e3faf6": "Wklej klucz",
   "f7d14c96c5d91e13": "Zapisz",
   "83d8b9f8fb73587d": "Rozmiary",
@@ -17789,6 +17794,7 @@
   "f302dd6801b4f249": "Najdłuższe działanie",
   "23b292c2d7668656": ["Limity dla wszystkiego na ", ["machine"]],
   "acbafc74a70c4e1c": ["Wydano lub zarezerwowano ", ["spent"]],
+  "af7057fe104f6a11": ["Wydano lub zarezerwowano ", ["spent"], " · zaczyna się od nowa ", ["day"]],
   "64346e96037cbfd4": ["Zakończono ", ["day"], ". Bez nowych piaskownic."],
   "58f46a36b3d8d908": "Łącznie w użyciu",
   "fd88f7f281e6a255": ["W użyciu: ", ["cpu"], " CPU · ", ["memory"], " GB"],
@@ -17812,30 +17818,6 @@
       }
     ]
   ],
-  "2dcfbbbd9ee49aa7": [
-    [
-      "startsLeft",
-      "plural",
-      {
-        "one": ["Dziś pozostało ", ["startsLeft"], " uruchomienie"],
-        "few": ["Dziś pozostały ", ["startsLeft"], " uruchomienia"],
-        "many": ["Dziś pozostało ", ["startsLeft"], " uruchomień"],
-        "other": ["Dziś pozostało ", ["startsLeft"], " uruchomienia"]
-      }
-    ]
-  ],
-  "d5cf3f6d1054309e": [
-    [
-      "hours",
-      "plural",
-      {
-        "one": ["Pozostała ", ["hours"], " godzina"],
-        "few": ["Pozostały ", ["hours"], " godziny"],
-        "many": ["Pozostało ", ["hours"], " godzin"],
-        "other": ["Pozostało ", ["hours"], " godziny"]
-      }
-    ]
-  ],
   "eb2e189946330783": [
     [
       "count",
@@ -17850,6 +17832,21 @@
   ],
   "7d59925d43e72a4e": ["Jego klucz API zostanie usunięty z ", ["machine"], "."],
   "d89380afe4ef3998": "Możesz go w każdej chwili dodać ponownie.",
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " nadal pokazuje, że ",
+    ["sandboxes"],
+    " działa, choć czas już minął. Najpierw zatrzymaj tę piaskownicę tam. Potem T3 Code nie będzie mógł jej zatrzymać."
+  ],
+  "fb6f816d50210e1a": [
+    "T3 Code nie widzi, aby te piaskownice się zatrzymały: ",
+    ["sandboxes"],
+    ". Sprawdź w ",
+    ["provider"],
+    ", czy żadna z nich nie działa. Potem T3 Code nie będzie mógł ich zatrzymać."
+  ],
+  "6834025c038f028b": "Usuń mimo to",
+  "c9f484bacc8c5dfb": "Żadna nie działa, usuń",
   "f4fa03ae9deda09c": "Wyłączony",
   "94505880fdc31b8f": "Gotowy",
   "6ab8ad23d0e3aee2": ["Na ", ["duration"], " od rozpoczęcia"],

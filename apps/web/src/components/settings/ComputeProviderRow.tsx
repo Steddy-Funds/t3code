@@ -529,9 +529,7 @@ function RemoveDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>{gt`Remove ${{ provider: title }}?`}</AlertDialogTitle>
           <AlertDialogDescription>
-            {overdue
-              ? computeOverdueNote(overdue, title, m)
-              : computeRemoveNote(entry, machine, m)}
+            {overdue ? computeOverdueNote(overdue, title, m) : computeRemoveNote(entry, machine, m)}
           </AlertDialogDescription>
           {unsaved ? (
             <UnsavedThreads environmentId={environmentId} unsaved={unsaved} />

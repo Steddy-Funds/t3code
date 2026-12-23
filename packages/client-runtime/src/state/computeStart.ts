@@ -693,6 +693,7 @@ export const newSandboxes = (
       adapter: choice,
       // The server rounds the cost of the whole time up.
       hourlyMicros: Math.floor((choice.maxCostMicros * 3600) / choice.ttlSeconds),
+      ...(choice.maxStartMicros && { startMicros: choice.maxStartMicros }),
       ...(choice.size && { size: choice.size }),
     }));
   const { adapters, budget, sizes } = seen;

@@ -624,13 +624,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
         }
         case "dispatch": {
           if ("jobId" in command) {
-            const job = yield* launch(
-              keyOf(command.jobId),
-              message,
-              command,
-              home?.account,
-              hold,
-            );
+            const job = yield* launch(keyOf(command.jobId), message, command, home?.account, hold);
             const { operation } = command;
             const background =
               operation.kind === "terminal" ||

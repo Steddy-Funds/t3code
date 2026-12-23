@@ -228,7 +228,9 @@ function Account({
     <>
       <GroupedSection
         title={m(msg("Account"))}
-        {...(check && { footer: computeCheckLabel(check, (endsAtMs) => computeLastDay(endsAtMs, now, locale), m) })}
+        {...(check && {
+          footer: computeCheckLabel(check, (endsAtMs) => computeLastDay(endsAtMs, now, locale), m),
+        })}
       >
         <TextBlock
           title={(signedOut ? account?.name : undefined) ?? computeAccountLabel(setup, m)}
@@ -375,9 +377,7 @@ function Remove({ setup, machine, ...props }: EditorProps & { readonly machine: 
           : []),
       ].join("\n"),
       confirmTitle:
-        unsaved || !overdue
-          ? m(msg("Remove without saving"))
-          : computeOverdueConfirm(overdue, m),
+        unsaved || !overdue ? m(msg("Remove without saving")) : computeOverdueConfirm(overdue, m),
       destructive: true,
     });
     if (confirmed) await remove(computeRemoveAnswers(agreed, unsaved, overdue));

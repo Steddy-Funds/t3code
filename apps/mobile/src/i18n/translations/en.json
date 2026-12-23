@@ -16215,6 +16215,11 @@
   "4a85326f9631445e": "Trying the account…",
   "a48b34d1adb829b6": "Adding...",
   "4ba472a56facdcf3": "This provider was removed.",
+  "326f4fc4becb25ed": [
+    "T3 Code keeps asking ",
+    ["provider"],
+    " to stop. Until it has, this can cost more than your limit."
+  ],
   "bb17337ea2e3faf6": "Paste the key",
   "f7d14c96c5d91e13": "Save",
   "83d8b9f8fb73587d": "Sizes",
@@ -16266,6 +16271,7 @@
   "f302dd6801b4f249": "Longest run",
   "23b292c2d7668656": ["Limits for everything on ", ["machine"]],
   "acbafc74a70c4e1c": [["spent"], " spent or reserved"],
+  "af7057fe104f6a11": [["spent"], " spent or reserved · starts again ", ["day"]],
   "64346e96037cbfd4": ["Ended ", ["day"], ". No new sandboxes."],
   "58f46a36b3d8d908": "In use together",
   "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB in use"],
@@ -16287,26 +16293,6 @@
       }
     ]
   ],
-  "2dcfbbbd9ee49aa7": [
-    [
-      "startsLeft",
-      "plural",
-      {
-        "one": [["startsLeft"], " start left today"],
-        "other": [["startsLeft"], " starts left today"]
-      }
-    ]
-  ],
-  "d5cf3f6d1054309e": [
-    [
-      "hours",
-      "plural",
-      {
-        "one": [["hours"], " hour left"],
-        "other": [["hours"], " hours left"]
-      }
-    ]
-  ],
   "eb2e189946330783": [
     [
       "count",
@@ -16319,6 +16305,21 @@
   ],
   "7d59925d43e72a4e": ["Its API key is deleted from ", ["machine"], "."],
   "d89380afe4ef3998": "You can add it again at any time.",
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " still lists ",
+    ["sandboxes"],
+    " as running, although its time is up. Stop it there first. After this, T3 Code can’t stop it."
+  ],
+  "fb6f816d50210e1a": [
+    "T3 Code couldn’t see that these sandboxes have stopped: ",
+    ["sandboxes"],
+    ". Check at ",
+    ["provider"],
+    " that none of them runs. After this, T3 Code can’t stop them."
+  ],
+  "6834025c038f028b": "Remove anyway",
+  "c9f484bacc8c5dfb": "None runs, remove",
   "f4fa03ae9deda09c": "Off",
   "94505880fdc31b8f": "Ready",
   "6ab8ad23d0e3aee2": ["For ", ["duration"], " from the start"],

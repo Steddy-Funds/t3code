@@ -16515,6 +16515,11 @@
   "4a85326f9631445e": "Testando a conta…",
   "a48b34d1adb829b6": "Adicionando...",
   "4ba472a56facdcf3": "Este provedor foi removido.",
+  "326f4fc4becb25ed": [
+    "O T3 Code continua pedindo a ",
+    ["provider"],
+    " que pare. Até lá, isso pode custar mais que o seu limite."
+  ],
   "bb17337ea2e3faf6": "Cole a chave",
   "f7d14c96c5d91e13": "Salvar",
   "83d8b9f8fb73587d": "Tamanhos",
@@ -16566,6 +16571,7 @@
   "f302dd6801b4f249": "Execução mais longa",
   "23b292c2d7668656": ["Limites para tudo em ", ["machine"]],
   "acbafc74a70c4e1c": [["spent"], " gastos ou reservados"],
+  "af7057fe104f6a11": [["spent"], " gastos ou reservados · recomeça em ", ["day"]],
   "64346e96037cbfd4": ["Terminou em ", ["day"], ". Nenhum novo sandbox."],
   "58f46a36b3d8d908": "Em uso no total",
   "fd88f7f281e6a255": [["cpu"], " CPU · ", ["memory"], " GB em uso"],
@@ -16587,26 +16593,6 @@
       }
     ]
   ],
-  "2dcfbbbd9ee49aa7": [
-    [
-      "startsLeft",
-      "plural",
-      {
-        "one": [["startsLeft"], " inicialização restante hoje"],
-        "other": [["startsLeft"], " inicializações restantes hoje"]
-      }
-    ]
-  ],
-  "d5cf3f6d1054309e": [
-    [
-      "hours",
-      "plural",
-      {
-        "one": [["hours"], " hora restante"],
-        "other": [["hours"], " horas restantes"]
-      }
-    ]
-  ],
   "eb2e189946330783": [
     [
       "count",
@@ -16619,6 +16605,21 @@
   ],
   "7d59925d43e72a4e": ["A chave de API é excluída de ", ["machine"], "."],
   "d89380afe4ef3998": "Você pode adicioná-lo novamente a qualquer momento.",
+  "60d36e899f66e0f4": [
+    ["provider"],
+    " ainda mostra ",
+    ["sandboxes"],
+    " em execução, embora o tempo tenha acabado. Pare-o lá primeiro. Depois disso, o T3 Code não poderá pará-lo."
+  ],
+  "fb6f816d50210e1a": [
+    "O T3 Code não conseguiu ver que estes sandboxes pararam: ",
+    ["sandboxes"],
+    ". Verifique em ",
+    ["provider"],
+    " se nenhum deles está rodando. Depois disso, o T3 Code não poderá pará-los."
+  ],
+  "6834025c038f028b": "Remover mesmo assim",
+  "c9f484bacc8c5dfb": "Nenhum está rodando, remover",
   "f4fa03ae9deda09c": "Desativado",
   "94505880fdc31b8f": "Pronto",
   "6ab8ad23d0e3aee2": ["Por ", ["duration"], " a partir do início"],

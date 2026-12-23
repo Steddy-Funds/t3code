@@ -6,6 +6,7 @@ import { choiceOf, goesOn, otherChoices } from "./Allowance.ts";
 import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import { madeByThread, pickedProvider, sameTarget, type Store } from "./Core.ts";
 import { STOP_AHEAD_MS } from "./Drivers.ts";
+import { isGivenUp } from "./Placement.ts";
 import { stopReason } from "./Reclaim.ts";
 import type { ControllerPorts } from "./Routing.ts";
 
@@ -28,6 +29,8 @@ const reasonOf = (
 ): NonNullable<ComputeBindingStatus["ended"]> => {
   const stop = receipts.find(({ verb, state }) => verb === "stop" && state !== "failed");
   if (stop) return { reason: stopReason(stop) ?? "stopped", atMs: stop.updatedAtMs };
+  if (target && isGivenUp(target, now))
+    return { reason: "gone", silentSinceMs: target.silentSinceMs };
   const { expiresAtMs = null, lastPingAtMs = null } = target ?? {};
   return expiresAtMs !== null &&
     expiresAtMs - STOP_AHEAD_MS <= now &&
@@ -36,6 +39,10 @@ const reasonOf = (
     : { reason: "gone" };
 };
 
+/** One that T3 gave up is `gone` too, but there T3 knows why. */
+const hasNoCause = ({ reason, silentSinceMs }: NonNullable<ComputeBindingStatus["ended"]>) =>
+  reason === "gone" && silentSinceMs === undefined;
+
 /** Whether T3 can't tell why a sandbox ended. */
 export const isUnexplained = Effect.fn("ComputeController.isUnexplained")(function* (
   store: Store,
@@ -43,15 +50,17 @@ export const isUnexplained = Effect.fn("ComputeController.isUnexplained")(functi
 ) {
   const target = (yield* store.targets.get(bound.targetId))?.value;
   const now = yield* Clock.currentTimeMillis;
-  return reasonOf(yield* receiptsOf(store, bound), target, now).reason === "gone";
+  return hasNoCause(reasonOf(yield* receiptsOf(store, bound), target, now));
 });
 
 /** Why a thread's sandbox ended, and whether the thread goes on in a new one by itself. */
 export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
   ports: ControllerPorts,
-  { threadId, binding, continued, switching }: ComputeBindingStatus,
+  { threadId, binding, continued }: ComputeBindingStatus,
   bound: Bound,
   target: ComputeSandboxTarget | undefined,
+  /** A person asked for the next one. */
+  asked: boolean,
 ) {
   const { store } = ports;
   const now = yield* Clock.currentTimeMillis;
@@ -60,10 +69,8 @@ export const readEnded = Effect.fn("ComputeController.readEnded")(function* (
   const emptied = binding?.emptiedAtMs !== undefined;
   const end = emptied ? { reason: "idle" as const } : reasonOf(receipts, target, now);
   const again =
-    end.reason === "gone" && continued?.unexplained && now - continued.atMs < AGAIN_WITHIN_MS;
+    hasNoCause(end) && continued?.unexplained && now - continued.atMs < AGAIN_WITHIN_MS;
   const ended = { ...end, ...(again && { again }) };
-  // A person asked for the next one.
-  const asked = switching?.to === "sandbox";
   // One that a person made is not replaced without them.
   const creator = receipts.find(({ verb }) => verb === "create");
   const next =

@@ -1625,7 +1625,7 @@ export const layer: Layer.Layer<
       if (resolvedPolicy._tag === "Failure") {
         const error = resolvedPolicy.failure;
         if (error._tag === "RuntimePolicyResolveError" && error.computeFailure) {
-          if (yield* waitForNext(projection, run, providerThread.driver)) return;
+          if (yield* waitForNext(projection, run, providerThread.driver, error.computeCode)) return;
           yield* blockSandboxStart(
             "compute-start-failure",
             error.computeCode ?? "unavailable",

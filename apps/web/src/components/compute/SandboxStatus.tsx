@@ -168,7 +168,7 @@ export function useSandboxBannerItem(
     const reason = status.ended ? computeEndReason(status.ended, formatTime, m) : null;
     const description = [
       computeNextLabel(status, m),
-      leftOut && connection === "stopped" ? computeLostLabel(leftOut, m) : null,
+      leftOut && connection === "stopped" ? computeLostLabel(leftOut, status.ended, m) : null,
       computeLimited(status) && !admin
         ? computeAdministratorLabel(hostName(threadRef.environmentId), m)
         : null,

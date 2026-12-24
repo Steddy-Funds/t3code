@@ -4,6 +4,12 @@ import * as Equal from "effect/Equal";
 type TurnUpdate = Extract<ProviderAdapter.ProviderAdapterEvent, { type: "provider_turn.updated" }>;
 const CHECKPOINT_MS = 10_000;
 
+const withoutCounters = (turn: TurnUpdate["providerTurn"]) => ({
+  ...turn,
+  tokenUsage: undefined,
+  turnTokenUsage: undefined,
+});
+
 // Only the root turn of one live attempt. Native children have independent
 // lifetimes and can be handed off, so their snapshots never enter this buffer.
 export function makeTurnUsageCheckpoints() {
@@ -35,14 +41,19 @@ export function makeTurnUsageCheckpoints() {
         turn.tokenUsage &&
         previous?.tokenUsage &&
         now < deadline &&
-        Equal.equals({ ...turn, tokenUsage: previous.tokenUsage }, previous)
+        Equal.equals(withoutCounters(turn), withoutCounters(previous))
       ) {
         pending = event;
         return { hold: true };
       }
       // A newer full snapshot supersedes the held counters. An ending turn
       // without counters inherits them from the persisted projection.
-      const flush = turn.id !== pending?.providerTurn.id || !turn.tokenUsage ? pending : undefined;
+      const flush =
+        turn.id !== pending?.providerTurn.id ||
+        !turn.tokenUsage ||
+        (pending.providerTurn.turnTokenUsage && !turn.turnTokenUsage)
+          ? pending
+          : undefined;
       pending = undefined;
       previous = turn;
       deadline = now + CHECKPOINT_MS;

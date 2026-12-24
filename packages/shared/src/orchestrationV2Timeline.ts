@@ -18,8 +18,14 @@ export function withPreviousProviderTurnUsage(
     next.turnTokenUsage !== undefined
   )
     return next;
-  const tokenUsage = turns.find((turn) => turn.id === next.id)?.tokenUsage;
-  return tokenUsage === undefined ? next : { ...next, tokenUsage };
+  const previous = turns.find((turn) => turn.id === next.id);
+  if (previous === undefined) return next;
+  const turnTokenUsage = next.turnTokenUsage ?? previous.turnTokenUsage;
+  return {
+    ...next,
+    ...(previous.tokenUsage === undefined ? {} : { tokenUsage: previous.tokenUsage }),
+    ...(turnTokenUsage === undefined ? {} : { turnTokenUsage }),
+  };
 }
 
 type TimelineRun = Pick<OrchestrationV2Run, "id" | "status"> &

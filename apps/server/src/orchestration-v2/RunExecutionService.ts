@@ -2422,7 +2422,11 @@ export const layer: Layer.Layer<
                     flushingUsage?.tokenUsage &&
                     latestTurn?.id === flushingUsage.id &&
                     !latestTurn.tokenUsage
-                      ? { ...latestTurn, tokenUsage: flushingUsage.tokenUsage }
+                      ? {
+                          ...latestTurn,
+                          tokenUsage: flushingUsage.tokenUsage,
+                          turnTokenUsage: latestTurn.turnTokenUsage ?? flushingUsage.turnTokenUsage,
+                        }
                       : latestTurn;
                   const squashed = Cause.squash(cause);
                   // An exclusive session closes when its thread detaches, and no terminal

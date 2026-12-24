@@ -4104,6 +4104,7 @@ export const layer: Layer.Layer<
                 sandboxed || thread.worktreePath === null
                   ? undefined
                   : path.resolve(thread.worktreePath),
+                run.modelSelection.options,
               );
             }
           }

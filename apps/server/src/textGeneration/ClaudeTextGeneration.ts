@@ -489,6 +489,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
             new TextGenerationError({
               operation,
               detail: "Claude returned invalid structured output.",
+              answered: true,
               cause,
             }),
           ),

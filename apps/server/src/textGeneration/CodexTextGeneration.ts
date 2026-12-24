@@ -522,6 +522,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
               new TextGenerationError({
                 operation,
                 detail: "Codex returned invalid structured output.",
+                answered: true,
                 cause,
               }),
             ),

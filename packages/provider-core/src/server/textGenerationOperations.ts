@@ -100,6 +100,7 @@ export const decodeJsonReply = <S extends Schema.Top>(
         new TextGenerationError({
           operation: request.operation,
           detail: `${provider} returned invalid structured output.`,
+          answered: true,
           cause,
         }),
     ),
@@ -114,6 +115,7 @@ export const generatedThreadTitle = (raw: string) => {
         new TextGenerationError({
           operation: "generateThreadTitle",
           detail: 'The model returned the placeholder title "title".',
+          answered: true,
         }),
       )
     : Effect.succeed(title);

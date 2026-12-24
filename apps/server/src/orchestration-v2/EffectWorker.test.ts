@@ -7,6 +7,7 @@ import {
   ProviderThreadId,
   RunAttemptId,
   RunId,
+  type ServerProvider,
   ThreadId,
   TurnItemId,
   VcsProcessExitError,
@@ -22,13 +23,16 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as SqlError from "effect/sql/SqlError";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
 import * as CheckpointService from "./CheckpointService.ts";
@@ -191,18 +195,27 @@ it.effect(
     ),
 );
 
-it.effect("a custom endpoint that refused is asked again before a held start is risked", () => {
-  const instance = ProviderInstanceId.make("endpoint");
-  const auth = { status: "authenticated", endpoint: "https://endpoint.test" } as const;
+/** Launches on one login. It serves the models in `serves` and publishes `report` when told to. */
+const makeLimitedLogin = Effect.fnUntraced(function* (auth: ServerProvider["auth"]) {
+  const instance = ProviderInstanceId.make("limited");
   const asked: string[] = [];
+  const started: string[] = [];
   const serves = new Set<string>();
+  let usageLimits: ServerProvider["usageLimits"];
+  const report = () =>
+    ({
+      instanceId: instance,
+      driver: "claudeAgent",
+      auth,
+      checkedAt: "1970-01-01T00:00:00.000Z",
+      ...(usageLimits && { usageLimits }),
+    }) as ServerProvider;
+  const changes = yield* Queue.unbounded<ReadonlyArray<ServerProvider>>();
   const provider = {
     instanceId: instance,
     driverKind: "claudeAgent",
-    auth: { credentialBinding: { owner: "provider", key: "endpoint" } },
-    snapshot: {
-      getSnapshot: Effect.succeed({ auth, checkedAt: "1970-01-01T00:00:00.000Z" }),
-    },
+    auth: { credentialBinding: { owner: "provider", key: "limited" } },
+    snapshot: { getSnapshot: Effect.sync(report) },
     textGeneration: {
       generateThreadTitle: ({ modelSelection: { model } }: ThreadTitleGenerationInput) =>
         Effect.suspend(() => {
@@ -211,10 +224,39 @@ it.effect("a custom endpoint that refused is asked again before a held start is 
         }),
     },
   } as unknown as ProviderInstance;
-  return Effect.gen(function* () {
+  const layer = DelegateLaunches.layer.pipe(
+    Layer.provide(
+      Layer.merge(
+        Layer.effect(
+          ProviderInstanceRegistry.ProviderInstanceRegistry,
+          Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (empty) => ({
+            ...empty,
+            getInstance: () => Effect.succeed(provider),
+          })),
+        ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
+        Layer.succeed(ProviderRegistry.ProviderRegistry, {
+          getProviders: Effect.sync(() => [report()]),
+          streamChanges: Stream.fromQueue(changes),
+        } as unknown as ProviderRegistry.ProviderRegistry["Service"]),
+      ),
+    ),
+  );
+  const publish = Effect.fnUntraced(function* (usedPercent: number, resetsAt: string) {
+    const checkedAt = DateTime.formatIso(yield* DateTime.now);
+    const window = {
+      id: "five_hour",
+      kind: "session",
+      label: "5h",
+      usedPercent,
+      resetsAt,
+    } as const;
+    usageLimits = { checkedAt, windows: [window] };
+    yield* Queue.offer(changes, [report()]);
+    yield* TestClock.adjust(1);
+  });
+  const refuse = Effect.fnUntraced(function* (model: string, resetAt: string) {
     const launches = yield* DelegateLaunches.DelegateLaunches;
-    const updatedAt = yield* DateTime.now;
-    const resetAt = DateTime.formatIso(DateTime.add(updatedAt, { hours: 4 }));
+    const at = yield* DateTime.now;
     const failure = {
       class: "usage_limit",
       code: "api_error_429",
@@ -222,69 +264,98 @@ it.effect("a custom endpoint that refused is asked again before a held start is 
       retryable: true,
       resetAt,
     } as const;
-    const refusal = {
-      id: TurnItemId.make("refusal"),
-      providerThreadId,
-      startedAt: updatedAt,
-      updatedAt,
-      status: "failed",
-      failure,
-    } as const;
-    yield* launches.observe(instance, refusal);
-    const started: string[] = [];
-    const start = (model: string) =>
-      Effect.gen(function* () {
-        const attempt = RunAttemptId.make(model);
-        const slot = { capacity: 4, release: Effect.void };
-        const { valid } = yield* launches.acquire(instance, threadId, attempt, slot, model);
-        assert.isTrue(yield* valid);
-        started.push(model);
-      }).pipe(Effect.scoped, Effect.forkScoped);
-    yield* start("one");
-    yield* TestClock.adjust("59 seconds");
-    assert.deepEqual(asked, []);
-    yield* TestClock.adjust("1 second");
-    assert.deepEqual(asked, ["one"]);
-    yield* TestClock.adjust("119 seconds");
-    assert.deepEqual(asked, ["one"]);
-    assert.deepEqual(started, []);
-    serves.add("one");
-    yield* TestClock.adjust("1 second");
-    assert.deepEqual([asked, started], [["one", "one"], ["one"]]);
-
-    // A limit on one model ends only with an answer of that model.
-    const modelCooldown = { model: "two", resetAt };
-    yield* launches.observe(instance, refusal, {
-      modelCooldown,
-      model: "two",
-      timedRetries: new Map(),
-    });
-    yield* start("two");
+    yield* launches.observe(
+      instance,
+      {
+        id: TurnItemId.make("refusal"),
+        providerThreadId,
+        startedAt: at,
+        updatedAt: at,
+        status: "failed",
+        failure,
+      },
+      { model, timedRetries: new Map() },
+    );
+  });
+  const start = (model: string) =>
+    Effect.gen(function* () {
+      const launches = yield* DelegateLaunches.DelegateLaunches;
+      const slot = { capacity: 4, release: Effect.void };
+      const attempt = RunAttemptId.make(model);
+      const { valid } = yield* launches.acquire(instance, threadId, attempt, slot, model);
+      assert.isTrue(yield* valid);
+      started.push(model);
+    }).pipe(Effect.scoped, Effect.forkScoped);
+  /** A turn of a top-level thread that starts now and is answered. */
+  const answer = Effect.fnUntraced(function* (model: string) {
+    const launches = yield* DelegateLaunches.DelegateLaunches;
     yield* TestClock.adjust(1);
     const startedAt = DateTime.toEpochMillis(yield* DateTime.now);
-    const turn = { instanceId: instance, startedAt };
-    yield* launches.finish(RunAttemptId.make("a"), true, { ...turn, model: "one" });
-    yield* TestClock.adjust("10 seconds");
-    assert.deepEqual(started, ["one"]);
-    yield* launches.finish(RunAttemptId.make("b"), true, { ...turn, model: "two" });
-    yield* TestClock.adjust("10 seconds");
-    assert.deepEqual(started, ["one", "two"]);
-  }).pipe(
-    Effect.provide(
-      DelegateLaunches.layer.pipe(
-        Layer.provide(
-          Layer.effect(
-            ProviderInstanceRegistry.ProviderInstanceRegistry,
-            Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (empty) => ({
-              ...empty,
-              getInstance: () => Effect.succeed(provider),
-            })),
-          ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
-        ),
-      ),
-    ),
-  );
+    const turn = { instanceId: instance, model, startedAt };
+    yield* launches.finish(RunAttemptId.make("top-level"), true, turn);
+    yield* TestClock.adjust("40 seconds");
+  });
+  return { layer, asked, started, serves, publish, refuse, start, answer };
 });
+
+it.effect("a custom endpoint that refused is asked for each model before a start is risked", () =>
+  Effect.gen(function* () {
+    const login = yield* makeLimitedLogin({
+      status: "authenticated",
+      endpoint: "https://endpoint.test",
+    });
+    const { asked, started, serves, refuse, start, answer } = login;
+    yield* Effect.gen(function* () {
+      const resetAt = "1970-01-01T04:00:00.000Z";
+      yield* refuse("one", resetAt);
+      yield* start("one");
+      yield* start("two");
+      yield* TestClock.adjust("59 seconds");
+      assert.deepEqual(asked, []);
+      yield* TestClock.adjust("1 second");
+      assert.deepEqual(asked, ["one", "two"]);
+      // Refusals of other turns meanwhile put nothing off.
+      yield* TestClock.adjust("100 seconds");
+      yield* refuse("one", resetAt);
+      yield* TestClock.adjust("19 seconds");
+      assert.lengthOf(asked, 2);
+      serves.add("one");
+      yield* TestClock.adjust("1 second");
+      assert.deepEqual(asked, ["one", "two", "one", "two"]);
+      // One model's answer says nothing about another, and its refusal later holds only itself.
+      assert.deepEqual(started, ["one"]);
+      yield* answer("one");
+      assert.deepEqual(started, ["one"]);
+      yield* refuse("one", resetAt);
+      yield* answer("two");
+      assert.deepEqual(started, ["one", "two"]);
+    }).pipe(Effect.provide(login.layer));
+  }),
+);
+
+it.effect("a window that the provider reports as full holds although a turn is answered", () =>
+  Effect.gen(function* () {
+    const login = yield* makeLimitedLogin({
+      status: "authenticated",
+      type: "max",
+      email: "person@example.test",
+    });
+    const { started, publish, refuse, start, answer } = login;
+    yield* Effect.gen(function* () {
+      // The report comes first, the refusal just after it.
+      yield* publish(100, "1970-01-01T04:00:00.000Z");
+      yield* refuse("one", "1970-01-01T04:00:00.000Z");
+      yield* start("one");
+      yield* answer("one");
+      yield* refuse("one", "1970-01-03T00:00:00.000Z");
+      yield* answer("one");
+      assert.deepEqual(started, []);
+      yield* publish(20, "1970-01-01T04:00:00.000Z");
+      yield* TestClock.adjust("40 seconds");
+      assert.deepEqual(started, ["one"]);
+    }).pipe(Effect.provide(login.layer));
+  }),
+);
 
 const lockedIndexMessage =
   "Git's index is locked. Wait for other Git operations to finish, then try again.";

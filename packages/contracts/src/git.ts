@@ -442,6 +442,8 @@ export class TextGenerationError extends Schema.TaggedError<TextGenerationError>
     operation: Schema.String,
     detail: Schema.String,
     cause: Schema.optional(Schema.Defect()),
+    /** The model did answer, but not in a form that can be used. */
+    answered: Schema.optional(Schema.Literal(true)),
   },
 ) {
   override get message(): string {

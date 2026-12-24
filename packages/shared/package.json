@@ -790,6 +790,10 @@
       "types": "./src/usageLimitsCopy.ts",
       "import": "./src/usageLimitsCopy.ts"
     },
+    "./threadUsageCopy": {
+      "types": "./src/threadUsageCopy.ts",
+      "import": "./src/threadUsageCopy.ts"
+    },
     "./usageFormatCopy": {
       "types": "./src/usageFormatCopy.ts",
       "import": "./src/usageFormatCopy.ts"

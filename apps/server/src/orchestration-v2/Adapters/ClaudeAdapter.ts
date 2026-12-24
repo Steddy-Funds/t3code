@@ -11706,10 +11706,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
                     input.context.steeredSegmentUsage,
                     {
                       rootModels: input.context.rootModels,
-                      running: runningClaudeTurnTokenUsage(
-                        input.context.requests,
-                        claudeTurnHasSubagents(input.context),
-                      ),
+                      requests: input.context.requests,
                       ...(input.result === undefined
                         ? {}
                         : {

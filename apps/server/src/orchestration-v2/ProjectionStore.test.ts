@@ -698,6 +698,51 @@ it.effect("upgrades the old shell index and search triggers once when the store 
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
+it.effect("a turn without token counts says whether its agent did anything", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = yield* addRolledBackRecoveryCandidate("uncounted-work");
+    const now = DateTime.formatIso(yield* DateTime.now);
+    const sql = yield* SqlClient.SqlClient;
+    const usage = (fields: object) => ({
+      turnTokenUsage: { usageScope: "main_agent", hasSubagents: false, ...fields },
+    });
+    const none = usage({ usageStatus: "unavailable" });
+    const command = usage({
+      usageStatus: "complete",
+      inputTokens: 0,
+      outputTokens: 0,
+      localCommand: true,
+    });
+    const cases = [
+      ["stopped-at-once", "interrupted", "run_interrupt_request", none, false],
+      ["error-text", "failed", "assistant_message", none, false],
+      ["local-command", "completed", "assistant_message", command, false],
+      ["stopped-reply", "interrupted", "assistant_message", none, true],
+      ["compaction", "completed", "compaction", command, true],
+      ["no-record", "cancelled", "command_execution", {}, true],
+    ] as const;
+    for (const [index, [turnId, status, type, payload]] of cases.entries()) {
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_provider_turns (
+          provider_turn_id, thread_id, provider_thread_id, node_id, ordinal, status, started_at,
+          completed_at, payload_json
+        ) VALUES (${turnId}, ${threadId}, 'provider-thread', 'node', ${index}, ${status}, ${now},
+          ${now}, ${JSON.stringify(payload)})`;
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_turn_items (
+          turn_item_id, thread_id, provider_turn_id, ordinal, type, status, updated_at, payload_json
+        ) VALUES (${`item:${turnId}`}, ${threadId}, ${turnId}, ${100 + index}, ${type},
+          'completed', ${now}, '{}')`;
+    }
+    const { providerTurns } = yield* store.getThreadUsageRecords([threadId]);
+    assert.deepEqual(
+      Object.fromEntries(providerTurns.map((turn) => [turn.id, turn.workedUncounted])),
+      Object.fromEntries(cases.map(([turnId, , , , worked]) => [turnId, worked])),
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("record reads restrict provider histories to delivery identities", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;

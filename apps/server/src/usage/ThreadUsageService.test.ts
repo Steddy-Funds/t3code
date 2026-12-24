@@ -1,4 +1,10 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Transcripts are read from a real temporary folder.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
 import { NodeHttpServer } from "@effect/platform-node";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
@@ -12,6 +18,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
@@ -30,7 +37,15 @@ import {
   linkTo,
   servePeer,
 } from "../peer/PeerLinks.testkit.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { claudeUsageFormat } from "../provider/Drivers/claudeUsage.ts";
 import * as ThreadUsageService from "./ThreadUsageService.ts";
+import {
+  make as makeCorrections,
+  TurnUsageCorrections,
+  type TurnUsageCorrection,
+} from "./TurnUsageCorrections.ts";
+import { correctSessionTurns, type LoggedRequest } from "./turnUsageCorrection.ts";
 import {
   summarizeThreadUsage,
   type ThreadUsageSources,
@@ -85,6 +100,8 @@ const usageThread = (
   ...fields,
 });
 
+const unrun = { id: "turn", startedAt: null, completedAt: null, workedUncounted: false };
+
 describe("thread usage", () => {
   it("prices side requests as cache reads, and subagents at the main agent's cache mix", () => {
     const measured = {
@@ -131,9 +148,8 @@ describe("thread usage", () => {
         toolCalls: new Map(),
         providerTurns: [
           {
+            ...unrun,
             threadId: thread,
-            startedAt: null,
-            completedAt: null,
             usage: {
               ...usage({ inputTokens: 999, outputTokens: 999, models: ["opus"] }),
               modelUsage: [
@@ -160,9 +176,8 @@ describe("thread usage", () => {
       threads: new Map(),
       toolCalls: new Map(),
       providerTurns: threadIds.map((threadId) => ({
+        ...unrun,
         threadId,
-        startedAt: null,
-        completedAt: null,
         usage: usage({ inputTokens: 60_000, models: ["tiered"] }),
       })),
     };
@@ -177,9 +192,8 @@ describe("thread usage", () => {
   it("keeps a model with one unpriced turn out of the total, as its row shows", () => {
     const thread = ThreadId.make("thread:a");
     const turn = (inputTokens: number) => ({
+      ...unrun,
       threadId: thread,
-      startedAt: null,
-      completedAt: null,
       usage: usage({ inputTokens, models: ["capped"] }),
     });
     const result = summarizeThreadUsage(
@@ -210,24 +224,32 @@ describe("thread usage", () => {
       ]),
       providerTurns: [
         {
+          ...unrun,
           threadId: thread,
           startedAt: "2026-11-01T10:00:00.000Z",
           completedAt: "2026-11-01T10:01:00.000Z",
           usage: usage({ inputTokens: 10, outputTokens: 1, models: ["priced"] }),
         },
         {
+          ...unrun,
           threadId: thread,
           startedAt: "2026-11-01T10:05:00.000Z",
           completedAt: null,
           usage: usage({ inputTokens: 3, outputTokens: 0, models: ["mystery"] }),
         },
         {
+          ...unrun,
           threadId: fork,
           startedAt: "2026-11-01T11:00:00.000Z",
           completedAt: "2026-11-01T11:00:30.000Z",
+          workedUncounted: true,
           usage: null,
         },
+        // Stopped or failed before a model did anything: known to have cost nothing.
+        { ...unrun, threadId: fork, usage: null },
+        { ...unrun, threadId: fork, usage: usage({ usageStatus: "partial", inputTokens: 0 }) },
         {
+          ...unrun,
           threadId: fork,
           startedAt: "2026-11-01T11:01:00.000Z",
           completedAt: "2026-11-01T11:02:00.000Z",
@@ -258,7 +280,7 @@ describe("thread usage", () => {
     expect(lineage).toMatchObject({
       threads: 2,
       costUsd: 27,
-      providerTurns: 4,
+      providerTurns: 6,
       unmeasuredTurns: 1,
       unpricedTurns: 1,
       toolCalls: 5,
@@ -303,10 +325,12 @@ describe("a thread's tree", () => {
     readonly threads: ReadonlyArray<readonly [ProjectionUsageThread, cost: number]>;
     readonly remoteThreads?: ReadonlyArray<Linked>;
     readonly callPeer: ThreadUsageSources["callPeer"];
+    readonly corrections?: ReadonlyMap<string, TurnUsageCorrection>;
   }) =>
     ThreadUsageService.make({
       environmentId: input.environmentId,
       callPeer: input.callPeer,
+      corrections: () => Effect.succeed(input.corrections ?? new Map()),
       pricer: Effect.succeed({
         pricing: { status: "fresh", source: "openrouter", fetchedAt: null, knownModels: 1 },
         price: (_, totals) => totals.outputTokens,
@@ -317,6 +341,8 @@ describe("a thread's tree", () => {
           toolCalls: new Map(),
           remoteThreads: input.remoteThreads ?? [],
           providerTurns: input.threads.map(([thread, cost]) => ({
+            ...unrun,
+            id: `turn:${thread.id}`,
             threadId: thread.id,
             startedAt: "2026-11-01T10:00:00.000Z",
             completedAt: "2026-11-01T10:01:00.000Z",
@@ -354,6 +380,28 @@ describe("a thread's tree", () => {
       ]);
       const trees = yield* service.readTrees({ threadIds: [id("root"), id("cell"), id("gone")] });
       expect(trees.map((entry) => entry.tree.costUsd)).toEqual([3211, 200]);
+    }),
+  );
+
+  it.effect("counts a turn as the logs corrected it, unless it ran on since", () =>
+    Effect.gen(function* () {
+      const correction = (completedAt: string) => ({
+        completedAt,
+        usage: usage({ outputTokens: 500, models: ["m"] }),
+      });
+      const service = yield* serviceOver({
+        environmentId: here.environmentId,
+        callPeer: () => Effect.fail(unreachable),
+        threads: [
+          [usageThread("root"), 1],
+          [child("cell", "root", "root"), 10],
+        ],
+        corrections: new Map([
+          ["turn:root", correction("2026-11-01T10:01:00.000Z")],
+          ["turn:cell", correction("2026-11-01T10:00:30.000Z")],
+        ]),
+      });
+      expect((yield* service.read({ threadId: id("root") })).lineage.costUsd).toBe(510);
     }),
   );
 
@@ -485,5 +533,218 @@ describe("a thread's tree", () => {
       expect(root?.tree.costUsd).toBe(1001);
       expect(root?.uncounted.map((row) => row.label)).toEqual(["Offline"]);
     }),
+  );
+});
+
+describe("usage corrected from a session's logs", () => {
+  const logged = (
+    timestampMs: number,
+    cachedInputTokens: number,
+    fields: Partial<LoggedRequest> = {},
+  ): LoggedRequest => ({
+    model: "opus",
+    speed: "standard",
+    main: true,
+    log: "main",
+    timestampMs,
+    reasoningTokens: 0,
+    counts: {
+      uncachedInputTokens: 0,
+      cachedInputTokens,
+      cacheCreationTokens: 0,
+      cacheCreation1hTokens: 0,
+      outputTokens: 1,
+    },
+    ...fields,
+  });
+  const turn = (
+    id: string,
+    startedMs: number,
+    endedMs: number,
+    recorded: TurnTokenUsage | null,
+  ) => ({
+    id,
+    startedMs,
+    endedMs,
+    usage: recorded,
+  });
+  const rows = (corrected: TurnTokenUsage | null | undefined) =>
+    corrected?.modelUsage?.map((row) => [row.cachedInputTokens, row.modelCalls]);
+
+  it("gives each request to one turn: its own, or the one that started the subagent", () => {
+    const helper = { main: false, log: "helper" };
+    const corrected = correctSessionTurns(
+      [turn("first", 100, 200, null), turn("second", 300, 400, null)],
+      [
+        // Copied from the session this one was forked off.
+        logged(50, 900),
+        logged(150, 10),
+        logged(160, 20, helper),
+        logged(250, 30, helper),
+        logged(350, 40),
+        logged(360, 50, helper),
+        logged(450, 60, helper),
+      ],
+    );
+    expect(rows(corrected.get("first"))).toEqual([[120, 4]]);
+    expect(rows(corrected.get("second"))).toEqual([[90, 2]]);
+    expect(corrected.get("first")).toMatchObject({
+      usageStatus: "partial",
+      inputTokens: 10,
+      hasSubagents: true,
+    });
+  });
+
+  it("keeps plausible side work of an old record, not a resumed session's history", () => {
+    const corrected = (otherInput: number) =>
+      rows(
+        correctSessionTurns(
+          [
+            turn(
+              "turn",
+              100,
+              200,
+              usage({
+                inputTokens: 1_000,
+                outputTokens: 1,
+                otherUsage: { inputTokens: otherInput, outputTokens: 0 },
+              }),
+            ),
+          ],
+          [logged(150, 1_000)],
+        ).get("turn"),
+      );
+    expect(corrected(0)).toEqual([[1_000, 1]]);
+    expect(corrected(900)).toEqual([
+      [1_000, 1],
+      [900, undefined],
+    ]);
+    expect(corrected(5_000_000)).toEqual([
+      [1_000, 1],
+      [1_100, undefined],
+    ]);
+  });
+
+  it("leaves a turn as recorded when the log lacks its requests", () => {
+    const recorded = usage({ inputTokens: 1_000, outputTokens: 1 });
+    expect(correctSessionTurns([turn("turn", 100, 200, recorded)], []).get("turn")).toBeNull();
+  });
+
+  it.effect("corrects a stopped turn once, from logs the user allowed", () =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() =>
+        NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "turn-usage-corrections-")),
+      );
+      yield* Effect.addFinalizer(() =>
+        Effect.promise(() => NodeFSP.rm(root, { recursive: true, force: true })),
+      );
+      const request = (messageId: string, timestamp: string, output_tokens: number) =>
+        `${JSON.stringify({
+          type: "assistant",
+          timestamp,
+          sessionId: "session",
+          requestId: messageId,
+          message: {
+            id: messageId,
+            model: "claude-opus-5-6",
+            usage: {
+              input_tokens: 1,
+              cache_creation_input_tokens: 8,
+              cache_creation: { ephemeral_1h_input_tokens: 8 },
+              output_tokens,
+            },
+          },
+        })}\n`;
+      const project = NodePath.join(root, "project");
+      const subagents = NodePath.join(project, "session", "subagents");
+      yield* Effect.promise(async () => {
+        await NodeFSP.mkdir(subagents, { recursive: true });
+        await NodeFSP.writeFile(
+          NodePath.join(project, "session.jsonl"),
+          request("main", "2026-12-01T10:00:10.000Z", 5),
+        );
+        await NodeFSP.writeFile(
+          NodePath.join(subagents, "agent-1.jsonl"),
+          request("helper", "2026-12-01T10:00:20.000Z", 7),
+        );
+      });
+
+      const allowed = yield* Ref.make(false);
+      const layerCorrections = Layer.effect(
+        TurnUsageCorrections,
+        makeCorrections(
+          Effect.map(Ref.get(allowed), (granted) => [
+            {
+              driver: "claudeAgent",
+              provider: "claude" as const,
+              instanceIds: new Set(granted ? ["claudeAgent"] : []),
+              dirs: granted ? [root] : [],
+              format: claudeUsageFormat,
+              resolveSpeeds: () => Effect.succeed(new Map()),
+            },
+          ]),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_provider_threads (
+            provider_thread_id, thread_id, provider, driver, provider_instance_id, status,
+            updated_at, payload_json
+          ) VALUES ('provider-thread', 'thread', 'claudeAgent', 'claudeAgent', 'claudeAgent',
+            'active', '2026-12-01T10:00:00.000Z',
+            ${JSON.stringify({ nativeThreadRef: { nativeId: "session" } })})`;
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_provider_turns (
+            provider_turn_id, thread_id, provider_thread_id, node_id, ordinal, status, started_at,
+            completed_at, payload_json
+          ) VALUES ('stopped', 'thread', 'provider-thread', 'node', 1, 'interrupted',
+            '2026-12-01T10:00:00.000Z', '2026-12-01T10:01:00.000Z', '{}')`;
+        const corrections = yield* TurnUsageCorrections;
+        const sweep = Effect.gen(function* () {
+          const running = yield* Effect.forkChild(corrections.sweep);
+          yield* TestClock.adjust("1 minute");
+          return yield* Fiber.join(running);
+        });
+
+        yield* TestClock.setTime(Date.parse("2026-12-01T10:05:00.000Z"));
+        yield* Ref.set(allowed, true);
+        expect(yield* corrections.sweep).toBe(0);
+        yield* TestClock.setTime(Date.parse("2026-12-02T10:00:00.000Z"));
+        yield* Ref.set(allowed, false);
+        expect(yield* corrections.sweep).toBe(0);
+        yield* Ref.set(allowed, true);
+        expect(yield* sweep).toBe(1);
+        expect(yield* sweep).toBe(0);
+
+        const corrected = (yield* corrections.forThreads([ThreadId.make("thread")])).get("stopped");
+        expect(corrected).toMatchObject({
+          completedAt: "2026-12-01T10:01:00.000Z",
+          usage: {
+            usageStatus: "partial",
+            inputTokens: 9,
+            outputTokens: 5,
+            hasSubagents: true,
+            modelUsage: [
+              {
+                model: "claude-opus-5-6",
+                uncachedInputTokens: 2,
+                cacheCreationTokens: 16,
+                cacheCreation1hTokens: 16,
+                outputTokens: 12,
+                modelCalls: 2,
+              },
+            ],
+          },
+        });
+      }).pipe(
+        Effect.provide(
+          layerCorrections.pipe(
+            Layer.provideMerge(SqlitePersistence.layerMemory),
+            Layer.provideMerge(NodeServices.layer),
+          ),
+        ),
+      );
+    }).pipe(Effect.scoped),
   );
 });

@@ -1,5 +1,19 @@
 import type { SDKResultMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { RuntimeTurnState, TurnTokenUsage } from "@t3tools/contracts";
+import type { UsageSpeed } from "@t3tools/provider-core/server/usage";
+
+import {
+  addCounts,
+  addRequest,
+  combineCounts,
+  countsBeyond,
+  inputOf,
+  type ModelUsageRow,
+  modelUsageRows,
+  NO_TOKENS,
+  type RequestGroups,
+  type TokenCounts,
+} from "../usage/turnModelUsage.ts";
 
 function finiteNonNegativeInteger(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0
@@ -49,36 +63,6 @@ function withEarlierSegmentUsage(
   return total;
 }
 
-type ModelUsageRow = NonNullable<TurnTokenUsage["modelUsage"]>[number];
-type TokenCounts = Omit<ModelUsageRow, "model">;
-const COUNT_FIELDS = [
-  "uncachedInputTokens",
-  "cachedInputTokens",
-  "cacheCreationTokens",
-  "outputTokens",
-] as const satisfies ReadonlyArray<keyof TokenCounts>;
-const NO_TOKENS: TokenCounts = {
-  uncachedInputTokens: 0,
-  cachedInputTokens: 0,
-  cacheCreationTokens: 0,
-  outputTokens: 0,
-};
-
-const combineCounts = (
-  left: TokenCounts,
-  right: TokenCounts,
-  combine: (left: number, right: number) => number,
-): TokenCounts => ({
-  uncachedInputTokens: combine(left.uncachedInputTokens, right.uncachedInputTokens),
-  cachedInputTokens: combine(left.cachedInputTokens, right.cachedInputTokens),
-  cacheCreationTokens: combine(left.cacheCreationTokens, right.cacheCreationTokens),
-  outputTokens: combine(left.outputTokens, right.outputTokens),
-});
-const sum = (left: number, right: number) => left + right;
-const remainder = (left: number, right: number) => Math.max(0, left - right);
-const inputOf = (counts: TokenCounts) =>
-  counts.uncachedInputTokens + counts.cachedInputTokens + counts.cacheCreationTokens;
-
 /** Per-model totals from the SDK's `modelUsage`, which grows for the life of one CLI process. */
 export type ClaudeModelLedger = ReadonlyMap<string, TokenCounts>;
 
@@ -109,6 +93,7 @@ export function claudeModelLedger(modelUsage: unknown): ClaudeModelLedger | unde
       uncachedInputTokens: input,
       cachedInputTokens: finiteNonNegativeInteger(fields.cacheReadInputTokens) ?? 0,
       cacheCreationTokens: finiteNonNegativeInteger(fields.cacheCreationInputTokens) ?? 0,
+      cacheCreation1hTokens: 0,
       outputTokens: output,
     });
   }
@@ -167,15 +152,17 @@ export function claudeLedgerDelta(
     const before = previous.get(model) ?? NO_TOKENS;
     inputTokens += inputOf(after) - inputOf(before);
     outputTokens += after.outputTokens - before.outputTokens;
-    addModelCounts(byModel, model, combineCounts(after, before, remainder));
+    addModelCounts(byModel, model, countsBeyond(after, before));
   }
   return { inputTokens, outputTokens, byModel };
 }
 
 // Claude Code keys its ledger by the selected id; a message's own model never has the suffix.
+const ledgerModel = (model: string) => model.trim().replace(CLAUDE_1M_SUFFIX, "");
+
 function addModelCounts(byModel: Map<string, TokenCounts>, model: string, counts: TokenCounts) {
-  const id = model.trim().replace(CLAUDE_1M_SUFFIX, "");
-  byModel.set(id, combineCounts(byModel.get(id) ?? NO_TOKENS, counts, sum));
+  const id = ledgerModel(model);
+  byModel.set(id, addCounts(byModel.get(id) ?? NO_TOKENS, counts));
 }
 
 export function addClaudeModelUsage(
@@ -208,12 +195,16 @@ function claudeUsageCounts(usage: unknown): TokenCounts {
     uncachedInputTokens: count("input_tokens"),
     cachedInputTokens: count("cache_read_input_tokens"),
     cacheCreationTokens: count("cache_creation_input_tokens"),
+    cacheCreation1hTokens:
+      finiteNonNegativeInteger(
+        (fields.cache_creation as Record<string, unknown> | null | undefined)
+          ?.ephemeral_1h_input_tokens,
+      ) ?? 0,
     outputTokens: count("output_tokens"),
   };
 }
 
-const totalOf = (byModel: ClaudeModelLedger) =>
-  [...byModel.values()].reduce((total, counts) => combineCounts(total, counts, sum), NO_TOKENS);
+const totalOf = (byModel: ClaudeModelLedger) => [...byModel.values()].reduce(addCounts, NO_TOKENS);
 
 /**
  * Growth without the requests of an earlier turn that ended with no result: the ledger holds them,
@@ -229,7 +220,7 @@ export function withoutEarlierClaudeUsage(
   const byModel = new Map(
     [...growth.byModel].map(([model, counts]) => [
       model,
-      combineCounts(counts, earlier.get(model) ?? NO_TOKENS, remainder),
+      countsBeyond(counts, earlier.get(model) ?? NO_TOKENS),
     ]),
   );
   const left = totalOf(byModel);
@@ -242,6 +233,7 @@ export function withoutEarlierClaudeUsage(
 interface ClaudeTurnRequest {
   readonly model: string;
   readonly root: boolean;
+  readonly speed: UsageSpeed;
   readonly counts: TokenCounts;
   readonly finished: boolean;
   // A result the turn consumed covers this request, so the ledger's anchor has passed it.
@@ -270,14 +262,17 @@ export function recordClaudeTurnRequest(
     previous === undefined || request.source !== "snapshot"
       ? reported
       : combineCounts(previous.counts, reported, Math.max);
+  const fast = (request.usage as { readonly speed?: unknown } | null | undefined)?.speed === "fast";
   requests.set(request.messageId, {
     model,
     root: request.root,
+    speed: fast ? "fast" : (previous?.speed ?? "standard"),
     counts,
     finished: request.source !== "stream-start",
     settled: previous?.settled ?? false,
   });
-  return COUNT_FIELDS.some((field) => counts[field] !== (previous?.counts ?? NO_TOKENS)[field]);
+  const before = previous?.counts ?? NO_TOKENS;
+  return inputOf(counts) !== inputOf(before) || counts.outputTokens !== before.outputTokens;
 }
 
 export function settleClaudeTurnRequests(requests: ClaudeTurnRequests): void {
@@ -293,11 +288,49 @@ export function unsettledClaudeUsage(requests: ClaudeTurnRequests): ClaudeModelL
   return byModel;
 }
 
-function modelUsageRows(byModel: ClaudeModelLedger): Pick<TurnTokenUsage, "modelUsage"> {
-  const rows = [...byModel]
-    .filter(([, counts]) => COUNT_FIELDS.some((field) => counts[field] > 0))
-    .map(([model, counts]) => ({ model, ...counts }));
+/**
+ * The turn's requests as rows, then what `whole`, all it used by model, holds beyond them: work the
+ * stream never shows as requests, such as compaction, or whose final counts it leaves out.
+ */
+function claudeModelUsage(
+  requests: ClaudeTurnRequests,
+  whole: ClaudeModelLedger = new Map(),
+): { readonly modelUsage?: ReadonlyArray<ModelUsageRow> } {
+  const groups: RequestGroups = new Map();
+  const seen = new Map<string, TokenCounts>();
+  for (const { model, speed, counts } of requests.values()) {
+    addRequest(groups, { model: ledgerModel(model), speed, counts });
+    addModelCounts(seen, model, counts);
+  }
+  const rest = new Map(
+    [...whole].map(([model, counts]) => [
+      model,
+      countsBeyond(counts, seen.get(model) ?? NO_TOKENS),
+    ]),
+  );
+  const rows = modelUsageRows(groups, rest);
   return rows.length === 0 ? {} : { modelUsage: rows };
+}
+
+/**
+ * What stands in for the ledger when it has no baseline: the result's counts for the main agent,
+ * and the subagents' own requests.
+ */
+function claudeUseWithoutLedger(
+  requests: ClaudeTurnRequests,
+  resultUsage: unknown,
+): ClaudeModelLedger {
+  const whole = new Map<string, TokenCounts>();
+  const mainModels = new Set<string>();
+  for (const { model, root, counts } of requests.values()) {
+    if (root) mainModels.add(model);
+    else addModelCounts(whole, model, counts);
+  }
+  // The result does not say which of several models its counts belong to.
+  const [mainModel] = mainModels;
+  if (mainModel === undefined || mainModels.size > 1) return new Map();
+  addModelCounts(whole, mainModel, claudeUsageCounts(resultUsage));
+  return whole;
 }
 
 /** What the turn has used so far; undefined before its first measured request. */
@@ -307,14 +340,12 @@ export function runningClaudeTurnTokenUsage(
 ): TurnTokenUsage | undefined {
   let main = NO_TOKENS;
   const models = new Set<string>();
-  const byModel = new Map<string, TokenCounts>();
   for (const { model, root, counts } of requests.values()) {
-    addModelCounts(byModel, model, counts);
     if (!root) continue;
-    main = combineCounts(main, counts, sum);
+    main = addCounts(main, counts);
     models.add(model);
   }
-  const split = modelUsageRows(byModel);
+  const split = claudeModelUsage(requests);
   if (split.modelUsage === undefined) return undefined;
   return {
     usageStatus: "partial",
@@ -334,8 +365,7 @@ export interface ClaudeTurnObservations {
   readonly rootModels?: ReadonlySet<string>;
   // Ledger growth across every result this turn consumed, including steered segments.
   readonly ledger?: ClaudeLedgerUsage | undefined;
-  // The turn's own requests summed, for a turn whose final result measured nothing.
-  readonly running?: TurnTokenUsage | undefined;
+  readonly requests?: ClaudeTurnRequests | undefined;
 }
 
 export function normalizeClaudeTurnTokenUsage(
@@ -367,8 +397,10 @@ export function normalizeClaudeTurnTokenUsage(
       (count > 0 || (terminalStatus === "completed" && result?.subtype === "success"))
     );
   });
-  if (!finalMeasured && observed.running !== undefined) {
-    return { ...observed.running, hasSubagents, ...observedFields };
+  const requests: ClaudeTurnRequests = observed.requests ?? new Map();
+  if (!finalMeasured) {
+    const running = runningClaudeTurnTokenUsage(requests, hasSubagents);
+    if (running !== undefined) return { ...running, ...observedFields };
   }
   const usage = withEarlierSegmentUsage(finalUsage ?? {}, earlierSegmentUsage);
   const uncachedInputTokens = finiteNonNegativeInteger(usage.input_tokens);
@@ -422,11 +454,8 @@ export function normalizeClaudeTurnTokenUsage(
   const commonUsage = {
     ...observedFields,
     ...(otherUsage !== undefined && observed.ledger !== undefined
-      ? { otherUsage, ...modelUsageRows(observed.ledger.byModel) }
-      : // Without a ledger baseline only the turn's own requests show what its subagents used.
-        hasSubagents && observed.running?.modelUsage !== undefined
-        ? { modelUsage: observed.running.modelUsage }
-        : {}),
+      ? { otherUsage, ...claudeModelUsage(requests, observed.ledger.byModel) }
+      : claudeModelUsage(requests, claudeUseWithoutLedger(requests, usage))),
     usageScope: "main_agent",
     ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
     ...(cacheCreationTokens !== undefined ? { cacheCreationTokens } : {}),

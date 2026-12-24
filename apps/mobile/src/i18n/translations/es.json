@@ -10771,6 +10771,36 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "El hilo ya no está disponible",
   "fa3ff3772d3cb1ba": "Hilo en otra máquina",
+  "12d674532011b38f": [
+    [
+      "threads",
+      "plural",
+      {
+        "one": ["No se pudo contar ", ["threads"], " hilo en ", ["machine"]],
+        "other": ["No se pudieron contar ", ["threads"], " hilos en ", ["machine"]]
+      }
+    ]
+  ],
+  "78ef436b2d13b305": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["No se cuenta ", ["turns"], " turno de un modelo sin precio"],
+        "other": ["No se cuentan ", ["turns"], " turnos de modelos sin precio"]
+      }
+    ]
+  ],
+  "b1fe613a11a20718": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["turns"], " turno no informó de sus tokens"],
+        "other": [["turns"], " turnos no informaron de sus tokens"]
+      }
+    ]
+  ],
   "2a69e5a7c987613a": "Uso del ordenador",
   "cade4b3919fbf44c": "Ejecutar JavaScript",
   "406c5498b85143cb": ["Skill: ", ["name"]],

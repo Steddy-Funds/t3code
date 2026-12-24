@@ -5852,7 +5852,28 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
             outputTokens: queryExits ? 40 : 46,
             cachedInputTokens: queryExits ? 2000 : 11455,
             cacheCreationTokens: queryExits ? 500 : 2847,
-            ...(queryExits ? {} : { models: ["claude-sonnet-4-6"] }),
+            ...(queryExits
+              ? {}
+              : {
+                  models: ["claude-sonnet-4-6"],
+                  modelUsage: [
+                    {
+                      model: "claude-sonnet-4-6",
+                      uncachedInputTokens: 2,
+                      cachedInputTokens: 0,
+                      cacheCreationTokens: 0,
+                      outputTokens: 2,
+                      modelCalls: 2,
+                    },
+                    {
+                      model: "claude-sonnet-4-6",
+                      uncachedInputTokens: 601,
+                      cachedInputTokens: 11455,
+                      cacheCreationTokens: 2847,
+                      outputTokens: 44,
+                    },
+                  ],
+                }),
           });
         }
         assert.lengthOf(h.harness.terminals(), 1);
@@ -6407,12 +6428,13 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
           contextWindow: 200_000,
           maxOutputTokens: 32_000,
         });
-        const row = (model: string, [input, read, write, output]: Counts) => ({
+        const row = (model: string, [input, read, write, output]: Counts, modelCalls?: number) => ({
           model,
           uncachedInputTokens: input,
           cachedInputTokens: read,
           cacheCreationTokens: write,
           outputTokens: output,
+          ...(modelCalls === undefined ? {} : { modelCalls }),
         });
         const streamed = (id: string, counts: Counts) => {
           const started = billed([counts[0], counts[1], counts[2], 1]);
@@ -6463,7 +6485,7 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
           cacheCreationTokens: 230,
           outputTokens: 70,
           models: [main],
-          modelUsage: [row(main, [12, 2200, 230, 70]), row(helper, [5, 300, 40, 7])],
+          modelUsage: [row(main, [12, 2200, 230, 70], 2), row(helper, [5, 300, 40, 7], 1)],
         });
 
         if (outcome === "completed") {
@@ -6483,7 +6505,12 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
             inputTokens: 2442,
             outputTokens: 70,
             otherUsage: { inputTokens: 348, outputTokens: 94 },
-            modelUsage: [row(main, [15, 2200, 230, 74]), row(helper, [5, 300, 40, 90])],
+            modelUsage: [
+              row(main, [12, 2200, 230, 70], 2),
+              row(helper, [5, 300, 40, 7], 1),
+              row(main, [3, 0, 0, 4]),
+              row(helper, [0, 0, 0, 83]),
+            ],
           });
           return;
         }

@@ -1839,12 +1839,21 @@ describe("UsageService", () => {
         const allowed = yield* service.readSummary(WINDOW);
         assert.strictEqual(totalOutputTokens(allowed), 5);
         assert.deepStrictEqual(allowed.accessRequests, []);
+        const claudeLogs = Effect.map(service.allowedTranscripts, (readers) => {
+          const reader = readers.find(({ provider }) => provider === "claude");
+          return { instances: [...(reader?.instanceIds ?? [])], dirs: reader?.dirs };
+        });
+        assert.deepStrictEqual(yield* claudeLogs, {
+          instances: ["claudeAgent"],
+          dirs: [NodePath.join(home, "claude", "projects")],
+        });
 
         // Denying stops counting history already scanned, and a denied agent is not asked again.
         yield* setClaude({ ...claude, enabled: true, usageAccess: "denied" });
         const denied = yield* service.readSummary(WINDOW);
         assert.isFalse(denied.buckets.some((bucket) => bucket.provider === "claude"));
         assert.deepStrictEqual(denied.accessRequests, []);
+        assert.deepStrictEqual(yield* claudeLogs, { instances: [], dirs: [] });
       }).pipe(
         Effect.scoped,
         Effect.provide(

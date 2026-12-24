@@ -10812,6 +10812,36 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "Thread nicht mehr verfügbar",
   "fa3ff3772d3cb1ba": "Thread auf einem anderen Rechner",
+  "12d674532011b38f": [
+    [
+      "threads",
+      "plural",
+      {
+        "one": [["threads"], " Thread auf ", ["machine"], " konnte nicht gezählt werden"],
+        "other": [["threads"], " Threads auf ", ["machine"], " konnten nicht gezählt werden"]
+      }
+    ]
+  ],
+  "78ef436b2d13b305": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["turns"], " Turn eines Modells ohne Preis ist nicht enthalten"],
+        "other": [["turns"], " Turns von Modellen ohne Preis sind nicht enthalten"]
+      }
+    ]
+  ],
+  "b1fe613a11a20718": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["turns"], " Turn meldete keine Token-Zahlen"],
+        "other": [["turns"], " Turns meldeten keine Token-Zahlen"]
+      }
+    ]
+  ],
   "2a69e5a7c987613a": "Computersteuerung",
   "cade4b3919fbf44c": "JavaScript ausführen",
   "406c5498b85143cb": ["Skill: ", ["name"]],

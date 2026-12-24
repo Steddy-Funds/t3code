@@ -31,7 +31,8 @@ import {
   ProjectionStoreV2,
 } from "../orchestration-v2/ProjectionStore.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
-import { type UsagePricer, UsageService } from "./UsageService.ts";
+import { TurnUsageCorrections } from "./TurnUsageCorrections.ts";
+import { type UsagePriceDetail, type UsagePricer, UsageService } from "./UsageService.ts";
 
 const UNKNOWN_MODEL = "unknown";
 
@@ -62,9 +63,16 @@ const addTotals = (a: UsageTokenTotals, b: UsageTokenTotals): UsageTokenTotals =
   reasoningTokens: a.reasoningTokens + b.reasoningTokens,
 });
 
+const sumOf = (totals: UsageTokenTotals) =>
+  totals.uncachedInputTokens +
+  totals.cachedInputTokens +
+  totals.cacheCreationTokens +
+  totals.outputTokens;
+
 interface ModelTotals {
   readonly model: string | null;
   readonly totals: UsageTokenTotals;
+  readonly detail?: UsagePriceDetail;
 }
 
 /**
@@ -75,10 +83,13 @@ interface ModelTotals {
  */
 export function turnUsageByModel(usage: TurnTokenUsage): ReadonlyArray<ModelTotals> | null {
   if (usage.modelUsage !== undefined && usage.modelUsage.length > 0) {
-    return usage.modelUsage.map(({ model, ...counts }, index) => ({
-      model,
-      totals: { ...counts, reasoningTokens: index === 0 ? (usage.reasoningTokens ?? 0) : 0 },
-    }));
+    return usage.modelUsage.map(
+      ({ model, cacheCreation1hTokens, modelCalls, speed, ...counts }, index) => ({
+        model,
+        totals: { ...counts, reasoningTokens: index === 0 ? (usage.reasoningTokens ?? 0) : 0 },
+        detail: { cacheCreation1hTokens, modelCalls, speed },
+      }),
+    );
   }
   if (usage.inputTokens === undefined && usage.outputTokens === undefined) return null;
   const input = usage.inputTokens ?? 0;
@@ -135,17 +146,19 @@ export function summarizeThreadUsage(
       if (last === null || completedMs > last.ms) last = { ms: completedMs, at: turn.completedAt };
     }
 
-    const used = turn.usage === null ? null : turnUsageByModel(turn.usage);
-    if (used === null) {
-      // A turn that still runs may report its counts yet.
-      if (turn.completedAt !== null) unmeasuredTurns += 1;
+    const used = (turn.usage === null ? null : turnUsageByModel(turn.usage))?.filter(
+      ({ totals }) => sumOf(totals) > 0,
+    );
+    if (used === undefined || used.length === 0) {
+      // One that did nothing, such as a turn stopped before it reached a model, cost nothing.
+      if (turn.workedUncounted) unmeasuredTurns += 1;
       continue;
     }
     let priced = true;
-    for (const { model: reported, totals } of used) {
+    for (const { model: reported, totals, detail } of used) {
       const model = reported ?? records.threads.get(turn.threadId)?.model ?? UNKNOWN_MODEL;
       byModel.set(model, addTotals(byModel.get(model) ?? emptyTotals(), totals));
-      const cost = model === UNKNOWN_MODEL ? null : pricer.price(model, totals);
+      const cost = model === UNKNOWN_MODEL ? null : pricer.price(model, totals, detail);
       if (cost === null) {
         priced = false;
         costs.set(model, null);
@@ -305,6 +318,7 @@ type LinkedAnswer = ReadonlyMap<ThreadId, ThreadUsageEntry>;
 export interface ThreadUsageSources {
   readonly environmentId: EnvironmentId;
   readonly records: ProjectionStoreV2["Service"]["getThreadUsageRecords"];
+  readonly corrections: TurnUsageCorrections["Service"]["forThreads"];
   readonly pricer: UsageService["Service"]["pricer"];
   readonly callPeer: PeerMcpClient.PeerMcpClient["Service"]["call"];
 }
@@ -379,13 +393,32 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
     );
   });
 
+  /** The threads' records, each turn with what the provider's logs corrected of its usage. */
+  const correctedRecords = Effect.fnUntraced(function* (
+    threadIds: ReadonlyArray<ThreadId>,
+    options?: { readonly alone: boolean },
+  ) {
+    const records = yield* sources.records(threadIds, options);
+    const corrections = yield* sources.corrections([...records.threads.keys()]);
+    if (corrections.size === 0) return records;
+    return {
+      ...records,
+      providerTurns: records.providerTurns.map((turn) => {
+        const correction = corrections.get(turn.id);
+        return correction === undefined || correction.completedAt !== turn.completedAt
+          ? turn
+          : { ...turn, usage: correction.usage };
+      }),
+    };
+  });
+
   const readRecords = Effect.fnUntraced(function* (
     threadIds: ReadonlyArray<ThreadId>,
     options?: { readonly alone: boolean },
   ) {
     return yield* Effect.all(
       [
-        sources.records(threadIds, options).pipe(
+        correctedRecords(threadIds, options).pipe(
           Effect.mapError(
             (cause) =>
               new UsageReadError({
@@ -551,11 +584,13 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const projections = yield* ProjectionStoreV2;
     const usage = yield* UsageService;
+    const corrections = yield* TurnUsageCorrections;
     const peers = yield* PeerMcpClient.PeerMcpClient;
     const environment = yield* ServerEnvironment.ServerEnvironment;
     return yield* make({
       environmentId: yield* environment.getEnvironmentId,
       records: projections.getThreadUsageRecords,
+      corrections: corrections.forThreads,
       pricer: usage.pricer,
       callPeer: peers.call,
     });

@@ -73,7 +73,9 @@ describe("formatThreadUsageSummary", () => {
       threads: 2,
     });
     const uncounted = [{ environmentId: EnvironmentId.make("box"), label: "Box", threads: 1 }];
-    expect(formatThreadUsageSummary({ ...usage, uncounted })?.line).toMatch(/^\$5\+ /);
+    expect(formatThreadUsageSummary({ ...usage, uncounted })?.line).toBe(
+      "$5+ · 412K · 18 turns · 23m\n1 thread on Box could not be counted",
+    );
   });
 
   it("falls back to the lineage of an older server and formats short durations in seconds", () => {
@@ -113,15 +115,15 @@ describe("formatThreadUsageSummary", () => {
     ).toBe(false);
   });
 
-  it("marks partial costs with a trailing plus when some turns are unpriced or unmeasured", () => {
-    expect(
-      formatThreadUsageSummary(
-        makeUsage({
-          thread: makeScope({ providerTurns: 2, unpricedTurns: 1, costUsd: 0.12 }),
-          lineage: makeScope({ providerTurns: 2, unpricedTurns: 1, costUsd: 0.12 }),
-        }),
-      )?.line,
-    ).toBe("$0.12+ · 412K · 2 turns · 23m");
+  it("marks partial costs with a trailing plus and says what they leave out", () => {
+    const lineage = makeScope({ unpricedTurns: 1, unmeasuredTurns: 2, costUsd: 0.12 });
+    expect(formatThreadUsageSummary(makeUsage({ lineage }))?.line).toBe(
+      [
+        "$0.12+ · 412K · 18 turns · 23m",
+        "1 turn from an unpriced model is not counted",
+        "2 turns reported no token counts",
+      ].join("\n"),
+    );
   });
 });
 

@@ -2,14 +2,17 @@ import { NodeHttpServer } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  OrchestratorMcpFailure,
   ThreadId,
   type TurnTokenUsage,
   type UsageTokenTotals,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as ThreadUsageHandlers from "../mcp/toolkits/threadUsage/handlers.ts";
@@ -273,14 +276,25 @@ describe("a thread's tree", () => {
     usageThread(name, { parentThreadId: id(parent), rootThreadId: id(root) });
 
   type Linked = ProjectionThreadUsageRecords["remoteThreads"][number];
-  const remote = (parent: string, threadId: string, there: EnvironmentId, delegated = true) =>
+  const attic = EnvironmentId.make("environment-attic");
+  const remote = (
+    parent: string,
+    threadId: string,
+    there: EnvironmentId,
+    relation: Linked["relation"] = "delegated",
+  ) =>
     ({
       parentThreadId: id(parent),
       environmentId: there,
       threadId: id(threadId),
       label: there === offline ? "Offline" : "Box",
-      delegated,
+      relation,
     }) satisfies Linked;
+
+  const unreachable = new OrchestratorMcpFailure({
+    code: "orchestration_error",
+    message: "unreachable",
+  });
 
   /** Every thread runs one turn; its output tokens are its cost. */
   const serviceOver = (input: {
@@ -314,7 +328,7 @@ describe("a thread's tree", () => {
     Effect.gen(function* () {
       const service = yield* serviceOver({
         environmentId: here.environmentId,
-        callPeer: () => Effect.die("nothing is linked"),
+        callPeer: () => Effect.fail(unreachable),
         threads: [
           [usageThread("root"), 1],
           [child("loop", "root", "root"), 10],
@@ -324,11 +338,15 @@ describe("a thread's tree", () => {
           [usageThread("launched", { launchedBy: id("cell") }), 40_000],
           [child("launched-cell", "launched", "launched"), 500_000],
         ],
+        remoteThreads: [remote("launched-cell", "lost", offline)],
       });
-      const loop = yield* service.read(id("loop"));
+      const loop = yield* service.read({ threadId: id("loop") });
       expect(loop.tree).toMatchObject({ costUsd: 210, threads: 3 });
       expect(loop.lineage.costUsd).toBe(3211);
       expect(loop.launched).toMatchObject({ costUsd: 540_000, threads: 2 });
+      // The tree itself is complete; only the launched work misses something.
+      expect(loop.uncounted).toEqual([]);
+      expect(loop.launchedPartial).toBe(true);
       expect(loop.largest?.map((row) => [row.threadId, row.costUsd])).toEqual([
         ["cell", 200],
         ["loop", 10],
@@ -343,9 +361,20 @@ describe("a thread's tree", () => {
       Effect.gen(function* () {
         // The box answers with the real service, whose own work went on to a machine it can't reach.
         const boxContext = yield* Layer.build(layerLinkingEnvironment(box));
+        const atticService = yield* serviceOver({
+          environmentId: attic,
+          callPeer: () => Effect.fail(unreachable),
+          threads: [[usageThread("moved-there"), 300_000]],
+        });
         const boxService = yield* serviceOver({
           environmentId: box.environmentId,
-          callPeer: Context.get(boxContext, PeerMcpClient.PeerMcpClient).call,
+          callPeer: (input) =>
+            input.environmentId === attic
+              ? atticService.readTrees({ threadIds: [id("moved-there")] }).pipe(
+                  Effect.map((threads) => ({ threads }) as never),
+                  Effect.orDie,
+                )
+              : Context.get(boxContext, PeerMcpClient.PeerMcpClient).call(input),
           threads: [
             [
               usageThread("scout", {
@@ -356,7 +385,10 @@ describe("a thread's tree", () => {
             [child("scout-cell", "scout", "scout"), 20_000],
             [usageThread("neighbour"), 7_000_000],
           ],
-          remoteThreads: [remote("scout-cell", "lost-there", offline)],
+          remoteThreads: [
+            remote("scout-cell", "lost-there", offline),
+            remote("scout-cell", "moved-there", attic, "moved"),
+          ],
         });
         const reads = yield* Ref.make(0);
         const layerBoxTool = McpHttpServer.toolkitRegistration(
@@ -387,7 +419,7 @@ describe("a thread's tree", () => {
           remoteThreads: [
             remote("cell", "scout", box.environmentId),
             // Only messaged from here, so its work is another thread's.
-            remote("cell", "neighbour", box.environmentId, false),
+            remote("cell", "neighbour", box.environmentId, "messaged"),
             remote("cell", "lost", offline),
           ],
         });
@@ -395,10 +427,11 @@ describe("a thread's tree", () => {
         const [root] = yield* service.readTrees({ threadIds: [id("root")] });
         expect(root).toMatchObject({
           thread: { costUsd: 1 },
-          tree: { costUsd: 21_011, threads: 4 },
+          tree: { costUsd: 321_011, threads: 5 },
           launched: null,
           uncounted: [{ environmentId: offline, label: "Offline", threads: 2 }],
         });
+        // The link is below full access, so the attic's thread counts but stays unnamed.
         expect(root?.largest.map((row) => [row.environmentId, row.threadId])).toEqual([
           [box.environmentId, "scout-cell"],
           [box.environmentId, "scout"],
@@ -406,9 +439,42 @@ describe("a thread's tree", () => {
           [here.environmentId, "root"],
         ]);
         // Another view of the same tree shares the linked machine's answer.
-        yield* service.read(id("root"));
+        yield* service.read({ threadId: id("root") });
         expect(yield* Ref.get(reads)).toBe(1);
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+  );
+
+  it.effect("a machine that sleeps two links away doesn't hide the one in front of it", () =>
+    Effect.gen(function* () {
+      const boxService = yield* serviceOver({
+        environmentId: box.environmentId,
+        callPeer: () => Effect.never,
+        threads: [
+          [
+            usageThread("scout", {
+              delegatedFrom: { environmentId: here.environmentId, threadId: id("root") },
+            }),
+            1000,
+          ],
+        ],
+        remoteThreads: [remote("scout", "asleep", offline)],
+      });
+      const service = yield* serviceOver({
+        environmentId: here.environmentId,
+        callPeer: ({ arguments: input }) =>
+          boxService.readTrees(input as unknown as ThreadUsageService.ThreadUsageTreesInput).pipe(
+            Effect.map((threads) => ({ threads }) as never),
+            Effect.orDie,
+          ),
+        threads: [[usageThread("root"), 1]],
+        remoteThreads: [remote("root", "scout", box.environmentId)],
+      });
+      const reading = yield* Effect.forkChild(service.readTrees({ threadIds: [id("root")] }));
+      yield* TestClock.adjust("10 seconds");
+      const [root] = yield* Fiber.join(reading);
+      expect(root?.tree.costUsd).toBe(1001);
+      expect(root?.uncounted.map((row) => row.label)).toEqual(["Offline"]);
+    }),
   );
 });

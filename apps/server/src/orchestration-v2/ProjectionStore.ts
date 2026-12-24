@@ -701,8 +701,8 @@ export interface ProjectionUsageRemoteThread {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly label: string;
-  /** False when only follow-ups name it: it may work for another thread. */
-  readonly delegated: boolean;
+  /** `messaged`: only follow-ups name it, so it may work for another. `moved`: the thread itself. */
+  readonly relation: "delegated" | "messaged" | "moved";
 }
 
 export interface ProjectionThreadUsageRecords {
@@ -1017,10 +1017,12 @@ export interface ProjectionStoreV2Shape {
   ) => Effect.Effect<ReadonlyArray<ProjectionThreadPullRequests>, ProjectionStoreV2Error>;
   /**
    * Usage inputs for the whole lineage of each given thread, and of each top-level thread an agent
-   * in one of them started, at any depth. Missing threads are left out.
+   * in one of them started, at any depth. `alone` reads only the given threads. Missing threads
+   * are left out.
    */
   readonly getThreadUsageRecords: (
     threadIds: ReadonlyArray<ThreadId>,
+    options?: { readonly alone?: boolean },
   ) => Effect.Effect<ProjectionThreadUsageRecords, ProjectionStoreV2Error>;
   /** Titles of the given threads that exist, archived ones included. */
   readonly getThreadLinkMetadata: (
@@ -13723,9 +13725,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
     const getThreadUsageRecords = Effect.fn("ProjectionStore.getThreadUsageRecords")(function* (
       requested: ReadonlyArray<ThreadId>,
+      options?: { readonly alone?: boolean },
     ) {
+      const alone = options?.alone === true;
       const threads = new Map<ThreadId, ProjectionUsageThread>();
-      const launches = yield* sql<{ readonly thread_id: string; readonly sender: string | null }>`
+      const moved: ProjectionUsageRemoteThread[] = [];
+      const launches = alone
+        ? []
+        : yield* sql<{ readonly thread_id: string; readonly sender: string | null }>`
         SELECT t.thread_id, (
           SELECT json_extract(m.payload_json, '$.senderThreadId')
           FROM orchestration_v2_projection_messages m
@@ -13756,19 +13763,30 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           readonly from_environment: string | null;
           readonly from_thread: string | null;
           readonly model: string | null;
+          readonly moved_environment: string | null;
+          readonly moved_thread: string | null;
+          readonly moved_label: string | null;
         }>`
           SELECT t.thread_id, t.title,
             json_extract(t.payload_json, '$.lineage.parentThreadId') AS parent_id,
             json_extract(t.payload_json, '$.lineage.rootThreadId') AS root_id,
             json_extract(t.payload_json, '$.delegatedFrom.environmentId') AS from_environment,
             json_extract(t.payload_json, '$.delegatedFrom.threadId') AS from_thread,
-            json_extract(t.payload_json, '$.modelSelection.model') AS model
+            json_extract(t.payload_json, '$.modelSelection.model') AS model,
+            json_extract(t.payload_json, '$.handoff.environmentId') AS moved_environment,
+            CASE WHEN json_extract(t.payload_json, '$.handoff.state') = 'departed'
+              THEN json_extract(t.payload_json, '$.handoff.threadId') END AS moved_thread,
+            json_extract(t.payload_json, '$.handoff.label') AS moved_label
           FROM orchestration_v2_projection_threads t
-          WHERE t.deleted_at IS NULL AND ${indexedField("$.lineage.rootThreadId")} IN (
-            SELECT json_extract(payload_json, '$.lineage.rootThreadId')
-            FROM orchestration_v2_projection_threads
-            WHERE deleted_at IS NULL AND thread_id IN ${sql.in(frontier)}
-          )
+          WHERE t.deleted_at IS NULL AND ${
+            alone
+              ? sql`t.thread_id IN ${sql.in(frontier)}`
+              : sql`${indexedField("$.lineage.rootThreadId")} IN (
+                  SELECT json_extract(payload_json, '$.lineage.rootThreadId')
+                  FROM orchestration_v2_projection_threads
+                  WHERE deleted_at IS NULL AND thread_id IN ${sql.in(frontier)}
+                )`
+          }
         `;
         for (const row of rows) {
           const id = ThreadId.make(row.thread_id);
@@ -13787,6 +13805,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   },
             model: row.model?.trim() || null,
           });
+          if (row.moved_environment !== null && row.moved_thread !== null)
+            moved.push({
+              parentThreadId: id,
+              environmentId: EnvironmentId.make(row.moved_environment),
+              threadId: ThreadId.make(row.moved_thread),
+              label: row.moved_label ?? row.moved_environment,
+              relation: "moved",
+            });
         }
         // A launch names a top-level thread, so each round loads lineages no earlier one did.
         frontier = [...launchedBy].flatMap(([launched, launcher]) =>
@@ -13847,13 +13873,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               : Option.getOrNull(decodeTurnTokenUsageJson(row.usage_json)),
         })),
         toolCalls: new Map(toolRows.map((row) => [ThreadId.make(row.thread_id), row.count])),
-        remoteThreads: remoteRows.map((row) => ({
-          parentThreadId: ThreadId.make(row.thread_id),
-          environmentId: EnvironmentId.make(row.environment_id),
-          threadId: ThreadId.make(row.remote_id),
-          label: row.label,
-          delegated: row.delegated === 1,
-        })),
+        remoteThreads: [
+          ...moved,
+          ...remoteRows.map((row) => ({
+            parentThreadId: ThreadId.make(row.thread_id),
+            environmentId: EnvironmentId.make(row.environment_id),
+            threadId: ThreadId.make(row.remote_id),
+            label: row.label,
+            relation: row.delegated === 1 ? ("delegated" as const) : ("messaged" as const),
+          })),
+        ],
       } satisfies ProjectionThreadUsageRecords;
     }, Effect.mapError(shellSnapshotReadError));
 

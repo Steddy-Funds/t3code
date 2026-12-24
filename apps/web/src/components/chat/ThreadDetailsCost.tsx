@@ -189,6 +189,7 @@ function CostSegment({
             <CostRow
               label={gt`${plural({ threads: usage.launched.threads }, { one: part`${{ threads: usage.launched.threads }} thread started on its own, not included`, other: part`${{ threads: usage.launched.threads }} threads started on their own, not included` })}`}
               costUsd={usage.launched.costUsd}
+              partial={usage.launchedPartial === true}
             />
           ) : null}
           {uncounted.map((machine) => (
@@ -241,11 +242,22 @@ function CostSegment({
   );
 }
 
-function CostRow({ label, costUsd }: { readonly label: string; readonly costUsd: number }) {
+function CostRow({
+  label,
+  costUsd,
+  partial = false,
+}: {
+  readonly label: string;
+  readonly costUsd: number;
+  readonly partial?: boolean;
+}) {
   return (
     <span className="flex justify-between gap-4 text-muted-foreground tabular-nums">
       <span className="min-w-0 truncate">{label}</span>
-      <span className="shrink-0 text-foreground">{formatUsd(costUsd)}</span>
+      <span className="shrink-0 text-foreground">
+        {formatUsd(costUsd)}
+        {partial ? "+" : ""}
+      </span>
     </span>
   );
 }

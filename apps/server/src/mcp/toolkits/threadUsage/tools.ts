@@ -1,5 +1,6 @@
 import {
   IsoDateTime,
+  NonNegativeInt,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   THREAD_USAGE_READ_MAX_THREADS,
@@ -16,13 +17,16 @@ const ThreadUsageTool = Tool.make("t3_thread_usage", {
   failureMode: "return",
   dependencies: [McpInvocationContext.McpInvocationContext],
   description:
-    "Read what threads used, in tokens and US dollars at API list price, running turns included. `tree` is the thread and everything under it on every linked machine, `thread` the thread alone, `largest` its dearest threads. `launched` (top-level threads it started) and `uncounted` (threads on a machine that did not answer) are not in `tree`. Default: this thread. `since` counts only turns that ended after that time or still run.",
+    "Read what threads used, in tokens and US dollars at API list price, running turns included. `tree` is the thread and everything under it on every linked machine, `thread` the thread alone, `largest` its dearest threads. `launched` (top-level threads it started on its own machine) and `uncounted` (threads on a machine that could not be read) are not in `tree`. Default: this thread. `since` counts only turns that ended after that time or still run.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadIds: Schema.optional(
       Schema.Array(ThreadId).check(Schema.isMaxLength(THREAD_USAGE_READ_MAX_THREADS)),
     ),
     since: Schema.optional(IsoDateTime),
+    withinMs: Schema.optional(
+      NonNegativeInt.annotate({ description: "Set by linked machines only." }),
+    ),
   }),
   success: ThreadUsageRead,
 })

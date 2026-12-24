@@ -166,10 +166,9 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
 
   /**
-   * The caller's own limits and thread, which travel with every forwarded call: the peer sees only the
-   * link's credential, so a caller that may not control threads here is refused here. Work a
-   * link started never uses this environment's links, since the peer would see this
-   * environment's session instead of that link, and its fence could not hold.
+   * The peer sees only the link's credential, so a caller that may not control threads here is
+   * refused here, and work a link started never uses this environment's links: its fence could
+   * not hold there. `ThreadUsageService` alone goes on for a link: it only sums, in the narrowest modes.
    */
   const forwardingCaller = (scope: Scope) =>
     readCaller().pipe(

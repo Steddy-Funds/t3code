@@ -191,7 +191,11 @@ export const UsageSummary = Schema.Struct({
 });
 export type UsageSummary = typeof UsageSummary.Type;
 
-export const ThreadUsageInput = Schema.Struct({ threadId: ThreadId });
+export const ThreadUsageInput = Schema.Struct({
+  threadId: ThreadId,
+  /** Reads the thread's own use only, for lists with a row per thread. Older servers read it all. */
+  threadOnly: Schema.optional(Schema.Boolean),
+});
 export type ThreadUsageInput = typeof ThreadUsageInput.Type;
 
 /** A model's share of a scope; costUsd is null when no rate is known for it. */
@@ -221,7 +225,7 @@ export const ThreadUsageScope = Schema.Struct({
 });
 export type ThreadUsageScope = typeof ThreadUsageScope.Type;
 
-/** Threads in a linked environment whose usage could not be read, so no total has them. */
+/** Threads of the tree in a linked environment whose usage could not be read, so `tree` lacks them. */
 export const ThreadUsageUncounted = Schema.Struct({
   environmentId: EnvironmentId,
   label: Schema.String,
@@ -245,10 +249,13 @@ const ThreadUsageTreeFields = {
   /** The thread and every thread under it, those it delegated to linked environments included. */
   tree: ThreadUsageScope,
   /**
-   * Top-level threads that agents in the tree started, and every thread under those. They stand on
-   * their own, so `tree` leaves them out. Null when there are none.
+   * Top-level threads that agents in the tree started on their own machine, and every thread under
+   * those. They stand on their own, so `tree` leaves them out. Null when there are none. One
+   * started on another machine is in no figure: only that machine knows who started it.
    */
   launched: Schema.NullOr(ThreadUsageScope),
+  /** Some of the launched work could not be read. */
+  launchedPartial: Schema.Boolean,
   /** The tree's most expensive single threads, dearest first. */
   largest: Schema.Array(ThreadUsageLargest),
   uncounted: Schema.Array(ThreadUsageUncounted),
@@ -261,6 +268,7 @@ export const ThreadUsage = Schema.Struct({
   // Absent from older servers.
   tree: Schema.optional(ThreadUsageTreeFields.tree),
   launched: Schema.optional(ThreadUsageTreeFields.launched),
+  launchedPartial: Schema.optional(ThreadUsageTreeFields.launchedPartial),
   largest: Schema.optional(ThreadUsageTreeFields.largest),
   uncounted: Schema.optional(ThreadUsageTreeFields.uncounted),
   pricing: UsagePricing,

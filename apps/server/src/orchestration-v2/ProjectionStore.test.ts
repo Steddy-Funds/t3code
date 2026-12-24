@@ -2443,7 +2443,7 @@ const threadWorktreePathsIncludeArchivedOnRequest = Effect.gen(function* () {
       })
       .pipe(Effect.as(thread));
   };
-  yield* create("thread:active", { worktreePath: "/worktrees/active" });
+  const active = yield* create("thread:active", { worktreePath: "/worktrees/active" });
   yield* create("thread:archived", { worktreePath: "/worktrees/archived", archived: true });
   yield* create("thread:local", { worktreePath: null });
   const deleted = yield* create("thread:deleted", { worktreePath: "/worktrees/deleted" });
@@ -2514,6 +2514,34 @@ const threadWorktreePathsIncludeArchivedOnRequest = Effect.gen(function* () {
   assert.equal((yield* store.getThreadUsageRecords([deleted.id])).threads.size, 0);
   const archivedUsage = yield* store.getThreadUsageRecords([ThreadId.make("thread:archived")]);
   assert.deepEqual([...archivedUsage.threads.keys()], [ThreadId.make("thread:archived")]);
+  assert.deepEqual(archivedUsage.remoteThreads, []);
+
+  const departed = {
+    state: "departed" as const,
+    handoffId: "handoff:1",
+    environmentId: EnvironmentId.make("environment:box"),
+    label: "Box",
+    threadId: ThreadId.make("thread:import:1"),
+  };
+  yield* store.apply({
+    id: EventId.make("event:thread:active:departed"),
+    type: "thread.metadata-updated",
+    threadId: active.id,
+    occurredAt: now,
+    payload: { ...active, handoff: departed },
+  });
+  const movedUsage = yield* store.getThreadUsageRecords([active.id]);
+  assert.deepEqual(movedUsage.remoteThreads, [
+    {
+      parentThreadId: active.id,
+      environmentId: departed.environmentId,
+      threadId: departed.threadId,
+      label: "Box",
+      relation: "moved",
+    },
+  ]);
+  const alone = yield* store.getThreadUsageRecords([active.id], { alone: true });
+  assert.deepEqual([...alone.threads.keys()], [active.id]);
 });
 
 const commandReadsSkipSettledLeafNodes = Effect.gen(function* () {

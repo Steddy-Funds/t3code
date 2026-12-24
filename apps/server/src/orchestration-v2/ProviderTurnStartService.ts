@@ -2376,6 +2376,15 @@ export const layer: Layer.Layer<
           yield* compute.returned(threadId),
           resolvedRuntimePolicy.cwd,
           projection.thread.worktreePath === null ? null : run.afterSandbox ? "new" : "own",
+          yield* compute.keptHere(threadId).pipe(
+            Effect.catch(({ code, reason }) =>
+              Effect.logWarning("Kept files not copied to this machine", {
+                threadId,
+                code,
+                reason,
+              }).pipe(Effect.as(null)),
+            ),
+          ),
         );
       });
       const stayedOnMachineNote = Effect.gen(function* () {

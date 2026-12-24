@@ -94,6 +94,8 @@ export const ComputeWorkspaceCommand = Schema.Union([
     author: Schema.optionalKey(
       Schema.Struct({ name: Schema.optionalKey(Author), email: Schema.optionalKey(Author) }),
     ),
+    /** The snapshot whose `keep` folder comes back too. It is this thread's own. */
+    kept: Schema.optionalKey(ComputeDigest),
   }),
   Schema.Struct({
     kind: Schema.Literal("commits"),

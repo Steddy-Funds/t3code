@@ -290,6 +290,16 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.equal((yield* raw(".claude/skills/x/SKILL.md")).reason, "withheld");
       const outside = yield* run({ kind: "exec", command: "pwd", cwd: "/" }).pipe(Effect.flip);
       assert.deepInclude(outside, { code: "denied", reason: "roots" });
+      // Beside a project, only the thread's own `keep` folder.
+      const home = NodePath.join(root, "t3-0123abcd");
+      for (const name of ["project", "keep", "other"])
+        yield* Effect.promise(() => NodeFSP.mkdir(NodePath.join(home, name), { recursive: true }));
+      const roots = [NodePath.join(home, "project")];
+      const inHome = (name: string) =>
+        run({ kind: "exec", command: "pwd", cwd: NodePath.join(home, name) }, { roots });
+      const { status } = yield* inHome("keep");
+      assert.include(JSON.stringify(status), NodePath.join(home, "keep"));
+      assert.equal((yield* Effect.flip(inHome("other"))).reason, "roots");
     }),
   );
 

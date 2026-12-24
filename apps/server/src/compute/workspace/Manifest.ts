@@ -13,6 +13,7 @@ import * as Schema from "effect/Schema";
 import { failure, fingerprint } from "../Core.ts";
 import { type ComputeSavedValue, heldValue } from "../SavedValues.ts";
 import { sizeLimit } from "./Blobs.ts";
+import { checkKept } from "./Kept.ts";
 import { namePolicy, safeLink, sandboxPolicy, validPath } from "./Policy.ts";
 
 const { digest: _digest, verifiedAtMs: _verifiedAtMs, ...content } = ComputeSnapshotManifest.fields;
@@ -84,7 +85,7 @@ export const sortEntries = (entries: readonly ComputeSnapshotEntry[]) =>
 
 export const manifestBytes = (manifest: ManifestContent) => {
   const { workspaceId, revision, policyRevision, bases, entries } = manifest;
-  const { withheld, withheldCount, refsLeft, leftOut } = manifest;
+  const { withheld, withheldCount, refsLeft, leftOut, kept } = manifest;
   return bytes(
     encodeManifest({
       workspaceId,
@@ -96,13 +97,19 @@ export const manifestBytes = (manifest: ManifestContent) => {
       withheldCount,
       ...(refsLeft && { refsLeft }),
       ...(leftOut && { leftOut }),
+      ...(kept && { kept }),
     }),
   );
 };
 /** What was captured. The revision alone makes each manifest of an untouched workspace new. */
 export const contentDigest = (manifest: ManifestContent) => {
-  const { bases, entries, withheld, withheldCount, leftOut } = manifest;
-  return fingerprint([bases, sortEntries(entries), withheld, withheldCount, leftOut]);
+  const { bases, entries, withheld, withheldCount, leftOut, kept } = manifest;
+  const content = [bases, sortEntries(entries), withheld, withheldCount, leftOut];
+  // Without that folder it is what it was before there was one.
+  if (!kept) return fingerprint(content);
+  // Threads that share the folder each save it as their own.
+  const { threadId: _, ...folder } = kept;
+  return fingerprint([...content, folder]);
 };
 /** Lists what each root leaves behind, by root index. */
 export function withheldFields(roots: readonly (readonly string[])[]) {
@@ -184,6 +191,7 @@ export function readManifest(source: Uint8Array): ManifestContent {
       throw failure("snapshot_mismatch", "policy");
     seen.add(key);
   }
+  if (manifest.kept) checkKept(manifest.kept);
   if (
     manifest.withheldCount < manifest.withheld.length ||
     manifest.withheld.some(
@@ -201,7 +209,7 @@ export function readManifest(source: Uint8Array): ManifestContent {
   return manifest;
 }
 
-/** Files a manifest needs besides its bases. */
+/** Files a manifest needs besides its bases and its `keep` folder. */
 export const entryBlobs = ({ entries }: Pick<ManifestContent, "entries">) =>
   new Set(entries.flatMap(({ value }) => (value.kind === "file" ? [value.digest] : [])));
 

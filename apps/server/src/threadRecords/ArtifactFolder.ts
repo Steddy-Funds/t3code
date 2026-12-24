@@ -22,6 +22,11 @@ import { EMPTY_RECORD, NOTES_DIR, noteFile, noteNameOf, renderRecord } from "./t
 
 const RECORD_FILE = "RECORD.md";
 const DATA_FILE = "record.json";
+/**
+ * Cloudflare takes 1 GB with all versions. Beyond this only the record and its notes are added, so
+ * that those always have room.
+ */
+export const FULL = 800_000_000;
 /** Where this folder last left Cloudflare, to notice a database that went back in time. */
 const PUSHED_REF = "refs/t3/pushed";
 const VERSION = /^[0-9a-f]{7,40}$/u;
@@ -105,6 +110,8 @@ export class ArtifactFolder extends Context.Service<
       readonly version: string;
     }) => Effect.Effect<Option.Option<string>, ArtifactFolderError>;
     readonly remove: (threadId: ThreadId) => Effect.Effect<void, ArtifactFolderError>;
+    /** What all versions take up together. */
+    readonly sizeBytes: (threadId: ThreadId) => Effect.Effect<number, ArtifactFolderError>;
     /**
      * A plain push, which Git refuses when it would drop anything. A copy there that this database
      * does not know is newer, as after a restore: both histories are joined, and it comes back.
@@ -239,7 +246,25 @@ const make = Effect.gen(function* () {
       const dataFile = path.join(folder, DATA_FILE);
       const placeNote = Effect.fnUntraced(function* (name: string, text: string) {
         const file = path.join(folder, noteFile(name));
-        yield* fileSystem.makeDirectory(path.dirname(file), { recursive: true });
+        const makeRoom = Effect.gen(function* () {
+          let above = notesDir;
+          for (const part of name.split("/").slice(0, -1)) {
+            above = path.join(above, part);
+            const { type } = yield* fileSystem.stat(above);
+            if (type !== "Directory") return yield* fileSystem.remove(above);
+          }
+        });
+        const makeFolder = fileSystem.makeDirectory(path.dirname(file), { recursive: true });
+        // This disk can take a file's name and a folder's for one, and no version may wait for ever.
+        yield* makeFolder.pipe(
+          Effect.catch(() => Effect.ignore(makeRoom).pipe(Effect.andThen(makeFolder))),
+        );
+        // A folder whose notes were deleted can have left its name behind.
+        const isFolder = yield* fileSystem.stat(file).pipe(
+          Effect.map(({ type }) => type === "Directory"),
+          Effect.orElseSucceed(() => false),
+        );
+        if (isFolder) yield* fileSystem.remove(file, { recursive: true });
         yield* fileSystem.writeFileString(file, text);
       });
       yield* fileSystem.makeDirectory(folder, { recursive: true });
@@ -432,6 +457,12 @@ const make = Effect.gen(function* () {
     history,
     readVersion,
     push,
+    sizeBytes: Effect.fn("ArtifactFolder.sizeBytes")(function* (threadId) {
+      if (!(yield* holds(threadId, null))) return 0;
+      const counted = yield* mustGit("history", yield* folderOf(threadId), ["count-objects", "-v"]);
+      const kilobytes = [...counted.matchAll(/^size(?:-pack)?: (\d+)$/gmu)];
+      return kilobytes.reduce((total, [, size]) => total + Number(size) * 1024, 0);
+    }),
     remove: Effect.fn("ArtifactFolder.remove")(function* (threadId) {
       yield* fileSystem
         .remove(yield* folderOf(threadId), { recursive: true, force: true })

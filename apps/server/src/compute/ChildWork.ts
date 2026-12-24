@@ -1,7 +1,6 @@
-import type { ComputeCaptureInput, ComputeWorkspaceId } from "@t3tools/contracts";
+import type { ComputeCaptureInput } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import type * as Semaphore from "effect/Semaphore";
 
 import { lastSave } from "./Bindings.ts";
 import type { commitsOut } from "./Commits.ts";
@@ -12,6 +11,7 @@ import type { ControllerPorts } from "./Routing.ts";
 import { hideSavedValues } from "./SavedValues.ts";
 import { ownToolsStay, problemText, undoneText } from "./workspace/Commits.ts";
 import { checkBound, isGone, workspaceAccess } from "./WorkspaceAccess.ts";
+import type { LockOf } from "./WorkspaceLock.ts";
 
 type Out = ReturnType<typeof commitsOut>;
 
@@ -23,7 +23,7 @@ export const childWork = (
     bringCommits,
     readCommits,
   }: Pick<Out, "bringCommits" | "readCommits"> & {
-    readonly lockOf: (id: ComputeWorkspaceId) => Semaphore.Semaphore;
+    readonly lockOf: LockOf;
     readonly capture: ComputeService["Service"]["capture"];
   },
 ) =>

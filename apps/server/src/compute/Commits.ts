@@ -3,12 +3,10 @@ import type {
   ComputeCommitsInput,
   ComputeDigest,
   ComputeWork,
-  ComputeWorkspaceId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import type * as Semaphore from "effect/Semaphore";
 
 import type { ComputeActor, ComputeBringRequest, ComputeCommitsRequest } from "./ComputePorts.ts";
 import {
@@ -22,6 +20,7 @@ import {
 } from "./Core.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { checkBound, hidesFrom, isGone, workspaceAccess } from "./WorkspaceAccess.ts";
+import type { LockOf } from "./WorkspaceLock.ts";
 
 type Bound = Pick<ComputeCommitsInput, "threadId" | "bindingRevision">;
 
@@ -35,10 +34,7 @@ const layersOf = (work: ComputeWork | undefined) => (work?.named ? ownBranches(w
 /** It goes to every client with the binding. */
 const EARLIER_LIMIT = 50;
 
-export function commitsOut(
-  ports: ControllerPorts,
-  lockOf: (id: ComputeWorkspaceId) => Semaphore.Semaphore,
-) {
+export function commitsOut(ports: ControllerPorts, lockOf: LockOf) {
   const { store, policy, workspaces } = ports;
 
   /** Until its first commits come out, the name follows the thread's title. */

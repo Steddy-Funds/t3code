@@ -94,6 +94,8 @@ export class ComputeStore extends Context.Service<
     readonly bindings: Mutable<ThreadId, ComputeBindingStatus> & {
       readonly active: () => Rows<ComputeBindingStatus>;
       readonly forTarget: (targetId: ComputeTargetId) => Rows<ComputeBindingStatus>;
+      /** Threads that left their sandbox, with a `keep` folder in its last save. */
+      readonly withKept: () => Rows<ComputeBindingStatus>;
     };
     readonly delegations: Immutable<ThreadId, ComputeDelegation> & {
       /** What the thread started and what that started, without forks. */
@@ -285,6 +287,9 @@ export const make = Effect.gen(function* () {
     UNION SELECT json_extract(record_json, '$.onMachine.snapshotDigest')
     FROM compute_bindings
     WHERE json_extract(record_json, '$.onMachine.snapshotDigest') IS NOT NULL
+    UNION SELECT json_extract(record_json, '$.keptIn')
+    FROM compute_bindings
+    WHERE json_extract(record_json, '$.keptIn') IS NOT NULL
     UNION SELECT json_extract(workspace.record_json, '$.parentSnapshot')
     FROM compute_bindings AS bound JOIN compute_workspaces AS workspace
       ON workspace.workspace_id = json_extract(bound.record_json, '$.binding.workspaceId')
@@ -359,6 +364,11 @@ export const make = Effect.gen(function* () {
         bindings.select(sql`target_id IS NOT NULL
           AND json_extract(record_json, '$.binding.emptiedAtMs') IS NULL`),
       forTarget: (id) => bindings.select(sql`target_id = ${id}`),
+      withKept: () =>
+        bindings.select(sql`target_id IS NULL
+          AND json_extract(record_json, '$.keptIn') IS NOT NULL
+          AND thread_id NOT IN (
+            SELECT thread_id FROM orchestration_v2_projection_threads WHERE deleted_at IS NOT NULL)`),
     },
     delegations: {
       ...delegations.immutable,

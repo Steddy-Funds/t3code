@@ -1205,10 +1205,9 @@ const NAMED_LEFT_OUT = 5;
 export const NAMED_TO_APPROVE = 20;
 
 /** A file that a save left out, and why where that is known. */
-export function computeLeftOutFile(
-  { path, reason, unreadable, projectSkill, sizeBytes, savedValue, savedValueRetired }: LeftOutFile,
-  resolve: M,
-): string {
+export function computeLeftOutFile(file: LeftOutFile, resolve: M): string {
+  const { reason, unreadable, projectSkill, sizeBytes, savedValue, savedValueRetired, kept } = file;
+  const path = kept ? file.path.replace(/^\.\.\//, "") : file.path;
   if (savedValue !== undefined && savedValueRetired)
     return resolve(
       msg`${{ path }} (holds ${{ name: savedValue }}, a saved value that was removed or replaced)`,
@@ -1218,7 +1217,9 @@ export function computeLeftOutFile(
   if (unreadable) return resolve(msg`${{ path }} (belongs to another user in the sandbox)`);
   if (projectSkill)
     return resolve(msg`${{ path }} (project skill or command: change it outside the sandbox)`);
-  switch (reason) {
+  if (kept === "late") return resolve(msg`${{ path }} (not fully saved)`);
+  if (kept === "unread") return resolve(msg`${{ path }} (can't be read)`);
+  switch (kept ?? reason) {
     case "size":
       return sizeBytes === undefined ? path : `${path} (${formatBytes(sizeBytes)})`;
     case "hard_link":

@@ -57,6 +57,7 @@ const GONE = new Set([
 const HELD_CHECK = Duration.seconds(5);
 const MAX_SEND_PAUSE_MS = Duration.toMillis(Duration.minutes(5));
 const THREADS_AT_ONCE = 8;
+const URGENT_PACE_MS = 60_000;
 /** A sender's note is worth this much of a wait, and the message goes without it after that. */
 const NOTE_TIMEOUT = Duration.seconds(2);
 
@@ -87,6 +88,23 @@ export const isLive = (
   thread.deletedAt === null &&
   thread.archivedAt === null &&
   thread.handoff?.state !== "departed";
+
+/**
+ * Whether messages may start a turn now. TalkTo's pace is the user's choice; urgent ones may come
+ * sooner, but never closer than a minute, or two agents that answer each other never stop.
+ */
+export const turnIsDue = (input: {
+  readonly lastTurnAtMs: number | null;
+  readonly wakeIntervalSeconds: number;
+  readonly urgent: boolean;
+  readonly nowMs: number;
+}) => {
+  const pace = input.wakeIntervalSeconds * 1_000;
+  return (
+    input.lastTurnAtMs === null ||
+    input.nowMs - input.lastTurnAtMs >= (input.urgent ? Math.min(pace, URGENT_PACE_MS) : pace)
+  );
+};
 
 const isPutAside = (thread: OrchestrationV2ThreadShell, nowMs: number) =>
   thread.settledOverride === "settled" || thread.settledAt !== null || isSnoozed(thread, nowMs);
@@ -335,10 +353,13 @@ const make = Effect.gen(function* () {
     const working = thread.activeRunId !== null;
     // What was urgent for whoever had this participant before isn't for this thread.
     const urgent = waiting.filter((message) => message.urgent && !message.old);
-    const rested =
-      registration.lastTurnAtMs === null ||
-      nowMs - registration.lastTurnAtMs >= registration.wakeIntervalSeconds * 1_000;
-    const messages = working ? urgent : urgent.length > 0 || rested ? waiting : [];
+    const due = turnIsDue({
+      lastTurnAtMs: registration.lastTurnAtMs,
+      wakeIntervalSeconds: registration.wakeIntervalSeconds,
+      urgent: urgent.length > 0,
+      nowMs,
+    });
+    const messages = working ? urgent : due ? waiting : [];
     return {
       registration,
       messages,

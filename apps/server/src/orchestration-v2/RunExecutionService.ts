@@ -2059,6 +2059,7 @@ export const layer: Layer.Layer<
                   model:
                     (event.type === "turn_item.updated" && event.retryModel) ||
                     input.run.modelSelection.model,
+                  isDelegated: isDelegatedAppThread(input.appThread),
                   rateLimited: "rateLimited" in event && event.rateLimited === true,
                   modelCooldown: modelCooldown
                     ? { ...modelCooldown, model: input.run.modelSelection.model }
@@ -2320,6 +2321,7 @@ export const layer: Layer.Layer<
                     instanceId: input.run.providerInstanceId,
                     model: input.run.modelSelection.model,
                     startedAt: turnRequestedAt,
+                    isDelegated: isDelegatedAppThread(input.appThread),
                   }
                 : undefined,
             );

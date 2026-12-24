@@ -4102,8 +4102,8 @@ export const layer: Layer.Layer<
               )(
                 function* (until: number | null) {
                   if ((until ?? undefined) === shownUntil) return;
-                  // Before the write, which the start can cut off after it is stored.
-                  shownUntil = until ?? undefined;
+                  // The start can cut the write off, stored or not, so its own clear always writes.
+                  shownUntil = NaN;
                   const { runs } = yield* projectionStore.getThreadRecords(
                     input.threadId,
                     ["runs"],
@@ -4132,6 +4132,7 @@ export const layer: Layer.Layer<
                       },
                     ],
                   });
+                  shownUntil = until ?? undefined;
                 },
                 // The start goes on although its wait can't be shown.
                 Effect.ignoreCause({ log: true, message: "Could not show a held start." }),

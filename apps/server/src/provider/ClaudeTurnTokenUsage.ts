@@ -421,9 +421,12 @@ export function normalizeClaudeTurnTokenUsage(
       : undefined;
   const commonUsage = {
     ...observedFields,
-    ...(otherUsage === undefined || observed.ledger === undefined
-      ? {}
-      : { otherUsage, ...modelUsageRows(observed.ledger.byModel) }),
+    ...(otherUsage !== undefined && observed.ledger !== undefined
+      ? { otherUsage, ...modelUsageRows(observed.ledger.byModel) }
+      : // Without a ledger baseline only the turn's own requests show what its subagents used.
+        hasSubagents && observed.running?.modelUsage !== undefined
+        ? { modelUsage: observed.running.modelUsage }
+        : {}),
     usageScope: "main_agent",
     ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
     ...(cacheCreationTokens !== undefined ? { cacheCreationTokens } : {}),

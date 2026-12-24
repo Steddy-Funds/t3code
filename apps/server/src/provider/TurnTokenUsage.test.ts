@@ -4,6 +4,9 @@ import {
   claudeModelLedger,
   normalizeClaudeTurnTokenUsage,
   withoutEarlierClaudeUsage,
+  type ClaudeTurnRequests,
+  recordClaudeTurnRequest,
+  runningClaudeTurnTokenUsage,
 } from "./ClaudeTurnTokenUsage.ts";
 import {
   accumulateCodexTurnTokenUsage,
@@ -220,6 +223,30 @@ describe("billable native turn usage", () => {
     });
     // Less than the main agent's own counts would remain, so the ledger never held them.
     expect(withoutEarlierClaudeUsage(growth, earlier(200, 40), usage)).toBe(growth);
+  });
+
+  it("keeps the subagent use a Claude turn showed when the ledger has no baseline", () => {
+    const requests: ClaudeTurnRequests = new Map();
+    const record = (messageId: string, model: string, root: boolean, input_tokens: number) =>
+      recordClaudeTurnRequest(requests, {
+        messageId,
+        model,
+        root,
+        usage: { input_tokens, output_tokens: 1 },
+        source: "snapshot",
+      });
+    record("main", "opus", true, 5);
+    record("helper", "haiku", false, 70);
+    const result = { subtype: "success", usage: { input_tokens: 5, output_tokens: 1 } } as const;
+    const running = runningClaudeTurnTokenUsage(requests, true);
+    const stored = (hasSubagents: boolean) =>
+      normalizeClaudeTurnTokenUsage(result, hasSubagents, "completed", [], { running });
+    expect(stored(true)).toMatchObject({ usageStatus: "complete", inputTokens: 5 });
+    expect(stored(true).modelUsage?.map((row) => [row.model, row.uncachedInputTokens])).toEqual([
+      ["opus", 5],
+      ["haiku", 70],
+    ]);
+    expect(stored(false).modelUsage).toBeUndefined();
   });
 
   it("adds Claude steering segments to the final measured result once", () => {

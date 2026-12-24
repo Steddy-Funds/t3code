@@ -352,7 +352,8 @@ const make = Effect.gen(function* () {
     return {
       registration,
       messages: chosen.map(({ message }) => message),
-      urgent: chosen.length === urgent.length,
+      // Also with others along: a turn that starts meanwhile must not make the urgent one wait.
+      urgent: urgent.length > 0,
     };
   });
 

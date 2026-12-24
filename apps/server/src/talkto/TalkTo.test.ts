@@ -32,6 +32,7 @@ import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import { queuedRunsInDeliveryOrder } from "../orchestration-v2/QueuedRunOrder.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as TalkToRegistrations from "../persistence/TalkToRegistrations.ts";
 import * as TalkTo from "./TalkTo.ts";
@@ -66,7 +67,8 @@ const makeWorld = Effect.gen(function* () {
   const board = makeFakeTalkTo();
   const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
   const steers: Array<string> = [];
-  const adapter = McpToolkitSupport.makeScriptedProviderAdapter({
+  const provider = { declinesSteers: false };
+  const scripted = McpToolkitSupport.makeScriptedProviderAdapter({
     instanceId,
     driver,
     model: "claude-test",
@@ -75,6 +77,10 @@ const makeWorld = Effect.gen(function* () {
     turns,
     onSteer: ({ message }) => Effect.sync(() => void steers.push(message.text)),
   });
+  const adapter: typeof scripted = {
+    ...scripted,
+    needsOwnTurn: () => Effect.sync(() => provider.declinesSteers),
+  };
   // The client looks its `fetch` up at each request, among the caller's services.
   const layerHttp = Layer.effect(
     HttpClient.HttpClient,
@@ -90,6 +96,7 @@ const makeWorld = Effect.gen(function* () {
       readonly mcpServers?: ReturnType<typeof talkToEntry>;
       readonly talkToWaitMinutes?: number;
     } = {},
+    options: { readonly recoverOnStartup?: boolean } = {},
   ) =>
     TalkTo.layer.pipe(
       Layer.provideMerge(TalkToRegistrations.layer),
@@ -102,13 +109,14 @@ const makeWorld = Effect.gen(function* () {
           databaseLayer,
           adapterRegistry: ProviderAdapterRegistry.layerSingle(adapter),
           settings: { mcpServers: signedIn, ...settings },
+          ...options,
         }),
       ),
       Layer.fresh,
     );
   /** The database alone, as a server that just died left it. */
   const registrations = TalkToRegistrations.layer.pipe(Layer.provide(databaseLayer), Layer.fresh);
-  return { board, turns, steers, cwd, server, registrations };
+  return { board, turns, steers, provider, cwd, server, registrations };
 });
 type World = Effect.Success<typeof makeWorld>;
 
@@ -223,7 +231,11 @@ const startThread = Effect.fnUntraced(function* (world: World, name: string) {
 });
 
 /** Ends the thread's newest turn. */
-const endTurn = Effect.fnUntraced(function* (world: World, threadId: ThreadId) {
+const endTurn = Effect.fnUntraced(function* (
+  world: World,
+  threadId: ThreadId,
+  status: "completed" | "failed" | "interrupted" = "completed",
+) {
   const { turn, events } = world.turns.findLast((started) => started.turn.threadId === threadId)!;
   yield* happens(
     threadId,
@@ -233,29 +245,35 @@ const endTurn = Effect.fnUntraced(function* (world: World, threadId: ThreadId) {
   const providerTurn = (yield* projection(threadId)).providerTurns.find(
     (each) => each.runAttemptId === turn.attemptId,
   )!;
+  const terminal = {
+    type: "turn.terminal" as const,
+    driver,
+    providerThreadId: providerTurn.providerThreadId,
+    providerTurnId: providerTurn.id,
+    runOrdinal: turn.runOrdinal,
+    threadDisposition: "reusable" as const,
+  };
   yield* Queue.offerAll(events, [
     {
       type: "provider_turn.updated",
       driver,
-      providerTurn: { ...providerTurn, status: "completed", completedAt: yield* DateTime.now },
+      providerTurn: { ...providerTurn, status, completedAt: yield* DateTime.now },
     },
-    {
-      type: "turn.terminal",
-      driver,
-      providerThreadId: providerTurn.providerThreadId,
-      providerTurnId: providerTurn.id,
-      runOrdinal: turn.runOrdinal,
-      status: "completed",
-      failure: null,
-      threadDisposition: "reusable",
-    },
+    status === "failed"
+      ? {
+          ...terminal,
+          status,
+          failureItemOrdinal: 900,
+          failure: { class: "provider_error", message: "It broke.", code: null, retryable: null },
+        }
+      : { ...terminal, status, failure: null },
   ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>);
   yield* happens(
     threadId,
     (event) =>
       event.type === "run.updated" &&
       event.payload.id === turn.runId &&
-      event.payload.status === "completed",
+      event.payload.status === status,
   );
   yield* drain;
 });
@@ -410,8 +428,12 @@ describe("TalkTo", () => {
         }
         const got = yield* deliveries(threadId);
         assert.deepEqual(
-          got.map(({ source }) => source.count),
-          [2, 1, 1],
+          got.map(({ source }) => [source.count, source.urgent]),
+          [
+            [2, true],
+            [1, true],
+            [1, true],
+          ],
         );
         assert.include(got.at(-1)!.text, "could have waited");
       }).pipe(Effect.provide(world.server())),
@@ -458,6 +480,171 @@ describe("TalkTo", () => {
         assert.lengthOf(world.steers, 1);
         assert.include(world.steers[0]!, "Wrong branch");
         assert.lengthOf(yield* deliveries(threadId), 1);
+      }).pipe(Effect.provide(world.server())),
+    ),
+  );
+
+  /** A running turn took an urgent message, and the provider hasn't said the agent read it. */
+  const leaveUnread = Effect.fnUntraced(function* (world: World, name: string) {
+    const alice = world.board.join({ name: `alice-${name}` });
+    const threadId = yield* startThread(world, name);
+    const { participantId } = yield* register(threadId, name);
+    world.board.post({ from: alice.id, to: participantId, body: "Wrong branch", urgent: true });
+    yield* gets(threadId, "Wrong branch");
+    assert.lengthOf(world.steers, 1);
+    const { turn, events } = world.turns.at(-1)!;
+    const message = (yield* projection(threadId)).messages.find(
+      ({ notification }) => notification,
+    )!;
+    yield* Queue.offer(events, {
+      type: "steer.updated",
+      driver,
+      threadId,
+      runId: turn.runId,
+      messageId: message.id,
+      status: "pending",
+    });
+    yield* happens(
+      threadId,
+      (event) =>
+        event.type === "turn-item.updated" &&
+        event.payload.type === "notification" &&
+        event.payload.status === "pending",
+    );
+    return { threadId, runId: turn.runId, messageId: message.id };
+  });
+  /** The unread message has a turn of its own, once, and is still another agent's. */
+  const comesBack = Effect.fnUntraced(function* (
+    unread: Effect.Success<ReturnType<typeof leaveUnread>>,
+  ) {
+    const { threadId, runId, messageId } = unread;
+    yield* Effect.raceFirst(
+      happens(
+        threadId,
+        (event) =>
+          (event.type === "run.created" || event.type === "run.updated") &&
+          event.payload.id !== runId &&
+          event.payload.userMessageId === messageId,
+      ),
+      Effect.forever(look(threadId)),
+    );
+    const { messages, runs } = yield* projection(threadId);
+    const got = messages.filter(({ text }) => text.includes("Wrong branch"));
+    assert.deepEqual(
+      got.map(({ createdBy, notification }) => [createdBy, notification?.source.kind]),
+      [["agent", "talkto"]],
+    );
+    assert.lengthOf(
+      runs.filter((run) => run.id !== runId && run.userMessageId === messageId),
+      1,
+    );
+  });
+
+  it.effect("gives an urgent message a turn of its own when the turn ends before it is read", () =>
+    Effect.forEach(
+      ["completed", "failed"] as const,
+      (status) =>
+        inWorld((world) =>
+          Effect.gen(function* () {
+            const unread = yield* leaveUnread(world, "reader");
+            yield* endTurn(world, unread.threadId, status);
+            yield* comesBack(unread);
+          }).pipe(Effect.provide(world.server())),
+        ),
+      { discard: true },
+    ),
+  );
+
+  it.effect(
+    "gives an urgent message a turn of its own when a restart comes before it is read",
+    () =>
+      inWorld((world) =>
+        Effect.gen(function* () {
+          const unread = yield* leaveUnread(world, "reader").pipe(Effect.provide(world.server()));
+          yield* comesBack(unread).pipe(
+            Effect.provide(world.server({}, { recoverOnStartup: true })),
+          );
+        }),
+      ),
+  );
+
+  it.effect("leaves a thread stopped that had an unread urgent message", () =>
+    inWorld((world) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const { threadId, runId } = yield* leaveUnread(world, "reader");
+        yield* orchestrator.dispatch({
+          type: "run.interrupt",
+          commandId: CommandId.make("stop"),
+          threadId,
+          runId,
+          reason: "user_stop",
+        });
+        yield* endTurn(world, threadId, "interrupted");
+        yield* happens(
+          threadId,
+          (event) =>
+            event.type === "turn-item.updated" &&
+            event.payload.type === "system_notice" &&
+            event.payload.message.includes("before Stop") &&
+            // Another agent's words are never shown as T3 Code's.
+            !event.payload.message.includes("Wrong branch"),
+        );
+        yield* look(threadId);
+        assert.lengthOf(world.turns, 1);
+        assert.lengthOf(yield* deliveries(threadId), 1);
+      }).pipe(Effect.provide(world.server())),
+    ),
+  );
+
+  it.effect("keeps an urgent message's place when it can't join the turn it was for", () =>
+    inWorld((world) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const alice = world.board.join({ name: "alice" });
+        const threadId = yield* startThread(world, "reader");
+        const { participantId } = yield* register(threadId, "reader");
+        yield* endTurn(world, threadId);
+        world.provider.declinesSteers = true;
+        const say = (name: string, fromMonitor: boolean) =>
+          orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(name),
+            threadId,
+            messageId: MessageId.make(`message:${name}`),
+            text: name,
+            attachments: [],
+            ...(fromMonitor
+              ? {
+                  notification: {
+                    source: { kind: "monitor" as const },
+                    outcome: "updated" as const,
+                    summary: name,
+                  },
+                  dispatchMode: { type: "queue_after_active" as const },
+                  createdBy: "agent" as const,
+                  creationSource: "server" as const,
+                }
+              : {
+                  dispatchMode: { type: "start_immediately" as const },
+                  createdBy: "user" as const,
+                  creationSource: "web" as const,
+                }),
+          });
+        yield* say("go", false);
+        yield* say("The build is done", true);
+        yield* say("The tests are done", true);
+        world.board.post({ from: alice.id, to: participantId, body: "Wrong branch", urgent: true });
+        yield* gets(threadId, "Wrong branch");
+        yield* look(threadId).pipe(Effect.andThen(drain), Effect.repeat({ times: 5 }));
+        assert.isEmpty(world.steers);
+        const { runs, messages } = yield* projection(threadId);
+        assert.deepEqual(
+          queuedRunsInDeliveryOrder({ runs, messages }).map(
+            (run) => messages.find(({ id }) => id === run.userMessageId)?.notification?.source.kind,
+          ),
+          ["monitor", "monitor", "talkto"],
+        );
       }).pipe(Effect.provide(world.server())),
     ),
   );

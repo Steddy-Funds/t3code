@@ -17,6 +17,7 @@ import {
 } from "@t3tools/contracts";
 import * as Arr from "effect/Array";
 import * as Cache from "effect/Cache";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -284,6 +285,8 @@ export interface ThreadUsageTreesInput {
   readonly since?: string | undefined;
   /** How long linked environments may take, when this read is itself one of a linked environment. */
   readonly withinMs?: number | undefined;
+  /** Names no thread of another environment in `largest`; the totals still hold their use. */
+  readonly ownNamesOnly?: boolean | undefined;
 }
 
 export class ThreadUsageService extends Context.Service<
@@ -349,9 +352,9 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
 
   const readLinked = Effect.fnUntraced(function* (
     remoteThreads: ProjectionThreadUsageRecords["remoteThreads"],
-    { since, withinMs = LINKED_READ_TIMEOUT_MS }: ThreadUsageTreesInput,
+    since: string | undefined,
+    timeoutMs: number,
   ) {
-    const timeoutMs = Math.min(withinMs, LINKED_READ_TIMEOUT_MS);
     if (timeoutMs < MIN_LINKED_READ_MS) return new Map<EnvironmentId, LinkedAnswer>();
     const byEnvironment = new Map<EnvironmentId, Set<ThreadId>>();
     for (const { environmentId, threadId } of remoteThreads) {
@@ -399,6 +402,7 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
   });
 
   const load = Effect.fnUntraced(function* (input: ThreadUsageTreesInput) {
+    const startedMs = yield* Clock.currentTimeMillis;
     const [all, pricer] = yield* readRecords(input.threadIds);
     const since = input.since === undefined ? undefined : Date.parse(input.since);
     const records =
@@ -414,9 +418,19 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
       records.threads.has(id) ? [{ id, ...usageTree(records.threads, id) }] : [],
     );
     const wanted = new Set(trees.flatMap(({ tree, launched }) => [...tree, ...launched]));
+    // What reading here took comes off the time the asking environment waits. Rounded, so reads share.
+    const timeoutMs =
+      input.withinMs === undefined
+        ? LINKED_READ_TIMEOUT_MS
+        : Math.min(
+            Math.floor((input.withinMs - ((yield* Clock.currentTimeMillis) - startedMs)) / 250) *
+              250,
+            LINKED_READ_TIMEOUT_MS,
+          );
     const linked = yield* readLinked(
       records.remoteThreads.filter((remote) => wanted.has(remote.parentThreadId)),
-      input,
+      input.since,
+      timeoutMs,
     );
     const turns = Map.groupBy(records.providerTurns, (turn) => turn.threadId);
     const summarize = (ids: ReadonlySet<ThreadId>) =>
@@ -468,7 +482,7 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
         if (inTree) {
           uncounted.push(...entry.uncounted);
           treeScope = addThreadUsageScopes(treeScope, entry.tree);
-          largest.push(...entry.largest);
+          if (input.ownNamesOnly !== true) largest.push(...entry.largest);
         } else {
           addLaunched(entry.tree);
           if (entry.uncounted.length > 0) launchedPartial = true;

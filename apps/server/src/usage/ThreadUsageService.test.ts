@@ -21,6 +21,7 @@ import {
   type ProjectionThreadUsageRecords,
   type ProjectionUsageThread,
 } from "../orchestration-v2/ProjectionStore.ts";
+import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import {
@@ -364,7 +365,12 @@ describe("a thread's tree", () => {
         const atticService = yield* serviceOver({
           environmentId: attic,
           callPeer: () => Effect.fail(unreachable),
-          threads: [[usageThread("moved-there"), 300_000]],
+          threads: [
+            [usageThread("moved-there"), 0],
+            ...["1", "2", "3", "4", "5"].map(
+              (name) => [child(name, "moved-there", "moved-there"), 100_000] as const,
+            ),
+          ],
         });
         const boxService = yield* serviceOver({
           environmentId: box.environmentId,
@@ -404,6 +410,9 @@ describe("a thread's tree", () => {
                 ),
             }),
           ),
+          Layer.provide(
+            Layer.succeed(ThreadManagementService, {} as ThreadManagementService["Service"]),
+          ),
         );
         const peer = yield* servePeer(box, layerBoxTool);
 
@@ -427,11 +436,11 @@ describe("a thread's tree", () => {
         const [root] = yield* service.readTrees({ threadIds: [id("root")] });
         expect(root).toMatchObject({
           thread: { costUsd: 1 },
-          tree: { costUsd: 321_011, threads: 5 },
+          tree: { costUsd: 521_011, threads: 10 },
           launched: null,
           uncounted: [{ environmentId: offline, label: "Offline", threads: 2 }],
         });
-        // The link is below full access, so the attic's thread counts but stays unnamed.
+        // The link is below full access, so the attic's threads count but stay unnamed.
         expect(root?.largest.map((row) => [row.environmentId, row.threadId])).toEqual([
           [box.environmentId, "scout-cell"],
           [box.environmentId, "scout"],

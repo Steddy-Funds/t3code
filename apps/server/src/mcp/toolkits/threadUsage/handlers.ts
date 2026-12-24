@@ -2,8 +2,9 @@ import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import { ThreadUsageService } from "../../../usage/ThreadUsageService.ts";
-import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { fencingLinkOrigin } from "../../linkOrigin.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { readCaller } from "../../threadAccess.ts";
 import { ThreadUsageToolkit } from "./tools.ts";
 
 export const layer = McpToolAccess.toLayer(
@@ -13,7 +14,8 @@ export const layer = McpToolAccess.toLayer(
     return {
       t3_thread_usage: McpToolAccess.reads(({ threadIds, since, withinMs }) =>
         Effect.gen(function* () {
-          const scope = yield* McpInvocationContext.McpInvocationContext;
+          const caller = yield* readCaller();
+          const { scope } = caller;
           const own = scope.thread?.threadId;
           const wanted = threadIds?.length ? threadIds : own === undefined ? [] : [own];
           if (wanted.length === 0) {
@@ -22,28 +24,26 @@ export const layer = McpToolAccess.toLayer(
               message: "Pass threadIds: this client has no thread of its own.",
             });
           }
-          const input = { threadIds: [...new Set(wanted)], since, withinMs };
-          const threads = yield* usage.readTrees(input).pipe(
-            Effect.mapError(
-              (error) =>
-                new OrchestratorMcpFailure({
-                  code: "orchestration_error",
-                  message: error.message,
-                }),
-            ),
-          );
-          // Counting a tree goes on over this environment's own links. A link narrower than full
-          // access gets the totals from there, never the names of threads on a third machine.
-          return scope.client?.linked === true && scope.client.access !== "full-access"
-            ? {
-                threads: threads.map((thread) => ({
-                  ...thread,
-                  largest: thread.largest.filter(
-                    (row) => row.environmentId === scope.environmentId,
-                  ),
-                })),
-              }
-            : { threads };
+          const threads = yield* usage
+            .readTrees({
+              threadIds: [...new Set(wanted)],
+              since,
+              // An agent's client may fill in every optional field, so only a link's limit counts.
+              withinMs: scope.client?.linked === true ? withinMs : undefined,
+              // Counting a tree goes on over this environment's own links. Work of a link below
+              // full access gets the totals from there, never the names of threads there.
+              ownNamesOnly: fencingLinkOrigin(caller) !== undefined,
+            })
+            .pipe(
+              Effect.mapError(
+                (error) =>
+                  new OrchestratorMcpFailure({
+                    code: "orchestration_error",
+                    message: error.message,
+                  }),
+              ),
+            );
+          return { threads };
         }),
       ),
     };

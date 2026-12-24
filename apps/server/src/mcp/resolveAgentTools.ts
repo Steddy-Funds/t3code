@@ -14,10 +14,41 @@ import {
   applyThreadToolOverrides,
   isSkillDisabled,
   isT3McpServer,
+  TALKTO_MCP_SERVER,
 } from "@t3tools/shared/agentTools";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
+
+const resolveSettings = (
+  settings: ServerSettings,
+  projectId: ProjectId | null,
+  threadOverrides?: ThreadToolOverrides,
+) => {
+  const effective = applyThreadToolOverrides(
+    resolveProjectSettings(settings, projectId).settings,
+    threadOverrides,
+  );
+  const enabledServers: ResolvedMcpServer[] = Object.entries(effective.mcpServers)
+    .filter(([, server]) => server.enabled)
+    .map(([name, server]) => ({ name, transport: server.transport }));
+  return { effective, enabledServers };
+};
+
+/**
+ * The TalkTo server T3 itself reaches for this thread, when it is configured and on. No agent's
+ * session gets it (`resolveAgentTools`): agents reach TalkTo through T3's `t3_talkto_*` tools.
+ */
+export const resolveTalkToServer = (
+  ...input: Parameters<typeof resolveSettings>
+): ResolvedMcpServer | undefined =>
+  resolveSettings(...input).enabledServers.find((server) => server.name === TALKTO_MCP_SERVER);
+
+/** Whether any project here has a `talkto` server, on or off; the tools say what is missing. */
+export const hasTalkToServer = (settings: ServerSettings): boolean =>
+  [settings, ...Object.values(settings.projectSettingsOverrides)].some(
+    ({ mcpServers }) => mcpServers !== undefined && Object.hasOwn(mcpServers, TALKTO_MCP_SERVER),
+  );
 
 /**
  * A thread's tools from secret-materialized settings: project overrides, then
@@ -29,18 +60,16 @@ export function resolveAgentTools(
   projectId: ProjectId | null,
   threadOverrides?: ThreadToolOverrides,
 ): McpProviderSessionTools {
-  const effective = applyThreadToolOverrides(
-    resolveProjectSettings(settings, projectId).settings,
-    threadOverrides,
-  );
-  const servers: ResolvedMcpServer[] = Object.entries(effective.mcpServers)
-    .filter(([, server]) => server.enabled)
-    .map(([name, server]) => ({ name, transport: server.transport }))
+  const { effective, enabledServers } = resolveSettings(settings, projectId, threadOverrides);
+  const servers = enabledServers
+    .filter((server) => server.name !== TALKTO_MCP_SERVER)
     .toSorted((left, right) => left.name.localeCompare(right.name));
   // A server T3 itself gives the agent has its own switch; the list only reaches the agent's own.
-  const agentServersOff = settings.disabledAgentMcpServers.filter(
-    (name) => !isT3McpServer(settings, name),
-  );
+  const agentServersOff = [
+    ...settings.disabledAgentMcpServers.filter((name) => !isT3McpServer(settings, name)),
+    // Its own server of this name would join TalkTo past T3, as nobody's thread.
+    ...(hasTalkToServer(settings) ? [TALKTO_MCP_SERVER] : []),
+  ];
   return agentTools(servers, effective.disabledSkills, agentServersOff);
 }
 

@@ -488,6 +488,9 @@ export const layer: Layer.Layer<
                   ? {}
                   : { senderThreadId: message.senderThreadId }),
                 ...(typedLength === undefined ? {} : { typedLength }),
+                ...(message.notification === undefined
+                  ? {}
+                  : { notification: message.notification }),
               },
             })
             .pipe(

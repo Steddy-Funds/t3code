@@ -8,7 +8,7 @@ import {
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import { describe, expect, it } from "vite-plus/test";
 
-import { listAgentTools, resolveAgentTools } from "./resolveAgentTools.ts";
+import { listAgentTools, resolveAgentTools, resolveTalkToServer } from "./resolveAgentTools.ts";
 
 const projectId = ProjectId.make("project-a");
 const claude = ProviderInstanceId.make("claudeAgent");
@@ -104,5 +104,18 @@ describe("resolveAgentTools", () => {
     expect(["figma", "docs", "tracker"].filter((name) => isAgentMcpServerOff(off, name))).toEqual([
       "figma",
     ]);
+  });
+
+  it("keeps the TalkTo server for T3 itself", () => {
+    const { docs, github } = settings.mcpServers;
+    const withTalkTo = {
+      ...settings,
+      mcpServers: { docs, talkto: { ...github, enabled: true } },
+    };
+    const tools = resolveAgentTools(withTalkTo, null);
+    expect(tools.servers.map((server) => server.name)).toEqual(["docs"]);
+    // Nor does an agent's own server of that name join as somebody else.
+    expect(tools.disabledAgentMcpServers).toEqual(["talkto"]);
+    expect(resolveTalkToServer(withTalkTo, null)?.name).toBe("talkto");
   });
 });

@@ -380,6 +380,7 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
     text: string,
     opts: {
       readonly messageId?: MessageId;
+      readonly notification?: ProviderAdapter.ProviderAdapterTurnMessage["notification"];
       readonly attachments?: ProviderAdapter.ProviderAdapterTurnMessage["attachments"];
       readonly modelSelection?: ModelSelection;
       readonly appContext?: ProviderAdapter.ProviderAdapterTurnInput["appContext"];
@@ -404,6 +405,7 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
         text,
         attachments: opts.attachments ?? [],
         ...(opts.typedLength === undefined ? {} : { typedLength: opts.typedLength }),
+        ...(opts.notification === undefined ? {} : { notification: opts.notification }),
       },
       ...(opts.modelSelection === undefined ? {} : { modelSelection: opts.modelSelection }),
       ...(opts.appContext === undefined ? {} : { appContext: opts.appContext }),
@@ -4146,6 +4148,11 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
       title: "warns that a steer Claude never read before Stop was not delivered",
     },
     {
+      readBy: "none",
+      fromTalkTo: true,
+      title: "leaves another agent's words out when Stop drops its unread TalkTo message",
+    },
+    {
       readBy: "started",
       title: "leaves a command alone once Claude has read the steer",
     },
@@ -4153,8 +4160,9 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
       readBy: "assistant",
       title: "lets Claude read a steer after moving its foreground command to the background",
     },
-  ] as const)("$title", ({ readBy }) =>
+  ] as const)("$title", ({ readBy, ...from }) =>
     Effect.gen(function* () {
+      const fromTalkTo = "fromTalkTo" in from;
       const toolUseId = "toolu-unread-steer-bash";
       const moves: Array<string> = [];
       const h = yield* makeClaudeHarness({
@@ -4178,7 +4186,19 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
         ),
       );
       yield* TestClock.adjust("2 seconds");
-      yield* h.steerTurn(turn, "Codeword: PELICAN. Remember it, I will ask for it later.");
+      yield* h.steerTurn(
+        turn,
+        "Codeword: PELICAN. Remember it, I will ask for it later.",
+        fromTalkTo
+          ? {
+              notification: {
+                source: { kind: "talkto", senders: ["alice"], count: 1, urgent: true },
+                outcome: "updated",
+                summary: "TalkTo message from alice",
+              },
+            }
+          : {},
+      );
       const steerUuid = h.claude.promptUuid(1);
       assert.equal(h.claude.offers()[1]?.priority, "next");
       yield* TestClock.adjust(999);
@@ -4233,6 +4253,10 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
         return;
       }
       assert.isDefined(undelivered);
+      if (fromTalkTo) {
+        assert.notMatch(undelivered ?? "", /PELICAN|your steer/);
+        return;
+      }
       assert.match(undelivered ?? "", /resend|send it again|re-send/i);
       assert.include(undelivered, "PELICAN");
     }).pipe(Effect.provide(layerAdapterTest)),

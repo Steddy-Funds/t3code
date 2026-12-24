@@ -38,6 +38,7 @@ import {
   isCommandCompletion,
   liveActivityToolStatus,
   normalizeCompactToolLabel,
+  notificationLabel,
   resolveWorkEntryToolPresentation,
   summarizeToolGroup,
   toolGroupAction,
@@ -181,6 +182,10 @@ export function workEntryDisplayLabel(
   resolve: MessageResolver = mSource,
 ) {
   if (entry.itemType === "system_notice") return entry.label;
+  const notice = entry.structuredPayload;
+  if (notice?.type === "notification" && notice.source.kind === "talkto") {
+    return notificationLabel(notice, resolve);
+  }
   if (entry.itemType === "reasoning" || entry.tone === "thinking") {
     const thought = entry.detail?.trim().replace(/\s+/g, " ");
     return thought || entry.label;

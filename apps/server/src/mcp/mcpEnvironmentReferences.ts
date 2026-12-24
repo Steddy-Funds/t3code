@@ -1,4 +1,6 @@
 import type { McpServerVariable, ResolvedMcpServer } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Effect from "effect/Effect";
 
 // `${NAME}` and `${NAME:-default}` as in Claude Code's .mcp.json, and `${env:NAME}` as in Cursor's.
 export const REFERENCE = /\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g;
@@ -28,6 +30,24 @@ export function environmentReferenceNames(servers: ReadonlyArray<ResolvedMcpServ
   }
   return [...names];
 }
+
+/**
+ * What each variable the servers name is set to: this process's environment first, then the login
+ * shell's, which is read only for names the process doesn't have.
+ */
+export const environmentLookup = Effect.fn("environmentLookup")(function* <R>(
+  servers: ReadonlyArray<ResolvedMcpServer>,
+  readShell: (
+    names: ReadonlyArray<string>,
+  ) => Effect.Effect<Readonly<Partial<Record<string, string>>>, never, R>,
+) {
+  const environment = yield* HostProcess.Environment;
+  const unset = environmentReferenceNames(servers).filter(
+    (name) => environment[name] === undefined,
+  );
+  const shell = unset.length === 0 ? {} : yield* readShell(unset);
+  return (name: string): string | undefined => environment[name] ?? shell[name];
+});
 
 /**
  * The servers with each reference replaced by its variable's value. A server naming a variable

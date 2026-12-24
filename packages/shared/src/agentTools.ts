@@ -2,6 +2,12 @@ import type { ServerSettings, ThreadToolOverrides } from "@t3tools/contracts";
 
 import { mergeProjectDisabledSkills } from "./projectSettings.ts";
 
+/**
+ * The MCP server entry T3 itself uses to reach TalkTo. No agent gets it: agents reach TalkTo
+ * through T3's own `t3_talkto_*` tools, each as its thread's participant.
+ */
+export const TALKTO_MCP_SERVER = "talkto";
+
 type EffectiveTools = Pick<ServerSettings, "disabledSkills" | "mcpServers">;
 
 export function isSkillDisabled(disabledSkills: ReadonlyArray<string>, name: string): boolean {

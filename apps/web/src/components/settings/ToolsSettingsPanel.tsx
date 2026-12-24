@@ -1,7 +1,9 @@
 import {
   AuthSettingsWriteScope,
   codexMcpToolApprovalKey,
+  DEFAULT_TALKTO_WAIT_MINUTES,
   isManagedSettingPath,
+  MAX_TALKTO_WAIT_MINUTES,
   mcpServerTransportSummary,
   suggestMcpServerName,
   type AgentMcpServer,
@@ -48,12 +50,20 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button, InlineButton } from "../ui/button";
+import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-field";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { useMcpServerDialog } from "./McpServerDialog";
-import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
+import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
+import {
+  SettingResetButton,
+  SettingsPageContainer,
+  SettingsRow,
+  SettingsSection,
+} from "./settingsLayout";
+import { useSearchableSetting } from "./settingsSearch";
 import { useSettingsScope } from "./SettingsScopeContext";
 import {
   classifyMcpServerGroup,
@@ -62,6 +72,7 @@ import {
   formatAgentSourcesDetail,
   gatewayOffImpact,
   groupMcpServers,
+  hasTalkToServer,
   isAgentMcpServerInT3,
   mcpServerNote,
   projectMcpServerConfigs,
@@ -70,6 +81,7 @@ import {
   type McpServerNote,
   type McpServerNoteTone,
 } from "./toolsSettings.logic";
+import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
 const TOOLS_GRID_ACTIONS =
   "@min-[42rem]/tools-table:grid @min-[42rem]/tools-table:grid-cols-[13rem_minmax(0,1fr)_max-content_max-content]";
@@ -329,6 +341,11 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
           ) : null
         }
       />
+      {settings !== null && hasTalkToServer(settings) ? (
+        <SettingsSection id="talkto" title="TalkTo">
+          <TalkToWaitRow />
+        </SettingsSection>
+      ) : null}
       {canManage ? (
         <AgentMcpServerRows
           environmentId={environmentId}
@@ -397,6 +414,47 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
       ) : null}
       {servers.dialog}
     </SettingsPageContainer>
+  );
+}
+
+function TalkToWaitRow() {
+  const row = useSearchableSetting()("talkto-wait");
+  const minutes = useScopedSettings().talkToWaitMinutes;
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      {...row}
+      settingKeys={["talkToWaitMinutes"]}
+      description={gt`Messages that arrive in this time after the first one reach the thread together, as one turn. 0 delivers each at once. Urgent messages never wait.`}
+      resetAction={
+        minutes === DEFAULT_TALKTO_WAIT_MINUTES ? null : (
+          <SettingResetButton
+            ariaLabel={gt`Reset ${{ title: row.title }} to default`}
+            onClick={() => updateSettings({ talkToWaitMinutes: DEFAULT_TALKTO_WAIT_MINUTES })}
+          />
+        )
+      }
+      control={
+        <div className="w-24">
+          <NumberField
+            value={minutes}
+            min={0}
+            max={MAX_TALKTO_WAIT_MINUTES}
+            size="sm"
+            onValueCommitted={(value) => {
+              if (value === null || !Number.isInteger(value) || value === minutes) return;
+              updateSettings({ talkToWaitMinutes: value });
+            }}
+          >
+            <NumberFieldGroup>
+              <NumberFieldInput aria-label={row.title} onKeyDown={commitNumberFieldOnEnter} />
+            </NumberFieldGroup>
+          </NumberField>
+        </div>
+      }
+    />
   );
 }
 
@@ -1075,6 +1133,13 @@ function mcpServerNoteCopy(
       return {
         label: gt({ context: "MCP server status" })`Turned off`,
         detail: gt`Turned off in settings.`,
+      };
+    case "t3-only":
+      return {
+        label: gt({
+          context: "MCP server that T3 Code uses itself and gives to no agent",
+        })`T3 Code only`,
+        detail: gt`Only T3 Code connects to TalkTo. Agents reach it with T3 Code's own TalkTo tools.`,
       };
   }
 }

@@ -137,6 +137,9 @@ import {
   DeviceStandardToolkit,
 } from "./toolkits/device/tools.ts";
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
+import { TalkToToolkit } from "./toolkits/talkto/tools.ts";
+import * as TalkToHandlers from "./toolkits/talkto/handlers.ts";
+import { hasTalkToServer } from "./resolveAgentTools.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
@@ -354,12 +357,14 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       agentFeedback: settings.agentFeedback.mode,
       workflows: settings.workflowsEnabled,
       threadGroups: settings.threadGroupsEnabled,
+      talkto: hasTalkToServer(settings),
     })),
     Effect.orElseSucceed(() => ({
       reviewNotes: true,
       agentFeedback: "off" as const,
       workflows: false,
       threadGroups: false,
+      talkto: false,
     })),
   );
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
@@ -492,7 +497,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
         { error: "compute_session_expired", message: "Compute access changed. Start a new turn." },
         { status: 403, headers: { "cache-control": "no-store" } },
       );
-    const { reviewNotes, agentFeedback, workflows, threadGroups } = yield* settingsFlags;
+    const { reviewNotes, agentFeedback, workflows, threadGroups, talkto } = yield* settingsFlags;
     if (limited.client?.linked === true && linksDisabled !== undefined) {
       return linkedEnvironmentsOff;
     }
@@ -514,6 +519,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       agentFeedback,
       workflows,
       threadGroups,
+      talkto,
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
@@ -1687,6 +1693,7 @@ const layerThreadUsageToolkit = servedToolkitRegistration(
 const layerWorkflowToolkit = servedToolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);
 
 export const layerMessageToolkit = servedToolkitRegistration(MessageToolkit, MessageHandlers.layer);
+const layerTalkToToolkit = servedToolkitRegistration(TalkToToolkit, TalkToHandlers.layer);
 
 const layerWorktreeToolkitRegistration = servedToolkitRegistration(
   WorktreeToolkit,
@@ -1823,6 +1830,7 @@ export const layerTools = Layer.mergeAll(
   layerDeviceToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
+  layerTalkToToolkit,
 );
 
 const enabledWhenFallbackClient = {

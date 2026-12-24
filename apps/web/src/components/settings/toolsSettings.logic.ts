@@ -8,6 +8,7 @@ import {
   type ProjectId,
   type ServerSettings,
 } from "@t3tools/contracts";
+import { TALKTO_MCP_SERVER } from "@t3tools/shared/agentTools";
 import { fileDisplayName } from "@t3tools/shared/path";
 
 const MCP_SERVER_GROUPS = ["signed-in", "needs-sign-in", "other"] as const;
@@ -22,7 +23,8 @@ export type McpServerNoteKind =
   | "no-sign-in"
   | "local"
   | "insecure"
-  | "turned-off";
+  | "turned-off"
+  | "t3-only";
 
 export type McpServerNoteTone = "ready" | "muted" | "warning" | "error";
 
@@ -72,6 +74,25 @@ export function classifyMcpServerGroup(server: McpGatewayServer): McpServerGroup
  * Active signed-in and needs-sign-in rows return null so the address can use the full width.
  */
 export function mcpServerNote(
+  server: McpGatewayServer,
+  config: McpServerConfig | undefined,
+): McpServerNote | null {
+  const note = connectionNote(server, config);
+  // What keeps T3 itself from TalkTo comes first; otherwise the row says that no agent gets it.
+  return server.name === TALKTO_MCP_SERVER && (note === null || note.tone === "ready")
+    ? { kind: "t3-only", tone: "ready" }
+    : note;
+}
+
+/** Whether T3 connects to TalkTo here, for the whole environment or one of its projects. */
+export const hasTalkToServer = (
+  settings: Pick<ServerSettings, "mcpServers" | "projectSettingsOverrides">,
+) =>
+  [settings, ...Object.values(settings.projectSettingsOverrides)].some(({ mcpServers }) =>
+    Object.hasOwn(mcpServers ?? {}, TALKTO_MCP_SERVER),
+  );
+
+function connectionNote(
   server: McpGatewayServer,
   config: McpServerConfig | undefined,
 ): McpServerNote | null {

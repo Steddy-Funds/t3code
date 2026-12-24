@@ -1350,6 +1350,9 @@ export const layer: Layer.Layer<
         const latestTurnItemOrdinal = yield* Ref.make(input.providerTurnOrdinal * 100);
         const latestProviderThread = yield* Ref.make(input.providerThread);
         const latestRootProviderTurn = yield* Ref.make<OrchestrationV2ProviderTurn | null>(null);
+        let turnRequestedAt: number | undefined;
+        // A local command completes too, but no model wrote anything.
+        let modelAnswered = false;
         // Later root turns in one attempt are provider continuations, such as Codex goal turns.
         let firstRootProviderTurnId: ProviderTurnId | undefined;
         const analyticsContext = {
@@ -2191,6 +2194,7 @@ export const layer: Layer.Layer<
             // BackgroundCompactionService starts from committed running-turn usage. A held
             // threshold crossing could otherwise go unseen until the turn has ended.
             const tokenUsage = event.providerTurn.tokenUsage;
+            modelAnswered ||= (tokenUsage?.outputTokens ?? 0) > 0;
             let crossesCompactionTrigger = false;
             if (
               input.session.prepareCompaction !== undefined &&
@@ -2306,7 +2310,19 @@ export const layer: Layer.Layer<
           }
           if (event.type === "turn.terminal") {
             yield* Ref.set(rootTerminalSeen, true);
-            yield* launches.finish(input.attempt.id, event.status === "completed");
+            yield* launches.finish(
+              input.attempt.id,
+              event.status === "completed",
+              modelAnswered &&
+                turnRequestedAt !== undefined &&
+                input.session.isUsageLoginCurrent?.() !== false
+                ? {
+                    instanceId: input.run.providerInstanceId,
+                    model: input.run.modelSelection.model,
+                    startedAt: turnRequestedAt,
+                  }
+                : undefined,
+            );
             yield* finalizeRootRun(event);
           }
           if (event.type === "background_work.updated") {
@@ -2722,6 +2738,7 @@ export const layer: Layer.Layer<
                             ),
                     ),
                   );
+        turnRequestedAt = DateTime.toEpochMillis(yield* DateTime.now);
         yield* Effect.andThen(shouldStart, startTurn).pipe(
           Effect.tap(() => launches.accepted(input.attempt.id)),
           // Wait for acceptance so abandoned startup cannot leave a refresher

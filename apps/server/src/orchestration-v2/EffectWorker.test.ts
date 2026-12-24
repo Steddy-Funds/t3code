@@ -11,6 +11,8 @@ import {
   TurnItemId,
   VcsProcessExitError,
 } from "@t3tools/contracts";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import type { ThreadTitleGenerationInput } from "@t3tools/provider-core/server/textGeneration";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -188,6 +190,97 @@ it.effect(
       ),
     ),
 );
+
+it.effect("a custom endpoint that refused is asked again before a held start is risked", () => {
+  const instance = ProviderInstanceId.make("endpoint");
+  const auth = { status: "authenticated", endpoint: "https://endpoint.test" } as const;
+  const asked: string[] = [];
+  const serves = new Set<string>();
+  const provider = {
+    instanceId: instance,
+    driverKind: "claudeAgent",
+    auth: { credentialBinding: { owner: "provider", key: "endpoint" } },
+    snapshot: {
+      getSnapshot: Effect.succeed({ auth, checkedAt: "1970-01-01T00:00:00.000Z" }),
+    },
+    textGeneration: {
+      generateThreadTitle: ({ modelSelection: { model } }: ThreadTitleGenerationInput) =>
+        Effect.suspend(() => {
+          asked.push(model);
+          return serves.has(model) ? Effect.succeed({ title: "Hello" }) : Effect.fail("429");
+        }),
+    },
+  } as unknown as ProviderInstance;
+  return Effect.gen(function* () {
+    const launches = yield* DelegateLaunches.DelegateLaunches;
+    const updatedAt = yield* DateTime.now;
+    const resetAt = DateTime.formatIso(DateTime.add(updatedAt, { hours: 4 }));
+    const failure = {
+      class: "usage_limit",
+      code: "api_error_429",
+      message: "Request rejected (429)",
+      retryable: true,
+      resetAt,
+    } as const;
+    const refusal = {
+      id: TurnItemId.make("refusal"),
+      providerThreadId,
+      startedAt: updatedAt,
+      updatedAt,
+      status: "failed",
+      failure,
+    } as const;
+    yield* launches.observe(instance, refusal);
+    const started: string[] = [];
+    const start = (model: string) =>
+      Effect.gen(function* () {
+        const attempt = RunAttemptId.make(model);
+        const slot = { capacity: 4, release: Effect.void };
+        const { valid } = yield* launches.acquire(instance, threadId, attempt, slot, model);
+        assert.isTrue(yield* valid);
+        started.push(model);
+      }).pipe(Effect.scoped, Effect.forkScoped);
+    yield* start("one");
+    yield* TestClock.adjust("59 seconds");
+    assert.deepEqual(asked, []);
+    yield* TestClock.adjust("1 second");
+    assert.deepEqual(asked, ["one"]);
+    yield* TestClock.adjust("119 seconds");
+    assert.deepEqual(asked, ["one"]);
+    assert.deepEqual(started, []);
+    serves.add("one");
+    yield* TestClock.adjust("1 second");
+    assert.deepEqual([asked, started], [["one", "one"], ["one"]]);
+
+    // A limit on one model ends only with an answer of that model.
+    const modelCooldown = { model: "two", resetAt };
+    yield* launches.observe(instance, refusal, { modelCooldown, model: "two" });
+    yield* start("two");
+    yield* TestClock.adjust(1);
+    const startedAt = DateTime.toEpochMillis(yield* DateTime.now);
+    const turn = { instanceId: instance, startedAt };
+    yield* launches.finish(RunAttemptId.make("a"), true, { ...turn, model: "one" });
+    yield* TestClock.adjust("10 seconds");
+    assert.deepEqual(started, ["one"]);
+    yield* launches.finish(RunAttemptId.make("b"), true, { ...turn, model: "two" });
+    yield* TestClock.adjust("10 seconds");
+    assert.deepEqual(started, ["one", "two"]);
+  }).pipe(
+    Effect.provide(
+      DelegateLaunches.layer.pipe(
+        Layer.provide(
+          Layer.effect(
+            ProviderInstanceRegistry.ProviderInstanceRegistry,
+            Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (empty) => ({
+              ...empty,
+              getInstance: () => Effect.succeed(provider),
+            })),
+          ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
+        ),
+      ),
+    ),
+  );
+});
 
 const lockedIndexMessage =
   "Git's index is locked. Wait for other Git operations to finish, then try again.";

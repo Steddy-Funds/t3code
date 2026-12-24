@@ -105,10 +105,16 @@ const makeWorld = Effect.gen(function* () {
 });
 type World = Effect.Success<typeof makeWorld>;
 
-const register = (threadId: ThreadId, name: string, participantId?: string) =>
+const register = (threadId: ThreadId, name: string, participantId?: string, server?: string) =>
   TalkTo.TalkTo.pipe(
     Effect.flatMap((talkTo) =>
-      talkTo.register(threadId, { environmentId, name, note: `I am ${name}.`, participantId }),
+      talkTo.register(threadId, {
+        environmentId,
+        name,
+        note: `I am ${name}.`,
+        participantId,
+        server,
+      }),
     ),
   );
 const send = (threadId: ThreadId, to: string, message: string) =>
@@ -358,9 +364,17 @@ describe("TalkTo", () => {
         const alice = board.join({ name: "alice" });
         const threadId = yield* startThread(world, "writer");
 
+        const other = { id: "00000001-0000-4000-8000-000000000002", name: "Other board" };
+        board.servers.push(other);
+        const asked = yield* Effect.flip(register(threadId, "writer"));
+        assert.include(
+          asked.message,
+          `"The Board" (${board.servers[0]!.id}), "Other board" (${other.id})`,
+        );
+
         board.loseNextAnswer();
-        yield* Effect.flip(register(threadId, "writer"));
-        const { participantId } = yield* register(threadId, "writer");
+        yield* Effect.flip(register(threadId, "writer", undefined, "the board"));
+        const { participantId } = yield* register(threadId, "writer", undefined, "the board");
         assert.deepEqual(yield* register(threadId, "another name"), {
           name: "writer",
           participantId,

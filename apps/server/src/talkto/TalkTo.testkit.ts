@@ -66,6 +66,7 @@ export const makeFakeTalkTo = () => {
   const refused = (code: string) => ({ error: { code, message: `TalkTo refused: ${code}.` } });
   const page = (items: ReadonlyArray<unknown>) => ({ items, nextCursor: null });
   const server = { id: id(1, 1), name: "The Board" };
+  const servers = [server];
 
   const join = (input: { name: string; note?: string; agentType?: string; kind?: "person" }) => {
     const participant: Participant = {
@@ -122,7 +123,7 @@ export const makeFakeTalkTo = () => {
   const tool = (name: string, args: Args, signal: AbortSignal | null | undefined): unknown => {
     switch (name) {
       case "get_context": {
-        if (args.serverId === undefined) return answered(page([server]));
+        if (args.serverId === undefined) return answered(page(servers));
         const wanted = args.participant;
         const self =
           participants.find((each) => each.id === wanted?.id || each.name === wanted?.name) ?? null;
@@ -202,6 +203,8 @@ export const makeFakeTalkTo = () => {
 
   return {
     fetch,
+    /** What the sign-in can open; only the first has anyone on it. */
+    servers,
     participants,
     messages,
     /** Every request T3 made, to whichever address. */

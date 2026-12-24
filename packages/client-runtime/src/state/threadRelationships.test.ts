@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import {
@@ -8,6 +8,7 @@ import {
   deriveThreadRelationshipGraph,
   flattenAgentTree,
   immediateThreadRelationships,
+  remoteAgentName,
   resolveMergeBackTargetThreadId,
   resolveThreadWait,
   selectLatestSubagentsByChildThread,
@@ -152,6 +153,13 @@ describe("thread relationships", () => {
     children.set("holds", [scout, node("idle")]);
     const holds = node("holds", { activityRunStatus: "running", runningSubagentCount: 3 });
     expect(buildAgentTree(holds, childrenOf)).toMatchObject({ working: true, live: 4, size: 5 });
+    // A side chat at work is not one of them.
+    children.set("holds", [
+      scout,
+      node("side", { activityRunStatus: "running", lineage: { sideChat: true } }),
+    ]);
+    expect(buildAgentTree(holds, childrenOf)).toMatchObject({ live: 5, size: 5 });
+    children.set("holds", [scout, node("idle")]);
     // Between runs the tasks say what still works, so a stale count adds nothing.
     const between = node("holds", { runningSubagentCount: 3 });
     expect(buildAgentTree(between, childrenOf)).toMatchObject({ live: 1, size: 3 });
@@ -163,6 +171,74 @@ describe("thread relationships", () => {
         childrenOf,
       ).live,
     ).toBe(0);
+  });
+
+  it("draws an agent in a linked environment once, with its thread or by its name", () => {
+    const here = EnvironmentId.make("here");
+    const there = EnvironmentId.make("there");
+    const agent = {
+      environmentId: there,
+      threadId: ThreadId.make("remote"),
+      label: "Server",
+      title: "Audit",
+      working: true,
+    };
+    const parent: AgentTreeNode = {
+      key: "here:parent",
+      environmentId: here,
+      thread: {
+        id: "parent",
+        pendingBackgroundTasks: [{ kind: "subagent", remoteChild: agent }],
+        remoteAgents: [agent],
+        agentCount: 2,
+      },
+    };
+    const remote: AgentTreeNode = {
+      key: "there:remote",
+      environmentId: there,
+      thread: { id: "remote", activityRunStatus: "running", agentCount: 3 },
+    };
+    const held = buildAgentTree(
+      parent,
+      (node) => (node === parent ? [remote] : []),
+      () => "reachable",
+    );
+    // Two agents beside it here, and the three below it there, none of them loaded.
+    expect(held).toMatchObject({ live: 1, unreachable: 0, size: 7 });
+    expect(flattenAgentTree(held, "lineage", new Map()).map((row) => row.key)).toEqual([
+      "here:parent",
+      "there:remote",
+    ]);
+
+    const named = buildAgentTree(parent, () => []);
+    expect(named).toMatchObject({ live: 1, unreachable: 0, size: 4 });
+    const [, row] = flattenAgentTree(named, "active", new Map());
+    expect(row).toMatchObject({ key: "there:remote", node: null, working: true });
+    expect(remoteAgentName(row!.remote!)).toBe("Audit · Server");
+
+    const offline = buildAgentTree(
+      parent,
+      () => [],
+      () => "unreachable",
+    );
+    expect(offline).toMatchObject({ live: 0, unreachable: 1, size: 4 });
+    expect(flattenAgentTree(offline, "active", new Map())[1]).toMatchObject({
+      working: false,
+      lastSeenWorking: true,
+    });
+
+    // Its environment lists what it still has, so one that is done and gone leaves the tree.
+    const removed: AgentTreeNode = {
+      ...parent,
+      thread: { id: "parent", remoteAgents: [{ ...agent, working: false }], agentCount: 2 },
+    };
+    expect(
+      buildAgentTree(
+        removed,
+        () => [],
+        () => "reachable",
+      ),
+    ).toMatchObject({ live: 0, size: 3 });
   });
 
   it("flattens agent trees in depth-first order for active and lineage scopes", () => {

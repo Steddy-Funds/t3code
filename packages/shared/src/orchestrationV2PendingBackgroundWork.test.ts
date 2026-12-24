@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ProviderInstanceId, ProviderThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProviderInstanceId, ProviderThreadId, ThreadId } from "@t3tools/contracts";
 import {
   backgroundWorkHoldsCompletion,
   derivePendingBackgroundWork,
@@ -577,7 +577,10 @@ describe("deriveRunningSubagentCount", () => {
   });
 
   it("counts follow-ups queued to one linked-environment thread as one subagent", () => {
-    const remoteChild = { environmentId: "linked", threadId: "remote-thread" };
+    const remoteChild = {
+      environmentId: EnvironmentId.make("linked"),
+      threadId: ThreadId.make("remote-thread"),
+    };
     const followUp = (id: string, status: "running" | "pending") => ({
       id,
       type: "subagent" as const,
@@ -595,7 +598,7 @@ describe("deriveRunningSubagentCount", () => {
     };
 
     expect(derivePendingBackgroundWork(input)).toMatchObject([
-      { taskId: "follow-up-1", kind: "subagent" },
+      { taskId: "follow-up-1", kind: "subagent", remoteChild },
     ]);
     expect(deriveRunningSubagentCount(input)).toBe(1);
   });

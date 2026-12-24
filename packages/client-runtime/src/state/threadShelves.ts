@@ -142,9 +142,12 @@ export function setSidebarDetailsItem(
   return on === item?.defaultOn ? rest : { ...rest, [id]: on };
 }
 
-/** Active agents show from two, the thread and one more; lineage from one agent below it. */
+/**
+ * Active agents show from two, the thread and one more, ones out of reach included; lineage from
+ * one agent below it.
+ */
 export function showsAgentBadge(agents: AgentTreeSummary, fullLineage: boolean): boolean {
-  return fullLineage ? agents.size > 1 : agents.live >= 2;
+  return fullLineage ? agents.size > 1 : agents.live + agents.unreachable >= 2;
 }
 
 /** The first shown reasons, at most four. Fewer than two shown falls back to the defaults. */

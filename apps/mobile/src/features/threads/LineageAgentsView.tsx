@@ -1,3 +1,4 @@
+import { remoteAgentName } from "@t3tools/client-runtime/state/thread-relationships";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { part, plural, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
@@ -29,6 +30,7 @@ const STATUS_TONE = {
   input: null,
   working: "working",
   waiting: "working",
+  offline: "stopped",
   failed: "failed",
   stopped: "stopped",
   done: "completed",
@@ -92,6 +94,7 @@ export function LineageAgentRow(props: {
     input: gt({ context: "agent status" })`Waiting for input`,
     working: gt({ context: "agent status" })`Working`,
     waiting: gt`${plural({ count }, { one: part`Waiting on ${{ count }} agent`, other: part`Waiting on ${{ count }} agents` })}`,
+    offline: gt({ context: "agent status" })`Offline, last seen working`,
     failed: gt({ context: "agent status" })`Failed`,
     stopped: gt({ context: "agent status" })`Stopped`,
     done: gt({ context: "agent status" })`Done`,
@@ -112,7 +115,10 @@ export function LineageAgentRow(props: {
           <SubagentStatusDot tone={tone} placement="sheet" halo />
         )
       }
-      title={thread?.title ?? gt`Starting agent`}
+      title={
+        thread?.title ??
+        (item.remote === undefined ? gt`Starting agent` : remoteAgentName(item.remote))
+      }
       meta={
         <>
           <Text
@@ -163,9 +169,11 @@ export function LineageAgentRow(props: {
       }
       onPress={target === null ? undefined : () => props.openAgent(target, thread?.title ?? null)}
       accessibilityHint={
-        target === null
-          ? gt`Starting agent. Its thread is not ready yet.`
-          : gt`Opens this agent's thread`
+        target !== null
+          ? gt`Opens this agent's thread`
+          : item.remote === undefined
+            ? gt`Starting agent. Its thread is not ready yet.`
+            : gt`Runs on ${{ machine: item.remote.label }}, which this device cannot open.`
       }
       stop={stop}
     />

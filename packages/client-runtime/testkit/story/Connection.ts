@@ -190,6 +190,17 @@ export const Connection = {
     );
   },
 
+  /** Another window of this client removes the environment and saves. */
+  removeInAnotherWindow(box: HostRef): StoryStep {
+    return doStep(`remove ${box.environmentId} in another window`, (state) =>
+      Effect.sync(() => {
+        state.storage.targetsByEnv.delete(box.environmentId);
+        state.storage.removedEnvs.add(box.environmentId);
+        for (const notify of state.storage.changedElsewhere) notify();
+      }),
+    );
+  },
+
   removeRoute(box: HostRef, connectionId: string): StoryStep {
     return doStep(`remove route ${connectionId} from ${box.environmentId}`, (state) =>
       state.registry().removeRoute(box.environmentId, connectionId),

@@ -150,6 +150,14 @@ export function threadFollowsConnection(
   );
 }
 
+/**
+ * Whether the last state seen of an environment's threads may no longer hold. The first attempt to
+ * connect is not: a list drawn from the cache keeps its counts while it opens.
+ */
+export function environmentIsUnreachable(phase: EnvironmentConnectionPhase | undefined): boolean {
+  return phase !== undefined && phase !== "connected" && phase !== "connecting";
+}
+
 export function resolveThreadConnectionStatus(
   thread: Pick<EnvironmentThreadShell, "connectionPhase" | "runtime"> & {
     readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
@@ -196,6 +204,8 @@ export interface EnvironmentThreadShell {
   readonly connectionPhase?: EnvironmentConnectionPhase | undefined;
   /** A task it delegated to a linked environment is at work while it has no state of its own. */
   readonly remoteWorking?: boolean | undefined;
+  /** Agents it started that were at work in a linked environment this client cannot reach now. */
+  readonly unreachableAgentCount?: number | undefined;
   readonly id: ThreadId;
   readonly projectId: ProjectId;
   readonly title: string;

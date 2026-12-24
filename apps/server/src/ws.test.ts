@@ -3925,6 +3925,53 @@ const seedOmittableShellThread = Effect.fn("test.seedOmittableShellThread")(func
   yield* sink.write({ events });
 });
 
+it.effect("tells the threads above an agent how many they have when one comes or goes", () =>
+  Effect.gen(function* () {
+    const store = yield* OrchestrationEventStore.OrchestrationEventStore;
+    const rootId = ThreadId.make("thread:agents-root");
+    const childId = ThreadId.make("thread:agents-child");
+    const seed = (id: ThreadId, parentThreadId: ThreadId | null, deleted = false) =>
+      seedOmittableShellThread({
+        id,
+        projectId: ProjectId.make("project:agents"),
+        instanceId: ProviderInstanceId.make("codex"),
+        parentThreadId,
+        rootThreadId: rootId,
+        deleted,
+      });
+    yield* seed(rootId, null);
+    yield* seed(childId, rootId);
+    const afterSequence = yield* store.latestApplicationSequence;
+    yield* seed(ThreadId.make("thread:agents-new"), childId);
+    yield* seed(ThreadId.make("thread:agents-gone"), childId, true);
+    const read = (acceptAgentCounts: boolean) =>
+      subscribeOrchestrationV2Shell({
+        afterSequence,
+        requestCompletionMarker: true,
+        ...(acceptAgentCounts ? { acceptAgentCounts } : {}),
+      }).pipe(
+        Effect.flatMap((stream) =>
+          stream.pipe(
+            Stream.takeUntil((item) => item.kind === "synchronized"),
+            Stream.runCollect,
+          ),
+        ),
+      );
+    const items = yield* read(true);
+    const counts = items.filter((item) => item.kind === "thread.agents");
+    assert.sameDeepMembers(
+      counts.map(({ threadId, agentCount }) => [threadId, agentCount]),
+      [
+        [rootId, 2],
+        [childId, 1],
+      ],
+    );
+    // They come first: the cursor an agent's own item sets would make them stale.
+    assert.deepEqual(items.filter((item) => "sequence" in item).slice(0, 2), counts);
+    assert.isFalse((yield* read(false)).some((item) => item.kind === "thread.agents"));
+  }).pipe(Effect.scoped, Effect.provide(Layer.fresh(ReplayTestLayer))),
+);
+
 // Serves getThreadFamily through RpcServer JSON wire serialization against real SQLite stores.
 const makeOmittableShellWireCaller = Effect.fn("test.makeOmittableShellWireCaller")(function* () {
   const scopes = [AuthOrchestrationReadScope];

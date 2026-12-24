@@ -166,11 +166,13 @@ describe("threadShelves", () => {
   });
 
   it("applies showsAgentBadge thresholds for active vs full lineage", () => {
-    expect(showsAgentBadge({ live: 1, size: 1, descendantsLive: 0 }, false)).toBe(false);
-    expect(showsAgentBadge({ live: 2, size: 2, descendantsLive: 1 }, false)).toBe(true);
-    expect(showsAgentBadge({ live: 0, size: 2, descendantsLive: 0 }, false)).toBe(false);
-    expect(showsAgentBadge({ live: 0, size: 2, descendantsLive: 0 }, true)).toBe(true);
-    expect(showsAgentBadge({ live: 1, size: 1, descendantsLive: 0 }, true)).toBe(false);
+    const agents = { live: 0, size: 2, descendantsLive: 0, unreachable: 0 };
+    expect(showsAgentBadge({ ...agents, live: 1, size: 1 }, false)).toBe(false);
+    expect(showsAgentBadge({ ...agents, live: 2, descendantsLive: 1 }, false)).toBe(true);
+    expect(showsAgentBadge({ ...agents, live: 1, unreachable: 1 }, false)).toBe(true);
+    expect(showsAgentBadge(agents, false)).toBe(false);
+    expect(showsAgentBadge(agents, true)).toBe(true);
+    expect(showsAgentBadge({ ...agents, live: 1, size: 1 }, true)).toBe(false);
   });
 
   it("handles snooze reason helpers and servedSiteUrl", () => {

@@ -1479,6 +1479,10 @@ export const OrchestrationV2PendingBackgroundTask = kindUnionWithFallback(
       /** The owning provider thread's instance, populated in derived pending work. */
       providerInstanceId: Schema.optional(ProviderInstanceId),
       childThreadId: Schema.optional(ThreadId),
+      /** Its thread in a linked environment, for a task that runs there; it has no `childThreadId`. */
+      remoteChild: Schema.optional(
+        Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId }),
+      ),
     }),
     Schema.Struct({ ...PendingBackgroundTaskFields, kind: Schema.Literal("command") }),
     Schema.Struct({ ...PendingBackgroundTaskFields, kind: Schema.Literal("monitor") }),
@@ -2927,6 +2931,21 @@ export const OrchestrationV2LatestVisibleMessageSummary = Schema.Struct({
 export type OrchestrationV2LatestVisibleMessageSummary =
   typeof OrchestrationV2LatestVisibleMessageSummary.Type;
 
+/**
+ * An agent a thread started in a linked environment. Clients draw its own row while they hold it,
+ * and this name when they cannot see that environment.
+ */
+export const OrchestrationV2RemoteAgent = Schema.Struct({
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  /** The environment's name. */
+  label: Schema.String,
+  title: Schema.optional(Schema.String),
+  /** A task it was given here is still open. */
+  working: Schema.Boolean,
+});
+export type OrchestrationV2RemoteAgent = typeof OrchestrationV2RemoteAgent.Type;
+
 export const OrchestrationV2ThreadShell = Schema.Struct({
   ...OrchestrationV2CreationFields,
   id: ThreadId,
@@ -2988,6 +3007,13 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   ),
   /** Active subagents currently running on this thread, including during an active run. Absent when 0 with no pending subagent tasks, or from older servers. */
   runningSubagentCount: Schema.optional(NonNegativeInt),
+  /**
+   * Every agent below this thread in its own environment, idle ones included: subagents and side
+   * chats at any depth. Shells leave idle ones out, so clients count them here. Omitted at 0.
+   */
+  agentCount: Schema.optional(NonNegativeInt),
+  /** The agents it started in linked environments, one entry each. Omitted when it has none. */
+  remoteAgents: Schema.optional(Schema.Array(OrchestrationV2RemoteAgent)),
   providerInstanceHistory: Schema.optional(Schema.Array(ProviderInstanceId)).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
@@ -3084,6 +3110,8 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   ),
   pendingBackgroundTasks: Schema.optionalKey(Schema.Array(OrchestrationV2PendingBackgroundTask)),
   runningSubagentCount: OrchestrationV2ThreadShell.fields.runningSubagentCount,
+  agentCount: OrchestrationV2ThreadShell.fields.agentCount,
+  remoteAgents: OrchestrationV2ThreadShell.fields.remoteAgents,
   nativeSubagentsCompleted: OrchestrationV2ThreadShell.fields.nativeSubagentsCompleted,
   loadPause: OrchestrationV2ThreadShell.fields.loadPause,
   providerInstanceHistory: Schema.optionalKey(Schema.Array(ProviderInstanceId)),
@@ -3282,6 +3310,16 @@ export const OrchestrationV2ShellStreamItemBase = Schema.Union([
     sequence: NonNegativeInt,
     location: Schema.Literals(["active", "archive"]),
     threadId: ThreadId,
+  }),
+  /**
+   * A thread's `agentCount` after an agent below it came or went. It precedes the item of that
+   * agent and shares its sequence, so it never moves the cursor. Sent with `acceptAgentCounts`.
+   */
+  Schema.Struct({
+    kind: Schema.Literal("thread.agents"),
+    sequence: NonNegativeInt,
+    threadId: ThreadId,
+    agentCount: NonNegativeInt,
   }),
 ]);
 
@@ -4967,6 +5005,8 @@ export const OrchestrationV2SubscribeShellInput = Schema.Struct({
   compactIds: Schema.optionalKey(Schema.Boolean),
   /** Accepts `cursor` sequence heartbeats and sparse `thread.patched` deltas on the stream. */
   acceptShellDeltas: Schema.optionalKey(Schema.Boolean),
+  /** Accepts `thread.agents` items on the stream. */
+  acceptAgentCounts: Schema.optionalKey(Schema.Boolean),
 });
 export type OrchestrationV2SubscribeShellInput = typeof OrchestrationV2SubscribeShellInput.Type;
 

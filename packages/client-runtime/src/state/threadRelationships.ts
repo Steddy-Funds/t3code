@@ -3,6 +3,8 @@ import { type M as MFunctionType, plural, part } from "gt-i18n";
 import {
   isOrchestrationV2WorkActive,
   orchestrationV2SubagentDisplayStatus,
+  type EnvironmentId,
+  type OrchestrationV2RemoteAgent,
   type OrchestrationV2ThreadShell,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -25,12 +27,14 @@ export function threadAwaitsChildren(thread: ThreadStatusSource | null | undefin
   return thread?.pendingBackgroundTasks?.some((task) => task.kind === "subagent") === true;
 }
 
-export type ThreadWaitReason = "agents" | "pull_request" | "background";
+export type ThreadWaitReason = "agents" | "agents_offline" | "pull_request" | "background";
 
 /** What a waiting thread waits on, so a list row can say more than "Waiting". */
 export function resolveThreadWait(
   thread: {
     readonly blockedOnThreadWait?: boolean | undefined;
+    readonly runningSubagentCount?: number | undefined;
+    readonly unreachableAgentCount?: number | undefined;
     readonly pendingBackgroundTasks?:
       | ReadonlyArray<{ readonly kind: string; readonly taskId: string }>
       | undefined;
@@ -38,7 +42,21 @@ export function resolveThreadWait(
   resolve: MFunctionType = mSource,
 ): { readonly reason: ThreadWaitReason; readonly label: string } {
   const tasks = thread.pendingBackgroundTasks ?? [];
-  const agents = tasks.filter((task) => task.kind === "subagent").length;
+  const waitedOn = tasks.filter((task) => task.kind === "subagent").length;
+  const unreachable = thread.unreachableAgentCount ?? 0;
+  const awaited =
+    waitedOn === 0 && thread.blockedOnThreadWait === true
+      ? (thread.runningSubagentCount ?? 0)
+      : waitedOn;
+  if (awaited > 0 && unreachable >= awaited) {
+    return {
+      reason: "agents_offline",
+      label: resolve(
+        msg`${plural({ count: awaited }, { one: part`${{ count: awaited }} agent offline`, other: part`${{ count: awaited }} agents offline` })}`,
+      ),
+    };
+  }
+  const agents = Math.max(0, waitedOn - unreachable);
   // A blocking delegate or t3_thread_wait holds an active run, which lists no tasks.
   if (agents > 0 || thread.blockedOnThreadWait === true) {
     return {
@@ -71,26 +89,50 @@ export function resolveThreadWait(
 
 export interface AgentTreeNode {
   readonly key: string;
+  readonly environmentId?: EnvironmentId | undefined;
+  /** This client cannot reach the agent's environment, so its state is the last one seen. */
+  readonly unreachable?: boolean | undefined;
   readonly thread: {
     readonly id: string;
+    readonly lineage?: { readonly sideChat?: boolean | undefined } | undefined;
     readonly activityRunStatus?: string | null | undefined;
     readonly blockedOnThreadWait?: boolean | undefined;
     readonly pendingBackgroundTasks?:
-      | ReadonlyArray<{ readonly kind: string; readonly childThreadId?: string | undefined }>
+      | ReadonlyArray<{
+          readonly kind: string;
+          readonly childThreadId?: string | undefined;
+          readonly remoteChild?: RemoteAgentRef | undefined;
+        }>
       | undefined;
     /** Set while a run holds its subagents, when they are not listed as background tasks. */
     readonly runningSubagentCount?: number | undefined;
+    readonly agentCount?: number | undefined;
+    readonly remoteAgents?: ReadonlyArray<OrchestrationV2RemoteAgent> | undefined;
   };
 }
 
+type RemoteAgentRef = Pick<OrchestrationV2RemoteAgent, "environmentId" | "threadId">;
+
+/**
+ * What this client can say about an environment: it holds its threads and reaches it, it cannot
+ * reach it now, or it does not know it and has only the word of the thread that started the agent.
+ */
+export type AgentEnvironmentState = "reachable" | "unreachable" | "unknown";
+
 export interface AgentTree<Node> {
-  /** Null for a pending subagent whose thread is not known yet. */
+  /** Null for an agent whose thread this client does not hold. */
   readonly node: Node | null;
+  /** Names an agent without a `node` that runs in a linked environment. */
+  readonly remote?: OrchestrationV2RemoteAgent;
   /** Counts as a live agent itself. */
   readonly working: boolean;
+  /** Was at work when its environment was last reached, so not counted as live. */
+  readonly lastSeenWorking: boolean;
   /** Live agents in this subtree. */
   readonly live: number;
-  /** Agents in this subtree, idle ones included. */
+  /** Agents in this subtree that were at work when last seen. */
+  readonly unreachable: number;
+  /** Agents in this subtree, idle ones and ones this client has not loaded included. */
   readonly size: number;
   readonly children: ReadonlyArray<AgentTree<Node>>;
 }
@@ -103,56 +145,147 @@ export interface AgentTree<Node> {
 export function buildAgentTree<Node extends AgentTreeNode>(
   root: Node,
   childrenOf: (node: Node) => ReadonlyArray<Node>,
+  environmentState: (environmentId: EnvironmentId) => AgentEnvironmentState = () => "unknown",
 ): AgentTree<Node> {
   const seen = new Set<string>([root.key]);
-  const build = (node: Node, awaited: boolean): AgentTree<Node> => {
+  const leaf = (remote?: OrchestrationV2RemoteAgent): AgentTree<Node> => {
+    const atWork = remote?.working ?? true;
+    const reached =
+      remote === undefined || environmentState(remote.environmentId) !== "unreachable";
+    return {
+      node: null,
+      ...(remote === undefined ? {} : { remote }),
+      working: atWork && reached,
+      lastSeenWorking: atWork && !reached,
+      live: atWork && reached ? 1 : 0,
+      unreachable: atWork && !reached ? 1 : 0,
+      size: 1,
+      children: [],
+    };
+  };
+  // `elsewhere` counts what no `agentCount` includes: agents in other environments, and ones
+  // whose thread does not exist yet.
+  const build = (node: Node, awaited: boolean): AgentTree<Node> & { elsewhere: number } => {
     const { thread } = node;
     const children = childrenOf(node).filter((child) => !seen.has(child.key));
     for (const child of children) seen.add(child.key);
-    const childIds = new Set(children.map((child) => child.thread.id));
-    const awaitedChildIds = new Set<string>();
-    const subtrees: AgentTree<Node>[] = [];
+    const isRemote = (child: Node, ref: RemoteAgentRef) =>
+      child.environmentId === ref.environmentId && child.thread.id === ref.threadId;
+    const awaitedKeys = new Set<string>();
+    const starting: AgentTree<Node>[] = [];
     for (const task of thread.pendingBackgroundTasks ?? []) {
       if (task.kind !== "subagent") continue;
-      if (task.childThreadId !== undefined && childIds.has(task.childThreadId)) {
-        awaitedChildIds.add(task.childThreadId);
-      } else {
-        subtrees.push({ node: null, working: true, live: 1, size: 1, children: [] });
+      const { childThreadId, remoteChild } = task;
+      const child = children.find((candidate) =>
+        remoteChild === undefined
+          ? candidate.thread.id === childThreadId && candidate.environmentId === node.environmentId
+          : isRemote(candidate, remoteChild),
+      );
+      if (child !== undefined) awaitedKeys.add(child.key);
+      // `remoteAgents` below has the row of one this client does not hold.
+      else if (remoteChild === undefined) starting.push(leaf());
+    }
+    const unseen: AgentTree<Node>[] = [];
+    for (const agent of thread.remoteAgents ?? []) {
+      const child = children.find((candidate) => isRemote(candidate, agent));
+      if (child !== undefined) {
+        if (agent.working) awaitedKeys.add(child.key);
+      } else if (agent.working || environmentState(agent.environmentId) !== "reachable") {
+        // A reachable environment lists every agent it still has, so an absent one was removed.
+        unseen.push(leaf(agent));
       }
     }
-    for (const child of children) {
-      subtrees.push(build(child, awaitedChildIds.has(child.thread.id)));
-    }
+    const built = children.map((child) => ({
+      child,
+      tree: build(child, awaitedKeys.has(child.key)),
+    }));
     const runActive =
       thread.activityRunStatus === "preparing" ||
       thread.activityRunStatus === "starting" ||
       thread.activityRunStatus === "running";
     if (runActive) {
-      const known = subtrees.filter((subtree) => subtree.live > 0).length;
+      const atWork = (tree: AgentTree<Node>) => tree.live + tree.unreachable > 0;
+      const known =
+        starting.length +
+        unseen.filter(atWork).length +
+        built.filter(({ child, tree }) => child.thread.lineage?.sideChat !== true && atWork(tree))
+          .length;
       for (let missing = (thread.runningSubagentCount ?? 0) - known; missing > 0; missing -= 1) {
-        subtrees.push({ node: null, working: true, live: 1, size: 1, children: [] });
+        starting.push(leaf());
       }
     }
-    const below = subtrees.reduce((sum, subtree) => sum + subtree.live, 0);
-    const running = runActive && thread.blockedOnThreadWait !== true;
-    const working = running || (awaited && below === 0);
+    const subtrees = [...starting, ...unseen, ...built.map(({ tree }) => tree)];
+    const sum = (count: (tree: AgentTree<Node>) => number) =>
+      subtrees.reduce((total, subtree) => total + count(subtree), 0);
+    const liveBelow = sum((tree) => tree.live);
+    const unreachableBelow = sum((tree) => tree.unreachable);
+    const atWork =
+      (runActive && thread.blockedOnThreadWait !== true) ||
+      (awaited && liveBelow + unreachableBelow === 0);
+    const working = atWork && node.unreachable !== true;
+    const lastSeenWorking = atWork && node.unreachable === true;
+    let loadedHere = 0;
+    let elsewhere = unseen.length + starting.length;
+    for (const { child, tree } of built) {
+      if (child.environmentId === node.environmentId) {
+        elsewhere += tree.elsewhere;
+        loadedHere += tree.size - tree.elsewhere;
+      } else {
+        elsewhere += tree.size;
+      }
+    }
     return {
       node,
       working,
-      live: below + (working ? 1 : 0),
-      size: 1 + subtrees.reduce((sum, subtree) => sum + subtree.size, 0),
+      lastSeenWorking,
+      live: liveBelow + (working ? 1 : 0),
+      unreachable: unreachableBelow + (lastSeenWorking ? 1 : 0),
+      // Older servers send no `agentCount`; the loaded rows are then all there is to count.
+      size: 1 + Math.max(thread.agentCount ?? 0, loadedHere) + elsewhere,
+      elsewhere,
       children: subtrees,
     };
   };
   return build(root, false);
 }
 
+/** What to call an agent whose thread this client does not hold: its task and its machine. */
+export function remoteAgentName(agent: Pick<OrchestrationV2RemoteAgent, "title" | "label">) {
+  const title = agent.title?.trim();
+  return title ? `${title} · ${agent.label}` : agent.label;
+}
+
 export interface LineageAgentRow<Node> {
   readonly key: string;
   readonly depth: number;
-  /** Null for a pending subagent whose thread is not known yet. */
+  /** Null for an agent whose thread this client does not hold. */
   readonly node: Node | null;
+  readonly remote?: OrchestrationV2RemoteAgent;
   readonly working: boolean;
+  readonly lastSeenWorking: boolean;
+}
+
+/** Active scope keeps agents at work, and ones last seen at work somewhere out of reach. */
+export function isActiveAgentTree<Node extends { readonly key: string }>(
+  tree: AgentTree<Node>,
+  burnRates: ReadonlyMap<string, number>,
+): boolean {
+  return (
+    tree.live + tree.unreachable > 0 ||
+    (tree.node !== null && (burnRates.get(tree.node.key) ?? 0) > 0)
+  );
+}
+
+/** A row's key; an agent this client does not hold has no thread key to use. */
+export function agentTreeKey<Node extends { readonly key: string }>(
+  tree: AgentTree<Node>,
+  parentKey: string,
+  index: number,
+): string {
+  if (tree.node !== null) return tree.node.key;
+  return tree.remote === undefined
+    ? `${parentKey}:pending:${index}`
+    : `${tree.remote.environmentId}:${tree.remote.threadId}`;
 }
 
 /**
@@ -166,20 +299,19 @@ export function flattenAgentTree<Node extends { readonly key: string }>(
 ): ReadonlyArray<LineageAgentRow<Node>> {
   const rows: LineageAgentRow<Node>[] = [];
   const visit = (subtree: AgentTree<Node>, depth: number, parentKey: string, index: number) => {
-    const key = subtree.node?.key ?? `${parentKey}:pending:${index}`;
+    const key = agentTreeKey(subtree, parentKey, index);
     rows.push({
       key,
       depth,
       node: subtree.node,
+      ...(subtree.remote === undefined ? {} : { remote: subtree.remote }),
       working: subtree.working,
+      lastSeenWorking: subtree.lastSeenWorking,
     });
     const children =
       scope === "lineage"
         ? subtree.children
-        : subtree.children.filter(
-            (child) =>
-              child.live > 0 || (child.node !== null && (burnRates.get(child.node.key) ?? 0) > 0),
-          );
+        : subtree.children.filter((child) => isActiveAgentTree(child, burnRates));
     children.forEach((child, childIndex) => {
       visit(child, depth + 1, key, childIndex);
     });

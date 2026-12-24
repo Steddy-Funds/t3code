@@ -303,6 +303,16 @@ export function applyShellStreamEvent(
         archivedThreads: removeById(snapshot.archivedThreads, event.threadId),
         snapshotSequence: event.sequence,
       };
+    case "thread.agents": {
+      // The item of the agent that came or went shares this sequence and moves the cursor.
+      const index = findIndexById(snapshot.threads, event.threadId);
+      const thread = snapshot.threads[index];
+      if (thread === undefined || (thread.agentCount ?? 0) === event.agentCount) return snapshot;
+      return {
+        ...snapshot,
+        threads: replaceAt(snapshot.threads, index, { ...thread, agentCount: event.agentCount }),
+      };
+    }
     default:
       return snapshot;
   }
@@ -364,6 +374,7 @@ export function applyShellStreamEventsWithStatus(
   const archivedThreads = batchRows(snapshot.archivedThreads);
   let sequence = snapshot.snapshotSequence;
   let missingPatchTarget = false;
+  let countsChanged = false;
   for (const event of events) {
     if (event.sequence <= sequence) continue;
     switch (event.kind) {
@@ -410,13 +421,21 @@ export function applyShellStreamEventsWithStatus(
         threads.remove(event.threadId);
         archivedThreads.remove(event.threadId);
         break;
+      case "thread.agents": {
+        const thread = threads.get(event.threadId);
+        if (thread !== undefined && (thread.agentCount ?? 0) !== event.agentCount) {
+          threads.set({ ...thread, agentCount: event.agentCount });
+          countsChanged = true;
+        }
+        continue;
+      }
       default:
         continue;
     }
     if (missingPatchTarget) break;
     sequence = event.sequence;
   }
-  if (sequence === snapshot.snapshotSequence) {
+  if (sequence === snapshot.snapshotSequence && !countsChanged) {
     return { snapshot, missingPatchTarget };
   }
   return {

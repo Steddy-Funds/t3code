@@ -562,6 +562,39 @@ function makeCatalogBackend(database: DatabaseHandle): CatalogBackend {
   };
 }
 
+const CATALOG_CHANGED_CHANNEL = "t3code:connection-catalog";
+
+/** Tells other tabs and desktop windows that this one saved the catalog, and hears them. */
+const makeCatalogChanges = Effect.gen(function* () {
+  const channel = yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      try {
+        return new BroadcastChannel(CATALOG_CHANGED_CHANNEL);
+      } catch {
+        // Without it other windows see the change when they reload.
+        return null;
+      }
+    }),
+    (opened) => Effect.sync(() => opened?.close()),
+  );
+  return {
+    announce: Effect.sync(() => {
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel is scoped to the origin
+      channel?.postMessage(null);
+    }),
+    changedElsewhere: Stream.callback<void>((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          const listener = () => void Queue.offerUnsafe(queue, undefined);
+          channel?.addEventListener("message", listener);
+          return listener;
+        }),
+        (listener) => Effect.sync(() => channel?.removeEventListener("message", listener)),
+      ).pipe(Effect.asVoid),
+    ),
+  };
+});
+
 interface CatalogStore {
   readonly read: Effect.Effect<ConnectionCatalogDocumentType, ConnectionTransientError>;
   /** Reads the stored document again, past this tab's cached copy. */
@@ -764,7 +797,13 @@ export const layer = Layer.effectContext(
       makeDatabaseHandle(),
       (owned) => owned.close,
     );
-    const catalog = yield* makeCatalogStore(makeCatalogBackend(database));
+    const catalogChanges = yield* makeCatalogChanges;
+    const catalogBackend = makeCatalogBackend(database);
+    const catalog = yield* makeCatalogStore({
+      ...catalogBackend,
+      write: (raw, sshTunnelClaim) =>
+        catalogBackend.write(raw, sshTunnelClaim).pipe(Effect.tap(() => catalogChanges.announce)),
+    });
     const pullRequestRoutingPermissions = makeBrowserPullRequestRoutingPermissions();
     // Remembers each thread row's encoding, so a save only encodes rows that changed.
     const encodeStoredShellSnapshot = makeStoredShellSnapshotEncoder({
@@ -797,6 +836,7 @@ export const layer = Layer.effectContext(
         Effect.map(lastConnectedRoutesFromCatalog),
         Effect.mapError((cause) => persistenceError("list-targets", cause)),
       ),
+      changedElsewhere: catalogChanges.changedElsewhere,
     });
     const registrationStore = Persistence.ConnectionRegistrationStore.of({
       register: Effect.fn("Persistence.ConnectionRegistrationStore.register")(

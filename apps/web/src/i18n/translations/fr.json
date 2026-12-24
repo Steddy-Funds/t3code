@@ -3713,6 +3713,16 @@
   "08a29ac62ed7b44d": "Désépingler",
   "912fa18b4e5bb780": "Rouvrir",
   "1fd83569bffef27c": "Annuler le report",
+  "2788fba6d747c3f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " agent hors ligne"],
+        "other": [["count"], " agents hors ligne"]
+      }
+    ]
+  ],
   "0311ad49db915a1c": "Dépôts",
   "ffb70d35dc17a8fa": "Choisir les dépôts",
   "3b547051bce84063": "Aucun dépôt",
@@ -25074,6 +25084,8 @@
   "d4f2072532a0205e": "Active",
   "f5239078ea3fe736": "Lineage",
   "7c98fda3790e75db": "Starting agent",
+  "2b8c26165a27565e": "Hors ligne",
+  "aa992f70f179e9be": ", hors ligne, au travail lors du dernier contact",
   "12c2ee9d493f4f36": ", working",
   "f86f234992af3685": ", idle",
   "07c7417ff0cce8c4": [["rateLabel"], " tokens per minute"],

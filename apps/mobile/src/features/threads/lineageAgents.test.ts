@@ -16,6 +16,7 @@ const environmentId = EnvironmentId.make("env");
 const node = (id: string, overrides: Partial<OrchestrationV2ThreadShell> = {}) => ({
   key: id,
   environmentId,
+  unreachable: false,
   thread: { ...makeRawThreadShell({}), id: ThreadId.make(id), title: id, ...overrides },
 });
 const working = { activityRunStatus: "running" } as const;
@@ -60,6 +61,32 @@ describe("lineageAgentItems", () => {
       ["test", 2, "done", 0, 0],
       ["reviewer", 1, "working", 0, 30],
     ]);
+  });
+
+  it("says which agents are offline, held or named by the thread that started them", () => {
+    const server = EnvironmentId.make("server");
+    const remote = (id: string, isWorking: boolean) => ({
+      environmentId: server,
+      threadId: ThreadId.make(id),
+      label: "Server",
+      working: isWorking,
+    });
+    const root = node("root", { remoteAgents: [remote("named", true), remote("done", false)] });
+    const held = { ...node("held", working), environmentId: server, unreachable: true };
+    const tree = buildAgentTree<AgentLineageNode>(
+      root,
+      (parent) => (parent === root ? [held] : []),
+      () => "unreachable",
+    );
+    expect(
+      lineageAgentItems(tree, "lineage", new Map()).map(({ key, status }) => [key, status]),
+    ).toEqual([
+      ["root", "done"],
+      ["server:named", "offline"],
+      ["server:done", "done"],
+      ["held", "offline"],
+    ]);
+    expect(lineageAgentCounts(tree, new Map())).toMatchObject({ running: 0, family: 4 });
   });
 
   it("runs each rail past a nested agent to its parent's next sibling", () => {

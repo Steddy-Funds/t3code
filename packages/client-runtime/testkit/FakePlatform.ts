@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
 import * as Random from "effect/Random";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -124,6 +125,8 @@ export interface InMemoryStorage {
         next: ReadonlyArray<StoredPullRequestRoutingPermission>,
       ) => Effect.Effect<void, ConnectionAttemptError>)
     | undefined;
+  /** Handlers of the running client that another window's save wakes. */
+  readonly changedElsewhere: Set<() => void>;
   /** Build Effect layers backed by this storage (can be called again to simulate app restart!). */
   readonly makeLayer: () => InMemoryStorageLayer;
 }
@@ -138,6 +141,7 @@ export const makeInMemoryStorage = (): InMemoryStorage => {
   const disabledEnvs = new Set<EnvironmentId>();
   const removedEnvs = new Set<EnvironmentId>();
   const pinnedEnvs = new Set<EnvironmentId>();
+  const changedElsewhere = new Set<() => void>();
   const lastConnectedRoutes = new Map<EnvironmentId, string>();
   const lastConnectedRouteWaiters = new Set<() => void>();
   const notifyLastConnectedRouteWaiters = () => {
@@ -187,6 +191,7 @@ export const makeInMemoryStorage = (): InMemoryStorage => {
     disabledEnvs,
     removedEnvs,
     pinnedEnvs,
+    changedElsewhere,
     lastConnectedRoutes,
     awaitLastConnectedRoute,
     profiles,
@@ -216,6 +221,16 @@ export const makeInMemoryStorage = (): InMemoryStorage => {
           listPinned: Effect.sync(() => Array.from(pinnedEnvs)),
           listLastConnectedRoutes: Effect.sync(
             () => new Map<EnvironmentId, string>(lastConnectedRoutes),
+          ),
+          changedElsewhere: Stream.callback<void>((queue) =>
+            Effect.acquireRelease(
+              Effect.sync(() => {
+                const notify = () => void Queue.offerUnsafe(queue, undefined);
+                changedElsewhere.add(notify);
+                return notify;
+              }),
+              (notify) => Effect.sync(() => changedElsewhere.delete(notify)),
+            ).pipe(Effect.asVoid),
           ),
         }),
       );

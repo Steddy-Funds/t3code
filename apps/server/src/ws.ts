@@ -1808,6 +1808,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     readonly compactShell?: boolean;
     readonly compactIds?: boolean;
     readonly acceptShellDeltas?: boolean;
+    readonly acceptAgentCounts?: boolean;
   }) {
     const sql = yield* SqlClient.SqlClient;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -1926,7 +1927,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
           shellReads.set(key, read);
         }
       }
-      return yield* Effect.forEach(
+      const items = yield* Effect.forEach(
         coalesced,
         (stored) =>
           Effect.gen(function* () {
@@ -1938,6 +1939,19 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
           }),
         { concurrency: 8 },
       );
+      if (input.acceptAgentCounts !== true) return items;
+      const treeChanges = coalesced.flatMap((stored) =>
+        "changesAgentTree" in stored ? [stored.event.threadId] : [],
+      );
+      if (treeChanges.length === 0) return items;
+      const counts = yield* threadManagement.getAgentCountsAbove(treeChanges);
+      const first = coalesced.findIndex((stored) => "changesAgentTree" in stored);
+      const { sequence } = coalesced[first]!;
+      return [
+        ...items.slice(0, first),
+        ...counts.map((count) => ({ kind: "thread.agents" as const, sequence, ...count })),
+        ...items.slice(first),
+      ];
     });
 
     const toShellStream = <E, R>(stream: Stream.Stream<ShellApplicationEvent, E, R>) =>

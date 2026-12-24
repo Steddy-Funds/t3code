@@ -1,7 +1,7 @@
 import * as Layer from "effect/Layer";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import { createThreadFamilyAtoms } from "./threadFamilies.ts";
-import { flattenAgentTree } from "./threadRelationships.ts";
+import { flattenAgentTree, resolveThreadWait } from "./threadRelationships.ts";
 import { EMPTY_SHELL_STATE } from "./shell.ts";
 import {
   EnvironmentId,
@@ -120,20 +120,28 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
 describe("v2 thread shell lists", () => {
   it("includes finished nested subagents omitted by Home while the lineage view holds the family", () => {
     const { registry, threads, snapshotAtom, families } = makeHarness();
-    const root = { ...v2ThreadShell, status: "completed" as const, activityRunStatus: null };
+    const root = {
+      ...v2ThreadShell,
+      status: "completed" as const,
+      activityRunStatus: null,
+      agentCount: 2,
+    };
     const descendant = (id: string, parentThreadId: ThreadId) => ({
       ...root,
       id: ThreadId.make(id),
       lineage: { ...root.lineage, parentThreadId, relationshipToParent: "subagent" as const },
     });
-    const child = descendant("child", root.id);
-    const nested = descendant("finished", child.id);
+    const child = { ...descendant("child", root.id), agentCount: 1 };
+    const nested = { ...descendant("finished", child.id), agentCount: 0 };
     registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [root, child] });
     const tree = threads.agentTreeAtom({ environmentId, threadId: root.id });
     const unmount = registry.mount(tree);
     const rows = () =>
       flattenAgentTree(registry.get(tree)!, "lineage", new Map()).map((row) => row.node?.thread.id);
-    expect(rows()).toEqual([root.id, child.id]);
+    // The total says three before, while and after the lineage view loads the third.
+    const size = () =>
+      registry.get(threads.agentTreeSummaryAtom({ environmentId, threadId: root.id })).size;
+    expect([rows(), size()]).toEqual([[root.id, child.id], 3]);
     const release = families.mountRows(
       registry,
       environmentId,
@@ -142,9 +150,77 @@ describe("v2 thread shell lists", () => {
         { snapshotSequence: v2ShellSnapshot.snapshotSequence, threads: [child, nested] },
       ]),
     );
-    expect(rows()).toEqual([root.id, child.id, nested.id]);
+    expect([rows(), size()]).toEqual([[root.id, child.id, nested.id], 3]);
     release();
-    expect(rows()).toEqual([root.id, child.id]);
+    expect([rows(), size()]).toEqual([[root.id, child.id], 3]);
+    unmount();
+    registry.dispose();
+  });
+  it("stops counting an agent as working while its machine is out of reach", () => {
+    const { registry, threads, snapshotAtom, connectionPhaseAtom, catalogValueAtom } = makeHarness([
+      environmentId,
+      remoteEnvironmentId,
+    ]);
+    const idle = {
+      ...v2ThreadShell,
+      status: "completed" as const,
+      latestRunId: RunId.make("run-done"),
+      activityRunStatus: null,
+    };
+    const agent = {
+      environmentId: remoteEnvironmentId,
+      threadId: ThreadId.make("agent"),
+      label: "Server",
+      title: "Audit",
+      working: true,
+    };
+    const parent: OrchestrationV2ThreadShell = {
+      ...idle,
+      remoteAgents: [agent],
+      runningSubagentCount: 1,
+      pendingBackgroundTasks: [
+        {
+          taskId: "task",
+          kind: "subagent",
+          remoteChild: { environmentId: remoteEnvironmentId, threadId: agent.threadId },
+        },
+      ],
+    };
+    const child: OrchestrationV2ThreadShell = {
+      ...idle,
+      id: agent.threadId,
+      status: "running",
+      activityRunStatus: "running",
+      delegatedFrom: { environmentId, threadId: parent.id, title: parent.title },
+    };
+    const ref = { environmentId, threadId: parent.id };
+    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [parent] });
+    registry.set(snapshotAtom(remoteEnvironmentId), { ...v2ShellSnapshot, threads: [child] });
+    const summary = threads.agentTreeSummaryAtom(ref);
+    const unmount = registry.mount(summary);
+    const wait = () => resolveThreadWait(registry.get(threads.threadShellAtom(ref))!).reason;
+
+    const reached = { live: 1, size: 2, descendantsLive: 1, unreachable: 0 };
+    const outOfReach = { live: 0, size: 2, descendantsLive: 0, unreachable: 1 };
+    expect([registry.get(summary), wait()]).toEqual([reached, "agents"]);
+    for (const phase of ["reconnecting", "offline", "error"] as const) {
+      registry.set(connectionPhaseAtom(remoteEnvironmentId), phase);
+      expect([registry.get(summary), wait()]).toEqual([outOfReach, "agents_offline"]);
+    }
+    // Back again, it needs nothing but the connection.
+    registry.set(connectionPhaseAtom(remoteEnvironmentId), "connected");
+    expect([registry.get(summary), wait()]).toEqual([reached, "agents"]);
+
+    // Without the machine the parent's word is all there is: one agent, by its name.
+    const catalog = registry.get(catalogValueAtom);
+    registry.set(catalogValueAtom, {
+      ...catalog,
+      entries: new Map([...catalog.entries].filter(([id]) => id !== remoteEnvironmentId)),
+    });
+    expect(registry.get(summary)).toEqual(reached);
+    expect(registry.get(threads.agentTreeAtom(ref))?.children).toMatchObject([
+      { node: null, remote: agent },
+    ]);
     unmount();
     registry.dispose();
   });

@@ -1186,6 +1186,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           compactShell: true as const,
           compactIds: true as const,
           acceptShellDeltas: true as const,
+          acceptAgentCounts: true as const,
         };
         if (attemptId === null) {
           return { ...omission, requestCompletionMarker: true as const };

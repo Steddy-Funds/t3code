@@ -3690,6 +3690,16 @@
   "08a29ac62ed7b44d": "Desafixar",
   "912fa18b4e5bb780": "Reabrir",
   "1fd83569bffef27c": "Cancelar adiamento",
+  "2788fba6d747c3f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " agente offline"],
+        "other": [["count"], " agentes offline"]
+      }
+    ]
+  ],
   "0311ad49db915a1c": "Repositórios",
   "ffb70d35dc17a8fa": "Escolher repositórios",
   "3b547051bce84063": "Nenhum repositório",
@@ -24974,6 +24984,8 @@
   "d4f2072532a0205e": "Active",
   "f5239078ea3fe736": "Lineage",
   "7c98fda3790e75db": "Starting agent",
+  "2b8c26165a27565e": "Offline",
+  "aa992f70f179e9be": ", offline, trabalhando quando visto pela última vez",
   "12c2ee9d493f4f36": ", working",
   "f86f234992af3685": ", idle",
   "07c7417ff0cce8c4": [["rateLabel"], " tokens per minute"],

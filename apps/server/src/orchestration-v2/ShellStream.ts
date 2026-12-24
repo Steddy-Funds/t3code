@@ -188,6 +188,8 @@ export const bufferShellLiveStream = <E, R>(
           return `thread:${item.location}:${item.threadId}`;
         case "thread.removed":
           return `thread:${item.location}:${item.threadId}`;
+        case "thread.agents":
+          return `agents:${item.threadId}`;
       }
     },
     limits,
@@ -582,7 +584,13 @@ export type ShellApplicationEvent =
       readonly sequence: number;
       readonly event: Pick<OrchestrationV2StoredEvent["event"], "threadId">;
       readonly acknowledgesCommand?: true;
+      /** An agent came or went, so the threads above it count again. */
+      readonly changesAgentTree?: true;
     };
+
+const AGENT_TREE_EVENTS: ReadonlySet<string> = new Set<OrchestrationV2StoredEvent["event"]["type"]>(
+  ["thread.created", "thread.archived", "thread.unarchived", "thread.deleted"],
+);
 
 /** Optimistic client updates wait for these receipts, even when the command changed nothing. */
 const ACKNOWLEDGED_THREAD_EVENTS: ReadonlySet<string> = new Set<
@@ -671,6 +679,7 @@ export function toShellApplicationEvent(stored: ApplicationStoredEvent): ShellAp
         sequence: stored.sequence,
         event: { threadId: stored.event.threadId },
         ...(ACKNOWLEDGED_THREAD_EVENTS.has(stored.event.type) && { acknowledgesCommand: true }),
+        ...(AGENT_TREE_EVENTS.has(stored.event.type) && { changesAgentTree: true }),
       };
 }
 
@@ -684,12 +693,11 @@ export function coalesceShellApplicationEvents<A extends ShellApplicationEvent>(
         ? `project:${stored.aggregateId}`
         : `thread:${stored.event.threadId}`;
     const previous = latestByAggregate.get(key);
-    latestByAggregate.set(
-      key,
-      previous && "acknowledgesCommand" in previous
-        ? { ...stored, acknowledgesCommand: true }
-        : stored,
-    );
+    latestByAggregate.set(key, {
+      ...stored,
+      ...(previous && "acknowledgesCommand" in previous && { acknowledgesCommand: true }),
+      ...(previous && "changesAgentTree" in previous && { changesAgentTree: true }),
+    });
   }
   return Array.from(latestByAggregate.values()).sort(
     (left, right) => left.sequence - right.sequence,

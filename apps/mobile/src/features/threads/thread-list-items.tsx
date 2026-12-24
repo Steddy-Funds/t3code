@@ -302,6 +302,7 @@ const WAIT_LABEL_BY_REASON: Partial<Record<ThreadWaitReason, Omit<StatusLabel, "
     className: "text-adaptive-sky-600-400",
     iconTintClassName: "accent-adaptive-sky-600-400",
   },
+  agents_offline: { ...STATUS_LABEL_BY_STATUS.waiting!, icon: "wifi.slash" },
   pull_request: { ...STATUS_LABEL_BY_STATUS.waiting!, icon: PullRequestGlyph.pullRequest },
 };
 

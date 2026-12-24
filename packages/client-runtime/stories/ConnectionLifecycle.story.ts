@@ -502,6 +502,28 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
     },
   );
 
+  it.effect("drops an environment another window removed, without a reload", () => {
+    const kept = Story.Host.define("env-elsewhere-kept", {
+      label: "Kept",
+      httpBaseUrl: "https://kept.example.test",
+    });
+    const dead = Story.Host.define("env-elsewhere-dead", {
+      label: "Dead",
+      httpBaseUrl: "https://dead.example.test",
+    });
+    return Story.make({ name: "removed-in-another-window", hosts: [kept, dead] })(
+      Story.Client.registerBearer(kept),
+      Story.Client.registerBearer(dead),
+      Story.Client.awaitConnected(kept, { minGeneration: 1 }),
+      Story.Client.awaitConnected(dead, { minGeneration: 1 }),
+      Connection.removeInAnotherWindow(dead),
+      Story.settle(2),
+      Connection.expectEntry(dead, { present: false }),
+      Connection.expectTransport(dead, { allSocketsClosed: true }),
+      Connection.expectEntry(kept, { enabled: true }),
+    );
+  });
+
   it.effect(
     "surfaces answered direct auth refusal over silent alternate route and removes environment only on last route",
     () => {

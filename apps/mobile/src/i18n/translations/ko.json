@@ -706,6 +706,7 @@
   "9842880493c5d4b3": "대기 중",
   "9a8534c8e2ca9b28": "한도 도달",
   "ceaaa8a697aee9fd": "목표",
+  "ab8c4ee7a5345340": "에이전트 오프라인",
   "52faf41995975ee3": "완료",
   "b5c3f1ccd2e94ddb": "나:",
   "94b8ad6efba40687": "에이전트:",
@@ -7933,6 +7934,15 @@
   "9d8419ae066f8832": "순서 변경",
   "912fa18b4e5bb780": "정리 취소",
   "1fd83569bffef27c": "다시 알림 취소",
+  "2788fba6d747c3f7": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["에이전트 ", ["count"], "개 오프라인"]
+      }
+    ]
+  ],
   "ffb70d35dc17a8fa": "저장소 선택",
   "3b547051bce84063": "저장소 없음",
   "89a13c7190850571": "모든 저장소",
@@ -14462,10 +14472,12 @@
       }
     ]
   ],
+  "71aee56722c0b068": "오프라인, 마지막 확인 시 작업 중",
   "360765e3facc6595": "중지됨",
   "3016661cafa0b0f7": "완료",
   "7c98fda3790e75db": "Starting agent",
   "32a707652fef15f4": "Starting agent. Its thread is not ready yet.",
+  "42f482192be27906": [["machine"], "에서 실행되며, 이 기기에서는 열 수 없습니다."],
   "ad5e167feb618f3c": [["rate"], " tokens per minute"],
   "2b85e03e8d36ea08": "No active agents below this thread.",
   "654a7c9a7ccdd374": "No child agents in this lineage.",

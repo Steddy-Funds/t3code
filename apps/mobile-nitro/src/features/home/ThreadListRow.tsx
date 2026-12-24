@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { lineageParentRef, threadPromotionAction } from "@t3tools/client-runtime/state/threads";
 import { ThreadGroupTint } from "./ThreadGroupEditSheet.tsx";
 import { toServerClock } from "@t3tools/client-runtime/clock";
@@ -43,6 +45,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-provider-instance";
 import type { EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { resolveThreadWait } from "@t3tools/client-runtime/state/thread-relationships";
 import { shouldRecedeThreadListRow } from "@t3tools/client-runtime/state/thread-status";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import {
@@ -532,6 +535,12 @@ const GOAL_STATUS: StatusEntry = {
   icon: "circle.dashed",
   color: (theme) => theme.working,
 };
+const AGENTS_OFFLINE_STATUS: StatusEntry = {
+  ...CONNECTION_STATUS,
+  label: msg({
+    context: "thread status, it waits on agents that cannot be reached",
+  })`Agent offline`,
+};
 const DONE_STATUS: StatusEntry = {
   label: msg({ context: "thread status, turn finished" })`Done`,
   icon: "checkmark.circle.fill",
@@ -595,8 +604,10 @@ function threadCardStatus(
     entry:
       status === "working" && thread.goal?.status === "active"
         ? GOAL_STATUS
-        : // A completion read from rows that are still checking in can be old news.
-          (STATUS_BY_STATUS[status] ?? (isUnread && !syncing ? DONE_STATUS : undefined)),
+        : status === "waiting" && resolveThreadWait(thread).reason === "agents_offline"
+          ? AGENTS_OFFLINE_STATUS
+          : // A completion read from rows that are still checking in can be old news.
+            (STATUS_BY_STATUS[status] ?? (isUnread && !syncing ? DONE_STATUS : undefined)),
     /** When the timer after the label started, or null for no timer. */
     timerStartedAt: !busy
       ? null
@@ -734,6 +745,8 @@ type ThreadPrBadge = NonNullable<ReturnType<typeof threadPrBadge>>;
 
 /** What a listed card reads and does beyond drawing its thread. */
 interface ThreadCardLive {
+  /** Agents at work below the thread, on every machine this app can reach. */
+  readonly agentsWorking: number;
   readonly parentLink: ReactNode;
   readonly hostPressure: ThreadHostPressureNote | null;
   readonly onOpenPullRequest: (pr: ThreadPrBadge) => void;
@@ -882,7 +895,7 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
         environmentLabel: context.environmentLabel,
         environmentMachine: context.machine,
         agents: provider && outline ? { ...provider, historyDrivers: [] } : provider,
-        subagents: thread.runningSubagentCount ?? 0,
+        subagents: live?.agentsWorking ?? thread.runningSubagentCount ?? 0,
         timeLabel: props.timeLabel,
       }}
       status={
@@ -1597,6 +1610,10 @@ function ThreadListRowView(props: ThreadRowData) {
     ) : null;
 
   const hostPressure = useThreadHostPressureNote(thread.environmentId, thread.id);
+  const agentsWorking = useAtomValue(
+    environmentThreadShells.agentTreeSummaryAtom(scopeThreadRef(thread.environmentId, thread.id)),
+    (agents) => agents.descendantsLive,
+  );
   const projectTitle = project?.title ?? "";
   const openThread = () => {
     rememberActiveThreadSearch();
@@ -1630,6 +1647,7 @@ function ThreadListRowView(props: ThreadRowData) {
         };
   const parentRef = thread.promotedAt != null && !selectionMode ? lineageParentRef(thread) : null;
   const live: ThreadCardLive = {
+    agentsWorking,
     parentLink: parentRef ? (
       <Pressable
         layout={{ width: 22, height: 22, alignItems: "center", justifyContent: "center" }}

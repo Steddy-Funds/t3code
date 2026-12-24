@@ -42,6 +42,10 @@ export function ThreadRowLiveMetaBadges(props: {
   const agentLabel = props.fullLineage
     ? gt`${{ live: agents.live }} of ${{ size: agents.size }} agents working`
     : gt`${plural({ count: agents.live }, { one: part`${{ count: agents.live }} agent working`, other: part`${{ count: agents.live }} agents working` })}`;
+  const offlineLabel =
+    agents.unreachable > 0
+      ? gt`${plural({ count: agents.unreachable }, { one: part`${{ count: agents.unreachable }} agent offline`, other: part`${{ count: agents.unreachable }} agents offline` })}`
+      : null;
 
   return (
     <View className="flex-row items-center gap-2">
@@ -79,7 +83,7 @@ export function ThreadRowLiveMetaBadges(props: {
           // the row padding without moving the badge.
           className="-m-2.5 flex-row items-center gap-0.5 p-2.5"
           accessibilityRole="button"
-          accessibilityLabel={agentLabel}
+          accessibilityLabel={offlineLabel === null ? agentLabel : `${agentLabel}, ${offlineLabel}`}
           accessibilityHint={gt`Shows this thread's agents`}
           onPress={props.onOpenAgents}
           // Handle long-press so opening the iOS row menu cannot also open the sheet on release.
@@ -110,6 +114,18 @@ export function ThreadRowLiveMetaBadges(props: {
           >
             {agentCountText}
           </Text>
+          {offlineLabel === null ? null : (
+            <SymbolView
+              name="wifi.slash"
+              size={12}
+              tintColorClassName={
+                props.selected
+                  ? selectedThreadRowColors.mutedIconTintClassName
+                  : props.mutedIconTintClassName
+              }
+              type="monochrome"
+            />
+          )}
         </Pressable>
       ) : null}
     </View>

@@ -3,6 +3,7 @@ import {
   claudeLedgerDelta,
   claudeModelLedger,
   normalizeClaudeTurnTokenUsage,
+  withoutEarlierClaudeUsage,
 } from "./ClaudeTurnTokenUsage.ts";
 import {
   accumulateCodexTurnTokenUsage,
@@ -152,10 +153,73 @@ describe("billable native turn usage", () => {
   it("measures Claude ledger growth only from a known, nondecreasing baseline", () => {
     const ledger = (output: number) =>
       claudeModelLedger({ "claude-sonnet-4-6": { inputTokens: 100, outputTokens: output } });
-    expect(claudeLedgerDelta(ledger(10), ledger(25))).toEqual({ inputTokens: 0, outputTokens: 15 });
+    expect(claudeLedgerDelta(ledger(10), ledger(25))).toMatchObject({
+      inputTokens: 0,
+      outputTokens: 15,
+    });
     expect(claudeLedgerDelta(ledger(25), ledger(10))).toBeUndefined();
     expect(claudeLedgerDelta(undefined, ledger(10))).toBeUndefined();
     expect(claudeModelLedger({})).toBeUndefined();
+  });
+
+  it("stores Claude's ledger growth per model, cache reads and writes apart", () => {
+    const entry = (input: number, read: number, write: number, output: number) => ({
+      inputTokens: input,
+      cacheReadInputTokens: read,
+      cacheCreationInputTokens: write,
+      outputTokens: output,
+    });
+    const growth = claudeLedgerDelta(
+      claudeModelLedger({
+        "claude-opus-5-5[1m]": entry(1, 10, 100, 5),
+        "claude-haiku-4-5": entry(9, 9, 9, 9),
+      }),
+      claudeModelLedger({
+        "claude-opus-5-5[1m]": entry(3, 50, 300, 25),
+        "claude-opus-5-5": entry(4, 0, 0, 1),
+        "claude-haiku-4-5": entry(9, 9, 9, 9),
+      }),
+    )!;
+    const usage = { input_tokens: 2, cache_read_input_tokens: 40, output_tokens: 20 };
+    const stored = (ledger: typeof growth) =>
+      normalizeClaudeTurnTokenUsage({ subtype: "success", usage }, false, "completed", [], {
+        ledger,
+      });
+    const row = {
+      model: "claude-opus-5-5",
+      uncachedInputTokens: 6,
+      cachedInputTokens: 40,
+      cacheCreationTokens: 200,
+      outputTokens: 21,
+    };
+    expect(stored(growth)).toMatchObject({
+      inputTokens: 42,
+      outputTokens: 20,
+      otherUsage: { inputTokens: 204, outputTokens: 1 },
+      modelUsage: [row],
+    });
+
+    const { model, ...counts } = row;
+    const earlier = (cacheCreationTokens: number, cachedInputTokens: number) =>
+      new Map([
+        [
+          model,
+          {
+            ...counts,
+            uncachedInputTokens: 0,
+            cachedInputTokens,
+            cacheCreationTokens,
+            outputTokens: 0,
+          },
+        ],
+      ]);
+    // An earlier stopped turn stored 150 of the cache writes; the other counts stay as reported.
+    expect(stored(withoutEarlierClaudeUsage(growth, earlier(150, 0), usage))).toMatchObject({
+      otherUsage: { inputTokens: 204, outputTokens: 1 },
+      modelUsage: [{ ...row, cacheCreationTokens: 50 }],
+    });
+    // Less than the main agent's own counts would remain, so the ledger never held them.
+    expect(withoutEarlierClaudeUsage(growth, earlier(200, 40), usage)).toBe(growth);
   });
 
   it("adds Claude steering segments to the final measured result once", () => {

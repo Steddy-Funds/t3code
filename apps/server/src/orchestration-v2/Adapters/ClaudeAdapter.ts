@@ -56,6 +56,7 @@ import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { pastedUrl } from "@t3tools/shared/oauthCallback";
 import {
   addClaudeLedgerUsage,
+  addClaudeModelUsage,
   claudeLedgerDelta,
   claudeModelLedger,
   claudeReportedContextWindow,
@@ -63,6 +64,13 @@ import {
   normalizeClaudeTurnTokenUsage,
   type ClaudeLedgerUsage,
   type ClaudeModelLedger,
+  type ClaudeTurnRequests,
+  NO_CLAUDE_LEDGER_USAGE,
+  recordClaudeTurnRequest,
+  runningClaudeTurnTokenUsage,
+  settleClaudeTurnRequests,
+  unsettledClaudeUsage,
+  withoutEarlierClaudeUsage,
 } from "../../provider/ClaudeTurnTokenUsage.ts";
 import { toMcpElicitationResponse } from "../../provider/CodexMcpElicitation.ts";
 import {
@@ -510,6 +518,7 @@ const CLAUDE_SUBAGENT_TRANSCRIPT_LOCATE_ATTEMPTS = 10;
 // Claude Code can take about three seconds to register a shell as a movable task.
 const STEER_TOOL_GRACE_MS = 3_000;
 const STEER_MOVE_RETRY_WINDOW = "15 seconds";
+const SUBAGENT_USAGE_INTERVAL_MS = 10_000;
 // How long a Stop waits for the CLI to exit before the user is offered Force stop.
 const CLAUDE_STOP_CONFIRM_TIMEOUT_MS = 10_000;
 // A wake turn waits at most this long for the CLI to apply a changed model selection.
@@ -6091,6 +6100,11 @@ interface ActiveClaudeTurnContext {
     usage: ClaudeMessageUsage | null;
   } | null;
   compactionTokens: number | undefined;
+  readonly requests: ClaudeTurnRequests;
+  // The latest context usage sent, repeated when only a subagent's request changed the turn's counts.
+  sentUsage:
+    | { readonly tokenUsage: OrchestrationV2ProviderTurn["tokenUsage"]; readonly atMs: number }
+    | undefined;
   readonly toolCalls: Map<string, ActiveClaudeToolCall>;
   // A successful status can precede the boundary that supplies its token counts.
   compaction: Extract<OrchestrationV2TurnItem, { type: "compaction" }> | null;
@@ -6771,6 +6785,8 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
   const reportedContextWindows = new Map<string, number>();
   // A resumed session's result totals include its earlier turns; this anchor outlives idle release.
   const modelLedgers = new Map<string, ClaudeModelLedger>();
+  // Usage stored by turns that ended without a result, which the ledger's next growth repeats.
+  const unsettledUsage = new Map<string, ClaudeModelLedger>();
   // Idle release closes the runtime, but the resumed Claude session retains the same context.
   const adoptedCompactions = new Map<string, { inputTokens?: number }>();
   const claudeContextWindow = (
@@ -7671,6 +7687,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
           moveMapKey(settledTurnByNativeThread, fromId, toId);
           moveMapKey(scheduledWakeupsByNativeThread, fromId, toId);
           moveMapKey(modelLedgers, fromId, toId);
+          moveMapKey(unsettledUsage, fromId, toId);
           if (sessionCronNativeThreads.delete(fromId)) sessionCronNativeThreads.add(toId);
           if (possibleEarlyWakeNativeThreads.delete(fromId)) {
             possibleEarlyWakeNativeThreads.add(toId);
@@ -7861,6 +7878,44 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
           });
         });
 
+        const claudeTurnHasSubagents = (context: ActiveClaudeTurnContext) =>
+          context.subagentsByTaskId.size > 0 || context.subagentsByToolUseId.size > 0;
+
+        const emitRunningUsage = Effect.fnUntraced(function* (
+          context: ActiveClaudeTurnContext,
+          tokenUsage: OrchestrationV2ProviderTurn["tokenUsage"],
+          now: DateTime.Utc,
+        ) {
+          context.sentUsage = { tokenUsage, atMs: DateTime.toEpochMillis(now) };
+          const turnTokenUsage = runningClaudeTurnTokenUsage(
+            context.requests,
+            claudeTurnHasSubagents(context),
+          );
+          yield* emitProviderEvent({
+            type: "provider_turn.updated",
+            driver: CLAUDE_PROVIDER,
+            threadId: context.input.threadId,
+            providerTurn: {
+              id: context.providerTurnId,
+              providerThreadId: context.input.providerThread.id,
+              nodeId: context.input.rootNodeId,
+              runAttemptId: context.input.attemptId,
+              nativeTurnRef: {
+                driver: CLAUDE_PROVIDER,
+                nativeId: context.nativeTurnId,
+                strength: "strong",
+              },
+              ordinal: context.providerTurnOrdinal,
+              status: "running",
+              startedAt: context.startedAt,
+              completedAt: null,
+              tokenUsage,
+              ...(turnTokenUsage === undefined ? {} : { turnTokenUsage }),
+              ...(context.executedModel === undefined ? {} : { model: context.executedModel }),
+            },
+          });
+        });
+
         // Usage without input is a placeholder, not a context measurement.
         const emitContextUsage = Effect.fnUntraced(function* (
           context: ActiveClaudeTurnContext,
@@ -7941,28 +7996,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
               );
             }
           }
-          yield* emitProviderEvent({
-            type: "provider_turn.updated",
-            driver: CLAUDE_PROVIDER,
-            threadId: context.input.threadId,
-            providerTurn: {
-              id: context.providerTurnId,
-              providerThreadId: context.input.providerThread.id,
-              nodeId: context.input.rootNodeId,
-              runAttemptId: context.input.attemptId,
-              nativeTurnRef: {
-                driver: CLAUDE_PROVIDER,
-                nativeId: context.nativeTurnId,
-                strength: "strong",
-              },
-              ordinal: context.providerTurnOrdinal,
-              status: "running",
-              startedAt: context.startedAt,
-              completedAt: null,
-              tokenUsage,
-              ...(context.executedModel === undefined ? {} : { model: context.executedModel }),
-            },
-          });
+          yield* emitRunningUsage(context, tokenUsage, now);
         });
 
         // Claude has no recovered frame; the next assistant message proves recovery.
@@ -11604,6 +11638,17 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
             }
           }
 
+          if (input.result === undefined) {
+            const nativeThreadId = input.context.nativeThreadId;
+            unsettledUsage.set(
+              nativeThreadId,
+              addClaudeModelUsage(
+                unsettledUsage.get(nativeThreadId) ?? new Map(),
+                unsettledClaudeUsage(input.context.requests),
+              ),
+            );
+          }
+
           const threadDisposition = input.threadDisposition ?? "reusable";
           const promptDropped = input.status !== "completed" && input.promptDropped === true;
           const terminalEvent: ProviderAdapter.ProviderAdapterEvent =
@@ -11655,12 +11700,15 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
                   ...(promptDropped ? { promptDropped: true as const } : {}),
                   turnTokenUsage: normalizeClaudeTurnTokenUsage(
                     input.result,
-                    input.context.subagentsByTaskId.size > 0 ||
-                      input.context.subagentsByToolUseId.size > 0,
+                    claudeTurnHasSubagents(input.context),
                     input.status,
                     input.context.steeredSegmentUsage,
                     {
                       rootModels: input.context.rootModels,
+                      running: runningClaudeTurnTokenUsage(
+                        input.context.requests,
+                        claudeTurnHasSubagents(input.context),
+                      ),
                       ...(input.result === undefined
                         ? {}
                         : {
@@ -13048,12 +13096,26 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
               context.assistant.streamBlocks.clear();
               const usage: ClaudeMessageUsage = event.message.usage ?? {};
               context.streamUsage = { messageId: event.message.id, usage };
+              recordClaudeTurnRequest(context.requests, {
+                messageId: event.message.id,
+                model: event.message.model,
+                root: true,
+                usage,
+                source: "stream-start",
+              });
               yield* emitContextUsage(context, usage, true);
             } else if (event.type === "message_delta") {
               const usage: typeof event.usage | null | undefined = event.usage;
               const stream = context.streamUsage;
               if (stream?.usage && usage != null) {
                 stream.usage = mergeClaudeStreamUsage(stream.usage, usage);
+                recordClaudeTurnRequest(context.requests, {
+                  messageId: stream.messageId,
+                  model: undefined,
+                  root: true,
+                  usage: stream.usage,
+                  source: "stream",
+                });
                 yield* emitContextUsage(context, stream.usage);
               }
             } else if (
@@ -13554,6 +13616,21 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
             if (message.message.model !== "<synthetic>") {
               const now = yield* DateTime.now;
               yield* completeProviderRetry(context, now);
+            }
+            const requestChanged = recordClaudeTurnRequest(context.requests, {
+              messageId: message.message.id,
+              model: message.message.model,
+              root: message.parent_tool_use_id === null,
+              usage: message.message.usage,
+              source: "snapshot",
+            });
+            const { sentUsage } = context;
+            // An open thread stores every usage update, so subagents alone add one per 10 seconds.
+            if (requestChanged && message.parent_tool_use_id !== null && sentUsage !== undefined) {
+              const now = yield* DateTime.now;
+              if (DateTime.toEpochMillis(now) - sentUsage.atMs >= SUBAGENT_USAGE_INTERVAL_MS) {
+                yield* emitRunningUsage(context, sentUsage.tokenUsage, now);
+              }
             }
             // CLI-generated <synthetic> frames report zero usage, not context usage.
             if (
@@ -14321,6 +14398,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
                   completedAt,
                 });
               }
+              settleClaudeTurnRequests(context.requests);
               context.steeredSegmentUsage.push(message.usage);
               context.steeredLedgerUsage = addClaudeLedgerUsage(
                 context.steeredLedgerUsage,
@@ -14460,6 +14538,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
               claudeEchoedPromptUuids(message).length > 0
             ) {
               context.heldResult = message;
+              settleClaudeTurnRequests(context.requests);
               // Claude ended its native turn on this reply; the run continues only for the steer.
               const answer = context.assistant.lastReply;
               if (answer !== null) {
@@ -15883,6 +15962,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
           // A new session's spawn applied this turn's title. A resume keeps the session's stored
           // title, so the last applied one stays authoritative until a turn compares again.
           if (!shouldResume) {
+            unsettledUsage.delete(nativeThreadId);
             appliedSessionTitles.set(nativeThreadId, turnInput.appThread.title);
           }
           for (const server of querySession.unavailableMcpServers ?? []) {
@@ -15996,6 +16076,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
                       !claudeResumeRestoresModelLedger(message.claude_code_version)
                     ) {
                       context.modelLedger = new Map();
+                      unsettledUsage.delete(context.nativeThreadId);
                     }
                   }
                   if (message.type === "system" && message.subtype === "init") {
@@ -16030,7 +16111,16 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
                   if (message.type === "result") {
                     const ledger = claudeModelLedger(message.modelUsage);
                     const growth = claudeLedgerDelta(context.modelLedger, ledger);
-                    if (growth !== undefined) resultLedgerUsage.set(message, growth);
+                    if (growth !== undefined) {
+                      resultLedgerUsage.set(
+                        message,
+                        withoutEarlierClaudeUsage(
+                          growth,
+                          unsettledUsage.get(context.nativeThreadId),
+                          message.usage,
+                        ),
+                      );
+                    }
                     // A ledger that went backwards cannot anchor the next turn's growth.
                     context.modelLedger =
                       growth === undefined && context.modelLedger !== undefined
@@ -16038,6 +16128,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
                         : ledger;
                     // A stopping process's late result must not replace its successor's anchor.
                     if (!context.stopping) {
+                      unsettledUsage.delete(context.nativeThreadId);
                       if (context.modelLedger === undefined)
                         modelLedgers.delete(context.nativeThreadId);
                       else modelLedgers.set(context.nativeThreadId, context.modelLedger);
@@ -16344,6 +16435,8 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
               },
               streamUsage: null,
               compactionTokens: undefined,
+              requests: new Map(),
+              sentUsage: undefined,
               toolCalls: new Map(),
               compaction: null,
               ignoredTaskIds: new Set(),
@@ -16356,7 +16449,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
               nativeSessionTitle: null,
               steeredSegmentUsage: [],
               steersClosed: false,
-              steeredLedgerUsage: { inputTokens: 0, outputTokens: 0 },
+              steeredLedgerUsage: NO_CLAUDE_LEDGER_USAGE,
               rootModels: new Set(),
               subagentsByTaskId: new Map(),
               subagentsByToolUseId: new Map(),
@@ -16601,6 +16694,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
                   });
                 }
                 if (abortedTurnBeforeNextTurn && tailResult?.type === "result") {
+                  settleClaudeTurnRequests(context.requests);
                   context.steeredSegmentUsage.push(tailResult.usage);
                   context.steeredLedgerUsage = addClaudeLedgerUsage(
                     context.steeredLedgerUsage,

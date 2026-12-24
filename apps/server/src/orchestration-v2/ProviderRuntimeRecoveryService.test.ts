@@ -41,6 +41,7 @@ it.effect.each([
   "running-delegated-snoozed",
   "running-delegated-stopped",
   "running-resume",
+  "running-turn",
   "starting-agent",
   "starting-merged",
   "queued-own-next",
@@ -79,6 +80,7 @@ it.effect.each([
     scenario === "running-delegated-snoozed" ||
     scenario === "running-delegated-stopped" ||
     scenario === "running-resume" ||
+    scenario === "running-turn" ||
     scenario === "starting-agent";
   const fromAgent = scenario === "starting-agent" || scenario === "starting-merged";
   const startedAt =
@@ -96,6 +98,13 @@ it.effect.each([
   let committedInput: Parameters<EventSink.EventSinkV2["Service"]["commitCommand"]>[0] | null =
     null;
   const written: Array<EffectOutbox.PendingOrchestrationEffectV2> = [];
+  const partialUsage = {
+    usageStatus: "partial",
+    usageScope: "main_agent",
+    hasSubagents: false,
+    inputTokens: 1200,
+    outputTokens: 30,
+  } as const;
   const projection = {
     thread: {
       id: threadId,
@@ -141,7 +150,16 @@ it.effect.each([
               status: "interrupted",
             },
           ]
-        : [],
+        : scenario === "running-turn"
+          ? [
+              {
+                id: ProviderTurnId.make("provider_turn_queued_restart"),
+                runAttemptId: attemptId,
+                status: "running",
+                turnTokenUsage: partialUsage,
+              },
+            ]
+          : [],
     runs: [
       {
         id: runId,
@@ -323,7 +341,7 @@ it.effect.each([
     const nodeEvent = command.events.find((event) => event.type === "node.updated");
     assert.deepInclude(runEvent?.type === "run.updated" ? runEvent.payload : null, {
       status: terminalized ? ended : resent ? "starting" : "queued",
-      startedAt: scenario === "starting-steered" ? startedAt : null,
+      startedAt: scenario === "starting-steered" || scenario === "running-turn" ? startedAt : null,
     });
     assert.isEmpty(command.effects);
     assert.deepEqual(
@@ -340,6 +358,10 @@ it.effect.each([
         items.map(({ payload }) => "status" in payload && payload.status),
         status === "preparing" ? ["cancelled"] : [],
       );
+    }
+    if (scenario === "running-turn") {
+      const turnEvent = command.events.find((event) => event.type === "provider-turn.updated");
+      assert.deepInclude(turnEvent?.payload, { status: "cancelled", turnTokenUsage: partialUsage });
     }
     if (terminalized) {
       assert.equal(

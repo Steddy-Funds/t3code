@@ -438,6 +438,61 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
     );
   });
 
+  // What Claude Code 2.1.358 printed for these answers of an endpoint.
+  it.effect.each([
+    {
+      name: "plain text",
+      answered: true,
+      exitCode: 0,
+      result: { subtype: "success", is_error: false, result: "Hello there" },
+    },
+    {
+      name: "output that never fits",
+      answered: true,
+      exitCode: 1,
+      result: {
+        subtype: "error_max_structured_output_retries",
+        is_error: true,
+        errors: ["Failed to provide valid structured output after 5 attempts"],
+      },
+    },
+    {
+      name: "nothing",
+      answered: undefined,
+      exitCode: 0,
+      result: { subtype: "success", is_error: false, result: "" },
+    },
+    {
+      name: "a limit",
+      answered: undefined,
+      exitCode: 1,
+      result: {
+        subtype: "success",
+        is_error: true,
+        api_error_status: 429,
+        result: "API Error: Request rejected (429)",
+      },
+    },
+  ])("tells whether the model answered with $name", ({ answered, exitCode, result }) =>
+    withFakeClaudeEnv(
+      { output: JSON.stringify({ type: "result", ...result }), exitCode },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const error = yield* Effect.flip(
+            textGeneration.generateThreadTitle({
+              cwd: process.cwd(),
+              message: "Hello",
+              modelSelection: {
+                instanceId: ProviderInstanceId.make("claudeAgent"),
+                model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+              },
+            }),
+          );
+          expect(error.answered).toBe(answered);
+        }),
+    ),
+  );
+
   it.effect("lets a review guide's agent read only its checkout", () =>
     withFakeClaudeEnv(
       {

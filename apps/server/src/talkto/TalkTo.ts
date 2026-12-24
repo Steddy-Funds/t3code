@@ -114,7 +114,8 @@ export class TalkTo extends Context.Service<
         readonly sent?: {
           readonly messageId: string;
           readonly conversationId: string;
-          /** The same words had gone to the same place just before, and did not go again. */
+          readonly sentAt: string;
+          /** The same text went there shortly before: this is that message, and nothing went out. */
           readonly repeated: boolean;
         };
         readonly confirmed?: string;
@@ -581,7 +582,7 @@ const make = Effect.gen(function* () {
         Effect.flatMap((text) => digest.digestHex(Digest.sha256, new TextEncoder().encode(text))),
       ),
     );
-    const { requestKey } = yield* own(
+    const requestKey = yield* own(
       registrations.sendKey({
         threadId,
         fingerprint,
@@ -617,6 +618,7 @@ const make = Effect.gen(function* () {
       sent: {
         messageId: data.item.id,
         conversationId: data.item.conversationId,
+        sentAt: data.item.createdAt,
         repeated: !data.created,
       },
     };

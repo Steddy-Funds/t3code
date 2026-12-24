@@ -155,7 +155,8 @@ export class TalkToRegistrations extends Context.Service<
     readonly finishDelivery: (id: string) => Effect.Effect<void, TalkToRegistrationsError>;
     /**
      * The key to send this under. The same words to the same place get the same key while the
-     * first try's answer is unknown, and until `repeatAfterMs` once it is known.
+     * first try's answer is unknown. Once it is known they do until `repeatAfterMs`, or until the
+     * thread gets a delivery: the same short answer to a newer message is not a retry.
      */
     readonly sendKey: (input: {
       readonly threadId: ThreadId;
@@ -163,10 +164,7 @@ export class TalkToRegistrations extends Context.Service<
       readonly newKey: string;
       readonly nowMs: number;
       readonly repeatAfterMs: number;
-    }) => Effect.Effect<
-      { readonly requestKey: string; readonly sentBefore: boolean },
-      TalkToRegistrationsError
-    >;
+    }) => Effect.Effect<string, TalkToRegistrationsError>;
     readonly markSent: (
       requestKey: string,
       nowMs: number,
@@ -467,6 +465,7 @@ const make = Effect.gen(function* () {
             WHERE thread_id = ${delivery.threadId} AND message_id = ${id}
           `;
         }
+        yield* sql`DELETE FROM talkto_sends WHERE thread_id = ${delivery.threadId} AND sent = 1`;
         if (turnAtMs !== null) {
           yield* sql`
             UPDATE talkto_registrations SET last_turn_at_ms = ${turnAtMs}
@@ -495,18 +494,16 @@ const make = Effect.gen(function* () {
           WHERE (sent = 1 AND at_ms < ${input.nowMs - input.repeatAfterMs})
             OR at_ms < ${input.nowMs - KEEP_UNANSWERED_SEND_MS}
         `;
-        const known = yield* sql<{ readonly requestKey: string; readonly sent: number }>`
-          SELECT request_key AS "requestKey", sent AS "sent" FROM talkto_sends
+        const known = yield* sql<{ readonly requestKey: string }>`
+          SELECT request_key AS "requestKey" FROM talkto_sends
           WHERE thread_id = ${input.threadId} AND fingerprint = ${input.fingerprint}
         `;
-        if (known[0] !== undefined) {
-          return { requestKey: known[0].requestKey, sentBefore: known[0].sent === 1 };
-        }
+        if (known[0] !== undefined) return known[0].requestKey;
         yield* sql`
           INSERT INTO talkto_sends (thread_id, fingerprint, request_key, at_ms)
           VALUES (${input.threadId}, ${input.fingerprint}, ${input.newKey}, ${input.nowMs})
         `;
-        return { requestKey: input.newKey, sentBefore: false };
+        return input.newKey;
       },
       sql.withTransaction,
       Effect.mapError(toSqlOrDecodeError("TalkToRegistrations.sendKey")),

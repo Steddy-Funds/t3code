@@ -57,7 +57,7 @@ const handlers = {
           sent === undefined
             ? "Confirmed."
             : sent.repeated
-              ? "This same text went there less than five minutes ago, so it was not sent a second time."
+              ? `Not sent again: the same text already went there at ${sent.sentAt} as message ${sent.messageId}. If you mean it as a new message, change the text and it goes out.`
               : "Sent. An answer starts a turn here.",
       };
     }),

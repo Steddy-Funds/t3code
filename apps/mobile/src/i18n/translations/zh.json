@@ -5411,6 +5411,16 @@
       }
     ]
   ],
+  "bc619fe378a132c8": "已在 TalkTo 注册",
+  "0e9fb531bbfa2141": "尝试在 TalkTo 注册",
+  "52a927b39852ec0e": [["count", "plural", { "other": ["已发送 ", ["count"], " 条 TalkTo 消息"] }]],
+  "4a9c3548aec51aea": [
+    ["count", "plural", { "other": ["尝试发送 ", ["count"], " 条 TalkTo 消息"] }]
+  ],
+  "c9fcb84bfdfb9994": "已读取 TalkTo",
+  "6783923ca6581fcb": "尝试读取 TalkTo",
+  "75d7bfffbbe16453": "已离开 TalkTo",
+  "519f58bd17a2e607": "尝试离开 TalkTo",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -7617,6 +7627,16 @@
   "08a665e9d68c0120": "无法连接到实时转写。",
   "e5dd1bc7e06d05c5": "无法发送麦克风音频。",
   "2aa7bc5b038bc9b2": "无法完成实时转写。",
+  "b6e66934e75b57f2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["来自 ", ["senders"], " 的 TalkTo 消息"],
+        "other": ["来自 ", ["senders"], " 的 ", ["count"], " 条 TalkTo 消息"]
+      }
+    ]
+  ],
   "35bce3e0c031e2f9": "上下文压缩失败",
   "e6f8df86f9a695b1": "上下文压缩已停止",
   "652d49a870f94e28": ["上下文已压缩：", ["before"], " → ", ["after"], " token"],

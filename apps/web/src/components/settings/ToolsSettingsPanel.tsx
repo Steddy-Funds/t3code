@@ -1076,6 +1076,13 @@ function mcpServerNoteCopy(
         label: gt({ context: "MCP server status" })`Turned off`,
         detail: gt`Turned off in settings.`,
       };
+    case "t3-only":
+      return {
+        label: gt({
+          context: "MCP server that T3 Code uses itself and gives to no agent",
+        })`T3 Code only`,
+        detail: gt`Only T3 Code connects to TalkTo. Agents reach it with T3 Code's own TalkTo tools.`,
+      };
   }
 }
 

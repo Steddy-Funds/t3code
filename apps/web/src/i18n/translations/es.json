@@ -1348,6 +1348,32 @@
       }
     ]
   ],
+  "bc619fe378a132c8": "Se registró en TalkTo",
+  "0e9fb531bbfa2141": "Intentó registrarse en TalkTo",
+  "52a927b39852ec0e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Envió ", ["count"], " mensaje de TalkTo"],
+        "other": ["Envió ", ["count"], " mensajes de TalkTo"]
+      }
+    ]
+  ],
+  "4a9c3548aec51aea": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó enviar ", ["count"], " mensaje de TalkTo"],
+        "other": ["Intentó enviar ", ["count"], " mensajes de TalkTo"]
+      }
+    ]
+  ],
+  "c9fcb84bfdfb9994": "Leyó TalkTo",
+  "6783923ca6581fcb": "Intentó leer TalkTo",
+  "75d7bfffbbe16453": "Salió de TalkTo",
+  "519f58bd17a2e607": "Intentó salir de TalkTo",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -3931,6 +3957,16 @@
   "08a665e9d68c0120": "No se pudo conectar con la transcripción en directo.",
   "e5dd1bc7e06d05c5": "No se pudo enviar el audio del micrófono.",
   "2aa7bc5b038bc9b2": "No se pudo terminar la transcripción en directo.",
+  "b6e66934e75b57f2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Mensaje de TalkTo de ", ["senders"]],
+        "other": [["count"], " mensajes de TalkTo de ", ["senders"]]
+      }
+    ]
+  ],
   "35bce3e0c031e2f9": "Falló la compactación del contexto",
   "e6f8df86f9a695b1": "Se detuvo la compactación del contexto",
   "9993eae2878cea04": "Compactando el contexto",
@@ -20770,6 +20806,8 @@
   "df44fd2648fe2216": "Se ejecuta en esta máquina; los agentes lo inician ellos mismos.",
   "9707bea3eb79cb1a": "HTTP sin cifrar a otra máquina; T3 Code no le enviará un inicio de sesión.",
   "87f474254f5564fe": "Desactivado en la configuración.",
+  "be2332f3da6f0717": "Solo T3 Code",
+  "7479583dfeb12bc3": "Solo T3 Code se conecta a TalkTo. Los agentes acceden con las herramientas de TalkTo de T3 Code.",
   "d7bf7c4fdd617190": "Comprobando tus servidores MCP…",
   "0b5843cf39b250c2": "No se pudieron comprobar tus servidores MCP",
   "91024f68f8908901": "No hay servidores MCP",

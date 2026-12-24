@@ -42,6 +42,25 @@ import type { M } from "gt-i18n";
 
 export type WorkLogToolLifecycleStatus = RuntimeItemStatus | "stopped" | "idle";
 
+/** A notification row's text; `item.summary` is the server's English for clients without this. */
+export function notificationLabel(
+  item: Extract<OrchestrationV2TurnItem, { type: "notification" }>,
+  resolve: M = mSource,
+): string {
+  if (item.source.kind !== "talkto") return item.summary;
+  const senders = item.source.senders.join(", ");
+  const { count } = item.source;
+  return resolve(
+    msg`${plural(
+      { count },
+      {
+        "=1": part`TalkTo message from ${{ senders }}`,
+        other: part`${{ count }} TalkTo messages from ${{ senders }}`,
+      },
+    )}`,
+  );
+}
+
 export function toolItemForDisplay(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
   switch (item.type) {
     case "command_execution":

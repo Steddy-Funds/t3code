@@ -1685,6 +1685,14 @@ export const OrchestrationV2NotificationSource = kindUnionWithFallback(
       /** The other pull requests one wake covers; outdated ones leave it before it starts. */
       otherPullRequests: Schema.optional(Schema.Array(MonitorPullRequestStamp)),
     }),
+    Schema.Struct({
+      kind: Schema.Literal("talkto"),
+      /** Who wrote, by the names TalkTo gives them. */
+      senders: Schema.Array(Schema.String),
+      count: PositiveInt,
+      /** Joins a running turn instead of waiting for its end. */
+      urgent: Schema.optional(Schema.Literal(true)),
+    }),
     Schema.Struct({ kind: Schema.Literal("background_task") }),
     Schema.Struct({ kind: Schema.Literal("system") }),
   ],

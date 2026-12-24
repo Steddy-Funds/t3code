@@ -1343,6 +1343,32 @@
       }
     ]
   ],
+  "bc619fe378a132c8": "Registrerade sig på TalkTo",
+  "0e9fb531bbfa2141": "Försökte registrera sig på TalkTo",
+  "52a927b39852ec0e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Skickade ", ["count"], " TalkTo-meddelande"],
+        "other": ["Skickade ", ["count"], " TalkTo-meddelanden"]
+      }
+    ]
+  ],
+  "4a9c3548aec51aea": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte skicka ", ["count"], " TalkTo-meddelande"],
+        "other": ["Försökte skicka ", ["count"], " TalkTo-meddelanden"]
+      }
+    ]
+  ],
+  "c9fcb84bfdfb9994": "Läste TalkTo",
+  "6783923ca6581fcb": "Försökte läsa TalkTo",
+  "75d7bfffbbe16453": "Lämnade TalkTo",
+  "519f58bd17a2e607": "Försökte lämna TalkTo",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -3902,6 +3928,16 @@
   "08a665e9d68c0120": "Kunde inte ansluta till livetranskribering.",
   "e5dd1bc7e06d05c5": "Kunde inte skicka ljud från mikrofonen.",
   "2aa7bc5b038bc9b2": "Kunde inte slutföra livetranskriberingen.",
+  "b6e66934e75b57f2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["TalkTo-meddelande från ", ["senders"]],
+        "other": [["count"], " TalkTo-meddelanden från ", ["senders"]]
+      }
+    ]
+  ],
   "35bce3e0c031e2f9": "Kontextkomprimeringen misslyckades",
   "e6f8df86f9a695b1": "Kontextkomprimeringen stoppades",
   "9993eae2878cea04": "Komprimerar kontext",
@@ -20675,6 +20711,8 @@
   "df44fd2648fe2216": "Körs på den här datorn; agenter startar den själva.",
   "9707bea3eb79cb1a": "Okrypterad HTTP till en annan dator; T3 Code skickar ingen inloggning dit.",
   "87f474254f5564fe": "Avstängd i inställningarna.",
+  "be2332f3da6f0717": "Endast T3 Code",
+  "7479583dfeb12bc3": "Bara T3 Code ansluter till TalkTo. Agenter når det med T3 Codes egna TalkTo-verktyg.",
   "d7bf7c4fdd617190": "Kontrollerar dina MCP-servrar …",
   "0b5843cf39b250c2": "Kunde inte kontrollera dina MCP-servrar",
   "91024f68f8908901": "Inga MCP-servrar",

@@ -8993,6 +8993,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (noticeKind === "command" ||
         (command.notification?.source.kind === "monitor" &&
           command.notification.source.pullRequest !== undefined));
+    const urgentTalkTo =
+      command.creationSource === "server" &&
+      command.notification?.source.kind === "talkto" &&
+      command.notification.source.urgent === true;
     if (
       !freshContext &&
       // A steer follow-up was declined by the active turn; steering it again loses it.
@@ -9004,7 +9008,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             (id) =>
               projection.subagents.find((task) => task.id === id)?.completionWake === "always",
           )
-        : noticeKind === "delegated_task" || goalNotice)
+        : noticeKind === "delegated_task" || urgentTalkTo || goalNotice)
     ) {
       const active = projection.runs.find((run) => run.status === "running");
       const providerThread = projection.providerThreads.find(

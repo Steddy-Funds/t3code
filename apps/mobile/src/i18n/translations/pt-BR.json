@@ -5833,6 +5833,32 @@
       }
     ]
   ],
+  "bc619fe378a132c8": "Registrou-se no TalkTo",
+  "0e9fb531bbfa2141": "Tentou registrar-se no TalkTo",
+  "52a927b39852ec0e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Enviou ", ["count"], " mensagem do TalkTo"],
+        "other": ["Enviou ", ["count"], " mensagens do TalkTo"]
+      }
+    ]
+  ],
+  "4a9c3548aec51aea": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou enviar ", ["count"], " mensagem do TalkTo"],
+        "other": ["Tentou enviar ", ["count"], " mensagens do TalkTo"]
+      }
+    ]
+  ],
+  "c9fcb84bfdfb9994": "Leu o TalkTo",
+  "6783923ca6581fcb": "Tentou ler o TalkTo",
+  "75d7bfffbbe16453": "Saiu do TalkTo",
+  "519f58bd17a2e607": "Tentou sair do TalkTo",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -8408,6 +8434,16 @@
   "08a665e9d68c0120": "Não foi possível conectar à transcrição ao vivo.",
   "e5dd1bc7e06d05c5": "Não foi possível enviar o áudio do microfone.",
   "2aa7bc5b038bc9b2": "Não foi possível concluir a transcrição ao vivo.",
+  "b6e66934e75b57f2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Mensagem do TalkTo de ", ["senders"]],
+        "other": [["count"], " mensagens do TalkTo de ", ["senders"]]
+      }
+    ]
+  ],
   "35bce3e0c031e2f9": "Falha ao compactar o contexto",
   "e6f8df86f9a695b1": "Compactação do contexto interrompida",
   "652d49a870f94e28": ["Contexto compactado de ", ["before"], " → ", ["after"], " tokens"],

@@ -31,6 +31,7 @@ import {
   workEntryCommandDescription,
   contextCompactionLabel,
   isCommandCompletion,
+  notificationLabel,
   liveThoughtLine,
   toolItemForDisplay,
   workEntryDisplayIndicatesToolFailure,
@@ -635,6 +636,8 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
         return "command";
       case "monitor":
         return "eye";
+      case "talkto":
+        return "message";
       case "background_task":
       case "system":
         return "zap";
@@ -724,7 +727,7 @@ function itemSummary(
   resolve: M,
   locale?: string,
 ): string {
-  if (item.type === "notification") return item.summary;
+  if (item.type === "notification") return notificationLabel(item, resolve);
   if (item.type === "system_notice") return item.message;
   if (item.type === "compaction") return contextCompactionLabel(item, resolve, locale);
   const title =

@@ -5571,6 +5571,18 @@
       }
     ]
   ],
+  "bc619fe378a132c8": "TalkTo에 등록함",
+  "0e9fb531bbfa2141": "TalkTo 등록 시도함",
+  "52a927b39852ec0e": [
+    ["count", "plural", { "other": ["TalkTo 메시지 ", ["count"], "개를 보냄"] }]
+  ],
+  "4a9c3548aec51aea": [
+    ["count", "plural", { "other": ["TalkTo 메시지 ", ["count"], "개 보내기 시도함"] }]
+  ],
+  "c9fcb84bfdfb9994": "TalkTo를 읽음",
+  "6783923ca6581fcb": "TalkTo 읽기 시도함",
+  "75d7bfffbbe16453": "TalkTo에서 나감",
+  "519f58bd17a2e607": "TalkTo 나가기 시도함",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -7865,6 +7877,16 @@
   "08a665e9d68c0120": "실시간 받아쓰기에 연결할 수 없습니다.",
   "e5dd1bc7e06d05c5": "마이크 오디오를 보낼 수 없습니다.",
   "2aa7bc5b038bc9b2": "실시간 받아쓰기를 마칠 수 없습니다.",
+  "b6e66934e75b57f2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": [["senders"], "의 TalkTo 메시지"],
+        "other": [["senders"], "의 TalkTo 메시지 ", ["count"], "개"]
+      }
+    ]
+  ],
   "35bce3e0c031e2f9": "컨텍스트 압축 실패",
   "e6f8df86f9a695b1": "컨텍스트 압축 중지됨",
   "652d49a870f94e28": ["컨텍스트 압축됨: 토큰 ", ["before"], " → ", ["after"]],

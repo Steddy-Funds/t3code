@@ -22,7 +22,6 @@ import {
   type ServerSettingsError,
   type ThreadId,
 } from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -36,6 +35,7 @@ import * as McpClientOAuth from "../mcp/McpClientOAuth.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
 import * as McpServerIcons from "../mcp/McpServerIcons.ts";
 import {
+  environmentLookup,
   environmentReferenceNames,
   expandEnvironmentReferences,
 } from "../mcp/mcpEnvironmentReferences.ts";
@@ -46,7 +46,8 @@ import * as McpSignInNotices from "../mcp/McpSignInNotices.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { parseCredentialDestination } from "../mcp/mcpUpstreamDestination.ts";
-import { resolveAgentTools } from "../mcp/resolveAgentTools.ts";
+import { resolveAgentTools, resolveTalkToServer } from "../mcp/resolveAgentTools.ts";
+import { TALKTO_MCP_SERVER } from "@t3tools/shared/agentTools";
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 
@@ -122,18 +123,15 @@ const make = Effect.gen(function* () {
   const expanded = Effect.fn("McpSignIn.expanded")(function* (
     servers: ReadonlyArray<ResolvedMcpServer>,
   ) {
-    const names = environmentReferenceNames(servers);
-    if (names.length === 0) return servers;
-    const environment = yield* HostProcess.Environment;
-    const unset = names.filter((name) => environment[name] === undefined);
-    const shell: Partial<Record<string, string>> =
-      unset.length === 0 || Option.isNone(spawner)
-        ? {}
-        : yield* readLoginShellVariables(unset).pipe(
+    if (environmentReferenceNames(servers).length === 0) return servers;
+    const lookup = yield* environmentLookup(servers, (names) =>
+      Option.isNone(spawner)
+        ? Effect.succeed({})
+        : readLoginShellVariables(names).pipe(
             Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner.value),
             Effect.orElseSucceed(() => ({})),
-          );
-    const lookup = (name: string) => environment[name] ?? shell[name];
+          ),
+    );
     // One at a time, so each result lines up with its input even when names repeat.
     return servers.map(
       (server) => expandEnvironmentReferences([server], lookup).servers[0] ?? server,
@@ -223,6 +221,33 @@ const make = Effect.gen(function* () {
       ? { server, oauth: oauth.value }
       : undefined;
   });
+
+  /**
+   * The thread's `talkto` server. T3 is its only client, with or without the Labs gateway, so no
+   * agent's session is asked to sign in to it or told that someone did.
+   */
+  const talkToTarget = Effect.fn("McpSignIn.talkToTarget")(function* (threadId: ThreadId) {
+    if (Option.isNone(settings) || Option.isNone(oauth)) return undefined;
+    const [current, thread] = yield* Effect.all([
+      settings.value.getSettings,
+      projections.getThreadShell(threadId),
+    ]);
+    const saved =
+      thread === null
+        ? undefined
+        : resolveTalkToServer(current, thread.projectId, thread.toolOverrides);
+    if (saved === undefined) return undefined;
+    const [server] = yield* expanded([saved]);
+    return server?.transport.type === "http" &&
+      parseCredentialDestination(server.transport.url) !== undefined
+      ? { server, oauth: oauth.value }
+      : undefined;
+  });
+  const talkToOff = () =>
+    fail(
+      TALKTO_MCP_SERVER,
+      "TalkTo isn't turned on for this thread. Check it in Settings → Tools.",
+    );
 
   /**
    * A live process keeps the config it opened with, so an idle one closes and the next message
@@ -325,6 +350,14 @@ const make = Effect.gen(function* () {
 
   const start = Effect.fn("McpSignIn.start")(
     function* (input: ProviderMcpSignInStartInput) {
+      if (input.server === TALKTO_MCP_SERVER) {
+        const talkTo = yield* talkToTarget(input.threadId);
+        if (talkTo === undefined) return yield* talkToOff();
+        const { authorizationUrl } = yield* talkTo.oauth
+          .start(talkTo.server)
+          .pipe(Effect.mapError((error) => fail(input.server, error.detail)));
+        return { authorizationUrl, signedInAt: null };
+      }
       const key = ownerKey(input);
       owners.delete(key);
       const target = yield* gatewayTarget(input);
@@ -409,6 +442,15 @@ const make = Effect.gen(function* () {
 
   const complete = Effect.fn("McpSignIn.complete")(
     function* (input: ProviderMcpSignInCompleteInput) {
+      if (input.server === TALKTO_MCP_SERVER) {
+        const talkTo = yield* talkToTarget(input.threadId);
+        if (talkTo === undefined) return yield* talkToOff();
+        yield* talkTo.oauth
+          .complete(talkTo.server, input.callbackUrl)
+          .pipe(Effect.mapError((error) => fail(input.server, error.detail)));
+        yield* signedIn(input.server, input);
+        return { signedInAt: DateTime.formatIso(yield* DateTime.now) };
+      }
       const key = ownerKey(input);
       const attempt = owners.get(key);
       const forget = () => {
@@ -461,8 +503,12 @@ const make = Effect.gen(function* () {
     // A failed read is reported: an empty list would look like no servers at all.
     const current = yield* settings.value.getSettings;
     // Every configured server, switched off ones included, so a sign-in they hold can go.
+    const talkTo = resolveTalkToServer(current, projectId ?? null);
     const switchedOn = new Set(
-      resolveAgentTools(current, projectId ?? null).servers.map((server) => server.name),
+      [
+        ...resolveAgentTools(current, projectId ?? null).servers,
+        ...(talkTo === undefined ? [] : [talkTo]),
+      ].map((server) => server.name),
     );
     const own =
       projectId === undefined
@@ -501,7 +547,7 @@ const make = Effect.gen(function* () {
         ? ("turned-off" as const)
         : parseCredentialDestination(server.transport.url) === undefined
           ? ("insecure-address" as const)
-          : enabled
+          : enabled || server.name === TALKTO_MCP_SERVER
             ? undefined
             : ("labs-off" as const);
 
@@ -822,7 +868,10 @@ const make = Effect.gen(function* () {
     ]).pipe(Effect.option);
     if (Option.isNone(read)) return;
     const [current, thread] = read.value;
-    const candidate = gatewayCandidate(current, thread, input.name);
+    const candidate =
+      input.name === TALKTO_MCP_SERVER && thread !== null
+        ? resolveTalkToServer(current, thread.projectId, thread.toolOverrides)
+        : gatewayCandidate(current, thread, input.name);
     if (candidate?.transport.type !== "http" || candidate.transport.url !== after.url) return;
     const [server] = yield* expanded([candidate]);
     if (

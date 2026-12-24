@@ -1533,6 +1533,36 @@
       }
     ]
   ],
+  "bc619fe378a132c8": "Zarejestrowano w TalkTo",
+  "0e9fb531bbfa2141": "Próbowano zarejestrować się w TalkTo",
+  "52a927b39852ec0e": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Wysłano ", ["count"], " wiadomości TalkTo"],
+        "many": ["Wysłano ", ["count"], " wiadomości TalkTo"],
+        "one": ["Wysłano ", ["count"], " wiadomość TalkTo"],
+        "other": ["Wysłano ", ["count"], " wiadomości TalkTo"]
+      }
+    ]
+  ],
+  "4a9c3548aec51aea": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano wysłać ", ["count"], " wiadomości TalkTo"],
+        "many": ["Próbowano wysłać ", ["count"], " wiadomości TalkTo"],
+        "one": ["Próbowano wysłać ", ["count"], " wiadomość TalkTo"],
+        "other": ["Próbowano wysłać ", ["count"], " wiadomości TalkTo"]
+      }
+    ]
+  ],
+  "c9fcb84bfdfb9994": "Odczytano TalkTo",
+  "6783923ca6581fcb": "Próbowano odczytać TalkTo",
+  "75d7bfffbbe16453": "Opuszczono TalkTo",
+  "519f58bd17a2e607": "Próbowano opuścić TalkTo",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -4621,6 +4651,18 @@
   "08a665e9d68c0120": "Nie udało się połączyć z transkrypcją na żywo.",
   "e5dd1bc7e06d05c5": "Nie udało się wysłać audio z mikrofonu.",
   "2aa7bc5b038bc9b2": "Nie udało się zakończyć transkrypcji na żywo.",
+  "b6e66934e75b57f2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Wiadomość TalkTo od ", ["senders"]],
+        "few": [["count"], " wiadomości TalkTo od ", ["senders"]],
+        "many": [["count"], " wiadomości TalkTo od ", ["senders"]],
+        "other": [["count"], " wiadomości TalkTo od ", ["senders"]]
+      }
+    ]
+  ],
   "35bce3e0c031e2f9": "Kompaktowanie kontekstu nie powiodło się",
   "e6f8df86f9a695b1": "Kompaktowanie kontekstu zatrzymane",
   "9993eae2878cea04": "Kompaktowanie kontekstu",
@@ -22322,6 +22364,8 @@
   "df44fd2648fe2216": "Działa na tym komputerze; agenci uruchamiają go sami.",
   "9707bea3eb79cb1a": "Nieszyfrowane HTTP do innego komputera; T3 Code nie wyśle tam logowania.",
   "87f474254f5564fe": "Wyłączony w ustawieniach.",
+  "be2332f3da6f0717": "Tylko T3 Code",
+  "7479583dfeb12bc3": "Z TalkTo łączy się tylko T3 Code. Agenci korzystają z narzędzi TalkTo w T3 Code.",
   "d7bf7c4fdd617190": "Sprawdzanie serwerów MCP…",
   "0b5843cf39b250c2": "Nie udało się sprawdzić serwerów MCP",
   "91024f68f8908901": "Brak serwerów MCP",

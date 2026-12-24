@@ -1136,6 +1136,38 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "talkto-register":
+      label = done ? resolve(msg`Registered on TalkTo`) : resolve(msg`Tried to register on TalkTo`);
+      break;
+    case "talkto-send": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Sent ${{ count }} TalkTo message`,
+                other: part`Sent ${{ count }} TalkTo messages`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to send ${{ count }} TalkTo message`,
+                other: part`Tried to send ${{ count }} TalkTo messages`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "talkto-read":
+      label = done ? resolve(msg`Read TalkTo`) : resolve(msg`Tried to read TalkTo`);
+      break;
+    case "talkto-leave":
+      label = done ? resolve(msg`Left TalkTo`) : resolve(msg`Tried to leave TalkTo`);
+      break;
     case "send-to-user": {
       const count = selected.length;
       label = done

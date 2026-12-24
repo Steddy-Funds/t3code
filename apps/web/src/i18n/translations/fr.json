@@ -1353,6 +1353,32 @@
       }
     ]
   ],
+  "bc619fe378a132c8": "Inscription sur TalkTo effectuée",
+  "0e9fb531bbfa2141": "Tentative d’inscription sur TalkTo",
+  "52a927b39852ec0e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " message TalkTo envoyé"],
+        "other": [["count"], " messages TalkTo envoyés"]
+      }
+    ]
+  ],
+  "4a9c3548aec51aea": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative d’envoi de ", ["count"], " message TalkTo"],
+        "other": ["Tentative d’envoi de ", ["count"], " messages TalkTo"]
+      }
+    ]
+  ],
+  "c9fcb84bfdfb9994": "Lecture de TalkTo effectuée",
+  "6783923ca6581fcb": "Tentative de lecture de TalkTo",
+  "75d7bfffbbe16453": "TalkTo quitté",
+  "519f58bd17a2e607": "Tentative de quitter TalkTo",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -3960,6 +3986,16 @@
   "08a665e9d68c0120": "Impossible de se connecter à la transcription en direct.",
   "e5dd1bc7e06d05c5": "Impossible d’envoyer l’audio du microphone.",
   "2aa7bc5b038bc9b2": "Impossible de terminer la transcription en direct.",
+  "b6e66934e75b57f2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Message TalkTo de ", ["senders"]],
+        "other": [["count"], " messages TalkTo de ", ["senders"]]
+      }
+    ]
+  ],
   "35bce3e0c031e2f9": "Échec du compactage du contexte",
   "e6f8df86f9a695b1": "Compactage du contexte arrêté",
   "9993eae2878cea04": "Compactage du contexte",
@@ -20894,6 +20930,8 @@
   "df44fd2648fe2216": "S'exécute sur cette machine ; les agents le lancent eux-mêmes.",
   "9707bea3eb79cb1a": "HTTP non chiffré vers une autre machine ; T3 Code n'y enverra pas de connexion.",
   "87f474254f5564fe": "Désactivé dans les paramètres.",
+  "be2332f3da6f0717": "T3 Code uniquement",
+  "7479583dfeb12bc3": "Seul T3 Code se connecte à TalkTo. Les agents y accèdent avec les outils TalkTo de T3 Code.",
   "d7bf7c4fdd617190": "Vérification de vos serveurs MCP…",
   "0b5843cf39b250c2": "Impossible de vérifier vos serveurs MCP",
   "91024f68f8908901": "Aucun serveur MCP",

@@ -5739,6 +5739,32 @@
       }
     ]
   ],
+  "bc619fe378a132c8": "Registered on TalkTo",
+  "0e9fb531bbfa2141": "Tried to register on TalkTo",
+  "52a927b39852ec0e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sent ", ["count"], " TalkTo message"],
+        "other": ["Sent ", ["count"], " TalkTo messages"]
+      }
+    ]
+  ],
+  "4a9c3548aec51aea": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to send ", ["count"], " TalkTo message"],
+        "other": ["Tried to send ", ["count"], " TalkTo messages"]
+      }
+    ]
+  ],
+  "c9fcb84bfdfb9994": "Read TalkTo",
+  "6783923ca6581fcb": "Tried to read TalkTo",
+  "75d7bfffbbe16453": "Left TalkTo",
+  "519f58bd17a2e607": "Tried to leave TalkTo",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -8239,6 +8265,16 @@
   "08a665e9d68c0120": "Could not connect to live transcription.",
   "e5dd1bc7e06d05c5": "Could not send microphone audio.",
   "2aa7bc5b038bc9b2": "Could not finish live transcription.",
+  "b6e66934e75b57f2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["TalkTo message from ", ["senders"]],
+        "other": [["count"], " TalkTo messages from ", ["senders"]]
+      }
+    ]
+  ],
   "35bce3e0c031e2f9": "Context compaction failed",
   "e6f8df86f9a695b1": "Context compaction stopped",
   "652d49a870f94e28": ["Context compacted ", ["before"], " → ", ["after"], " tokens"],

@@ -5821,6 +5821,32 @@
       }
     ]
   ],
+  "bc619fe378a132c8": "Bei TalkTo registriert",
+  "0e9fb531bbfa2141": "Versucht, sich bei TalkTo zu registrieren",
+  "52a927b39852ec0e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " TalkTo-Nachricht gesendet"],
+        "other": [["count"], " TalkTo-Nachrichten gesendet"]
+      }
+    ]
+  ],
+  "4a9c3548aec51aea": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " TalkTo-Nachricht zu senden"],
+        "other": ["Versucht, ", ["count"], " TalkTo-Nachrichten zu senden"]
+      }
+    ]
+  ],
+  "c9fcb84bfdfb9994": "TalkTo gelesen",
+  "6783923ca6581fcb": "Versucht, TalkTo zu lesen",
+  "75d7bfffbbe16453": "TalkTo verlassen",
+  "519f58bd17a2e607": "Versucht, TalkTo zu verlassen",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -8422,6 +8448,16 @@
   "08a665e9d68c0120": "Verbindung zur Live-Transkription fehlgeschlagen.",
   "e5dd1bc7e06d05c5": "Mikrofonaudio konnte nicht gesendet werden.",
   "2aa7bc5b038bc9b2": "Die Live-Transkription konnte nicht abgeschlossen werden.",
+  "b6e66934e75b57f2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["TalkTo-Nachricht von ", ["senders"]],
+        "other": [["count"], " TalkTo-Nachrichten von ", ["senders"]]
+      }
+    ]
+  ],
   "35bce3e0c031e2f9": "Komprimieren des Kontexts fehlgeschlagen",
   "e6f8df86f9a695b1": "Komprimieren des Kontexts gestoppt",
   "652d49a870f94e28": ["Kontext komprimiert: ", ["before"], " → ", ["after"], " Tokens"],

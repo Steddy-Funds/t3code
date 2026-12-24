@@ -6720,7 +6720,7 @@ it.effect("says what a save left out to the thread, its agent and who stops or m
     yield* save("first");
     const shown = yield* status;
     assert.deepInclude(shown, { leftOut: { count: 1, files: [model] }, changedSinceSave: true });
-    assert.match(yield* news, /in the save.*\n- \S+\/model\.bin \(46 MB\).*\nCommit a file/);
+    assert.match(yield* news, /in the save.*\n- \S+\/model\.bin \(45\.8 MB\).*\nCommit a file/);
     assert.include(yield* news, "don't apply here: .claude/settings.json. If the work");
 
     const context = (yield* service.session(owner, { threadId }))!;

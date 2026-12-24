@@ -213,6 +213,7 @@ export const publicStatus = ({
   untold: _,
   committedAtMs: __,
   listed: ___,
+  keptIn: ____,
   ...status
 }: ComputeBindingStatus): ComputeBindingStatus => status;
 /**
@@ -239,6 +240,15 @@ export const homeOf = (path: string) => {
   const [, home, name] =
     /^((?:\/home|\/var\/cache\/t3\/home)\/(t3-(?:job|[0-9a-f]{8})))\/./.exec(path) ?? [];
   return home && name ? { home, name, shared: name === "t3-job" } : null;
+};
+
+/**
+ * The folder beside a thread's project whose files outlast the sandbox. Only in a home of the
+ * thread's own, since no other thread may read it.
+ */
+export const keepFolder = (root: string) => {
+  const [, home] = /^(.*\/t3-[0-9a-f]{8})\/project$/.exec(root) ?? [];
+  return home === undefined ? null : `${home}/keep`;
 };
 
 /** Begins the request id of every sandbox T3 makes for a thread by itself. */

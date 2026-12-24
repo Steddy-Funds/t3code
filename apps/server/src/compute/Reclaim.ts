@@ -50,6 +50,7 @@ import { dimensions, isGivenUp } from "./Placement.ts";
 import { getAdapter, route, type ControllerPorts } from "./Routing.ts";
 import { isExpecting, type Arrivals } from "./Sharing.ts";
 import { isTold, RECLAIM, saveAll } from "./workspace/AutoCapture.ts";
+import { allLeftOut } from "./workspace/Kept.ts";
 
 const monitor = {
   namespace: fingerprint(["compute-reclaim"]),
@@ -343,7 +344,7 @@ export function reclaim(
         if (!isTold(saved?.untold, now)) return false;
         if (complete.has(workspaceId)) continue;
         // No later save takes a file with a saved value, so the sandbox would never stop.
-        const { count, files } = saved?.leftOut ?? { count: 0, files: [] };
+        const { count, files } = (saved && allLeftOut(saved)) ?? { count: 0, files: [] };
         const onlyValues = count > 0 && files.filter((file) => file.savedValue).length === count;
         if (saved && onlyValues && !saved.refsLeft && saved.atMs >= now) {
           complete.add(workspaceId);

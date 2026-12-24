@@ -21,7 +21,7 @@ import { ComputeService } from "../compute/ComputeService.ts";
 import { ComputeStore } from "../compute/ComputeStore.ts";
 import { launchBinding } from "../compute/Launch.ts";
 import { setRunCheckpoint } from "../compute/records/RunRecords.ts";
-import { captureQuietly } from "../compute/workspace/AutoCapture.ts";
+import { captureWithKept } from "../compute/workspace/AutoCapture.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -133,7 +133,7 @@ export const layer: Layer.Layer<
         sideChat || computeRun !== null || (binding !== null && rootNode.startedAt === null);
       // The thread's next turn waits for this effect, so the sandbox is saved beside it.
       if (binding?.state === "bound")
-        yield* captureQuietly(captureSandbox, binding, `turn:${run.id}`).pipe(
+        yield* captureWithKept(captureSandbox, binding, `turn:${run.id}`, "30 seconds").pipe(
           Effect.forkIn(layerScope),
         );
 

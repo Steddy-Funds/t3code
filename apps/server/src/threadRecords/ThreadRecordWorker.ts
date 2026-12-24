@@ -1,4 +1,5 @@
 import {
+  type ComputeDigest,
   type ModelSelection,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
@@ -20,6 +21,9 @@ import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import { ComputeService } from "../compute/ComputeService.ts";
+import { digest } from "../compute/Core.ts";
+import type { KeptFiles } from "../compute/KeptFiles.ts";
 import type { OrchestratorV2Error } from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -30,14 +34,19 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as ArtifactFolder from "./ArtifactFolder.ts";
 import * as CloudflareArtifacts from "./CloudflareArtifacts.ts";
+import { MAX_NOTE_BYTES, noteText } from "./readNoteFile.ts";
 import {
   applyRecordChanges,
   describeChange,
   EMPTY_RECORD,
+  foldedName,
   formatEntries,
+  isKeptNote,
   isUnfinished,
+  keptNoteName,
   type RecordEntry,
   renderRecord,
+  scrubNote,
 } from "./threadRecordText.ts";
 import { pageInput, shorten, writtenOut } from "./userWords.ts";
 
@@ -66,6 +75,10 @@ const RETRY_MS = 10 * MINUTE_MS;
 const MAX_RETRY_MS = 120 * MINUTE_MS;
 // Longer than every writer timing out in turn.
 const LEASE_MS = 15 * MINUTE_MS;
+
+/** What a record holds of the thread's `keep` folder. The rest is only in the sandbox's saves. */
+const KEPT_FILES = 300;
+const KEPT_BYTES = 10_000_000;
 
 const BATCH_CHARS = 60_000;
 const USER_CHARS = 12_000;
@@ -357,6 +370,8 @@ export class ThreadRecordWorker extends Context.Service<
     /** Has T3 erase the messages of deleted threads, once their records have read the rest. */
     readonly settleDeleted: () => Effect.Effect<void, WorkError>;
     readonly updateNext: () => Effect.Effect<void, WorkError>;
+    /** Copies the text files of threads' `keep` folders into their records, once a save has them. */
+    readonly copyKept: () => Effect.Effect<void, WorkError>;
     readonly saveChanged: () => Effect.Effect<void, WorkError>;
     /** Deletes everything kept for a thread, on Cloudflare too. Its record starts over from now. */
     readonly remove: (threadId: ThreadId) => Effect.Effect<void, ThreadRecordRemoveError>;
@@ -382,6 +397,7 @@ const make = Effect.gen(function* () {
   const folder = yield* ArtifactFolder.ArtifactFolder;
   const cloudflare = yield* CloudflareArtifacts.CloudflareArtifacts;
   const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+  const compute = yield* ComputeService;
 
   // An update reads a record and writes it back a minute later; a restored copy must not land between.
   const recordLock = yield* Semaphore.make(1);
@@ -669,6 +685,76 @@ const make = Effect.gen(function* () {
     }
   }, folderLock.withPermits(1));
 
+  /** The last save that was looked at for each thread. False where it has no record yet. */
+  const looked = new Map<ThreadId, { readonly save: ComputeDigest; readonly hasRecord: boolean }>();
+
+  /** The files as notes, by name: text without secrets, under names that every disk takes. */
+  const keptNotes = Effect.fn("ThreadRecordWorker.keptNotes")(function* (
+    threadId: ThreadId,
+    files: KeptFiles["files"],
+  ) {
+    const removed = yield* artifacts.removed(threadId);
+    const notes = new Map<string, string>();
+    // Every file and folder by its folded name: many disks take two of the same for one.
+    const places = new Map<string, string>();
+    let bytes = 0;
+    for (const { path, digest: id, sizeBytes } of files.toSorted((a, b) =>
+      a.path < b.path ? -1 : 1,
+    )) {
+      const name = keptNoteName(path);
+      if (name === null || sizeBytes === 0 || sizeBytes > MAX_NOTE_BYTES) continue;
+      if (notes.size >= KEPT_FILES || bytes + sizeBytes > KEPT_BYTES) continue;
+      const parts = path.split("/");
+      const way = parts.map((_, at) => ({
+        key: foldedName(parts.slice(0, at + 1).join("/")),
+        place: `${parts.slice(0, at + 1).join("/")}${at === parts.length - 1 ? "" : "/"}`,
+      }));
+      if (way.some(({ key, place }) => (places.get(key) ?? place) !== place)) continue;
+      const text = yield* compute.readKept(id).pipe(
+        Effect.flatMap((content) => noteText(path, content)),
+        Effect.map((content) => scrubNote(name, content)),
+        Effect.option,
+      );
+      if (Option.isNone(text) || removed.has(digest(text.value))) continue;
+      for (const { key, place } of way) places.set(key, place);
+      notes.set(name, text.value);
+      bytes += sizeBytes;
+    }
+    return notes;
+  });
+
+  const copyKept = Effect.fn("ThreadRecordWorker.copyKept")(function* () {
+    if (!(yield* enabled)) return;
+    for (const [threadId, { hasRecord }] of looked)
+      if (!hasRecord && Option.isSome(yield* artifacts.get(threadId))) looked.delete(threadId);
+    const known = new Map([...looked].map(([threadId, { save }]) => [threadId, save]));
+    const changed = yield* compute
+      .keptSince(known)
+      .pipe(
+        Effect.catch(({ code, reason }) =>
+          Effect.logWarning("Kept files were not looked at", { code, reason }).pipe(Effect.as([])),
+        ),
+      );
+    for (const { threadId, snapshotDigest, files } of changed) {
+      const hasRecord = Option.isSome(yield* artifacts.get(threadId));
+      looked.set(threadId, { save: snapshotDigest, hasRecord });
+      if (!hasRecord) continue;
+      const before = (yield* artifacts.notes(threadId)).filter(({ name }) => isKeptNote(name));
+      if (!before.length && !files.length) continue;
+      const size = yield* folder.sizeBytes(threadId).pipe(Effect.orElseSucceed(() => 0));
+      if (size >= ArtifactFolder.FULL) {
+        yield* Effect.logWarning("A full thread record takes no more kept files", { threadId });
+        continue;
+      }
+      const notes = yield* keptNotes(threadId, files);
+      const now = iso(yield* DateTime.now);
+      // First what is gone, whose name something else can have now.
+      for (const { name } of before)
+        if (!notes.has(name)) yield* artifacts.setNote({ threadId, name, text: "", now });
+      for (const [name, text] of notes) yield* artifacts.setNote({ threadId, name, text, now });
+    }
+  }, folderLock.withPermits(1));
+
   const removeRecord = Effect.fn("ThreadRecordWorker.remove")(
     function* (threadId: ThreadId) {
       yield* artifacts.noticeDeleted(yield* nowMs);
@@ -700,6 +786,7 @@ const make = Effect.gen(function* () {
         }
       }
       yield* folder.remove(threadId);
+      const kept = (yield* artifacts.notes(threadId)).filter(({ name }) => isKeptNote(name));
       // From here on, so the removed text is not simply written down again from the thread.
       const { runs, messages } = yield* projections.getThreadRecords(
         threadId,
@@ -717,6 +804,8 @@ const make = Effect.gen(function* () {
         now,
         generation: generation + 1,
         savedRepos: left,
+        // They can still be in the sandbox, and the next save there must not bring them back.
+        removed: kept.map(({ text }) => digest(text)),
         record: {
           ...EMPTY_RECORD,
           cursor: {
@@ -758,12 +847,13 @@ const make = Effect.gen(function* () {
     yield* forkParked(Stream.runForEach(events, observe));
     // Two loops, so slow pushes do not hold up the writer.
     yield* forever(settleDeleted().pipe(Effect.andThen(updateNext())));
-    yield* forever(saveChanged());
+    yield* forever(copyKept().pipe(Effect.andThen(saveChanged())));
   });
   return ThreadRecordWorker.of({
     observe,
     settleDeleted,
     updateNext,
+    copyKept,
     saveChanged,
     start,
     remove: removeRecord,

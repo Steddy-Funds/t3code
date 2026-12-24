@@ -295,6 +295,16 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.equal((yield* raw(".claude/skills/x/SKILL.md")).reason, "withheld");
       const outside = yield* run({ kind: "exec", command: "pwd", cwd: "/" }).pipe(Effect.flip);
       assert.deepInclude(outside, { code: "denied", reason: "roots" });
+      // Beside a project, only the thread's own `keep` folder.
+      const home = NodePath.join(root, "t3-0123abcd");
+      for (const name of ["project", "keep", "other"])
+        yield* Effect.promise(() => NodeFSP.mkdir(NodePath.join(home, name), { recursive: true }));
+      const roots = [NodePath.join(home, "project")];
+      const inHome = (name: string) =>
+        run({ kind: "exec", command: "pwd", cwd: NodePath.join(home, name) }, { roots });
+      const { status } = yield* inHome("keep");
+      assert.include(JSON.stringify(status), NodePath.join(home, "keep"));
+      assert.equal((yield* Effect.flip(inHome("other"))).reason, "roots");
     }),
   );
 
@@ -940,19 +950,26 @@ it.layer(live, { excludeTestServices: true })("compute worker", (it) => {
       assert.deepInclude(yield* channel.request(one.message(publish)), { content: "secret\n" });
       assert.equal((yield* Effect.flip(channel.request(other.message(publish)))).reason, "roots");
 
-      yield* output(other, `ln -s ${one.root}/a.txt link; echo x > b.txt`);
+      yield* output(
+        other,
+        `ln -s ${one.root}/a.txt link; echo x > b.txt; mkdir ../keep; echo plan > ../keep/plan.md`,
+      );
+      assert.match(yield* output(one, `ls ${OWN_DISK}/home/t3-0000000b/keep`), /denied/i);
       const at = { workspaceId: ComputeWorkspaceId.make("other") };
       const captured = yield* channel.request(
         other.message({ kind: "capture", revision: 1, leaveOut: "unapproved" }, at),
       );
       assert(captured.kind === "manifest");
-      yield* output(other, "rm -r ../project");
+      yield* output(other, "rm -r ../project ../keep");
+      const { digest } = captured;
       yield* channel.request(
-        other.message({ kind: "restore", revision: 1, manifest: captured.digest }, at),
+        other.message({ kind: "restore", revision: 1, manifest: digest, kept: digest }, at),
       );
       assert.equal(yield* output(other, "stat -c %U b.txt; ls"), "t3-0000000b\nb.txt\n");
-
-      const { digest } = captured;
+      assert.equal(
+        yield* output(other, "stat -c %U ../keep; cat ../keep/plan.md; echo 2 > ../keep/b"),
+        "t3-0000000b\nplan\n",
+      );
       yield* channel.request(
         other.message({ kind: "attach", name: "note.txt", digest, sizeBytes: 1 }, at),
       );

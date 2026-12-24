@@ -12,6 +12,7 @@ import type {
   ComputeCommits,
   ComputeCommitsInput,
   ComputeDigest,
+  ComputeKept,
   ComputeFailure,
   ComputeFile,
   ComputeFiles,
@@ -422,6 +423,7 @@ export interface ComputeWorkspacePort {
      * work, if the folder is its own worktree.
      */
     uncommitted?: true | "own",
+    keptIn?: ComputeDigest,
   ) => Result<ComputeWorkspace>;
   readonly capture: (
     access: ComputeWorkspaceAccess,
@@ -504,7 +506,13 @@ export interface ComputeWorkspacePort {
   readonly restore: (
     access: ComputeWorkspaceAccess,
     snapshot: ComputeSnapshotManifest,
+    /** Where the thread's `keep` folder is, if not in that snapshot. */
+    keptIn?: ComputeDigest,
   ) => Result<ComputeWorkspace>;
+  /** A file of a save's `keep` folder. */
+  readonly readKept: (digest: ComputeDigest) => Result<Uint8Array>;
+  /** Puts a copy of the folder on this machine, for a thread that works here now. */
+  readonly keptHere: (threadId: ThreadId, kept: ComputeKept) => Result<string>;
   /** Makes one archive of a folder or file in the sandbox and copies it here. It stays for an hour. */
   readonly pack: (access: ComputeWorkspaceAccess, path: string) => Result<ComputeArchive>;
   readonly send: (

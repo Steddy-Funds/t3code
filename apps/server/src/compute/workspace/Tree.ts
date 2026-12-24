@@ -54,6 +54,8 @@ export interface RootState {
 export interface Leaving {
   /** Whether a new file this large at `path` is left out unread, so one still growing is no matter. */
   readonly large: (path: string) => boolean;
+  /** Which of the new files to read, by their sizes. The others are left out unread. */
+  readonly fits?: (sizes: ReadonlyMap<string, number>) => ReadonlySet<string>;
   readonly unmerged?: boolean | undefined;
 }
 
@@ -172,6 +174,7 @@ async function compare(
   tracked: boolean,
   cache: LeafCache,
   leaving: Leaving | undefined,
+  plain: true | undefined,
 ): Promise<RootState> {
   const commit = tracked
     ? await gitLine(["rev-parse", "-q", "--verify", "HEAD^{commit}"], { ...options, allow: [1] })
@@ -247,7 +250,8 @@ async function compare(
   // Git passes over a folder it can't open, and names it only in a warning.
   const closed: string[] = [];
   let ignoresUnread = false;
-  const others = await gitRecords(["ls-files", "-z", "--others", "--exclude-standard"], {
+  const ignores = plain ? [] : ["--exclude-standard"];
+  const others = await gitRecords(["ls-files", "-z", "--others", ...ignores], {
     ...options,
     onWarning: (line) => {
       const [, folder] = /^warning: could not open directory '(.+)\/': /.exec(line) ?? [];
@@ -263,7 +267,7 @@ async function compare(
     [...head.keys(), ...paths],
     (path) => mayLack(path) && index.get(path)?.skipped === true,
   );
-  const requests = paths.flatMap((path) => {
+  const all = paths.flatMap((path) => {
     if (sandboxPolicy(path.replace(/\/$/, "")) === "withheld") return [];
     // A nested repository is listed as a folder and would lose its own history.
     if (path.endsWith("/")) {
@@ -277,6 +281,23 @@ async function compare(
     const quiet = known && known.stats.changedAtMs < known.stats.readAtMs - 100;
     return [{ path, known: quiet ? known.stats.signature : undefined, limit }];
   });
+  let requests = all;
+  if (leaving?.fits) {
+    const sizes = new Map<string, number>();
+    // A limit that every file is over answers with its size alone.
+    const looks = all.map(({ path }) => ({ path, limit: -1 }));
+    await readFiles(root, options.user, looks, async ({ path }, found) => {
+      if (found.kind === "large") sizes.set(path, found.size);
+    });
+    const fitting = leaving.fits(sizes);
+    requests = all.filter(({ path }) => {
+      const sizeBytes = sizes.get(path);
+      if (sizeBytes === undefined || fitting.has(path)) return true;
+      if (!validPath(path)) throw unsupportedRoot();
+      left.set(path, { path, reason: exceptionReason(path, { sizeBytes }) ?? "size", sizeBytes });
+      return false;
+    });
+  }
   await readFiles(root, options.user, requests, async ({ path }, found, content) => {
     const entry = index.get(path);
     if (entry?.mode === gitlink) {
@@ -324,11 +345,14 @@ export async function readRoot(
   user: JobUser | undefined,
   cache: LeafCache = new Map(),
   leaving?: Leaving,
+  /** Takes no notice of a repository in or around it, nor of what Git would ignore. */
+  plain?: true,
 ): Promise<RootState> {
   await rootDirectory([root], root);
-  return withRepository({ cwd: root, user }, (options, tracked) =>
-    compare(root, options, tracked, cache, leaving),
-  );
+  const read = (options: GitOptions, tracked: boolean) =>
+    compare(root, options, tracked, cache, leaving, plain);
+  const options = { cwd: root, user };
+  return plain ? withoutRepository(options, read) : withRepository(options, read);
 }
 
 /** Runs `use` with the folder's own repository, or with an empty one where it has none. */
@@ -337,6 +361,13 @@ export async function withRepository<A>(
   use: (options: GitOptions, tracked: boolean) => Promise<A>,
 ): Promise<A> {
   if (await repository(options.cwd, options.user)) return use(options, true);
+  return withoutRepository(options, use);
+}
+
+async function withoutRepository<A>(
+  options: GitOptions,
+  use: (options: GitOptions, tracked: boolean) => Promise<A>,
+): Promise<A> {
   // Git still applies ignore files to a plain folder, given an empty repository to hold no state.
   const scratch = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-workspace-"));
   try {

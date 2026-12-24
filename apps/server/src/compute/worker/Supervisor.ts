@@ -45,7 +45,7 @@ import {
 import { publicRoute } from "../../htmlRender/publicProxy.ts";
 import { attachmentsDirectory } from "../workspace/Attach.ts";
 import { inFolder } from "../workspace/Git.ts";
-import { files, inside, resolvePath, rootDirectory } from "./Files.ts";
+import { files, inside, resolvePath, rootDirectory, withKeep } from "./Files.ts";
 import {
   asAccount,
   JOB_MARKER,
@@ -390,11 +390,11 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
     const { roots } = job.context;
     // Without limits there is no control group to hold it.
     if (account && !resources) return yield* failure("invalid_request", "quota");
-    if (account) yield* makeRoot(account, roots, operation.cwd);
+    if (account) yield* makeRoot(account, withKeep(roots), operation.cwd);
     const cwd = yield* Effect.tryPromise({
       try: async () => {
         // Raw exec is a shell as the host user, so its roots limit file operations only.
-        if (resources) return await rootDirectory(roots, operation.cwd);
+        if (resources) return await rootDirectory(withKeep(roots), operation.cwd);
         const absolute = NodePath.resolve(roots[0] ?? "/", operation.cwd);
         if (!(await NodeFSP.stat(absolute)).isDirectory()) throw failure("denied", "roots");
         return absolute;
@@ -649,7 +649,7 @@ export const makeSupervisor = Effect.fn("ComputeWorker.supervisor")(function* (
           if (home && (operation.kind === "write" || operation.kind === "patch"))
             yield* makeRoot(
               home.account,
-              context.roots,
+              withKeep(context.roots),
               operation.kind === "write" ? operation.path : operation.cwd,
             );
           if (operation.kind !== "skill")

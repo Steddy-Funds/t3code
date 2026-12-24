@@ -70,6 +70,8 @@ export const ComputeWorkspace = Schema.Struct({
   machineFolder: Schema.optionalKey(
     Schema.Struct({ path: Schema.String, branch: Schema.NullOr(Schema.String) }),
   ),
+  /** The snapshot its `keep` folder was filled from. */
+  keptFrom: Schema.optionalKey(ComputeDigest),
   /** Other branches and stashes that its restore did not bring back. */
   refsLost: Schema.optionalKey(NonNegativeInt),
   /** The branch that an offloaded job's files last came as. */
@@ -111,6 +113,21 @@ export const ComputeSnapshotEntry = Schema.Struct({
 });
 export type ComputeSnapshotEntry = typeof ComputeSnapshotEntry.Type;
 
+/** The files of the `keep` folder beside the project. */
+export const ComputeKept = Schema.Struct({
+  /** Whose they are. A fork or subagent that starts from the snapshot gets none of them. */
+  threadId: ThreadId,
+  /** By path in that folder, with root 0. */
+  entries: Schema.Array(ComputeSnapshotEntry),
+  leftOut: Schema.optionalKey(ComputeLeftOut),
+  /**
+   * `entries` are of an earlier save: the new ones did not get here in time (`late`), or the folder
+   * can't be read (`unread`).
+   */
+  older: Schema.optionalKey(Schema.Literals(["late", "unread"])),
+});
+export type ComputeKept = typeof ComputeKept.Type;
+
 export const ComputeWithheldFile = Schema.Struct({ root: NonNegativeInt, path: ComputePath });
 
 export const ComputeSnapshotManifest = Schema.Struct({
@@ -132,6 +149,8 @@ export const ComputeSnapshotManifest = Schema.Struct({
   /** Other branches and stashes that did not fit. */
   refsLeft: Schema.optionalKey(NonNegativeInt),
   leftOut: Schema.optionalKey(ComputeLeftOut),
+  /** Absent where there is nothing. A T3 from before the folder reads the rest as it is. */
+  kept: Schema.optionalKey(ComputeKept),
   verifiedAtMs: NonNegativeInt,
 });
 export type ComputeSnapshotManifest = typeof ComputeSnapshotManifest.Type;

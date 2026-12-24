@@ -128,6 +128,16 @@ export const ThreadRecordNoteName = Schema.String.check(
     "Lowercase, such as `checklist`, or `plaid-unlink/bank-link.tsp` to keep a file type.",
 });
 
+/** Also a text file of the thread's `keep` folder, which its record has a copy of. */
+const ThreadRecordNoteToRead = Schema.String.check(
+  Schema.isPattern(
+    /^(?:keep\/.{1,300}|[a-z0-9][a-z0-9-]{0,59}(\/[a-z0-9][a-z0-9._-]{0,79}\.[a-z0-9]{1,15})?)$/,
+  ),
+).annotate({
+  description:
+    "A name from `notes`. `keep/…` is a text file from the thread's `keep` folder in its sandbox.",
+});
+
 export const ThreadRecordListInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
   query: Schema.optional(Schema.String).annotate({
@@ -158,7 +168,7 @@ export const ThreadRecordListResult = Schema.Struct({
 export const ThreadRecordReadInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
   threadId: Schema.optional(ThreadId),
-  note: Schema.optional(ThreadRecordNoteName),
+  note: Schema.optional(ThreadRecordNoteToRead),
 });
 
 export const ThreadRecordReadResult = Schema.Struct({
@@ -187,7 +197,7 @@ export const ThreadRecordReadResult = Schema.Struct({
 export const ThreadRecordHistoryInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
   threadId: Schema.optional(ThreadId),
-  note: Schema.optional(ThreadRecordNoteName).annotate({
+  note: Schema.optional(ThreadRecordNoteToRead).annotate({
     description: "Only this note, deleted ones too. Default: the record and all notes.",
   }),
   version: Schema.optional(Schema.String).annotate({

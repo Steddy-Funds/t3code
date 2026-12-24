@@ -34,6 +34,7 @@ import { longestSave, silence } from "./workspace/AutoCapture.ts";
 import { problemText, undoneText } from "./workspace/Commits.ts";
 import { approvedIn } from "./workspace/Manifest.ts";
 import { checkBound, hidesFrom, workspaceAccess } from "./WorkspaceAccess.ts";
+import type { LockOf } from "./WorkspaceLock.ts";
 
 type Jobs = ReturnType<typeof jobs>;
 
@@ -314,7 +315,7 @@ export const offloadWork = (
     jobAccess,
     files,
   }: {
-    readonly lockOf: (id: ComputeWorkspaceId) => Semaphore.Semaphore;
+    readonly lockOf: LockOf;
     readonly jobAccess: Jobs["access"];
     readonly files: ReturnType<typeof jobFiles>;
   },

@@ -142,6 +142,9 @@ const untouched: ComputeService["Service"] = {
   runSource: unexpected,
   openRunFile: unexpected,
   runFile: unexpected,
+  keptSince: () => Effect.succeed([]),
+  readKept: unexpected,
+  keptHere: () => Effect.succeed(null),
 };
 
 /** A compute service with only the given methods, for tests of what calls it. */

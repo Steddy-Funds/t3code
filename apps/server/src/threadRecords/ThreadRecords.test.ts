@@ -36,6 +36,10 @@ import {
   threadCreatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import type { ComputeService } from "../compute/ComputeService.ts";
+import { layerStub } from "../compute/ComputeService.testkit.ts";
+import { digest } from "../compute/Core.ts";
+import type { KeptFiles } from "../compute/KeptFiles.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { scrubSecrets } from "../feedback/scrubFeedback.ts";
@@ -362,8 +366,10 @@ const outside = (
     remote: () => Effect.succeedNone,
     remove: () => Effect.void,
   },
+  kept: Partial<ComputeService["Service"]> = {},
 ) =>
-  Layer.merge(
+  Layer.mergeAll(
+    layerStub(kept),
     Layer.succeed(TextGeneration.TextGeneration, {
       generateThreadRecord: ({
         modelSelection,
@@ -648,6 +654,101 @@ it.effect(
       assert.include(seen[2], "] other agent, 2026-11-12T10:14");
       assert.lengthOf(seen, 3);
     }).pipe(Effect.provide(testLayer())),
+);
+
+it.effect("copies the text of a kept folder, and nothing Git or another disk could trip over", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const artifacts = yield* ThreadArtifacts.ThreadArtifacts;
+    const folder = yield* ArtifactFolder.ArtifactFolder;
+    yield* threadDriver();
+    const contents = new Map<string, Uint8Array>();
+    let save = 0;
+    let files: KeptFiles["files"] = [];
+    const saves = (kept: Record<string, string | Uint8Array>) => {
+      save++;
+      files = Object.entries(kept).map(([name, content]) => {
+        const bytes = Buffer.from(content);
+        contents.set(digest(bytes), bytes);
+        return { path: name, digest: digest(bytes), sizeBytes: bytes.length };
+      });
+    };
+    const compute = {
+      keptSince: (known: ReadonlyMap<ThreadId, string>) =>
+        Effect.sync(() => {
+          const snapshotDigest = digest(`save ${save}`);
+          return known.get(threadId) === snapshotDigest
+            ? []
+            : [{ threadId, snapshotDigest, files }];
+        }),
+      readKept: (id: string) => Effect.sync(() => contents.get(id) ?? new Uint8Array()),
+    };
+    const start = ThreadRecordWorker.ThreadRecordWorker.pipe(
+      Effect.provide(workerWith(echo([]), undefined, compute)),
+    );
+    const worker = yield* start;
+    const copied = Effect.gen(function* () {
+      yield* worker.copyKept();
+      yield* worker.saveChanged();
+      return (yield* artifacts.notes(threadId)).map(({ name }) => name);
+    });
+    saves({ "plan.md": "The plan" });
+    assert.deepEqual(yield* copied, [], "a thread without a record gets none for its files");
+    const now = "2026-11-12T10:00:00.000Z";
+    yield* artifacts.setNote({ threadId, name: "status", text: "Going on", now });
+    assert.deepEqual(yield* copied, ["keep/plan.md", "status"]);
+
+    saves({
+      "plan.md": "The plan, mail someone@example.com",
+      "Übersicht (2)/a b.csv": "a,b\r\n1,2\r\n",
+      "PLAN.md": "Another one on Linux, the same on a Mac",
+      "plan.md.d": "A file",
+      "PLAN.MD.D/x": "Where a file is on a Mac",
+      ass: "A file",
+      "aß/x.md": "In a folder that is that file on a Mac",
+      ".gitattributes": "* filter=evil",
+      "sub/.gitattributes": "* filter=evil",
+      ".GIT/config": "[core]",
+      "git~1/config": "[core]",
+      ".g\u200cit/config": "[core]",
+      "-rf": "x",
+      "aux.txt": "x",
+      "end. ": "x",
+      "shot.png": Uint8Array.of(0x89, 0x50, 0xff, 0),
+      "large.txt": "x".repeat(600_001),
+    });
+    assert.deepEqual(yield* copied, [
+      "keep/PLAN.MD.D/x",
+      "keep/PLAN.md",
+      "keep/ass",
+      "keep/Übersicht (2)/a b.csv",
+      "status",
+    ]);
+    saves({ "plan.md": "The plan, mail someone@example.com", "plan.md.d/x": "Now a folder" });
+    assert.deepEqual(yield* copied, ["keep/plan.md", "keep/plan.md.d/x", "status"]);
+    const onDisk = yield* folder.recordPath(threadId, "keep/plan.md");
+    assert.notInclude(yield* fileSystem.readFileString(onDisk), "someone@");
+    const record = yield* fileSystem.readFileString(yield* folder.recordPath(threadId));
+    assert.include(record, "- [keep/plan.md.d/x](<notes/keep/plan.md.d/x>)");
+    assert.isAbove(yield* folder.sizeBytes(threadId), 0);
+    const all = { threadId, note: "keep/Übersicht (2)/a b.csv", offset: 0, limit: 50 };
+    const changes = yield* folder.history(all);
+    assert.lengthOf(changes, 2);
+    const earlier = { ...all, version: changes[1]?.version ?? "" };
+    assert.deepEqual(yield* folder.readVersion(earlier), Option.some("a,b\r\n1,2\r\n"));
+
+    // What the user removed stays away, also after a restart and while it is still in the sandbox.
+    yield* worker.remove(threadId);
+    saves({ "plan.md.d/x": "Now a folder", "new.md": "Written since" });
+    yield* artifacts.setNote({ threadId, name: "status", text: "Going on", now });
+    const restarted = yield* start;
+    yield* restarted.copyKept();
+    yield* restarted.saveChanged();
+    const left = (yield* artifacts.notes(threadId)).map(({ name }) => name);
+    assert.deepEqual(left, ["keep/new.md", "status"]);
+    assert.isFalse(yield* fileSystem.exists(path.dirname(onDisk) + "/plan.md"));
+  }).pipe(Effect.provide(testLayer())),
 );
 
 it.effect("keeps every version, also those between two writes and after losing the folder", () =>

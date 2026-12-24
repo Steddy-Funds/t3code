@@ -108,6 +108,7 @@ import type {
 import type { ComputeAdvice } from "./Advice.ts";
 import type { NoWayBack } from "./Allowance.ts";
 import type { ComputeStartElsewhere } from "./Elsewhere.ts";
+import type { KeptFiles } from "./KeptFiles.ts";
 import type { ComputePublishedFileInput } from "./PublishedFile.ts";
 import type {
   ComputeRunFileInput,
@@ -304,6 +305,16 @@ export class ComputeService extends Context.Service<
      * push those, and never one with a saved value.
      */
     readonly readToPublish: Call<ComputePublishedFileInput, Uint8Array>;
+    /**
+     * What threads have in the `keep` folder beside their project, for those whose last save is not
+     * the one in `known`.
+     */
+    readonly keptSince: (
+      known: ReadonlyMap<ThreadId, ComputeDigest>,
+    ) => Effect.Effect<ReadonlyArray<KeptFiles>, ComputeFailure>;
+    readonly readKept: (digest: ComputeDigest) => Effect.Effect<Uint8Array, ComputeFailure>;
+    /** Copies that folder to this machine for a thread that left its sandbox. Null if it has none. */
+    readonly keptHere: (threadId: ThreadId) => Effect.Effect<string | null, ComputeFailure>;
     /** Brings the files an offloaded job of the thread changed to a branch where the thread works. */
     readonly bringOffloadWork: Call<ComputeJobInput, ComputeOffloadWork>;
     /** Each comes from the sandbox, or from the last save when that ended or does not answer. */

@@ -685,7 +685,7 @@ describe("GuestWorkspace", () => {
       NodeFS.symlinkSync("designs/Plan v2.md", NodePath.join(keep, "latest"));
       git(keep, "init", "-q");
       write(keep, ".env", "TOKEN=kept-secret\n");
-      write(keep, "large.bin", Buffer.alloc(25_000_001));
+      write(keep, "large.bin", Buffer.alloc(25 * 1024 ** 2 + 1));
       // Git's ignore files have no say here: nobody would hear that the file is lost.
       write(keep, "designs/.gitignore", "*.csv\n");
       write(keep, "designs/data.csv", "a,b\n");

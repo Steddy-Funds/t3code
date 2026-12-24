@@ -1217,7 +1217,7 @@ export function computeLeftOutFile(file: LeftOutFile, resolve: M): string {
   if (unreadable) return resolve(msg`${{ path }} (belongs to another user in the sandbox)`);
   if (projectSkill)
     return resolve(msg`${{ path }} (project skill or command: change it outside the sandbox)`);
-  if (kept === "late") return resolve(msg`${{ path }} (still being saved)`);
+  if (kept === "late") return resolve(msg`${{ path }} (not fully saved)`);
   if (kept === "unread") return resolve(msg`${{ path }} (can't be read)`);
   switch (kept ?? reason) {
     case "size":

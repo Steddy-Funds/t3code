@@ -3190,17 +3190,31 @@ it.effect("leaves a sandbox only once its kept files are here, and gives them to
         approval: "policy",
       })),
     };
+    // What was on its way when a sandbox ended comes with no later save.
+    const late = [{ root: 0, path: "../keep/big.bin", reason: "link", kept: "late" }] as const;
+    const session = (yield* service.session(owner, { threadId }))!;
+    const ended = { atMs: now, savedAtMs: now, leftOut: { count: 1, files: late } };
+    const next = newsText({ ...session, continued: ended });
+    assert.include(next, "stayed behind:\n- ");
+    assert.include(next, "/keep/big.bin: not all of it had reached T3\n");
+    assert.notInclude(next, "goes on with it");
     // One that no save can take would be lost.
     state.kept = {
       ...kept,
-      leftOut: { count: 1, files: [{ root: 0, path: "big.bin", reason: "size" }] },
+      leftOut: {
+        count: 1,
+        files: [{ root: 0, path: "big.bin", reason: "size", sizeBytes: 25 * 1024 ** 2 + 1 }],
+      },
     };
     yield* switchTo(made, "machine", "too large");
     assert.isNull(yield* service.applySwitch(threadId));
     assert.equal((yield* status).switching?.problem?.reason, "unsaved");
     const context = yield* service.session(owner, { threadId });
     if (!context) return assert.fail("expected a session");
-    assert.include(newsText(context), "/keep/big.bin: over 25 MB");
+    const news = newsText(context);
+    assert.include(news, "/keep/big.bin (25.1 MB): over 25 MB");
+    assert.include(news, "ask whether to go without them, and end your turn");
+    assert.notInclude(news, "Don't rename");
     assert.notInclude(newsText(context), "symbolic link");
 
     let saves = 0;

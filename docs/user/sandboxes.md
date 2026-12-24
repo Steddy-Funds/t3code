@@ -274,7 +274,7 @@ Each thread also has a folder named `keep` beside its project. What the agent pu
 - **Limits:** 25 MB for each file, 100 MB and 2,000 files in all. Files closest to the top go first, small ones before large ones. A `.gitignore` in it has no effect. Files named as if they hold credentials, files with a [saved value](#give-commands-a-login-or-key), links that lead out of the folder, and Git repositories stay out, and the card lists what isn't saved.
 - **Between saves:** what was written after the last save is lost if a sandbox ends without warning. On a slow connection a large file can arrive with a later save, and until then the one before it counts. The project's own save doesn't wait for it.
 - **On your machine:** when the thread [switches to your machine](#work-on-your-machine-for-a-while), the agent gets a copy to read. Changes to that copy aren't kept. The folder comes back with the next sandbox.
-- **Whose it is:** a subagent that works in the thread's sandbox shares the folder. A fork, or a subagent with a sandbox of its own, starts with an empty one. An offloaded job has none.
+- **Whose it is:** a subagent or fork that works in the same project folder shares it, and a fork that later moves to a sandbox of its own takes a copy along. A subagent or fork that starts in a sandbox of its own has an empty one. An offloaded job has none.
 - **In the record:** with [thread records](./thread-records.md#files-from-a-sandbox) on, its text files are copied to the thread's record too.
 
 Some files are left out, and everything else is saved without them. The card lists them under the time of the last save:

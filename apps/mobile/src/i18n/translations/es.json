@@ -16423,7 +16423,7 @@
   "2ae0552a98ff6f63": [["path"], " (repositorio Git)"],
   "fb92f9a8a382751e": [["path"], " (pertenece a otro usuario del sandbox)"],
   "9e28f927f68b28fb": [["path"], " (skill o comando del proyecto: cámbialo fuera del sandbox)"],
-  "a1329f022862263e": [["path"], " (aún se está guardando)"],
+  "948185d6e409a80a": [["path"], " (no se ha guardado del todo)"],
   "543a9ad94a3b539f": [["path"], " (no se puede leer)"],
   "e529ba0c9beace3e": [["named"], " y ", ["rest"], " más"],
   "5d5f7196b220bdbe": "No están guardados, así que se quedan en este sandbox:",

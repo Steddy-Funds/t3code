@@ -192,17 +192,29 @@ const leftReasons = {
 const keptReasons = {
   ...leftReasons,
   size: "over 25 MB, or more than the 100 MB and 2,000 files that T3 keeps there",
-  late: "part of it has not reached T3 yet. The next save tries again. If that lasts, a file is too large for this connection: make it smaller",
+  late: "not all of it has reached T3 yet. T3 goes on with it. If that lasts, it is too large for this connection: make it smaller",
   unread:
     "T3 can't read it: it has to be a folder, not a link, and no file name in it can have a backslash",
 };
 const UNREADABLE = "only another user of the sandbox can read it, such as a container's";
 
-function leftList({ count, files }: ComputeLeftOut, roots: readonly string[]) {
+const MB = 1024 ** 2;
+/** Rounded up, so that a file just over a limit doesn't look as if it were at it. */
+const sizeText = (bytes: number) =>
+  bytes < MB || bytes >= 1024 * MB
+    ? formatBytes(bytes)
+    : `${(Math.ceil((bytes / MB) * 10) / 10).toFixed(1)} MB`;
+
+/** `gone`: of a sandbox that the thread left, where no later save brings what was on its way. */
+function leftList(
+  { count, files }: ComputeLeftOut,
+  roots: readonly string[],
+  { gone = false }: { readonly gone?: boolean } = {},
+) {
   const named = files
     .slice(0, 10)
     .map(({ root, path, reason, unreadable, sizeBytes, savedValue, savedValueRetired, kept }) => {
-      const size = sizeBytes === undefined ? "" : ` (${formatBytes(sizeBytes)})`;
+      const size = sizeBytes === undefined ? "" : ` (${sizeText(sizeBytes)})`;
       const held = savedValueRetired
         ? `it holds a saved value that was removed or replaced, ${savedValue}`
         : `it holds the saved value ${savedValue}`;
@@ -211,7 +223,9 @@ function leftList({ count, files }: ComputeLeftOut, roots: readonly string[]) {
         : unreadable
           ? UNREADABLE
           : kept
-            ? keptReasons[kept]
+            ? gone && kept === "late"
+              ? "not all of it had reached T3"
+              : keptReasons[kept]
             : leftReasons[reason];
       const at = `${roots[root] ?? "."}/${path}`;
       return `- ${kept ? at.replace(/[^/]+\/\.\.\//, "") : at}${size}: ${why}`;
@@ -237,8 +251,13 @@ function leftOutText({ leftOut, binding }: ComputeSessionContext) {
     has("link", "repository")
       ? "Nobody can have a link or repository like that saved. Let Git ignore it if it can be made again. If work in it would be lost, tell the user."
       : "",
-    leftOut.files.some(({ kept }) => kept && kept !== "late")
-      ? "Nobody can have more saved of the folder `keep`. Make such a file smaller or rename it, or move it out if it can be made again. If its content would be lost, tell the user."
+    leftOut.files.some(({ kept, savedValue }) => kept && (kept === "name" || savedValue))
+      ? "Files in `keep` that are named like logins or hold a saved value stay in this sandbox on purpose. Don't rename, copy or pack one to get it saved. If its content would be lost, tell the user."
+      : "",
+    leftOut.files.some(
+      ({ kept, savedValue }) => kept && kept !== "late" && kept !== "name" && !savedValue,
+    )
+      ? "Nobody can have more saved of the folder `keep`. Make a file that is too large smaller, and delete what can be made again. If the content of any other would be lost, leave it there and tell the user."
       : "",
     leftOut.files.some(({ unreadable }) => unreadable)
       ? "T3 can't save what you can't read. Keep a database's files in a named volume, or let Git ignore them. If their content matters, write a dump into the project."
@@ -285,7 +304,7 @@ function continuedText({ continued, binding, sandboxName, hostName }: ComputeSes
   if (!continued) return "";
   const { savedAtMs, withheldCount, refsLeft, leftOut } = continued;
   const left = leftOut
-    ? `These could not be saved and stayed behind:\n${leftList(leftOut, binding.roots)}\n`
+    ? `These could not be saved and stayed behind:\n${leftList(leftOut, binding.roots, { gone: true })}\n`
     : "";
   const withheld = withheldCount
     ? `${withheldCount === 1 ? "1 file was" : `${withheldCount} files were`} left out for a name that suggests credentials, also from other branches and stashes. \`git stash pop\` fails for a stash that had one.`
@@ -453,7 +472,7 @@ export const noWayBackProblem = (why: NoWayBack) =>
 
 const switchProblems = {
   unsaved:
-    "because not everything in this sandbox could be saved, and leaving would lose it. Finish or abort an unfinished merge or rebase. Commit what belongs to the project, let Git ignore what can be made again, take out of `keepFolder` what T3 can't save there, and call switch_to_machine again if the work still needs the machine.",
+    "because not everything in this sandbox could be saved, and leaving would lose the rest for good. Finish or abort an unfinished merge or rebase, commit what belongs to the project, and get rid of what can be made again: let Git ignore it, or in `keepFolder` delete it. Then call switch_to_machine again if the work still needs the machine. With a file that can't be made again, or if you aren't sure, don't call it again. Leave that file where it is: moved elsewhere, renamed or ignored, it would be lost without anyone noticing. Tell the user which files would be lost, ask whether to go without them, and end your turn.",
   no_answer:
     "because the sandbox did not answer. Try once more if the work still needs the machine.",
   denied: "because it no longer has full access. Tell the user what is left undone.",
@@ -501,7 +520,9 @@ export function lostText({ lost, savedAtMs }: Pick<ComputeOnMachine, "lost" | "s
   return [
     `Its sandbox had already ended, and was last saved at ${DateTime.formatIso(DateTime.makeUnsafe(savedAtMs))}. Later changes are gone.`,
     refsText(refsLeft),
-    leftOut ? `These were not in that save and are gone too:\n${leftList(leftOut, [])}\n` : "",
+    leftOut
+      ? `These were not in that save and are gone too:\n${leftList(leftOut, [], { gone: true })}\n`
+      : "",
   ]
     .filter(Boolean)
     .join(" ");

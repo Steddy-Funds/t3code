@@ -21,7 +21,7 @@ import { readRoot, saveChanges, type LeafCache, type RootState } from "./Tree.ts
 /** From the project's folder. */
 const KEEP = "../keep";
 /** A sandbox can send as little as 1 Mbit a second on each connection. */
-const KEPT = { fileBytes: 25_000_000, bytes: 100_000_000, files: 2_000 };
+const KEPT = { fileBytes: 25 * 1024 ** 2, bytes: 100 * 1024 ** 2, files: 2_000 };
 
 /**
  * How long a save waits for these files after everything else is here. Until it is written, a sandbox
@@ -249,20 +249,24 @@ export function allLeftOut({
   readonly leftOut?: ComputeLeftOut | undefined;
   readonly kept?: ComputeKept | undefined;
 }): ComputeLeftOut | undefined {
-  const older: LeftFile[] = kept?.older
-    ? [{ root: 0, path: KEEP, reason: "link", kept: kept.older }]
-    : [];
+  // The files on their way are named, unless the folder changed all the time and nobody knows them.
+  const named = kept?.leftOut?.files.some(isKeptLate) === true;
+  const older: LeftFile[] =
+    kept?.older && !named ? [{ root: 0, path: KEEP, reason: "link", kept: kept.older }] : [];
   const count = (leftOut?.count ?? 0) + older.length + (kept?.leftOut?.count ?? 0);
   if (!count) return undefined;
-  const files = (kept?.leftOut?.files ?? []).map(({ path, reason, ...file }): LeftFile => ({
+  const files = (kept?.leftOut?.files ?? []).map((file): LeftFile => ({
     ...file,
-    path: `${KEEP}/${path}`,
+    path: `${KEEP}/${file.path}`,
     reason: "link",
-    kept: reason,
+    kept: file.kept ?? file.reason,
   }));
   // First, since who waits for the rest looks for it here.
-  return { count, files: [...older, ...(leftOut?.files ?? []), ...files].slice(0, 100) };
+  const late = [...older, ...files.filter(isKeptLate)];
+  const others = files.filter((file) => !isKeptLate(file));
+  return { count, files: [...late, ...(leftOut?.files ?? []), ...others].slice(0, 100) };
 }
+const isKeptLate = ({ kept }: LeftFile) => kept === "late";
 /**
  * The files that are here, and for one that isn't yet, what was saved of it before. With all of them
  * here, the folder is complete, however short the wait was.
@@ -277,26 +281,37 @@ export async function keptSoFar(
     value.kind !== "file" ||
     ((await blobs.renew(value.digest)) && (await blobs.size(value.digest)) === value.sizeBytes);
   const entries: ComputeSnapshotEntry[] = [];
+  const late: LeftFile[] = [];
   let bytes = 0;
-  let all = true;
   // What was saved before keeps its place, whatever new files arrived.
   const known = kept.entries.filter(({ path }) => earlier.has(path));
   const added = kept.entries.filter(({ path }) => !earlier.has(path));
   for (const entry of [...known, ...added]) {
     const old = earlier.get(entry.path);
     const found = (await isHere(entry)) ? entry : old && (await isHere(old)) ? old : undefined;
-    all &&= found === entry;
+    if (found !== entry)
+      late.push({
+        root: 0,
+        path: entry.path,
+        reason: "link",
+        kept: "late",
+        sizeBytes: sizeOf(entry),
+      });
     if (!found || bytes + sizeOf(found) > KEPT.bytes) continue;
     entries.push(found);
     bytes += sizeOf(found);
   }
-  if (all) return kept;
+  if (!late.length) return kept;
+  const { leftOut } = kept;
   return {
     ...kept,
+    leftOut: {
+      count: late.length + (leftOut?.count ?? 0),
+      files: [...late, ...(leftOut?.files ?? [])].slice(0, 100),
+    },
     entries: entries.sort((a, b) => (a.path < b.path ? -1 : 1)),
     older: "late",
   };
 }
 /** Whether another save can bring the rest of it. */
-export const isLate = (left: ComputeLeftOut | undefined) =>
-  left?.files.some(({ kept }) => kept === "late") === true;
+export const isLate = (left: ComputeLeftOut | undefined) => left?.files.some(isKeptLate) === true;

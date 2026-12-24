@@ -660,7 +660,7 @@ it.effect("never waits long for the kept folder, and brings it back only to its 
       assert.deepEqual([late.kept?.older, pathsOf(late)], ["late", ["plan.md"]]);
       assert.deepEqual(allLeftOut(late), {
         count: 1,
-        files: [{ root: 0, path: "../keep", reason: "link", kept: "late" }],
+        files: [{ root: 0, path: "../keep/slow.bin", reason: "link", kept: "late", sizeBytes: 4 }],
       });
       // Once somebody else needs the workspace, it waits no longer. The files that came count.
       write(keep, "small.txt", "new");
@@ -718,6 +718,17 @@ it.effect("never waits long for the kept folder, and brings it back only to its 
       yield* workspaces.restore(sandbox(dir, "work-e", { root: rest.root }).access, without);
       assert.strictEqual(text(rest.root, "work.md"), "work\n");
       assert.deepEqual(NodeFS.readdirSync(rest.keep), ["plan.md"]);
+
+      // A fork that works in the same folder has the files in its own saves, and takes them along.
+      const same = { threadId: again, stateDir: first.stateDir };
+      const fork = sandbox(dir, "work-a", { root, joined: same });
+      const forks = yield* save(fork.access);
+      assert.deepEqual([forks.kept?.threadId, pathsOf(forks)], [again, ["plan.md", "slow.bin"]]);
+      const moved = homeIn("seventh");
+      const next = { threadId: again, stateDir: NodePath.join(dir, "work-g") };
+      const seventh = sandbox(dir, "work-g", { root: moved.root, joined: next });
+      yield* workspaces.restore(seventh.access, forks);
+      assert.deepEqual(NodeFS.readdirSync(moved.keep).sort(), ["plan.md", "slow.bin"]);
 
       const here = yield* workspaces.keptHere(threadId, {
         ...without.kept!,

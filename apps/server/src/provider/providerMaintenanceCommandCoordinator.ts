@@ -30,7 +30,12 @@ class MachineLockError extends Schema.TaggedError<MachineLockError>()("MachineLo
   cause: Schema.Defect(),
 }) {}
 
-const lockDirectory = () => NodePath.join(NodeOS.tmpdir(), "t3code-provider-updates");
+// Linux users share one temporary folder, and only the user who makes a folder there can write to it.
+const lockDirectory = () =>
+  NodePath.join(
+    NodeOS.tmpdir(),
+    ["t3code-provider-updates", process.getuid?.()].filter((part) => part !== undefined).join("-"),
+  );
 
 const hash = (value: string) =>
   NodeCrypto.createHash("sha256").update(value).digest("hex").slice(0, 32);

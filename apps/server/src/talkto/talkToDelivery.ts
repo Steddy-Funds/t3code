@@ -42,11 +42,14 @@ const messageBody = (message: { readonly id: string; readonly body: string }, li
     ? quoted(message.body)
     : `${quoted(message.body.slice(0, limit))}\n(T3 Code cut ${message.body.length - limit} characters here. t3_talkto_read with around="${message.id}" gives all of it.)`;
 
+const nameOf = (message: Pick<TalkToMessage, "senderName">) =>
+  inline(message.senderName, 80) || "someone without a name";
+
 /** Whose words they are: TalkTo vouches for a person, never for an agent. */
 const messageSender = (sender: Pick<TalkToMessage, "senderName" | "senderType" | "fromPerson">) =>
   sender.fromPerson
-    ? `${inline(sender.senderName, 80)}, a person signed in to TalkTo`
-    : `${inline(sender.senderName, 80)}, an agent (${inline(sender.senderType, 80)})`;
+    ? `${nameOf(sender)}, a person signed in to TalkTo`
+    : `${nameOf(sender)}, an agent (${inline(sender.senderType, 80)})`;
 
 const place = (message: Pick<TalkToMessage, "channel">) =>
   message.channel === null ? "direct message" : `in #${inline(message.channel, 80)}`;
@@ -55,7 +58,7 @@ const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "
 
 /** Distinct sender names, oldest message first. */
 export const sendersOf = (messages: ReadonlyArray<TalkToMessage>) => [
-  ...new Set(messages.map((message) => inline(message.senderName, 80))),
+  ...new Set(messages.map(nameOf)),
 ];
 
 /** The agents whose notes a delivery shows. */
@@ -75,13 +78,17 @@ export const deliverySummary = (input: {
 }) =>
   `${input.count === 1 ? "TalkTo message" : `${input.count} TalkTo messages`} from ${input.senders.join(", ")}`;
 
-/** What the row shows when it is opened. */
+/** What the row shows when it is opened. Other agents read it too, so it is quoted like the turn. */
 export const deliveryDetail = (messages: ReadonlyArray<TalkToMessage>) => {
-  const text = messages
-    .slice(-FULL_MESSAGES)
-    .map((message) => `${messageSender(message)}, ${place(message)}:\n${message.body.trim()}`)
+  const full = messages.slice(-FULL_MESSAGES);
+  const limit = Math.floor(DETAIL_CHARS / full.length);
+  return full
+    .map((message) => {
+      const body = message.body.trim();
+      const shown = body.length > limit ? `${body.slice(0, limit)}…` : body;
+      return `${messageSender(message)}, ${place(message)}:\n${quoted(shown)}`;
+    })
     .join("\n\n");
-  return text.length > DETAIL_CHARS ? `${text.slice(0, DETAIL_CHARS)}…` : text;
 };
 
 /**
@@ -106,9 +113,9 @@ export const deliveryText = (input: {
   const noteOf = (message: TalkToMessage) => {
     const note = notes.get(message.senderId);
     if (message.fromPerson || note === undefined || note.trim() === "") return [];
-    if (noted.has(message.senderId)) return [`${inline(message.senderName, 80)}'s note: above`];
+    if (noted.has(message.senderId)) return [`${nameOf(message)}'s note: above`];
     noted.add(message.senderId);
-    return [`${inline(message.senderName, 80)}'s note about itself:`, quotedNote(note)];
+    return [`${nameOf(message)}'s note about itself:`, quotedNote(note)];
   };
   const shown = full.map((message, index) =>
     [

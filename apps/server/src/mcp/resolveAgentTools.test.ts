@@ -112,9 +112,10 @@ describe("resolveAgentTools", () => {
       ...settings,
       mcpServers: { docs, talkto: { ...github, enabled: true } },
     };
-    expect(resolveAgentTools(withTalkTo, null).servers.map((server) => server.name)).toEqual([
-      "docs",
-    ]);
+    const tools = resolveAgentTools(withTalkTo, null);
+    expect(tools.servers.map((server) => server.name)).toEqual(["docs"]);
+    // Nor does an agent's own server of that name join as somebody else.
+    expect(tools.disabledAgentMcpServers).toEqual(["talkto"]);
     expect(resolveTalkToServer(withTalkTo, null)?.name).toBe("talkto");
   });
 });

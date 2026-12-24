@@ -31,6 +31,8 @@ const id = (kind: number, count: number) =>
 export const makeFakeTalkTo = () => {
   const participants: Array<Participant> = [];
   const messages: Array<Message> = [];
+  /** Participants T3 made; the others are other people's. */
+  const own = new Set<unknown>();
   const answers = new Map<string, unknown>();
   const requests: Array<{
     readonly url: string;
@@ -137,11 +139,17 @@ export const makeFakeTalkTo = () => {
         if (!answers.has(args.requestKey) && participants.some(({ name }) => name === args.name)) {
           return refused("name_taken");
         }
-        return once(args.requestKey, () =>
-          join({ name: args.name, note: args.joinedNote, agentType: args.agentType }),
-        );
+        return once(args.requestKey, () => {
+          const made = join({
+            name: args.name,
+            note: args.joinedNote,
+            agentType: args.agentType,
+          });
+          own.add(made.id);
+          return made;
+        });
       case "get_updates":
-        return updates(args, signal);
+        return own.has(args.participantId) ? updates(args, signal) : refused("forbidden");
       case "send_message":
         return once(args.requestKey, () => {
           const { target } = args;

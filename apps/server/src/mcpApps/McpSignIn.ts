@@ -46,7 +46,11 @@ import * as McpSignInNotices from "../mcp/McpSignInNotices.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { parseCredentialDestination } from "../mcp/mcpUpstreamDestination.ts";
-import { resolveAgentTools, resolveTalkToServer } from "../mcp/resolveAgentTools.ts";
+import {
+  hasTalkToServer,
+  resolveAgentTools,
+  resolveTalkToServer,
+} from "../mcp/resolveAgentTools.ts";
 import { TALKTO_MCP_SERVER } from "@t3tools/shared/agentTools";
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -222,32 +226,43 @@ const make = Effect.gen(function* () {
       : undefined;
   });
 
-  /**
-   * The thread's `talkto` server. T3 is its only client, with or without the Labs gateway, so no
-   * agent's session is asked to sign in to it or told that someone did.
-   */
-  const talkToTarget = Effect.fn("McpSignIn.talkToTarget")(function* (threadId: ThreadId) {
-    if (Option.isNone(settings) || Option.isNone(oauth)) return undefined;
-    const [current, thread] = yield* Effect.all([
-      settings.value.getSettings,
-      projections.getThreadShell(threadId),
-    ]);
-    const saved =
-      thread === null
-        ? undefined
-        : resolveTalkToServer(current, thread.projectId, thread.toolOverrides);
-    if (saved === undefined) return undefined;
-    const [server] = yield* expanded([saved]);
-    return server?.transport.type === "http" &&
-      parseCredentialDestination(server.transport.url) !== undefined
-      ? { server, oauth: oauth.value }
-      : undefined;
-  });
   const talkToOff = () =>
     fail(
       TALKTO_MCP_SERVER,
       "TalkTo isn't turned on for this thread. Check it in Settings → Tools.",
     );
+
+  /**
+   * The thread's `talkto` server. T3 is its only client, with or without the Labs gateway, so no
+   * agent's session is asked to sign in to it or told that someone did. Undefined where T3 has no
+   * such server: then one of that name is the agent's own.
+   */
+  const talkToTarget = Effect.fn("McpSignIn.talkToTarget")(function* ({
+    threadId,
+    server: name,
+  }: ProviderMcpSignInStartInput) {
+    if (name !== TALKTO_MCP_SERVER || Option.isNone(settings) || Option.isNone(oauth)) {
+      return undefined;
+    }
+    const [current, thread] = yield* Effect.all([
+      settings.value.getSettings,
+      projections.getThreadShell(threadId),
+    ]);
+    if (!hasTalkToServer(current)) return undefined;
+    const saved =
+      thread === null
+        ? undefined
+        : resolveTalkToServer(current, thread.projectId, thread.toolOverrides);
+    if (saved === undefined) return yield* talkToOff();
+    const [server] = yield* expanded([saved]);
+    if (
+      server?.transport.type !== "http" ||
+      parseCredentialDestination(server.transport.url) === undefined
+    ) {
+      return yield* talkToOff();
+    }
+    return { server, oauth: oauth.value };
+  });
 
   /**
    * A live process keeps the config it opened with, so an idle one closes and the next message
@@ -350,9 +365,8 @@ const make = Effect.gen(function* () {
 
   const start = Effect.fn("McpSignIn.start")(
     function* (input: ProviderMcpSignInStartInput) {
-      if (input.server === TALKTO_MCP_SERVER) {
-        const talkTo = yield* talkToTarget(input.threadId);
-        if (talkTo === undefined) return yield* talkToOff();
+      const talkTo = yield* talkToTarget(input);
+      if (talkTo !== undefined) {
         const { authorizationUrl } = yield* talkTo.oauth
           .start(talkTo.server)
           .pipe(Effect.mapError((error) => fail(input.server, error.detail)));
@@ -442,9 +456,8 @@ const make = Effect.gen(function* () {
 
   const complete = Effect.fn("McpSignIn.complete")(
     function* (input: ProviderMcpSignInCompleteInput) {
-      if (input.server === TALKTO_MCP_SERVER) {
-        const talkTo = yield* talkToTarget(input.threadId);
-        if (talkTo === undefined) return yield* talkToOff();
+      const talkTo = yield* talkToTarget(input);
+      if (talkTo !== undefined) {
         yield* talkTo.oauth
           .complete(talkTo.server, input.callbackUrl)
           .pipe(Effect.mapError((error) => fail(input.server, error.detail)));

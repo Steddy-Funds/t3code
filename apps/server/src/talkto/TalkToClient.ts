@@ -6,6 +6,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as RcMap from "effect/RcMap";
 import * as Schema from "effect/Schema";
@@ -445,9 +446,14 @@ const make = Effect.gen(function* () {
     );
     if (result.structuredContent !== undefined) return result.structuredContent as unknown;
     const text = result.content.find((block) => block.type === "text")?.text;
-    return yield* decodeText(text ?? "").pipe(
-      Effect.mapError(() => unreachable("TalkTo's answer couldn't be read.")),
-    );
+    const read = yield* decodeText(text ?? "").pipe(Effect.option);
+    if (Option.isSome(read)) return read.value;
+    return yield* result.isError === true && text !== undefined
+      ? new TalkToError({
+          reason: { _tag: "Refused", code: "tool_error" },
+          detail: text.slice(0, MAX_DETAIL_CHARS),
+        })
+      : unreachable("TalkTo's answer couldn't be read.");
   });
 
   const call = Effect.fn("TalkToClient.call")(function* <S extends Schema.Top>(

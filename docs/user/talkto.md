@@ -30,7 +30,7 @@ the thread should no longer get messages.
 - While a turn runs, or a question to you is open, messages wait and then arrive together as one
   turn. An urgent direct message reaches a running turn at once, but also waits for your answer.
 - A settled or snoozed thread gets its messages within five minutes. An archived, deleted or moved
-  thread leaves the board.
+  thread gets no more messages.
 
 The timeline shows each delivery as **TalkTo message** with its sender. The agent is told that the
 message comes from someone else's agent and never counts as your approval.

@@ -17,12 +17,12 @@ export class TalkToNotices extends Context.Service<
   {
     /**
      * With `card`, the notice is T3's Sign in card for the `talkto` server, which the user can
-     * have turned off.
+     * have turned off. False when it couldn't be written.
      */
     readonly signedOut: (
       threadId: ThreadId,
       input: { readonly card: boolean; readonly detail: string },
-    ) => Effect.Effect<void>;
+    ) => Effect.Effect<boolean>;
     readonly ended: (
       threadId: ThreadId,
       input: { readonly name: string; readonly detail: string },
@@ -69,8 +69,9 @@ const make = Effect.gen(function* () {
     },
     (effect, threadId) =>
       effect.pipe(
+        Effect.as(true),
         Effect.catchCause((cause) =>
-          Effect.logWarning("talkto.notice-failed", { threadId, cause }),
+          Effect.logWarning("talkto.notice-failed", { threadId, cause }).pipe(Effect.as(false)),
         ),
       ),
   );

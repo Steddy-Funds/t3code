@@ -398,6 +398,15 @@ const make = Effect.gen(function* () {
           : { id: before.serverId, name: before.serverName };
       const participant = yield* ask(findParticipant(threadId, server, { id: carriedOn }));
       if (participant !== null && participant.kind !== "person") {
+        // TalkTo shows everyone's agents, but only gives an agent's messages to its own person.
+        yield* ask(
+          client.updates(threadId, {
+            serverId: server.id,
+            participantId: participant.id,
+            checkpoint: null,
+            waitSeconds: 0,
+          }),
+        );
         yield* takeOver(threadId, input.environmentId, participant);
         return yield* start(threadId, server, participant, false);
       }
@@ -838,17 +847,20 @@ const make = Effect.gen(function* () {
     ),
     send,
     read,
-    leave: Effect.fn("TalkTo.leave")(function* (threadId) {
-      const registration = yield* activeRegistration(threadId);
-      if (registration === null) return null;
-      yield* own(registrations.end(threadId));
-      yield* deliveries.unfollow(threadId);
-      return {
-        name: registration.name,
-        participantId: registration.participantId,
-        server: registration.serverName,
-      };
-    }),
+    leave: Effect.fn("TalkTo.leave")(
+      function* (threadId) {
+        const registration = yield* activeRegistration(threadId);
+        if (registration === null) return null;
+        yield* own(registrations.end(threadId));
+        yield* deliveries.unfollow(threadId);
+        return {
+          name: registration.name,
+          participantId: registration.participantId,
+          server: registration.serverName,
+        };
+      },
+      (effect, threadId) => registering.withLock(threadId, effect),
+    ),
   });
 });
 

@@ -173,8 +173,9 @@ const make = Effect.gen(function* () {
         case "SignedOut": {
           failures += 1;
           if (!registration.signInShown) {
-            yield* notices.signedOut(threadId, { card: reason.card, detail });
-            yield* registrations.setSignInShown(threadId, true);
+            // One that couldn't be written is tried again with the next read.
+            const told = yield* notices.signedOut(threadId, { card: reason.card, detail });
+            if (told) yield* registrations.setSignInShown(threadId, true);
           }
           return growingPause(before + 3, MAX_SIGN_IN_PAUSE_MS);
         }
@@ -316,20 +317,44 @@ const make = Effect.gen(function* () {
     return new Map(found.flatMap(Option.toArray));
   });
 
+  /** What the thread may have at this moment: null when it takes nothing at all now. */
+  const choose = Effect.fn("TalkToDeliveries.choose")(function* (
+    threadId: ThreadId,
+    waiting: ReadonlyArray<TalkToRegistrations.TalkToMessage>,
+  ) {
+    const registration = yield* registrations.get(threadId);
+    // Its reader ends the registration of a thread that is gone.
+    const thread = yield* threads.getThreadShell(threadId);
+    if (registration === null || !registration.active || !isLive(thread)) return null;
+    // A message must not take the place of the user's answer.
+    if (thread.pendingRuntimeRequest !== null || thread.handoff?.state === "departing") return null;
+    // TalkTo refused the sign-in, which this machine alone can't tell.
+    if (registration.signInShown) return null;
+
+    const nowMs = yield* Clock.currentTimeMillis;
+    const working = thread.activeRunId !== null;
+    // What was urgent for whoever had this participant before isn't for this thread.
+    const urgent = waiting.filter((message) => message.urgent && !message.old);
+    const rested =
+      registration.lastTurnAtMs === null ||
+      nowMs - registration.lastTurnAtMs >= registration.wakeIntervalSeconds * 1_000;
+    const messages = working ? urgent : urgent.length > 0 || rested ? waiting : [];
+    return {
+      registration,
+      messages,
+      urgent: messages.length === urgent.length,
+      turnAtMs: working ? null : nowMs,
+    };
+  });
+
   /** Hands a thread what it may have now. False when something is left for later. */
   const deliver = Effect.fn("TalkToDeliveries.deliver")(function* (
     threadId: ThreadId,
     unfinished: ReadonlyArray<TalkToRegistrations.Delivery>,
     waiting: ReadonlyArray<TalkToRegistrations.TalkToMessage>,
   ) {
-    const registration = yield* registrations.get(threadId);
-    // Its reader ends the registration of a thread that is gone.
-    const thread = yield* threads.getThreadShell(threadId);
-    if (registration === null || !registration.active || !isLive(thread)) return false;
-    // A message must not take the place of the user's answer.
-    if (thread.pendingRuntimeRequest !== null || thread.handoff?.state === "departing") {
-      return false;
-    }
+    const before = yield* choose(threadId, waiting);
+    if (before === null) return false;
     // Off or signed out stops what is already here too.
     const ready = yield* client
       .ready(threadId)
@@ -338,38 +363,35 @@ const make = Effect.gen(function* () {
 
     for (const delivery of unfinished) yield* dispatch(delivery);
     if (waiting.length === 0) return true;
+    if (before.messages.length === 0) return false;
 
-    const nowMs = yield* Clock.currentTimeMillis;
-    const working = thread.activeRunId !== null || unfinished.length > 0;
-    const urgent = waiting.filter((message) => message.urgent);
-    const rested =
-      registration.lastTurnAtMs === null ||
-      nowMs - registration.lastTurnAtMs >= registration.wakeIntervalSeconds * 1_000;
-    const chosen = working ? urgent : urgent.length > 0 || rested ? waiting : [];
-    if (chosen.length === 0) return false;
-
-    const senders = sendersOf(chosen);
+    const notes = yield* notesOf(before.registration, waiting);
+    // The user may have been asked something, or the thread have left, while the notes came.
+    const now = yield* choose(threadId, waiting);
+    if (now === null || now.messages.length === 0) return false;
+    const { registration, messages, urgent, turnAtMs } = now;
     const delivery: TalkToRegistrations.Delivery = {
       id: yield* random.uuidV4(),
       threadId,
       text: deliveryText({
-        messages: chosen,
-        notes: yield* notesOf(registration, chosen),
+        messages,
+        notes,
         name: registration.name,
         serverName: registration.serverName,
       }),
-      detail: deliveryDetail(chosen),
-      senders,
-      count: chosen.length,
-      urgent: chosen.length === urgent.length,
+      detail: deliveryDetail(messages),
+      senders: sendersOf(messages),
+      count: messages.length,
+      urgent,
     };
     const claimed = yield* registrations.claim({
+      participantId: before.registration.participantId,
       delivery,
-      messageIds: chosen.map((message) => message.id),
-      turnAtMs: working ? null : nowMs,
+      messageIds: messages.map((message) => message.id),
+      turnAtMs,
     });
     if (claimed) yield* dispatch(delivery);
-    return claimed && chosen.length === waiting.length;
+    return claimed && messages.length === waiting.length;
   });
 
   const send = Effect.gen(function* () {

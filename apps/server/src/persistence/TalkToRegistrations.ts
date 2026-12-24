@@ -140,8 +140,9 @@ export class TalkToRegistrations extends Context.Service<
     readonly waiting: Effect.Effect<ReadonlyArray<typeof Waiting.Type>, TalkToRegistrationsError>;
     /** Deliveries of active registrations not known to have arrived, oldest first. */
     readonly deliveries: Effect.Effect<ReadonlyArray<Delivery>, TalkToRegistrationsError>;
-    /** Moves messages into one delivery, or does nothing when the registration ended meanwhile. */
+    /** Moves messages into one delivery, or does nothing when the thread is no longer this participant. */
     readonly claim: (input: {
+      readonly participantId: string;
       readonly delivery: Delivery;
       readonly messageIds: ReadonlyArray<string>;
       /** Set for a delivery that starts a turn, which the next normal one keeps its distance from. */
@@ -311,17 +312,11 @@ const make = Effect.gen(function* () {
     `,
   });
 
-  const isActive = (threadId: ThreadId, participantId?: string) =>
+  const isActive = (threadId: ThreadId, participantId: string) =>
     sql<{ readonly participantId: string }>`
       SELECT participant_id AS "participantId" FROM talkto_registrations
       WHERE thread_id = ${threadId} AND active = 1
-    `.pipe(
-      Effect.map(
-        (rows) =>
-          rows.length > 0 &&
-          (participantId === undefined || rows[0]!.participantId === participantId),
-      ),
-    );
+    `.pipe(Effect.map((rows) => rows[0]?.participantId === participantId));
 
   return TalkToRegistrations.of({
     get: Effect.fn("TalkToRegistrations.get")(
@@ -449,8 +444,8 @@ const make = Effect.gen(function* () {
       Effect.mapError(toSqlOrDecodeError("TalkToRegistrations.deliveries")),
     ),
     claim: Effect.fn("TalkToRegistrations.claim")(
-      function* ({ delivery, messageIds, turnAtMs }) {
-        if (!(yield* isActive(delivery.threadId))) return false;
+      function* ({ participantId, delivery, messageIds, turnAtMs }) {
+        if (!(yield* isActive(delivery.threadId, participantId))) return false;
         yield* sql`
           INSERT INTO talkto_deliveries (id, thread_id, text, detail, senders, count, urgent)
           VALUES (

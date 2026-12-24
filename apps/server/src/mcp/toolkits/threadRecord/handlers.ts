@@ -13,7 +13,6 @@ import * as Path from "effect/Path";
 import * as ServerConfig from "../../../config.ts";
 import { isFull } from "../../../compute/Authority.ts";
 import { ComputeService } from "../../../compute/ComputeService.ts";
-import { scrubSecrets } from "../../../feedback/scrubFeedback.ts";
 import * as ThreadArtifacts from "../../../persistence/ThreadArtifacts.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ArtifactFolder from "../../../threadRecords/ArtifactFolder.ts";
@@ -24,7 +23,12 @@ import {
   noteText,
   readNoteFile,
 } from "../../../threadRecords/readNoteFile.ts";
-import { isUnfinished, renderRecord } from "../../../threadRecords/threadRecordText.ts";
+import {
+  isKeptNote,
+  isUnfinished,
+  renderRecord,
+  scrubNote,
+} from "../../../threadRecords/threadRecordText.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -50,9 +54,6 @@ const RECORDS_OFF =
 
 const CHANGED =
   "Saved with some text replaced: it looked like a secret, a token or an email address, or was one very long run. Compare with `t3_record_read`.";
-
-/** Files where a colon is followed by a type. */
-const TYPED_CODE = /\.(?:tspx?|ts)$/u;
 
 const noRecord = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
@@ -242,6 +243,11 @@ const make = Effect.gen(function* () {
           );
         }
         const names = notes.map(({ name }) => name);
+        const sizeBytes = yield* folder.sizeBytes(threadId).pipe(Effect.mapError(unavailable));
+        const noRoom =
+          sizeBytes >= ArtifactFolder.FULL
+            ? "This record is full, so T3 copies no more files from the thread's `keep` folder into it.\n\n"
+            : "";
         const { threadRecords } = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
         const gone =
           "deletedAt" in deletion
@@ -274,10 +280,13 @@ const make = Effect.gen(function* () {
             note?.text ??
             (artifact.record === null
               ? "No record yet, only notes."
-              : `${gone}${stopped}${renderRecord(title, artifact.record, names)}`),
+              : `${gone}${stopped}${noRoom}${renderRecord(title, artifact.record, names)}`),
           // The file is on the machine, where nothing in a sandbox can open it.
           ...(inSandbox ? {} : { path: yield* folder.recordPath(threadId, note?.name) }),
-          notes: names,
+          notes: [
+            ...names.filter((name) => !isKeptNote(name)),
+            ...names.filter(isKeptNote).slice(0, 100),
+          ],
           parents,
           updatedAt: artifact.updatedAt,
           behind: !threadRecords.enabled || artifact.dueAt !== null,
@@ -375,6 +384,11 @@ const make = Effect.gen(function* () {
           return yield* noRecord(RECORDS_OFF);
         }
         const { threadId } = thread;
+        if (isKeptNote(input.name)) {
+          return yield* noRecord(
+            "Notes in `keep/` are copies of this thread's `keep` folder in its sandbox. Change the file there, or pick another name.",
+          );
+        }
         if ((input.text === undefined) === (input.path === undefined)) {
           return yield* noRecord("Pass exactly one of `text` or `path`.");
         }
@@ -385,7 +399,7 @@ const make = Effect.gen(function* () {
         const given = inSandbox
           ? yield* compute.hideSavedValues(threadId, passed).pipe(Effect.mapError(unavailable))
           : passed;
-        const text = scrubSecrets(given, { namedTypes: TYPED_CODE.test(input.name) });
+        const text = scrubNote(input.name, given);
         yield* artifacts
           .setNote({
             threadId,

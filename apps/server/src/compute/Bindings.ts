@@ -28,6 +28,7 @@ import type { ComputeReceipt } from "./ComputeReceipt.ts";
 import type { ComputeService } from "./ComputeService.ts";
 import {
   failure,
+  keepFolder,
   newReceipt,
   openThread,
   publicResult,
@@ -62,6 +63,7 @@ import {
   workspaceAccess,
   workspaceId,
 } from "./WorkspaceAccess.ts";
+import { allLeftOut } from "./workspace/Kept.ts";
 
 /** The first bind of a child, to its parent's files. Only the server starts one. */
 type StartFromParent = Omit<ComputeBindInput, "source"> & {
@@ -95,6 +97,8 @@ type Preparing = {
   readonly planned: boolean;
   /** It brings files there, which nobody needs if it fails. */
   readonly fills: boolean;
+  /** Where the thread's `keep` folder is, if it is in no sandbox. */
+  readonly keptIn?: ComputeDigest;
 };
 
 /** The thread keeps its branch in another sandbox, without the work of this one. */
@@ -102,7 +106,8 @@ const carried = ({ work }: ComputeBindingStatus): Pick<ComputeBindingStatus, "wo
   work ? { work: { ...work, newCommits: 0, uncommitted: 0 } } : {};
 
 /** Until a sandbox has what the last one left, only this record keeps that. */
-const kept = ({ onMachine, switching }: ComputeBindingStatus) => ({
+const kept = ({ onMachine, switching, keptIn }: ComputeBindingStatus) => ({
+  ...(keptIn && { keptIn }),
   ...(onMachine && { onMachine }),
   ...(switching && { switching }),
 });
@@ -119,7 +124,7 @@ export const lastSave = Effect.fn("ComputeController.lastSave")(function* (
   const snapshot = (yield* store.snapshots.get(binding.snapshotDigest))?.value;
   const atMs = savedAtMs ?? snapshot?.verifiedAtMs;
   // After a move or a new start, what the snapshot lacks is not in the sandbox either.
-  const last = snapshot?.workspaceId === binding.workspaceId ? snapshot.leftOut : undefined;
+  const last = snapshot?.workspaceId === binding.workspaceId ? allLeftOut(snapshot) : undefined;
   const leftOut = untold?.leftOut ?? (listed === undefined ? last : listed);
   if (atMs === undefined) return null;
   const partly = Boolean(snapshot?.refsLeft || last || leftOut);
@@ -223,7 +228,8 @@ const saveNews = Effect.fn("ComputeController.saveNews")(function* (
   const lastRun = (yield* store.runs.latest(threadId))?.value;
   const before =
     lastRun?.snapshotDigest && (yield* store.snapshots.get(lastRun.snapshotDigest))?.value;
-  const known = before && before.workspaceId === binding?.workspaceId ? before.leftOut : undefined;
+  const known =
+    before && before.workspaceId === binding?.workspaceId ? allLeftOut(before) : undefined;
   const { count = 0, files = [] } = saved?.leftOut ?? {};
   const added = files.filter(
     ({ root, path }) => !known?.files.some((file) => file.root === root && file.path === path),
@@ -460,6 +466,7 @@ export function bindings(
     const agentFiles = yield* agentFilesNews(store, status);
     const sandbox = (yield* store.targets.get(current.target.targetId))?.value;
     const host = machines.find(({ environmentId }) => environmentId === current.environmentId);
+    const keep = current.roots[0] && keepFolder(current.roots[0]);
     return {
       ...(sandbox && { sandboxName: sandbox.name }),
       ...(sandbox?.docker && { docker: true as const }),
@@ -486,6 +493,7 @@ export function bindings(
       ...hide.leftOut(yield* saveNews(store, status)),
       ...(agentFiles.length && { agentFilesLeft: agentFiles.map((path) => hide.text(path)) }),
       binding: { ...current, policyRevision: live.policyRevision },
+      ...(keep && { keepFolder: keep }),
       grants: ownGrants(live.grants, current.target).map(({ grantId, revision, scope }) => ({
         grantId,
         revision,
@@ -667,6 +675,7 @@ export function bindings(
           prior && silent ? { jobs: yield* jobsLeft(store, prior, old?.silentSinceMs) } : null,
         planned: "quietSinceMs" in input,
         fills,
+        ...(status.keptIn && { keptIn: status.keptIn }),
       },
     } satisfies { preparing: Preparing };
   });
@@ -695,6 +704,7 @@ export function bindings(
     const from = saved ? { savedAtMs: saved.atMs } : {};
     const left = before?.binding && (yield* store.targets.get(before.binding.target.targetId));
     const refsLeft = (snapshot?.refsLeft ?? 0) + (workspace.refsLost ?? 0);
+    const leftBehind = snapshot && allLeftOut(snapshot);
     // One that was emptied did not end.
     const lost =
       over &&
@@ -711,7 +721,7 @@ export function bindings(
       ...(snapshot?.withheldCount && { withheldCount: snapshot.withheldCount }),
       ...(refsLeft && { refsLeft }),
       ...(left?.value.docker && { docker: left.value.docker }),
-      ...(snapshot?.leftOut && { leftOut: snapshot.leftOut }),
+      ...(leftBehind && { leftOut: leftBehind }),
     };
     const machine = status.onMachine;
     const restored = machine !== undefined && machine.snapshotDigest === snapshot?.digest;
@@ -749,6 +759,7 @@ export function bindings(
         },
       }),
       ...(machine?.snapshotDigest && !restored && { onMachine: machine }),
+      ...(status.keptIn && { keptIn: status.keptIn }),
       ...from,
       ...(continued && { continued }),
       ...(status.pickedAdapterId && { pickedAdapterId: status.pickedAdapterId }),
@@ -794,9 +805,10 @@ export function bindings(
                 access,
                 input.source,
                 "uncommitted" in input ? input.uncommitted : undefined,
+                state.keptIn,
               )
             : snapshot
-              ? yield* ports.workspaces.restore(access, snapshot)
+              ? yield* ports.workspaces.restore(access, snapshot, state.keptIn)
               : yield* failure("snapshot_mismatch", "digest");
         if (
           !matchesWorkspace(next, workspace) ||
@@ -897,9 +909,12 @@ export function bindings(
           yield* releaseThread(store, threadId);
           const { snapshotDigest, workspaceId } = status.binding;
           const savedAtMs = (yield* lastSave(store, status))?.atMs;
+          const last = snapshotDigest && (yield* store.snapshots.get(snapshotDigest))?.value;
+          const keptIn = last && last.kept?.threadId === threadId ? last.digest : status.keptIn;
           const result: ComputeBindingStatus = {
             ...carried(status),
             ...(cameAlong && { cameAlong }),
+            ...(keptIn && { keptIn }),
             // A sandbox that never got those files leaves them for the next one.
             ...(!switched && status.onMachine && { onMachine: status.onMachine }),
             // The next sandbox is still the thread's own choice.

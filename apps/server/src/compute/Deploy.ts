@@ -20,6 +20,7 @@ import { inHome, mayNameFolder } from "./Policy.ts";
 import type { ControllerPorts } from "./Routing.ts";
 import { checkBound, workspaceAccess } from "./WorkspaceAccess.ts";
 import { inside } from "./worker/Files.ts";
+import type { LockOf } from "./WorkspaceLock.ts";
 
 const HOUR = 60 * 60_000;
 export type Starts = Pick<ReturnType<typeof dispatches>, "dispatch" | "started">;
@@ -56,11 +57,7 @@ const orNotStarted = <A, R>(effect: Effect.Effect<A, ComputeFailure, R>) =>
     ),
   );
 
-export function deployments(
-  ports: ControllerPorts,
-  lockOf: (id: ComputeWorkspaceId) => Semaphore.Semaphore,
-  { dispatch, started }: Starts,
-) {
+export function deployments(ports: ControllerPorts, lockOf: LockOf, { dispatch, started }: Starts) {
   const { store, policy, workspaces } = ports;
   const turns = new Map<string, Semaphore.Semaphore>();
   /** Two at once to one folder: the later call packs after the first is there, so it wins. */

@@ -48,6 +48,18 @@ Ask a full-access agent to find a design in any of your threads by words that ar
 A saved file is the same as yours unless something in it looks like a secret or an email address.
 That is replaced, and the agent is told.
 
+## Files from a sandbox
+
+A thread in a sandbox has a [folder that outlasts it](./sandboxes.md#keep-files-that-dont-belong-in-the-project).
+T3 Code copies the text files in it to the thread's record after each save, up to 600 KB each, 300
+files and 10 MB in all. They show up as notes that begin with `keep/`, with every earlier version, and
+go to Cloudflare with the record. Secrets and email addresses in them are replaced there, not in the
+sandbox.
+
+Pictures, PDFs and other files that aren't text stay on the machine that runs T3 Code, because it
+can't check those for secrets. So do files with unusual characters in their names. Once a record takes
+up 800 MB with all its versions, no more files are copied, and the record says so.
+
 ## Look back at earlier versions
 
 Nothing written in a record is overwritten for good. Every update, and every note an agent adds,
@@ -80,7 +92,8 @@ Because earlier versions stay, so does anything private that got into one. To de
 its notes and whole history, copy the thread's link, open **Settings → Threads → Thread records**,
 paste it under **Remove a thread's record**, and select **Remove**. This deletes it from the machine
 and from Cloudflare, which can take a while to finish, and cannot be undone. A new record starts from that moment. The messages in the
-thread itself stay.
+thread itself stay. So do files in the thread's sandbox: those that were in the record aren't copied
+there again unless they change, so delete a file with something private in it there too.
 
 Agents have no tool for this. If the record was saved to a Cloudflare account that is no longer
 connected, T3 Code removes it from the machine and tells you that a copy is left. Enter that

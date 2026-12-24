@@ -35,7 +35,9 @@ import {
   type ComputeGrant,
   type ComputeGrantScope,
   type ComputeHoldId,
+  type ComputeKept,
   type ComputeLeftOut,
+  type ComputeSnapshotSummary,
   type ComputeMachine,
   type ComputeOperation,
   type ComputeProcessOperation,
@@ -122,7 +124,8 @@ import { liveTarget, type ControllerPorts } from "./Routing.ts";
 import type { ComputeSavedValue } from "./SavedValues.ts";
 import { applySettlement } from "./Settlement.ts";
 import { makeSupervisor } from "./worker/Supervisor.ts";
-import { captureUnattended } from "./workspace/AutoCapture.ts";
+import { captureUnattended, saveAll } from "./workspace/AutoCapture.ts";
+import { KeptCut, KeptPatience } from "./workspace/Kept.ts";
 import { captureExceptions, leftOutFields } from "./workspace/Manifest.ts";
 import { runOf } from "./workspace/Workspaces.testkit.ts";
 import { captureHere, makeWorkers, testProviders } from "./Workers.testkit.ts";
@@ -285,6 +288,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
     narrowed: false,
     refsLeft: 0,
     leftOut: [] as ComputeLeftOut["files"],
+    kept: undefined as ComputeKept | undefined,
     agentFiles: [] as string[],
     file: null as string | null,
     arrival: { kind: "clash", files: [], diverged: true } as ComputeArrival,
@@ -600,6 +604,8 @@ const fixture = Effect.fn("compute.fixture")(function* (
       approvedSkills: () => Effect.sync(() => state.skills),
       keptBytes: () => Effect.sync(() => state.keptBytes),
       runFile: () => Effect.succeed({ path: "/run", sizeBytes: 1 }),
+      readKept: () => Effect.succeed(new Uint8Array()),
+      keptHere: (id) => Effect.succeed(`/kept/${id}`),
       skillDisabled: (id, name) => Effect.succeed(id === otherId && name === "off"),
       savedValues: () => Effect.sync(() => state.savedValues),
       withoutValues: (_threadId, snapshot) => Effect.succeed(snapshot),
@@ -633,7 +639,14 @@ const fixture = Effect.fn("compute.fixture")(function* (
               : state.whileSaving,
           ),
           {
-            digest: fingerprint([access.workspaceId, state.leftOut, state.file, state.revision]),
+            digest: fingerprint([
+              access.workspaceId,
+              state.leftOut,
+              state.file,
+              state.revision,
+              ...(state.kept ? [state.kept] : []),
+            ]),
+            ...(state.kept && { kept: state.kept }),
             workspaceId: access.workspaceId,
             revision: ++state.revision,
             policyRevision: access.policyRevision,
@@ -740,7 +753,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
             problems: state.problems,
           };
         }),
-      restore: (access, manifest) =>
+      restore: (access, manifest, keptIn) =>
         state.fail
           ? Effect.fail(failure("unavailable", "workspace"))
           : Effect.as(
@@ -754,6 +767,7 @@ const fixture = Effect.fn("compute.fixture")(function* (
                 ...(state.onMachine.head && { startCommit: "a".repeat(40) }),
                 ...(state.refsLost && { refsLost: state.refsLost }),
                 ...(state.changesFrom && { changesFrom: state.changesFrom }),
+                ...(keptIn && { keptFrom: keptIn }),
               },
             ),
     },
@@ -3159,6 +3173,119 @@ it.effect.each(["switches to the machine", "moves", "leaves while its maker come
         assert.equal(yield* old, "running");
       } else yield* eventually(Effect.map(old, (status) => status === "stopping"));
     }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("leaves a sandbox only once its kept files are here, and gives them to no fork", () =>
+  Effect.gen(function* () {
+    const made = yield* movable;
+    const { service, state, store, status } = made;
+    const files = [{ path: "plan.md", digest: "f".repeat(64), sizeBytes: 1 }];
+    const kept: ComputeKept = {
+      threadId,
+      entries: files.map(({ path, ...file }) => ({
+        root: 0,
+        path,
+        layer: "worktree",
+        value: { kind: "file", ...file, executable: false },
+        approval: "policy",
+      })),
+    };
+    // What was on its way when a sandbox ended comes with no later save.
+    const late = [{ root: 0, path: "../keep/big.bin", reason: "link", kept: "late" }] as const;
+    const session = (yield* service.session(owner, { threadId }))!;
+    const ended = { atMs: now, savedAtMs: now, leftOut: { count: 1, files: late } };
+    const next = newsText({ ...session, continued: ended });
+    assert.include(next, "stayed behind:\n- ");
+    assert.include(next, "/keep/big.bin: not all of it had reached T3\n");
+    assert.notInclude(next, "goes on with it");
+    // One that no save can take would be lost.
+    state.kept = {
+      ...kept,
+      leftOut: {
+        count: 1,
+        files: [{ root: 0, path: "big.bin", reason: "size", sizeBytes: 25 * 1024 ** 2 + 1 }],
+      },
+    };
+    yield* switchTo(made, "machine", "too large");
+    assert.isNull(yield* service.applySwitch(threadId));
+    assert.equal((yield* status).switching?.problem?.reason, "unsaved");
+    const context = yield* service.session(owner, { threadId });
+    if (!context) return assert.fail("expected a session");
+    const news = newsText(context);
+    assert.include(news, "/keep/big.bin (25.1 MB): over 25 MB");
+    assert.include(news, "ask whether to go without them, and end your turn");
+    assert.notInclude(news, "Don't rename");
+    assert.notInclude(newsText(context), "symbolic link");
+
+    let saves = 0;
+    state.kept = { ...kept, older: "late" };
+    // From the next save on, all of them are here.
+    state.whileSaving = Effect.sync(() => {
+      if (++saves === 3) state.kept = kept;
+    });
+    yield* switchTo(made, "machine", "there");
+    assert.isNotNull(yield* service.applySwitch(threadId));
+    assert.equal(saves, 4);
+    const { onMachine } = yield* status;
+    const [found, ...others] = yield* service.keptSince(new Map());
+    assert.deepEqual(found, { threadId, snapshotDigest: onMachine!.snapshotDigest!, files });
+    assert.isEmpty(others);
+    assert.isEmpty(yield* service.keptSince(new Map([[threadId, found!.snapshotDigest]])));
+    const here = yield* service.keptHere(threadId);
+    assert.include(
+      returnedText(yield* service.returned(threadId), "/project", null, here),
+      `A copy to read is in /kept/${threadId}`,
+    );
+
+    // Nor are they lost with a sandbox that doesn't start.
+    state.fail = true;
+    yield* switchTo(made, "sandbox", "back");
+    yield* Effect.exit(made.start);
+    const known = Effect.map(service.keptSince(new Map()), ([one]) => one?.snapshotDigest);
+    assert.equal(yield* known, found!.snapshotDigest);
+    // Nor before a save of the new one has them.
+    state.fail = false;
+    state.createdName = "third";
+    yield* made.start;
+    assert.equal(yield* known, found!.snapshotDigest);
+    const bound = (yield* status).binding!;
+    const save = { threadId, bindingRevision: bound.revision, clientRequestId: "own" };
+    state.file = "new.txt";
+    yield* service.capture(owner, save);
+    assert.notEqual(yield* known, found!.snapshotDigest);
+
+    const forked = { ...made.binding, threadId: otherId, snapshotDigest: found!.snapshotDigest };
+    yield* store.bindings.insert({ threadId: otherId, revision: 1, binding: forked });
+    assert.lengthOf(yield* service.keptSince(new Map()), 1);
+    assert.isNull(yield* service.keptHere(otherId));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("has the project saved when a sandbox falls silent before its kept files are here", () =>
+  Effect.gen(function* () {
+    const { service, state, store, binding, status } = yield* movable;
+    state.file = "work.md";
+    state.kept = { threadId, entries: [], older: "late" };
+    // Everything else is here, and the folder's files never come.
+    state.whileSaving = Effect.flatMap(KeptPatience, (patience) => Effect.sleep(patience));
+    const { target } = binding;
+    const left = yield* saveAll(store, service.capture, target, "reclaim:1").pipe(
+      Effect.forkScoped,
+    );
+    yield* TestClock.adjust("5 seconds");
+    const { snapshotDigest } = (yield* status).binding!;
+    const snapshot = (yield* store.snapshots.get(snapshotDigest!))?.value;
+    assert.isTrue(snapshot?.entries.some(({ path }) => path === "work.md"));
+
+    const row = yield* store.targets.get(target.targetId);
+    yield* store.targets.replace({ ...row!.value, channelReady: false }, row!.version);
+    yield* TestClock.adjust("10 seconds");
+    assert.deepEqual(
+      (yield* Fiber.join(left)).map((one) => one.threadId),
+      [threadId],
+    );
+    assert.equal((yield* status).binding?.snapshotDigest, snapshotDigest);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.effect("works on the machine from its second turn when the first had nothing to bring", () =>
@@ -6593,7 +6720,7 @@ it.effect("says what a save left out to the thread, its agent and who stops or m
     yield* save("first");
     const shown = yield* status;
     assert.deepInclude(shown, { leftOut: { count: 1, files: [model] }, changedSinceSave: true });
-    assert.match(yield* news, /in the save.*\n- \S+\/model\.bin \(46 MB\).*\nCommit a file/);
+    assert.match(yield* news, /in the save.*\n- \S+\/model\.bin \(45\.8 MB\).*\nCommit a file/);
     assert.include(yield* news, "don't apply here: .claude/settings.json. If the work");
 
     const context = (yield* service.session(owner, { threadId }))!;
@@ -6890,6 +7017,176 @@ it.effect("saves a bound sandbox after a start and through its last minutes", ()
     yield* store.targets.replace({ ...value, expiresAtMs: expiresAtMs + 3_600_000 }, version);
     assert.equal(yield* at(expiresAtMs + 40 * 60_000), 6);
     assert.equal(yield* at(expiresAtMs + 48 * 60_000), 7);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("ends the wait for kept files once somebody needs the workspace, newest files last", () =>
+  Effect.gen(function* () {
+    const { ports, state, store } = yield* fixture([docker]);
+    state.kept = { threadId, entries: [], older: "late" };
+    const patiences: unknown[] = [];
+    const fetching = yield* Deferred.make<void>();
+    const service = makeController({
+      ...ports,
+      workspaces: {
+        ...ports.workspaces,
+        // What it has of the project is fixed before it waits, as in the real one.
+        capture: Effect.fnUntraced(function* (access, asked) {
+          const saved = yield* ports.workspaces.capture(access, asked);
+          const patience = yield* KeptPatience;
+          patiences.push(patience);
+          yield* Deferred.succeed(fetching, undefined);
+          if (patience !== 0) yield* Effect.timeoutOption(yield* KeptCut, patience);
+          return saved;
+        }),
+      },
+    });
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const t3 = { kind: "t3", threadId } as const;
+    const save = (clientRequestId: string) =>
+      service.capture(t3, { threadId, bindingRevision, clientRequestId });
+    // The store answers at once, so by then whoever came last waits for the workspace.
+    const inLine = Effect.repeat(Effect.yieldNow, { times: 200 });
+    state.file = "older.txt";
+    const patient = yield* save("patient").pipe(
+      Effect.provideService(KeptPatience, "4 minutes"),
+      Effect.forkScoped,
+    );
+    yield* Deferred.await(fetching);
+
+    // Another patient one waits its turn. The parent's files for a child don't, with no time passing.
+    const second = yield* save("second").pipe(
+      Effect.provideService(KeptPatience, "4 minutes"),
+      Effect.forkScoped,
+    );
+    yield* inLine;
+    assert.isUndefined(patient.pollUnsafe());
+    yield* store.delegations.insert({
+      threadId: otherId,
+      parentThreadId: threadId,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      inheritedGrantIds: [],
+      createdAtMs: now,
+    });
+    state.file = "newer.txt";
+    const digest = yield* service.parentFiles(otherId);
+    yield* Fiber.join(patient);
+    yield* Fiber.join(second);
+    assert.deepEqual(patiences, ["4 minutes", "4 minutes", 0]);
+    const { snapshotDigest } = (yield* store.bindings.get(threadId))!.value.binding!;
+    assert.equal(snapshotDigest, digest);
+    const snapshot = (yield* store.snapshots.get(snapshotDigest!))?.value;
+    assert.isTrue(snapshot?.entries.some(({ path }) => path === "newer.txt"));
+
+    // An ordinary save has its own short wait, but not for what the one before was just fetching.
+    patiences.length = 0;
+    const turn = yield* save("turn:a").pipe(Effect.forkScoped);
+    yield* inLine;
+    const next = yield* save("turn:b").pipe(Effect.forkScoped);
+    yield* Fiber.join(turn);
+    yield* Fiber.join(next);
+    assert.deepEqual(patiences, ["5 seconds", 0]);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("goes on bringing the kept files of a thread that has nothing to do", () =>
+  Effect.gen(function* () {
+    const expiresAtMs = now + 5 * 3_600_000;
+    const { ports, state, store } = yield* fixture([{ ...docker, expiresAtMs }]);
+    const file = (path: string) => ({
+      root: 0,
+      path,
+      layer: "worktree" as const,
+      value: { kind: "file" as const, digest: fingerprint(path), sizeBytes: 1, executable: false },
+      approval: "policy" as const,
+    });
+    let waits = 0;
+    let kept: ComputeKept = { threadId, entries: [], older: "late" };
+    const service = makeController({
+      ...ports,
+      workspaces: {
+        ...ports.workspaces,
+        capture: (access, asked) =>
+          Effect.flatMap(KeptPatience, (patience) => {
+            // Each wait brings one more file, but the third one nothing.
+            if (patience === "2 minutes" && ++waits !== 3) {
+              const entries = [...kept.entries, file(`${waits}.bin`)];
+              kept = { threadId, entries, ...(waits < 4 && { older: "late" }) };
+            }
+            state.kept = kept;
+            return ports.workspaces.capture(access, asked);
+          }),
+      },
+    });
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    yield* TestClock.setTime(now);
+    // The turn's own save, from before T3 was started again.
+    yield* service.capture(owner, { threadId, bindingRevision, clientRequestId: "turn:a" });
+    yield* captureUnattended(store, service.capture, (binding, status) =>
+      sinceSave(ports, binding, status),
+    ).pipe(Effect.forkScoped);
+    const tries: number[] = [];
+    for (let minutes = 0.5; minutes <= 60; minutes += 0.5) {
+      const before = waits;
+      yield* answersAt(store, now + minutes * 60_000, docker.targetId, GIB);
+      yield* TestClock.setTime(now + minutes * 60_000);
+      if (waits > before) tries.push(minutes);
+    }
+    // At once after each that brought something, later after one that didn't, and none once all is here.
+    const [first = 0, second = 0, third = 0, last = 0] = tries;
+    assert.lengthOf(tries, 4);
+    assert.isAtMost(first, 1.5);
+    assert.deepEqual([second - first, third - second], [0.5, 0.5]);
+    assert.isAtLeast(last - third, 10);
+    const { snapshotDigest } = (yield* store.bindings.get(threadId))!.value.binding!;
+    const snapshot = (yield* store.snapshots.get(snapshotDigest!))?.value;
+    assert.deepEqual([snapshot?.kept?.older, snapshot?.kept?.entries.length], [undefined, 3]);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("waits for kept files before a sandbox ends only once every project there is saved", () =>
+  Effect.gen(function* () {
+    const expiresAtMs = now + 60 * 60_000;
+    const { service, store } = yield* fixture([{ ...docker, expiresAtMs }]);
+    yield* service.bind(other, { ...bind, threadId: otherId });
+    yield* service.bind(owner, bind);
+    const snapshot: ComputeSnapshotSummary = {
+      digest: "a".repeat(64),
+      workspaceId: ComputeWorkspaceId.make("work"),
+      revision: 1,
+      pathCount: 0,
+      withheldCount: 0,
+      leftOut: { count: 1, files: [{ root: 0, path: "../keep", reason: "link", kept: "late" }] },
+      verifiedAtMs: now,
+    };
+    const asked: Array<readonly [ThreadId, unknown]> = [];
+    const capture = (_: ComputeActor, input: { readonly threadId: ThreadId }) =>
+      Effect.gen(function* () {
+        asked.push([input.threadId, yield* KeptPatience]);
+        if (input.threadId === otherId) yield* Effect.sleep("40 seconds");
+        return { kind: "captured" as const, snapshot };
+      });
+    const beforeEnd = (seconds: number) => expiresAtMs - 12 * 60_000 + seconds * 1000;
+    yield* TestClock.setTime(beforeEnd(-60));
+    yield* answersAt(store, beforeEnd(-60));
+    yield* captureUnattended(store, capture, () => Effect.succeed("changed")).pipe(
+      Effect.forkScoped,
+    );
+    const at = Effect.fnUntraced(function* (seconds: number) {
+      asked.length = 0;
+      yield* answersAt(store, beforeEnd(seconds));
+      yield* TestClock.setTime(beforeEnd(seconds));
+      return asked.map(([id, patience]) => `${id} ${String(patience)}`).sort();
+    });
+    const [slow, quick] = [`${otherId} 5 seconds`, `${threadId} 5 seconds`];
+    assert.deepEqual(yield* at(-30), [slow, quick]);
+    // The first save of the last minutes, for one of them once its save after the start is done.
+    assert.deepEqual(yield* at(0), [quick]);
+    assert.deepEqual(yield* at(30), [slow]);
+    assert.deepEqual(yield* at(60), []);
+    assert.deepEqual(yield* at(90), [`${otherId} 2 minutes`, `${threadId} 2 minutes`]);
+    assert.deepEqual(yield* at(120), []);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

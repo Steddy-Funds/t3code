@@ -15,7 +15,6 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
-import * as Semaphore from "effect/Semaphore";
 
 import type { ThreadId } from "@t3tools/contracts";
 import { childWork } from "./ChildWork.ts";
@@ -53,6 +52,7 @@ import {
   RECLAIM,
   UNATTENDED,
 } from "./workspace/AutoCapture.ts";
+import { allLeftOut, KeptPatience, NO_PATIENCE } from "./workspace/Kept.ts";
 import { approvedIn, contentDigest, sortEntries, wasShown } from "./workspace/Manifest.ts";
 import {
   checkBound,
@@ -62,10 +62,12 @@ import {
   verifyAccess,
   workspaceAccess,
 } from "./WorkspaceAccess.ts";
+import { workspaceLocks } from "./WorkspaceLock.ts";
 
 function summary(manifest: ComputeSnapshotManifest): ComputeSnapshotSummary {
   const { digest, workspaceId, revision, withheldCount, verifiedAtMs } = manifest;
-  const { refsLeft, leftOut } = manifest;
+  const { refsLeft } = manifest;
+  const leftOut = allLeftOut(manifest);
   return {
     ...(refsLeft && { refsLeft }),
     ...(leftOut && { leftOut }),
@@ -79,7 +81,7 @@ function summary(manifest: ComputeSnapshotManifest): ComputeSnapshotSummary {
 }
 
 const filesOf = (
-  { bases, entries, withheld, withheldCount }: ComputeSnapshotManifest,
+  { bases, entries, withheld, withheldCount, kept }: ComputeSnapshotManifest,
   without: ReadonlyArray<{ readonly root: number; readonly path: string }>,
 ) =>
   fingerprint([
@@ -87,6 +89,7 @@ const filesOf = (
     sortEntries(entries.filter((entry) => !without.some(isAt(entry)))),
     withheld,
     withheldCount,
+    kept,
   ]);
 
 const isAt = (at: { readonly root: number; readonly path: string }) => (file: typeof at) =>
@@ -154,7 +157,9 @@ export const restoreOffload = Effect.fn("ComputeController.restoreOffload")(func
   };
   const access = workspaceAccess(ports, actor, authority, copy, "offload");
   if (keep) yield* keep(actor, authority, copy, "offload");
-  const workspace = yield* ports.workspaces.restore(access, manifest);
+  // What a job wrote to the `keep` folder would not come back, so it gets none.
+  const { kept: _, ...project } = manifest;
+  const workspace = yield* ports.workspaces.restore(access, project);
   if (!matchesWorkspace(copy, workspace) || workspace.snapshotDigest !== snapshotDigest)
     return yield* failure("snapshot_mismatch", "digest");
   // The job's own changes are those since this snapshot.
@@ -183,12 +188,7 @@ export function snapshots(
   const { store, policy } = ports;
   // The worker keeps only a workspace's last captured content, so a second capture, also one of a
   // subagent there, waits for the first download.
-  const locks = new Map<ComputeWorkspaceId, Semaphore.Semaphore>();
-  const lockOf = (id: ComputeWorkspaceId) => {
-    const lock = locks.get(id) ?? Semaphore.makeUnsafe(1);
-    locks.set(id, lock);
-    return lock;
-  };
+  const lockOf = workspaceLocks();
   const saving = new Set<{ readonly targetId: string }>();
   const { commits, bringCommits, noteWork, readCommits } = commitsOut(ports, lockOf);
   const saveFiles = Effect.fnUntraced(function* (actor: ComputeActor, input: ComputeCaptureInput) {
@@ -205,7 +205,7 @@ export function snapshots(
         saving.add(entry);
         return Effect.succeed(entry);
       }),
-      () => lockOf(binding.workspaceId).withPermit(captureOnce(actor, input)),
+      () => lockOf(binding.workspaceId).forSave(captureOnce(actor, input)),
       (entry) => Effect.sync(() => saving.delete(entry)),
     );
     const exit = yield* Effect.exit(actor.kind === "client" ? save : within(longestSave, save));
@@ -294,17 +294,22 @@ export function snapshots(
     const saved = ({
       saveProblem: _,
       untold,
-      listed = (previous?.workspaceId === result.workspaceId && previous.leftOut) || null,
+      listed = (previous?.workspaceId === result.workspaceId && allLeftOut(previous)) || null,
       ...rest
     }: ComputeBindingStatus): ComputeBindingStatus => {
-      const { leftOut } = result;
+      const leftOut = allLeftOut(result);
       if (between) return { ...rest, ...(untold ? { untold } : { listed }) };
       if (asked || !leftOut) return rest;
       if (wasShown(leftOut, untold?.leftOut ?? listed ?? undefined))
         return untold ? { ...rest, untold } : rest;
       return { ...rest, untold: { sinceMs: savedAtMs, leftOut } };
     };
-    if (actor.kind !== "client" && previous && contentDigest(previous) === contentDigest(result)) {
+    if (
+      actor.kind !== "client" &&
+      previous &&
+      previous.kept?.threadId === result.kept?.threadId &&
+      contentDigest(previous) === contentDigest(result)
+    ) {
       const { row, status } = yield* readBinding(store, threadId, bindingRevision);
       if (row) yield* store.bindings.replace({ ...saved(status), savedAtMs }, row.version);
       return { kind: "captured", snapshot: summary(previous) };
@@ -362,10 +367,14 @@ export function snapshots(
             workspace.version,
           ),
         );
+        const { keptIn, ...now } = saved(status);
+        // It was filled from there, so from here on its own saves say what is in the folder.
+        const hasThem = workspace.value.keptFrom === keptIn && !result.kept?.older;
         yield* written(
           yield* store.bindings.replace(
             {
-              ...saved(status),
+              ...now,
+              ...(keptIn && !hasThem && { keptIn }),
               savedAtMs,
               binding: { ...status.binding, snapshotDigest: result.digest },
             },
@@ -426,7 +435,8 @@ export function snapshots(
         bindingRevision: status.revision,
         clientRequestId: operationId(),
       },
-    );
+      // A child gets nothing of the parent's `keep` folder, so its start doesn't wait for that.
+    ).pipe(Effect.provideService(KeptPatience, NO_PATIENCE));
   }, publicResult);
   const parentFiles = Effect.fn("ComputeService.parentFiles")(function* (threadId: ThreadId) {
     const saved = yield* saveParent(threadId).pipe(
@@ -440,7 +450,13 @@ export function snapshots(
       const paths = saved.exceptions.paths.map(({ path }) => path);
       return yield* parentUnsaved(failure("approval_required", "workspace"), paths);
     }
-    const { digest, leftOut } = saved.snapshot;
+    const { digest } = saved.snapshot;
+    // Without the parent's `keep` folder, which stays the parent's.
+    const row = yield* store.snapshots.get(digest).pipe(
+      publicResult,
+      Effect.mapError((error) => parentUnsaved(error)),
+    );
+    const leftOut = row?.value.leftOut;
     // The task can name the saved value itself, so it needs no file that holds it.
     const needed = leftOut?.files.filter(({ savedValue }) => !savedValue) ?? [];
     if (!leftOut || leftOut.files.length - needed.length === leftOut.count) return digest;

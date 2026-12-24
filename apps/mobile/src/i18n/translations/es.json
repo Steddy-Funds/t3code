@@ -8379,6 +8379,12 @@
   "8d197b81c6f5e184": ["Conectando con ", ["provider"]],
   "050c92d7ab3abe95": ["Iniciando ", ["provider"]],
   "f000b56920d8deae": "Iniciando",
+  "4cd1e8fc19d96f7b": [
+    "En espera por el límite de uso de ",
+    ["provider"],
+    ", próximo intento: ",
+    ["time"]
+  ],
   "552052a11ae4c14c": "Inactivo",
   "522d9cf03359e241": "Esperando",
   "a9085ba0260e7e7b": "Completado",
@@ -16423,6 +16429,8 @@
   "2ae0552a98ff6f63": [["path"], " (repositorio Git)"],
   "fb92f9a8a382751e": [["path"], " (pertenece a otro usuario del sandbox)"],
   "9e28f927f68b28fb": [["path"], " (skill o comando del proyecto: cámbialo fuera del sandbox)"],
+  "948185d6e409a80a": [["path"], " (no se ha guardado del todo)"],
+  "543a9ad94a3b539f": [["path"], " (no se puede leer)"],
   "e529ba0c9beace3e": [["named"], " y ", ["rest"], " más"],
   "5d5f7196b220bdbe": "No están guardados, así que se quedan en este sandbox:",
   "00d612a3a3227def": "No están guardados, así que se quedan aquí y se pierden cuando este sandbox se detiene tras el traslado:",

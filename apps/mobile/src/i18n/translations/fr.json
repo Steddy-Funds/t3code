@@ -8439,6 +8439,12 @@
   "8d197b81c6f5e184": ["Connexion à ", ["provider"]],
   "050c92d7ab3abe95": ["Démarrage de ", ["provider"]],
   "f000b56920d8deae": "Démarrage",
+  "4cd1e8fc19d96f7b": [
+    "En attente à cause de la limite d’utilisation de ",
+    ["provider"],
+    ", prochain essai : ",
+    ["time"]
+  ],
   "552052a11ae4c14c": "Inactif",
   "522d9cf03359e241": "En attente",
   "a9085ba0260e7e7b": "Terminé",
@@ -16499,6 +16505,8 @@
   "2ae0552a98ff6f63": [["path"], " (dépôt Git)"],
   "fb92f9a8a382751e": [["path"], " (appartient à un autre utilisateur du bac à sable)"],
   "9e28f927f68b28fb": [["path"], " (skill ou commande du projet : à modifier hors du bac à sable)"],
+  "948185d6e409a80a": [["path"], " (enregistrement incomplet)"],
+  "543a9ad94a3b539f": [["path"], " (illisible)"],
   "e529ba0c9beace3e": [["named"], " et ", ["rest"], " autres"],
   "5d5f7196b220bdbe": "Non enregistrés, ceux-ci restent donc dans ce bac à sable :",
   "00d612a3a3227def": "Non enregistrés, ceux-ci restent donc ici et sont perdus quand ce bac à sable s’arrête après le déplacement :",

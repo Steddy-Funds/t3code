@@ -40,6 +40,8 @@ import type { jobs } from "./Jobs.ts";
 import { isQuiet, ownJobs, spareOf } from "./Reclaim.ts";
 import { awaitConnection, type ControllerPorts } from "./Routing.ts";
 import type { ComputeStartFailure, starts } from "./Start.ts";
+import { untilKept } from "./workspace/AutoCapture.ts";
+import { isLate } from "./workspace/Kept.ts";
 import { wasShown } from "./workspace/Manifest.ts";
 import { checkBound, isGone, isTaken } from "./WorkspaceAccess.ts";
 
@@ -145,9 +147,12 @@ export function moves(
     { withoutFiles }: ComputeMove,
   ) {
     yield* reach(actor, threadId, target);
-    const clientRequestId = operationId();
     const saved = yield* Effect.result(
-      capture(actor, { threadId, bindingRevision, clientRequestId }),
+      untilKept(
+        Effect.suspend(() =>
+          capture(actor, { threadId, bindingRevision, clientRequestId: operationId() }),
+        ),
+      ),
     );
     if (Result.isFailure(saved)) {
       const { code } = saved.failure;
@@ -158,6 +163,7 @@ export function moves(
     if (result.kind !== "captured") return notSaved("approval");
     const { refsLeft, leftOut } = result.snapshot;
     if (refsLeft) return notSaved("refs");
+    if (isLate(leftOut)) return notSaved(undefined, true);
     if (leftOut && !wasShown(leftOut, withoutFiles)) return notSaved("approval");
     return { snapshotDigest: result.snapshot.digest };
   });

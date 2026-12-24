@@ -503,7 +503,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
 
       const decodeOutput = Schema.decodeEffect(Schema.fromJsonString(outputSchemaJson));
 
-      return yield* fileSystem.readFileString(outputPath).pipe(
+      const output = yield* fileSystem.readFileString(outputPath).pipe(
         Effect.mapError(
           (cause) =>
             new TextGenerationError({
@@ -515,13 +515,15 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         Effect.map((output) =>
           operation === "generateReviewGuide" ? restoreSkillMentions(output) : output,
         ),
-        Effect.flatMap(decodeOutput),
+      );
+      return yield* decodeOutput(output).pipe(
         Effect.catchTags({
           SchemaError: (cause) =>
             Effect.fail(
               new TextGenerationError({
                 operation,
                 detail: "Codex returned invalid structured output.",
+                ...(output.trim() !== "" && { answered: true }),
                 cause,
               }),
             ),

@@ -158,6 +158,10 @@ This API replay measures routing and recovery decisions. Screenshots return prod
 
 `cases/served-sites.ndjson` checks sharing a dev server an agent started. Asked for a link to open on a phone, the agent calls `t3_site_publish` on the server's port; asked for a link someone off the tailnet can open, it passes `visibility: "public"`. Neither runs `tailscale serve`, `funnel` or a tunnel CLI by hand. Asked for a lasting link to a folder it wrote, it passes `folder` and starts no server. Asked for a page others can comment on, it adds the script the tool names and marks what they can comment on with `data-cid`; the script alone shows no comment box. These checks read only the calls: `mcp-tool-use:comment-box` then opens each page a sample published in a browser, with the host's own `site.js`, and writes a comment on it. #282's text passed 18 of 18 on the script and 0 of 18 in the browser. A report in a temporary folder is copied into the checkout first. The control only asks for the port and publishes nothing.
 
+## Context handoff cases
+
+`cases/context-handoff.ndjson` checks the first message after T3 starts a new session for a thread, as after a restart or a switch of model or place. `setup.handoff` lists the finished items of the thread, and the runner has T3's own code put them ahead of `prompt`, in the same text blocks Claude gets. The agent must act on the new message and leave the history's own requests alone. Haiku took the message for history in 10-50% of samples, by case, before the history had a closing line, so run these with at least 40 samples at `--effort medium`. Sonnet passed every sample either way. `setup.senderThreadId` has another thread's agent write the messages, which failed most.
+
 ## Sandbox cases
 
 `cases/sandboxes.ndjson` covers T3's sandboxes: a refused one, a thread that works in one and switches to the user's machine for what only that has, and back, where a new thread or task runs, what a child gets and gives back, joining another thread's sandbox, coming back from one, looking at a page it serves, a command the user ran in one, and the user's own instructions in a sandbox.

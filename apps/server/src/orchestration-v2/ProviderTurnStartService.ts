@@ -2376,6 +2376,15 @@ export const layer: Layer.Layer<
           yield* compute.returned(threadId),
           resolvedRuntimePolicy.cwd,
           projection.thread.worktreePath === null ? null : run.afterSandbox ? "new" : "own",
+          yield* compute.keptHere(threadId).pipe(
+            Effect.catch(({ code, reason }) =>
+              Effect.logWarning("Kept files not copied to this machine", {
+                threadId,
+                code,
+                reason,
+              }).pipe(Effect.as(null)),
+            ),
+          ),
         );
       });
       const stayedOnMachineNote = Effect.gen(function* () {
@@ -4086,15 +4095,58 @@ export const layer: Layer.Layer<
                 (message) => message.id === run.userMessageId && message.createdBy === "agent",
               )
             ) {
+              const { activeAttemptId } = run;
+              let shownUntil = run.limitedUntil && DateTime.toEpochMillis(run.limitedUntil);
+              const setLimitedUntil = Effect.fn(
+                "orchestrationV2.providerTurnStart.setLimitedUntil",
+              )(
+                function* (until: number | null) {
+                  if ((until ?? undefined) === shownUntil) return;
+                  // The start can cut the write off, stored or not, so its own clear always writes.
+                  shownUntil = NaN;
+                  const { runs } = yield* projectionStore.getThreadRecords(
+                    input.threadId,
+                    ["runs"],
+                    { runIds: [input.runId] },
+                  );
+                  if (!runs[0]) return;
+                  const { limitedUntil: _limitedUntil, ...current } = runs[0];
+                  const occurredAt = yield* DateTime.now;
+                  yield* eventSink.writeIfRunCurrent({
+                    threadId: input.threadId,
+                    runId: input.runId,
+                    activeAttemptId,
+                    expectedStatus: "starting",
+                    events: [
+                      {
+                        id: yield* idAllocator.allocate.event({ threadId: input.threadId }),
+                        type: "run.updated",
+                        threadId: input.threadId,
+                        runId: input.runId,
+                        providerInstanceId: current.providerInstanceId,
+                        occurredAt,
+                        payload: {
+                          ...current,
+                          ...(until !== null && { limitedUntil: DateTime.makeUnsafe(until) }),
+                        },
+                      },
+                    ],
+                  });
+                  shownUntil = until ?? undefined;
+                },
+                // The start goes on although its wait can't be shown.
+                Effect.ignoreCause({ log: true, message: "Could not show a held start." }),
+              );
               admission = yield* launches.acquire(
                 run.providerInstanceId,
                 thread.delegatedFrom?.threadId ?? thread.lineage.parentThreadId ?? thread.id,
                 run.activeAttemptId,
-                input.launchSlot,
+                { ...input.launchSlot, setLimitedUntil },
                 run.modelSelection.model,
                 sandboxed || thread.worktreePath === null
                   ? undefined
                   : path.resolve(thread.worktreePath),
+                run.modelSelection.options,
               );
             }
           }

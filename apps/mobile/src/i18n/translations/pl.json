@@ -9132,6 +9132,12 @@
   "8d197b81c6f5e184": ["Łączenie z ", ["provider"]],
   "050c92d7ab3abe95": ["Uruchamianie ", ["provider"]],
   "f000b56920d8deae": "Uruchamianie",
+  "4cd1e8fc19d96f7b": [
+    "Oczekiwanie z powodu limitu użycia ",
+    ["provider"],
+    ", następna próba: ",
+    ["time"]
+  ],
   "552052a11ae4c14c": "Bezczynne",
   "522d9cf03359e241": "Oczekiwanie",
   "a9085ba0260e7e7b": "Ukończone",
@@ -17621,6 +17627,8 @@
   "2ae0552a98ff6f63": [["path"], " (repozytorium Git)"],
   "fb92f9a8a382751e": [["path"], " (należy do innego użytkownika w piaskownicy)"],
   "9e28f927f68b28fb": [["path"], " (umiejętność lub polecenie projektu: zmień poza piaskownicą)"],
+  "948185d6e409a80a": [["path"], " (nie w pełni zapisany)"],
+  "543a9ad94a3b539f": [["path"], " (nie można odczytać)"],
   "e529ba0c9beace3e": [["named"], " i jeszcze ", ["rest"]],
   "5d5f7196b220bdbe": "Nie zapisano ich, więc zostaną w tej piaskownicy:",
   "00d612a3a3227def": "Nie zapisano ich, więc zostaną tutaj i przepadną, gdy ta piaskownica zatrzyma się po przeniesieniu:",

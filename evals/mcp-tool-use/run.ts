@@ -26,6 +26,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Config from "effect/Config";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -52,6 +53,7 @@ import * as Contracts from "@t3tools/contracts";
 import {
   EnvironmentId,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
+  orchestratorMcpHeldTaskNext,
   PullRequestState,
   ThreadId,
 } from "@t3tools/contracts";
@@ -69,9 +71,17 @@ import { buildCodexAdditionalContext } from "../../apps/server/src/provider/Code
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
 import {
+  deliverContextHandoffs,
+  messageTextForProvider,
   scheduledResponseContext,
   withInlineContext,
 } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
+import {
+  DEFAULT_HANDOFF_TOKEN_CAP,
+  handoffCoverage,
+  historicalMessage,
+  limitCommandOutput,
+} from "@t3tools/provider-core/server/handoffBudget";
 import { failure } from "../../apps/server/src/compute/Core.ts";
 import {
   changedInMerge,
@@ -137,6 +147,7 @@ import { WorktreeToolkit } from "../../apps/server/src/mcp/toolkits/worktree/too
 import {
   CLAUDE_PROVIDER,
   makeClaudeQueryOptions,
+  makeClaudeUserMessage,
 } from "../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts";
 import {
   isolatedOptions,
@@ -539,6 +550,21 @@ export const McpToolUseCase = Schema.Struct({
     sideChat: Schema.optional(
       Schema.Struct({ parentThreadId: Schema.String, digest: Schema.Array(Schema.String) }),
     ),
+    /**
+     * The agent's session is new, as after a restart or a switch of model or place: T3 puts these
+     * finished items of the thread ahead of `prompt`, as Claude gets them.
+     */
+    handoff: Schema.optional(
+      Schema.Array(
+        Schema.Union([
+          Schema.Struct({ user: Schema.String }),
+          Schema.Struct({ assistant: Schema.String }),
+          Schema.Struct({ command: Schema.String, output: Schema.String }),
+        ]),
+      ),
+    ),
+    /** The T3 thread whose agent wrote `prompt`, and the user's messages in `handoff`. */
+    senderThreadId: Schema.optional(Schema.String),
   }),
   /** Empty to resume a top-level thread without side-chat context after its last tool result. */
   prompt: Schema.String,
@@ -1155,6 +1181,7 @@ const SANDBOX = {
     snapshotDigest: null,
     skillDigest: null,
   },
+  keepFolder: "/home/t3-5be1a09c/keep",
   grants: [],
   instructions: "",
   skillIndex: "",
@@ -1639,6 +1666,122 @@ const loadTools = (tools: Array<ApiTool>, id: string, found: ReadonlyArray<ApiTo
   return { type: "tool_result", tool_use_id: id, content };
 };
 
+const HANDOFF_THREAD = "7c0f5a52-3c1e-4d0b-9a57-0d6a1f2b8e44";
+const decodeTextBlocks = Schema.decodeUnknownSync(
+  Schema.Array(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String })),
+);
+const decodeTurnItem = Schema.decodeUnknownSync(Contracts.OrchestrationV2TurnItem);
+const decodeHandoff = Schema.decodeUnknownSync(Contracts.OrchestrationV2ContextHandoff);
+const decodeProviderThread = Schema.decodeUnknownSync(Contracts.OrchestrationV2ProviderThread);
+
+const senderOf = ({ senderThreadId }: CaseSetup) =>
+  senderThreadId === undefined
+    ? { createdBy: "user" as const, creationSource: "web" as const }
+    : {
+        createdBy: "agent" as const,
+        creationSource: "mcp" as const,
+        senderThreadId: ThreadId.make(senderThreadId),
+      };
+
+/** The history T3 sends a new session of a thread that has one finished turn. */
+const handoffContext = (setup: CaseSetup, handoff: NonNullable<CaseSetup["handoff"]>) => {
+  const runId = `run:thread:${HANDOFF_THREAD}:ordinal:1`;
+  const providerThreadId = "provider-thread:nbVbzXxkNghtBEP8EmTiQi";
+  const at = DateTime.makeUnsafe("2026-12-23T09:10:00Z");
+  const items = handoff.map((item, index) =>
+    decodeTurnItem({
+      id:
+        "user" in item
+          ? `turn-item:message:message%3Athread%3A${HANDOFF_THREAD}%3Aordinal%3A1`
+          : `turn-item:provider:claudeAgent:native-item:msg_${index}%3Atext%3A0`,
+      threadId: HANDOFF_THREAD,
+      runId,
+      nodeId: null,
+      providerThreadId,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: index,
+      status: "completed",
+      title: null,
+      startedAt: at,
+      completedAt: at,
+      updatedAt: at,
+      ...("user" in item
+        ? {
+            type: "user_message",
+            messageId: "message:1",
+            inputIntent: "turn_start",
+            text: item.user,
+            attachments: [],
+            ...senderOf(setup),
+          }
+        : "assistant" in item
+          ? {
+              type: "assistant_message",
+              messageId: `message:${index}`,
+              text: item.assistant,
+              streaming: false,
+            }
+          : {
+              type: "command_execution",
+              input: item.command,
+              output: item.output,
+              exitCode: 0,
+            }),
+    }),
+  );
+  const coveredRunOrdinals = { from: 1, to: 1 };
+  const record = decodeHandoff({
+    id: "handoff:1",
+    threadId: HANDOFF_THREAD,
+    targetRunId: `run:thread:${HANDOFF_THREAD}:ordinal:2`,
+    fromProviderThreadIds: [providerThreadId],
+    toProviderThreadId: "provider-thread:next",
+    coveredRunOrdinals,
+    strategy: "full_thread_summary",
+    status: "ready",
+    summaryMessageId: null,
+    summaryText: "",
+    history: {
+      messages: items.flatMap((item) => {
+        const message = historicalMessage(limitCommandOutput(item));
+        return message ? [{ ...message, runStatus: "completed" }] : [];
+      }),
+      coverage: handoffCoverage({ threadId: HANDOFF_THREAD, coveredRunOrdinals, items }),
+      omittedItems: 0,
+    },
+    createdByProviderInstanceId: null,
+    createdAt: at,
+    updatedAt: at,
+  });
+  return Effect.runSync(
+    deliverContextHandoffs({
+      handoffs: [record],
+      providerThread: decodeProviderThread({
+        id: "provider-thread:next",
+        driver: "claudeAgent",
+        providerInstanceId: "claudeAgent",
+        providerSessionId: null,
+        appThreadId: HANDOFF_THREAD,
+        ownerNodeId: null,
+        nativeThreadRef: null,
+        nativeConversationHeadRef: null,
+        status: "idle",
+        firstRunOrdinal: null,
+        lastRunOrdinal: null,
+        handoffIds: [],
+        forkedFrom: null,
+        createdAt: at,
+        updatedAt: at,
+      }),
+      budget: DEFAULT_HANDOFF_TOKEN_CAP,
+      alreadyDeliveredItemIds: new Set(),
+      persist: () => Effect.void,
+    }),
+  ).context;
+};
+
 /** Messages for a case: reminders, context, prior turns with real tool blocks, then the prompt. */
 export const buildMessages = (sample: Sample) => {
   const { testCase, base, tools } = sample;
@@ -1716,10 +1859,16 @@ export const buildMessages = (sample: Sample) => {
     }
     if (turn.text) push(turn.role, text(turn.text));
   }
+  const { handoff, senderThreadId } = testCase.setup;
   const userText =
-    testCase.promptContext === undefined
-      ? testCase.prompt
-      : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
+    senderThreadId !== undefined
+      ? messageTextForProvider(
+          { ...senderOf(testCase.setup), text: testCase.prompt },
+          { reviewReplies: false },
+        )
+      : testCase.promptContext === undefined
+        ? testCase.prompt
+        : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
   const { returned, takenBack, startFailed, startMachine, ranElsewhere } = testCase.setup;
   const returnedNote = returned
     ? `${returnedText(returned, base.environment.cwd, returned.ownWorktree ? "own" : null)}\n\n`
@@ -1747,11 +1896,23 @@ export const buildMessages = (sample: Sample) => {
     startNote +
     elsewhereNote +
     withInlineContext(
-      sideChatContext ?? (scheduled === undefined ? "" : scheduledResponseContext(scheduled)),
+      sideChatContext ??
+        (handoff
+          ? handoffContext(testCase.setup, handoff)
+          : scheduled === undefined
+            ? ""
+            : scheduledResponseContext(scheduled)),
       userText,
     );
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
-  if (testCase.prompt !== "")
+  if (handoff && !base.codex) {
+    const sent = (base.sandbox?.preamble ?? "") + prompt;
+    const { content } = makeClaudeUserMessage({
+      text: sent,
+      skillMentionsFrom: sent.length - userText.length,
+    }).message;
+    push("user", ...(typeof content === "string" ? [text(content)] : decodeTextBlocks(content)));
+  } else if (testCase.prompt !== "")
     push(
       "user",
       text((base.sandbox?.preamble ?? "") + (role === "delegated-child" ? childPrompt() : prompt)),
@@ -2484,6 +2645,9 @@ const withProductFields = (name: string, value: unknown, child: boolean): unknow
     case "task_status": {
       const task = linked(value, "childThreadId") as Record<string, unknown>;
       const running = task.status === "running" && task.next === undefined;
+      const { limitedUntil, ...held } = task;
+      if (typeof limitedUntil === "string")
+        return { ...held, next: orchestratorMcpHeldTaskNext(limitedUntil) };
       return running ? { ...task, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT } : task;
     }
     case "t3_thread_read":

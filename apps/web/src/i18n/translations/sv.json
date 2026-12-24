@@ -3548,6 +3548,12 @@
   "8d197b81c6f5e184": ["Ansluter till ", ["provider"]],
   "050c92d7ab3abe95": ["Startar ", ["provider"]],
   "f000b56920d8deae": "Startar",
+  "4cd1e8fc19d96f7b": [
+    "Väntar på grund av användningsgränsen för ",
+    ["provider"],
+    ", nästa försök: ",
+    ["time"]
+  ],
   "552052a11ae4c14c": "Inaktiv",
   "522d9cf03359e241": "Väntar",
   "a9085ba0260e7e7b": "Slutförd",
@@ -26486,6 +26492,8 @@
   "2ae0552a98ff6f63": [["path"], " (Git-repo)"],
   "fb92f9a8a382751e": [["path"], " (tillhör en annan användare i sandlådan)"],
   "9e28f927f68b28fb": [["path"], " (projektets färdighet eller kommando: ändra utanför sandlådan)"],
+  "948185d6e409a80a": [["path"], " (inte helt sparad)"],
+  "543a9ad94a3b539f": [["path"], " (kan inte läsas)"],
   "e529ba0c9beace3e": [["named"], " och ", ["rest"], " till"],
   "5d5f7196b220bdbe": "Inte sparade, så de här stannar i den här sandlådan:",
   "00d612a3a3227def": "Inte sparade, så de här stannar kvar och går förlorade när den här sandlådan stoppas efter flytten:",

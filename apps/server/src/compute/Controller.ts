@@ -15,6 +15,7 @@ import { dispatches } from "./Dispatch.ts";
 import { elsewhere } from "./Elsewhere.ts";
 import type { Refusals } from "./Extension.ts";
 import { hub } from "./Hub.ts";
+import { keptFiles } from "./KeptFiles.ts";
 import { closeEnded, jobs, recordStatus } from "./Jobs.ts";
 import { machineAccess } from "./MachineAccess.ts";
 import { moves } from "./Moves.ts";
@@ -116,6 +117,7 @@ function makeAll(
     turnStopped,
     ...saved,
     ...publishedFiles(ports),
+    ...keptFiles(ports),
     ...threadFiles(ports),
     returnToMachine: returns(ports, { leave, left, mayLeave }, saved),
     ...runs(ports),

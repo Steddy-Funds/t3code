@@ -18,7 +18,7 @@ import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
 
 import type { ComputeGuestWorkspace, ComputeGuestWorkspaceRequest } from "../ComputePorts.ts";
-import { digest, failure, fingerprint } from "../Core.ts";
+import { digest, failure, fingerprint, keepFolder } from "../Core.ts";
 import { installSkills, skillFolder } from "../skills/Install.ts";
 import { files, inside, resolvePath, rootDirectory } from "../worker/Files.ts";
 import { placeAttachment } from "./Attach.ts";
@@ -49,6 +49,7 @@ import {
   withheldFields,
   WorkspaceBase,
 } from "./Manifest.ts";
+import { checkKeptSaved, keptBlobs, saveKept, type KeptSave } from "./Kept.ts";
 import { readKnown, updateKnown, writeKnown } from "./Known.ts";
 import { pack } from "./Pack.ts";
 import { checkReplaceable, clearStaging, occupied, stageRoot, type StagedRoot } from "./Restore.ts";
@@ -68,6 +69,8 @@ const WorkspaceState = Schema.Struct({
     Schema.Struct({
       content: ComputeDigest,
       seen: ComputeDigest,
+      /** How the `keep` folder was. Null where there was none. */
+      keptSeen: Schema.optionalKey(Schema.NullOr(Schema.String)),
       start: Schema.NullOr(ComputeCommit),
     }),
   ),
@@ -227,6 +230,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     blobs: Blobs,
     user: JobUser | undefined,
     cache: LeafCache,
+    { kept, seen: keptSeen }: KeptSave,
   ): Promise<ComputeWorkerResult> => {
     const { roots } = context;
     const { start = null, twoPacks = false, approved = [], leaveOut, unmerged } = command;
@@ -322,9 +326,10 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       ),
       refsLeft: bases.reduce((total, { beside }) => total + (beside?.left ?? 0), 0),
       ...leftOutFields([...left.values()]),
+      ...(kept && { kept }),
     };
     const manifest = await blobs.put(manifestBytes(content));
-    const saved = { content: contentDigest(content), seen, start };
+    const saved = { content: contentDigest(content), seen, keptSeen, start };
     await writeRecord(statePath(context), {
       ...previous,
       revision: command.revision,
@@ -337,6 +342,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         ...treeDigests,
         ...bases.flatMap(packsOf).map(({ digest }) => digest),
         ...entryBlobs({ entries }),
+        ...keptBlobs({ kept }),
       ]),
     );
     return { kind: "manifest", digest: manifest };
@@ -352,6 +358,8 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     const blobs = await openBlobs(NodePath.join(folder(context), "blobs"));
     const known: LeafCache = command.quick ? await readKnown(knownPath(context)) : new Map();
     const read: LeafCache = new Map(known);
+    const keptRead: LeafCache = new Map(known);
+    const kept = await saveKept(context, user, keptRead, blobs);
     for (let tries = 1; ; tries++) {
       if (!command.quick) read.clear();
       else if (tries === 3) {
@@ -360,7 +368,8 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         read.clear();
       }
       try {
-        const result = await captureOnce(context, command, state, blobs, user, read);
+        const result = await captureOnce(context, command, state, blobs, user, read, kept);
+        for (const [file, leaf] of keptRead) if (!read.has(file)) read.set(file, leaf);
         await updateKnown(knownPath(context), known, read);
         return result;
       } catch (error) {
@@ -418,6 +427,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
     await NodeFSP.mkdir(scratch, { recursive: true, mode: 0o700 });
     for (const { root } of pending) await clearStaging(root, user);
     const staged: Array<StagedRoot & { root: string }> = [];
+    let kept: StagedRoot | undefined;
     try {
       for (const { root, at } of pending) {
         const base = bases[at];
@@ -426,6 +436,20 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         const copy = await stageRoot(scratch, root, base, entries, blobs, user, command.author);
         staged.push({ root, ...copy });
       }
+      const keep = roots[0] === undefined ? null : keepFolder(roots[0]);
+      if (keep !== null) {
+        await checkReplaceable([keep]);
+        const base = { git: false, branch: null, commit: null, shallow: [], pack: null };
+        const entries = [];
+        // One that no store has any more is lost already, and keeps nobody from the rest.
+        const from = command.kept ? readManifest(await blobs.read(command.kept)).kept : undefined;
+        for (const entry of from?.threadId === threadId ? from.entries : [])
+          if (entry.value.kind !== "file" || (await blobs.size(entry.value.digest)) !== null)
+            entries.push(entry);
+        kept = await stageRoot(scratch, keep, base, entries, blobs, user, undefined, true);
+        // Before the roots, whose claim says that everything is there.
+        await kept.publish();
+      }
       for (const { root, publish, refsLost: lost } of staged) {
         await writeRecord(claimPath(root), { ...claimed, published: false });
         await publish();
@@ -433,11 +457,14 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
         refsLost += lost;
       }
     } finally {
-      for (const { discard } of staged) await discard();
+      for (const { discard } of [...staged, ...(kept ? [kept] : [])]) await discard();
     }
     await writeRecord(statePath(context), { ...state, revision: manifest.revision, bases });
     // No program had them open yet, so these need no time to settle.
-    await writeKnown(knownPath(context), new Map(staged.flatMap(({ files }) => [...files])));
+    await writeKnown(
+      knownPath(context),
+      new Map([...staged, ...(kept ? [kept] : [])].flatMap(({ files }) => [...files])),
+    );
     return done();
   };
 
@@ -457,6 +484,7 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       now.push({ root, state, refs });
     }
     if (seenOf(now) !== saved.seen) throw failure("snapshot_mismatch", "workspace");
+    await checkKeptSaved(roots[0], user, saved.keptSeen ?? null);
     for (const [at, { root, state }] of now.entries())
       await checkWhole({ cwd: root, user }, state, bases[at], start);
   };
@@ -501,7 +529,12 @@ export function makeGuestWorkspace(options: GuestWorkspaceOptions) {
       // Root's, so it also gets into folders the account closed. It starts in one that only root can
       // replace, and follows no link.
       const nowhere = () => new NodeStream.Writable({ write: (_chunk, _encoding, done) => done() });
-      const gone = [...own, ...(folderOnly ? [] : caches.map((at) => NodePath.join(home, at)))]
+      const keep = folderOnly ? [] : own.flatMap((root) => keepFolder(root) ?? []);
+      const gone = [
+        ...own,
+        ...keep,
+        ...(folderOnly ? [] : caches.map((at) => NodePath.join(home, at))),
+      ]
         .map((path) => path.replace(/[\\*?[]/g, "\\$&"))
         .flatMap((path) => ["-o", "-path", path, "-o", "-path", `${path}/*`])
         .slice(1);

@@ -441,6 +441,47 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
     },
   );
 
+  it.effect("a turn sent after a refusal lets the held delegated starts go", () => {
+    const parent = Thread.ref("held-parent");
+    const child = Thread.ref("held-child");
+    const refused = Thread.ref("held-refused");
+    const before = Thread.ref("held-before");
+    const after = Thread.ref("held-after");
+    return noContinueStory(
+      Story.runningTurn(parent, "Delegate the work"),
+      Story.runningTurn(before, "Started before the limit"),
+      Story.runningTurn(refused, "Runs into the limit"),
+      Story.emit(
+        Provider.turnFailed(refused, {
+          message: "Request rejected (429)",
+          class: "usage_limit",
+          code: "usage_limit",
+          resetInMs: 4 * 60 * 60_000,
+        }),
+      ),
+      Story.when(Thread.delegate(parent, "Do the work", { as: child, completionWake: "always" })),
+      Story.advance("10 seconds"),
+      Story.runs(child, ["starting"]),
+      Story.projection(child, (p) => assert.isDefined(p.runs[0]?.limitedUntil)),
+
+      // Sent before the refusal, so it says nothing about what the provider takes now.
+      Story.emit(Provider.turnRunning(before, 100, 20)),
+      Story.emit(Provider.turnCompleted(before)),
+      // A local command completes without an answer from the model.
+      Story.runningTurn(after, "/status"),
+      Story.emit(Provider.turnCompleted(after)),
+      Story.advance("10 seconds"),
+      Story.runs(child, ["starting"]),
+
+      Story.when(Thread.send(after, "Say hello")),
+      Story.turnStarts(after),
+      Story.emit(Provider.turnRunning(after, 100, 20)),
+      Story.emit(Provider.turnCompleted(after)),
+      Story.turnStarts(child),
+      Story.projection(child, (p) => assert.isUndefined(p.runs[0]?.limitedUntil)),
+    );
+  });
+
   it.effect("a delegated child that fails to start reaches its parent after a failed read", () => {
     const parent = Thread.ref("terminal-retry-parent");
     const child = Thread.ref("terminal-retry-child");

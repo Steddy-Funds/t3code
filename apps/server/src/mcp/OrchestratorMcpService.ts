@@ -11,6 +11,7 @@ import {
   type ModelSelection,
   NodeId,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
+  orchestratorMcpHeldTaskNext,
   TurnItemId,
   type OrchestrationV2ForceStopThreadResult,
   type OrchestrationV2Run,
@@ -1313,6 +1314,8 @@ function threadRun(
     runId: run.id,
     ordinal: run.ordinal,
     status: run.status,
+    ...(run.status === "starting" &&
+      run.limitedUntil && { limitedUntil: DateTime.formatIso(run.limitedUntil) }),
     providerInstanceId: run.modelSelection.instanceId,
     model: run.modelSelection.model,
     ...(executedModel === null ? {} : { executedModel }),
@@ -2462,7 +2465,13 @@ const make = Effect.gen(function* () {
     const response: OrchestratorMcpDelegateTaskResult =
       endsTaskWait(result) || task.completionDelivery?.state === "disposed"
         ? result
-        : { ...result, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT };
+        : {
+            ...result,
+            next:
+              executionRun?.status === "starting" && executionRun.limitedUntil
+                ? orchestratorMcpHeldTaskNext(DateTime.formatIso(executionRun.limitedUntil))
+                : ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
+          };
     if (
       acknowledgeTerminal &&
       isTerminalTaskStatus(status) &&

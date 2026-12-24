@@ -126,6 +126,26 @@ function claudeErrorResult(stdout: string): string | undefined {
     .findLast((result) => result.length > 0);
 }
 
+const ClaudeResult = Schema.Struct({
+  type: Schema.Literal("result"),
+  subtype: Schema.String,
+  is_error: Schema.optionalKey(Schema.Boolean),
+  result: Schema.optionalKey(Schema.String),
+});
+const isClaudeResult = Schema.is(ClaudeResult);
+
+/**
+ * The model answered, although not in the form asked for: with plain text, or each time with
+ * output that doesn't fit. Nothing at all, a limit or a failed login is no answer.
+ */
+function claudeAnswered(stdout: string): boolean {
+  const output = Option.getOrUndefined(decodeJsonOption(stdout));
+  const messages: ReadonlyArray<unknown> = Array.isArray(output) ? output : [output];
+  const last = messages.findLast(isClaudeResult);
+  if (last?.subtype === "error_max_structured_output_retries") return true;
+  return last?.subtype === "success" && !last.is_error && !!last.result?.trim();
+}
+
 export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(function* (
   claudeSettings: ClaudeSettings,
   environment?: NodeJS.ProcessEnv,
@@ -449,6 +469,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
               detail.length > 0
                 ? `Claude CLI command failed: ${detail}`
                 : `Claude CLI command failed with code ${exitCode}.`,
+            ...(claudeAnswered(stdoutDetail) && { answered: true }),
           }),
         );
       }),
@@ -472,6 +493,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
             new TextGenerationError({
               operation,
               detail: "Claude CLI returned unexpected output format.",
+              ...(claudeAnswered(rawStdout) && { answered: true }),
               cause,
             }),
           ),
@@ -489,6 +511,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
             new TextGenerationError({
               operation,
               detail: "Claude returned invalid structured output.",
+              ...((envelope?.structured_output !== undefined || claudeAnswered(rawStdout)) && {
+                answered: true,
+              }),
               cause,
             }),
           ),

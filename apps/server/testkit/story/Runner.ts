@@ -176,21 +176,25 @@ const run = Effect.fn("Story.run")(function* (
   };
 
   const workers = yield* FiberSet.make<void, never>();
+  // As the daemon does, so a provider's limit holds the starts that agents ask for.
+  const launchSlot = { capacity: 8, release: Effect.void };
   let workerFailure: string | undefined;
   const startWorker = Effect.suspend(() => {
     const handoff = quiescence.tracker.enqueue();
     return FiberSet.run(
       workers,
-      quiescence.tracker.busy(Effect.sync(handoff).pipe(Effect.andThen(worker.runOnce()))).pipe(
-        Effect.provideService(Quiescence.Quiescence, quiescence.tracker),
-        Effect.asVoid,
-        Effect.catchCause((cause) =>
-          Effect.sync(() => {
-            if (!Cause.hasInterruptsOnly(cause)) workerFailure ??= String(Cause.squash(cause));
-          }),
+      quiescence.tracker
+        .busy(Effect.sync(handoff).pipe(Effect.andThen(worker.runOnce({ launchSlot }))))
+        .pipe(
+          Effect.provideService(Quiescence.Quiescence, quiescence.tracker),
+          Effect.asVoid,
+          Effect.catchCause((cause) =>
+            Effect.sync(() => {
+              if (!Cause.hasInterruptsOnly(cause)) workerFailure ??= String(Cause.squash(cause));
+            }),
+          ),
+          Effect.ensuring(Effect.sync(handoff)),
         ),
-        Effect.ensuring(Effect.sync(handoff)),
-      ),
     );
   });
 

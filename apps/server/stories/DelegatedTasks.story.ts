@@ -462,6 +462,7 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
       Story.when(Thread.delegate(parent, "Do the work", { as: child, completionWake: "always" })),
       Story.advance("10 seconds"),
       Story.runs(child, ["starting"]),
+      Story.projection(child, (p) => assert.isDefined(p.runs[0]?.limitedUntil)),
 
       // Sent before the refusal, so it says nothing about what the provider takes now.
       Story.emit(Provider.turnRunning(before, 100, 20)),
@@ -477,6 +478,7 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
       Story.emit(Provider.turnRunning(after, 100, 20)),
       Story.emit(Provider.turnCompleted(after)),
       Story.turnStarts(child),
+      Story.projection(child, (p) => assert.isUndefined(p.runs[0]?.limitedUntil)),
     );
   });
 

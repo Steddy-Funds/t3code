@@ -154,6 +154,21 @@ function providerStartingPhase(phase: string | undefined, provider: string) {
   }
 }
 
+// Kept: building one is slow on Hermes, and this runs for every update of a thread.
+let nextTryFormats: Record<"day" | "today" | "later", Intl.DateTimeFormat> | undefined;
+function nextTryTime(until: DateTime.Utc) {
+  const clock = { hour: "numeric", minute: "2-digit" } as const;
+  nextTryFormats ??= {
+    day: new Intl.DateTimeFormat(undefined, { dateStyle: "short" }),
+    today: new Intl.DateTimeFormat(undefined, clock),
+    later: new Intl.DateTimeFormat(undefined, { month: "numeric", day: "numeric", ...clock }),
+  };
+  const { day, today, later } = nextTryFormats;
+  const at = DateTime.toEpochMillis(until);
+  const isToday = day.format(at) === day.format(DateTime.toEpochMillis(DateTime.nowUnsafe()));
+  return (isToday ? today : later).format(at);
+}
+
 /** The instances a client knows, so a run names its provider before the provider session exists. */
 export type ProviderDrivers = ReadonlyArray<
   Pick<ServerProvider, "instanceId" | "driver" | "displayName">
@@ -165,6 +180,8 @@ export function presentProviderStarting(input: {
   readonly driver: ProviderDriverKind | undefined;
   readonly displayName?: string | undefined;
   readonly phase?: string | undefined;
+  /** When T3 tries again to start a run that the provider's limit holds, as shown. */
+  readonly nextTry?: string | undefined;
 }): Pick<
   ThreadRunSummary,
   "providerStartingLabel" | "providerStartingLabelMsg" | "providerStarting"
@@ -175,7 +192,9 @@ export function presentProviderStarting(input: {
   const label =
     name === undefined
       ? msg({ context: "a provider is launching" })`Starting`
-      : providerStartingPhase(input.phase, name);
+      : input.nextTry === undefined
+        ? providerStartingPhase(input.phase, name)
+        : msg`Waiting for ${{ provider: name }}'s usage limit, next try: ${{ time: input.nextTry }}`;
   return {
     providerStartingLabel: markedTextEnglish([label]),
     providerStartingLabelMsg: label,
@@ -201,6 +220,7 @@ function providerStarting(
   session: OrchestrationV2ProviderSession | undefined,
   phase: string | undefined,
   providers: ProviderDrivers | undefined,
+  formatTime: (at: DateTime.Utc) => string,
 ) {
   const provider = providers?.find((candidate) => candidate.instanceId === run.providerInstanceId);
   return presentProviderStarting({
@@ -208,6 +228,8 @@ function providerStarting(
     driver: session?.driver ?? provider?.driver,
     displayName: provider?.displayName,
     phase,
+    nextTry:
+      run.status === "starting" && run.limitedUntil ? formatTime(run.limitedUntil) : undefined,
   });
 }
 
@@ -222,6 +244,7 @@ function summarizeThreadRun(
   projection: ThreadStructure,
   run: OrchestrationV2ThreadProjection["runs"][number],
   providers?: ProviderDrivers,
+  formatTime = nextTryTime,
 ): ThreadRunSummary {
   const turnStatus = ACTIVITY_RUN_STATUSES.has(run.status)
     ? latestProviderTurnForAttempt(projection.providerTurns, run.activeAttemptId)?.status
@@ -245,13 +268,13 @@ function summarizeThreadRun(
     // keep reporting that step after their turn opens, until the first output.
     ...(turnStatus === undefined
       ? PROVIDER_STARTING_RUN_STATUSES.has(run.status) &&
-        (phase !== undefined || sessionNeedsLaunch(session))
-        ? providerStarting(run, session, phase, providers)
+        (phase !== undefined || run.limitedUntil !== undefined || sessionNeedsLaunch(session))
+        ? providerStarting(run, session, phase, providers, formatTime)
         : {}
       : turnStatus === "pending" || turnStatus === "running"
         ? phase === undefined || runHasProviderOutput(projection, run.id)
           ? {}
-          : providerStarting(run, session, phase, providers)
+          : providerStarting(run, session, phase, providers, formatTime)
         : { turnEnded: true }),
     ...(run.sourcePlanRef === undefined ? {} : { sourcePlanRef: run.sourcePlanRef }),
   };
@@ -284,11 +307,13 @@ export function deriveLatestThreadRun(projection: ThreadStructure): ThreadRunSum
 export function deriveThreadActivityRun(
   projection: ThreadStructure,
   providers?: ProviderDrivers,
+  /** For a client with a setting of its own for times. */
+  formatTime?: (at: DateTime.Utc) => string,
 ): ThreadRunSummary | null {
   const run =
     latestMatchingRun(projection, (candidate) => ACTIVITY_RUN_STATUSES.has(candidate.status)) ??
     presentedLatestRun(projection);
-  return run === null ? null : summarizeThreadRun(projection, run, providers);
+  return run === null ? null : summarizeThreadRun(projection, run, providers, formatTime);
 }
 
 /**

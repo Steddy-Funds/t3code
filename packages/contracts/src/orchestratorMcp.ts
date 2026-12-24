@@ -284,6 +284,8 @@ export const orchestratorMcpThreadReadOnly = (
 // Set only on results for still-running tasks whose completion will wake the parent.
 export const ORCHESTRATOR_MCP_RUNNING_TASK_NEXT =
   "Completion wakes this thread. Do not wait on it or poll it. Continue other work, and end your turn when none is left.";
+export const orchestratorMcpHeldTaskNext = (until: string) =>
+  `Not started yet: the provider's usage limit refuses new work. T3 starts this task by itself and tries next at ${until}. Do not cancel it or delegate it again because of the wait. ${ORCHESTRATOR_MCP_RUNNING_TASK_NEXT}`;
 // A string, not a literal: linked environments on other versions send their own wording.
 const OrchestratorMcpRunningTaskNext = Schema.String;
 
@@ -635,6 +637,8 @@ export const OrchestratorMcpThreadRun = Schema.Struct({
   runId: RunId,
   ordinal: PositiveInt,
   status: OrchestrationV2RunStatus,
+  /** The provider's limit holds its start, and T3 tries again then. */
+  limitedUntil: Schema.optional(IsoDateTime),
   providerInstanceId: ProviderInstanceId,
   model: Schema.String,
   executedModel: Schema.optional(OrchestratorMcpExecutedModel),

@@ -200,6 +200,7 @@ const makeLimitedLogin = Effect.fnUntraced(function* (auth: ServerProvider["auth
   const instance = ProviderInstanceId.make("limited");
   const asked: string[] = [];
   const started: string[] = [];
+  const shown: Array<readonly [model: string, until: number | null]> = [];
   const serves = new Set<string>();
   let usageLimits: ServerProvider["usageLimits"];
   const report = () =>
@@ -280,7 +281,9 @@ const makeLimitedLogin = Effect.fnUntraced(function* (auth: ServerProvider["auth
   const start = (model: string) =>
     Effect.gen(function* () {
       const launches = yield* DelegateLaunches.DelegateLaunches;
-      const slot = { capacity: 4, release: Effect.void };
+      const setLimitedUntil = (until: number | null) =>
+        Effect.sync(() => void shown.push([model, until]));
+      const slot = { capacity: 4, release: Effect.void, setLimitedUntil };
       const attempt = RunAttemptId.make(model);
       const { valid } = yield* launches.acquire(instance, threadId, attempt, slot, model);
       assert.isTrue(yield* valid);
@@ -295,7 +298,7 @@ const makeLimitedLogin = Effect.fnUntraced(function* (auth: ServerProvider["auth
     yield* launches.finish(RunAttemptId.make("top-level"), true, turn);
     yield* TestClock.adjust("40 seconds");
   });
-  return { layer, asked, started, serves, publish, refuse, start, answer };
+  return { layer, asked, started, shown, serves, publish, refuse, start, answer };
 });
 
 it.effect("a custom endpoint that refused is asked for each model before a start is risked", () =>
@@ -304,7 +307,7 @@ it.effect("a custom endpoint that refused is asked for each model before a start
       status: "authenticated",
       endpoint: "https://endpoint.test",
     });
-    const { asked, started, serves, refuse, start, answer } = login;
+    const { asked, started, shown, serves, refuse, start, answer } = login;
     yield* Effect.gen(function* () {
       const resetAt = "1970-01-01T04:00:00.000Z";
       yield* refuse("one", resetAt);
@@ -322,6 +325,8 @@ it.effect("a custom endpoint that refused is asked for each model before a start
       serves.add("one");
       yield* TestClock.adjust("1 second");
       assert.deepEqual(asked, ["one", "two", "one", "two"]);
+      const shownForOne = shown.filter(([model]) => model === "one").map(([, until]) => until);
+      assert.deepEqual(shownForOne.slice(0, 3), [60_000, 180_000, null]);
       // One model's answer says nothing about another, and its refusal later holds only itself.
       assert.deepEqual(started, ["one"]);
       yield* answer("one");

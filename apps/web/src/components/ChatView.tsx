@@ -94,6 +94,7 @@ import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspaceAtom } from "../state/threadWorkspace";
 import { MissingWorkspaceWarning } from "./chat/ThreadWorkspaceDialog";
 import { ChatBannerLane } from "./chat/ChatBannerLane";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
@@ -284,6 +285,7 @@ import {
   useClientSettingsHydrated,
   useEnvironmentSettings,
 } from "../hooks/useSettings";
+import { formatUpcomingTimestamp } from "../timestampFormat";
 import { useDeadlinePassed, useNowAfterDeadlines } from "../hooks/useDeadline";
 import { usePanelAnimationSettings, usePanelPresence } from "../panelAnimations";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
@@ -1115,6 +1117,14 @@ export default function ChatView(props: ChatViewProps) {
       : deriveThreadActivityRun(
           serverProjection,
           serverThread === null ? undefined : activityProviders,
+          (at) =>
+            formatUpcomingTimestamp(
+              DateTime.formatIso(at),
+              timestampFormat,
+              undefined,
+              undefined,
+              messages,
+            ),
         );
   const serverRuntime =
     serverProjection === null ? null : deriveThreadStructureRuntime(serverProjection);

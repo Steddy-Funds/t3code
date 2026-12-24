@@ -389,6 +389,14 @@ describe("thread execution presentation", () => {
       deriveThreadActivityRun(projection, [{ instanceId, driver, displayName: undefined }])
         ?.providerStartingLabel,
     ).toBe("Starting ACP Registry");
+    const held = { ...startingRun, limitedUntil: now };
+    expect(
+      deriveThreadActivityRun(
+        { ...projection, runs: [held] },
+        [{ instanceId, driver, displayName: "OMP" }],
+        () => "14:05",
+      )?.providerStartingLabel,
+    ).toBe("Waiting for OMP's usage limit, next try: 14:05");
   });
 });
 

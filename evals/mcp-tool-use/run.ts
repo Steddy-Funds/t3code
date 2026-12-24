@@ -53,6 +53,7 @@ import * as Contracts from "@t3tools/contracts";
 import {
   EnvironmentId,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
+  orchestratorMcpHeldTaskNext,
   PullRequestState,
   ThreadId,
 } from "@t3tools/contracts";
@@ -2644,6 +2645,9 @@ const withProductFields = (name: string, value: unknown, child: boolean): unknow
     case "task_status": {
       const task = linked(value, "childThreadId") as Record<string, unknown>;
       const running = task.status === "running" && task.next === undefined;
+      const { limitedUntil, ...held } = task;
+      if (typeof limitedUntil === "string")
+        return { ...held, next: orchestratorMcpHeldTaskNext(limitedUntil) };
       return running ? { ...task, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT } : task;
     }
     case "t3_thread_read":

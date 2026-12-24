@@ -23,6 +23,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -153,6 +154,8 @@ export interface LaunchSlot {
   readonly release: Effect.Effect<unknown>;
   readonly capacity: number;
   readonly setResendWaiting?: (waiting: boolean) => Effect.Effect<void, EffectOutboxError>;
+  /** Hears until when a provider's limit holds the start, and null once it no longer does. */
+  readonly setLimitedUntil?: (until: number | null) => Effect.Effect<void>;
 }
 
 interface Job {
@@ -168,6 +171,9 @@ interface Job {
   parentTurn: number;
   grantOrder?: number;
   ready: Deferred.Deferred<void>;
+  /** Until when a limit holds it, as last sent to `limits`. */
+  limitedUntil: number | null;
+  readonly limits: Queue.Queue<number | null>;
 }
 interface QuotaHold {
   readonly model?: string | Pick<ServerProviderUsageWindow, "id" | "modelIds">;
@@ -432,6 +438,20 @@ function isRefused(account: Account, model: string, now: number) {
     !(quota?.reported && quota.reset > now) &&
     !modelResets.entries().some(([id, hold]) => hold.reported && holdsModel(id, hold, model))
   );
+}
+
+/** Until when a limit holds this start, or when its endpoint is asked next. */
+function limitedUntil(account: Account, { model, limitedUntil: known }: Job, now: number) {
+  if (!isBlocked(account, model, now)) return null;
+  const { quota, modelResets, models } = account;
+  const resets = [...modelResets].flatMap(([id, hold]) =>
+    model && holdsModel(id, hold, model) ? [hold.reset] : [],
+  );
+  const until = Math.max(quotaDeadline(quota), ...resets);
+  if (!models || !model || !isRefused(account, model, now)) return until;
+  const { askAt } = endpointModel(account, model);
+  // While it is being asked, the time of that try stays.
+  return askAt === Infinity ? known : Math.min(until, askAt);
 }
 
 function nextJob(account: Account, waiting: ReadonlySet<string>, now: number) {
@@ -841,6 +861,12 @@ const make = Effect.gen(function* () {
           }
           deadline = Math.min(deadline, state.askAt);
         }
+      for (const job of pending) {
+        const until = limitedUntil(account, job, now);
+        if (until === job.limitedUntil) continue;
+        job.limitedUntil = until;
+        yield* Queue.offer(job.limits, until);
+      }
       const blockedUntil = quotaDeadline(account.quota);
       if (blockedUntil > now) {
         deadline = Math.min(deadline, blockedUntil);
@@ -934,6 +960,7 @@ const make = Effect.gen(function* () {
     acquire: Effect.fn("DelegateLaunches.acquire")(
       function* (instanceId, parent, attemptId, slot, model, checkout, options) {
         const ready = yield* Deferred.make<void>();
+        const limits = yield* Queue.sliding<number | null>(1);
         const { key, provider } = yield* accountKey(instanceId);
         const job = yield* Effect.acquireRelease(
           Effect.sync(() => {
@@ -951,6 +978,8 @@ const make = Effect.gen(function* () {
               attemptId,
               slot,
               ready,
+              limits,
+              limitedUntil: null,
               checkout,
             };
             account.pending.add(queued);
@@ -972,9 +1001,19 @@ const make = Effect.gen(function* () {
           if (slot.setResendWaiting) yield* slot.setResendWaiting(true);
           yield* slot.release;
           yield* signal;
+          const { setLimitedUntil } = slot;
+          const showing = setLimitedUntil
+            ? yield* Queue.take(job.limits).pipe(
+                Effect.flatMap((until) => quiescence.busy(setLimitedUntil(until))),
+                Effect.forever,
+                Effect.forkScoped,
+              )
+            : undefined;
           yield* quiescence.waiting(Deferred.await(job.ready));
+          if (showing) yield* Fiber.interrupt(showing);
+          if (setLimitedUntil) yield* setLimitedUntil(null);
           if (slot.setResendWaiting) yield* slot.setResendWaiting(false);
-        });
+        }).pipe(Effect.scoped);
         yield* wait;
         const retry = Effect.gen(function* () {
           const current = yield* accountKey(instanceId);
@@ -983,6 +1022,7 @@ const make = Effect.gen(function* () {
           movePending((id) => (id === instanceId ? current.key : undefined));
           job.account = accountFor(launchKey(current.key, model));
           job.ready = Deferred.makeUnsafe<void>();
+          job.limitedUntil = null;
           job.account.pending.add(job);
           yield* wait;
         });

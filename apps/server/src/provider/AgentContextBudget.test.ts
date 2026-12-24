@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as SecretResolverCore from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
@@ -126,6 +126,7 @@ import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "./ProviderRegistry.ts";
 import budget from "./agentContextBudget.json" with { type: "json" };
+import * as ThreadUsageService from "../usage/ThreadUsageService.ts";
 
 const layerOfflineHttpClient = Layer.succeed(
   HttpClient.HttpClient,
@@ -355,6 +356,23 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(PullRequestSyncReactor.layer),
   Layer.provide(layerMachineTools),
+  Layer.provide(
+    Layer.effect(
+      ThreadUsageService.ThreadUsageService,
+      ThreadUsageService.make({
+        environmentId: EnvironmentId.make("context-budget"),
+        records: () =>
+          Effect.succeed({
+            threads: new Map(),
+            providerTurns: [],
+            toolCalls: new Map(),
+            remoteThreads: [],
+          }),
+        pricer: Effect.never,
+        callPeer: () => Effect.never,
+      }),
+    ),
+  ),
   Layer.provide(layerUnbound),
 );
 

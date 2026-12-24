@@ -105,6 +105,8 @@ import * as ProjectHandlers from "./toolkits/project/handlers.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
+import * as ThreadUsageHandlers from "./toolkits/threadUsage/handlers.ts";
+import { ThreadUsageToolkit } from "./toolkits/threadUsage/tools.ts";
 import { WorkflowToolkit } from "./toolkits/workflow/tools.ts";
 import * as WorkflowHandlers from "./toolkits/workflow/handlers.ts";
 import * as ThreadHandlers from "./toolkits/thread/handlers.ts";
@@ -1677,6 +1679,11 @@ export const layerOrchestratorToolkit = servedToolkitRegistration(
 ).pipe(Layer.provide(OrchestratorMcpService.layer), Layer.provide(ThreadMetadataMcpService.layer));
 
 export const layerThreadToolkit = servedToolkitRegistration(ThreadToolkit, ThreadHandlers.layer);
+
+const layerThreadUsageToolkit = servedToolkitRegistration(
+  ThreadUsageToolkit,
+  ThreadUsageHandlers.layer,
+);
 const layerWorkflowToolkit = servedToolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);
 
 export const layerMessageToolkit = servedToolkitRegistration(MessageToolkit, MessageHandlers.layer);
@@ -1799,6 +1806,7 @@ export const layerTools = Layer.mergeAll(
   layerPreviewToolkit,
   layerOrchestratorToolkit,
   layerThreadToolkit,
+  layerThreadUsageToolkit,
   layerThreadRecordToolkit,
   layerWorkflowToolkit,
   layerAttachmentToolkit,

@@ -354,6 +354,7 @@ export const make = Effect.gen(function* () {
       loadPause: true,
       freshContext: true,
       tokenBurnRates: true,
+      threadUsageTree: true,
       scheduledTaskThreadModes: true,
       scheduledTaskSendMode: true,
       scheduledTaskGateScripts: true,

@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import {
+  EnvironmentId,
   ForwardCompatibleArray,
   ThreadId,
   NonBlankString,
@@ -220,13 +221,69 @@ export const ThreadUsageScope = Schema.Struct({
 });
 export type ThreadUsageScope = typeof ThreadUsageScope.Type;
 
-/** `lineage` covers every thread sharing the thread's lineage root, the thread included. */
+/** Threads in a linked environment whose usage could not be read, so no total has them. */
+export const ThreadUsageUncounted = Schema.Struct({
+  environmentId: EnvironmentId,
+  label: Schema.String,
+  threads: NonNegativeInt,
+});
+export type ThreadUsageUncounted = typeof ThreadUsageUncounted.Type;
+
+export const ThreadUsageLargest = Schema.Struct({
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  title: Schema.String,
+  costUsd: Schema.Number,
+});
+export type ThreadUsageLargest = typeof ThreadUsageLargest.Type;
+
+export const THREAD_USAGE_LARGEST_LIMIT = 5;
+
+const ThreadUsageTreeFields = {
+  /** The thread alone. */
+  thread: ThreadUsageScope,
+  /** The thread and every thread under it, those it delegated to linked environments included. */
+  tree: ThreadUsageScope,
+  /**
+   * Top-level threads that agents in the tree started, and every thread under those. They stand on
+   * their own, so `tree` leaves them out. Null when there are none.
+   */
+  launched: Schema.NullOr(ThreadUsageScope),
+  /** The tree's most expensive single threads, dearest first. */
+  largest: Schema.Array(ThreadUsageLargest),
+  uncounted: Schema.Array(ThreadUsageUncounted),
+};
+
+/** `lineage` covers every thread here sharing the thread's lineage root, the thread included. */
 export const ThreadUsage = Schema.Struct({
   thread: ThreadUsageScope,
   lineage: ThreadUsageScope,
+  // Absent from older servers.
+  tree: Schema.optional(ThreadUsageTreeFields.tree),
+  launched: Schema.optional(ThreadUsageTreeFields.launched),
+  largest: Schema.optional(ThreadUsageTreeFields.largest),
+  uncounted: Schema.optional(ThreadUsageTreeFields.uncounted),
   pricing: UsagePricing,
 });
 export type ThreadUsage = typeof ThreadUsage.Type;
+
+/** One thread's usage as `t3_thread_usage` answers it, for agents and for linked environments. */
+export const ThreadUsageEntry = Schema.Struct({
+  threadId: ThreadId,
+  title: Schema.String,
+  /** The thread in another environment this one works for, when there is one. */
+  delegatedFrom: Schema.optionalKey(
+    Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId }),
+  ),
+  ...ThreadUsageTreeFields,
+});
+export type ThreadUsageEntry = typeof ThreadUsageEntry.Type;
+
+/** Threads that do not exist are left out. */
+export const ThreadUsageRead = Schema.Struct({ threads: Schema.Array(ThreadUsageEntry) });
+export type ThreadUsageRead = typeof ThreadUsageRead.Type;
+
+export const THREAD_USAGE_READ_MAX_THREADS = 200;
 
 export const ThreadTokenBurnRate = Schema.Struct({
   threadId: ThreadId,

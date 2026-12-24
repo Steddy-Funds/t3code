@@ -25898,6 +25898,7 @@
   "ea62d9a0179276c0": ["Lineage, ", ["threads"], " threads"],
   "120eb06b162f0b8e": "This thread",
   "48dee7cfe8a006b0": "Cost and activity",
+  "e0055e1f78f39893": ["Этот тред и всё под ним, тредов: ", ["threads"]],
   "c6dcb7df47b9a2df": "Cost",
   "c777dcec7fc957e8": [["tokens"], " tokens"],
   "0ccd832962cbb055": "Turns",
@@ -25906,7 +25907,34 @@
   "e411661c3720735e": "no price available",
   "8acf7741e46e87e0": [["label"], ": about ", ["cost"], " at API list prices"],
   "5dfb0b0a1963fe96": [["label"], ": no price"],
-  "07eb3144216639b2": [["threads"], " threads: forks, side chats, and delegated tasks"],
+  "297ca241fef668b3": "Только этот тред",
+  "0ac908d2a324a393": "Вся его ветвь на этой машине",
+  "67b4e759f77fd486": [
+    [
+      "threads",
+      "plural",
+      {
+        "one": [["threads"], " тред запущен отдельно, не учтён"],
+        "few": [["threads"], " треда запущены отдельно, не учтены"],
+        "many": [["threads"], " тредов запущены отдельно, не учтены"],
+        "other": [["threads"], " треда запущены отдельно, не учтены"]
+      }
+    ]
+  ],
+  "12d674532011b38f": [
+    [
+      "threads",
+      "plural",
+      {
+        "one": ["Не удалось учесть ", ["threads"], " тред на ", ["machine"]],
+        "few": ["Не удалось учесть ", ["threads"], " треда на ", ["machine"]],
+        "many": ["Не удалось учесть ", ["threads"], " тредов на ", ["machine"]],
+        "other": ["Не удалось учесть ", ["threads"], " треда на ", ["machine"]]
+      }
+    ]
+  ],
+  "0701b4cb498eba8a": "Самые дорогие треды",
+  "6c9aa89730dc32f3": "По моделям",
   "354ea2435a38c9a8": "unpriced",
   "ba6a06a7d7b2cffb": [["turns"], " turns from unpriced models are not counted"],
   "58a74cbcd9105426": [["turns"], " turns reported no token counts"],

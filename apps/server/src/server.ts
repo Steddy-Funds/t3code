@@ -402,11 +402,6 @@ const layerUsage = UsageService.layer.pipe(
   Layer.provide(layerServerSettings),
 );
 
-const layerThreadUsage = ThreadUsageService.layer.pipe(
-  Layer.provide(ProjectionStoreV2.layer),
-  Layer.provideMerge(layerUsage),
-);
-
 const layerProcessOwnership = ProcessOwnership.layer.pipe(
   Layer.provide(layerNativeTelemetry),
   Layer.provide(layerServerSettings),
@@ -717,6 +712,15 @@ const layerProjectFaviconResolver = ProjectFaviconResolver.layer.pipe(
 const layerServerEnvironment = ServerEnvironment.layer.pipe(
   Layer.provide(ServerSecretStore.layer),
   Layer.provide(layerServerSettings),
+);
+
+const layerThreadUsage = ThreadUsageService.layer.pipe(
+  Layer.provide(ProjectionStoreV2.layer),
+  Layer.provide(PeerMcpClient.layer.pipe(Layer.provide(PeerLinks.layer))),
+  Layer.provide(layerServerEnvironment),
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(layerServerSettings),
+  Layer.provideMerge(layerUsage),
 );
 
 const layerAuth = EnvironmentAuth.layer.pipe(

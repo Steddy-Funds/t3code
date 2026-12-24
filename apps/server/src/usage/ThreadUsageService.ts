@@ -1,23 +1,47 @@
 import {
-  type ThreadId,
+  EnvironmentId,
+  THREAD_USAGE_LARGEST_LIMIT,
+  THREAD_USAGE_READ_MAX_THREADS,
+  ThreadId,
   type ThreadUsage,
+  type ThreadUsageEntry,
+  type ThreadUsageLargest,
   type ThreadUsageModel,
+  ThreadUsageRead,
   type ThreadUsageScope,
+  type ThreadUsageUncounted,
   type TurnTokenUsage,
   UsageReadError,
   type UsageTokenTotals,
 } from "@t3tools/contracts";
+import * as Arr from "effect/Array";
+import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import {
-  type ProjectionLineageUsageRecords,
+  type ProjectionThreadUsageRecords,
   ProjectionStoreV2,
 } from "../orchestration-v2/ProjectionStore.ts";
+import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import { type UsagePricer, UsageService } from "./UsageService.ts";
 
 const UNKNOWN_MODEL = "unknown";
+
+const LinkedReadKey = Schema.fromJsonString(
+  Schema.Struct({
+    environmentId: EnvironmentId,
+    threadIds: Schema.Array(ThreadId),
+    since: Schema.optional(Schema.String),
+  }),
+);
+const encodeLinkedReadKey = Schema.encodeSync(LinkedReadKey);
+const decodeLinkedReadKey = Schema.decodeSync(LinkedReadKey);
 
 const emptyTotals = (): UsageTokenTotals => ({
   uncachedInputTokens: 0,
@@ -35,34 +59,52 @@ const addTotals = (a: UsageTokenTotals, b: UsageTokenTotals): UsageTokenTotals =
   reasoningTokens: a.reasoningTokens + b.reasoningTokens,
 });
 
+interface ModelTotals {
+  readonly model: string | null;
+  readonly totals: UsageTokenTotals;
+}
+
 /**
- * Turn input includes cache reads and writes. Provider-ledger work beyond the main agent
- * (native subagents, compaction) reports only input and output, so it takes the main agent's
- * cache mix: those calls mostly re-read the same cached prefix.
+ * What a turn used, by model. The provider's own per-model split wins. Without one, input holds the
+ * cache reads and writes, and work beyond the main agent reports only input and output: prompt
+ * suggestions and compaction re-read the main agent's cached prefix, so their input counts as cache
+ * reads, while native subagents build prefixes of their own and take the main agent's cache mix.
  */
-export function turnUsageTotals(usage: TurnTokenUsage): UsageTokenTotals | null {
+export function turnUsageByModel(usage: TurnTokenUsage): ReadonlyArray<ModelTotals> | null {
+  if (usage.modelUsage !== undefined && usage.modelUsage.length > 0) {
+    return usage.modelUsage.map(({ model, ...counts }, index) => ({
+      model,
+      totals: { ...counts, reasoningTokens: index === 0 ? (usage.reasoningTokens ?? 0) : 0 },
+    }));
+  }
   if (usage.inputTokens === undefined && usage.outputTokens === undefined) return null;
   const input = usage.inputTokens ?? 0;
   const cached = Math.min(usage.cachedInputTokens ?? 0, input);
   const creation = Math.min(usage.cacheCreationTokens ?? 0, input - cached);
   const otherInput = usage.otherUsage?.inputTokens ?? 0;
-  const otherCached = input > 0 ? Math.round((otherInput * cached) / input) : 0;
-  const otherCreation = input > 0 ? Math.round((otherInput * creation) / input) : 0;
-  return {
-    uncachedInputTokens: input - cached - creation + (otherInput - otherCached - otherCreation),
-    cachedInputTokens: cached + otherCached,
-    cacheCreationTokens: creation + otherCreation,
-    outputTokens: (usage.outputTokens ?? 0) + (usage.otherUsage?.outputTokens ?? 0),
-    reasoningTokens: usage.reasoningTokens ?? 0,
-  };
+  const mixed = usage.hasSubagents && input > 0;
+  const otherCached = mixed ? Math.round((otherInput * cached) / input) : otherInput;
+  const otherCreation = mixed ? Math.round((otherInput * creation) / input) : 0;
+  return [
+    {
+      model: usage.models?.[0] ?? null,
+      totals: {
+        uncachedInputTokens: input - cached - creation + (otherInput - otherCached - otherCreation),
+        cachedInputTokens: cached + otherCached,
+        cacheCreationTokens: creation + otherCreation,
+        outputTokens: (usage.outputTokens ?? 0) + (usage.otherUsage?.outputTokens ?? 0),
+        reasoningTokens: usage.reasoningTokens ?? 0,
+      },
+    },
+  ];
 }
 
 /**
- * Sums one set of threads' provider turns. A turn is priced at its first reported model, or the
- * thread's selected model when the turn predates model reporting.
+ * Sums one set of threads' provider turns. Work with no reported model is priced at the thread's
+ * selected one.
  */
 export function summarizeThreadUsage(
-  records: ProjectionLineageUsageRecords,
+  records: Pick<ProjectionThreadUsageRecords, "threads" | "providerTurns" | "toolCalls">,
   threadIds: ReadonlySet<ThreadId>,
   pricer: Pick<UsagePricer, "price">,
 ): ThreadUsageScope {
@@ -90,21 +132,25 @@ export function summarizeThreadUsage(
       if (last === null || completedMs > last.ms) last = { ms: completedMs, at: turn.completedAt };
     }
 
-    const totals = turn.usage === null ? null : turnUsageTotals(turn.usage);
-    if (totals === null) {
-      unmeasuredTurns += 1;
+    const used = turn.usage === null ? null : turnUsageByModel(turn.usage);
+    if (used === null) {
+      // A turn that still runs may report its counts yet.
+      if (turn.completedAt !== null) unmeasuredTurns += 1;
       continue;
     }
-    const model =
-      turn.usage?.models?.[0] ?? records.threadModels.get(turn.threadId) ?? UNKNOWN_MODEL;
-    byModel.set(model, addTotals(byModel.get(model) ?? emptyTotals(), totals));
-    const cost = model === UNKNOWN_MODEL ? null : pricer.price(model, totals);
-    if (cost === null) {
-      unpricedTurns += 1;
-      costs.set(model, null);
-    } else if (costs.get(model) !== null) {
-      costs.set(model, (costs.get(model) ?? 0) + cost);
+    let priced = true;
+    for (const { model: reported, totals } of used) {
+      const model = reported ?? records.threads.get(turn.threadId)?.model ?? UNKNOWN_MODEL;
+      byModel.set(model, addTotals(byModel.get(model) ?? emptyTotals(), totals));
+      const cost = model === UNKNOWN_MODEL ? null : pricer.price(model, totals);
+      if (cost === null) {
+        priced = false;
+        costs.set(model, null);
+      } else if (costs.get(model) !== null) {
+        costs.set(model, (costs.get(model) ?? 0) + cost);
+      }
     }
+    if (!priced) unpricedTurns += 1;
   }
 
   const models: ThreadUsageModel[] = [];
@@ -135,21 +181,189 @@ export function summarizeThreadUsage(
   };
 }
 
+const earliest = (a: string | null, b: string | null) =>
+  a === null || (b !== null && Date.parse(b) < Date.parse(a)) ? b : a;
+const latest = (a: string | null, b: string | null) =>
+  a === null || (b !== null && Date.parse(b) > Date.parse(a)) ? b : a;
+
+/** Adds what a linked environment counted and priced itself. */
+export function addThreadUsageScopes(a: ThreadUsageScope, b: ThreadUsageScope): ThreadUsageScope {
+  const models = new Map(a.models.map((model) => [model.model, model]));
+  for (const model of b.models) {
+    const same = models.get(model.model);
+    models.set(
+      model.model,
+      same === undefined
+        ? model
+        : {
+            model: model.model,
+            totals: addTotals(same.totals, model.totals),
+            costUsd:
+              same.costUsd === null || model.costUsd === null ? null : same.costUsd + model.costUsd,
+          },
+    );
+  }
+  const rows = [...models.values()].sort((x, y) => (y.costUsd ?? 0) - (x.costUsd ?? 0));
+  return {
+    threads: a.threads + b.threads,
+    totals: addTotals(a.totals, b.totals),
+    costUsd: a.costUsd + b.costUsd,
+    models: rows,
+    providerTurns: a.providerTurns + b.providerTurns,
+    unmeasuredTurns: a.unmeasuredTurns + b.unmeasuredTurns,
+    unpricedTurns: a.unpricedTurns + b.unpricedTurns,
+    toolCalls: a.toolCalls + b.toolCalls,
+    activeMs: a.activeMs + b.activeMs,
+    firstActivityAt: earliest(a.firstActivityAt, b.firstActivityAt),
+    lastActivityAt: latest(a.lastActivityAt, b.lastActivityAt),
+  };
+}
+
+/** The thread and all under it here, then the top-level threads those started and all under them. */
+export function usageTree(
+  threads: ProjectionThreadUsageRecords["threads"],
+  threadId: ThreadId,
+): { readonly tree: ReadonlySet<ThreadId>; readonly launched: ReadonlySet<ThreadId> } {
+  const below = new Map<ThreadId, ThreadId[]>();
+  const started = new Map<ThreadId, ThreadId[]>();
+  const push = (map: Map<ThreadId, ThreadId[]>, key: ThreadId, id: ThreadId) => {
+    const ids = map.get(key);
+    if (ids === undefined) map.set(key, [id]);
+    else ids.push(id);
+  };
+  for (const thread of threads.values()) {
+    if (thread.parentThreadId !== null) push(below, thread.parentThreadId, thread.id);
+    if (thread.launchedBy !== null) push(started, thread.launchedBy, thread.id);
+  }
+  const tree = new Set([threadId]);
+  for (const id of tree) for (const child of below.get(id) ?? []) tree.add(child);
+  const launched = new Set<ThreadId>();
+  for (const id of tree) for (const other of started.get(id) ?? []) launched.add(other);
+  for (const id of launched) {
+    for (const child of below.get(id) ?? []) launched.add(child);
+    for (const other of started.get(id) ?? []) launched.add(other);
+  }
+  // A thread is never its own work's child, whatever a record says.
+  for (const id of tree) launched.delete(id);
+  return { tree, launched };
+}
+
+const dearest = (rows: ReadonlyArray<ThreadUsageLargest>) =>
+  rows
+    .filter((row) => row.costUsd > 0)
+    .sort((a, b) => b.costUsd - a.costUsd)
+    .slice(0, THREAD_USAGE_LARGEST_LIMIT);
+
+const mergeUncounted = (rows: ReadonlyArray<ThreadUsageUncounted>) => {
+  const byEnvironment = new Map<string, ThreadUsageUncounted>();
+  for (const row of rows) {
+    const same = byEnvironment.get(row.environmentId);
+    byEnvironment.set(row.environmentId, {
+      ...row,
+      threads: row.threads + (same?.threads ?? 0),
+    });
+  }
+  return [...byEnvironment.values()];
+};
+
+/** The narrowest modes a call can carry; the linked environment admits the read at any mode. */
+const READ_ONLY_LIMITS = { runtimeMode: "approval-required", interactionMode: "plan" } as const;
+const LINKED_READ_TIMEOUT = Duration.seconds(10);
+/** Every view and sweep of a tree shares one read of a linked environment for this long. */
+const LINKED_READ_TTL = Duration.seconds(30);
+
+export interface ThreadUsageTreesInput {
+  readonly threadIds: ReadonlyArray<ThreadId>;
+  /** ISO time. Counts turns that ended after it or still run; a turn that spans it counts whole. */
+  readonly since?: string | undefined;
+}
+
 export class ThreadUsageService extends Context.Service<
   ThreadUsageService,
   {
     readonly read: (threadId: ThreadId) => Effect.Effect<ThreadUsage, UsageReadError>;
+    /** Each thread with everything under it, linked environments included. Missing ones are left out. */
+    readonly readTrees: (
+      input: ThreadUsageTreesInput,
+    ) => Effect.Effect<ReadonlyArray<ThreadUsageEntry>, UsageReadError>;
   }
 >()("t3/usage/ThreadUsageService") {}
 
-const make = Effect.gen(function* () {
-  const projections = yield* ProjectionStoreV2;
-  const usage = yield* UsageService;
+export interface ThreadUsageSources {
+  readonly environmentId: EnvironmentId;
+  readonly records: ProjectionStoreV2["Service"]["getThreadUsageRecords"];
+  readonly pricer: UsageService["Service"]["pricer"];
+  readonly callPeer: PeerMcpClient.PeerMcpClient["Service"]["call"];
+}
 
-  const read = Effect.fn("ThreadUsageService.read")(function* (threadId: ThreadId) {
-    const [records, pricer] = yield* Effect.all(
+export const make = Effect.fn("ThreadUsageService.make")(function* (sources: ThreadUsageSources) {
+  const hereId = sources.environmentId;
+
+  // A failure is an answer here: the threads it hid are reported as not counted.
+  const linkedReads = yield* Cache.make({
+    capacity: 256,
+    timeToLive: LINKED_READ_TTL,
+    lookup: (key: string) => {
+      const { environmentId, threadIds, since } = decodeLinkedReadKey(key);
+      return Effect.forEach(
+        Arr.chunksOf(threadIds, THREAD_USAGE_READ_MAX_THREADS),
+        (ids) =>
+          sources.callPeer({
+            environmentId,
+            tool: "t3_thread_usage",
+            arguments: { threadIds: ids, ...(since === undefined ? {} : { since }) },
+            limits: READ_ONLY_LIMITS,
+            success: ThreadUsageRead,
+            requires: {
+              capability: "threadUsageTree",
+              refused: "runs a T3 Code version that does not report its threads' usage.",
+            },
+          }),
+        { concurrency: 2 },
+      ).pipe(
+        Effect.map((reads) => reads.flatMap((read) => read.threads)),
+        Effect.timeout(LINKED_READ_TIMEOUT),
+        Effect.tapError((error) =>
+          Effect.logDebug("A linked environment's thread usage could not be read.").pipe(
+            Effect.annotateLogs({ environmentId, error: error._tag }),
+          ),
+        ),
+        Effect.option,
+      );
+    },
+  });
+
+  const readLinked = Effect.fnUntraced(function* (
+    remoteThreads: ProjectionThreadUsageRecords["remoteThreads"],
+    since: string | undefined,
+  ) {
+    const byEnvironment = new Map<EnvironmentId, Set<ThreadId>>();
+    for (const { environmentId, threadId } of remoteThreads) {
+      const ids = byEnvironment.get(environmentId);
+      if (ids === undefined) byEnvironment.set(environmentId, new Set([threadId]));
+      else ids.add(threadId);
+    }
+    const answers = yield* Effect.forEach(
+      byEnvironment,
+      ([environmentId, ids]) =>
+        Cache.get(
+          linkedReads,
+          encodeLinkedReadKey({ environmentId, threadIds: [...ids].sort(), since }),
+        ).pipe(Effect.map((answer) => [environmentId, answer] as const)),
+      { concurrency: "unbounded" },
+    );
+    return new Map(
+      answers.map(([environmentId, answer]) => [
+        environmentId,
+        new Map(Option.getOrElse(answer, () => []).map((entry) => [entry.threadId, entry])),
+      ]),
+    );
+  });
+
+  const load = Effect.fnUntraced(function* (input: ThreadUsageTreesInput) {
+    const [all, pricer] = yield* Effect.all(
       [
-        projections.getLineageUsageRecords(threadId).pipe(
+        sources.records(input.threadIds).pipe(
           Effect.mapError(
             (cause) =>
               new UsageReadError({
@@ -159,24 +373,130 @@ const make = Effect.gen(function* () {
               }),
           ),
         ),
-        usage.pricer,
+        sources.pricer,
       ],
       { concurrency: 2 },
     );
-    if (records === null) {
+    const since = input.since === undefined ? undefined : Date.parse(input.since);
+    const records =
+      since === undefined
+        ? all
+        : {
+            ...all,
+            providerTurns: all.providerTurns.filter(
+              (turn) => turn.completedAt === null || Date.parse(turn.completedAt) > since,
+            ),
+          };
+    const trees = input.threadIds.flatMap((id) =>
+      records.threads.has(id) ? [{ id, ...usageTree(records.threads, id) }] : [],
+    );
+    const wanted = new Set(trees.flatMap(({ tree, launched }) => [...tree, ...launched]));
+    const linked = yield* readLinked(
+      records.remoteThreads.filter((remote) => wanted.has(remote.parentThreadId)),
+      input.since,
+    );
+
+    const entries = trees.map(({ id, tree, launched }): ThreadUsageEntry => {
+      const uncounted: ThreadUsageUncounted[] = [];
+      const largest = [...tree].map((threadId) => ({
+        environmentId: hereId,
+        threadId,
+        title: records.threads.get(threadId)?.title ?? "",
+        costUsd: summarizeThreadUsage(records, new Set([threadId]), pricer).costUsd,
+      }));
+      let treeScope = summarizeThreadUsage(records, tree, pricer);
+      let launchedScope =
+        launched.size === 0 ? null : summarizeThreadUsage(records, launched, pricer);
+      const addLaunched = (scope: ThreadUsageScope | null) => {
+        if (scope === null) return;
+        launchedScope = launchedScope === null ? scope : addThreadUsageScopes(launchedScope, scope);
+      };
+      for (const remote of records.remoteThreads) {
+        const inTree = tree.has(remote.parentThreadId);
+        if (!inTree && !launched.has(remote.parentThreadId)) continue;
+        const entry = linked.get(remote.environmentId)?.get(remote.threadId);
+        if (entry === undefined) {
+          if (remote.delegated)
+            uncounted.push({
+              environmentId: remote.environmentId,
+              label: remote.label,
+              threads: 1,
+            });
+          continue;
+        }
+        // A thread there that was only messaged from here works for someone else.
+        if (
+          entry.delegatedFrom?.environmentId !== hereId ||
+          entry.delegatedFrom.threadId !== remote.parentThreadId
+        )
+          continue;
+        uncounted.push(...entry.uncounted);
+        addLaunched(entry.launched);
+        if (inTree) {
+          treeScope = addThreadUsageScopes(treeScope, entry.tree);
+          largest.push(...entry.largest);
+        } else {
+          addLaunched(entry.tree);
+        }
+      }
+      const thread = records.threads.get(id);
+      return {
+        threadId: id,
+        title: thread?.title ?? "",
+        ...(thread?.delegatedFrom == null ? {} : { delegatedFrom: thread.delegatedFrom }),
+        thread: summarizeThreadUsage(records, new Set([id]), pricer),
+        tree: treeScope,
+        launched: launchedScope,
+        largest: dearest(largest),
+        uncounted: mergeUncounted(uncounted),
+      };
+    });
+    return { records, pricer, entries };
+  });
+
+  const readTrees = Effect.fn("ThreadUsageService.readTrees")(function* (
+    input: ThreadUsageTreesInput,
+  ) {
+    return (yield* load(input)).entries;
+  });
+
+  const read = Effect.fn("ThreadUsageService.read")(function* (threadId: ThreadId) {
+    const { records, pricer, entries } = yield* load({ threadIds: [threadId] });
+    const entry = entries[0];
+    const root = records.threads.get(threadId)?.rootThreadId;
+    if (entry === undefined) {
       return yield* new UsageReadError({
         reason: "threadNotFound",
         detail: `Thread '${threadId}' was not found.`,
       });
     }
+    const family = [...records.threads.values()].filter((thread) => thread.rootThreadId === root);
     return {
-      thread: summarizeThreadUsage(records, new Set([threadId]), pricer),
-      lineage: summarizeThreadUsage(records, new Set(records.threadIds), pricer),
+      thread: entry.thread,
+      lineage: summarizeThreadUsage(records, new Set(family.map((thread) => thread.id)), pricer),
+      tree: entry.tree,
+      launched: entry.launched,
+      largest: entry.largest,
+      uncounted: entry.uncounted,
       pricing: pricer.pricing,
     } satisfies ThreadUsage;
   });
 
-  return { read } as const;
+  return ThreadUsageService.of({ read, readTrees });
 });
 
-export const layer = Layer.effect(ThreadUsageService, make);
+export const layer = Layer.effect(
+  ThreadUsageService,
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStoreV2;
+    const usage = yield* UsageService;
+    const peers = yield* PeerMcpClient.PeerMcpClient;
+    const environment = yield* ServerEnvironment.ServerEnvironment;
+    return yield* make({
+      environmentId: yield* environment.getEnvironmentId,
+      records: projections.getThreadUsageRecords,
+      pricer: usage.pricer,
+      callPeer: peers.call,
+    });
+  }),
+);

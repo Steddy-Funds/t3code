@@ -14533,6 +14533,16 @@
   "645c4ef157beeaf7": "Nie udało się odświeżyć modeli",
   "8f650c2c0ab967fd": "Rozumowanie sterowane przez prompt",
   "0492d000917ad57f": "Twój prompt zawiera w tekście „ultrathink”. Usuń to, aby zmienić tę opcję.",
+  "3b42912bcfca314a": [
+    [
+      "threads",
+      "plural",
+      {
+        "=1": "Użycie wątku",
+        "other": ["Użycie ze wszystkim pod nim (wątki: ", ["threads"], ")"]
+      }
+    ]
+  ],
   "cd31d4062208981f": "Wszyscy dostawcy",
   "7e1628e78b2e4870": "Opcje",
   "33b3a991b631fde5": ["Otwórz czat boczny ", ["title"]],
@@ -16549,16 +16559,6 @@
   "4e1158ae8cbe129b": "Stop",
   "2d3b9cf8724b9664": "Pod",
   "416e944a2c3d6026": "Usuń",
-  "e95f87900296204c": [
-    [
-      "threads",
-      "plural",
-      {
-        "=1": "Thread usage",
-        "other": ["Lineage usage (", ["threads"], " threads)"]
-      }
-    ]
-  ],
   "5563a66524792140": "PR review",
   "f084df665c9c7441": [
     [

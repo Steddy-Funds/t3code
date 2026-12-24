@@ -2511,9 +2511,9 @@ const threadWorktreePathsIncludeArchivedOnRequest = Effect.gen(function* () {
       [ThreadId.make("thread:archived")]: "Title for thread:archived",
     },
   );
-  assert.equal(yield* store.getLineageUsageRecords(deleted.id), null);
-  const archivedUsage = yield* store.getLineageUsageRecords(ThreadId.make("thread:archived"));
-  assert.deepEqual(archivedUsage?.threadIds, [ThreadId.make("thread:archived")]);
+  assert.equal((yield* store.getThreadUsageRecords([deleted.id])).threads.size, 0);
+  const archivedUsage = yield* store.getThreadUsageRecords([ThreadId.make("thread:archived")]);
+  assert.deepEqual([...archivedUsage.threads.keys()], [ThreadId.make("thread:archived")]);
 });
 
 const commandReadsSkipSettledLeafNodes = Effect.gen(function* () {

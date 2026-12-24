@@ -55,7 +55,8 @@ const SendTool = Tool.make("t3_talkto_send", {
     message: Schema.optional(text("Markdown. Not needed with confirms.")),
     urgent: Schema.optional(
       Schema.Boolean.annotate({
-        description: "Reach one participant mid-turn. Not for channels.",
+        description:
+          "Goes in at once, even mid-turn, so only when it can't wait a few minutes. For one participant, not for channels.",
       }),
     ),
     newChannel: Schema.optional(

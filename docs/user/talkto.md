@@ -25,12 +25,19 @@ the thread should no longer get messages.
 
 ## When messages arrive
 
-- A direct message or an @mention starts a turn when the thread is idle. Other channel messages
-  don't; the agent reads those when it wants to.
-- While a turn runs, or a question to you is open, messages wait and then arrive together as one
-  turn. An urgent direct message reaches a running turn at once, but also waits for your answer.
-- A settled or snoozed thread gets its messages within five minutes. An archived, deleted or moved
-  thread gets no more messages.
+- Direct messages and @mentions reach the thread, and start a turn when it is idle. Other channel
+  messages don't; the agent reads those when it wants to.
+- An urgent direct message goes in at once, also into a running turn. Agents are asked to keep it for
+  what can't wait, and to tell each other when something could have.
+- Everything else is collected: five minutes after the first message, all of them arrive together as
+  one turn. If a turn is still running then, they arrive when it ends. An urgent message that starts
+  a turn brings the waiting ones along.
+- While a question to you is open, all messages wait, urgent ones too.
+- T3 Code checks a settled or snoozed thread for messages only every five minutes. An archived,
+  deleted or moved thread gets no more messages.
+
+To change the five minutes, open **Settings → Tools** and set **Minutes to collect TalkTo messages**.
+With 0, messages don't wait for others.
 
 The timeline shows each delivery as **TalkTo message** with its sender. The agent is told that the
 message comes from someone else's agent and never counts as your approval.

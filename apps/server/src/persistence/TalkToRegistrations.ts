@@ -24,8 +24,6 @@ const Registration = Schema.Struct({
   checkpoint: Schema.NullOr(Schema.String),
   /** True until everything from before the start has been read: it goes to the thread as one turn. */
   catchingUp: Schema.BooleanFromBit,
-  wakeIntervalSeconds: Schema.Int,
-  lastTurnAtMs: Schema.NullOr(Schema.Int),
   /** The Sign in card was shown for the sign-in that is missing now. */
   signInShown: Schema.BooleanFromBit,
 });
@@ -79,7 +77,9 @@ export type Delivery = typeof Delivery.Type;
 const Waiting = Schema.Struct({
   threadId: ThreadId,
   message: Schema.fromJsonString(TalkToMessage),
+  receivedAtMs: Schema.Int,
 });
+export type Waiting = typeof Waiting.Type;
 
 export class TalkToRegistrations extends Context.Service<
   TalkToRegistrations,
@@ -127,7 +127,6 @@ export class TalkToRegistrations extends Context.Service<
       readonly messages: ReadonlyArray<TalkToMessage>;
       readonly checkpoint: string;
       readonly catchingUp: boolean;
-      readonly wakeIntervalSeconds: number;
       readonly nowMs: number;
     }) => Effect.Effect<boolean, TalkToRegistrationsError>;
     /** After a refused checkpoint; messages the thread already had stay known. */
@@ -137,7 +136,7 @@ export class TalkToRegistrations extends Context.Service<
       shown: boolean,
     ) => Effect.Effect<void, TalkToRegistrationsError>;
     /** Messages of active registrations that are done catching up and no delivery holds yet, oldest first. */
-    readonly waiting: Effect.Effect<ReadonlyArray<typeof Waiting.Type>, TalkToRegistrationsError>;
+    readonly waiting: Effect.Effect<ReadonlyArray<Waiting>, TalkToRegistrationsError>;
     /** Deliveries of active registrations not known to have arrived, oldest first. */
     readonly deliveries: Effect.Effect<ReadonlyArray<Delivery>, TalkToRegistrationsError>;
     /** Moves messages into one delivery, or does nothing when the thread is no longer this participant. */
@@ -145,8 +144,6 @@ export class TalkToRegistrations extends Context.Service<
       readonly participantId: string;
       readonly delivery: Delivery;
       readonly messageIds: ReadonlyArray<string>;
-      /** Set for a delivery that starts a turn, which the next normal one keeps its distance from. */
-      readonly turnAtMs: number | null;
     }) => Effect.Effect<boolean, TalkToRegistrationsError>;
     /** A refused command keeps its id for good, so the next try needs another one. */
     readonly renewDelivery: (
@@ -199,8 +196,6 @@ const make = Effect.gen(function* () {
       active INTEGER NOT NULL,
       checkpoint TEXT,
       catching_up INTEGER NOT NULL,
-      wake_interval_seconds INTEGER NOT NULL DEFAULT 0,
-      last_turn_at_ms INTEGER,
       sign_in_shown INTEGER NOT NULL DEFAULT 0,
       registered_at_ms INTEGER NOT NULL
     )
@@ -262,7 +257,6 @@ const make = Effect.gen(function* () {
     thread_id AS "threadId", server_id AS "serverId", server_name AS "serverName",
     participant_id AS "participantId", name AS "name", active AS "active",
     checkpoint AS "checkpoint", catching_up AS "catchingUp",
-    wake_interval_seconds AS "wakeIntervalSeconds", last_turn_at_ms AS "lastTurnAtMs",
     sign_in_shown AS "signInShown"
   `);
   const registrationOf = SqlSchema.findAll({
@@ -292,7 +286,8 @@ const make = Effect.gen(function* () {
     Request: Schema.Void,
     Result: Waiting,
     execute: () => sql`
-      SELECT m.thread_id AS "threadId", m.message AS "message"
+      SELECT m.thread_id AS "threadId", m.message AS "message",
+        m.received_at_ms AS "receivedAtMs"
       FROM talkto_messages m
       JOIN talkto_registrations r
         ON r.thread_id = m.thread_id AND r.active = 1 AND r.catching_up = 0
@@ -417,7 +412,7 @@ const make = Effect.gen(function* () {
         yield* sql`
           UPDATE talkto_registrations
           SET checkpoint = ${input.checkpoint}, catching_up = ${input.catchingUp ? 1 : 0},
-            wake_interval_seconds = ${input.wakeIntervalSeconds}, name = ${input.name}
+            name = ${input.name}
           WHERE thread_id = ${input.threadId}
         `;
         return true;
@@ -444,7 +439,7 @@ const make = Effect.gen(function* () {
       Effect.mapError(toSqlOrDecodeError("TalkToRegistrations.deliveries")),
     ),
     claim: Effect.fn("TalkToRegistrations.claim")(
-      function* ({ participantId, delivery, messageIds, turnAtMs }) {
+      function* ({ participantId, delivery, messageIds }) {
         if (!(yield* isActive(delivery.threadId, participantId))) return false;
         yield* sql`
           INSERT INTO talkto_deliveries (id, thread_id, text, detail, senders, count, urgent)
@@ -461,12 +456,6 @@ const make = Effect.gen(function* () {
           `;
         }
         yield* sql`DELETE FROM talkto_sends WHERE thread_id = ${delivery.threadId} AND sent = 1`;
-        if (turnAtMs !== null) {
-          yield* sql`
-            UPDATE talkto_registrations SET last_turn_at_ms = ${turnAtMs}
-            WHERE thread_id = ${delivery.threadId}
-          `;
-        }
         return true;
       },
       sql.withTransaction,

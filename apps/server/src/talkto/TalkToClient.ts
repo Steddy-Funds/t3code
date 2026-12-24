@@ -117,7 +117,6 @@ const Updates = answer(
     messages: Schema.Array(Message),
     checkpoint: Schema.String,
     nextCursor: Schema.NullOr(Schema.String),
-    wakeIntervalSeconds: Schema.Int,
     renames: Schema.optional(
       Schema.Array(Schema.Struct({ participantId: Schema.String, name: Schema.String })),
     ),

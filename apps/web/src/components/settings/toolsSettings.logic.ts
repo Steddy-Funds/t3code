@@ -84,6 +84,14 @@ export function mcpServerNote(
     : note;
 }
 
+/** Whether T3 connects to TalkTo here, for the whole environment or one of its projects. */
+export const hasTalkToServer = (
+  settings: Pick<ServerSettings, "mcpServers" | "projectSettingsOverrides">,
+) =>
+  [settings, ...Object.values(settings.projectSettingsOverrides)].some(({ mcpServers }) =>
+    Object.hasOwn(mcpServers ?? {}, TALKTO_MCP_SERVER),
+  );
+
 function connectionNote(
   server: McpGatewayServer,
   config: McpServerConfig | undefined,

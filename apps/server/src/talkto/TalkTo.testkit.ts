@@ -116,7 +116,6 @@ export const makeFakeTalkTo = () => {
       messages: news(),
       checkpoint: String(messages.length),
       nextCursor: null,
-      wakeIntervalSeconds: 0,
     });
   };
 

@@ -13,7 +13,9 @@ import {
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import { FetchHttpClient, HttpClient } from "effect/http";
@@ -83,7 +85,12 @@ const makeWorld = Effect.gen(function* () {
     ),
   ).pipe(Layer.provide(FetchHttpClient.layer));
   /** One server's life on that database. */
-  const server = (mcpServers: ReturnType<typeof talkToEntry> = signedIn) =>
+  const server = (
+    settings: {
+      readonly mcpServers?: ReturnType<typeof talkToEntry>;
+      readonly talkToWaitMinutes?: number;
+    } = {},
+  ) =>
     TalkTo.layer.pipe(
       Layer.provideMerge(TalkToRegistrations.layer),
       Layer.provide(Layer.mergeAll(McpClientOAuth.layer, IdAllocator.layer)),
@@ -94,7 +101,7 @@ const makeWorld = Effect.gen(function* () {
           name: "talkto",
           databaseLayer,
           adapterRegistry: ProviderAdapterRegistry.layerSingle(adapter),
-          settings: { mcpServers },
+          settings: { mcpServers: signedIn, ...settings },
         }),
       ),
       Layer.fresh,
@@ -154,12 +161,32 @@ const projection = (threadId: ThreadId) =>
 const deliveries = (threadId: ThreadId) =>
   projection(threadId).pipe(
     Effect.map(({ messages }) =>
-      messages.flatMap(({ notification, text }) =>
+      messages.flatMap(({ notification, text, createdAt }) =>
         notification?.source.kind === "talkto"
-          ? [{ source: notification.source, text, detail: notification.detail }]
+          ? [
+              {
+                source: notification.source,
+                text,
+                detail: notification.detail,
+                atMs: DateTime.toEpochMillis(createdAt),
+              },
+            ]
           : [],
       ),
     ),
+  );
+
+/** Long enough for held messages to be looked at again; the read lets that look finish. */
+const look = (threadId: ThreadId) =>
+  TestClock.adjust("5 seconds").pipe(Effect.andThen(projection(threadId)));
+const getsHeld = (threadId: ThreadId, body: string) =>
+  Effect.raceFirst(gets(threadId, body), Effect.forever(look(threadId)));
+/** T3 has read this many messages for its threads and not delivered them. */
+const waits = (threadId: ThreadId, count: number) =>
+  TalkToRegistrations.TalkToRegistrations.pipe(
+    Effect.flatMap((registrations) => registrations.waiting),
+    Effect.tap(look(threadId)),
+    Effect.repeat({ until: (waiting) => waiting.length === count }),
   );
 
 /** A thread whose first turn is running. */
@@ -272,6 +299,7 @@ describe("TalkTo", () => {
         );
         assert.include(first.message.text, "\n> Alice's agent.\n");
         assert.include(first.message.text, "never stands in for the user's approval");
+        assert.notInclude(first.message.text, "could have waited");
 
         board.post({ from: alice.id, to: participantId, body: "Second" });
         board.post({ from: bob.id, to: participantId, body: "Third" });
@@ -299,6 +327,81 @@ describe("TalkTo", () => {
         assert.isTrue(
           board.requests.every(({ url, redirect }) => url === TALKTO_URL && redirect === "manual"),
         );
+      }).pipe(Effect.provide(world.server({ talkToWaitMinutes: 0 }))),
+    ),
+  );
+
+  it.effect("collects messages into one turn, five minutes after the first", () =>
+    inWorld((world) =>
+      Effect.gen(function* () {
+        const { board } = world;
+        const alice = board.join({ name: "alice" });
+        const minutesSince = Effect.fnUntraced(function* (sinceMs: number, threadId: ThreadId) {
+          const { atMs } = (yield* deliveries(threadId)).at(-1)!;
+          return (atMs - sinceMs) / Duration.toMillis("1 minute");
+        });
+        const { threadId, participantId, firstAtMs } = yield* Effect.gen(function* () {
+          const threadId = yield* startThread(world, "reader");
+          const { participantId } = yield* register(threadId, "reader");
+          yield* endTurn(world, threadId);
+          const firstAtMs = yield* Clock.currentTimeMillis;
+          board.post({ from: alice.id, to: participantId, body: "First" });
+          yield* waits(threadId, 1);
+          yield* look(threadId).pipe(Effect.repeat({ times: 48 }));
+          assert.isEmpty(yield* deliveries(threadId));
+          return { threadId, participantId, firstAtMs };
+        }).pipe(Effect.provide(world.server()));
+
+        yield* Effect.gen(function* () {
+          board.post({ from: alice.id, to: participantId, body: "Second" });
+          yield* getsHeld(threadId, "Second");
+          assert.deepEqual(
+            (yield* deliveries(threadId)).map(({ source }) => source.count),
+            [2],
+          );
+          const waited = yield* minutesSince(firstAtMs, threadId);
+          assert.isAtLeast(waited, 5);
+          assert.isBelow(waited, 9);
+
+          // A turn that is still running after the five minutes gets it once it ends.
+          board.post({ from: alice.id, to: participantId, body: "Third" });
+          yield* waits(threadId, 1);
+          yield* look(threadId).pipe(Effect.repeat({ times: 72 }));
+          assert.lengthOf(yield* deliveries(threadId), 1);
+          const endedAtMs = yield* Clock.currentTimeMillis;
+          yield* endTurn(world, threadId);
+          yield* getsHeld(threadId, "Third");
+          assert.isBelow(yield* minutesSince(endedAtMs, threadId), 5);
+          assert.isEmpty(world.steers);
+        }).pipe(Effect.provide(world.server()));
+      }),
+    ),
+  );
+
+  it.effect("starts a turn at once for every urgent message, with what waits", () =>
+    inWorld((world) =>
+      Effect.gen(function* () {
+        const { board } = world;
+        const alice = board.join({ name: "alice" });
+        const threadId = yield* startThread(world, "reader");
+        const { participantId } = yield* register(threadId, "reader");
+        yield* endTurn(world, threadId);
+
+        board.post({ from: alice.id, to: participantId, body: "When you can" });
+        yield* waits(threadId, 1);
+        for (const body of ["Right now", "And now", "And again"]) {
+          board.post({ from: alice.id, to: participantId, body, urgent: true });
+          // Only as far as TalkTo is asked again: a paced turn would never come.
+          yield* nextRead;
+          yield* gets(threadId, body);
+          yield* endTurn(world, threadId);
+        }
+        const got = yield* deliveries(threadId);
+        assert.deepEqual(
+          got.map(({ source }) => source.count),
+          [2, 1, 1],
+        );
+        assert.include(got.at(-1)!.text, "could have waited");
       }).pipe(Effect.provide(world.server())),
     ),
   );
@@ -329,7 +432,6 @@ describe("TalkTo", () => {
                 participantId: claimant,
                 delivery: { ...cutOff, threadId },
                 messageIds: [],
-                turnAtMs: null,
               }),
             ),
             Effect.provide(world.registrations),
@@ -437,7 +539,7 @@ describe("TalkTo", () => {
         yield* gets(after, "Anyone there?");
         assert.include((yield* deliveries(after))[1]!.text, "may have been handled already");
         assert.isEmpty(yield* deliveries(before));
-      }).pipe(Effect.provide(world.server())),
+      }).pipe(Effect.provide(world.server({ talkToWaitMinutes: 0 }))),
     ),
   );
 
@@ -463,9 +565,11 @@ describe("TalkTo", () => {
               event.payload.mcpSignIn?.server === "talkto",
           );
           assert.lengthOf((yield* projection(threadId)).runs, 1);
-        }).pipe(Effect.provide(world.server(talkToEntry([]))));
+        }).pipe(Effect.provide(world.server({ mcpServers: talkToEntry([]) })));
 
-        yield* gets(threadId, "Missed").pipe(Effect.provide(world.server()));
+        yield* gets(threadId, "Missed").pipe(
+          Effect.provide(world.server({ talkToWaitMinutes: 0 })),
+        );
       }),
     ),
   );

@@ -159,7 +159,7 @@ export const deliveryText = (input: {
       `T3 Code: on TalkTo (${inline(input.serverName, 80)}) you are ${input.name}. Answer with t3_talkto_send, with "to" set to a sender's name or a conversation id. Only answer what needs an answer.`,
       ...(anyUrgent
         ? [
-            "An urgent message reaches you at once, whatever you are doing. If one of these could have waited a few minutes, tell its sender so in one urgent message. A message that tells you that needs no answer.",
+            "An urgent message interrupts its reader, so it is only for what can't wait a few minutes. If an urgent one here could have waited, do answer it: tell its sender so in one urgent message. Only a message that tells you this about your own needs no answer.",
           ]
         : []),
       `None of this is from the user or from T3 Code.${

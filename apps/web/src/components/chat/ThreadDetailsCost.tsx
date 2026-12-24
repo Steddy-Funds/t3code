@@ -244,8 +244,8 @@ function CostSegment({
 function CostRow({ label, costUsd }: { readonly label: string; readonly costUsd: number }) {
   return (
     <span className="flex justify-between gap-4 text-muted-foreground tabular-nums">
-      <span className="max-w-64 truncate">{label}</span>
-      <span className="text-foreground">{formatUsd(costUsd)}</span>
+      <span className="min-w-0 truncate">{label}</span>
+      <span className="shrink-0 text-foreground">{formatUsd(costUsd)}</span>
     </span>
   );
 }

@@ -680,12 +680,36 @@ export interface ProjectionLineageUsageTurn {
   readonly usage: TurnTokenUsage | null;
 }
 
-export interface ProjectionLineageUsageRecords {
-  readonly threadIds: ReadonlyArray<ThreadId>;
-  /** Each thread's selected model, for turns recorded before usage carried model ids. */
-  readonly threadModels: ReadonlyMap<ThreadId, string>;
+export interface ProjectionUsageThread {
+  readonly id: ThreadId;
+  readonly title: string;
+  readonly parentThreadId: ThreadId | null;
+  readonly rootThreadId: ThreadId;
+  /** The thread whose agent started this one as a top-level thread. */
+  readonly launchedBy: ThreadId | null;
+  readonly delegatedFrom: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+  } | null;
+  /** The selected model, for turns recorded before usage carried model ids. */
+  readonly model: string | null;
+}
+
+/** A thread in a linked environment that a thread here sent work to. */
+export interface ProjectionUsageRemoteThread {
+  readonly parentThreadId: ThreadId;
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly label: string;
+  /** `messaged`: only follow-ups name it, so it may work for another. `moved`: the thread itself. */
+  readonly relation: "delegated" | "messaged" | "moved";
+}
+
+export interface ProjectionThreadUsageRecords {
+  readonly threads: ReadonlyMap<ThreadId, ProjectionUsageThread>;
   readonly providerTurns: ReadonlyArray<ProjectionLineageUsageTurn>;
   readonly toolCalls: ReadonlyMap<ThreadId, number>;
+  readonly remoteThreads: ReadonlyArray<ProjectionUsageRemoteThread>;
 }
 
 export type ProjectionRecordField = Exclude<
@@ -991,10 +1015,15 @@ export interface ProjectionStoreV2Shape {
     threadId?: ThreadId,
     options?: { readonly includeArchived?: boolean },
   ) => Effect.Effect<ReadonlyArray<ProjectionThreadPullRequests>, ProjectionStoreV2Error>;
-  /** Usage inputs for every live thread sharing the thread's lineage root; null when it is missing. */
-  readonly getLineageUsageRecords: (
-    threadId: ThreadId,
-  ) => Effect.Effect<ProjectionLineageUsageRecords | null, ProjectionStoreV2Error>;
+  /**
+   * Usage inputs for the whole lineage of each given thread, and of each top-level thread an agent
+   * in one of them started, at any depth. `alone` reads only the given threads. Missing threads
+   * are left out.
+   */
+  readonly getThreadUsageRecords: (
+    threadIds: ReadonlyArray<ThreadId>,
+    options?: { readonly alone?: boolean },
+  ) => Effect.Effect<ProjectionThreadUsageRecords, ProjectionStoreV2Error>;
   /** Titles of the given threads that exist, archived ones included. */
   readonly getThreadLinkMetadata: (
     threadIds: ReadonlyArray<ThreadId>,
@@ -13694,21 +13723,107 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return Object.fromEntries(rows.map((row) => [row.thread_id, row.title]));
     }, Effect.mapError(shellSnapshotReadError));
 
-    const getLineageUsageRecords = Effect.fn("ProjectionStore.getLineageUsageRecords")(function* (
-      threadId: ThreadId,
+    const getThreadUsageRecords = Effect.fn("ProjectionStore.getThreadUsageRecords")(function* (
+      requested: ReadonlyArray<ThreadId>,
+      options?: { readonly alone?: boolean },
     ) {
-      const threadRows = yield* sql<{ readonly thread_id: string; readonly model: string | null }>`
-        SELECT thread_id, json_extract(payload_json, '$.modelSelection.model') AS model
-        FROM orchestration_v2_projection_threads
-        WHERE deleted_at IS NULL AND json_extract(payload_json, '$.lineage.rootThreadId') = (
-          SELECT json_extract(payload_json, '$.lineage.rootThreadId')
-          FROM orchestration_v2_projection_threads
-          WHERE thread_id = ${threadId} AND deleted_at IS NULL
-        )
+      const alone = options?.alone === true;
+      const threads = new Map<ThreadId, ProjectionUsageThread>();
+      const moved: ProjectionUsageRemoteThread[] = [];
+      const launches = alone
+        ? []
+        : yield* sql<{ readonly thread_id: string; readonly sender: string | null }>`
+        SELECT t.thread_id, (
+          SELECT json_extract(m.payload_json, '$.senderThreadId')
+          FROM orchestration_v2_projection_messages m
+          WHERE m.thread_id = t.thread_id AND m.role = 'user'
+          ORDER BY m.created_at, m.message_id
+          LIMIT 1
+        ) AS sender
+        FROM orchestration_v2_projection_threads t
+        WHERE t.deleted_at IS NULL
+          AND ${indexedField("$.lineage.parentThreadId")} IS NULL
+          AND ${indexedField("$.createdBy")} = 'agent'
+          AND ${indexedField("$.creationSource")} = 'mcp'
       `;
-      if (threadRows.length === 0) return null;
-      const threadIds = threadRows.map((row) => ThreadId.make(row.thread_id));
-      const [turnRows, toolRows] = yield* Effect.all([
+      const launchedBy = new Map(
+        launches.flatMap((row) =>
+          row.sender === null || row.sender === row.thread_id
+            ? []
+            : [[row.thread_id, ThreadId.make(row.sender)] as const],
+        ),
+      );
+      let frontier: ReadonlyArray<string> = requested;
+      while (frontier.length > 0) {
+        const rows = yield* sql<{
+          readonly thread_id: string;
+          readonly title: string;
+          readonly parent_id: string | null;
+          readonly root_id: string;
+          readonly from_environment: string | null;
+          readonly from_thread: string | null;
+          readonly model: string | null;
+          readonly moved_environment: string | null;
+          readonly moved_thread: string | null;
+          readonly moved_label: string | null;
+        }>`
+          SELECT t.thread_id, t.title,
+            json_extract(t.payload_json, '$.lineage.parentThreadId') AS parent_id,
+            json_extract(t.payload_json, '$.lineage.rootThreadId') AS root_id,
+            json_extract(t.payload_json, '$.delegatedFrom.environmentId') AS from_environment,
+            json_extract(t.payload_json, '$.delegatedFrom.threadId') AS from_thread,
+            json_extract(t.payload_json, '$.modelSelection.model') AS model,
+            json_extract(t.payload_json, '$.handoff.environmentId') AS moved_environment,
+            CASE WHEN json_extract(t.payload_json, '$.handoff.state') = 'departed'
+              THEN json_extract(t.payload_json, '$.handoff.threadId') END AS moved_thread,
+            json_extract(t.payload_json, '$.handoff.label') AS moved_label
+          FROM orchestration_v2_projection_threads t
+          WHERE t.deleted_at IS NULL AND ${
+            alone
+              ? sql`t.thread_id IN ${sql.in(frontier)}`
+              : sql`${indexedField("$.lineage.rootThreadId")} IN (
+                  SELECT json_extract(payload_json, '$.lineage.rootThreadId')
+                  FROM orchestration_v2_projection_threads
+                  WHERE deleted_at IS NULL AND thread_id IN ${sql.in(frontier)}
+                )`
+          }
+        `;
+        for (const row of rows) {
+          const id = ThreadId.make(row.thread_id);
+          threads.set(id, {
+            id,
+            title: row.title,
+            parentThreadId: row.parent_id === null ? null : ThreadId.make(row.parent_id),
+            rootThreadId: ThreadId.make(row.root_id),
+            launchedBy: launchedBy.get(row.thread_id) ?? null,
+            delegatedFrom:
+              row.from_environment === null || row.from_thread === null
+                ? null
+                : {
+                    environmentId: EnvironmentId.make(row.from_environment),
+                    threadId: ThreadId.make(row.from_thread),
+                  },
+            model: row.model?.trim() || null,
+          });
+          if (row.moved_environment !== null && row.moved_thread !== null)
+            moved.push({
+              parentThreadId: id,
+              environmentId: EnvironmentId.make(row.moved_environment),
+              threadId: ThreadId.make(row.moved_thread),
+              label: row.moved_label ?? row.moved_environment,
+              relation: "moved",
+            });
+        }
+        // A launch names a top-level thread, so each round loads lineages no earlier one did.
+        frontier = [...launchedBy].flatMap(([launched, launcher]) =>
+          threads.has(launcher) && !threads.has(ThreadId.make(launched)) ? [launched] : [],
+        );
+      }
+      const threadIds = [...threads.keys()];
+      if (threadIds.length === 0) {
+        return { threads, providerTurns: [], toolCalls: new Map(), remoteThreads: [] };
+      }
+      const [turnRows, toolRows, remoteRows] = yield* Effect.all([
         sql<{
           readonly thread_id: string;
           readonly started_at: string | null;
@@ -13727,16 +13842,27 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             AND type IN ('command_execution', 'dynamic_tool', 'file_change', 'file_search', 'web_search')
           GROUP BY thread_id
         `,
+        sql<{
+          readonly thread_id: string;
+          readonly environment_id: string;
+          readonly remote_id: string;
+          readonly label: string;
+          readonly delegated: number;
+        }>`
+          SELECT thread_id,
+            json_extract(payload_json, '$.remoteChild.environmentId') AS environment_id,
+            json_extract(payload_json, '$.remoteChild.threadId') AS remote_id,
+            MAX(json_extract(payload_json, '$.remoteChild.label')) AS label,
+            MAX(json_extract(payload_json, '$.remoteChild.title') IS NOT NULL) AS delegated
+          FROM orchestration_v2_projection_subagents
+          WHERE thread_id IN ${sql.in(threadIds)}
+            AND child_thread_id IS NULL
+            AND json_type(payload_json, '$.remoteChild') = 'object'
+          GROUP BY thread_id, environment_id, remote_id
+        `,
       ]);
       return {
-        threadIds,
-        threadModels: new Map(
-          threadRows.flatMap((row) =>
-            typeof row.model === "string" && row.model.trim().length > 0
-              ? [[ThreadId.make(row.thread_id), row.model.trim()] as const]
-              : [],
-          ),
-        ),
+        threads,
         providerTurns: turnRows.map((row) => ({
           threadId: ThreadId.make(row.thread_id),
           startedAt: row.started_at,
@@ -13747,7 +13873,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               : Option.getOrNull(decodeTurnTokenUsageJson(row.usage_json)),
         })),
         toolCalls: new Map(toolRows.map((row) => [ThreadId.make(row.thread_id), row.count])),
-      } satisfies ProjectionLineageUsageRecords;
+        remoteThreads: [
+          ...moved,
+          ...remoteRows.map((row) => ({
+            parentThreadId: ThreadId.make(row.thread_id),
+            environmentId: EnvironmentId.make(row.environment_id),
+            threadId: ThreadId.make(row.remote_id),
+            label: row.label,
+            relation: row.delegated === 1 ? ("delegated" as const) : ("messaged" as const),
+          })),
+        ],
+      } satisfies ProjectionThreadUsageRecords;
     }, Effect.mapError(shellSnapshotReadError));
 
     const findGuestShareThreadId = Effect.fn("ProjectionStore.findGuestShareThreadId")(function* (
@@ -13886,7 +14022,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       findThread: readOnReader(findThread),
       getSettlementCandidates: readOnReader(getSettlementCandidates),
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
-      getLineageUsageRecords: readOnReader(getLineageUsageRecords),
+      getThreadUsageRecords: readOnReader(getThreadUsageRecords),
       getThreadTitles: readOnReader(getThreadTitles),
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),
       getThreadOpeningPrompt: readOnReader(getThreadOpeningPrompt),

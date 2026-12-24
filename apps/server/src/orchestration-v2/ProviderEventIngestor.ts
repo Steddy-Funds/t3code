@@ -442,6 +442,9 @@ export const layer: Layer.Layer<
         ...(incoming.tokenUsage === undefined && stored.tokenUsage !== undefined
           ? { tokenUsage: stored.tokenUsage }
           : {}),
+        ...(incoming.turnTokenUsage === undefined && stored.turnTokenUsage !== undefined
+          ? { turnTokenUsage: stored.turnTokenUsage }
+          : {}),
       });
     });
 

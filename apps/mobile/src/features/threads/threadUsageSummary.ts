@@ -29,7 +29,10 @@ function formatActiveDuration(ms: number, resolve: MessageResolver): string {
 function formatScopeCost(scope: ThreadUsageScope, usage: ThreadUsage): string | null {
   const measured = scope.providerTurns - scope.unmeasuredTurns;
   if (usage.pricing.status === "unavailable" || measured <= scope.unpricedTurns) return null;
-  const partial = scope.unpricedTurns > 0 || scope.unmeasuredTurns > 0;
+  const partial =
+    scope.unpricedTurns > 0 ||
+    scope.unmeasuredTurns > 0 ||
+    (scope === usage.tree && (usage.uncounted?.length ?? 0) > 0);
   return `${formatCompactUsd(scope.costUsd)}${partial ? "+" : ""}`;
 }
 
@@ -39,14 +42,14 @@ export function formatThreadCost(usage: ThreadUsage | null | undefined): string 
   return formatScopeCost(usage.thread, usage) ?? "-";
 }
 
-/** Formats thread or lineage usage into one compact footer line, or null when unmeasured. */
+/** One compact line for the thread and everything under it, or null when unmeasured. */
 export function formatThreadUsageSummary(
   usage: ThreadUsage | null | undefined,
   resolve: MessageResolver = mSource,
 ): ThreadUsageSummary | null {
-  if (!usage || usage.lineage.providerTurns === 0) return null;
-  const scope = usage.lineage.threads > 1 ? usage.lineage : usage.thread;
-  if (scope.providerTurns === 0) return null;
+  // Older servers only sum the whole lineage.
+  const scope = usage?.tree ?? usage?.lineage;
+  if (!usage || !scope || scope.providerTurns === 0) return null;
 
   const price = formatScopeCost(scope, usage);
   const cost = price ?? resolve(msg({ context: "thread cost unavailable" })`Unpriced`);

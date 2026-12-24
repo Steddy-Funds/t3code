@@ -68,6 +68,19 @@ const TurnTokenUsageCommonFields = {
   otherUsage: Schema.optional(
     Schema.Struct({ inputTokens: NonNegativeInt, outputTokens: NonNegativeInt }),
   ),
+  // Everything the turn used, main agent and other work, per model that did it. When present it
+  // replaces the counts above for pricing; absent when the provider reports no per-model split.
+  modelUsage: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        model: TrimmedNonEmptyStringSchema,
+        uncachedInputTokens: NonNegativeInt,
+        cachedInputTokens: NonNegativeInt,
+        cacheCreationTokens: NonNegativeInt,
+        outputTokens: NonNegativeInt,
+      }),
+    ),
+  ),
 };
 export const TurnTokenUsage = Schema.Union([
   Schema.Struct({

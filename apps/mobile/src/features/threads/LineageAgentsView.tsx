@@ -34,13 +34,13 @@ const STATUS_TONE = {
   done: "completed",
 } as const satisfies Record<LineageAgentStatus, SubagentRowTone | null>;
 
-function useThreadUsage(thread: ScopedThreadRef | null) {
+function useThreadUsage(thread: ScopedThreadRef | null, threadOnly = false) {
   return useEnvironmentQuery(
     thread === null
       ? null
       : serverEnvironment.threadUsage({
           environmentId: thread.environmentId,
-          input: { threadId: thread.threadId },
+          input: { threadId: thread.threadId, ...(threadOnly ? { threadOnly } : {}) },
         }),
   );
 }
@@ -77,7 +77,7 @@ export function LineageAgentRow(props: {
   const thread = node?.thread ?? null;
   const target =
     node === null ? null : { environmentId: node.environmentId, threadId: node.thread.id };
-  const usage = useThreadUsage(target).data;
+  const usage = useThreadUsage(target, true).data;
   const stop = useSubagentStop({
     environmentId: node?.environmentId ?? props.sheetEnvironmentId,
     subagent: null,

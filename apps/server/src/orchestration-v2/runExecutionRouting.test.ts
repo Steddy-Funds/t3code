@@ -108,6 +108,22 @@ it("checkpoints only counters of an unviewed running turn and flushes the latest
       ...first.providerTurn,
       model,
       tokenUsage: { usedTokens, updatedAt: DateTime.formatIso(at) },
+      // The turn's totals change with every update too, and must not count as another change.
+      turnTokenUsage: {
+        usageStatus: "partial" as const,
+        usageScope: "main_agent" as const,
+        hasSubagents: false,
+        inputTokens: usedTokens * 10,
+        modelUsage: [
+          {
+            model,
+            uncachedInputTokens: usedTokens * 10,
+            cachedInputTokens: 0,
+            cacheCreationTokens: 0,
+            outputTokens: usedTokens,
+          },
+        ],
+      },
     },
   });
   assert.isFalse(usage.offer(update(1), 0, false).hold);
@@ -128,6 +144,19 @@ it("checkpoints only counters of an unviewed running turn and flushes the latest
     update(6, "changed"),
   );
   assert.isUndefined(usage.finish());
+
+  // A last update that carries only the context size must not lose the held turn totals.
+  assert.isFalse(usage.offer(update(7), deadline + 5, false).hold);
+  assert.isTrue(usage.offer(update(8), deadline + 6, false).hold);
+  const { turnTokenUsage: _, ...contextOnly } = update(9).providerTurn;
+  assert.deepEqual(
+    usage.offer(
+      { ...first, providerTurn: { ...contextOnly, status: "interrupted" } },
+      deadline + 7,
+      false,
+    ).flush,
+    update(8),
+  );
 });
 
 const assistantMessage = (threadId: ThreadId, runId: RunId | null): Event => ({

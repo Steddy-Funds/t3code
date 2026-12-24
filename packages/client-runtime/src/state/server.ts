@@ -1810,6 +1810,8 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverGetThreadUsage,
       persistence: persistQuery(ThreadUsage),
       staleTimeMs: 30_000,
+      // Threads under this one can spend while it is idle, so no event of its own says to reread.
+      refreshIntervalMs: 60_000,
     }),
     resourceTelemetry: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:resource-telemetry",

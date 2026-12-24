@@ -1,4 +1,4 @@
-import { NodeId, RunId } from "@t3tools/contracts";
+import { NodeId, type OrchestrationV2ProviderTurn, RunId } from "@t3tools/contracts";
 import { DateTime } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -6,6 +6,7 @@ import {
   createOrchestrationV2TurnItemVisibility,
   isOrchestrationV2TurnItemVisible,
   looksLikeInterimNarration,
+  withPreviousProviderTurnUsage,
 } from "./orchestrationV2Timeline.ts";
 
 const runId = RunId.make("run:timeline-visibility");
@@ -195,5 +196,27 @@ describe("looksLikeInterimNarration", () => {
     ["No files were changed.", false],
   ])("%j is narration: %s", (text, expected) => {
     expect(looksLikeInterimNarration(text)).toBe(expected);
+  });
+});
+
+describe("withPreviousProviderTurnUsage", () => {
+  it("keeps what a stopped turn had used until an update measures it again", () => {
+    const usage = (usageStatus: "partial" | "complete", inputTokens: number) =>
+      ({
+        usageStatus,
+        usageScope: "main_agent",
+        hasSubagents: false,
+        inputTokens,
+        outputTokens: 1,
+      }) as const;
+    const turn = { id: "turn", status: "cancelled" } as unknown as OrchestrationV2ProviderTurn;
+    const stored = { ...turn, turnTokenUsage: usage("partial", 10) };
+    expect(withPreviousProviderTurnUsage([stored], turn).turnTokenUsage).toEqual(
+      usage("partial", 10),
+    );
+    const measured = { ...turn, turnTokenUsage: usage("complete", 12) };
+    expect(withPreviousProviderTurnUsage([stored], measured).turnTokenUsage).toEqual(
+      usage("complete", 12),
+    );
   });
 });

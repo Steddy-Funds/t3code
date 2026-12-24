@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId, ThreadUsageScope } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId, ThreadUsage, ThreadUsageScope } from "@t3tools/contracts";
 import {
   formatCompactUsd,
   formatCount,
@@ -6,7 +6,7 @@ import {
   formatUsd,
 } from "@t3tools/shared/usageFormat";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 import { MessagesSquareIcon } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 
@@ -20,7 +20,9 @@ import { Skeleton } from "../ui/skeleton";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 
-/** List-price cost, tokens, and activity summed over the thread's whole lineage, root included. */
+const LARGEST_SHOWN = 3;
+
+/** List-price cost, tokens, and activity of the thread and everything under it, on every machine. */
 export function ThreadDetailsCost({
   environmentId,
   threadId,
@@ -32,7 +34,8 @@ export function ThreadDetailsCost({
   const query = useEnvironmentQuery(
     serverEnvironment.threadUsage({ environmentId, input: { threadId } }),
   );
-  const latestRun = useQuietThreadShell({ environmentId, threadId })?.latestRun;
+  const shell = useQuietThreadShell({ environmentId, threadId });
+  const latestRun = shell?.latestRun;
   const completedAt = latestRun?.completedAt;
   const { refresh } = query;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refetch server totals when a run settles
@@ -58,12 +61,16 @@ export function ThreadDetailsCost({
       </ThreadDetailsSection>
     );
   }
-  if (!usage || usage.lineage.providerTurns === 0) return null;
-  const scope = usage.lineage;
+  if (!usage) return null;
+  // Older servers only sum the whole lineage.
+  const scope = usage.tree ?? usage.lineage;
+  if (scope.providerTurns === 0) return null;
   const pricingKnown = usage.pricing.status !== "unavailable";
   const title =
     scope.threads > 1
-      ? gt`Lineage, ${{ threads: formatCount(scope.threads) }} threads`
+      ? usage.tree
+        ? gt`This thread and all under it, ${{ threads: formatCount(scope.threads) }} threads`
+        : gt`Lineage, ${{ threads: formatCount(scope.threads) }} threads`
       : gt`This thread`;
   const tokens = formatTokens(inputTokens(scope) + scope.totals.outputTokens);
   const turns = formatCount(scope.providerTurns);
@@ -80,6 +87,9 @@ export function ThreadDetailsCost({
         <CostSegment
           label={gt({ context: "thread cost at API list prices" })`Cost`}
           scope={scope}
+          usage={usage}
+          title={title}
+          nested={shell?.lineage.parentThreadId != null}
           pricingKnown={pricingKnown}
         />
         <Separator />
@@ -125,22 +135,34 @@ function formatActive(ms: number) {
 function CostSegment({
   label,
   scope,
+  usage,
+  title,
+  nested,
   pricingKnown,
 }: {
   readonly label: string;
   readonly scope: ThreadUsageScope;
+  readonly usage: ThreadUsage;
+  readonly title: string;
+  readonly nested: boolean;
   readonly pricingKnown: boolean;
 }) {
   const gt = useGT();
   const measured = scope.providerTurns - scope.unmeasuredTurns;
   const priced = pricingKnown && measured > scope.unpricedTurns;
   const cost = formatUsd(scope.costUsd);
+  const uncounted = usage.uncounted ?? [];
+  const partial = uncounted.length > 0 || scope.unpricedTurns > 0 || scope.unmeasuredTurns > 0;
+  const largest = (usage.largest ?? []).slice(0, LARGEST_SHOWN);
   return (
     <Segment
       label={label}
       value={
         priced ? (
-          <span className="text-foreground">{formatCompactUsd(scope.costUsd)}</span>
+          <span className="text-foreground">
+            {formatCompactUsd(scope.costUsd)}
+            {partial ? "+" : ""}
+          </span>
         ) : (
           <Unmeasured />
         )
@@ -153,10 +175,42 @@ function CostSegment({
               ? gt`${{ label }}: about ${{ cost }} at API list prices`
               : gt`${{ label }}: no price`}
           </span>
-          {scope.threads > 1 ? (
-            <span className="text-muted-foreground">
-              {gt`${{ threads: formatCount(scope.threads) }} threads: forks, side chats, and delegated tasks`}
+          {scope.threads > 1 ? <span className="text-muted-foreground">{title}</span> : null}
+          {priced && scope.threads > 1 ? (
+            <CostRow label={gt`This thread alone`} costUsd={usage.thread.costUsd} />
+          ) : null}
+          {priced && nested && usage.tree ? (
+            <CostRow
+              label={gt`Its whole lineage on this machine`}
+              costUsd={usage.lineage.costUsd}
+            />
+          ) : null}
+          {priced && usage.launched ? (
+            <CostRow
+              label={gt`${plural({ threads: usage.launched.threads }, { one: part`${{ threads: usage.launched.threads }} thread started on its own, not included`, other: part`${{ threads: usage.launched.threads }} threads started on their own, not included` })}`}
+              costUsd={usage.launched.costUsd}
+              partial={usage.launchedPartial === true}
+            />
+          ) : null}
+          {uncounted.map((machine) => (
+            <span key={machine.environmentId} className="text-muted-foreground">
+              {gt`${plural({ threads: machine.threads }, { one: part`${{ threads: machine.threads }} thread on ${{ machine: machine.label }} could not be counted`, other: part`${{ threads: machine.threads }} threads on ${{ machine: machine.label }} could not be counted` })}`}
             </span>
+          ))}
+          {priced && scope.threads > 1 && largest.length > 0 ? (
+            <>
+              <span className="mt-1 text-foreground">{gt`Most expensive threads`}</span>
+              {largest.map((thread) => (
+                <CostRow
+                  key={`${thread.environmentId}:${thread.threadId}`}
+                  label={thread.title}
+                  costUsd={thread.costUsd}
+                />
+              ))}
+            </>
+          ) : null}
+          {scope.threads > 1 && scope.models.length > 0 ? (
+            <span className="mt-1 text-foreground">{gt`By model`}</span>
           ) : null}
           {scope.models.map((model) => (
             <span
@@ -185,6 +239,26 @@ function CostSegment({
         </>
       }
     />
+  );
+}
+
+function CostRow({
+  label,
+  costUsd,
+  partial = false,
+}: {
+  readonly label: string;
+  readonly costUsd: number;
+  readonly partial?: boolean;
+}) {
+  return (
+    <span className="flex justify-between gap-4 text-muted-foreground tabular-nums">
+      <span className="min-w-0 truncate">{label}</span>
+      <span className="shrink-0 text-foreground">
+        {formatUsd(costUsd)}
+        {partial ? "+" : ""}
+      </span>
+    </span>
   );
 }
 

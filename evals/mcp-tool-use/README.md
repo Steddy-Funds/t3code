@@ -140,6 +140,8 @@ This API replay measures routing and recovery decisions. Screenshots return prod
 
 `cases/machine-resources.ndjson` checks `t3_resource_claim` and `t3_machine_read`. An agent asked to count a container it started toward its thread claims it, and restarting that container claims nothing. An agent asked whether the machine is overloaded reads `t3_machine_read` and names the verdict and the busy thread, and editing a test runner's worker count reads nothing.
 
+`cases/thread-usage.ndjson` checks `t3_thread_usage`. An agent asked how much of a loop's budget is used reads it and answers with the whole tree's cost, and an ordinary edit doesn't read it. On 2026-12-24, 3 samples per case, Sonnet 5.6 and Haiku 5.5 passed both, 12/12. Without the tool, neither could answer the budget question.
+
 `auto-buckets-groups-unbucketed` runs the built-in Machine buckets task through `productPrompt`: it must group unowned load into rule-based buckets and leave the user's own bucket alone.
 
 ## Load schedule cases

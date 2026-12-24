@@ -463,6 +463,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Update", "Updating", "Updated", "environment preferences"],
     "environment-update",
   ),
+  t3_thread_usage: tool(["Read", "Reading", "Read", "thread usage"], "thread-read"),
   t3_machine_read: tool(["Read", "Reading", "Read", "machine load"], "machine-read"),
   t3_machine_buckets: tool(["Use", "Using", "Used", "machine buckets"], "machine-buckets"),
   t3_resource_claim: tool(["Use", "Using", "Used", "resource claims"], "resource-claims"),

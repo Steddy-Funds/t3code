@@ -55,6 +55,13 @@ side lists and revokes it in Sharing & access like any other session, and owns i
   `t3_machine_read` with the narrowest mode limit and no `environmentId`, so the link's session
   can do nothing else for it and the read never goes on to a machine that one links to. It asks
   for no processes, and keeps none of the buckets or thread titles the tool answers with.
+- **A thread's usage is the one read that goes on over further links.** A tree can span several
+  machines, and only the machine that delegated a thread is linked to where it runs. So each machine
+  counts its own part and asks its own links for the rest
+  ([`ThreadUsageService`](../../apps/server/src/usage/ThreadUsageService.ts)), always with the
+  narrowest mode limit. A link below full access gets totals from beyond the first machine, but no
+  thread names. Every hop gets less time than the one before, so a machine that sleeps far down is
+  reported as not counted instead of hiding the machines in front of it.
 
 ## Hosted web is a client
 

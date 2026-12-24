@@ -30,7 +30,7 @@ export const machineHandlers = Effect.fn("ws.machineHandlers")(function* () {
   const peerMachineRelay = yield* PeerMachineRelay.PeerMachineRelay;
 
   return handlerGroup<MachineMethod>()({
-    [WS_METHODS.serverGetThreadUsage]: ({ threadId }) => threadUsage.read(threadId),
+    [WS_METHODS.serverGetThreadUsage]: threadUsage.read,
     [WS_METHODS.serverGetThreadResources]: ({ threadId }) => threadResources.read(threadId),
     [WS_METHODS.machineClaimsRelease]: ({ claimId }) => processOwnership.release(claimId),
     [WS_METHODS.peerLinksSubscribeMachine]: (input) => peerMachineRelay.subscribe(input),

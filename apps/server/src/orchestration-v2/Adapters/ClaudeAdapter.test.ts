@@ -90,6 +90,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { attachmentRelativePath } from "../../attachmentStore.ts";
 import { EnvironmentToolkit } from "../../mcp/toolkits/environment/tools.ts";
+import { ThreadUsageToolkit } from "../../mcp/toolkits/threadUsage/tools.ts";
 import { HtmlToolkit } from "../../mcp/toolkits/html/tools.ts";
 import { MessageToolkit } from "../../mcp/toolkits/message/tools.ts";
 import { OrchestratorToolkit } from "../../mcp/toolkits/orchestrator/tools.ts";
@@ -837,6 +838,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       ...Object.values(WorktreeToolkit.tools),
       ...Object.values(ProjectToolkit.tools),
       ...Object.values(EnvironmentToolkit.tools),
+      ...Object.values(ThreadUsageToolkit.tools),
       ...Object.values(ThemeToolkit.tools),
       ...Object.values(HomeWidgetToolkit.tools),
       ...Object.values(PreviewControlsToolkit.tools),
@@ -6365,6 +6367,158 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
           completed.providerTurn.turnTokenUsage?.otherUsage,
           scenario === "no anchor" ? undefined : { inputTokens: 90_000, outputTokens: 3000 },
         );
+        const row = (model: string, uncachedInputTokens: number, outputTokens: number) => ({
+          model,
+          uncachedInputTokens,
+          cachedInputTokens: 0,
+          cacheCreationTokens: 0,
+          outputTokens,
+        });
+        assert.deepEqual(
+          completed.providerTurn.turnTokenUsage?.modelUsage,
+          scenario === "no anchor"
+            ? undefined
+            : [row(main, ownIn, ownOut), row(helper, 90_000, 3000)],
+        );
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each(["completed", "interrupted", "process gone"] as const)(
+    "records a running turn's requests once each and settles them when it is %s",
+    (outcome) =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        const main = CLAUDE_TEST_MODEL_SELECTION.model;
+        const helper = "claude-haiku-4-5";
+        type Counts = readonly [input: number, read: number, write: number, output: number];
+        const billed = ([input, read, write, output]: Counts) => ({
+          input_tokens: input,
+          cache_read_input_tokens: read,
+          cache_creation_input_tokens: write,
+          output_tokens: output,
+        });
+        const ledger = ([input, read, write, output]: Counts) => ({
+          inputTokens: input,
+          cacheReadInputTokens: read,
+          cacheCreationInputTokens: write,
+          outputTokens: output,
+          webSearchRequests: 0,
+          costUSD: 0,
+          contextWindow: 200_000,
+          maxOutputTokens: 32_000,
+        });
+        const row = (model: string, [input, read, write, output]: Counts) => ({
+          model,
+          uncachedInputTokens: input,
+          cachedInputTokens: read,
+          cacheCreationTokens: write,
+          outputTokens: output,
+        });
+        const streamed = (id: string, counts: Counts) => {
+          const started = billed([counts[0], counts[1], counts[2], 1]);
+          return [
+            F.streamDelta({ type: "message_start", message: { id, model: main, usage: started } }),
+            F.streamDelta({
+              type: "message_delta",
+              delta: {},
+              usage: { output_tokens: counts[3] },
+            }),
+            // The finished message repeats the counts it started with.
+            F.assistantText("Working.", { messageId: id, model: main, usage: started }),
+          ];
+        };
+
+        yield* h.startTurn("Earlier.");
+        yield* h.claude.emit(
+          F.result({ usage: billed([1, 0, 0, 1]), modelUsage: { [main]: ledger([1, 0, 0, 1]) } }),
+        );
+        yield* h.awaitTerminal(1);
+
+        yield* h.startTurn("Audit the settings pages.", { nativeThreadHasTurns: true });
+        for (const frame of [
+          F.init({ claude_code_version: "2.1.332" }),
+          ...streamed("root-1", [10, 1000, 200, 50]),
+          F.assistantText("Looking.", {
+            messageId: "child-1",
+            model: helper,
+            parentToolUseId: "toolu_child",
+            usage: billed([5, 300, 40, 7]),
+          }),
+          ...streamed("root-2", [2, 1200, 30, 20]),
+        ]) {
+          yield* h.claude.emitAndWait(frame);
+        }
+        const { providerTurn: running } = yield* h.harness.awaitEventOf(
+          "provider_turn.updated",
+          (e) =>
+            e.providerTurn.status === "running" &&
+            e.providerTurn.turnTokenUsage?.outputTokens === 70,
+        );
+        assert.deepEqual(running.turnTokenUsage, {
+          usageStatus: "partial",
+          usageScope: "main_agent",
+          hasSubagents: false,
+          inputTokens: 2442,
+          cachedInputTokens: 2200,
+          cacheCreationTokens: 230,
+          outputTokens: 70,
+          models: [main],
+          modelUsage: [row(main, [12, 2200, 230, 70]), row(helper, [5, 300, 40, 7])],
+        });
+
+        if (outcome === "completed") {
+          // The ledger also holds a prompt suggestion and the subagent's full output.
+          yield* h.claude.emit(
+            F.result({
+              usage: billed([12, 2200, 230, 70]),
+              modelUsage: {
+                [main]: ledger([16, 2200, 230, 75]),
+                [helper]: ledger([5, 300, 40, 90]),
+              },
+            }),
+          );
+          yield* h.awaitTerminal(2);
+          assert.deepInclude(h.lastProviderTurn().turnTokenUsage, {
+            usageStatus: "complete",
+            inputTokens: 2442,
+            outputTokens: 70,
+            otherUsage: { inputTokens: 348, outputTokens: 94 },
+            modelUsage: [row(main, [15, 2200, 230, 74]), row(helper, [5, 300, 40, 90])],
+          });
+          return;
+        }
+        if (outcome === "interrupted") {
+          yield* h.runtime.interruptTurn({
+            providerThread: h.providerThread,
+            providerTurnId: running.id,
+          });
+        } else {
+          yield* h.claude.endStream;
+        }
+        yield* h.awaitTerminal(2);
+        const stopped = h.lastProviderTurn();
+        assert.equal(stopped.status, outcome === "interrupted" ? "interrupted" : "failed");
+        assert.deepEqual(stopped.turnTokenUsage, running.turnTokenUsage);
+
+        // The resumed ledger grows by the stopped turn's requests too, which that turn has stored.
+        yield* h.startTurn("Go on.", { nativeThreadHasTurns: true });
+        yield* h.claude.emitAll([
+          F.init({ claude_code_version: "2.1.332" }),
+          F.result({
+            usage: billed([3, 4, 5, 6]),
+            modelUsage: {
+              [main]: ledger([16, 2204, 235, 77]),
+              [helper]: ledger([5, 300, 40, 7]),
+            },
+          }),
+        ]);
+        yield* h.awaitTerminal(3);
+        assert.deepInclude(h.lastProviderTurn().turnTokenUsage, {
+          usageStatus: "complete",
+          inputTokens: 12,
+          outputTokens: 6,
+          modelUsage: [row(main, [3, 4, 5, 6])],
+        });
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
@@ -6580,6 +6734,15 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
           cachedInputTokens: 0,
           cacheCreationTokens: 0,
           otherUsage: { inputTokens: 0, outputTokens: 0 },
+          modelUsage: [
+            {
+              model: "gateway-model",
+              uncachedInputTokens: 1,
+              cachedInputTokens: 0,
+              cacheCreationTokens: 0,
+              outputTokens: 1,
+            },
+          ],
         });
       }).pipe(Effect.provide(layerAdapterTest)),
   );

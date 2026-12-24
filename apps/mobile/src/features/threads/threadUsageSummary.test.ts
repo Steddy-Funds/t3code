@@ -1,4 +1,4 @@
-import type { ThreadUsage, ThreadUsageScope } from "@t3tools/contracts";
+import { EnvironmentId, type ThreadUsage, type ThreadUsageScope } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { formatThreadCost, formatThreadUsageSummary } from "./threadUsageSummary";
@@ -63,7 +63,20 @@ describe("formatThreadUsageSummary", () => {
     });
   });
 
-  it("prefers the lineage scope when multiple threads exist and formats short durations in seconds", () => {
+  it("sums the thread and what is under it, not its whole lineage, and marks a missing machine", () => {
+    const usage = makeUsage({
+      lineage: makeScope({ threads: 9, costUsd: 900 }),
+      tree: makeScope({ threads: 2, costUsd: 5 }),
+    });
+    expect(formatThreadUsageSummary(usage)).toMatchObject({
+      line: "$5 · 412K · 18 turns · 23m",
+      threads: 2,
+    });
+    const uncounted = [{ environmentId: EnvironmentId.make("box"), label: "Box", threads: 1 }];
+    expect(formatThreadUsageSummary({ ...usage, uncounted })?.line).toMatch(/^\$5\+ /);
+  });
+
+  it("falls back to the lineage of an older server and formats short durations in seconds", () => {
     const summary = formatThreadUsageSummary(
       makeUsage({
         lineage: makeScope({

@@ -97,7 +97,15 @@ import {
   readAuthor,
 } from "./Import.ts";
 import { readInstructions } from "./Instructions.ts";
-import { bySize, keptBlobs, KeptPatience, keptSoFar, writeKept } from "./Kept.ts";
+import {
+  bySize,
+  keptBlobs,
+  KeptCut,
+  KeptPatience,
+  keptSoFar,
+  NO_PATIENCE,
+  writeKept,
+} from "./Kept.ts";
 import { staysInSandbox } from "./Policy.ts";
 import { readProjectTools } from "./ProjectTools.ts";
 import {
@@ -705,16 +713,17 @@ const make = Effect.gen(function* () {
     { snapshotDigest, keptFrom }: ComputeWorkspace,
   ): Effect.fn.Return<ComputeKept | undefined, ComputeFailure> {
     if (!kept) return undefined;
+    const patience = yield* KeptPatience;
+    // Small ones first, so that no large one holds them up.
+    const files = keptBlobs({ kept: { ...kept, entries: kept.entries.toSorted(bySize) } });
     const late = kept.older
       ? false
-      : // Small ones first, so that no large one holds them up.
-        yield* download(
-          access,
-          keptBlobs({ kept: { ...kept, entries: kept.entries.toSorted(bySize) } }),
-        ).pipe(
+      : patience === NO_PATIENCE ||
+        (yield* download(access, files).pipe(
           Effect.as(false),
+          Effect.raceFirst(Effect.as(yield* KeptCut, true)),
           Effect.timeoutOrElse({
-            duration: yield* KeptPatience,
+            duration: patience,
             orElse: () => Effect.succeed(true),
           }),
           Effect.catch(({ code, reason }) =>
@@ -724,7 +733,7 @@ const make = Effect.gen(function* () {
               reason,
             }).pipe(Effect.as(true)),
           ),
-        );
+        ));
     if (!late && !kept.older) {
       yield* attempt(async () => {
         for (const { value } of kept.entries)

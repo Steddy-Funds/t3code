@@ -7,6 +7,7 @@ import type {
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
@@ -28,9 +29,19 @@ const KEPT = { fileBytes: 25_000_000, bytes: 100_000_000, files: 2_000 };
  * what comes at once. Whoever needs the rest saves again, with more patience.
  */
 export const KeptPatience = Context.Reference<Duration.Input>("t3/compute/KeptPatience", {
-  defaultValue: () => "5 seconds",
+  defaultValue: () => SHORT,
 });
+const SHORT = "5 seconds";
 export const PATIENT = "4 minutes";
+/** Takes only what is here already. */
+export const NO_PATIENCE = 0;
+export const isPatient = (patience: Duration.Input) =>
+  patience !== SHORT && patience !== NO_PATIENCE;
+
+/** Ends once somebody else waits for the workspace. Then a save waits for these files no longer. */
+export const KeptCut = Context.Reference<Effect.Effect<void>>("t3/compute/KeptCut", {
+  defaultValue: () => Effect.never,
+});
 
 type LeftFile = ComputeLeftOut["files"][number];
 
@@ -252,7 +263,10 @@ export function allLeftOut({
   // First, since who waits for the rest looks for it here.
   return { count, files: [...older, ...(leftOut?.files ?? []), ...files].slice(0, 100) };
 }
-/** The files that are here, and for one that isn't yet, what was saved of it before. */
+/**
+ * The files that are here, and for one that isn't yet, what was saved of it before. With all of them
+ * here, the folder is complete, however short the wait was.
+ */
 export async function keptSoFar(
   kept: ComputeKept,
   before: readonly ComputeSnapshotEntry[],
@@ -260,19 +274,23 @@ export async function keptSoFar(
 ): Promise<ComputeKept> {
   const earlier = new Map(before.map((entry) => [entry.path, entry]));
   const isHere = async ({ value }: ComputeSnapshotEntry) =>
-    value.kind !== "file" || (await blobs.size(value.digest)) === value.sizeBytes;
+    value.kind !== "file" ||
+    ((await blobs.renew(value.digest)) && (await blobs.size(value.digest)) === value.sizeBytes);
   const entries: ComputeSnapshotEntry[] = [];
   let bytes = 0;
+  let all = true;
   // What was saved before keeps its place, whatever new files arrived.
   const known = kept.entries.filter(({ path }) => earlier.has(path));
   const added = kept.entries.filter(({ path }) => !earlier.has(path));
   for (const entry of [...known, ...added]) {
     const old = earlier.get(entry.path);
     const found = (await isHere(entry)) ? entry : old && (await isHere(old)) ? old : undefined;
+    all &&= found === entry;
     if (!found || bytes + sizeOf(found) > KEPT.bytes) continue;
     entries.push(found);
     bytes += sizeOf(found);
   }
+  if (all) return kept;
   return {
     ...kept,
     entries: entries.sort((a, b) => (a.path < b.path ? -1 : 1)),

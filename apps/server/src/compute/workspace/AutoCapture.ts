@@ -201,10 +201,11 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
   const early = new Set<string>();
   /** Whether the thread's save with this digest left files of the `keep` folder on their way. */
   const late = new Map<ThreadId, { readonly digest: string | null; readonly is: boolean }>();
-  /** A wait for them that brought nothing new to this save. */
-  const stuck = new Map<ThreadId, { readonly digest: string | null; readonly untilMs: number }>();
-  const digestOf = (threadId: ThreadId) =>
-    Effect.map(store.bindings.get(threadId), (row) => row?.value.binding?.snapshotDigest ?? null);
+  /** A wait for them that brought nothing new. Any later save makes them due again. */
+  const stuck = new Map<
+    ThreadId,
+    { readonly savedAtMs: number | undefined; readonly untilMs: number }
+  >();
   const isLateNow = Effect.fnUntraced(function* (binding: ComputeBinding) {
     const { threadId, workspaceId, snapshotDigest: digest } = binding;
     const known = late.get(threadId);
@@ -239,13 +240,17 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
                 Effect.provideService(KeptPatience, patience ?? (yield* KeptPatience)),
               );
         if (result !== "later") saved.add(threadId);
-        const digest = yield* digestOf(threadId);
+        const after = (yield* store.bindings.get(threadId))?.value;
+        const digest = after?.binding?.snapshotDigest ?? null;
         if (result !== "later") late.set(threadId, { digest, is: result === "late" });
         const endedAtMs = yield* Clock.currentTimeMillis;
         const wait = Math.max(result === "later" ? 0 : betweenSaves, 10 * (endedAtMs - now));
         nextAt.set(threadId, endedAtMs + wait);
         if (patience !== undefined && digest === binding.snapshotDigest)
-          stuck.set(threadId, { digest, untilMs: endedAtMs + Math.max(betweenSaves, wait) });
+          stuck.set(threadId, {
+            savedAtMs: after?.savedAtMs,
+            untilMs: endedAtMs + Math.max(betweenSaves, wait),
+          });
       }).pipe(Effect.ensuring(Effect.sync(() => running.delete(threadId))));
     },
     (effect) => Effect.ignore(effect),
@@ -288,7 +293,7 @@ export const captureUnattended = Effect.fn("ComputeSnapshots.captureUnattended")
           )
             between.set(targetId, { threadId, dueAtMs });
           const last = stuck.get(threadId);
-          if (last?.digest === binding.snapshotDigest && last.untilMs > now) return;
+          if (last && last.savedAtMs === status.savedAtMs && last.untilMs > now) return;
           if (!(yield* isLateNow(binding))) return;
           if (left <= longestSave)
             ending.set(targetId, [...(ending.get(targetId) ?? []), threadId]);

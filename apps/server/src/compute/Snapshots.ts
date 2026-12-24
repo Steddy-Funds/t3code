@@ -15,7 +15,6 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
-import * as Semaphore from "effect/Semaphore";
 
 import type { ThreadId } from "@t3tools/contracts";
 import { childWork } from "./ChildWork.ts";
@@ -53,7 +52,7 @@ import {
   RECLAIM,
   UNATTENDED,
 } from "./workspace/AutoCapture.ts";
-import { allLeftOut } from "./workspace/Kept.ts";
+import { allLeftOut, KeptPatience, NO_PATIENCE } from "./workspace/Kept.ts";
 import { approvedIn, contentDigest, sortEntries, wasShown } from "./workspace/Manifest.ts";
 import {
   checkBound,
@@ -63,6 +62,7 @@ import {
   verifyAccess,
   workspaceAccess,
 } from "./WorkspaceAccess.ts";
+import { workspaceLocks } from "./WorkspaceLock.ts";
 
 function summary(manifest: ComputeSnapshotManifest): ComputeSnapshotSummary {
   const { digest, workspaceId, revision, withheldCount, verifiedAtMs } = manifest;
@@ -188,12 +188,7 @@ export function snapshots(
   const { store, policy } = ports;
   // The worker keeps only a workspace's last captured content, so a second capture, also one of a
   // subagent there, waits for the first download.
-  const locks = new Map<ComputeWorkspaceId, Semaphore.Semaphore>();
-  const lockOf = (id: ComputeWorkspaceId) => {
-    const lock = locks.get(id) ?? Semaphore.makeUnsafe(1);
-    locks.set(id, lock);
-    return lock;
-  };
+  const lockOf = workspaceLocks();
   const saving = new Set<{ readonly targetId: string }>();
   const { commits, bringCommits, noteWork, readCommits } = commitsOut(ports, lockOf);
   const saveFiles = Effect.fnUntraced(function* (actor: ComputeActor, input: ComputeCaptureInput) {
@@ -210,7 +205,7 @@ export function snapshots(
         saving.add(entry);
         return Effect.succeed(entry);
       }),
-      () => lockOf(binding.workspaceId).withPermit(captureOnce(actor, input)),
+      () => lockOf(binding.workspaceId).forSave(captureOnce(actor, input)),
       (entry) => Effect.sync(() => saving.delete(entry)),
     );
     const exit = yield* Effect.exit(actor.kind === "client" ? save : within(longestSave, save));
@@ -440,7 +435,8 @@ export function snapshots(
         bindingRevision: status.revision,
         clientRequestId: operationId(),
       },
-    );
+      // A child gets nothing of the parent's `keep` folder, so its start doesn't wait for that.
+    ).pipe(Effect.provideService(KeptPatience, NO_PATIENCE));
   }, publicResult);
   const parentFiles = Effect.fn("ComputeService.parentFiles")(function* (threadId: ThreadId) {
     const saved = yield* saveParent(threadId).pipe(

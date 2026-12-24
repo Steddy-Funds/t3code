@@ -125,7 +125,7 @@ import type { ComputeSavedValue } from "./SavedValues.ts";
 import { applySettlement } from "./Settlement.ts";
 import { makeSupervisor } from "./worker/Supervisor.ts";
 import { captureUnattended, saveAll } from "./workspace/AutoCapture.ts";
-import { KeptPatience } from "./workspace/Kept.ts";
+import { KeptCut, KeptPatience } from "./workspace/Kept.ts";
 import { captureExceptions, leftOutFields } from "./workspace/Manifest.ts";
 import { runOf } from "./workspace/Workspaces.testkit.ts";
 import { captureHere, makeWorkers, testProviders } from "./Workers.testkit.ts";
@@ -7003,6 +7003,76 @@ it.effect("saves a bound sandbox after a start and through its last minutes", ()
     yield* store.targets.replace({ ...value, expiresAtMs: expiresAtMs + 3_600_000 }, version);
     assert.equal(yield* at(expiresAtMs + 40 * 60_000), 6);
     assert.equal(yield* at(expiresAtMs + 48 * 60_000), 7);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("ends the wait for kept files once somebody needs the workspace, newest files last", () =>
+  Effect.gen(function* () {
+    const { ports, state, store } = yield* fixture([docker]);
+    state.kept = { threadId, entries: [], older: "late" };
+    const patiences: unknown[] = [];
+    const fetching = yield* Deferred.make<void>();
+    const service = makeController({
+      ...ports,
+      workspaces: {
+        ...ports.workspaces,
+        // What it has of the project is fixed before it waits, as in the real one.
+        capture: Effect.fnUntraced(function* (access, asked) {
+          const saved = yield* ports.workspaces.capture(access, asked);
+          const patience = yield* KeptPatience;
+          patiences.push(patience);
+          yield* Deferred.succeed(fetching, undefined);
+          if (patience !== 0) yield* Effect.timeoutOption(yield* KeptCut, patience);
+          return saved;
+        }),
+      },
+    });
+    const { revision: bindingRevision } = yield* service.bind(owner, bind);
+    const t3 = { kind: "t3", threadId } as const;
+    const save = (clientRequestId: string) =>
+      service.capture(t3, { threadId, bindingRevision, clientRequestId });
+    // The store answers at once, so by then whoever came last waits for the workspace.
+    const inLine = Effect.repeat(Effect.yieldNow, { times: 200 });
+    state.file = "older.txt";
+    const patient = yield* save("patient").pipe(
+      Effect.provideService(KeptPatience, "4 minutes"),
+      Effect.forkScoped,
+    );
+    yield* Deferred.await(fetching);
+
+    // Another patient one waits its turn. The parent's files for a child don't, with no time passing.
+    const second = yield* save("second").pipe(
+      Effect.provideService(KeptPatience, "4 minutes"),
+      Effect.forkScoped,
+    );
+    yield* inLine;
+    assert.isUndefined(patient.pollUnsafe());
+    yield* store.delegations.insert({
+      threadId: otherId,
+      parentThreadId: threadId,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      inheritedGrantIds: [],
+      createdAtMs: now,
+    });
+    state.file = "newer.txt";
+    const digest = yield* service.parentFiles(otherId);
+    yield* Fiber.join(patient);
+    yield* Fiber.join(second);
+    assert.deepEqual(patiences, ["4 minutes", "4 minutes", 0]);
+    const { snapshotDigest } = (yield* store.bindings.get(threadId))!.value.binding!;
+    assert.equal(snapshotDigest, digest);
+    const snapshot = (yield* store.snapshots.get(snapshotDigest!))?.value;
+    assert.isTrue(snapshot?.entries.some(({ path }) => path === "newer.txt"));
+
+    // An ordinary save has its own short wait, but not for what the one before was just fetching.
+    patiences.length = 0;
+    const turn = yield* save("turn:a").pipe(Effect.forkScoped);
+    yield* inLine;
+    const next = yield* save("turn:b").pipe(Effect.forkScoped);
+    yield* Fiber.join(turn);
+    yield* Fiber.join(next);
+    assert.deepEqual(patiences, ["5 seconds", 0]);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

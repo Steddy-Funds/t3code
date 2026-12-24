@@ -22,6 +22,10 @@ import {
 } from "@t3tools/provider-core/server/handoffBudget";
 import { isProviderCommand } from "./runOutput.ts";
 
+// The history says that it is no new request. Without an end, models take the message behind it for
+// a part of it. It has room in the 256 bytes that `historyCost` adds.
+const HISTORY_END = "[End of the history. The message below is new.]";
+
 // A first word with a second slash is a path, not a command.
 const SLASH_COMMAND = /^\s*\/[^\s/]+(?:\s|$)/u;
 // agy runs a known command found anywhere in the prompt, so a word joiner keeps quoted ones inert.
@@ -217,7 +221,7 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       return { context: "", delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
     }
     return {
-      context: renderHistory(selected.messages, selected.context),
+      context: `${renderHistory(selected.messages, selected.context)}\n\n${HISTORY_END}`,
       delivered: persist("inline"),
       unsent: Effect.forEach(pending, input.persist, { discard: true }),
       inlineHandoffs: pending,

@@ -710,19 +710,18 @@ const make = Effect.gen(function* () {
     const startedAt = yield* Clock.currentTimeMillis;
     const instance = yield* instances.getInstance(instanceId);
     const cwd = yield* HostProcess.HomeDirectory;
-    const answer = yield* Effect.exit(
-      Effect.suspend(() =>
-        instance && model
-          ? instance.textGeneration.generateThreadTitle({
+    const answer =
+      instance && model
+        ? yield* Effect.exit(
+            instance.textGeneration.generateThreadTitle({
               cwd,
               message: "Hello",
               modelSelection: { instanceId, model },
-            })
-          : Effect.fail("gone" as const),
-      ),
-    );
+            }),
+          )
+        : undefined;
     const now = yield* Clock.currentTimeMillis;
-    if (Exit.isSuccess(answer)) lift(account, model, startedAt, now);
+    if (answer && Exit.isSuccess(answer)) lift(account, model, startedAt, now);
     if (account.ask) account.ask.at = now + askDelay(account.ask.tries);
     yield* signal;
   });
@@ -1060,30 +1059,28 @@ const make = Effect.gen(function* () {
       else if (quota) account.pressure = transition(account.pressure, now, { type: "probe" });
       yield* signal;
     }),
-    finish: Effect.fn("DelegateLaunches.finish")(
-      function* (attemptId, succeeded, answered) {
-        if (!accounts.size) return;
-        const now = yield* Clock.currentTimeMillis;
-        for (const account of accounts.values()) {
-          const launch = account.launches.get(attemptId);
-          if (!launch) continue;
-          account.launches.delete(attemptId);
-          if (succeeded && launch.phase !== "stale")
-            account.pressure = transition(account.pressure, now, {
-              type: "success",
-              launchedAt: launch.launchedAt,
-            });
-          break;
-        }
-        if (succeeded && answered) {
-          const { instanceId, model, startedAt } = answered;
-          const { key } = yield* accountKey(instanceId);
-          const account = accounts.get(launchKey(key, model));
-          if (account) lift(account, model, startedAt, now);
-        }
-        yield* signal;
-      },
-    ),
+    finish: Effect.fn("DelegateLaunches.finish")(function* (attemptId, succeeded, answered) {
+      if (!accounts.size) return;
+      const now = yield* Clock.currentTimeMillis;
+      for (const account of accounts.values()) {
+        const launch = account.launches.get(attemptId);
+        if (!launch) continue;
+        account.launches.delete(attemptId);
+        if (succeeded && launch.phase !== "stale")
+          account.pressure = transition(account.pressure, now, {
+            type: "success",
+            launchedAt: launch.launchedAt,
+          });
+        break;
+      }
+      if (succeeded && answered) {
+        const { instanceId, model, startedAt } = answered;
+        const { key } = yield* accountKey(instanceId);
+        const account = accounts.get(launchKey(key, model));
+        if (account) lift(account, model, startedAt, now);
+      }
+      yield* signal;
+    }),
   });
 });
 

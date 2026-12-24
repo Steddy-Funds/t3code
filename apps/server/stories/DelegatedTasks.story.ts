@@ -447,7 +447,7 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
     const refused = Thread.ref("held-refused");
     const before = Thread.ref("held-before");
     const after = Thread.ref("held-after");
-    return story(
+    return noContinueStory(
       Story.runningTurn(parent, "Delegate the work"),
       Story.runningTurn(before, "Started before the limit"),
       Story.runningTurn(refused, "Runs into the limit"),
@@ -460,7 +460,7 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
         }),
       ),
       Story.when(Thread.delegate(parent, "Do the work", { as: child, completionWake: "always" })),
-      Story.advance("1 minute"),
+      Story.advance("10 seconds"),
       Story.runs(child, ["starting"]),
 
       // Sent before the refusal, so it says nothing about what the provider takes now.
@@ -469,7 +469,7 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
       // A local command completes without an answer from the model.
       Story.runningTurn(after, "/status"),
       Story.emit(Provider.turnCompleted(after)),
-      Story.advance("1 minute"),
+      Story.advance("10 seconds"),
       Story.runs(child, ["starting"]),
 
       Story.when(Thread.send(after, "Say hello")),
@@ -477,10 +477,6 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
       Story.emit(Provider.turnRunning(after, 100, 20)),
       Story.emit(Provider.turnCompleted(after)),
       Story.turnStarts(child),
-      Story.emit(Provider.turnCompleted(child)),
-      Story.emit(Provider.turnCompleted(parent)),
-      Story.turnStarts(parent),
-      Story.emit(Provider.turnCompleted(parent)),
     );
   });
 

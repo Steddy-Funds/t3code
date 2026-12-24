@@ -254,7 +254,11 @@ it.effect("a custom endpoint that refused is asked again before a held start is 
 
     // A limit on one model ends only with an answer of that model.
     const modelCooldown = { model: "two", resetAt };
-    yield* launches.observe(instance, refusal, { modelCooldown, model: "two" });
+    yield* launches.observe(instance, refusal, {
+      modelCooldown,
+      model: "two",
+      timedRetries: new Map(),
+    });
     yield* start("two");
     yield* TestClock.adjust(1);
     const startedAt = DateTime.toEpochMillis(yield* DateTime.now);

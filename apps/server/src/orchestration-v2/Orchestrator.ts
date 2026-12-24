@@ -9010,7 +9010,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           )
         : noticeKind === "delegated_task" || urgentTalkTo || goalNotice)
     ) {
-      const active = projection.runs.find((run) => run.status === "running");
+      const active = projection.runs.find(
+        (run) =>
+          run.status === "running" ||
+          (urgentTalkTo && (run.status === "preparing" || run.status === "starting")),
+      );
       const providerThread = projection.providerThreads.find(
         (row) => row.id === active?.providerThreadId,
       );
@@ -9022,18 +9026,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
       if (
         active !== undefined &&
-        activeTurn !== undefined &&
-        providerThread?.providerSessionId != null &&
-        (!goalNotice || providerThread.goal?.status === "active") &&
+        (!goalNotice || providerThread?.goal?.status === "active") &&
         (activeMessage === undefined || !isNativeMaintenanceCommand(activeMessage))
       ) {
-        const session = yield* providerSessions
-          .get(providerThread.providerSessionId)
-          .pipe(Effect.orElseSucceed(() => Option.none()));
+        const session =
+          activeTurn === undefined || providerThread?.providerSessionId == null
+            ? Option.none()
+            : yield* providerSessions
+                .get(providerThread.providerSessionId)
+                .pipe(Effect.orElseSucceed(() => Option.none()));
+        const turns = Option.isSome(session)
+          ? session.value.providerSession.capabilities.turns
+          : // An urgent message parks below until a turn that is still starting takes steers.
+            urgentTalkTo && activeTurn === undefined
+            ? (yield* providerAdapters.get(active.providerInstanceId).pipe(
+                Effect.flatMap((adapter) => adapter.getCapabilities()),
+                mapDispatchError(command),
+              )).turns
+            : undefined;
         if (
-          Option.isSome(session) &&
-          session.value.providerSession.capabilities.turns.supportsActiveSteering &&
-          session.value.providerSession.capabilities.turns.activeSteeringInterruptsTools !== true &&
+          turns?.supportsActiveSteering === true &&
+          turns.activeSteeringInterruptsTools !== true &&
           !(yield* stopReachedRun(command, command.threadId, active.id))
         ) {
           dispatchMode = { type: "steer_active", targetRunId: active.id };
@@ -13793,7 +13806,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     if (
       queuedMessage.delegatedCompletion !== undefined ||
-      queuedMessage.notification !== undefined
+      // A notification parked for this run was sent to steer it.
+      (queuedMessage.notification !== undefined &&
+        queuedRun.steerWhenReadyRunId !== command.targetRunId)
     ) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -14034,7 +14049,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       events,
       effects,
       projection,
-      modelSelection,
+      modelSelection:
+        queuedMessage.notification === undefined
+          ? modelSelection
+          : (target?.modelSelection ?? modelSelection),
       targetRunId: command.targetRunId,
       messageId: queuedMessage.id,
       text: queuedMessage.text,
@@ -14051,6 +14069,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(queuedMessage.linkedSender === undefined
         ? {}
         : { linkedSender: queuedMessage.linkedSender }),
+      ...(queuedMessage.notification === undefined
+        ? {}
+        : { notification: queuedMessage.notification }),
       ...(queuedMessage.idleCompaction === undefined
         ? {}
         : { idleCompaction: queuedMessage.idleCompaction }),

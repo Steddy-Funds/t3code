@@ -139,7 +139,7 @@ export class TalkToRegistrations extends Context.Service<
     readonly waiting: Effect.Effect<ReadonlyArray<Waiting>, TalkToRegistrationsError>;
     /** Deliveries of active registrations not known to have arrived, oldest first. */
     readonly deliveries: Effect.Effect<ReadonlyArray<Delivery>, TalkToRegistrationsError>;
-    /** Moves messages into one delivery, or does nothing when the thread is no longer this participant. */
+    /** Moves messages into one delivery, or does nothing when the thread no longer has them all. */
     readonly claim: (input: {
       readonly participantId: string;
       readonly delivery: Delivery;
@@ -441,6 +441,12 @@ const make = Effect.gen(function* () {
     claim: Effect.fn("TalkToRegistrations.claim")(
       function* ({ participantId, delivery, messageIds }) {
         if (!(yield* isActive(delivery.threadId, participantId))) return false;
+        const rows = yield* sql<{ readonly id: string }>`
+          SELECT message_id AS "id" FROM talkto_messages
+          WHERE thread_id = ${delivery.threadId} AND message IS NOT NULL
+        `;
+        const held = new Set(rows.map(({ id }) => id));
+        if (!messageIds.every((id) => held.has(id))) return false;
         yield* sql`
           INSERT INTO talkto_deliveries (id, thread_id, text, detail, senders, count, urgent)
           VALUES (

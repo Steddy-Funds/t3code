@@ -12,6 +12,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FiberMap from "effect/FiberMap";
@@ -44,7 +45,7 @@ const SETTLED_READ_EVERY_MS = Duration.toMillis(Duration.minutes(5));
 const SETTLED_CHECK_MS = 30_000;
 const OFF_CHECK_MS = 10_000;
 const MAX_SIGN_IN_PAUSE_MS = 30_000;
-const MAX_READ_PAUSE_MS = 60_000;
+const MAX_PAUSE_MS = 60_000;
 
 /** TalkTo has this participant no more, or its server is closed to the user: asking again won't help. */
 const GONE = new Set([
@@ -57,7 +58,6 @@ const GONE = new Set([
 /** How often a held message looks whether its thread can take it. */
 const HELD_CHECK = Duration.seconds(5);
 const MINUTE_MS = Duration.toMillis(Duration.minutes(1));
-const MAX_SEND_PAUSE_MS = Duration.toMillis(Duration.minutes(5));
 const THREADS_AT_ONCE = 8;
 /** A sender's note is worth this much of a wait, and the message goes without it after that. */
 const NOTE_TIMEOUT = Duration.seconds(2);
@@ -80,6 +80,13 @@ const recover = <B, R>(handle: (cause: Cause.Cause<unknown>) => Effect.Effect<B,
 
 /** 1 s, 2 s, 4 s and so on, up to `maxMs`. */
 const growingPause = (failures: number, maxMs: number) => Math.min(maxMs, 1_000 * 2 ** failures);
+
+/** A message may have waited on TalkTo already, when the thread was settled or T3 was away. */
+const waitingSinceMs = ({ message, receivedAtMs }: TalkToRegistrations.Waiting) =>
+  Option.match(DateTime.make(message.createdAt), {
+    onNone: () => receivedAtMs,
+    onSome: (createdAt) => Math.min(receivedAtMs, DateTime.toEpochMillis(createdAt)),
+  });
 
 /** Whether the thread can still have a registration; one that was moved goes on elsewhere. */
 export const isLive = (
@@ -187,7 +194,7 @@ const make = Effect.gen(function* () {
             outageLogged = true;
             yield* Effect.logWarning("talkto.unreachable", { threadId, detail });
           }
-          return Math.max(growingPause(before, MAX_READ_PAUSE_MS), reason.retryAfterMs ?? 0);
+          return Math.max(growingPause(before, MAX_PAUSE_MS), reason.retryAfterMs ?? 0);
         }
         case "Refused": {
           if (reason.code === "invalid_cursor" && registration.checkpoint !== null) {
@@ -203,7 +210,7 @@ const make = Effect.gen(function* () {
                 detail,
               });
             }
-            return growingPause(before, MAX_READ_PAUSE_MS);
+            return growingPause(before, MAX_PAUSE_MS);
           }
           yield* registrations.end(threadId);
           yield* notices.ended(threadId, { name: registration.name, detail });
@@ -254,7 +261,7 @@ const make = Effect.gen(function* () {
     while (true) {
       const pauseMs = yield* step.pipe(
         recover((cause) => {
-          const pause = growingPause(failures, MAX_READ_PAUSE_MS);
+          const pause = growingPause(failures, MAX_PAUSE_MS);
           failures += 1;
           return Effect.logWarning("talkto.read-failed", { threadId, cause }).pipe(
             Effect.as(pause),
@@ -336,8 +343,10 @@ const make = Effect.gen(function* () {
     // What was urgent for whoever had this participant before isn't for this thread.
     const urgent = waiting.filter(({ message }) => message.urgent && !message.old);
     const { talkToWaitMinutes } = yield* settings.getSettings;
-    const firstAtMs = waiting[0]?.receivedAtMs ?? 0;
-    const waited = (yield* Clock.currentTimeMillis) - firstAtMs >= talkToWaitMinutes * MINUTE_MS;
+    const waited =
+      waiting[0] !== undefined &&
+      (yield* Clock.currentTimeMillis) - waitingSinceMs(waiting[0]) >=
+        talkToWaitMinutes * MINUTE_MS;
     const chosen =
       thread.activeRunId !== null ? urgent : urgent.length > 0 || waited ? waiting : [];
     return {
@@ -428,7 +437,7 @@ const make = Effect.gen(function* () {
                 failing.set(threadId, {
                   failures: failures + 1,
                   retryAtMs:
-                    (yield* Clock.currentTimeMillis) + growingPause(failures, MAX_SEND_PAUSE_MS),
+                    (yield* Clock.currentTimeMillis) + growingPause(failures, MAX_PAUSE_MS),
                 });
                 if (failures === 0) {
                   yield* Effect.logWarning("talkto.not-delivered-yet", { threadId, cause });

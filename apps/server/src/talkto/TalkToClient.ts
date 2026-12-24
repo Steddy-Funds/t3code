@@ -17,6 +17,7 @@ import { parseCredentialDestination } from "../mcp/mcpUpstreamDestination.ts";
 import { resolveTalkToServer } from "../mcp/resolveAgentTools.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { readLoginShellVariables } from "../os-jank.ts";
+import { summarizeSchemaIssue } from "../persistence/Errors.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
 /**
@@ -483,7 +484,12 @@ const make = Effect.gen(function* () {
         : new TalkToError({ reason: { _tag: "Refused", code }, detail });
     }
     return yield* Schema.decodeUnknownEffect(schema)(reply).pipe(
-      Effect.tapError((cause) => Effect.logWarning("talkto.reply-not-understood", { tool, cause })),
+      Effect.tapError(({ issue }) =>
+        Effect.logWarning("talkto.reply-not-understood", {
+          tool,
+          issue: summarizeSchemaIssue(issue),
+        }),
+      ),
       Effect.mapError(() => unreachable("T3 Code couldn't read TalkTo's answer.")),
     );
   });

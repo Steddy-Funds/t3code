@@ -372,6 +372,18 @@ describe("TalkTo", () => {
           yield* endTurn(world, threadId);
           yield* getsHeld(threadId, "Third");
           assert.isBelow(yield* minutesSince(endedAtMs, threadId), 5);
+
+          // One that T3 reads late has waited on TalkTo already.
+          yield* endTurn(world, threadId);
+          const lateAtMs = yield* Clock.currentTimeMillis;
+          board.post({
+            from: alice.id,
+            to: participantId,
+            body: "Fourth",
+            createdAt: DateTime.formatIso(DateTime.makeUnsafe(lateAtMs - 300_000)),
+          });
+          yield* getsHeld(threadId, "Fourth");
+          assert.isBelow(yield* minutesSince(lateAtMs, threadId), 5);
           assert.isEmpty(world.steers);
         }).pipe(Effect.provide(world.server()));
       }),
@@ -406,6 +418,50 @@ describe("TalkTo", () => {
     ),
   );
 
+  it.effect("puts an urgent message into a turn that is still starting once it runs", () =>
+    inWorld((world) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const { board } = world;
+        const alice = board.join({ name: "alice" });
+        const threadId = yield* startThread(world, "reader");
+        const { participantId } = yield* register(threadId, "reader");
+        yield* endTurn(world, threadId);
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("go"),
+          threadId,
+          messageId: MessageId.make("message:go"),
+          text: "Go on",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        board.post({ from: alice.id, to: participantId, body: "Wrong branch", urgent: true });
+        yield* happens(
+          threadId,
+          (event) =>
+            event.type === "message.updated" && event.payload.text.includes("Wrong branch"),
+        );
+        assert.isEmpty(world.steers);
+        yield* drain;
+        // Its place in the queue goes once the running turn takes it.
+        yield* Effect.raceFirst(
+          happens(
+            threadId,
+            (event) => event.type === "run.updated" && event.payload.status === "cancelled",
+          ),
+          look(threadId).pipe(Effect.repeat({ times: 50 })),
+        );
+        yield* drain;
+        assert.lengthOf(world.steers, 1);
+        assert.include(world.steers[0]!, "Wrong branch");
+        assert.lengthOf(yield* deliveries(threadId), 1);
+      }).pipe(Effect.provide(world.server())),
+    ),
+  );
+
   it.effect("delivers what a crash cut off exactly once", () =>
     inWorld((world) =>
       Effect.gen(function* () {
@@ -425,13 +481,13 @@ describe("TalkTo", () => {
           return { threadId, participantId };
         }).pipe(Effect.provide(world.server()));
 
-        const claimAs = (claimant: string) =>
+        const claimAs = (claimant: string, messageIds: ReadonlyArray<string> = []) =>
           TalkToRegistrations.TalkToRegistrations.pipe(
             Effect.flatMap((registrations) =>
               registrations.claim({
                 participantId: claimant,
                 delivery: { ...cutOff, threadId },
-                messageIds: [],
+                messageIds,
               }),
             ),
             Effect.provide(world.registrations),
@@ -451,6 +507,7 @@ describe("TalkTo", () => {
         assert.isTrue(yield* claimAs(participantId));
         // What was put together for the participant the thread was before stays out.
         assert.isFalse(yield* claimAs(alice.id));
+        assert.isFalse(yield* claimAs(participantId, ["a message it no longer has"]));
         assert.equal(yield* nextLife("First life"), 2);
         // Sent, but still written down.
         assert.isTrue(yield* claimAs(participantId));

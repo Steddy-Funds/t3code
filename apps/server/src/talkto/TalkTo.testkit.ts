@@ -79,14 +79,20 @@ export const makeFakeTalkTo = () => {
     participants.push(participant);
     return participant;
   };
-  const post = (input: { from: string; to: string; body: string; urgent?: boolean }) => {
+  const post = (input: {
+    from: string;
+    to: string;
+    body: string;
+    urgent?: boolean;
+    createdAt?: string;
+  }) => {
     const message: Message = {
       id: id(4, messages.length + 1),
       conversationId: chatOf(input.from, input.to),
       senderId: input.from,
       to: input.to,
       body: input.body,
-      createdAt: "2026-12-24T12:00:00.000Z",
+      createdAt: input.createdAt ?? "2026-12-24T12:00:00.000Z",
       ...(input.urgent === true ? { priority: "urgent" as const } : {}),
     };
     messages.push(message);

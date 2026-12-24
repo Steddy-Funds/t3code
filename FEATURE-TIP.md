@@ -177,6 +177,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | Programs in a closed sandbox terminal get a second to clean up before they are ended (built on #146)                                                                                             | #279                                                             | 1561b38 |
 | Files in a thread's `keep` folder outlast its sandbox; the live run is not through yet (built on #146, #181)                                                                                     | #284                                                             | 8fce7a9 |
 | A new message right behind a handed-over history is no longer taken for part of it                                                                                                               | #285                                                             | c8fa40a |
+| A thread's cost covers everything under it on every linked machine, running turns included, priced per model; agents read it with `t3_thread_usage` (builds on #56)                              | #287                                                             | c892b5d |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

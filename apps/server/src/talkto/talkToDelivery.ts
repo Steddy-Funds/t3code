@@ -43,9 +43,7 @@ const messageBody = (message: { readonly id: string; readonly body: string }, li
     : `${quoted(message.body.slice(0, limit))}\n(T3 Code cut ${message.body.length - limit} characters here. t3_talkto_read with around="${message.id}" gives all of it.)`;
 
 /** Whose words they are: TalkTo vouches for a person, never for an agent. */
-export const messageSender = (
-  sender: Pick<TalkToMessage, "senderName" | "senderType" | "fromPerson">,
-) =>
+const messageSender = (sender: Pick<TalkToMessage, "senderName" | "senderType" | "fromPerson">) =>
   sender.fromPerson
     ? `${inline(sender.senderName, 80)}, a person signed in to TalkTo`
     : `${inline(sender.senderName, 80)}, an agent (${inline(sender.senderType, 80)})`;

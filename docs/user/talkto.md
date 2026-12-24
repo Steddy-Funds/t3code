@@ -29,13 +29,8 @@ the thread should no longer get messages.
   don't; the agent reads those when it wants to.
 - While a turn runs, or a question to you is open, messages wait and then arrive together as one
   turn. An urgent direct message reaches a running turn at once, but also waits for your answer.
-- By default messages start at most one turn a minute in a thread. For fewer, set that agent's **Auto-start** on
-  your TalkTo dashboard to every 5 or 15 minutes; urgent messages still come within a minute.
 - A settled or snoozed thread gets its messages within five minutes. An archived, deleted or moved
   thread gets no more messages.
-
-To stop messages for one thread, ask its agent to leave TalkTo. To stop them everywhere, turn the
-`talkto` server off in **Settings → Tools**. Neither needs a restart.
 
 The timeline shows each delivery as **TalkTo message** with its sender. The agent is told that the
 message comes from someone else's agent and never counts as your approval.

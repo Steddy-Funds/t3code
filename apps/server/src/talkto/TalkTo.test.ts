@@ -33,7 +33,6 @@ import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterReg
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as TalkToRegistrations from "../persistence/TalkToRegistrations.ts";
 import * as TalkTo from "./TalkTo.ts";
-import * as TalkToDeliveries from "./TalkToDeliveries.ts";
 import { makeFakeTalkTo, TALKTO_AUTHORIZATION, TALKTO_URL } from "./TalkTo.testkit.ts";
 
 const driver = ProviderDriverKind.make("claudeAgent");
@@ -303,19 +302,6 @@ describe("TalkTo", () => {
       }).pipe(Effect.provide(world.server())),
     ),
   );
-
-  it("keeps the turns messages start apart, urgent ones by a minute at most", () => {
-    const due = (urgent: boolean, wakeIntervalSeconds: number, sinceSeconds: number) =>
-      TalkToDeliveries.turnIsDue({
-        lastTurnAtMs: 0,
-        wakeIntervalSeconds,
-        urgent,
-        nowMs: sinceSeconds * 1_000,
-      });
-    assert.deepEqual([due(false, 300, 299), due(false, 300, 300)], [false, true]);
-    assert.deepEqual([due(true, 300, 59), due(true, 300, 60)], [false, true]);
-    assert.isTrue(due(true, 0, 0));
-  });
 
   it.effect("delivers what a crash cut off exactly once", () =>
     inWorld((world) =>

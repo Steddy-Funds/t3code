@@ -262,7 +262,12 @@ import {
 } from "./ThreadForkService.ts";
 import { canShareGroup, newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
-import { isSteerItemOf, isUnreadSteer, UNREAD_STEER_ITEM_TYPES } from "./unreadSteer.ts";
+import {
+  isSteerItemOf,
+  isUnreadSteer,
+  UNREAD_STEER_ITEM_TYPES,
+  UNREAD_TALKTO_NOTICE,
+} from "./unreadSteer.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
@@ -4192,11 +4197,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               type: "system_notice" as const,
               status: "completed" as const,
               ...(item.type === "notification"
-                ? {
-                    title: "Message delivery not confirmed",
-                    message:
-                      "The agent did not confirm reading a TalkTo message before Stop. It may not have been delivered.",
-                  }
+                ? UNREAD_TALKTO_NOTICE
                 : {
                     title: "Steer delivery not confirmed",
                     message: `The agent did not confirm reading your steer before Stop. It may not have been delivered. Resend it if needed: "${message.text}"`,
@@ -9609,6 +9610,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: message,
       });
+      if (command.steerFollowUpOfRunId !== undefined && command.notification !== undefined) {
+        const { turnItems } = yield* loadProjectionForCommand(command, ["turnItems"], {
+          turnItemRunIds: [command.steerFollowUpOfRunId],
+          turnItemTypes: ["notification"],
+          turnItemStatuses: ["pending"],
+        });
+        const unreadItem = turnItems.find((item) => isSteerItemOf(item, command.messageId));
+        // The new run writes this item again when it starts. Until then a pending one would
+        // keep the ended run waiting, and a parent with it.
+        if (unreadItem !== undefined) {
+          yield* emitEvent({
+            type: "turn-item.updated",
+            threadId: command.threadId,
+            runId: command.steerFollowUpOfRunId,
+            ...(unreadItem.nodeId === null ? {} : { nodeId: unreadItem.nodeId }),
+            providerInstanceId: modelSelection.instanceId,
+            occurredAt: now,
+            payload: { ...unreadItem, status: "cancelled", completedAt: now, updatedAt: now },
+          });
+        }
+      }
       const existingItem = projection.turnItems.find(
         (item) => item.type === "user_message" && item.messageId === command.messageId,
       );

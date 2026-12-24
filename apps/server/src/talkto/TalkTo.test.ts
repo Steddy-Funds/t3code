@@ -66,7 +66,7 @@ const makeWorld = Effect.gen(function* () {
   yield* Effect.provide(Effect.void, databaseLayer);
   const board = makeFakeTalkTo();
   const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
-  const steers: Array<string> = [];
+  const steers: Array<ProviderAdapter.ProviderAdapterTurnMessage> = [];
   const provider = { declinesSteers: false };
   const scripted = McpToolkitSupport.makeScriptedProviderAdapter({
     instanceId,
@@ -75,7 +75,7 @@ const makeWorld = Effect.gen(function* () {
     cwd,
     capabilities: ClaudeProviderCapabilities,
     turns,
-    onSteer: ({ message }) => Effect.sync(() => void steers.push(message.text)),
+    onSteer: ({ message }) => Effect.sync(() => void steers.push(message)),
   });
   const adapter: typeof scripted = {
     ...scripted,
@@ -230,6 +230,28 @@ const startThread = Effect.fnUntraced(function* (world: World, name: string) {
   return threadId;
 });
 
+/** Has the thread's running turn give work to a sub-agent, whose first turn then runs. */
+const startSubagent = Effect.fnUntraced(function* (parentThreadId: ThreadId) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const run = (yield* projection(parentThreadId)).runs.at(-1)!;
+  yield* orchestrator.dispatch({
+    type: "delegated_task.request",
+    commandId: CommandId.make("delegate"),
+    parentThreadId,
+    parentRunId: run.id,
+    parentNodeId: run.rootNodeId!,
+    task: "Join TalkTo",
+    completionWake: "settled_only",
+    modelSelection: { instanceId, model: "claude-test" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    createdBy: "agent",
+    creationSource: "mcp",
+  });
+  yield* drain;
+  return (yield* projection(parentThreadId)).subagents[0]!.childThreadId!;
+});
+
 /** Ends the thread's newest turn. */
 const endTurn = Effect.fnUntraced(function* (
   world: World,
@@ -325,7 +347,7 @@ describe("TalkTo", () => {
         yield* nextRead;
         yield* gets(reader, "Right now");
         assert.lengthOf(world.steers, 1);
-        assert.notInclude(world.steers[0]!, "Second");
+        assert.notInclude(world.steers[0]!.text, "Second");
 
         yield* endTurn(world, reader);
         board.post({ from: alice.id, to: participantId, body: "Fourth" });
@@ -478,20 +500,20 @@ describe("TalkTo", () => {
         );
         yield* drain;
         assert.lengthOf(world.steers, 1);
-        assert.include(world.steers[0]!, "Wrong branch");
+        assert.include(world.steers[0]!.text, "Wrong branch");
         assert.lengthOf(yield* deliveries(threadId), 1);
       }).pipe(Effect.provide(world.server())),
     ),
   );
 
   /** A running turn took an urgent message, and the provider hasn't said the agent read it. */
-  const leaveUnread = Effect.fnUntraced(function* (world: World, name: string) {
-    const alice = world.board.join({ name: `alice-${name}` });
-    const threadId = yield* startThread(world, name);
-    const { participantId } = yield* register(threadId, name);
+  const leaveUnread = Effect.fnUntraced(function* (world: World, threadId: ThreadId) {
+    const alice = world.board.join({ name: "alice" });
+    const { participantId } = yield* register(threadId, "reader");
     world.board.post({ from: alice.id, to: participantId, body: "Wrong branch", urgent: true });
     yield* gets(threadId, "Wrong branch");
     assert.lengthOf(world.steers, 1);
+    assert.equal(world.steers[0]!.notification?.source.kind, "talkto");
     const { turn, events } = world.turns.at(-1)!;
     const message = (yield* projection(threadId)).messages.find(
       ({ notification }) => notification,
@@ -546,7 +568,7 @@ describe("TalkTo", () => {
       (status) =>
         inWorld((world) =>
           Effect.gen(function* () {
-            const unread = yield* leaveUnread(world, "reader");
+            const unread = yield* leaveUnread(world, yield* startThread(world, "reader"));
             yield* endTurn(world, unread.threadId, status);
             yield* comesBack(unread);
           }).pipe(Effect.provide(world.server())),
@@ -560,7 +582,10 @@ describe("TalkTo", () => {
     () =>
       inWorld((world) =>
         Effect.gen(function* () {
-          const unread = yield* leaveUnread(world, "reader").pipe(Effect.provide(world.server()));
+          const unread = yield* startThread(world, "reader").pipe(
+            Effect.flatMap((threadId) => leaveUnread(world, threadId)),
+            Effect.provide(world.server()),
+          );
           yield* comesBack(unread).pipe(
             Effect.provide(world.server({}, { recoverOnStartup: true })),
           );
@@ -568,11 +593,29 @@ describe("TalkTo", () => {
       ),
   );
 
+  it.effect("tells a thread that its sub-agent failed with an urgent message unread", () =>
+    inWorld((world) =>
+      Effect.gen(function* () {
+        const parent = yield* startThread(world, "parent");
+        const unread = yield* leaveUnread(world, yield* startSubagent(parent));
+        yield* endTurn(world, unread.threadId, "failed");
+        yield* comesBack(unread);
+        yield* Effect.raceFirst(
+          happens(
+            parent,
+            (event) => event.type === "subagent.updated" && event.payload.status === "failed",
+          ),
+          Effect.forever(look(parent)),
+        );
+      }).pipe(Effect.provide(world.server())),
+    ),
+  );
+
   it.effect("leaves a thread stopped that had an unread urgent message", () =>
     inWorld((world) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const { threadId, runId } = yield* leaveUnread(world, "reader");
+        const { threadId, runId } = yield* leaveUnread(world, yield* startThread(world, "reader"));
         yield* orchestrator.dispatch({
           type: "run.interrupt",
           commandId: CommandId.make("stop"),
@@ -776,7 +819,7 @@ describe("TalkTo", () => {
         yield* gets(after, "Right now");
         // What was urgent before this thread took over waits for its turn to end.
         assert.lengthOf(world.steers, 1);
-        assert.notInclude(world.steers[0]!, "Anyone there?");
+        assert.notInclude(world.steers[0]!.text, "Anyone there?");
         yield* endTurn(world, after);
         board.post({ from: alice.id, to: participantId, body: "And now?" });
         yield* nextRead;

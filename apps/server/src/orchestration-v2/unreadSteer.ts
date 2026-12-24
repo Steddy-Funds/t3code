@@ -22,3 +22,10 @@ export const isSteerItemOf = (item: OrchestrationV2TurnItem, messageId: MessageI
     : item.type === "notification" &&
       item.source.kind === "talkto" &&
       item.id === IdAllocator.derive.userTurnItem({ messageId });
+
+/** Told to the user after Stop. Never the message's text: another agent wrote it. */
+export const UNREAD_TALKTO_NOTICE = {
+  title: "Message delivery not confirmed",
+  message:
+    "The agent did not confirm reading a TalkTo message before Stop. It may not have been delivered.",
+};

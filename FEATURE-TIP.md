@@ -178,6 +178,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | Files in a thread's `keep` folder outlast its sandbox; the live run is not through yet (built on #146, #181)                                                                                     | #284                                                             | 8fce7a9 |
 | A new message right behind a handed-over history is no longer taken for part of it                                                                                                               | #285                                                             | c8fa40a |
 | A thread's cost covers everything under it on every linked machine, running turns included, priced per model; agents read it with `t3_thread_usage` (builds on #56)                              | #287                                                             | c892b5d |
+| Threads register on TalkTo (`t3_talkto_*`): urgent messages reach them at once, the rest as one block every 5 minutes. On with a `talkto` server in Settings → Tools                             | #288                                                             | 4c3ac49 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

@@ -38,6 +38,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
+import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
 import type { ComputeAuthority } from "../../compute/ComputePorts.ts";
 import { layerStub } from "../../compute/ComputeService.testkit.ts";
@@ -503,6 +504,171 @@ it.effect("offers quick actions on the calling thread's own running turn only", 
                   dispatched.push(command);
                   return { sequence: 1, storedEvents: [] };
                 }),
+            }),
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
+it.effect("offers and clears a composer panel on the calling thread's running turn only", () => {
+  const dispatched: Array<OrchestrationV2ServerCommand> = [];
+  const idleThreadId = ThreadId.make("mcp-core-panel-idle-thread");
+  const activeRunId = RunId.make("run:mcp-core-panel");
+  let rejectNextDispatch = false;
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const config = yield* ServerConfig.ServerConfig;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+    const offer = (caller: ThreadId, args: Record<string, unknown>) =>
+      server.callTool({ name: "t3_composer_panel", arguments: args }).pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, {
+          ...scope,
+          thread: { ...scope.thread!, threadId: caller },
+        }),
+        Effect.provideService(McpSchema.McpServerClient, client),
+      );
+
+    const panelHtml =
+      "<!doctype html><button onclick=\"window.t3Fill('10% us-east')\">Pick</button>";
+    const offered = yield* offer(threadId, {
+      panel: {
+        title: " Rollout picker ",
+        height: 999,
+        html: panelHtml,
+      },
+    });
+    expect(offered.isError, JSON.stringify(offered.content)).not.toBe(true);
+    expect(offered.structuredContent).toEqual({ offered: true });
+    expect(
+      yield* mcpSessions.takeHtmlRender(threadId, {
+        html: panelHtml,
+        title: "Rollout picker",
+        height: 999,
+      }),
+    ).toBe(undefined);
+    expect(dispatched).toHaveLength(1);
+    const setCommand = dispatched[0];
+    expect(setCommand).toMatchObject({
+      type: "thread.composer-panel.set",
+      threadId,
+      runId: activeRunId,
+      panel: {
+        title: "Rollout picker",
+        height: 384,
+      },
+    });
+    const attachmentId =
+      setCommand?.type === "thread.composer-panel.set" && setCommand.panel !== null
+        ? setCommand.panel.page.attachmentId
+        : "";
+    const storedPath = resolveAttachmentPathById({
+      attachmentsDir: config.attachmentsDir,
+      attachmentId,
+    });
+    expect(storedPath).not.toBeNull();
+    expect(yield* fileSystem.exists(storedPath!)).toBe(true);
+
+    expect((yield* offer(threadId, { panel: null })).structuredContent).toEqual({ offered: false });
+    expect(dispatched[1]).toMatchObject({
+      type: "thread.composer-panel.set",
+      threadId,
+      runId: activeRunId,
+      panel: null,
+    });
+
+    expect(
+      declaredFailure(
+        yield* offer(idleThreadId, {
+          panel: { title: "Idle", height: 180, html: "<p>Idle</p>" },
+        }),
+      ),
+    ).toMatchObject({ code: "parent_not_active" });
+
+    expect(
+      yield* offer(threadId, {
+        panel: null,
+        threadId: idleThreadId,
+      }).pipe(Effect.flip),
+    ).toMatchObject({ message: expect.stringContaining('Unknown argument "threadId"') });
+
+    expect(
+      declaredFailure(
+        yield* offer(threadId, {
+          panel: { title: "File", height: 180, path: "/t3-missing-dir/panel.html" },
+        }),
+      ),
+    ).toMatchObject({ code: "capability_denied" });
+    expect(
+      declaredFailure(
+        yield* offer(threadId, {
+          panel: {
+            title: "Image",
+            height: 180,
+            html: '<img src="/t3-missing-dir/private.png">',
+          },
+        }),
+      ),
+    ).toMatchObject({ code: "capability_denied" });
+    expect(
+      declaredFailure(
+        yield* offer(fullAccessThreadId, {
+          panel: { title: "File", height: 180, path: "/t3-missing-dir/panel.html" },
+        }),
+      ),
+    ).toMatchObject({ code: "invalid_request" });
+
+    const beforeFiles = yield* fileSystem.readDirectory(config.attachmentsDir);
+    rejectNextDispatch = true;
+    expect(
+      declaredFailure(
+        yield* offer(threadId, {
+          panel: { title: "Rejected", height: 180, html: "<p>Should clean up</p>" },
+        }),
+      ),
+    ).toMatchObject({ code: "orchestration_error" });
+    const afterFiles = yield* fileSystem.readDirectory(config.attachmentsDir);
+    expect(afterFiles).toEqual(beforeFiles);
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.layerComposerPanelToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provideMerge(McpProviderSessions.layer),
+        Layer.provide(ThreadViewers.layer),
+        Layer.provide(PreviewBrowser.layer),
+        Layer.provideMerge(
+          layerCoreSupport({
+            prefix: "t3-mcp-composer-panel-",
+            seedThreads: [
+              McpToolAccessTestkit.liveThreadShell(threadId, {
+                runtimeMode: "approval-required",
+                activeRunId,
+              }),
+              McpToolAccessTestkit.liveThreadShell(fullAccessThreadId, {
+                runtimeMode: "full-access",
+                activeRunId: RunId.make("run:mcp-core-panel-full"),
+              }),
+              McpToolAccessTestkit.liveThreadShell(idleThreadId, { activeRunId: null }),
+            ],
+            wrapThreads: () => ({
+              dispatch: (command) =>
+                rejectNextDispatch
+                  ? Effect.suspend(() => {
+                      rejectNextDispatch = false;
+                      return Effect.fail(
+                        new OrchestratorCommandRejectedError({
+                          commandId: command.commandId,
+                          commandType: command.type,
+                          cause: "rejected",
+                        }),
+                      );
+                    })
+                  : Effect.sync(() => {
+                      dispatched.push(command);
+                      return { sequence: 1, storedEvents: [] };
+                    }),
             }),
           }),
         ),

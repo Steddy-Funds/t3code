@@ -1438,7 +1438,7 @@ describe("Let it go on", () => {
           [
             ["work", "interrupted", false],
             ["go on then", "queued", false],
-            [action.label, "preparing", false],
+            [action.label, "starting", false],
           ],
         );
         const continuations = yield* sql`

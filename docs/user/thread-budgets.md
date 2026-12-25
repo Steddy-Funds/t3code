@@ -15,10 +15,11 @@ Amounts are estimates at API prices, not what your subscription bills. See [Usag
 
 ## See and change it
 
-Open the thread details on web or desktop. They show when the thread is due, what it spent, and how much is left. The striped end of the bar is what it may still spend past the amount before it stops. A hard budget has none.
+Open the thread details, or tap the model below the message in the mobile app. They show when the thread is due, what it spent, and how much is left. The striped end of the bar is what it may still spend past the amount before it stops. A hard budget has none.
 
 - **Change it**: Click the date or the amount, type, and press `Enter`. Times such as `8pm`, `tomorrow 9:00` and `3 hours` work. The agent is told.
 - **Take it off**: Clear the field and press `Enter`.
+- **In the mobile app**: Tap the date or the amount to change it. To take it off, choose **No due date** or leave the amount empty.
 - **By agent**: Open it to see each agent's due date and cost. App calls are model calls your own apps made while the agents tested them.
 - **A `+` after the amount**: Part of the cost isn't counted, because a machine didn't answer or a model has no price. Hover the amount to see which. You can [set a price](./usage.md#custom-model-prices-and-filtering).
 

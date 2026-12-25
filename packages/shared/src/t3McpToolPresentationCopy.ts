@@ -127,6 +127,7 @@ const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
   ["Check mail", msg("Check mail")],
   ["List mail", msg("List mail")],
   ["Read a mail", msg("Read a mail")],
+  ["Reply to a mail", msg("Reply to a mail")],
   ["Withdraw a mail", msg("Withdraw a mail")],
 ]);
 

@@ -10,6 +10,7 @@ import {
   type RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -64,8 +65,9 @@ const harness = Effect.fnUntraced(function* (options?: {
   yield* fs.symlink(outside, path.join(checkout, "linked.png"));
 
   const sent: Array<Parameters<MailOutbox.MailOutbox["Service"]["send"]>[0]> = [];
+  const replied: Array<Parameters<MailOutbox.MailOutbox["Service"]["reply"]>[0]> = [];
   const asked: Array<MailOutbox.MailCaller> = [];
-  const dependencies = Layer.mergeAll(
+  const dependencies = yield* Layer.mergeAll(
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId,
       requestNamespace: "provider:mail",
@@ -104,7 +106,7 @@ const harness = Effect.fnUntraced(function* (options?: {
       MailOutbox.MailOutbox,
       MailOutbox.MailOutbox.of({
         send: (input) => Effect.sync(() => (sent.push(input), sentMail)),
-        reply: () => Effect.succeed(sentMail),
+        reply: (input) => Effect.sync(() => (replied.push(input), sentMail)),
         list: ({ caller }) =>
           Effect.sync(() => {
             asked.push(caller);
@@ -118,10 +120,13 @@ const harness = Effect.fnUntraced(function* (options?: {
   ).pipe(
     Layer.provideMerge(McpToolkitSupport.makeMcpTestBaseLayer({ name: "mail-tools" })),
     Layer.provideMerge(ServerConfig.layerTest(root, path.join(root, "home"))),
+    Layer.build,
   );
   const kit = yield* MailboxToolkit.pipe(
     Effect.provide(
-      McpToolAccess.HandlersLayer.layer(MailboxHandlers.layer).pipe(Layer.provide(dependencies)),
+      McpToolAccess.HandlersLayer.layer(MailboxHandlers.layer).pipe(
+        Layer.provide(Layer.succeedContext(dependencies)),
+      ),
     ),
   );
   const call = <Name extends keyof typeof MailboxToolkit.tools>(
@@ -134,7 +139,8 @@ const harness = Effect.fnUntraced(function* (options?: {
       Effect.map((results) => results.at(-1)?.result),
       Effect.provide(dependencies),
     );
-  return { root, checkout, outside, sent, asked, call };
+  const { secretsDir } = Context.get(dependencies, ServerConfig.ServerConfig);
+  return { checkout, outside, secretsDir, sent, replied, asked, call };
 });
 
 const decision = { title: "Staging?", body: "It is ready.", kind: "decision" } as const;
@@ -149,7 +155,8 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
           { id: "go", header: "Go", question: "Go?", options: [{ label: "Yes" }, { label: "No" }] },
         ],
         combined: [{ label: "Yes to all", answers: { go: "Yes" } }],
-        files: [{ path: "today.png", caption: "Today" }],
+        actions: [{ id: "drop", label: "Drop it" }],
+        files: [{ path: "today.png", caption: "Today", group: "Before" }],
         about: [{ threadId: otherThreadId }],
         userAskedIn: {},
         clientRequestId: "mail-1",
@@ -160,7 +167,8 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
           caller: { origin: "internal", threadId },
           clientRequestId: "mail-1",
           draft: {
-            files: [{ path: `${checkout}/today.png`, name: "today.png", caption: "Today" }],
+            actions: [{ id: "drop", label: "Drop it" }],
+            files: [{ path: `${checkout}/today.png`, caption: "Today", group: "Before" }],
             about: [{ environmentId, threadId: otherThreadId, title: `Title of ${otherThreadId}` }],
             userAskedIn: { environmentId, threadId },
           },
@@ -208,12 +216,9 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
         const full = yield* harness();
         yield* full.call("t3_mail_send", { ...decision, files: [{ path: "linked.png" }] });
         expect(full.sent[0]?.draft.files).toEqual([{ path: full.outside, name: "linked.png" }]);
-        const { secretsDir } = yield* ServerConfig.ServerConfig.pipe(
-          Effect.provide(ServerConfig.layerTest(full.root, `${full.root}/home`)),
-        );
-        const secret = `${secretsDir}/key`;
+        const secret = `${full.secretsDir}/key`;
         const fs = yield* FileSystem.FileSystem;
-        yield* fs.makeDirectory(secretsDir, { recursive: true });
+        yield* fs.makeDirectory(full.secretsDir, { recursive: true });
         yield* fs.writeFileString(secret, "secret");
         expect(
           yield* full.call("t3_mail_send", { ...decision, files: [{ path: secret }] }),
@@ -245,6 +250,25 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
         code: "capability_denied",
       });
     }),
+  );
+
+  it.effect(
+    "a reply writes back in the mail and keeps apart what is left out and what is gone",
+    () =>
+      Effect.gen(function* () {
+        const { replied, call } = yield* harness();
+        expect(yield* call("t3_mail", { action: "reply", mailId })).toMatchObject({
+          message: expect.stringContaining("`body`"),
+        });
+        yield* call("t3_mail", { action: "reply", mailId, body: "Done.", questions: [] });
+        expect(replied).toEqual([
+          {
+            caller: { origin: "internal", threadId },
+            mailId,
+            said: { body: "Done.", questions: [] },
+          },
+        ]);
+      }),
   );
 
   it.effect("list and read ask for the caller's own mail, and a refusal keeps its words", () =>

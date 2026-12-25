@@ -35,12 +35,13 @@ export const mailFilePath = Effect.fn("mcp.mailFilePath")(function* (input: {
   if (file === null) {
     return yield* new OrchestratorMcpFailure({
       code: "invalid_request",
-      message: `There is no file \`${input.path}\`, so the mail wasn't sent.`,
+      message: `Nothing was sent: there is no file \`${input.path}\`.`,
     });
   }
   const isServerInternalPath = yield* makeIsServerInternalPath;
   if (yield* isServerInternalPath(file)) {
     return yield* refused(`\`${input.path}\` is T3 Code's own data, which no mail may carry.`);
   }
-  return { path: file, name: path.basename(requested) };
+  const name = path.basename(requested);
+  return { path: file, name: name === path.basename(file) ? undefined : name };
 });

@@ -1,4 +1,5 @@
 import {
+  ComposerAction,
   EnvironmentId,
   IsoDateTime,
   MailClosing,
@@ -9,8 +10,8 @@ import {
   MailId,
   MailKind,
   MailQuestion,
+  MailReply,
   MailStuck,
-  MailUserMessage,
   OrchestratorMcpClientRequestId,
   OrchestratorMcpFailure,
   ThreadId,
@@ -56,25 +57,41 @@ const MailThread = Schema.Struct({
 export type MailThread = typeof MailThread.Type;
 
 const draftFields = MailDraft.fields;
+const actionFields = draftFields.actions.schema.value.fields;
 
-export const MailSendParameters = Schema.Struct({
-  title: draftFields.title,
-  body: draftFields.body.annotate({ description: "Markdown." }),
-  kind: draftFields.kind,
+const saidParameters = {
   questions: Schema.optional(Schema.Array(AskedQuestion)),
   combined: Schema.optional(Schema.Array(MailCombinedAnswer)).annotate({
     description:
       "One click that answers several questions, such as `Yes to all`: option labels by question id.",
   }),
+  actions: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        ...actionFields,
+        says: actionFields.says.annotate({ description: "What you then read. Omit: the label." }),
+      }),
+    ),
+  ).annotate({ description: "One-click replies, such as `Ship it`, for what no question asks." }),
   files: Schema.optional(
     Schema.Array(
       Schema.Struct({
         path: TrimmedNonEmptyString,
         name: Schema.optional(MailFile.fields.name),
         caption: MailFile.fields.caption,
+        group: MailFile.fields.group.annotate({ description: "Heading it stands under." }),
       }),
     ),
-  ).annotate({ description: "Pictures and files of any size." }),
+  ).annotate({ description: "Pictures and other files of any size." }),
+  clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+};
+export type SaidParameters = Schema.Struct.Type<typeof saidParameters>;
+
+const MailSendParameters = Schema.Struct({
+  title: draftFields.title,
+  body: draftFields.body.annotate({ description: "Markdown." }),
+  kind: draftFields.kind,
+  ...saidParameters,
   about: Schema.optional(Schema.Array(MailThread)).annotate({
     description: "Other threads it is about.",
   }),
@@ -87,7 +104,6 @@ export const MailSendParameters = Schema.Struct({
     description:
       "ISO time with offset. Send ahead of time: the mail then arrives even if this machine sleeps.",
   }),
-  clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 });
 export type MailSendParameters = typeof MailSendParameters.Type;
 
@@ -120,6 +136,7 @@ const SentMailMessage = Schema.Union([
     body: Schema.String,
     questions: Schema.optionalKey(Schema.Array(MailQuestion)),
     combined: Schema.optionalKey(Schema.Array(MailCombinedAnswer)),
+    actions: Schema.optionalKey(Schema.Array(ComposerAction)),
     files: Schema.Array(
       Schema.Struct({ name: MailFile.fields.name, caption: MailFile.fields.caption }),
     ),
@@ -127,7 +144,10 @@ const SentMailMessage = Schema.Union([
   Schema.Struct({
     by: Schema.Literal("user"),
     at: IsoDateTime,
-    reply: MailUserMessage.fields.reply,
+    reply: Schema.Struct({
+      ...MailReply.fields,
+      files: Schema.Array(MailFile.fields.name),
+    }),
     delivery: MailDelivery,
   }),
 ]);
@@ -147,18 +167,20 @@ export const MAIL_READ_ACTIONS = ["list", "read"] as const;
 const MailTool = Tool.make("t3_mail", {
   ...shared,
   description:
-    "The mail this thread sent the user. list: newest first. read: one by `mailId`, with the user's answers: `picked: []` means none of the options, no entry means left blank. withdraw: one that no longer needs the user.",
+    "The mail this thread sent the user. reply: write back in it. Answer the user there and not only in this thread: they read the mail. `questions`, `combined` and `actions` stay as they were when omitted, `[]` takes them away. list: newest first. read: one with the user's answers: `picked: []` means none of the options, no entry means left blank. withdraw: one that no longer needs the user.",
   parameters: Schema.Struct({
-    action: Schema.Literals([...MAIL_READ_ACTIONS, "withdraw"]),
+    action: Schema.Literals([...MAIL_READ_ACTIONS, "reply", "withdraw"]),
     mailId: Schema.optional(MailId),
+    body: Schema.optional(draftFields.body),
+    ...saidParameters,
   }),
   success: Schema.Union([
     Schema.Struct({ mails: Schema.Array(SentMail) }),
     Schema.Struct({ mail: SentMail, messages: Schema.Array(SentMailMessage) }),
-    Schema.Struct({ mail: SentMail }),
+    Schema.Struct({ mail: SentMail, next: Schema.optionalKey(Schema.String) }),
   ]),
 })
-  .annotate(Tool.Title, "Read or withdraw mail")
+  .annotate(Tool.Title, "Answer and manage mail")
   .annotate(Tool.Destructive, true);
 
 export const MailboxToolkit = Toolkit.make(MailSendTool, MailTool);

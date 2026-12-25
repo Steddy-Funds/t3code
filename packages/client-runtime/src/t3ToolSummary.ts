@@ -1328,6 +1328,29 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "mail-reply": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Replied to ${{ count }} mail`,
+                other: part`Replied to ${{ count }} mails`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to reply to ${{ count }} mail`,
+                other: part`Tried to reply to ${{ count }} mails`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "mail-withdraw": {
       const count = selected.length;
       label = done

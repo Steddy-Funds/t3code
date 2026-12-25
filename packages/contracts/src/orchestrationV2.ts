@@ -68,6 +68,7 @@ import {
 } from "./compute.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
+import { ThreadBudgetFields } from "./threadBudget.ts";
 import { MAX_PIN_TAGS_PER_THREAD, PinTagSlug } from "./pinTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
 import { ThreadToolOverrides } from "./agentTools.ts";
@@ -698,6 +699,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   loadPause: Schema.optional(Schema.NullOr(OrchestrationV2LoadPause)),
+  ...ThreadBudgetFields,
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   promotedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -3048,6 +3050,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   loadPause: Schema.optional(Schema.NullOr(OrchestrationV2LoadPause)),
+  ...ThreadBudgetFields,
   promotedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -3131,6 +3134,8 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   runningSubagentCount: OrchestrationV2ThreadShell.fields.runningSubagentCount,
   nativeSubagentsCompleted: OrchestrationV2ThreadShell.fields.nativeSubagentsCompleted,
   loadPause: OrchestrationV2ThreadShell.fields.loadPause,
+  budget: OrchestrationV2ThreadShell.fields.budget,
+  budgetsAbove: OrchestrationV2ThreadShell.fields.budgetsAbove,
   providerInstanceHistory: Schema.optionalKey(Schema.Array(ProviderInstanceId)),
   goal: OrchestrationV2ThreadShell.fields.goal,
   itemCount: Schema.optionalKey(OrchestrationV2ThreadShell.fields.itemCount),

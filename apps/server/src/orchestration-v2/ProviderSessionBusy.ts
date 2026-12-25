@@ -4,10 +4,16 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts";
+import type { ProviderAdapterSessionRuntime } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import type * as ProviderSessionManager from "./ProviderSessionManager.ts";
+
+export const runsCommands = (
+  runtime: Pick<ProviderAdapterSessionRuntime, "hasLiveCommands">,
+  providerThread: OrchestrationV2ProviderThread,
+) => runtime.hasLiveCommands?.(providerThread) ?? Effect.succeed(false);
 
 export const sessionIsBusy = Effect.fn("ProviderSessionBusy.sessionIsBusy")(function* (
   sessions: ProviderSessionManager.ProviderSessionManagerV2["Service"],
@@ -26,7 +32,7 @@ export const sessionIsBusy = Effect.fn("ProviderSessionBusy.sessionIsBusy")(func
             ? [
                 runtime.hasPendingBackgroundWorkForThread?.(providerThread) ??
                   Effect.succeed(false),
-                runtime.hasLiveCommands?.(providerThread) ?? Effect.succeed(false),
+                runsCommands(runtime, providerThread),
               ]
             : [],
         );

@@ -26,6 +26,7 @@ import {
   dueOf,
   figuresAfter,
   goOnTargetOf,
+  isAhead,
   isRaise,
   isSameFigures,
   refusalOf,
@@ -39,6 +40,7 @@ import {
   type BudgetThread,
   type BudgetTree,
   childrenOf,
+  dueAboveOf,
   isTopThread,
   managersOf,
   threadsUnder,
@@ -65,7 +67,7 @@ const NO_COUNT: BudgetCounting.BudgetCount = {
   unnamedAgents: 0,
   apps: [],
   machines: [],
-  there: { roots: [], silent: [] },
+  roots: [],
   isPartial: true,
   unpricedModels: [],
   uncounted: [],
@@ -395,9 +397,10 @@ export const make = Effect.gen(function* () {
     const settings = yield* settingsNow;
     const now = yield* changeAt(place, settings);
     const standing = standingOf(current, now);
+    const dueAbove = dueAboveOf(place.tree, place.thread);
     const asked: ThreadBudgetStop =
       usd === undefined && at === undefined
-        ? goOnTargetOf(current, standing, now.now, settings)
+        ? goOnTargetOf(current, standing, now.now, settings, dueAbove)
         : { ...(usd !== undefined && { usd }), ...(at !== undefined && { at }) };
     const to: ThreadBudgetStop = {
       ...(asked.usd !== undefined &&
@@ -413,7 +416,7 @@ export const make = Effect.gen(function* () {
       isMore: true,
       usedUsd: now.usedUsd,
       nextUsd: to.usd ?? null,
-      nextDueAt: to.at ?? null,
+      nextDueAt: place.actor === "user" && !isAhead(dueAbove, now.now) ? null : (to.at ?? null),
       settings,
     });
     const next = withStopMoved({ ...current, linked: now.linked }, to, now);
@@ -424,7 +427,7 @@ export const make = Effect.gen(function* () {
     by: ThreadBudgetBy,
     input: ThreadBudgetGoOn,
   ) {
-    yield* moveStop(by, input);
+    yield* moveStop(by, input).pipe(changing);
     yield* worker.refresh;
     return yield* read(input.threadId);
   });

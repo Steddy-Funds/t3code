@@ -52,7 +52,7 @@ const threadsThere = (
   sent: SentLines,
 ) => {
   const keptWhileSilent = [...sent].flatMap(([environmentId, lines]) =>
-    there === null || there.silent.includes(environmentId)
+    there === null || there.uncounted.some((one) => one.environmentId === environmentId)
       ? lines
           .filter((line) => line.id === id)
           .flatMap((line) => line.threadIds.map((threadId) => ({ environmentId, threadId })))

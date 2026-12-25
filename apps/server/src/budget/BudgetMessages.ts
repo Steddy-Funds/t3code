@@ -23,12 +23,18 @@ import { latestSteerableRun } from "../orchestration-v2/ThreadManagementService.
 const ASK_AGAIN_MS = 5 * 60_000;
 const LAST_WORDS_CHARS = 600;
 
-interface BudgetMessage {
-  readonly key: string;
+interface BudgetWords {
   readonly text: string;
   readonly summary: string;
   readonly notice?: ThreadBudgetNotice;
 }
+
+interface BudgetMessage extends BudgetWords {
+  readonly key: string;
+}
+
+const messageIdOf = (key: string) => MessageId.make(`message:thread-budget:${key}`);
+const queuedKeyOf = (key: string) => `${key}:queued`;
 
 export class BudgetMessages extends Context.Service<
   BudgetMessages,
@@ -37,7 +43,11 @@ export class BudgetMessages extends Context.Service<
       threadId: ThreadId,
       message: BudgetMessage,
     ) => Effect.Effect<boolean>;
-    readonly wake: (threadId: ThreadId, message: BudgetMessage) => Effect.Effect<boolean>;
+    readonly wake: (
+      threadId: ThreadId,
+      key: string,
+      words: Effect.Effect<BudgetWords>,
+    ) => Effect.Effect<boolean>;
     readonly line: (
       threadId: ThreadId,
       line: {
@@ -61,15 +71,30 @@ export const make = Effect.gen(function* () {
   const isSent = new Set<string>();
   const refusals = new Map<string, { readonly times: number; readonly againAtMs: number }>();
 
+  const wasSent = Effect.fnUntraced(function* (threadId: ThreadId, key: string) {
+    if (isSent.has(key)) return true;
+    const sent = yield* projections.getMessagesById(threadId, [
+      messageIdOf(key),
+      messageIdOf(queuedKeyOf(key)),
+    ]);
+    if (sent.size > 0) isSent.add(key);
+    return sent.size > 0;
+  });
+
+  const waits = Effect.fnUntraced(function* (key: string) {
+    const refused = refusals.get(key);
+    return refused !== undefined && refused.againAtMs > (yield* Clock.currentTimeMillis);
+  });
+
   const send = Effect.fnUntraced(function* (
     threadId: ThreadId,
     { key, text, summary, notice }: BudgetMessage,
     steeredRunId: RunId | null,
   ) {
     if (isSent.has(key)) return true;
+    if (yield* waits(key)) return false;
     const nowMs = yield* Clock.currentTimeMillis;
     const refused = refusals.get(key);
-    if (refused !== undefined && refused.againAtMs > nowMs) return false;
     const id = refused === undefined ? key : `${key}:retry-${refused.times}`;
     const notification: OrchestrationV2Notification = {
       source: { kind: "system" },
@@ -77,11 +102,11 @@ export const make = Effect.gen(function* () {
       summary,
       ...(notice && { budget: notice }),
     };
-    const wasSent = yield* orchestrator
+    const isAccepted = yield* orchestrator
       .dispatch({
         type: "message.dispatch",
         commandId: CommandId.make(`server:thread-budget:${id}`),
-        messageId: MessageId.make(`message:thread-budget:${key}`),
+        messageId: messageIdOf(key),
         threadId,
         text,
         notification,
@@ -101,11 +126,11 @@ export const make = Effect.gen(function* () {
           ),
         ),
       );
-    if (wasSent) {
+    if (isAccepted) {
       isSent.add(key);
       refusals.delete(key);
     } else refusals.set(key, { times: (refused?.times ?? 0) + 1, againAtMs: nowMs + ASK_AGAIN_MS });
-    return wasSent;
+    return isAccepted;
   });
 
   const steerableRunId = Effect.fnUntraced(function* (threadId: ThreadId) {
@@ -143,13 +168,16 @@ export const make = Effect.gen(function* () {
       (effect, threadId) => effect.pipe(quietly(threadId, false)),
     ),
     wake: Effect.fn("BudgetMessages.wake")(
-      function* (threadId, message) {
+      function* (threadId, key, words) {
+        if (yield* wasSent(threadId, key)) return true;
+        if ((yield* waits(key)) && (yield* waits(queuedKeyOf(key)))) return false;
+        const message = { ...(yield* words), key };
         const runId = yield* steerableRunId(threadId);
         if (yield* send(threadId, message, runId)) return true;
-        return (
-          runId !== null &&
-          (yield* send(threadId, { ...message, key: `${message.key}:queued` }, null))
-        );
+        if (runId === null) return false;
+        const isQueued = yield* send(threadId, { ...message, key: queuedKeyOf(key) }, null);
+        if (isQueued) isSent.add(key);
+        return isQueued;
       },
       (effect, threadId) => effect.pipe(quietly(threadId, false)),
     ),

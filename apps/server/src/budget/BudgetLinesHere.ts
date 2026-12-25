@@ -54,7 +54,7 @@ import {
   silentUsdOf,
   summedCosts,
 } from "./budgetMachines.ts";
-import type { BudgetTree } from "./budgetTree.ts";
+import { areAtRest, type BudgetTree, COUNT_AT_REST_EVERY_MS } from "./budgetTree.ts";
 
 const ENDS_AFTER = { minutes: 2 } as const;
 const KEEP_SHARE = 0.05;
@@ -151,6 +151,7 @@ export const make = Effect.gen(function* () {
   yield* ensureTables(sql).pipe(Effect.orDie);
 
   const uses = new Map<string, LineUse>();
+  const countedAtMs = new Map<string, number>();
   let managedElsewhere: ReadonlyArray<ManagedElsewhere> = [];
 
   const failed = (cause: unknown) =>
@@ -401,7 +402,7 @@ export const make = Effect.gen(function* () {
         counts.set(key, {
           usedUsd: found.reduce((sum, { usedUsd }) => sum + usedUsd, 0),
           machines: summedCosts(found.flatMap(({ machines }) => machines)),
-          there: found.length < counted.length ? null : jointCount(found.map(({ there }) => there)),
+          there: found.length < counted.length ? null : jointCount(found),
         });
       }
     }
@@ -430,7 +431,16 @@ export const make = Effect.gen(function* () {
   const held = Effect.fn("BudgetLinesHere.held")(function* (tree: BudgetTree, now: DateTime.Utc) {
     const groups = linedThreadsOf(tree);
     if (groups.length === 0) return [];
-    const counts = yield* countOf(groups);
+    const keys = new Set(groups.map(({ key }) => key));
+    for (const key of countedAtMs.keys()) if (!keys.has(key)) countedAtMs.delete(key);
+    const counts = yield* countOf(
+      groups.filter(
+        ({ key, threads, under }) =>
+          !areAtRest(threads, under) ||
+          now.epochMilliseconds - (countedAtMs.get(key) ?? -Infinity) >= COUNT_AT_REST_EVERY_MS,
+      ),
+    );
+    for (const key of counts.keys()) countedAtMs.set(key, now.epochMilliseconds);
     return yield* Effect.forEach(groups, (group) =>
       useAfter(group, counts.get(group.key) ?? NOT_COUNTED, now),
     ).pipe(oneAtATime.withPermits(1));

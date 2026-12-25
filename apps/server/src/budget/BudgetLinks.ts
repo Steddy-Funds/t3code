@@ -2,7 +2,6 @@ import {
   EnvironmentId,
   OrchestratorMcpThreadInterruptResult,
   PEER_LINK_BUDGET_LINES_ROUTE,
-  type ThreadBudgetId,
   ThreadBudgetLine,
   ThreadBudgetLinesInput,
   ThreadBudgetLinesResult,
@@ -346,7 +345,8 @@ export const make = Effect.gen(function* () {
     for (const { managerThreadId, key, text, summary } of late) {
       const told = `late:${environmentId}:${key}`;
       if (isTold.has(told) || !(yield* isManagerThere(environmentId, managerThreadId))) continue;
-      if (yield* messages.wake(managerThreadId, { key: told, text, summary })) isTold.add(told);
+      if (yield* messages.wake(managerThreadId, told, Effect.succeed({ text, summary })))
+        isTold.add(told);
     }
   });
 

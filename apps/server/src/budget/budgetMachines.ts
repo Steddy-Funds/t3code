@@ -7,12 +7,12 @@ export interface MachineCost {
 
 export interface LinkedCount {
   readonly roots: ReadonlyArray<MachineCost & { readonly threadId: ThreadId }>;
-  readonly silent: ReadonlyArray<EnvironmentId>;
+  readonly uncounted: ReadonlyArray<{ readonly environmentId: EnvironmentId }>;
 }
 
 export const jointCount = (counts: ReadonlyArray<LinkedCount>): LinkedCount => ({
   roots: counts.flatMap(({ roots }) => roots),
-  silent: counts.flatMap(({ silent }) => silent),
+  uncounted: counts.flatMap(({ uncounted }) => uncounted),
 });
 
 export type MachineCosts = ReadonlyMap<EnvironmentId, number>;

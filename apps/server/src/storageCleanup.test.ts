@@ -176,13 +176,14 @@ describe("V2 storage cleanup eligibility", () => {
       cutRunId: RunId.make("run"),
       causes: [{ type: "budget" as const, id: "budget:1", at: "2026-01-01T00:00:00.000Z" }],
     };
-    for (const [pause, idle] of [
-      [paused, false],
-      [null, true],
+    for (const [pause, idle, settledOverride] of [
+      [paused, false, null],
+      [paused, true, "settled"],
+      [null, true, null],
     ] as const) {
       expect(
         storageCleanupThreadIdle(
-          { ...candidateWithStatus("interrupted"), pause },
+          { ...candidateWithStatus("interrupted"), pause, settledOverride },
           NOW_MS,
           DEFAULT_SERVER_SETTINGS,
         ),

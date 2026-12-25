@@ -229,7 +229,8 @@ interface CountOn {
     readonly environmentId: EnvironmentId;
     readonly costUsd: number;
   }>;
-  readonly there: BudgetCounting.BudgetCount["there"];
+  readonly roots: BudgetCounting.BudgetCount["roots"];
+  readonly uncounted: BudgetCounting.BudgetCount["uncounted"];
 }
 
 const countOn = (machine: Machine, top: ThreadId, since: number): CountOn => {
@@ -252,10 +253,10 @@ const countOn = (machine: Machine, top: ThreadId, since: number): CountOn => {
       environmentId,
       costUsd: counts.reduce((sum, { usd }) => sum + usd, 0),
     })),
-    there: {
-      roots: there.map(({ at, id, usd }) => ({ environmentId: at.id, threadId: id, costUsd: usd })),
-      silent: remotes.filter((remote) => !answers(remote)).map(({ at }) => at.id),
-    },
+    roots: there.map(({ at, id, usd }) => ({ environmentId: at.id, threadId: id, costUsd: usd })),
+    uncounted: remotes
+      .filter((remote) => !answers(remote))
+      .map(({ at }) => ({ environmentId: at.id, label: at.id })),
   };
 };
 
@@ -265,7 +266,7 @@ const countingOf = (machine: Machine): BudgetCounting.BudgetCounting["Service"] 
       () =>
         new Map(
           asks.map(({ threadId, since }): [ThreadId, BudgetCounting.BudgetCount] => {
-            const { usd, isPartial, machines, there } = countOn(
+            const { usd, isPartial, machines, roots, uncounted } = countOn(
               machine,
               threadId,
               since?.epochMilliseconds ?? 0,
@@ -279,10 +280,10 @@ const countingOf = (machine: Machine): BudgetCounting.BudgetCounting["Service"] 
                 unnamedAgents: 0,
                 apps: [],
                 machines,
-                there,
+                roots,
                 isPartial,
                 unpricedModels: [],
-                uncounted: [],
+                uncounted,
               },
             ];
           }),

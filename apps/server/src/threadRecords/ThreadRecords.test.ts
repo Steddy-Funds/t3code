@@ -918,6 +918,25 @@ it.effect("shows a thread's record, notes and earlier versions, and says what is
     assert.equal((yield* reader.read({ threadId, note: "design" })).text, "Second");
     assert.equal(yield* reasonOf(reader.read({ threadId, note: "gone" })), "notFound");
     assert.equal(yield* reasonOf(reader.read({ threadId, version: "--help" })), "notFound");
+
+    yield* artifacts.setNote({ threadId, name: "design", text: "", now });
+    yield* worker.saveChanged();
+    const summaries = (input: { readonly all?: boolean; readonly cursor?: string }) =>
+      reader
+        .history({ threadId, ...input })
+        .pipe(Effect.map((page) => page.changes.map(({ summary, note }) => [summary, note])));
+    assert.deepEqual(yield* summaries({}), [["record started", null]]);
+    const [deleted, ...earlier] = (yield* reader.history({ threadId, all: true })).changes;
+    assert.deepEqual([deleted?.summary, deleted?.note], ["note design deleted", "design"]);
+    const from = deleted?.version ?? "";
+    assert.equal((yield* reader.read({ threadId, note: "design", version: from })).text, "Second");
+    assert.deepEqual(
+      yield* summaries({ all: true, cursor: from }),
+      earlier.map(({ summary, note }) => [summary, note]),
+    );
+    assert.deepEqual(yield* summaries({ all: true, cursor: "--all" }), []);
+    const first = earlier.at(-2)?.version ?? "";
+    assert.notInclude((yield* reader.read({ threadId, version: first })).text, "## Notes");
   }).pipe(Effect.provide(testLayer())),
 );
 

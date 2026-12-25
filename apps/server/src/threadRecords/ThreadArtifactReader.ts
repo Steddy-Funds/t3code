@@ -18,7 +18,7 @@ import * as ThreadArtifacts from "../persistence/ThreadArtifacts.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ArtifactFolder from "./ArtifactFolder.ts";
 import * as CloudflareArtifacts from "./CloudflareArtifacts.ts";
-import { isUnfinished, renderRecord } from "./threadRecordText.ts";
+import { isUnfinished, noteOfChange, renderRecord, withoutNoteList } from "./threadRecordText.ts";
 
 const HISTORY_PAGE = 50;
 
@@ -58,7 +58,10 @@ const make = Effect.gen(function* () {
   const requireHistory = Effect.fnUntraced(function* (artifact: ThreadArtifacts.ThreadArtifact) {
     if (yield* folder.holds(artifact.threadId, artifact.writtenCommit)) return;
     if (artifact.writtenRevision >= artifact.revision) yield* artifacts.rebuild(artifact.threadId);
-    return yield* new ThreadArtifactReadError({ reason: "preparing" });
+    const { threadRecords } = yield* settings.getSettings;
+    return yield* new ThreadArtifactReadError({
+      reason: threadRecords.enabled ? "preparing" : "off",
+    });
   });
 
   return ThreadArtifactReader.of({
@@ -96,7 +99,19 @@ const make = Effect.gen(function* () {
       if (version !== undefined) {
         yield* requireHistory(artifact);
         const text = yield* folder.readVersion({ threadId, note, version });
-        return Option.isSome(text) ? { text: text.value } : yield* notFound();
+        if (Option.isSome(text))
+          return { text: note === undefined ? withoutNoteList(text.value) : text.value };
+        const [, beforeDeletion] =
+          note === undefined
+            ? []
+            : yield* folder.history({ threadId, note, from: version, offset: 0, limit: 2 });
+        if (beforeDeletion === undefined) return yield* notFound();
+        const earlier = yield* folder.readVersion({
+          threadId,
+          note,
+          version: beforeDeletion.version,
+        });
+        return Option.isSome(earlier) ? { text: earlier.value } : yield* notFound();
       }
       if (note !== undefined) {
         const found = (yield* artifacts.notes(threadId)).find(({ name }) => name === note);
@@ -107,14 +122,24 @@ const make = Effect.gen(function* () {
       const title = thread?.title ?? artifact.deletedTitle ?? "Deleted thread";
       return { text: renderRecord(title, artifact.record) };
     }, readFailed),
-    history: Effect.fn("ThreadArtifactReader.history")(function* ({ threadId, note, cursor }) {
+    history: Effect.fn("ThreadArtifactReader.history")(function* ({ threadId, note, all, cursor }) {
       const artifact = yield* stored(threadId);
       yield* requireHistory(artifact);
-      const offset = cursor ?? 0;
-      const changes = yield* folder.history({ threadId, note, offset, limit: HISTORY_PAGE + 1 });
+      const found = yield* folder.history({
+        threadId,
+        note,
+        recordOnly: all !== true && note === undefined,
+        ...(cursor === undefined ? {} : { from: cursor }),
+        offset: cursor === undefined ? 0 : 1,
+        limit: HISTORY_PAGE + 1,
+      });
+      const changes = found.slice(0, HISTORY_PAGE).map((change) => ({
+        ...change,
+        note: noteOfChange(change.summary),
+      }));
       return {
-        changes: changes.slice(0, HISTORY_PAGE),
-        nextCursor: changes.length > HISTORY_PAGE ? offset + HISTORY_PAGE : null,
+        changes,
+        nextCursor: found.length > HISTORY_PAGE ? (changes.at(-1)?.version ?? null) : null,
         behind: artifact.writtenRevision < artifact.revision,
       };
     }, readFailed),

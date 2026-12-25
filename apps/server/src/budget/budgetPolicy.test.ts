@@ -1,13 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   type OrchestrationV2Run,
+  type ReaderClock,
   RunId,
   type ThreadBudget,
   ThreadBudgetId,
   type ThreadBudgetSettings,
   type ThreadBudgetStop,
 } from "@t3tools/contracts";
-import { quickActionLabel, quickActionMessage } from "@t3tools/shared/quickActions";
+import { clockOfLocale, quickActionLabel, quickActionMessage } from "@t3tools/shared/quickActions";
 import { budgetGoOnActions } from "@t3tools/shared/threadBudgetGoOn";
 import * as DateTime from "effect/DateTime";
 
@@ -274,7 +275,7 @@ describe("letting it go on", () => {
     expect(target(500)).toEqual({ at: at(506) });
   });
 
-  it("names the moment in the zone of whoever reads it", () => {
+  it("names the moment in the zone and on the clock of whoever reads it", () => {
     const now = at(5);
     const run = { id: RunId.make("run"), ordinal: 1, status: "interrupted" } as OrchestrationV2Run;
     const value = { ...budget({ dueAt: now }), goOnTo: { at: at(6.25) } };
@@ -283,19 +284,35 @@ describe("letting it go on", () => {
       causes: [{ type: "budget" as const, id: value.id, at: DateTime.formatIso(now) }],
     };
     const action = budgetGoOnActions({ budget: value, pause }, [run])!.actions[0]!;
-    const read = (timeZone: string) => quickActionLabel(action, now.epochMilliseconds, timeZone);
+    const read = (timeZone: string, clock?: ReaderClock) =>
+      quickActionLabel(action, {
+        now: now.epochMilliseconds,
+        timeZone,
+        ...(clock !== undefined && { clock }),
+      });
     expect(read("UTC")).toBe("Let it go on, to 15:15");
     expect(read("America/New_York")).toBe("Let it go on, to 11:15");
     expect(read("Asia/Tokyo")).toBe("Let it go on, to 21 Apr, 00:15");
-    expect(quickActionLabel(action, at(-20).epochMilliseconds, "UTC")).toBe(
+    expect(quickActionLabel(action, { now: at(-20).epochMilliseconds, timeZone: "UTC" })).toBe(
       "Let it go on, to 20 Apr, 15:15",
     );
-    const sent = (timeZone?: string) =>
+    expect(read("UTC", "24-hour")).toBe(read("UTC"));
+    expect(read("America/New_York", "12-hour")).toBe("Let it go on, to 11:15 AM");
+    expect(read("Asia/Tokyo", "12-hour")).toBe("Let it go on, to Apr 21, 12:15 AM");
+    expect(["en-US", "en-GB", "de", "ar-EG"].map(clockOfLocale)).toEqual([
+      "12-hour",
+      "24-hour",
+      "24-hour",
+      "12-hour",
+    ]);
+    const sent = (timeZone?: string, clock?: ReaderClock) =>
       quickActionMessage(action, "", undefined, {
         now: now.epochMilliseconds,
         ...(timeZone !== undefined && { timeZone }),
+        ...(clock !== undefined && { clock }),
       }).text;
     expect(sent("Asia/Tokyo")).toBe(read("Asia/Tokyo"));
+    expect(sent("Asia/Tokyo", "12-hour")).toBe(read("Asia/Tokyo", "12-hour"));
     expect(sent()).toBe(action.label);
     expect(sent("Nowhere/Land")).toBe(action.label);
     expect(action.label).toMatch(/\d\d:\d\d UTC$/);

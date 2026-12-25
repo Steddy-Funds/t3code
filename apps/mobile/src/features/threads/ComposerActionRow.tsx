@@ -1,4 +1,4 @@
-import type { ComposerAction } from "@t3tools/contracts";
+import type { ComposerAction, ReaderClock } from "@t3tools/contracts";
 import { quickActionLabel } from "@t3tools/shared/quickActions";
 import { useGT } from "gt-react-native";
 import { Pressable, View } from "react-native";
@@ -8,11 +8,17 @@ import { cn } from "../../lib/cn";
 
 export interface ComposerActionRowProps {
   readonly actions: ReadonlyArray<ComposerAction>;
+  readonly clock: ReaderClock;
   readonly onAction: (action: ComposerAction) => void;
   readonly disabled?: boolean;
 }
 
-export function ComposerActionRow({ actions, onAction, disabled = false }: ComposerActionRowProps) {
+export function ComposerActionRow({
+  actions,
+  clock,
+  onAction,
+  disabled = false,
+}: ComposerActionRowProps) {
   const gt = useGT();
   if (actions.length === 0) return null;
   return (
@@ -21,7 +27,7 @@ export function ComposerActionRow({ actions, onAction, disabled = false }: Compo
         <Pressable
           key={action.id}
           accessibilityRole="button"
-          accessibilityLabel={quickActionLabel(action)}
+          accessibilityLabel={quickActionLabel(action, { clock })}
           accessibilityHint={action.says}
           accessibilityState={{ disabled }}
           disabled={disabled}
@@ -40,7 +46,7 @@ export function ComposerActionRow({ actions, onAction, disabled = false }: Compo
               textRole="footnote"
               className={index === 0 ? "text-primary-text" : "text-foreground"}
             >
-              {quickActionLabel(action)}
+              {quickActionLabel(action, { clock })}
             </AppText>
           </View>
         </Pressable>

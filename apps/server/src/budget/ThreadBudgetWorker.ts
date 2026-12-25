@@ -283,9 +283,9 @@ export const make = Effect.gen(function* () {
     );
     yield* Effect.forEach(
       [...wanted].filter(([key]) => !isStopped.has(key)),
-      ([, { at, thread, isTop, key, text, notice }]) =>
+      ([, { at, thread, key, text, notice }]) =>
         Effect.gen(function* () {
-          if (thread.isAtWork || (isTop && !thread.isSettled))
+          if (thread.isAtWork || !thread.isSettled)
             yield* messages.line(thread.id, {
               key,
               title: "Budget",

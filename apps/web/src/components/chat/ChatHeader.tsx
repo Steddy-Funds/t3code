@@ -487,10 +487,12 @@ export const ChatHeader = memo(function ChatHeader({
             />
           ) : null}
           {renamingTitle === null && isServerThread ? (
-            <ThreadBudgetTitleBadge
-              threadRef={activeThreadRef}
-              onOpenDetails={onOpenThreadDetails}
-            />
+            <span className="contents max-sm:hidden">
+              <ThreadBudgetTitleBadge
+                threadRef={activeThreadRef}
+                onOpenDetails={onOpenThreadDetails}
+              />
+            </span>
           ) : null}
           {renamingTitle === null && isServerThread ? (
             <SandboxBadge threadRef={activeThreadRef} />

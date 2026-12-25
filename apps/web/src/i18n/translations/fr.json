@@ -6705,6 +6705,7 @@
   "9cf217639b7829ef": "Afficher/masquer la barre latérale principale",
   "5a5871ff4f304d82": ["Afficher/masquer la barre latérale principale (", ["shortcut"], ")"],
   "3d57efc5e941cd4b": "Conversations",
+  "e591f7d67f74fbea": "Liste du courrier",
   "9ca05b5fe661652d": "Rechercher des refs...",
   "ed84bc1fcb047d58": "Créer le worktree depuis le remote",
   "abe09be0859888d6": "actuelle",
@@ -6990,6 +6991,7 @@
   "6e63446be265174c": "Ouvrir les tickets",
   "c239ef746faef305": "Utiliser T3 Code dans une autre app (MCP)",
   "c4a57796810f295b": "Ouvrir les workflows",
+  "287377b47ec9a0d7": "Ouvrir le courrier",
   "cb786d50180baabf": "Ouvrir l’utilisation",
   "43bf8f748f083289": "Activer la zone de travail suivante",
   "b67bb846c01caafa": "Activer la zone de travail précédente",
@@ -13259,49 +13261,146 @@
   "c9cae7bac5f42342": "Charger plus",
   "54f59582f641cbaf": "Tickets",
   "5e187b57c02408b8": "Tickets qui me sont assignés",
-  "2e32bfb2980fd31a": [
+  "bd9f449016e9688c": ["Retiré par ", ["agent"]],
+  "5cd690ed3dbf0105": "Répondu sur votre téléphone",
+  "1cf3a866e3da00f6": "Répondu dans l’application de bureau",
+  "13efc633951ba973": "Répondu dans l’application web",
+  "b38afbf590682e5b": "Terminé",
+  "6081ff2efec6491e": "Terminé",
+  "5daa9a144a0994cf": [["agent"], " a écrit"],
+  "da40b3b52a1803dc": [["percent"], " %"],
+  "711b5ef4236cd575": ["Répondre à ", ["agent"]],
+  "a2f15000cda4d611": ["Répondre à ", ["agent"], "…"],
+  "472d997acb54860e": "Cette connexion peut lire le courrier, mais pas y répondre",
+  "e3ab2e2511c53475": "Envoi en cours",
+  "f31917b6fa995267": "Envoyer",
+  "cd510d9826cff631": "Question",
+  "cd3b0a50129211f8": ["Partira vers ", ["machine"], " à son retour"],
+  "ae71490018d87d78": "Envoyé au nouvel emplacement du fil",
+  "b71e29e3014e6d88": "Personne ne l’a reçu : son fil a été supprimé",
+  "0635f8341438f70c": ["Attend ici que ", ["agent"], " regarde"],
+  "b54f1f020eab0cbe": "Détails de la demande",
+  "7f8c6929439f7ed5": "Externe",
+  "98c079c44da88468": ["se présente comme ", ["name"]],
+  "71afb70242b2766b": "Risque",
+  "a4a08b77eb4a1229": "Règles de dépenses",
+  "cf75cef28f6e1670": "En cours d’arrivée",
+  "bc4dbb36f324bf16": ["Encore sur ", ["machine"], " : pas de place ici"],
+  "021fef50c7e57fbe": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " commentaire supprimé"],
-        "other": [["count"], " commentaires supprimés"]
+        "one": [["count"], " image"],
+        "other": [["count"], " images"]
       }
     ]
   ],
-  "30e3f6da381c4dd5": [
+  "7c8917d2c83215d7": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " commentaire prêt"],
-        "other": [["count"], " commentaires prêts"]
+        "one": [["count"], " groupe"],
+        "other": [["count"], " groupes"]
       }
     ]
   ],
-  "18f973aa82e5ed53": ["+ ", ["count"], " autres sur ", ["pictures"], " images"],
-  "e2bacd6321b17abc": ["+ ", ["count"], " de plus"],
-  "fa58658dfcbcbcd7": ["Supprimer le commentaire sur ", ["picture"]],
-  "df006a46120eae76": [["position"], " · ", ["title"], " (Mobile)"],
-  "31c0d4418d6b2793": [["position"], " · ", ["title"]],
-  "bce65dfc0d6b7e33": "Effacer",
-  "9fee73fef652b246": "Commentaires",
-  "ace3070cbeb32e31": "Afficher moins",
-  "ea0d9a9cbc3a7d90": ["Une réponse accepte ", ["count"], " commentaires"],
-  "9475bfea9b21ca0f": "Envoyez d’abord ceux-ci, puis continuez.",
-  "4ef3c40201d63f7b": "Images de ce message",
-  "321e7353f923c889": "Ordinateur et mobile",
-  "a43c8b92cce07b72": "Fermer l’image",
-  "6acdf49705564f2e": "Image précédente",
-  "07106e0790c68a7b": "Image suivante",
-  "e38bf1a225138b47": "Cette image est encore en route.",
-  "7f8ec3c49cccc28e": "Cette image n’est pas arrivée.",
-  "54d6e8d625e8b600": "La machine de la boîte de réception n’a plus de place, cette image est donc restée chez son expéditeur.",
-  "f670159808c7f0d6": "Impossible de charger cette image.",
-  "a556ad72af955917": [["title"], " (Mobile)"],
-  "7e2f438f5ae3c81f": ["Repère ", ["number"], " · ", ["title"], " (Ordinateur)"],
-  "a9b1dbd60e76cde8": ["Repère ", ["number"], " · ", ["title"], " (Mobile)"],
-  "358b6e5030f05082": ["Repère ", ["number"], " · ", ["title"]],
+  "9eb31446fd7be8ff": "Non reçu",
+  "61a3d1ef248832b0": ["Télécharger ", ["name"]],
+  "edc466b402d35029": "Non reçu",
+  "8ff27aa69c646f8b": "Chargement impossible",
+  "d81bca7296f8b278": "Aucune de ces réponses",
+  "b5f87080ee35357e": ["Sélectionnez-en au moins ", ["count"]],
+  "65ad422d24f5314e": "Sélectionnez tout ce qui convient",
+  "08ded25461220abe": ["Choisissez-en au moins ", ["count"], ", ou aucune de ces réponses."],
+  "cf0f7a25b321a21a": ["Votre réponse à « ", ["question"], " »"],
+  "d14a3f2d3a50b89b": "Ou écrivez une réponse…",
+  "c004c3f562f4b092": "Écrivez une réponse…",
+  "75231e5de78863d0": [["count"], " de ", ["agent"]],
+  "dc39128e395b598d": "Courrier en attente",
+  "877ca58843c48db2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " capture"],
+        "other": [["count"], " captures"]
+      }
+    ]
+  ],
+  "94df02aeba320b1d": [["count"], " questions"],
+  "3e6762f90d586d60": "Chargement du courrier",
+  "4d469b3fe2d61e01": {
+    "t": "strong",
+    "i": 1,
+    "c": [
+      {
+        "i": 2,
+        "v": "v"
+      },
+      " en attente"
+    ]
+  },
+  "d3cefa3c951eb2b9": "Rédaction…",
+  "2d975d1454c5c380": "Envoyé",
+  "a698bedbffaa97c1": ["« ", ["label"], " » envoyé"],
+  "93e59a2de869c814": "Aucune de vos machines n’a un T3 Code avec boîte aux lettres. Mettez-en une à jour pour recevoir du courrier.",
+  "30e84c0696a5f8d9": [
+    ["machine"],
+    " a besoin d’une version plus récente de T3 Code pour garder votre courrier."
+  ],
+  "c5d43eebe657e264": "La machine de la boîte aux lettres",
+  "9eab6ab5ab182768": "Boîte aux lettres vide",
+  "c7c7f07e4ddbb290": "Pas encore de boîte aux lettres",
+  "918ec910e93c36af": "Impossible d’ouvrir le courrier",
+  "dbfbc746335ae5ba": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " est connectée, mais sa boîte aux lettres n’a pas répondu."
+  ],
+  "7843964187f63ff3": "Machine de la boîte aux lettres injoignable",
+  "790bcd0c15dfc0db": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ne répond pas. Vérifiez qu’elle est en ligne et réessayez."
+  ],
+  "b8f83def5d505f33": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " n’est pas connectée à cette application. Connectez-la ou choisissez une autre machine dans les paramètres."
+  ],
+  "81353cccfb7acd83": "Courrier",
+  "87f6533b148f5a72": "Courrier",
+  "46dd1c4eaaa202a0": "Ouvrir les paramètres",
+  "95c13ce1ac77056b": [["machine"], " est injoignable. Elle recevra votre réponse à son retour."],
+  "3436a02646a56762": "Ce message n’est plus dans la boîte aux lettres",
+  "45d50b3776eed903": "Impossible d’ouvrir ce message",
+  "18b1ef0daf7b31df": "La boîte aux lettres n’a pas répondu.",
+  "260967cda133a309": "Résumé en cours. En attendant, voici le message de l’agent.",
+  "a4c443c472b57f99": "Courrier ou fils",
+  "fb026022fd9b1dc6": ["Courrier, ", ["count"], " en attente"],
+  "871fb342962363b1": [["mailbox"], " ne répond pas. Ils partiront à son retour."],
+  "ebe3477ac28e88c4": [["machine"], " n’est pas liée à ", ["mailbox"], "."],
+  "c7ad4361c5498a0a": [["mailbox"], " n’accepte plus le lien de ", ["machine"], "."],
+  "dbaab74eea17a386": ["Le lien de ", ["machine"], " vers ", ["mailbox"], " est en lecture seule."],
+  "81c67441d144d672": [["mailbox"], " a besoin d’une version plus récente de T3 Code."],
+  "264279d1a57e78f0": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["1 message ne peut pas atteindre ", ["mailbox"]],
+        "other": [["count"], " messages ne peuvent pas atteindre ", ["mailbox"]]
+      }
+    ]
+  ],
   "d10b9053652c352a": "App",
   "e97ae06dbdd1bb66": "Accès",
   "11940688ec3a7047": "Connexion",
@@ -16286,14 +16385,12 @@
   "2f0c483a5aea8b35": "Illustration",
   "e1ade8e1d15f6e0d": "Illustration Nightly",
   "e37677a15b1dc4dc": "Illustration Dev",
-  "83e9890e28774019": "Pastille de version",
   "fa19d6dfe885a810": "Confortable",
   "82489df317cb56f7": "Large",
   "238e97d628be7d44": "Pleine largeur",
   "3030dbd27556b44d": "Comme la discussion",
   "6e884c1f8bd20472": "Mot",
   "355a2fee28a2a337": "Barres",
-  "9d870d19f23c6721": "Seuls les thèmes intégrés affichent une illustration ; ce thème affiche donc la pastille de version.",
   "054c67007b708d88": "Seuls les thèmes intégrés affichent une illustration.",
   "ad0aa38ee9fe8b32": "Choisissez comment les environnements Dev et Nightly sont identifiés.",
   "ae855c2abea26b43": "Afficher l’illustration Dev ou Nightly dans l’en-tête de la barre latérale.",
@@ -21828,6 +21925,34 @@
   "aba29d437ae25c42": "Préférences",
   "6eefc4a4a2fea182": "Code",
   "b35682794f0edef1": "Connexions",
+  "5fac5e419e94a519": "Ce message n’est plus dans la boîte aux lettres.",
+  "f5f355356878111f": "Ce message est déjà clos.",
+  "198afe5127d6ff6d": "Ce message a déjà reçu une réponse. Vous pouvez encore envoyer du texte.",
+  "2b33a063653213f9": "La boîte aux lettres n’a pas accepté cette réponse.",
+  "649e8e2b8b49244d": "Ce message contient des questions : il se clôt par une réponse.",
+  "eebcd3c27d5ad8ac": "Il est trop tard pour annuler.",
+  "05303e71b9cebafe": "Vous avez écrit de nouveau ensuite. Annulez d’abord le message le plus récent.",
+  "4ff8905e63fe9eb5": "La machine de la boîte aux lettres est injoignable.",
+  "5ce9fa24a90f4e04": "Cela n’a pas fonctionné. Réessayez.",
+  "532d0b25e77cdaf6": [
+    "Choisissez-en au moins ",
+    ["count"],
+    " pour « ",
+    ["question"],
+    " », ou aucune."
+  ],
+  "ca495b7c8e6e3d1f": [["count"], " fichiers maximum par message. Envoyez-le en deux fois."],
+  "6e5b1baadd95b27b": ["Deux fichiers s’appellent « ", ["name"], " ». Retirez-en un."],
+  "d6098471463b3107": "C’est trop long pour un seul message. Envoyez-le en deux fois.",
+  "a342226d493ca101": "Ce serveur n’accepte pas les fichiers.",
+  "d1a544b5c08bbcdd": "Ce fichier est vide.",
+  "9f08d187cf69c56d": [["agent"], " a écrit en premier"],
+  "b82ebee3ef6fbd2b": "Rien n’a été envoyé. Lisez le nouveau message, puis renvoyez.",
+  "7e853af046707486": "Connexion perdue pendant l’envoi",
+  "3c0f5314690e24bb": "Votre réponse est peut-être déjà partie. Si elle est encore dans la zone de saisie, renvoyez-la : elle ne partira pas deux fois.",
+  "b78789e7942142e6": ["« ", ["mail"], " » : non envoyé"],
+  "8ed8a113b325f411": ["Impossible de joindre « ", ["name"], " »"],
+  "840c75e5d83611c3": "Non annulé",
   "b9ffed6cd6a28aed": ["Comptes et jeton ", ["label"]],
   "867dca6444e71536": ["Identifiants ", ["label"]],
   "02c2801b9dccd002": "tous fichiers locaux modifications non commitées fichiers suivis modifiés ignorés env sortie de build nettoyage",
@@ -22037,6 +22162,7 @@
   "f3ad6fb1c4a347e5": "localhost loopback redirection de ports ouvrir sur cet appareil onglets navigateur diffusion sécurité port forwarding",
   "c9830652a255727f": "connexions serveur backend local accès distant autorisations administratives portée liens d’appairage code qr clients autorisés sessions révoquer point de terminaison",
   "7a08bf5ecf7df3eb": "associer pair autre machine vps agents y travaillent transfert code d’appairage",
+  "c0809d1fb167900a": "boîte aux lettres courrier boîte de réception agents questions réponse machine qui garde le courrier",
   "e20f0878193be8ee": "ajouter appairer backend hôte code ssh config agent tunnel enregistré t3 connect",
   "4bfcc5874edbfbc4": "Répartition de charge",
   "71d313d6073a3f20": "automatique machine environnement ressources cpu mémoire capacité préférence poids projets partagés",
@@ -22118,9 +22244,6 @@
       }
     ]
   ],
-  "2fbd421139ce3c29": "Revenir en arrière",
-  "c4828c33d09ed09c": "Avancer",
-  "18600b36873c0a35": "Accueil T3 Code",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -25297,6 +25420,13 @@
   "c3eed86cc0949fc9": "Auto uses a fast model from an enabled provider.",
   "c9d679a1042cfbf9": "Reset Auto-buckets model to default",
   "52fe98fc446f2fc9": "No provider available.",
+  "832789e41f965679": "Une machine à laquelle cette application n’est pas connectée",
+  "63253bb70c7ccfda": ["Impossible de changer la boîte aux lettres sur ", ["machines"]],
+  "8db7666cfd8bc4cc": "Machine de la boîte aux lettres",
+  "8c4766b24b183e3d": ["Le courrier de ", ["machines"], " va ailleurs"],
+  "52e04b62c0d20338": ["L’envoyer à ", ["machine"]],
+  "5831cec892d0a443": "Machine de la boîte aux lettres",
+  "1f4cded149616ea9": "Les agents de toutes les machines envoient votre courrier ici.",
   "13f78f2ca43abb87": "Notify when a connected machine goes from ok to stressed.",
   "70a51489d7c7ad99": "Turn on desktop or in-app notifications to get this alert.",
   "bc766de3278dbb46": "Machine becomes stressed",
@@ -25554,11 +25684,6 @@
   "c7640e4a50d49ea3": ["Repère ", ["number"]],
   "f399c91dbd9f1739": "Delete pin",
   "d334a053db470e0e": "Comment on this spot…",
-  "458017c498c3949b": "Enregistrer le commentaire",
-  "a77a0bb59800869a": "Une seule",
-  "f69f2ecee1f8801b": "Côte à côte",
-  "3b5027192f9a223a": "Ordinateur",
-  "8d9ff8d11ae284b7": "Mobile",
   "3a70f07f5378999a": "Publier",
   "786846ae791ece17": ["Repère ", ["number"], " : ", ["comment"]],
   "032930709b34ba5e": ["New pin ", ["number"]],
@@ -27940,5 +28065,53 @@
     ["sandboxes"]
   ],
   "05fc5c3ed3d2a693": "Les machines associées que vous activez obtiennent des bacs à sable des fournisseurs d’ici pour lesquels « Créer sans demander » est activé. Les fils qu’elles démarrent ici en obtiennent un aussi, au lieu de travailler dans le dossier du projet. Ce qu’elles utilisent compte dans les limites ci-dessus.",
-  "bb3a49f41b94f7f0": "Tout fil en mode « Auto » ou « Accès complet » peut y créer des bacs à sable, dans les limites de cette machine."
+  "bb3a49f41b94f7f0": "Tout fil en mode « Auto » ou « Accès complet » peut y créer des bacs à sable, dans les limites de cette machine.",
+  "2e32bfb2980fd31a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commentaire supprimé"],
+        "other": [["count"], " commentaires supprimés"]
+      }
+    ]
+  ],
+  "30e3f6da381c4dd5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " commentaire prêt"],
+        "other": [["count"], " commentaires prêts"]
+      }
+    ]
+  ],
+  "18f973aa82e5ed53": ["+ ", ["count"], " autres sur ", ["pictures"], " images"],
+  "e2bacd6321b17abc": ["+ ", ["count"], " de plus"],
+  "fa58658dfcbcbcd7": ["Supprimer le commentaire sur ", ["picture"]],
+  "df006a46120eae76": [["position"], " · ", ["title"], " (Mobile)"],
+  "31c0d4418d6b2793": [["position"], " · ", ["title"]],
+  "bce65dfc0d6b7e33": "Effacer",
+  "9fee73fef652b246": "Commentaires",
+  "ace3070cbeb32e31": "Afficher moins",
+  "ea0d9a9cbc3a7d90": ["Une réponse accepte ", ["count"], " commentaires"],
+  "9475bfea9b21ca0f": "Envoyez d’abord ceux-ci, puis continuez.",
+  "4ef3c40201d63f7b": "Images de ce message",
+  "321e7353f923c889": "Ordinateur et mobile",
+  "a43c8b92cce07b72": "Fermer l’image",
+  "6acdf49705564f2e": "Image précédente",
+  "07106e0790c68a7b": "Image suivante",
+  "e38bf1a225138b47": "Cette image est encore en route.",
+  "7f8ec3c49cccc28e": "Cette image n’est pas arrivée.",
+  "54d6e8d625e8b600": "La machine de la boîte de réception n’a plus de place, cette image est donc restée chez son expéditeur.",
+  "f670159808c7f0d6": "Impossible de charger cette image.",
+  "a556ad72af955917": [["title"], " (Mobile)"],
+  "7e2f438f5ae3c81f": ["Repère ", ["number"], " · ", ["title"], " (Ordinateur)"],
+  "a9b1dbd60e76cde8": ["Repère ", ["number"], " · ", ["title"], " (Mobile)"],
+  "358b6e5030f05082": ["Repère ", ["number"], " · ", ["title"]],
+  "458017c498c3949b": "Enregistrer le commentaire",
+  "a77a0bb59800869a": "Une seule",
+  "f69f2ecee1f8801b": "Côte à côte",
+  "3b5027192f9a223a": "Ordinateur",
+  "8d9ff8d11ae284b7": "Mobile"
 }

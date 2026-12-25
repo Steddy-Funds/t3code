@@ -267,13 +267,13 @@ const make = Effect.gen(function* () {
       }
       return requested.providerInstanceId;
     }
-    const runnable = providers.filter(
-      (provider) => provider.driverKind === requested.driverKind && provider.canRunChildTask,
-    );
+    const ofDriver = providers.filter(({ driverKind }) => driverKind === requested.driverKind);
+    const runnable = ofDriver.filter(({ canRunChildTask }) => canRunChildTask);
     const free = runnable.filter(
       ({ models }) => !models.some(({ id, outage }) => id === requested.model && outage),
     );
-    const candidates = free.length > 0 ? free : runnable;
+    const out = ofDriver.filter(({ isOut }) => isOut);
+    const candidates = [free, runnable, out].find((found) => found.length > 0) ?? [];
     const chosen =
       candidates.find(
         (provider) => provider.providerInstanceId === requested.inheritedInstanceId,

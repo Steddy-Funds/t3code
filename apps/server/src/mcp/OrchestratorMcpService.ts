@@ -3683,6 +3683,7 @@ const make = Effect.gen(function* () {
               ...constraints,
               ...(instanceOutage ? [outageNote(instanceOutage, provider.auth)] : []),
             ],
+            ...(!canRun && constraints.length === 0 && { isOut: true as const }),
           };
         }),
         features: {

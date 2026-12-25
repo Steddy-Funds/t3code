@@ -71,6 +71,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
@@ -787,7 +788,17 @@ const boxToolkitLayer = (thread: BoxThread) => {
         ),
       ),
     ),
-    Layer.provide(ProviderRegistryMock.layer([boxClaude])),
+    Layer.provide(
+      Layer.effect(
+        ProviderRegistry.ProviderRegistry,
+        Effect.map(ProviderRegistry.ProviderRegistry, (real) => ({
+          ...real,
+          getProviders: Effect.map(Ref.get(thread.outage), (outage) => [
+            { ...boxClaude, ...(outage && { outages: [outage] }) },
+          ]),
+        })),
+      ).pipe(Layer.provide(ProviderRegistryMock.layer([boxClaude]))),
+    ),
     Layer.provide(ProviderAdapterRegistry.layerFromAdapters([boxClaudeAdapter])),
     Layer.provide(
       Layer.effect(
@@ -1522,14 +1533,17 @@ it.effect.each([
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-it.effect("a model that is out there is refused, or held and its parent here told", () =>
+it.effect.each([
+  { outOf: "model", out: "claude-sonnet-4-6 on provider instance claude-box" },
+  { outOf: "login", out: "Provider instance claude-box" },
+])("a $outOf that is out there is refused, or held and its parent here told", ({ outOf, out }) =>
   Effect.scoped(
     Effect.gen(function* () {
       const { thread, a } = yield* setupDelegation();
       yield* Ref.set(thread.status, "starting");
       yield* Ref.set(thread.outage, {
         kind: "usage_limit",
-        model: "claude-sonnet-4-6",
+        ...(outOf === "model" && { model: "claude-sonnet-4-6" }),
         since: "2026-03-01T08:00:00.000Z",
         message: "You've hit your usage limit.",
         resetsAt: "2026-03-01T12:30:00.000Z",
@@ -1547,9 +1561,7 @@ it.effect("a model that is out there is refused, or held and its parent here tol
       const refused = yield* a.call("delegate_task", request);
       expect(refused.isError).toBe(true);
       const said = JSON.stringify(refused.content);
-      expect(said).toContain(
-        "claude-sonnet-4-6 on provider instance claude-box can't run since 2026-03-01 08:00 UTC",
-      );
+      expect(said).toContain(`${out} can't run since 2026-03-01 08:00 UTC`);
       expect(said).toContain("send it again with waitForLimit true");
       expect(yield* Ref.get(thread.launched)).toBeNull();
 

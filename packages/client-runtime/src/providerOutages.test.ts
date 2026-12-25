@@ -181,6 +181,29 @@ describe("what the notice says", () => {
     ]);
   });
 
+  it("names no reason when an endpoint has no login that works, and joins no sign-in", () => {
+    const none = { ...signIn, kind: "no_usable_login", message: "503 auth_unavailable" } as const;
+    const machines = [
+      machine(
+        "studio",
+        provider(
+          [
+            { ...none, model: "gpt-6.1", vendor: "codex" },
+            { ...none, model: "opus-5" },
+            { ...signIn, model: "gpt-6.1-mini", vendor: "codex" },
+          ],
+          atEndpoint,
+        ),
+      ),
+      machine("laptop", provider([{ ...none, model: "gpt-6.1", vendor: "codex" }], atEndpoint)),
+    ];
+    expect(words(machines).map(([title, place]) => [title, place])).toEqual([
+      ["No Codex login works at gateway.example", "GPT-6.1 on studio, laptop"],
+      ["No login works at gateway.example", "Opus 5 on studio"],
+      ["Codex needs a sign-in at gateway.example", "GPT-6.1 mini on studio"],
+    ]);
+  });
+
   it("stays quiet about a key's budget, a login switched off, waiting starts and what is off", () => {
     const quiet = [
       provider([{ ...signIn, kind: "key_budget" }], atEndpoint),
@@ -280,6 +303,7 @@ describe("what fixes it", () => {
     expect(action(provider([signIn]))).toBe("sign_in");
     expect(action(provider([signIn], atEndpoint))).toBe("check");
     expect(action(provider([signIn], { setup: undefined }))).toBe("details");
+    expect(action(provider([{ ...signIn, kind: "no_usable_login" }], atEndpoint))).toBe("check");
   });
 
   it("opens the billing page when there is one, and Settings when there isn't", () => {
@@ -327,6 +351,11 @@ describe("Settings", () => {
     ]);
     expect(statusWords([{ ...signIn, kind: "not_starting" }])).toEqual([
       "Doesn't start since 2:20 PM. The last 2 starts failed.",
+    ]);
+    expect(
+      statusWords([{ ...signIn, kind: "no_usable_login", model: "gpt-6.1" }], atEndpoint),
+    ).toEqual([
+      "No login works for GPT-6.1. The endpoint doesn't say why. It can be out of usage, signed out, or pausing after errors.",
     ]);
     expect(statusWords([limit])).toEqual(["Out of usage since 1:10 PM"]);
     expect(statusWords([{ ...limit, resetsAt: at(9, 0, 28) }])).toEqual([
@@ -380,6 +409,9 @@ describe("the picker and the thread", () => {
     expect(label("opus-5", [signIn])).toBe("Signed out");
     expect(label("opus-5", [{ ...limit, resetsAt: at(9, 0, 28) }])).toBe("Until Mon 9:00 AM");
     expect(label("opus-5", [{ ...signIn, kind: "switched_off" }], atEndpoint)).toBe("Switched off");
+    expect(label("opus-5", [{ ...signIn, kind: "no_usable_login" }], atEndpoint)).toBe(
+      "No login works",
+    );
     expect(label("opus-5", undefined)).toBeNull();
   });
 

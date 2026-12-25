@@ -18,13 +18,27 @@ const TONES: Record<ProviderOutageKind, OutageTone> = {
   sign_in: "act",
   billing: "act",
   not_starting: "act",
+  no_usable_login: "act",
   usage_limit: "wait",
   key_budget: "wait",
   switched_off: "wait",
 };
 
-const KINDS_WITH_NOTICE = ["sign_in", "billing", "not_starting", "usage_limit"] as const;
+const KINDS_WITH_NOTICE = [
+  "sign_in",
+  "billing",
+  "not_starting",
+  "no_usable_login",
+  "usage_limit",
+] as const;
 type NoticeKind = (typeof KINDS_WITH_NOTICE)[number];
+
+const KINDS_SHARED_AT_ENDPOINT: ReadonlyArray<ProviderOutageKind> = [
+  "sign_in",
+  "billing",
+  "usage_limit",
+  "no_usable_login",
+];
 
 export interface OutageMachine {
   readonly environmentId: EnvironmentId;
@@ -88,9 +102,7 @@ function causeOf({ outage, provider }: ProviderAndOutage): Omit<OutageCause, "st
   const { kind } = outage;
   const instance = resolveProviderInstanceDisplayName(provider);
   const host = endpointHost(provider);
-  const sharedAtEndpoint =
-    host !== null && (kind === "sign_in" || kind === "billing" || kind === "usage_limit");
-  if (!sharedAtEndpoint) {
+  if (host === null || !KINDS_SHARED_AT_ENDPOINT.includes(kind)) {
     return {
       key: JSON.stringify([kind, provider.driver, instance]),
       kind,
@@ -275,6 +287,8 @@ export function outageAction(cause: OutageCause): OutageAction | null {
     }
     case "not_starting":
       return details;
+    case "no_usable_login":
+      return { type: "check" };
     case "usage_limit":
     case "key_budget":
     case "switched_off":
@@ -409,15 +423,28 @@ export function outageTitle({ kind, host, name }: OutageNotice) {
         : msg`${{ provider: name }} is out of usage at ${{ host }}`;
     case "not_starting":
       return msg`${{ provider: name }} doesn't start`;
+    case "no_usable_login":
+      if (host === null) return msg`No ${{ provider: name }} login works`;
+      return name === null
+        ? msg`No login works at ${{ host }}`
+        : msg`No ${{ provider: name }} login works at ${{ host }}`;
   }
 }
+
+export const outageExplanation = (kind: ProviderOutageKind) =>
+  kind === "no_usable_login"
+    ? msg(
+        "The endpoint doesn't say why. It can be out of usage, signed out, or pausing after errors.",
+      )
+    : null;
 
 export const outageCountTitle = (count: number) => msg`${{ count }} can't run`;
 
 export function outageTitleWithMachines(notice: OutageNotice) {
   const machines = machineNames(notice);
   const { kind, name: provider } = notice;
-  if (notice.host !== null && kind !== "not_starting") return outageTitle(notice);
+  if (kind === "no_usable_login" || (notice.host !== null && kind !== "not_starting"))
+    return outageTitle(notice);
   const [machine] = machines;
   const count = machines.length;
   if (count === 1) {
@@ -540,6 +567,8 @@ function outageLabel(kind: ProviderOutageKind, host: string | null) {
       return msg("Out of usage");
     case "not_starting":
       return msg("Doesn't start");
+    case "no_usable_login":
+      return msg("No login works");
     case "key_budget":
       return msg("Key budget used up");
     case "switched_off":
@@ -648,6 +677,18 @@ export function outageStatus(
       }
     case "not_starting":
       return msg`Doesn't start since ${{ time }}. The last 2 starts failed.`;
+    case "no_usable_login":
+      return some
+        ? msg`${plural(
+            { count },
+            {
+              one: part`No login works for ${{ model }}. The endpoint doesn't say why. It can be out of usage, signed out, or pausing after errors.`,
+              other: part`No login works for ${{ count }} models. The endpoint doesn't say why. It can be out of usage, signed out, or pausing after errors.`,
+            },
+          )}`
+        : msg(
+            "No login works. The endpoint doesn't say why. It can be out of usage, signed out, or pausing after errors.",
+          );
     case "key_budget":
       switch (type) {
         case "since":

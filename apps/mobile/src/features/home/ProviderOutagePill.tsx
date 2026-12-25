@@ -4,6 +4,7 @@ import {
   outageAction,
   outageCountTitle,
   outageEndKnown,
+  outageExplanation,
   outagePlace,
   outageTimeText,
   outageTitle,
@@ -104,6 +105,7 @@ function OutageRow(props: {
   const { notice, titled } = props;
   const check = useOutageCheck(notice.standing);
   const place = outagePlace(notice, { brief: titled });
+  const explanation = outageExplanation(notice.kind);
   const time = check.checkedJustNow
     ? gt`Checked just now`
     : !titled || outageEndKnown(notice, clock)
@@ -127,6 +129,11 @@ function OutageRow(props: {
         <AppText textRole="label" className="text-foreground-muted">
           {[typeof place === "string" ? place : m(place), time].filter(Boolean).join(" · ")}
         </AppText>
+        {explanation === null ? null : (
+          <AppText textRole="label" className="text-foreground-muted">
+            {m(explanation)}
+          </AppText>
+        )}
       </View>
       <OutageButton notice={notice} check={check} onLeave={props.onLeave} />
     </View>

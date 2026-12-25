@@ -179,9 +179,19 @@ describe("SidebarOutageNotice", () => {
     },
   );
 
-  const atGateway = machine("studio", [{ ...signIn, model: "gpt-6.1", vendor: "codex" }], {
-    endpoint: "https://gateway.example",
-  });
+  const atGateway = machine(
+    "studio",
+    [
+      {
+        ...signIn,
+        kind: "no_usable_login",
+        message: "503 auth_unavailable",
+        model: "gpt-6.1",
+        vendor: "codex",
+      },
+    ],
+    { endpoint: "https://gateway.example" },
+  );
 
   it("looks again once at a time and says when the model is still out", async () => {
     localStorage.clear();
@@ -190,7 +200,15 @@ describe("SidebarOutageNotice", () => {
       .spyOn(serverEnvironment.checkProviderOutages, "run")
       .mockReturnValue(Effect.promise(() => answer.promise));
     await using screen = await render(reloadedWith([atGateway]));
-    const card = screen.getByRole("region", { name: "Codex needs a sign-in at gateway.example" });
+    const card = screen.getByRole("region", { name: "No Codex login works at gateway.example" });
+    await card.getByText("gpt-6.1 on studio").hover();
+    await expect
+      .element(
+        screen.getByText(
+          "The endpoint doesn't say why. It can be out of usage, signed out, or pausing after errors.",
+        ),
+      )
+      .toBeVisible();
     await card.getByRole("button", { name: "Check again" }).click();
     const checking = card.getByRole("button", { name: "Checking" });
     await expect.element(checking).toHaveAttribute("aria-disabled", "true");

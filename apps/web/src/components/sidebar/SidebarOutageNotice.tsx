@@ -4,6 +4,7 @@ import {
   outageCountTitle,
   outageDetails,
   outageEndKnown,
+  outageExplanation,
   outagePlace,
   outageTimeText,
   outageTitle,
@@ -97,7 +98,10 @@ function OutageRow({
   const time = check.checkedJustNow ? m(msg("Checked just now")) : m(outageTimeText(notice, clock));
   const timeInPlace = brief && !check.checkedJustNow && outageEndKnown(notice, clock);
   const details = outageDetails(notice, clock);
-  const explained = details.length > 1 || (details[0]?.models?.includes(", ") ?? false);
+  const explained =
+    outageExplanation(notice.kind) !== null ||
+    details.length > 1 ||
+    (details[0]?.models?.includes(", ") ?? false);
   const button = <OutageButton notice={notice} check={check} brief={brief} />;
   const where = <p className="wrap-anywhere">{placeText}</p>;
   return (
@@ -135,8 +139,10 @@ function OutageRow({
 function OutageDetails({ notice }: { readonly notice: OutageNotice }) {
   const m = useMessages();
   const clock = useOutageClock();
+  const explanation = outageExplanation(notice.kind);
   return (
     <ul className="grid gap-1">
+      {explanation === null ? null : <li>{m(explanation)}</li>}
       {outageDetails(notice, clock).map(({ environmentId, machine, models, time }) => (
         <li key={environmentId}>
           <span className="font-medium">{machine}</span>

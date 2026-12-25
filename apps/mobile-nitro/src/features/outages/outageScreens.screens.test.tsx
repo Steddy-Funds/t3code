@@ -245,6 +245,24 @@ describe("a model that can't run", () => {
     expect(screen.words()).toEqual(["Codex is signed out", since, "Sign in", "Dismiss"]);
   });
 
+  it("stays dismissed on Home when another machine joins it", async () => {
+    const studio = { label: "studio", providers: [provider("codex", "Codex", [signIn])] };
+    await using screen = await open([studio], home);
+    await screen.press(screen.controls("button", "Codex is signed out on studio")[0]);
+    await screen.press(screen.controls("button", "Dismiss")[0]);
+    expect(screen.words()).toEqual([]);
+
+    const laptop = {
+      label: "laptop",
+      providers: [
+        provider("codex", "Codex", [signIn]),
+        provider("grok", "Grok", [{ ...signIn, kind: "not_starting" }]),
+      ],
+    };
+    await screen.show(() => connectTo([studio, laptop]));
+    expect(screen.words()).toEqual(["Grok doesn't start on laptop"]);
+  });
+
   it("shares Home with a machine's warning, and only one of the two is open", async () => {
     await using screen = await open(
       [

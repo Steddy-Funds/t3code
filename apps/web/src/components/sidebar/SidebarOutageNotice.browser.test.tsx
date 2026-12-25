@@ -22,7 +22,7 @@ import { useSettledOutageDismissals } from "../../state/providerOutages";
 import { serverEnvironment } from "../../state/server";
 import { environmentSession } from "../../state/session";
 import { SidebarProvider } from "../ui/sidebar";
-import { SidebarOutageNotice } from "./SidebarOutageNotice";
+import { SidebarChromeFooter } from "./SidebarChrome";
 
 const signIn: ProviderOutage = {
   kind: "sign_in",
@@ -64,7 +64,11 @@ const machine = (
 
 function Sidebar() {
   useSettledOutageDismissals();
-  return <SidebarOutageNotice />;
+  return (
+    <div className="w-64">
+      <SidebarChromeFooter isElectron={false} />
+    </div>
+  );
 }
 
 function reloadedWith(

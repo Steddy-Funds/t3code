@@ -119,6 +119,8 @@ import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
+import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
+import { outageVendors } from "@t3tools/provider-core/server/outage";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
@@ -3730,10 +3732,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       const asked: string[] = [];
       return {
         asked,
-        checkStart: (instanceId: ProviderInstanceId) =>
+        checkStart: (instanceId: ProviderInstanceId, model: string) =>
           Effect.sync(() => {
             asked.push(instanceId);
-            return outages[instanceId];
+            const outage = outages[instanceId];
+            return outage?.model === undefined || outage.model === model ? outage : undefined;
           }),
       };
     };
@@ -3846,6 +3849,75 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         assert.equal(batch.message, refused.message);
         assert.equal(yield* threadsMade, 0);
       }).pipe(Effect.provide(layerOut({ name: "mcp-out-refused", ...outAt({ codex: noLogin }) }))),
+    );
+
+    it.effect.each([
+      { outModel: "gpt-5.4", freeModel: "gpt-5.5" },
+      { outModel: "gpt-5.5", freeModel: "gpt-5.4" },
+    ])("where only $outModel is out, $freeModel starts", ({ outModel, freeModel }) => {
+      const on = (model: string) => ({ providerInstanceId: codexInstanceId, model });
+      return Effect.gen(function* () {
+        const service = yield* startParent;
+        const delegate = (model: string) =>
+          service.delegateTask(scope, { ...task, target: on(model) });
+        const create = (model: string) =>
+          service.createThreads(scope, {
+            threads: [{ prompt: "Look around.", target: on(model) }],
+          });
+        for (const refused of [
+          yield* delegate(outModel).pipe(Effect.flip),
+          yield* create(outModel).pipe(Effect.flip),
+        ]) {
+          assert.equal(refused.code, "model_unavailable");
+          assert.include(refused.message, `${outModel} on provider instance codex can't run`);
+        }
+        assert.equal(yield* threadsMade, 0);
+        yield* delegate(freeModel);
+        yield* create(freeModel);
+        assert.equal(yield* threadsMade, 2);
+      }).pipe(
+        Effect.provide(
+          layerOut({
+            name: `mcp-out-only-${outModel}`,
+            ...outAt({ codex: { ...noLogin, model: outModel } }),
+          }),
+        ),
+      );
+    });
+
+    it.effect(
+      "says that every login is switched off in the gateway's words, not to sign in",
+      () => {
+        const words = "Gateway: every Codex login is switched off in the gateway's dashboard.";
+        const failure = makeProviderFailure({
+          message: `unexpected status 400 Bad Request: ${words}`,
+        });
+        const switchedOff: ProviderOutage = {
+          kind: failure.outage!,
+          model: "gpt-5.4",
+          since,
+          message: failure.message,
+          vendors: outageVendors(failure.message),
+        };
+        return Effect.gen(function* () {
+          const service = yield* startParent;
+          const refused = yield* service
+            .delegateTask(scope, { ...task, target: named, waitForLimit: true })
+            .pipe(Effect.flip);
+          assert.equal(
+            refused.message,
+            "gpt-5.4 on provider instance codex can't run since 2026-03-01 08:00 UTC: " +
+              "every Codex login for it at gateway.example is switched off. " +
+              "It said: Gateway: every Codex login is switched off in the gateway's dashboard. " +
+              "When it can run again isn't known. " +
+              "Nothing was started, and T3 Code won't start it later by itself. Don't send the same start again now. " +
+              "Not known to be out: other models of codex, codex_spare. orchestrator_capabilities lists their models.",
+          );
+          assert.equal(yield* threadsMade, 0);
+        }).pipe(
+          Effect.provide(layerOut({ name: "mcp-out-off", ...outAt({ codex: switchedOff }) })),
+        );
+      },
     );
 
     it.effect("names the whole instance when its login is out, whatever the caller waits for", () =>

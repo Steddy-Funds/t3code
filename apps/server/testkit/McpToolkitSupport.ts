@@ -200,6 +200,7 @@ export const makeMcpTestBaseLayer = (options?: {
   readonly recoverOnStartup?: boolean;
   readonly databaseLayer?: ProviderReplayHarness.ProviderReplayLayerOptions["databaseLayer"];
   readonly sandbox?: ProviderReplayHarness.ProviderReplayLayerOptions["sandbox"];
+  readonly providerInstances?: ProviderReplayHarness.ProviderReplayLayerOptions["providerInstances"];
   readonly adapterRegistry?: Layer.Layer<ProviderAdapterRegistry.ProviderAdapterRegistryV2>;
   readonly providerRegistry?: Layer.Layer<ProviderRegistry.ProviderRegistry>;
   /** For a test with a launch service of its own: only one may take the requests for a sandbox. */
@@ -222,6 +223,7 @@ export const makeMcpTestBaseLayer = (options?: {
     {
       databaseLayer: layerDatabase,
       ...(options?.sandbox !== undefined ? { sandbox: options.sandbox } : {}),
+      ...(options?.providerInstances && { providerInstances: options.providerInstances }),
       ...(options?.recoverOnStartup === true
         ? { recoverOnStartup: true }
         : { runEffectWorker: options?.runEffectWorker ?? false }),
@@ -294,7 +296,9 @@ export const makeScriptedProviderAdapter = (options: {
   readonly onOpen?: (
     input: ProviderAdapter.ProviderAdapterOpenSessionInput,
   ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterOpenSessionError>;
-  readonly onStart?: (input: ProviderAdapter.ProviderAdapterTurnInput) => Effect.Effect<void>;
+  readonly onStart?: (
+    input: ProviderAdapter.ProviderAdapterTurnInput,
+  ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterTurnStartError>;
 }): ProviderAdapter.ProviderAdapter["Service"] => ({
   instanceId: options.instanceId,
   driver: options.driver,

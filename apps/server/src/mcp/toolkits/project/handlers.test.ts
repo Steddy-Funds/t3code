@@ -78,7 +78,7 @@ const clientLaunchHarness = (input: {
   readonly isNonGitProject?: boolean;
   readonly onDeleteProject?: (projectId: ProjectId) => void;
   readonly importThread?: ThreadImportService.ThreadImportService["Service"]["importThread"];
-  readonly outage?: ProviderOutage;
+  readonly outage?: () => ProviderOutage | undefined;
 }) => {
   const projectId = ProjectId.make("project:client-target");
   const modelSelection = {
@@ -274,7 +274,12 @@ const clientLaunchHarness = (input: {
           DelegateLaunches.DelegateLaunches,
           Effect.map(DelegateLaunches.DelegateLaunches, (real) => ({
             ...real,
-            check: () => Effect.succeed(input.outage),
+            check: (instanceId, model) =>
+              Effect.sync(() => {
+                const outage = input.outage?.();
+                const isIts = outage?.model === undefined || outage.model === model;
+                return instanceId === modelSelection.instanceId && isIts ? outage : undefined;
+              }),
           })),
         ).pipe(Layer.provide(layerSupport));
 
@@ -1000,7 +1005,7 @@ describe("a launch on a model that is out", () => {
     const { projectId, call } = yield* clientLaunchHarness({
       runtimeModeCeiling: "full-access",
       launched,
-      outage,
+      outage: () => outage,
       linked,
     });
     const result = yield* call("t3_thread_launch", { title: "Fix", projectId, ...input });
@@ -1022,6 +1027,74 @@ describe("a launch on a model that is out", () => {
         expect(launched).toHaveLength(0);
       }
     }).pipe(Effect.scoped),
+  );
+
+  it.effect("only its own model is refused, whichever is the project's", () =>
+    Effect.gen(function* () {
+      const instanceId = ProviderInstanceId.make("claudeAgent");
+      const names = ["claude-opus", "claude-sonnet"] as const;
+      for (const out of names) {
+        const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+        const { projectId, call } = yield* clientLaunchHarness({
+          runtimeModeCeiling: "full-access",
+          launched,
+          outage: () => ({ ...noLogin, model: out }),
+        });
+        for (const model of names) {
+          const result = yield* call("t3_thread_launch", {
+            title: "Fix",
+            projectId,
+            message: "Fix the bug",
+            modelSelection: { instanceId, model },
+          });
+          expect(result.at(-1)?.result).toMatchObject(
+            model === out
+              ? {
+                  code: "model_unavailable",
+                  message: expect.stringContaining(
+                    `${out} on provider instance claudeAgent can't run`,
+                  ),
+                }
+              : { modelSelection: { instanceId, model } },
+          );
+        }
+        expect(launched.map(({ modelSelection }) => modelSelection?.model)).toEqual(
+          names.filter((model) => model !== out),
+        );
+      }
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([{ linked: false }, { linked: true }])(
+    "gives a retry of an accepted launch its thread, linked: $linked",
+    ({ linked }) =>
+      Effect.gen(function* () {
+        let outage: ProviderOutage | undefined;
+        const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+        const { projectId, call } = yield* clientLaunchHarness({
+          runtimeModeCeiling: "full-access",
+          launched,
+          outage: () => outage,
+          linked,
+        });
+        const launchAs = (clientRequestId: string) =>
+          call("t3_thread_launch", {
+            title: "Fix",
+            projectId,
+            message: "Fix the bug",
+            clientRequestId,
+            ...(linked && { delegatedFrom: parent }),
+          }).pipe(Effect.map((result) => result.at(-1)?.result));
+        yield* launchAs("accepted");
+        outage = noLogin;
+        expect(yield* launchAs("accepted")).toMatchObject({ threadId: launched[0]!.threadId });
+        expect(launched[1]).toMatchObject({
+          commandId: launched[0]!.commandId,
+          threadId: launched[0]!.threadId,
+        });
+        expect(yield* launchAs("new")).toMatchObject({ code: "model_unavailable" });
+        expect(launched).toHaveLength(2);
+      }).pipe(Effect.scoped),
   );
 
   it.effect("makes a thread that starts nothing", () =>

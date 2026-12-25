@@ -34,7 +34,8 @@ import { SettingsEnvironmentFilterProvider } from "../../features/settings/setti
 import { SettingsProviderAccountsRouteScreen } from "../../features/settings/SettingsProviderAccountsRouteScreen";
 import { ThreadSettingsPickerScreen } from "../../features/threads/ThreadSettingsSheet";
 import { buildModelOptions, groupByProvider } from "../../lib/modelOptions";
-import { mobilePreferencesAtom } from "../../state/preferences";
+import type { Preferences } from "../../persistence/mobile-preferences";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
 import { environmentSession } from "../../state/session";
 
@@ -108,14 +109,14 @@ const entryOf = (label: string): ConnectionCatalogEntry => ({
   profile: Option.none(),
 });
 
-const connectedTo = (machines: ReadonlyArray<Machine>) => {
+const connectedTo = (machines: ReadonlyArray<Machine>, preferences: Preferences) => {
   const registry = AtomRegistry.make();
   const holds = <Value,>(atom: Atom.Atom<Value>, value: Value) => {
     registry.ensureNode(atom).setInitialValue(value);
     registry.mount(atom);
   };
   holds(connectionAtomRuntime.layer, Layer.effectDiscard(Effect.never) as never);
-  holds(mobilePreferencesAtom, AsyncResult.success({}));
+  holds(mobilePreferencesAtom, AsyncResult.success(preferences));
   holds(environmentCatalog.catalogValueAtom, {
     isReady: true,
     entries: new Map(machines.map(({ label }) => [EnvironmentId.make(label), entryOf(label)])),
@@ -145,11 +146,15 @@ const connectedTo = (machines: ReadonlyArray<Machine>) => {
   return registry;
 };
 
-async function open(machines: ReadonlyArray<Machine>, screen: ReactNode) {
+async function open(
+  machines: ReadonlyArray<Machine>,
+  screen: ReactNode,
+  preferences: Preferences = {},
+) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
-  const registry = connectedTo(machines);
+  const registry = connectedTo(machines, preferences);
   await act(async () =>
     root.render(
       <RegistryContext value={registry}>
@@ -254,6 +259,33 @@ describe("a model that can't run", () => {
     expect(screen.words()).toEqual(["Codex is signed out on studio"]);
     await screen.press(screen.controls("button", "Details")[0]);
     expect(screen.words()).toEqual(["Codex is signed out", since, "Sign in", "Dismiss"]);
+  });
+
+  it("stays dismissed on Home when the app opens again and another machine joins it", async () => {
+    let saved: Preferences = {};
+    using _save = vi.spyOn(saveMobilePreferences, "run").mockImplementation((registry, update) =>
+      Effect.sync(() => {
+        saved = { ...saved, ...("transform" in update ? update.transform(saved) : update) };
+        registry.ensureNode(mobilePreferencesAtom).setInitialValue(AsyncResult.success(saved));
+        return saved;
+      }),
+    );
+    const studio = { label: "studio", providers: [provider("codex", "Codex", [signIn])] };
+    {
+      await using screen = await open([studio], home);
+      await screen.press(screen.controls("button", "Details")[0]);
+      await screen.press(screen.controls("button", "Dismiss")[0]);
+      expect(screen.words()).toEqual([]);
+    }
+    const laptop = {
+      label: "laptop",
+      providers: [
+        provider("codex", "Codex", [signIn]),
+        provider("grok", "Grok", [{ ...signIn, kind: "not_starting" }]),
+      ],
+    };
+    await using reopened = await open([studio, laptop], home, saved);
+    expect(reopened.words()).toEqual(["Grok doesn't start on laptop"]);
   });
 
   it("shares Home with a machine's warning, and only one of the two is open", async () => {

@@ -31,6 +31,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import {
   FAKE_GATEWAY_URL,
+  FAKE_MANAGER_KEY,
   FAKE_READER_KEY,
   fakeBudgets,
   makeFakeBudgetGateway,
@@ -42,6 +43,7 @@ import * as GatewayKeyBudget from "../gatewayBudget/GatewayKeyBudget.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
 import { outageSentence } from "./outageWords.ts";
 
@@ -962,6 +964,15 @@ it.effect.each([
           "It opens again around 2030-01-01 15:39 UTC.",
       );
       shown.push(yield* check("one"));
+      const { acquire } = yield* DelegateLaunches.DelegateLaunches;
+      const slot = { capacity: 4, release: Effect.void };
+      const waiting = yield* acquire(
+        limited,
+        threadId,
+        RunAttemptId.make("waiting"),
+        slot,
+        "one",
+      ).pipe(Effect.scoped, Effect.flip, Effect.forkScoped);
       assert.isUndefined(yield* check("two"));
       assert.deepEqual(asked, ["one", "two"]);
       gateway.fault = { _tag: "Answers", status: 401, body: `{"error":"${FAKE_READER_KEY}"}` };
@@ -980,11 +991,44 @@ it.effect.each([
         kinds.map((outage) => outage.kind),
         ["key_budget"],
       );
+      words.set("one", signedOut);
+      yield* fail("one", signedOut);
+      const cause = yield* Fiber.join(waiting);
+      assert.strictEqual(cause._tag, "DelegateStartRefused");
+      if (cause._tag !== "DelegateStartRefused") return;
+      const message = outageSentence(cause.outage, { instanceId: "codex", auth: endpoint });
+      shown.push(cause, makeProviderFailure({ cause, message }));
       shown.push(published.map((all) => [...all]));
     }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(layerLogger))), Effect.withTracer(tracer));
-    const text = NodeUtil.inspect(shown, { depth: 12 });
+    const text = NodeUtil.inspect(shown, {
+      depth: Infinity,
+      maxArrayLength: Infinity,
+      maxStringLength: Infinity,
+    });
+    assert.notMatch(text, /more (?:item|character)/u);
     assert.include(text, "GatewayKeyBudget.refusalOf");
     assert.notInclude(text, FAKE_READER_KEY.slice(0, 12));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("Codex's key goes to Codex's own gateway, not to the one in T3's settings", () =>
+  Effect.gen(function* () {
+    const login = yield* codexAtGateway(bearerToken);
+    const { layer, words, gateway, nextNews, refusals, outages, fail } = login;
+    const settings = ServerSettings.layerTest({
+      gatewayBudget: { url: "http://budgets.example.test/v1", key: FAKE_MANAGER_KEY },
+    });
+    yield* Effect.gen(function* () {
+      refusals([refusedNow]);
+      words.set("one", usedUpWithoutEnd);
+      yield* fail("one", usedUpWithoutEnd);
+      yield* nextNews;
+      assert.propertyVal(outages()[0], "kind", "key_budget");
+      assert.deepEqual(
+        gateway.requests.map(({ origin, key }) => [origin, key]),
+        [[FAKE_GATEWAY_URL, FAKE_READER_KEY]],
+      );
+    }).pipe(Effect.provide(layer.pipe(Layer.provide(settings))));
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
@@ -1465,5 +1509,24 @@ it.effect("a plan's usage limit is out with its end, and waits once the end is n
       assert.isUndefined(yield* check("two"));
       assert.isEmpty(asked);
     }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect.each([
+  { minutes: undefined, isHeld: true },
+  { minutes: 5, isHeld: false },
+])("a limit that ends in 10 minutes holds a start: $isHeld at $minutes minutes", (setting) =>
+  Effect.gen(function* () {
+    const { layer, words, outages, fail, check } = yield* makeLogin(endpoint);
+    const settings = ServerSettings.layerTest(
+      setting.minutes === undefined ? {} : { delegateLimitWaitMinutes: setting.minutes },
+    );
+    yield* Effect.gen(function* () {
+      const inTenMinutes = usedUp.replace("2h0m0s", "10m0s");
+      words.set("one", inTenMinutes);
+      yield* fail("one", inTenMinutes);
+      assert.propertyVal(outages()[0], "kind", "usage_limit");
+      assert.equal((yield* check("one"))?.startsWait ?? false, setting.isHeld);
+    }).pipe(Effect.provide(layer.pipe(Layer.provide(settings))));
   }),
 );

@@ -6012,6 +6012,50 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect.each([
+    {
+      name: "login that is out",
+      result:
+        "API Error: 503 Gateway: every Claude login needs a new sign-in: no auth available (providers=claude, model=claude-sonnet-5)",
+      expectedClass: "provider_error" as const,
+      expectedOutage: "sign_in" as const,
+      expectedResetAt: null,
+    },
+    {
+      name: "used up budget with its end",
+      result:
+        "API Error: 503 Gateway budget: key build has used its pace. Opens 00:30Z. (reset after 30m0s)",
+      expectedClass: "usage_limit" as const,
+      expectedOutage: "key_budget" as const,
+      expectedResetAt: "1970-01-01T00:30:00.000Z",
+    },
+  ])("reports the outage a gateway names: $name", (row) =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({
+        environment: {
+          CLAUDE_CONFIG_DIR: "/synthetic/no-claude-config",
+          ANTHROPIC_BASE_URL: "https://gateway.example/v1",
+        },
+      });
+      yield* h.startTurn("Continue.");
+      yield* h.claude.emitAll([
+        F.assistantError("server_error", { text: row.result }),
+        F.result({
+          result: row.result,
+          isError: true,
+          terminalReason: "api_error",
+          apiErrorStatus: 503,
+        }),
+      ]);
+      const terminal = yield* h.awaitTerminal(1);
+      assert.equal(terminal.status, "failed");
+      if (terminal.status !== "failed") return;
+      assert.equal(terminal.failure.class, row.expectedClass);
+      assert.equal(terminal.failure.outage, row.expectedOutage);
+      assert.equal(terminal.failure.resetAt ?? null, row.expectedResetAt);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("names an expired Claude login instead of the terminal API error", () =>
     Effect.gen(function* () {
       const configDir = "/synthetic/Claude config";

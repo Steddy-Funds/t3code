@@ -4317,6 +4317,28 @@ describe("CodexAdapter retries, failure classification, reasoning & media", () =
       expectedClass: "provider_error" as const,
     },
     {
+      name: "gateway-login-out",
+      error: {
+        message:
+          "unexpected status 503 Service Unavailable: Gateway: every Codex login needs a new sign-in: no auth available (providers=codex, model=gpt-5), url: https://gateway.example/v1/responses",
+        codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 503 } },
+      },
+      expectedClass: "provider_error" as const,
+      expectedOutage: "sign_in" as const,
+      expectedResetAt: undefined,
+    },
+    {
+      name: "gateway-budget-used-up",
+      error: {
+        message:
+          "unexpected status 503 Service Unavailable: Gateway budget: key build has used its pace. Opens 05:24Z. (reset after 30m0s), url: https://gateway.example/v1/responses",
+        codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 503 } },
+      },
+      expectedClass: "usage_limit" as const,
+      expectedOutage: "key_budget" as const,
+      expectedResetAt: "2026-06-28T05:24:02.000Z",
+    },
+    {
       name: "chatgpt-sharing-prose",
       error: {
         message: CHATGPT_SHARING_LIMIT_MESSAGE,
@@ -4375,6 +4397,8 @@ describe("CodexAdapter retries, failure classification, reasoning & media", () =
       if ("expectedCode" in testCase) assert.equal(terminal.failure.code, testCase.expectedCode);
       if ("expectedMessage" in testCase)
         assert.include(terminal.failure.message, testCase.expectedMessage);
+      if ("expectedOutage" in testCase)
+        assert.equal(terminal.failure.outage, testCase.expectedOutage);
       if ("expectedResetAt" in testCase)
         assert.equal(terminal.failure.resetAt, testCase.expectedResetAt);
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),

@@ -163,6 +163,7 @@ interface BoxThread {
   /** Once set, the box's thread calls go to this real orchestration. */
   readonly real: Ref.Ref<ThreadManagement.ThreadManagementService["Service"] | null>;
   readonly outage: Ref.Ref<ProviderOutage | undefined>;
+  readonly providers: Ref.Ref<ReadonlyArray<ServerProvider>>;
 }
 
 const makeBoxThread = Effect.gen(function* () {
@@ -203,6 +204,7 @@ const makeBoxThread = Effect.gen(function* () {
     afterLaunch: yield* Ref.make<Effect.Effect<void>>(Effect.void),
     real: yield* Ref.make<ThreadManagement.ThreadManagementService["Service"] | null>(null),
     outage: yield* Ref.make<ProviderOutage | undefined>(undefined),
+    providers: yield* Ref.make<ReadonlyArray<ServerProvider>>([boxClaude]),
   } satisfies BoxThread;
 });
 
@@ -256,8 +258,10 @@ const boxToolkitLayer = (thread: BoxThread) => {
     Effect.gen(function* () {
       if ((yield* Ref.get(thread.launched)) !== threadId) return null;
       const linkOrigin = yield* Ref.get(thread.linkOrigin);
+      const launchedWith = yield* Ref.get(thread.launchedWith);
       return {
         ...liveThreadShell(threadId, { runtimeMode: "full-access" }),
+        ...(launchedWith && { modelSelection: launchedWith.modelSelection }),
         projectId: boxProject,
         ...(linkOrigin === null ? {} : { linkOrigin }),
       };
@@ -743,13 +747,16 @@ const boxToolkitLayer = (thread: BoxThread) => {
       }),
     ),
   );
-  const boxClaudeAdapter: ProviderAdapter.ProviderAdapter["Service"] = {
-    instanceId: boxClaude.instanceId,
-    driver: boxClaude.driver,
+  const boxClaudeAdapter = ({
+    instanceId,
+    driver,
+  }: ServerProvider): ProviderAdapter.ProviderAdapter["Service"] => ({
+    instanceId,
+    driver,
     getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
     openSession: () => Effect.die("No provider process needed"),
-  };
+  });
   const layerBoxEnv = Layer.succeed(ServerEnvironment.ServerEnvironment, {
     getEnvironmentId: Effect.succeed(box.environmentId),
     getDescriptor: Effect.succeed(box),
@@ -776,7 +783,13 @@ const boxToolkitLayer = (thread: BoxThread) => {
         DelegateLaunches.DelegateLaunches,
         Effect.map(DelegateLaunches.DelegateLaunches, (real) => ({
           ...real,
-          check: () => Ref.get(thread.outage),
+          check: (checkedInstanceId, model) =>
+            Effect.map(Ref.get(thread.outage), (outage) =>
+              checkedInstanceId === boxClaude.instanceId &&
+              (outage?.model === undefined || outage.model === model)
+                ? outage
+                : undefined,
+            ),
         })),
       ),
     ),
@@ -793,13 +806,20 @@ const boxToolkitLayer = (thread: BoxThread) => {
         ProviderRegistry.ProviderRegistry,
         Effect.map(ProviderRegistry.ProviderRegistry, (real) => ({
           ...real,
-          getProviders: Effect.map(Ref.get(thread.outage), (outage) => [
-            { ...boxClaude, ...(outage && { outages: [outage] }) },
-          ]),
+          getProviders: Effect.gen(function* () {
+            const outage = yield* Ref.get(thread.outage);
+            return (yield* Ref.get(thread.providers)).map((provider) =>
+              provider.instanceId === boxClaude.instanceId && outage
+                ? { ...provider, outages: [outage] }
+                : provider,
+            );
+          }),
         })),
       ).pipe(Layer.provide(ProviderRegistryMock.layer([boxClaude]))),
     ),
-    Layer.provide(ProviderAdapterRegistry.layerFromAdapters([boxClaudeAdapter])),
+    Layer.provide(
+      ProviderAdapterRegistry.layerFromAdapters([boxClaude, boxSpare].map(boxClaudeAdapter)),
+    ),
     Layer.provide(
       Layer.effect(
         ProjectService.ProjectService,
@@ -839,7 +859,7 @@ const mcpClient = McpSchema.McpServerClient.of({
   getClient: Effect.die("unused"),
 });
 
-/** The box's only provider: a Claude instance, under its own id. */
+/** The box's only provider unless a test gives it a spare: a Claude instance, under its own id. */
 const boxClaude: ServerProvider = {
   instanceId: ProviderInstanceId.make("claude-box"),
   driver: ProviderDriverKind.make("claudeAgent"),
@@ -855,6 +875,7 @@ const boxClaude: ServerProvider = {
   slashCommands: [],
   skills: [],
 };
+const boxSpare = { ...boxClaude, instanceId: ProviderInstanceId.make("claude-spare") };
 
 const adapter = {
   instanceId,
@@ -1579,6 +1600,62 @@ it.effect.each([
         status: "starting",
         next: expect.stringContaining(waiting),
       });
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+const runOnBoxClaude = {
+  task: "Run the suite on the box.",
+  target: {
+    environmentId: box.environmentId,
+    driverKind: "claudeAgent",
+    model: "claude-sonnet-4-6",
+  },
+  mode: "async",
+};
+const loginOutOnBox: ProviderOutage = {
+  kind: "no_usable_login",
+  since: "2026-03-01T08:00:00.000Z",
+  message: "503 auth_unavailable: no auth available",
+};
+const outOnBox: ProviderOutage = { ...loginOutOnBox, model: "claude-sonnet-4-6" };
+
+it.effect.each([
+  { outOf: "model", outage: outOnBox },
+  { outOf: "login", outage: loginOutOnBox },
+])("a driver alone takes the other instance there when one's $outOf is out", ({ outage }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* setupDelegation();
+      yield* Ref.set(thread.providers, [boxClaude, boxSpare]);
+      const startedOn = Effect.fnUntraced(function* (clientRequestId: string) {
+        const result = yield* a.call("delegate_task", { ...runOnBoxClaude, clientRequestId });
+        expect(result.isError, JSON.stringify(result.content)).toBe(false);
+        return (yield* Ref.get(thread.launchedWith))?.modelSelection.instanceId;
+      });
+      expect(yield* startedOn("before")).toBe(boxClaude.instanceId);
+      yield* Ref.set(thread.outage, outage);
+      expect(yield* startedOn("after")).toBe(boxSpare.instanceId);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("a task sent there again is the same one while its model is out", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* setupDelegation();
+      const send = (clientRequestId: string) =>
+        a.call("delegate_task", { ...runOnBoxClaude, clientRequestId });
+      const { taskId, remoteChild } = (yield* send("accepted")).structuredContent as {
+        readonly taskId: NodeId;
+        readonly remoteChild: { readonly threadId: ThreadId };
+      };
+      yield* Ref.set(thread.outage, outOnBox);
+      const again = yield* send("accepted");
+      expect(again.isError, JSON.stringify(again.content)).toBe(false);
+      expect(again.structuredContent).toMatchObject({ taskId, remoteChild });
+      expect((yield* send("new")).isError).toBe(true);
+      expect((yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents).toHaveLength(1);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

@@ -23246,6 +23246,14 @@
   "8a87fc86137536a5": "Sheets",
   "397d7cee615a9376": [["count"], "+ pages"],
   "36e79f10e316305e": "Preview limited to 1,000 pages.",
+  "7cc4f7bad77f0a3f": "Contents",
+  "c6861240108ac6e2": "Loading document",
+  "0308991226fe08fa": "Contents",
+  "4e6c567c255f6701": "This document didn't arrive.",
+  "3eaf38d94535fd6d": "This document is still arriving.",
+  "0b22ae1a228f0ad3": "This document couldn't be loaded.",
+  "956528642a762444": "Showing the first part of a long document.",
+  "405bccce26475b79": "Show the rest",
   "54be3592ceac7c09": [
     [
       "total",
@@ -27497,15 +27505,41 @@
   "eaf015ff5fdf4932": "Comment on table row",
   "8f836df9bf16df0b": "Comment on section",
   "75c60f9bec8d5b56": "Comment on a section or table row",
-  "9deafbf3c01aebeb": ["Row ", ["current"], " of ", ["total"], ": arrows to move, Enter to comment"],
-  "7cc378eaad2e9f0f": ["Section ", ["current"], " of ", ["total"], ": arrows to move, Enter to comment"],
-  "f44703237d1a452d": ["Table row (", ["current"], "/", ["total"], ") · ↑↓ move · Enter to comment · Esc cancel"],
-  "4484f44ea2e44d9d": ["Section (", ["current"], "/", ["total"], ") · ↑↓ move · Enter to comment · Esc cancel"],
+  "9deafbf3c01aebeb": [
+    "Row ",
+    ["current"],
+    " of ",
+    ["total"],
+    ": arrows to move, Enter to comment"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Section ",
+    ["current"],
+    " of ",
+    ["total"],
+    ": arrows to move, Enter to comment"
+  ],
+  "f44703237d1a452d": [
+    "Table row (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ move · Enter to comment · Esc cancel"
+  ],
+  "4484f44ea2e44d9d": [
+    "Section (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ move · Enter to comment · Esc cancel"
+  ],
   "5b24a3932518c9e9": ["Remove comment on ", ["label"]],
-  "b7beed1b816a67ee": ["You can attach up to ", {"i": 1, "v": "v"}, " comments per reply."],
-  "83e9890e28774019": "Version pill",
-  "9d870d19f23c6721": "Only built-in themes show artwork, so this theme shows the version pill.",
-  "2fbd421139ce3c29": "Go back",
-  "c4828c33d09ed09c": "Go forward",
-  "18600b36873c0a35": "T3 Code home"
+  "b7beed1b816a67ee": [
+    "You can attach up to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " comments per reply."
+  ]
 }

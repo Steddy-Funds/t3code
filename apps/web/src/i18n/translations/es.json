@@ -23567,6 +23567,14 @@
   "8a87fc86137536a5": "Hojas",
   "397d7cee615a9376": ["Más de ", ["count"], " páginas"],
   "36e79f10e316305e": "La vista previa se limita a 1000 páginas.",
+  "7cc4f7bad77f0a3f": "Contenido",
+  "c6861240108ac6e2": "Cargando documento",
+  "0308991226fe08fa": "Contenido",
+  "4e6c567c255f6701": "Este documento no llegó.",
+  "3eaf38d94535fd6d": "Este documento aún está llegando.",
+  "0b22ae1a228f0ad3": "No se pudo cargar este documento.",
+  "956528642a762444": "Mostrando la primera parte de un documento largo.",
+  "405bccce26475b79": "Mostrar el resto",
   "54be3592ceac7c09": [
     [
       "total",
@@ -27985,15 +27993,41 @@
   "eaf015ff5fdf4932": "Comentar en la fila de la tabla",
   "8f836df9bf16df0b": "Comentar en la sección",
   "75c60f9bec8d5b56": "Comentar en una sección o fila de tabla",
-  "9deafbf3c01aebeb": ["Fila ", ["current"], " de ", ["total"], ": flechas para mover, Intro para comentar"],
-  "7cc378eaad2e9f0f": ["Sección ", ["current"], " de ", ["total"], ": flechas para mover, Intro para comentar"],
-  "f44703237d1a452d": ["Fila de tabla (", ["current"], "/", ["total"], ") · ↑↓ mover · Intro comentar · Esc cancelar"],
-  "4484f44ea2e44d9d": ["Sección (", ["current"], "/", ["total"], ") · ↑↓ mover · Intro comentar · Esc cancelar"],
+  "9deafbf3c01aebeb": [
+    "Fila ",
+    ["current"],
+    " de ",
+    ["total"],
+    ": flechas para mover, Intro para comentar"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Sección ",
+    ["current"],
+    " de ",
+    ["total"],
+    ": flechas para mover, Intro para comentar"
+  ],
+  "f44703237d1a452d": [
+    "Fila de tabla (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ mover · Intro comentar · Esc cancelar"
+  ],
+  "4484f44ea2e44d9d": [
+    "Sección (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ mover · Intro comentar · Esc cancelar"
+  ],
   "5b24a3932518c9e9": ["Eliminar comentario en ", ["label"]],
-  "b7beed1b816a67ee": ["Puedes adjuntar hasta ", {"i": 1, "v": "v"}, " comentarios por respuesta."],
-  "83e9890e28774019": "Etiqueta de versión",
-  "9d870d19f23c6721": "Solo los temas integrados muestran ilustración, así que este tema muestra la etiqueta de versión.",
-  "2fbd421139ce3c29": "Atrás",
-  "c4828c33d09ed09c": "Adelante",
-  "18600b36873c0a35": "Inicio de T3 Code"
+  "b7beed1b816a67ee": [
+    "Puedes adjuntar hasta ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " comentarios por respuesta."
+  ]
 }

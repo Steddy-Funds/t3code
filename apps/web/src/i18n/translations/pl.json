@@ -25294,6 +25294,14 @@
   "8a87fc86137536a5": "Arkusze",
   "397d7cee615a9376": [["count"], "+ stron"],
   "36e79f10e316305e": "Podgląd ograniczony do 1000 stron.",
+  "7cc4f7bad77f0a3f": "Spis treści",
+  "c6861240108ac6e2": "Wczytywanie dokumentu",
+  "0308991226fe08fa": "Spis treści",
+  "4e6c567c255f6701": "Ten dokument nie dotarł.",
+  "3eaf38d94535fd6d": "Ten dokument jest jeszcze w drodze.",
+  "0b22ae1a228f0ad3": "Nie udało się wczytać tego dokumentu.",
+  "956528642a762444": "Wyświetlono początek długiego dokumentu.",
+  "405bccce26475b79": "Pokaż resztę",
   "54be3592ceac7c09": [
     [
       "total",
@@ -29915,15 +29923,41 @@
   "eaf015ff5fdf4932": "Skomentuj wiersz tabeli",
   "8f836df9bf16df0b": "Skomentuj sekcję",
   "75c60f9bec8d5b56": "Skomentuj sekcję lub wiersz tabeli",
-  "9deafbf3c01aebeb": ["Wiersz ", ["current"], " z ", ["total"], ": strzałki, aby przejść, Enter, aby skomentować"],
-  "7cc378eaad2e9f0f": ["Sekcja ", ["current"], " z ", ["total"], ": strzałki, aby przejść, Enter, aby skomentować"],
-  "f44703237d1a452d": ["Wiersz tabeli (", ["current"], "/", ["total"], ") · ↑↓ przejdź · Enter skomentuj · Esc anuluj"],
-  "4484f44ea2e44d9d": ["Sekcja (", ["current"], "/", ["total"], ") · ↑↓ przejdź · Enter skomentuj · Esc anuluj"],
+  "9deafbf3c01aebeb": [
+    "Wiersz ",
+    ["current"],
+    " z ",
+    ["total"],
+    ": strzałki, aby przejść, Enter, aby skomentować"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Sekcja ",
+    ["current"],
+    " z ",
+    ["total"],
+    ": strzałki, aby przejść, Enter, aby skomentować"
+  ],
+  "f44703237d1a452d": [
+    "Wiersz tabeli (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ przejdź · Enter skomentuj · Esc anuluj"
+  ],
+  "4484f44ea2e44d9d": [
+    "Sekcja (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ przejdź · Enter skomentuj · Esc anuluj"
+  ],
   "5b24a3932518c9e9": ["Usuń komentarz do ", ["label"]],
-  "b7beed1b816a67ee": ["Możesz dołączyć maksymalnie ", {"i": 1, "v": "v"}, " komentarzy na odpowiedź."],
-  "83e9890e28774019": "Plakietka wersji",
-  "9d870d19f23c6721": "Tylko wbudowane motywy wyświetlają grafikę, więc ten motyw pokazuje plakietkę wersji.",
-  "2fbd421139ce3c29": "Wstecz",
-  "c4828c33d09ed09c": "Do przodu",
-  "18600b36873c0a35": "Strona główna T3 Code"
+  "b7beed1b816a67ee": [
+    "Możesz dołączyć maksymalnie ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " komentarzy na odpowiedź."
+  ]
 }

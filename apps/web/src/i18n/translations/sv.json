@@ -23404,6 +23404,14 @@
   "8a87fc86137536a5": "Blad",
   "397d7cee615a9376": [["count"], "+ sidor"],
   "36e79f10e316305e": "Förhandsvisningen är begränsad till 1 000 sidor.",
+  "7cc4f7bad77f0a3f": "Innehåll",
+  "c6861240108ac6e2": "Läser in dokument",
+  "0308991226fe08fa": "Innehåll",
+  "4e6c567c255f6701": "Det här dokumentet kom inte fram.",
+  "3eaf38d94535fd6d": "Det här dokumentet är fortfarande på väg.",
+  "0b22ae1a228f0ad3": "Det här dokumentet kunde inte läsas in.",
+  "956528642a762444": "Visar den första delen av ett långt dokument.",
+  "405bccce26475b79": "Visa resten",
   "54be3592ceac7c09": [
     [
       "total",
@@ -27727,15 +27735,41 @@
   "eaf015ff5fdf4932": "Kommentera tabellrad",
   "8f836df9bf16df0b": "Kommentera avsnitt",
   "75c60f9bec8d5b56": "Kommentera ett avsnitt eller en tabellrad",
-  "9deafbf3c01aebeb": ["Rad ", ["current"], " av ", ["total"], ": piltangenter för att flytta, Enter för att kommentera"],
-  "7cc378eaad2e9f0f": ["Avsnitt ", ["current"], " av ", ["total"], ": piltangenter för att flytta, Enter för att kommentera"],
-  "f44703237d1a452d": ["Tabellrad (", ["current"], "/", ["total"], ") · ↑↓ flytta · Enter kommentera · Esc avbryt"],
-  "4484f44ea2e44d9d": ["Avsnitt (", ["current"], "/", ["total"], ") · ↑↓ flytta · Enter kommentera · Esc avbryt"],
+  "9deafbf3c01aebeb": [
+    "Rad ",
+    ["current"],
+    " av ",
+    ["total"],
+    ": piltangenter för att flytta, Enter för att kommentera"
+  ],
+  "7cc378eaad2e9f0f": [
+    "Avsnitt ",
+    ["current"],
+    " av ",
+    ["total"],
+    ": piltangenter för att flytta, Enter för att kommentera"
+  ],
+  "f44703237d1a452d": [
+    "Tabellrad (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ flytta · Enter kommentera · Esc avbryt"
+  ],
+  "4484f44ea2e44d9d": [
+    "Avsnitt (",
+    ["current"],
+    "/",
+    ["total"],
+    ") · ↑↓ flytta · Enter kommentera · Esc avbryt"
+  ],
   "5b24a3932518c9e9": ["Ta bort kommentar på ", ["label"]],
-  "b7beed1b816a67ee": ["Du kan bifoga upp till ", {"i": 1, "v": "v"}, " kommentarer per svar."],
-  "83e9890e28774019": "Versionsetikett",
-  "9d870d19f23c6721": "Bara inbyggda teman visar grafik, så det här temat visar versionsetiketten.",
-  "2fbd421139ce3c29": "Gå tillbaka",
-  "c4828c33d09ed09c": "Gå framåt",
-  "18600b36873c0a35": "T3 Code start"
+  "b7beed1b816a67ee": [
+    "Du kan bifoga upp till ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " kommentarer per svar."
+  ]
 }

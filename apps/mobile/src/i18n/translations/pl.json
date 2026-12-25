@@ -11680,6 +11680,9 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "Wątek już niedostępny",
   "fa3ff3772d3cb1ba": "Wątek na innej maszynie",
+  "2e1faaa18f472048": "Wywołania aplikacji",
+  "a4fe0feb7507cc1c": ["Wywołania aplikacji: ", ["label"]],
+  "cb112b6c3c6326b8": "Inne wywołania aplikacji",
   "12d674532011b38f": [
     [
       "threads",
@@ -11716,6 +11719,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["Wywołania ", ["model"], " przez aplikacje nie mają ceny"],
   "2a69e5a7c987613a": "Korzystanie z komputera",
   "cade4b3919fbf44c": "Wykonaj JavaScript",
   "406c5498b85143cb": ["Umiejętność: ", ["name"]],

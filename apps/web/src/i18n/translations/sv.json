@@ -6002,6 +6002,9 @@
   "b45f9c97ff41e89b": "Webb",
   "754ba940c1d26125": "Tråden är inte längre tillgänglig",
   "fa3ff3772d3cb1ba": "Tråd på en annan dator",
+  "2e1faaa18f472048": "Appanrop",
+  "a4fe0feb7507cc1c": ["Appanrop: ", ["label"]],
+  "cb112b6c3c6326b8": "Övriga appanrop",
   "2a69e5a7c987613a": "Datoranvändning",
   "cade4b3919fbf44c": "Kör JavaScript",
   "406c5498b85143cb": ["Färdighet: ", ["name"]],
@@ -24586,6 +24589,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["Appanrop till ", ["model"], " har inget pris"],
   "0701b4cb498eba8a": "Dyraste trådarna",
   "6c9aa89730dc32f3": "Per modell",
   "354ea2435a38c9a8": "unpriced",

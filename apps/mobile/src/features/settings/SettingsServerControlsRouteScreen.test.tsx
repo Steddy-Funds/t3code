@@ -93,6 +93,36 @@ vi.mock("../../components/ui/Button", () => ({
     </button>
   ),
 }));
+vi.mock("../../components/ui/ListRow", () => ({
+  ListRow: ({ label, detail }: { label: string; detail?: string }) => (
+    <output aria-label={label}>{detail}</output>
+  ),
+}));
+vi.mock("../../components/ui/Menu", () => ({
+  Menu: ({
+    title,
+    actions,
+    onPressAction,
+    children,
+  }: {
+    title: string;
+    actions: readonly { readonly id: string; readonly title: string }[];
+    onPressAction: (event: { nativeEvent: { event: string } }) => void;
+    children?: ReactNode;
+  }) => (
+    <div role="menu" aria-label={title}>
+      {children}
+      {actions.map((action) => (
+        <button
+          key={action.id}
+          onClick={() => onPressAction({ nativeEvent: { event: action.id } })}
+        >
+          {action.title}
+        </button>
+      ))}
+    </div>
+  ),
+}));
 vi.mock("./components/SettingsScreen", () => ({ SettingsScreen: Children }));
 vi.mock("./components/SettingsEnvironmentFilterHeader", () => ({
   useSettingsEnvironmentMenu: () => ({
@@ -168,7 +198,11 @@ function environment(environmentId: string, label: string) {
         sidebarAutoSettleOnMerge: false,
       },
       environment: {
-        capabilities: { projectSettingsOverrides: true, threadAutoSettlement: true },
+        capabilities: {
+          projectSettingsOverrides: true,
+          threadAutoSettlement: true,
+          threadBudgets: false,
+        },
       },
     },
   };
@@ -291,5 +325,36 @@ describe("SettingsServerControlsRouteScreen", () => {
       environmentId: "remote",
       input: { patch: { revokeCodexMcpToolApprovals: [schedule] } },
     });
+  });
+
+  it("keeps two budget settings picked in a row, and sends them only to servers that have them", async () => {
+    const withBudgets = environment("local", "Local");
+    withBudgets.serverConfig.environment.capabilities.threadBudgets = true;
+    mocks.targets = [withBudgets, environment("older", "Older")];
+    const pending = Promise.withResolvers<AsyncResult.Success<void>>();
+    mocks.updateSettings.mockReturnValueOnce(pending.promise);
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+    const choice = (menu: string, title: string) =>
+      [
+        ...container.querySelectorAll<HTMLButtonElement>(
+          `[role="menu"][aria-label="${menu}"] button`,
+        ),
+      ].find((button) => button.textContent === title)!;
+    const pauseAtHalfOver = choice("Pause a thread at", "50% over");
+    const warnEveryTen = choice("Warn the agent every", "10%");
+
+    act(() => {
+      pauseAtHalfOver.click();
+      warnEveryTen.click();
+    });
+    await act(async () => pending.resolve(AsyncResult.success(undefined)));
+
+    expect(mocks.updateSettings.mock.calls.map(([write]) => write)).toEqual([
+      { environmentId: "local", input: { patch: { budgets: { overPercent: 50 } } } },
+      {
+        environmentId: "local",
+        input: { patch: { budgets: { overPercent: 50, warnEveryPercent: 10 } } },
+      },
+    ]);
   });
 });

@@ -8446,8 +8446,11 @@
       }
     ]
   ],
+  "30a8a159c8742c4d": "Stoppad av en budget på en annan maskin",
+  "e8295413471c68ed": ["Stoppad av en budget på ", ["machine"]],
   "559611604b2ed4d5": ["Stoppad tillsammans med ", ["thread"], ", som har förfallit"],
   "5f4dc8c011839e40": ["Stoppad tillsammans med ", ["thread"], ", vars budget är slut"],
+  "f7a09b6f55f03b01": ["Stoppad av budgeten för ", ["thread"]],
   "6d6c0a87089cc6f9": [
     "Stoppad efter förfallotiden (",
     ["time"],

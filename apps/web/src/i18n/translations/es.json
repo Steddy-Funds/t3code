@@ -3724,8 +3724,11 @@
       }
     ]
   ],
+  "30a8a159c8742c4d": "Detenido por un presupuesto en otra máquina",
+  "e8295413471c68ed": ["Detenido por un presupuesto en ", ["machine"]],
   "559611604b2ed4d5": ["Detenido junto con ", ["thread"], ", que está fuera de plazo"],
   "5f4dc8c011839e40": ["Detenido junto con ", ["thread"], ", que se quedó sin presupuesto"],
+  "f7a09b6f55f03b01": ["Detenido por el presupuesto de ", ["thread"]],
   "6d6c0a87089cc6f9": [
     "Detenido con el plazo vencido (",
     ["time"],

@@ -6,6 +6,7 @@ import { BellIcon, PauseIcon } from "lucide-react";
 import { use } from "react";
 
 import { cn } from "../../lib/utils";
+import { useEnvironmentIdentities } from "../../state/environments";
 import { textDirection } from "../../textDirection";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
@@ -21,12 +22,15 @@ export function ThreadBudgetNoticeRow({
 }) {
   const m = useMessages();
   const { timestampFormat, onOpenThread } = use(TimelineRowCtx);
+  const machines = useEnvironmentIdentities();
   const { before, link, after } = threadBudgetNoticeLine(
     notice,
     at,
     (iso) =>
       formatUpcomingTimestamp(iso, timestampFormat, DateTime.toEpochMillis(at), undefined, m),
     m,
+    (environmentId) =>
+      machines.find((machine) => machine.environmentId === environmentId)?.label ?? null,
   );
   const isStopped = notice.kind === "stopped";
   const Icon = isStopped ? PauseIcon : BellIcon;

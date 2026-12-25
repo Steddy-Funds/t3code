@@ -9299,8 +9299,11 @@
       }
     ]
   ],
+  "30a8a159c8742c4d": "Zatrzymano przez budżet na innej maszynie",
+  "e8295413471c68ed": ["Zatrzymano przez budżet na ", ["machine"]],
   "559611604b2ed4d5": ["Zatrzymano razem z wątkiem ", ["thread"], ", który jest po terminie"],
   "5f4dc8c011839e40": ["Zatrzymano razem z wątkiem ", ["thread"], ", którego budżet się wyczerpał"],
+  "f7a09b6f55f03b01": ["Zatrzymano przez budżet wątku ", ["thread"]],
   "6d6c0a87089cc6f9": [
     "Zatrzymano po terminie (",
     ["time"],

@@ -65,8 +65,9 @@ export const make = Effect.gen(function* () {
       });
     const app = Option.getOrNull(answered);
     if (app === null) return NONE;
-    const key = Redacted.value(app.key);
     const url = input.from === "a-sandbox" ? app.publicUrl : app.url;
+    if (url === null) return NONE;
+    const key = Redacted.value(app.key);
     return Object.fromEntries(
       usable.map(([name, value]) => [name, Redacted.make(modelEnvValue(value, { url, key }))]),
     ) satisfies ShellVariables;

@@ -279,12 +279,13 @@ export const onNoThreadText = (unclaimed: UnclaimedAppCalls | null): ReadonlyArr
     [
       sentence(
         `On this key, but on no thread: about ${dollars(usd)} today.`,
-        partial && "A linked machine did not answer, so some of it can be that machine's threads.",
+        partial &&
+          "A linked machine did not answer or runs an older T3 Code, so some of it can be that machine's threads.",
       ),
       ...(largest.length === 0
         ? []
         : [
-            "Of that, on app keys this T3 Code did not make:",
+            "App keys T3 Code did not make, each with all it ever used, not only today:",
             ...largest
               .slice(0, MAX_STRANGERS)
               .map((stranger) => `- ${oneLine(stranger.label, 80)}: ${dollars(stranger.usd)}`),

@@ -59,7 +59,7 @@ Add `"$schema": "https://t3.codes/schema/t3.json"` for editor autocomplete and v
 | `worktreeSparsePatternsPath` | Repo-relative path to a Git sparse-checkout pattern file (non-cone syntax; Git 2.35+).                                                                                                        |
 | `ignoreRepositories`         | Repo-relative paths to exclude in [multi-repo projects](./multi-repo-projects.md).                                                                                                            |
 | `worktreeLayout`             | Custom `{ "create": "...", "remove": "..." }` commands for multi-repo or custom worktrees (requires approval; see [Custom worktree layout](./multi-repo-projects.md#custom-worktree-layout)). |
-| `modelEnv` | Variables that give an app the thread's own gateway key (see [Variables for apps](#variables-for-apps-modelenv)). |
+| `modelEnv`                   | Variables that give an app the thread's own gateway key (see [Variables for apps](#variables-for-apps-modelenv)).                                                                             |
 | `scripts`                    | Up to 50 project actions (see below).                                                                                                                                                         |
 
 ## Variables for apps (`modelEnv`)
@@ -80,15 +80,15 @@ An app that calls models itself, such as an eval, a script or a dev server, can 
 - **Values** are `{key}` (the thread's own key), `{url}` with an optional path (the gateway's address), or empty, which keeps an app off a key it would otherwise find.
 - To change them without a commit, open **Settings → Projects → Variables for apps**. Variables saved there replace all of those in `t3.json`; **Use t3.json** goes back to the file.
 
-An agent's shell gets the variables when the agent starts. After a change, a thread that is working keeps the old ones until it goes idle. Commands in a T3 sandbox get them too, with the gateway's public address.
+An agent's shell gets the variables when the agent starts. After a change, a thread that is working keeps the old ones until it goes idle. Commands in a T3 sandbox get them too, with the gateway's public address; when it has only a local one, they get none of them.
 
 ### Names that agents sign in with
 
 Many agents would sign themselves in with a variable such as `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `OPENROUTER_API_KEY`. T3 Code never lets one do that with an app's key:
 
-| Agent                                                                                      | What its shell gets                                                                                                  |
-| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| Codex, Claude                                                                              | Every variable. The agent itself doesn't see them.                                                                   |
+| Agent                                                                                    | What its shell gets                                                                                  |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Codex, Claude                                                                            | Every variable. The agent itself doesn't see them.                                                   |
 | Cursor, Kiro, fx, Grok, Antigravity, OpenCode, Pi, Muse and agents from the ACP registry | Only names that belong to no model provider or agent, such as `MY_APP_KEY`. The others are left out. |
 
 For the agents in the second row, a name that T3 Code's own environment or the provider's settings already hold is left out too.

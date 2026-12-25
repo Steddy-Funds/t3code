@@ -7,7 +7,8 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const AppKeyInput = Schema.Struct({
   label: Schema.String.annotate({
-    description: "What runs on it, such as `parser eval`. 1 to 60 characters, new in this thread.",
+    description:
+      "What runs on it, such as `parser eval`. 1 to 60 characters. The same label again gives the same key, with the cap you ask for then.",
   }),
   usd: Schema.optional(
     Schema.Finite.annotate({

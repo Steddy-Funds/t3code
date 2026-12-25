@@ -624,7 +624,7 @@ describe("reading the gateway budget", () => {
       };
       const said = yield* status();
       assert.include(said, "about $84.50 today. A linked machine did not answer");
-      assert.include(said, "- [key]: $9\n- nightly eval: $2\n- old 0: $0.50");
+      assert.include(said, "not only today:\n- [key]: $9\n- nightly eval: $2\n- old 0: $0.50");
       assert.include(said, "- and 2 more");
       gateway.budgets = { ...fakeBudgets, enabled: false };
       assert.include(yield* status(), "about $84.50 today.");

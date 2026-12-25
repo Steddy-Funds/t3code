@@ -52,7 +52,7 @@ export const layer = McpToolAccess.toLayer(
               Effect.mapError(() =>
                 failure(
                   "orchestration_error",
-                  "The key was made but its file could not be written. Ask again with another label.",
+                  "The key was made but its file could not be written. Ask again.",
                 ),
               ),
             );

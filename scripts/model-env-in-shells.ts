@@ -13,11 +13,13 @@ import * as NodeZlib from "node:zlib";
 
 import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts";
 
+import { makeFakeChildKeyGateway } from "../apps/server/testkit/FakeChildKeyGateway.ts";
+
 const HELP = `Usage: node scripts/model-env-in-shells.ts claudeAgent|codex...
 
 Runs a real T3 server and the real CLI on a throwaway home against a fake gateway, in a
 project whose t3.json has modelEnv. Checks which key the agent's own calls carry and which
-key a curl from its shell carries, before and after the gateway starts to give keys, and
+key a curl from its shell carries, before and after the gateway starts to take child keys, and
 then looks for the key in every file of T3's home and in every process's arguments.`;
 
 const AGENTS_KEY = "made-up-key-the-agent-runs-on";
@@ -58,12 +60,27 @@ const keysIn = (request: NodeHttp.IncomingMessage) =>
 
 class Gateway {
   readonly agentKeys = new Set<string>();
-  readonly appCalls: Array<ReadonlyArray<string>> = [];
+  readonly appCalls: Array<{ readonly keys: ReadonlyArray<string>; readonly isKnown: boolean }> =
+    [];
+  readonly childKeys = makeFakeChildKeyGateway();
+  childKeyReads = 0;
   command = "";
   #nextId = 1;
   readonly #server = NodeHttp.createServer((request, response) => {
     void this.#answer(request, response);
   });
+
+  constructor() {
+    this.childKeys.parents.add(AGENTS_KEY);
+    this.childKeys.takesChildKeys = false;
+  }
+
+  knows(key: string | undefined) {
+    const hash = NodeCrypto.createHash("sha256")
+      .update(key ?? "")
+      .digest("hex");
+    return this.childKeys.children().some(({ keySha256 }) => keySha256 === hash);
+  }
 
   async listen() {
     await new Promise<void>((resolve) => this.#server.listen(0, "127.0.0.1", resolve));
@@ -84,8 +101,20 @@ class Gateway {
       response.end(JSON.stringify(body));
     };
     if (path === "/v1/app-call") {
-      this.appCalls.push(keysIn(request));
+      const keys = keysIn(request);
+      this.appCalls.push({ keys, isKnown: this.knows(keys[0]) });
       return json(200, {});
+    }
+    if (path.startsWith("/v1/budgets/keys")) {
+      const { status, body } = this.childKeys.answer(
+        request.method ?? "GET",
+        new URL(request.url ?? "", "http://127.0.0.1"),
+        keysIn(request)[0],
+        chunks.length === 0 ? null : String(Buffer.concat(chunks)),
+        Date.now(),
+      );
+      if (request.method === "GET" && status === 200) this.childKeyReads++;
+      return json(status, body);
     }
     for (const key of keysIn(request)) this.agentKeys.add(key);
     if (request.method !== "POST") return json(path.endsWith("/models") ? 200 : 404, { data: [] });
@@ -211,10 +240,9 @@ async function prove(driver: Driver) {
   const app = NodePath.join(import.meta.dirname, "..");
   const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-model-env-"));
   const at = (...parts: ReadonlyArray<string>) => NodePath.join(home, ...parts);
-  const [project, state, keysWhile, pidFile, mcpEnvironment] = [
+  const [project, state, pidFile, mcpEnvironment] = [
     at("project"),
     at("t3/userdata"),
-    at("gives-keys"),
     at("shell.pid"),
     at("mcp.env"),
   ];
@@ -267,17 +295,15 @@ startup_timeout_sec = 2
     PATH,
     HOME: at("user"),
     T3CODE_TELEMETRY_ENABLED: "false",
-    MADE_UP_GATEWAY: url,
-    MADE_UP_KEYS_WHILE: keysWhile,
-    MADE_UP_KEYS_BUILDS: at("builds"),
+    APP_KEYS_BUILDS: at("builds"),
   };
   const bin = ["apps/server/src/bin.ts"];
-  const madeUpKeys = ["--import", NodePath.join(app, "scripts/scenarios/madeUpAppKeys.mjs")];
+  const countBuilds = ["--import", NodePath.join(app, "scripts/scenarios/countAppKeysBuilds.mjs")];
   const log = NodeFS.openSync(at("t3/server.log"), "a");
   const server = NodeChildProcess.spawn(
     process.execPath,
     [
-      ...madeUpKeys,
+      ...countBuilds,
       ...bin,
       "serve",
       "--host",
@@ -392,17 +418,23 @@ startup_timeout_sec = 2
     await until("the first turn ends", () => finishedRuns() === 1);
     const builds = NodeFS.readFileSync(at("builds"), "utf8").trim().split("\n").length;
     check("the server builds AppKeys once", builds === 1, builds);
-    check("without a key the shell has none", gateway.appCalls[0]?.length === 0, gateway.appCalls);
+    check(
+      "with a gateway that takes no child keys the shell has none",
+      gateway.appCalls[0]?.keys.length === 0,
+      gateway.appCalls,
+    );
 
     const [{ thread_id: threadId } = { thread_id: "" }] = query<{ thread_id: string }>(
       "SELECT thread_id FROM orchestration_v2_projection_threads",
     );
-    const key = `sk-t3c-${NodeCrypto.createHash("md5").update(threadId).digest("hex")}`;
-    NodeFS.writeFileSync(keysWhile, "");
+    gateway.childKeys.takesChildKeys = true;
+    await until("T3 asks the gateway again", () => gateway.childKeyReads > 0);
+    await NodeTimersPromises.setTimeout(500);
     NodeFS.rmSync(pidFile);
     await type(threadId);
     await until("the second command runs", () => NodeFS.existsSync(pidFile));
     await NodeTimersPromises.setTimeout(300);
+    const key = gateway.appCalls[1]?.keys[0] ?? "no key";
     const [shell = "", ...above] = ancestorsOf(NodeFS.readFileSync(pidFile, "utf8").trim());
     const inShell = namesHolding(shell, key).filter((name) => name in MODEL_ENV);
     const inAgents = above
@@ -413,7 +445,8 @@ startup_timeout_sec = 2
     );
     await until("the second turn ends", () => finishedRuns() === 2);
 
-    check("the shell's call carries the thread's key", gateway.appCalls[1]?.[0] === key);
+    check("the shell's call carries an app key", /^sk-t3c-[0-9a-f]{32}$/u.test(key), key.length);
+    check("the gateway knew that key when the call came", gateway.appCalls[1]?.isKnown === true);
     check("the agent's own calls never do", !gateway.agentKeys.has(key), [...gateway.agentKeys]);
     check("the agent ran on its own key", gateway.agentKeys.has(AGENTS_KEY));
     console.log(`     the shell holds it as ${inShell.join(", ") || "exported by its file"}`);

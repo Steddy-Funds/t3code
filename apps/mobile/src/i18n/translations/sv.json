@@ -12654,8 +12654,15 @@
   "fa38c677c3af4f00": "Projektet har ingen utcheckning i de valda anslutna miljöerna. Ändra filtret ovan.",
   "4614a422f1430cd7": "Namn",
   "89c5ab924f851b78": "Ta bort utcheckning",
+  "923433741e1c10a2": "Ansluten",
   "e127a4080352792f": "Anslut för att läsa in modeller",
   "4a5edce8eacf5f5a": "Ta bort ofullständig anslutning",
+  "df97f92a03d0354e": "Koppla från?",
+  "d9713e074eda1c8e": [
+    "Pågående trådar som använder den här anslutningen på ",
+    ["environment"],
+    " stoppas. Trådhistoriken behålls."
+  ],
   "76a590ec14e574b9": "Kunde inte öppna leverantörens dokumentation.",
   "59c47b8b26ebf553": ["Kontoalternativ för ", ["provider"]],
   "0f76020eb2fe072e": ["Logga in på ", ["provider"]],

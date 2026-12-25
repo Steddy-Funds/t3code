@@ -13822,8 +13822,15 @@
   "fa38c677c3af4f00": "Ten projekt nie ma checkoutu na wybranych połączonych środowiskach. Zmień filtr powyżej.",
   "4614a422f1430cd7": "Nazwa",
   "89c5ab924f851b78": "Usuń checkout",
+  "923433741e1c10a2": "Połączono",
   "e127a4080352792f": "Połącz, aby wczytać modele",
   "4a5edce8eacf5f5a": "Usuń niekompletne połączenie",
+  "df97f92a03d0354e": "Rozłączyć?",
+  "d9713e074eda1c8e": [
+    "Działające wątki, które używają tego połączenia na ",
+    ["environment"],
+    ", zostaną zatrzymane. Historia wątków zostanie zachowana."
+  ],
   "76a590ec14e574b9": "Nie udało się otworzyć dokumentacji dostawcy.",
   "59c47b8b26ebf553": ["Opcje konta ", ["provider"]],
   "0f76020eb2fe072e": ["Zaloguj się do ", ["provider"]],

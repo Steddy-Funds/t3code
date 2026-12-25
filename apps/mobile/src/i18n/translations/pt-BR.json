@@ -12765,8 +12765,15 @@
   "fa38c677c3af4f00": "Este projeto não tem checkout nos ambientes conectados selecionados. Altere o filtro acima.",
   "4614a422f1430cd7": "Nome",
   "89c5ab924f851b78": "Remover checkout",
+  "923433741e1c10a2": "Conectado",
   "e127a4080352792f": "Conecte para carregar os modelos",
   "4a5edce8eacf5f5a": "Remover conexão incompleta",
+  "df97f92a03d0354e": "Desconectar?",
+  "d9713e074eda1c8e": [
+    "As threads em execução que usam esta conexão em ",
+    ["environment"],
+    " serão interrompidas. O histórico das threads é mantido."
+  ],
   "76a590ec14e574b9": "Não foi possível abrir a documentação do provedor.",
   "59c47b8b26ebf553": ["Opções da conta do ", ["provider"]],
   "0f76020eb2fe072e": ["Entrar no ", ["provider"]],

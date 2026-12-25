@@ -9,6 +9,7 @@ import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { budgetStopCause } from "@t3tools/client-runtime/state/threadBudgetStop";
 import { DEFAULT_SIDEBAR_ROW_LAYOUT } from "@t3tools/client-runtime/thread-row-layout";
 import {
+  AuthSessionId,
   AuthOrchestrationOperateScope,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
@@ -109,7 +110,16 @@ async function open(phone: Phone, screen: (shell: OrchestrationV2ThreadShell) =>
     ...(phone.above && phone.above.thread.environmentId !== environmentId
       ? {
           budgetsAbove: [
-            { id: ABOVE, from: phone.above.thread, stopUsd: 750, dueAt: null, revision: 1 },
+            {
+              id: ABOVE,
+              from: phone.above.thread,
+              title: null,
+              startedAt: START,
+              stopUsd: 750,
+              dueAt: null,
+              revision: 1,
+              linkSessionId: AuthSessionId.make("link"),
+            },
           ],
         }
       : {}),

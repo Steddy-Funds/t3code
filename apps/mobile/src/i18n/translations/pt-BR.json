@@ -15100,6 +15100,11 @@
   "9a0dec0467a9d35e": ["Não foi possível conectar a ", ["target"], "."],
   "308d0f4d21435be5": [["target"], " não está online no T3 Code."],
   "8b02d3cdb4d6ac64": "Inicie o T3 Code lá e reconecte para vincular sem um código de pareamento.",
+  "308cc6f4ce992c57": [
+    "O vínculo antigo ainda está em ",
+    ["label"],
+    ". Revogue-o lá em Configurações → Compartilhamento e acesso."
+  ],
   "652e3e4292197762": "Só quando uma thread precisar de você",
   "c484a6192b725afd": "Aprovações, perguntas e falhas. Turnos concluídos ficam em silêncio.",
   "733b1f24386eec96": "Não foi possível atualizar as notificações",

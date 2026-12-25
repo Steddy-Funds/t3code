@@ -459,6 +459,8 @@ function formatCommentedImageSource(image: CommentedImage): string {
       return `tool output ${image.itemId} #${image.index + 1}`;
     case "url":
       return `url ${image.url}`;
+    case "mail-file":
+      return `file ${image.file} of message ${image.seq} in mail ${image.mailId}`;
   }
 }
 

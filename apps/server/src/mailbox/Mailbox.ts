@@ -7,6 +7,7 @@ import {
   type MailboxSnapshot,
   type MailClosedInput,
   type MailClosedPage,
+  type MailDelayInput,
   type MailDetail,
   type MailDoneInput,
   type MailFile,
@@ -16,14 +17,14 @@ import {
   type MailHeldResult,
   type MailId,
   type MailInput,
-  type MailMessageId,
   type MailMessageIdReusedError,
   type MailMovedOnError,
   type MailNotFoundError,
   type MailNotYourTurnError,
-  type MailReply,
+  type MailReplyInput,
+  type MailReplyRefusedError,
+  type MailSaveDraftInput,
   type MailSeenInput,
-  type MailSurface,
   type MailUndoInput,
   type MailUndoNotNewestError,
   type MailUndoTooLateError,
@@ -39,18 +40,6 @@ export interface StoredMailFile {
   readonly mimeType: string;
 }
 
-export interface UncheckedMailReply {
-  readonly mailId: MailId;
-  readonly messageId: MailMessageId;
-  readonly lastSeen: number;
-  readonly reply: MailReply;
-}
-
-export interface UncheckedMailReplies {
-  readonly mails: readonly [UncheckedMailReply, ...ReadonlyArray<UncheckedMailReply>];
-  readonly surface: MailSurface;
-}
-
 export class Mailbox extends Context.Service<
   Mailbox,
   {
@@ -58,15 +47,22 @@ export class Mailbox extends Context.Service<
     readonly get: (input: MailInput) => Effect.Effect<MailDetail, MailNotFoundError | MailboxError>;
     readonly closed: (input: MailClosedInput) => Effect.Effect<MailClosedPage, MailboxError>;
     readonly reply: (
-      input: UncheckedMailReplies,
+      input: MailReplyInput,
     ) => Effect.Effect<
       MailHeldResult,
       | MailNotFoundError
       | MailMovedOnError
       | MailNotYourTurnError
       | MailMessageIdReusedError
+      | MailReplyRefusedError
       | MailboxError
     >;
+    readonly saveDraft: (
+      input: MailSaveDraftInput,
+    ) => Effect.Effect<void, MailNotFoundError | MailboxError>;
+    readonly delay: (
+      input: MailDelayInput,
+    ) => Effect.Effect<void, MailNotFoundError | MailNotYourTurnError | MailboxError>;
     readonly done: (
       input: MailDoneInput,
     ) => Effect.Effect<
@@ -106,6 +102,8 @@ export const layer = Layer.succeed(Mailbox, {
   get: notAvailable("mailbox.get"),
   closed: notAvailable("mailbox.closed"),
   reply: notAvailable("mailbox.reply"),
+  saveDraft: notAvailable("mailbox.saveDraft"),
+  delay: notAvailable("mailbox.delay"),
   done: notAvailable("mailbox.done"),
   undo: notAvailable("mailbox.undo"),
   addFile: notAvailable("mailbox.addFile"),

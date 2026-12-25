@@ -20,7 +20,7 @@ export const screenedKind = ({
   readonly kind: MailKind;
   readonly origin: MailSender["origin"];
 }): ScreenedKind | null => {
-  if (kind === "money") return null;
+  if (kind === "money" || origin === "t3") return null;
   return origin === "external" || kind === "decision" || kind === "gallery" ? kind : null;
 };
 

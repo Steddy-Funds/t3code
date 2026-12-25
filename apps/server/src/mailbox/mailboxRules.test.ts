@@ -8,12 +8,13 @@ import { afterAgentMessage, type MailStanding } from "./mailStanding.ts";
 const at = "2026-12-27T13:00:00.000Z";
 
 describe("which mail the policy agent screens", () => {
-  const screened = (origin: "internal" | "external") =>
+  const screened = (origin: "internal" | "external" | "t3") =>
     MailKind.literals.filter((kind) => screenedKind({ kind, origin }) !== null);
 
   it("is decisions and galleries, and from outside everything but money", () => {
     expect(screened("internal")).toEqual(["decision", "gallery"]);
     expect(screened("external")).toEqual(MailKind.literals.filter((kind) => kind !== "money"));
+    expect(screened("t3")).toEqual([]);
   });
 });
 

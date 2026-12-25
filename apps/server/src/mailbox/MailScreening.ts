@@ -4,6 +4,7 @@ import {
   MailboxNotAvailableError,
   MailId,
   type MailNotFoundError,
+  type MailQuestion,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -21,7 +22,7 @@ export class MailNotYoursToScreenError extends Schema.TaggedError<MailNotYoursTo
 }
 
 export type MailVerdict =
-  | { readonly action: "admit" }
+  | { readonly action: "admit"; readonly question?: MailQuestion }
   | {
       readonly action: "bundle";
       readonly withMails: readonly [MailId, ...ReadonlyArray<MailId>];

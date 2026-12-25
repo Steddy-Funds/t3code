@@ -144,6 +144,29 @@
     ["variable"],
     " en el servidor."
   ],
+  "fc0a92e3d0565472": "Tareas de los agentes y límites de uso",
+  "c68479290d273524": "Una tarea para un modelo cuyo límite de uso termina dentro de este tiempo espera y luego se inicia. Con un límite más largo, la tarea se rechaza y el agente recibe la hora en que termina.",
+  "a81fa6c95c3af27b": "No esperar",
+  "816ed0f400073779": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": "1 hora",
+        "other": [["hours"], " horas"]
+      }
+    ]
+  ],
+  "94d984ac6edc5173": [
+    [
+      "minutes",
+      "plural",
+      {
+        "one": "1 minuto",
+        "other": [["minutes"], " minutos"]
+      }
+    ]
+  ],
   "a279312cbf1d834e": "En espera en el hilo original",
   "ba8d5d38bac36bdf": "Enviado",
   "d9fb5f81e4193e31": "No enviado",
@@ -316,6 +339,8 @@
   "f1db5aba0c2017ff": [["label"], " no responde a ", ["via"]],
   "961568ec31c542e9": [["first"], " y ", ["second"]],
   "ece098da718ddc46": [["first"], " y ", ["last"]],
+  "af1a2a8055c8bde6": [["first"], " o ", ["second"]],
+  "47bb35494d9554bf": [["first"], " o ", ["last"]],
   "4a6cef2560bb9a7d": [["first"], ", ", ["rest"]],
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " activado"],
@@ -323,6 +348,9 @@
   "b6bcd5a674924f68": "Pull requests",
   "b1b6544a2908aef6": "Incidencias",
   "883cb1fd1467ce6f": "Uso",
+  "e968b80a38a09e77": ["Desde ", ["time"]],
+  "8f061692e703803d": ["Hasta ", ["time"]],
+  "8c03077982024eb2": ["Hasta aproximadamente ", ["time"]],
   "a4656c0da1840e7b": [
     "Usar ",
     ["names"],
@@ -9876,6 +9904,42 @@
   "08f979c38ed4282d": ["Usando ", ["model"]],
   "895bec2dd692227a": [["provider"], " se quedó sin uso · se restablece ", ["time"]],
   "617eacd73691e907": [["provider"], " se quedó sin uso"],
+  "2300594b588a7aff": ["Sin uso disponible en ", ["host"]],
+  "b0526c343591c8ad": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["provider"], " se quedó sin uso en ", ["host"]],
+        "other": [["provider"], " se quedaron sin uso en ", ["host"]]
+      }
+    ]
+  ],
+  "b9091ed4b4980b15": [["provider"], " no se inicia"],
+  "6e53b3a52efda434": ["No funciona ninguna cuenta de ", ["provider"]],
+  "5480cf5032f86bc9": ["No funciona ninguna cuenta en ", ["host"]],
+  "d56c9618dc61559d": ["No funciona ninguna cuenta de ", ["provider"], " en ", ["host"]],
+  "0fdd5cdc6cf5adf9": "El endpoint no dice por qué. Puede haberse quedado sin uso, tener la sesión cerrada o estar en pausa tras errores.",
+  "685c2360361b4244": [["count"], " no funcionan"],
+  "bca47fde04306cd2": ["Sesión de ", ["provider"], " cerrada en ", ["machine"]],
+  "50015ff782515c86": [["provider"], " requiere un pago en ", ["machine"]],
+  "fb2bdd7fe90d8bce": [["provider"], " se quedó sin uso en ", ["machine"]],
+  "b0917bc4c4767252": [["provider"], " no se inicia en ", ["machine"]],
+  "8dfcf58a6a5b614f": ["Sesión de ", ["provider"], " cerrada en ", ["count"], " máquinas"],
+  "51da4cd21fceeb66": [["provider"], " requiere un pago en ", ["count"], " máquinas"],
+  "6540bc35ff2fea34": [["provider"], " se quedó sin uso en ", ["count"], " máquinas"],
+  "00f73d05f767083e": [["provider"], " no se inicia en ", ["count"], " máquinas"],
+  "1a7478004efc9163": ["Todos los modelos en ", ["machines"]],
+  "272fe6171341b761": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " en ", ["machines"]],
+        "other": [["count"], " modelos en ", ["machines"]]
+      }
+    ]
+  ],
   "8e06c110d8bdbf7b": ["Usar ", ["model"]],
   "2609a5de095121e5": "Descartar el aviso de modelo alternativo",
   "5050d02bde9c371f": "Mostrar u ocultar el nombre de la cuenta",
@@ -13176,6 +13240,28 @@
   "7b87ecd5d1497d56": "la página de inicio de sesión",
   "e960190b2d7ffefd": [["host"], " abierto"],
   "32f61b4fa30d9d3e": ["Inicia sesión en ", ["host"]],
+  "1093ae8697876dd1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["provider"], " requiere iniciar sesión en ", ["host"]],
+        "other": [["provider"], " requieren iniciar sesión en ", ["host"]]
+      }
+    ]
+  ],
+  "3c0a1d5f227419a9": [["provider"], " requiere un pago"],
+  "66e5508000ed6d10": ["Se requiere un pago en ", ["host"]],
+  "6bd84197656e9120": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["provider"], " requiere un pago en ", ["host"]],
+        "other": [["provider"], " requieren un pago en ", ["host"]]
+      }
+    ]
+  ],
   "f1163af4ee00a757": [
     "Termina de iniciar sesión en ",
     ["host"],
@@ -13467,6 +13553,8 @@
     "."
   ],
   "f5d986fad54b4670": "Añadir al PATH",
+  "5e3c4ceedbdccae0": "Comprobar",
+  "acc5ab7fd03631f4": "Esta conexión no puede iniciar una comprobación en esta máquina.",
   "7f5a37821edc1814": "Permitido",
   "86a2917f997a6e61": "Permitir",
   "7293917d0331ceb3": "No se pudieron comprobar los permisos. Lo volveremos a intentar automáticamente.",
@@ -18435,6 +18523,7 @@
   "aabe73827bb155fc": "Visible en el selector",
   "703c4066fe412be9": ["Quitar ", ["name"], " de favoritos"],
   "ff2683cc0fc0098e": ["Añadir ", ["name"], " a favoritos"],
+  "279a3c537364c80e": "No disponible",
   "f3f28e2408689268": "personalizado",
   "6b8b811cc2ca7614": ["Mostrar ", ["name"], " en el selector de modelos"],
   "1f52ac7bf9eba697": "Añadir modelo personalizado",
@@ -18442,6 +18531,8 @@
   "f3208165e06efd92": "Bajar",
   "b6ad307ba765d6f4": "Editar nombre y opciones",
   "082c6baa31baf1c7": "Quitar modelo personalizado",
+  "3fc73e1c135f838e": "Comprobado ahora mismo",
+  "600433e7972a7e75": "Facturación",
   "6dd647ab5f06aad0": "Argumentos de inicio",
   "1133859d617c8eea": "Ruta de CLAUDE_CONFIG_DIR",
   "edc61db5a86061b3": "Compactar automáticamente tras",
@@ -18515,6 +18606,7 @@
   "f5e6fabea1e206a2": "Los ajustes del proveedor no están disponibles",
   "716c9edf77921ec7": "Comprobando qué puede cambiar esta sesión.",
   "a86874fadf5bd02d": ["Esperando la configuración de ", ["environment"], "."],
+  "0094e091e78b507a": "requiere atención",
   "d9a5354fa8141ace": "Dispositivo no disponible",
   "048f85ecd7dc17b2": "Vuelve a conectar este dispositivo para configurar su proveedor o selecciona otro dispositivo.",
   "1270f500ab82a525": "No hay dispositivos conectados",
@@ -21387,6 +21479,8 @@
   "5930c9e40418961b": "Tareas de los agentes en la máquina",
   "c7cc3cd514a558e4": "subagente hilo secundario límite permisos máximos modo de ejecución",
   "fab797610f6e1fe3": "Tareas de los agentes en sandboxes",
+  "cd19901ce59764de": "Minutos que las tareas de los agentes esperan por un límite de uso",
+  "c6228500ba1b2b95": "delegate delegar subagente tarea hilo uso límite presupuesto esperar iniciar restablecer",
   "07b88f0e514ec75b": "Esquema de colores",
   "814fc53dfb629524": "apariencia claro oscuro modo del sistema",
   "8892e553d5365d77": "Temas",
@@ -25057,6 +25151,7 @@
   "677caf80530e2f73": "Hasta mañana",
   "4d970aee6c2460b3": "Read only: this connection can browse files but not change them.",
   "cf32214a4f037913": "Threads",
+  "7de81d1e9977dcf1": "Descartar hasta que se resuelva",
   "62580a33fad60aa7": [["count"], " snoozed"],
   "30a448765ff98f35": [["label"], ": ", ["counts"]],
   "88275480dffe412d": [["label"], ", ", ["count"]],
@@ -27025,6 +27120,177 @@
   ],
   "7e0ed517909cb10c": "Clave caducada o revocada",
   "6ac112d1fd762a45": "Sesión cerrada",
+  "24fcbb05d0a2c24e": "Requiere iniciar sesión",
+  "fe84dc5ee88196ab": "Requiere un pago",
+  "751ee64e5a493f47": "Sin uso disponible",
+  "e0941ff9058799bf": "No se inicia",
+  "0d2499ce34c00616": "Ninguna cuenta funciona",
+  "204f2736f39abaf1": "Presupuesto de la clave agotado",
+  "2ef8dc97c180df99": "Desactivado",
+  "fa7985129b80a1c4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " modelo no disponible"],
+        "other": [["count"], " modelos no disponibles"]
+      }
+    ]
+  ],
+  "d2ca64a37943a560": ["Sesión cerrada desde ", ["time"]],
+  "d38328c72d5ca8d8": ["Requiere iniciar sesión en ", ["host"], ", desde ", ["time"]],
+  "66e541bd42896c21": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " requiere iniciar sesión, desde ", ["time"]],
+        "other": [["count"], " modelos requieren iniciar sesión, desde ", ["time"]]
+      }
+    ]
+  ],
+  "dc938b5630773d28": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " requiere iniciar sesión en ", ["host"], ", desde ", ["time"]],
+        "other": [
+          ["count"],
+          " modelos requieren iniciar sesión en ",
+          ["host"],
+          ", desde ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "0e46380e7eae5d7f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " requiere un pago, desde ", ["time"]],
+        "other": [["count"], " modelos requieren un pago, desde ", ["time"]]
+      }
+    ]
+  ],
+  "bfd6a13c408ec01b": ["Requiere un pago desde ", ["time"]],
+  "efcebb1ddf7c428a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " se quedó sin uso, desde ", ["time"]],
+        "other": [["count"], " modelos se quedaron sin uso, desde ", ["time"]]
+      }
+    ]
+  ],
+  "e891fceedcdcf7b8": ["Sin uso disponible desde ", ["time"]],
+  "9ef62cfef50224eb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " no tiene uso disponible hasta ", ["time"]],
+        "other": [["count"], " modelos no tienen uso disponible hasta ", ["time"]]
+      }
+    ]
+  ],
+  "ed36b7b355ab0d90": ["Sin uso disponible hasta ", ["time"]],
+  "27eaa4ff56bb760a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " no tiene uso disponible hasta aproximadamente ", ["time"]],
+        "other": [["count"], " modelos no tienen uso disponible hasta aproximadamente ", ["time"]]
+      }
+    ]
+  ],
+  "ec50eb312e7143a1": ["Sin uso disponible hasta aproximadamente ", ["time"]],
+  "c2cb1f5bbb806636": ["No se inicia desde ", ["time"], ". Los 2 últimos inicios fallaron."],
+  "10a14053f644901b": ["No funciona ninguna cuenta de ", ["provider"], ", desde ", ["time"]],
+  "5ca662be70ad5d3c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "No funciona ninguna cuenta en ",
+          ["host"],
+          " para ",
+          ["model"],
+          ", desde ",
+          ["time"]
+        ],
+        "other": [
+          "No funciona ninguna cuenta en ",
+          ["host"],
+          " para ",
+          ["count"],
+          " modelos, desde ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "1aa8a0112bd24035": ["No funciona ninguna cuenta en ", ["host"], ", desde ", ["time"]],
+  "5edb67e59bf4711b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "No funciona ninguna cuenta de ",
+          ["provider"],
+          " en ",
+          ["host"],
+          " para ",
+          ["model"],
+          ", desde ",
+          ["time"]
+        ],
+        "other": [
+          "No funciona ninguna cuenta de ",
+          ["provider"],
+          " en ",
+          ["host"],
+          " para ",
+          ["count"],
+          " modelos, desde ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "06e348cb5d3b28af": [
+    "No funciona ninguna cuenta de ",
+    ["provider"],
+    " en ",
+    ["host"],
+    ", desde ",
+    ["time"]
+  ],
+  "5ad25b4374fa14d4": ["El presupuesto de esta clave está agotado desde ", ["time"]],
+  "c50de4820e63e39f": [
+    "El presupuesto de esta clave está agotado. Disponible de nuevo: ",
+    ["time"]
+  ],
+  "d03404fb3df8fdd7": [
+    "El presupuesto de esta clave está agotado. Disponible de nuevo aproximadamente: ",
+    ["time"]
+  ],
+  "c970055802c18e88": "Cuenta desactivada",
+  "a9ca7617462be623": ["Cuenta desactivada en ", ["host"]],
+  "f532a1f0257eb92c": [
+    "Sesión de ",
+    ["provider"],
+    " cerrada en ",
+    ["machine"],
+    " desde ",
+    ["time"]
+  ],
   "57a22d22bafcb893": "Sin respuesta",
   "8721281582dcfc14": "No se está ejecutando",
   "dbc0086c962f29f7": "No instalado",

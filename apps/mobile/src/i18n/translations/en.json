@@ -2630,6 +2630,7 @@
   "51a4f2af5676c203": ["Sign in with ", ["method"]],
   "dee7577532a78229": "Change account",
   "d2c60c72dce56502": "Sign in",
+  "10f7496b4760e1b9": "Billing",
   "e0aa6fd386bfdbbc": "New thread each run",
   "8ff45796457632f4": ["Thread ", ["id"]],
   "5d6900d755d9f5f0": "Open a scheduled task form first.",
@@ -3003,6 +3004,7 @@
   "7ad97e99a67c320a": "restore",
   "dbe4d4294fc7cffa": "unarchive",
   "851798a4c85015c2": "Checking",
+  "5e3c4ceedbdccae0": "Check",
   "776b57ff6b80a04d": "Search settings",
   "a2e7c3bdcb180f43": ["No settings match “", ["query"], "”."],
   "92d06a062c5b5236": "Add Environment",
@@ -3730,6 +3732,7 @@
   "b3aad2dbbbd74823": "Could not send guest message",
   "3bb3bdfb5d4897f5": "Could not dismiss guest message",
   "a9c009ddc444e832": "Dismiss",
+  "3fc73e1c135f838e": "Checked just now",
   "aadab1f6c517e860": "Start again",
   "d2643e3da0f25665": ["Switch to ", ["machine"]],
   "07e1ec06abd2c4fd": "Send",
@@ -4731,6 +4734,29 @@
     ["variable"],
     " on the server."
   ],
+  "fc0a92e3d0565472": "Agents’ tasks and usage limits",
+  "c68479290d273524": "A task for a model whose usage limit ends within this time waits and then starts. A longer limit turns the task down, and the agent hears when it ends.",
+  "a81fa6c95c3af27b": "Don't wait",
+  "816ed0f400073779": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": "1 hour",
+        "other": [["hours"], " hours"]
+      }
+    ]
+  ],
+  "94d984ac6edc5173": [
+    [
+      "minutes",
+      "plural",
+      {
+        "one": "1 minute",
+        "other": [["minutes"], " minutes"]
+      }
+    ]
+  ],
   "a279312cbf1d834e": "Waiting in the original thread",
   "ba8d5d38bac36bdf": "Sent",
   "d9fb5f81e4193e31": "Not sent",
@@ -4891,12 +4917,17 @@
   "f1db5aba0c2017ff": [["label"], " is not answering ", ["via"]],
   "961568ec31c542e9": [["first"], " and ", ["second"]],
   "ece098da718ddc46": [["first"], ", and ", ["last"]],
+  "af1a2a8055c8bde6": [["first"], " or ", ["second"]],
+  "47bb35494d9554bf": [["first"], ", or ", ["last"]],
   "4a6cef2560bb9a7d": [["first"], ", ", ["rest"]],
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " On"],
   "c3ebf54d06929c29": [["label"], " Off"],
   "b1b6544a2908aef6": "Issues",
   "883cb1fd1467ce6f": "Usage",
+  "e968b80a38a09e77": ["Since ", ["time"]],
+  "8f061692e703803d": ["Until ", ["time"]],
+  "8c03077982024eb2": ["Until around ", ["time"]],
   "a4656c0da1840e7b": [
     "Using ",
     ["names"],
@@ -12746,6 +12777,7 @@
   "42fe2a15ae1a545c": "preview browser",
   "04999b7c7a17727c": "settle",
   "fdd539ba2fe4dd04": "snooze",
+  "57e6431f84386644": "agents’ tasks",
   "c574c9ec59fa6145": "usage limits",
   "0fd8b9a4441ca901": "auto-resume",
   "4fa5f8de74277060": "thread behavior",
@@ -15740,6 +15772,66 @@
   "e49d5d5a797e3149": [["used"], " of ", ["limit"], " is spent or reserved until ", ["day"], "."],
   "fa579b66cc044a65": ["They ended on ", ["day"], "."],
   "54cb42617a374258": [["provider"], " is signed out"],
+  "32f61b4fa30d9d3e": ["Sign in at ", ["host"]],
+  "1093ae8697876dd1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["provider"], " needs a sign-in at ", ["host"]],
+        "other": [["provider"], " need a sign-in at ", ["host"]]
+      }
+    ]
+  ],
+  "3c0a1d5f227419a9": [["provider"], " needs a payment"],
+  "66e5508000ed6d10": ["Payment needed at ", ["host"]],
+  "6bd84197656e9120": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["provider"], " needs a payment at ", ["host"]],
+        "other": [["provider"], " need a payment at ", ["host"]]
+      }
+    ]
+  ],
+  "617eacd73691e907": [["provider"], " is out of usage"],
+  "2300594b588a7aff": ["Out of usage at ", ["host"]],
+  "b0526c343591c8ad": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["provider"], " is out of usage at ", ["host"]],
+        "other": [["provider"], " are out of usage at ", ["host"]]
+      }
+    ]
+  ],
+  "b9091ed4b4980b15": [["provider"], " doesn't start"],
+  "6e53b3a52efda434": ["No ", ["provider"], " login works"],
+  "5480cf5032f86bc9": ["No login works at ", ["host"]],
+  "d56c9618dc61559d": ["No ", ["provider"], " login works at ", ["host"]],
+  "0fdd5cdc6cf5adf9": "The endpoint doesn't say why. It can be out of usage, signed out, or pausing after errors.",
+  "685c2360361b4244": [["count"], " can't run"],
+  "bca47fde04306cd2": [["provider"], " is signed out on ", ["machine"]],
+  "50015ff782515c86": [["provider"], " needs a payment on ", ["machine"]],
+  "fb2bdd7fe90d8bce": [["provider"], " is out of usage on ", ["machine"]],
+  "b0917bc4c4767252": [["provider"], " doesn't start on ", ["machine"]],
+  "8dfcf58a6a5b614f": [["provider"], " is signed out on ", ["count"], " machines"],
+  "51da4cd21fceeb66": [["provider"], " needs a payment on ", ["count"], " machines"],
+  "6540bc35ff2fea34": [["provider"], " is out of usage on ", ["count"], " machines"],
+  "00f73d05f767083e": [["provider"], " doesn't start on ", ["count"], " machines"],
+  "1a7478004efc9163": ["All models on ", ["machines"]],
+  "272fe6171341b761": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " on ", ["machines"]],
+        "other": [["count"], " models on ", ["machines"]]
+      }
+    ]
+  ],
   "ccf58550e32a948e": ["Sign in to ", ["provider"], " on ", ["machine"], "."],
   "18df38bcaa1e2e2a": [["provider"], "’s last starts today are kept for your own threads"],
   "12d451918451a707": [
@@ -15974,6 +16066,7 @@
   "b2f0b69f3005fa52": "It cannot be started again from here.",
   "16d131ad0de999e7": "Stop sandbox",
   "2de369b3318ad385": ["Stop ", ["sandbox"], "?"],
+  "acc5ab7fd03631f4": "This connection can't start a check on this machine.",
   "ecbe1d22c00cc6cf": "Not with several repositories",
   "655716f840c37b98": "There is no room right now. T3 Code tries to make some when you send a message.",
   "44e48f2bee56fafc": "This project’s sandbox size doesn’t fit",
@@ -16257,6 +16350,137 @@
   ],
   "7e0ed517909cb10c": "Key expired or revoked",
   "6ac112d1fd762a45": "Signed out",
+  "24fcbb05d0a2c24e": "Needs a sign-in",
+  "fe84dc5ee88196ab": "Needs a payment",
+  "751ee64e5a493f47": "Out of usage",
+  "e0941ff9058799bf": "Doesn't start",
+  "0d2499ce34c00616": "No working login",
+  "204f2736f39abaf1": "Key budget used up",
+  "2ef8dc97c180df99": "Switched off",
+  "fa7985129b80a1c4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " model out"],
+        "other": [["count"], " models out"]
+      }
+    ]
+  ],
+  "d2ca64a37943a560": ["Signed out since ", ["time"]],
+  "d38328c72d5ca8d8": ["Needs a sign-in at ", ["host"], ", since ", ["time"]],
+  "66e541bd42896c21": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " needs a sign-in, since ", ["time"]],
+        "other": [["count"], " models need a sign-in, since ", ["time"]]
+      }
+    ]
+  ],
+  "dc938b5630773d28": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " needs a sign-in at ", ["host"], ", since ", ["time"]],
+        "other": [["count"], " models need a sign-in at ", ["host"], ", since ", ["time"]]
+      }
+    ]
+  ],
+  "0e46380e7eae5d7f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " needs a payment, since ", ["time"]],
+        "other": [["count"], " models need a payment, since ", ["time"]]
+      }
+    ]
+  ],
+  "bfd6a13c408ec01b": ["Needs a payment since ", ["time"]],
+  "efcebb1ddf7c428a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " is out of usage, since ", ["time"]],
+        "other": [["count"], " models are out of usage, since ", ["time"]]
+      }
+    ]
+  ],
+  "e891fceedcdcf7b8": ["Out of usage since ", ["time"]],
+  "9ef62cfef50224eb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " is out of usage until ", ["time"]],
+        "other": [["count"], " models are out of usage until ", ["time"]]
+      }
+    ]
+  ],
+  "ed36b7b355ab0d90": ["Out of usage until ", ["time"]],
+  "27eaa4ff56bb760a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " is out of usage until around ", ["time"]],
+        "other": [["count"], " models are out of usage until around ", ["time"]]
+      }
+    ]
+  ],
+  "ec50eb312e7143a1": ["Out of usage until around ", ["time"]],
+  "c2cb1f5bbb806636": ["Doesn't start since ", ["time"], ". The last 2 starts failed."],
+  "10a14053f644901b": ["No ", ["provider"], " login works, since ", ["time"]],
+  "5ca662be70ad5d3c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["No login works at ", ["host"], " for ", ["model"], ", since ", ["time"]],
+        "other": ["No login works at ", ["host"], " for ", ["count"], " models, since ", ["time"]]
+      }
+    ]
+  ],
+  "1aa8a0112bd24035": ["No login works at ", ["host"], ", since ", ["time"]],
+  "5edb67e59bf4711b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "No ",
+          ["provider"],
+          " login works at ",
+          ["host"],
+          " for ",
+          ["model"],
+          ", since ",
+          ["time"]
+        ],
+        "other": [
+          "No ",
+          ["provider"],
+          " login works at ",
+          ["host"],
+          " for ",
+          ["count"],
+          " models, since ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "06e348cb5d3b28af": ["No ", ["provider"], " login works at ", ["host"], ", since ", ["time"]],
+  "5ad25b4374fa14d4": ["This key's budget is used up since ", ["time"]],
+  "c50de4820e63e39f": ["This key's budget is used up. Opens again ", ["time"]],
+  "d03404fb3df8fdd7": ["This key's budget is used up. Opens again around ", ["time"]],
+  "c970055802c18e88": "Login switched off",
+  "a9ca7617462be623": ["Login switched off at ", ["host"]],
+  "f532a1f0257eb92c": [["provider"], " is signed out on ", ["machine"], " since ", ["time"]],
   "57a22d22bafcb893": "No answer",
   "8721281582dcfc14": "Not running",
   "dbc0086c962f29f7": "Not installed",

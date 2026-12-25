@@ -303,7 +303,7 @@ export function outageAction(cause: OutageCause): OutageAction | null {
   }
 }
 
-export function outageChecks(standing: ReadonlyArray<StandingOutage>) {
+export function outageChecks(standing: ReadonlyArray<Omit<StandingOutage, "machine">>) {
   const checks = new Map<
     string,
     {
@@ -325,6 +325,16 @@ export function outageChecks(standing: ReadonlyArray<StandingOutage>) {
   }
   return [...checks.values()];
 }
+
+export const providerOutageChecks = (
+  environmentId: EnvironmentId,
+  providers: ReadonlyArray<ServerProvider>,
+) =>
+  outageChecks(
+    providers.flatMap((provider) =>
+      (provider.outages ?? []).map((outage) => ({ environmentId, provider, outage })),
+    ),
+  );
 
 const matchesModel = (outage: ProviderOutage, model: ServerProvider["models"][number]) =>
   outage.model === model.slug || (model.aliases?.includes(outage.model ?? "") ?? false);

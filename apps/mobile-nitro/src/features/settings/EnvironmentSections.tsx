@@ -19,9 +19,11 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
+import { providerOutageChecks } from "@t3tools/client-runtime/provider-outages";
 import { serverUpdateFailureText } from "@t3tools/client-runtime/state/server";
 import {
   AuthEnvironmentMaintainScope,
+  AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
   type EnvironmentId,
@@ -43,6 +45,7 @@ import { appAtomRegistry } from "../../state/registry.ts";
 import {
   describeOutdatedServer,
   environmentSession,
+  readEnvironmentScope,
   serverEnvironment,
   updateOutdatedServer,
   useEnvironmentScope,
@@ -408,6 +411,16 @@ export function ProvidersSection(props: { readonly environmentId: EnvironmentId 
       environmentId: props.environmentId,
       input: { refreshModels: true, reloadSecrets: true },
     });
+    if (readEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope)) {
+      const providers = appAtomRegistry.get(
+        serverEnvironment.providersValueAtom(props.environmentId),
+      );
+      await Promise.all(
+        providerOutageChecks(props.environmentId, providers ?? []).map((target) =>
+          runAtomCommand(appAtomRegistry, serverEnvironment.checkProviderOutages, target),
+        ),
+      );
+    }
     refreshingRef.current = false;
     setRefreshing(false);
     setError(failureText(result, mNow));

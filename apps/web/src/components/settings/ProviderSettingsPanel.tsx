@@ -10,8 +10,7 @@ import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   machineNeedsAction,
-  outageChecks,
-  outagesOfProvider,
+  providerOutageChecks,
   withRefusedSignIn,
 } from "@t3tools/client-runtime/provider-outages";
 import { connectionErrorText, connectionStatusTitle } from "@t3tools/client-runtime/connection";
@@ -710,16 +709,12 @@ export function EnvironmentProviderSettings({
         input: { refreshModels: true, reloadSecrets: true },
       });
       if (readEnvironmentScope(refreshedEnvironmentId, AuthOrchestrationOperateScope)) {
-        const standing = (
+        const checks = providerOutageChecks(
+          refreshedEnvironmentId,
           registry.get(serverEnvironment.providersValueAtom(refreshedEnvironmentId)) ??
-          EMPTY_SERVER_PROVIDERS
-        ).flatMap((provider) =>
-          outagesOfProvider(
-            { environmentId: refreshedEnvironmentId, label: environmentLabel },
-            provider,
-          ).flatMap((cause) => cause.standing),
+            EMPTY_SERVER_PROVIDERS,
         );
-        await Promise.all(outageChecks(standing).map((target) => checkProviderOutages(target)));
+        await Promise.all(checks.map((target) => checkProviderOutages(target)));
       }
       refreshingRef.current = false;
       setIsRefreshingProviders(false);

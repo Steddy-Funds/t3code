@@ -134,6 +134,29 @@
     ["variable"],
     " on the server."
   ],
+  "fc0a92e3d0565472": "Agents’ tasks and usage limits",
+  "c68479290d273524": "A task for a model whose usage limit ends within this time waits and then starts. A longer limit turns the task down, and the agent hears when it ends.",
+  "a81fa6c95c3af27b": "Don't wait",
+  "816ed0f400073779": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": "1 hour",
+        "other": [["hours"], " hours"]
+      }
+    ]
+  ],
+  "94d984ac6edc5173": [
+    [
+      "minutes",
+      "plural",
+      {
+        "one": "1 minute",
+        "other": [["minutes"], " minutes"]
+      }
+    ]
+  ],
   "a279312cbf1d834e": "Waiting in the original thread",
   "ba8d5d38bac36bdf": "Sent",
   "d9fb5f81e4193e31": "Not sent",
@@ -296,6 +319,8 @@
   "f1db5aba0c2017ff": [["label"], " is not answering ", ["via"]],
   "961568ec31c542e9": [["first"], " and ", ["second"]],
   "ece098da718ddc46": [["first"], ", and ", ["last"]],
+  "af1a2a8055c8bde6": [["first"], " or ", ["second"]],
+  "47bb35494d9554bf": [["first"], ", or ", ["last"]],
   "4a6cef2560bb9a7d": [["first"], ", ", ["rest"]],
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " On"],
@@ -303,6 +328,9 @@
   "b6bcd5a674924f68": "Pull requests",
   "b1b6544a2908aef6": "Issues",
   "883cb1fd1467ce6f": "Usage",
+  "e968b80a38a09e77": ["Since ", ["time"]],
+  "8f061692e703803d": ["Until ", ["time"]],
+  "8c03077982024eb2": ["Until around ", ["time"]],
   "a4656c0da1840e7b": [
     "Using ",
     ["names"],
@@ -9716,6 +9744,42 @@
   "08f979c38ed4282d": ["Using ", ["model"]],
   "895bec2dd692227a": [["provider"], " is out of usage · resets ", ["time"]],
   "617eacd73691e907": [["provider"], " is out of usage"],
+  "2300594b588a7aff": ["Out of usage at ", ["host"]],
+  "b0526c343591c8ad": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["provider"], " is out of usage at ", ["host"]],
+        "other": [["provider"], " are out of usage at ", ["host"]]
+      }
+    ]
+  ],
+  "b9091ed4b4980b15": [["provider"], " doesn't start"],
+  "6e53b3a52efda434": ["No ", ["provider"], " login works"],
+  "5480cf5032f86bc9": ["No login works at ", ["host"]],
+  "d56c9618dc61559d": ["No ", ["provider"], " login works at ", ["host"]],
+  "0fdd5cdc6cf5adf9": "The endpoint doesn't say why. It can be out of usage, signed out, or pausing after errors.",
+  "685c2360361b4244": [["count"], " can't run"],
+  "bca47fde04306cd2": [["provider"], " is signed out on ", ["machine"]],
+  "50015ff782515c86": [["provider"], " needs a payment on ", ["machine"]],
+  "fb2bdd7fe90d8bce": [["provider"], " is out of usage on ", ["machine"]],
+  "b0917bc4c4767252": [["provider"], " doesn't start on ", ["machine"]],
+  "8dfcf58a6a5b614f": [["provider"], " is signed out on ", ["count"], " machines"],
+  "51da4cd21fceeb66": [["provider"], " needs a payment on ", ["count"], " machines"],
+  "6540bc35ff2fea34": [["provider"], " is out of usage on ", ["count"], " machines"],
+  "00f73d05f767083e": [["provider"], " doesn't start on ", ["count"], " machines"],
+  "1a7478004efc9163": ["All models on ", ["machines"]],
+  "272fe6171341b761": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " on ", ["machines"]],
+        "other": [["count"], " models on ", ["machines"]]
+      }
+    ]
+  ],
   "8e06c110d8bdbf7b": ["Use ", ["model"]],
   "2609a5de095121e5": "Dismiss fallback model notice",
   "5050d02bde9c371f": "Toggle account label visibility",
@@ -12967,6 +13031,28 @@
   "7b87ecd5d1497d56": "the sign-in page",
   "e960190b2d7ffefd": [["host"], " opened"],
   "32f61b4fa30d9d3e": ["Sign in at ", ["host"]],
+  "1093ae8697876dd1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["provider"], " needs a sign-in at ", ["host"]],
+        "other": [["provider"], " need a sign-in at ", ["host"]]
+      }
+    ]
+  ],
+  "3c0a1d5f227419a9": [["provider"], " needs a payment"],
+  "66e5508000ed6d10": ["Payment needed at ", ["host"]],
+  "6bd84197656e9120": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["provider"], " needs a payment at ", ["host"]],
+        "other": [["provider"], " need a payment at ", ["host"]]
+      }
+    ]
+  ],
   "f1163af4ee00a757": ["Finish signing in at ", ["host"], ". This page updates when you are done."],
   "2cf71d200399706e": [
     "This opens ",
@@ -13247,6 +13333,8 @@
     "."
   ],
   "f5d986fad54b4670": "Add to PATH",
+  "5e3c4ceedbdccae0": "Check",
+  "acc5ab7fd03631f4": "This connection can't start a check on this machine.",
   "7f5a37821edc1814": "Allowed",
   "86a2917f997a6e61": "Allow",
   "7293917d0331ceb3": "Could not check permissions. We'll try again automatically.",
@@ -18207,6 +18295,7 @@
   "aabe73827bb155fc": "Shown in picker",
   "703c4066fe412be9": ["Remove ", ["name"], " from favorites"],
   "ff2683cc0fc0098e": ["Add ", ["name"], " to favorites"],
+  "279a3c537364c80e": "Out",
   "f3f28e2408689268": "custom",
   "6b8b811cc2ca7614": ["Show ", ["name"], " in the model picker"],
   "1f52ac7bf9eba697": "Add custom model",
@@ -18214,6 +18303,8 @@
   "f3208165e06efd92": "Move down",
   "b6ad307ba765d6f4": "Edit name and options",
   "082c6baa31baf1c7": "Remove custom model",
+  "3fc73e1c135f838e": "Checked just now",
+  "600433e7972a7e75": "Billing",
   "6dd647ab5f06aad0": "Launch arguments",
   "1133859d617c8eea": "CLAUDE_CONFIG_DIR path",
   "edc61db5a86061b3": "Auto-compact after",
@@ -18287,6 +18378,7 @@
   "f5e6fabea1e206a2": "Provider settings are unavailable",
   "716c9edf77921ec7": "Checking what this session is allowed to change.",
   "a86874fadf5bd02d": ["Waiting for ", ["environment"], "'s configuration."],
+  "0094e091e78b507a": "needs attention",
   "d9a5354fa8141ace": "Device unavailable",
   "048f85ecd7dc17b2": "Reconnect this device to set up its provider, or select another device.",
   "1270f500ab82a525": "No connected devices",
@@ -21127,6 +21219,8 @@
   "5930c9e40418961b": "Agents’ tasks on the machine",
   "c7cc3cd514a558e4": "subagent child thread limit highest permissions runtime mode",
   "fab797610f6e1fe3": "Agents’ tasks in sandboxes",
+  "cd19901ce59764de": "Minutes agents’ tasks wait for a usage limit",
+  "c6228500ba1b2b95": "delegate subagent child thread usage limit budget wait hold start reset",
   "07b88f0e514ec75b": "Color scheme",
   "814fc53dfb629524": "appearance light dark system mode",
   "8892e553d5365d77": "Themes",
@@ -24731,6 +24825,7 @@
   "677caf80530e2f73": "Until tomorrow",
   "4d970aee6c2460b3": "Read only: this connection can browse files but not change them.",
   "cf32214a4f037913": "Threads",
+  "7de81d1e9977dcf1": "Dismiss until it's over",
   "62580a33fad60aa7": [["count"], " snoozed"],
   "30a448765ff98f35": [["label"], ": ", ["counts"]],
   "88275480dffe412d": [["label"], ", ", ["count"]],
@@ -26619,6 +26714,137 @@
   ],
   "7e0ed517909cb10c": "Key expired or revoked",
   "6ac112d1fd762a45": "Signed out",
+  "24fcbb05d0a2c24e": "Needs a sign-in",
+  "fe84dc5ee88196ab": "Needs a payment",
+  "751ee64e5a493f47": "Out of usage",
+  "e0941ff9058799bf": "Doesn't start",
+  "0d2499ce34c00616": "No working login",
+  "204f2736f39abaf1": "Key budget used up",
+  "2ef8dc97c180df99": "Switched off",
+  "fa7985129b80a1c4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " model out"],
+        "other": [["count"], " models out"]
+      }
+    ]
+  ],
+  "d2ca64a37943a560": ["Signed out since ", ["time"]],
+  "d38328c72d5ca8d8": ["Needs a sign-in at ", ["host"], ", since ", ["time"]],
+  "66e541bd42896c21": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " needs a sign-in, since ", ["time"]],
+        "other": [["count"], " models need a sign-in, since ", ["time"]]
+      }
+    ]
+  ],
+  "dc938b5630773d28": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " needs a sign-in at ", ["host"], ", since ", ["time"]],
+        "other": [["count"], " models need a sign-in at ", ["host"], ", since ", ["time"]]
+      }
+    ]
+  ],
+  "0e46380e7eae5d7f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " needs a payment, since ", ["time"]],
+        "other": [["count"], " models need a payment, since ", ["time"]]
+      }
+    ]
+  ],
+  "bfd6a13c408ec01b": ["Needs a payment since ", ["time"]],
+  "efcebb1ddf7c428a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " is out of usage, since ", ["time"]],
+        "other": [["count"], " models are out of usage, since ", ["time"]]
+      }
+    ]
+  ],
+  "e891fceedcdcf7b8": ["Out of usage since ", ["time"]],
+  "9ef62cfef50224eb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " is out of usage until ", ["time"]],
+        "other": [["count"], " models are out of usage until ", ["time"]]
+      }
+    ]
+  ],
+  "ed36b7b355ab0d90": ["Out of usage until ", ["time"]],
+  "27eaa4ff56bb760a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " is out of usage until around ", ["time"]],
+        "other": [["count"], " models are out of usage until around ", ["time"]]
+      }
+    ]
+  ],
+  "ec50eb312e7143a1": ["Out of usage until around ", ["time"]],
+  "c2cb1f5bbb806636": ["Doesn't start since ", ["time"], ". The last 2 starts failed."],
+  "10a14053f644901b": ["No ", ["provider"], " login works, since ", ["time"]],
+  "5ca662be70ad5d3c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["No login works at ", ["host"], " for ", ["model"], ", since ", ["time"]],
+        "other": ["No login works at ", ["host"], " for ", ["count"], " models, since ", ["time"]]
+      }
+    ]
+  ],
+  "1aa8a0112bd24035": ["No login works at ", ["host"], ", since ", ["time"]],
+  "5edb67e59bf4711b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "No ",
+          ["provider"],
+          " login works at ",
+          ["host"],
+          " for ",
+          ["model"],
+          ", since ",
+          ["time"]
+        ],
+        "other": [
+          "No ",
+          ["provider"],
+          " login works at ",
+          ["host"],
+          " for ",
+          ["count"],
+          " models, since ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "06e348cb5d3b28af": ["No ", ["provider"], " login works at ", ["host"], ", since ", ["time"]],
+  "5ad25b4374fa14d4": ["This key's budget is used up since ", ["time"]],
+  "c50de4820e63e39f": ["This key's budget is used up. Opens again ", ["time"]],
+  "d03404fb3df8fdd7": ["This key's budget is used up. Opens again around ", ["time"]],
+  "c970055802c18e88": "Login switched off",
+  "a9ca7617462be623": ["Login switched off at ", ["host"]],
+  "f532a1f0257eb92c": [["provider"], " is signed out on ", ["machine"], " since ", ["time"]],
   "57a22d22bafcb893": "No answer",
   "8721281582dcfc14": "Not running",
   "dbc0086c962f29f7": "Not installed",

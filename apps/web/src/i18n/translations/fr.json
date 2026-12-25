@@ -153,6 +153,29 @@
     ["variable"],
     " sur le serveur."
   ],
+  "fc0a92e3d0565472": "Tâches des agents et limites d’utilisation",
+  "c68479290d273524": "Une tâche destinée à un modèle dont la limite d’utilisation prend fin dans ce délai attend, puis démarre. Si la limite dure plus longtemps, la tâche est refusée et l’agent apprend quand elle prend fin.",
+  "a81fa6c95c3af27b": "Ne pas attendre",
+  "816ed0f400073779": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": "1 heure",
+        "other": [["hours"], " heures"]
+      }
+    ]
+  ],
+  "94d984ac6edc5173": [
+    [
+      "minutes",
+      "plural",
+      {
+        "one": "1 minute",
+        "other": [["minutes"], " minutes"]
+      }
+    ]
+  ],
   "a279312cbf1d834e": "En attente dans le fil d'origine",
   "ba8d5d38bac36bdf": "Envoyé",
   "d9fb5f81e4193e31": "Non envoyé",
@@ -324,6 +347,8 @@
   "f1db5aba0c2017ff": [["label"], " ne répond pas à ", ["via"]],
   "961568ec31c542e9": [["first"], " et ", ["second"]],
   "ece098da718ddc46": [["first"], " et ", ["last"]],
+  "af1a2a8055c8bde6": [["first"], " ou ", ["second"]],
+  "47bb35494d9554bf": [["first"], " ou ", ["last"]],
   "4a6cef2560bb9a7d": [["first"], ", ", ["rest"]],
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " activé"],
@@ -331,6 +356,9 @@
   "b6bcd5a674924f68": "Pull requests",
   "b1b6544a2908aef6": "Tickets",
   "883cb1fd1467ce6f": "Utilisation",
+  "e968b80a38a09e77": ["Depuis ", ["time"]],
+  "8f061692e703803d": ["Jusqu’à ", ["time"]],
+  "8c03077982024eb2": ["Jusqu’à environ ", ["time"]],
   "a4656c0da1840e7b": [
     ["names"],
     " nécessite ",
@@ -9946,6 +9974,42 @@
   "08f979c38ed4282d": ["Utilisation de ", ["model"]],
   "895bec2dd692227a": [["provider"], " a épuisé son quota · réinitialisation ", ["time"]],
   "617eacd73691e907": [["provider"], " a épuisé son quota"],
+  "2300594b588a7aff": ["Quota épuisé sur ", ["host"]],
+  "b0526c343591c8ad": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["provider"], " a épuisé son quota sur ", ["host"]],
+        "other": [["provider"], " ont épuisé leur quota sur ", ["host"]]
+      }
+    ]
+  ],
+  "b9091ed4b4980b15": [["provider"], " ne démarre pas"],
+  "6e53b3a52efda434": ["Aucun compte ", ["provider"], " ne fonctionne"],
+  "5480cf5032f86bc9": ["Aucun compte ne fonctionne sur ", ["host"]],
+  "d56c9618dc61559d": ["Aucun compte ", ["provider"], " ne fonctionne sur ", ["host"]],
+  "0fdd5cdc6cf5adf9": "Le point de terminaison ne dit pas pourquoi. Il peut avoir épuisé son quota, être déconnecté ou en pause après des erreurs.",
+  "685c2360361b4244": [["count"], " ne fonctionnent pas"],
+  "bca47fde04306cd2": [["provider"], " est déconnecté sur ", ["machine"]],
+  "50015ff782515c86": ["Paiement requis pour ", ["provider"], " sur ", ["machine"]],
+  "fb2bdd7fe90d8bce": [["provider"], " a épuisé son quota sur ", ["machine"]],
+  "b0917bc4c4767252": [["provider"], " ne démarre pas sur ", ["machine"]],
+  "8dfcf58a6a5b614f": [["provider"], " est déconnecté sur ", ["count"], " machines"],
+  "51da4cd21fceeb66": ["Paiement requis pour ", ["provider"], " sur ", ["count"], " machines"],
+  "6540bc35ff2fea34": [["provider"], " a épuisé son quota sur ", ["count"], " machines"],
+  "00f73d05f767083e": [["provider"], " ne démarre pas sur ", ["count"], " machines"],
+  "1a7478004efc9163": ["Tous les modèles sur ", ["machines"]],
+  "272fe6171341b761": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " sur ", ["machines"]],
+        "other": [["count"], " modèles sur ", ["machines"]]
+      }
+    ]
+  ],
   "8e06c110d8bdbf7b": ["Utiliser ", ["model"]],
   "2609a5de095121e5": "Masquer l’avis de modèle de secours",
   "5050d02bde9c371f": "Afficher/masquer le nom du compte",
@@ -13256,6 +13320,28 @@
   "7b87ecd5d1497d56": "la page de connexion",
   "e960190b2d7ffefd": [["host"], " ouvert"],
   "32f61b4fa30d9d3e": ["Se connecter sur ", ["host"]],
+  "1093ae8697876dd1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Connexion requise pour ", ["provider"], " sur ", ["host"]],
+        "other": ["Connexion requise pour ", ["provider"], " sur ", ["host"]]
+      }
+    ]
+  ],
+  "3c0a1d5f227419a9": ["Paiement requis pour ", ["provider"]],
+  "66e5508000ed6d10": ["Paiement requis sur ", ["host"]],
+  "6bd84197656e9120": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Paiement requis pour ", ["provider"], " sur ", ["host"]],
+        "other": ["Paiement requis pour ", ["provider"], " sur ", ["host"]]
+      }
+    ]
+  ],
   "f1163af4ee00a757": [
     "Terminez la connexion sur ",
     ["host"],
@@ -13539,6 +13625,8 @@
     "."
   ],
   "f5d986fad54b4670": "Ajouter au PATH",
+  "5e3c4ceedbdccae0": "Vérifier",
+  "acc5ab7fd03631f4": "Cette connexion ne peut pas lancer de vérification sur cette machine.",
   "7f5a37821edc1814": "Autorisé",
   "86a2917f997a6e61": "Autoriser",
   "7293917d0331ceb3": "Impossible de vérifier les autorisations. Nous réessaierons automatiquement.",
@@ -18530,6 +18618,7 @@
   "aabe73827bb155fc": "Affiché dans le sélecteur",
   "703c4066fe412be9": ["Retirer ", ["name"], " des favoris"],
   "ff2683cc0fc0098e": ["Ajouter ", ["name"], " aux favoris"],
+  "279a3c537364c80e": "Indisponible",
   "f3f28e2408689268": "personnalisé",
   "6b8b811cc2ca7614": ["Afficher ", ["name"], " dans le sélecteur de modèle"],
   "1f52ac7bf9eba697": "Ajouter un modèle personnalisé",
@@ -18537,6 +18626,8 @@
   "f3208165e06efd92": "Descendre",
   "b6ad307ba765d6f4": "Modifier le nom et les options",
   "082c6baa31baf1c7": "Supprimer le modèle personnalisé",
+  "3fc73e1c135f838e": "Vérifié à l’instant",
+  "600433e7972a7e75": "Facturation",
   "6dd647ab5f06aad0": "Arguments de lancement",
   "1133859d617c8eea": "Chemin CLAUDE_CONFIG_DIR",
   "edc61db5a86061b3": "Compactage automatique après",
@@ -18610,6 +18701,7 @@
   "f5e6fabea1e206a2": "Les paramètres du fournisseur ne sont pas disponibles",
   "716c9edf77921ec7": "Vérification de ce que cette session est autorisée à modifier.",
   "a86874fadf5bd02d": ["En attente de la configuration de ", ["environment"], "."],
+  "0094e091e78b507a": "demande votre attention",
   "d9a5354fa8141ace": "Appareil indisponible",
   "048f85ecd7dc17b2": "Reconnectez cet appareil pour configurer son fournisseur, ou sélectionnez un autre appareil.",
   "1270f500ab82a525": "Aucun appareil connecté",
@@ -21518,6 +21610,8 @@
   "5930c9e40418961b": "Tâches des agents sur la machine",
   "c7cc3cd514a558e4": "sous-agent fil enfant limite autorisations maximales mode d’exécution",
   "fab797610f6e1fe3": "Tâches des agents dans des bacs à sable",
+  "cd19901ce59764de": "Minutes d’attente des tâches des agents pour une limite d’utilisation",
+  "c6228500ba1b2b95": "delegate déléguer sous-agent tâche fil utilisation limite quota attendre démarrer réinitialiser",
   "07b88f0e514ec75b": "Jeu de couleurs",
   "814fc53dfb629524": "apparence clair sombre système mode",
   "8892e553d5365d77": "Thèmes",
@@ -25161,6 +25255,7 @@
   "677caf80530e2f73": "Jusqu’à demain",
   "4d970aee6c2460b3": "Read only: this connection can browse files but not change them.",
   "cf32214a4f037913": "Threads",
+  "7de81d1e9977dcf1": "Ignorer jusqu’à la résolution",
   "62580a33fad60aa7": [["count"], " snoozed"],
   "30a448765ff98f35": [["label"], ": ", ["counts"]],
   "88275480dffe412d": [["label"], ", ", ["count"]],
@@ -27168,6 +27263,169 @@
   ],
   "7e0ed517909cb10c": "Clé expirée ou révoquée",
   "6ac112d1fd762a45": "Déconnecté",
+  "24fcbb05d0a2c24e": "Connexion requise",
+  "fe84dc5ee88196ab": "Paiement requis",
+  "751ee64e5a493f47": "Quota épuisé",
+  "e0941ff9058799bf": "Ne démarre pas",
+  "0d2499ce34c00616": "Aucun compte ne fonctionne",
+  "204f2736f39abaf1": "Budget de la clé épuisé",
+  "2ef8dc97c180df99": "Désactivé",
+  "fa7985129b80a1c4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " modèle indisponible"],
+        "other": [["count"], " modèles indisponibles"]
+      }
+    ]
+  ],
+  "d2ca64a37943a560": ["Déconnecté depuis ", ["time"]],
+  "d38328c72d5ca8d8": ["Connexion requise sur ", ["host"], ", depuis ", ["time"]],
+  "66e541bd42896c21": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Connexion requise pour ", ["model"], ", depuis ", ["time"]],
+        "other": ["Connexion requise pour ", ["count"], " modèles, depuis ", ["time"]]
+      }
+    ]
+  ],
+  "dc938b5630773d28": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Connexion requise sur ", ["host"], " pour ", ["model"], ", depuis ", ["time"]],
+        "other": [
+          "Connexion requise sur ",
+          ["host"],
+          " pour ",
+          ["count"],
+          " modèles, depuis ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "0e46380e7eae5d7f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Paiement requis pour ", ["model"], ", depuis ", ["time"]],
+        "other": ["Paiement requis pour ", ["count"], " modèles, depuis ", ["time"]]
+      }
+    ]
+  ],
+  "bfd6a13c408ec01b": ["Paiement requis depuis ", ["time"]],
+  "efcebb1ddf7c428a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " a épuisé son quota, depuis ", ["time"]],
+        "other": [["count"], " modèles ont épuisé leur quota, depuis ", ["time"]]
+      }
+    ]
+  ],
+  "e891fceedcdcf7b8": ["Quota épuisé depuis ", ["time"]],
+  "9ef62cfef50224eb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " a épuisé son quota jusqu’à ", ["time"]],
+        "other": [["count"], " modèles ont épuisé leur quota jusqu’à ", ["time"]]
+      }
+    ]
+  ],
+  "ed36b7b355ab0d90": ["Quota épuisé jusqu’à ", ["time"]],
+  "27eaa4ff56bb760a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " a épuisé son quota jusqu’à environ ", ["time"]],
+        "other": [["count"], " modèles ont épuisé leur quota jusqu’à environ ", ["time"]]
+      }
+    ]
+  ],
+  "ec50eb312e7143a1": ["Quota épuisé jusqu’à environ ", ["time"]],
+  "c2cb1f5bbb806636": [
+    "Ne démarre pas depuis ",
+    ["time"],
+    ". Les 2 derniers démarrages ont échoué."
+  ],
+  "10a14053f644901b": ["Aucun compte ", ["provider"], " ne fonctionne, depuis ", ["time"]],
+  "5ca662be70ad5d3c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Aucun compte ne fonctionne sur ",
+          ["host"],
+          " pour ",
+          ["model"],
+          ", depuis ",
+          ["time"]
+        ],
+        "other": [
+          "Aucun compte ne fonctionne sur ",
+          ["host"],
+          " pour ",
+          ["count"],
+          " modèles, depuis ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "1aa8a0112bd24035": ["Aucun compte ne fonctionne sur ", ["host"], ", depuis ", ["time"]],
+  "5edb67e59bf4711b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Aucun compte ",
+          ["provider"],
+          " ne fonctionne sur ",
+          ["host"],
+          " pour ",
+          ["model"],
+          ", depuis ",
+          ["time"]
+        ],
+        "other": [
+          "Aucun compte ",
+          ["provider"],
+          " ne fonctionne sur ",
+          ["host"],
+          " pour ",
+          ["count"],
+          " modèles, depuis ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "06e348cb5d3b28af": [
+    "Aucun compte ",
+    ["provider"],
+    " ne fonctionne sur ",
+    ["host"],
+    ", depuis ",
+    ["time"]
+  ],
+  "5ad25b4374fa14d4": ["Le budget de cette clé est épuisé depuis ", ["time"]],
+  "c50de4820e63e39f": ["Le budget de cette clé est épuisé. De nouveau disponible : ", ["time"]],
+  "d03404fb3df8fdd7": ["Le budget de cette clé est épuisé. De nouveau disponible vers ", ["time"]],
+  "c970055802c18e88": "Compte désactivé",
+  "a9ca7617462be623": ["Compte désactivé sur ", ["host"]],
+  "f532a1f0257eb92c": [["provider"], " est déconnecté sur ", ["machine"], " depuis ", ["time"]],
   "57a22d22bafcb893": "Pas de réponse",
   "8721281582dcfc14": "Non lancé",
   "dbc0086c962f29f7": "Non installé",

@@ -2,7 +2,7 @@ import {
   mailAgentName,
   mailCrowd,
   mailQueue,
-  mailQueueTime,
+  mailRowTime,
   mailTag,
   type MailboxView,
 } from "@t3tools/client-runtime/state/mailbox";
@@ -143,7 +143,7 @@ function MailRow({
             {mail.title}
           </span>
           <span className="shrink-0 text-2xs tabular-nums text-sidebar-muted-foreground">
-            {beingWritten ? <T>Writing…</T> : <RelativeTimeLabel timestamp={mailQueueTime(mail)} />}
+            {beingWritten ? <T>Writing…</T> : <RelativeTimeLabel timestamp={mailRowTime(mail)} />}
           </span>
         </span>
         <span className="flex h-4.5 min-w-0 items-center gap-2 text-2xs text-sidebar-muted-foreground">

@@ -217,5 +217,11 @@ describe("closing a mail with Done", () => {
     ],
   ])("%s", (_, messages, expected) => {
     expect(mailTakesDone({ status: { state: "open" }, messages })).toBe(expected);
+    expect(
+      mailTakesDone({
+        status: { state: "delayed", until: "2026-12-25T15:00:00.000Z" },
+        messages,
+      }),
+    ).toBe(expected);
   });
 });

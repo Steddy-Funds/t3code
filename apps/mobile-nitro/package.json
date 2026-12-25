@@ -49,6 +49,9 @@
     "@effect/vitest": "catalog:",
     "@pierre/icons": "catalog:",
     "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "jsdom": "^30.0.1",
+    "react-dom": "catalog:",
     "vite-plus": "catalog:"
   }
 }

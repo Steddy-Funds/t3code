@@ -1,0 +1,255 @@
+import type { CSSProperties, ElementType, ReactNode, Ref } from "react";
+import { createContext, useLayoutEffect } from "react";
+
+type AccessibilityState = {
+  readonly busy?: boolean;
+  readonly checked?: boolean | "mixed";
+  readonly disabled?: boolean;
+  readonly expanded?: boolean;
+  readonly selected?: boolean;
+};
+
+type HostProps = {
+  readonly accessibilityElementsHidden?: boolean;
+  readonly accessibilityLabel?: string;
+  readonly accessibilityRole?: string;
+  readonly accessibilityState?: AccessibilityState;
+  readonly children?: ReactNode | ((state: { readonly pressed: boolean }) => ReactNode);
+  readonly disabled?: boolean;
+  readonly onPress?: () => void;
+  readonly ref?: Ref<HTMLElement>;
+};
+
+const hostAttributes = (props: HostProps) => ({
+  ref: props.ref as Ref<HTMLDivElement>,
+  role: props.accessibilityRole,
+  "aria-busy": props.accessibilityState?.busy,
+  "aria-checked": props.accessibilityState?.checked,
+  "aria-disabled": props.disabled || props.accessibilityState?.disabled || undefined,
+  "aria-expanded": props.accessibilityState?.expanded,
+  "aria-hidden": props.accessibilityElementsHidden,
+  "aria-label": props.accessibilityLabel,
+  "aria-selected": props.accessibilityState?.selected,
+});
+
+const content = ({ children }: HostProps) =>
+  typeof children === "function" ? children({ pressed: false }) : children;
+
+export function View(props: HostProps) {
+  return <div {...hostAttributes(props)}>{content(props)}</div>;
+}
+
+export function Text(props: HostProps) {
+  return <span {...hostAttributes(props)}>{content(props)}</span>;
+}
+
+export function Pressable(props: HostProps) {
+  return (
+    <div {...hostAttributes(props)} onClick={props.disabled ? undefined : props.onPress}>
+      {content(props)}
+    </div>
+  );
+}
+
+const Nothing = () => null;
+const Children = ({ children }: { readonly children?: ReactNode }) => children;
+
+export {
+  View as BlurView,
+  View as FormSheet,
+  View as GlassContainer,
+  View as GlassView,
+  View as KeyboardAvoidingView,
+  View as MenuView,
+  View as SafeAreaView,
+  View as Screen,
+  View as ScreenStack,
+  View as ScrollView,
+  View as ScrollViewMarker,
+  View as Split,
+  View as Stack,
+  Children as GestureDetector,
+  Children as NavigationContainer,
+  Children as NavigationIndependentTree,
+  Children as SafeAreaProvider,
+  Children as ScopedTheme,
+  Children as ScopedVariables,
+  Nothing as ActivityIndicator,
+  Nothing as Defs,
+  Nothing as Image,
+  Nothing as LinearGradient,
+  Nothing as Path,
+  Nothing as RefreshControl,
+  Nothing as ScreenStackHeaderConfig,
+  Nothing as SearchBar,
+  Nothing as Stop,
+  Nothing as Svg,
+  Nothing as SvgXml,
+  Nothing as Switch,
+  Nothing as SymbolView,
+  Nothing as TextInput,
+};
+
+export function AnimatedLegendList<Item>(props: {
+  readonly data: ReadonlyArray<Item>;
+  readonly keyExtractor: (item: Item) => string;
+  readonly renderItem: (row: { readonly item: Item }) => ReactNode;
+}) {
+  return props.data.map((item) => (
+    <div key={props.keyExtractor(item)}>{props.renderItem({ item })}</div>
+  ));
+}
+
+const subscription = { remove: () => undefined };
+const listen = () => subscription;
+const noop = () => undefined;
+const identity = <Value,>(value: Value) => value;
+
+export const Platform = {
+  OS: "ios",
+  Version: "26.0",
+  constants: {},
+  isPad: false,
+  select: <Value,>(choices: { readonly ios?: Value; readonly default?: Value }) =>
+    choices.ios ?? choices.default,
+};
+export const StyleSheet = {
+  absoluteFill: {},
+  absoluteFillObject: {},
+  create: identity,
+  flatten: (style: unknown) => Object.assign({}, ...[style].flat(9).filter(Boolean)),
+  hairlineWidth: 1,
+};
+export const AccessibilityInfo = {
+  addEventListener: listen,
+  announceForAccessibility: noop,
+  isReduceMotionEnabled: async () => false,
+};
+export const AppState = { currentState: "active", addEventListener: listen };
+export const Appearance = { getColorScheme: () => "light", addChangeListener: listen };
+export const BackHandler = { addEventListener: listen };
+export const Dimensions = { get: () => windowDimensions(), addEventListener: listen };
+export const I18nManager = { isRTL: false };
+export const Keyboard = { addListener: listen, dismiss: noop, isVisible: () => false };
+export const KeyboardController = { dismiss: noop };
+export const Linking = { addEventListener: listen, openURL: async () => undefined };
+export const Uniwind = { currentTheme: "light", setTheme: noop, updateCSSVariables: noop };
+const colorScheme = () => "light";
+const windowDimensions = () => ({ width: 402, height: 874, scale: 3, fontScale: 1 });
+const safeAreaInsets = () => ({ top: 0, right: 0, bottom: 0, left: 0 });
+export const SafeAreaInsetsContext = createContext(null);
+const keyboardState = <Value,>(
+  select: (keyboard: { readonly height: number; readonly isVisible: boolean }) => Value,
+) => select({ height: 0, isVisible: false });
+export const withUniwind = identity;
+const resolveClassNames = (): CSSProperties => ({});
+
+const timing = {
+  duration: () => timing,
+  delay: () => timing,
+  easing: () => timing,
+  reduceMotion: () => timing,
+};
+export const FadeIn = timing;
+export const FadeOut = timing;
+export const LinearTransition = timing;
+export const Easing = {
+  bezier: () => identity,
+  cubic: identity,
+  ease: identity,
+  in: identity,
+  inOut: identity,
+  linear: identity,
+  out: identity,
+  quad: identity,
+};
+export const ReduceMotion = { System: "system", Never: "never", Always: "always" };
+export const Extrapolation = { CLAMP: "clamp" };
+export const PointerType = { TOUCH: 0 };
+export const cancelAnimation = noop;
+export const cubicBezier = () => identity;
+export const runOnJS = identity;
+const animatedStyle = () => ({});
+const reducedMotion = () => false;
+export const withTiming = <Value,>(
+  value: Value,
+  _timing: unknown,
+  settled?: (finished: boolean) => void,
+) => {
+  settled?.(true);
+  return value;
+};
+const sharedValue = <Value,>(value: Value) => ({ value, get: () => value, set: noop });
+export function useDerivedValue<Value>(derive: () => Value) {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reanimated runs the derivation outside render, on its UI thread.
+  useLayoutEffect(() => void derive());
+  return sharedValue(undefined);
+}
+export const Animated = {
+  View,
+  Text,
+  ScrollView: View,
+  createAnimatedComponent: (component: ElementType) => component,
+};
+
+export const NavigationContext = createContext(undefined);
+export const NavigationRouteContext = createContext(undefined);
+export const HeaderHeightContext = createContext(0);
+export const DefaultTheme = { colors: {}, fonts: {} };
+export const DarkTheme = DefaultTheme;
+const isFocused = () => true;
+const route = () => ({ key: "route", name: "Route", params: undefined });
+const navigationState = () => undefined;
+const navigation = () => ({
+  addListener: () => noop,
+  canGoBack: () => true,
+  getParent: () => undefined,
+  getState: () => ({ index: 0, routes: [] }),
+  dispatch: noop,
+  goBack: noop,
+  navigate: noop,
+  setOptions: noop,
+});
+export const createNavigationContainerRef = () => ({ isReady: () => false, addListener: listen });
+export const createNativeStackNavigator = () => ({
+  Navigator: Children,
+  Screen: ({ component: Component }: { readonly component: ElementType }) => <Component />,
+});
+
+export const requireNativeModule = () => ({});
+export const requireNativeView = () => Nothing;
+export const requireOptionalNativeModule = () => null;
+export const isGlassEffectAPIAvailable = () => false;
+export const openDatabaseAsync = () => new Promise(noop);
+export const DeviceType = { PHONE: 1, TABLET: 2 };
+export const getItemAsync = async () => null;
+export const setItemAsync = async () => undefined;
+export const selectionAsync = async () => undefined;
+export const impactAsync = async () => undefined;
+const auth = () => ({ isLoaded: true, isSignedIn: false });
+
+const defaults: Readonly<Record<string, unknown>> = {
+  "expo-constants": { expoConfig: { version: "0.0.0" } },
+  "react-native-gesture-handler/ReanimatedSwipeable": Children,
+  "react-native-reanimated": Animated,
+};
+export const nativeDefault = (source: string) => defaults[source] ?? Nothing;
+
+export {
+  animatedStyle as useAnimatedStyle,
+  auth as useAuth,
+  colorScheme as useColorScheme,
+  identity as useNativeGesture,
+  identity as usePanGesture,
+  isFocused as useIsFocused,
+  keyboardState as useKeyboardState,
+  navigation as useNavigation,
+  navigationState as useNavigationState,
+  reducedMotion as useReducedMotion,
+  resolveClassNames as useResolveClassNames,
+  route as useRoute,
+  safeAreaInsets as useSafeAreaInsets,
+  sharedValue as useAnimatedValue,
+  sharedValue as useSharedValue,
+  windowDimensions as useWindowDimensions,
+};

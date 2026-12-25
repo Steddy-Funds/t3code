@@ -68,13 +68,14 @@ interface LinkedMachine {
 
 interface ServerOptions {
   readonly environmentId?: string;
+  readonly userKey?: string;
   readonly turnsUsd?: Readonly<Record<string, number>>;
   readonly linked?: ReadonlyArray<LinkedMachine>;
 }
 
 const layerServer = (
   gateway: Gateway,
-  { environmentId = "env-one", turnsUsd = {}, linked = [] }: ServerOptions,
+  { environmentId = "env-one", userKey = FAKE_USER_KEY, turnsUsd = {}, linked = [] }: ServerOptions,
 ) => {
   const layerElsewhere = Layer.mergeAll(
     Layer.succeed(ThreadUsageService.ThreadUsageService, {
@@ -127,7 +128,7 @@ const layerServer = (
     ServerSettings.layerTest({
       gatewayBudget: {
         url: FAKE_CHILD_GATEWAY_URL,
-        userKey: FAKE_USER_KEY,
+        userKey,
         spareKey: FAKE_SPARE_KEY,
       },
     }),
@@ -640,6 +641,10 @@ describe("AppKeys", () => {
           yield* TestClock.adjust("5 seconds");
           const said = yield* Fiber.join(asking);
           assert.deepInclude(said, { usd: 12, partial: true });
+          yield* alone.stop;
+          const withoutUserKey = yield* startServer(gateway, { turnsUsd, userKey: "" });
+          yield* TICK;
+          assert.deepInclude(yield* withoutUserKey.appKeys.unclaimedToday, { usd: 0 });
         }).pipe(running);
       }).pipe(running);
     }).pipe(running),

@@ -1,5 +1,5 @@
 import type { GatewayAccess } from "@t3tools/provider-core/server/driver";
-import { ThreadId, ThreadUsageRead } from "@t3tools/contracts";
+import { ProviderInstanceId, ThreadId, ThreadUsageRead } from "@t3tools/contracts";
 import * as Digest from "effect/crypto/Digest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -67,8 +67,9 @@ const make = Effect.gen(function* () {
     );
     if (instanceIds.length === 0) return 0;
     const after = DateTime.formatIso(since);
-    const active = yield* sql<{ readonly thread_id: string }>`
-      SELECT t.thread_id FROM orchestration_v2_projection_threads t
+    const active = yield* sql<{ readonly thread_id: string; readonly instance_id: string }>`
+      SELECT t.thread_id, json_extract(t.payload_json, '$.modelSelection.instanceId') AS instance_id
+      FROM orchestration_v2_projection_threads t
       WHERE t.updated_at > ${after}
         AND json_extract(t.payload_json, '$.modelSelection.instanceId') IN ${sql.in(instanceIds)}
         AND EXISTS (
@@ -78,11 +79,21 @@ const make = Effect.gen(function* () {
         )
     `;
     const onKey = yield* Effect.filter(
-      active.map((row) => ThreadId.make(row.thread_id)),
-      (threadId) => Effect.map(gatewayKeys.nameFor(threadId), (name) => name === "own"),
+      active.map((row) => ({
+        threadId: ThreadId.make(row.thread_id),
+        instanceId: ProviderInstanceId.make(row.instance_id),
+      })),
+      ({ threadId, instanceId }) =>
+        gatewayKeys.nameFor(threadId).pipe(
+          Effect.flatMap((name) => gatewayKeys.choiceOf(instanceId, name)),
+          Effect.map(({ name }) => name === "own"),
+        ),
       { concurrency: NAMES_AT_ONCE },
     );
-    const turnsUsd = yield* usage.turnsUsd({ threadIds: onKey, since: after });
+    const turnsUsd = yield* usage.turnsUsd({
+      threadIds: onKey.map(({ threadId }) => threadId),
+      since: after,
+    });
     const [apps] = yield* sql<{ readonly usd: number }>`
       SELECT COALESCE(SUM(usage.usd), 0) AS usd FROM thread_app_usage usage
       WHERE usage.at > ${after} AND EXISTS (

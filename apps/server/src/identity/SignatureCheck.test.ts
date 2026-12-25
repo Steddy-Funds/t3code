@@ -326,3 +326,28 @@ it.effect("a missing or failing attachment leaves the row pending for the next r
     expect(yield* row).toEqual([{ verdict_is: "valid" }]);
   }).pipe(Effect.provide(services)),
 );
+
+it.effect("an unreadable row is reported without preventing the next attachment", () =>
+  Effect.gen(function* () {
+    const a = yield* key("ash");
+    const check = yield* Check.SignatureCheck;
+    const roster = yield* Roster.IdentityRoster;
+    const sql = yield* SqlClient.SqlClient;
+    const bridge = yield* Check.SignatureAttachBridge;
+    const seen: MessageId[] = [];
+    yield* bridge.bind((command) =>
+      Effect.sync(() => {
+        seen.push(command.messageId);
+      }),
+    );
+    yield* check.check(yield* signed(a), text);
+    yield* check.check(yield* signed(a, { id: other }), text);
+    yield* sql`UPDATE signed_messages SET statement_json='{' WHERE message_id='message:test'`;
+    yield* roster.pinFirst(a);
+    expect((yield* Effect.flip(check.recheckUnknown(a.fingerprint))).code).toBe("storage_error");
+    expect(seen).toEqual([other]);
+    expect(yield* sql`SELECT verdict_is FROM signed_messages WHERE message_id=${other}`).toEqual([
+      { verdict_is: "valid" },
+    ]);
+  }).pipe(Effect.provide(services)),
+);

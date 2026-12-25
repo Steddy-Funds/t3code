@@ -378,7 +378,10 @@ describe("a thread's tree", () => {
 
   const minute = (at: number) => `2026-11-01T10:${String(at).padStart(2, "0")}:00.000Z`;
 
-  const ordersOver = (messages: ReadonlyArray<Message>): ThreadUsageSources["orders"] => {
+  const ordersOver = (
+    messages: ReadonlyArray<Message>,
+    above: Readonly<Record<string, ReadonlyArray<string>>>,
+  ): ThreadUsageSources["orders"] => {
     const sentBy = (senders: OrderSenders) =>
       messages.filter(
         ({ from, fromMachine }) =>
@@ -418,7 +421,7 @@ describe("a thread's tree", () => {
                   here: new Set(
                     opener !== undefined && opener.fromMachine === undefined
                       ? [id(opener.from)]
-                      : [],
+                      : (above[threadId] ?? []).map(id),
                   ),
                   elsewhere:
                     opener?.fromMachine === undefined
@@ -440,6 +443,7 @@ describe("a thread's tree", () => {
     readonly callPeer: ThreadUsageSources["callPeer"];
     readonly links?: ReadonlyArray<ExecutionEnvironmentDescriptor>;
     readonly messages?: ReadonlyArray<Message>;
+    readonly above?: Readonly<Record<string, ReadonlyArray<string>>>;
     readonly turns?: ReadonlyArray<{
       readonly id: string;
       readonly thread: string;
@@ -454,7 +458,7 @@ describe("a thread's tree", () => {
       environmentId: input.environmentId,
       callPeer: input.callPeer,
       links: Effect.succeed(input.links ?? []),
-      orders: ordersOver(input.messages ?? []),
+      orders: ordersOver(input.messages ?? [], input.above ?? {}),
       corrections: () => Effect.succeed(input.corrections ?? new Map()),
       appCalls: () =>
         Effect.succeed(
@@ -867,7 +871,7 @@ describe("a thread's tree", () => {
           ],
           messages: [
             { from: "cell", ...fromHere, to: "scout", at: 1, startsThread: true },
-            { from: "root", ...fromHere, to: "far", at: 1, startsThread: true },
+            { from: "cell", ...fromHere, to: "far", at: 1, startsThread: true },
             { from: "far-cell", to: "friend", at: 5, turns: ["friendly"] },
             { from: "root", ...fromHere, to: "neighbour", at: 5, turns: ["neighbourly"] },
             { from: "root", ...fromHere, to: "far-cell", at: 7, turns: [] },
@@ -880,6 +884,7 @@ describe("a thread's tree", () => {
           environmentId: here.environmentId,
           callPeer,
           links: [box, old, asleep],
+          above: { cell: ["root"] },
           threads: [
             [usageThread("root"), 1],
             [child("cell", "root", "root"), 10],
@@ -933,7 +938,7 @@ describe("a thread's tree", () => {
         { environmentId: box.environmentId, label: "Box", costUsd: 2_438_100 },
       ]);
 
-      // Neither the report to the thread that launched it nor an answer is billed to the sender.
+      // Neither a report to a thread above its launcher nor an answer is billed to the sender.
       const far = yield* readOne(box.environmentId, "far");
       expect(far.elsewhere.map((row) => row.threadId)).toEqual(["friend"]);
       expect(far.all.costUsd).toBe(38_000);

@@ -39,6 +39,7 @@ const ThreadUsageTool = Tool.make("t3_thread_usage", {
         threadIds: Schema.Array(ThreadId).check(
           Schema.isMaxLength(THREAD_USAGE_STARTED_BY_MAX_THREADS),
         ),
+        launchers: Schema.optional(Schema.Array(ThreadId)),
       }).annotate({ description: "Set by linked machines only." }),
     ),
     keyHash: Schema.optional(

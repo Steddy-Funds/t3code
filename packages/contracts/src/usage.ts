@@ -303,6 +303,7 @@ export const ThreadUsageElsewhere = Schema.Struct({
   threadId: ThreadId,
   title: Schema.optionalKey(Schema.String),
   startedBy: ThreadId,
+  managerOf: Schema.optionalKey(Schema.Array(ThreadId)),
   firstAt: Schema.String,
   usage: ThreadUsageScope,
   under: ForwardCompatibleArray(

@@ -1,6 +1,7 @@
 import {
   type DraftId,
   deriveEffectiveComposerModelState,
+  newThreadDraftModelState,
   useComposerDraftModelState,
 } from "../../composerDraftStore";
 import { draftModelSelectionApplies } from "../../lib/chatThreadActions";
@@ -52,7 +53,14 @@ export function useComposerProviderModel(
     lockedInstanceId,
     threadStarted,
   } = input;
-  const draftModelState = useComposerDraftModelState(threadRef);
+  const storedDraftModelState = useComposerDraftModelState(threadRef);
+  const draftModelState = threadStarted
+    ? storedDraftModelState
+    : newThreadDraftModelState(storedDraftModelState, {
+        settings,
+        providers: providerStatuses,
+        projectId: activeProjectId,
+      });
   const providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry> = providerInstanceEntriesFor(
     providerStatuses,
     settings,

@@ -24,7 +24,7 @@ import { environmentCatalog } from "../../state/environments.ts";
 import { filesystemEnvironment } from "../../state/filesystem.ts";
 import { useNewThreadPlace, useStartMachines } from "../../state/compute.ts";
 import {
-  defaultNewThreadModel,
+  newThreadModel,
   defaultNewThreadRuntimeMode,
   defaultWorkspaceMode,
   type NewChatDraft,
@@ -200,7 +200,7 @@ export function useNewChatContext(draft: NewChatDraft) {
       threadId: draft.threadId,
     }),
   );
-  const model = composerSettings.modelSelection ?? defaultNewThreadModel(config, project);
+  const model = newThreadModel(config, project, composerSettings.modelSelection);
   const runtimeMode = composerSettings.runtimeMode ?? defaultNewThreadRuntimeMode(config, project);
   const placeOffer = useNewThreadPlace(
     environmentId !== null && project !== null && model !== null && canWorktree

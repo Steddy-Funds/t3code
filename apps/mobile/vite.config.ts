@@ -63,6 +63,8 @@ const reactTests = [
   "src/widgets/SubscriptionUsageCoordinator.test.tsx",
 ];
 
+const SCREEN_TESTS = "src/**/*.screens.test.tsx";
+
 const sourceRoot = `${normalizePath(NodeURL.fileURLToPath(new URL("./src", import.meta.url)))}/`;
 const require = NodeModule.createRequire(import.meta.url);
 const babel: {
@@ -73,6 +75,24 @@ const babel: {
 } = require("@babel/core");
 const babelConfig = require("./babel.config.js")({ cache: () => {} });
 const testPlatform = process.env.T3_MOBILE_TEST_PLATFORM === "android" ? "android" : "ios";
+
+const NATIVE_PACKAGE =
+  /^(?:react-native|expo|uniwind|@clerk\/expo|@expo\/ui|@legendapp\/list|@react-native-menu\/menu|@react-navigation\/[\w-]+|@tabler\/icons-react-native)(?:[-/].*)?$/;
+const NATIVE_STAND_INS = normalizePath(
+  NodeURL.fileURLToPath(new URL("./src/testing/native.tsx", import.meta.url)),
+);
+
+const nativeStandIns = {
+  name: "mobile-native-stand-ins",
+  enforce: "pre" as const,
+  resolveId: (source: string) => (NATIVE_PACKAGE.test(source) ? `\0native:${source}` : undefined),
+  load: (id: string) =>
+    id.startsWith("\0native:")
+      ? `export * from ${JSON.stringify(NATIVE_STAND_INS)};
+import { nativeDefault } from ${JSON.stringify(NATIVE_STAND_INS)};
+export default nativeDefault(${JSON.stringify(id.slice("\0native:".length))});`
+      : undefined,
+};
 
 export default defineConfig({
   resolve: {
@@ -88,7 +108,7 @@ export default defineConfig({
         test: {
           name: "unit",
           include: ["**/*.test.{ts,tsx,mjs}"],
-          exclude: ["**/node_modules/**", ...reactTests],
+          exclude: ["**/node_modules/**", ...reactTests, SCREEN_TESTS],
           setupFiles: [
             "./src/i18n/testing.ts",
             "../../packages/shared/src/testing/longTempDir.ts",
@@ -147,6 +167,16 @@ export default defineConfig({
             "../../packages/shared/src/testing/providerEnv.ts",
             "../../packages/shared/src/testing/gitEnv.ts",
           ],
+        },
+      },
+      {
+        extends: true,
+        plugins: [nativeStandIns],
+        test: {
+          name: "screens",
+          include: [SCREEN_TESTS],
+          environment: "jsdom",
+          setupFiles: ["./src/i18n/testing.ts"],
         },
       },
     ],

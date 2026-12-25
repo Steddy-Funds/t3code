@@ -1,5 +1,7 @@
 import { resolveThreadConnectionStatus, type EnvironmentThreadShell } from "./models.ts";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import type { OrchestrationV2BudgetStop } from "@t3tools/contracts";
+import { type M, msg } from "gt-i18n";
 import { hasUnseenRunFailure } from "./threadSettled.ts";
 
 export type ThreadListStatus =
@@ -15,6 +17,8 @@ export type ThreadListStatus =
   | "waiting"
   | "failed"
   | "limited"
+  | "paused"
+  | "checking"
   | "ready";
 
 export type ThreadListStatusInput = Pick<
@@ -29,7 +33,9 @@ export type ThreadListStatusInput = Pick<
   | "remoteWorking"
 > & {
   readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
-  readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest"> | undefined;
+  readonly source?:
+    | Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest" | "budgetStop">
+    | undefined;
 };
 
 export type ThreadUnseenCompletionInput = Pick<EnvironmentThreadShell, "latestRun"> & {
@@ -88,6 +94,8 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
   if (request) return request;
   const connectionStatus = resolveThreadConnectionStatus(thread);
   if (connectionStatus !== null) return connectionStatus;
+  const budgetStop = thread.source?.budgetStop?.state;
+  if (budgetStop === "paused" || budgetStop === "checking") return budgetStop;
   if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) {
     return "waiting";
   }
@@ -108,6 +116,23 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
     return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
   }
   return backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) ? "waiting" : "ready";
+}
+
+export function budgetPauseNotice(
+  budgetStop: OrchestrationV2BudgetStop | undefined,
+  time: string | null,
+  resolve: M,
+): string | null {
+  switch (budgetStop?.state) {
+    case "paused":
+      return time === null
+        ? resolve(msg("Paused, budget opens soon"))
+        : resolve(msg`Paused, budget opens around ${{ time }}`);
+    case "checking":
+      return resolve(msg("Stopped, checking why"));
+    default:
+      return null;
+  }
 }
 
 /** Row status: a failure the user has already opened settles to ready, like Done. */
@@ -139,7 +164,7 @@ export function shouldRecedeThreadListRow(input: {
   ) {
     return false;
   }
-  if (input.status === "preparing" || input.status === "working" || input.status === "waiting") {
+  if (["preparing", "working", "waiting", "paused", "checking"].includes(input.status)) {
     return true;
   }
   if (input.status === "ready" || input.status === "approval") {

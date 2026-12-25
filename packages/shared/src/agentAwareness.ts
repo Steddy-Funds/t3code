@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+import { goesOnByItself } from "./budgetStop.ts";
 import {
   backgroundWorkHoldsCompletion,
   backgroundWorkNeedsUserAction,
@@ -116,6 +117,7 @@ export interface ProjectThreadAwarenessV2Input {
   readonly thread: Pick<
     OrchestrationV2ThreadShell,
     | "activityRunStatus"
+    | "budgetStop"
     | "delegatedFrom"
     | "promotedAt"
     | "id"
@@ -229,7 +231,7 @@ function resolveThreadAwarenessPhaseV2(
         ? "running"
         : "completed";
     case "failed":
-      return "failed";
+      return goesOnByItself(thread.budgetStop) ? null : "failed";
     case "idle":
     case "queued":
     case "interrupted":

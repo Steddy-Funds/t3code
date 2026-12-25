@@ -50,6 +50,7 @@ function failedThread(
     snoozedUntil: null,
     latestRun: { runId: "run-1", completedAt: new Date(0).toISOString() },
     limitRecovery: null,
+    source: {},
     runtime: { status: "failed", lastErrorClass, lastErrorCode, usageLimitResetAt: resetAt },
   } as unknown as EnvironmentThreadShell;
 }
@@ -81,6 +82,48 @@ describe("UsageLimitRecoveryCard", () => {
     );
     expect(container.textContent).toContain("ChatGPT usage limit reached");
     expect(container.textContent).not.toContain("did not report a reset time");
+    expect([...container.querySelectorAll("button")].map((button) => button.textContent)).toEqual(
+      actions,
+    );
+  });
+
+  it.each([
+    [
+      { state: "paused", until: new Date(DAY_MS).toISOString() },
+      /^Paused, budget opens around \S/,
+      ["Cancel auto-resume", "Snooze until reset"],
+    ],
+    [
+      { state: "paused", until: new Date(DAY_MS).toISOString() },
+      new RegExp(`^Paused, budget opens around .*${new Date(DAY_MS).getDate()}`),
+      ["Cancel auto-resume", "Snooze until reset"],
+      new Date(3 * DAY_MS).toISOString(),
+    ],
+    [{ state: "checking" }, /^Stopped, checking why$/, []],
+    [{ state: "stopped" }, /^Usage limit reached\. Reset/, []],
+  ])("says what a budget stop means: %o", (budgetStop, words, actions, snoozedUntil?: string) => {
+    using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
+    vi.useFakeTimers({ now: 0 });
+    const resetAt = new Date(DAY_MS).toISOString();
+    const thread = {
+      ...failedThread(resetAt),
+      limitRecovery: { runId: "run-1", resetAt, autoResume: budgetStop.state !== "stopped" },
+      source: { budgetStop },
+      runtime: {
+        ...failedThread(resetAt).runtime,
+        lastErrorCode: budgetStop.state === "checking" ? CHATGPT_USAGE_LIMIT_CODE : null,
+      },
+      snoozedUntil: snoozedUntil ?? null,
+    } as unknown as EnvironmentThreadShell;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+    act(() =>
+      root.render(
+        <UsageLimitRecoveryCard thread={thread} environmentId={"env-1" as EnvironmentId} />,
+      ),
+    );
+    expect(container.querySelector("span")?.textContent).toMatch(words);
     expect([...container.querySelectorAll("button")].map((button) => button.textContent)).toEqual(
       actions,
     );

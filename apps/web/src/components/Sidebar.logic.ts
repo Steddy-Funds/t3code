@@ -939,7 +939,10 @@ type ThreadStatusInput = Pick<
   lastVisitedAt?: string | null | undefined;
   pendingBackgroundTasks?: SidebarThreadSummary["pendingBackgroundTasks"] | undefined;
   source?:
-    | Pick<SidebarThreadSummary["source"], "pendingRuntimeRequest" | "latestRunQuiet">
+    | Pick<
+        SidebarThreadSummary["source"],
+        "pendingRuntimeRequest" | "latestRunQuiet" | "budgetStop"
+      >
     | undefined;
   blockedOnThreadWait?: boolean | undefined;
 };
@@ -1363,6 +1366,16 @@ export function resolveThreadStatusPill(input: {
           : connectionStatus === "reconnecting"
             ? msg("Reconnecting")
             : msg("Offline"),
+      colorClass: "text-sidebar-muted-foreground",
+      dotClass: "bg-sidebar-muted-foreground",
+      pulse: false,
+    };
+  }
+
+  const budgetStop = thread.source?.budgetStop?.state;
+  if (budgetStop === "paused" || budgetStop === "checking") {
+    return {
+      label: budgetStop === "paused" ? msg("Paused") : msg("Checking"),
       colorClass: "text-sidebar-muted-foreground",
       dotClass: "bg-sidebar-muted-foreground",
       pulse: false,

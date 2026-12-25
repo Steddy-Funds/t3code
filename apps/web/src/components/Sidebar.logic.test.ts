@@ -352,6 +352,42 @@ describe("resolveThreadListRowStatus", () => {
     expect(resolveThreadListRowStatus({ ...opened, latestRun: null })).toBe("failed");
   });
 
+  it.each([
+    ["paused", "Paused"],
+    ["checking", "Checking"],
+  ] as const)(
+    "shows a thread the budget has %s as that, not failed, done or working",
+    (state, label) => {
+      const until = "2026-03-09T15:40:00.000Z";
+      const source = {
+        pendingRuntimeRequest: null,
+        latestRunQuiet: undefined,
+        budgetStop: state === "paused" ? { state, until } : { state },
+      };
+      const limited = {
+        ...failed,
+        runtime: { ...failedRuntime, lastErrorClass: "usage_limit" as const },
+        lastVisitedAt: "2026-03-09T10:01:00.000Z",
+        source,
+      };
+      const held = { ...limited, runtime: { ...failedRuntime, status: "starting" as const } };
+      for (const thread of [limited, held]) {
+        expect(resolveThreadListStatus(thread)).toBe(state);
+        expect(resolveThreadListRowStatus(thread)).toBe(state);
+        expect(resolveThreadStatusPill({ thread })).toMatchObject({ label, pulse: false });
+      }
+      expect(resolveThreadListStatus({ ...limited, hasPendingApprovals: true })).toBe("approval");
+      expect(
+        resolveThreadListStatus({
+          ...limited,
+          source: { ...source, budgetStop: { state: "stopped" } },
+        }),
+      ).toBe("limited");
+      const row = { isUnread: false, isWoke: false, isActive: false, isSelected: false };
+      expect(shouldRecedeThreadListRow({ ...row, status: state })).toBe(true);
+    },
+  );
+
   it("does not show a stopped run as an unseen completion", () => {
     for (const status of ["interrupted", "cancelled"] as const) {
       const stopped = {

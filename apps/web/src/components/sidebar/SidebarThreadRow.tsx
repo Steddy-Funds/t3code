@@ -1,3 +1,4 @@
+import { goesOnByItself } from "@t3tools/shared/budgetStop";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -494,7 +495,7 @@ function SidebarThreadTooltip({
             </div>
           </div>
         ) : null}
-        {thread.runtime?.lastError ? (
+        {thread.runtime?.lastError && !goesOnByItself(thread.source.budgetStop) ? (
           <div
             className={cn(
               "flex min-w-0 items-center gap-2",
@@ -789,9 +790,16 @@ export function resolveThreadStatusPresentation(
         icon: "working" as const,
         className: "text-info-foreground",
       }
-    : input.status === "waiting"
-      ? (input.wait ?? {
-          label: gt({ context: "thread status" })`Waiting`,
+    : input.status === "waiting" || input.status === "paused" || input.status === "checking"
+      ? ((input.status === "waiting" ? input.wait : undefined) ?? {
+          label:
+            input.status === "paused"
+              ? gt({
+                  context: "thread status: the budget is used up and it goes on by itself",
+                })`Paused`
+              : input.status === "checking"
+                ? gt({ context: "thread status: it stopped and the app still reads why" })`Checking`
+                : gt({ context: "thread status" })`Waiting`,
           icon: "waiting" as const,
           className: "text-muted-foreground",
         })

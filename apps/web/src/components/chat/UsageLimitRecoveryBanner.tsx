@@ -2,11 +2,13 @@ import { mSource, useMessages, T, msg, useGT } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { MessageResolver } from "~/i18n/messages";
 import {
+  type OrchestrationV2BudgetStop,
   type OrchestrationV2LimitRecovery,
   type OrchestrationV2LimitRecoveryUpdate,
   type RunId,
 } from "@t3tools/contracts";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
+import { budgetPauseNotice } from "@t3tools/client-runtime/state/thread-status";
 import { deadlineStore } from "@t3tools/client-runtime/clock";
 import { limitRecoveryOwnsSnooze } from "@t3tools/client-runtime/state/thread-execution";
 import {
@@ -33,6 +35,7 @@ type RecoveryProps = {
   requestPending: boolean;
   snoozedUntil: string | null;
   recovery: OrchestrationV2LimitRecovery | null;
+  budgetStop: OrchestrationV2BudgetStop | undefined;
   timestampFormat: TimestampFormat;
   resetPassed?: boolean;
   displayPassed?: boolean;
@@ -85,7 +88,7 @@ export function useUsageLimitRecoveryBannerItem(
   return usageLimitRecoveryBannerItem({ ...props, resetPassed, displayPassed }, resolve);
 }
 
-function usageLimitRecoveryBannerItem(
+export function usageLimitRecoveryBannerItem(
   props: RecoveryProps,
   resolve: MessageResolver = mSource,
 ): ComposerBannerStackItem {
@@ -97,9 +100,10 @@ function usageLimitRecoveryBannerItem(
   const displayPassed = props.displayPassed ?? (displayAtMs !== null && displayAtMs <= Date.now());
   const workspaceLimit = errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || errorCode === CHATGPT_USAGE_LIMIT_CODE;
-  const recoveryActions = canSchedule ? (
-    <RecoveryActions key={`${runId}:${resetAt}`} {...props} />
-  ) : null;
+  const recoveryActions =
+    canSchedule && props.budgetStop?.state !== "stopped" ? (
+      <RecoveryActions key={`${runId}:${resetAt}`} {...props} />
+    ) : null;
   const resumesUpcoming = resumes && !displayPassed;
   const shownAt = resumesUpcoming ? displayAt : resetAt;
   const formattedTime = shownAt
@@ -113,6 +117,29 @@ function usageLimitRecoveryBannerItem(
           ? resolve(msg`Reset ${{ time: formattedTime }}`)
           : resolve(msg`Resets ${{ time: formattedTime }}`)
       : resolve(msg("Reset time unavailable; retry manually"));
+  const budgetPause = budgetPauseNotice(
+    props.budgetStop,
+    props.budgetStop?.until === undefined || resetPassed
+      ? null
+      : formatUpcomingTimestamp(
+          props.budgetStop.until,
+          timestampFormat,
+          undefined,
+          undefined,
+          resolve,
+        ),
+    resolve,
+  );
+  if (budgetPause !== null) {
+    return {
+      id: `usage-limit-recovery:${runId}`,
+      variant: "info",
+      group: "environment",
+      icon: <GaugeIcon />,
+      title: budgetPause,
+      actions: props.budgetStop?.state === "paused" ? recoveryActions : null,
+    };
+  }
   if (!chatGptLimit) {
     return {
       id: `usage-limit-recovery:${runId}`,

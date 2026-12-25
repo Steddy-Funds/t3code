@@ -521,6 +521,18 @@ const STATUS_BY_STATUS: Partial<Record<ThreadListStatus, StatusEntry>> = {
     icon: "exclamationmark.circle.fill",
     color: (theme) => theme.danger,
   },
+  paused: {
+    label: msg({
+      context: "thread status, the budget is used up and it goes on by itself",
+    })`Paused`,
+    icon: "circle.dashed.inset.filled",
+    color: (theme) => theme.muted,
+  },
+  checking: {
+    label: msg({ context: "thread status, it stopped and the app still reads why" })`Checking`,
+    icon: "circle.dashed.inset.filled",
+    color: (theme) => theme.muted,
+  },
   limited: {
     label: msg({ context: "thread status, usage limit reached" })`Limited`,
     icon: "exclamationmark.circle.fill",
@@ -612,7 +624,7 @@ function threadCardStatus(
       !syncing &&
       thread.titleRegeneration == null,
     // The card dims while its thread is busy.
-    fade: busy && !selected,
+    fade: (busy || status === "paused" || status === "checking") && !selected,
     // Busy rows already fade, and rows that ask for something stay clear.
     syncDimmed: syncing && status === "ready",
   };

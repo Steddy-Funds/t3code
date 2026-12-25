@@ -722,6 +722,8 @@
   "a7c7e020c4e22e3b": "Preparando",
   "a64bf8a49e0b84ca": "Trabajando",
   "9842880493c5d4b3": "Esperando",
+  "08f6272d66e5836b": "En pausa",
+  "b64cfe2756d48473": "Comprobando",
   "9a8534c8e2ca9b28": "Limitado",
   "ceaaa8a697aee9fd": "Objetivo",
   "52faf41995975ee3": "Hecho",
@@ -8743,6 +8745,9 @@
     ]
   ],
   "45fefda8ed839d5d": "No se pudo sincronizar el hilo.",
+  "d00254b7e1b8fd9d": "En pausa, el presupuesto se abre pronto",
+  "15572010935739a5": ["En pausa, el presupuesto se abre hacia: ", ["time"]],
+  "eddd94c45d38bcf1": "Detenido, comprobando el motivo",
   "da591440b6b0d949": "No se pudo cargar la actividad anterior.",
   "716d2957c562c136": "El historial de trabajo cambió. Vuelve a cargarlo.",
   "97041f24cb34b781": "No se pudo usar el crédito de restablecimiento.",

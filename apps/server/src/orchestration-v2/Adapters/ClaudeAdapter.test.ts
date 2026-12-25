@@ -9526,6 +9526,30 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("times a wake by when Claude did it, not by when its run came up", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Run the build in the background.");
+      yield* h.claude.emitAll([wakeTaskStarted, wakeNotification, turnOneResult]);
+      yield* h.awaitTerminal(1);
+      const beganAt = yield* DateTime.now;
+      yield* h.claude.emitAndWait(wakeTurnInit);
+      yield* h.claude.emitAndWait(wakeAssistant);
+      yield* TestClock.adjust("2 minutes");
+      yield* h.claude.emitAndWait(wakeResult);
+      yield* h.awaitContinuation(1);
+      yield* TestClock.adjust("3 hours");
+
+      yield* h.startWakeTurn("Background task completed.", { providerTurnOrdinal: 2 });
+      yield* h.awaitTerminal(2);
+      assert.deepInclude(h.lastProviderTurn(), {
+        status: "completed",
+        startedAt: beganAt,
+        completedAt: DateTime.add(beganAt, { minutes: 2 }),
+      });
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("settles a continuation whose wake turn a user turn absorbed", () =>
     Effect.gen(function* () {
       const h = yield* makeClaudeHarness();

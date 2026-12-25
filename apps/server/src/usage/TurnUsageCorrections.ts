@@ -15,7 +15,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { PersistenceSqlError } from "../persistence/Errors.ts";
 import { forkParked } from "../serverActivation.ts";
-import { correctSessionTurns, loggedRequests, type SessionLog } from "./turnUsageCorrection.ts";
+import {
+  correctSessionTurns,
+  countedBeyondLog,
+  loggedRequests,
+  type SessionLog,
+} from "./turnUsageCorrection.ts";
 import { type AllowedTranscripts, UsageService } from "./UsageService.ts";
 import {
   listTranscriptFiles,
@@ -29,6 +34,8 @@ const SWEEP_INTERVAL = Duration.minutes(30);
 /** Time left idle after a session, as a multiple of the time it took. */
 const IDLE_SHARE = 3;
 const WRITE_CHUNK = 500;
+/** Raised with `recordedSessions` naming the corrections an older rule got wrong. */
+const COUNTING_RULE = 2;
 
 const UsageJson = Schema.fromJsonString(TurnTokenUsage);
 const decodeUsage = Schema.decodeUnknownOption(UsageJson);
@@ -66,6 +73,8 @@ interface RecordedSession {
   readonly log_bytes: number | null;
   readonly has_uncorrected: number;
   readonly has_gap: number;
+  /** An older rule kept a record beside the requests it counts, which other turns were given. */
+  readonly has_outdated: number;
 }
 
 type LogFile = TranscriptFile & { readonly main: boolean };
@@ -96,6 +105,14 @@ export const make = Effect.fn("TurnUsageCorrections.make")(function* (
       corrected_at TEXT NOT NULL
     ) WITHOUT ROWID
   `;
+  const columns = yield* sql<{ readonly name: string }>`
+    SELECT name FROM pragma_table_info('turn_usage_corrections')
+  `;
+  if (!columns.some((column) => column.name === "counting_rule")) {
+    yield* sql`
+      ALTER TABLE turn_usage_corrections ADD COLUMN counting_rule INTEGER NOT NULL DEFAULT 1
+    `;
+  }
   yield* sql`
     CREATE INDEX IF NOT EXISTS turn_usage_corrections_thread_idx
     ON turn_usage_corrections(thread_id)
@@ -143,7 +160,13 @@ export const make = Effect.fn("TurnUsageCorrections.make")(function* (
           AND EXISTS (
             SELECT 1 FROM json_each(turn.payload_json, '$.turnTokenUsage.modelUsage')
             WHERE json_extract(value, '$.modelCalls') IS NOT NULL
-          ), 0) = 0) AS has_gap
+          ), 0) = 0) AS has_gap,
+        MAX(COALESCE(correction.counting_rule < ${COUNTING_RULE}
+          AND correction.usage_json IS NULL
+          AND correction.log_bytes > 0
+          AND (json_extract(turn.payload_json, '$.turnTokenUsage.inputTokens') > 0
+            OR json_extract(turn.payload_json, '$.turnTokenUsage.otherUsage.inputTokens') > 0
+          ), 0)) AS has_outdated
       FROM orchestration_v2_projection_provider_turns turn
       JOIN orchestration_v2_projection_provider_threads provider
         ON provider.provider_thread_id = turn.provider_thread_id
@@ -247,15 +270,21 @@ export const make = Effect.fn("TurnUsageCorrections.make")(function* (
       recorded.map((session) => session.provider_thread_id),
     );
     const speeds = yield* transcripts.resolveSpeeds(logs.flatMap((log) => log.records));
-    const corrected = correctSessionTurns(
-      turns.map((turn) => ({
-        id: turn.id,
-        startedMs: Date.parse(turn.started_at),
-        endedMs: turn.completed_at === null ? null : Date.parse(turn.completed_at),
-        usage: Option.getOrNull(decodeUsage(turn.usage_json)),
-      })),
-      loggedRequests(logs, speeds),
-    );
+    const recordedTurns = turns.map((turn) => ({
+      id: turn.id,
+      startedMs: Date.parse(turn.started_at),
+      endedMs: turn.completed_at === null ? null : Date.parse(turn.completed_at),
+      usage: Option.getOrNull(decodeUsage(turn.usage_json)),
+    }));
+    const requests = loggedRequests(logs, speeds);
+    const corrected = correctSessionTurns(recordedTurns, requests);
+    const beyond = requests.length === 0 ? 0 : countedBeyondLog(recordedTurns, requests, corrected);
+    if (beyond > 0) {
+      yield* Effect.logWarning("A session's turns count more than its log holds.", {
+        session: recorded[0]!.session_id,
+        tokens: beyond,
+      });
+    }
     const rows = turns.flatMap((turn) => {
       if (turn.completed_at === null) return [];
       const usage = corrected.get(turn.id) ?? null;
@@ -267,6 +296,7 @@ export const make = Effect.fn("TurnUsageCorrections.make")(function* (
           usage_json: usage === null ? null : encodeUsage(usage),
           log_bytes: logBytes,
           corrected_at: correctedAt,
+          counting_rule: COUNTING_RULE,
         },
       ];
     });
@@ -283,7 +313,8 @@ export const make = Effect.fn("TurnUsageCorrections.make")(function* (
           END,
           completed_at = excluded.completed_at,
           log_bytes = excluded.log_bytes,
-          corrected_at = excluded.corrected_at
+          corrected_at = excluded.corrected_at,
+          counting_rule = excluded.counting_rule
       `,
       { discard: true },
     ).pipe(sql.withTransaction, sqlError("write"));
@@ -317,7 +348,12 @@ export const make = Effect.fn("TurnUsageCorrections.make")(function* (
         const files = logs.get(session) ?? [];
         const bytes = files.reduce((total, file) => total + file.size, 0);
         const corrected = Math.max(...rows.map((row) => row.log_bytes ?? -1));
-        if (bytes <= corrected && rows.every((row) => row.has_uncorrected === 0)) continue;
+        if (
+          bytes <= corrected &&
+          rows.every((row) => row.has_uncorrected === 0 && row.has_outdated === 0)
+        ) {
+          continue;
+        }
         // An unreadable folder may hold the log, so its absence is not stored.
         if (!files.some((file) => file.main) && !complete) continue;
         const startedMs = yield* Clock.currentTimeMillis;

@@ -49,7 +49,12 @@ import {
   TurnUsageCorrections,
   type TurnUsageCorrection,
 } from "./TurnUsageCorrections.ts";
-import { correctSessionTurns, type LoggedRequest } from "./turnUsageCorrection.ts";
+import {
+  correctSessionTurns,
+  countedBeyondLog,
+  type LoggedRequest,
+  type SessionTurn,
+} from "./turnUsageCorrection.ts";
 import {
   summarizeThreadUsage,
   type ThreadUsageSources,
@@ -663,6 +668,52 @@ describe("usage corrected from a session's logs", () => {
     expect(correctSessionTurns([turn("turn", 100, 200, recorded)], []).get("turn")).toBeNull();
   });
 
+  it("counts a wake stored after its requests once, whether or not its record finds them", () => {
+    const wake = (recorded: number) => {
+      const turns = [
+        turn("before", 100, 200, usage({ inputTokens: 1_000, outputTokens: 1 })),
+        turn("wake", 900, 900, usage({ inputTokens: recorded, outputTokens: 2 })),
+      ];
+      const requests = [logged(150, 1_000), logged(300, 400), logged(310, 500), logged(320, 600)];
+      const corrected = correctSessionTurns(turns, requests);
+      const beyond = [corrected, new Map(corrected).set("wake", null)].map((counted) =>
+        countedBeyondLog(turns, requests, counted),
+      );
+      return { rows: [...corrected.values()].map(rows), beyond };
+    };
+    expect(wake(900)).toEqual({ rows: [[[1_600, 2]], [[900, 2]]], beyond: [0, 0] });
+    expect(wake(950)).toEqual({ rows: [[[2_500, 4]], []], beyond: [0, 952] });
+    const lost = [
+      turn("before", 100, 200, usage({ inputTokens: 1_000, outputTokens: 1 })),
+      turn("lost", 900, 900, usage({ inputTokens: 950, outputTokens: 2 })),
+    ];
+    expect(correctSessionTurns(lost, [logged(150, 1_000)]).get("lost")).toBeNull();
+  });
+
+  it("counts a turn inside another turn's time once", () => {
+    const recorded = (inputTokens: number, outputTokens: number) =>
+      usage({ inputTokens, outputTokens, otherUsage: { inputTokens: 0, outputTokens: 0 } });
+    const total = (turns: ReadonlyArray<SessionTurn>, requests: ReadonlyArray<LoggedRequest>) =>
+      [...correctSessionTurns(turns, requests).values()]
+        .flatMap((corrected) => corrected?.modelUsage ?? [])
+        .reduce((sum, row) => sum + row.cachedInputTokens, 0);
+    // One run replayed the wakes from both sides of a user's turn.
+    const around = [
+      turn("before", 0, 100, recorded(1_000, 1)),
+      turn("wakes", 250, 870, recorded(4_100, 2)),
+      turn("user", 300, 800, recorded(3_000, 1)),
+    ];
+    const requests = [logged(50, 1_000), logged(260, 2_000), logged(500, 3_000)];
+    expect(total(around, [...requests, logged(860, 2_100)])).toBe(8_100);
+    const inside = [
+      turn("before", 0, 100, recorded(1_000, 1)),
+      turn("user", 250, 870, recorded(3_000, 2)),
+      turn("wake", 300, 800, recorded(2_000, 1)),
+    ];
+    const nested = [logged(50, 1_000), logged(260, 1_000), logged(500, 2_000), logged(860, 2_000)];
+    expect(total(inside, nested)).toBe(6_000);
+  });
+
   /** One Claude session: its turns, its logs in a real folder, and the job that corrects them. */
   const withSession = <A, E>(
     body: (session: {
@@ -689,6 +740,8 @@ describe("usage corrected from a session's logs", () => {
       /** Cache reads by turn, as recorded where nothing was corrected. */
       readonly reads: Effect.Effect<Record<string, number>, PersistenceSqlError>;
       readonly storedTurns: Effect.Effect<number, SqlError>;
+      /** Leaves a turn's correction as the first counting rule stored one it found nothing for. */
+      readonly keptByOldRule: (id: string) => Effect.Effect<void, SqlError>;
     }) => Effect.Effect<A, E>,
   ) =>
     Effect.gen(function* () {
@@ -786,6 +839,11 @@ describe("usage corrected from a session's logs", () => {
           storedTurns: sql<{ readonly count: number }>`
             SELECT COUNT(*) AS count FROM turn_usage_corrections
           `.pipe(Effect.map(([row]) => row?.count ?? 0)),
+          keptByOldRule: (id) =>
+            sql`
+              UPDATE turn_usage_corrections SET usage_json = NULL, counting_rule = 1
+              WHERE provider_turn_id = ${id}
+            `.pipe(Effect.asVoid),
         });
       }).pipe(
         Effect.provide(
@@ -904,6 +962,24 @@ describe("usage corrected from a session's logs", () => {
         yield* session.turn("second", 44.9, 46, measured(2_000, 1));
         yield* session.sweepAt(100);
         expect(yield* session.reads).toEqual({ first: 1_100, second: 2_000 });
+      }),
+    ),
+  );
+
+  it.effect("counts a session again that an older rule counted twice, once", () =>
+    withSession((session) =>
+      Effect.gen(function* () {
+        yield* session.log("main", "a1", 5, read(1_000));
+        yield* session.turn("turn", 0, 10, measured(1_000, 1, 0, true));
+        yield* session.log("main", "w1", 20, read(2_000));
+        yield* session.turn("wake", 90, 90, measured(2_000, 1));
+        yield* session.sweepAt(130);
+        yield* session.keptByOldRule("wake");
+        expect((yield* session.corrected).has("wake")).toBe(false);
+        expect(yield* session.sweepAt(160)).toBe(2);
+        expect((yield* session.corrected).has("wake")).toBe(true);
+        expect(yield* session.reads).toEqual({ turn: 1_000, wake: 2_000 });
+        expect(yield* session.sweepAt(190)).toBe(0);
       }),
     ),
   );

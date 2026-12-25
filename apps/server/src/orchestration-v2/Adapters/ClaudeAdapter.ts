@@ -6045,6 +6045,8 @@ interface ActiveClaudeTurnContext {
   readonly providerTurnId: OrchestrationV2ProviderTurn["id"];
   readonly providerTurnOrdinal: number;
   readonly startedAt: DateTime.Utc;
+  /** When Claude began it. A wake its run waited behind began before `startedAt`. */
+  nativeStartedAt: DateTime.Utc;
   readonly itemOrdinals: Map<string, number>;
   readonly planIds: Map<string, OrchestrationV2PlanArtifact["id"]>;
   readonly assistant: {
@@ -7350,8 +7352,8 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
         const pendingSubagentFramesByToolUseId = yield* Ref.make(
           new Map<string, ReadonlyArray<SDKMessage>>(),
         );
-        // A gateway's relative reset counts from the result's arrival, not its replay.
-        const bufferedResultArrivals = new WeakMap<SDKMessage, DateTime.Utc>();
+        // A turn's time and a gateway's relative reset count from arrival, not from the replay.
+        const bufferedArrivals = new WeakMap<SDKMessage, DateTime.Utc>();
         // A continuation can replay a wake on a later query; only the query that wrote it can finish it.
         const bufferedWakeSources = new WeakMap<SDKMessage, ClaudeAgentSdkQuerySession>();
         const wakeBuffers = yield* Ref.make(
@@ -7910,7 +7912,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
               },
               ordinal: context.providerTurnOrdinal,
               status: "running",
-              startedAt: context.startedAt,
+              startedAt: context.nativeStartedAt,
               completedAt: null,
               tokenUsage,
               ...(turnTokenUsage === undefined ? {} : { turnTokenUsage }),
@@ -8784,8 +8786,11 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
           },
           ordinal: input.context.providerTurnOrdinal,
           status: input.status,
-          startedAt: input.context.startedAt,
-          completedAt: input.completedAt,
+          startedAt: input.context.nativeStartedAt,
+          completedAt:
+            input.completedAt === null
+              ? null
+              : DateTime.max(input.completedAt, input.context.nativeStartedAt),
           ...(input.context.executedModel === undefined
             ? {}
             : { model: input.context.executedModel }),
@@ -11416,6 +11421,8 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
             "completed" | "interrupted" | "failed" | "cancelled"
           >;
           readonly completedAt: DateTime.Utc;
+          /** The last replayed frame of a wake that ended before its run and left no result. */
+          readonly lastFrame?: SDKMessage | undefined;
           readonly failure?: OrchestrationV2ProviderFailure;
           readonly threadDisposition?: "reusable" | "broken";
           readonly result?: SDKResultMessage;
@@ -11693,6 +11700,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
                   threadDisposition,
                   ...(promptDropped ? { promptDropped: true as const } : {}),
                 };
+          const endFrame = input.result ?? input.lastFrame;
           yield* Effect.all(
             [
               emitProviderEvent({
@@ -11702,7 +11710,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
                   ...providerTurnPayload({
                     context: input.context,
                     status: input.status,
-                    completedAt: input.completedAt,
+                    completedAt: (endFrame && bufferedArrivals.get(endFrame)) ?? input.completedAt,
                   }),
                   ...(promptDropped ? { promptDropped: true as const } : {}),
                   turnTokenUsage: normalizeClaudeTurnTokenUsage(
@@ -12222,9 +12230,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
               childThreadId: registered?.childThreadId,
             });
           }
-          if (message.type === "result") {
-            bufferedResultArrivals.set(message, yield* DateTime.now);
-          }
+          bufferedArrivals.set(message, yield* DateTime.now);
           bufferedWakeSources.set(message, wakeInput.source);
           if (isClaudeRootTurnFrame(message)) {
             yield* forgetAbsorbedWake(wakeInput.nativeThreadId);
@@ -14480,7 +14486,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
                   })
                 : providerFailureFromResult(
                     message,
-                    bufferedResultArrivals.get(message) ?? completedAt,
+                    bufferedArrivals.get(message) ?? completedAt,
                     failureHint,
                     usageLimited,
                   );
@@ -16414,6 +16420,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
               providerTurnId,
               providerTurnOrdinal,
               startedAt,
+              nativeStartedAt: startedAt,
               itemOrdinals: new Map(),
               planIds: new Map(),
               assistant: {
@@ -16597,6 +16604,11 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
             // Transcript reads suspend replay; hold SDK frames until the buffer is applied to preserve order.
             yield* sdkMessageLock.withPermits(1)(
               Effect.gen(function* () {
+                const wakeBegan = (yield* Ref.get(wakeBuffers))
+                  .get(querySession.nativeThreadId)
+                  ?.messages.find(isClaudeRootTurnFrame);
+                context.nativeStartedAt =
+                  (wakeBegan && bufferedArrivals.get(wakeBegan)) ?? startedAt;
                 yield* attachTurn;
                 const nativeThreadId = context.nativeThreadId;
                 const buffered = (yield* Ref.get(wakeBuffers)).get(nativeThreadId)?.messages ?? [];
@@ -16713,8 +16725,12 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
                 const wakeSource =
                   wakeStart === undefined ? undefined : bufferedWakeSources.get(wakeStart);
                 if (wakeAbsorbed || (hasOpaqueTaskNotification && !context.nativeWakeStarted)) {
-                  const completedAt = yield* DateTime.now;
-                  yield* finalizeActiveTurn({ context, status: "completed", completedAt });
+                  yield* finalizeActiveTurn({
+                    context,
+                    status: "completed",
+                    completedAt: yield* DateTime.now,
+                    lastFrame: drained.at(-1),
+                  });
                   if (leavesLaterWake) yield* offerBufferedWake(nativeThreadId);
                 } else if (
                   context.nativeWakeStarted &&
@@ -16739,8 +16755,12 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
                       onlyIfRunningInRun: context.input.runId,
                     });
                   }
-                  const completedAt = yield* DateTime.now;
-                  yield* finalizeActiveTurn({ context, status: "interrupted", completedAt });
+                  yield* finalizeActiveTurn({
+                    context,
+                    status: "interrupted",
+                    completedAt: yield* DateTime.now,
+                    lastFrame: drained.at(-1),
+                  });
                   if (leavesLaterWake) yield* offerBufferedWake(nativeThreadId);
                 } else if (!context.nativeWakeStarted && !turnInput.resume) {
                   yield* Effect.sleep(CLAUDE_WAKE_TURN_START_DEADLINE).pipe(

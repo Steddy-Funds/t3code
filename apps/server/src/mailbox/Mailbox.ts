@@ -4,7 +4,6 @@ import {
   MailAlreadyClosedError,
   MailAttachmentNotFoundError,
   type MailboxError,
-  MailboxNotAvailableError,
   type MailboxSnapshot,
   MailboxStorageError,
   type MailClosedInput,
@@ -364,6 +363,33 @@ const make = Effect.gen(function* () {
     if (messagesOf(record).some(({ by, seq }) => by === "user" && seq > newest)) return;
     yield* store.putDraft(mailId, draftWithoutClick(reply, now));
   }, store.keep("mailbox.saveDraft"));
+
+  const delayOne = Effect.fn("Mailbox.delayOne")(function* (
+    mailId: MailId,
+    until: IsoDateTime | null,
+    now: IsoDateTime,
+  ) {
+    const record = yield* shown(mailId, now);
+    const { standing } = record;
+    if (!isUsersTurn(standing)) return yield* new MailNotYourTurnError({ mailId });
+    if (until !== null) {
+      yield* store.update(record, { standing: { state: "delayed", until } }, now);
+      yield* store.event(mailId, "delayed", now);
+    } else if (standing.state === "delayed") {
+      const queuedAt = record.queuedAt ?? now;
+      yield* store.update(record, { standing: { state: "open" }, queuedAt }, now);
+      yield* store.event(mailId, "undone", now);
+    }
+  });
+
+  const delay: Mailbox["Service"]["delay"] = Effect.fn("Mailbox.delay")(function* ({
+    mailIds,
+    until,
+  }) {
+    const now = yield* nowIso;
+    const ahead = until !== null && until > now ? until : null;
+    yield* Effect.forEach(mailIds, (mailId) => delayOne(mailId, ahead, now), { discard: true });
+  }, store.change("mailbox.delay"));
 
   const done: Mailbox["Service"]["done"] = Effect.fn("Mailbox.done")(function* ({
     mails,
@@ -734,9 +760,7 @@ const make = Effect.gen(function* () {
     closed,
     reply,
     saveDraft,
-    delay: Effect.fn("Mailbox.delay")(() =>
-      Effect.fail(new MailboxNotAvailableError({ operation: "mailbox.delay" })),
-    ),
+    delay,
     done,
     undo,
     addFile,

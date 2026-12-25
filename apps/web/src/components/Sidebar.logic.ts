@@ -935,6 +935,7 @@ type ThreadStatusInput = Pick<
   | "runtime"
   | "connectionPhase"
   | "remoteWorking"
+  | "agentsWorking"
 > & {
   lastVisitedAt?: string | null | undefined;
   pendingBackgroundTasks?: SidebarThreadSummary["pendingBackgroundTasks"] | undefined;
@@ -1423,7 +1424,12 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) return waiting();
+  if (
+    thread.agentsWorking === true ||
+    backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])
+  ) {
+    return waiting();
+  }
 
   const hasPlanReadyPrompt =
     !thread.hasPendingUserInput &&

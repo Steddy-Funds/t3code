@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { textDirection } from "~/textDirection";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -22,12 +22,12 @@ import {
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import {
   deriveThreadSubagentsOverview,
+  type OverviewRemoteAgent,
   type ThreadSubagentOverviewRow,
 } from "@t3tools/client-runtime/state/thread-subagents";
 import { subagentRequest, threadFamilyRead } from "@t3tools/client-runtime/state/threads";
 import {
   AuthOrchestrationOperateScope,
-  type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
   type ScopedThreadRef,
   type ServerProvider,
@@ -56,12 +56,12 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import {
   readThreadShell,
+  useAgentTree,
   useDescendantSubagentShells,
   useHiddenThreadKeys,
   useProjects,
   useQuietThreadProjection,
   useQuietThreadShell,
-  useReopenedRemoteTasks,
   useServerConfigs,
 } from "~/state/entities";
 import { useEnvironment, useEnvironmentProvidersIgnoringCheckedAt } from "~/state/environments";
@@ -69,12 +69,11 @@ import { useLinkedThreadOpener } from "~/state/linkedThreadView";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
-import { threadEnvironment, threadFamilies } from "~/state/threads";
+import { agentTreeFamilies, threadEnvironment, threadFamilies } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
-import { useOpenThreadFamily } from "../ThreadRouteView";
 import { ThreadPromotionButton } from "../ThreadPromotionButton";
 import { Button } from "../ui/button";
 import { MiddleTruncate } from "../ui/middle-truncate";
@@ -189,9 +188,11 @@ function RowActionButton(props: {
 function SubagentRowTrailing(props: {
   readonly status: ThreadSubagentOverviewRow["status"];
   readonly active: boolean;
+  readonly offline?: boolean;
   readonly attention?: string | null;
   readonly timing: ReturnType<typeof toSubagentElapsedInput>;
 }) {
+  const gt = useGT();
   const m = useMessages();
   const failed = props.status === "failed";
   const hasElapsed = deriveSubagentElapsedMs(props.timing, 0) !== null;
@@ -210,7 +211,10 @@ function SubagentRowTrailing(props: {
     >
       {showLabel ? (
         <span className={props.attention ? "font-medium" : undefined}>
-          {props.attention ?? threadRelationshipStatusLabel(props.status, m)}
+          {props.attention ??
+            (props.offline
+              ? gt({ context: "agent status" })`Offline`
+              : threadRelationshipStatusLabel(props.status, m))}
         </span>
       ) : null}
       {hasElapsed ? (
@@ -343,15 +347,13 @@ function SubagentRowLayout(props: {
 
 function RemoteSubagentRow(props: {
   readonly row: ThreadSubagentOverviewRow;
-  readonly subagent: OrchestrationV2Subagent & {
-    readonly remoteChild: NonNullable<OrchestrationV2Subagent["remoteChild"]>;
-  };
+  readonly remote: OverviewRemoteAgent;
 }) {
   const ctx = use(PanelCtx)!;
   const gt = useGT();
   const trigger = useSideThreadTrigger();
-  const { row, subagent } = props;
-  const { remoteChild } = subagent;
+  const { row, remote: remoteChild } = props;
+  const { subagent } = row;
   const childRef = scopeThreadRef(remoteChild.environmentId, remoteChild.threadId);
   const childShell = useQuietThreadShell(childRef);
   const connected = useEnvironment(remoteChild.environmentId)?.connection.phase === "connected";
@@ -366,14 +368,20 @@ function RemoteSubagentRow(props: {
   const title = formatSubagentDisplayTitle(
     nonEmptyTitle(childShell?.title) ??
       nonEmptyTitle(titles.data?.[childRef.threadId]) ??
-      nonEmptyTitle(subagent.title) ??
+      nonEmptyTitle(subagent?.title) ??
+      nonEmptyTitle(remoteChild.title) ??
       gt`Subagent`,
   );
   const opener = useLinkedThreadOpener(ctx.threadRef, remoteChild, title);
+  const providerInstanceId = subagent?.providerInstanceId ?? remoteChild.shell?.providerInstanceId;
   const provider = ctx.providersByEnvironment
     .get(remoteChild.environmentId)
-    ?.find((entry) => entry.instanceId === subagent.providerInstanceId);
-  const preview = formatCompactPreview(subagentDetailPreview(subagent));
+    ?.find((entry) => entry.instanceId === providerInstanceId);
+  const latestMessage = remoteChild.shell?.latestVisibleMessage;
+  const preview = formatCompactPreview(
+    (subagent ? subagentDetailPreview(subagent) : null) ??
+      (latestMessage?.role === "assistant" ? latestMessage.text : null),
+  );
 
   return (
     <li className="list-none">
@@ -381,13 +389,19 @@ function RemoteSubagentRow(props: {
         rowId={row.key}
         depth={row.depth}
         avatar={
-          <EnvironmentSubagentAvatar
-            environmentId={ctx.threadRef.environmentId}
-            providerInstanceId={subagent.providerInstanceId}
-            driver={provider?.driver}
-            remote={remoteChild}
-            status={row.status}
-          />
+          providerInstanceId === undefined ? (
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-full border border-border/70 bg-muted">
+              <ThreadRelationshipIcon fallbackIcon={BotIcon} status={row.status} />
+            </span>
+          ) : (
+            <EnvironmentSubagentAvatar
+              environmentId={ctx.threadRef.environmentId}
+              providerInstanceId={providerInstanceId}
+              driver={provider?.driver}
+              remote={remoteChild}
+              status={row.status}
+            />
+          )
         }
         title={title}
         titleBadge={
@@ -401,6 +415,7 @@ function RemoteSubagentRow(props: {
           <SubagentRowTrailing
             status={row.status}
             active={row.active}
+            offline={row.offline}
             timing={toSubagentElapsedInput(row)}
           />
         }
@@ -416,7 +431,9 @@ function RemoteSubagentRow(props: {
             </span>
           ) : null
         }
-        updatedAt={!row.active && row.updatedAt ? DateTime.formatIso(row.updatedAt) : null}
+        updatedAt={
+          !row.active && !row.offline && row.updatedAt ? DateTime.formatIso(row.updatedAt) : null
+        }
         triggerProps={opener ? trigger(opener.open, { panel: opener.mode === "linked" }) : null}
         actions={
           childShell ? (
@@ -457,11 +474,7 @@ function SubagentRowItem(props: {
   );
   const [phaseOpen, setPhaseOpen] = useState<ReadonlyMap<number, boolean>>(() => new Map());
 
-  if (subagent?.remoteChild !== undefined) {
-    return (
-      <RemoteSubagentRow row={row} subagent={{ ...subagent, remoteChild: subagent.remoteChild }} />
-    );
-  }
+  if (row.remote !== null) return <RemoteSubagentRow row={row} remote={row.remote} />;
 
   const title = formatSubagentDisplayTitle(
     nonEmptyTitle(workflowGroup?.workflow.workflowName) ??
@@ -854,8 +867,9 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   const navigate = useNavigate();
   const { environmentId, threadId } = threadRef;
 
-  useOpenThreadFamily(threadRef, true);
-  const familyReadState = threadFamilyRead(
+  useAtomMount(agentTreeFamilies.mountAtom(threadRef, "panel"));
+  const familyReadState = useAtomValue(agentTreeFamilies.readAtom(threadRef));
+  const ownFamilyRead = threadFamilyRead(
     useAtomValue(threadFamilies.familyAtom(environmentId, threadId)),
   );
   const projection = useQuietThreadProjection(threadRef)?.projection ?? null;
@@ -864,7 +878,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
   const hiddenKeys = useHiddenThreadKeys();
   const allProjects = useProjects();
-  const reopenedRemoteTasks = useReopenedRemoteTasks(threadRef);
+  const agentTree = useAgentTree(threadRef);
   const openSurfaces = useRightPanelStore(
     (state) => selectThreadRightPanelState(state.byThreadKey, threadRef).surfaces,
   );
@@ -881,9 +895,9 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     currentThreadId: threadId,
     projection,
     shells: descendantShells,
-    reopenedRemoteTaskIds: reopenedRemoteTasks,
+    agentTree,
     isThreadHidden: (targetId) => hiddenKeys.has(threadKey({ environmentId, threadId: targetId })),
-    childShellsComplete: familyReadState === "settled",
+    childShellsComplete: ownFamilyRead === "settled",
     resolve: m,
   });
 
@@ -950,7 +964,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
               <Button
                 size="xs"
                 variant="outline"
-                onClick={() => threadFamilies.refresh(appAtomRegistry, environmentId, threadId)}
+                onClick={() => agentTreeFamilies.retry(appAtomRegistry, threadRef)}
               >
                 <T>Retry</T>
               </Button>
@@ -1013,7 +1027,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
                   <Button
                     size="xs"
                     variant="outline"
-                    onClick={() => threadFamilies.refresh(appAtomRegistry, environmentId, threadId)}
+                    onClick={() => agentTreeFamilies.retry(appAtomRegistry, threadRef)}
                   >
                     <T>Retry</T>
                   </Button>
@@ -1024,7 +1038,14 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
 
           <footer className="flex items-center justify-between border-t border-border/60 px-2.5 py-1.5 text-2xs text-muted-foreground">
             <span className="min-w-0 truncate tabular-nums">
-              {summarizeSubagentStatuses(overview.statuses, m)}
+              {[
+                summarizeSubagentStatuses(overview.statuses, m),
+                overview.offlineCount > 0
+                  ? gt`${plural({ count: overview.offlineCount }, { one: part`${{ count: overview.offlineCount }} agent offline`, other: part`${{ count: overview.offlineCount }} agents offline` })}`
+                  : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
               {" · "}
               {gt`${plural(
                 { count: overview.totalCount },

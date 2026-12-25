@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import type { ApplicationStoredEvent } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
+import { makeForegroundWorkTracker } from "./foregroundWork.ts";
 import { makeShellChangeLog, shellReplayFromChanges } from "./ShellChangeLog.ts";
 import {
   SHELL_EVENT_BATCH_SIZE,
@@ -35,9 +36,11 @@ const THREAD_UPDATES: ReadonlyArray<readonly [string, object?]> = [
   ["message.updated"],
   ["node.updated"],
   ["provider-turn.updated"],
-  ["turn-item.updated", { type: "command_execution" }],
+  ["turn-item.updated", { type: "command_execution", runId: "run", status: "running" }],
+  ["turn-item.updated", { type: "command_execution", runId: "run", status: "completed" }],
   ["turn-item.updated", { type: "secret_request" }],
-  ["run.updated"],
+  ["run.updated", { id: "run", status: "running" }],
+  ["run.updated", { id: "run", status: "completed" }],
   ["thread.settled"],
   ["thread.pinned"],
   ["thread.deleted"],
@@ -87,12 +90,16 @@ describe("shellReplayFromChanges", () => {
     for (const active of [["child"], ["child", "late-child"]]) {
       for (const afterSequence of [0, 3, 4, 100, lateChildAt - 1, lateChildAt, 2_990, 3_000]) {
         const replayedIds = new Set(active);
+        const isForegroundItem = makeForegroundWorkTracker();
+        for (const stored of events) {
+          if (stored.sequence <= afterSequence && "event" in stored) isForegroundItem(stored.event);
+        }
         const expected = coalesceShellApplicationEvents(
           events
             .filter(
               (stored) =>
                 stored.sequence > afterSequence &&
-                shouldPublishShellApplicationEvent(stored, replayedIds),
+                shouldPublishShellApplicationEvent(stored, replayedIds, isForegroundItem),
             )
             .map(toShellApplicationEvent),
         );

@@ -4396,6 +4396,18 @@
   "08a29ac62ed7b44d": "Odepnij",
   "912fa18b4e5bb780": "Cofnij dokończenie",
   "1fd83569bffef27c": "Obudź",
+  "2788fba6d747c3f7": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " agenci offline"],
+        "many": [["count"], " agentów offline"],
+        "one": [["count"], " agent offline"],
+        "other": [["count"], " agentów offline"]
+      }
+    ]
+  ],
   "0311ad49db915a1c": "Repozytoria",
   "ffb70d35dc17a8fa": "Wybierz repozytoria",
   "3b547051bce84063": "Brak repozytoriów",
@@ -26745,7 +26757,10 @@
   "5729b6b27905b9d4": "Load monitor",
   "d4f2072532a0205e": "Active",
   "f5239078ea3fe736": "Lineage",
+  "d768ee8bc80a6ba1": "Nie udało się wczytać zakończonych agentów. Spróbuj ponownie",
   "7c98fda3790e75db": "Starting agent",
+  "2b8c26165a27565e": "Offline",
+  "aa992f70f179e9be": ", offline, ostatnio widziany przy pracy",
   "12c2ee9d493f4f36": ", working",
   "f86f234992af3685": ", idle",
   "07c7417ff0cce8c4": [["rateLabel"], " tokens per minute"],

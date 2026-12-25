@@ -17,6 +17,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import {
   deriveThreadSubagentsOverview,
   hasAnyThreadSubagents,
+  overviewRowSubagent,
   subagentThreadTarget,
   type SubagentThreadTarget,
   type ThreadSubagentOverviewRow,
@@ -42,7 +43,7 @@ import { Atom } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react-native";
 import { use, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -55,7 +56,9 @@ import { cn } from "../../lib/cn";
 import { LIST_SECTION_RADIUS } from "../../components/ui/ListSection";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useEnvironmentServerConfig, useProjects, useQuietThreadShell } from "../../state/entities";
+import { appAtomRegistry } from "../../state/atom-registry";
 import {
+  agentTreeFamilies,
   environmentThreadDetails,
   environmentThreadShells,
   threadFamilies,
@@ -254,14 +257,6 @@ const NO_FAMILY_MOUNT_ATOM = Atom.make(null).pipe(
   Atom.withLabel("mobile-thread-family-mount:empty"),
 );
 
-function useMountThreadFamily(target: AgentsTarget | null, scope: "badge" | "sheet"): void {
-  useAtomMount(
-    target === null
-      ? NO_FAMILY_MOUNT_ATOM
-      : threadFamilies.mountAtom(target.environmentId, target.threadId, scope),
-  );
-}
-
 export function useThreadTurnSubagents(target: AgentsTarget | null): ThreadTurnSubagents | null {
   return useAtomValue(
     target === null
@@ -271,7 +266,11 @@ export function useThreadTurnSubagents(target: AgentsTarget | null): ThreadTurnS
 }
 
 export function useThreadHasSubagents(target: AgentsTarget | null): boolean {
-  useMountThreadFamily(target, "badge");
+  useAtomMount(
+    target === null
+      ? NO_FAMILY_MOUNT_ATOM
+      : threadFamilies.mountAtom(target.environmentId, target.threadId, "badge"),
+  );
   const subagentsSource = useAtomValue(
     target === null
       ? EMPTY_SUBAGENTS_SOURCE_ATOM
@@ -350,13 +349,15 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
       ),
     },
   ] as const;
-  useMountThreadFamily(target, "sheet");
+  useAtomMount(agentTreeFamilies.mountAtom(target, "sheet"));
+  const treeRead = useAtomValue(agentTreeFamilies.readAtom(target));
   const familyReadState = threadFamilyRead(
     useAtomValue(threadFamilies.familyAtom(target.environmentId, target.threadId)),
   );
 
   const subagentsSource = useAtomValue(environmentThreadDetails.subagentsSourceAtom(target));
   const descendantShells = useAtomValue(environmentThreadShells.descendantSubagentsAtom(target));
+  const agentTree = useAtomValue(environmentThreadShells.agentTreeAtom(target));
   const parentShell = useQuietThreadShell(target)?.source ?? null;
   const serverConfig = useEnvironmentServerConfig(target.environmentId);
   const allProjects = useProjects();
@@ -378,15 +379,16 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
     currentThreadId: target.threadId,
     projection: subagentsSource,
     shells: descendantShells,
+    agentTree,
     childShellsComplete: familyReadState === "settled",
     resolve: messages,
   });
   const reachSubagents = [
-    ...overview.rows.flatMap((row) => (row.subagent === null ? [] : [row.subagent])),
-    ...[...overview.workflowMemberDescendants.values()].flatMap((descendants) =>
-      descendants.flatMap((row) => (row.subagent === null ? [] : [row.subagent])),
-    ),
-  ];
+    ...overview.rows,
+    ...[...overview.workflowMemberDescendants.values()].flat(),
+  ].flatMap((row) =>
+    row.remote === null ? [] : [{ childThreadId: null, remoteChild: row.remote }],
+  );
   const reach = useLinkedThreadReach(target.environmentId, reachSubagents);
   const hasLiveAgent = overview.liveCount > 0;
 
@@ -473,6 +475,17 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
             role="tab"
           />
           <AgentsFamilySummary thread={target} />
+          {treeRead === "failed" && view !== "active" ? (
+            <Pressable
+              accessibilityRole="button"
+              className="min-h-11 items-center justify-center"
+              onPress={() => agentTreeFamilies.retry(appAtomRegistry, target)}
+            >
+              <Text className="text-sm text-foreground-muted">
+                {gt`Could not load finished agents. Retry`}
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
       }
       data={listItems}
@@ -594,10 +607,14 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
     />
   );
 
-  const count = Math.max(overview.liveCount, counts.running);
+  const count = agentTree?.live ?? overview.liveCount;
+  const offline = agentTree?.unreachable ?? 0;
   const subtitle = [
     count > 0
       ? gt`${plural({ count }, { one: part`${{ count }} running`, other: part`${{ count }} running` })}`
+      : null,
+    offline > 0
+      ? gt`${plural({ count: offline }, { one: part`${{ count: offline }} agent offline`, other: part`${{ count: offline }} agents offline` })}`
       : null,
     counts.waiting > 0 ? gt`${{ waiting: counts.waiting }} waiting` : null,
     counts.family > 1 ? gt`${{ family: counts.family }} in family` : null,
@@ -733,34 +750,15 @@ function AgentRowBody(props: {
   const { row, tree } = props;
   const gt = useGT();
   const messages = useMessages();
-  const displaySubagent =
-    row.subagent ??
-    (row.childShell !== null
-      ? {
-          threadId: row.parentThreadId,
-          childThreadId: row.childThreadId,
-          model: row.childShell.modelSelection.model,
-          modelSelection: row.childShell.modelSelection,
-          providerInstanceId: row.childShell.providerInstanceId,
-          title: row.childShell.title || null,
-          prompt: "",
-          status: row.status,
-          result: null,
-        }
-      : null);
+  const displaySubagent = overviewRowSubagent(row);
   if (displaySubagent === null) return null;
 
-  const target: SubagentThreadTarget | null =
-    row.subagent !== null
-      ? subagentThreadTarget(
-          row.subagent,
-          tree.environmentId,
-          tree.reach.ownConnection,
-          tree.reach.isLinked,
-        )
-      : row.childThreadId !== null
-        ? { environmentId: tree.environmentId, threadId: row.childThreadId }
-        : null;
+  const target: SubagentThreadTarget | null = subagentThreadTarget(
+    displaySubagent,
+    tree.environmentId,
+    tree.reach.ownConnection,
+    tree.reach.isLinked,
+  );
   const presentation = resolveSubagentRowPresentation(displaySubagent, target !== null, messages);
 
   const content = (
@@ -777,7 +775,9 @@ function AgentRowBody(props: {
             textRole="label"
             className={cn("shrink-0 font-t3-medium", SUBAGENT_TONE_TEXT_CLASS[presentation.tone])}
           >
-            {presentation.statusLabel}
+            {row.offline
+              ? gt({ context: "agent status" })`Offline, last seen working`
+              : presentation.statusLabel}
           </Text>
           <AgentElapsed row={row} tickSeconds={tree.tickSeconds} />
           {presentation.runsOn !== null ? (
@@ -790,17 +790,24 @@ function AgentRowBody(props: {
               </Text>
             </>
           ) : null}
-          <MetaSeparator />
-          <SubagentMetadataSegments
-            environmentId={tree.environmentId}
-            subagent={displaySubagent}
-            hoisted={{
-              providerLookup: tree.providerLookup,
-              parentShell: tree.shellsById.get(row.parentThreadId) ?? tree.parentShell,
-              childShell: row.childShell,
-              projectsById: tree.projectsById,
-            }}
-          />
+          {displaySubagent.providerInstanceId === undefined ? null : (
+            <>
+              <MetaSeparator />
+              <SubagentMetadataSegments
+                environmentId={tree.environmentId}
+                subagent={{
+                  ...displaySubagent,
+                  providerInstanceId: displaySubagent.providerInstanceId,
+                }}
+                hoisted={{
+                  providerLookup: tree.providerLookup,
+                  parentShell: tree.shellsById.get(row.parentThreadId) ?? tree.parentShell,
+                  childShell: row.childShell,
+                  projectsById: tree.projectsById,
+                }}
+              />
+            </>
+          )}
         </>
       }
       footer={

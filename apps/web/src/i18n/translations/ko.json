@@ -3313,6 +3313,15 @@
   "08a29ac62ed7b44d": "고정 해제",
   "912fa18b4e5bb780": "정리 취소",
   "1fd83569bffef27c": "다시 알림 취소",
+  "2788fba6d747c3f7": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["에이전트 ", ["count"], "개 오프라인"]
+      }
+    ]
+  ],
   "0311ad49db915a1c": "저장소",
   "ffb70d35dc17a8fa": "저장소 선택",
   "3b547051bce84063": "저장소 없음",
@@ -23764,7 +23773,10 @@
   "5729b6b27905b9d4": "Load monitor",
   "d4f2072532a0205e": "Active",
   "f5239078ea3fe736": "Lineage",
+  "d768ee8bc80a6ba1": "완료된 에이전트를 불러오지 못했습니다. 다시 시도",
   "7c98fda3790e75db": "Starting agent",
+  "2b8c26165a27565e": "오프라인",
+  "aa992f70f179e9be": ", 오프라인, 마지막 확인 시 작업 중",
   "12c2ee9d493f4f36": ", working",
   "f86f234992af3685": ", idle",
   "07c7417ff0cce8c4": [["rateLabel"], " tokens per minute"],

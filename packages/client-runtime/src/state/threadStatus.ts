@@ -37,7 +37,9 @@ export type ThreadUnseenCompletionInput = Pick<EnvironmentThreadShell, "latestRu
   readonly source?: Pick<EnvironmentThreadShell["source"], "latestRunQuiet"> | undefined;
 };
 
-export type ThreadListRowStatusInput = ThreadListStatusInput & ThreadUnseenCompletionInput;
+export type ThreadListRowStatusInput = ThreadListStatusInput &
+  ThreadUnseenCompletionInput &
+  Pick<EnvironmentThreadShell, "agentsWorking">;
 
 export function hasUnseenCompletion(thread: ThreadUnseenCompletionInput): boolean {
   const completedAt = thread.latestRun?.completedAt;
@@ -110,16 +112,20 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
   return backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) ? "waiting" : "ready";
 }
 
-/** Row status: a failure the user has already opened settles to ready, like Done. */
+/**
+ * Row status: a failure the user has already opened settles to ready, like Done. A finished
+ * thread whose agents, or their agents, still work is not done yet.
+ */
 export function resolveThreadListRowStatus(thread: ThreadListRowStatusInput): ThreadListStatus {
   const status = resolveThreadListStatus(thread);
   // A runtime failure without a failed run has nothing to date it, so it stays.
-  if (status !== "failed" || thread.latestRun?.status !== "failed") return status;
-  return hasUnseenRunFailure(thread)
-    ? status
-    : backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])
-      ? "waiting"
-      : "ready";
+  const seenFailure =
+    status === "failed" && thread.latestRun?.status === "failed" && !hasUnseenRunFailure(thread);
+  if (status !== "ready" && !seenFailure) return status;
+  return thread.agentsWorking === true ||
+    backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])
+    ? "waiting"
+    : "ready";
 }
 
 /** Whether a row steps back visually: it is busy, or it is read and has nothing new. */

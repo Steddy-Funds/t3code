@@ -46,11 +46,12 @@ import type { RpcSession } from "../rpc/session.ts";
 import * as ShellSnapshotLoader from "./shellSnapshotHttp.ts";
 import type { DeferredShellSnapshot } from "./shellPullRequests.ts";
 import {
-  applyShellStreamEventsWithStatus,
+  applyShellDeltas,
   type ShellStreamEvent,
   mergeShellSnapshotProjects,
   reuseUnchangedThreadShells,
   sameThreadPullRequests,
+  type ReceivedAgentCount,
 } from "./shellReducer.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
 
@@ -76,6 +77,8 @@ export interface EnvironmentShellState {
   };
   /** Sequences of the thread removals applied since the latest authoritative snapshot. */
   readonly removedAt: ReadonlyMap<ThreadId, number>;
+  /** Agent counts received since that snapshot for threads it left out; see `thread.agents`. */
+  readonly agentCounts: ReadonlyMap<ThreadId, ReceivedAgentCount>;
 }
 
 /** The event sequence an environment's shell has applied through; undefined before its snapshot. */
@@ -110,6 +113,7 @@ export function shellCommandHistoryInvalidated(
 }
 
 const EMPTY_REMOVALS: ReadonlyMap<ThreadId, number> = new Map();
+const EMPTY_AGENT_COUNTS: ReadonlyMap<ThreadId, ReceivedAgentCount> = new Map();
 // Shared by every shell state, so a rebuilt one never reuses a generation another already used.
 let lastShellGeneration = 0;
 
@@ -119,6 +123,7 @@ export const EMPTY_SHELL_STATE: EnvironmentShellState = {
   error: Option.none(),
   generation: 0,
   removedAt: EMPTY_REMOVALS,
+  agentCounts: EMPTY_AGENT_COUNTS,
 };
 
 function shellStatusForSnapshot(
@@ -194,7 +199,11 @@ interface ShellSubscription {
 
 function shellIdentity(
   environment: Pick<ExecutionEnvironmentDescriptor, "serverVersion" | "databaseMigration">,
-  flags: { readonly shellThreadFamilies?: boolean; readonly shellOlderSettled?: boolean },
+  flags: {
+    readonly shellThreadFamilies?: boolean;
+    readonly shellOlderSettled?: boolean;
+    readonly shellAgentCounts?: boolean;
+  },
 ): ShellOriginIdentity {
   const omitIdleSubagents = flags.shellThreadFamilies === true;
   return {
@@ -203,6 +212,7 @@ function shellIdentity(
     databaseMigration: environment.databaseMigration ?? null,
     omitIdleSubagents,
     omitOlderSettled: flags.shellOlderSettled === true && omitIdleSubagents,
+    ...(flags.shellAgentCounts === true ? { agentCounts: true as const } : {}),
   };
 }
 
@@ -224,7 +234,8 @@ function sameShellIdentity(left: ShellOriginIdentity, right: ShellOriginIdentity
     left.serverVersion === right.serverVersion &&
     left.databaseMigration === right.databaseMigration &&
     left.omitIdleSubagents === right.omitIdleSubagents &&
-    left.omitOlderSettled === right.omitOlderSettled
+    left.omitOlderSettled === right.omitOlderSettled &&
+    left.agentCounts === right.agentCounts
   );
 }
 
@@ -550,53 +561,29 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     const receivedAtMs = yield* Clock.currentTimeMillis;
     const flushDeltas = () => {
       if (deltas.length > 0 && Option.isSome(next.snapshot)) {
-        const applied = applyShellStreamEventsWithStatus(next.snapshot.value, deltas);
+        const applied = applyShellDeltas({ ...next, snapshot: next.snapshot.value }, deltas);
         if (applied.missingPatchTarget) {
           snapshotRequired = true;
           deltas = [];
           return;
         }
-        const appliedSequence = applied.snapshot.snapshotSequence;
-        let sequence = next.snapshot.value.snapshotSequence;
-        let removedAt: Map<ThreadId, number> | undefined;
-        for (const delta of deltas) {
-          if (delta.sequence <= sequence || delta.sequence > appliedSequence) continue;
-          switch (delta.kind) {
-            case "thread.removed":
-              removedAt ??= new Map(next.removedAt);
-              removedAt.set(delta.threadId, delta.sequence);
-              break;
-            case "thread.updated":
-              // Replayed catch-up deltas may predate a backward host clock correction.
-              if (!waiting) {
-                observeServerTime(
-                  environmentId,
-                  DateTime.toEpochMillis(delta.thread.updatedAt),
-                  receivedAtMs,
-                );
-              }
-              break;
-            case "thread.patched":
-              if (!waiting && delta.patch.updatedAt !== undefined) {
-                observeServerTime(
-                  environmentId,
-                  DateTime.toEpochMillis(delta.patch.updatedAt),
-                  receivedAtMs,
-                );
-              }
-              break;
-            case "cursor":
-            case "project.updated":
-            case "project.removed":
-              break;
-            default:
-              continue;
+        // Replayed catch-up deltas may predate a backward host clock correction.
+        if (!waiting) {
+          for (const delta of applied.applied) {
+            const updatedAt =
+              delta.kind === "thread.updated"
+                ? delta.thread.updatedAt
+                : delta.kind === "thread.patched"
+                  ? delta.patch.updatedAt
+                  : undefined;
+            if (updatedAt === undefined) continue;
+            observeServerTime(environmentId, DateTime.toEpochMillis(updatedAt), receivedAtMs);
           }
-          sequence = delta.sequence;
         }
         next = {
           ...next,
-          removedAt: removedAt ?? next.removedAt,
+          removedAt: applied.removedAt,
+          agentCounts: applied.agentCounts,
           snapshot: Option.some(applied.snapshot),
           status: waiting ? "synchronizing" : "live",
           error: Option.none(),
@@ -707,6 +694,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         error: Option.none(),
         generation,
         removedAt: authoritative ? EMPTY_REMOVALS : next.removedAt,
+        agentCounts: authoritative ? EMPTY_AGENT_COUNTS : next.agentCounts,
       };
     }
     flushDeltas();
@@ -1186,6 +1174,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           compactShell: true as const,
           compactIds: true as const,
           acceptShellDeltas: true as const,
+          acceptAgentCounts: true as const,
         };
         if (attemptId === null) {
           return { ...omission, requestCompletionMarker: true as const };

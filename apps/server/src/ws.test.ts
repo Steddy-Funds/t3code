@@ -56,7 +56,9 @@ import {
   type OrchestrationV2CheckpointScope,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderSession,
+  type OrchestrationV2Run,
   type OrchestrationV2ShellSnapshot,
+  type OrchestrationV2ShellStreamItem,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
@@ -92,10 +94,31 @@ import * as Ws from "./ws.ts";
 import { type Rpc, RpcGroup, RpcMessage, RpcSerialization, RpcServer } from "effect/rpc";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as Latch from "effect/Latch";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import {
+  AVAILABLE_CONNECTION_STATE,
+  type SupervisorConnectionState,
+} from "../../../packages/client-runtime/src/connection/model.ts";
+import type { EnvironmentConnectionPhase } from "../../../packages/client-runtime/src/connection/presentation.ts";
+import * as EnvironmentRegistry from "../../../packages/client-runtime/src/connection/registry.ts";
+import * as EnvironmentSupervisor from "../../../packages/client-runtime/src/connection/supervisor.ts";
+import { createAgentTreeFamilyAtoms } from "../../../packages/client-runtime/src/state/agentTreeFamilies.ts";
+import type { EnvironmentCatalogState } from "../../../packages/client-runtime/src/state/connections.ts";
+import {
+  EMPTY_SHELL_STATE,
+  type EnvironmentShellState,
+} from "../../../packages/client-runtime/src/state/environmentShells.ts";
+import {
+  applyShellDeltas,
   applyShellStreamEvents,
   mergeShellSnapshotProjects,
+  type ShellStreamEvent,
 } from "../../../packages/client-runtime/src/state/shellReducer.ts";
+import { createThreadFamilyAtoms } from "../../../packages/client-runtime/src/state/threadFamilies.ts";
+import { flattenAgentTree } from "../../../packages/client-runtime/src/state/threadRelationships.ts";
+import { createEnvironmentThreadShellAtoms } from "../../../packages/client-runtime/src/state/threadShell.ts";
 import * as Statement from "effect/sql/Statement";
 
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
@@ -126,6 +149,7 @@ import * as ServerSettings from "./serverSettings.ts";
 
 import { CodexProviderCapabilities } from "./orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
+import { loadShellSnapshotParts } from "./orchestration-v2/ShellStream.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
@@ -3924,6 +3948,730 @@ const seedOmittableShellThread = Effect.fn("test.seedOmittableShellThread")(func
   }
   yield* sink.write({ events });
 });
+
+it.effect("tells the threads above an agent how many they have when one comes or goes", () =>
+  Effect.gen(function* () {
+    const store = yield* OrchestrationEventStore.OrchestrationEventStore;
+    const rootId = ThreadId.make("thread:agents-root");
+    const childId = ThreadId.make("thread:agents-child");
+    const seed = (id: ThreadId, parentThreadId: ThreadId | null, deleted = false) =>
+      seedOmittableShellThread({
+        id,
+        projectId: ProjectId.make("project:agents"),
+        instanceId: ProviderInstanceId.make("codex"),
+        parentThreadId,
+        rootThreadId: rootId,
+        deleted,
+      });
+    yield* seed(rootId, null);
+    yield* seed(childId, rootId);
+    const afterSequence = yield* store.latestApplicationSequence;
+    yield* seed(ThreadId.make("thread:agents-new"), childId);
+    yield* seed(ThreadId.make("thread:agents-gone"), childId, true);
+    const read = (acceptAgentCounts: boolean) =>
+      subscribeOrchestrationV2Shell({
+        afterSequence,
+        requestCompletionMarker: true,
+        ...(acceptAgentCounts ? { acceptAgentCounts } : {}),
+      }).pipe(
+        Effect.flatMap((stream) =>
+          stream.pipe(
+            Stream.takeUntil((item) => item.kind === "synchronized"),
+            Stream.runCollect,
+          ),
+        ),
+      );
+    const items = yield* read(true);
+    const counts = items.filter((item) => item.kind === "thread.agents");
+    assert.sameDeepMembers(
+      counts.map(({ threadId, agentCount }) => [threadId, agentCount]),
+      [
+        [rootId, 2],
+        [childId, 1],
+      ],
+    );
+    // They are as of the last change, and right before it: the cursor its own item sets would make
+    // them stale, and so would a snapshot from between the changes under the first one's sequence.
+    const deltas = items.filter((item) => "sequence" in item);
+    const lastChange = deltas.at(-1)!;
+    assert.deepEqual(deltas.slice(-3, -1), counts);
+    assert.deepEqual(
+      counts.map(({ sequence }) => sequence),
+      [lastChange.sequence, lastChange.sequence],
+    );
+    assert.isFalse((yield* read(false)).some((item) => item.kind === "thread.agents"));
+  }).pipe(Effect.scoped, Effect.provide(Layer.fresh(ReplayTestLayer))),
+);
+
+const CONNECTED: SupervisorConnectionState = {
+  ...AVAILABLE_CONNECTION_STATE,
+  desired: true,
+  network: "online",
+  phase: "connected",
+  attempt: 1,
+  generation: 1,
+};
+
+/** Two servers with real stores, and clients that read both of them as the apps do. */
+const agentTreeWorld = Effect.fn("test.agentTreeWorld")(function* (seed: number) {
+  let state = seed;
+  const random = (below: number) => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) % below;
+  };
+  const pick = <A>(items: ReadonlyArray<A>) => items[random(items.length)];
+  const scope = yield* Effect.scope;
+  const at = DateTime.makeUnsafe("2026-10-23T00:00:00.000Z");
+  const providerInstanceId = ProviderInstanceId.make("codex");
+  const driver = ProviderDriverKind.make("codex");
+  const log: string[] = [];
+
+  interface Agent {
+    readonly server: number;
+    readonly thread: OrchestrationV2AppThread;
+    readonly parent: Agent | null;
+    readonly run: OrchestrationV2Run;
+    running: boolean;
+    gone: "archived" | "deleted" | null;
+    settledAt: DateTime.Utc | null;
+    promotedAt: DateTime.Utc | null;
+  }
+  const agents: Agent[] = [];
+  let events = 0;
+  const environmentIds = [EnvironmentId.make("one"), EnvironmentId.make("two")] as const;
+  const servers = yield* Effect.forEach(environmentIds, () =>
+    Layer.buildWithScope(Layer.fresh(ReplayTestLayer), scope),
+  );
+  const write = (server: number, batch: ReadonlyArray<object>) =>
+    EventSink.EventSinkV2.pipe(
+      Effect.flatMap((sink) =>
+        sink.write({
+          events: batch.map(
+            (event) =>
+              ({
+                id: EventId.make(`event:tree:${events++}`),
+                occurredAt: at,
+                providerInstanceId,
+                driver,
+                ...event,
+              }) as OrchestrationV2DomainEvent,
+          ),
+        }),
+      ),
+      Effect.provide(servers[server]!),
+    );
+  const threadOf = (agent: Agent) => ({
+    ...agent.thread,
+    archivedAt: agent.gone === "archived" ? at : null,
+    deletedAt: agent.gone === "deleted" ? at : null,
+    settledOverride: agent.settledAt === null ? null : ("settled" as const),
+    settledAt: agent.settledAt,
+    promotedAt: agent.promotedAt,
+  });
+  const threadEvent = (type: string, agent: Agent) => ({
+    type,
+    threadId: agent.thread.id,
+    payload: threadOf(agent),
+  });
+  const runEvent = (type: "run.created" | "run.updated", agent: Agent) => ({
+    type,
+    threadId: agent.thread.id,
+    runId: agent.run.id,
+    payload: {
+      ...agent.run,
+      status: agent.running ? "running" : "completed",
+      completedAt: agent.running ? null : at,
+    },
+  });
+  /** The task its parent holds on it, open while it works. */
+  const taskEvents = (agent: Agent) => {
+    const { parent } = agent;
+    if (parent === null || agent.thread.lineage.sideChat === true) return [];
+    const nodeId = NodeId.make(`node:${agent.thread.id}`);
+    const status = agent.running ? "running" : "completed";
+    const child =
+      parent.server === agent.server
+        ? { childThreadId: agent.thread.id }
+        : {
+            childThreadId: null,
+            remoteChild: {
+              environmentId: environmentIds[agent.server]!,
+              threadId: agent.thread.id,
+              label: "Other machine",
+            },
+          };
+    const task = {
+      origin: "app_owned",
+      driver,
+      providerInstanceId,
+      providerThreadId: null,
+      ...child,
+      prompt: "Work",
+      title: agent.thread.title,
+      status,
+      result: agent.running ? null : "done",
+      startedAt: at,
+      completedAt: agent.running ? null : at,
+      updatedAt: at,
+      threadId: parent.thread.id,
+      runId: parent.run.id,
+    };
+    const scoped = { threadId: parent.thread.id, runId: parent.run.id, nodeId };
+    return [
+      {
+        type: "subagent.updated",
+        ...scoped,
+        payload: {
+          ...task,
+          id: nodeId,
+          parentNodeId: NodeId.make(`node:root:${parent.thread.id}`),
+          createdBy: "agent",
+          nativeTaskRef: null,
+          model: null,
+        },
+      },
+      {
+        type: "turn-item.updated",
+        ...scoped,
+        payload: {
+          ...task,
+          id: TurnItemId.make(`item:${agent.thread.id}`),
+          type: "subagent",
+          subagentId: nodeId,
+          nodeId,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+        },
+      },
+    ];
+  };
+  const writeTask = (agent: Agent) => {
+    const batch = taskEvents(agent);
+    return batch.length === 0 ? Effect.void : write(agent.parent!.server, batch);
+  };
+  const create = Effect.fnUntraced(function* (
+    server: number,
+    parent: Agent | null,
+    running: boolean,
+    sideChat = false,
+  ) {
+    const id = ThreadId.make(`t${agents.length}`);
+    const local = parent !== null && parent.server === server;
+    const agent: Agent = {
+      server,
+      parent,
+      running,
+      gone: null,
+      settledAt: null,
+      promotedAt: null,
+      thread: makeTestAppThread({
+        id,
+        providerInstanceId,
+        lineage: {
+          parentThreadId: local ? parent.thread.id : null,
+          relationshipToParent: local ? (sideChat ? "fork" : "subagent") : null,
+          rootThreadId: local ? parent.thread.lineage.rootThreadId : id,
+          ...(sideChat ? { sideChat: true } : {}),
+        },
+        createdAt: at,
+        updatedAt: at,
+        ...(parent !== null && !local
+          ? {
+              delegatedFrom: {
+                environmentId: environmentIds[parent.server]!,
+                threadId: parent.thread.id,
+                title: parent.thread.title,
+              },
+            }
+          : {}),
+      }),
+      run: {
+        id: RunId.make(`run:${id}`),
+        threadId: id,
+        ordinal: 1,
+        providerInstanceId,
+        modelSelection: { instanceId: providerInstanceId, model: "default" },
+        providerThreadId: null,
+        userMessageId: MessageId.make(`message:${id}`),
+        rootNodeId: NodeId.make(`node:root:${id}`),
+        activeAttemptId: null,
+        status: "running",
+        requestedAt: at,
+        startedAt: at,
+        completedAt: null,
+        checkpointId: null,
+        contextHandoffId: null,
+      },
+    };
+    agents.push(agent);
+    log.push(
+      `create ${id}@${server} under ${parent?.thread.id ?? "-"}${sideChat ? " side" : ""}${running ? " running" : ""}`,
+    );
+    const born = [threadEvent("thread.created", agent), runEvent("run.created", agent)];
+    // The parent can hear of its agent first, or the agent's machine can.
+    if (local) yield* write(server, [...born, ...taskEvents(agent)]);
+    else if (random(2) === 0) {
+      yield* write(server, born);
+      yield* writeTask(agent);
+    } else {
+      yield* writeTask(agent);
+      yield* write(server, born);
+    }
+    return agent;
+  });
+  const present = (agent: Agent): boolean =>
+    agent.gone === null && (agent.parent === null || present(agent.parent));
+  const childrenOf = (agent: Agent) =>
+    agents.filter((other) => other.parent === agent && other.gone === null);
+  const setRunning = Effect.fnUntraced(function* (agent: Agent, running: boolean) {
+    agent.running = running;
+    yield* write(agent.server, [runEvent("run.updated", agent)]);
+    yield* writeTask(agent);
+  });
+  const change = Effect.fnUntraced(function* () {
+    const agent = pick(agents.filter((other) => !marks.includes(other) && present(other)))!;
+    const name = agent.thread.id;
+    switch (random(12)) {
+      case 0:
+      case 1:
+      case 2:
+        yield* create(agent.server, agent, random(2) === 0);
+        break;
+      case 3:
+      case 4:
+        yield* create(1 - agent.server, agent, random(2) === 0);
+        break;
+      case 5:
+        yield* create(agent.server, agent, random(2) === 0, true);
+        break;
+      case 6:
+      case 7:
+        log.push(`${agent.running ? "finish" : "start"} ${name}`);
+        yield* setRunning(agent, !agent.running);
+        break;
+      case 8:
+      case 9: {
+        if (agent.parent === null) break;
+        if (agent.running) yield* setRunning(agent, false);
+        agent.gone = random(2) === 0 ? "archived" : "deleted";
+        log.push(`${agent.gone} ${name}`);
+        yield* write(agent.server, [threadEvent(`thread.${agent.gone}`, agent)]);
+        break;
+      }
+      case 10: {
+        const archived = pick(
+          agents.filter((other) => other.gone === "archived" && present(other.parent!)),
+        );
+        if (archived === undefined) break;
+        archived.gone = null;
+        log.push(`unarchive ${archived.thread.id}`);
+        yield* write(archived.server, [threadEvent("thread.unarchived", archived)]);
+        break;
+      }
+      default: {
+        if (agent.parent === null) break;
+        if (agent.promotedAt === null) {
+          agent.promotedAt = at;
+          agent.settledAt = DateTime.add(at, { minutes: -agents.length });
+          log.push(`promote ${name}`);
+          yield* write(agent.server, [threadEvent("thread.promoted", agent)]);
+          if (!agent.running) yield* write(agent.server, [threadEvent("thread.settled", agent)]);
+        } else {
+          agent.promotedAt = null;
+          agent.settledAt = null;
+          log.push(`demote ${name}`);
+          yield* write(agent.server, [threadEvent("thread.demoted", agent)]);
+        }
+      }
+    }
+  });
+
+  let marker = 0;
+  /** One thread on each server that nothing else touches: its title says what a client has seen. */
+  const marks: ReadonlyArray<Agent> = yield* Effect.forEach([0, 1], (server) =>
+    Effect.gen(function* () {
+      const mark = yield* create(server, null, false);
+      // Newer settled threads than any agent, so an agent that settled can be left out as older.
+      yield* write(
+        server,
+        Array.from({ length: 25 }, (_, index) => {
+          const settled = makeTestAppThread({
+            id: ThreadId.make(`settled-${index}`),
+            settledOverride: "settled",
+            settledAt: DateTime.add(at, { minutes: index + 1 }),
+          });
+          return { type: "thread.created", threadId: settled.id, payload: settled };
+        }),
+      );
+      return mark;
+    }),
+  );
+  const mark = Effect.gen(function* () {
+    marker += 1;
+    for (const agent of marks) {
+      yield* write(agent.server, [
+        {
+          type: "thread.metadata-updated",
+          threadId: agent.thread.id,
+          payload: { ...threadOf(agent), title: `quiet ${marker}` },
+        },
+      ]);
+    }
+  });
+
+  const client = Effect.fnUntraced(function* () {
+    const connections = yield* Effect.forEach(servers, (server, index) =>
+      Effect.gen(function* () {
+        const environmentId = environmentIds[index]!;
+        const shell = Atom.make<EnvironmentShellState>(EMPTY_SHELL_STATE).pipe(Atom.keepAlive);
+        const phase = Atom.make<EnvironmentConnectionPhase>("connected").pipe(Atom.keepAlive);
+        const rpc = {
+          [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: (input: { readonly threadId: ThreadId }) =>
+            Effect.gen(function* () {
+              const threads = yield* ThreadManagement.ThreadManagementService;
+              const events = yield* OrchestrationEventStore.OrchestrationEventStore;
+              const read = yield* loadShellSnapshotParts({
+                sql: yield* SqlClient.SqlClient,
+                readThreads: threads.readShellSnapshot({
+                  location: "active",
+                  familyOf: input.threadId,
+                }),
+                listProjects: Effect.succeed([]),
+                latestSequence: events.latestApplicationSequence,
+              });
+              return { snapshotSequence: read.snapshotSequence, threads: read.threads.threads };
+            }).pipe(Effect.provide(server)),
+        };
+        const state = yield* SubscriptionRef.make<SupervisorConnectionState>(CONNECTED);
+        const supervisor = {
+          target: { environmentId },
+          state,
+          session: yield* SubscriptionRef.make(
+            Option.some({
+              client: rpc,
+              initialConfig: Effect.succeed({ shellThreadFamilies: true }),
+            }),
+          ),
+        } as unknown as EnvironmentSupervisor.EnvironmentSupervisor["Service"];
+        return {
+          environmentId,
+          server,
+          shell,
+          phase,
+          supervisor,
+          state,
+          gate: yield* Latch.make(true),
+          reader: undefined as Fiber.Fiber<never> | undefined,
+          synchronized: yield* Deferred.make<void>(),
+        };
+      }),
+    );
+    type Connection = (typeof connections)[number];
+    const connectionOf = (environmentId: EnvironmentId) =>
+      connections.find((connection) => connection.environmentId === environmentId)!;
+    const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), (registry) =>
+      Effect.sync(() => registry.dispose()),
+    );
+    const families = createThreadFamilyAtoms(
+      Atom.runtime(
+        Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, {
+          run: (environmentId: EnvironmentId, effect: Effect.Effect<unknown>) =>
+            Effect.provideService(
+              effect,
+              EnvironmentSupervisor.EnvironmentSupervisor,
+              connectionOf(environmentId).supervisor,
+            ),
+          followStream: (environmentId: EnvironmentId, stream: Stream.Stream<unknown>) =>
+            Stream.provideService(
+              stream,
+              EnvironmentSupervisor.EnvironmentSupervisor,
+              connectionOf(environmentId).supervisor,
+            ),
+        } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]),
+      ),
+      Atom.family((environmentId: EnvironmentId) =>
+        Atom.make((get) => AsyncResult.success(get(connectionOf(environmentId).shell))),
+      ),
+    );
+    const threads = createEnvironmentThreadShellAtoms({
+      catalogValueAtom: Atom.make({
+        isReady: true,
+        entries: new Map(environmentIds.map((id) => [id, { enabled: true }])),
+      } as unknown as EnvironmentCatalogState),
+      snapshotAtom: families.snapshotAtom,
+      connectionPhaseAtom: (environmentId) => connectionOf(environmentId).phase,
+      shellStateAtom: (environmentId) => connectionOf(environmentId).shell,
+      threadFamilyAtom: families.familyAtom,
+      hiddenThreadTagsAtom: () => Atom.make(null),
+      threadGroupsEnabledAtom: () => Atom.make(true),
+    });
+    const trees = createAgentTreeFamilyAtoms({ families, agentTreeAtom: threads.agentTreeAtom });
+
+    let generation = 0;
+    const receive = (
+      connection: Connection,
+      items: ReadonlyArray<OrchestrationV2ShellStreamItem>,
+    ) => {
+      let held = registry.get(connection.shell);
+      let deltas: ShellStreamEvent[] = [];
+      let reload = false;
+      const flush = () => {
+        if (deltas.length === 0 || Option.isNone(held.snapshot)) return;
+        const applied = applyShellDeltas({ ...held, snapshot: held.snapshot.value }, deltas);
+        deltas = [];
+        if (applied.missingPatchTarget) reload = true;
+        else {
+          held = {
+            ...held,
+            snapshot: Option.some(applied.snapshot),
+            removedAt: applied.removedAt,
+            agentCounts: applied.agentCounts,
+          };
+        }
+      };
+      for (const item of items) {
+        if (item.kind === "snapshot") {
+          if (item.resolvedRepositoryIdentityRoots !== undefined) continue;
+          deltas = [];
+          generation += 1;
+          held = {
+            ...EMPTY_SHELL_STATE,
+            status: "live",
+            generation,
+            snapshot: Option.some(item.snapshot),
+          };
+        } else if (item.kind === "snapshot-required") reload = true;
+        else if (item.kind !== "synchronized") deltas.push(item);
+      }
+      flush();
+      registry.set(connection.shell, held);
+      if (items.some((item) => item.kind === "synchronized")) {
+        Deferred.doneUnsafe(connection.synchronized, Effect.void);
+      }
+      return reload;
+    };
+    const drop = Effect.fnUntraced(function* (connection: Connection) {
+      registry.set(connection.phase, "reconnecting");
+      yield* SubscriptionRef.set(connection.state, { ...CONNECTED, phase: "backoff" as const });
+      const { reader } = connection;
+      connection.reader = undefined;
+      yield* connection.gate.open;
+      if (reader !== undefined) yield* Fiber.interrupt(reader);
+    });
+    const connect = Effect.fnUntraced(function* (connection: Connection, resume: boolean) {
+      if (connection.reader !== undefined) return;
+      const read = Effect.gen(function* () {
+        let from = resume
+          ? Option.getOrUndefined(registry.get(connection.shell).snapshot)?.snapshotSequence
+          : undefined;
+        for (;;) {
+          const stream = yield* subscribeOrchestrationV2Shell({
+            ...(from === undefined ? {} : { afterSequence: from }),
+            omitIdleSubagents: true,
+            omitOlderSettled: true,
+            acceptShellDeltas: true,
+            acceptAgentCounts: true,
+            requestCompletionMarker: true,
+          });
+          yield* stream.pipe(
+            Stream.chunks,
+            Stream.takeUntilEffect((items) =>
+              connection.gate.await.pipe(Effect.map(() => receive(connection, items))),
+            ),
+            Stream.runDrain,
+          );
+          from = undefined;
+        }
+      }).pipe(Effect.scoped, Effect.provide(connection.server), Effect.orDie);
+      registry.set(connection.phase, "connected");
+      yield* SubscriptionRef.set(connection.state, CONNECTED);
+      connection.synchronized = yield* Deferred.make<void>();
+      connection.reader = yield* Effect.forkIn(read, scope);
+    });
+    /** Everything written before the marker has reached the client once the marker has. */
+    const caughtUp = Effect.gen(function* () {
+      for (const [index, connection] of connections.entries()) {
+        yield* connection.gate.open;
+        yield* connect(connection, random(2) === 0);
+        const arrived = Effect.callback<void>((resume) => {
+          const release = registry.subscribe(
+            connection.shell,
+            (shell) => {
+              const row = Option.getOrUndefined(shell.snapshot)?.threads.find(
+                ({ id }) => id === marks[index]!.thread.id,
+              );
+              if (row?.title === `quiet ${marker}`) resume(Effect.void);
+            },
+            { immediate: true },
+          );
+          return Effect.sync(release);
+        });
+        yield* Effect.raceFirst(
+          Deferred.await(connection.synchronized).pipe(Effect.andThen(arrived)),
+          Fiber.join(connection.reader!),
+        );
+      }
+    });
+    for (const connection of connections) yield* connect(connection, false);
+    const hovered = new Map<Agent, () => void>();
+    const refOf = (agent: Agent) => ({
+      environmentId: environmentIds[agent.server]!,
+      threadId: agent.thread.id,
+    });
+    const summaryOf = (agent: Agent) => registry.get(threads.agentTreeSummaryAtom(refOf(agent)));
+    return {
+      connections,
+      connect,
+      drop,
+      caughtUp,
+      registry,
+      threads,
+      trees,
+      refOf,
+      summaryOf,
+      hovered,
+      hover: (agent: Agent) => {
+        if (hovered.has(agent)) return;
+        hovered.set(agent, registry.mount(trees.mountAtom(refOf(agent), "hover")));
+      },
+      leave: (agent: Agent) => {
+        hovered.get(agent)?.();
+        hovered.delete(agent);
+      },
+      loaded: (agent: Agent) =>
+        Effect.callback<void>((resume) => {
+          const release = registry.subscribe(
+            trees.readAtom(refOf(agent)),
+            (read) => {
+              if (read === "settled") resume(Effect.void);
+              if (read === "failed") {
+                const { environmentId, threadId } = refOf(agent);
+                const result = registry.get(families.familyAtom(environmentId, threadId));
+                resume(Effect.die(result));
+              }
+            },
+            { immediate: true },
+          );
+          return Effect.sync(release);
+        }),
+    };
+  });
+  return { agents, client, servers, create, change, mark, childrenOf, present, random, pick, log };
+});
+
+// The faults here came from sequences nobody had thought of, so the seeds make them up.
+it.live.each([3, 12, 21])(
+  "counts the same agents everywhere, whatever happened (seed %i)",
+  (seed) =>
+    Effect.gen(function* () {
+      const world = yield* agentTreeWorld(seed);
+      const { agents, random, pick, log } = world;
+      const roots = [yield* world.create(0, null, false), yield* world.create(1, null, true)];
+      const clients = [yield* world.client(), yield* world.client()];
+      for (let round = 0; round < 10; round += 1) {
+        for (let step = 0; step < 6; step += 1) {
+          yield* world.change();
+          const client = pick(clients)!;
+          const connection = pick(client.connections)!;
+          switch (random(6)) {
+            case 0:
+              log.push(`client ${clients.indexOf(client)} slow ${connection.environmentId}`);
+              yield* connection.gate.close;
+              break;
+            case 1:
+              log.push(`client ${clients.indexOf(client)} drops ${connection.environmentId}`);
+              yield* client.drop(connection);
+              break;
+            case 2:
+              log.push(`client ${clients.indexOf(client)} connects ${connection.environmentId}`);
+              yield* client.connect(connection, random(2) === 0);
+              break;
+            case 3:
+              client.hover(pick(roots)!);
+              break;
+            case 4:
+              client.leave(pick(roots)!);
+              break;
+          }
+        }
+        yield* world.mark;
+        const stored = yield* Effect.forEach(world.servers, (server) =>
+          ThreadManagement.ThreadManagementService.pipe(
+            Effect.flatMap((threads) => threads.getShellSnapshot({ location: "active" })),
+            Effect.provide(server),
+          ),
+        );
+        const rows = stored.flatMap(({ threads }, server) =>
+          threads.map((thread) => ({ thread, server })),
+        );
+        /** The agents the databases hold below a thread, itself included, on either machine. */
+        const below = (id: ThreadId): ReadonlyArray<(typeof rows)[number]> =>
+          rows
+            .filter(({ thread }) => thread.id === id)
+            .concat(
+              rows
+                .filter(({ thread }) =>
+                  [thread.lineage.parentThreadId, thread.delegatedFrom?.threadId].includes(id),
+                )
+                .flatMap(({ thread }) => below(thread.id)),
+            );
+        for (const [index, client] of clients.entries()) {
+          yield* client.caughtUp;
+          for (const root of client.hovered.keys()) yield* client.loaded(root);
+          for (const agent of agents.filter(world.present)) {
+            const held = client.registry.get(client.threads.agentTreeAtom(client.refOf(agent)));
+            if (held === null) continue;
+            const all = below(agent.thread.id);
+            const expected = {
+              size: all.length,
+              live: all.filter(({ thread }) => thread.activityRunStatus === "running").length,
+            };
+            const { size, live } = client.summaryOf(agent);
+            assert.deepEqual(
+              { size, live },
+              expected,
+              `badge of ${agent.thread.id}, client ${index}, round ${round}:\n${log.join("\n")}`,
+            );
+          }
+          for (const root of roots) {
+            const all = below(root.thread.id);
+            const seen: string[] = [];
+            const summary = client.threads.agentTreeSummaryAtom(client.refOf(root));
+            const release = client.registry.subscribe(summary, ({ size, live }) =>
+              seen.push(`${size}/${live}`),
+            );
+            const wasHovered = client.hovered.has(root);
+            client.hover(root);
+            yield* client.loaded(root);
+            const tree = client.registry.get(client.threads.agentTreeAtom(client.refOf(root)))!;
+            const listed = flattenAgentTree(tree, "lineage", new Map());
+            assert.sameMembers(
+              listed.map((row) => row.node?.thread.id ?? "no row"),
+              all.map(({ thread }) => thread.id),
+              `tree of ${root.thread.id}, client ${index}, round ${round}:\n${log.join("\n")}`,
+            );
+            // Neither the hover nor a connection that came back changes a number.
+            const connection = pick(client.connections)!;
+            yield* client.drop(connection);
+            yield* client.connect(connection, random(2) === 0);
+            yield* client.caughtUp;
+            yield* client.loaded(root);
+            if (!wasHovered) client.leave(root);
+            release();
+            assert.deepEqual(
+              seen,
+              [],
+              `numbers that moved on ${root.thread.id}, client ${index}, round ${round}:\n${log.join("\n")}`,
+            );
+          }
+        }
+      }
+    }).pipe(Effect.scoped),
+);
 
 // Serves getThreadFamily through RpcServer JSON wire serialization against real SQLite stores.
 const makeOmittableShellWireCaller = Effect.fn("test.makeOmittableShellWireCaller")(function* () {

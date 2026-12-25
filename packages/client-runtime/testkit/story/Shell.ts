@@ -79,6 +79,7 @@ const SHELL_WIRE_FLAGS = {
   compactShell: true,
   compactIds: true,
   acceptShellDeltas: true,
+  acceptAgentCounts: true,
 } as const;
 
 const encodeHttpShellSnapshot = Schema.encodeSync(

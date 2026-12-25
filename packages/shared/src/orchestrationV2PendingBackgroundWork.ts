@@ -1,4 +1,5 @@
 import type {
+  EnvironmentId,
   OrchestrationV2PendingBackgroundTask,
   OrchestrationV2ProviderThread,
   OrchestrationV2Run,
@@ -177,7 +178,9 @@ type PendingBackgroundWorkTurnItem = {
   readonly elsewhere?: unknown;
   readonly prompt?: string | undefined;
   readonly childThreadId?: ThreadId | null;
-  readonly remoteChild?: { readonly environmentId: string; readonly threadId: string } | undefined;
+  readonly remoteChild?:
+    | { readonly environmentId: EnvironmentId; readonly threadId: ThreadId }
+    | undefined;
   readonly origin?: string;
   readonly subagentId?: string;
 };
@@ -248,7 +251,16 @@ function pendingTaskFromTurnItem(
         ...(item.owningProviderInstanceId === undefined
           ? {}
           : { providerInstanceId: item.owningProviderInstanceId }),
-        ...(item.childThreadId == null ? {} : { childThreadId: item.childThreadId }),
+        ...(item.childThreadId != null
+          ? { childThreadId: item.childThreadId }
+          : item.remoteChild === undefined
+            ? {}
+            : {
+                remoteChild: {
+                  environmentId: item.remoteChild.environmentId,
+                  threadId: item.remoteChild.threadId,
+                },
+              }),
       };
     case "command_execution":
       return { ...named, kind: item.monitor === true ? "monitor" : "command" };

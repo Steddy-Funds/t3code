@@ -173,6 +173,7 @@ const CLIENT_SHELL_SUBSCRIPTION = {
   compactShell: true,
   compactIds: true,
   acceptShellDeltas: true,
+  acceptAgentCounts: true,
 } satisfies Required<
   Omit<
     OrchestrationV2SubscribeShellInput,

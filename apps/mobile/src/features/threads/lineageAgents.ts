@@ -1,5 +1,6 @@
 import type { AgentLineageNode } from "@t3tools/client-runtime/state/threads";
 import {
+  agentTreeKey,
   flattenAgentTree,
   type AgentTree,
 } from "@t3tools/client-runtime/state/thread-relationships";
@@ -14,6 +15,7 @@ export type LineageAgentStatus =
   | "input"
   | "working"
   | "waiting"
+  | "offline"
   | "failed"
   | "stopped"
   | "done";
@@ -21,8 +23,10 @@ export type LineageAgentStatus =
 export interface LineageAgentItem {
   readonly kind: "lineage";
   readonly key: string;
-  /** Null for a pending subagent whose thread is not known yet. */
+  /** Null for an agent whose thread this device does not hold. */
   readonly node: AgentLineageNode | null;
+  /** Names an agent without a `node` that runs in a linked environment. */
+  readonly remote: Tree["remote"];
   readonly status: LineageAgentStatus;
   /** Live agents below this one. */
   readonly liveBelow: number;
@@ -44,7 +48,10 @@ export interface LineageAgentCounts {
 type Tree = AgentTree<AgentLineageNode>;
 
 function lineageAgentStatus(tree: Tree): LineageAgentStatus {
-  if (tree.node === null) return "starting";
+  if (tree.lastSeenWorking) return "offline";
+  if (tree.node === null) {
+    return tree.remote === undefined ? "starting" : tree.working ? "working" : "done";
+  }
   const { thread } = tree.node;
   const request = thread.pendingRuntimeRequest;
   if (request !== null && request.blocking !== false)
@@ -63,8 +70,8 @@ function agentsByKey(tree: Tree, burnRates: ReadonlyMap<string, number>) {
   >();
   const rateOf = ({ node }: Tree) => (node === null ? 0 : (burnRates.get(node.key) ?? 0));
   const visit = (subtree: Tree) => {
-    if (subtree.node !== null)
-      agents.set(subtree.node.key, {
+    if (subtree.node !== null || subtree.remote !== undefined)
+      agents.set(agentTreeKey(subtree, "", 0), {
         status: lineageAgentStatus(subtree),
         live: subtree.live,
         liveBelow: subtree.live - (subtree.working ? 1 : 0),
@@ -90,14 +97,15 @@ export function lineageAgentItems(
   // Whether the later sibling at each depth is live, for the rails that run past this row to it.
   const laterSibling: (boolean | undefined)[] = [];
   for (let index = rows.length - 1; index >= 0; index -= 1) {
-    const { key, depth, node } = rows[index]!;
+    const { key, depth, node, remote } = rows[index]!;
     const agent = agents.get(key);
-    const live = node === null || (agent?.live ?? 0) > 0;
+    const live = agent === undefined || agent.live > 0;
     const liveBelow = agent?.liveBelow ?? 0;
     items.push({
       kind: "lineage",
       key,
       node,
+      remote,
       status: agent?.status ?? "starting",
       liveBelow,
       burnRate: agent?.burnRate ?? 0,
@@ -133,6 +141,7 @@ function sameItem(a: LineageAgentItem, b: LineageAgentItem): boolean {
   return (
     a.key === b.key &&
     a.node?.thread === b.node?.thread &&
+    a.remote === b.remote &&
     a.status === b.status &&
     a.liveBelow === b.liveBelow &&
     a.burnRate === b.burnRate &&

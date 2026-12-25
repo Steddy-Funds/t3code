@@ -1085,6 +1085,30 @@ export const make = Effect.gen(function* () {
       Effect.ignore,
     );
 
+  const followFailure = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.asVoid,
+      Effect.catch((error) =>
+        Effect.logWarning("Could not follow a connection removed in another window.", { error }),
+      ),
+    );
+  // Only removals follow another window: a connection it added or changed waits for a reload.
+  const removeRemovedElsewhere = Effect.fn("EnvironmentRegistry.removeRemovedElsewhere")(
+    function* () {
+      const held = yield* SubscriptionRef.get(entries);
+      const platform = yield* Ref.get(platformEnvironmentIds);
+      for (const environmentId of yield* storage.listRemoved) {
+        if (!held.has(environmentId) || platform.has(environmentId)) continue;
+        yield* remove(environmentId).pipe(followFailure);
+      }
+    },
+    (effect) => followFailure(effect),
+  );
+  yield* (storage.changedElsewhere ?? Stream.empty).pipe(
+    Stream.runForEach(removeRemovedElsewhere),
+    Effect.forkScoped,
+  );
+
   // Plain HTTP routes are unusable from an HTTPS page, which blocks mixed content.
   const allowInsecureRoutes =
     typeof globalThis.location === "undefined" || globalThis.location.protocol !== "https:";

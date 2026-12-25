@@ -7560,6 +7560,7 @@
     ]
   ],
   "a70213a92747bc79": [["count"], " 个运行中"],
+  "eea200a1bede92b3": [["count"], " 个等待中"],
   "5cd31e4a180d5252": [["count"], " 个已完成"],
   "b68af0dcf56ec1c2": [["count"], " 项失败"],
   "6b5f4968cdc321b8": [["count"], " 个已停止"],
@@ -7694,6 +7695,15 @@
   "9d8419ae066f8832": "重新排序",
   "912fa18b4e5bb780": "恢复会话",
   "1fd83569bffef27c": "现在处理",
+  "2788fba6d747c3f7": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个智能体离线"]
+      }
+    ]
+  ],
   "ffb70d35dc17a8fa": "选择仓库",
   "3b547051bce84063": "无仓库",
   "89a13c7190850571": "所有仓库",
@@ -13625,6 +13635,7 @@
       }
     ]
   ],
+  "d768ee8bc80a6ba1": "无法加载已完成的智能体。重试",
   "bbf04c5214fca9bb": "发送方式",
   "cb6e80b32c4159b4": "排队",
   "a49146194dd37d55": "等待当前轮次结束，然后开始新一轮。",
@@ -14170,10 +14181,12 @@
       }
     ]
   ],
+  "71aee56722c0b068": "离线，上次在线时正在工作",
   "360765e3facc6595": "已停止",
   "3016661cafa0b0f7": "完成",
   "7c98fda3790e75db": "Starting agent",
   "32a707652fef15f4": "Starting agent. Its thread is not ready yet.",
+  "42f482192be27906": ["在 ", ["machine"], " 上运行，此设备无法打开。"],
   "ad5e167feb618f3c": [["rate"], " tokens per minute"],
   "2b85e03e8d36ea08": "No active agents below this thread.",
   "654a7c9a7ccdd374": "No child agents in this lineage.",

@@ -7907,6 +7907,7 @@
     ]
   ],
   "a70213a92747bc79": [["count"], " 件作業中"],
+  "eea200a1bede92b3": [["count"], " 件が待機中"],
   "5cd31e4a180d5252": [["count"], " 件完了"],
   "b68af0dcf56ec1c2": [["count"], " 件失敗"],
   "6b5f4968cdc321b8": [["count"], " 件停止"],
@@ -8045,6 +8046,15 @@
   "9d8419ae066f8832": "並べ替え",
   "912fa18b4e5bb780": "対応済みを解除",
   "1fd83569bffef27c": "スヌーズを解除",
+  "2788fba6d747c3f7": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 個のエージェントがオフライン"]
+      }
+    ]
+  ],
   "ffb70d35dc17a8fa": "リポジトリを選択",
   "3b547051bce84063": "リポジトリなし",
   "89a13c7190850571": "すべてのリポジトリ",
@@ -14060,6 +14070,7 @@
       }
     ]
   ],
+  "d768ee8bc80a6ba1": "完了したエージェントを読み込めませんでした。再試行",
   "bbf04c5214fca9bb": "送信方法",
   "cb6e80b32c4159b4": "キューに追加",
   "a49146194dd37d55": "現在のターンが終わるのを待ってから、新しいターンを開始します。",
@@ -14605,10 +14616,12 @@
       }
     ]
   ],
+  "71aee56722c0b068": "オフライン、最後の確認時は作業中",
   "360765e3facc6595": "停止",
   "3016661cafa0b0f7": "完了",
   "7c98fda3790e75db": "Starting agent",
   "32a707652fef15f4": "Starting agent. Its thread is not ready yet.",
+  "42f482192be27906": [["machine"], " で実行中です。このデバイスからは開けません。"],
   "ad5e167feb618f3c": [["rate"], " tokens per minute"],
   "2b85e03e8d36ea08": "No active agents below this thread.",
   "654a7c9a7ccdd374": "No child agents in this lineage.",

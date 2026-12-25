@@ -3751,6 +3751,16 @@
   "08a29ac62ed7b44d": "Loslösen",
   "912fa18b4e5bb780": "Erledigt aufheben",
   "1fd83569bffef27c": "Zurückstellen aufheben",
+  "2788fba6d747c3f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Agent offline"],
+        "other": [["count"], " Agenten offline"]
+      }
+    ]
+  ],
   "0311ad49db915a1c": "Repositorys",
   "ffb70d35dc17a8fa": "Repositorys auswählen",
   "3b547051bce84063": "Keine Repositorys",
@@ -25083,7 +25093,10 @@
   "5729b6b27905b9d4": "Load monitor",
   "d4f2072532a0205e": "Active",
   "f5239078ea3fe736": "Lineage",
+  "d768ee8bc80a6ba1": "Beendete Agenten konnten nicht geladen werden. Erneut versuchen",
   "7c98fda3790e75db": "Starting agent",
+  "2b8c26165a27565e": "Offline",
+  "aa992f70f179e9be": ", offline, arbeitete zuletzt",
   "12c2ee9d493f4f36": ", working",
   "f86f234992af3685": ", idle",
   "07c7417ff0cce8c4": [["rateLabel"], " tokens per minute"],

@@ -14,6 +14,7 @@ import {
 import {
   deriveThreadSubagentsOverview,
   hasAnyThreadSubagents,
+  overviewRowSubagent,
   resolveSubagentPillSegment,
   type SubagentThreadTarget,
   subagentThreadTarget,
@@ -42,7 +43,9 @@ import { useInspectorPane } from "../../navigation/splitView.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { peerLinkEnvironment } from "../../state/peerLinks.ts";
+import { appAtomRegistry } from "../../state/registry.ts";
 import {
+  agentTreeFamilies,
   environmentProjects,
   environmentThreadDetails,
   environmentThreadShells,
@@ -95,16 +98,12 @@ function selectHasRunningSubagents(shell: EnvironmentThreadShell | null): boolea
   return (shell?.runningSubagentCount ?? 0) > 0;
 }
 
-function useMountThreadFamily(threadRef: ScopedThreadRef | null, scope: "badge" | "sheet"): void {
+export function useThreadHasSubagents(threadRef: ScopedThreadRef | null): boolean {
   useAtomMount(
     threadRef === null
       ? NO_FAMILY_MOUNT_ATOM
-      : threadFamilies.mountAtom(threadRef.environmentId, threadRef.threadId, scope),
+      : threadFamilies.mountAtom(threadRef.environmentId, threadRef.threadId, "badge"),
   );
-}
-
-export function useThreadHasSubagents(threadRef: ScopedThreadRef | null): boolean {
-  useMountThreadFamily(threadRef, "badge");
   const subagentsSource = useAtomValue(
     threadRef === null
       ? EMPTY_SUBAGENTS_SOURCE_ATOM
@@ -324,29 +323,15 @@ function AgentRowBody(props: {
   const m = useMessages();
   const { row, tree } = props;
   const { environmentId, reach } = tree;
-  const displaySubagent =
-    row.subagent ??
-    (row.childShell !== null
-      ? {
-          threadId: row.parentThreadId,
-          childThreadId: row.childThreadId,
-          model: row.childShell.modelSelection.model,
-          modelSelection: row.childShell.modelSelection,
-          providerInstanceId: row.childShell.providerInstanceId,
-          title: row.childShell.title || null,
-          prompt: "",
-          status: row.status,
-          result: null,
-        }
-      : null);
+  const displaySubagent = overviewRowSubagent(row);
   if (displaySubagent === null) return null;
 
-  const target: SubagentThreadTarget | null =
-    row.subagent !== null
-      ? subagentThreadTarget(row.subagent, environmentId, reach.ownConnection, reach.isLinked)
-      : row.childThreadId !== null
-        ? { environmentId, threadId: row.childThreadId }
-        : null;
+  const target: SubagentThreadTarget | null = subagentThreadTarget(
+    displaySubagent,
+    environmentId,
+    reach.ownConnection,
+    reach.isLinked,
+  );
   const presentation = resolveSubagentRowPresentation(displaySubagent, target !== null, m);
 
   const content = (
@@ -359,7 +344,9 @@ function AgentRowBody(props: {
       meta={
         <>
           <MetaText medium color={toneColor(theme, presentation.tone)}>
-            {presentation.statusLabel}
+            {row.offline
+              ? m(msg({ context: "agent status" })`Offline, last seen working`)
+              : presentation.statusLabel}
           </MetaText>
           <MetaElapsed
             timing={{
@@ -374,17 +361,24 @@ function AgentRowBody(props: {
               <MetaText shrink>{m(msg`on ${{ label: presentation.runsOn }}`)}</MetaText>
             </>
           )}
-          <MetaSeparator />
-          <SubagentMetadataSegments
-            environmentId={environmentId}
-            subagent={displaySubagent}
-            hoisted={{
-              providerLookup: tree.providerLookup,
-              parentShell: tree.shellsById.get(row.parentThreadId) ?? tree.parentShell,
-              childShell: row.childShell,
-              projectsById: tree.projectsById,
-            }}
-          />
+          {displaySubagent.providerInstanceId === undefined ? null : (
+            <>
+              <MetaSeparator />
+              <SubagentMetadataSegments
+                environmentId={environmentId}
+                subagent={{
+                  ...displaySubagent,
+                  providerInstanceId: displaySubagent.providerInstanceId,
+                }}
+                hoisted={{
+                  providerLookup: tree.providerLookup,
+                  parentShell: tree.shellsById.get(row.parentThreadId) ?? tree.parentShell,
+                  childShell: row.childShell,
+                  projectsById: tree.projectsById,
+                }}
+              />
+            </>
+          )}
         </>
       }
       footer={
@@ -469,13 +463,15 @@ export function ThreadAgentsScreen(props?: { readonly inspector?: ThreadAgentsIn
     threadId,
   }));
 
-  useMountThreadFamily(threadRef, "sheet");
+  useAtomMount(agentTreeFamilies.mountAtom(threadRef, "sheet"));
+  const treeRead = useAtomValue(agentTreeFamilies.readAtom(threadRef));
   const familyReadState = threadFamilyRead(
     useAtomValue(threadFamilies.familyAtom(threadRef.environmentId, threadRef.threadId)),
   );
 
   const subagentsSource = useAtomValue(environmentThreadDetails.subagentsSourceAtom(threadRef));
   const descendantShells = useAtomValue(environmentThreadShells.descendantSubagentsAtom(threadRef));
+  const agentTree = useAtomValue(environmentThreadShells.agentTreeAtom(threadRef));
   const parentShell =
     useAtomValue(environmentThreadShells.quietThreadShellAtom(threadRef))?.source ?? null;
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(threadRef.environmentId));
@@ -506,19 +502,18 @@ export function ThreadAgentsScreen(props?: { readonly inspector?: ThreadAgentsIn
         currentThreadId: threadRef.threadId,
         projection: subagentsSource,
         shells: descendantShells,
+        agentTree,
         childShellsComplete: familyReadState === "settled",
         resolve: m,
       }),
-    [descendantShells, familyReadState, m, subagentsSource, threadRef.threadId],
+    [agentTree, descendantShells, familyReadState, m, subagentsSource, threadRef.threadId],
   );
   const sections = useMemo(() => agentSections(overview.rows), [overview.rows]);
   const reachSubagents = useMemo(
-    () => [
-      ...overview.rows.flatMap((row) => (row.subagent === null ? [] : [row.subagent])),
-      ...[...overview.workflowMemberDescendants.values()].flatMap((descendants) =>
-        descendants.flatMap((row) => (row.subagent === null ? [] : [row.subagent])),
+    () =>
+      [...overview.rows, ...[...overview.workflowMemberDescendants.values()].flat()].flatMap(
+        (row) => (row.remote === null ? [] : [{ childThreadId: null, remoteChild: row.remote }]),
       ),
-    ],
     [overview.rows, overview.workflowMemberDescendants],
   );
   const reach = useLinkedThreadReach(threadRef.environmentId, reachSubagents);
@@ -588,23 +583,44 @@ export function ThreadAgentsScreen(props?: { readonly inspector?: ThreadAgentsIn
     projectsById,
     onOpen: open,
   };
-  const running = overview.liveCount;
+  const running = agentTree?.live ?? overview.liveCount;
+  const offline = agentTree?.unreachable ?? 0;
+  const subtitle = [
+    running > 0
+      ? m(
+          msg`${plural({ count: running }, { one: part`${{ count: running }} running`, other: part`${{ count: running }} running` })}`,
+        )
+      : null,
+    offline > 0
+      ? m(
+          msg`${plural({ count: offline }, { one: part`${{ count: offline }} agent offline`, other: part`${{ count: offline }} agents offline` })}`,
+        )
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
       <NavigationBar
         title={{
           text: m(msg("Agents")),
-          ...(running > 0
-            ? {
-                subtitle: m(
-                  msg`${plural({ count: running }, { one: part`${{ count: running }} running`, other: part`${{ count: running }} running` })}`,
-                ),
-              }
-            : {}),
+          ...(subtitle === "" ? {} : { subtitle }),
         }}
       />
       <ScrollPage gap={16} paddingHorizontal={20} paddingTop={8} paddingBottom={24}>
+        {treeRead === "failed" ? (
+          <Pressable
+            key="retry"
+            onPress={() => agentTreeFamilies.retry(appAtomRegistry, threadRef)}
+          >
+            <View layout={{ minHeight: 44, alignItems: "center", justifyContent: "center" }}>
+              <Text fontSize={14} color={theme.muted} textAlign="center">
+                {m(msg`Could not load finished agents. Retry`)}
+              </Text>
+            </View>
+          </Pressable>
+        ) : null}
         {sections.length === 0 ? (
           <Text
             key="empty"

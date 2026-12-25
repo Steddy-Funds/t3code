@@ -3191,6 +3191,15 @@
   "08a29ac62ed7b44d": "取消置顶",
   "912fa18b4e5bb780": "取消收尾",
   "1fd83569bffef27c": "取消暂缓",
+  "2788fba6d747c3f7": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个智能体离线"]
+      }
+    ]
+  ],
   "0311ad49db915a1c": "仓库",
   "ffb70d35dc17a8fa": "选择仓库",
   "3b547051bce84063": "无仓库",
@@ -23372,7 +23381,10 @@
   "5729b6b27905b9d4": "Load monitor",
   "d4f2072532a0205e": "Active",
   "f5239078ea3fe736": "Lineage",
+  "d768ee8bc80a6ba1": "无法加载已完成的智能体。重试",
   "7c98fda3790e75db": "Starting agent",
+  "2b8c26165a27565e": "离线",
+  "aa992f70f179e9be": "，离线，上次在线时正在工作",
   "12c2ee9d493f4f36": ", working",
   "f86f234992af3685": ", idle",
   "07c7417ff0cce8c4": [["rateLabel"], " tokens per minute"],

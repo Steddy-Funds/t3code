@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  EnvironmentId,
   NodeId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -10,6 +11,8 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+import { threadKey } from "./entities.ts";
+import { buildAgentTree } from "./threadRelationships.ts";
 import {
   deriveThreadSubagentsOverview,
   deriveThreadTurnSubagents,
@@ -601,5 +604,89 @@ describe("deriveThreadSubagentsOverview", () => {
     });
     expect(overview.primaryRows.map((row) => row.childThreadId)).toEqual(["child-turn-2"]);
     expect(overview.earlierCount).toBe(1);
+  });
+
+  it("lists the agents of every machine, at work exactly where the agent tree counts them", () => {
+    const [here, server, lost] = ["here", "server", "lost"].map((id) => EnvironmentId.make(id)) as [
+      EnvironmentId,
+      EnvironmentId,
+      EnvironmentId,
+    ];
+    const node = (environmentId: EnvironmentId, id: string, running: boolean, thread = {}) => ({
+      key: threadKey({ environmentId, threadId: ThreadId.make(id) }),
+      environmentId,
+      unreachable: environmentId === lost,
+      thread: {
+        id: ThreadId.make(id),
+        title: id,
+        status: running ? "running" : "completed",
+        activityRunStatus: running ? "running" : null,
+        lineage: { rootThreadId: id, parentThreadId: null, relationshipToParent: null },
+        updatedAt: at("2026-06-20T02:00:00.000Z"),
+        createdAt: at("2026-06-20T00:00:00.000Z"),
+        ...thread,
+      } as unknown as OrchestrationV2ThreadShell,
+    });
+    const named = { environmentId: server, label: "Server" };
+    const parent = node(here, parentId, false, {
+      remoteAgents: [
+        { ...named, threadId: ThreadId.make("reopened"), working: false },
+        { ...named, threadId: ThreadId.make("deleted"), working: false },
+      ],
+    });
+    const local = node(here, "local", false, {
+      lineage: {
+        rootThreadId: parentId,
+        parentThreadId: parentId,
+        relationshipToParent: "subagent",
+      },
+    });
+    const reopened = node(server, "reopened", true);
+    const children = new Map([
+      [parent, [local, reopened]],
+      [local, [node(lost, "unreachable", true)]],
+      [reopened, [node(server, "nested-done", false), node(server, "nested-live", true)]],
+    ]);
+    const agentTree = buildAgentTree(
+      parent,
+      (candidate) => children.get(candidate) ?? [],
+      () => "reachable",
+    );
+    // Both records ended: one agent was written to again since, the other was deleted there.
+    const record = (id: string) =>
+      subagent({
+        id,
+        childThreadId: null,
+        remoteChild: { ...named, threadId: ThreadId.make(id) },
+        status: "completed",
+        startedAt: at("2026-06-20T00:00:00.000Z"),
+        completedAt: at("2026-06-20T00:10:00.000Z"),
+        updatedAt: at("2026-06-20T00:10:00.000Z"),
+      });
+    const overview = deriveThreadSubagentsOverview({
+      currentThreadId: parentId,
+      projection: { runs: [], subagents: [record("reopened"), record("deleted")] },
+      shells: [local.thread],
+      agentTree,
+      childShellsComplete: true,
+    });
+    expect(
+      overview.rows.map((row) => [
+        row.childThreadId ?? `${row.remote?.label}/${row.remote?.threadId}`,
+        row.depth,
+        row.offline ? "offline" : row.status,
+      ]),
+    ).toEqual([
+      ["Server/reopened", 0, "running"],
+      ["Server/nested-live", 1, "running"],
+      ["Server/nested-done", 1, "completed"],
+      ["local", 0, "completed"],
+      ["lost/unreachable", 1, "offline"],
+    ]);
+    expect(overview).toMatchObject({
+      liveCount: agentTree.live,
+      offlineCount: agentTree.unreachable,
+      totalCount: agentTree.size - 1,
+    });
   });
 });

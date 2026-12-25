@@ -1,12 +1,17 @@
 import { setSidebarDetailsItem } from "@t3tools/client-runtime/state/thread-shelves";
-import type { AgentTree } from "@t3tools/client-runtime/state/thread-relationships";
+import {
+  agentTreeKey,
+  type AgentTree,
+  isActiveAgentTree,
+  remoteAgentName,
+} from "@t3tools/client-runtime/state/thread-relationships";
 import type { AgentLineageNode, AgentTreeSummary } from "@t3tools/client-runtime/state/threads";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { BotIcon } from "lucide-react";
-import { threadFamilies } from "../../state/threads";
+import { BotIcon, UnplugIcon } from "lucide-react";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { agentTreeFamilies } from "../../state/threads";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
-import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { part as gtPart, plural, useGT } from "gt-react";
 import { useState, type MouseEvent } from "react";
 
@@ -15,6 +20,7 @@ import { cn } from "~/lib/utils";
 import { useAgentTree } from "../../state/entities";
 import { tokenBurnRates, useTreeBurnRate } from "../../state/tokenBurnRates";
 import { ThreadPromotionButton } from "../ThreadPromotionButton";
+import { Button } from "../ui/button";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BurnRateValue } from "./SidebarBurnRate";
@@ -45,13 +51,17 @@ export function SidebarAgentBadge(props: {
   const label = props.fullLineage
     ? gt`${{ count: agents.live }} of ${{ total: agents.size }} agents working`
     : gt`${plural({ count: agents.live }, { one: gtPart`${{ count: agents.live }} agent working`, other: gtPart`${{ count: agents.live }} agents working` })}`;
+  const offlineLabel =
+    agents.unreachable > 0
+      ? gt`${plural({ count: agents.unreachable }, { one: gtPart`${{ count: agents.unreachable }} agent offline`, other: gtPart`${{ count: agents.unreachable }} agents offline` })}`
+      : null;
   return (
     <Tooltip open={open} onOpenChange={setOpen}>
       <TooltipTrigger
         render={
           <button
             type="button"
-            aria-label={label}
+            aria-label={offlineLabel === null ? label : `${label}, ${offlineLabel}`}
             onPointerDown={stopRowActivation}
             onClick={stopRowActivation}
             className="inline-flex shrink-0 cursor-default items-center gap-0.5 rounded-sm font-normal text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
@@ -65,6 +75,9 @@ export function SidebarAgentBadge(props: {
         <span className="text-secondary-label">
           {props.fullLineage ? `${agents.live}/${agents.size}` : agents.live}
         </span>
+        {offlineLabel === null ? null : (
+          <UnplugIcon aria-hidden className="size-3 shrink-0 text-icon-muted" />
+        )}
       </TooltipTrigger>
       <TooltipPopup
         side="top"
@@ -113,27 +126,40 @@ function AgentLineageTree(props: {
   fullLineage: boolean;
   onOpenThread: (threadRef: ScopedThreadRef) => void;
 }) {
-  useAtomMount(
-    threadFamilies.mountAtom(props.threadRef.environmentId, props.threadRef.threadId, "lineage"),
-  );
+  const gt = useGT();
+  useAtomMount(agentTreeFamilies.mountAtom(props.threadRef, "lineage"));
+  const familyRead = useAtomValue(agentTreeFamilies.readAtom(props.threadRef));
   const tree = useAgentTree(props.threadRef);
   const burnRates = useAtomValue(tokenBurnRates.treeRatesAtom);
   if (tree === null) return null;
   return (
-    <ul className="flex flex-col gap-0.5">
-      <AgentLineageRows
-        tree={tree}
-        depth={0}
-        fullLineage={props.fullLineage}
-        burnRates={burnRates}
-        onOpenThread={props.onOpenThread}
-      />
-    </ul>
+    <>
+      <ul className="flex flex-col gap-0.5">
+        <AgentLineageRows
+          tree={tree}
+          treeKey={agentTreeKey(tree, "root", 0)}
+          depth={0}
+          fullLineage={props.fullLineage}
+          burnRates={burnRates}
+          onOpenThread={props.onOpenThread}
+        />
+      </ul>
+      {props.fullLineage && familyRead === "failed" ? (
+        <Button
+          size="xs"
+          variant="ghost"
+          onClick={() => agentTreeFamilies.retry(appAtomRegistry, props.threadRef)}
+        >
+          {gt`Could not load finished agents. Retry`}
+        </Button>
+      ) : null}
+    </>
   );
 }
 
 function AgentLineageRows(props: {
   tree: AgentTree<AgentLineageNode>;
+  treeKey: string;
   depth: number;
   fullLineage: boolean;
   burnRates: ReadonlyMap<string, number>;
@@ -145,14 +171,7 @@ function AgentLineageRows(props: {
   // An agent that stopped stays listed while its five-minute rate winds down.
   const children = props.fullLineage
     ? tree.children
-    : tree.children.filter(
-        (child) =>
-          child.live > 0 ||
-          (child.node !== null &&
-            (props.burnRates.get(
-              threadKey(scopeThreadRef(child.node.environmentId, child.node.thread.id)),
-            ) ?? 0) > 0),
-      );
+    : tree.children.filter((child) => isActiveAgentTree(child, props.burnRates));
   const content = (
     <>
       <span
@@ -168,13 +187,24 @@ function AgentLineageRows(props: {
           tree.working ? "text-foreground" : "text-muted-foreground",
         )}
       >
-        {node?.thread.title ?? gt`Starting agent`}
+        {node?.thread.title ??
+          (tree.remote === undefined ? gt`Starting agent` : remoteAgentName(tree.remote))}
       </span>
-      <span className="sr-only">
-        {tree.working
-          ? gt({ context: "screen reader status suffix" })`, working`
-          : gt({ context: "screen reader status suffix" })`, idle`}
-      </span>
+      {tree.lastSeenWorking ? (
+        <span className="inline-flex shrink-0 items-center gap-1 text-muted-foreground">
+          <UnplugIcon aria-hidden className="size-3" />
+          <span aria-hidden>{gt({ context: "agent status" })`Offline`}</span>
+          <span className="sr-only">
+            {gt({ context: "screen reader status suffix" })`, offline, last seen working`}
+          </span>
+        </span>
+      ) : (
+        <span className="sr-only">
+          {tree.working
+            ? gt({ context: "screen reader status suffix" })`, working`
+            : gt({ context: "screen reader status suffix" })`, idle`}
+        </span>
+      )}
       {node === null ? null : (
         <LineageBurnRate threadRef={scopeThreadRef(node.environmentId, node.thread.id)} />
       )}
@@ -201,16 +231,20 @@ function AgentLineageRows(props: {
           </>
         )}
       </li>
-      {children.map((child, index) => (
-        <AgentLineageRows
-          key={child.node?.key ?? `pending-${index}`}
-          tree={child}
-          depth={props.depth + 1}
-          fullLineage={props.fullLineage}
-          burnRates={props.burnRates}
-          onOpenThread={props.onOpenThread}
-        />
-      ))}
+      {children.map((child, index) => {
+        const key = agentTreeKey(child, props.treeKey, index);
+        return (
+          <AgentLineageRows
+            key={key}
+            tree={child}
+            treeKey={key}
+            depth={props.depth + 1}
+            fullLineage={props.fullLineage}
+            burnRates={props.burnRates}
+            onOpenThread={props.onOpenThread}
+          />
+        );
+      })}
     </>
   );
 }

@@ -383,6 +383,9 @@ export const bufferLatestLiveStream = <A extends { readonly sequence: number }, 
               if (previous && previous.value.sequence >= value.sequence) return;
               const wasEmpty = pending.size === 0;
               const [item] = yield* budget.replace(previous ? [previous] : [], [value]);
+              // Behind what is already waiting: an item in its old place would go out before others
+              // of its sequence that must precede it, and the client would skip those.
+              pending.delete(identity);
               pending.set(identity, item!);
               // Only the empty-to-nonempty transition needs a wakeup; replacements
               // must not leave another token after this batch has drained.

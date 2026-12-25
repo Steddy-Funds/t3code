@@ -9115,6 +9115,7 @@
     ]
   ],
   "a70213a92747bc79": [["count"], " działa"],
+  "eea200a1bede92b3": [["count"], " oczekuje"],
   "5cd31e4a180d5252": [["count"], " gotowe"],
   "b68af0dcf56ec1c2": [["count"], " nieudane"],
   "6b5f4968cdc321b8": [["count"], " zatrzymane"],
@@ -9275,6 +9276,18 @@
   "9d8419ae066f8832": "Zmień kolejność",
   "912fa18b4e5bb780": "Cofnij dokończenie",
   "1fd83569bffef27c": "Obudź",
+  "2788fba6d747c3f7": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " agenci offline"],
+        "many": [["count"], " agentów offline"],
+        "one": [["count"], " agent offline"],
+        "other": [["count"], " agentów offline"]
+      }
+    ]
+  ],
   "ffb70d35dc17a8fa": "Wybierz repozytoria",
   "3b547051bce84063": "Brak repozytoriów",
   "89a13c7190850571": "Wszystkie repozytoria",
@@ -16009,6 +16022,7 @@
       }
     ]
   ],
+  "d768ee8bc80a6ba1": "Nie udało się wczytać zakończonych agentów. Spróbuj ponownie",
   "bbf04c5214fca9bb": "Dostarczanie",
   "cb6e80b32c4159b4": "Kolejkuj",
   "a49146194dd37d55": "Czeka na zakończenie bieżącej tury, a potem rozpoczyna nową turę.",
@@ -16591,10 +16605,12 @@
       }
     ]
   ],
+  "71aee56722c0b068": "Offline, ostatnio widziany przy pracy",
   "360765e3facc6595": "Zatrzymano",
   "3016661cafa0b0f7": "Gotowe",
   "7c98fda3790e75db": "Starting agent",
   "32a707652fef15f4": "Starting agent. Its thread is not ready yet.",
+  "42f482192be27906": ["Działa na ", ["machine"], ", której to urządzenie nie może otworzyć."],
   "ad5e167feb618f3c": [["rate"], " tokens per minute"],
   "2b85e03e8d36ea08": "No active agents below this thread.",
   "654a7c9a7ccdd374": "No child agents in this lineage.",

@@ -3751,6 +3751,80 @@ it.effect("SQL shells read a subagent family and a worktree's threads", () =>
     assert.sameMembers([...(yield* family(id("grandchild")))], tree);
     assert.deepEqual([...(yield* family(id("missing")))], []);
 
+    // Every agent below a thread counts, whether or not a shell lists its row.
+    const counts = store
+      .getShellSnapshot({ location: "active" })
+      .pipe(
+        Effect.map((snapshot) =>
+          Object.fromEntries(
+            snapshot.threads.flatMap((thread) =>
+              thread.agentCount === undefined ? [] : [[thread.title, thread.agentCount]],
+            ),
+          ),
+        ),
+      );
+    assert.deepEqual(yield* counts, { root: 2, child: 1, other: 2 });
+    // An agent that just left its tree still names the threads above it.
+    assert.sameDeepMembers(
+      [...(yield* store.getAgentCountsAbove([id("grandchild"), id("archived-child")]))],
+      [
+        { threadId: id("child"), agentCount: 1 },
+        { threadId: id("root"), agentCount: 2 },
+      ],
+    );
+    assert.deepEqual([...(yield* store.getAgentCountsAbove([id("root")]))], []);
+
+    // Tasks to one thread in a linked environment are one agent, at work while any is open.
+    const remoteTask = (
+      name: string,
+      thread: string,
+      status: "running" | "completed",
+      minute: number,
+    ) =>
+      store.apply({
+        id: EventId.make(`event:family:task:${name}`),
+        type: "subagent.updated",
+        threadId: id("child"),
+        driver,
+        providerInstanceId,
+        occurredAt: now,
+        payload: {
+          id: NodeId.make(`node:family:${name}`),
+          threadId: id("child"),
+          runId: null,
+          parentNodeId: NodeId.make("node:family:parent"),
+          origin: "app_owned",
+          createdBy: "agent",
+          driver,
+          providerInstanceId,
+          providerThreadId: null,
+          childThreadId: null,
+          remoteChild: {
+            environmentId: EnvironmentId.make("linked"),
+            threadId: ThreadId.make(thread),
+            label: "Server",
+            ...(name === "first" ? { title: "Audit" } : {}),
+          },
+          nativeTaskRef: null,
+          prompt: "Do the work",
+          title: null,
+          model: null,
+          status,
+          result: null,
+          startedAt: DateTime.add(now, { minutes: minute }),
+          completedAt: status === "completed" ? now : null,
+          updatedAt: now,
+        },
+      });
+    yield* remoteTask("first", "remote-a", "running", 0);
+    yield* remoteTask("follow-up", "remote-a", "completed", 1);
+    yield* remoteTask("other", "remote-b", "completed", 2);
+    const remoteAgent = { environmentId: "linked", label: "Server" };
+    assert.deepEqual<unknown>((yield* store.getThreadShell(id("child")))?.remoteAgents, [
+      { ...remoteAgent, threadId: "remote-a", title: "Audit", working: true },
+      { ...remoteAgent, threadId: "remote-b", working: false },
+    ]);
+
     const discovery = yield* store.getPullRequestSnapshot({});
     const sweep = yield* store.getPullRequestSnapshot({
       excludeSubagents: true,

@@ -1155,6 +1155,11 @@ export const ServerConfig = Schema.Struct({
    * `getOlderSettledThreads` serves them. Only servers that also advertise `shellThreadFamilies`.
    */
   shellOlderSettled: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The shell has each thread's `agentCount` and `remoteAgents`. Rows from a server without them
+   * never gain them by replay, so a client reloads once a server starts to say this.
+   */
+  shellAgentCounts: Schema.optionalKey(Schema.Boolean),
   shellRevealInFileManager: Schema.optionalKey(Schema.Boolean),
   shellRevealInFileManagerKind: Schema.optionalKey(FileManagerRevealKind),
   threadResumeCompletionMarker: Schema.optionalKey(Schema.Boolean),

@@ -6,6 +6,7 @@ import type {
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import {
+  EnvironmentId,
   OrchestrationV2ShellStreamItem as ShellStreamItemSchema,
   ProjectId,
   ProviderInstanceId,
@@ -24,6 +25,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { makeForegroundWorkTracker } from "./foregroundWork.ts";
 import {
   applyShellStreamWireOptions,
   bufferShellLiveStream,
@@ -54,40 +56,46 @@ const emptyShellSnapshot = {
 
 describe("subagent shell events", () => {
   const stored = (threadId: string, type: string, itemType = "command_execution") =>
-    ({ event: { threadId, type, payload: { type: itemType } } }) as ApplicationStoredEvent;
+    ({
+      event: { threadId, type, payload: { type: itemType, status: "running" } },
+    }) as ApplicationStoredEvent;
+  const shouldPublish = (event: ApplicationStoredEvent, subagentThreadIds: Set<string>) =>
+    shouldPublishShellApplicationEvent(event, subagentThreadIds, makeForegroundWorkTracker());
 
   it("keeps regular threads and subagent state changes while omitting subagent transcript updates", () => {
     const subagents = new Set(["child"]);
-    expect(
-      shouldPublishShellApplicationEvent(stored("parent", "turn-item.updated"), subagents),
-    ).toBe(true);
-    expect(
-      shouldPublishShellApplicationEvent(stored("child", "turn-item.updated"), subagents),
-    ).toBe(false);
+    expect(shouldPublish(stored("parent", "turn-item.updated"), subagents)).toBe(true);
+    expect(shouldPublish(stored("child", "turn-item.updated"), subagents)).toBe(false);
     for (const itemType of ["secret_request", "link_request", "machine_request", "user_message"]) {
-      expect(
-        shouldPublishShellApplicationEvent(
-          stored("child", "turn-item.updated", itemType),
-          subagents,
-        ),
-      ).toBe(true);
+      expect(shouldPublish(stored("child", "turn-item.updated", itemType), subagents)).toBe(true);
     }
-    expect(shouldPublishShellApplicationEvent(stored("child", "node.updated"), subagents)).toBe(
-      false,
-    );
+    expect(shouldPublish(stored("child", "node.updated"), subagents)).toBe(false);
     const rootTurn = (runId: string | null) =>
       ({
         event: { threadId: "child", type: "node.updated", payload: { kind: "root_turn", runId } },
       }) as ApplicationStoredEvent;
     // A provider-native subagent's runless root turn is its working state in the shell.
-    expect(shouldPublishShellApplicationEvent(rootTurn(null), subagents)).toBe(true);
-    expect(shouldPublishShellApplicationEvent(rootTurn("run:child"), subagents)).toBe(false);
-    expect(
-      shouldPublishShellApplicationEvent(stored("child", "runtime-request.updated"), subagents),
-    ).toBe(true);
-    expect(shouldPublishShellApplicationEvent(stored("child", "run.updated"), subagents)).toBe(
-      true,
-    );
+    expect(shouldPublish(rootTurn(null), subagents)).toBe(true);
+    expect(shouldPublish(rootTurn("run:child"), subagents)).toBe(false);
+    expect(shouldPublish(stored("child", "runtime-request.updated"), subagents)).toBe(true);
+    expect(shouldPublish(stored("child", "run.updated"), subagents)).toBe(true);
+  });
+
+  it("sends a subagent's tool that ends after its run, not the ones the run still waits for", () => {
+    const subagents = new Set(["child"]);
+    const isForegroundItem = makeForegroundWorkTracker();
+    const publishes = (type: string, payload: object) =>
+      shouldPublishShellApplicationEvent(
+        { event: { threadId: "child", type, payload } } as ApplicationStoredEvent,
+        subagents,
+        isForegroundItem,
+      );
+    const command = (status: string) =>
+      publishes("turn-item.updated", { type: "command_execution", runId: "run", status });
+    publishes("run.updated", { id: "run", status: "running" });
+    expect([command("running"), command("completed")]).toEqual([false, false]);
+    publishes("run.updated", { id: "run", status: "completed" });
+    expect([command("running"), command("completed")]).toEqual([false, true]);
   });
 
   it("tracks subagents created after the subscription starts", () => {
@@ -99,13 +107,9 @@ describe("subagent shell events", () => {
         payload: { lineage: { relationshipToParent: "subagent" } },
       },
     } as ApplicationStoredEvent;
-    expect(shouldPublishShellApplicationEvent(created, subagents)).toBe(true);
-    expect(
-      shouldPublishShellApplicationEvent(stored("new-child", "message.updated"), subagents),
-    ).toBe(false);
-    expect(
-      shouldPublishShellApplicationEvent(stored("new-child", "thread.deleted"), subagents),
-    ).toBe(true);
+    expect(shouldPublish(created, subagents)).toBe(true);
+    expect(shouldPublish(stored("new-child", "message.updated"), subagents)).toBe(false);
+    expect(shouldPublish(stored("new-child", "thread.deleted"), subagents)).toBe(true);
     expect(subagents.has("new-child")).toBe(true);
   });
 });
@@ -213,6 +217,18 @@ describe("omitIdleSubagentShells", () => {
       // Nothing below it is live, so the whole chain waits for a wake to send it.
       row("dormant", "root"),
       row("dormant-child", "dormant"),
+      // These rows always go out, so the agent above them has to as well.
+      row("above-side-chat", "root"),
+      row("side-chat", "above-side-chat", {
+        lineage: {
+          parentThreadId: ThreadId.make("above-side-chat"),
+          relationshipToParent: "fork",
+          rootThreadId: ThreadId.make("root"),
+          sideChat: true,
+        },
+      }),
+      row("above-promoted", "root"),
+      row("promoted-below", "above-promoted", { promotedAt: DateTime.makeUnsafe(1) }),
     ];
     expect(omitIdleSubagentShells(threads).map((thread) => thread.id)).toEqual([
       "root",
@@ -223,6 +239,10 @@ describe("omitIdleSubagentShells", () => {
       "background",
       "middle",
       "grandchild",
+      "above-side-chat",
+      "side-chat",
+      "above-promoted",
+      "promoted-below",
     ]);
   });
 });
@@ -330,6 +350,24 @@ describe("guardShellChains", () => {
     }),
   );
 
+  it.effect.each([
+    [
+      "a side chat",
+      { lineage: { ...child.lineage, relationshipToParent: "fork", sideChat: true } },
+    ],
+    ["a promoted agent", { promotedAt: DateTime.makeUnsafe(1) }],
+    ["an agent with a task elsewhere", { remoteAgents: [{} as never] }],
+  ] satisfies ReadonlyArray<readonly [string, Partial<OrchestrationV2ThreadShell>]>)(
+    "sends the chain above %s that is not running",
+    ([, overrides]) =>
+      Effect.gen(function* () {
+        const shown = { ...child, activityRunStatus: null, ...overrides };
+        expect(
+          yield* run([snapshotOf(4, [root]), updated(shown, 5)], [root, upper, middle, shown]),
+        ).toEqual({ loads: 1, sent: ["snapshot@4", "snapshot@120"] });
+      }),
+  );
+
   it.effect("fails before the child's batch goes out when the snapshot does not load", () =>
     Effect.gen(function* () {
       const sent: Array<string> = [];
@@ -403,6 +441,7 @@ describe("omitOlderSettledShells", () => {
         { projectId: "project-a", count: 1 },
         { projectId: "project-b", count: 1 },
       ],
+      keepsDelegated: true,
     });
   });
 
@@ -428,9 +467,17 @@ describe("omitOlderSettledShells", () => {
     expect(result.olderSettled.counts).toEqual([{ projectId: "project-a", count: 2 }]);
   });
 
-  it("keeps older rows that are snoozed, live, or above a kept subagent or side chat, and still counts them", () => {
+  it("keeps older rows that are snoozed, live, delegated from elsewhere, or above a kept subagent or side chat, and still counts them", () => {
     const threads = [
       ...newest,
+      row("delegated", 30, {
+        promotedAt: now,
+        delegatedFrom: {
+          environmentId: EnvironmentId.make("elsewhere"),
+          threadId: ThreadId.make("its-parent"),
+          title: "Its parent",
+        },
+      }),
       row("snoozed", 30, { snoozedUntil: DateTime.makeUnsafe(101 * DAY) }),
       row("woke", 30, { snoozedUntil: DateTime.makeUnsafe(99 * DAY) }),
       row("running", 30, { activityRunStatus: "running" }),
@@ -458,6 +505,7 @@ describe("omitOlderSettledShells", () => {
     ];
     const result = omit(threads);
     expect(result.threads.map((thread) => thread.id).slice(25)).toEqual([
+      "delegated",
       "snoozed",
       "running",
       "parent",
@@ -465,7 +513,7 @@ describe("omitOlderSettledShells", () => {
       "side-chat-parent",
       "side-chat",
     ]);
-    expect(result.olderSettled.counts).toEqual([{ projectId: "project-a", count: 5 }]);
+    expect(result.olderSettled.counts).toEqual([{ projectId: "project-a", count: 6 }]);
   });
 
   it.effect(
@@ -1154,6 +1202,67 @@ describe("diffThreadShell and applyShellStreamWireOptions", () => {
         expect(updatedAtPatchBytes).toBeLessThan(fullLegacyBytes * 0.15);
         expect(cursorBytes).toBeLessThan(50);
       }),
+  );
+
+  it.effect("gets a removal's agent count to a slow client, and repairs one it skipped", () =>
+    Effect.gen(function* () {
+      const parent = fullShell("parent", { agentCount: 2 });
+      const child = fullShell("child");
+      const agents = (sequence: number, agentCount: number) =>
+        ({ kind: "thread.agents", sequence, threadId: parent.id, agentCount }) as const;
+      const updated = (sequence: number, thread: OrchestrationV2ThreadShell) =>
+        ({ kind: "thread.updated", sequence, location: "active", thread }) as const;
+      const removed = {
+        kind: "thread.removed",
+        sequence: 3,
+        location: "active",
+        threadId: child.id,
+      } as const;
+
+      // The child is removed while its row still waits. A count goes out before the removal of its
+      // sequence, or the client's cursor is past it.
+      const input = yield* Queue.unbounded<
+        Extract<OrchestrationV2ShellStreamItem, { readonly sequence: number }>,
+        Cause.Done
+      >();
+      const drained = yield* Deferred.make<void>();
+      const pull = yield* Stream.toPull(
+        bufferShellLiveStream(
+          Stream.fromQueue(input).pipe(Stream.ensuring(Deferred.succeed(drained, undefined))),
+        ),
+      );
+      yield* Queue.offer(input, updated(1, parent));
+      yield* pull;
+      yield* Queue.offerAll(input, [updated(2, child), agents(3, 1), removed]);
+      yield* Queue.end(input);
+      yield* Deferred.await(drained);
+      expect(yield* pull).toEqual([agents(3, 1), removed]);
+
+      const sent = yield* runWithOptions(
+        [
+          updated(1, parent),
+          agents(2, 1),
+          updated(2, { ...parent, agentCount: 1, title: "One" }),
+          updated(5, { ...parent, agentCount: 1, title: "Two" }),
+          // At the cursor, so the client skips it: the next row says the count itself.
+          agents(5, 0),
+          updated(6, { ...parent, agentCount: undefined, title: "Three" }),
+          updated(7, { ...parent, agentCount: undefined, title: "Four" }),
+        ],
+        { acceptShellDeltas: true },
+      );
+      expect(sent.map((item) => (item.kind === "thread.patched" ? item.patch : item.kind))).toEqual(
+        [
+          "thread.updated",
+          "thread.agents",
+          { title: "One" },
+          { title: "Two" },
+          "thread.agents",
+          "thread.updated",
+          { title: "Four" },
+        ],
+      );
+    }).pipe(Effect.scoped),
   );
 
   it.effect("preserves project.updated updatedAt-only changes under compactShell", () =>

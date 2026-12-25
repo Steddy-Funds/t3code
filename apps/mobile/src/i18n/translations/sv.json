@@ -8285,6 +8285,7 @@
     ]
   ],
   "a70213a92747bc79": [["count"], " arbetar"],
+  "eea200a1bede92b3": [["count"], " väntar"],
   "5cd31e4a180d5252": [["count"], " klara"],
   "b68af0dcf56ec1c2": [["count"], " misslyckades"],
   "6b5f4968cdc321b8": [["count"], " stoppade"],
@@ -8429,6 +8430,16 @@
   "9d8419ae066f8832": "Ändra ordning",
   "912fa18b4e5bb780": "Markera som ej klar",
   "1fd83569bffef27c": "Avsluta snooze",
+  "2788fba6d747c3f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " agent offline"],
+        "other": [["count"], " agenter offline"]
+      }
+    ]
+  ],
   "ffb70d35dc17a8fa": "Välj repon",
   "3b547051bce84063": "Inga repon",
   "89a13c7190850571": "Alla repon",
@@ -14715,6 +14726,7 @@
       }
     ]
   ],
+  "d768ee8bc80a6ba1": "Det gick inte att läsa in slutförda agenter. Försök igen",
   "bbf04c5214fca9bb": "Leverans",
   "cb6e80b32c4159b4": "Köa",
   "a49146194dd37d55": "Väntar tills den aktuella omgången är klar och startar sedan en ny omgång.",
@@ -15271,10 +15283,12 @@
       }
     ]
   ],
+  "71aee56722c0b068": "Offline, arbetade när den senast sågs",
   "360765e3facc6595": "Stoppad",
   "3016661cafa0b0f7": "Klar",
   "7c98fda3790e75db": "Starting agent",
   "32a707652fef15f4": "Starting agent. Its thread is not ready yet.",
+  "42f482192be27906": ["Körs på ", ["machine"], ", som den här enheten inte kan öppna."],
   "ad5e167feb618f3c": [["rate"], " tokens per minute"],
   "2b85e03e8d36ea08": "No active agents below this thread.",
   "654a7c9a7ccdd374": "No child agents in this lineage.",

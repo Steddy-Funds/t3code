@@ -1,5 +1,6 @@
 import type { ApplicationStoredEvent, ThreadId } from "@t3tools/contracts";
 
+import { makeForegroundWorkTracker } from "./foregroundWork.ts";
 import {
   isSubagentTranscriptEvent,
   subagentTranscriptFilterChange,
@@ -21,6 +22,8 @@ interface ThreadChange {
   readonly subagentSequence: number;
   /** The last event that acknowledges a command; 0 when none. */
   readonly acknowledgedSequence: number;
+  /** The last event that changes what the threads above it count; 0 when none. */
+  readonly agentTreeSequence: number;
   /** The last change to transcript filtering, applied before replaying the live tail. */
   readonly placement: { readonly sequence: number; readonly hiddenSubagent: boolean } | undefined;
 }
@@ -44,6 +47,7 @@ export function makeShellChangeLog(maxChanges = MAX_CHANGED_AGGREGATES) {
   const changes = new Map<string, ShellChange>();
   let head: number | undefined;
   let coveredAfter = Number.POSITIVE_INFINITY;
+  const isForegroundItem = makeForegroundWorkTracker();
 
   const recordThread = (
     stored: Extract<ApplicationStoredEvent, { readonly event: unknown }>,
@@ -51,16 +55,17 @@ export function makeShellChangeLog(maxChanges = MAX_CHANGED_AGGREGATES) {
   ): ThreadChange => {
     const { event, sequence } = stored;
     const hiddenSubagent = subagentTranscriptFilterChange(event);
+    const compact = toShellApplicationEvent(stored);
     return {
       threadId: event.threadId,
       sequence,
-      subagentSequence: isSubagentTranscriptEvent(event)
+      subagentSequence: isSubagentTranscriptEvent(event, isForegroundItem(event))
         ? (previous?.subagentSequence ?? 0)
         : sequence,
       acknowledgedSequence:
-        "acknowledgesCommand" in toShellApplicationEvent(stored)
-          ? sequence
-          : (previous?.acknowledgedSequence ?? 0),
+        "acknowledgesCommand" in compact ? sequence : (previous?.acknowledgedSequence ?? 0),
+      agentTreeSequence:
+        "changesAgentTree" in compact ? sequence : (previous?.agentTreeSequence ?? 0),
       placement: hiddenSubagent === undefined ? previous?.placement : { sequence, hiddenSubagent },
     };
   };
@@ -144,6 +149,7 @@ export function shellReplayFromChanges(
           sequence,
           event: { threadId: change.threadId },
           ...(change.acknowledgedSequence > afterSequence && { acknowledgesCommand: true }),
+          ...(change.agentTreeSequence > afterSequence && { changesAgentTree: true }),
         },
       ];
     })

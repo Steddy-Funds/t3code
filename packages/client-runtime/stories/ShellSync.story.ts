@@ -292,31 +292,37 @@ describe("Spec: Environment Shell Synchronization", () => {
   it.effect(
     "validates cold-start cache origins across fresh, missing, migration, version, and 12h-expired entries",
     () => {
-      const box = Shell.box("env-cold-origin");
+      const box = Shell.box("env-cold-origin", { serverConfig: { shellAgentCounts: true } });
+      const current = { ...CURRENT_ORIGIN, agentCounts: true } as const;
       const cases = [
         {
-          origin: (now: number) => ({ ...CURRENT_ORIGIN, snapshotAt: now - HOUR }),
+          origin: (now: number) => ({ ...current, snapshotAt: now - HOUR }),
           resumes: true,
         },
         { origin: () => undefined, resumes: false },
         {
           origin: (now: number) => ({
-            ...CURRENT_ORIGIN,
+            ...current,
             databaseMigration: 70,
             snapshotAt: now - HOUR,
           }),
           resumes: false,
         },
         {
+          // Kept before the server was upgraded to one that counts agents.
+          origin: (now: number) => ({ ...CURRENT_ORIGIN, snapshotAt: now - HOUR }),
+          resumes: false,
+        },
+        {
           origin: (now: number) => ({
-            ...CURRENT_ORIGIN,
+            ...current,
             serverVersion: "0.9.0",
             snapshotAt: now - HOUR,
           }),
           resumes: false,
         },
         {
-          origin: (now: number) => ({ ...CURRENT_ORIGIN, snapshotAt: now - 12 * HOUR }),
+          origin: (now: number) => ({ ...current, snapshotAt: now - 12 * HOUR }),
           resumes: false,
         },
       ] as const;
@@ -340,8 +346,7 @@ describe("Spec: Environment Shell Synchronization", () => {
             Shell.expectLive(box, { sequence: expectedSeq }),
             Story.advance("500 millis"),
             Shell.expectCounts(box, { http: expectedHttpTotal }),
-            !resumes &&
-              Shell.expectDiskCache(box, { sequence: HTTP_SEQUENCE, origin: CURRENT_ORIGIN }),
+            !resumes && Shell.expectDiskCache(box, { sequence: HTTP_SEQUENCE, origin: current }),
           ];
         }),
       );

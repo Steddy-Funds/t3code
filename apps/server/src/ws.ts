@@ -199,6 +199,7 @@ import {
   type ShellApplicationEvent,
 } from "./orchestration-v2/ShellStream.ts";
 import { shellReplayFromChanges } from "./orchestration-v2/ShellChangeLog.ts";
+import { makeForegroundWorkTracker } from "./orchestration-v2/foregroundWork.ts";
 import {
   ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
   ProjectionStoreThreadNotFoundError,
@@ -1808,6 +1809,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     readonly compactShell?: boolean;
     readonly compactIds?: boolean;
     readonly acceptShellDeltas?: boolean;
+    readonly acceptAgentCounts?: boolean;
   }) {
     const sql = yield* SqlClient.SqlClient;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -1816,8 +1818,9 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     const projectService = yield* ProjectService.ProjectService;
     const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
     let subagentThreadIds = new Set<string>();
+    const isForegroundItem = makeForegroundWorkTracker();
     const filterSubagentTranscript = (stored: ApplicationStoredEvent) =>
-      shouldPublishShellApplicationEvent(stored, subagentThreadIds);
+      shouldPublishShellApplicationEvent(stored, subagentThreadIds, isForegroundItem);
 
     const enrichmentChanges = yield* projectEnrichment.subscribeChanges;
     const loadProjectMetadataSnapshot = Effect.fn("ws.orchestrationV2.loadProjectMetadataSnapshot")(
@@ -1926,7 +1929,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
           shellReads.set(key, read);
         }
       }
-      return yield* Effect.forEach(
+      const items = yield* Effect.forEach(
         coalesced,
         (stored) =>
           Effect.gen(function* () {
@@ -1938,6 +1941,29 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
           }),
         { concurrency: 8 },
       );
+      if (input.acceptAgentCounts !== true) return items;
+      const treeChanges = coalesced.flatMap((stored) =>
+        "changesAgentTree" in stored ? [stored.event.threadId] : [],
+      );
+      if (treeChanges.length === 0) return items;
+      const counts = yield* threadManagement.getAgentCountsAbove(treeChanges);
+      const countOf = new Map(counts.map((count) => [count.threadId, count.agentCount] as const));
+      // Subscribers share a row's read, and another one can have made it before this count.
+      const counted = items.map((item) => {
+        const agentCount = item.kind === "thread.updated" ? countOf.get(item.thread.id) : undefined;
+        return item.kind !== "thread.updated" || agentCount === undefined
+          ? item
+          : { ...item, thread: { ...item.thread, agentCount } };
+      });
+      // The counts are as of every change in the batch. Under an earlier one's sequence, a snapshot
+      // sent between the two would drop them.
+      const last = coalesced.findLastIndex((stored) => "changesAgentTree" in stored);
+      const { sequence } = coalesced[last]!;
+      return [
+        ...counted.slice(0, last),
+        ...counts.map((count) => ({ kind: "thread.agents" as const, sequence, ...count })),
+        ...counted.slice(last),
+      ];
     });
 
     const toShellStream = <E, R>(stream: Stream.Stream<ShellApplicationEvent, E, R>) =>
@@ -2430,6 +2456,7 @@ export const layerServerConfigWsRpc = (options: {
           threadLinkMetadata: true,
           threadOpeningPrompt: true,
           shellOlderSettled: true,
+          shellAgentCounts: true,
           threadResumeCompletionMarker: true,
           threadSnapshotPagination: true,
           threadFind: true,

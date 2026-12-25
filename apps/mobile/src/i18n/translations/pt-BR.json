@@ -8365,6 +8365,7 @@
     ]
   ],
   "a70213a92747bc79": [["count"], " trabalhando"],
+  "eea200a1bede92b3": [["count"], " aguardando"],
   "5cd31e4a180d5252": [["count"], " concluídos"],
   "b68af0dcf56ec1c2": [["count"], " com falha"],
   "6b5f4968cdc321b8": [["count"], " parados"],
@@ -8509,6 +8510,16 @@
   "9d8419ae066f8832": "Reordenar",
   "912fa18b4e5bb780": "Reabrir",
   "1fd83569bffef27c": "Cancelar adiamento",
+  "2788fba6d747c3f7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " agente offline"],
+        "other": [["count"], " agentes offline"]
+      }
+    ]
+  ],
   "ffb70d35dc17a8fa": "Escolher repositórios",
   "3b547051bce84063": "Nenhum repositório",
   "89a13c7190850571": "Todos os repositórios",
@@ -14851,6 +14862,7 @@
       }
     ]
   ],
+  "d768ee8bc80a6ba1": "Não foi possível carregar os agentes finalizados. Tentar novamente",
   "bbf04c5214fca9bb": "Entrega",
   "cb6e80b32c4159b4": "Enfileirar",
   "a49146194dd37d55": "Espera o turno atual terminar e então inicia um novo turno.",
@@ -15415,10 +15427,12 @@
       }
     ]
   ],
+  "71aee56722c0b068": "Offline, trabalhando quando visto pela última vez",
   "360765e3facc6595": "Parado",
   "3016661cafa0b0f7": "Concluído",
   "7c98fda3790e75db": "Starting agent",
   "32a707652fef15f4": "Starting agent. Its thread is not ready yet.",
+  "42f482192be27906": ["Executado em ", ["machine"], ", que este dispositivo não consegue abrir."],
   "ad5e167feb618f3c": [["rate"], " tokens per minute"],
   "2b85e03e8d36ea08": "No active agents below this thread.",
   "654a7c9a7ccdd374": "No child agents in this lineage.",

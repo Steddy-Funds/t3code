@@ -1,7 +1,9 @@
 // oxlint-disable effecttsgo/global-date -- A typed due date is read on the calendar of the device.
 import {
+  AuthSessionId,
   EnvironmentId,
   type ThreadBudget,
+  type ThreadBudgetAbove,
   type ThreadBudgetAgent,
   type ThreadBudgetAmounts,
   ThreadBudgetId,
@@ -49,6 +51,17 @@ const MANAGER = ThreadId.make("thread-manager");
 const OWN = ThreadBudgetId.make("budget-own");
 const ABOVE = ThreadBudgetId.make("budget-above");
 const clock = (iso: string) => iso.slice(11, 16);
+
+const lineFrom = (from: ThreadBudgetAbove["from"]): ThreadBudgetAbove => ({
+  id: ABOVE,
+  from,
+  title: "Manager",
+  startedAt: at("2027-01-05T08:00:00Z"),
+  stopUsd: null,
+  dueAt: null,
+  revision: 1,
+  linkSessionId: AuthSessionId.make("link"),
+});
 
 const budget = (fields: Partial<ThreadBudget> = {}): ThreadBudget => ({
   id: OWN,
@@ -163,7 +176,6 @@ describe("where a budget stops", () => {
 
   it("counts a thread as top only when nothing here or on another machine is above it", () => {
     const from = { environmentId: ELSEWHERE, threadId: MANAGER };
-    const above = { id: ABOVE, from, stopUsd: null, dueAt: null, revision: 1 };
     const lineage = { ...v2ThreadShell.lineage, parentThreadId: MANAGER };
     expect(isTopThread({ ...v2ThreadShell, budgetsAbove: [] })).toBe(true);
     expect(isTopThread({ ...v2ThreadShell, lineage })).toBe(false);
@@ -173,7 +185,7 @@ describe("where a budget stops", () => {
     expect(
       isTopThread({ ...v2ThreadShell, linkOrigin: { sessionId: "link", label: "studio" } }),
     ).toBe(false);
-    expect(isTopThread({ ...v2ThreadShell, budgetsAbove: [above] })).toBe(false);
+    expect(isTopThread({ ...v2ThreadShell, budgetsAbove: [lineFrom(from)] })).toBe(false);
   });
 
   it("moves with a thread that went on, and so does its due date", () => {
@@ -264,7 +276,7 @@ describe("a stopped thread", () => {
         HERE,
         {
           pause: cause(ABOVE),
-          budgetsAbove: [{ id: ABOVE, from, stopUsd: null, dueAt: null, revision: 1 }],
+          budgetsAbove: [lineFrom(from)],
         },
         new Map(),
       ),

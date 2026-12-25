@@ -117,6 +117,8 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         delegatedFrom: _delegatedFrom,
         workflowRun: _workflowRun,
         handoff: _handoff,
+        budget: _budget,
+        budgetsAbove: _budgetsAbove,
         pause: _pause,
         // A side chat or a hidden fork joins no group, and no fork does while Thread groups is off.
         group: _group,

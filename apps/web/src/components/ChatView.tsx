@@ -285,7 +285,7 @@ import {
   useClientSettingsHydrated,
   useEnvironmentSettings,
 } from "../hooks/useSettings";
-import { formatUpcomingTimestamp } from "../timestampFormat";
+import { formatUpcomingTimestamp, readerClock } from "../timestampFormat";
 import { useDeadlinePassed, useNowAfterDeadlines } from "../hooks/useDeadline";
 import { usePanelAnimationSettings, usePanelPresence } from "../panelAnimations";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
@@ -3959,6 +3959,7 @@ export default function ChatView(props: ChatViewProps) {
       kind: "quick-action",
       offer: quickActions,
       action,
+      clock: readerClock(timestampFormat),
       reading: quickActionReading(),
     });
     if (!isCoarsePointer) focusComposerStable();
@@ -4731,6 +4732,7 @@ export default function ChatView(props: ChatViewProps) {
                       {quickActions ? (
                         <ComposerActionRow
                           actions={quickActions.actions}
+                          clock={readerClock(timestampFormat)}
                           onAction={onQuickAction}
                           disabledReason={quickActionsDisabledReason}
                         />

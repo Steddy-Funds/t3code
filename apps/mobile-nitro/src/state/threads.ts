@@ -33,6 +33,7 @@ import {
   type ProjectId,
   type RuntimeMode,
   type ThreadId,
+  type ReaderClock,
   type ThreadQuickActions,
 } from "@t3tools/contracts";
 import { restoreAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
@@ -365,6 +366,7 @@ const BUSY_THREAD_STATUSES: ReadonlySet<string> = new Set([
 export interface OfferedQuickAction {
   readonly offer: ThreadQuickActions;
   readonly action: ComposerAction;
+  readonly clock: ReaderClock;
   readonly reading: QuickActionReading;
 }
 
@@ -456,6 +458,7 @@ export function sendMessage(
                 ...input.quickAction.reading,
                 offer: input.quickAction.offer,
                 actionId: input.quickAction.action.id,
+                clock: input.quickAction.clock,
                 typed: input.text,
               },
             }

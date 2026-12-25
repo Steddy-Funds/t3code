@@ -148,6 +148,9 @@ and later continue a thread, never SIGSTOP it. The traps:
   goes on when its last cause goes, its containers when the load cause does. What a user's message,
   a Stop or a restart does to each cause is decided in
   [`ThreadPause`](../../apps/server/src/orchestration-v2/ThreadPause.ts) alone.
+- **A late budget offers more time the later it is.** "Let it go on" moves a passed date by 25% of
+  the thread's span or of the time it is late, whichever is longer, up to six hours. By the span
+  alone, a one-hour thread left for days would get a new offer, and a write, every few minutes.
 - **Record before acting.** The `thread.pause.add` command, carrying the containers it will
   pause, commits before any `docker pause`. Every path that drops the cause (resume, archive,
   delete, lane off) unpauses from that record, so a crash between the two leaves at worst an

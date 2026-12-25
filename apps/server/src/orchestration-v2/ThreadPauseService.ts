@@ -6,7 +6,6 @@ import * as Layer from "effect/Layer";
 
 import * as Orchestrator from "./Orchestrator.ts";
 
-/** Pauses a thread for a cause. The thread goes on by itself once its last cause is dropped. */
 export class ThreadPauseService extends Context.Service<
   ThreadPauseService,
   {

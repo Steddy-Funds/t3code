@@ -3034,7 +3034,6 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   pause: Schema.optional(Schema.NullOr(OrchestrationV2ThreadPause)),
-  /** Only servers from before `pause` send this. */
   loadPause: Schema.optional(Schema.NullOr(OrchestrationV2LegacyLoadPause)),
   ...ThreadBudgetFields,
   promotedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),

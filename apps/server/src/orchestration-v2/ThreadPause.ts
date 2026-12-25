@@ -30,13 +30,11 @@ const outlastsStop = (cause: Cause) => cause.type === "budget";
 
 const letsUserStart = (pause: Pause) => pause.causes.every(outlastsUserMessage);
 
-/** While paused, only the user's message starts a turn, and only where no cause is in its way. */
 export const mayStart = (thread: MaybePaused, message: Sender): boolean => {
   const pause = pauseOf(thread);
   return pause === null || (letsUserStart(pause) && isSentByPerson(message));
 };
 
-/** A turn the user started during the pause goes on after a restart; the turn the pause cut waits. */
 export const mayGoOn = (
   thread: MaybePaused,
   run: Pick<OrchestrationV2Run, "id" | "requestedAt"> | undefined,
@@ -70,7 +68,6 @@ export const isPauseInterrupt = (item: OrchestrationV2TurnItem): boolean =>
   item.type === "run_interrupt_request" &&
   (item.pause === true || item.message === LOAD_PAUSE_INTERRUPT_REASON);
 
-/** The agent's own work that the pause ended with the turn. Delegated tasks run on. */
 export const workCutByPause = (items: ReadonlyArray<OrchestrationV2TurnItem>) => {
   const cutAt = items.findLast(isPauseInterrupt)?.startedAt;
   return cutAt == null
@@ -151,7 +148,6 @@ const withoutCut = ({ cutOnlyBackgroundWork: _cut, ...pause }: Pause): Pause => 
   cutRunId: null,
 });
 
-/** The message releases the queue a Stop held, which the pause then still holds back. */
 export const afterUserMessage = (pause: Pause, continuesRunId?: RunId): Pause | null =>
   withCauses(
     {
@@ -183,13 +179,11 @@ const isEnding = (run: Pick<OrchestrationV2Run, "status">) =>
   run.status === "waiting" ||
   run.status === "interrupted";
 
-/** Whether the cut work goes on once the pause ends. A cut turn that finished owes none. */
 export const owesContinuation = (
   owed: Pick<OrchestrationV2PauseContinuation, "cutOnlyBackgroundWork">,
   cut: Pick<OrchestrationV2Run, "status">,
 ): boolean => owed.cutOnlyBackgroundWork === true || isEnding(cut);
 
-/** The thread was paused again before it went on, so the new pause owes what the old one did. */
 export const oweAgain = (pause: Pause, owed: OrchestrationV2PauseContinuation): Pause =>
   pause.cutRunId !== null
     ? pause
@@ -202,6 +196,5 @@ export const oweAgain = (pause: Pause, owed: OrchestrationV2PauseContinuation): 
         staysHeldRunIds: owed.staysHeldRunIds ?? [],
       };
 
-/** Names one end of one pause, so a cause that comes back is continued again. */
 export const pauseEndKey = (cause: Cause): string =>
   cause.type === "load" ? cause.id : `${cause.id}:${cause.at}`;

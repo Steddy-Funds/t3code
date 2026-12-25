@@ -136,7 +136,6 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     containersPaused: Schema.Array(OrchestrationV2LoadPausedContainer),
     continuation: Schema.optional(
       Schema.Struct({
-        /** Older releases read only `runId` and `episodeId`, and wrote only them. */
         runId: RunId,
         episodeId: Schema.String,
         owed: Schema.optional(OrchestrationV2PauseContinuation),

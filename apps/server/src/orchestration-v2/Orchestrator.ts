@@ -17322,7 +17322,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return cancelUnsettledEffects;
   });
 
-  /** What a pause whose last cause ends still owes the thread; nothing where Stop or a limit has it. */
   const pauseContinuationOf = Effect.fn("Orchestrator.pauseContinuationOf")(function* (
     command: OrchestrationV2ServerCommand,
     pause: OrchestrationV2ThreadPause,
@@ -17347,7 +17346,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       turnItemTypes: ["error"],
       turnItemRunIds: [latest.id],
     });
-    // Limit recovery continues that run itself.
     return latestRootProviderFailure(latest, turnItems)?.class === "usage_limit" ? undefined : owed;
   });
 
@@ -18191,7 +18189,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
-  /** The live turn, or the latest run while its background work goes on. A pause leaves delegated tasks running in their own threads. */
   const readStopTarget = Effect.fn("Orchestrator.readStopTarget")(function* (
     command: Extract<
       OrchestrationV2ServerCommand,
@@ -18695,7 +18692,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return goesOnByItself(budgetStopOf(thread, run, failure));
   });
 
-  /** The run a pause cut and that goes on when the pause ends, one that ends just now included. */
   const awaitsPauseEnd = Effect.fn("Orchestrator.awaitsPauseEnd")(function* (
     thread: Pick<OrchestrationV2AppThread, "id" | "pause">,
     runs: ReadonlyArray<OrchestrationV2Run>,

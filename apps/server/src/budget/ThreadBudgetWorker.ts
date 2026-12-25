@@ -286,7 +286,7 @@ export const make = Effect.gen(function* () {
             ...parts,
             above,
           };
-          if (thread.isAtWork || (above === null && !thread.isSettled))
+          if (thread.isAtWork || !thread.isSettled)
             yield* messages.line(thread.id, {
               key: `budget-stop:${one.budget.id}:${one.budget.changedAt.epochMilliseconds}`,
               title: "Budget",

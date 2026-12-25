@@ -35,18 +35,22 @@ import * as ProviderAdapterRegistry from "../../src/orchestration-v2/ProviderAda
 import * as ProviderRuntimeRecoveryService from "../../src/orchestration-v2/ProviderRuntimeRecoveryService.ts";
 import * as UsageLimitRecoveryWorker from "../../src/orchestration-v2/UsageLimitRecoveryWorker.ts";
 import { GatewayKeyBudget, type RefusalCause } from "../../src/gatewayBudget/GatewayKeyBudget.ts";
+import { ThreadBudgets } from "../../src/budget/ThreadBudgets.ts";
 import * as BudgetPauseNotices from "../../src/gatewayBudget/BudgetPauseNotices.ts";
 import * as GatewayKeys from "../../src/gatewayBudget/GatewayKeys.ts";
 import * as ProjectionStore from "../../src/orchestration-v2/ProjectionStore.ts";
+import * as ProjectStore from "../../src/orchestration-v2/ProjectStore.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as LimitCauseReads from "../../src/gatewayBudget/LimitCauseReads.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import type { ThreadTitleGenerationInput } from "@t3tools/provider-core/server/textGeneration";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderInstanceRegistry from "../../src/provider/ProviderInstanceRegistry.ts";
 import * as Redacted from "effect/Redacted";
 import * as Scheduler from "../../src/scheduling/Scheduler.ts";
 import * as ServerSettings from "../../src/serverSettings.ts";
 import * as ProviderReplayHarness from "../ProviderReplayHarness.ts";
+import * as Budgets from "./Budgets.ts";
 import * as Calls from "./Calls.ts";
 import { isRecord } from "./Match.ts";
 import { makeProviderOps, type ProviderOps } from "./ProviderOps.ts";
@@ -81,9 +85,12 @@ export interface StoryOptions extends Pick<
   };
   /** What the gateway says a refused call failed on. With it, `advance` also runs due recoveries. */
   readonly gatewayCause?: (instanceId: ProviderInstanceId) => RefusalCause;
+  /** Threads can have a budget: `advance` also lets the server look at what is spent. */
+  readonly budgets?: true;
   /** Instances that sign in to their provider itself, so T3 has no gateway key to ask with. */
   readonly withoutGateway?: ReadonlyArray<string>;
   readonly gatewayKeys?: {
+    readonly areReadable?: () => boolean;
     readonly managingThreadId?: ThreadId;
     readonly standingThreadIds?: ReadonlyArray<ThreadId>;
   };
@@ -111,6 +118,7 @@ const run = Effect.fn("Story.run")(function* (
     providers,
     settings,
     gatewayCause,
+    budgets,
     withoutGateway = [],
     gatewayKeys,
     ...harnessOptions
@@ -165,9 +173,9 @@ const run = Effect.fn("Story.run")(function* (
         }),
       },
       textGeneration: {
-        generateThreadTitle: () =>
+        generateThreadTitle: ({ gatewayKey }: ThreadTitleGenerationInput) =>
           Effect.flatMap(causeNow(instanceId), (cause) =>
-            cause.by === "keyBudget" || cause.by === "usedUpLogins"
+            (cause.by === "keyBudget" && gatewayKey === undefined) || cause.by === "usedUpLogins"
               ? Effect.fail(
                   new TextGenerationError({
                     operation: "generateThreadTitle",
@@ -190,6 +198,14 @@ const run = Effect.fn("Story.run")(function* (
     ),
   };
   const sweeps: Array<Effect.Effect<void>> = [];
+  const layerScheduler = Layer.succeed(Scheduler.Scheduler, {
+    register: <E, R>(_name: string, work: Effect.Effect<void, E, R>) =>
+      Effect.map(Effect.context<R>(), (context) => {
+        sweeps.push(work.pipe(Effect.provideContext(context), Effect.orDie));
+      }),
+  });
+  const costs: Budgets.StoryBudgets["costs"] = [];
+  const layerBudgets = Budgets.layers(layerDatabase, costs);
   const layerSweeps =
     gatewayCause === undefined
       ? Layer.empty
@@ -198,17 +214,11 @@ const run = Effect.fn("Story.run")(function* (
           LimitCauseReads.layer,
           BudgetPauseNotices.layer,
         ).pipe(
-          Layer.provide(
-            Layer.succeed(Scheduler.Scheduler, {
-              register: <E, R>(_name: string, work: Effect.Effect<void, E, R>) =>
-                Effect.map(Effect.context<R>(), (context) => {
-                  sweeps.push(work.pipe(Effect.provideContext(context), Effect.orDie));
-                }),
-            }),
-          ),
+          Layer.provide(layerScheduler),
           Layer.provide(
             Layer.mergeAll(
               IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer)),
+              ProjectStore.layer.pipe(Layer.provide(layerDatabase)),
               ServerSettings.layerTest(settings),
               Layer.effect(
                 ProviderInstanceRegistry.ProviderInstanceRegistry,
@@ -232,6 +242,7 @@ const run = Effect.fn("Story.run")(function* (
             ),
           causeOf: ({ url }) => causeNow(instanceAt(url)),
         });
+  const { areReadable = () => true, ...savedThreads } = gatewayKeys ?? {};
   const layerKeys =
     gatewayKeys === undefined
       ? Layer.empty
@@ -243,7 +254,7 @@ const run = Effect.fn("Story.run")(function* (
                   url: STORY_GATEWAY,
                   userKey: "made-up-user-key",
                   spareKey: "made-up-spare-key",
-                  ...gatewayKeys,
+                  ...savedThreads,
                 },
               }),
               Layer.succeed(SecretResolver.SecretResolver, {
@@ -257,7 +268,8 @@ const run = Effect.fn("Story.run")(function* (
                   ...empty,
                   getInstance: () =>
                     Effect.succeed({
-                      apiAddress: () => Effect.succeed(STORY_GATEWAY),
+                      apiAddress: () =>
+                        Effect.sync(() => (areReadable() ? STORY_GATEWAY : undefined)),
                     } as unknown as ProviderInstance),
                 })),
               ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
@@ -271,7 +283,12 @@ const run = Effect.fn("Story.run")(function* (
     Layer.merge(
       layerDatabase,
       Layer.provideMerge(
-        layerSweeps,
+        Layer.merge(
+          layerSweeps,
+          budgets === undefined
+            ? Layer.empty
+            : layerBudgets.overTheOrchestrator.pipe(Layer.provide(layerScheduler)),
+        ),
         ProviderReplayHarness.layerWithRegistry(
           { name: storyName },
           ProviderAdapterRegistry.layerFromAdapters(
@@ -296,6 +313,7 @@ const run = Effect.fn("Story.run")(function* (
     ).pipe(
       Layer.provide(layerGateway),
       Layer.provide(layerKeys),
+      Layer.provide(budgets === undefined ? Layer.empty : layerBudgets.underTheOrchestrator),
       Layer.provide(Layer.succeed(Quiescence.Quiescence, quiescence.tracker)),
     ),
   ).pipe(Effect.orDie);
@@ -609,6 +627,16 @@ const run = Effect.fn("Story.run")(function* (
         yield* orchestrator.resumeQueuedRuns.pipe(
           Effect.mapError((cause) => new StepFailed({ message: cause.message })),
         );
+        return yield* settle;
+      }
+      case "Budget": {
+        const threadId = resolve(step.threadId);
+        touched.add(threadId);
+        const service = Context.getOption(runtime, ThreadBudgets);
+        if (Option.isNone(service)) {
+          return yield* new StepFailed({ message: "make the story with `budgets: true`" });
+        }
+        yield* step.act({ budgets: service.value, costs }, threadId);
         return yield* settle;
       }
       case "Advance": {

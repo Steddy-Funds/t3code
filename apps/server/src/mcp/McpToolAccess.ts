@@ -3,6 +3,7 @@ import {
   type OrchestrationV2LinkOrigin,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
+  pauseOf,
   type ProviderInteractionMode,
   type RunId,
   type RuntimeMode,
@@ -26,6 +27,7 @@ import {
 } from "../orchestration-v2/DispatchModeLimit.ts";
 import { isOwnBranchTool, isOwnRecordTool } from "../compute/Tools.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
+import { startRefusal } from "../orchestration-v2/ThreadPause.ts";
 import * as ToolFailures from "./ToolFailures.ts";
 import {
   assertFullAccessNamingLink,
@@ -344,6 +346,30 @@ export const startsThreads = <P, A, E, R>(
           return yield* new OrchestratorMcpFailure({ code: "invalid_request", message });
         return yield* started(yield* writingCaller, params);
       }),
+  );
+};
+
+const refuseWhilePaused = loadCaller().pipe(
+  Effect.flatMap(({ caller }) => {
+    const pause = caller === undefined ? null : pauseOf(caller);
+    return pause === null
+      ? Effect.void
+      : Effect.fail(
+          new OrchestratorMcpFailure({ code: "invalid_request", message: startRefusal(pause) }),
+        );
+  }),
+);
+
+export const unlessPaused = <P, A, E, R>(
+  declaration: Declaration<(params: P) => Effect.Effect<A, E, R>>,
+) => {
+  const remote = remoteCheckOf(declaration) as RemoteCheck<P> | undefined;
+  return declare(
+    (params: P) => refuseWhilePaused.pipe(Effect.andThen(checkedHandler(declaration)(params))),
+    remote === undefined
+      ? undefined
+      : (params: P) => refuseWhilePaused.pipe(Effect.andThen(remote(params))),
+    forwardedOf(declaration) as Forwarded<P, A, E, R> | undefined,
   );
 };
 

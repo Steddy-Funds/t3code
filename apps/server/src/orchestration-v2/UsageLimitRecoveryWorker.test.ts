@@ -645,7 +645,7 @@ describe("limitRecoveryCommand arming", () => {
                 .runOnce({
                   lane: "turns",
                   // The claim of a lane whose last places are kept for other starts.
-                  delegateFilter: [[instanceId, null]],
+                  delegateFilter: [[instanceId, null, null]],
                   launchSlot: { capacity: 1, release: Deferred.succeed(held, undefined) },
                 })
                 .pipe(
@@ -1539,12 +1539,18 @@ const decodeCancelInput = Schema.decodeUnknownSync(
 );
 
 describe("a delegated task that the gateway's budget paused", () => {
-  const paused = Effect.fnUntraced(function* (name: string) {
+  const paused = Effect.fnUntraced(function* (
+    name: string,
+    by: "the gateway" | "a pause" = "the gateway",
+  ) {
     const sweeps = new Map<string, Effect.Effect<void>>();
-    const harness = yield* makeDelegationLayer({
-      name,
-      settings: { autoResumeLimitedThreads: false },
-    });
+    const harness: Effect.Success<ReturnType<typeof makeDelegationLayer>> =
+      yield* makeDelegationLayer({
+        name,
+        settings: { autoResumeLimitedThreads: false },
+        onInterrupt: () =>
+          Effect.suspend(() => endTurn(harness.turns.at(-1)!, { status: "interrupted" })),
+      });
     const layer = UsageLimitRecoveryWorker.layer.pipe(
       Layer.provide(
         Layer.succeed(Scheduler.Scheduler, {
@@ -1583,9 +1589,26 @@ describe("a delegated task that the gateway's budget paused", () => {
           event.threadId === childThreadId &&
           event.payload.limitRecovery?.autoResume === true,
       );
-      const limit = usageLimit(DateTime.add(yield* DateTime.now, { minutes: 60 }));
-      yield* endTurn(child, { ...limit, failure: { ...limit.failure, outage: "key_budget" } });
-      yield* Fiber.join(isArmed);
+      if (by === "the gateway") {
+        const limit = usageLimit(DateTime.add(yield* DateTime.now, { minutes: 60 }));
+        yield* endTurn(child, { ...limit, failure: { ...limit.failure, outage: "key_budget" } });
+        yield* Fiber.join(isArmed);
+      } else {
+        const isCut = yield* watch(
+          (event) =>
+            event.type === "run.updated" &&
+            event.threadId === childThreadId &&
+            event.payload.status === "interrupted",
+        );
+        yield* orchestrator.dispatch({
+          type: "thread.pause.add",
+          commandId: CommandId.make(`pause:${name}`),
+          threadId: childThreadId!,
+          cause: { type: "budget", id: "budget:1", at: DateTime.formatIso(yield* DateTime.now) },
+        });
+        yield* worker.drain();
+        yield* Fiber.join(isCut);
+      }
       yield* worker.drain();
       const scope: McpInvocationScope = {
         environmentId: EnvironmentId.make(`environment:${name}`),
@@ -1652,6 +1675,72 @@ describe("a delegated task that the gateway's budget paused", () => {
         assert.deepEqual(yield* service.cancelTask(scope, input), {
           taskId: steps.taskId,
           status: "failed",
+        });
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("reads as paused, and is taken back, when a pause holds its thread", () =>
+    Effect.gen(function* () {
+      const { layer, run } = yield* paused("budget-pause-call", "a pause");
+      yield* Effect.gen(function* () {
+        const { scope, service, ...steps } = yield* run;
+        const status = yield* service.taskStatus(scope, steps.taskId);
+        assert.equal(status.status, "paused");
+        assert.isNull(status.summary);
+        assert.include(status.next, "a budget is used up");
+        const [, call] = /call task_cancel (\{[^}]+\})/u.exec(status.next ?? "") ?? [];
+        assert.deepEqual(yield* service.cancelTask(scope, decodeCancelInput(call)), {
+          taskId: steps.taskId,
+          status: "cancelled",
+        });
+        yield* steps.orchestrator.dispatch({
+          type: "thread.pause.drop",
+          commandId: CommandId.make("drop:budget-pause-call"),
+          threadId: steps.childThreadId,
+          causeId: "budget:1",
+        });
+        yield* TestClock.adjust("2 hours");
+        yield* steps.goOn;
+        assert.equal(steps.childTurns(), 1);
+        assert.equal((yield* steps.taskNow).completionDelivery?.state, "disposed");
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("is taken back while its follow-up waits, unstarted, for the pause to end", () =>
+    Effect.gen(function* () {
+      const { layer, run } = yield* paused("budget-pause-follow-up", "a pause");
+      yield* Effect.gen(function* () {
+        const { childThreadId, orchestrator, parentThreadId, scope, service, watch } = yield* run;
+        const isToldAsStopped = yield* watch(
+          (event) => event.type === "subagent.updated" && event.payload.result !== null,
+        );
+        yield* orchestrator.dispatch({
+          type: "thread.stop",
+          commandId: CommandId.make("stop:budget-pause-follow-up"),
+          threadId: childThreadId,
+        });
+        yield* Fiber.join(isToldAsStopped);
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("send:budget-pause-follow-up"),
+          messageId: MessageId.make("message:budget-pause-follow-up"),
+          threadId: childThreadId,
+          senderThreadId: parentThreadId,
+          text: "One more piece",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "agent",
+          creationSource: "mcp",
+        });
+        const { subagents } = yield* orchestrator.getThreadProjection(parentThreadId);
+        const { id: taskId } = subagents.at(-1)!;
+        assert.equal(subagents.length, 2);
+        assert.equal((yield* service.taskStatus(scope, taskId)).status, "paused");
+        assert.deepEqual(yield* service.cancelTask(scope, { taskId, onlyIfPaused: true }), {
+          taskId,
+          status: "cancelled",
         });
       }).pipe(Effect.provide(layer));
     }),

@@ -299,6 +299,7 @@ import * as AntigravityUsage from "./provider/Drivers/AntigravityUsage.ts";
 import * as MuseUsageHome from "@t3tools/provider-muse/server/MuseUsageHome";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
+import * as ThreadOrders from "./usage/ThreadOrders.ts";
 import * as ThreadUsageService from "./usage/ThreadUsageService.ts";
 import * as TokenBurnRates from "./usage/TokenBurnRates.ts";
 import * as BudgetCounting from "./budget/BudgetCounting.ts";
@@ -312,6 +313,8 @@ import * as ThreadBudgetsLive from "./budget/ThreadBudgetsLive.ts";
 import * as ThreadBudgetWorker from "./budget/ThreadBudgetWorker.ts";
 import * as TurnUsageCorrections from "./usage/TurnUsageCorrections.ts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as ReportedClock from "./userClock/ReportedClock.ts";
+import * as UserClock from "./userClock/UserClock.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
@@ -743,8 +746,9 @@ const layerServerEnvironment = ServerEnvironment.layer.pipe(
 
 const layerThreadUsage = ThreadUsageService.layer.pipe(
   Layer.provide(ProjectionStoreV2.layer),
+  Layer.provide(ThreadOrders.layer),
   Layer.provide(ThreadAppUsage.layer),
-  Layer.provide(PeerMcpClient.layer.pipe(Layer.provide(PeerLinks.layer))),
+  Layer.provide(PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer))),
   Layer.provide(layerServerEnvironment),
   Layer.provide(ServerSecretStore.layer),
   Layer.provide(layerServerSettings),
@@ -771,6 +775,7 @@ const layerCompute = ComputeLayer.layer.pipe(
       ),
       layerMachineStatus,
       GitVcsDriver.layer,
+      T3ProjectFileLoader.layer,
     ),
   ),
   Layer.provide(layerServerSettings),
@@ -1075,6 +1080,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       ThreadSearch.layer,
       ThreadSnoozeLog.layer,
       PendingSettleScripts.layer,
+      UserClock.layer.pipe(Layer.provideMerge(ReportedClock.layer)),
     ),
   ),
   Layer.provideMerge(SecretCheck.layer.pipe(Layer.provideMerge(SecretResolver.layer))),
@@ -1091,7 +1097,10 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(layerGit),
   Layer.provideMerge(layerVcs),
   Layer.provideMerge(
-    Layer.mergeAll(layerTerminal, layerPreview, layerDevice).pipe(Layer.provideMerge(layerCompute)),
+    Layer.mergeAll(layerTerminal, layerPreview, layerDevice).pipe(
+      Layer.provideMerge(layerCompute),
+      Layer.provideMerge(layerAppKeys),
+    ),
   ),
   Layer.provideMerge(HistoryReads.layer.pipe(Layer.provideMerge(layerPersistence))),
   Layer.provideMerge(Layer.mergeAll(Keybindings.layer, UsageLimitSources.layer)),

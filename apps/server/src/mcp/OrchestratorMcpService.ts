@@ -24,6 +24,7 @@ import {
   type OrchestrationV2LinkOrigin,
   type OrchestrationV2TurnItem,
   OrchestratorMcpFailure,
+  pauseOf,
   type OrchestratorMcpCapabilitiesInput,
   type OrchestratorMcpCapabilitiesResult,
   type OrchestratorMcpModelOption,
@@ -118,6 +119,8 @@ import * as Stream from "effect/Stream";
 
 import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
 import { outageNote } from "../orchestration-v2/outageWords.ts";
+import { GatewayKeys } from "../gatewayBudget/GatewayKeys.ts";
+import { providersOnKey } from "../provider/outagesOnKey.ts";
 import * as UsageLeft from "../usage/UsageLeft.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import { type LimitWait, outageOf, refuseStartOnOutage } from "./StartRefusal.ts";
@@ -145,7 +148,8 @@ import {
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import { goesOnByItself } from "@t3tools/shared/budgetStop";
-import { pausedTaskNext } from "../gatewayBudget/budgetPauseText.ts";
+import { cancelIfPausedCall, pausedTaskNext } from "../gatewayBudget/budgetPauseText.ts";
+import * as ThreadPause from "../orchestration-v2/ThreadPause.ts";
 import { readChildAtFailure, withQueueNote } from "../orchestration-v2/QueueBehindFailure.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
@@ -1679,6 +1683,7 @@ const make = Effect.gen(function* () {
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
   const compute = yield* ComputeService;
   const launches = yield* DelegateLaunches.DelegateLaunches;
+  const gatewayKeys = yield* GatewayKeys;
   const usageLeft = yield* UsageLeft.UsageLeft;
 
   const requireProject = (projectId: ProjectId) =>
@@ -2075,7 +2080,10 @@ const make = Effect.gen(function* () {
     limitWait: LimitWait | "nothing-starts",
   ) {
     const refusedInstances = new Set<ProviderInstanceId>();
-    let providers = input.providers;
+    const wantedKey = yield* gatewayKeys.nameForStart({ threadId: input.parent.thread.id });
+    const onItsKey = (providers: ReadonlyArray<ServerProvider>) =>
+      providersOnKey(providerRegistry, gatewayKeys, providers, wantedKey, input.cwd);
+    let providers = yield* onItsKey(input.providers);
     while (true) {
       const target = yield* resolveTargetRechecking({ ...input, providers, refusedInstances });
       if (
@@ -2090,17 +2098,22 @@ const make = Effect.gen(function* () {
         input.target.providerInstanceId === undefined &&
         !refusedInstances.has(target.pickedInstanceId);
       const checked = yield* refuseStartOnOutage(
-        { launches, threads: threadManagement, getProviders: loadProviders },
+        {
+          launches,
+          threads: threadManagement,
+          getProviders: Effect.flatMap(loadProviders, onItsKey),
+        },
         {
           projectId: input.parent.thread.projectId,
           modelSelection: target.modelSelection,
+          gatewayKey: (yield* gatewayKeys.choiceOf(instanceId, wantedKey, input.cwd)).name,
           limitWait,
         },
       ).pipe(Effect.result);
       if (Result.isSuccess(checked)) return { ...target, heldBy: checked.success };
       if (!mayTryAnother) return yield* checked.failure;
       refusedInstances.add(target.pickedInstanceId).add(instanceId);
-      providers = yield* loadProviders;
+      providers = yield* onItsKey(yield* loadProviders);
     }
   });
 
@@ -2451,8 +2464,14 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(threadManagementFailure)))?.budgetStop
       : undefined;
     const paused = goesOnByItself(budgetStop) ? budgetStop : undefined;
+    const pause =
+      task.result === null &&
+      task.cancelledRunId === undefined &&
+      ThreadManagementService.latestActiveRun(childControls) === undefined
+        ? pauseOf(childControls.thread)
+        : null;
     const status =
-      paused !== undefined
+      paused !== undefined || pause !== null
         ? "paused"
         : task.result !== null
           ? taskStatusForRun(
@@ -2598,11 +2617,13 @@ const make = Effect.gen(function* () {
         ? result
         : {
             ...result,
-            next: paused
-              ? pausedTaskNext(task.id, paused)
-              : executionRun?.status === "starting" && executionRun.limitedUntil
-                ? orchestratorMcpHeldTaskNext(DateTime.formatIso(executionRun.limitedUntil))
-                : ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
+            next: pause
+              ? ThreadPause.pausedTaskNext(pause, cancelIfPausedCall(task.id))
+              : paused
+                ? pausedTaskNext(task.id, paused)
+                : executionRun?.status === "starting" && executionRun.limitedUntil
+                  ? orchestratorMcpHeldTaskNext(DateTime.formatIso(executionRun.limitedUntil))
+                  : ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
           };
     if (
       acknowledgeTerminal &&
@@ -3631,8 +3652,16 @@ const make = Effect.gen(function* () {
           );
         }
       }
-      const providers = withWorkspaceModels(
-        toScan.length > 0 ? yield* loadProviders : machineProviders,
+      const wantedKey = yield* gatewayKeys.nameForStart(
+        parent
+          ? { threadId: parent.thread.id }
+          : { spendsSpareTokens: scope.client?.spendsSpareTokens === true },
+      );
+      const providers = yield* providersOnKey(
+        providerRegistry,
+        gatewayKeys,
+        withWorkspaceModels(toScan.length > 0 ? yield* loadProviders : machineProviders, cwd),
+        wantedKey,
         cwd,
       );
       const own = parent?.thread.modelSelection;

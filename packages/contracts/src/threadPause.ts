@@ -52,7 +52,6 @@ export const OrchestrationV2ThreadPause = Schema.Struct({
 });
 export type OrchestrationV2ThreadPause = typeof OrchestrationV2ThreadPause.Type;
 
-/** What a pause that ended still owes: `cutRunId`'s work, after `afterRunId`, the thread's latest. */
 export const OrchestrationV2PauseContinuation = Schema.Struct({
   afterRunId: RunId,
   cutRunId: RunId,
@@ -70,7 +69,6 @@ export const OrchestrationV2LegacyLoadPause = Schema.Struct({
 });
 export type OrchestrationV2LegacyLoadPause = typeof OrchestrationV2LegacyLoadPause.Type;
 
-/** The message on the interrupt a load pause makes. Older releases know the interrupt by it. */
 export const LOAD_PAUSE_INTERRUPT_REASON = "Paused: this machine is under load";
 
 const pauseFromLegacyLoadPause = ({
@@ -88,7 +86,6 @@ type MaybePaused = {
   readonly loadPause?: OrchestrationV2LegacyLoadPause | null | undefined;
 };
 
-/** Also reads the shell of a server from before `pause`, which sends `loadPause` alone. */
 export const pauseOf = ({ pause, loadPause }: MaybePaused): OrchestrationV2ThreadPause | null => {
   if (pause === undefined && loadPause != null) return pauseFromLegacyLoadPause(loadPause);
   return pause != null && pause.causes.length > 0 ? pause : null;
@@ -125,10 +122,6 @@ type StoredThread = {
 
 const ParsedJson = Schema.declare((_: unknown): _ is unknown => true);
 
-/**
- * Reads a thread stored before `pause`, and stores a load pause so that an older release, which
- * ends every load pause as it starts, finds it too.
- */
 export const withStoredLoadPause = <S extends Schema.Top>(schema: S) =>
   ParsedJson.pipe(
     Schema.decodeTo(schema, {

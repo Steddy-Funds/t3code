@@ -148,7 +148,7 @@ it.effect(
           Effect.gen(function* () {
             const attempt = RunAttemptId.make(String(index));
             const { valid } = yield* launches.acquire(instance, parent, attempt, slot);
-            assert.isTrue(yield* valid);
+            assert.isTrue(yield* valid("own"));
             started.push(index);
             if (index === 0) yield* Deferred.await(first);
             yield* launches.finish(attempt, true);
@@ -167,7 +167,7 @@ it.effect(
       const independent = yield* launches
         .acquire(ProviderInstanceId.make("other"), threadId, RunAttemptId.make("other"), slot)
         .pipe(
-          Effect.flatMap((admission) => admission.valid),
+          Effect.flatMap((admission) => admission.valid("own")),
           Effect.scoped,
         );
       assert.isTrue(independent);
@@ -442,6 +442,11 @@ it.effect(
               Effect.andThen(Ref.update(events, (existing) => [...existing, "dispatch"])),
               Effect.as({ sequence: 1, storedEvents: [] }),
             ),
+          recoverDelegatedTask: (_, options) =>
+            Ref.update(events, (existing) => [
+              ...existing,
+              `tell parent of ${options?.sourceRunId}`,
+            ]),
         }),
       }).pipe(
         Layer.provide(
@@ -492,6 +497,7 @@ it.effect(
       assert.deepEqual(yield* Ref.get(events), [
         "unpause:container:busy",
         "dispatch",
+        `tell parent of ${runId}`,
         "unpause:container:busy",
       ]);
       // A deterministic id, so a replayed cleanup cannot send a second continuation.
@@ -531,6 +537,7 @@ it.effect(
         "unpause:container:busy",
         "unpause:container:busy",
         "dispatch",
+        `tell parent of ${runId}`,
       ]);
       assert.isNull(
         EffectOutbox.pauseCleanupEffect({

@@ -6,7 +6,9 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 
-import type { BudgetActor } from "./budgetPolicy.ts";
+import * as DateTime from "effect/DateTime";
+
+import { type BudgetActor, dueOf } from "./budgetPolicy.ts";
 import type { ThreadBudgetBy } from "./ThreadBudgets.ts";
 
 export interface BudgetThread {
@@ -31,7 +33,11 @@ export interface BudgetThread {
 
 export type BudgetTree = ReadonlyMap<ThreadId, BudgetThread>;
 
-export const managersOf = (tree: BudgetTree, threadId: ThreadId): ReadonlyArray<BudgetThread> => {
+export const managersOf = (
+  tree: BudgetTree,
+  threadId: ThreadId,
+  { withDeleted = false }: { readonly withDeleted?: boolean } = {},
+): ReadonlyArray<BudgetThread> => {
   const seen = new Set([threadId]);
   const managers: Array<BudgetThread> = [];
   let next = tree.get(threadId)?.managerId ?? null;
@@ -39,7 +45,7 @@ export const managersOf = (tree: BudgetTree, threadId: ThreadId): ReadonlyArray<
     seen.add(next);
     const manager = tree.get(next);
     if (manager === undefined) break;
-    if (!manager.isDeleted) managers.push(manager);
+    if (withDeleted || !manager.isDeleted) managers.push(manager);
     next = manager.managerId;
   }
   return managers;
@@ -50,6 +56,18 @@ export const isTopThread = (tree: BudgetTree, thread: BudgetThread) =>
   !thread.isLaunchedOverLink &&
   thread.budgetsAbove.length === 0 &&
   managersOf(tree, thread.id).length === 0;
+
+export const dueAboveOf = (tree: BudgetTree, thread: BudgetThread): DateTime.Utc | null => {
+  const managers = managersOf(tree, thread.id);
+  return [
+    ...managers.map(({ budget }) => (budget === null ? null : dueOf(budget))),
+    ...[thread, ...managers].flatMap(({ budgetsAbove }) => budgetsAbove.map(({ dueAt }) => dueAt)),
+  ].reduce(
+    (first, dueAt) =>
+      first === null || (dueAt !== null && DateTime.isLessThan(dueAt, first)) ? dueAt : first,
+    null,
+  );
+};
 
 export const childrenOf = (tree: BudgetTree) => {
   const children = new Map<ThreadId, Array<BudgetThread>>();

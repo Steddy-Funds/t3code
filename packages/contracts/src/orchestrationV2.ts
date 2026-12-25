@@ -67,8 +67,9 @@ import {
   ComputeStartAccess,
   ComputeStartPlace,
 } from "./compute.ts";
+import { GatewayKeyName } from "./gatewayKey.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
-import { ThreadQuickActions } from "./composerAction.ts";
+import { ReaderClock, ThreadQuickActions } from "./composerAction.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { ThreadBudget, ThreadBudgetFields, ThreadBudgetId } from "./threadBudget.ts";
 import { ThreadBudgetNotice } from "./threadBudgetNotice.ts";
@@ -542,6 +543,7 @@ export const OrchestrationV2LimitRecovery = Schema.Struct({
   autoResume: Schema.Boolean,
   snooze: Schema.optional(Schema.Boolean),
   expired: Schema.optionalKey(Schema.Literal(true)),
+  pausedUntil: Schema.optional(IsoDateTime),
 });
 export type OrchestrationV2LimitRecovery = typeof OrchestrationV2LimitRecovery.Type;
 
@@ -1045,9 +1047,6 @@ export const OrchestrationV2RunOutput = Schema.Struct({
 });
 export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
 
-export const GatewayKeyName = Schema.Literals(["own", "user", "spare"]);
-export type GatewayKeyName = typeof GatewayKeyName.Type;
-
 export const OrchestrationV2Run = Schema.Struct({
   id: RunId,
   threadId: ThreadId,
@@ -1070,6 +1069,7 @@ export const OrchestrationV2Run = Schema.Struct({
    * That turn failing, or a restart, does not hold it, since it already left the queue once.
    */
   yieldedToWake: Schema.optional(Schema.Literal(true)),
+  keptGatewayKey: Schema.optional(Schema.Literal(true)),
   /** Another agent wrote it for the thread's sandbox. Away from one it ends without a turn. */
   forSandbox: Schema.optional(Schema.Literal(true)),
   /** The sender asked for a separate turn; it holds back later auto sends only once it has waited a while. */
@@ -1083,6 +1083,7 @@ export const OrchestrationV2Run = Schema.Struct({
   restartContinuationOfRunId: Schema.optional(RunId),
   manualContinuationOfRunId: Schema.optional(RunId),
   usageLimitContinuationOfRunId: Schema.optional(RunId),
+  pauseContinuationOfRunId: Schema.optional(RunId),
   /** This queued run never started: its message was delivered in that run's turn. */
   mergedIntoRunId: Schema.optional(RunId),
   delegatedTaskId: Schema.optional(NodeId),
@@ -3038,7 +3039,6 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   pause: Schema.optional(Schema.NullOr(OrchestrationV2ThreadPause)),
-  /** Only servers from before `pause` send this. */
   loadPause: Schema.optional(Schema.NullOr(OrchestrationV2LegacyLoadPause)),
   ...ThreadBudgetFields,
   promotedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -4827,6 +4827,7 @@ export type OrchestrationV2ServerCommand = OrchestrationV2Command | Orchestratio
 
 export const ORCHESTRATION_V2_WS_METHODS = {
   dispatchCommand: "orchestration.dispatchCommand",
+  sendQuickAction: "orchestration.sendQuickAction",
   getTurnDiff: "orchestration.getTurnDiff",
   getTurnDiffFileContents: "orchestration.getTurnDiffFileContents",
   getFullThreadDiff: "orchestration.getFullThreadDiff",
@@ -5423,6 +5424,35 @@ export class OrchestrationV2StopWorkflowError extends Schema.TaggedError<Orchest
   }
 }
 
+export const OrchestrationV2SendQuickActionInput = Schema.Struct({
+  commandId: CommandId,
+  threadId: ThreadId,
+  messageId: MessageId,
+  creationSource: OrchestrationV2CreationSource,
+  offer: ThreadQuickActions,
+  actionId: TrimmedNonEmptyString,
+  typed: Schema.String,
+  readAt: Schema.optional(IsoDateTime),
+  timeZone: Schema.optional(Schema.String),
+  clock: Schema.optional(ReaderClock),
+  context: Schema.optional(OrchestrationMessageContext),
+  attachments: Schema.Array(ChatAttachment),
+  modelSelection: Schema.optional(ModelSelection),
+  freshContext: Schema.optional(Schema.Boolean),
+  deliveryIntent: Schema.optional(Schema.Literals(["auto", "steer", "restart"])),
+  dispatchMode: Schema.Union([
+    Schema.Struct({ type: Schema.Literal("queue_after_active") }),
+    Schema.Struct({ type: Schema.Literal("start_immediately") }),
+  ]),
+});
+export type OrchestrationV2SendQuickActionInput = typeof OrchestrationV2SendQuickActionInput.Type;
+
+export const OrchestrationV2SendQuickActionResult = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("sent"), sequence: NonNegativeInt }),
+  Schema.Struct({ type: Schema.Literal("stale") }),
+]);
+export type OrchestrationV2SendQuickActionResult = typeof OrchestrationV2SendQuickActionResult.Type;
+
 export const OrchestrationV2ForceStopThreadInput = Schema.Struct({
   threadId: ThreadId,
   /** The run the user saw ignore Stop; Force stop refuses once a newer run has started. */
@@ -5675,6 +5705,10 @@ export const OrchestrationV2RpcSchemas = {
   dispatchCommand: {
     input: OrchestrationV2Command,
     output: OrchestrationV2DispatchCommandResult,
+  },
+  sendQuickAction: {
+    input: OrchestrationV2SendQuickActionInput,
+    output: OrchestrationV2SendQuickActionResult,
   },
   getTurnDiff: {
     input: OrchestrationGetTurnDiffInput,

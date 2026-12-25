@@ -1041,6 +1041,15 @@ export function createThreadOutboxDelivery(): {
       if (!isQueuedMessagePayloadCurrent(persistedMessage, deliveryRevision)) return;
     }
     if (!hasAccess()) return;
+    const content = serializeComposerMessageForServer(
+      queuedMessage.text,
+      uploadedComposerContext(
+        queuedMessage.context,
+        queuedMessage.attachments,
+        prepared.attachments,
+      ),
+    );
+    const { quickAction } = queuedMessage;
     const deliveryResult = yield* deliveryCommand(threadEnvironment.startTurn, {
       environmentId: queuedMessage.environmentId,
       input: {
@@ -1050,16 +1059,20 @@ export function createThreadOutboxDelivery(): {
         message: {
           messageId: queuedMessage.messageId,
           role: "user",
-          ...serializeComposerMessageForServer(
-            queuedMessage.text,
-            uploadedComposerContext(
-              queuedMessage.context,
-              queuedMessage.attachments,
-              prepared.attachments,
-            ),
-          ),
+          ...content,
           attachments: prepared.attachments,
         },
+        ...(quickAction
+          ? {
+              quickAction: {
+                ...quickAction.reading,
+                offer: quickAction.offer,
+                actionId: quickAction.action.id,
+                ...(quickAction.clock && { clock: quickAction.clock }),
+                typed: queuedMessage.text,
+              },
+            }
+          : {}),
         modelSelection: sendSettings.modelSelection,
         titleSeed: deriveThreadTitleSeed(
           { text: queuedMessage.text, attachments: queuedMessage.attachments },

@@ -34,6 +34,8 @@ import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts"
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
 import { resolveTarget } from "../../../pullRequest/pullRequestTarget.ts";
 import * as DelegateLaunches from "../../../orchestration-v2/DelegateLaunches.ts";
+import { GatewayKeys } from "../../../gatewayBudget/GatewayKeys.ts";
+import { providersOnKey } from "../../../provider/outagesOnKey.ts";
 import { refuseStartOnOutage } from "../../StartRefusal.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
@@ -619,17 +621,17 @@ const launchesThread = McpToolAccess.startsThreads(
           ),
         );
       });
+      // The thread runs in this folder, whose own provider config can add models.
+      const cwd =
+        workspaceStrategy?.type === "existing_worktree"
+          ? workspaceStrategy.worktreePath
+          : project?.workspaceRoot;
       let validatedModelSelection = input.modelSelection;
       if (!replaying && input.modelSelection !== undefined) {
         const askedInstanceId = input.modelSelection.instanceId;
         const requestedSelection = yield* onChildrenInstance(input.modelSelection);
         const { instanceId, model } = requestedSelection;
         const registry = yield* ProviderRegistry.ProviderRegistry;
-        // The thread runs in this folder, whose own provider config can add models.
-        const cwd =
-          workspaceStrategy?.type === "existing_worktree"
-            ? workspaceStrategy.worktreePath
-            : project?.workspaceRoot;
         const validateSelection = Effect.fn("mcp.validateLaunchModelSelection")(function* (
           providers: ReadonlyArray<ServerProvider>,
         ): Effect.fn.Return<ModelSelection, OrchestratorMcpFailure> {
@@ -772,6 +774,13 @@ const launchesThread = McpToolAccess.startsThreads(
       const delegatedFrom =
         input.delegatedFrom && Struct.omit(input.delegatedFrom, ["waitForLimit"]);
       const isRemoteDelegate = linkOrigin !== undefined && delegatedFrom !== undefined;
+      const registry = yield* ProviderRegistry.ProviderRegistry;
+      const gatewayKeys = yield* GatewayKeys;
+      const wantedKey = yield* gatewayKeys.nameForStart(
+        caller
+          ? { threadId: caller.id }
+          : { spendsSpareTokens: scope.client?.spendsSpareTokens === true },
+      );
       const heldBy =
         replaying ||
         initialMessage === undefined ||
@@ -781,11 +790,15 @@ const launchesThread = McpToolAccess.startsThreads(
               {
                 launches: yield* DelegateLaunches.DelegateLaunches,
                 threads: context.threads,
-                getProviders: (yield* ProviderRegistry.ProviderRegistry).getProviders,
+                getProviders: Effect.flatMap(registry.getProviders, (providers) =>
+                  providersOnKey(registry, gatewayKeys, providers, wantedKey, cwd),
+                ),
               },
               {
                 projectId,
                 modelSelection,
+                gatewayKey: (yield* gatewayKeys.choiceOf(modelSelection.instanceId, wantedKey, cwd))
+                  .name,
                 limitWait: !isRemoteDelegate
                   ? "never"
                   : input.delegatedFrom?.waitForLimit
@@ -969,7 +982,7 @@ const launchesThread = McpToolAccess.startsThreads(
 
 export const layer = McpToolAccess.toLayer(ProjectToolkit, {
   t3_thread_launch: McpToolAccess.afterForwarding(
-    launchesThread,
+    McpToolAccess.unlessPaused(launchesThread),
     (input, environmentId, launched) =>
       Effect.gen(function* () {
         const { scope, threads, caller } = yield* loadCaller();

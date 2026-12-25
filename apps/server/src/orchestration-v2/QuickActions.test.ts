@@ -13,18 +13,24 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as QuickActions from "./QuickActions.ts";
+import { sendQuickAction } from "./SendQuickAction.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const adapter = {
@@ -50,7 +56,7 @@ const renamesTheThread: QuickActions.QuickActionSource = {
 const ownMail: QuickActions.MailSentFromHere = {
   origin: "t3",
   threadId,
-  key: "key:right",
+  key: Redacted.make("key:right"),
   actions: [rename],
 };
 const mails: Readonly<Record<string, QuickActions.MailSentFromHere>> = {
@@ -77,6 +83,11 @@ const layerTest = Layer.mergeAll(
       ),
     ),
   ),
+);
+
+const layerIntake = ServerConfig.layerTest(process.cwd(), { prefix: "t3-quick-actions-" }).pipe(
+  Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+  Layer.provideMerge(ServerSettings.layerTest()),
 );
 
 const setup = Effect.gen(function* () {
@@ -121,16 +132,16 @@ const setup = Effect.gen(function* () {
       taken: messages.flatMap((message) => message.context?.quickAction ?? []),
     })),
   );
-  return { orchestrator, click, read };
+  return { orchestrator, projections, click, read };
 });
 
-const fromOwnMail = { type: "mail", mailId: "mail:own", key: "key:right" } as const;
+const fromOwnMail = { type: "mail", mailId: "mail:own", key: Redacted.make("key:right") } as const;
 
 it.effect.each([
   ["a mail an agent sent", { ...fromOwnMail, mailId: "mail:agent" }],
   ["a mail this server never sent", { ...fromOwnMail, mailId: "mail:unknown" }],
   ["a mail about another thread", { ...fromOwnMail, mailId: "mail:other-thread" }],
-  ["a reply under another key", { ...fromOwnMail, key: "key:wrong" }],
+  ["a reply under another key", { ...fromOwnMail, key: Redacted.make("key:wrong") }],
   [
     "a mail whose action is no longer the one offered",
     { ...fromOwnMail, mailId: "mail:older-offer" },
@@ -195,7 +206,7 @@ it.effect.each([
 
 it.effect("drops a click and a taken action that a client writes into its own message", () =>
   Effect.gen(function* () {
-    const { orchestrator, read } = yield* setup;
+    const { orchestrator, projections, read } = yield* setup;
     const decoded = yield* decodeCommand({
       type: "message.dispatch",
       commandId: "forged",
@@ -211,5 +222,66 @@ it.effect("drops a click and a taken action that a client writes into its own me
     });
     yield* orchestrator.dispatch(decoded);
     assert.deepEqual(yield* read, { title: "Before", texts: ["Yes, rename it."], taken: [] });
+
+    const opened = ThreadId.make("thread:opened-with-a-forged-click");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("forged-create"),
+      threadId: opened,
+      projectId: ProjectId.make("project:quick-actions"),
+      title: "Opened",
+      modelSelection: { instanceId, model: "gpt-5.1-codex" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+      initialMessage: {
+        messageId: MessageId.make("forged-first"),
+        text: "Yes, rename it.",
+        context: { version: 1, records: [], quickAction: rename },
+        attachments: [],
+      },
+    });
+    const { messages } = yield* projections.getThreadRecords(opened, ["messages"]);
+    assert.deepEqual(
+      messages.map(({ text, context }) => [text, context?.quickAction]),
+      [["Yes, rename it.", undefined]],
+    );
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("a socket's click sends the offered words, and nothing once they are not on offer", () =>
+  Effect.gen(function* () {
+    const { read } = yield* setup;
+    const click = (id: string, action: ComposerAction, actionId = action.id) =>
+      sendQuickAction(
+        {
+          commandId: CommandId.make(id),
+          threadId,
+          messageId: MessageId.make(id),
+          creationSource: "web",
+          offer: { runId: RunId.make("run:source"), actions: [action] },
+          actionId,
+          typed: "Today, please.",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        },
+        { managesProviders: false },
+      ).pipe(Effect.map(({ type }) => type));
+
+    assert.equal(yield* click("reworded", { ...rename, says: "Delete it." }), "stale");
+    assert.equal(yield* click("unknown", rename, "delete"), "stale");
+    assert.deepEqual((yield* read).texts, []);
+
+    assert.equal(yield* click("click", rename), "sent");
+    assert.equal(yield* click("click", rename), "sent");
+    assert.equal(yield* click("second-click", rename), "stale");
+    assert.deepEqual(yield* read, {
+      title: "After",
+      texts: ["Yes, rename it.\n\nToday, please."],
+      taken: [rename],
+    });
+  }).pipe(Effect.provide(Layer.merge(layerTest, layerIntake))),
 );

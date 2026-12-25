@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -7,6 +8,7 @@ import {
 import {
   formatBudgetUsd,
   isAgentLate,
+  isThreadBudgetError,
   moneyLeftWords,
   notCountedWords,
   readTypedUsd,
@@ -28,20 +30,29 @@ import {
   type BudgetedThread,
   budgetStopCause,
 } from "@t3tools/client-runtime/state/threadBudgetStop";
+import {
+  dueAfterAboveLine,
+  type ThreadBudgetNoticeLine,
+} from "@t3tools/client-runtime/state/threadBudgetNotice";
 import { dueAsTyped, readTypedDue } from "@t3tools/client-runtime/state/threadBudgetDue";
 import type { ScopedThreadRef, ThreadBudget, ThreadBudgetRead } from "@t3tools/contracts";
+import { Link } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
 import { part, plural, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { ChevronDownIcon, PauseIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
+import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { useQuietThreadShellSelector } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { threadBudgets, useBudgetMoment, useThreadBudgetView } from "../../state/threadBudget";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useStoppedAboveWords } from "../ThreadBudgetMark";
+import { textDirection } from "../../textDirection";
+import { formatShortTimestamp } from "../../timestampFormat";
+import { buildThreadRouteParams } from "../../threadRoutes";
+import { useStoppedAboveLine } from "../ThreadBudgetMark";
 import { InlineButton } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Input } from "../ui/input";
@@ -61,19 +72,29 @@ export function ThreadDetailsBudget({
   const gt = useGT();
   const isShown = useAtomValue(threadBudgets.shownAtom(threadRef.environmentId));
   const budget = useQuietThreadShellSelector(threadRef, (shell) => shell?.source.budget ?? null);
-  if (!isShown || budget === null) return null;
+  const isStoppedAbove = useQuietThreadShellSelector(
+    threadRef,
+    (shell) => shell !== null && budgetStopCause(shell.source)?.by === "above",
+  );
+  if (!isShown || (budget === null && !isStoppedAbove)) return null;
   return (
     <ThreadDetailsSection
       headingId="thread-details-budget-heading"
       title={gt({ context: "a thread's due date and money" })`Budget`}
       showHeading={false}
     >
-      <BudgetLines
-        key={threadKey(threadRef)}
-        threadRef={threadRef}
-        budget={budget}
-        showAgents={showAgents}
-      />
+      {budget === null ? (
+        <div className="px-2.5 text-xs">
+          <StoppedAboveLine threadRef={threadRef} />
+        </div>
+      ) : (
+        <BudgetLines
+          key={threadKey(threadRef)}
+          threadRef={threadRef}
+          budget={budget}
+          showAgents={showAgents}
+        />
+      )}
     </ThreadDetailsSection>
   );
 }
@@ -113,7 +134,7 @@ function BudgetLines({
       </span>
     );
   const notCounted = read.data === null ? [] : notCountedWords(read.data, m);
-  const used = <UsedAmount words={usedWords(view)} notCounted={notCounted} />;
+  const used = <UsedAmount words={usedWords(view.money ?? view)} notCounted={notCounted} />;
   return (
     <div className="flex flex-col gap-1 px-2.5 text-xs text-muted-foreground tabular-nums">
       {stoppedBy === "above" ? <StoppedAboveLine threadRef={threadRef} /> : null}
@@ -190,12 +211,37 @@ function BudgetLines({
 
 function StoppedAboveLine({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const thread = useQuietThreadShellSelector(threadRef, (shell) => shell?.source ?? NO_THREAD);
-  const words = useStoppedAboveWords(threadRef, thread);
+  const line = useStoppedAboveLine(threadRef, thread);
   return (
     <p className="flex min-h-6 items-start gap-1.5 py-1 text-pretty text-warning-foreground">
       <PauseIcon aria-hidden className="mt-0.5 size-3 shrink-0" />
-      <span className="min-w-0 wrap-anywhere">{words}</span>
+      <span className="min-w-0 wrap-anywhere">
+        <LineWithThread line={line} />
+      </span>
     </p>
+  );
+}
+
+function LineWithThread({
+  line: { before, link, after },
+}: {
+  readonly line: ThreadBudgetNoticeLine;
+}) {
+  return (
+    <>
+      {before}
+      {link === null ? null : (
+        <Link
+          to="/$environmentId/$threadId"
+          params={buildThreadRouteParams(link.thread)}
+          dir={textDirection(link.title)}
+          className="rounded-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
+          {link.title}
+        </Link>
+      )}
+      {after}
+    </>
   );
 }
 
@@ -258,6 +304,7 @@ function useBudgetEdit({
   const [openedWith, setOpenedWith] = useState("");
   const [hasTyped, setHasTyped] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isDueAfterAbove, setIsDueAfterAbove] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [returnsFocus, setReturnsFocus] = useState(false);
 
@@ -286,6 +333,7 @@ function useBudgetEdit({
     if (result._tag === "Success") return close({ focusValue: true });
     if (isAtomCommandInterrupted(result)) return;
     const failure = squashAtomCommandFailure(result);
+    setIsDueAfterAbove(isThreadBudgetError(failure) && failure.reason === "dueAfterManager");
     setError(
       threadBudgetErrorWords(failure, m) ??
         (failure instanceof Error ? failure.message : gt`Not saved. Try again.`),
@@ -295,6 +343,7 @@ function useBudgetEdit({
     canEdit,
     text,
     error,
+    isDueAfterAbove: error !== null && isDueAfterAbove,
     isSaving,
     returnsFocus,
     open: () => {
@@ -323,7 +372,7 @@ function EditableValue({
   label,
   noteId,
   isInvalid,
-  width,
+  isWide = false,
   inputMode,
   children,
 }: {
@@ -331,7 +380,7 @@ function EditableValue({
   readonly label: string;
   readonly noteId: string;
   readonly isInvalid: boolean;
-  readonly width: string;
+  readonly isWide?: boolean;
   readonly inputMode?: "decimal";
   readonly children: string;
 }) {
@@ -351,7 +400,10 @@ function EditableValue({
     );
   }
   return (
-    <span className={cn("inline-flex", width)}>
+    <span
+      className={cn("inline-flex", isWide ? "w-26 max-w-36 grow" : "shrink-0")}
+      style={isWide ? undefined : { width: `calc(${Math.max(3, edit.text.length)}ch + 1.5rem)` }}
+    >
       <Input
         autoFocus
         size="compact"
@@ -384,10 +436,12 @@ function EditNote({
   id,
   edit,
   typed,
+  refusal = null,
 }: {
   readonly id: string;
   readonly edit: BudgetEdit;
   readonly typed: TypedEdit | null;
+  readonly refusal?: ReactNode;
 }) {
   if (edit.text === null) return null;
   const tone = edit.error === null ? typed?.tone : "error";
@@ -401,7 +455,7 @@ function EditNote({
         tone === "error" && "text-destructive-foreground",
       )}
     >
-      {edit.error ?? typed?.note}
+      {edit.error === null ? typed?.note : (refusal ?? edit.error)}
     </p>
   );
 }
@@ -421,8 +475,10 @@ function DueRow({
   end,
 }: EditableRowProps & { readonly due: ThreadBudgetDue }) {
   const gt = useGT();
+  const m = useMessages();
   const locale = useLocale();
   const noteId = useId();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const momentOf = useBudgetMoment(nowMs);
   const read = (text: string, now: Date): TypedEdit => {
     const typed = readTypedDue(text, now, locale);
@@ -455,10 +511,33 @@ function DueRow({
   const edit = useBudgetEdit({
     threadRef,
     budget,
-    typed: dueAsTyped(DateTime.toDateUtc(due.at), new Date(nowMs)),
+    typed: dueAsTyped(DateTime.toDateUtc(due.at), new Date(nowMs), {
+      shownTime: formatShortTimestamp(DateTime.formatIso(due.at), timestampFormat),
+      locale,
+    }),
     read,
   });
   const typed = edit.text === null || edit.isUnchanged ? null : read(edit.text, new Date(nowMs));
+  const { environmentId, threadId } = threadRef;
+  const above =
+    useEnvironmentQuery(
+      edit.isDueAfterAbove ? threadBudgets.read({ environmentId, input: { threadId } }) : null,
+    ).data?.nearestAbove ?? null;
+  const aboveRef = above === null ? null : scopeThreadRef(above.environmentId, above.threadId);
+  const canOpenAbove = useQuietThreadShellSelector(aboveRef, (shell) => shell !== null);
+  const typedDueAt = typed?.edit && "dueAt" in typed.edit ? typed.edit.dueAt : null;
+  const refusal =
+    above === null ||
+    above.dueAt === null ||
+    typedDueAt === null ||
+    DateTime.toEpochMillis(typedDueAt) <= DateTime.toEpochMillis(above.dueAt)
+      ? null
+      : dueAfterAboveLine(
+          above.title,
+          canOpenAbove ? aboveRef : null,
+          momentOf(DateTime.formatIso(above.dueAt)),
+          m,
+        );
   const label = gt({ context: "label before a thread's due date" })`Due`;
   return (
     <div className="flex flex-col">
@@ -472,16 +551,21 @@ function DueRow({
                 label={label}
                 noteId={noteId}
                 isInvalid={edit.error !== null || typed?.tone === "error"}
-                width="w-36"
+                isWide
               >
                 {momentOf(DateTime.formatIso(due.at))}
               </EditableValue>
             </Var>
           </T>
         </span>
-        {edit.text === null ? <span className="ms-auto shrink-0">{end}</span> : null}
+        <span className="ms-auto shrink-0">{end}</span>
       </div>
-      <EditNote id={noteId} edit={edit} typed={typed} />
+      <EditNote
+        id={noteId}
+        edit={edit}
+        typed={typed}
+        refusal={refusal === null ? null : <LineWithThread line={refusal} />}
+      />
     </div>
   );
 }
@@ -508,7 +592,12 @@ function MoneyRow({
   );
   const isTopThread = useQuietThreadShellSelector(
     threadRef,
-    (shell) => shell?.lineage.parentThreadId == null,
+    (shell) =>
+      shell !== null &&
+      shell.lineage.parentThreadId == null &&
+      shell.delegatedFrom == null &&
+      shell.linkOrigin == null &&
+      (shell.source.budgetsAbove ?? []).length === 0,
   );
   const read = (text: string): TypedEdit => {
     const typed = readTypedUsd(text);
@@ -561,7 +650,6 @@ function MoneyRow({
                 label={gt({ context: "the amount a thread may spend" })`Budget`}
                 noteId={noteId}
                 isInvalid={edit.error !== null || typed?.tone === "error"}
-                width="w-20"
                 inputMode="decimal"
               >
                 {limit}
@@ -569,7 +657,7 @@ function MoneyRow({
             </Var>
           </T>
         </span>
-        <BudgetBar money={money} isHard={budget.hard} />
+        <BudgetBar money={money} />
         <span className="ms-auto shrink-0">{end}</span>
       </div>
       <EditNote id={noteId} edit={edit} typed={typed} />
@@ -577,14 +665,8 @@ function MoneyRow({
   );
 }
 
-function BudgetBar({
-  money,
-  isHard,
-}: {
-  readonly money: ThreadBudgetMoney;
-  readonly isHard: boolean;
-}) {
-  const end = isHard ? money.limitUsd : Math.max(money.limitUsd, money.stopUsd ?? 0);
+function BudgetBar({ money }: { readonly money: ThreadBudgetMoney }) {
+  const end = Math.max(money.limitUsd, money.stopUsd ?? 0);
   const limitPercent = (money.limitUsd / end) * 100;
   const usedPercent = Math.min(100, (money.usedUsd / end) * 100);
   return (
@@ -627,7 +709,7 @@ function ByAgent({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const momentOf = useBudgetMoment(nowMs);
+  const momentOf = useBudgetMoment(nowMs, { isShort: true });
   const [showAll, setShowAll] = useState(false);
   const { ownUsd, agents, more, apps } = threadBudgetBreakdown(read, { nowMs, showAll });
   const moreWords =
@@ -662,7 +744,10 @@ function ByAgent({
           <AgentRow
             title={
               more.canOpen ? (
-                <InlineButton onClick={() => setShowAll(true)}>{moreWords}</InlineButton>
+                <InlineButton onClick={() => setShowAll(true)}>
+                  {moreWords}
+                  <ChevronDownIcon aria-hidden className="size-3.5 text-muted-foreground" />
+                </InlineButton>
               ) : (
                 moreWords
               )

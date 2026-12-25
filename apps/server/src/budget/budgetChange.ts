@@ -89,10 +89,12 @@ export interface BudgetChangeAt {
 }
 
 const afterChange = (
-  { alerts, ...changed }: ThreadBudget,
+  { alerts, goOnTo: _goOnTo, ...changed }: ThreadBudget,
   { now, usedUsd, isTop, settings }: BudgetChangeAt,
 ): ThreadBudget => {
-  const next = { ...changed, changedAt: now, usedUsd: Math.max(changed.usedUsd, usedUsd) };
+  const justAfter = DateTime.add(changed.changedAt, { milliseconds: 1 });
+  const changedAt = DateTime.max(now, justAfter);
+  const next = { ...changed, changedAt, usedUsd: Math.max(changed.usedUsd, usedUsd) };
   const standing = standingOf(next, { usedUsd: next.usedUsd, now, isTop, settings });
   const reached = stepsReached(standing, settings);
   const stillOn = alertsStillOn(alerts, next, standing, settings);

@@ -12,6 +12,7 @@ import {
   formatBudgetUsd,
   stoppedAtDueWords,
   stoppedAtMoneyWords,
+  stoppedWithWords,
   timeLeftWords,
   usedWords,
 } from "./threadBudget.ts";
@@ -51,13 +52,44 @@ export function threadBudgetNoticeLine(
       return { before, link: null, after: "" };
     }
     const words = stoppedAboveWords(notice, name === title, resolve);
-    const [before = "", after = ""] = words.split(TITLE_PLACE);
-    return machineOf !== undefined && machine === null
-      ? { before: `${before}${name}${after}`, link: null, after: "" }
-      : { before, link: { title: name, thread: { environmentId, threadId } }, after };
+    const canOpen = machineOf === undefined || machine !== null;
+    return lineWithLink(words, name, canOpen ? { environmentId, threadId } : null);
   }
   return { before: ownNoticeWords(notice, at, format, resolve), link: null, after: "" };
 }
+
+const lineWithLink = (
+  words: string,
+  title: string,
+  thread: ScopedThreadRef | null,
+): ThreadBudgetNoticeLine => {
+  if (thread === null) {
+    return { before: words.replace(TITLE_PLACE, () => title), link: null, after: "" };
+  }
+  const [before = "", after = ""] = words.split(TITLE_PLACE);
+  return { before, link: { title, thread }, after };
+};
+
+export const stoppedWithLine = (
+  title: string | null,
+  thread: ScopedThreadRef | null,
+  resolve: M = mSource,
+): ThreadBudgetNoticeLine =>
+  title === null
+    ? { before: stoppedWithWords(null, resolve), link: null, after: "" }
+    : lineWithLink(stoppedWithWords(TITLE_PLACE, resolve), title, thread);
+
+export const dueAfterAboveLine = (
+  title: string,
+  thread: ScopedThreadRef | null,
+  time: string,
+  resolve: M = mSource,
+): ThreadBudgetNoticeLine =>
+  lineWithLink(
+    resolve(msg`${{ thread: TITLE_PLACE }} is due ${{ time }}. This can't be later.`),
+    title,
+    thread,
+  );
 
 export function threadBudgetNoticeText(line: ThreadBudgetNoticeLine): string {
   return `${line.before}${line.link?.title ?? ""}${line.after}`;

@@ -6,6 +6,7 @@ import {
   type ModelSelection,
   type OrchestrationV2AppThread,
   type OrchestrationV2Run,
+  type OrchestrationV2ThreadPause,
   type OrchestrationV2ThreadProjection,
   ProjectId,
   ProviderInstanceId,
@@ -231,6 +232,37 @@ it.effect(
         runId: sourceRunId,
       });
     }),
+);
+
+const loadCause = {
+  type: "load",
+  id: "episode",
+  at: DateTime.formatIso(snoozedAt),
+  reason: { rule: "load", value: 2, threshold: 1, shareOfLoad: 0.5 },
+  containersPaused: [{ id: "container" }],
+} satisfies OrchestrationV2ThreadPause["causes"][number];
+const budgetCause = {
+  type: "budget",
+  id: "budget",
+  at: DateTime.formatIso(snoozedAt),
+} satisfies OrchestrationV2ThreadPause["causes"][number];
+
+it.effect.each([
+  { name: "load", causes: [loadCause], expected: undefined },
+  {
+    name: "load and a budget",
+    causes: [loadCause, budgetCause],
+    expected: { cutRunId: null, causes: [budgetCause] },
+  },
+])("a fork of a thread paused by $name takes only the budget's pause", ({ causes, expected }) =>
+  Effect.gen(function* () {
+    const sourceRun = makeSourceRun("completed");
+    const { targetThread } = yield* planFork(sourceRun, {
+      ...makeSourceProjection(sourceRun),
+      thread: { ...makeSourceThread(), pause: { cutRunId: sourceRunId, causes } },
+    });
+    assert.deepEqual(targetThread.pause, expected);
+  }),
 );
 
 it.effect("rejects in-progress and rolled-back fork sources", () =>

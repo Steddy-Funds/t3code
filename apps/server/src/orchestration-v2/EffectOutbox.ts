@@ -34,6 +34,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { forkParked } from "../serverActivation.ts";
+import type { StartBlock } from "./DelegateLaunches.ts";
 
 export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
@@ -136,7 +137,6 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
     containersPaused: Schema.Array(OrchestrationV2LoadPausedContainer),
     continuation: Schema.optional(
       Schema.Struct({
-        /** Older releases read only `runId` and `episodeId`, and wrote only them. */
         runId: RunId,
         episodeId: Schema.String,
         owed: Schema.optional(OrchestrationV2PauseContinuation),
@@ -164,6 +164,16 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
   }),
 ]);
 export type OrchestrationEffectRequestV2 = typeof OrchestrationEffectRequestV2.Type;
+
+type PauseCleanupContinuation = NonNullable<
+  Extract<OrchestrationEffectRequestV2, { readonly type: "load-pause.cleanup" }>["continuation"]
+>;
+
+export const owedByCleanup = ({
+  runId,
+  owed,
+}: PauseCleanupContinuation): OrchestrationV2PauseContinuation =>
+  owed ?? { afterRunId: runId, cutRunId: runId };
 
 /** Null when the pause has no containers to unpause and no run to continue. */
 export function pauseCleanupEffect(input: {
@@ -327,8 +337,8 @@ const isEffectOutboxError = Schema.is(EffectOutboxError);
 
 export interface ClaimOptions {
   readonly lane?: EffectLane;
-  readonly delegateFilter?: "foreground" | readonly [string, string | null][] | undefined;
-  readonly budgetBlocks?: readonly [string, string | null][] | undefined;
+  readonly delegateFilter?: "foreground" | ReadonlyArray<StartBlock> | undefined;
+  readonly budgetBlocks?: ReadonlyArray<StartBlock> | undefined;
 }
 
 export interface EffectOutboxV2Shape {
@@ -353,6 +363,9 @@ export interface EffectOutboxV2Shape {
     threadId: ThreadId,
     messageId?: MessageId,
   ) => Effect.Effect<ReadonlyArray<string>, EffectOutboxError>;
+  readonly listOwedPauseContinuations: (
+    threadId: ThreadId,
+  ) => Effect.Effect<ReadonlyArray<OrchestrationV2PauseContinuation>, EffectOutboxError>;
   readonly listByCommandId: (
     commandId: CommandId,
   ) => Effect.Effect<ReadonlyArray<OrchestrationEffectV2>, EffectOutboxError>;
@@ -514,9 +527,10 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                         SELECT 1 FROM json_each(${JSON.stringify(delegateFilter)}) block
                         WHERE block.value ->> 0 = r.provider_instance_id
                           AND (block.value ->> 1 IS NULL OR block.value ->> 1 = json_extract(r.payload_json, '$.modelSelection.model'))
+                          AND (block.value ->> 2 IS NULL OR block.value ->> 2 = COALESCE(json_extract(r.payload_json, '$.gatewayKey'), 'own'))
                       )
-                        OR (r.provider_instance_id, json_extract(r.payload_json, '$.modelSelection.model')) IN (
-                        SELECT busy.provider_instance_id, json_extract(busy.payload_json, '$.modelSelection.model')
+                        OR (r.provider_instance_id, json_extract(r.payload_json, '$.modelSelection.model'), COALESCE(json_extract(r.payload_json, '$.gatewayKey'), 'own')) IN (
+                        SELECT busy.provider_instance_id, json_extract(busy.payload_json, '$.modelSelection.model'), COALESCE(json_extract(busy.payload_json, '$.gatewayKey'), 'own')
                         FROM orchestration_v2_effect_outbox running
                         JOIN orchestration_v2_projection_runs busy ON busy.run_id = json_extract(running.payload_json, '$.runId')
                         WHERE running.status = 'running' AND running.effect_type IN ('provider-turn.start', 'provider-turn.restart')
@@ -534,6 +548,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                       SELECT 1 FROM json_each(${JSON.stringify(budgetBlocks)}) block
                       WHERE block.value ->> 0 = r.provider_instance_id
                         AND block.value ->> 1 = json_extract(r.payload_json, '$.modelSelection.model')
+                        AND (block.value ->> 2 IS NULL OR block.value ->> 2 = COALESCE(json_extract(r.payload_json, '$.gatewayKey'), 'own'))
                     ))
               )`
             : sql`1 = 1`
@@ -701,6 +716,30 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             ),
           ),
       ),
+      listOwedPauseContinuations: (threadId) =>
+        sql<EffectRow>`
+          SELECT *
+          FROM orchestration_v2_effect_outbox
+          WHERE thread_id = ${threadId}
+            AND status IN ('pending', 'running')
+            AND effect_type = 'load-pause.cleanup'
+          ORDER BY created_at ASC, effect_id ASC
+        `.pipe(
+          NodeSqliteClient.readOnly,
+          Effect.flatMap((rows) => decodeRows("list-owed-pause-continuations", rows)),
+          Effect.map((effects) =>
+            effects.flatMap(({ request }) =>
+              request.type === "load-pause.cleanup" && request.continuation !== undefined
+                ? [owedByCleanup(request.continuation)]
+                : [],
+            ),
+          ),
+          Effect.mapError((cause) =>
+            isEffectOutboxError(cause)
+              ? cause
+              : new EffectOutboxError({ operation: "list-owed-pause-continuations", cause }),
+          ),
+        ),
       notifyAvailable,
       awaitAvailable: (lane) => Queue.take(available[lane]),
       listByCommandId: (commandId) =>

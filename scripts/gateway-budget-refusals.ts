@@ -22,7 +22,8 @@ import {
 const HELP = `Usage: node scripts/gateway-budget-refusals.ts <case>... [--app <checkout>] [--first-app <checkout>] [--auto-resume] [--provider codex] [--codex-key env|login|loginAndHeader] [--keep-bodies] [--cause budget|login|listedLogin|providerLimit|error]
 
 Runs a real T3 server and the real CLI on a throwaway home against a fake gateway that
-refuses on a key budget, and prints what each thread did.
+refuses on a key budget, and prints what each thread did. The home is removed at the end; --keep-bodies
+keeps it, with the body of every call.
 Cases: midTurn, wokenThenRefused, childrenRefused, reportRefused, messages, restart, openLate, openEarly, loginUsedUp, listedLoginUsedUp, swarm,
 pieces, piecesRestart, piecesCutOff, piecesTwoClosings, repeatedPiece, queuedMessage, unreadResult, keys, keysMoved, keysCompactFirst, keysBehindWork, keysBehindRefusal.
 The keys cases check which gateway key each thread's calls carry; Codex needs --codex-key login for them.
@@ -530,6 +531,8 @@ class Machine {
   async end() {
     await this.kill();
     this.gateway.stop();
+    if (this.options.keepBodies) return this.note(`kept ${this.home}`);
+    NodeFS.rmSync(this.home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }
 
@@ -763,7 +766,9 @@ const cases: Record<string, (machine: Machine) => Promise<void>> = {
       "in the same conversation",
       [...(gateway.heard.get("R") ?? [])].some((text) => text.includes("More work.")),
     );
-    machine.gateway.open();
+    await until("T3 has asked for the agents itself", () =>
+      gateway.callsOf("none").some(({ key, answered }) => key === own && answered === "refused"),
+    );
 
     gateway.play("R", [
       say("first answer"),
@@ -782,8 +787,14 @@ const cases: Record<string, (machine: Machine) => Promise<void>> = {
     await until("the native helper asked", () =>
       isCodex ? nativeThreads().size === 2 : gateway.callsOf("N").length > 0,
     );
-    await until("the child asked", () => gateway.callsOf("C").length > 0);
+    await until("the child waits", () =>
+      machine.runs().some(({ role, status }) => role === "C" && status === "starting"),
+    );
     const keysOf = (role: string) => [...new Set(gateway.callsOf(role).map(({ key }) => key))];
+    const waiting = keysOf("C").length;
+    machine.gateway.open();
+    await until("the child asked", () => gateway.callsOf("C").length > 0, FORECAST_MS + 15_000);
+    machine.check("its child waited for the agents' budget, while it went on", waiting === 0);
     await turn("the thread with a native helper and a child", USER_KEY, "R", "both at work");
     if (!isCodex)
       machine.check(`its native helper: ${keysOf("N").join()}`, keysOf("N").join() === USER_KEY);
@@ -1176,6 +1187,8 @@ if (args.length === 0 || args.some((name) => cases[name] === undefined)) {
 for (const name of args) {
   const machine = new Machine(options);
   machine.hasOtherInstance = name === "keysMoved";
+  const stop = () => void machine.end().finally(() => process.exit(1));
+  process.once("SIGINT", stop).once("SIGTERM", stop);
   console.log(
     `\n=== ${name} ${options.provider} ${options.cause}${options.autoResume ? " auto-resume" : ""} ${machine.home}`,
   );
@@ -1188,6 +1201,7 @@ for (const name of args) {
     machine.report("at the failure");
     process.exitCode = 1;
   } finally {
+    process.off("SIGINT", stop).off("SIGTERM", stop);
     await machine.end();
   }
 }

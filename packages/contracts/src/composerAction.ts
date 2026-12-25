@@ -13,6 +13,9 @@ export const QuickActionMoment = Schema.Struct({
 });
 export type QuickActionMoment = typeof QuickActionMoment.Type;
 
+export const ReaderClock = Schema.Literals(["12-hour", "24-hour"]);
+export type ReaderClock = typeof ReaderClock.Type;
+
 export const ComposerAction = Schema.Struct({
   id: TrimmedNonEmptyString,
   label: TrimmedNonEmptyString,

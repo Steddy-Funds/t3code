@@ -19,6 +19,7 @@ import {
   MessageId,
   type OrchestrationV2ProjectedTurnItem,
   OrchestrationV2StopWorkflowError,
+  pauseOf,
   type OrchestrationV2StopWorkflowInput,
   OrchestrationV2ForceStopThreadError,
   type OrchestrationV2ForceStopThreadInput,
@@ -1963,6 +1964,31 @@ const make = Effect.gen(function* () {
     return { type: "interrupt_requested", run: interruptibleRun, dispatch } as const;
   });
 
+  const endPauseForForceStop = Effect.fn("ThreadManagementService.endPauseForForceStop")(function* (
+    threadId: ThreadId,
+  ) {
+    const readPause = orchestrator
+      .getThreadRecords(threadId, [])
+      .pipe(Effect.map(({ thread }) => pauseOf(thread)));
+    if ((yield* readPause) === null) return;
+    const id = `server:force-stop:${threadId}:${yield* Clock.currentTimeMillis}:pause`;
+    yield* orchestrator.dispatch({
+      type: "thread.stop",
+      commandId: CommandId.make(id),
+      threadId,
+      stopDelegatedTasks: false,
+      reason: FORCE_STOP_REASON,
+    });
+    for (const cause of (yield* readPause)?.causes ?? []) {
+      yield* orchestrator.dispatch({
+        type: "thread.pause.drop",
+        commandId: CommandId.make(`${id}:${cause.id}`),
+        threadId,
+        causeId: cause.id,
+      });
+    }
+  });
+
   const forceStopThread: ThreadManagementServiceShape["forceStopThread"] = Effect.fn(
     "ThreadManagementService.forceStopThread",
   )(
@@ -2054,18 +2080,8 @@ const make = Effect.gen(function* () {
                 providerTurnId: providerTurn.id,
                 reason: FORCE_STOP_REASON,
               });
-        // The run ended under the pause's request, not a Stop's, so the pause would continue it.
-        const { thread } = yield* orchestrator.getThreadRecords(input.threadId, []);
-        if (isPaused(thread)) {
-          yield* orchestrator.dispatch({
-            type: "thread.stop",
-            commandId: CommandId.make(`${commandId}:pause`),
-            threadId: input.threadId,
-            stopDelegatedTasks: false,
-            reason: FORCE_STOP_REASON,
-          });
-        }
       }
+      yield* endPauseForForceStop(input.threadId);
       const ownProviderThreadIds = providerThreads.flatMap((providerThread) =>
         providerThread.appThreadId === input.threadId ? [providerThread.id] : [],
       );

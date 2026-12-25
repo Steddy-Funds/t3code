@@ -13,6 +13,7 @@ const SHORTEST_SPAN_MS = 60_000;
 const GO_ON_ROUNDING_MS = 5 * 60_000;
 const USD_PER_CENT = 0.01;
 const MINUTE_MS = 60_000;
+const LONGEST_LATE_MS = 24 * 60 * MINUTE_MS;
 
 const roundUp = (value: number, to: number) => {
   const perUnit = 1 / to;
@@ -43,6 +44,25 @@ export const stopsOf = (
 
 export const dueOf = ({ dueAt, wentOnTo }: Pick<ThreadBudget, "dueAt" | "wentOnTo">) =>
   dueAt === null ? null : later(dueAt, wentOnTo.at);
+
+export const isAhead = (at: DateTime.Utc | null, now: DateTime.Utc): at is DateTime.Utc =>
+  at !== null && DateTime.isGreaterThan(at, now);
+
+export const figuresDueBy = (
+  { usd, dueAt, hard, wentOnTo }: BudgetFigures,
+  limit: DateTime.Utc | null,
+  now: DateTime.Utc,
+): BudgetFigures | null => {
+  if (limit === null || dueAt === null) return null;
+  const figures = { usd, dueAt, hard, wentOnTo };
+  const endsAtLimit = figuresNamedIn(figures, { dueAt: limit });
+  if (DateTime.isGreaterThan(dueAt, limit)) return endsAtLimit;
+  const goesPast = wentOnTo.at !== undefined && DateTime.isGreaterThan(wentOnTo.at, limit);
+  if (!goesPast || !isAhead(limit, now)) return null;
+  return sameTime(dueAt, limit)
+    ? endsAtLimit
+    : { ...figures, wentOnTo: { ...wentOnTo, at: limit } };
+};
 
 const spanStartOf = ({ startedAt, dueFrom }: Pick<ThreadBudget, "startedAt" | "dueFrom">) =>
   dueFrom ?? startedAt;
@@ -141,7 +161,7 @@ const kindsReached = (
 });
 
 export interface BudgetUserEvent {
-  readonly kind: AlertKind;
+  readonly kinds: ReadonlyArray<AlertKind>;
   readonly key: string;
 }
 
@@ -151,10 +171,12 @@ export const userEventsOf = (
   settings: ThreadBudgetSettings,
 ): ReadonlyArray<BudgetUserEvent> => {
   const reached = kindsReached(budget, standing, settings);
-  const kinds: ReadonlyArray<AlertKind> = reached.stopped ? ["stopped"] : ["over", "late"];
-  return kinds
-    .filter((kind) => reached[kind] && budget.alerts?.[kind] === undefined)
-    .map((kind) => ({ kind, key: `${budget.id}:${kind}:${budget.changedAt.epochMilliseconds}` }));
+  const isNew = (kind: AlertKind) => reached[kind] && budget.alerts?.[kind] === undefined;
+  const keyOf = (kind: AlertKind) => `${budget.id}:${kind}:${budget.changedAt.epochMilliseconds}`;
+  const saidByStop = (["over", "late"] as const).filter(isNew);
+  if (isNew("stopped")) return [{ kinds: ["stopped", ...saidByStop], key: keyOf("stopped") }];
+  if (reached.stopped) return [];
+  return saidByStop.map((kind) => ({ kinds: [kind], key: keyOf(kind) }));
 };
 
 export const alertsStillOn = (
@@ -189,25 +211,56 @@ export const goOnTargetOf = (
   { stopUsd, stopAt, usedUsd, isOutOfMoney, isOutOfTime }: BudgetStanding,
   now: DateTime.Utc,
   { overPercent }: ThreadBudgetSettings,
+  dueAbove: DateTime.Utc | null,
 ): ThreadBudgetStop => {
   const share = (overPercent || GO_ON_PERCENT) / 100;
   const { usd, dueAt } = budget;
   const usdStep = usd === null ? 0 : usd * share;
   const steps = stopUsd === null ? 0 : Math.max(1, Math.floor((usedUsd - stopUsd) / usdStep) + 1);
+  const usdAfter = (count: number) => roundUp((stopUsd ?? 0) + count * usdStep, USD_PER_CENT);
+  const nextUsd = usdAfter(steps) > usedUsd ? usdAfter(steps) : usdAfter(steps + 1);
   const from = stopAt === null ? 0 : stopAt.epochMilliseconds;
   const onTime = dueAt === null ? 0 : from + spanMs(budget, dueAt) * share;
   const isStillAhead = onTime > now.epochMilliseconds;
-  const afterNow = dueAt === null ? 0 : now.epochMilliseconds + spanMs(budget, dueAt) * share;
+  const lateMs = Math.min(now.epochMilliseconds - from, LONGEST_LATE_MS);
+  const afterNow =
+    dueAt === null ? 0 : now.epochMilliseconds + Math.max(spanMs(budget, dueAt), lateMs) * share;
+  const nextAt = DateTime.makeUnsafe(
+    isStillAhead ? roundUp(onTime, MINUTE_MS) : roundUp(afterNow, GO_ON_ROUNDING_MS),
+  );
   return {
-    ...(isOutOfMoney &&
-      stopUsd !== null && { usd: roundUp(stopUsd + steps * usdStep, USD_PER_CENT) }),
+    ...(isOutOfMoney && { usd: nextUsd }),
     ...(isOutOfTime && {
-      at: DateTime.makeUnsafe(
-        isStillAhead ? roundUp(onTime, MINUTE_MS) : roundUp(afterNow, GO_ON_ROUNDING_MS),
-      ),
+      at: isAhead(dueAbove, now) ? DateTime.min(nextAt, dueAbove) : nextAt,
     }),
   };
 };
+
+const steadyTarget = (
+  offered: ThreadBudgetStop | undefined,
+  fresh: ThreadBudgetStop,
+  now: DateTime.Utc,
+): ThreadBudgetStop => {
+  if (offered?.at === undefined || fresh.at === undefined || offered.usd !== fresh.usd)
+    return fresh;
+  const leftMs = offered.at.epochMilliseconds - now.epochMilliseconds;
+  const freshMs = fresh.at.epochMilliseconds - now.epochMilliseconds;
+  return leftMs <= freshMs && leftMs * 2 >= freshMs ? offered : fresh;
+};
+
+export const goOnToOf = (
+  budget: ThreadBudget,
+  standing: BudgetStanding,
+  now: DateTime.Utc,
+  settings: ThreadBudgetSettings,
+  dueAbove: DateTime.Utc | null,
+): ThreadBudgetStop | undefined =>
+  standing.isOutOfMoney || standing.isOutOfTime
+    ? steadyTarget(budget.goOnTo, goOnTargetOf(budget, standing, now, settings, dueAbove), now)
+    : undefined;
+
+export const isSameStop = (a: ThreadBudgetStop | undefined, b: ThreadBudgetStop | undefined) =>
+  (a === undefined) === (b === undefined) && a?.usd === b?.usd && sameTime(a?.at, b?.at);
 
 export type BudgetFigures = Pick<ThreadBudget, "usd" | "dueAt" | "hard" | "wentOnTo">;
 
@@ -220,7 +273,7 @@ export const sameTime = (a: DateTime.Utc | null | undefined, b: DateTime.Utc | n
 
 const NO_FIGURES: BudgetFigures = { usd: null, dueAt: null, hard: false, wentOnTo: {} };
 
-export const figuresNamedIn = (
+const figuresNamedIn = (
   { usd, dueAt, hard, wentOnTo }: BudgetFigures,
   named: BudgetFiguresInput,
 ): BudgetFigures => ({
@@ -245,8 +298,7 @@ export const isSameFigures = (a: BudgetFigures, b: BudgetFigures) =>
   a.usd === b.usd &&
   sameTime(a.dueAt, b.dueAt) &&
   a.hard === b.hard &&
-  a.wentOnTo.usd === b.wentOnTo.usd &&
-  sameTime(a.wentOnTo.at, b.wentOnTo.at);
+  isSameStop(a.wentOnTo, b.wentOnTo);
 
 const isLooserNumber = (before: number | null, after: number | null) =>
   before !== null && (after === null || after > before);
@@ -273,7 +325,7 @@ export const isRaise = (
 
 export type BudgetActor = "user" | "self" | "above" | "other";
 
-export const mayChange = (
+const mayChange = (
   actor: BudgetActor,
   isMore: boolean,
   {
@@ -298,7 +350,7 @@ export interface BudgetAbove extends BudgetStops {
   readonly usedUsd: number | null;
 }
 
-export const earliestDue = (above: ReadonlyArray<BudgetAbove>) =>
+const earliestDue = (above: ReadonlyArray<BudgetAbove>) =>
   above.reduce<{ readonly title: string; readonly dueAt: DateTime.Utc } | null>(
     (first, { title, dueAt }) =>
       dueAt !== null && (first === null || DateTime.isLessThan(dueAt, first.dueAt))
@@ -307,7 +359,7 @@ export const earliestDue = (above: ReadonlyArray<BudgetAbove>) =>
     null,
   );
 
-export const roomAbove = (above: ReadonlyArray<BudgetAbove>) =>
+const roomAbove = (above: ReadonlyArray<BudgetAbove>) =>
   above.reduce(
     (room, { stopUsd, usedUsd }) =>
       stopUsd === null || usedUsd === null ? room : Math.min(room, Math.max(0, stopUsd - usedUsd)),

@@ -3,6 +3,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const HOUR_OF_A_DAY_WITHOUT_TIME = 9;
+const YEARS_TO_A_LEAP_DAY = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 
 export type TypedDue =
   | { readonly type: "empty" }
@@ -20,7 +21,8 @@ type Word =
   | { readonly type: "skip" };
 
 const pad = (value: number) => String(value).padStart(2, "0");
-const plain = (text: string) => text.toLowerCase().replaceAll("’", "'").replace(/\.$/, "").trim();
+const plain = (text: string) =>
+  text.toLowerCase().replaceAll("’", "'").replace(/\s+/g, " ").replace(/\.$/, "").trim();
 
 const unit = (ms: number): Word => ({ type: "unit", ms });
 const skip: Word = { type: "skip" };
@@ -35,6 +37,37 @@ const ENGLISH_WORDS: ReadonlyArray<readonly [string, Word]> = [
   ...["pm", "p.m"].map((text) => [text, { type: "half", afternoon: true }] as const),
   ...["in", "at", "by", "on", "and"].map((text) => [text, skip] as const),
 ];
+
+const LINKING_WORDS: Readonly<Record<string, ReadonlyArray<string>>> = {
+  de: ["um", "bis", "und", "uhr"],
+  es: ["a las", "a la", "el", "en", "y"],
+  fr: ["à", "le", "dans", "et"],
+  ja: ["に", "まで", "の"],
+  ko: ["에", "까지"],
+  pl: ["o", "w", "we", "za", "do", "i"],
+  "pt-BR": ["às", "à", "em", "de", "e"],
+  ru: ["в", "во", "к", "через", "и"],
+  sv: ["kl", "klockan", "om", "på", "den", "och"],
+  zh: ["在", "的"],
+};
+
+const LANGUAGES = ["en", ...Object.keys(LINKING_WORDS)];
+
+function halfDayWords(): ReadonlyArray<readonly [string, Word]> {
+  return [undefined, ...LANGUAGES].flatMap((language) => {
+    const format = new Intl.DateTimeFormat(language, {
+      hour: "numeric",
+      hour12: true,
+      timeZone: "UTC",
+    });
+    return [false, true].flatMap((afternoon) =>
+      format
+        .formatToParts(Date.UTC(2023, 0, 1, afternoon ? 13 : 1))
+        .filter((part) => part.type === "dayPeriod")
+        .map((part) => [plain(part.value), { type: "half", afternoon }] as const),
+    );
+  });
+}
 
 function localeWords(locale: string): ReadonlyArray<readonly [string, Word]> {
   const words: Array<readonly [string, Word]> = [];
@@ -92,8 +125,10 @@ function vocabularyOf(locale: string) {
   if (known !== undefined) return known;
   const vocabulary = [
     ...new Map([
+      ...halfDayWords(),
       ...wordsIfKnown("en"),
       ...ENGLISH_WORDS,
+      ...(LINKING_WORDS[locale] ?? []).map((text) => [text, skip] as const),
       ...(locale === "en" ? [] : wordsIfKnown(locale)),
     ]),
   ].sort(([left], [right]) => right.length - left.length);
@@ -115,6 +150,9 @@ function tokensOf(text: string, locale: string): ReadonlyArray<Token> | null {
   let rest = plain(text);
   while (rest !== "") {
     const date = /^(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)t?/.exec(rest);
+    const cjkDate = /^(?:(\d{4})\s?[年년]\s?)?(\d{1,2})\s?[月월]\s?(\d{1,2})\s?[日일号號]?/.exec(
+      rest,
+    );
     const clock = /^(\d{1,2}):(\d{2})(?!\d)/.exec(rest);
     const number = /^\d+(?:[.,]\d+)?/.exec(rest);
     let read = "";
@@ -126,6 +164,15 @@ function tokensOf(text: string, locale: string): ReadonlyArray<Token> | null {
         month: Number(date[2]) - 1,
         day: Number(date[3]),
       });
+    } else if (cjkDate) {
+      read = cjkDate[0];
+      const month = Number(cjkDate[2]) - 1;
+      const day = Number(cjkDate[3]);
+      tokens.push(
+        ...(cjkDate[1] === undefined
+          ? [{ type: "month", index: month } as const, { type: "number", value: day } as const]
+          : [{ type: "date", year: Number(cjkDate[1]), month, day } as const]),
+      );
     } else if (clock) {
       read = clock[0];
       tokens.push({ type: "time", hour: Number(clock[1]), minute: Number(clock[2]) });
@@ -171,6 +218,13 @@ export function readTypedDue(text: string, now: Date, locale = "en"): TypedDue {
   let day: { year: number | null; month: number; day: number } | null = null;
   let weekday: number | null = null;
   let time: { hour: number; minute: number } | null = null;
+  const readHalfDay = (clock: Token, afternoon: boolean) => {
+    if (time !== null || (clock.type !== "number" && clock.type !== "time")) return false;
+    const { hour, minute } = clock.type === "time" ? clock : { hour: clock.value, minute: 0 };
+    if (!Number.isInteger(hour) || hour > 12 || minute > 59) return false;
+    time = { hour: (hour % 12) + (afternoon ? 12 : 0), minute };
+    return true;
+  };
 
   for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index]!;
@@ -179,12 +233,10 @@ export function readTypedDue(text: string, now: Date, locale = "en"): TypedDue {
       elapsed = (elapsed ?? 0) + token.value * next.ms;
       index += 1;
     } else if ((token.type === "number" || token.type === "time") && next?.type === "half") {
-      const hour = token.type === "number" ? token.value : token.hour;
-      if (time !== null || !Number.isInteger(hour) || hour < 1 || hour > 12) return unreadable;
-      time = {
-        hour: (hour % 12) + (next.afternoon ? 12 : 0),
-        minute: token.type === "time" ? token.minute : 0,
-      };
+      if (!readHalfDay(token, next.afternoon)) return unreadable;
+      index += 1;
+    } else if (token.type === "half" && next !== undefined) {
+      if (!readHalfDay(next, token.afternoon)) return unreadable;
       index += 1;
     } else if (token.type === "time") {
       if (time !== null || token.hour > 23 || token.minute > 59) return unreadable;
@@ -226,17 +278,17 @@ export function readTypedDue(text: string, now: Date, locale = "en"): TypedDue {
     const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + plusDays);
     return on(date.getFullYear(), date.getMonth(), date.getDate());
   };
+  const next = (candidates: ReadonlyArray<Date | null>) =>
+    candidates.find((candidate) => candidate !== null && candidate > now) ?? null;
   let at: Date | null;
   if (weekday !== null) {
     const plusDays = (weekday - now.getDay() + 7) % 7;
-    at = today(plusDays);
-    if (at !== null && at <= now) at = today(plusDays + 7);
+    at = next([today(plusDays), today(plusDays + 7)]);
   } else if (day === null) {
-    at = today(0);
-    if (at !== null && at <= now) at = today(1);
+    at = next([today(0), today(1), today(2)]);
   } else if (day.year === null) {
-    at = on(now.getFullYear(), day.month, day.day);
-    if (at !== null && at <= now) at = on(now.getFullYear() + 1, day.month, day.day);
+    const { month, day: date } = day;
+    at = next(YEARS_TO_A_LEAP_DAY.map((years) => on(now.getFullYear() + years, month, date)));
   } else {
     at = on(day.year, day.month, day.day);
   }
@@ -244,10 +296,23 @@ export function readTypedDue(text: string, now: Date, locale = "en"): TypedDue {
   return at > now ? { type: "at", at } : { type: "past" };
 }
 
-export function dueAsTyped(at: Date, now: Date): string {
+export function dueAsTyped(
+  at: Date,
+  now: Date,
+  { shownTime, locale }: { readonly shownTime: string; readonly locale: string },
+): string {
+  const shownDay = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(at);
+  const day = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
   const time = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
-  const isNextTimeOfDay = at > now && at.getTime() - now.getTime() < DAY;
-  return isNextTimeOfDay
-    ? time
-    : `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${time}`;
+  const isReadBack = (text: string) => {
+    const read = readTypedDue(text, now, locale);
+    return (
+      read.type === "at" &&
+      Math.floor(read.at.getTime() / MINUTE) === Math.floor(at.getTime() / MINUTE)
+    );
+  };
+  return (
+    [shownTime, `${shownDay} ${shownTime}`, `${day} ${shownTime}`, time].find(isReadBack) ??
+    `${day} ${time}`
+  );
 }

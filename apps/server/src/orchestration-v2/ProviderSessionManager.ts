@@ -502,6 +502,7 @@ function providerThreadLoadKey(input: {
     runtimePolicy: input.runtimePolicy ?? null,
     // Redacted values serialize as a placeholder, so a changed token needs its own digest.
     environment: ProviderAdapter.runtimePolicyEnvironmentKey(input.runtimePolicy),
+    shellEnvironment: ProviderAdapter.shellEnvironmentKey(input.runtimePolicy),
     gatewayKey: ProviderAdapter.gatewayKeyDigest(input.runtimePolicy),
   });
 }

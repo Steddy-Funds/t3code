@@ -12,6 +12,7 @@ import {
   RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -19,9 +20,12 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
+import type * as AppKeys from "../appKeys/AppKeys.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
+import * as ThreadModelEnv from "../modelEnv/ThreadModelEnv.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
+import type * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -170,13 +174,25 @@ export const layerEnforcingCeiling: Layer.Layer<
   }),
 );
 
+export const sessionsGatewayKey = Effect.fnUntraced(function* (
+  gatewayKeys: Pick<Effect.Success<typeof GatewayKeys.GatewayKeys>, "nameFor" | "choiceOf">,
+  { thread, modelSelection, gatewayKey }: Parameters<RuntimePolicyV2Shape["resolve"]>[0],
+  cwd?: string,
+) {
+  const name = gatewayKey ?? (yield* gatewayKeys.nameFor(thread.id));
+  const choice = yield* gatewayKeys.choiceOf(modelSelection.instanceId, name, cwd);
+  return choice.name === "own" ? {} : { gatewayKey: choice.key };
+});
+
 export const layerFromProjectStore: Layer.Layer<
   RuntimePolicyV2,
   never,
+  | AppKeys.AppKeys
   | ComputeService
   | ProjectStore.ProjectStoreV2
   | ProviderInstanceRegistry.ProviderInstanceRegistry
   | ServerSettings.ServerSettingsService
+  | T3ProjectFileLoader.T3ProjectFileLoader
   | WorkspaceFolders.WorkspaceFolders
   | AgentSourceControlEnvironment.AgentSourceControlEnvironment
   | ServerEnvironment.ServerEnvironmentIdentity
@@ -194,6 +210,9 @@ export const layerFromProjectStore: Layer.Layer<
     const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
     const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
     const gatewayKeys = yield* GatewayKeys.GatewayKeys;
+    const modelEnv = yield* ThreadModelEnv.make;
+    const hostVariableNames = Object.keys(yield* HostProcess.Environment);
+    const toldWhatIsMissing = new Set<string>();
     // Every adapter adds the thread's own id beside this.
     const ownEnvironment = {
       [PortScanner.AGENT_ENVIRONMENT_ENV]: Redacted.make(yield* identity.getEnvironmentId),
@@ -218,11 +237,6 @@ export const layerFromProjectStore: Layer.Layer<
             return yield* refuse(error.code, sandboxMessage(error, status));
           }),
         );
-        const withGatewayKey = Effect.fnUntraced(function* (cwd?: string) {
-          const name = input.gatewayKey ?? (yield* gatewayKeys.nameFor(threadId));
-          const choice = yield* gatewayKeys.choiceOf(input.modelSelection.instanceId, name, cwd);
-          return choice.name === "own" ? {} : { gatewayKey: choice.key };
-        });
         const adapter = instance?.orchestrationAdapter;
         const inSandbox = yield* compute.bound(threadId).pipe(explained);
         if (inSandbox && !adapter?.computeV1)
@@ -251,33 +265,32 @@ export const layerFromProjectStore: Layer.Layer<
             interactionMode: input.thread.interactionMode,
             ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
             environment: ownEnvironment,
-            ...(yield* withGatewayKey()),
+            ...(yield* sessionsGatewayKey(gatewayKeys, input)),
           });
-        const cwd =
-          input.thread.worktreePath ??
-          (yield* projects.get(input.thread.projectId).pipe(
-            Effect.mapError(
-              (cause) =>
-                new RuntimePolicyResolveError({
-                  projectId: input.thread.projectId,
-                  providerInstanceId: input.modelSelection.instanceId,
-                  cause,
-                }),
-            ),
-            Effect.flatMap(
-              Option.match({
-                onNone: () =>
-                  Effect.fail(
-                    new RuntimePolicyResolveError({
-                      projectId: input.thread.projectId,
-                      providerInstanceId: input.modelSelection.instanceId,
-                      cause: "Project not found.",
-                    }),
-                  ),
-                onSome: (project) => Effect.succeed(project.workspaceRoot),
+        const projectRoot = projects.get(input.thread.projectId).pipe(
+          Effect.mapError(
+            (cause) =>
+              new RuntimePolicyResolveError({
+                projectId: input.thread.projectId,
+                providerInstanceId: input.modelSelection.instanceId,
+                cause,
               }),
-            ),
-          ));
+          ),
+          Effect.flatMap(
+            Option.match({
+              onNone: () =>
+                Effect.fail(
+                  new RuntimePolicyResolveError({
+                    projectId: input.thread.projectId,
+                    providerInstanceId: input.modelSelection.instanceId,
+                    cause: "Project not found.",
+                  }),
+                ),
+              onSome: (project) => Effect.succeed(project.workspaceRoot),
+            }),
+          ),
+        );
+        const cwd = input.thread.worktreePath ?? (yield* projectRoot);
         const policy = {
           runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
           interactionMode: input.thread.interactionMode,
@@ -300,20 +313,58 @@ export const layerFromProjectStore: Layer.Layer<
             ),
           );
         // A GitHub token set on the provider instance itself names who that agent is.
-        const instanceSetsToken = yield* serverSettings.getSettings.pipe(
+        const instanceVariableNames = yield* serverSettings.getSettings.pipe(
           Effect.map((settings) =>
-            (settings.providerInstances[input.modelSelection.instanceId]?.environment ?? []).some(
-              (variable) => variable.name === "GH_TOKEN" || variable.name === "GITHUB_TOKEN",
+            (settings.providerInstances[input.modelSelection.instanceId]?.environment ?? []).map(
+              ({ name }) => name,
             ),
           ),
-          Effect.orElseSucceed(() => false),
+          Effect.orElseSucceed(() => []),
+        );
+        const instanceSetsToken = instanceVariableNames.some(
+          (name) => name === "GH_TOKEN" || name === "GITHUB_TOKEN",
         );
         const forgeEnvironment = instanceSetsToken ? {} : yield* agentEnvironment.forCheckout(cwd);
+        const root = yield* projectRoot.pipe(Effect.orElseSucceed(() => cwd));
+        const appVariables = ThreadModelEnv.withoutNames(
+          yield* modelEnv.forThread({
+            threadId,
+            projectId: input.thread.projectId,
+            instanceId: input.modelSelection.instanceId,
+            folders: [cwd, root],
+            from: "this-machine",
+          }),
+          Object.keys(forgeEnvironment),
+        );
+        const shellIsApart = adapter?.keepsShellEnvironmentFromItsProcess === true;
+        const threadEnvironmentIsIgnored = yield* (
+          adapter?.ignoresThreadEnvironment ?? Effect.succeed(false)
+        );
+        const processVariables =
+          shellIsApart || threadEnvironmentIsIgnored
+            ? {}
+            : ThreadModelEnv.withoutNames(ThreadModelEnv.withoutSignInNames(appVariables), [
+                ...hostVariableNames,
+                ...instanceVariableNames,
+              ]);
+        const missing = Object.keys(appVariables).filter(
+          (name) => !shellIsApart && !(name in processVariables),
+        );
+        if (missing.length > 0 && !toldWhatIsMissing.has(threadId)) {
+          toldWhatIsMissing.add(threadId);
+          yield* Effect.logInfo(
+            "This agent can't keep these names of modelEnv to its shell, so they are left out and their calls count on no thread",
+            { threadId, providerInstanceId: input.modelSelection.instanceId, names: missing },
+          );
+        }
         return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           ...policy,
           ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
-          environment: { ...forgeEnvironment, ...ownEnvironment },
-          ...(yield* withGatewayKey(cwd)),
+          environment: { ...processVariables, ...forgeEnvironment, ...ownEnvironment },
+          ...(shellIsApart && Object.keys(appVariables).length > 0
+            ? { shellEnvironment: appVariables }
+            : {}),
+          ...(yield* sessionsGatewayKey(gatewayKeys, input, cwd)),
         });
       }),
     });

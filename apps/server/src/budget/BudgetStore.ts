@@ -9,6 +9,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { BUDGET_GO_ON_ACTION } from "@t3tools/shared/threadBudgetGoOn";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -193,8 +194,9 @@ const make = Effect.gen(function* () {
     });
     const highestManagers = () =>
       threadIds.flatMap((id) => {
-        const { managerId } = managersOf(tree, id).at(-1) ?? tree.get(id) ?? {};
-        return managerId == null ? [] : [managerId];
+        const { managerId } = managersOf(tree, id, { withDeleted: true }).at(-1) ??
+          tree.get(id) ?? { managerId: null };
+        return managerId === null ? [] : [managerId];
       });
     const launchedUnder = () => {
       const children = childrenOf(tree);
@@ -243,6 +245,11 @@ const make = Effect.gen(function* () {
         AND json_extract(payload_json, '$.createdBy') = 'user'
         AND json_extract(payload_json, '$.creationSource') IN ('web', 'mobile')
         AND json_extract(payload_json, '$.scheduledTaskId') IS NULL
+        AND NOT (
+          json_extract(payload_json, '$.context.typedLength') IS 0
+          AND coalesce(json_extract(payload_json, '$.context.quickAction.id'), '')
+            LIKE ${`${BUDGET_GO_ON_ACTION}%`}
+        )
       LIMIT 1
     `;
     return rows.length > 0;

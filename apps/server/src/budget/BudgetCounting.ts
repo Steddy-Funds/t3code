@@ -8,7 +8,9 @@ import {
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
 import * as ThreadUsageService from "../usage/ThreadUsageService.ts";
 import type { MachineCost } from "./budgetMachines.ts";
@@ -33,79 +35,113 @@ export interface BudgetCount {
   readonly unnamedAgents: number;
   readonly apps: ReadonlyArray<ThreadBudgetApp>;
   readonly machines: ReadonlyArray<MachineCost>;
+  readonly roots: ReadonlyArray<ThreadUsageService.ThreadUsageRoot>;
   readonly isPartial: boolean;
   readonly unpricedModels: ReadonlyArray<string>;
   readonly uncounted: ReadonlyArray<ThreadBudgetUncounted>;
 }
 
+type ReadCounts = (
+  asks: ReadonlyArray<BudgetCountAsk>,
+) => Effect.Effect<ReadonlyMap<ThreadId, BudgetCount>, ThreadBudgetError>;
+
 export class BudgetCounting extends Context.Service<
   BudgetCounting,
   {
-    readonly readAll: (
-      asks: ReadonlyArray<BudgetCountAsk>,
-    ) => Effect.Effect<ReadonlyMap<ThreadId, BudgetCount>, ThreadBudgetError>;
+    readonly readAll: ReadCounts;
+    readonly readSoon: ReadCounts;
   }
 >()("t3/budget/BudgetCounting") {}
 
 export const budgetCountOf = ({
-  tree,
-  launched,
-  launchedPartial,
-  uncounted,
+  all,
+  missing,
   counted: [own, ...under],
   machines,
-}: ThreadUsageService.ThreadUsageTree): BudgetCount => {
-  const scopes = launched === null ? [tree] : [tree, launched];
-  const apps = ThreadUsageService.appsByLabel(scopes.flatMap((scope) => scope.apps ?? []));
+  roots,
+}: Pick<
+  ThreadUsageService.ThreadUsageTree,
+  "all" | "missing" | "counted" | "machines" | "roots"
+>): BudgetCount => {
+  const apps = all.apps ?? [];
   const agents = under.flatMap(({ title, ...agent }) =>
     title === undefined ? [] : [{ ...agent, title }],
   );
   return {
-    usedUsd: scopes.reduce((sum, { costUsd }) => sum + costUsd, 0),
+    usedUsd: all.costUsd,
     ownUsd: own?.usedUsd ?? 0,
     agents,
     unnamedAgents: under.length - agents.length,
     apps: apps.map(({ label, usd, calls }) => ({ label, usedUsd: usd, calls })),
     machines,
-    isPartial: launchedPartial || uncounted.length > 0,
+    roots,
+    isPartial: missing.length > 0,
     unpricedModels: [
       ...new Set([
-        ...scopes.flatMap(({ models }) =>
-          models.flatMap(({ model, costUsd }) => (costUsd === null ? [model] : [])),
-        ),
+        ...all.models.flatMap(({ model, costUsd }) => (costUsd === null ? [model] : [])),
         ...apps.flatMap(({ unpricedModels }) => unpricedModels),
       ]),
     ],
-    uncounted: uncounted.map(({ environmentId, label }) => ({ environmentId, label })),
+    uncounted: missing,
   };
 };
+
+export const LONGEST_WAIT = "1 second";
+
+export const rememberingLast = Effect.fnUntraced(function* (count: ReadCounts) {
+  const scope = yield* Effect.scope;
+  const last = new Map<ThreadId, { readonly since: number | null; readonly count: BudgetCount }>();
+  const sinceMs = ({ since }: BudgetCountAsk) => since?.epochMilliseconds ?? null;
+  const readAll = Effect.fn("BudgetCounting.readAll")(function* (
+    asks: ReadonlyArray<BudgetCountAsk>,
+  ) {
+    if (asks.length === 0) return new Map<ThreadId, BudgetCount>();
+    const counts = yield* count(asks);
+    for (const ask of asks) {
+      const counted = counts.get(ask.threadId);
+      if (counted !== undefined) last.set(ask.threadId, { since: sinceMs(ask), count: counted });
+    }
+    return counts;
+  });
+  return BudgetCounting.of({
+    readAll,
+    readSoon: Effect.fn("BudgetCounting.readSoon")(function* (asks) {
+      const reading = yield* readAll(asks).pipe(Effect.forkIn(scope));
+      const counts = yield* Fiber.join(reading).pipe(Effect.timeoutOption(LONGEST_WAIT));
+      if (Option.isSome(counts)) return counts.value;
+      return new Map(
+        asks.flatMap((ask) => {
+          const known = last.get(ask.threadId);
+          return known?.since === sinceMs(ask) ? [[ask.threadId, known.count] as const] : [];
+        }),
+      );
+    }),
+  });
+});
 
 export const layer = Layer.effect(
   BudgetCounting,
   Effect.gen(function* () {
     const usage = yield* ThreadUsageService.ThreadUsageService;
-    return BudgetCounting.of({
-      readAll: Effect.fn("BudgetCounting.readAll")(function* (asks) {
-        if (asks.length === 0) return new Map();
-        const trees = yield* usage
-          .readTrees({
-            threads: asks.map(({ threadId, since }) => ({
-              threadId,
-              ...(since !== null && { since: DateTime.formatIso(since) }),
-            })),
-          })
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new ThreadBudgetError({
-                  reason: "failed",
-                  detail: "Usage could not be read.",
-                  cause,
-                }),
-            ),
-          );
-        return new Map(trees.map((tree) => [tree.threadId, budgetCountOf(tree)]));
-      }),
-    });
+    return yield* rememberingLast((asks) =>
+      usage
+        .readTrees({
+          threads: asks.map(({ threadId, since }) => ({
+            threadId,
+            ...(since !== null && { since: DateTime.formatIso(since) }),
+          })),
+        })
+        .pipe(
+          Effect.map((trees) => new Map(trees.map((tree) => [tree.threadId, budgetCountOf(tree)]))),
+          Effect.mapError(
+            (cause) =>
+              new ThreadBudgetError({
+                reason: "failed",
+                detail: "Usage could not be read.",
+                cause,
+              }),
+          ),
+        ),
+    );
   }),
 );

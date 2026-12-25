@@ -253,6 +253,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   computeV1: Schema.optionalKey(Schema.Boolean),
   /** Keeps `savedValues` of a project and gives them to commands in its sandboxes. */
   savedValues: Schema.optionalKey(Schema.Boolean),
+  /** Gives agents' shells the variables of a project's `modelEnv`. */
+  modelEnv: Schema.optionalKey(Schema.Boolean),
   computeAdapterV1: Schema.optionalKey(Schema.Boolean),
   /** Packs what a sandbox built, and takes such files for this machine. */
   computeDeployV1: Schema.optionalKey(Schema.Boolean),
@@ -300,6 +302,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   tokenBurnRates: Schema.optionalKey(Schema.Boolean),
   /** Serves `t3_thread_usage`, which linked environments call for the threads they delegated here. */
   threadUsageTree: Schema.optionalKey(Schema.Boolean),
+  threadUsageStartedBy: Schema.optionalKey(Schema.Boolean),
   threadBudgets: Schema.optionalKey(Schema.Boolean),
   /** Server saves and runs scheduled task `threadMode`; older servers ignore it. */
   scheduledTaskThreadModes: Schema.optionalKey(Schema.Boolean),

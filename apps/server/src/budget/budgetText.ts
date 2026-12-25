@@ -1,18 +1,12 @@
 import type { ThreadBudget, ThreadBudgetNotice } from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
+import { usdText, utcMinuteText as timeText } from "@t3tools/shared/threadBudgetGoOn";
+import type * as DateTime from "effect/DateTime";
 
 import type { BudgetStanding } from "./budgetPolicy.ts";
 
-export const usdText = (usd: number) =>
-  `$${usd.toLocaleString("en-US", {
-    minimumFractionDigits: Number.isInteger(usd) ? 0 : 2,
-    maximumFractionDigits: 2,
-  })}`;
+export { usdText };
 
-export const timeText = (at: DateTime.Utc) =>
-  `${DateTime.formatIso(at).slice(0, 16).replace("T", " ")} UTC`;
-
-export const lengthText = (ms: number) => {
+const lengthText = (ms: number) => {
   const minutes = Math.max(1, Math.round(Math.abs(ms) / 60_000));
   const days = Math.floor(minutes / 1440);
   const hours = Math.floor((minutes % 1440) / 60);

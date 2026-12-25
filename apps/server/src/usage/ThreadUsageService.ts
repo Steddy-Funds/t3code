@@ -2,16 +2,22 @@ import {
   EnvironmentId,
   THREAD_USAGE_LARGEST_LIMIT,
   THREAD_USAGE_READ_MAX_THREADS,
+  THREAD_USAGE_STARTED_BY_MAX_THREADS,
   ThreadId,
   type ThreadUsage,
   type ThreadUsageApp,
   type ThreadUsageCounted,
+  type ThreadUsageElsewhere,
   type ThreadUsageEntry,
   type ThreadUsageInput,
   type ThreadUsageLargest,
+  type ThreadUsageMachine,
+  type ThreadUsageMissing,
   type ThreadUsageModel,
+  type ThreadUsageMoved,
   ThreadUsageRead,
   type ThreadUsageScope,
+  type ThreadUsageStarted,
   type ThreadUsageUncounted,
   type TurnTokenUsage,
   UsageReadError,
@@ -33,9 +39,12 @@ import * as ThreadAppUsage from "../appKeys/ThreadAppUsage.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import {
   type ProjectionThreadUsageRecords,
+  type ProjectionUsageRemoteThread,
   ProjectionStoreV2,
 } from "../orchestration-v2/ProjectionStore.ts";
+import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
+import * as ThreadOrders from "./ThreadOrders.ts";
 import { TurnUsageCorrections } from "./TurnUsageCorrections.ts";
 import { type UsagePriceDetail, type UsagePricer, UsageService } from "./UsageService.ts";
 
@@ -48,6 +57,8 @@ const LinkedReadKey = Schema.fromJsonString(
     threadIds: Schema.Array(ThreadId),
     since: Schema.optional(Schema.String),
     timeoutMs: Schema.Number,
+    startedBy: Schema.optional(Schema.Array(ThreadId)),
+    launchers: Schema.optional(Schema.Array(ThreadId)),
   }),
 );
 const encodeLinkedReadKey = Schema.encodeSync(LinkedReadKey);
@@ -75,7 +86,7 @@ const sumOf = (totals: UsageTokenTotals) =>
   totals.cacheCreationTokens +
   totals.outputTokens;
 
-export const appsByLabel = (rows: ReadonlyArray<ThreadUsageApp>) => {
+const appsByLabel = (rows: ReadonlyArray<ThreadUsageApp>) => {
   const apps = new Map<string, ThreadUsageApp>();
   for (const row of rows) {
     const same = apps.get(row.label);
@@ -310,11 +321,30 @@ const dearest = (rows: ReadonlyArray<ThreadUsageLargest>) =>
     .sort((a, b) => b.costUsd - a.costUsd)
     .slice(0, THREAD_USAGE_LARGEST_LIMIT);
 
-const mergeCounted = (rows: ReadonlyArray<ThreadUsageCounted>) => {
-  const byThread = new Map<string, ThreadUsageCounted>();
-  for (const row of rows) byThread.set(`${row.environmentId} ${row.threadId}`, row);
-  return [...byThread.values()];
+type ThreadUsagePlace = ThreadUsageMoved["to"];
+
+const placeKey = (at: ThreadUsagePlace) => `${at.environmentId} ${at.threadId}`;
+
+const lastPlaceOf = (moved: ReadonlyMap<string, ThreadUsageMoved>, place: ThreadUsagePlace) => {
+  const passed = new Set<string>();
+  let last = place;
+  for (let next = moved.get(placeKey(last)); next !== undefined;) {
+    passed.add(placeKey(last));
+    if (passed.has(placeKey(next.to))) break;
+    last = next.to;
+    next = moved.get(placeKey(last));
+  }
+  return last;
 };
+
+const entryCostUsd = ({ tree, launched }: ThreadUsageEntry) =>
+  tree.costUsd + (launched?.costUsd ?? 0);
+
+const mergeMissing = (rows: ReadonlyArray<ThreadUsageMissing>): Array<ThreadUsageMissing> => [
+  ...new Map(
+    rows.map(({ environmentId, label }) => [environmentId, { environmentId, label }]),
+  ).values(),
+];
 
 const mergeMachines = (rows: ReadonlyArray<ThreadUsageMachine>) => {
   const byEnvironment = new Map<EnvironmentId, ThreadUsageMachine>();
@@ -377,17 +407,31 @@ export interface ThreadUsageTreesInput {
   readonly withinMs?: number | undefined;
   /** Names no thread of another environment; the totals still hold their use. */
   readonly ownNamesOnly?: boolean | undefined;
+  readonly treeOnly?: boolean | undefined;
 }
 
-export interface ThreadUsageMachine {
+export interface ThreadUsageLinkInput extends ThreadUsageTreesInput {
+  readonly startedBy: {
+    readonly environmentId: EnvironmentId;
+    readonly threadIds: ReadonlyArray<ThreadId>;
+    readonly launchers?: ReadonlyArray<ThreadId> | undefined;
+    readonly since?: string | undefined;
+  };
+}
+
+export interface ThreadUsageRoot {
   readonly environmentId: EnvironmentId;
-  readonly label: string;
+  readonly threadId: ThreadId;
   readonly costUsd: number;
 }
 
-export interface ThreadUsageTree extends ThreadUsageEntry {
+export interface ThreadUsageTree extends Omit<ThreadUsageEntry, "elsewhere" | "moved"> {
   readonly counted: ReadonlyArray<ThreadUsageCounted>;
+  readonly elsewhere: ReadonlyArray<Omit<ThreadUsageCounted, "isSettled">>;
   readonly machines: ReadonlyArray<ThreadUsageMachine>;
+  readonly roots: ReadonlyArray<ThreadUsageRoot>;
+  readonly missing: ReadonlyArray<ThreadUsageMissing>;
+  readonly all: ThreadUsageScope;
 }
 
 export class ThreadUsageService extends Context.Service<
@@ -398,6 +442,13 @@ export class ThreadUsageService extends Context.Service<
     readonly readTrees: (
       input: ThreadUsageTreesInput,
     ) => Effect.Effect<ReadonlyArray<ThreadUsageTree>, UsageReadError>;
+    readonly answerLink: (input: ThreadUsageLinkInput) => Effect.Effect<
+      {
+        readonly threads: ReadonlyArray<ThreadUsageEntry>;
+        readonly started: ThreadUsageStarted;
+      },
+      UsageReadError
+    >;
     readonly turnsUsd: (input: {
       readonly threadIds: ReadonlyArray<ThreadId>;
       readonly since: string;
@@ -405,7 +456,69 @@ export class ThreadUsageService extends Context.Service<
   }
 >()("t3/usage/ThreadUsageService") {}
 
-type LinkedAnswer = ReadonlyMap<ThreadId, ThreadUsageEntry>;
+interface LinkedAnswer {
+  readonly entries: ReadonlyMap<ThreadId, ThreadUsageEntry>;
+  readonly started: ThreadUsageStarted | undefined;
+}
+
+type UsageRecords = ProjectionThreadUsageRecords;
+
+const mergeRecords = (a: UsageRecords, b: UsageRecords): UsageRecords => ({
+  threads: new Map([...b.threads, ...a.threads]),
+  toolCalls: new Map([...b.toolCalls, ...a.toolCalls]),
+  providerTurns: [
+    ...a.providerTurns,
+    ...b.providerTurns.filter(({ threadId }) => !a.threads.has(threadId)),
+  ],
+  remoteThreads: [
+    ...a.remoteThreads,
+    ...b.remoteThreads.filter(({ parentThreadId }) => !a.threads.has(parentThreadId)),
+  ],
+});
+
+const mergeStarted = (all: ReadonlyArray<ThreadUsageStarted>): ThreadUsageStarted => ({
+  launched: all.flatMap((one) => one.launched),
+  elsewhere: all.flatMap((one) => one.elsewhere),
+  missing: all.flatMap((one) => one.missing),
+});
+
+const withoutAnswers = <
+  Given extends { readonly firstAt: string } | { readonly row: { readonly firstAt: string } },
+>(
+  given: ReadonlyArray<Given>,
+  answers: ReadonlyArray<ThreadOrders.ThreadOrder>,
+  pairOf: (one: Given) => { readonly sender: ThreadId; readonly receiver: ThreadId },
+) => {
+  const wroteAt = new Map(
+    answers.map((one) => [`${one.from.threadId} ${one.threadId}`, Date.parse(one.firstAt)]),
+  );
+  return given.filter((one) => {
+    const { sender, receiver } = pairOf(one);
+    const earlier = wroteAt.get(`${receiver} ${sender}`);
+    const firstAt = "row" in one ? one.row.firstAt : one.firstAt;
+    return earlier === undefined || Date.parse(firstAt) < earlier;
+  });
+};
+
+const launchersOf = (
+  trees: ReadonlyArray<{ readonly managers: ThreadOrders.ThreadManagers }>,
+): ReadonlyMap<EnvironmentId, ReadonlyArray<ThreadId>> => {
+  const above = trees.flatMap(({ managers }) => managers.elsewhere);
+  return new Map(
+    [...Map.groupBy(above, ({ environmentId }) => environmentId)].map(([environmentId, all]) => [
+      environmentId,
+      [...new Set(all.map(({ threadId }) => threadId))].sort(),
+    ]),
+  );
+};
+
+const headOf = (environmentId: EnvironmentId, entry: ThreadUsageEntry): ThreadUsageCounted => ({
+  environmentId,
+  threadId: entry.threadId,
+  title: entry.title,
+  usedUsd: turnsCostUsd(entry.tree) + (entry.launched === null ? 0 : turnsCostUsd(entry.launched)),
+  isSettled: false,
+});
 
 export interface ThreadUsageSources {
   readonly environmentId: EnvironmentId;
@@ -413,39 +526,86 @@ export interface ThreadUsageSources {
   readonly corrections: TurnUsageCorrections["Service"]["forThreads"];
   readonly appCalls: ThreadAppUsage.ThreadAppUsage["Service"]["forThreads"];
   readonly pricer: UsageService["Service"]["pricer"];
+  readonly orders: ThreadOrders.ThreadOrders["Service"];
+  readonly links: Effect.Effect<ReadonlyArray<ThreadUsageMissing>>;
   readonly callPeer: PeerMcpClient.PeerMcpClient["Service"]["call"];
 }
 
 export const make = Effect.fn("ThreadUsageService.make")(function* (sources: ThreadUsageSources) {
   const hereId = sources.environmentId;
 
+  const machinesOf = (
+    { environmentId, label }: ThreadUsageMissing,
+    costUsd: number,
+    behindIt: ReadonlyArray<ThreadUsageMachine> = [],
+  ): ReadonlyArray<ThreadUsageMachine> => {
+    const others = behindIt.filter(
+      (one) => one.environmentId !== hereId && one.environmentId !== environmentId,
+    );
+    const itsOwnUsd = others.reduce((left, one) => left - one.costUsd, costUsd);
+    return [{ environmentId, label, costUsd: Math.max(0, itsOwnUsd) }, ...others];
+  };
+
   // A failure is an answer here: the threads it hid are reported as not counted.
   const linkedReads = yield* Cache.make({
     capacity: 256,
     timeToLive: LINKED_READ_TTL,
-    lookup: (key: string) => {
-      const { environmentId, threadIds, since, timeoutMs } = decodeLinkedReadKey(key);
+    lookup: Effect.fn("ThreadUsageService.readLink")((key: string) => {
+      const { environmentId, threadIds, since, timeoutMs, startedBy, launchers } =
+        decodeLinkedReadKey(key);
+      const read = (part: {
+        readonly threadIds: ReadonlyArray<ThreadId>;
+        readonly startedBy: ReadonlyArray<ThreadId> | undefined;
+      }) =>
+        sources.callPeer({
+          environmentId,
+          tool: "t3_thread_usage",
+          arguments: {
+            threadIds: part.threadIds,
+            withinMs: Math.floor(timeoutMs * NEXT_HOP_SHARE),
+            ...(since === undefined ? {} : { since }),
+            ...(part.startedBy === undefined
+              ? {}
+              : { startedBy: { environmentId: hereId, threadIds: part.startedBy, launchers } }),
+          },
+          limits: READ_ONLY_LIMITS,
+          success: ThreadUsageRead,
+          requires: {
+            capability: part.startedBy === undefined ? "threadUsageTree" : "threadUsageStartedBy",
+            refused: "runs a T3 Code version that does not report its threads' usage.",
+          },
+        });
+      const readAlsoOlder = (part: Parameters<typeof read>[0]) =>
+        part.startedBy === undefined
+          ? read(part)
+          : read(part).pipe(
+              Effect.catchIf(
+                ({ code }) => code === "invalid_request",
+                () =>
+                  part.threadIds.length === 0
+                    ? Effect.succeed<ThreadUsageRead>({ threads: [] })
+                    : read({ ...part, startedBy: undefined }),
+              ),
+            );
+      const trees = Arr.chunksOf(threadIds, THREAD_USAGE_READ_MAX_THREADS);
+      const senders = Arr.chunksOf(startedBy ?? [], THREAD_USAGE_STARTED_BY_MAX_THREADS);
       return Effect.forEach(
-        Arr.chunksOf(threadIds, THREAD_USAGE_READ_MAX_THREADS),
-        (ids) =>
-          sources.callPeer({
-            environmentId,
-            tool: "t3_thread_usage",
-            arguments: {
-              threadIds: ids,
-              withinMs: Math.floor(timeoutMs * NEXT_HOP_SHARE),
-              ...(since === undefined ? {} : { since }),
-            },
-            limits: READ_ONLY_LIMITS,
-            success: ThreadUsageRead,
-            requires: {
-              capability: "threadUsageTree",
-              refused: "runs a T3 Code version that does not report its threads' usage.",
-            },
-          }),
+        Array.from({ length: Math.max(trees.length, senders.length) }, (_, index) => ({
+          threadIds: trees[index] ?? [],
+          startedBy: startedBy === undefined ? undefined : (senders[index] ?? []),
+        })),
+        readAlsoOlder,
         { concurrency: 2 },
       ).pipe(
-        Effect.map((reads) => reads.flatMap((read) => read.threads)),
+        Effect.map((reads): LinkedAnswer => {
+          const started = reads.flatMap((one) => (one.started === undefined ? [] : [one.started]));
+          return {
+            entries: new Map(
+              reads.flatMap((one) => one.threads).map((entry) => [entry.threadId, entry]),
+            ),
+            started: started.length === reads.length ? mergeStarted(started) : undefined,
+          };
+        }),
         Effect.timeout(Duration.millis(timeoutMs)),
         Effect.tapError((error) =>
           Effect.logDebug("A linked environment's thread usage could not be read.").pipe(
@@ -454,16 +614,21 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
         ),
         Effect.option,
       );
-    },
+    }),
   });
 
   const readLinked = Effect.fnUntraced(function* (
     remoteThreads: ProjectionThreadUsageRecords["remoteThreads"],
+    startedBy: ReadonlyArray<ThreadId> | undefined,
+    launchers: ReadonlyMap<EnvironmentId, ReadonlyArray<ThreadId>>,
+    links: ReadonlyArray<ThreadUsageMissing>,
     since: string | undefined,
     timeoutMs: number,
   ) {
     if (timeoutMs < MIN_LINKED_READ_MS) return new Map<EnvironmentId, LinkedAnswer>();
-    const byEnvironment = new Map<EnvironmentId, Set<ThreadId>>();
+    const byEnvironment = new Map<EnvironmentId, Set<ThreadId>>(
+      startedBy === undefined ? [] : links.map(({ environmentId }) => [environmentId, new Set()]),
+    );
     for (const { environmentId, threadId } of remoteThreads) {
       const ids = byEnvironment.get(environmentId);
       if (ids === undefined) byEnvironment.set(environmentId, new Set([threadId]));
@@ -474,15 +639,21 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
       ([environmentId, ids]) =>
         Cache.get(
           linkedReads,
-          encodeLinkedReadKey({ environmentId, threadIds: [...ids].sort(), since, timeoutMs }),
+          encodeLinkedReadKey({
+            environmentId,
+            threadIds: [...ids].sort(),
+            since,
+            timeoutMs,
+            startedBy,
+            launchers: startedBy === undefined ? undefined : launchers.get(environmentId),
+          }),
         ).pipe(Effect.map((answer) => [environmentId, answer] as const)),
       { concurrency: "unbounded" },
     );
     return new Map<EnvironmentId, LinkedAnswer>(
-      answers.map(([environmentId, answer]) => [
-        environmentId,
-        new Map(Option.getOrElse(answer, () => []).map((entry) => [entry.threadId, entry])),
-      ]),
+      answers.flatMap(([environmentId, answer]) =>
+        Option.isNone(answer) ? [] : [[environmentId, answer.value] as const],
+      ),
     );
   });
 
@@ -526,14 +697,116 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
       )
       .pipe(Effect.mapError(scanFailed));
 
+  const loadRecords = Effect.fnUntraced(function* (input: ThreadUsageTreesInput) {
+    const { startedBy: asked } = input as Partial<ThreadUsageLinkInput>;
+    const askedOrders =
+      asked === undefined
+        ? []
+        : yield* sources.orders.read({
+            threadIds: [
+              ...new Set((yield* sources.orders.placesOf(asked)).map(({ threadId }) => threadId)),
+            ],
+            from: asked,
+          });
+    const [first, pricer] = yield* Effect.all(
+      [
+        correctedRecords([
+          ...new Set([
+            ...input.threads.map(({ threadId }) => threadId),
+            ...askedOrders.map(({ threadId }) => threadId),
+          ]),
+        ]),
+        sources.pricer,
+      ],
+      { concurrency: 2 },
+    );
+    const startsTopLevel = ({ startedThread, threadId }: ThreadOrders.ThreadOrder) =>
+      startedThread && first.threads.get(threadId)?.parentThreadId === null;
+    const askedTurns = askedOrders.filter((order) => !startsTopLevel(order));
+    const roots = [
+      ...input.threads.map((one) => ({ ...one, startedBy: undefined })),
+      ...askedOrders
+        .filter(
+          (order) =>
+            startsTopLevel(order) && first.threads.get(order.threadId)?.delegatedFrom === null,
+        )
+        .map(({ threadId, from }) => ({
+          threadId,
+          since: asked?.since,
+          startedBy: from.threadId,
+        })),
+    ].filter(({ threadId }) => first.threads.has(threadId));
+    const managers =
+      input.treeOnly === true
+        ? new Map<ThreadId, ThreadOrders.ThreadManagers>()
+        : yield* sources.orders.managersOf([
+            ...new Set([...roots.map(({ threadId }) => threadId), ...(asked?.launchers ?? [])]),
+          ]);
+    const trees = roots.map(({ threadId: id, since, startedBy }) => {
+      const { tree, launched } = usageTree(first.threads, id);
+      return {
+        id,
+        since,
+        startedBy,
+        tree,
+        launched,
+        members: new Set([...tree, ...launched]),
+        managers: managers.get(id) ?? { here: new Set<ThreadId>(), elsewhere: [] },
+      };
+    });
+    const orders = input.treeOnly === true ? [] : yield* ordersGivenHere(trees);
+    const outside = orders
+      .map(({ threadId }) => threadId)
+      .filter((threadId) => !first.threads.has(threadId));
+    const records =
+      outside.length === 0
+        ? first
+        : mergeRecords(first, yield* correctedRecords([...new Set(outside)]));
+    const turnsOfRun = yield* sources.orders.turnsOf([
+      ...new Set([...orders, ...askedTurns].flatMap(({ runIds }) => runIds)),
+    ]);
+    return { records, pricer, trees, managers, orders, asked, askedTurns, turnsOfRun };
+  });
+
+  const ordersGivenHere = Effect.fnUntraced(function* (
+    trees: ReadonlyArray<{
+      readonly members: ReadonlySet<ThreadId>;
+      readonly managers: ThreadOrders.ThreadManagers;
+    }>,
+  ) {
+    const places = yield* sources.orders.placesOf({
+      environmentId: null,
+      threadIds: [...new Set(trees.flatMap(({ members }) => [...members]))],
+    });
+    const outside = places.filter(({ from, threadId }) =>
+      trees.some(
+        ({ members, managers }) =>
+          members.has(from) && !members.has(threadId) && !managers.here.has(threadId),
+      ),
+    );
+    const senders = [...new Set(outside.map(({ from }) => from))];
+    const receivers = [...new Set(outside.map(({ threadId }) => threadId))];
+    const given = yield* sources.orders.read({
+      threadIds: receivers,
+      from: { environmentId: null, threadIds: senders },
+    });
+    return withoutAnswers(
+      given,
+      yield* sources.orders.read({
+        threadIds: senders,
+        from: { environmentId: null, threadIds: receivers },
+      }),
+      ({ from, threadId }) => ({ sender: from.threadId, receiver: threadId }),
+    );
+  });
+
   const load = Effect.fnUntraced(function* (input: ThreadUsageTreesInput) {
     const startedMs = yield* Clock.currentTimeMillis;
-    const [records, pricer] = yield* readRecords([
-      ...new Set(input.threads.map(({ threadId }) => threadId)),
-    ]);
-    const trees = input.threads.flatMap(({ threadId: id, since }) =>
-      records.threads.has(id) ? [{ id, since, ...usageTree(records.threads, id) }] : [],
-    );
+    const { records, pricer, trees, managers, orders, asked, askedTurns, turnsOfRun } =
+      yield* loadRecords(input).pipe(
+        Effect.mapError((cause) => (cause._tag === "UsageReadError" ? cause : scanFailed(cause))),
+      );
+    const links = input.treeOnly === true ? [] : yield* sources.links;
     // What reading here took comes off the time the asking environment waits. Rounded, so reads share.
     const timeoutMs =
       input.withinMs === undefined
@@ -544,15 +817,55 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
             LINKED_READ_TIMEOUT_MS,
           );
 
-    const periodSince = Effect.fnUntraced(function* (since: string | undefined) {
-      const wanted = new Set(
-        trees.flatMap((one) => (one.since === since ? [...one.tree, ...one.launched] : [])),
+    const allTurns = Map.groupBy(records.providerTurns, (turn) => turn.threadId);
+    const workOf = (order: ThreadOrders.ThreadOrder) => {
+      const turnIds = new Set(order.runIds.flatMap((runId) => turnsOfRun.get(runId) ?? []));
+      const turns = (allTurns.get(order.threadId) ?? []).filter(({ id }) => turnIds.has(id));
+      const isDuring = (at: string | null) =>
+        at !== null &&
+        turns.some(
+          ({ startedAt, completedAt }) =>
+            startedAt !== null &&
+            Date.parse(startedAt) <= Date.parse(at) &&
+            (completedAt === null || Date.parse(at) <= Date.parse(completedAt)),
+        );
+      const under = new Set<ThreadId>();
+      for (const thread of records.threads.values()) {
+        const isChild = thread.parentThreadId === order.threadId && thread.isSubagent;
+        if (!isChild && thread.launchedBy !== order.threadId) continue;
+        if (under.has(thread.id) || !isDuring(thread.createdAt)) continue;
+        const { tree, launched } = usageTree(records.threads, thread.id);
+        for (const id of [...tree, ...launched]) under.add(id);
+      }
+      under.delete(order.threadId);
+      const remotes = records.remoteThreads.filter(
+        ({ parentThreadId, startedAt }) =>
+          under.has(parentThreadId) || (parentThreadId === order.threadId && isDuring(startedAt)),
       );
+      return { order, turnIds, under, remotes };
+    };
+    const orderedWork = orders.map(workOf);
+    const askedWork = askedTurns.map(workOf);
+
+    const periodSince = Effect.fnUntraced(function* (since: string | undefined) {
+      const here = trees.filter((one) => one.since === since);
+      const members = new Set(here.flatMap((one) => [...one.members]));
+      const work = [
+        ...orderedWork.filter(({ order }) => members.has(order.from.threadId)),
+        ...(asked !== undefined && asked.since === since ? askedWork : []),
+      ];
+      const remotes = new Set([
+        ...records.remoteThreads.filter((remote) => members.has(remote.parentThreadId)),
+        ...work.flatMap((one) => one.remotes),
+      ]);
       const [apps, linked] = yield* Effect.all(
         [
           appCallsOf([...records.threads.keys()], since),
           readLinked(
-            records.remoteThreads.filter((remote) => wanted.has(remote.parentThreadId)),
+            [...remotes],
+            input.treeOnly === true ? undefined : [...members].sort(),
+            launchersOf(here),
+            members.size === 0 ? [] : links,
             since,
             timeoutMs,
           ),
@@ -572,35 +885,133 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
         alone.set(id, known);
         return known;
       };
-      return { linked, summarize, summarizeAlone };
+      const entryOf = (remote: ProjectionUsageRemoteThread) => {
+        const entry = linked.get(remote.environmentId)?.entries.get(remote.threadId);
+        if (entry === undefined) return remote.relation === "messaged" ? "another's" : "silent";
+        // A thread there that was only messaged from here works for someone else.
+        return remote.relation === "moved" ||
+          (entry.delegatedFrom?.environmentId === hereId &&
+            entry.delegatedFrom.threadId === remote.parentThreadId)
+          ? entry
+          : "another's";
+      };
+      const elsewhereOf = ({ order, turnIds, under, remotes }: ReturnType<typeof workOf>) => {
+        const missing: Array<ThreadUsageMissing> = [];
+        const machines: ThreadUsageMachine[] = [];
+        const places: Array<{ environmentId: EnvironmentId; threadId: ThreadId }> = [...under].map(
+          (threadId) => ({ environmentId: hereId, threadId }),
+        );
+        let usage = summarizeThreadUsage(
+          {
+            threads: records.threads,
+            toolCalls: new Map(),
+            providerTurns: (turns.get(order.threadId) ?? []).filter(({ id }) => turnIds.has(id)),
+          },
+          new Set([order.threadId]),
+          pricer,
+        );
+        if (under.size > 0) usage = addThreadUsageScopes(usage, summarize(under));
+        for (const remote of remotes) {
+          const entry = entryOf(remote);
+          if (entry === "another's") continue;
+          if (entry === "silent") {
+            missing.push(remote);
+            continue;
+          }
+          missing.push(...entry.uncounted, ...(entry.missing ?? []));
+          places.push(...(entry.counted ?? [headOf(remote.environmentId, entry)]));
+          for (const scope of [entry.tree, entry.launched])
+            if (scope !== null) usage = addThreadUsageScopes(usage, scope);
+          machines.push(...machinesOf(remote, entryCostUsd(entry), entry.machines));
+        }
+        const row: ThreadUsageElsewhere = {
+          environmentId: hereId,
+          threadId: order.threadId,
+          title: records.threads.get(order.threadId)?.title ?? "",
+          startedBy: order.from.threadId,
+          managerOf: (asked?.launchers ?? []).filter(
+            (launcher) => managers.get(launcher)?.here.has(order.threadId) === true,
+          ),
+          firstAt: order.firstAt,
+          usage,
+          under: places.map(({ environmentId, threadId }) => ({ environmentId, threadId })),
+        };
+        return { row: { ...row, machines: mergeMachines(machines) }, missing, machines };
+      };
+      return { linked, summarize, summarizeAlone, entryOf, elsewhereOf, work };
     });
     const periods = new Map(
       yield* Effect.forEach(
-        new Set(trees.map(({ since }) => since)),
+        new Set([
+          ...trees.map(({ since }) => since),
+          ...(asked === undefined ? [] : [asked.since]),
+        ]),
         (since) => Effect.map(periodSince(since), (period) => [since, period] as const),
-        { concurrency: 4 },
+        { concurrency: "unbounded" },
       ),
     );
 
-    const entries = trees.flatMap(({ id, since, tree, launched }): Array<ThreadUsageTree> => {
+    const linkedRows = [...periods.values()].flatMap(({ linked }) =>
+      [...linked].flatMap(([environmentId, { started }]) =>
+        (started?.elsewhere ?? []).map((row) => ({ via: environmentId, row })),
+      ),
+    );
+    const answered = yield* Effect.forEach(
+      Map.groupBy(linkedRows, ({ row }) => row.environmentId),
+      ([environmentId, rows]) =>
+        sources.orders.read({
+          threadIds: [...new Set(rows.map(({ row }) => row.startedBy))],
+          from: { environmentId, threadIds: [...new Set(rows.map(({ row }) => row.threadId))] },
+        }),
+    ).pipe(
+      Effect.map((all) => all.flat()),
+      Effect.mapError(scanFailed),
+    );
+    const ordered = new Set(
+      withoutAnswers(linkedRows, answered, ({ row }) => ({
+        sender: row.startedBy,
+        receiver: row.threadId,
+      })).map(({ row }) => row),
+    );
+
+    const entries = trees.flatMap((one) => {
+      const { id, since, tree, launched, members } = one;
       const period = periods.get(since);
       if (period === undefined) return [];
-      const { linked, summarize, summarizeAlone } = period;
+      const { linked, summarize, summarizeAlone, entryOf, elsewhereOf, work } = period;
+      const titleOf = (threadId: ThreadId) => records.threads.get(threadId)?.title ?? "";
       const uncounted: ThreadUsageUncounted[] = [];
+      const missing: Array<ThreadUsageMissing> = [];
       const largest = [...tree].map((threadId) => ({
         environmentId: hereId,
         threadId,
-        title: records.threads.get(threadId)?.title ?? "",
+        title: titleOf(threadId),
         costUsd: summarizeAlone(threadId).costUsd,
       }));
-      const counted = [...tree, ...launched].map((threadId): ThreadUsageCounted => ({
-        environmentId: hereId,
-        threadId,
-        title: records.threads.get(threadId)?.title ?? "",
-        usedUsd: turnsCostUsd(summarizeAlone(threadId)),
-        isSettled: records.threads.get(threadId)?.isSettled === true,
-      }));
+      const counted = new Map<string, ThreadUsageCounted>();
+      const count = (row: ThreadUsageCounted) => counted.set(placeKey(row), row);
+      const moved = new Map<string, ThreadUsageMoved>();
+      const isInside = (place: ThreadUsagePlace) =>
+        counted.has(placeKey(place)) || moved.has(placeKey(place));
+      for (const threadId of members)
+        count({
+          environmentId: hereId,
+          threadId,
+          title: titleOf(threadId),
+          usedUsd: turnsCostUsd(summarizeAlone(threadId)),
+          isSettled: records.threads.get(threadId)?.isSettled === true,
+        });
       const machines: ThreadUsageMachine[] = [];
+      const roots: ThreadUsageRoot[] = [];
+      const orderRows: Array<{
+        readonly row: ThreadUsageElsewhere;
+        readonly machines: ReadonlyArray<ThreadUsageMachine>;
+      }> = [];
+      const addOrder = (environmentId: EnvironmentId, label: string, row: ThreadUsageElsewhere) =>
+        orderRows.push({
+          row,
+          machines: machinesOf({ environmentId, label }, row.usage.costUsd, row.machines),
+        });
       let treeScope = summarize(tree);
       let launchedScope = launched.size === 0 ? null : summarize(launched);
       let launchedPartial = false;
@@ -608,44 +1019,43 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
         if (scope === null) return;
         launchedScope = launchedScope === null ? scope : addThreadUsageScopes(launchedScope, scope);
       };
+      const addEntry = (environmentId: EnvironmentId, label: string, entry: ThreadUsageEntry) => {
+        const costUsd = entryCostUsd(entry);
+        machines.push(...machinesOf({ environmentId, label }, costUsd, entry.machines));
+        roots.push({
+          environmentId,
+          threadId: entry.threadId,
+          costUsd: (entry.elsewhere ?? []).reduce((sum, row) => sum + row.usage.costUsd, costUsd),
+        });
+        for (const row of entry.counted ?? [headOf(environmentId, entry)]) count(row);
+        for (const one of entry.moved ?? []) moved.set(placeKey(one.from), one);
+        for (const row of entry.elsewhere ?? []) addOrder(environmentId, label, row);
+        missing.push(...entry.uncounted, ...(entry.missing ?? []));
+        addLaunched(entry.launched);
+      };
       for (const remote of records.remoteThreads) {
         const inTree = tree.has(remote.parentThreadId);
         if (!inTree && !launched.has(remote.parentThreadId)) continue;
         const { environmentId, label } = remote;
-        const entry = linked.get(environmentId)?.get(remote.threadId);
-        if (entry === undefined) {
-          if (remote.relation === "messaged") continue;
+        const entry = entryOf(remote);
+        if (entry === "another's") continue;
+        if (entry === "silent") {
+          missing.push(remote);
           if (inTree) uncounted.push({ environmentId, label, threads: 1 });
           else launchedPartial = true;
           continue;
         }
-        // A thread there that was only messaged from here works for someone else.
-        if (
-          remote.relation !== "moved" &&
-          (entry.delegatedFrom?.environmentId !== hereId ||
-            entry.delegatedFrom.threadId !== remote.parentThreadId)
-        )
-          continue;
-        machines.push({
-          environmentId,
-          label,
-          costUsd: entry.tree.costUsd + (entry.launched?.costUsd ?? 0),
-        });
-        const head = {
-          environmentId,
-          threadId: entry.threadId,
-          title: entry.title,
-          usedUsd: turnsCostUsd(entry.thread),
-          isSettled: false,
-        };
-        counted.push(
-          ...(entry.counted ?? [head]).map((row) =>
-            remote.isOver && row.environmentId === environmentId && row.threadId === entry.threadId
-              ? { ...row, isSettled: true }
-              : row,
-          ),
-        );
-        addLaunched(entry.launched);
+        addEntry(environmentId, label, entry);
+        const arrived = { environmentId, threadId: entry.threadId };
+        const there = counted.get(placeKey(lastPlaceOf(moved, arrived)));
+        const departed = { environmentId: hereId, threadId: remote.parentThreadId };
+        const before = counted.get(placeKey(departed));
+        if (there !== undefined && remote.isOver) count({ ...there, isSettled: true });
+        if (there !== undefined && before !== undefined && remote.relation === "moved") {
+          counted.delete(placeKey(before));
+          moved.set(placeKey(departed), { from: departed, to: arrived });
+          count({ ...there, usedUsd: there.usedUsd + before.usedUsd });
+        }
         if (entry.launchedPartial) launchedPartial = true;
         if (inTree) {
           uncounted.push(...entry.uncounted);
@@ -656,34 +1066,143 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
           if (entry.uncounted.length > 0) launchedPartial = true;
         }
       }
+      if (input.treeOnly !== true)
+        for (const { environmentId, label } of links) {
+          const started = linked.get(environmentId)?.started;
+          if (started === undefined) {
+            missing.push({ environmentId, label });
+            continue;
+          }
+          missing.push(...started.missing);
+          for (const { startedBy, ...entry } of started.launched) {
+            if (!members.has(startedBy)) continue;
+            if (isInside({ environmentId, threadId: entry.threadId })) continue;
+            addEntry(environmentId, label, entry);
+            addLaunched(entry.tree);
+          }
+          for (const row of started.elsewhere)
+            if (members.has(row.startedBy) && ordered.has(row)) addOrder(environmentId, label, row);
+        }
+      for (const given of work) {
+        if (!members.has(given.order.from.threadId)) continue;
+        if (given.order.from.environmentId !== null) continue;
+        const { missing: silent, ...order } = elsewhereOf(given);
+        orderRows.push(order);
+        missing.push(...silent);
+      }
+      const isManager = ({ environmentId, threadId, managerOf }: ThreadUsageElsewhere) =>
+        environmentId === hereId
+          ? one.managers.here.has(threadId)
+          : one.managers.elsewhere.some(
+              (manager) =>
+                manager.environmentId === environmentId &&
+                (manager.threadId === threadId || managerOf?.includes(manager.threadId) === true),
+            );
+      const outside = orderRows.filter(
+        ({ row }) =>
+          !isInside(row) &&
+          !isManager(row) &&
+          (row.usage.providerTurns > 0 || row.under.length > 0),
+      );
+      const under = new Set(outside.flatMap(({ row }) => row.under.map(placeKey)));
+      const elsewhere = outside.filter(({ row }) => !under.has(placeKey(row)));
       const thread = records.threads.get(id);
+      const withNames = <Row extends { environmentId: EnvironmentId; title?: string }>(
+        rows: ReadonlyArray<Row>,
+      ) =>
+        rows.map((row) =>
+          input.ownNamesOnly === true && row.environmentId !== hereId
+            ? Struct.omit(row, ["title"])
+            : row,
+        );
+      const all = [
+        ...(launchedScope === null ? [] : [launchedScope]),
+        ...elsewhere.map(({ row }) => row.usage),
+      ].reduce(addThreadUsageScopes, treeScope);
+      const countedRows = withNames([...counted.values()]);
+      const elsewhereRows = withNames(
+        elsewhere.map((order) => ({ ...order.row, machines: mergeMachines(order.machines) })),
+      );
+      const entry = {
+        threadId: id,
+        title: thread?.title ?? "",
+        ...(thread?.delegatedFrom == null ? {} : { delegatedFrom: thread.delegatedFrom }),
+        thread: summarizeAlone(id),
+        tree: treeScope,
+        launched: launchedScope,
+        launchedPartial,
+        largest: dearest(largest),
+        uncounted: mergeUncounted(uncounted),
+        counted: countedRows,
+        missing: mergeMissing(missing),
+      };
       return [
         {
-          threadId: id,
-          title: thread?.title ?? "",
-          ...(thread?.delegatedFrom == null ? {} : { delegatedFrom: thread.delegatedFrom }),
-          thread: summarizeAlone(id),
-          tree: treeScope,
-          launched: launchedScope,
-          launchedPartial,
-          largest: dearest(largest),
-          uncounted: mergeUncounted(uncounted),
-          machines: mergeMachines(machines),
-          counted: mergeCounted(counted).map((row) =>
-            input.ownNamesOnly === true && row.environmentId !== hereId
-              ? Struct.omit(row, ["title"])
-              : row,
-          ),
+          startedBy: one.startedBy,
+          wire: {
+            ...entry,
+            moved: [...moved.values()],
+            elsewhere: elsewhereRows,
+            machines: mergeMachines(machines),
+          } satisfies ThreadUsageEntry,
+          tree: {
+            ...entry,
+            elsewhere: [...Map.groupBy(elsewhereRows, placeKey).values()].flatMap(
+              ([row, ...more]) =>
+                row === undefined
+                  ? []
+                  : [
+                      {
+                        environmentId: row.environmentId,
+                        threadId: row.threadId,
+                        ...("title" in row &&
+                          typeof row.title === "string" && { title: row.title }),
+                        usedUsd: [row, ...more].reduce(
+                          (sum, { usage }) => sum + turnsCostUsd(usage),
+                          0,
+                        ),
+                      },
+                    ],
+            ),
+            machines: mergeMachines([...machines, ...elsewhere.flatMap((order) => order.machines)]),
+            roots,
+            all,
+          } satisfies ThreadUsageTree,
         },
       ];
     });
-    return { records, pricer, entries, summarize: periods.get(undefined)?.summarize };
+    const askedPeriod = asked === undefined ? undefined : periods.get(asked.since);
+    const askedRows =
+      askedPeriod === undefined ? [] : askedWork.map((one) => askedPeriod.elsewhereOf(one));
+    return {
+      records,
+      pricer,
+      entries,
+      summarize: periods.get(undefined)?.summarize,
+      started: {
+        launched: entries.flatMap(({ startedBy, wire }) =>
+          startedBy === undefined ? [] : [{ ...wire, startedBy }],
+        ),
+        elsewhere: askedRows.map(({ row }) => row),
+        missing: mergeMissing(askedRows.flatMap(({ missing }) => missing)),
+      } satisfies ThreadUsageStarted,
+    };
   });
 
   const readTrees = Effect.fn("ThreadUsageService.readTrees")(function* (
     input: ThreadUsageTreesInput,
   ) {
-    return (yield* load(input)).entries;
+    return (yield* load(input)).entries.map(({ tree }) => tree);
+  });
+
+  const answerLink = Effect.fn("ThreadUsageService.answerLink")(function* (
+    input: ThreadUsageLinkInput,
+  ) {
+    const { entries, started } = yield* load(input);
+    return {
+      threads: entries.flatMap(({ startedBy, wire }) => (startedBy === undefined ? [wire] : [])),
+      started,
+    };
   });
 
   const turnsUsd = Effect.fn("ThreadUsageService.turnsUsd")(function* ({
@@ -718,8 +1237,9 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
     }
     const { records, pricer, entries, summarize } = yield* load({
       threads: [{ threadId }],
+      treeOnly: true,
     });
-    const entry = entries[0];
+    const entry = entries[0]?.tree;
     const root = records.threads.get(threadId)?.rootThreadId;
     if (entry === undefined || summarize === undefined) return yield* notFound(threadId);
     const family = [...records.threads.values()].filter((thread) => thread.rootThreadId === root);
@@ -735,7 +1255,7 @@ export const make = Effect.fn("ThreadUsageService.make")(function* (sources: Thr
     } satisfies ThreadUsage;
   });
 
-  return ThreadUsageService.of({ read, readTrees, turnsUsd });
+  return ThreadUsageService.of({ read, readTrees, answerLink, turnsUsd });
 });
 
 export const layer = Layer.effect(
@@ -746,6 +1266,8 @@ export const layer = Layer.effect(
     const corrections = yield* TurnUsageCorrections;
     const appUsage = yield* ThreadAppUsage.ThreadAppUsage;
     const peers = yield* PeerMcpClient.PeerMcpClient;
+    const orders = yield* ThreadOrders.ThreadOrders;
+    const links = yield* PeerLinks.PeerLinks;
     const environment = yield* ServerEnvironment.ServerEnvironment;
     return yield* make({
       environmentId: yield* environment.getEnvironmentId,
@@ -753,6 +1275,8 @@ export const layer = Layer.effect(
       corrections: corrections.forThreads,
       appCalls: appUsage.forThreads,
       pricer: usage.pricer,
+      orders,
+      links: links.names.pipe(Effect.orElseSucceed(() => [])),
       callPeer: peers.call,
     });
   }),

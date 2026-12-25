@@ -1119,6 +1119,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   } = props;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const threadKey = scopedThreadKey(threadRef);
+  const budgetMarkId = threadBudgetMarkId(threadRef, thread.source);
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const canTriageThread = !useEnvironmentScopeDenied(
     thread.environmentId,
@@ -1720,6 +1721,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           <SidebarRowProjectName
             name={props.projectDisplayName}
             hoverBranch={variant === "card" && !shows("branch") ? checkoutThread.branch : null}
+            keepsWidth={budgetMarkId !== undefined}
             className={sidebarRowItemFlexClassName(token, titleStretches)}
           />
         ) : null;
@@ -2031,7 +2033,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               data-sidebar-parent={props.navigationParent}
               aria-label={accessibility.label}
               aria-current={accessibility.current}
-              aria-describedby={threadBudgetMarkId(threadRef, thread.source)}
+              aria-describedby={budgetMarkId}
               data-testid={
                 outline
                   ? "sidebar-row-outline"
@@ -2107,7 +2109,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <span
                 className={cn(
                   "relative ml-auto flex h-6 shrink-0 items-center justify-end",
-                  !outline && "min-w-8",
+                  !outline && budgetMarkId === undefined && "min-w-8",
                   props.sweepAction !== null && "hidden",
                   jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                 )}
@@ -2391,7 +2393,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             data-sidebar-parent={props.navigationParent}
             aria-label={accessibility.label}
             aria-current={accessibility.current}
-            aria-describedby={threadBudgetMarkId(threadRef, thread.source)}
+            aria-describedby={budgetMarkId}
             data-testid="sidebar-row-card"
             aria-busy={isRegeneratingTitle || undefined}
             className={rowSurfaceClassName}

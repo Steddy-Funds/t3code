@@ -33,7 +33,11 @@ describe("Spec: Background Activity Reporting, Cadence, and Reconnect Races", ()
       const hostB = Rpc.box("activity-env-b");
 
       return Story.make({ name: "background-activity-cadence", hosts: [hostA, hostB] })(
-        Activity.mount({ clientKind: "mobile", clientId: "counting" }),
+        Activity.mount({
+          clientKind: "mobile",
+          clientId: "counting",
+          timeFormat: () => ({ hour12: false }),
+        }),
         Story.advance("1 second"),
         Activity.expectClientIdCalls(0),
 
@@ -55,6 +59,10 @@ describe("Spec: Background Activity Reporting, Cadence, and Reconnect Races", ()
             environmentId: hostA.environmentId,
             clientId: "mobile-device-1",
             visible: true,
+            clock: {
+              timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+              hour12: false,
+            },
             ttlMs: 120_000,
           });
         }),

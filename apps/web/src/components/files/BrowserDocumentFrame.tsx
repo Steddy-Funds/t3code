@@ -19,6 +19,7 @@ import {
   htmlRenderThemeMessage,
   htmlRenderHeightFollower,
   htmlRenderResult,
+  readHtmlRenderComposerFill,
   readHtmlRenderContentHeight,
   readHtmlRenderImageRequest,
   readHtmlRenderKeyDown,
@@ -356,6 +357,8 @@ export function HtmlRenderDocument(props: {
   readonly threadRef?: ScopedThreadRef | undefined;
   readonly onContentHeight?: (height: number) => void;
   readonly onUnhandledEscape?: () => void;
+  readonly onComposerFill?: ((text: string) => void) | undefined;
+  readonly onLoadError?: (() => void) | undefined;
   /** Keeps the page's scrollIntoView calls from scrolling the host, for frames inline in the chat. */
   readonly containScroll?: boolean | undefined;
   /** Reports fullscreen changes so virtualized rows can stay mounted. */
@@ -408,7 +411,9 @@ export function HtmlRenderDocument(props: {
     }
   }
   const shortcuts = [...shortcutsByKey.values()];
+  const isComposerPanel = props.onComposerFill !== undefined;
   const postShortcuts = () => {
+    if (isComposerPanel) return;
     const frame = frameRef.current;
     const page = frame?.contentWindow;
     if (!frame || !page) return;
@@ -419,7 +424,7 @@ export function HtmlRenderDocument(props: {
     );
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts allowed and blocked shortcuts to the sandboxed iframe's window
-  useEffect(postShortcuts, [blocked, shortcuts]);
+  useEffect(postShortcuts, [blocked, isComposerPanel, shortcuts]);
   // Pages can forge key/code pairs; reject pairs matching other bindings and require named keys to match the
   // shortcut.
   const isShortcut = useEffectEvent(
@@ -470,6 +475,9 @@ export function HtmlRenderDocument(props: {
   // Links, keys and images require frame focus and recent reader activity: a page can take
   // focus by script, so this blocks opens on load, though not a page that waits for the
   // reader's next input.
+  const pointerOverFrameRef = useRef(false);
+  const tabbedIntoFrameRef = useRef(false);
+  const lastTabAtRef = useRef(-Infinity);
   const onFrameMessage = useEffectEvent((frame: HTMLIFrameElement, event: MessageEvent) => {
     const height = readHtmlRenderContentHeight(event.data);
     if (height !== undefined) {
@@ -477,13 +485,28 @@ export function HtmlRenderDocument(props: {
       return;
     }
     if (frame.ownerDocument.activeElement !== frame) return;
+    const view = frame.ownerDocument.defaultView ?? window;
+    if (props.onComposerFill !== undefined) {
+      if (view.navigator.userActivation?.isActive === false) return;
+      const hoverCapable = view.matchMedia?.("(hover: hover)").matches ?? false;
+      if (
+        hoverCapable &&
+        !pointerOverFrameRef.current &&
+        !frame.matches(":hover") &&
+        !tabbedIntoFrameRef.current
+      ) {
+        return;
+      }
+      const fill = readHtmlRenderComposerFill(event.data);
+      if (fill !== undefined) props.onComposerFill(fill);
+      return;
+    }
     const key = readHtmlRenderKeyDown(event.data);
     // Escape does not grant transient user activation.
     if (key?.key === "Escape") {
       if (expandedImage === null) props.onUnhandledEscape?.();
       return;
     }
-    const view = frame.ownerDocument.defaultView ?? window;
     if (view.navigator.userActivation?.isActive === false) return;
     const linkRequest = readHtmlRenderLinkRequest(event.data);
     if (linkRequest !== undefined) {
@@ -512,11 +535,48 @@ export function HtmlRenderDocument(props: {
     const onMessage = (event: MessageEvent) => {
       if (event.source === frame.contentWindow) onFrameMessage(frame, event);
     };
-    // A frame in a thread pop-out posts to the pop-out's window.
+    const onPointerEnter = () => {
+      pointerOverFrameRef.current = true;
+    };
+    const onPointerLeave = () => {
+      pointerOverFrameRef.current = false;
+    };
     const view = frame.ownerDocument.defaultView ?? window;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isTrusted && event.key === "Tab") {
+        lastTabAtRef.current = view.performance.now();
+      }
+    };
+    const onWindowBlur = () => {
+      if (
+        frame.ownerDocument.activeElement === frame &&
+        view.performance.now() - lastTabAtRef.current < 250
+      ) {
+        tabbedIntoFrameRef.current = true;
+      }
+    };
+    const onWindowFocus = () => {
+      tabbedIntoFrameRef.current = false;
+    };
     view.addEventListener("message", onMessage);
-    return () => view.removeEventListener("message", onMessage);
-  }, [frameRef]);
+    if (isComposerPanel) {
+      frame.addEventListener("pointerenter", onPointerEnter);
+      frame.addEventListener("pointerleave", onPointerLeave);
+      view.addEventListener("keydown", onKeyDown, true);
+      view.addEventListener("blur", onWindowBlur);
+      view.addEventListener("focus", onWindowFocus);
+    }
+    return () => {
+      view.removeEventListener("message", onMessage);
+      if (isComposerPanel) {
+        frame.removeEventListener("pointerenter", onPointerEnter);
+        frame.removeEventListener("pointerleave", onPointerLeave);
+        view.removeEventListener("keydown", onKeyDown, true);
+        view.removeEventListener("blur", onWindowBlur);
+        view.removeEventListener("focus", onWindowFocus);
+      }
+    };
+  }, [frameRef, isComposerPanel]);
   return (
     <>
       <iframe
@@ -527,7 +587,8 @@ export function HtmlRenderDocument(props: {
         sandbox="allow-scripts allow-forms"
         // Lets a page's video or image viewer take the screen.
         allow="fullscreen"
-        loading={props.onUnhandledEscape === undefined ? "lazy" : "eager"}
+        loading={props.onUnhandledEscape !== undefined || isComposerPanel ? "eager" : "lazy"}
+        onError={props.onLoadError}
         onLoad={(event) => {
           setLoaded(true);
           const frame = event.currentTarget;

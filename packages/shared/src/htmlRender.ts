@@ -12,6 +12,7 @@ import {
   SHORTCUTS_METHOD,
   KEY_DOWN_METHOD,
   OPEN_IMAGE_METHOD,
+  COMPOSER_FILL_METHOD,
   THEME_FRAGMENT_KEY,
   CONTAIN_SCROLL_FRAGMENT_KEY,
   FILE_PREVIEW_SCROLL_METHOD,
@@ -34,6 +35,7 @@ export const HTML_RENDER_MAX_HEIGHT = 2000;
 // page that grows with its frame, since vh units are rejected at publish.
 export const HTML_RENDER_MAX_FIT_HEIGHT = 20_000;
 export const HTML_RENDER_MAX_TITLE_LENGTH = 200;
+export const HTML_RENDER_MAX_COMPOSER_FILL_CHARS = 50_000;
 
 export interface HtmlRenderReference {
   readonly attachmentId: string;
@@ -413,6 +415,22 @@ export function readHtmlRenderImageRequest(
   return at >= 0 && gallery[at]?.src === clicked.src
     ? { images: gallery, index: at }
     : { images: [clicked], index: 0 };
+}
+
+export function readHtmlRenderComposerFill(data: unknown): string | undefined {
+  if (typeof data !== "object" || data === null) return undefined;
+  const { jsonrpc, method, params } = data as Record<string, unknown>;
+  if (jsonrpc !== "2.0" || method !== COMPOSER_FILL_METHOD) return undefined;
+  if (typeof params !== "object" || params === null) return undefined;
+  const { text } = params as Record<string, unknown>;
+  if (
+    typeof text !== "string" ||
+    text.length > HTML_RENDER_MAX_COMPOSER_FILL_CHARS ||
+    text.includes("\0")
+  ) {
+    return undefined;
+  }
+  return text;
 }
 
 export function readHtmlRenderKeyDown(data: unknown):

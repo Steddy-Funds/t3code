@@ -74,7 +74,7 @@ type Phone = {
 
 const shellOf = ({ budget, stoppedBy }: Phone): EnvironmentThreadShell => {
   const instanceId = ProviderInstanceId.make("codex");
-  const raw: OrchestrationV2ThreadShell & { readonly pause?: object } = {
+  const raw: OrchestrationV2ThreadShell = {
     id: threadId,
     projectId: ProjectId.make("project"),
     title: "Thread",
@@ -105,7 +105,14 @@ const shellOf = ({ budget, stoppedBy }: Phone): EnvironmentThreadShell => {
     settledAt: null,
     deletedAt: null,
     budget: budgetOf(budget),
-    ...(stoppedBy === undefined ? {} : { pause: { causes: [{ type: "budget", id: stoppedBy }] } }),
+    ...(stoppedBy === undefined
+      ? {}
+      : {
+          pause: {
+            cutRunId: null,
+            causes: [{ type: "budget" as const, id: stoppedBy, at: DateTime.formatIso(START) }],
+          },
+        }),
   };
   return presentThreadShell(environmentId, raw);
 };

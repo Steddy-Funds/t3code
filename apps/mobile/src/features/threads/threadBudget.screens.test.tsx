@@ -73,12 +73,19 @@ type Phone = {
 async function open(phone: Phone, screen: (shell: OrchestrationV2ThreadShell) => ReactNode) {
   const { connected = true, mayChange = true, serverHasBudgets = true, usedUsd = 552 } = phone;
   const budget = budgetOf(phone.budget);
-  const shell: OrchestrationV2ThreadShell & { readonly pause?: object } = {
+  const shell: OrchestrationV2ThreadShell = {
     ...makeRawThreadShell({ id: threadId }),
     budget,
     ...(phone.stoppedBy === undefined
       ? {}
-      : { pause: { causes: [{ type: "budget", id: phone.stoppedBy }] } }),
+      : {
+          pause: {
+            cutRunId: null,
+            causes: [
+              { type: "budget" as const, id: phone.stoppedBy, at: DateTime.formatIso(START) },
+            ],
+          },
+        }),
   };
   const registry = AtomRegistry.make();
   const holds = <Value,>(atom: Atom.Atom<Value>, value: Value) => {

@@ -15,6 +15,7 @@ import {
   ThreadGatewayKey,
   ThreadGroup,
   ThreadId,
+  pauseForThreadUnder,
   withPinTags,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -116,13 +117,16 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         delegatedFrom: _delegatedFrom,
         workflowRun: _workflowRun,
         handoff: _handoff,
+        pause: _pause,
         // A side chat or a hidden fork joins no group, and no fork does while Thread groups is off.
         group: _group,
         gatewayKey: sourceKey,
         ...inherited
       } = input.sourceProjection.thread;
+      const pause = pauseForThreadUnder(input.sourceProjection.thread);
       const targetThread: OrchestrationV2AppThread = {
         ...inherited,
+        ...(pause && { pause }),
         ...(input.runtimeMode &&
           isRuntimeModeAbove(inherited.runtimeMode, input.runtimeMode) && {
             runtimeMode: input.runtimeMode,

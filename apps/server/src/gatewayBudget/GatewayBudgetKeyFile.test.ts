@@ -1,0 +1,260 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import type { GatewayBudgetKeyFileRefusal } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
+import { describe } from "vite-plus/test";
+
+import {
+  FAKE_GATEWAY_URL,
+  FAKE_MANAGER_KEY,
+  makeFakeBudgetGateway,
+} from "../../testkit/FakeBudgetGateway.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as SecretResolver from "../secrets/SecretResolver.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as GatewayBudgetClient from "./GatewayBudgetClient.ts";
+import * as GatewayBudgetConnection from "./GatewayBudgetConnection.ts";
+import * as GatewayBudgetKeyFile from "./GatewayBudgetKeyFile.ts";
+
+const makeHome = () => {
+  const lines: Array<string> = [];
+  const layerFiles = ServerSecretStore.layer.pipe(
+    Layer.provideMerge(
+      Layer.fresh(ServerConfig.layerTest(process.cwd(), { prefix: "t3code-key-file-test-" })),
+    ),
+    Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+  );
+  const layerLines = Logger.layer(
+    [Logger.make(({ message }) => void lines.push(String(message)))],
+    { mergeWithExisting: false },
+  );
+  return {
+    lines,
+    layer: ServerSettings.layer.pipe(
+      Layer.provide(ManagedPolicy.layerTest()),
+      Layer.provide(Layer.fresh(SqlitePersistence.layerMemory)),
+      Layer.provideMerge(layerFiles),
+      Layer.provideMerge(layerLines),
+    ),
+    layerWithoutStoredSecrets: ServerSettings.layerTest({
+      gatewayBudget: { url: FAKE_GATEWAY_URL },
+    }).pipe(Layer.provideMerge(layerFiles), Layer.provideMerge(layerLines)),
+  };
+};
+
+const startServer = Effect.gen(function* () {
+  const gateway = makeFakeBudgetGateway();
+  return yield* GatewayBudgetKeyFile.GatewayBudgetKeyFile.pipe(
+    Effect.provide(
+      GatewayBudgetKeyFile.layer.pipe(
+        Layer.provide(GatewayBudgetConnection.layer),
+        Layer.provide(GatewayBudgetClient.layer.pipe(Layer.provide(gateway.layer))),
+        Layer.provide(SecretResolver.layer),
+      ),
+    ),
+  );
+});
+
+const saveAddress = Effect.gen(function* () {
+  const settings = yield* ServerSettings.ServerSettingsService;
+  yield* settings.updateSettings({ gatewayBudget: { url: FAKE_GATEWAY_URL } });
+});
+
+const keyFilePath = Effect.gen(function* () {
+  const { stateDir } = yield* ServerConfig.ServerConfig;
+  return (yield* Path.Path).join(stateDir, GatewayBudgetKeyFile.KEY_FILE_NAME);
+});
+
+const writeKeyFile = Effect.fnUntraced(function* (content: string, mode = 0o600) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* keyFilePath;
+  yield* fs.writeFileString(path, content);
+  yield* fs.chmod(path, mode);
+});
+
+const keyFileExists = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  return (yield* fs.readDirectory((yield* ServerConfig.ServerConfig).stateDir)).includes(
+    GatewayBudgetKeyFile.KEY_FILE_NAME,
+  );
+});
+
+const storedKey = Effect.gen(function* () {
+  const secrets = yield* ServerSecretStore.ServerSecretStore;
+  return Option.match(yield* secrets.get("gateway-budget-key"), {
+    onNone: () => null,
+    onSome: (bytes) => new TextDecoder().decode(bytes),
+  });
+});
+
+const refusals: ReadonlyArray<{
+  readonly reason: GatewayBudgetKeyFileRefusal;
+  readonly file: string;
+  readonly put: Effect.Effect<
+    void,
+    PlatformError.PlatformError,
+    FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
+  >;
+  readonly serverUserId?: number;
+}> = [
+  {
+    reason: "wrong_mode",
+    file: "readable by the group",
+    put: writeKeyFile(FAKE_MANAGER_KEY, 0o640),
+  },
+  { reason: "wrong_mode", file: "readable by all", put: writeKeyFile(FAKE_MANAGER_KEY, 0o604) },
+  {
+    reason: "wrong_owner",
+    file: "of another user",
+    put: writeKeyFile(FAKE_MANAGER_KEY),
+    serverUserId: (process.getuid?.() ?? 0) + 1,
+  },
+  {
+    reason: "symlink",
+    file: "a link to a good file",
+    put: Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* keyFilePath;
+      yield* fs.writeFileString(`${path}.elsewhere`, FAKE_MANAGER_KEY, { mode: 0o600 });
+      yield* fs.symlink(`${path}.elsewhere`, path);
+    }),
+  },
+  {
+    reason: "not_a_file",
+    file: "a folder",
+    put: Effect.gen(function* () {
+      yield* (yield* FileSystem.FileSystem).makeDirectory(yield* keyFilePath);
+    }),
+  },
+  { reason: "empty", file: "no byte", put: writeKeyFile("") },
+  { reason: "empty", file: "a line break alone", put: writeKeyFile("\n") },
+  { reason: "not_a_key", file: "two lines", put: writeKeyFile(`${FAKE_MANAGER_KEY}\nsecond-line`) },
+];
+
+describe("GatewayBudgetKeyFile", () => {
+  it.effect("moves the key into the secret store, and a later file replaces it", () => {
+    const { layer, lines } = makeHome();
+    return Effect.gen(function* () {
+      yield* saveAddress;
+      const server = yield* startServer;
+      assert.deepEqual(yield* server.check, { _tag: "NotConfigured" });
+
+      yield* writeKeyFile("first-key\n");
+      assert.deepEqual(yield* server.take, Option.none());
+      assert.equal(yield* storedKey, "first-key");
+      assert.isFalse(yield* keyFileExists);
+      assert.deepEqual(yield* server.check, { _tag: "KeyRejected" });
+
+      yield* writeKeyFile(FAKE_MANAGER_KEY);
+      assert.deepEqual(yield* server.check, { _tag: "Accepted", role: "manager" });
+      assert.equal(yield* storedKey, FAKE_MANAGER_KEY);
+      assert.isFalse(yield* keyFileExists);
+      assert.notInclude(lines.join("\n"), "first-key");
+      assert.notInclude(lines.join("\n"), FAKE_MANAGER_KEY);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect.each(refusals)(
+    "leaves a refused file where it is, and says so once: $reason, $file",
+    ({ reason, put, serverUserId }) => {
+      const { layer, lines } = makeHome();
+      return Effect.gen(function* () {
+        yield* saveAddress;
+        const server = yield* startServer;
+        yield* put;
+        assert.deepEqual(yield* server.take, Option.some(reason));
+        assert.deepEqual(yield* server.check, { _tag: "KeyFileRefused", reason });
+        assert.isTrue(yield* keyFileExists);
+        assert.isNull(yield* storedKey);
+
+        const path = yield* keyFilePath;
+        assert.lengthOf(
+          lines.filter((line) => line.includes(path)),
+          1,
+        );
+        assert.notInclude(lines.join("\n"), FAKE_MANAGER_KEY);
+      }).pipe(
+        Effect.provide(layer),
+        Effect.provideService(HostProcess.UserId, serverUserId ?? process.getuid?.()),
+      );
+    },
+  );
+
+  it.effect("takes a refused file once its mode is put right", () =>
+    Effect.gen(function* () {
+      yield* saveAddress;
+      const server = yield* startServer;
+      yield* writeKeyFile(FAKE_MANAGER_KEY, 0o644);
+      assert.deepEqual(yield* server.take, Option.some("wrong_mode"));
+      yield* (yield* FileSystem.FileSystem).chmod(yield* keyFilePath, 0o600);
+      assert.deepEqual(yield* server.check, { _tag: "Accepted", role: "manager" });
+    }).pipe(Effect.provide(makeHome().layer)),
+  );
+
+  it.effect("waits for the gateway's address, which would drop a key stored before it", () =>
+    Effect.gen(function* () {
+      const server = yield* startServer;
+      yield* writeKeyFile(FAKE_MANAGER_KEY);
+      assert.deepEqual(yield* server.check, { _tag: "KeyFileRefused", reason: "no_address" });
+      assert.isTrue(yield* keyFileExists);
+      yield* saveAddress;
+      assert.deepEqual(yield* server.check, { _tag: "Accepted", role: "manager" });
+    }).pipe(Effect.provide(makeHome().layer)),
+  );
+
+  it.effect("keeps the file until the secret store gives the same key back", () => {
+    const { layerWithoutStoredSecrets } = makeHome();
+    return Effect.gen(function* () {
+      const server = yield* startServer;
+      yield* writeKeyFile(FAKE_MANAGER_KEY);
+      assert.deepEqual(yield* server.take, Option.some("not_stored"));
+      assert.isTrue(yield* keyFileExists);
+    }).pipe(Effect.provide(layerWithoutStoredSecrets));
+  });
+
+  it.effect("finishes after a server that stopped between storing and removing", () =>
+    Effect.gen(function* () {
+      yield* saveAddress;
+      yield* writeKeyFile(FAKE_MANAGER_KEY);
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const stored = yield* Deferred.make<void>();
+      const stopping = yield* startServer.pipe(
+        Effect.flatMap((server) => server.take),
+        Effect.provideService(
+          ServerSettings.ServerSettingsService,
+          ServerSettings.ServerSettingsService.of({
+            ...settings,
+            updateSettings: (patch) =>
+              settings.updateSettings(patch).pipe(
+                Effect.tap(() => Deferred.succeed(stored, undefined)),
+                Effect.andThen(Effect.never),
+              ),
+          }),
+        ),
+        Effect.forkChild,
+      );
+      yield* Deferred.await(stored);
+      yield* Fiber.interrupt(stopping);
+      assert.equal(yield* storedKey, FAKE_MANAGER_KEY);
+      assert.isTrue(yield* keyFileExists);
+
+      const next = yield* startServer;
+      assert.deepEqual(yield* next.check, { _tag: "Accepted", role: "manager" });
+      assert.isFalse(yield* keyFileExists);
+      assert.equal(yield* storedKey, FAKE_MANAGER_KEY);
+    }).pipe(Effect.provide(makeHome().layer)),
+  );
+});

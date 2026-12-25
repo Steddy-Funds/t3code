@@ -813,6 +813,20 @@ export const BrowserRunCheckResult = Schema.Union([
 ]);
 export type BrowserRunCheckResult = typeof BrowserRunCheckResult.Type;
 
+export const GatewayBudgetKeyFileRefusal = Schema.Literals([
+  "no_address",
+  "symlink",
+  "not_a_file",
+  "wrong_owner",
+  "wrong_mode",
+  "empty",
+  "not_a_key",
+  "unreadable",
+  "not_stored",
+  "not_removed",
+]);
+export type GatewayBudgetKeyFileRefusal = typeof GatewayBudgetKeyFileRefusal.Type;
+
 export const GatewayBudgetCheckResult = Schema.Union([
   Schema.TaggedStruct("Accepted", { role: Schema.Literals(["manager", "reader"]) }),
   Schema.TaggedStruct("BudgetsOff", {}),
@@ -823,6 +837,7 @@ export const GatewayBudgetCheckResult = Schema.Union([
   Schema.TaggedStruct("Unreachable", {}),
   Schema.TaggedStruct("NoBudgets", {}),
   Schema.TaggedStruct("UnknownAnswer", {}),
+  Schema.TaggedStruct("KeyFileRefused", { reason: GatewayBudgetKeyFileRefusal }),
 ]);
 export type GatewayBudgetCheckResult = typeof GatewayBudgetCheckResult.Type;
 

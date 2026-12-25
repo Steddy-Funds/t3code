@@ -2244,6 +2244,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:check-browser-run",
       tag: WS_METHODS.serverCheckBrowserRun,
     }),
+    checkGatewayBudget: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:check-gateway-budget",
+      tag: WS_METHODS.serverCheckGatewayBudget,
+    }),
     checkSecretSource: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:check-secret-source",
       tag: WS_METHODS.serverCheckSecretSource,

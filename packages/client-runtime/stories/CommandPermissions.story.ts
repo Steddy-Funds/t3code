@@ -67,6 +67,7 @@ describe("Spec: Command Permissions and Scope Enforcement", () => {
         { method: WS_METHODS.machineClaimsRelease, scope: AuthEnvironmentMaintainScope },
         { method: WS_METHODS.codeIntelInstallServer, scope: AuthSettingsWriteScope },
         { method: WS_METHODS.serverCheckBrowserRun, scope: AuthSettingsWriteScope },
+        { method: WS_METHODS.serverCheckGatewayBudget, scope: AuthSettingsWriteScope },
         { method: WS_METHODS.serverCheckOtlpEndpoint, scope: AuthSettingsWriteScope },
         { method: WS_METHODS.workspaceAddTaskFolderRepository, scope: AuthSourceControlWriteScope },
       ] as const;

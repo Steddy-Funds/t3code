@@ -149,6 +149,9 @@ import * as DesktopBrowserChannel from "./preview/DesktopBrowserChannel.ts";
 import * as ServerBrowserStream from "./preview/ServerBrowserStream.ts";
 import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
 import * as BrowserRun from "./preview/BrowserRun.ts";
+import * as GatewayBudgetClient from "./gatewayBudget/GatewayBudgetClient.ts";
+import * as GatewayBudgetConnection from "./gatewayBudget/GatewayBudgetConnection.ts";
+import * as GatewayBudgetKeyFile from "./gatewayBudget/GatewayBudgetKeyFile.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
@@ -1128,6 +1131,12 @@ const layerCommandReadiness = HttpRouter.middleware(
   { global: true },
 );
 
+const layerGatewayBudget = GatewayBudgetKeyFile.layer.pipe(
+  Layer.provideMerge(GatewayBudgetConnection.layer),
+  Layer.provideMerge(GatewayBudgetClient.layer),
+  Layer.provide(SecretResolver.layer),
+);
+
 const layerMakeRoutes = Layer.mergeAll(
   Layer.mergeAll(
     HttpApiBuilder.layer(EnvironmentHttpApi).pipe(
@@ -1192,6 +1201,7 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   // Shares the WebSocket's ProviderMaintenanceRunner, so its updates queue behind manual ones.
   ProviderAutoUpdate.layer,
+  GatewayBudgetKeyFile.layerWatch,
 ).pipe(
   Layer.provide(
     PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
@@ -1221,7 +1231,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(BrowserRun.layer.pipe(Layer.provide(SecretResolver.layer))),
     ),
   ),
-  Layer.provide(PreviewBrowser.layer),
+  Layer.provide(Layer.merge(PreviewBrowser.layer, layerGatewayBudget)),
   // Links to other environments, shared by clients (WebSocket) and agents (/mcp).
   Layer.provide(
     Layer.mergeAll(

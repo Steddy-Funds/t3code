@@ -46,10 +46,14 @@ interface Remark {
   readonly about: string;
 }
 
-const inert = (text: string) => breakMentions(text).replaceAll("t3-context:", "t3-context\u2060:");
+const T3_MARK = /t3-(?:context|citation)(?=:)|<(?=\/?(?:t3_context|assistant_citations)\b)/gi;
+
+const inert = (text: string) => breakMentions(text).replace(T3_MARK, "$&\u2060");
+
+const onOneLine = (text: string) => inert(text.replace(/\s+/g, " ").trim());
 
 const named = (text: string, maxChars = AGENT_TEXT_MAX_CHARS) =>
-  `"${truncate(inert(text.replace(/\s+/g, " ").trim()), maxChars)}"`;
+  `"${truncate(onOneLine(text), maxChars)}"`;
 
 const briefly = (text: string) => named(text, CHIP_MAX_CHARS);
 
@@ -121,7 +125,7 @@ const remarkOf = (
       contextId: toKindScopedComposerContextId("review-comment", `${message.id}-${comment.id}`),
       kind: "review-comment",
       label: sanitizeComposerContextLabel(
-        truncate(inert(place.label), CHIP_MAX_CHARS),
+        truncate(onOneLine(place.label), CHIP_MAX_CHARS),
         "review-comment",
       ),
       sectionId: `mail:${mailId}:${seq}`,
@@ -129,15 +133,19 @@ const remarkOf = (
       filePath: place.file,
       startIndex: 0,
       endIndex: 0,
-      rangeLabel: truncate(place.range, CHIP_MAX_CHARS),
+      rangeLabel: truncate(onOneLine(place.range), CHIP_MAX_CHARS),
       text: comment.text,
       diff: truncate(place.quote ?? "", quoteChars),
       fenceLanguage: "text",
       ...rest,
     },
   });
-  const pathOf = (file: string) => {
+  const onDisk = (file: string) => {
     const path = originalPath(seq, file);
+    return path === undefined || /[\r\n]/.test(path) ? undefined : path;
+  };
+  const pathOf = (file: string) => {
+    const path = onDisk(file);
     return path !== undefined && path.length <= 2_048 ? path : file;
   };
   const mail = `mail ${mailId}, message ${seq}`;
@@ -145,7 +153,7 @@ const remarkOf = (
   switch (on.what) {
     case "picture": {
       if (!said.files.some(({ name }) => name === on.file)) return null;
-      const path = originalPath(seq, on.file);
+      const path = onDisk(on.file);
       const image =
         path !== undefined && path.length <= 4_096
           ? ({ source: "file", path } as const)
@@ -310,7 +318,7 @@ export const mailReplyMessage = (input: MailReplyMessageInput): MailReplyMessage
     ]),
   ];
 
-  const typed = [clicked?.label.trim() ?? "", reply.text.trim()].filter(Boolean).join("\n\n");
+  const typed = [onOneLine(clicked?.label ?? ""), reply.text.trim()].filter(Boolean).join("\n\n");
   return {
     text: [...fromT3, ...(typed === "" ? [] : ["They say:", typed])].join("\n\n"),
     typedLength: typed.length,

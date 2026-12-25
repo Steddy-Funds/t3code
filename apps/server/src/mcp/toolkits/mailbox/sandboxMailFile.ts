@@ -12,7 +12,7 @@ const MAX_MEGABYTES = 64;
 
 const refusal = (path: string, { code, reason }: ComputeFailure) => {
   const refused = (kind: OrchestratorMcpFailure["code"], why: string) =>
-    new OrchestratorMcpFailure({ code: kind, message: `Nothing was sent: ${why}` });
+    new OrchestratorMcpFailure({ code: kind, message: `This call sent nothing: ${why}` });
   if (reason === "quota")
     return refused("invalid_request", `\`${path}\` is over ${MAX_MEGABYTES} MB.`);
   if (reason === "withheld")
@@ -61,7 +61,7 @@ export const makeSandboxMailFiles = Effect.gen(function* () {
           () =>
             new OrchestratorMcpFailure({
               code: "orchestration_error",
-              message: `Nothing was sent: \`${file}\` couldn't be copied out of the sandbox.`,
+              message: `This call sent nothing: \`${file}\` couldn't be copied out of the sandbox.`,
             }),
         ),
       );

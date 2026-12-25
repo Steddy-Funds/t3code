@@ -1,5 +1,6 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import { realPathWithoutNativeResolver } from "../../../assets/MediaFile.ts";
@@ -14,6 +15,7 @@ export const mailFilePath = Effect.fn("mcp.mailFilePath")(function* (input: {
   readonly checkout: string | null;
   readonly anywhere: boolean;
 }) {
+  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   if (input.checkout === null && !path.isAbsolute(input.path)) {
     return yield* new OrchestratorMcpFailure({
@@ -28,14 +30,17 @@ export const mailFilePath = Effect.fn("mcp.mailFilePath")(function* (input: {
       input.checkout === null ? null : yield* realPathWithoutNativeResolver(input.checkout);
     if (file === null || checkout === null || !isWithinRoot(path, file, checkout)) {
       return yield* refused(
-        `\`${input.path}\` is no file in this thread's checkout. Copy it there: only a full-access caller may send one from elsewhere.`,
+        checkout === null
+          ? "Only a client with full access may send files."
+          : `\`${input.path}\` is no file in this thread's checkout. Copy it there: only a full-access caller may send one from elsewhere.`,
       );
     }
   }
-  if (file === null) {
+  const info = file === null ? null : yield* fs.stat(file).pipe(Effect.orElseSucceed(() => null));
+  if (file === null || info?.type !== "File") {
     return yield* new OrchestratorMcpFailure({
       code: "invalid_request",
-      message: `Nothing was sent: there is no file \`${input.path}\`.`,
+      message: `This call sent nothing: there is no file \`${input.path}\`.`,
     });
   }
   const isServerInternalPath = yield* makeIsServerInternalPath;

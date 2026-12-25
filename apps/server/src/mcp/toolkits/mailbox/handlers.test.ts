@@ -7,6 +7,7 @@ import {
   MailAlreadyClosedError,
   type MailDraft,
   MailId,
+  MailMessageId,
   MailNotFoundError,
   ProviderInstanceId,
   type RuntimeMode,
@@ -56,6 +57,7 @@ const outsideClient = {
 const harness = Effect.fnUntraced(function* (options?: {
   readonly runtimeMode?: RuntimeMode;
   readonly client?: Client;
+  readonly title?: () => string;
   readonly sandboxFile?: (path: string) => Effect.Effect<Uint8Array, ComputeFailure>;
   readonly outbox?: Partial<MailOutbox.MailOutbox["Service"]>;
 }) {
@@ -93,7 +95,7 @@ const harness = Effect.fnUntraced(function* (options?: {
     layerStub({
       readToPublish: (_, { path }) => options!.sandboxFile!(path),
       hideSavedValues: (_, said) =>
-        Effect.succeed(JSON.parse(JSON.stringify(said).replaceAll("hunter2", "***"))),
+        Effect.succeed(JSON.parse(JSON.stringify(said).replaceAll(/hunter2|post(?=")/g, "***"))),
     }),
     Layer.effect(
       ThreadManagement.ThreadManagementService,
@@ -105,7 +107,7 @@ const harness = Effect.fnUntraced(function* (options?: {
               id === threadId || id === otherThreadId
                 ? {
                     ...liveThreadShell(id, { runtimeMode: options?.runtimeMode ?? "full-access" }),
-                    title: `Title of ${id}`,
+                    title: options?.title?.() ?? `Title of ${id}`,
                     worktreePath: checkout,
                   }
                 : null,
@@ -187,7 +189,7 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
             questions: [{ id: "go", predicted: "Yes" }],
             actions: [{ id: "drop", label: "Drop it" }],
             files: [{ path: `${checkout}/today.png`, caption: "Today", group: "Before" }],
-            about: [{ environmentId, threadId: otherThreadId, title: `Title of ${otherThreadId}` }],
+            about: [{ environmentId, threadId: otherThreadId }],
             userAskedIn: { environmentId, threadId },
           },
         },
@@ -213,8 +215,18 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
         yield* call("t3_mail_send", {
           ...decision,
           about: [{ threadId: ThreadId.make("thread:gone") }],
+          clientRequestId: "mail-1",
         }),
-      ).toMatchObject({ code: "thread_not_found" });
+      ).toMatchObject({
+        code: "thread_not_found",
+        message: expect.stringContaining("an earlier try"),
+      });
+      expect(
+        yield* call("t3_mail_send", {
+          ...decision,
+          userAskedIn: { environmentId: EnvironmentId.make("environment:other") },
+        }),
+      ).toMatchObject({ message: expect.stringContaining("`threadId`") });
       expect(sent).toEqual([]);
     }),
   );
@@ -245,7 +257,47 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
       }),
   );
 
-  it.effect("a sandbox's mail takes its files from the sandbox and no saved value with it", () =>
+  it.effect("a retry is the same draft after a thread is renamed", () =>
+    Effect.gen(function* () {
+      let title = "New thread";
+      const { sent, call } = yield* harness({ title: () => title });
+      const update = {
+        ...decision,
+        kind: "update",
+        userAskedIn: {},
+        about: [{ threadId: otherThreadId }],
+        clientRequestId: "mail-1",
+      } as const;
+      yield* call("t3_mail_send", update);
+      title = "Orders move to partitions";
+      yield* call("t3_mail_send", update);
+      expect(sent[1]).toEqual(sent[0]);
+    }),
+  );
+
+  it.effect("a file that can't be sent is named as the agent named it", () =>
+    Effect.gen(function* () {
+      const { checkout, outside, call } = yield* harness({
+        outbox: {
+          send: ({ draft }) =>
+            Effect.fail(
+              new MailOutbox.MailFileUnreadableError({
+                path: draft.files?.flatMap((file) => ("path" in file ? [file.path] : []))[1] ?? "",
+              }),
+            ),
+        },
+      });
+      const files = [{ path: "today.png" }, { path: "linked.png" }];
+      const failed = yield* call("t3_mail_send", { ...decision, files });
+      expect(failed).toMatchObject({ message: expect.stringContaining("`linked.png`") });
+      expect(JSON.stringify(failed)).not.toContain(outside);
+      expect(
+        yield* call("t3_mail_send", { ...decision, files: [{ path: checkout }] }),
+      ).toMatchObject({ code: "invalid_request", message: expect.stringContaining("no file") });
+    }),
+  );
+
+  it.effect("a sandbox's mail takes its files from the sandbox, and its words as written", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const carried: Array<{ readonly path: string; readonly text: string }> = [];
@@ -264,7 +316,7 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
         sandboxFile: () => sandboxFile,
         outbox: {
           send: ({ draft }) => {
-            expect(draft.body).toBe("Key ***");
+            expect(draft.body).toBe("Publish the post");
             expect(draft.files).toMatchObject([{ name: "today.png" }]);
             return carry(draft.files);
           },
@@ -275,7 +327,7 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
       expect(yield* call("t3_mail", { action: "list" })).toMatchObject({
         mails: [{ title: "Rotate ***" }],
       });
-      const mail = { ...decision, body: "Key hunter2", files: [{ path: "today.png" }] };
+      const mail = { ...decision, body: "Publish the post", files: [{ path: "today.png" }] };
       yield* call("t3_mail_send", mail);
       yield* call("t3_mail_send", mail);
       yield* call("t3_mail", { action: "reply", mailId, body: "Done", files: mail.files });
@@ -341,6 +393,32 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
           },
         ]);
       }),
+  );
+
+  it.effect("read numbers the agent's messages, which the user's comments point to", () =>
+    Effect.gen(function* () {
+      const at = "2026-12-26T10:00:00.000Z";
+      const said = { by: "agent", at, body: "Look", files: [] } as const;
+      const { call } = yield* harness({
+        outbox: {
+          read: () =>
+            Effect.succeed({
+              ...sentMail,
+              messages: [
+                { ...said, id: MailMessageId.make("6f0d3c1e-3a52-4f0b-9a63-0d5a1c2b7e21"), seq: 1 },
+                {
+                  ...said,
+                  id: MailMessageId.make("6f0d3c1e-3a52-4f0b-9a63-0d5a1c2b7e22"),
+                  seq: null,
+                },
+              ],
+            }),
+        },
+      });
+      expect(yield* call("t3_mail", { action: "read", mailId })).toMatchObject({
+        messages: [{ seq: 1 }, { seq: null }],
+      });
+    }),
   );
 
   it.effect("list and read ask for the caller's own mail, and a refusal keeps its words", () =>

@@ -2,6 +2,7 @@ import {
   ComposerAction,
   EnvironmentId,
   IsoDateTime,
+  MailAgentMessage,
   MailClosing,
   MailCombinedAnswer,
   MailDelivery,
@@ -46,7 +47,7 @@ const AskedQuestion = Schema.Struct({
     description: "The user may pick several or none.",
   }),
   allowCustomAnswer: questionFields.allowCustomAnswer.annotate({
-    description: "Adds a text field. Without `options` it must be true.",
+    description: "Adds a text field. With `options: []` it must be true.",
   }),
   predicted: questionFields.predicted.annotate({
     description: "Your guess, by label. The user never sees it before they answer.",
@@ -141,6 +142,7 @@ const SentMail = Schema.Struct({
 const SentMailMessage = Schema.Union([
   Schema.Struct({
     by: Schema.Literal("agent"),
+    seq: Schema.NullOr(MailAgentMessage.fields.seq),
     at: IsoDateTime,
     body: Schema.String,
     questions: Schema.optionalKey(Schema.Array(MailQuestion)),

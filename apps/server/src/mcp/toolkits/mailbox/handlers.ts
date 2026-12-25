@@ -7,6 +7,7 @@ import {
   OrchestratorMcpFailure,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
@@ -56,6 +57,36 @@ const toFailure = (error: OutboxError) => {
   }
 };
 
+const NO_SECOND_MAIL =
+  "If an earlier try with this `clientRequestId` got through, `t3_mail` list shows it: don't send it again.";
+
+const mindfulOfRetries =
+  (clientRequestId: string | undefined) =>
+  <A, R>(built: Effect.Effect<A, OrchestratorMcpFailure, R>) =>
+    clientRequestId === undefined
+      ? built
+      : built.pipe(
+          Effect.mapError(
+            ({ code, message }) =>
+              new OrchestratorMcpFailure({ code, message: `${message} ${NO_SECOND_MAIL}` }),
+          ),
+        );
+
+const toWriteFailure = (
+  asked: SaidParameters["files"],
+  passed: MailDraft["files"],
+  error: OutboxError,
+) => {
+  if (error._tag !== "MailFileUnreadableError") return toFailure(error);
+  const at = passed?.findIndex((file) => "path" in file && file.path === error.path) ?? -1;
+  const named = asked?.[at];
+  return invalid(
+    named === undefined
+      ? "Nothing was sent: one of the files couldn't be read."
+      : `Nothing was sent: the file \`${named.path}\` couldn't be read.`,
+  );
+};
+
 const mailCaller = Effect.fnUntraced(function* () {
   const { thread, client } = yield* McpInvocationContext.McpInvocationContext;
   if (thread !== undefined) {
@@ -79,6 +110,9 @@ const threadRef = Effect.fnUntraced(function* (
   { scope, threads }: Caller,
   named: MailThread,
 ): Effect.fn.Return<MailThreadRef, OrchestratorMcpFailure> {
+  if (named.threadId === undefined && named.environmentId !== undefined) {
+    return yield* invalid("Pass `threadId` beside `environmentId`.");
+  }
   const threadId = named.threadId ?? scope.thread?.threadId;
   if (threadId === undefined) {
     return yield* invalid("Pass `threadId`: this client isn't running inside a T3 thread.");
@@ -94,7 +128,7 @@ const threadRef = Effect.fnUntraced(function* (
       `There is no thread \`${threadId}\` here.`,
     );
   }
-  return { environmentId, threadId, title: shell.title };
+  return { environmentId, threadId };
 });
 
 const issueText = SchemaIssue.makeFormatterDefault();
@@ -119,9 +153,10 @@ const messageOf = (message: MailOutbox.SentMailMessage) => {
     const { by, at, reply, delivery } = message;
     return { by, at, reply: { ...reply, files: reply.files.map(({ name }) => name) }, delivery };
   }
-  const { by, at, body, questions, combined, actions, files } = message;
+  const { by, seq, at, body, questions, combined, actions, files } = message;
   return {
     by,
+    seq,
     at,
     body,
     ...given({ questions, combined, actions }),
@@ -133,21 +168,23 @@ const make = Effect.gen(function* () {
   const outbox = yield* MailOutbox.MailOutbox;
   const projects = yield* ProjectService.ProjectService;
   const sandboxFiles = yield* makeSandboxMailFiles;
-  const context = yield* Effect.context<Path.Path | ServerConfig.ServerConfig>();
+  const context = yield* Effect.context<
+    FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
+  >();
 
-  const sandboxOf = ({ scope }: Pick<Caller, "scope">) =>
+  const sandboxOf = (scope: Caller["scope"]) =>
     McpInvocationContext.isComputeBound(scope.compute) ? scope.thread?.threadId : undefined;
 
   const sending = <A, E, R>(caller: Caller, send: Effect.Effect<A, E, R>) => {
-    const sandbox = sandboxOf(caller);
+    const sandbox = sandboxOf(caller.scope);
     return sandbox === undefined ? send : sandboxFiles.whileCopied(sandbox, send);
   };
 
-  const withoutSavedValues = <A>(scope: Caller["scope"], said: A) => {
-    const sandbox = sandboxOf({ scope });
+  const withoutSavedValues = <A>(scope: Caller["scope"], found: A) => {
+    const sandbox = sandboxOf(scope);
     return sandbox === undefined
-      ? Effect.succeed(said)
-      : sandboxFiles.withoutSavedValues(sandbox, said).pipe(Effect.mapError(unavailable));
+      ? Effect.succeed(found)
+      : sandboxFiles.withoutSavedValues(sandbox, found).pipe(Effect.mapError(unavailable));
   };
 
   const checkoutOf = Effect.fnUntraced(function* ({ caller }: Caller) {
@@ -161,7 +198,7 @@ const make = Effect.gen(function* () {
     caller: Caller,
     { questions, combined, actions, files }: SaidParameters,
   ) {
-    const sandbox = sandboxOf(caller);
+    const sandbox = sandboxOf(caller.scope);
     const checkout = files === undefined ? null : yield* checkoutOf(caller);
     const here = (path: string) =>
       sandbox === undefined
@@ -181,27 +218,28 @@ const make = Effect.gen(function* () {
   });
 
   const draftOf = Effect.fnUntraced(function* (caller: Caller, input: MailSendParameters) {
-    const { title, body, kind, risk, amount, deliverAt, about, userAskedIn } = input;
-    const refs = yield* Effect.forEach(about ?? [], (named) => threadRef(caller, named));
-    const askedIn = userAskedIn === undefined ? undefined : yield* threadRef(caller, userAskedIn);
-    const draft = {
+    const { title, body, kind, risk, amount, deliverAt, about, userAskedIn, clientRequestId } =
+      input;
+    const { refs, askedIn, parts } = yield* Effect.all({
+      refs: Effect.forEach(about ?? [], (named) => threadRef(caller, named)),
+      askedIn: userAskedIn === undefined ? Effect.undefined : threadRef(caller, userAskedIn),
+      parts: partsOf(caller, input),
+    }).pipe(mindfulOfRetries(clientRequestId));
+    return yield* MailDraft.makeEffect({
       title,
       body,
       kind,
       questions: [],
       ...given({ risk, amount, deliverAt, about: about && refs, userAskedIn: askedIn }),
-      ...(yield* partsOf(caller, input)),
-    };
-    return yield* MailDraft.makeEffect(yield* withoutSavedValues(caller.scope, draft)).pipe(
-      Effect.mapError(refusal),
-    );
+      ...parts,
+    }).pipe(Effect.mapError(refusal));
   });
 
   const saidOf = Effect.fnUntraced(function* (caller: Caller, body: string, parts: SaidParameters) {
-    const said = { body, ...(yield* partsOf(caller, parts)) };
-    return yield* MailSaidDraft.makeEffect(yield* withoutSavedValues(caller.scope, said)).pipe(
-      Effect.mapError(refusal),
-    );
+    return yield* MailSaidDraft.makeEffect({
+      body,
+      ...(yield* partsOf(caller, parts).pipe(mindfulOfRetries(parts.clientRequestId))),
+    }).pipe(Effect.mapError(refusal));
   });
 
   const requireMailId = (mailId: MailId | undefined) =>
@@ -222,7 +260,9 @@ const make = Effect.gen(function* () {
               Effect.flatMap((draft) =>
                 outbox
                   .send({ caller, draft, ...given({ clientRequestId }) })
-                  .pipe(Effect.mapError(toFailure)),
+                  .pipe(
+                    Effect.mapError((error) => toWriteFailure(input.files, draft.files, error)),
+                  ),
               ),
             ),
           );
@@ -271,7 +311,9 @@ const make = Effect.gen(function* () {
                 Effect.flatMap((said) =>
                   outbox
                     .reply({ caller, mailId, said, ...given({ clientRequestId }) })
-                    .pipe(Effect.mapError(toFailure)),
+                    .pipe(
+                      Effect.mapError((error) => toWriteFailure(input.files, said.files, error)),
+                    ),
                 ),
               ),
             );

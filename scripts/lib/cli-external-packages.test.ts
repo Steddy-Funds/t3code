@@ -93,7 +93,6 @@ it.layer(NodeServices.layer)("external package dependency closure", (it) => {
 
   const isRuntimeExternal = isRuntimeExternalCliDependency;
   // Only onnxruntime-node's postinstall requires these; its runtime needs onnxruntime-common.
-  // sharp's @types/node peer is types-only and never loaded at runtime.
   const installScriptOnly = new Set([
     "onnxruntime-node -> adm-zip",
     "onnxruntime-node -> global-agent",

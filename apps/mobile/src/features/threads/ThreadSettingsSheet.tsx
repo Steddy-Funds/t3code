@@ -1198,6 +1198,7 @@ function ThreadSettingsMainContent(props: {
           <ThreadBudgetLines
             thread={budgeted.thread}
             budget={budgeted.budget}
+            isSettled={budgeted.isSettled}
             fold={budgetFold}
             onFold={setBudgetFold}
             agentsMaxHeight={Math.min(280, Math.max(132, height - optionsHeight))}

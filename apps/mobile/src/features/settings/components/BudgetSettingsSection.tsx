@@ -1,4 +1,3 @@
-import { threadBudgetsShown } from "@t3tools/client-runtime/state/threadBudget";
 import type { ServerSettingsPatch, ThreadBudgetSettings } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 
@@ -19,8 +18,8 @@ export function BudgetSettingsSection(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
-  const targets = props.targets.filter((target) =>
-    threadBudgetsShown(target.environment.serverConfig),
+  const targets = props.targets.filter(
+    (target) => target.environment.serverConfig?.environment.capabilities.threadBudgets === true,
   );
   const reference = targets[0];
   if (reference === undefined) return null;

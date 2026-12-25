@@ -197,10 +197,11 @@ import {
   useThreadHostPressureNote,
 } from "./ThreadHostPressureIcon";
 import {
-  STOPPED_BY_BUDGET_ABOVE,
-  ThreadBudgetChip,
-  ThreadBudgetPauseIcon,
-} from "./ThreadBudgetMark";
+  stopReason,
+  stopReasonWords,
+  stoppedWithWords,
+} from "@t3tools/client-runtime/state/threadBudget";
+import { ThreadBudgetChip, ThreadBudgetPauseIcon } from "./ThreadBudgetMark";
 import { useThreadBudgetMark } from "../../state/threadBudgets";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
@@ -307,6 +308,12 @@ const STATUS_LABEL_BY_STATUS: Partial<Record<ThreadListStatus, StatusLabel>> = {
     className: "text-warning-foreground",
     iconTintClassName: "accent-warning-foreground",
   },
+  stopped: {
+    label: null,
+    icon: "pause.fill",
+    className: "text-warning-foreground",
+    iconTintClassName: "accent-warning-foreground",
+  },
 };
 // Android's Tabler glyphs fill 20 of their 24 units (the filled alarm only 18); SF Symbols and
 // Nitro's Pierre icons fill the whole box, so Android draws a size up to match them.
@@ -335,6 +342,21 @@ function waitingStatusLabel(
     ...WAIT_LABEL_BY_REASON[wait.reason],
     label: wait.label,
   };
+}
+
+function namedStatusLabel(
+  status: ThreadListStatus,
+  thread: EnvironmentThreadShell,
+  resolve: M,
+): StatusLabel | undefined {
+  if (status === "waiting") return waitingStatusLabel(thread, resolve);
+  const { budget } = thread.source;
+  return status === "stopped" && budget != null
+    ? {
+        ...STATUS_LABEL_BY_STATUS.stopped!,
+        label: stopReasonWords(stopReason(budget), resolve),
+      }
+    : undefined;
 }
 
 const DONE_STATUS_LABEL: StatusLabel = {
@@ -1686,44 +1708,27 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     ids.has(thread.environmentId),
   );
   const syncing = !props.preview && liveSyncing;
-  const liveBudgetMark = useThreadBudgetMark(thread, status);
+  const liveBudgetMark = useThreadBudgetMark(thread);
   const budgetMark = props.preview ? null : liveBudgetMark;
-  const budgetStopLabel: StatusLabel | null =
-    budgetMark?.kind === "stopped" && budgetMark.takesStatus && !showsWoke
-      ? {
-          label: budgetMark.words,
-          icon: "pause.fill",
-          className: "text-warning-foreground",
-          iconTintClassName: "accent-warning-foreground",
-        }
-      : null;
-  const runStatusEntry = threadRowStatusLabel(status, {
-    goalActive: thread.goal?.status === "active",
-    // A completion read from rows that are still checking in can be old news.
-    unread: isUnread && !syncing,
+  const statusEntry =
+    namedStatusLabel(status, thread, m) ??
+    threadRowStatusLabel(status, {
+      goalActive: thread.goal?.status === "active",
+      // A completion read from rows that are still checking in can be old news.
+      unread: isUnread && !syncing,
+    });
+  const statusLabel = statusEntry && {
+    ...statusEntry,
+    label: statusEntry.label === null ? null : m(statusEntry.label),
+  };
+  const recede = shouldRecedeThreadListRow({
+    status,
+    isUnread,
+    isWoke: showsWoke,
+    isActive: false,
+    isSelected: selected,
   });
-  const statusEntry = budgetStopLabel ?? runStatusEntry;
-  const statusLabel =
-    (status === "waiting" && budgetStopLabel === null
-      ? waitingStatusLabel(thread, m)
-      : undefined) ??
-    (statusEntry && {
-      ...statusEntry,
-      label: statusEntry.label === null ? null : m(statusEntry.label),
-    });
-  const recede =
-    budgetStopLabel === null &&
-    shouldRecedeThreadListRow({
-      status,
-      isUnread,
-      isWoke: showsWoke,
-      isActive: false,
-      isSelected: selected,
-    });
-  const fadeCard =
-    budgetStopLabel === null &&
-    budgetMark?.kind !== "near" &&
-    shouldFadeThreadRow({ status, selected });
+  const fadeCard = budgetMark?.kind !== "near" && shouldFadeThreadRow({ status, selected });
   const livePendingSync = useAtomValue(
     threadEnvironment.pendingSyncAtom(thread.environmentId),
     (threads) => threads.has(thread.id),
@@ -1766,25 +1771,15 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     m,
   );
   const budgetNote =
-    budgetMark === null || budgetStopLabel !== null
-      ? null
-      : budgetMark.kind === "stoppedAbove"
-        ? m(STOPPED_BY_BUDGET_ABOVE)
-        : budgetMark.words;
+    budgetMark?.kind === "stoppedAbove" ? stoppedWithWords(null, m) : budgetMark?.words;
   const rowAccessibilityLabel = [baseAccessibilityLabel, budgetNote, hostPressure?.title]
     .filter(Boolean)
     .join(", ");
   const budgetTrailing =
-    budgetMark === null || budgetStopLabel !== null ? null : budgetMark.kind === "near" ? (
+    budgetMark === null ? null : budgetMark.kind === "near" ? (
       <ThreadBudgetChip words={budgetMark.words} selected={selected} />
     ) : (
-      <ThreadBudgetPauseIcon
-        tintColorClassName={
-          selected
-            ? selectedThreadRowColors.mutedIconTintClassName
-            : rowAppearance.mutedIconTintClassName
-        }
-      />
+      <ThreadBudgetPauseIcon selected={selected} />
     );
 
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
@@ -2733,18 +2728,13 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       selected={selected}
       value={{
         kind: "run",
-        label:
-          status === "waiting" && budgetStopLabel === null
-            ? waitingStatusLabel(thread, m)
-            : statusEntry,
+        label: statusEntry,
         timerStartedAt:
-          budgetStopLabel !== null
-            ? null
-            : status === "preparing" || status === "working"
-              ? resolveThreadWorkingStartedAt(thread)
-              : status === "waiting"
-                ? (thread.latestRun?.completedAt ?? null)
-                : null,
+          status === "preparing" || status === "working"
+            ? resolveThreadWorkingStartedAt(thread)
+            : status === "waiting"
+              ? (thread.latestRun?.completedAt ?? null)
+              : null,
       }}
     />
   ) : undefined;

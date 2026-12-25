@@ -131,7 +131,8 @@ import { environmentPresentations } from "../../state/presentation";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
 import { useLinkedEnvironments } from "../../state/peerLinks";
-import { ThreadBudgetNoticeRow, threadBudgetNoticeOf } from "./ThreadBudgetNoticeRow";
+import { threadBudgetNoticeOf } from "@t3tools/client-runtime/state/threadBudgetNotice";
+import { ThreadBudgetNoticeRow } from "./ThreadBudgetNoticeRow";
 import { startShimmerSteps } from "./work-shimmer-steps";
 import { useMcpServerIcon } from "./McpServerIconsContext";
 

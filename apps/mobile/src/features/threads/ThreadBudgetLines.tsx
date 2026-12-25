@@ -8,21 +8,21 @@ import {
 import {
   formatBudgetUsd,
   isAgentLate,
-  isOver,
   moneyLeftWords,
   notCountedWords,
   readTypedUsd,
+  spentAlreadyWords,
   threadBudgetBreakdown,
   threadBudgetChange,
   type ThreadBudgetEdit,
   threadBudgetErrorWords,
+  threadBudgetStops,
   type ThreadBudgetView,
   threadBudgetView,
   timeLeftWords,
   usedWords,
 } from "@t3tools/client-runtime/state/threadBudget";
 import {
-  AuthOrchestrationOperateScope,
   type ScopedThreadRef,
   type ThreadBudget,
   type ThreadBudgetAgent,
@@ -39,7 +39,6 @@ import { cn } from "../../lib/cn";
 import { environmentPresentations } from "../../state/presentation";
 import { ENVIRONMENT_REQUEST_INTERRUPTED, useEnvironmentQuery } from "../../state/query";
 import { environmentServerConfigsAtom } from "../../state/server";
-import { useEnvironmentScope } from "../../state/session";
 import { threadBudgets, useServerNowMs, useThreadBudgetView } from "../../state/threadBudgets";
 import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -54,16 +53,17 @@ export type ThreadBudgetFold = "folded" | "open" | "all";
 export function ThreadBudgetLines(props: {
   readonly thread: ScopedThreadRef;
   readonly budget: ThreadBudget;
+  readonly isSettled: boolean;
   readonly fold: ThreadBudgetFold;
   readonly onFold: (fold: ThreadBudgetFold) => void;
   readonly agentsMaxHeight: number;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { thread } = props;
-  const view = useThreadBudgetView(thread, props.budget);
+  const { thread, isSettled } = props;
+  const view = useThreadBudgetView(thread, props.budget, { isSettled });
   const format = useMessageTimeFormatter();
-  const canOperate = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
+  const mayChange = useAtomValue(threadBudgets.set.permissionAtom(thread.environmentId));
   const connected = useAtomValue(
     environmentPresentations.presentationsAtom,
     (presentations) => presentations.get(thread.environmentId)?.connection.phase === "connected",
@@ -71,7 +71,7 @@ export function ThreadBudgetLines(props: {
   const { saving, editUsd, editDue, dueEdit } = useThreadBudgetEditing(thread);
   if (view === null) return null;
 
-  const canChange = canOperate && connected && saving === null;
+  const canChange = mayChange && connected && saving === null;
   const { money, due } = view;
   const dueTime = due === null ? "" : format(DateTime.formatIso(due.at));
   const [beforeLimit = "", afterLimit = ""] =
@@ -85,8 +85,8 @@ export function ThreadBudgetLines(props: {
     <View className="px-1.5 pt-3">
       {due === null ? null : (
         <BudgetLine
-          left={timeLeftWords(due.leftMs, m)}
-          tone={due.leftMs <= 0 ? "over" : due.isNear ? "near" : "calm"}
+          left={isSettled && due.leftMs <= 0 ? null : timeLeftWords(due.leftMs, m)}
+          tone={!due.isNear ? "calm" : due.leftMs <= 0 ? "over" : "near"}
         >
           <Text className="text-sm text-foreground-secondary">
             {`${gt({ context: "label before a thread's due date" })`Due`} `}
@@ -104,7 +104,7 @@ export function ThreadBudgetLines(props: {
         <>
           <BudgetLine
             left={moneyLeftWords(money, m)}
-            tone={isOver(money) ? "over" : money.isNear ? "near" : "calm"}
+            tone={!money.isNear ? "calm" : money.leftUsd < 0 ? "over" : "near"}
           >
             {beforeLimit === "" ? null : (
               <Text className="text-sm text-foreground-secondary tabular-nums">{beforeLimit}</Text>
@@ -136,22 +136,24 @@ export function ThreadBudgetLines(props: {
 }
 
 function BudgetLine(props: {
-  readonly left: string;
+  readonly left: string | null;
   readonly tone: "calm" | "near" | "over";
   readonly children: ReactNode;
 }) {
   return (
     <View className="flex-row flex-wrap items-center gap-x-3">
       <View className="shrink flex-row flex-wrap items-center">{props.children}</View>
-      <Text
-        className={cn(
-          "ml-auto text-sm tabular-nums",
-          props.tone === "calm" ? "text-foreground-muted" : "text-warning-foreground",
-          props.tone === "over" && "font-t3-semibold",
-        )}
-      >
-        {props.left}
-      </Text>
+      {props.left === null ? null : (
+        <Text
+          className={cn(
+            "ml-auto text-sm tabular-nums",
+            props.tone === "calm" ? "text-foreground-muted" : "text-warning-foreground",
+            props.tone === "over" && "font-t3-semibold",
+          )}
+        >
+          {props.left}
+        </Text>
+      )}
     </View>
   );
 }
@@ -423,6 +425,10 @@ function useThreadBudgetEditing(thread: ScopedThreadRef) {
         );
   };
 
+  const readOverPercent = () =>
+    registry.get(environmentServerConfigsAtom).get(environmentId)?.settings.budgets.overPercent ??
+    0;
+
   const save = async (edit: ThreadBudgetEdit) => {
     const change = threadBudgetChange(threadId, readBudget() ?? { usd: null, dueAt: null }, edit);
     if (change.type === "none") return;
@@ -444,24 +450,47 @@ function useThreadBudgetEditing(thread: ScopedThreadRef) {
 
   const saveUsd = (usd: number, typed: string) => {
     const view = readView();
-    if (view === null || view.usedUsd < usd || view.money?.limitUsd === usd) {
+    const spent =
+      view === null || view.money?.limitUsd === usd
+        ? null
+        : spentAlreadyWords(view, usd, { overPercent: readOverPercent() }, m);
+    if (spent === null) {
       void save({ usd });
       return;
     }
-    const overPercent =
-      registry.get(environmentServerConfigsAtom).get(environmentId)?.settings.budgets.overPercent ??
-      0;
-    const stopUsd = view.isHard ? usd : usd * (1 + overPercent / 100);
-    const used = usedWords(view);
     Dialog.confirm({
-      title: gt`${{ used }} is already spent`,
-      message:
-        view.usedUsd >= stopUsd
-          ? gt`With ${{ amount: formatBudgetUsd(usd) }} the thread stops right away.`
-          : gt`With ${{ amount: formatBudgetUsd(usd) }} the thread stops at ${{ stop: formatBudgetUsd(stopUsd) }}.`,
+      title: formatBudgetUsd(usd),
+      message: spent,
       confirmText: gt({ context: "verb, confirm button" })`Save`,
       onConfirm: () => void save({ usd }),
       onCancel: () => editUsd(typed),
+    });
+  };
+
+  const takeUsdOff = () => {
+    const shell = registry.get(environmentThreadShells.threadShellAtom(thread));
+    const budget = shell?.source.budget;
+    const nowMs = toServerClock(environmentId, Date.now());
+    const isPastStop = (usd: number | null) => {
+      if (budget == null) return false;
+      const { at } = threadBudgetStops(
+        { ...budget, usd },
+        {
+          overPercent: readOverPercent(),
+          isTopThread: shell?.source.lineage.parentThreadId == null,
+        },
+      );
+      return at !== null && DateTime.toEpochMillis(at) <= nowMs;
+    };
+    if (budget == null || isPastStop(budget.usd) || !isPastStop(null)) {
+      void save({ usd: null });
+      return;
+    }
+    Dialog.confirm({
+      title: gt`Take the amount off?`,
+      message: gt`It is past due. Without an amount the thread stops.`,
+      confirmText: gt({ context: "verb, confirm button" })`Take off`,
+      onConfirm: () => void save({ usd: null }),
     });
   };
 
@@ -480,7 +509,7 @@ function useThreadBudgetEditing(thread: ScopedThreadRef) {
       onConfirm: (text) => {
         const read = readTypedUsd(text);
         if (read.type === "unreadable") editUsd(text);
-        else if (read.type === "empty") void save({ usd: null });
+        else if (read.type === "empty") takeUsdOff();
         else saveUsd(read.usd, text);
       },
     });
@@ -495,8 +524,8 @@ function useThreadBudgetEditing(thread: ScopedThreadRef) {
 
   const saveDue = (iso: string) => {
     const picked = DateTime.makeUnsafe(iso);
-    const current = readBudget()?.dueAt ?? null;
-    if (current !== null && minuteOf(current) === minuteOf(picked)) return;
+    const current = readView()?.due?.at;
+    if (current !== undefined && minuteOf(current) === minuteOf(picked)) return;
     void save({ dueAt: picked });
   };
 

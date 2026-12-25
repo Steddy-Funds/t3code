@@ -4,12 +4,7 @@ import {
   threadBudgetNoticeLine,
   threadBudgetNoticeText,
 } from "@t3tools/client-runtime/state/threadBudgetNotice";
-import type {
-  EnvironmentId,
-  OrchestrationV2TurnItem,
-  ScopedThreadRef,
-  ThreadBudgetNotice,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ScopedThreadRef, ThreadBudgetNotice } from "@t3tools/contracts";
 import type * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react-native";
@@ -23,10 +18,6 @@ import { useOpenLinkedThread, useOpenLinkedThreadRead } from "./useOpenLinkedThr
 import { WorkLogIconSlot, WorkLogPressable } from "./work-log-layout";
 
 const NO_PRESENTATION = Atom.make(null);
-
-export function threadBudgetNoticeOf(item: OrchestrationV2TurnItem): ThreadBudgetNotice | null {
-  return item.type === "system_notice" ? (item.budget ?? null) : null;
-}
 
 export function ThreadBudgetNoticeRow(props: {
   readonly environmentId: EnvironmentId;

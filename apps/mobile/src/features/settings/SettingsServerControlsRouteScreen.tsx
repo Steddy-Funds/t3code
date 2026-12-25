@@ -45,7 +45,6 @@ import {
   uniformMobileSetting,
   type ScopedMobileSettingsTarget,
 } from "./settings-scoped-server";
-import { threadBudgetsShown } from "@t3tools/client-runtime/state/threadBudget";
 import {
   NEW_THREAD_PLACE_NOTE,
   NEW_THREAD_PLACE_TITLE,
@@ -181,7 +180,8 @@ const AUTO_SETTLE_SETTING_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 function acceptsSetting(environment: ScopedMobileSettingsTarget["environment"], key: string) {
-  if (key === "budgets") return threadBudgetsShown(environment.serverConfig);
+  if (key === "budgets")
+    return environment.serverConfig?.environment.capabilities.threadBudgets === true;
   return !AUTO_SETTLE_SETTING_KEYS.has(key) || supportsSharedSettingsSync(environment);
 }
 

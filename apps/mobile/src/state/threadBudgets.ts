@@ -5,13 +5,10 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import {
   createThreadBudgetAtoms,
   nearWords,
-  stopReason,
-  stopReasonWords,
   type ThreadBudgetView,
-  threadBudgetStopped,
   threadBudgetView,
 } from "@t3tools/client-runtime/state/threadBudget";
-import type { ThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
+import { budgetStopCause, threadBudgetDueAt } from "@t3tools/client-runtime/state/threadBudgetStop";
 import type {
   EnvironmentId,
   ScopedThreadRef,
@@ -35,24 +32,6 @@ export const threadBudgets = createThreadBudgetAtoms(connectionAtomRuntime, {
 const NOT_SHOWN = Atom.make(false);
 const NO_AMOUNTS = Atom.make<ThreadBudgetAmounts | null>(null);
 const NO_SHELL = Atom.make<EnvironmentThreadShell | null>(null);
-const NO_OWNERS: ReadonlyMap<string, ThreadId> = new Map();
-
-const RUNNING_STATUSES: ReadonlySet<ThreadListStatus> = new Set([
-  "approval",
-  "input",
-  "action",
-  "request",
-  "preparing",
-  "working",
-  "waiting",
-]);
-const STATUSES_A_STOP_REPLACES: ReadonlySet<ThreadListStatus> = new Set([
-  "ready",
-  "waiting",
-  "paused",
-  "checking",
-]);
-
 export function useServerNowMs(
   environmentId: EnvironmentId | null,
   options: { readonly live: boolean; readonly turnsAt: DateTime.Utc | null },
@@ -69,6 +48,7 @@ export function useServerNowMs(
 export function useThreadBudgetView(
   ref: ScopedThreadRef | null,
   budget: ThreadBudget | null | undefined,
+  options?: { readonly isSettled: boolean },
 ): ThreadBudgetView | null {
   const wanted = ref !== null && budget != null ? { ref, budget } : null;
   const shown = useAtomValue(
@@ -77,60 +57,52 @@ export function useThreadBudgetView(
   const amounts = useAtomValue(
     wanted !== null && shown ? threadBudgets.amountsAtom(wanted.ref) : NO_AMOUNTS,
   );
-  const dueAt = wanted?.budget.dueAt ?? null;
+  const dueAt = wanted === null ? null : threadBudgetDueAt(wanted.budget);
   const nowMs = useServerNowMs(wanted?.ref.environmentId ?? null, {
     live: shown && dueAt !== null,
     turnsAt: dueAt,
   });
-  return shown && wanted !== null ? threadBudgetView(wanted.budget, amounts, nowMs) : null;
+  return shown && wanted !== null ? threadBudgetView(wanted.budget, amounts, nowMs, options) : null;
 }
 
 export function useBudgetedThread(
   environmentId: EnvironmentId | null,
   threadId: ThreadId | null,
-): { readonly thread: ScopedThreadRef; readonly budget: ThreadBudget } | null {
+): {
+  readonly thread: ScopedThreadRef;
+  readonly budget: ThreadBudget;
+  readonly isSettled: boolean;
+} | null {
   const thread =
     environmentId === null || threadId === null ? null : scopeThreadRef(environmentId, threadId);
   const budget = useAtomValue(
     thread === null ? NO_SHELL : environmentThreadShells.threadShellAtom(thread),
     (shell) => shell?.source.budget ?? null,
   );
+  const isSettled = useAtomValue(
+    thread === null ? NO_SHELL : environmentThreadShells.threadShellAtom(thread),
+    (shell) => shell?.settledOverride === "settled",
+  );
   const shown = useAtomValue(
     environmentId === null ? NOT_SHOWN : threadBudgets.shownAtom(environmentId),
   );
-  return thread !== null && budget !== null && shown ? { thread, budget } : null;
+  return thread !== null && budget !== null && shown ? { thread, budget, isSettled } : null;
 }
 
 export type ThreadBudgetMark =
-  | { readonly kind: "stopped"; readonly words: string; readonly takesStatus: boolean }
   | { readonly kind: "stoppedAbove" }
   | { readonly kind: "near"; readonly words: string };
 
-export function useThreadBudgetMark(
-  thread: EnvironmentThreadShell,
-  status: ThreadListStatus,
-): ThreadBudgetMark | null {
+export function useThreadBudgetMark(thread: EnvironmentThreadShell): ThreadBudgetMark | null {
   const m = useMessages();
   const { source } = thread;
-  const stopped =
-    thread.settledOverride === "settled"
-      ? null
-      : threadBudgetStopped(thread.environmentId, source, NO_OWNERS);
-  const isRunning = RUNNING_STATUSES.has(status);
-  const ref =
-    source.budget != null && (isRunning || stopped?.by === "own")
-      ? scopeThreadRef(thread.environmentId, thread.id)
-      : null;
-  const view = useThreadBudgetView(ref, source.budget);
-  if (stopped?.by === "above") return { kind: "stoppedAbove" };
-  if (view === null) return null;
-  if (stopped !== null) {
-    return {
-      kind: "stopped",
-      words: stopReasonWords(stopReason(view), m),
-      takesStatus: STATUSES_A_STOP_REPLACES.has(status),
-    };
-  }
-  const words = nearWords(view, m);
+  const stop = budgetStopCause(source);
+  const showsNear = source.budget != null && stop === null && thread.settledOverride !== "settled";
+  const view = useThreadBudgetView(
+    showsNear ? scopeThreadRef(thread.environmentId, thread.id) : null,
+    source.budget,
+  );
+  if (stop?.by === "above") return { kind: "stoppedAbove" };
+  const words = view === null ? null : nearWords(view, m);
   return words === null ? null : { kind: "near", words };
 }

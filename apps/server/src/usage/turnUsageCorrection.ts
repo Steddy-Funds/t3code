@@ -133,10 +133,47 @@ function unloggedUse(
   );
 }
 
+/** Usage of a turn whose recorded tokens are in requests the session's other turns hold. */
+const COUNTED_ELSEWHERE: TurnTokenUsage = {
+  usageStatus: "partial",
+  usageScope: "main_agent",
+  inputTokens: 0,
+  outputTokens: 0,
+  hasSubagents: false,
+};
+
+const recordedTokens = (usage: TurnTokenUsage | null) =>
+  (usage?.inputTokens ?? 0) +
+  (usage?.outputTokens ?? 0) +
+  (usage?.otherUsage?.inputTokens ?? 0) +
+  (usage?.otherUsage?.outputTokens ?? 0);
+
+/** The last consecutive requests of `main` before a turn ended that add up to exactly its record. */
+function recordedRun(
+  main: ReadonlyArray<LoggedRequest>,
+  endedMs: number,
+  usage: TurnTokenUsage,
+): ReadonlyArray<LoggedRequest> {
+  let end = main.findLastIndex((request) => request.timestampMs <= endedMs) + 1;
+  let input = 0;
+  let output = 0;
+  for (let start = end - 1; start >= 0; start -= 1) {
+    input += inputOf(main[start]!.counts);
+    output += main[start]!.counts.outputTokens;
+    while (input > usage.inputTokens!) {
+      end -= 1;
+      input -= inputOf(main[end]!.counts);
+      output -= main[end]!.counts.outputTokens;
+    }
+    if (input === usage.inputTokens && output === usage.outputTokens) return main.slice(start, end);
+  }
+  return [];
+}
+
 /**
- * What each ended turn of one session used by its logs, or null where they show nothing of a turn.
- * A request inside a turn's time is that turn's. One after it goes to the turn that started the
- * subagent, or to the last turn before it. Requests older than the first turn are of no turn here.
+ * What each ended turn of one session used by its logs, or null where they lack it and its record
+ * stands. A request goes to the turn it was made in, or to the one that started the subagent, or to
+ * the last before it. Requests older than the first turn are of no turn here.
  */
 export function correctSessionTurns(
   sessionTurns: ReadonlyArray<SessionTurn>,
@@ -156,12 +193,32 @@ export function correctSessionTurns(
     own[inside || request.main ? at : starters.get(request.log)!]!.push(request);
   }
 
+  // A Claude wake that waited for its run was stored as of its replay, after the requests it made.
+  const mainRequests = requests.filter((request) => request.main);
+  const runs = new Map<number, ReadonlySet<LoggedRequest>>();
+  const moved = new Set<LoggedRequest>();
+  for (const [index, { endedMs, usage }] of turns.entries()) {
+    if (endedMs === null || usage === null || (usage.inputTokens ?? 0) === 0) continue;
+    if (own[index]!.some((request) => request.main)) continue;
+    const run = recordedRun(mainRequests, endedMs, usage);
+    if (run.length === 0 || run.some((request) => moved.has(request))) continue;
+    runs.set(index, new Set(run));
+    for (const request of run) moved.add(request);
+  }
+
   const corrected = new Map<string, TurnTokenUsage | null>();
   // Each log's prompt size and the session's last main request, as of the turn being counted.
   const promptSizes = new Map<string, number>();
   let lastPrompt: LoggedRequest | undefined;
   let windowStart = 0;
+  // Main input the turns so far got beyond their records.
+  let surplus = 0;
   for (const [index, { id, endedMs, usage }] of turns.entries()) {
+    const run = runs.get(index);
+    const mine = own[index]!.filter((request) => !moved.has(request)).concat(...(run ?? []));
+    const main = mine.filter((request) => request.main);
+    const recordedInput = usage?.inputTokens ?? 0;
+    surplus += Math.max(0, inputOf(sumCounts(main)) - recordedInput);
     if (endedMs === null) continue;
     let windowEnd = windowStart;
     while (windowEnd < requests.length && requests[windowEnd]!.timestampMs <= endedMs) {
@@ -174,21 +231,36 @@ export function correctSessionTurns(
       if (inputOf(counts) < (promptSizes.get(log) ?? 0) / 2) compactions += 1;
       promptSizes.set(log, inputOf(counts));
     }
-    const unlogged = unloggedUse(usage, logged, compactions, lastPrompt);
+    const unlogged = unloggedUse(
+      usage,
+      run === undefined ? logged : [...new Set([...logged, ...run])],
+      compactions,
+      lastPrompt,
+    );
     lastPrompt = logged.findLast((request) => request.main) ?? lastPrompt;
 
-    const mine = own[index]!;
-    const main = mine.filter((request) => request.main);
-    // The log is not whole when it lacks the requests a turn is known to have made.
-    if (main.length === 0 && (usage?.inputTokens ?? 0) > 0) {
-      corrected.set(id, null);
-      continue;
-    }
     const groups: RequestGroups = new Map();
     for (const request of mine) addRequest(groups, request);
+    if (main.length === 0 && recordedInput > 0) {
+      // The turns before it got its requests by time, so they hold that much beyond their records.
+      const held = surplus >= recordedInput;
+      if (held) surplus -= recordedInput;
+      corrected.set(
+        id,
+        held
+          ? {
+              ...COUNTED_ELSEWHERE,
+              hasSubagents: mine.length > 0,
+              modelUsage: modelUsageRows(groups),
+            }
+          : null,
+      );
+      continue;
+    }
     const modelUsage = modelUsageRows(groups, unlogged);
     if (modelUsage.length === 0) {
-      corrected.set(id, null);
+      const held = recordedTokens(usage) > 0 && lastPrompt !== undefined;
+      corrected.set(id, held ? COUNTED_ELSEWHERE : null);
       continue;
     }
     const counts = sumCounts(main);
@@ -215,4 +287,41 @@ export function correctSessionTurns(
     });
   }
   return corrected;
+}
+
+/**
+ * Tokens a corrected session counts beyond its log: the requests its turns were given, and the
+ * records kept where the log lacks a turn, less one unlogged prompt each. Anything here with a whole
+ * log was counted twice.
+ */
+export function countedBeyondLog(
+  turns: ReadonlyArray<SessionTurn>,
+  requests: ReadonlyArray<LoggedRequest>,
+  corrected: ReadonlyMap<string, TurnTokenUsage | null>,
+): number {
+  const total = (counts: TokenCounts) => inputOf(counts) + counts.outputTokens;
+  const firstMs = Math.min(...turns.map((turn) => turn.startedMs));
+  let beyond = 0;
+  let largest = 0;
+  for (const { main, timestampMs, counts } of requests) {
+    if (timestampMs < firstMs) continue;
+    beyond -= total(counts);
+    if (main) largest = Math.max(largest, inputOf(counts));
+  }
+  for (const { id, usage } of turns) {
+    const correction = corrected.get(id);
+    if (correction === undefined) continue;
+    if (correction === null) {
+      const own = (usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0);
+      beyond +=
+        own +
+        Math.max(0, recordedTokens(usage) - own - Math.round(largest * UNLOGGED_PROMPT_MARGIN));
+      continue;
+    }
+    for (const { modelCalls, ...counts } of correction.modelUsage ?? []) {
+      if (modelCalls === undefined) continue;
+      beyond += total({ ...counts, cacheCreation1hTokens: counts.cacheCreation1hTokens ?? 0 });
+    }
+  }
+  return Math.max(0, beyond);
 }

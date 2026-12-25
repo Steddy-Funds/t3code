@@ -3,6 +3,7 @@ import {
   commentedMailPictures,
   withoutMarkedCopies,
 } from "@t3tools/client-runtime/mail-pins";
+import { freeFileName, mailFileNamesInUse } from "@t3tools/client-runtime/state/mailReply";
 import {
   getProviderAttachmentLimitError,
   type MailFile,
@@ -16,17 +17,6 @@ interface MarkedCopyTools {
   readonly draw: (picture: CommentedMailPicture) => Promise<File | null>;
   readonly upload: (file: File) => Promise<MailFile>;
 }
-
-const freeName = (name: string, taken: ReadonlySet<string>) => {
-  const dot = name.lastIndexOf(".");
-  const [base, extension] = [name.slice(0, dot), name.slice(dot)];
-  let free = name;
-  for (let copy = 2; taken.has(free); copy += 1) {
-    const ending = `-${copy}${extension}`;
-    free = `${base.slice(0, 255 - ending.length)}${ending}`;
-  }
-  return free;
-};
 
 const asAttachment = ({ mimeType, bytes }: Pick<MailFile, "mimeType" | "bytes">) => ({
   type: mimeType.startsWith("image/") ? "image" : "file",
@@ -50,7 +40,7 @@ export async function attachMarkedCopies(
   const pictures = commentedMailPictures(messages, plain.comments).filter(
     ({ source }) => source.state === "here",
   );
-  const taken = new Set(plain.files.map(({ name }) => name));
+  const taken = new Set(mailFileNamesInUse(messages, plain));
   const reserved = new Set(plain.files.map(asAttachment));
   const copies = new Map<CommentedMailPicture, MailFile>();
 
@@ -59,7 +49,7 @@ export async function attachMarkedCopies(
     if (drawn === null || signal.aborted) return;
     const size = asAttachment({ mimeType: drawn.type, bytes: drawn.size });
     if (getProviderAttachmentLimitError([...reserved, size]) !== undefined) return;
-    const name = freeName(drawn.name, taken);
+    const name = freeFileName(drawn.name, taken);
     taken.add(name);
     reserved.add(size);
     const file = name === drawn.name ? drawn : new File([drawn], name, { type: drawn.type });

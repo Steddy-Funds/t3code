@@ -28,6 +28,7 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { mailboxEnvironment } from "~/state/mailbox";
 
 import { clearSentMailDraft, type MailRef, putBackUndoneMail } from "./mailDraft";
+import { withMarkedCopies } from "./markedMailCopies";
 
 const MAIL_SURFACE: MailSurface = isElectron ? "desktop" : "web";
 
@@ -118,7 +119,17 @@ export const sendMailReply = (
       Equal.equals(before.typed, typed);
     const message = again
       ? before.message
-      : { mailId, messageId: MailMessageId.make(randomUUID()), lastSeen, reply: typed };
+      : {
+          mailId,
+          messageId: MailMessageId.make(randomUUID()),
+          lastSeen,
+          reply: await withMarkedCopies({
+            environmentId,
+            mailId,
+            messages: mail.messages,
+            reply: typed,
+          }),
+        };
     if (!again) {
       const problem = replyProblem(mail.messages, message.reply);
       if (problem !== null) return { state: "refused", why: problem };

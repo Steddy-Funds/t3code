@@ -13341,6 +13341,7 @@
   "a2f15000cda4d611": [["agent"], " antworten…"],
   "472d997acb54860e": "Diese Verbindung kann Mails lesen, aber nicht beantworten",
   "e3ab2e2511c53475": "Wird gesendet",
+  "fa0a5b9eecf63d72": "Dateien werden noch hochgeladen",
   "f31917b6fa995267": "Senden",
   "cd510d9826cff631": "Frage",
   "cd3b0a50129211f8": ["Geht an ", ["machine"], ", sobald der Rechner wieder da ist"],
@@ -13486,6 +13487,11 @@
     " darf nur lesen."
   ],
   "81c67441d144d672": [["mailbox"], " braucht eine neuere Version von T3 Code."],
+  "a324005e22f130ed": [
+    "Auf ",
+    ["mailbox"],
+    " nicht mehr vorhanden. Nur der Agent kann erneut senden."
+  ],
   "234aac66bfaad7f8": [
     [
       "count",

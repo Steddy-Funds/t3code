@@ -13203,6 +13203,7 @@
   "a2f15000cda4d611": ["Responder a ", ["agent"], "…"],
   "472d997acb54860e": "Esta conexión puede leer el correo, pero no responderlo",
   "e3ab2e2511c53475": "Enviando",
+  "fa0a5b9eecf63d72": "Aún se están subiendo archivos",
   "f31917b6fa995267": "Enviar",
   "cd510d9826cff631": "Pregunta",
   "cd3b0a50129211f8": ["Irá a ", ["machine"], " cuando vuelva"],
@@ -13338,6 +13339,7 @@
   "c7ad4361c5498a0a": [["mailbox"], " ya no acepta el enlace de ", ["machine"], "."],
   "dbaab74eea17a386": ["El enlace de ", ["machine"], " a ", ["mailbox"], " solo permite leer."],
   "81c67441d144d672": [["mailbox"], " necesita una versión más reciente de T3 Code."],
+  "a324005e22f130ed": ["Ya no está en ", ["mailbox"], ". Solo el agente puede volver a enviarlo."],
   "234aac66bfaad7f8": [
     [
       "count",

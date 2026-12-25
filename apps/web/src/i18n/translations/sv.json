@@ -13152,6 +13152,7 @@
   "a2f15000cda4d611": ["Svara ", ["agent"], "…"],
   "472d997acb54860e": "Den här anslutningen kan läsa post men inte svara",
   "e3ab2e2511c53475": "Skickar",
+  "fa0a5b9eecf63d72": "Filer laddas fortfarande upp",
   "f31917b6fa995267": "Skicka",
   "cd510d9826cff631": "Fråga",
   "cd3b0a50129211f8": ["Går till ", ["machine"], " när den är tillbaka"],
@@ -13283,6 +13284,7 @@
   "c7ad4361c5498a0a": [["mailbox"], " godtar inte längre länken från ", ["machine"], "."],
   "dbaab74eea17a386": ["Länken från ", ["machine"], " till ", ["mailbox"], " kan bara läsa."],
   "81c67441d144d672": [["mailbox"], " behöver en nyare version av T3 Code."],
+  "a324005e22f130ed": ["Finns inte längre på ", ["mailbox"], ". Bara agenten kan skicka igen."],
   "234aac66bfaad7f8": [
     [
       "count",

@@ -134,7 +134,10 @@ export function MailboxSettings() {
         />
       ) : null}
       {stuck.map((entry) => (
-        <StuckMailRow key={`${entry.environmentId}:${entry.mailbox}`} stuck={entry} />
+        <StuckMailRow
+          key={`${entry.environmentId}:${entry.mailbox}:${entry.reason}`}
+          stuck={entry}
+        />
       ))}
     </SettingsSection>
   );

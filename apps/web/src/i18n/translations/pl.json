@@ -14355,6 +14355,7 @@
   "a2f15000cda4d611": ["Odpowiedz: ", ["agent"], "…"],
   "472d997acb54860e": "To połączenie pozwala czytać pocztę, ale nie odpowiadać",
   "e3ab2e2511c53475": "Wysyłanie",
+  "fa0a5b9eecf63d72": "Pliki są jeszcze przesyłane",
   "f31917b6fa995267": "Wyślij",
   "cd510d9826cff631": "Pytanie",
   "cd3b0a50129211f8": ["Trafi do ", ["machine"], ", gdy znów będzie dostępny"],
@@ -14497,6 +14498,7 @@
   "c7ad4361c5498a0a": [["mailbox"], " nie akceptuje już połączenia z ", ["machine"], "."],
   "dbaab74eea17a386": ["Połączenie z ", ["machine"], " do ", ["mailbox"], " pozwala tylko czytać."],
   "81c67441d144d672": [["mailbox"], " wymaga nowszej wersji T3 Code."],
+  "a324005e22f130ed": ["Nie ma już tego na ", ["mailbox"], ". Tylko agent może wysłać ponownie."],
   "234aac66bfaad7f8": [
     [
       "count",

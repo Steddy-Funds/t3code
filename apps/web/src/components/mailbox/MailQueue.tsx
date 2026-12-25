@@ -46,7 +46,10 @@ export function MailQueue() {
       {stuck.length > 0 ? (
         <div className="flex shrink-0 flex-col gap-1.5 px-(--sidebar-content-inset) pb-2">
           {stuck.map((entry) => (
-            <StuckMailNotice key={`${entry.environmentId}:${entry.mailbox}`} stuck={entry} />
+            <StuckMailNotice
+              key={`${entry.environmentId}:${entry.mailbox}:${entry.reason}`}
+              stuck={entry}
+            />
           ))}
         </div>
       ) : null}

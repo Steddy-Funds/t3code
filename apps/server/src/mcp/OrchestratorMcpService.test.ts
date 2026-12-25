@@ -3494,6 +3494,19 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       }).pipe(Effect.provide(layerInstances("mcp-children-named"))),
     );
 
+    it.effect("leaves a thread the user started on theirs, and its turns", () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* delegated(yield* startParent(mineInstanceId));
+        const { thread, runs } = yield* orchestrator.getThreadProjection(parentThreadId);
+        assert.equal(thread.modelSelection.instanceId, mineInstanceId);
+        assert.deepEqual(
+          runs.map((run) => run.providerInstanceId),
+          [mineInstanceId],
+        );
+      }).pipe(Effect.provide(layerInstances("mcp-children-own-thread"))),
+    );
+
     it.effect.each([
       { name: "names itself", parent: spareInstanceId, childrenInstanceId: codexInstanceId },
       { name: "names none", parent: mineInstanceId, childrenInstanceId: null },
@@ -4977,18 +4990,20 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         act: (
           mcp: OrchestratorMcpService.OrchestratorMcpService["Service"],
         ) => Effect.Effect<unknown, OrchestratorMcpFailure>,
+        defaults: NonNullable<Parameters<typeof service>[3]> = { project: onMine },
       ) {
         const inputs = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
         const strategies = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);
         const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
           Effect.provide(
-            service(
-              masterRepository,
-              strategies,
-              inputs,
-              { project: onMine },
-              { ...childrenRunOnCodex, ...saved },
-            ),
+            service(masterRepository, strategies, inputs, defaults, {
+              ...childrenRunOnCodex,
+              ...saved,
+              settings: {
+                ...childrenRunOnCodex.settings,
+                ...(defaults.environment && { defaultModelSelection: defaults.environment }),
+              },
+            }),
           ),
         );
         yield* act(mcp);
@@ -5010,6 +5025,17 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               .pipe(Effect.andThen(mcp.scheduleTask(client, request))),
           );
           assert.deepEqual(selections, [existing.modelSelection, storedSelection]);
+        }),
+      );
+
+      it.effect("runs a new-thread task on the named one of the server's default", () =>
+        Effect.gen(function* () {
+          const selections = yield* savedSelections(
+            {},
+            (mcp) => mcp.scheduleTask(client, { projectId, prompt: "Check the build", schedule }),
+            { project: null, environment: onMine },
+          );
+          assert.deepEqual(selections, [existing.modelSelection]);
         }),
       );
 

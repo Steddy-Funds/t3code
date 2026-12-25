@@ -68,6 +68,7 @@ import {
 } from "./compute.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
+import { ThreadBudgetFields } from "./threadBudget.ts";
 import { MAX_PIN_TAGS_PER_THREAD, PinTagSlug } from "./pinTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
 import { ThreadToolOverrides } from "./agentTools.ts";
@@ -193,6 +194,9 @@ export const OrchestrationV2LinkedSender = Schema.Struct({
   title: Schema.String,
 });
 export type OrchestrationV2LinkedSender = typeof OrchestrationV2LinkedSender.Type;
+
+export const ThreadGatewayKey = Schema.Literals(["user", "spare"]);
+export type ThreadGatewayKey = typeof ThreadGatewayKey.Type;
 
 /**
  * The workflow run a thread is an agent step of, with the step's name. `environmentId` is where
@@ -676,6 +680,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   pause: Schema.optional(Schema.NullOr(OrchestrationV2ThreadPause)),
+  ...ThreadBudgetFields,
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   promotedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -688,7 +693,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
-  gatewayKey: Schema.optional(Schema.Literals(["user", "spare"])),
+  gatewayKey: Schema.optional(ThreadGatewayKey),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -3029,6 +3034,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   pause: Schema.optional(Schema.NullOr(OrchestrationV2ThreadPause)),
   /** Only servers from before `pause` send this. */
   loadPause: Schema.optional(Schema.NullOr(OrchestrationV2LegacyLoadPause)),
+  ...ThreadBudgetFields,
   promotedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -3113,6 +3119,8 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   nativeSubagentsCompleted: OrchestrationV2ThreadShell.fields.nativeSubagentsCompleted,
   pause: OrchestrationV2ThreadShell.fields.pause,
   loadPause: OrchestrationV2ThreadShell.fields.loadPause,
+  budget: OrchestrationV2ThreadShell.fields.budget,
+  budgetsAbove: OrchestrationV2ThreadShell.fields.budgetsAbove,
   providerInstanceHistory: Schema.optionalKey(Schema.Array(ProviderInstanceId)),
   goal: OrchestrationV2ThreadShell.fields.goal,
   itemCount: Schema.optionalKey(OrchestrationV2ThreadShell.fields.itemCount),
@@ -3828,6 +3836,7 @@ export const OrchestrationV2Command = Schema.Union([
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
     /** Only the server sets this, for a thread that is a workflow run's agent step. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
+    gatewayKey: Schema.optional(ThreadGatewayKey),
     importedNativeThread: Schema.optional(
       Schema.Struct({
         ref: Schema.Struct({
@@ -4337,6 +4346,7 @@ export const OrchestrationV2Command = Schema.Union([
     runtimeMode: Schema.optional(RuntimeMode),
     /** Instead of its source's. */
     modelSelection: Schema.optional(ModelSelection),
+    gatewayKey: Schema.optional(ThreadGatewayKey),
     createdAt: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({

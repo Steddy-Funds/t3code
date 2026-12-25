@@ -366,6 +366,7 @@ import { requestUrl } from "./requestUrl.ts";
 import { codeIntelHandlers } from "./wsHandlers/codeIntel.ts";
 import { computeActorOf, computeHandlers } from "./wsHandlers/compute.ts";
 import { machineHandlers } from "./wsHandlers/machine.ts";
+import { threadBudgetHandlers } from "./wsHandlers/threadBudgets.ts";
 import { servedSitesHandlers } from "./wsHandlers/servedSites.ts";
 import { threadHandlers } from "./wsHandlers/threads.ts";
 
@@ -3668,6 +3669,7 @@ const layerWsRpc = (
           ...(yield* codeIntelHandlers),
           ...(yield* computeHandlers(currentSession)),
           ...(yield* machineHandlers()),
+          ...threadBudgetHandlers,
           ...(yield* servedSitesHandlers),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),

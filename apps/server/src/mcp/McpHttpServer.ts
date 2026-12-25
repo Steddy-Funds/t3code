@@ -316,6 +316,15 @@ const withSenderThread = (
     : { ...invocation, client: { ...invocation.client, senderThread: decoded.value } };
 };
 
+const withSpareTokens = (
+  invocation: McpInvocationContext.McpInvocationScope,
+  request: HttpServerRequest.HttpServerRequest,
+): McpInvocationContext.McpInvocationScope =>
+  invocation.client?.linked === true &&
+  request.headers[McpInvocationContext.SPARE_TOKENS_HEADER] === "1"
+    ? { ...invocation, client: { ...invocation.client, spendsSpareTokens: true } }
+    : invocation;
+
 /** Same bound as a client name at registration (`McpOAuth`). */
 const LINK_LABEL_MAX_LENGTH = 100;
 
@@ -486,7 +495,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       });
     }
     const asked = withModeLimit(
-      withLinkLabel(withSenderThread(invocation, request), request),
+      withSpareTokens(withLinkLabel(withSenderThread(invocation, request), request), request),
       request,
     );
     if (asked === undefined) return invalidModeLimit;

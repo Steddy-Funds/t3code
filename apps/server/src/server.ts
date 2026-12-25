@@ -824,7 +824,7 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
   ),
   Layer.provide(UsageLimitSources.layerResetFallback),
   Layer.provide(GatewayKeyBudget.layer),
-  Layer.provide(GatewayKeys.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
+  Layer.provideMerge(GatewayKeys.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
   Layer.provide(layerTaskFolders),
   Layer.provide(layerScheduledTaskWebhookOrigin),
   Layer.provide(ProviderUsageAnalytics.layer),

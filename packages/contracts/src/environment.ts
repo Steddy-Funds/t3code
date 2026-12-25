@@ -286,6 +286,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   processSigterm: Schema.optionalKey(Schema.Boolean),
   /** Saves and runs `load` scheduled tasks; older servers reject the schedule on decode. */
   loadSchedules: Schema.optionalKey(Schema.Boolean),
+  spareTokens: Schema.optionalKey(Schema.Boolean),
   /** Runs the built-in auto-buckets task and saves `machineResources.autoBuckets`; older servers drop the key. */
   machineAutoBuckets: Schema.optionalKey(Schema.Boolean),
   /** Writes guard.json and the `t3 guard` launcher, injects `T3CODE_GUARD`, and saves `machineResources.loadManagement`. */
@@ -298,6 +299,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   tokenBurnRates: Schema.optionalKey(Schema.Boolean),
   /** Serves `t3_thread_usage`, which linked environments call for the threads they delegated here. */
   threadUsageTree: Schema.optionalKey(Schema.Boolean),
+  threadBudgets: Schema.optionalKey(Schema.Boolean),
   /** Server saves and runs scheduled task `threadMode`; older servers ignore it. */
   scheduledTaskThreadModes: Schema.optionalKey(Schema.Boolean),
   /** Server stores a scheduled task's `sendMode`; older servers drop it and always queue. */

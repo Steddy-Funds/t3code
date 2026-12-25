@@ -64,6 +64,18 @@ An agent on another linked machine isn't told of a pause, only of the result. Fo
 
 **Add the key without typing it** (Linux and macOS): Save the key on one line in `<t3-home>/userdata/gateway-budget.key` on the environment's machine, as the user T3 Code runs as, with mode `600`. Save the gateway URL first. T3 Code stores the key and deletes the file within a minute, or when you click **Check connection**, which also tells you if the file was not accepted. A new file replaces the saved key.
 
+**Give your own threads a key of their own**: By default every thread of a provider uses that provider's key. With one or two more keys, T3 Code picks the key for each Claude and Codex thread whose provider calls this gateway:
+
+| Thread                                                                                                                                                              | Key                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| Started by the managing thread, and everything under it                                                                                                             | `gateway-spare.key`    |
+| You started it, or you typed in it and it is not a subagent. The managing thread and those listed in `gatewayBudget.standingThreadIds` in `settings.json` count too | `gateway-user.key`     |
+| Everything else                                                                                                                                                     | the provider's own key |
+
+Save each key like `gateway-budget.key`, in the same folder and with the same mode. Without a file, its threads stay on the provider's own key, and so does a provider with a key set in Claude's settings as `ANTHROPIC_AUTH_TOKEN` or in Codex's as `env_key`. When you type in a thread that an agent started, it changes to your key with that message, or with the first one after its background work has ended.
+
+A thread that the managing thread starts on a linked machine uses that machine's `gateway-spare.key`.
+
 ## Connect an HTTP quota source
 
 Open **Settings → Providers → Usage providers → Add HTTP source** with a GET endpoint (and optional bearer token) returning:

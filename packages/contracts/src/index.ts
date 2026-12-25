@@ -1,6 +1,7 @@
 export * from "./baseSchemas.ts";
 export * from "./canonicalDigest.ts";
 export * from "./assistantCitations.ts";
+export * from "./composerAction.ts";
 export * from "./composerContext.ts";
 export * from "./composerContextClipboard.ts";
 export * from "./background.ts";
@@ -75,6 +76,7 @@ export * from "./preview.ts";
 export * from "./previewAutomation.ts";
 export * from "./previewCapture.ts";
 export * from "./usage.ts";
+export * from "./threadBudget.ts";
 export * from "./scheduledTask.ts";
 export * from "./homeWidget.ts";
 export * from "./milestones.ts";

@@ -104,6 +104,8 @@ export const THREAD_SHELL_WIRE_POLICY = {
   nativeSubagentsCompleted: "keep",
   pause: "keep",
   loadPause: "keep",
+  budget: "keep",
+  budgetsAbove: "keep",
   providerInstanceHistory: "empty-array",
   goal: "null",
   itemCount: { default: 0 },

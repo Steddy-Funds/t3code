@@ -2,6 +2,7 @@ import {
   type EnvironmentId,
   type MailboxSettings,
   type MailboxSnapshot,
+  type MailClosedPage,
   type MailDetail,
   type MailId,
   type MailOrigin,
@@ -93,7 +94,35 @@ export function mailThreads({
   return [...threads.values()];
 }
 
-export const mailQueueTime = ({ queuedAt, sentAt }: MailSummary): string => queuedAt ?? sentAt;
+const mailQueueTime = ({ queuedAt, sentAt }: MailSummary): string => queuedAt ?? sentAt;
+
+export const mailRowTime = (mail: MailSummary): string =>
+  mail.status.state === "closed" ? mail.status.closedAt : mailQueueTime(mail);
+
+export interface ClosedMailList {
+  readonly mails: ReadonlyArray<MailSummary>;
+  readonly icons: MailIcons;
+  readonly nextCursor: string | null;
+}
+
+export function mergeClosedMailPages(pages: ReadonlyArray<MailClosedPage>): ClosedMailList {
+  const seen = new Set<MailId>();
+  const mails: Array<MailSummary> = [];
+  const icons: Record<string, MailProjectIcon | null> = {};
+  for (const page of pages) {
+    Object.assign(icons, page.icons);
+    for (const mail of page.mails) {
+      if (seen.has(mail.id)) continue;
+      seen.add(mail.id);
+      mails.push(mail);
+    }
+  }
+  return {
+    mails,
+    icons,
+    nextCursor: pages.at(-1)?.nextCursor ?? null,
+  };
+}
 
 export const isMailWaiting = ({ status }: MailSummary): boolean =>
   status.state === "open" || status.state === "incoming";
@@ -195,8 +224,21 @@ export function createMailboxEnvironmentAtoms<R, E>(
       }),
     ).pipe(Atom.withLabel(`environment-data:mailbox:revision:${key}`));
   });
+  const closedRevisionOf = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) =>
+      Option.match(AsyncResult.value(get(mailbox(environmentId))), {
+        onNone: () => null,
+        onSome: ({ closedRevision }) => closedRevision,
+      }),
+    ).pipe(Atom.withLabel(`environment-data:mailbox:closed-revision:${environmentId}`)),
+  );
   return {
     mailbox,
+    closed: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:mailbox:closed",
+      tag: WS_METHODS.mailboxClosed,
+      refreshTrigger: ({ environmentId }) => closedRevisionOf(environmentId),
+    }),
     mail: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:mailbox:mail",
       tag: WS_METHODS.mailboxGet,

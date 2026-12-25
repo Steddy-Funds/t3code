@@ -2,7 +2,7 @@ import {
   mailAgentName,
   mailCrowd,
   mailQueue,
-  mailQueueTime,
+  mailRowTime,
   mailTag,
   type MailboxView,
 } from "@t3tools/client-runtime/state/mailbox";
@@ -19,6 +19,13 @@ import { RelativeTimeLabel } from "../sidebar/SidebarThreadRow";
 import { ScrollArea } from "../ui/scroll-area";
 import { useSidebarMobile } from "../ui/sidebar";
 import { Skeleton } from "../ui/skeleton";
+import {
+  AnsweredLine,
+  closeAnsweredMail,
+  MailAnsweredList,
+  openAnsweredMail,
+  useShowingAnsweredMail,
+} from "./MailAnswered";
 import { MailIcon } from "./MailIcon";
 import { StuckMailNotice } from "./StuckMailNotice";
 
@@ -35,12 +42,23 @@ export function useOpenMailId(): string | null {
 export function MailQueue() {
   const mailbox = useMailboxState();
   const stuck = useStuckMail();
+  const showingAnswered = useShowingAnsweredMail();
   return (
     <>
       <ScrollArea className="min-h-0 flex-1">
         <div className="@container/mail-queue flex flex-col gap-0.5 px-(--sidebar-content-inset) py-2">
           {mailbox.state === "loading" ? <LoadingRows /> : null}
-          {mailbox.state === "ready" ? <MailRows view={mailbox.view} /> : null}
+          {mailbox.state === "ready" ? (
+            showingAnswered ? (
+              <MailAnsweredList
+                environmentId={mailbox.environmentId}
+                view={mailbox.view}
+                onBack={closeAnsweredMail}
+              />
+            ) : (
+              <MailRows view={mailbox.view} />
+            )
+          ) : null}
         </div>
       </ScrollArea>
       {stuck.length > 0 ? (
@@ -57,7 +75,7 @@ export function MailQueue() {
   );
 }
 
-function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
+export function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
   if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
   if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
   const rows = [...event.currentTarget.querySelectorAll<HTMLElement>("a")];
@@ -93,22 +111,25 @@ function MailRows({ view }: { view: MailboxView }) {
           </span>
         </p>
       ) : null}
-      <ul aria-label={gt`Mail waiting for you`} onKeyDown={moveBetweenRows}>
-        {mails.map((mail) => (
-          <li key={mail.id}>
-            <MailRow
-              mail={mail}
-              icon={mail.iconId === undefined ? null : view.icons[mail.iconId]}
-              isOpen={mail.id === openMailId}
-            />
-          </li>
-        ))}
-      </ul>
+      {mails.length > 0 ? (
+        <ul aria-label={gt`Mail waiting for you`} onKeyDown={moveBetweenRows}>
+          {mails.map((mail) => (
+            <li key={mail.id}>
+              <MailRow
+                mail={mail}
+                icon={mail.iconId === undefined ? null : view.icons[mail.iconId]}
+                isOpen={mail.id === openMailId}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <AnsweredLine hasQueue={mails.length > 0} onOpen={openAnsweredMail} />
     </>
   );
 }
 
-function MailRow({
+export function MailRow({
   mail,
   icon,
   isOpen,
@@ -152,7 +173,7 @@ function MailRow({
             {mail.title}
           </span>
           <span className="shrink-0 text-2xs tabular-nums text-sidebar-muted-foreground">
-            {beingWritten ? <T>Writing…</T> : <RelativeTimeLabel timestamp={mailQueueTime(mail)} />}
+            {beingWritten ? <T>Writing…</T> : <RelativeTimeLabel timestamp={mailRowTime(mail)} />}
           </span>
         </span>
         <span className="flex h-4.5 min-w-0 items-center gap-2 text-2xs text-sidebar-muted-foreground">
@@ -190,7 +211,7 @@ function MailTagBadge({ mail }: { mail: MailSummary }) {
 
 const ROW_WIDTHS = ["w-4/5", "w-3/5", "w-2/3", "w-1/2"];
 
-function LoadingRows() {
+export function LoadingRows() {
   const gt = useGT();
   return (
     <div role="status" aria-label={gt`Loading mail`}>

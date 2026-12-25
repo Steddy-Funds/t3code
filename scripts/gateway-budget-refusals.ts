@@ -1,0 +1,699 @@
+#!/usr/bin/env node
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-console -- drives a server and CLIs from outside
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeNet from "node:net";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
+import * as NodeTimersPromises from "node:timers/promises";
+
+import {
+  CAUSES,
+  FakeBudgetGateway,
+  roleMark,
+  type ClosedBy,
+  type Step,
+} from "./scenarios/fakeBudgetGateway.ts";
+
+const HELP = `Usage: node scripts/gateway-budget-refusals.ts <case>... [--app <checkout>] [--first-app <checkout>] [--auto-resume] [--provider codex] [--keep-bodies] [--cause budget|login|listedLogin|providerLimit|error]
+
+Runs a real T3 server and the real CLI on a throwaway home against a fake gateway that
+refuses on a key budget, and prints what each thread did.
+Cases: midTurn, wokenThenRefused, childrenRefused, reportRefused, messages, restart, openLate, openEarly, loginUsedUp, listedLoginUsedUp, swarm,
+queuedMessage, unreadResult. These two stop single threads and check what the thread above
+hears; with --first-app the server starts on that checkout and restarts on --app.
+A server from before the fix told of queuedMessage under --cause error too, so skip that pair.`;
+
+const FORECAST_MS = 62_000;
+const WATCH_MS = 75_000;
+const ROLES = ["R", "C", "B1", "B2"] as const;
+
+interface Options {
+  readonly app: string;
+  readonly firstApp: string | undefined;
+  readonly autoResume: boolean;
+  readonly keepBodies: boolean;
+  readonly cause: ClosedBy;
+  readonly provider: "claudeAgent" | "codex";
+}
+
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const probe = NodeNet.createServer();
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as NodeNet.AddressInfo;
+      probe.close(() => resolve(port));
+    });
+  });
+
+const until = async (what: string, isTrue: () => boolean, timeoutMs = 45_000) => {
+  const endsAt = Date.now() + timeoutMs;
+  while (!isTrue()) {
+    if (Date.now() > endsAt) throw new Error(`Timed out waiting until ${what}`);
+    await NodeTimersPromises.setTimeout(50);
+  }
+};
+
+interface RunRow {
+  readonly role: string;
+  readonly threadId: string;
+  readonly ordinal: number;
+  readonly status: string;
+  readonly held: boolean;
+  readonly startedAt: string | null;
+  readonly completedAt: string | null;
+  readonly text: string;
+  readonly by: string;
+  readonly failure: {
+    readonly class: string;
+    readonly resetAt?: string;
+    readonly outage?: string;
+  } | null;
+  readonly failureText: string | null;
+}
+
+class Machine {
+  readonly gateway = new FakeBudgetGateway();
+  readonly home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-budget-"));
+  readonly options: Options;
+  readonly startedAt = Date.now();
+  #server: NodeChildProcess.ChildProcess | undefined;
+  #app: string;
+
+  constructor(options: Options) {
+    this.options = options;
+    this.#app = this.firstApp;
+  }
+
+  check(what: string, isTrue: boolean) {
+    this.note(`${isTrue ? "ok  " : "FAIL"} ${what}`);
+    if (!isTrue) process.exitCode = 1;
+  }
+
+  get firstApp() {
+    return this.options.firstApp ?? this.options.app;
+  }
+
+  async restart(app = this.options.app) {
+    await this.kill();
+    this.#app = app;
+    await this.start();
+  }
+
+  get #env() {
+    const { PATH = "" } = process.env;
+    return { PATH, HOME: NodePath.join(this.home, "user"), T3CODE_TELEMETRY_ENABLED: "false" };
+  }
+
+  note(text: string) {
+    console.log(`${((Date.now() - this.startedAt) / 1000).toFixed(1).padStart(6)}s  ${text}`);
+  }
+
+  async prepare() {
+    const url = await this.gateway.listen();
+    if (this.options.keepBodies) this.gateway.bodiesFile = NodePath.join(this.home, "bodies.jsonl");
+    const { provider, autoResume } = this.options;
+    const own = NodePath.join(this.home, "user");
+    const config = NodePath.join(own, provider === "codex" ? ".codex" : ".claude");
+    const project = NodePath.join(this.home, "project");
+    for (const folder of [config, project, NodePath.join(this.home, "t3/userdata")])
+      NodeFS.mkdirSync(folder, { recursive: true });
+    if (provider === "codex")
+      NodeFS.writeFileSync(
+        NodePath.join(config, "config.toml"),
+        `model_provider = "fake"\n[model_providers.fake]\nname = "fake"\nbase_url = "${url}/v1"\nwire_api = "responses"\nenv_key = "FAKE_KEY"\n`,
+      );
+    NodeFS.writeFileSync(NodePath.join(project, "README.md"), "");
+    for (const args of [
+      ["init", "--quiet", "--initial-branch=main"],
+      ["add", "--all"],
+      [
+        "-c",
+        "user.name=Scenario",
+        "-c",
+        "user.email=scenario@example.invalid",
+        "commit",
+        "--quiet",
+        "--message",
+        "Initial commit",
+      ],
+    ])
+      NodeChildProcess.execFileSync("git", args, { cwd: project });
+    const environment =
+      provider === "codex"
+        ? [{ name: "FAKE_KEY", value: "scenario-key" }]
+        : [
+            { name: "ANTHROPIC_BASE_URL", value: url },
+            { name: "ANTHROPIC_AUTH_TOKEN", value: "scenario-key" },
+          ];
+    const others = ["codex", "claudeAgent", "cursor", "muse", "pi", "opencode", "antigravity"];
+    NodeFS.writeFileSync(
+      NodePath.join(this.home, "t3/userdata/settings.json"),
+      JSON.stringify({
+        autoResumeLimitedThreads: autoResume,
+        defaultModelSelection: { instanceId: provider, model: this.model },
+        providerInstances: Object.fromEntries(
+          others.map((driver) => [
+            driver,
+            driver === provider
+              ? { driver, enabled: true, environment }
+              : { driver, enabled: false },
+          ]),
+        ),
+      }),
+    );
+  }
+
+  get model() {
+    return this.options.provider === "codex" ? "gpt-6.3-astra" : "claude-sonnet-5-6";
+  }
+
+  async start() {
+    const port = await freePort();
+    const log = NodeFS.openSync(NodePath.join(this.home, "server.log"), "a");
+    const runtime = NodePath.join(this.home, "t3/userdata/server-runtime.json");
+    NodeFS.rmSync(runtime, { force: true });
+    this.#server = NodeChildProcess.spawn(
+      process.execPath,
+      [
+        "apps/server/src/bin.ts",
+        "serve",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        String(port),
+        "--base-dir",
+        NodePath.join(this.home, "t3"),
+        "--no-browser",
+      ],
+      { cwd: this.#app, env: this.#env, stdio: ["ignore", log, log], detached: true },
+    );
+    await until("the server listens", () => NodeFS.existsSync(runtime));
+    this.note("server up");
+  }
+
+  async kill() {
+    const server = this.#server;
+    if (server === undefined || server.exitCode !== null) return;
+    const ended = new Promise((resolve) => server.once("exit", resolve));
+    server.kill("SIGTERM");
+    await Promise.race([ended, NodeTimersPromises.setTimeout(20_000)]);
+    if (server.exitCode === null && server.signalCode === null) server.kill("SIGKILL");
+    this.note("server stopped");
+  }
+
+  cli(...args: ReadonlyArray<string>) {
+    return new Promise<string>((resolve, reject) =>
+      NodeChildProcess.execFile(
+        process.execPath,
+        ["apps/server/src/bin.ts", ...args, "--base-dir", NodePath.join(this.home, "t3")],
+        { cwd: this.#app, env: this.#env },
+        (error, stdout, stderr) =>
+          error ? reject(new Error(`${args[0]} ${args[1]}: ${stdout}${stderr}`)) : resolve(stdout),
+      ),
+    );
+  }
+
+  close(forecastMs = FORECAST_MS) {
+    this.gateway.close(forecastMs, this.options.cause);
+  }
+
+  async startRoot() {
+    const project = NodePath.join(this.home, "project");
+    await this.cli("project", "add", project, "--title", "demo");
+    for (let tries = 0; ; tries++) {
+      try {
+        await this.cli(
+          "thread",
+          "start",
+          project,
+          `${roleMark("R")} Do the work of R.`,
+          "--title",
+          "R",
+          "--provider",
+          this.options.provider,
+          "--model",
+          this.model,
+          "--json",
+        );
+        return;
+      } catch (error) {
+        if (tries === 20) throw error;
+        await NodeTimersPromises.setTimeout(1000);
+      }
+    }
+  }
+
+  #rows<Row>(query: string): ReadonlyArray<Row> {
+    const db = new NodeSqlite.DatabaseSync(NodePath.join(this.home, "t3/userdata/statev2.sqlite"), {
+      readOnly: true,
+    });
+    try {
+      return db.prepare(query).all() as unknown as ReadonlyArray<Row>;
+    } finally {
+      db.close();
+    }
+  }
+
+  threadOf(role: string) {
+    const [row] = this.#rows<{ thread_id: string }>(
+      `SELECT thread_id FROM orchestration_v2_projection_threads WHERE json_extract(payload_json, '$.title') = '${role}'`,
+    );
+    if (row === undefined) throw new Error(`No thread titled ${role}`);
+    return row.thread_id;
+  }
+
+  runs(): ReadonlyArray<RunRow> {
+    const rows = this.#rows<{
+      title: string;
+      thread_id: string;
+      run: string;
+      message: string | null;
+      error: string | null;
+    }>(`
+      SELECT json_extract(t.payload_json, '$.title') AS title, r.thread_id, r.payload_json AS run,
+        (SELECT m.payload_json FROM orchestration_v2_projection_messages m
+          WHERE m.message_id = json_extract(r.payload_json, '$.userMessageId')) AS message,
+        (SELECT i.payload_json FROM orchestration_v2_projection_turn_items i
+          WHERE i.run_id = r.run_id AND i.type = 'error' ORDER BY i.ordinal DESC LIMIT 1) AS error
+      FROM orchestration_v2_projection_runs r
+      JOIN orchestration_v2_projection_threads t ON t.thread_id = r.thread_id
+      ORDER BY title, r.ordinal`);
+    return rows.map(({ title, thread_id, run, message, error }) => {
+      const ran = JSON.parse(run);
+      const sent = message === null ? {} : JSON.parse(message);
+      const failure = error === null ? null : JSON.parse(error).failure;
+      return {
+        role: title,
+        threadId: thread_id,
+        ordinal: ran.ordinal,
+        status: ran.status,
+        held: ran.queueHeld === true,
+        startedAt: ran.startedAt,
+        completedAt: ran.completedAt,
+        text: String(sent.text ?? "").replaceAll(/\s+/gu, " "),
+        by: `${sent.createdBy}/${sent.creationSource}${sent.delegatedCompletion ? "/childResult" : ""}`,
+        failure,
+        failureText: failure?.message ?? null,
+      };
+    });
+  }
+
+  tasks() {
+    return this.#rows<{ payload_json: string }>(
+      `SELECT payload_json FROM orchestration_v2_projection_subagents`,
+    ).map(({ payload_json }) => {
+      const { title, status, completionDelivery, result } = JSON.parse(payload_json);
+      return {
+        title,
+        status,
+        delivery: completionDelivery?.state,
+        result: String(result ?? "").slice(0, 400),
+      };
+    });
+  }
+
+  recovery() {
+    return this.#rows<{ title: string; recovery: string | null }>(
+      `SELECT json_extract(payload_json, '$.title') AS title, json_extract(payload_json, '$.limitRecovery') AS recovery FROM orchestration_v2_projection_threads ORDER BY title`,
+    );
+  }
+
+  #since(iso: string | null) {
+    return iso === null ? "-" : `${((Date.parse(iso) - this.startedAt) / 1000).toFixed(1)}s`;
+  }
+
+  report(when: string) {
+    console.log(`\n--- ${when}`);
+    for (const run of this.runs()) {
+      const failure = run.failure
+        ? ` | ${run.failure.class}${run.failure.outage ? `/${run.failure.outage}` : ""} reset ${this.#since(run.failure.resetAt ?? null)} "${run.failureText?.slice(0, 150)}"`
+        : "";
+      console.log(
+        `${run.role.padEnd(3)}#${run.ordinal} ${run.status}${run.held ? " HELD" : ""} ${this.#since(run.startedAt)}..${this.#since(run.completedAt)} by ${run.by} "${run.text.slice(0, 110)}"${failure}`,
+      );
+    }
+    console.log("tasks", JSON.stringify(this.tasks()));
+    console.log("recovery", JSON.stringify(this.recovery()));
+    for (const role of [...this.gateway.roles, "none"]) {
+      const calls = this.gateway.callsOf(role);
+      const refused = calls.filter(({ status }) => status !== 200);
+      const at = ({ at: ms }: { readonly at: number }) => ((ms - this.startedAt) / 1000).toFixed(1);
+      const heard = [...(this.gateway.heard.get(role) ?? [])].join("\n");
+      const results = [
+        ...new Set(heard.match(/\b(?:B\d+ result: built|C report: pieces are in)/gu)),
+      ];
+      console.log(
+        `calls ${role.padEnd(4)} ok ${calls.length - refused.length} refused ${refused.length} [${refused.map(at).join(", ")}] steps left ${this.gateway.left(role)} last: ${calls.at(-1)?.answered ?? "-"} @${calls.at(-1) ? at(calls.at(-1)!) : "-"} knows [${results.join(", ")}]`,
+      );
+    }
+  }
+
+  async end() {
+    await this.kill();
+    this.gateway.stop();
+  }
+}
+
+const delegate = (role: string): Step => ({ do: "delegate", role });
+const work = (seconds?: number): Step =>
+  seconds === undefined ? { do: "work" } : { do: "work", seconds };
+const say = (text: string, thenClose = false): Step => ({ do: "say", text, thenClose });
+
+const allWorking = (gateway: FakeBudgetGateway) => {
+  gateway.play("R", [delegate("C"), work(), say("R report: all done")]);
+  gateway.play("C", [delegate("B1"), delegate("B2"), work(), say("C report: pieces are in")]);
+  gateway.play("B1", [work(), say("B1 result: built")]);
+  gateway.play("B2", [work(), say("B2 result: built")]);
+};
+
+const parentsWaiting = (gateway: FakeBudgetGateway, builderSeconds = 2) => {
+  gateway.play("R", [delegate("C"), say("R waits for C"), say("R report: all done")]);
+  gateway.play("C", [
+    delegate("B1"),
+    delegate("B2"),
+    say("C waits for the builders"),
+    say("C read one result"),
+    say("C report: pieces are in"),
+  ]);
+  gateway.play("B1", [work(), say("B1 result: built")]);
+  gateway.play("B2", [work(builderSeconds), say("B2 result: built")]);
+};
+
+const releaseAll = (gateway: FakeBudgetGateway) =>
+  gateway.roles.forEach((role) => gateway.release(role));
+
+const working = (gateway: FakeBudgetGateway, roles: ReadonlyArray<string>) =>
+  until(`${roles.join(", ")} work`, () =>
+    roles.every(
+      (role) => gateway.callsOf(role).filter((call) => call.answered === "work").length >= 2,
+    ),
+  );
+
+const watch = async (machine: Machine, what: string, ms: number) => {
+  await NodeTimersPromises.setTimeout(ms);
+  machine.report(what);
+};
+
+const closeAndOpen = async (machine: Machine, closedMs = FORECAST_MS + 5_000) => {
+  machine.note("budget closed");
+  await watch(machine, "closed", closedMs);
+  releaseAll(machine.gateway);
+  machine.gateway.open();
+  machine.note("budget open");
+  await watch(machine, "open", WATCH_MS);
+};
+
+const usedUpLogin = async (machine: Machine, closedBy: ClosedBy) => {
+  allWorking(machine.gateway);
+  await machine.startRoot();
+  await working(machine.gateway, ROLES);
+  machine.gateway.close(FORECAST_MS * 4, closedBy);
+  machine.note("login used up, budget empty");
+  await watch(machine, "login used up, budget empty", 15_000);
+  machine.gateway.openBudgetAlone();
+  machine.note("budget open, login still used up");
+  await watch(machine, "budget open, login still used up", WATCH_MS);
+};
+
+const ended = (machine: Machine, role: string, count: number, status = "completed") =>
+  machine.runs().filter((run) => run.role === role && run.status === status).length >= count;
+
+const taskOf = (machine: Machine, role: string) =>
+  machine.tasks().filter(({ title }) => title === role);
+
+const hasFailed = (machine: Machine, role: string) =>
+  taskOf(machine, role).some(({ status }) => status === "failed");
+
+const heardBy = (machine: Machine, role: string) =>
+  [...(machine.gateway.heard.get(role) ?? [])].join("\n");
+
+const limitPasses = (machine: Machine) =>
+  machine.options.cause === "error"
+    ? Promise.resolve()
+    : until("the limit is over", () => Date.now() > machine.gateway.opensAt + 2_000, 120_000);
+
+const toldAboveOnce = async (machine: Machine, above: string, stopped: string) => {
+  if (machine.options.firstApp !== undefined) {
+    await NodeTimersPromises.setTimeout(10_000);
+    machine.check(`before the restart ${above} hears nothing`, !hasFailed(machine, stopped));
+    await machine.restart();
+  }
+  await until(`${above} is told`, () => hasFailed(machine, stopped), 30_000);
+  await until(
+    `${above} reads it`,
+    () => taskOf(machine, stopped)[0]?.delivery === "delivered",
+    120_000,
+  );
+  machine.report(`${above} was told of ${stopped}`);
+  const wakes = () =>
+    machine.runs().filter(({ role, by }) => role === above && by.endsWith("/childResult")).length;
+  const wakesBefore = wakes();
+  machine.check(`${above} was told once`, wakesBefore === 1);
+  await machine.restart();
+  await NodeTimersPromises.setTimeout(8_000);
+  machine.check(`a restart does not tell ${above} again`, wakes() === wakesBefore);
+};
+
+const cases: Record<string, (machine: Machine) => Promise<void>> = {
+  midTurn: async (machine) => {
+    allWorking(machine.gateway);
+    await machine.startRoot();
+    await working(machine.gateway, ROLES);
+    machine.close();
+    await closeAndOpen(machine);
+  },
+  wokenThenRefused: async (machine) => {
+    parentsWaiting(machine.gateway, 25);
+    machine.gateway.play("B1", [work(), say("B1 result: built", true)]);
+    machine.gateway.closeAfterSay = () => machine.close();
+    await machine.startRoot();
+    await until(
+      "C and R wait",
+      () => machine.gateway.left("C") === 2 && machine.gateway.left("R") === 1,
+    );
+    await until("B2 works", () => machine.gateway.callsOf("B2").length > 0);
+    await NodeTimersPromises.setTimeout(5_000);
+    machine.gateway.release("B1");
+    await until("the budget is closed", () => machine.gateway.isClosed);
+    await closeAndOpen(machine);
+  },
+  childrenRefused: async (machine) => {
+    parentsWaiting(machine.gateway);
+    await machine.startRoot();
+    await until(
+      "C and R wait",
+      () => machine.gateway.left("C") === 2 && machine.gateway.left("R") === 1,
+    );
+    await working(machine.gateway, ["B1", "B2"]);
+    await NodeTimersPromises.setTimeout(5_000);
+    machine.close();
+    await closeAndOpen(machine);
+  },
+  reportRefused: async (machine) => {
+    parentsWaiting(machine.gateway);
+    machine.gateway.play("C", [
+      delegate("B1"),
+      say("C waits for the builder"),
+      say("C report: pieces are in", true),
+    ]);
+    machine.gateway.closeAfterSay = () => machine.close();
+    await machine.startRoot();
+    await until(
+      "C and R wait",
+      () => machine.gateway.left("C") === 1 && machine.gateway.left("R") === 1,
+    );
+    await working(machine.gateway, ["B1"]);
+    await NodeTimersPromises.setTimeout(5_000);
+    releaseAll(machine.gateway);
+    await until("the budget is closed", () => machine.gateway.isClosed);
+    await closeAndOpen(machine);
+  },
+  messages: async (machine) => {
+    allWorking(machine.gateway);
+    await machine.startRoot();
+    await working(machine.gateway, ROLES);
+    await machine.cli("thread", "send", machine.threadOf("B1"), "[[queued-before]] also do this");
+    machine.close();
+    machine.note("budget closed");
+    await NodeTimersPromises.setTimeout(20_000);
+    for (const role of ["R", "C"])
+      await machine.cli("thread", "send", machine.threadOf(role), `[[sent-while-closed]] ${role}`);
+    await closeAndOpen(machine, 45_000);
+    for (const role of ROLES) {
+      const heard = [...(machine.gateway.heard.get(role) ?? [])].join("\n");
+      console.log(
+        `heard ${role}: queued-before ${heard.includes("[[queued-before]]")}, sent-while-closed ${heard.includes("[[sent-while-closed]]")}`,
+      );
+    }
+  },
+  swarm: async (machine) => {
+    const builders = Array.from({ length: 8 }, (_, index) => `B${index + 1}`);
+    machine.gateway.play("R", [delegate("C"), work(), say("R report: all done")]);
+    machine.gateway.play("C", [...builders.map(delegate), work(), say("C report: pieces are in")]);
+    for (const role of builders) machine.gateway.play(role, [work(), say(`${role} result: built`)]);
+    await machine.startRoot();
+    await working(machine.gateway, ["R", "C", ...builders]);
+    machine.close();
+    await closeAndOpen(machine, 55_000);
+  },
+  restart: async (machine) => {
+    allWorking(machine.gateway);
+    await machine.startRoot();
+    await working(machine.gateway, ROLES);
+    machine.close();
+    machine.note("budget closed");
+    await watch(machine, "closed, before the restart", 20_000);
+    await machine.kill();
+    await machine.start();
+    await closeAndOpen(machine, 45_000);
+  },
+  openLate: async (machine) => {
+    allWorking(machine.gateway);
+    await machine.startRoot();
+    await working(machine.gateway, ROLES);
+    machine.close();
+    await closeAndOpen(machine, FORECAST_MS + 40_000);
+  },
+  queuedMessage: async (machine) => {
+    const { gateway } = machine;
+    gateway.play("R", [delegate("C"), say("R waits for C"), say("R report: all done")]);
+    gateway.play("C", [
+      delegate("B1"),
+      say("C waits for the builder"),
+      say("C report: the builder stopped"),
+      say("C report: the builder is done"),
+    ]);
+    gateway.play("B1", [work(), say("B1 result: built"), say("B1 result: the rest too")]);
+    await machine.startRoot();
+    await until("C and R wait", () => ended(machine, "C", 1) && ended(machine, "R", 1));
+    await working(gateway, ["B1"]);
+    await machine.cli("thread", "send", machine.threadOf("B1"), "[[queued-before]] also do this");
+    await NodeTimersPromises.setTimeout(4_000);
+    machine.check(
+      "a working child with a queued message is not told as failed",
+      !hasFailed(machine, "B1"),
+    );
+    machine.check("its message waits", ended(machine, "B1", 1, "queued"));
+    gateway.refuse(["B1"], FORECAST_MS, machine.options.cause);
+    await until("B1 stops", () => ended(machine, "B1", 1, "failed"));
+    await toldAboveOnce(machine, "C", "B1");
+    machine.check(
+      "the parent reads that a message waits",
+      taskOf(machine, "B1")[0]?.result.includes("1 message") === true,
+    );
+    machine.check("the message is still there", ended(machine, "B1", 1, "queued"));
+    gateway.accept("B1");
+    gateway.release("B1");
+    await limitPasses(machine);
+    await machine.cli("thread", "send", machine.threadOf("B1"), "[[go-on]] go on");
+    await until(
+      "B1 reads both",
+      () => heardBy(machine, "B1").includes("[[queued-before]]"),
+      90_000,
+    );
+    machine.check("the child went on", heardBy(machine, "B1").includes("[[go-on]]"));
+    await until("B1 ends", () => ended(machine, "B1", 2), 60_000);
+    machine.report("the child went on");
+  },
+  unreadResult: async (machine) => {
+    const { gateway } = machine;
+    const builders = ["B1", "B2"];
+    gateway.play("R", [delegate("C"), say("R waits for C"), say("R report: all done")]);
+    gateway.play("C", [
+      ...builders.map(delegate),
+      say("C waits for the builders"),
+      say("C report: pieces are in"),
+    ]);
+    for (const role of builders) gateway.play(role, [work(1), say(`${role} result: built`)]);
+    gateway.holdLastAnswer("B1");
+    await machine.startRoot();
+    await until("C and R wait", () => ended(machine, "C", 1) && ended(machine, "R", 1));
+    await working(gateway, builders);
+    await machine.restart(machine.firstApp);
+    gateway.release("B1");
+    await until("B1 is about to answer", () =>
+      gateway.callsOf("B1").some(({ answered }) => answered === "say: B1 result: built"),
+    );
+    gateway.refuse(["C"], FORECAST_MS, machine.options.cause);
+    const sent = machine.cli("thread", "send", machine.threadOf("C"), "[[more]] and this");
+    await until("C starts its next turn", () => ended(machine, "C", 1, "starting"));
+    gateway.sendLastAnswer("B1");
+    await sent;
+    await until("C stops", () => ended(machine, "C", 1, "failed"));
+    await NodeTimersPromises.setTimeout(4_000);
+    machine.check("B1's result waits in C's queue", ended(machine, "C", 1, "queued"));
+    machine.check(
+      "a stopped thread whose builder still works is not told as failed",
+      !hasFailed(machine, "C"),
+    );
+    gateway.release("B2");
+    await until("B2 ends", () => ended(machine, "B2", 1));
+    await toldAboveOnce(machine, "R", "C");
+    machine.check(
+      "the thread above reads that results wait",
+      taskOf(machine, "C")[0]?.result.includes("2 results") === true,
+    );
+    gateway.accept("C");
+    await limitPasses(machine);
+    await machine.cli("thread", "send", machine.threadOf("C"), "[[go-on]] go on");
+    await until(
+      "C reads both results",
+      () => builders.every((role) => heardBy(machine, "C").includes(`${role} result: built`)),
+      90_000,
+    );
+    machine.check("the stopped thread went on", heardBy(machine, "C").includes("[[go-on]]"));
+    machine.report("the stopped thread went on");
+  },
+  loginUsedUp: (machine) => usedUpLogin(machine, "login"),
+  listedLoginUsedUp: (machine) => usedUpLogin(machine, "listedLogin"),
+  openEarly: async (machine) => {
+    allWorking(machine.gateway);
+    await machine.startRoot();
+    await working(machine.gateway, ROLES);
+    machine.gateway.close(FORECAST_MS * 3);
+    await closeAndOpen(machine, 30_000);
+  },
+};
+
+const args = process.argv.slice(2);
+const valueOf = (flag: string) => {
+  const at = args.indexOf(flag);
+  return at === -1 ? undefined : args.splice(at, 2)[1];
+};
+const has = (flag: string) => {
+  const at = args.indexOf(flag);
+  return at !== -1 && args.splice(at, 1).length === 1;
+};
+const cause = valueOf("--cause") ?? "budget";
+const firstApp = valueOf("--first-app");
+const options: Options = {
+  cause: CAUSES.find((known) => known === cause) ?? "budget",
+  app: NodePath.resolve(valueOf("--app") ?? NodePath.join(import.meta.dirname, "..")),
+  firstApp: firstApp === undefined ? undefined : NodePath.resolve(firstApp),
+  provider: valueOf("--provider") === "codex" ? "codex" : "claudeAgent",
+  autoResume: has("--auto-resume"),
+  keepBodies: has("--keep-bodies"),
+};
+if (args.length === 0 || args.some((name) => cases[name] === undefined)) {
+  console.log(HELP);
+  process.exit(1);
+}
+for (const name of args) {
+  const machine = new Machine(options);
+  console.log(
+    `\n=== ${name} ${options.provider} ${options.cause}${options.autoResume ? " auto-resume" : ""} ${machine.home}`,
+  );
+  try {
+    await machine.prepare();
+    await machine.start();
+    await cases[name]!(machine);
+  } catch (error) {
+    console.log(`FAILED ${String(error)}`);
+    machine.report("at the failure");
+    process.exitCode = 1;
+  } finally {
+    await machine.end();
+  }
+}

@@ -514,6 +514,112 @@ it.effect(
   },
 );
 
+it.effect.each([
+  ["a usage limit", "usage_limit"],
+  ["an ordinary error", "provider_error"],
+] as const)(
+  "waitForThread ends with the failed run when %s keeps the queue waiting",
+  ([, failureClass]) => {
+    const projectId = ProjectId.make("project:thread-management:wait-stopped");
+    const threadId = ThreadId.make("thread:thread-management:wait-stopped");
+
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const now = yield* DateTime.now;
+
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("wait-stopped:create"),
+        threadId,
+        projectId,
+        title: "Stopped",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      for (const [text, type] of [
+        ["first", "start_immediately"],
+        ["queued", "queue_after_active"],
+      ] as const)
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`wait-stopped:${text}`),
+          threadId,
+          messageId: MessageId.make(`wait-stopped:${text}`),
+          text,
+          attachments: [],
+          dispatchMode: { type },
+          createdBy: "agent",
+          creationSource: "mcp",
+        });
+      const { runs } = yield* orchestrator.getThreadProjection(threadId);
+      const [first, queued] = [runs[0]!, runs[1]!];
+      const wait = { projectId, threadId, timeoutMs: 60_000 };
+      const waiters = yield* Effect.forEach(
+        [wait, { ...wait, runId: queued.id, untilDelegatedWorkSettled: true }],
+        (input) => threads.waitForThread(input).pipe(Effect.forkChild),
+      );
+      yield* TestClock.adjust("50 millis");
+      for (const waiter of waiters) expect(waiter.pollUnsafe()).toBeUndefined();
+
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make("wait-stopped:event:error"),
+            type: "turn-item.updated",
+            threadId,
+            runId: first.id,
+            occurredAt: now,
+            payload: {
+              id: TurnItemId.make("turn-item:wait-stopped:error"),
+              threadId,
+              runId: first.id,
+              nodeId: first.rootNodeId,
+              providerThreadId: first.providerThreadId,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 100,
+              type: "error",
+              status: "failed",
+              title: null,
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              failure: {
+                class: failureClass,
+                message: "Stopped",
+                code: null,
+                retryable: null,
+              },
+            },
+          },
+          {
+            id: EventId.make("wait-stopped:event:failed"),
+            type: "run.updated",
+            threadId,
+            runId: first.id,
+            occurredAt: now,
+            payload: { ...first, status: "failed", startedAt: now, completedAt: now },
+          },
+        ],
+      });
+      yield* TestClock.adjust("1 minute");
+      for (const waiter of waiters)
+        expect(yield* Fiber.join(waiter)).toMatchObject({
+          timedOut: false,
+          run: { id: first.id, status: "failed" },
+        });
+    }).pipe(Effect.provide(makeLayer()));
+  },
+);
+
 it.effect("waitForThread follows a queued message into the run that delivered it", () => {
   const projectId = ProjectId.make("project:thread-management:wait-merged");
   const threadId = ThreadId.make("thread:thread-management:wait-merged");

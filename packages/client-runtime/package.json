@@ -1028,6 +1028,10 @@
       "types": "./src/state/loadPause.ts",
       "default": "./src/state/loadPause.ts"
     },
+    "./state/mailbox": {
+      "types": "./src/state/mailbox.ts",
+      "default": "./src/state/mailbox.ts"
+    },
     "./state/servedSites": {
       "types": "./src/state/servedSites.ts",
       "default": "./src/state/servedSites.ts"

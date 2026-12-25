@@ -10867,6 +10867,36 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "Fil plus disponible",
   "fa3ff3772d3cb1ba": "Fil sur une autre machine",
+  "12d674532011b38f": [
+    [
+      "threads",
+      "plural",
+      {
+        "one": [["threads"], " fil sur ", ["machine"], " n'a pas pu être compté"],
+        "other": [["threads"], " fils sur ", ["machine"], " n'ont pas pu être comptés"]
+      }
+    ]
+  ],
+  "78ef436b2d13b305": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["turns"], " tour d'un modèle sans tarif n'est pas compté"],
+        "other": [["turns"], " tours de modèles sans tarif ne sont pas comptés"]
+      }
+    ]
+  ],
+  "b1fe613a11a20718": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["turns"], " tour n'a pas indiqué ses tokens"],
+        "other": [["turns"], " tours n'ont pas indiqué leurs tokens"]
+      }
+    ]
+  ],
   "2a69e5a7c987613a": "Contrôle de l’ordinateur",
   "cade4b3919fbf44c": "Exécuter du JavaScript",
   "406c5498b85143cb": ["Skill : ", ["name"]],

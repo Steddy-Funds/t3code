@@ -1,5 +1,16 @@
 import type { TurnTokenUsage } from "@t3tools/contracts";
+import type { UsageSpeed } from "@t3tools/provider-core/server/usage";
 import type * as EffectCodexSchema from "effect-codex-app-server/schema";
+
+import {
+  addCounts,
+  addRequest,
+  countsBeyond,
+  modelUsageRows,
+  NO_TOKENS,
+  type RequestGroups,
+  type TokenCounts,
+} from "../usage/turnModelUsage.ts";
 
 type CodexCumulativeTokenUsage = {
   readonly inputTokens: number;
@@ -17,6 +28,9 @@ interface CodexTurnTokenUsageAccumulator {
   reasoningTokens: number;
   observed: boolean;
   hasSubagents: boolean;
+  // The same use by single response, for its price; the model is only known when it is read.
+  readonly requests: RequestGroups;
+  beyondRequests: TokenCounts;
 }
 
 export interface CodexTurnTokenUsageState {
@@ -61,6 +75,8 @@ export function getCodexTurnAccumulator(
     reasoningTokens: 0,
     observed: false,
     hasSubagents: false,
+    requests: new Map(),
+    beyondRequests: NO_TOKENS,
   };
   state.byTurnId.set(turnId, created);
   return created;
@@ -76,6 +92,22 @@ function codexCountersRegressed(
     current.outputTokens < previous.outputTokens ||
     current.reasoningTokens < previous.reasoningTokens
   );
+}
+
+// Codex counts cache reads and writes inside inputTokens.
+function codexCounts(usage: CodexCumulativeTokenUsage): TokenCounts {
+  const cachedInputTokens = Math.min(usage.inputTokens, usage.cachedInputTokens);
+  const cacheCreationTokens = Math.min(
+    usage.inputTokens - cachedInputTokens,
+    usage.cacheCreationTokens ?? 0,
+  );
+  return {
+    uncachedInputTokens: usage.inputTokens - cachedInputTokens - cacheCreationTokens,
+    cachedInputTokens,
+    cacheCreationTokens,
+    cacheCreation1hTokens: 0,
+    outputTokens: usage.outputTokens,
+  };
 }
 
 /** total is thread-wide; last covers the newest model response. */
@@ -104,6 +136,7 @@ export function accumulateCodexTurnTokenUsage(
   state: CodexTurnTokenUsageState,
   turnId: string,
   usage: EffectCodexSchema.V2ThreadTokenUsageUpdatedNotification["tokenUsage"],
+  speed: UsageSpeed = "standard",
 ): void {
   const current = codexTokenUsageBreakdown(usage.total);
   if (state.activeTurnId !== turnId) {
@@ -122,11 +155,8 @@ export function accumulateCodexTurnTokenUsage(
   }
 
   const accumulator = getCodexTurnAccumulator(state, turnId);
-  const delta = codexTurnTokenUsageDelta(
-    state.baseline,
-    current,
-    codexTokenUsageBreakdown(usage.last),
-  );
+  const last = codexTokenUsageBreakdown(usage.last);
+  const delta = codexTurnTokenUsageDelta(state.baseline, current, last);
   state.baseline = current;
 
   if (
@@ -136,6 +166,14 @@ export function accumulateCodexTurnTokenUsage(
     delta.reasoningTokens > 0
   ) {
     accumulator.observed = true;
+    // Growth past the newest response is of responses whose own size was never reported.
+    const several = delta.inputTokens > last.inputTokens;
+    const counts = codexCounts(several ? last : delta);
+    addRequest(accumulator.requests, { model: "", speed, counts });
+    accumulator.beyondRequests = addCounts(
+      accumulator.beyondRequests,
+      countsBeyond(codexCounts(delta), counts),
+    );
   }
   accumulator.inputTokens += delta.inputTokens;
   accumulator.cachedInputTokens += delta.cachedInputTokens;
@@ -176,6 +214,13 @@ function codexTurnTokenUsage(
     reasoningTokens: Math.min(usage.outputTokens, usage.reasoningTokens),
     hasSubagents: usage.hasSubagents,
     ...models,
+    ...(model === undefined
+      ? {}
+      : {
+          modelUsage: modelUsageRows(usage.requests, new Map([["", usage.beyondRequests]])).map(
+            (row) => ({ ...row, model }),
+          ),
+        }),
   };
 }
 

@@ -11599,6 +11599,42 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "Wątek już niedostępny",
   "fa3ff3772d3cb1ba": "Wątek na innej maszynie",
+  "12d674532011b38f": [
+    [
+      "threads",
+      "plural",
+      {
+        "one": ["Nie udało się policzyć ", ["threads"], " wątku na ", ["machine"]],
+        "few": ["Nie udało się policzyć ", ["threads"], " wątków na ", ["machine"]],
+        "many": ["Nie udało się policzyć ", ["threads"], " wątków na ", ["machine"]],
+        "other": ["Nie udało się policzyć ", ["threads"], " wątku na ", ["machine"]]
+      }
+    ]
+  ],
+  "78ef436b2d13b305": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Nie uwzględniono ", ["turns"], " tury modelu bez ceny"],
+        "few": ["Nie uwzględniono ", ["turns"], " tur modeli bez ceny"],
+        "many": ["Nie uwzględniono ", ["turns"], " tur modeli bez ceny"],
+        "other": ["Nie uwzględniono ", ["turns"], " tury modeli bez ceny"]
+      }
+    ]
+  ],
+  "b1fe613a11a20718": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["turns"], " tura nie podała liczby tokenów"],
+        "few": [["turns"], " tury nie podały liczby tokenów"],
+        "many": [["turns"], " tur nie podało liczby tokenów"],
+        "other": [["turns"], " tury nie podało liczby tokenów"]
+      }
+    ]
+  ],
   "2a69e5a7c987613a": "Korzystanie z komputera",
   "cade4b3919fbf44c": "Wykonaj JavaScript",
   "406c5498b85143cb": ["Umiejętność: ", ["name"]],

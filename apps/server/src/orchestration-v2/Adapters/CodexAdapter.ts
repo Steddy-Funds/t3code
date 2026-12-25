@@ -165,6 +165,7 @@ import {
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as WindowsProcessEnvironment from "../../process/windowsProcessEnvironment.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
+import { codexSpeed } from "../../provider/Drivers/codexUsage.ts";
 import { ServerConfig } from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -6187,10 +6188,19 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
 
         yield* client.handleServerNotification("thread/tokenUsage/updated", (payload) =>
           Effect.gen(function* () {
+            const running = yield* findActiveTurnByNativeThreadId(payload.threadId);
+            const serviceTier =
+              running === undefined || running.subagent !== null
+                ? subagentSelections
+                    .get(payload.threadId)
+                    ?.options?.find((option) => option.id === "serviceTier")?.value
+                : (running.appliedServiceTier ??
+                  getCodexServiceTierOptionValue(running.input.modelSelection));
             accumulateCodexTurnTokenUsage(
               usageStateForThread(payload.threadId),
               payload.turnId,
               payload.tokenUsage,
+              codexSpeed(serviceTier),
             );
             const context = yield* awaitActiveTurn(payload.turnId);
             if (context === undefined) {

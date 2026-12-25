@@ -25969,6 +25969,7 @@
       }
     ]
   ],
+  "3522376c1f603596": "Не удалось учесть некоторые отдельно запущенные треды",
   "12d674532011b38f": [
     [
       "threads",
@@ -25981,11 +25982,33 @@
       }
     ]
   ],
+  "78ef436b2d13b305": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Не учтён ", ["turns"], " ход модели без цены"],
+        "few": ["Не учтены ", ["turns"], " хода моделей без цены"],
+        "many": ["Не учтено ", ["turns"], " ходов моделей без цены"],
+        "other": ["Не учтено ", ["turns"], " хода моделей без цены"]
+      }
+    ]
+  ],
+  "b1fe613a11a20718": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["turns"], " ход не сообщил число токенов"],
+        "few": [["turns"], " хода не сообщили число токенов"],
+        "many": [["turns"], " ходов не сообщили число токенов"],
+        "other": [["turns"], " хода не сообщили число токенов"]
+      }
+    ]
+  ],
   "0701b4cb498eba8a": "Самые дорогие треды",
   "6c9aa89730dc32f3": "По моделям",
   "354ea2435a38c9a8": "unpriced",
-  "ba6a06a7d7b2cffb": [["turns"], " turns from unpriced models are not counted"],
-  "58a74cbcd9105426": [["turns"], " turns reported no token counts"],
   "f6132afc27e7d785": "Subscriptions bill differently; this is what the tokens would cost on the API.",
   "5ac6699cf30c0650": [["title"], ": ", ["tokens"], " tokens"],
   "12a69ce47991d028": ["Input ", ["count"]],

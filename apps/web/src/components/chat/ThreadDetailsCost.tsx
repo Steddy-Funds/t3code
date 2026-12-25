@@ -5,8 +5,9 @@ import {
   formatTokens,
   formatUsd,
 } from "@t3tools/shared/usageFormat";
+import { threadUsageGaps } from "@t3tools/shared/threadUsageCopy";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
-import { part, plural, useGT } from "gt-react";
+import { part, plural, useGT, useMessages } from "gt-react";
 import { MessagesSquareIcon } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 
@@ -148,11 +149,11 @@ function CostSegment({
   readonly pricingKnown: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const measured = scope.providerTurns - scope.unmeasuredTurns;
   const priced = pricingKnown && measured > scope.unpricedTurns;
   const cost = formatUsd(scope.costUsd);
-  const uncounted = usage.uncounted ?? [];
-  const partial = uncounted.length > 0 || scope.unpricedTurns > 0 || scope.unmeasuredTurns > 0;
+  const gaps = threadUsageGaps(scope, usage.uncounted).map((gap) => m(gap));
   const largest = (usage.largest ?? []).slice(0, LARGEST_SHOWN);
   return (
     <Segment
@@ -161,7 +162,7 @@ function CostSegment({
         priced ? (
           <span className="text-foreground">
             {formatCompactUsd(scope.costUsd)}
-            {partial ? "+" : ""}
+            {gaps.length > 0 ? "+" : ""}
           </span>
         ) : (
           <Unmeasured />
@@ -192,11 +193,11 @@ function CostSegment({
               partial={usage.launchedPartial === true}
             />
           ) : null}
-          {uncounted.map((machine) => (
-            <span key={machine.environmentId} className="text-muted-foreground">
-              {gt`${plural({ threads: machine.threads }, { one: part`${{ threads: machine.threads }} thread on ${{ machine: machine.label }} could not be counted`, other: part`${{ threads: machine.threads }} threads on ${{ machine: machine.label }} could not be counted` })}`}
+          {priced && usage.launched && usage.launchedPartial ? (
+            <span className="text-muted-foreground">
+              {gt`Some threads started on their own could not be counted`}
             </span>
-          ))}
+          ) : null}
           {priced && scope.threads > 1 && largest.length > 0 ? (
             <>
               <span className="mt-1 text-foreground">{gt`Most expensive threads`}</span>
@@ -223,16 +224,11 @@ function CostSegment({
               </span>
             </span>
           ))}
-          {scope.unpricedTurns > 0 ? (
-            <span className="text-muted-foreground">
-              {gt`${{ turns: formatCount(scope.unpricedTurns) }} turns from unpriced models are not counted`}
+          {gaps.map((gap) => (
+            <span key={gap} className="text-muted-foreground">
+              {gap}
             </span>
-          ) : null}
-          {scope.unmeasuredTurns > 0 ? (
-            <span className="text-muted-foreground">
-              {gt`${{ turns: formatCount(scope.unmeasuredTurns) }} turns reported no token counts`}
-            </span>
-          ) : null}
+          ))}
           <span className="text-muted-foreground">
             {gt`Subscriptions bill differently; this is what the tokens would cost on the API.`}
           </span>

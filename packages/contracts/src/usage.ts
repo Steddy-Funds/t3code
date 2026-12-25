@@ -213,7 +213,10 @@ export const ThreadUsageScope = Schema.Struct({
   costUsd: Schema.Number,
   models: ForwardCompatibleArray(ThreadUsageModel),
   providerTurns: NonNegativeInt,
-  /** Turns with no token counts, such as providers that do not report them. */
+  /**
+   * Turns that did work with no token counts, such as a provider's that reports none. One that ended
+   * before it reached a model is measured, at zero.
+   */
   unmeasuredTurns: NonNegativeInt,
   /** Measured turns whose model has no known rate; their tokens are not in costUsd. */
   unpricedTurns: NonNegativeInt,

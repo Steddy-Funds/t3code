@@ -10612,6 +10612,36 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "Thread no longer available",
   "fa3ff3772d3cb1ba": "Thread on another machine",
+  "12d674532011b38f": [
+    [
+      "threads",
+      "plural",
+      {
+        "one": [["threads"], " thread on ", ["machine"], " could not be counted"],
+        "other": [["threads"], " threads on ", ["machine"], " could not be counted"]
+      }
+    ]
+  ],
+  "78ef436b2d13b305": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["turns"], " turn from an unpriced model is not counted"],
+        "other": [["turns"], " turns from unpriced models are not counted"]
+      }
+    ]
+  ],
+  "b1fe613a11a20718": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["turns"], " turn reported no token counts"],
+        "other": [["turns"], " turns reported no token counts"]
+      }
+    ]
+  ],
   "2a69e5a7c987613a": "Computer use",
   "cade4b3919fbf44c": "Run JavaScript",
   "406c5498b85143cb": ["Skill: ", ["name"]],

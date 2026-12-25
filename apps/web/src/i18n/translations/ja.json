@@ -23341,6 +23341,7 @@
       }
     ]
   ],
+  "3522376c1f603596": "個別に開始された一部のスレッドは集計できませんでした",
   "12d674532011b38f": [
     [
       "threads",
@@ -23350,11 +23351,27 @@
       }
     ]
   ],
+  "78ef436b2d13b305": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["価格不明のモデルの ", ["turns"], " ターンは含まれていません"]
+      }
+    ]
+  ],
+  "b1fe613a11a20718": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["turns"], " ターンはトークン数が報告されていません"]
+      }
+    ]
+  ],
   "0701b4cb498eba8a": "コストの高いスレッド",
   "6c9aa89730dc32f3": "モデル別",
   "354ea2435a38c9a8": "unpriced",
-  "ba6a06a7d7b2cffb": [["turns"], " turns from unpriced models are not counted"],
-  "58a74cbcd9105426": [["turns"], " turns reported no token counts"],
   "f6132afc27e7d785": "Subscriptions bill differently; this is what the tokens would cost on the API.",
   "5ac6699cf30c0650": [["title"], ": ", ["tokens"], " tokens"],
   "12a69ce47991d028": ["Input ", ["count"]],

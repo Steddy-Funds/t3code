@@ -6,7 +6,6 @@ import {
   withoutEarlierClaudeUsage,
   type ClaudeTurnRequests,
   recordClaudeTurnRequest,
-  runningClaudeTurnTokenUsage,
 } from "./ClaudeTurnTokenUsage.ts";
 import {
   accumulateCodexTurnTokenUsage,
@@ -212,6 +211,7 @@ describe("billable native turn usage", () => {
             uncachedInputTokens: 0,
             cachedInputTokens,
             cacheCreationTokens,
+            cacheCreation1hTokens: 0,
             outputTokens: 0,
           },
         ],
@@ -238,15 +238,103 @@ describe("billable native turn usage", () => {
     record("main", "opus", true, 5);
     record("helper", "haiku", false, 70);
     const result = { subtype: "success", usage: { input_tokens: 5, output_tokens: 1 } } as const;
-    const running = runningClaudeTurnTokenUsage(requests, true);
-    const stored = (hasSubagents: boolean) =>
-      normalizeClaudeTurnTokenUsage(result, hasSubagents, "completed", [], { running });
-    expect(stored(true)).toMatchObject({ usageStatus: "complete", inputTokens: 5 });
-    expect(stored(true).modelUsage?.map((row) => [row.model, row.uncachedInputTokens])).toEqual([
+    const stored = normalizeClaudeTurnTokenUsage(result, true, "completed", [], { requests });
+    expect(stored).toMatchObject({ usageStatus: "complete", inputTokens: 5 });
+    expect(stored.modelUsage?.map((row) => [row.model, row.uncachedInputTokens])).toEqual([
       ["opus", 5],
       ["haiku", 70],
     ]);
-    expect(stored(false).modelUsage).toBeUndefined();
+  });
+
+  it("keeps what a Claude request's price depends on, and use no request shows apart", () => {
+    const requests: ClaudeTurnRequests = new Map();
+    const record = (messageId: string, read: number, hour: number, speed?: "fast") =>
+      recordClaudeTurnRequest(requests, {
+        messageId,
+        model: "claude-haiku-5-5",
+        root: true,
+        usage: {
+          input_tokens: 0,
+          cache_read_input_tokens: read,
+          cache_creation_input_tokens: 1_000,
+          cache_creation: { ephemeral_1h_input_tokens: hour },
+          output_tokens: 10,
+          speed,
+        },
+        source: "snapshot",
+      });
+    record("short", 60_000, 1_000);
+    record("short-too", 70_000, 0);
+    record("long", 150_000, 1_000);
+    record("fast", 60_000, 1_000, "fast");
+    const used = { inputTokens: 0, cacheReadInputTokens: 500_000, outputTokens: 50 };
+    const ledger = claudeLedgerDelta(
+      claudeModelLedger({ "claude-haiku-5-5": { inputTokens: 0, outputTokens: 0 } }),
+      claudeModelLedger({ "claude-haiku-5-5": { ...used, cacheCreationInputTokens: 4_000 } }),
+    );
+    const usage = {
+      input_tokens: 0,
+      cache_read_input_tokens: 340_000,
+      cache_creation_input_tokens: 4_000,
+      output_tokens: 40,
+    };
+    const row = { model: "claude-haiku-5-5", uncachedInputTokens: 0 };
+    expect(
+      normalizeClaudeTurnTokenUsage({ subtype: "success", usage }, false, "completed", [], {
+        ledger,
+        requests,
+      }).modelUsage,
+    ).toEqual([
+      {
+        ...row,
+        cachedInputTokens: 130_000,
+        cacheCreationTokens: 2_000,
+        cacheCreation1hTokens: 1_000,
+        outputTokens: 20,
+        modelCalls: 2,
+      },
+      {
+        ...row,
+        cachedInputTokens: 150_000,
+        cacheCreationTokens: 1_000,
+        cacheCreation1hTokens: 1_000,
+        outputTokens: 10,
+        modelCalls: 1,
+      },
+      {
+        ...row,
+        cachedInputTokens: 60_000,
+        cacheCreationTokens: 1_000,
+        cacheCreation1hTokens: 1_000,
+        outputTokens: 10,
+        modelCalls: 1,
+        speed: "fast",
+      },
+      { ...row, cachedInputTokens: 160_000, cacheCreationTokens: 0, outputTokens: 10 },
+    ]);
+  });
+
+  it("splits a Codex turn's short and long prompts, and use of unreported responses", () => {
+    const state = makeCodexTurnTokenUsageState();
+    state.activeTurnId = "turn";
+    const add = (total: number, last: number) =>
+      accumulateCodexTurnTokenUsage(
+        state,
+        "turn",
+        update(breakdown(total, 0, 0), breakdown(last, 0, 0)),
+      );
+    add(200_000, 200_000);
+    add(500_000, 300_000);
+    // The next two responses arrive as one update that names only the newest.
+    add(900_000, 210_000);
+    const usage = completeCodexTurnTokenUsage(state, "turn", true, "gpt");
+    expect(usage.inputTokens).toBe(900_000);
+    expect(usage.modelUsage?.map((row) => [row.uncachedInputTokens, row.modelCalls])).toEqual([
+      [200_000, 1],
+      [300_000, 1],
+      [210_000, 1],
+      [190_000, undefined],
+    ]);
   });
 
   it("adds Claude steering segments to the final measured result once", () => {

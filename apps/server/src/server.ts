@@ -286,6 +286,7 @@ import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAcco
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as ThreadUsageService from "./usage/ThreadUsageService.ts";
 import * as TokenBurnRates from "./usage/TokenBurnRates.ts";
+import * as TurnUsageCorrections from "./usage/TurnUsageCorrections.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
@@ -721,6 +722,7 @@ const layerThreadUsage = ThreadUsageService.layer.pipe(
   Layer.provide(layerServerEnvironment),
   Layer.provide(ServerSecretStore.layer),
   Layer.provide(layerServerSettings),
+  Layer.provideMerge(TurnUsageCorrections.layer),
   Layer.provideMerge(layerUsage),
 );
 
@@ -918,6 +920,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   LoadMonitor.layer,
   LoadPauseWorker.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   layerThreadRecordWorker,
+  TurnUsageCorrections.layerWorker,
   StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   DatabaseStorage.layer.pipe(
     Layer.provide(ProjectionMaintenance.layer),

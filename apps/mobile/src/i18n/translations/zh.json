@@ -9935,6 +9935,33 @@
   "b45f9c97ff41e89b": "网页",
   "754ba940c1d26125": "会话已不存在",
   "fa3ff3772d3cb1ba": "会话在另一台机器上",
+  "12d674532011b38f": [
+    [
+      "threads",
+      "plural",
+      {
+        "other": [["machine"], " 上有 ", ["threads"], " 个会话无法统计"]
+      }
+    ]
+  ],
+  "78ef436b2d13b305": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["未计入 ", ["turns"], " 个无定价模型的轮次"]
+      }
+    ]
+  ],
+  "b1fe613a11a20718": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["turns"], " 个轮次未报告 token 数"]
+      }
+    ]
+  ],
   "2a69e5a7c987613a": "计算机操控",
   "cade4b3919fbf44c": "运行 JavaScript",
   "406c5498b85143cb": ["技能：", ["name"]],

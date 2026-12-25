@@ -10810,6 +10810,36 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "Thread não está mais disponível",
   "fa3ff3772d3cb1ba": "Thread em outra máquina",
+  "12d674532011b38f": [
+    [
+      "threads",
+      "plural",
+      {
+        "one": ["Não foi possível contar ", ["threads"], " thread em ", ["machine"]],
+        "other": ["Não foi possível contar ", ["threads"], " threads em ", ["machine"]]
+      }
+    ]
+  ],
+  "78ef436b2d13b305": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["turns"], " turno de um modelo sem preço não foi contado"],
+        "other": [["turns"], " turnos de modelos sem preço não foram contados"]
+      }
+    ]
+  ],
+  "b1fe613a11a20718": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["turns"], " turno não informou a contagem de tokens"],
+        "other": [["turns"], " turnos não informaram a contagem de tokens"]
+      }
+    ]
+  ],
   "2a69e5a7c987613a": "Uso do computador",
   "cade4b3919fbf44c": "Executar JavaScript",
   "406c5498b85143cb": ["Skill: ", ["name"]],

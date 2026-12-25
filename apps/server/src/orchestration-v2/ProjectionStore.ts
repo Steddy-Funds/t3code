@@ -654,6 +654,20 @@ export interface ProjectionRecordFilter {
   };
 }
 
+/** Items only a model's work leaves behind, beside its messages. */
+const AGENT_WORK_ITEM_TYPES = [
+  "reasoning",
+  "proposed_plan",
+  "todo_list",
+  "command_execution",
+  "file_change",
+  "file_search",
+  "web_search",
+  "dynamic_tool",
+  "subagent",
+  "compaction",
+] as const satisfies ReadonlyArray<OrchestrationV2TurnItem["type"]>;
+
 // A fork inherits its source's history before it has messages of its own,
 // unless a portable handoff's budget left none of that history to deliver.
 const inheritsForkConversation = ({
@@ -675,9 +689,14 @@ const inheritsForkConversation = ({
 };
 
 export interface ProjectionLineageUsageTurn {
+  readonly id: string;
   readonly threadId: ThreadId;
   readonly startedAt: string | null;
   readonly completedAt: string | null;
+  /** It ended with no token counts though its agent did something, so it cost an unknown amount. */
+  readonly workedUncounted: boolean;
+  /** How long the main agent's last request kept its prompt cached. */
+  readonly promptCacheTtlMs: number | null;
   readonly usage: TurnTokenUsage | null;
 }
 
@@ -13829,15 +13848,33 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       }
       const [turnRows, toolRows, remoteRows] = yield* Effect.all([
         sql<{
+          readonly provider_turn_id: string;
           readonly thread_id: string;
           readonly started_at: string | null;
           readonly completed_at: string | null;
           readonly usage_json: string | null;
+          readonly prompt_cache_ttl_ms: number | null;
+          readonly worked_uncounted: number;
         }>`
-          SELECT thread_id, started_at, completed_at,
-            json_extract(payload_json, '$.turnTokenUsage') AS usage_json
-          FROM orchestration_v2_projection_provider_turns
-          WHERE thread_id IN ${sql.in(threadIds)}
+          SELECT turn.provider_turn_id, turn.thread_id, turn.started_at, turn.completed_at,
+            json_extract(turn.payload_json, '$.turnTokenUsage') AS usage_json,
+            json_extract(turn.payload_json, '$.tokenUsage.promptCacheTtlMs') AS prompt_cache_ttl_ms,
+            CASE WHEN turn.completed_at IS NOT NULL
+              AND COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.inputTokens'), 0) = 0
+              AND COALESCE(json_extract(turn.payload_json, '$.turnTokenUsage.outputTokens'), 0) = 0
+            THEN EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_turn_items item
+              WHERE item.thread_id = turn.thread_id
+                AND item.provider_turn_id = turn.provider_turn_id
+                AND (
+                  item.type IN ${sql.in(AGENT_WORK_ITEM_TYPES)}
+                  -- The text of a failed turn is its error, and a local command's its output.
+                  OR (item.type = 'assistant_message' AND turn.status <> 'failed'
+                    AND json_extract(turn.payload_json, '$.turnTokenUsage.localCommand') IS NOT 1)
+                )
+            ) ELSE 0 END AS worked_uncounted
+          FROM orchestration_v2_projection_provider_turns turn
+          WHERE turn.thread_id IN ${sql.in(threadIds)}
         `,
         sql<{ readonly thread_id: string; readonly count: number }>`
           SELECT thread_id, COUNT(*) AS count
@@ -13868,9 +13905,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return {
         threads,
         providerTurns: turnRows.map((row) => ({
+          id: row.provider_turn_id,
           threadId: ThreadId.make(row.thread_id),
           startedAt: row.started_at,
           completedAt: row.completed_at,
+          workedUncounted: row.worked_uncounted === 1,
+          promptCacheTtlMs: row.prompt_cache_ttl_ms,
           usage:
             row.usage_json === null
               ? null

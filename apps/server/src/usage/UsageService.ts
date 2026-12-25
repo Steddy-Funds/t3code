@@ -47,6 +47,7 @@ import type {
   ProviderUsageInstance,
   TranscriptUsageFormat,
   UsageRecord,
+  UsageSpeed,
 } from "@t3tools/provider-core/server/usage";
 import { grokUsageFormat } from "./grokTranscriptUsage.ts";
 import {
@@ -66,6 +67,7 @@ import {
   type RateTable,
   sameRateTable,
 } from "./usagePricing.ts";
+import { uncoveredPriceSteps } from "./turnModelUsage.ts";
 import { piLaunchSessionDir } from "@t3tools/provider-pi/server/usage";
 import {
   DESKTOP_HOST_SCOPE_ENV,
@@ -328,11 +330,36 @@ const decodeCachedSources = Schema.decodeUnknownOption(
   }),
 );
 
-/** Prices tokens at standard-speed list rates after the user's aliases and overrides. */
+/** What a price depends on besides the model and its token counts. */
+export interface UsagePriceDetail {
+  readonly cacheCreation1hTokens?: number | undefined;
+  /** How many requests the counts sum. Without it they take no long-prompt rate. */
+  readonly modelCalls?: number | undefined;
+  readonly speed?: UsageSpeed | undefined;
+}
+
+/** Prices tokens at list rates after the user's aliases and overrides. */
 export interface UsagePricer {
   readonly pricing: UsagePricing;
   /** Null when the model has no known rate. */
-  readonly price: (model: string, totals: UsageTokenTotals) => number | null;
+  readonly price: (
+    model: string,
+    totals: UsageTokenTotals,
+    detail?: UsagePriceDetail,
+  ) => number | null;
+}
+
+/** One driver's session logs, of the enabled instances whose usage the user allowed reading. */
+export interface AllowedTranscripts {
+  readonly driver: string;
+  readonly provider: UsageProviderKind;
+  readonly instanceIds: ReadonlySet<string>;
+  readonly dirs: ReadonlyArray<string>;
+  readonly format: TranscriptUsageFormat<unknown>;
+  /** The speed of records whose own log does not say it. */
+  readonly resolveSpeeds: (
+    records: ReadonlyArray<UsageRecord>,
+  ) => Effect.Effect<ReadonlyMap<UsageRecord, UsageSpeed>>;
 }
 
 export class UsageService extends Context.Service<
@@ -341,6 +368,7 @@ export class UsageService extends Context.Service<
     readonly readSummary: (input: UsageSummaryInput) => Effect.Effect<UsageSummary, UsageReadError>;
     readonly refreshRates: Effect.Effect<UsagePricing>;
     readonly pricer: Effect.Effect<UsagePricer, UsageReadError>;
+    readonly allowedTranscripts: Effect.Effect<ReadonlyArray<AllowedTranscripts>, UsageReadError>;
   }
 >()("t3/usage/UsageService") {}
 
@@ -585,6 +613,16 @@ export const make = Effect.gen(function* () {
     knownModels: rates.size,
   });
 
+  const warnOfUncoveredSteps = (table: RateTable) => {
+    const steps = uncoveredPriceSteps(table);
+    return steps.length === 0
+      ? Effect.void
+      : Effect.logWarning(
+          "The price table has long-prompt steps that recorded turns are not split at. Add them to PROMPT_PRICE_STEPS.",
+          { steps },
+        );
+  };
+
   const fetchRates = (url: string, accept = "application/json") =>
     httpClient.get(url, { headers: { accept } }).pipe(
       Effect.flatMap(HttpClientResponse.filterStatusOk),
@@ -601,16 +639,21 @@ export const make = Effect.gen(function* () {
   const loadSavedRates = yield* Effect.cached(
     fileSystem.readFileString(ratesCachePath).pipe(
       Effect.flatMap((raw) => decodeRatesCache(raw)),
-      Effect.map((saved) => {
-        const parsed = parseRateTable(saved.document);
-        if (parsed.size === 0) return;
-        if (!sameRateTable(rates, parsed)) rollupRatesVersion += 1;
-        rates = parsed;
-        ratesVersion += 1;
-        persistedRatesVersion = ratesVersion;
-        ratesFetchedAtMs = saved.fetchedAtMs;
-        ratesStatus = "cached";
-      }),
+      Effect.flatMap(
+        Effect.fnUntraced(function* (saved) {
+          const parsed = parseRateTable(saved.document);
+          if (parsed.size === 0) return;
+          if (!sameRateTable(rates, parsed)) {
+            rollupRatesVersion += 1;
+            yield* warnOfUncoveredSteps(parsed);
+          }
+          rates = parsed;
+          ratesVersion += 1;
+          persistedRatesVersion = ratesVersion;
+          ratesFetchedAtMs = saved.fetchedAtMs;
+          ratesStatus = "cached";
+        }),
+      ),
       Effect.ignoreCause,
     ),
   );
@@ -627,7 +670,10 @@ export const make = Effect.gen(function* () {
       return;
     }
 
-    if (!sameRateTable(rates, fetched.parsed)) rollupRatesVersion += 1;
+    if (!sameRateTable(rates, fetched.parsed)) {
+      rollupRatesVersion += 1;
+      yield* warnOfUncoveredSteps(fetched.parsed);
+    }
     rates = fetched.parsed;
     ratesVersion += 1;
     ratesFileUpdatedSinceBoot = true;
@@ -806,6 +852,32 @@ export const make = Effect.gen(function* () {
     }
     return requests;
   });
+
+  const allowedTranscripts = Effect.gen(function* () {
+    const settings = yield* readSettings;
+    return yield* Effect.forEach(
+      transcriptReaders,
+      Effect.fnUntraced(function* ({ driver, reader }) {
+        const instances = yield* usageInstances(driver, settings);
+        const directories = yield* Effect.forEach(instances, (instance) =>
+          reader.directories(instance, { awaitRefresh: false }),
+        );
+        return {
+          driver: driver.driverKind,
+          provider: reader.provider,
+          instanceIds: new Set<string>(instances.map((instance) => instance.instanceId)),
+          dirs: [
+            ...new Set(directories.flat().flatMap((entry) => entry.transcriptDirs ?? [entry.dir])),
+          ],
+          format: reader.format,
+          resolveSpeeds: (records) =>
+            reader.resolveServiceTiers === undefined
+              ? Effect.succeed(new Map())
+              : reader.resolveServiceTiers(records).pipe(Effect.provideContext(readerContext)),
+        } satisfies AllowedTranscripts;
+      }),
+    );
+  }).pipe(Effect.provideContext(readerContext), Effect.withSpan("UsageService.allowedTranscripts"));
 
   const resolveTranscriptDirs = Effect.fn("UsageService.resolveTranscriptDirs")(function* (
     settings: ServerSettingsValue,
@@ -2686,10 +2758,18 @@ export const make = Effect.gen(function* () {
     const aliases = resolveModelAliases(settings.usageModelAliases);
     return {
       pricing: pricing(),
-      price: (model, totals) => {
+      price: (model, totals, detail = {}) => {
         const priced = priceUsage(
           table,
-          { model: aliases.get(model) ?? model, totals, speed: "standard", reportedCostUsd: null },
+          {
+            model: aliases.get(model) ?? model,
+            totals,
+            speed: detail.speed ?? "standard",
+            cacheCreation1hTokens: detail.cacheCreation1hTokens ?? 0,
+            // A sum of unknown requests says nothing of any one prompt's size.
+            modelCalls: detail.modelCalls ?? Number.POSITIVE_INFINITY,
+            reportedCostUsd: null,
+          },
           overrides,
         );
         return priced.costSource === "unpriced" ? null : priced.costUsd;
@@ -2697,7 +2777,7 @@ export const make = Effect.gen(function* () {
     } satisfies UsagePricer;
   }).pipe(Effect.withSpan("UsageService.pricer"));
 
-  return { readSummary, refreshRates, pricer, awaitPersisted } as const;
+  return { readSummary, refreshRates, pricer, allowedTranscripts, awaitPersisted } as const;
 });
 
 const encodeRevisionPayload = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));

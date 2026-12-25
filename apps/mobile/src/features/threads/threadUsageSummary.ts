@@ -1,12 +1,14 @@
 import { plural, part as gtPart } from "gt-react-native";
 import type { ThreadUsage, ThreadUsageScope } from "@t3tools/contracts";
 import { formatCompactUsd, formatCount, formatTokens } from "@t3tools/shared/usageFormat";
+import { threadUsageGaps } from "@t3tools/shared/threadUsageCopy";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { mSource, msg } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";
 
 export interface ThreadUsageSummary {
+  /** The figures, then a line for each thing the cost leaves out. */
   readonly line: string;
   readonly threads: number;
   readonly priced: boolean;
@@ -26,14 +28,13 @@ function formatActiveDuration(ms: number, resolve: MessageResolver): string {
   return ms < 60_000 ? `${Math.round(ms / 1000)}s` : formatDuration(ms, resolve);
 }
 
+const costGaps = (scope: ThreadUsageScope, usage: ThreadUsage) =>
+  threadUsageGaps(scope, scope === usage.tree ? usage.uncounted : []);
+
 function formatScopeCost(scope: ThreadUsageScope, usage: ThreadUsage): string | null {
   const measured = scope.providerTurns - scope.unmeasuredTurns;
   if (usage.pricing.status === "unavailable" || measured <= scope.unpricedTurns) return null;
-  const partial =
-    scope.unpricedTurns > 0 ||
-    scope.unmeasuredTurns > 0 ||
-    (scope === usage.tree && (usage.uncounted?.length ?? 0) > 0);
-  return `${formatCompactUsd(scope.costUsd)}${partial ? "+" : ""}`;
+  return `${formatCompactUsd(scope.costUsd)}${costGaps(scope, usage).length > 0 ? "+" : ""}`;
 }
 
 /** One thread's own cost: "-" when nothing it ran has a price, null before its first turn. */
@@ -60,7 +61,10 @@ export function formatThreadUsageSummary(
   const active = formatActiveDuration(scope.activeMs, resolve);
 
   return {
-    line: `${cost} · ${tokens} · ${turns} · ${active}`,
+    line: [
+      `${cost} · ${tokens} · ${turns} · ${active}`,
+      ...costGaps(scope, usage).map((gap) => resolve(gap)),
+    ].join("\n"),
     threads: scope.threads,
     priced: price !== null,
   };

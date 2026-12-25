@@ -24432,6 +24432,7 @@
       }
     ]
   ],
+  "3522376c1f603596": "Não foi possível contar algumas threads iniciadas à parte",
   "12d674532011b38f": [
     [
       "threads",
@@ -24442,11 +24443,29 @@
       }
     ]
   ],
+  "78ef436b2d13b305": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["turns"], " turno de um modelo sem preço não foi contado"],
+        "other": [["turns"], " turnos de modelos sem preço não foram contados"]
+      }
+    ]
+  ],
+  "b1fe613a11a20718": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["turns"], " turno não informou a contagem de tokens"],
+        "other": [["turns"], " turnos não informaram a contagem de tokens"]
+      }
+    ]
+  ],
   "0701b4cb498eba8a": "Threads mais caras",
   "6c9aa89730dc32f3": "Por modelo",
   "354ea2435a38c9a8": "unpriced",
-  "ba6a06a7d7b2cffb": [["turns"], " turns from unpriced models are not counted"],
-  "58a74cbcd9105426": [["turns"], " turns reported no token counts"],
   "f6132afc27e7d785": "Subscriptions bill differently; this is what the tokens would cost on the API.",
   "5ac6699cf30c0650": [["title"], ": ", ["tokens"], " tokens"],
   "12a69ce47991d028": ["Input ", ["count"]],

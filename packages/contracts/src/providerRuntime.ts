@@ -70,6 +70,8 @@ const TurnTokenUsageCommonFields = {
   ),
   // Everything the turn used, main agent and other work, per model that did it. When present it
   // replaces the counts above for pricing; absent when the provider reports no per-model split.
+  // A model has one row per speed and prompt-size band its requests fell in, so no row mixes
+  // requests of two prices. Use no single request accounts for has a row without `modelCalls`.
   modelUsage: Schema.optional(
     Schema.Array(
       Schema.Struct({
@@ -77,7 +79,12 @@ const TurnTokenUsageCommonFields = {
         uncachedInputTokens: NonNegativeInt,
         cachedInputTokens: NonNegativeInt,
         cacheCreationTokens: NonNegativeInt,
+        // The part of cacheCreationTokens written with a 1-hour lifetime.
+        cacheCreation1hTokens: Schema.optional(NonNegativeInt),
         outputTokens: NonNegativeInt,
+        modelCalls: Schema.optional(NonNegativeInt),
+        // Absent means standard speed.
+        speed: Schema.optional(Schema.Literals(["fast", "ultrafast"])),
       }),
     ),
   ),

@@ -95,9 +95,15 @@ function parseClaudeRecord(parsed: unknown): readonly UsageRecord[] {
     dedupeKey,
   };
 
+  // Claude Code marks every line a forked session's log repeats from the one it was forked off.
+  const copied =
+    typeof record["forkedFrom"] === "object" && record["forkedFrom"] !== null
+      ? { copied: true as const }
+      : {};
+
   // Top-level `usage` is the executor's alone. Advisor calls run on another model at its own rates
   // and appear only in `iterations`, so each one is its own record under that model.
-  const records = [executor];
+  const records: UsageRecord[] = [{ ...executor, ...copied }];
   const iterations: readonly unknown[] = Array.isArray(usageRecord["iterations"])
     ? usageRecord["iterations"]
     : [];
@@ -119,6 +125,7 @@ function parseClaudeRecord(parsed: unknown): readonly UsageRecord[] {
       reportedCostUsd: null,
       speed: executor.speed,
       dedupeKey: dedupeKey === null ? null : `${dedupeKey}:advisor:${index}`,
+      ...copied,
     });
   }
   return records;
@@ -131,6 +138,7 @@ export const claudeUsageFormat: TranscriptUsageFormat<void> = {
     requestId: true,
     sessionId: true,
     costUSD: true,
+    forkedFrom: { sessionId: true },
     message: { id: true, model: true, usage: true },
   },
   usageMarkers: ['"usage"'],

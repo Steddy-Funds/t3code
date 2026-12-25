@@ -10722,6 +10722,36 @@
   "b45f9c97ff41e89b": "Webb",
   "754ba940c1d26125": "Tråden är inte längre tillgänglig",
   "fa3ff3772d3cb1ba": "Tråd på en annan dator",
+  "12d674532011b38f": [
+    [
+      "threads",
+      "plural",
+      {
+        "one": [["threads"], " tråd på ", ["machine"], " kunde inte räknas"],
+        "other": [["threads"], " trådar på ", ["machine"], " kunde inte räknas"]
+      }
+    ]
+  ],
+  "78ef436b2d13b305": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["turns"], " tur från en modell utan pris räknas inte"],
+        "other": [["turns"], " turer från modeller utan pris räknas inte"]
+      }
+    ]
+  ],
+  "b1fe613a11a20718": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["turns"], " tur rapporterade inget antal token"],
+        "other": [["turns"], " turer rapporterade inget antal token"]
+      }
+    ]
+  ],
   "2a69e5a7c987613a": "Datoranvändning",
   "cade4b3919fbf44c": "Kör JavaScript",
   "406c5498b85143cb": ["Färdighet: ", ["name"]],

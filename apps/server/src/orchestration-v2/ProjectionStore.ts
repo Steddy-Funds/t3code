@@ -718,6 +718,7 @@ export interface ProjectionUsageThread {
   } | null;
   /** The selected model, for turns recorded before usage carried model ids. */
   readonly model: string | null;
+  readonly isSettled: boolean;
 }
 
 /** A thread in a linked environment that a thread here sent work to. */
@@ -728,6 +729,7 @@ export interface ProjectionUsageRemoteThread {
   readonly label: string;
   /** `messaged`: only follow-ups name it, so it may work for another. `moved`: the thread itself. */
   readonly relation: "delegated" | "messaged" | "moved";
+  readonly isOver: boolean;
 }
 
 export interface ProjectionThreadUsageRecords {
@@ -13985,6 +13987,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           readonly moved_environment: string | null;
           readonly moved_thread: string | null;
           readonly moved_label: string | null;
+          readonly is_settled: number;
         }>`
           SELECT t.thread_id, t.title,
             json_extract(t.payload_json, '$.lineage.parentThreadId') AS parent_id,
@@ -13995,7 +13998,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             json_extract(t.payload_json, '$.handoff.environmentId') AS moved_environment,
             CASE WHEN json_extract(t.payload_json, '$.handoff.state') = 'departed'
               THEN json_extract(t.payload_json, '$.handoff.threadId') END AS moved_thread,
-            json_extract(t.payload_json, '$.handoff.label') AS moved_label
+            json_extract(t.payload_json, '$.handoff.label') AS moved_label,
+            ${PurgedThreadUsage.isSettled(sql)} AS is_settled
           FROM orchestration_v2_projection_threads t
           -- Deleting a thread does not undo what it spent.
           WHERE ${
@@ -14024,6 +14028,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     threadId: ThreadId.make(row.from_thread),
                   },
             model: row.model?.trim() || null,
+            isSettled: row.is_settled === 1,
           });
           if (row.moved_environment !== null && row.moved_thread !== null)
             moved.push({
@@ -14032,6 +14037,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               threadId: ThreadId.make(row.moved_thread),
               label: row.moved_label ?? row.moved_environment,
               relation: "moved",
+              isOver: false,
             });
         }
         // A launch names a top-level thread, so each round loads lineages no earlier one did.
@@ -14086,6 +14092,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             threadId: ThreadId.make(row.remote_id),
             label: row.label,
             relation: row.delegated === 1 ? ("delegated" as const) : ("messaged" as const),
+            isOver: row.over === 1,
           })),
         ],
       } satisfies ProjectionThreadUsageRecords;

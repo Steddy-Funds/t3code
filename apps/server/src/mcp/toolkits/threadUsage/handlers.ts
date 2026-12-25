@@ -25,6 +25,7 @@ export const layer = McpToolAccess.toLayer(
             if (after !== undefined)
               return { threads: [], onKeyUsd: yield* keyUse.here({ keyHash, since: after }) };
           }
+          const isLinkedRead = scope.client?.linked === true && withinMs !== undefined;
           const own = scope.thread?.threadId;
           const wanted = threadIds?.length ? threadIds : own === undefined ? [] : [own];
           if (wanted.length === 0) {
@@ -35,10 +36,9 @@ export const layer = McpToolAccess.toLayer(
           }
           const threads = yield* usage
             .readTrees({
-              threadIds: [...new Set(wanted)],
-              since,
+              threads: [...new Set(wanted)].map((threadId) => ({ threadId, since })),
               // An agent's client may fill in every optional field, so only a link's limit counts.
-              withinMs: scope.client?.linked === true ? withinMs : undefined,
+              withinMs: isLinkedRead ? withinMs : undefined,
               // Counting a tree goes on over this environment's own links. Work of a link below
               // full access gets the totals from there, never the names of threads there.
               ownNamesOnly: fencingLinkOrigin(caller) !== undefined,
@@ -52,7 +52,11 @@ export const layer = McpToolAccess.toLayer(
                   }),
               ),
             );
-          return { threads };
+          return {
+            threads: threads.map(({ counted, machines: _, ...entry }) =>
+              isLinkedRead ? { ...entry, counted } : entry,
+            ),
+          };
         }),
       ),
     };

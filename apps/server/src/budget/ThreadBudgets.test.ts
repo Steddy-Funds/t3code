@@ -933,11 +933,14 @@ describe("the worker", () => {
           const grandchild = yield* working(world, "grandchild", { under: child });
           const launched = yield* working(world, "launched", { launchedBy: child });
           const other = yield* working(world, "other");
+          const idle = yield* working(world, "idle", { under: top });
+          yield* setRun(idle, "completed");
           yield* server.budgets.set(user, { threadId: top, usd: 100 });
           yield* spend(world, launched, 125);
           world.failsToStop.add(grandchild);
           yield* server.refresh;
-          for (const threadId of [top, child, launched]) assert.isTrue(yield* isStopped(threadId));
+          for (const threadId of [top, child, launched, idle])
+            assert.isTrue(yield* isStopped(threadId));
           assert.isFalse(yield* isStopped(grandchild));
           assert.isFalse(yield* isStopped(other));
 
@@ -951,11 +954,14 @@ describe("the worker", () => {
           const own = yield* linesOf(top);
           assert.lengthOf(own, 1);
           assert.deepInclude(own[0]?.budget, { kind: "stopped", above: null });
-          const [below] = yield* linesOf(child);
-          assert.equal(
-            below?.budget?.kind === "stopped" ? below.budget.above?.threadId : undefined,
-            top,
-          );
+          for (const threadId of [child, idle]) {
+            const [below, ...more] = yield* linesOf(threadId);
+            assert.deepEqual(more, []);
+            assert.equal(
+              below?.budget?.kind === "stopped" ? below.budget.above?.threadId : undefined,
+              top,
+            );
+          }
 
           yield* after.budgets.goOn(user, { threadId: top });
           for (const threadId of [top, child, grandchild, launched, late])

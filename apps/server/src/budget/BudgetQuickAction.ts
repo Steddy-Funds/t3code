@@ -16,7 +16,7 @@ import { isAhead } from "./budgetPolicy.ts";
 import * as BudgetStore from "./BudgetStore.ts";
 import { isTopThread } from "./budgetTree.ts";
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const store = yield* BudgetStore.BudgetStore;
   const figures = yield* BudgetFigures.BudgetFigures;
   const serverSettings = yield* ServerSettings.ServerSettingsService;

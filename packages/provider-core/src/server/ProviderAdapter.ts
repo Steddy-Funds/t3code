@@ -89,8 +89,16 @@ export const ProviderAdapterRuntimePolicy = Schema.Struct({
    * login Settings chose for its repository. Secret until the adapter hands them to a process.
    */
   environment: Schema.optional(Schema.Record(Schema.String, Schema.Redacted(Schema.String))),
+  gatewayKey: Schema.optional(Schema.Redacted(Schema.String)),
 });
 export type ProviderAdapterRuntimePolicy = typeof ProviderAdapterRuntimePolicy.Type;
+
+const digestOf = (secret: Redacted.Redacted<string>) =>
+  NodeCrypto.createHash("sha256").update(Redacted.value(secret)).digest("hex");
+
+export const gatewayKeyDigest = (
+  policy: Pick<ProviderAdapterRuntimePolicy, "gatewayKey"> | null | undefined,
+): string => (policy?.gatewayKey === undefined ? "own" : digestOf(policy.gatewayKey));
 
 /** The policy's workspace variables as plain values, for a process's environment. */
 export function runtimePolicyEnvironment(
@@ -108,10 +116,7 @@ export function runtimePolicyEnvironmentKey(
   return JSON.stringify(
     Object.entries(policy?.environment ?? {})
       .toSorted(([left], [right]) => left.localeCompare(right))
-      .map(([name, value]) => [
-        name,
-        NodeCrypto.createHash("sha256").update(Redacted.value(value)).digest("hex"),
-      ]),
+      .map(([name, value]) => [name, digestOf(value)]),
   );
 }
 
@@ -761,6 +766,7 @@ export interface ProviderAdapterRollbackThreadInput {
   readonly providerThread: OrchestrationV2ProviderThread;
   readonly target: ProviderAdapterRollbackTarget;
   readonly providerThreadTurns: ReadonlyArray<OrchestrationV2ProviderTurn>;
+  readonly runtimePolicy?: ProviderAdapterRuntimePolicy;
 }
 
 export interface ProviderAdapterForkThreadInput {
@@ -891,6 +897,9 @@ export interface ProviderAdapterSessionRuntime {
   readonly hasPendingBackgroundWorkForThread?: (
     providerThread: OrchestrationV2ProviderThread,
     options?: { readonly includeSubagents?: boolean },
+  ) => Effect.Effect<boolean>;
+  readonly hasLiveCommands?: (
+    providerThread: OrchestrationV2ProviderThread,
   ) => Effect.Effect<boolean>;
   /**
    * Set only if all session background tasks and tool calls end with its process. Releasing the

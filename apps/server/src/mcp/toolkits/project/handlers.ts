@@ -1,3 +1,4 @@
+import { markOfStart, wordOnSpareKey } from "../../../gatewayBudget/spareStart.ts";
 import {
   CommandId,
   type EnvironmentId,
@@ -888,6 +889,10 @@ const launchesThread = McpToolAccess.startsThreads(
         // Kept only alongside linkOrigin: thread.create drops it otherwise.
         ...(delegatedFrom === undefined ? {} : { delegatedFrom }),
         ...workflowRun,
+        ...(yield* markOfStart({
+          callerId: caller?.id,
+          spendsSpareTokensThere: scope.client?.spendsSpareTokens,
+        })),
       }).pipe(
         Effect.mapError((error) => {
           if (error._tag === "AttachmentClaimError") {
@@ -934,6 +939,10 @@ const launchesThread = McpToolAccess.startsThreads(
         !replaying && !result.resumed
           ? yield* newThreadFiles(projectId, strategy ?? { type: "root" }, place)
           : replayedFiles(result.projection.turnItems, fromRun);
+      const next = [
+        heldBy && orchestratorMcpHeldTaskNext(heldBy.resetsAt),
+        yield* wordOnSpareKey(thread, place),
+      ].filter((word) => word !== undefined);
       return {
         threadId: thread.id,
         link,
@@ -946,7 +955,7 @@ const launchesThread = McpToolAccess.startsThreads(
         ...(startedFrom && { startedFrom }),
         ...(usageLeft && { usageLeft }),
         ...(repeats && earlier.attachments > 0 && { attachmentsLeft: earlier.attachments }),
-        ...(heldBy && { next: orchestratorMcpHeldTaskNext(heldBy.resetsAt) }),
+        ...(next.length > 0 && { next: next.join(" ") }),
       };
     }),
   // The launched thread carries the caller's link, if it has one.

@@ -2,6 +2,7 @@ import {
   type ComputeBindingStatus,
   type ComputeFailure,
   ComputeFailureCode,
+  type GatewayKeyName,
   isRuntimeModeAbove,
   managedRuntimeModeCeilingMessage,
   ModelSelection,
@@ -19,6 +20,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { ComputeService } from "../compute/ComputeService.ts";
@@ -84,6 +86,7 @@ export interface RuntimePolicyV2Shape {
     readonly thread: OrchestrationV2AppThread;
     readonly modelSelection: ModelSelection;
     readonly includeWorkspace?: boolean;
+    readonly gatewayKey?: GatewayKeyName;
     /**
      * For what starts a session. Without it a thread in a sandbox gets a policy with no folder,
      * which cannot start one, and its sandbox is neither asked nor waited for.
@@ -190,6 +193,7 @@ export const layerFromProjectStore: Layer.Layer<
     const { managedPolicy } = serverSettings;
     const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
     const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
+    const gatewayKeys = yield* GatewayKeys.GatewayKeys;
     // Every adapter adds the thread's own id beside this.
     const ownEnvironment = {
       [PortScanner.AGENT_ENVIRONMENT_ENV]: Redacted.make(yield* identity.getEnvironmentId),
@@ -214,6 +218,11 @@ export const layerFromProjectStore: Layer.Layer<
             return yield* refuse(error.code, sandboxMessage(error, status));
           }),
         );
+        const withGatewayKey = Effect.fnUntraced(function* (cwd?: string) {
+          const name = input.gatewayKey ?? (yield* gatewayKeys.nameFor(threadId));
+          const choice = yield* gatewayKeys.choiceOf(input.modelSelection.instanceId, name, cwd);
+          return choice.name === "own" ? {} : { gatewayKey: choice.key };
+        });
         const adapter = instance?.orchestrationAdapter;
         const inSandbox = yield* compute.bound(threadId).pipe(explained);
         if (inSandbox && !adapter?.computeV1)
@@ -242,6 +251,7 @@ export const layerFromProjectStore: Layer.Layer<
             interactionMode: input.thread.interactionMode,
             ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
             environment: ownEnvironment,
+            ...(yield* withGatewayKey()),
           });
         const cwd =
           input.thread.worktreePath ??
@@ -303,6 +313,7 @@ export const layerFromProjectStore: Layer.Layer<
           ...policy,
           ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
           environment: { ...forgeEnvironment, ...ownEnvironment },
+          ...(yield* withGatewayKey(cwd)),
         });
       }),
     });

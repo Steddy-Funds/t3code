@@ -96,6 +96,7 @@ import {
   endRunlessRootTurns,
 } from "@t3tools/provider-core/server/subagentProjection";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import { runsCommands } from "./ProviderSessionBusy.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
@@ -501,6 +502,7 @@ function providerThreadLoadKey(input: {
     runtimePolicy: input.runtimePolicy ?? null,
     // Redacted values serialize as a placeholder, so a changed token needs its own digest.
     environment: ProviderAdapter.runtimePolicyEnvironmentKey(input.runtimePolicy),
+    gatewayKey: ProviderAdapter.gatewayKeyDigest(input.runtimePolicy),
   });
 }
 
@@ -2023,11 +2025,16 @@ export const layerWithOptions = (
           // Capture runtime identity before yielding; replacements can reuse the session id.
           const probedRuntime = entry.runtime;
           const hasPendingRuntimeWork =
-            probedRuntime.hasPendingBackgroundWork === undefined
+            (probedRuntime.hasPendingBackgroundWork === undefined
               ? false
               : yield* probedRuntime.hasPendingBackgroundWork.pipe(
                   Effect.catchCause(() => Effect.succeed(false)),
-                );
+                )) ||
+            Option.isSome(
+              yield* Effect.findFirst(entry.idleThreadUnloads.values(), ({ providerThread }) =>
+                runsCommands(probedRuntime, providerThread),
+              ),
+            );
           const runtimeProcessBound =
             hasPendingRuntimeWork && probedRuntime.backgroundTasksEndWithProcess === true;
           // Closing a session stops its agent scope and descendant tracker, which would kill a
@@ -2665,11 +2672,12 @@ export const layerWithOptions = (
               }
               // Unloading kills background terminals; keep threads with pending work or a dev server loaded.
               const hasPendingWork =
-                entry.runtime.hasPendingBackgroundWorkForThread === undefined
+                (entry.runtime.hasPendingBackgroundWorkForThread === undefined
                   ? false
                   : yield* entry.runtime
                       .hasPendingBackgroundWorkForThread(pending.providerThread)
-                      .pipe(Effect.catchCause(() => Effect.succeed(false)));
+                      .pipe(Effect.catchCause(() => Effect.succeed(false)))) ||
+                (yield* runsCommands(entry.runtime, pending.providerThread));
               if (
                 hasPendingWork ||
                 (input.archiveOnly !== true &&

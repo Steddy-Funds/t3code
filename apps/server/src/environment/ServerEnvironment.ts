@@ -350,6 +350,7 @@ export const make = Effect.gen(function* () {
       machineOwnership: true,
       processSigterm: true,
       loadSchedules: true,
+      spareTokens: true,
       machineAutoBuckets: true,
       loadGuard: true,
       loadPause: true,

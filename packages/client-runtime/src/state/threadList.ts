@@ -152,6 +152,7 @@ export type PartitionableThread = Pick<
   | "latestUserAuthoredMessageAt"
   | "latestUserMessageAt"
   | "lineage"
+  | "pause"
   | "pendingGuestMessageCount"
   | "pendingSubagentRequest"
   | "pendingUserInputAt"

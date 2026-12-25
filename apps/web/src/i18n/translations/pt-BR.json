@@ -27749,5 +27749,13 @@
   "91af52bddebae9ef": "Nada mudou: aquela máquina não respondeu. Tente novamente.",
   "b673dea00adb5b7d": ["Pare estes primeiro, aqui ou na máquina que os criou: ", ["sandboxes"]],
   "05fc5c3ed3d2a693": "As máquinas vinculadas que você ativar recebem sandboxes dos provedores daqui que estão com “Criar sem perguntar” ativado. As threads que elas iniciam aqui também recebem um, em vez de trabalhar na pasta do projeto. O que elas usam conta nos limites acima.",
-  "bb3a49f41b94f7f0": "Qualquer thread em “Auto” ou “Acesso total” pode criar sandboxes lá, dentro dos limites daquela máquina."
+  "bb3a49f41b94f7f0": "Qualquer thread em “Auto” ou “Acesso total” pode criar sandboxes lá, dentro dos limites daquela máquina.",
+  "9e801c5f82e44a35": "Não foi possível ativar as notificações.",
+  "825fdb2eb6a54a4b": "Não foi possível desativar as notificações.",
+  "e0dc36d8a28d0ef3": "Esta conexão não pode alterar as notificações nesta máquina.",
+  "0c59ed9d7549eefc": "Notificar-me",
+  "264d9717048d29e1": "Abra o T3 Code por HTTPS para ativar as notificações.",
+  "ada4511cb935fa89": "Adicione o T3 Code à tela de início e abra-o por lá.",
+  "07ee43e174cda6dd": "As notificações estão bloqueadas. Permita-as nas configurações do navegador ou do sistema.",
+  "59e0af057f2849c8": "Este navegador não oferece suporte a notificações push."
 }

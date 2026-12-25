@@ -4157,6 +4157,10 @@ export const layer: Layer.Layer<
       const gatewayKey =
         last !== undefined && last !== name && (yield* keepsLiveSession(run)) ? last : name;
       if (run.activeAttemptId === null || gatewayKey === (run.gatewayKey ?? "own")) return;
+      const { runs } = yield* projectionStore.getThreadRecords(run.threadId, ["runs"], {
+        runIds: [run.id],
+      });
+      if (runs[0] === undefined) return;
       yield* eventSink.writeIfRunCurrent({
         threadId: run.threadId,
         runId: run.id,
@@ -4170,7 +4174,7 @@ export const layer: Layer.Layer<
             runId: run.id,
             providerInstanceId: run.providerInstanceId,
             occurredAt: yield* DateTime.now,
-            payload: { ...run, gatewayKey },
+            payload: { ...runs[0], gatewayKey },
           },
         ],
       });

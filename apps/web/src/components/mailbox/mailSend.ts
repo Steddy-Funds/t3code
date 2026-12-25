@@ -91,6 +91,7 @@ export type MailSendResult =
   | { readonly state: "sent" }
   | { readonly state: "sending" }
   | { readonly state: "moved_on"; readonly newest: number }
+  | { readonly state: "unclear" }
   | { readonly state: "refused"; readonly why: Marked };
 
 async function oneAtATime(
@@ -162,10 +163,7 @@ export const sendMailReply = (
     }
     if (isAtomCommandOutcomeUnknown(result)) {
       unclear.set(key, { typed, message });
-      return {
-        state: "refused",
-        why: msg("Lost the connection while sending. Send again: it won't go twice."),
-      };
+      return { state: "unclear" };
     }
     unclear.delete(key);
     return refusal(squashAtomCommandFailure(result));

@@ -205,10 +205,14 @@ export function editedMailDraft(
 
 const SAVES_REMEMBERED = 12;
 
-export const savedMailDraft = (local: LocalMailDraft, saved: MailReply): LocalMailDraft => ({
+export const savedMailDraft = (
+  local: LocalMailDraft,
+  saved: { readonly reply: MailReply; readonly newest: number },
+): LocalMailDraft => ({
   ...local,
-  unsaved: local.reply !== saved,
-  saved: [...local.saved, saved].slice(-SAVES_REMEMBERED),
+  newest: Math.max(local.newest, saved.newest),
+  unsaved: local.reply !== saved.reply,
+  saved: [...local.saved, saved.reply].slice(-SAVES_REMEMBERED),
 });
 
 export const sentMailDraft = (mail: MailWithDraft, messageId: MailMessageId): LocalMailDraft => ({

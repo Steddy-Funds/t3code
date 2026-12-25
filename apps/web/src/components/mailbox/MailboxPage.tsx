@@ -22,7 +22,7 @@ export function MailboxPage({ mailId }: { mailId?: MailId }) {
   const held = useHeldMailIds();
   if (mailbox.state !== "ready") {
     return (
-      <MailboxShell>
+      <MailboxShell isLoading={mailbox.state === "loading"}>
         <MailboxAway mailbox={mailbox} />
       </MailboxShell>
     );

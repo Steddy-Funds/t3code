@@ -12,12 +12,21 @@ import { SidebarInset } from "../ui/sidebar";
 import { Skeleton } from "../ui/skeleton";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 
-export function MailboxShell({ header, children }: { header?: ReactNode; children: ReactNode }) {
+export function MailboxShell({
+  header,
+  isLoading = false,
+  children,
+}: {
+  header?: ReactNode;
+  isLoading?: boolean;
+  children: ReactNode;
+}) {
   const gt = useGT();
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div
         {...workspaceAreaProps("mailbox", 1, gt({ context: "mailbox" })`Mail`)}
+        data-workspace-unavailable={isLoading}
         className="flex min-h-0 min-w-0 flex-1 flex-col bg-background"
       >
         <WorkspacePageHeader electron={isElectron}>

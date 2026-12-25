@@ -203,7 +203,7 @@ const makeHarness = (settings: Parameters<typeof ServerSettings.layerTest>[0] = 
       Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),
       Layer.provide(Layer.mock(ThreadLaunch.ThreadLaunchService)({})),
       Layer.provide(layerUnbound),
-      Layer.provide(Layer.merge(ThreadBudgets.layerNone, UserClock.layer)),
+      Layer.provide(Layer.merge(ThreadBudgets.layerNone, UserClock.layerOf(null))),
       Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
       Layer.provide(
         ServerConfig.layerTest(process.cwd(), { prefix: "t3-review-notes-config-" }).pipe(

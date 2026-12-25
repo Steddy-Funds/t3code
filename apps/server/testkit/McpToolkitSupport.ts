@@ -73,7 +73,7 @@ import * as SourceControlProviderRegistry from "../src/sourceControl/SourceContr
 import * as SourceControlRepositoryService from "../src/sourceControl/SourceControlRepositoryService.ts";
 import * as TerminalManager from "../src/terminal/Manager.ts";
 import * as TextGeneration from "../src/textGeneration/TextGeneration.ts";
-import { layer as layerNoClock } from "../src/userClock/UserClock.ts";
+import { layerOf as layerClockOf } from "../src/userClock/UserClock.ts";
 import * as GitVcsDriver from "../src/vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../src/vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../src/vcs/VcsProcess.ts";
@@ -100,7 +100,7 @@ const layerTerminalManager = Layer.effect(
 const layerFoundation = Layer.mergeAll(
   ManagedPolicy.layerTest(),
   layerNoBudgets,
-  layerNoClock,
+  layerClockOf(null),
   FeatureFlags.layer,
   ProcessRunner.layer,
   VcsProcess.layer,

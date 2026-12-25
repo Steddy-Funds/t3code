@@ -15,6 +15,7 @@ import {
   ProviderTurnId,
   RunId,
   type SourceControlCloneRepositoryInput,
+  ThreadBudgetId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -53,6 +54,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlRepositoryService from "../sourceControl/SourceControlRepositoryService.ts";
 import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
+import * as UserClock from "../userClock/UserClock.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
@@ -412,7 +414,22 @@ const seedBoxState = Layer.effectDiscard(
         type: "thread.created",
         threadId: boxThread,
         occurredAt: DateTime.makeUnsafe(0),
-        payload: idleThreadProjection(boxShell).thread,
+        payload: {
+          ...idleThreadProjection(boxShell).thread,
+          budget: {
+            id: ThreadBudgetId.make("budget:box"),
+            startedAt: DateTime.makeUnsafe(0),
+            changedAt: DateTime.makeUnsafe(0),
+            offsetUsd: 0,
+            usd: null,
+            dueAt: DateTime.makeUnsafe("2030-01-31T23:00:00Z"),
+            hard: false,
+            wentOnTo: {},
+            usedUsd: 0,
+            warnedPercent: { usd: 0, due: 0 },
+            linked: [],
+          },
+        },
       },
       {
         id: EventId.make("seed:run:box"),
@@ -589,6 +606,7 @@ const makeLaptopWith = Effect.fnUntraced(function* (keys: Layer.Layer<never>) {
     Layer.provide(DocumentText.layer),
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provide(layerNamedProjectsRoot),
+    Layer.provide(UserClock.layerOf({ timeZone: "America/New_York", hour12: true })),
     Layer.provide(McpToolkitSupport.layerMcpToolkitSupport),
     Layer.provide(seedLaptopThreads),
     Layer.provide(FetchHttpClient.layer),
@@ -1037,7 +1055,9 @@ it.effect("runs any tool that takes a linked environment there", () =>
         environmentId: box.environmentId,
         threadId: boxThread,
       });
-      expect(read.isError).toBe(false);
+      expect(read.structuredContent).toMatchObject({
+        thread: { budget: { dueAt: "Thu, Jan 31, 2030, 6:00 PM America/New_York" } },
+      });
       const clientRead = yield* a.callAsClient("t3_thread_read", {
         environmentId: box.environmentId,
         threadId: boxThread,

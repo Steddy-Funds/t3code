@@ -204,6 +204,7 @@ const makeLogin = Effect.fnUntraced(function* (
         nameFor: () => Effect.succeed("own"),
         nameForStart: () => Effect.succeed("own"),
         choiceOf,
+        spareAccess: Effect.undefined,
         changes: Stream.fromQueue(keyChanges),
       }),
     ),

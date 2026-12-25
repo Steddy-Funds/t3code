@@ -16310,6 +16310,16 @@
   "c3634a39f8c033a6": "Revocar",
   "09ba343962484e0f": "Endpoint que usan el código QR y la URL de emparejamiento",
   "dd89d1ad1667ec1e": ["Conectado durante ", ["duration"]],
+  "37a92837b779925e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Este vínculo caducó, pero aún detiene ", ["count"], " hilo."],
+        "other": ["Este vínculo caducó, pero aún detiene ", ["count"], " hilos."]
+      }
+    ]
+  ],
   "4c036a30f07c7caf": ["Última conexión a las ", ["time"]],
   "3590f38baae16865": "Aún no se ha conectado.",
   "6926af8ef81aa40a": "Escritorio",
@@ -16985,7 +16995,41 @@
     ["environment"],
     " de este dispositivo?\nEsto olvida aquí su emparejamiento, sus credenciales y sus hilos en caché. Desactívalo en su lugar para mantenerlo guardado."
   ],
+  "dd38e479dc0ee93a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " hilo que detuvo un presupuesto de allí continúa en 2 minutos, con sus agentes."
+        ],
+        "other": [
+          ["count"],
+          " hilos que detuvo un presupuesto de allí continúan en 2 minutos, con sus agentes."
+        ]
+      }
+    ]
+  ],
+  "3828afd22b041b7f": "Los hilos de aquí que detuvieron presupuestos en otras máquinas continúan en 2 minutos.",
   "9601411b66e0e2a4": "¿Revocar todos los demás clientes?",
+  "0759982a1a9aa007": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " hilo que detuvo un presupuesto en otra máquina continúa en 2 minutos, con sus agentes."
+        ],
+        "other": [
+          "Hasta ",
+          ["count"],
+          " hilos que detuvieron presupuestos en otras máquinas continúan en 2 minutos, con sus agentes."
+        ]
+      }
+    ]
+  ],
   "f9c7065f2fcf5c40": "Activar el acceso a la red",
   "22bc67cd349cb76e": "No se pudo actualizar el backend de WSL.",
   "51ea846864fce77a": "No se pudo cambiar el backend de WSL",
@@ -27934,6 +27978,7 @@
       }
     ]
   ],
+  "e6d721624d2f7f2a": "Los hilos de allí que detuvo un presupuesto de aquí continúan en 2 minutos.",
   "39dbf39462276c85": "Confirmar…",
   "bf0b3f29084653f0": "sandbox compute cómputo docker boat clave de api api key cuenta inicio de sesión presupuesto gasto tope precio límites máquina vinculada usado por",
   "6adf51568f767e0a": [

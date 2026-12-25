@@ -15,6 +15,7 @@ import {
   AgentFeedbackTrace,
 } from "./agentFeedback.ts";
 import {
+  ClientSurface,
   GitRefName,
   CheckpointId,
   CheckpointRef,
@@ -118,6 +119,7 @@ import {
   ToolActivitySource,
 } from "./providerRuntime.ts";
 import { ThreadTokenUsageSnapshot } from "./providerRuntime.ts";
+import { MessageSignature, SignedMessageSubmission, SignedOnlyRejection } from "./signedMessage.ts";
 
 export const OrchestrationV2Actor = Schema.Literals(["user", "agent", "system"]);
 export type OrchestrationV2Actor = typeof OrchestrationV2Actor.Type;
@@ -1891,6 +1893,8 @@ export const OrchestrationV2ConversationMessage = Schema.Struct({
   text: Schema.String,
   context: Schema.optional(OrchestrationMessageContext),
   attachments: Schema.Array(ChatAttachment),
+  signature: Schema.optional(MessageSignature),
+  clientSurface: Schema.optional(ClientSurface),
   mediaSizes: Schema.optional(OrchestrationV2MessageMediaSizes),
   streaming: Schema.Boolean,
   createdAt: Schema.DateTimeUtc,
@@ -2462,6 +2466,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       textOmitted: DedupedBodyMarker,
       context: Schema.optional(OrchestrationMessageContext),
       attachments: Schema.Array(ChatAttachment),
+      signature: Schema.optional(MessageSignature),
+      clientSurface: Schema.optional(ClientSurface),
       modelSwitch: Schema.optional(OrchestrationV2ModelSwitch),
     }),
     Schema.Struct({
@@ -4177,6 +4183,8 @@ export const OrchestrationV2Command = Schema.Union([
     text: Schema.String,
     context: Schema.optional(OrchestrationMessageContext),
     attachments: Schema.Array(ChatAttachment),
+    signature: Schema.optional(SignedMessageSubmission),
+    clientSurface: Schema.optional(ClientSurface),
     titleSeed: Schema.optional(TrimmedNonEmptyString),
     modelSelection: Schema.optional(ModelSelection),
     sourcePlanRef: Schema.optional(Schema.Struct({ threadId: ThreadId, planId: PlanId })),
@@ -4309,6 +4317,8 @@ export const OrchestrationV2Command = Schema.Union([
     text: Schema.String,
     // Replaces all attachments; absent preserves them for older clients editing text.
     attachments: Schema.optional(Schema.Array(ChatAttachment)),
+    signature: Schema.optional(SignedMessageSubmission),
+    clientSurface: Schema.optional(ClientSurface),
   }),
   Schema.Struct({
     type: Schema.Literal("runtime-request.respond"),
@@ -4324,6 +4334,8 @@ export const OrchestrationV2Command = Schema.Union([
     /** Who answered, stamped by the server. Absent when the responder is unknown. */
     createdBy: Schema.optional(OrchestrationV2Actor),
     creationSource: Schema.optional(OrchestrationV2CreationSource),
+    signature: Schema.optional(SignedMessageSubmission),
+    clientSurface: Schema.optional(ClientSurface),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.user-input.dismiss"),
@@ -4372,6 +4384,7 @@ export const OrchestrationV2Command = Schema.Union([
     parentRunId: RunId,
     parentNodeId: NodeId,
     task: TrimmedNonEmptyString,
+    context: Schema.optional(OrchestrationMessageContext),
     title: Schema.optional(TrimmedNonEmptyString),
     modelSelection: ModelSelection,
     runtimeMode: RuntimeMode,
@@ -4577,6 +4590,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     parentRunId: RunId,
     parentNodeId: NodeId,
     task: TrimmedNonEmptyString,
+    context: Schema.optional(OrchestrationMessageContext),
     title: Schema.optional(TrimmedNonEmptyString),
     driver: ProviderDriverKind,
     modelSelection: ModelSelection,
@@ -4808,6 +4822,17 @@ const OrchestrationV2InternalCommand = Schema.Union([
     turnItemId: TurnItemId,
     reply: OrchestrationV2ReviewReply.mapFields(Struct.omit(["kind", "runId"])),
   }),
+  /**
+   * Attaches a verified signature to an existing message and its turn item quietly (single-message
+   * confirm or recheckUnknown after pinning a person). Changes no time, order or unread state.
+   */
+  Schema.Struct({
+    type: Schema.Literal("message.signature.attach"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    messageId: MessageId,
+    signature: MessageSignature,
+  }),
 ]);
 export type OrchestrationV2InternalCommand = typeof OrchestrationV2InternalCommand.Type;
 
@@ -4933,6 +4958,8 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
       text: Schema.String,
       context: Schema.optional(OrchestrationMessageContext),
       attachments: Schema.Array(ChatAttachment),
+      signature: Schema.optional(SignedMessageSubmission),
+      clientSurface: Schema.optional(ClientSurface),
     }),
   ),
 });
@@ -5349,6 +5376,7 @@ export class OrchestrationV2DispatchCommandError extends Schema.TaggedError<Orch
     commandType: Schema.String,
     message: Schema.String,
     detail: Schema.optional(Schema.String),
+    signedOnly: Schema.optional(SignedOnlyRejection),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}
@@ -5376,6 +5404,7 @@ export class OrchestrationV2ThreadLaunchError extends Schema.TaggedError<Orchest
     commandId: CommandId,
     projectId: ProjectId,
     message: Schema.String,
+    signedOnly: Schema.optional(SignedOnlyRejection),
     cause: Schema.optional(Schema.Defect()),
     // Nothing was created: the requested thread id belongs to another thread, so retry with a new one.
     threadIdTaken: Schema.optional(Schema.Literal(true)),

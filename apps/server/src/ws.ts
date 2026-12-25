@@ -369,6 +369,7 @@ import { computeActorOf, computeHandlers } from "./wsHandlers/compute.ts";
 import { machineHandlers } from "./wsHandlers/machine.ts";
 import { servedSitesHandlers } from "./wsHandlers/servedSites.ts";
 import { threadHandlers } from "./wsHandlers/threads.ts";
+import * as Identity from "./identity/index.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
@@ -3671,6 +3672,7 @@ const layerWsRpc = (
           ...(yield* computeHandlers(currentSession)),
           ...(yield* machineHandlers()),
           ...(yield* servedSitesHandlers),
+          ...(yield* Identity.identityHandlers),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),

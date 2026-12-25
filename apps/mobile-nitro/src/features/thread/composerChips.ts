@@ -67,6 +67,7 @@ const PRESENTATIONS = {
   thread: { accent: "#009c96", symbol: "bubble.left.and.bubble.right", icon: "messages-square" },
   environment: { accent: "#3f9a4f", symbol: "server.rack", icon: "server" },
   response: { accent: "#7f8793", symbol: "", icon: null },
+  quote: { accent: "#7f8793", symbol: "quote.bubble", icon: null },
 } as const satisfies Record<string, Look>;
 
 const PULL_REQUEST_PRESENTATIONS = {

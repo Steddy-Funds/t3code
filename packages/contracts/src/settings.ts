@@ -1980,6 +1980,7 @@ export const ServerSettings = Schema.Struct({
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   /** Edit in settings.json: it names a command this server runs. */
   servedSites: ServedSitesSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  signedMessagesOnly: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -2769,6 +2770,7 @@ export const ServerSettingsPatch = Schema.Struct({
     Schema.Record(ProjectId, Schema.Array(TrimmedNonEmptyString)),
   ),
   disabledSkills: Schema.optionalKey(DisabledSkills),
+  signedMessagesOnly: Schema.optionalKey(Schema.Boolean),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 

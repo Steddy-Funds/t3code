@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import { EnvironmentId, MessageId, ThreadId } from "./baseSchemas.ts";
 import { COMPOSER_CONTEXT_MAX_RECORDS, ComposerContextRecord } from "./composerContext.ts";
 import { ForwardCompatibleArray } from "./baseSchemas.ts";
+import { QuoteRequest } from "./signedMessage.ts";
 
 export const COMPOSER_CONTEXT_CLIPBOARD_MIME = "web application/x-t3-context-fragment+json";
 
@@ -17,5 +18,6 @@ export const ComposerContextClipboardFragment = Schema.Struct({
   records: Schema.Array(Schema.Unknown)
     .check(Schema.isMaxLength(COMPOSER_CONTEXT_MAX_RECORDS))
     .pipe(Schema.decodeTo(ForwardCompatibleArray(ComposerContextRecord))),
+  quote: Schema.optional(QuoteRequest),
 });
 export type ComposerContextClipboardFragment = typeof ComposerContextClipboardFragment.Type;

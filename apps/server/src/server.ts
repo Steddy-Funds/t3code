@@ -142,6 +142,7 @@ import * as PortScanner from "./preview/PortScanner.ts";
 import * as HostedSiteComments from "./servedSites/HostedSiteComments.ts";
 import * as HostedSites from "./servedSites/HostedSites.ts";
 import * as ServedSites from "./servedSites/ServedSites.ts";
+import * as Identity from "./identity/index.ts";
 import * as PreviewTunnel from "./preview/PreviewTunnel.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as PreviewAgentActivity from "./preview/PreviewAgentActivity.ts";
@@ -995,6 +996,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       Layer.provideMerge(HostedSites.layer),
     ),
     HostedSiteComments.layer,
+    Identity.layer,
   ).pipe(Layer.provide(ProcessRunner.layer), Layer.provide(layerServerEnvironment)),
   Layer.effectDiscard(
     Effect.gen(function* () {

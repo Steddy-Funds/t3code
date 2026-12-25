@@ -575,6 +575,140 @@ function formatComposerContextProviderPayload(
         `environmentId: ${record.environmentId}`,
         "To move this thread, pass this environmentId to t3_thread_handoff. For other work, link it if needed with t3_environment_link. Pass environmentId, or target.environmentId for delegate_task.",
       ].join("\n");
+    case "quote": {
+      const inlineField = (value: string): string => value.replace(/[\r\n]+/g, " ");
+      const { quote, request } = record;
+      if (quote === undefined) {
+        return "messageId" in request
+          ? `Quote cannot be found for message ${inlineField(request.messageId)}.`
+          : "Quote cannot be found.";
+      }
+      if (quote.found === "not_found") {
+        const missingId =
+          quote.claimed?.messageId ?? ("messageId" in request ? request.messageId : undefined);
+        const lines = [
+          missingId !== undefined
+            ? `Quote cannot be found for message ${inlineField(missingId)}.`
+            : "Quote cannot be found.",
+        ];
+        if (quote.claimed !== undefined) {
+          lines.push(
+            `claimed source: t3-thread://v2/${inlineField(quote.claimed.environmentId)}/${inlineField(quote.claimed.threadId)}`,
+          );
+        }
+        if (quote.text.length > 0) {
+          lines.push("unverified text from sender:", indent(quote.text));
+        }
+        return lines.join("\n");
+      }
+      const lines: string[] = [];
+      const signature = quote.signature;
+      if (signature !== undefined) {
+        if (signature.verdict.is === "valid") {
+          const verified = quote.signer;
+          if (verified !== undefined) {
+            const removedNote = verified.keyRemovedLater ? " (key removed later)" : "";
+            if (verified.role === "person") {
+              const githubList =
+                verified.github.length > 0
+                  ? ` (GitHub ${verified.github.map(inlineField).join(", ")})`
+                  : "";
+              lines.push(
+                `proof: signed by ${inlineField(verified.person)}${githubList}${removedNote}`,
+              );
+            } else {
+              lines.push(
+                `proof: signed by ${verified.role} key ${inlineField(verified.person)} (not a person)${removedNote}`,
+              );
+            }
+            const checkedSet = new Set<string>(
+              verified.checkedSigners ?? verified.github.map((login) => `github:${login}`),
+            );
+            const unchecked =
+              verified.uncheckedSigners ??
+              signature.statement.signers.filter((signer) => !checkedSet.has(signer));
+            if (unchecked.length > 0) {
+              lines.push(`not checked: ${unchecked.map(inlineField).join(", ")}`);
+            }
+          } else {
+            lines.push(
+              `proof: signed (not checked against roster); claimed signers not checked: ${signature.statement.signers.map(inlineField).join(", ")}`,
+            );
+          }
+        } else if (signature.verdict.is === "bad") {
+          lines.push(`proof: bad signature (${signature.verdict.why})`);
+        } else {
+          lines.push("proof: unsigned (signed with a key nobody here has added)");
+        }
+      } else if (quote.author.createdBy === "agent") {
+        lines.push(
+          quote.author.senderThreadId !== undefined
+            ? `proof: agent message from thread ${inlineField(quote.author.senderThreadId)}`
+            : "proof: agent message",
+        );
+      } else {
+        lines.push(
+          quote.found === "original" && quote.attestedBy !== undefined
+            ? `proof: unsigned (according to ${inlineField(quote.attestedBy)})`
+            : "proof: unsigned (T3 copy)",
+        );
+      }
+      lines.push(
+        `source: t3-thread://v2/${inlineField(quote.source.environmentId)}/${inlineField(quote.source.threadId)} (message ${inlineField(quote.source.messageId)})`,
+        "note: Quoted from that thread, not written directly to you.",
+      );
+      if (quote.found === "carried") {
+        lines.push("origin: carried copy (original not reachable)");
+      }
+      lines.push(`sentAt: ${inlineField(quote.sentAt)}`);
+      if (quote.signedAt !== undefined) {
+        lines.push(
+          signature?.statement.kind === "confirm"
+            ? `signedAt: ${inlineField(quote.signedAt)} (signed later)`
+            : `signedAt: ${inlineField(quote.signedAt)}`,
+        );
+      }
+      if (quote.laterFromSigner.signed > 0 || quote.laterFromSigner.unsigned > 0) {
+        lines.push(
+          `later messages from signer in that thread: ${quote.laterFromSigner.signed} signed, ${quote.laterFromSigner.unsigned} unsigned (later words win)`,
+        );
+      }
+      if (quote.overridden !== undefined) {
+        const ref = quote.overridden.by;
+        lines.push(
+          `status: ${quote.overridden.how} at ${inlineField(quote.overridden.at)} by t3-thread://v2/${inlineField(ref.environmentId)}/${inlineField(ref.threadId)} (message ${inlineField(ref.messageId)})`,
+        );
+        if (quote.overridden.reason !== undefined && quote.overridden.reason.length > 0) {
+          lines.push("override reason:", indent(quote.overridden.reason));
+        }
+      }
+      if (quote.focus !== undefined) {
+        lines.push("focus:", indent(quote.focus));
+      }
+      for (const answer of quote.answers ?? []) {
+        const status = !answer.covered
+          ? "(not covered by signature hash)"
+          : answer.hashMatches === false
+            ? "(answered a different text than the one here)"
+            : "(covered by signature)";
+        lines.push(`in reply to ${inlineField(answer.messageId)} ${status}:`, indent(answer.text));
+      }
+      if (quote.found === "original" && quote.carriedText !== undefined) {
+        lines.push(
+          "warning: The carried text differed from the original stored here.",
+          "carried text:",
+          indent(quote.carriedText),
+        );
+      }
+      for (const chip of quote.chips ?? []) {
+        lines.push(`attached ${inlineField(chip.kind)}:`, indent(chip.label));
+        if (chip.content !== undefined && chip.content.length > 0) {
+          lines.push("attached content:", indent(chip.content));
+        }
+      }
+      lines.push("text:", indent(quote.text));
+      return lines.join("\n");
+    }
   }
 }
 

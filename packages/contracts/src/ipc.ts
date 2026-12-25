@@ -4,7 +4,20 @@ import { PreviewService } from "./preview.ts";
 import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
 
 import { SnapShotSource } from "./chatAttachment.ts";
-import { EnvironmentId, PortSchema, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { EnvironmentId, PortSchema, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import type {
+  DesktopCheckMessageInput,
+  DesktopCreateSigningKeyInput,
+  DesktopLocalCheckResult,
+  DesktopSigningKeyInfo,
+  DesktopSigningKeysState,
+  DesktopSignMessageInput,
+  DesktopSignResult,
+  DesktopSignRosterEntryInput,
+  DesktopSignRosterEntryResult,
+  IdentityRosterSnapshot,
+  RosterEntry,
+} from "./identity.ts";
 import { BrowserProfileId } from "./browserProfile.ts";
 import type {
   BrowserImportResult,
@@ -1358,6 +1371,24 @@ export interface DesktopBridge {
     prepare: (locale: string) => Promise<DesktopAppleSpeechResult>;
     transcribe: (input: { locale: string; pcm: Uint8Array }) => Promise<DesktopAppleSpeechResult>;
   };
+  /** Structured signing, key management and local verification; never accepts raw bytes or returns private keys. */
+  identity?: DesktopIdentityBridge;
+}
+
+export interface DesktopIdentityBridge {
+  getKeysState: () => Promise<DesktopSigningKeysState>;
+  createKey: (input: DesktopCreateSigningKeyInput) => Promise<DesktopSigningKeyInfo>;
+  setDefaultKey: (fingerprint: string) => Promise<DesktopSigningKeysState>;
+  setProjectKey: (input: {
+    readonly projectId: ProjectId;
+    readonly fingerprint: string | null;
+  }) => Promise<DesktopSigningKeysState>;
+  deleteKey: (fingerprint: string) => Promise<DesktopSigningKeysState>;
+  signMessage: (input: DesktopSignMessageInput) => Promise<DesktopSignResult>;
+  signRosterEntry: (input: DesktopSignRosterEntryInput) => Promise<DesktopSignRosterEntryResult>;
+  checkMessage: (input: DesktopCheckMessageInput) => Promise<DesktopLocalCheckResult>;
+  syncLocalRoster: (entries: ReadonlyArray<RosterEntry>) => Promise<IdentityRosterSnapshot>;
+  getLocalRoster: () => Promise<IdentityRosterSnapshot>;
 }
 
 /** Renderer callback invoked by Electron with a fresh user gesture before display-media capture. */

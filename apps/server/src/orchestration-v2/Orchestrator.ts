@@ -905,6 +905,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.load-pause.clear":
     case "review_note.record":
     case "review_reply.record":
+    case "message.signature.attach":
     case "feedback_request.record":
     case "handoff_request.record":
     case "machine_request.record":

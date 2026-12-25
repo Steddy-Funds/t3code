@@ -121,6 +121,7 @@ import {
 } from "./auth.ts";
 import { ClientActivityReportInput } from "./background.ts";
 import { COMPUTE_WS_METHODS, WsComputeRpcs } from "./computeRpc.ts";
+import { IDENTITY_WS_METHODS, WsIdentityRpcs } from "./identity.ts";
 import {
   FilesystemGetMetadataInput,
   FilesystemGetMetadataResult,
@@ -640,6 +641,7 @@ import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
   ...COMPUTE_WS_METHODS,
+  ...IDENTITY_WS_METHODS,
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
   projectsReadFile: "projects.readFile",
@@ -3211,6 +3213,7 @@ const WsThreadsRecordSnoozeRpc = Rpc.make(WS_METHODS.threadsRecordSnooze, {
 
 export const WsRpcGroup = RpcGroup.make(
   ...WsComputeRpcs,
+  ...WsIdentityRpcs,
   WsThreadsSnoozeLogRpc,
   WsThreadsRecordSnoozeRpc,
   WsIssuesListRpc,

@@ -45,7 +45,7 @@ const messageField = (sql: SqlClient.SqlClient, path: string, table = "m") =>
 const SENDER_HERE = "$.senderThreadId";
 const SENDER_ELSEWHERE = "$.linkedSender.threadId";
 
-export const ensureThreadOrders = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
+const ensureThreadOrders = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
   yield* ensurePurgedThreadUsage(sql);
   yield* sql`
     CREATE TABLE IF NOT EXISTS purged_thread_orders (

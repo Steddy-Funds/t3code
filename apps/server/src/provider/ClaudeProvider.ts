@@ -514,41 +514,51 @@ const CLAUDE_LAUNCH_ARG_AUTH_ENV = [
  * which chat applies. Nothing else is taken: hooks, helpers, and PATH-like env could run code or
  * change what the probe launches. A project-relative file is not machine-wide.
  */
-const readClaudeLaunchArgAuthEnv = Effect.fn("readClaudeLaunchArgAuthEnv")(function* (
+const readClaudeLaunchArgSignIn = Effect.fn("readClaudeLaunchArgSignIn")(function* (
   claudeSettings: ClaudeSettings,
-): Effect.fn.Return<Record<string, string>, never, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<
+  Option.Option<Record<string, string>>,
+  never,
+  FileSystem.FileSystem | Path.Path
+> {
   const path = yield* Path.Path;
-  const value =
-    parseCliArgs(claudeSettings.launchArgs, claudeLaunchArgParseOptions).flags.settings?.trim() ??
-    "";
+  const given = parseCliArgs(claudeSettings.launchArgs, claudeLaunchArgParseOptions).flags.settings;
+  if (given === undefined) return Option.some({});
+  const value = given?.trim() ?? "";
   const machineWide =
     value.startsWith("{") ||
     (value.length > 0 && path.isAbsolute(expandHomePath(value, yield* HostProcess.HomeDirectory)));
-  if (!machineWide) return {};
+  if (!machineWide) return Option.none();
   const settings = yield* readClaudeLaunchArgSettings({
     settings: claudeSettings,
     cwd: null,
     fileSystem: yield* FileSystem.FileSystem,
     path,
-  }).pipe(Effect.orElseSucceed(() => undefined));
-  const env: Partial<Record<string, unknown>> = settings?.env ?? {};
-  return Object.fromEntries(
-    CLAUDE_LAUNCH_ARG_AUTH_ENV.flatMap((name) => {
-      const entry = env[name];
-      return typeof entry === "string" ? [[name, entry]] : [];
-    }),
-  );
+  }).pipe(Effect.option);
+  return Option.map(settings, (read) => {
+    const env: Partial<Record<string, unknown>> = read?.env ?? {};
+    return Object.fromEntries(
+      CLAUDE_LAUNCH_ARG_AUTH_ENV.flatMap((name) => {
+        const entry = env[name];
+        return typeof entry === "string" ? [[name, entry]] : [];
+      }),
+    );
+  });
 });
+
+const readClaudeLaunchArgAuthEnv = (claudeSettings: ClaudeSettings) =>
+  Effect.map(
+    readClaudeLaunchArgSignIn(claudeSettings),
+    Option.getOrElse((): Record<string, string> => ({})),
+  );
 
 export const claudeGatewayAccess = Effect.fn("claudeGatewayAccess")(function* (
   claudeSettings: ClaudeSettings,
   environment: NodeJS.ProcessEnv,
 ): Effect.fn.Return<GatewayAccess | undefined, never, FileSystem.FileSystem | Path.Path> {
-  const env = yield* readClaudeSignInEnv(
-    claudeSettings,
-    environment,
-    yield* readClaudeLaunchArgAuthEnv(claudeSettings),
-  );
+  const launchArgEnv = Option.getOrUndefined(yield* readClaudeLaunchArgSignIn(claudeSettings));
+  if (!launchArgEnv) return undefined;
+  const env = yield* readClaudeSignInEnv(claudeSettings, environment, launchArgEnv);
   const url = env.ANTHROPIC_BASE_URL?.trim();
   const key = env.ANTHROPIC_AUTH_TOKEN?.trim() || env.ANTHROPIC_API_KEY?.trim();
   return url && key && customClaudeApiEndpointHost(url)

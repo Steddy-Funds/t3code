@@ -781,7 +781,7 @@ it.layer(NodeServices.layer)("claudeGatewayAccess", (it) => {
       {
         readonly instance: Record<string, string>;
         readonly user?: Record<string, string>;
-        readonly launch?: Record<string, string>;
+        readonly launch?: Record<string, string> | string;
         readonly managed?: Record<string, string>;
       },
       string | undefined,
@@ -824,6 +824,20 @@ it.layer(NodeServices.layer)("claudeGatewayAccess", (it) => {
       undefined,
     ],
     [
+      "nothing for a key whose launch settings lie in each project",
+      { user: gateway, launch: "settings.json", instance: { ANTHROPIC_API_KEY: "api-key" } },
+      undefined,
+    ],
+    [
+      "nothing for a key whose launch settings can't be read",
+      {
+        user: gateway,
+        launch: "/no/such/settings.json",
+        instance: { ANTHROPIC_API_KEY: "api-key" },
+      },
+      undefined,
+    ],
+    [
       "nothing for a key without an address",
       { instance: { ANTHROPIC_API_KEY: "api-key" } },
       undefined,
@@ -847,7 +861,12 @@ it.layer(NodeServices.layer)("claudeGatewayAccess", (it) => {
       const access = yield* claudeGatewayAccess(
         decodeClaudeSettings({
           homePath,
-          launchArgs: launch ? `--settings '${JSON.stringify({ env: launch })}'` : "",
+          launchArgs:
+            typeof launch === "string"
+              ? `--settings ${launch}`
+              : launch
+                ? `--settings '${JSON.stringify({ env: launch })}'`
+                : "",
         }),
         { ...instance, ProgramData: programData },
       ).pipe(Effect.provideService(HostProcess.Platform, "win32"));

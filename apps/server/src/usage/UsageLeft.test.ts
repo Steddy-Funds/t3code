@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import { ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import { applyUsageLimitsUpdate, makeUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -69,9 +70,11 @@ const codex = provider("codex", "codex", "Codex");
 const ownLogin = (
   usageLimits: Partial<NonNullable<ServerProvider["usageLimits"]>>,
   driver = "codex",
+  models: ReadonlyArray<string> = [],
 ) =>
   provider("own", driver, "Private", {
     usageLimits: { checkedAt: NOW, windows: [], ...usageLimits },
+    models: models.map((slug) => ({ slug, name: slug })) as unknown as ServerProvider["models"],
   });
 
 const usageLeftAt = (weeks: Readonly<Record<string, Schema.Json | undefined>>) => {
@@ -232,6 +235,14 @@ it.effect.each([
     "used up.",
   ],
   [
+    "the later end of two full windows",
+    "codex",
+    {
+      windows: [window("primary", "session", 100, SOON), window("secondary", "weekly", 100, LATER)],
+    },
+    "used up until Wed 30 Dec 09:30 UTC.",
+  ],
+  [
     "a reading of two hours ago",
     "codex",
     {
@@ -264,35 +275,105 @@ it.effect.each([
   ),
 );
 
+it.effect("a level that was not read again is old, whatever else was", () =>
+  usageLeftAt({}).asked(
+    Effect.gen(function* () {
+      const left = yield* UsageLeft.UsageLeft;
+      const usageLimits = applyUsageLimitsUpdate({
+        previous: makeUsageLimits({ checkedAt: "2026-12-26T10:00:00.000Z", windows: [week] }),
+        update: { windows: [window("primary", "session", 20, SOON)] },
+        checkedAt: NOW,
+      });
+      assert.deepEqual(yield* left.ofInstances([ownLogin(usageLimits!)]), [
+        "Private: how much is left isn't known.",
+      ]);
+    }),
+  ),
+);
+
 it.effect.each([
   [
     "antigravity",
-    [window("gemini-weekly", "weekly", 10, LATER), window("3p-weekly", "weekly", 100, LATER)],
-    "claude-sonnet-4-6",
-    "used up until Wed 30 Dec 09:30 UTC.",
-    "90% of the week left. Resets Wed 30 Dec 09:30 UTC.",
+    [
+      window("gemini-weekly", "weekly", 10, LATER),
+      window("3p-weekly", "weekly", 100, "2026-12-28T06:30:00.000Z"),
+    ],
+    {
+      "gemini-4-neon": "Private: 90% of the week left. Resets Wed 30 Dec 09:30 UTC.",
+      "gemini-4-carbon": "Private: how much is left isn't known.",
+      "claude-opus-5-6": "Private: used up until Mon 28 Dec 06:30 UTC.",
+      "gpt-6-luna": "Private: used up until Mon 28 Dec 06:30 UTC.",
+      "gemini-4-hydrogen": "Private: 90% of the week left. Resets Wed 30 Dec 09:30 UTC.",
+      "gemini-3.8-flash": "Private: 90% of the week left. Resets Wed 30 Dec 09:30 UTC.",
+    },
+    [
+      "Private, gemini-4-carbon: how much is left isn't known.",
+      "Private, claude-opus-5-6 and gpt-6-luna: used up until Mon 28 Dec 06:30 UTC.",
+      "Private, other models: 90% of the week left. Resets Wed 30 Dec 09:30 UTC.",
+    ],
   ],
   [
     "claudeAgent",
-    [window("seven_day", "weekly", 30, LATER), window("seven_day_opus", "weekly", 80, LATER)],
-    "claude-opus-4-6",
-    "20% of the week left. Resets Wed 30 Dec 09:30 UTC.",
-    "70% of the week left. Resets Wed 30 Dec 09:30 UTC.",
+    [window("seven_day", "weekly", 30, LATER), window("seven_day_opus", "weekly", 100, LATER)],
+    {
+      "claude-opus-5-6": "Private: used up until Wed 30 Dec 09:30 UTC.",
+      "claude-sonnet-5-6": "Private: 70% of the week left. Resets Wed 30 Dec 09:30 UTC.",
+      "claude-haiku-5-5": "Private: 70% of the week left. Resets Wed 30 Dec 09:30 UTC.",
+    },
+    [
+      "Private, claude-opus-5-6: used up until Wed 30 Dec 09:30 UTC.",
+      "Private, other models: 70% of the week left. Resets Wed 30 Dec 09:30 UTC.",
+    ],
   ],
   [
     "cursor",
     [window("apiPercentUsed", "monthly", 100), window("autoPercentUsed", "monthly", 5)],
-    "auto",
-    "95% of the month left.",
-    "95% of the month left.",
+    {
+      auto: "Private: 95% of the month left.",
+      "claude-opus-5-6": "Private: used up.",
+      "gpt-6-luna": "Private: used up.",
+    },
+    ["Private, auto: 95% of the month left.", "Private, other models: used up."],
   ],
-] as const)("a start on %s hears about its own model", ([driver, windows, model, ofModel, ofAll]) =>
-  usageLeftAt({}).asked(
+  [
+    "opencode",
+    [window("go_weekly", "weekly", 100, LATER)],
+    {
+      "opencode-go/a": "Private: used up until Wed 30 Dec 09:30 UTC.",
+      "openai/gpt-6": "Private: how much is left isn't known.",
+      "openai/gpt-5": "Private: how much is left isn't known.",
+    },
+    [
+      "Private, opencode-go/a: used up until Wed 30 Dec 09:30 UTC.",
+      "Private, other models: how much is left isn't known.",
+    ],
+  ],
+] as const)("%s's models are told apart where they have limits of their own", (row) => {
+  const [driver, windows, byModel, listed] = row;
+  return usageLeftAt({}).asked(
     Effect.gen(function* () {
       const left = yield* UsageLeft.UsageLeft;
-      const own = ownLogin({ windows }, driver);
-      assert.equal(yield* left.ofModel(own, { model }), `Private: ${ofModel}`);
-      assert.deepEqual(yield* left.ofInstances([own]), [`Private: ${ofAll}`]);
+      const own = ownLogin({ windows }, driver, Object.keys(byModel));
+      const starts = Object.fromEntries(
+        yield* Effect.forEach(Object.keys(byModel), (model) =>
+          Effect.map(left.ofModel(own, { model }), (line) => [model, line] as const),
+        ),
+      );
+      assert.deepEqual(starts, byModel);
+      assert.deepEqual(yield* left.ofInstances([own]), [...listed]);
+    }),
+  );
+});
+
+it.effect("two groups of one name say which instances use them", () =>
+  usageLeftAt({ claude: claudeWeek }).asked(
+    Effect.gen(function* () {
+      const left = yield* UsageLeft.UsageLeft;
+      const own = { ...ownLogin({ windows: [week] }), displayName: "Claude" };
+      assert.deepEqual(yield* left.ofInstances([claude, codex, own]), [
+        "Claude (claude, codex): 41% of the week left over 3 logins. Next reset Wed 30 Dec 08:00 UTC.",
+        "Claude (own): 63% of the week left. Resets Wed 30 Dec 09:30 UTC.",
+      ]);
     }),
   ),
 );

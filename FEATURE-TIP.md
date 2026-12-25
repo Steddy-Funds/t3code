@@ -192,6 +192,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | Agents read the gateway's budgets, and only the managing thread changes them (`t3_gateway_budget`; builds on #298)                                                                               | #301                                                             | 9702b5a |
 | What the user types in a thread of theirs runs on the instance another one names (`userInstanceId`; builds on #297)                                                                              | #302                                                             | d38c0f1 |
 | The budget tool's amounts are plain numbers to a model (builds on #301)                                                                                                                          | #303                                                             | 8da076e |
+| A child whose last turn failed with something queued behind it counts as failed, so its parent is told once and what is queued is kept                                                           | #306                                                             | 57c5bd2 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

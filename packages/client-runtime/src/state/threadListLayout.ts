@@ -62,6 +62,7 @@ import {
   sortPinnedThreadsByOrderKey,
 } from "./threadSort.ts";
 import {
+  hasUnseenBudgetAlert,
   hasUnseenCompletion,
   resolveThreadListRowStatus,
   resolveThreadListStatus,
@@ -542,7 +543,8 @@ export function resolveProjectFolderDot(
       status === "approval" ||
       status === "request" ||
       status === "limited" ||
-      status === "stopped"
+      status === "stopped" ||
+      hasUnseenBudgetAlert(thread)
     )
       return "attention";
     if (status === "failed") hasFailed = true;

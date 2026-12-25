@@ -164,6 +164,13 @@ describe("the row's mark", () => {
     expect(due("2027-01-05T17:40:00Z", 700)).toBe("20m late");
   });
 
+  it("counts a new due date from the moment it was set", () => {
+    const dueAt = at("2027-01-05T18:30:00Z");
+    expect(threadBudgetView(budget({ dueAt }), null, NOW).due?.isNear).toBe(true);
+    const moved = budget({ dueAt, dueFrom: at("2027-01-05T17:55:00Z") });
+    expect(threadBudgetView(moved, null, NOW).due?.isNear).toBe(false);
+  });
+
   it("ends when the thread is settled", () => {
     const late = budget({ dueAt: at("2027-01-05T17:40:00Z") });
     expect(threadBudgetView(late, amounts(), NOW, { isSettled: true }).near).toBeNull();
@@ -187,12 +194,22 @@ describe("the row's mark", () => {
 });
 
 describe("a stopped thread", () => {
-  const cause = (id: string) => ({ causes: [{ type: "budget", id }] });
+  const cause = (id: string) => ({
+    cutRunId: null,
+    causes: [{ type: "budget" as const, id, at: "2027-01-05T17:30:00Z" }],
+  });
 
   it("is stopped only by a pause of a budget", () => {
+    const load = {
+      type: "load" as const,
+      id: OWN,
+      at: "2027-01-05T17:30:00Z",
+      reason: { rule: "cpu", value: 1, threshold: 1, shareOfLoad: 1 },
+      containersPaused: [],
+    };
     expect(threadBudgetStopped(HERE, { budget: budget() }, new Map())).toBeNull();
     expect(
-      threadBudgetStopped(HERE, { pause: { causes: [{ type: "load", id: OWN }] } }, new Map()),
+      threadBudgetStopped(HERE, { pause: { cutRunId: null, causes: [load] } }, new Map()),
     ).toBeNull();
     expect(threadBudgetStopped(HERE, { budget: budget(), pause: cause(OWN) }, new Map())).toEqual({
       by: "own",
@@ -274,6 +291,34 @@ describe("a change", () => {
       type: "clear",
       input: { threadId: THREAD },
     });
+  });
+});
+
+describe("a change after the thread went on", () => {
+  const first = at("2027-01-05T17:30:00Z");
+  const later = at("2027-01-05T19:45:00Z");
+  const wentOn = { usd: 600, dueAt: first, wentOnTo: { usd: 900, at: later } };
+
+  it("saves the first date and the first amount again", () => {
+    expect(threadBudgetChange(THREAD, wentOn, { dueAt: first })).toEqual({
+      type: "set",
+      input: { threadId: THREAD, dueAt: first },
+    });
+    expect(threadBudgetChange(THREAD, wentOn, { usd: 600 })).toEqual({
+      type: "set",
+      input: { threadId: THREAD, usd: 600 },
+    });
+  });
+
+  it("is none for the date it shows", () => {
+    expect(threadBudgetChange(THREAD, wentOn, { dueAt: later })).toEqual({ type: "none" });
+  });
+
+  it("says what the first amount does now", () => {
+    const view = threadBudgetView(budget(wentOn), amounts({ usedUsd: 760, stopUsd: 900 }), NOW);
+    expect(spentAlreadyWords(view, 600, { overPercent: 25 })).toBe(
+      "$760 is spent, so this stops the thread.",
+    );
   });
 });
 

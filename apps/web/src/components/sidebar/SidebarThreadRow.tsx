@@ -112,6 +112,7 @@ import {
   UserFilledIcon,
 } from "../Icons";
 import {
+  hasUnseenBudgetAlert,
   hasUnseenCompletion,
   resolveThreadListRowStatus,
   shouldRecedeThreadListRow,
@@ -1209,6 +1210,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     isWoke,
     isActive: props.isActive,
     isSelected,
+    hasUnseenAlert: hasUnseenBudgetAlert(thread),
   });
   const isWokeStatus = topStatus?.icon === "woke";
 

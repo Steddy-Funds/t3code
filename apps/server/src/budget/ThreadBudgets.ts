@@ -24,7 +24,7 @@ export type ThreadBudgetBy =
 export type ThreadBudgetSet = ThreadBudgetSetInput;
 
 export interface ThreadBudgetFirst extends Omit<ThreadBudgetSetInput, "threadId"> {
-  readonly parentThreadId: ThreadId | null;
+  readonly parentThreadId: ThreadId;
 }
 
 export interface ThreadBudgetGoOn {

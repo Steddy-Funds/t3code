@@ -8,10 +8,7 @@ import {
   REVIEW_NOTE_TURN_ITEM_PREFIX,
   REVIEW_REPLY_TURN_ITEM_PREFIX,
   ProviderRequestKind,
-  type ModelSelection,
-  type OrchestrationV2ProviderFailure,
 } from "@t3tools/contracts";
-import { PROVIDER_NOT_STARTED_CODE } from "@t3tools/provider-core/server/failure";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
@@ -271,18 +268,7 @@ export type ProjectionLimitRecoveryCandidate = Pick<
   | "snoozedUntil"
 >;
 
-type LimitRecoveryRow = ProjectionLimitRecoveryCandidate & {
-  readonly latestRunModel: string;
-  readonly latestRunOutage?: OrchestrationV2ProviderFailure["outage"];
-};
-
-export interface ProjectionStandingFailures {
-  readonly modelSelection: ModelSelection;
-  readonly failure: OrchestrationV2ProviderFailure;
-  readonly failures: ReadonlyArray<{ readonly at: DateTime.Utc; readonly threadId: ThreadId }>;
-  /** When the instance last completed a run, on any model. */
-  readonly instanceAnsweredAt?: DateTime.Utc;
-}
+type LimitRecoveryRow = ProjectionLimitRecoveryCandidate & { readonly latestRunModel: string };
 
 export type ProjectionThreadPullRequests = Pick<
   OrchestrationV2AppThread,
@@ -1025,10 +1011,6 @@ export interface ProjectionStoreV2Shape {
     readonly autoResume: boolean;
     readonly snooze: boolean;
   }) => Effect.Effect<ReadonlyArray<LimitRecoveryRow>, ProjectionStoreV2Error>;
-  /** Starts a provider refused or never took, with no completed run on their model since. */
-  readonly getStandingFailures: (options: {
-    readonly since: DateTime.Utc;
-  }) => Effect.Effect<ReadonlyArray<ProjectionStandingFailures>, ProjectionStoreV2Error>;
   /** Epoch ms of the next armed reset or snooze end after `now`, when a waiting thread becomes a candidate. */
   readonly getLimitRecoveryWakeAt: (
     now: DateTime.Utc,
@@ -7036,8 +7018,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             usageLimitResetAt: summary.usageLimitResetAt,
             latestRunId: RunId.make(row.run_id),
             latestRunModel: row.run_model,
-            ...(item.type === "error" &&
-              item.failure.outage && { latestRunOutage: item.failure.outage }),
             latestRunCompletedAt:
               row.completed_at === null ? null : DateTime.makeUnsafe(row.completed_at),
             updatedAt: thread.updatedAt,
@@ -7050,81 +7030,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           });
         }
         return candidates;
-      },
-      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
-    );
-
-    const getStandingFailures = Effect.fn("ProjectionStore.getStandingFailures")(
-      function* ({ since }: Parameters<ProjectionStoreV2Shape["getStandingFailures"]>[0]) {
-        const from = DateTime.formatIso(since);
-        const failed = yield* sql<{
-          readonly run_json: string;
-          readonly item_json: string;
-          readonly completed_at: string;
-        }>`
-          SELECT r.payload_json AS run_json, r.completed_at, item.payload_json AS item_json
-          FROM orchestration_v2_projection_runs r
-          INNER JOIN orchestration_v2_projection_turn_items item ON item.turn_item_id = (
-            SELECT error.turn_item_id FROM orchestration_v2_projection_turn_items error
-            WHERE error.thread_id = r.thread_id AND error.run_id = r.run_id
-              AND error.type = 'error' AND error.status = 'failed'
-              AND error.node_id IS json_extract(r.payload_json, '$.rootNodeId')
-            ORDER BY error.updated_at DESC, error.ordinal DESC, error.turn_item_id DESC
-            LIMIT 1
-          )
-          WHERE r.status = 'failed' AND r.completed_at >= ${from}
-            AND CASE WHEN json_valid(item.payload_json) THEN
-              json_extract(item.payload_json, '$.failure.outage') IS NOT NULL
-              OR json_extract(item.payload_json, '$.failure.code') = ${PROVIDER_NOT_STARTED_CODE}
-              ELSE 0 END
-          ORDER BY r.completed_at, r.run_id
-        `;
-        if (failed.length === 0) return [];
-        const completed = yield* sql<{
-          readonly instance_id: string;
-          readonly model: string;
-          readonly at: string;
-        }>`
-          SELECT provider_instance_id AS instance_id,
-            json_extract(payload_json, '$.modelSelection.model') AS model,
-            MAX(completed_at) AS at
-          FROM orchestration_v2_projection_runs
-          WHERE status = 'completed' AND completed_at >= ${failed[0]!.completed_at}
-          GROUP BY 1, 2
-        `;
-        const lastAt = (instanceId: string, model?: string) =>
-          completed.reduce(
-            (last, row) =>
-              row.instance_id === instanceId && (!model || row.model === model) && row.at > last
-                ? row.at
-                : last,
-            "",
-          );
-        const standing = new Map<string, ProjectionStandingFailures>();
-        for (const row of failed) {
-          const { modelSelection, providerInstanceId, threadId } = yield* decodeRunPayload(
-            row.run_json,
-          );
-          const item = yield* decodeTurnItemPayload(row.item_json);
-          if (item.type !== "error") continue;
-          const { failure } = item;
-          const model = failure.outage && modelSelection.model;
-          if (row.completed_at <= lastAt(providerInstanceId, model)) continue;
-          const key = `${providerInstanceId}\0${model ?? ""}`;
-          const instanceAnsweredAt = lastAt(providerInstanceId);
-          standing.set(key, {
-            modelSelection: { ...modelSelection, instanceId: providerInstanceId },
-            failure,
-            failures: [
-              ...(standing.get(key)?.failures ?? []),
-              { at: DateTime.makeUnsafe(row.completed_at), threadId },
-            ],
-            ...(instanceAnsweredAt && {
-              instanceAnsweredAt: DateTime.makeUnsafe(instanceAnsweredAt),
-            }),
-          });
-        }
-        return [...standing.values()];
       },
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );
@@ -14160,7 +14065,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getPlan: readOnReader(getPlan),
       getProviderControlContext: readOnReader(getProviderControlContext),
       getLimitRecoveryCandidates: readOnReader(getLimitRecoveryCandidates),
-      getStandingFailures: readOnReader(getStandingFailures),
       getLimitRecoveryWakeAt: readOnReader(getLimitRecoveryWakeAt),
       getRecoveryThreadIds: readOnReader(getRecoveryThreadIds),
       getUnreadableThreadIds: readOnReader(getUnreadableThreadIds),

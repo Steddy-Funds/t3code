@@ -1,5 +1,6 @@
 import {
   type ProviderInstanceId,
+  type ProviderOutage,
   type ServerProvider,
   ServerProvider as ServerProviderSchema,
 } from "@t3tools/contracts";
@@ -92,6 +93,19 @@ export const hydrateCachedProvider = (input: {
     ? { ...hydratedProvider, message: input.cachedProvider.message }
     : hydratedProvider;
 };
+
+export const cachedOutages = (
+  { cachedProvider, fallbackProvider }: Parameters<typeof isCachedProviderCorrelated>[0],
+  now: number,
+): ReadonlyArray<ProviderOutage> =>
+  cachedProvider.enabled && fallbackProvider.enabled
+    ? (cachedProvider.outages ?? []).filter(
+        ({ kind, resetsAt }) =>
+          (kind !== "usage_limit" && kind !== "key_budget") ||
+          resetsAt === undefined ||
+          Date.parse(resetsAt) > now,
+      )
+    : [];
 
 /** Require matching instanceId and driver before hydration; filenames alone cannot authorize routing. */
 export const resolveProviderStatusCachePath = Effect.fn("resolveProviderStatusCachePath")(

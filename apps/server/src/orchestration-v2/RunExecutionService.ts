@@ -772,7 +772,6 @@ const startFailure = (
   const failure = makeProviderFailure({
     cause: Cause.squash(cause),
     class: Exit.isFailure(shouldStart) ? "unknown" : "provider_error",
-    isStartFault,
   });
   return { isStartFault, failure };
 };

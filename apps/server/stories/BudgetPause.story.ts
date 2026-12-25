@@ -307,6 +307,49 @@ describe("Spec: a thread stopped by the gateway key's budget", () => {
       ),
   );
 
+  it.effect.each([
+    ["archived and brought back", [Thread.archive(parent), Thread.unarchive(parent)]],
+    [
+      "moved to another model and back",
+      [
+        Thread.setModel(parent, another),
+        Thread.setModel(parent, { ...another, model: "test-model" }),
+      ],
+    ],
+  ] as const)("stays as it is, without a parent too, once somebody has it %s", ([, commands]) =>
+    budgetStory("budget-root-ended")(
+      Story.runningTurn(parent, "Do the work"),
+      Story.emit(Provider.turnFailed(parent, refusedByCodex)),
+      Story.advance("1 minute"),
+      commands.map((command) => Story.when(command)),
+      showsStop(parent, undefined),
+      Story.advance("1 hour"),
+      Story.runs(parent, ["failed"]),
+    ),
+  );
+
+  it.effect("goes on although T3 snoozes limited threads by itself", () => {
+    let cause: RefusalCause = { by: "unread" };
+    return Story.make({
+      name: "budget-snooze",
+      continueThreadsAfterServerUpdate: false,
+      gatewayCause: () => cause,
+      settings: { snoozeLimitedThreads: true },
+    })(
+      delegated(parent, child),
+      Story.emit(Provider.turnFailed(child, refusedByCodex)),
+      Story.advance("1 minute"),
+      Story.projection(child, () => {
+        cause = ourBudget;
+      }),
+      Story.advance("1 minute"),
+      isOpenFor(parent),
+      showsStop(child, "paused"),
+      Story.advance("29 minutes"),
+      goesOnAndReports(parent, child, "WORK_DONE"),
+    );
+  });
+
   it.effect("goes on with what a person asked after its task was done", () =>
     budgetStory("budget-after-task")(
       delegated(parent, child),
@@ -570,10 +613,15 @@ describe("Spec: a thread stopped by the gateway key's budget", () => {
         Story.advance("3 minutes"),
         Story.turnStarts(parent, /is still paused.*around 1970-01-01 05:00 UTC/),
         Story.emit(Provider.turnCompleted(parent)),
-        Story.advance("2 hours"),
+        Story.advance("5 minutes"),
+        Story.projection(child, () => {
+          opensAt = 330;
+        }),
+        Story.advance("5 minutes"),
+        Story.advance("110 minutes"),
         Story.runs(parent, ["completed", "completed", "completed"]),
         isOpenFor(parent),
-        Story.advance("90 minutes"),
+        Story.advance("118 minutes"),
         goesOnAndReports(parent, child, "WORK_DONE"),
         Story.runs(child, ["failed", "completed"]),
       );
@@ -590,6 +638,23 @@ describe("Spec: a thread stopped by the gateway key's budget", () => {
       Story.turnStarts(parent, /usage limit/),
       Story.emit(Provider.turnCompleted(parent)),
       Story.advance("31 minutes"),
+      Story.runs(child, ["failed"]),
+    ),
+  );
+
+  it.effect("tells a limit of an account's own sign-in at once, whatever the budget says", () =>
+    Story.make({
+      name: "budget-own-account",
+      continueThreadsAfterServerUpdate: false,
+      gatewayCause: () => ourBudget,
+      withoutGateway: ["codex"],
+    })(
+      delegated(parent, child),
+      Story.emit(Provider.turnFailed(child, refusedByCodex)),
+      showsStop(child, undefined),
+      Story.turnStarts(parent, /usage limit/),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.advance("2 hours"),
       Story.runs(child, ["failed"]),
     ),
   );

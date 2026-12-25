@@ -586,8 +586,8 @@ function limitedUntil(account: Account, model: string | undefined, now: number) 
     model && holdsModel(id, hold, model) ? [hold.reset] : [],
   );
   const out = outBlocking(account, model, now);
-  const until =
-    Math.max(quotaDeadline(quota), out?.resetsAt ?? 0, ...resets) || (out?.nextAt ?? Infinity);
+  const end = Math.max(quotaDeadline(quota), out?.resetsAt ?? 0, ...resets);
+  const until = end > now ? end : (out?.nextAt ?? Infinity);
   return models && model ? Math.min(until, endpointModel(account, model, now).askAt) : until;
 }
 
@@ -1191,7 +1191,8 @@ const make = Effect.gen(function* () {
       answer.type === "silent" ||
       (answer.kind === "usage_limit" &&
         !answer.isNamed &&
-        (!isPerModel(account, key) || !(isHeld(account, model, now) || (out && isLimit(out.kind)))))
+        (!isPerModel(account, key) ||
+          !(answer.namesItsEnd || isHeld(account, model, now) || (out && isLimit(out.kind)))))
     )
       noteSilence(account, model, now);
     else markRefused(account, key, ask, answer, now);

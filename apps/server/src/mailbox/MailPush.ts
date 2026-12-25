@@ -220,7 +220,7 @@ const make = Effect.fn("MailPush.make")(function* (
     for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
       const outcome = yield* sendOnce().pipe(
         Effect.map((status) => ({ ok: true as const, status })),
-        Effect.catch(() => Effect.succeed({ ok: false as const })),
+        Effect.orElseSucceed(() => ({ ok: false as const })),
         Effect.catchDefect(() => Effect.succeed({ ok: false as const })),
       );
       if (outcome.ok) {
@@ -324,10 +324,7 @@ const make = Effect.fn("MailPush.make")(function* (
       const results = yield* Effect.forEach(
         rows,
         (row) =>
-          deliverOne(row, notice, keyPair).pipe(
-            Effect.catch(() => Effect.succeed(false)),
-            Effect.catchDefect(() => Effect.succeed(false)),
-          ),
+          deliverOne(row, notice, keyPair).pipe(Effect.catchDefect(() => Effect.succeed(false))),
         { concurrency: NOTIFY_CONCURRENCY },
       );
       return { reached: results.filter(Boolean).length };

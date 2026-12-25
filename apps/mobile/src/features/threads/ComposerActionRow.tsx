@@ -26,15 +26,13 @@ export function ComposerActionRow({ actions, onAction, disabled = false }: Compo
           disabled={disabled}
           onPress={() => onAction(action)}
           hitSlop={4}
-          className={cn(
-            "max-w-full rounded-xl bg-screen",
-            disabled ? "opacity-45" : "active:opacity-70",
-          )}
+          className="max-w-full rounded-xl bg-screen active:opacity-70"
         >
           <View
             className={cn(
               "min-h-9 justify-center rounded-xl border px-3.5 py-1.5",
               index === 0 ? "border-primary/40 bg-primary/10" : "border-border bg-card",
+              disabled && "opacity-45",
             )}
           >
             <AppText

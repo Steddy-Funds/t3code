@@ -2,8 +2,10 @@ import type { ComposerAction } from "@t3tools/contracts";
 import { flattenThemeColor, themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
 import { Text, View } from "nitro-ui-renderer";
 
-import { Pressable } from "../../ui/Pressable.tsx";
+import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { useTheme } from "../../ui/theme.ts";
+
+const NOOP_SELECT = () => {};
 
 export interface ComposerActionRowProps {
   readonly actions: ReadonlyArray<ComposerAction>;
@@ -19,10 +21,8 @@ export function ComposerActionRow({ actions, onAction, disabled = false }: Compo
       {actions.map((action, index) => {
         const tinted = index === 0;
         return (
-          <Pressable
+          <View
             key={action.id}
-            onPress={() => onAction(action)}
-            disabled={disabled}
             layout={{
               minHeight: 36,
               maxWidth: "100%",
@@ -40,13 +40,27 @@ export function ComposerActionRow({ actions, onAction, disabled = false }: Compo
               ),
               borderColor: tinted ? themeColorWithAlpha(theme.primary, 0.4) : theme.border,
               cornerRadius: 12,
-              ...(disabled ? { opacity: 0.45 } : {}),
+              opacity: disabled ? 0.45 : 1,
             }}
           >
-            <Text fontSize={13} color={tinted ? theme.primaryText : theme.foreground}>
+            <Text
+              fontSize={13}
+              numberOfLines={0}
+              color={tinted ? theme.primaryText : theme.foreground}
+            >
               {action.label}
             </Text>
-          </Pressable>
+            {disabled ? null : (
+              <MenuOverlay
+                items={[]}
+                onSelect={NOOP_SELECT}
+                accessibilityTitle={
+                  action.says === undefined ? action.label : `${action.label}. ${action.says}`
+                }
+                onPress={() => onAction(action)}
+              />
+            )}
+          </View>
         );
       })}
     </View>

@@ -8,12 +8,18 @@ import { afterAll, assert, describe, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { ExitCode } from "effect/process/ChildProcessSpawner";
 
+import { checkMemory, GiB, splitByMemory } from "./check-changed-memory.ts";
 import {
   changedInputCategories,
+  comparisonBase,
   compactStepOutput,
   runSteps,
+  stepResult,
   type InputCategoryDigests,
   type Step,
 } from "./check-changed.ts";
@@ -148,6 +154,7 @@ function launcherFixture() {
   for (const file of [
     "scripts/check-changed.ts",
     "scripts/check-changed-command.ts",
+    "scripts/check-changed-memory.ts",
     ".github/scripts/ci-changes.cjs",
   ]) {
     write(file, NodeFS.readFileSync(NodePath.join(import.meta.dirname, "..", file), "utf8"));
@@ -192,16 +199,19 @@ function launcherFixture() {
       console.log('fixture stdout: ' + args[0]);
       console.error('fixture stderr: ' + args[0]);
     }
-    process.exit(args[0] === process.env.FAIL_STEP ? 23 : 0);
+    if (process.env.KILL_PATH && args.includes(process.env.KILL_PATH)) process.kill(process.pid, 'SIGKILL');
+    process.exit(args[0] === process.env.FAIL_STEP ? Number(process.env.FAIL_CODE ?? 23) : 0);
   `,
   );
   // Select the Windows launcher without changing the Effect runtime's host platform.
   write(
     "scripts/check-changed.ts",
-    NodeFS.readFileSync(NodePath.join(import.meta.dirname, "check-changed.ts"), "utf8").replace(
-      "vitePlusCommand(args, platform)",
-      'vitePlusCommand(args, "win32")',
-    ),
+    NodeFS.readFileSync(NodePath.join(import.meta.dirname, "check-changed.ts"), "utf8")
+      .replace("vitePlusCommand(args, platform)", 'vitePlusCommand(args, "win32")')
+      .replaceAll(
+        "freeMemory(platform)",
+        "Number(process.env.FREE_MEMORY ?? freeMemory(platform))",
+      ),
   );
   for (const name of ["effect", "@effect/platform-node", "@t3tools/shared"]) {
     const dest = NodePath.join(root, "node_modules", name);
@@ -235,14 +245,16 @@ function launcherFixture() {
     root,
     source,
     write,
+    git,
     run(
       failStep = "",
       extraArgs: ReadonlyArray<string> = [],
       extraEnv: Record<string, string> = {},
+      ref: ReadonlyArray<string> = ["HEAD"],
     ) {
       return NodeChildProcess.spawnSync(
         process.execPath,
-        ["scripts/check-changed.ts", ...extraArgs, "HEAD"],
+        ["scripts/check-changed.ts", ...extraArgs, ...ref],
         {
           cwd: root,
           encoding: "utf8",
@@ -455,4 +467,159 @@ it("reports which input category changed when files mutate during a passing run"
   expect(
     NodeFS.existsSync(NodePath.join(project.root, "node_modules/.cache/check-changed.json")),
   ).toBe(false);
+});
+
+const part = (name: string) => ({ name, paths: [name] });
+
+it("splits the type check only when the free memory does not hold it whole", () => {
+  const parts = ["packages/ssh", "apps/server", "apps/web", "files outside packages"].map(part);
+  const names = (free: number) =>
+    splitByMemory(parts, free * GiB).map((batch) => batch.map(({ name }) => name));
+
+  expect(names(32)).toHaveLength(1);
+  expect(names(9.8)).toEqual([
+    ["apps/web", "packages/ssh"],
+    ["apps/server", "files outside packages"],
+  ]);
+  expect(names(1)).toEqual([
+    ["apps/web"],
+    ["apps/server"],
+    ["packages/ssh"],
+    ["files outside packages"],
+  ]);
+  for (const free of [1, 4, 6, 9, 12]) {
+    const batches = splitByMemory(parts, free * GiB);
+    expect(batches.flat().toSorted((a, b) => a.name.localeCompare(b.name))).toEqual(
+      parts.toSorted((a, b) => a.name.localeCompare(b.name)),
+    );
+    for (const batch of batches) {
+      expect(batch.length === 1 || checkMemory(batch) <= free * GiB).toBe(true);
+    }
+  }
+});
+
+it("reads a kill as out of memory and any other failure as a failure", () => {
+  const exited = (code: number) => stepResult({ _tag: "Exited", code: ExitCode(code) }, "out");
+  expect(exited(0)).toMatchObject({ ok: true, outOfMemory: false });
+  expect(exited(1)).toMatchObject({ ok: false, outOfMemory: false });
+  expect(exited(137)).toMatchObject({ ok: false, outOfMemory: true });
+  expect(stepResult({ _tag: "Signaled", signal: "SIGKILL" }, "out")).toMatchObject({
+    ok: false,
+    outOfMemory: true,
+    output: expect.stringContaining("out"),
+  });
+  expect(stepResult({ _tag: "Signaled", signal: "SIGTERM" }, "")).toMatchObject({
+    ok: false,
+    outOfMemory: false,
+  });
+});
+
+it("checks every package and the root files in parts when memory is short, and names what does not fit", () => {
+  using project = launcherFixture();
+  project.write(
+    "packages/example/package.json",
+    JSON.stringify({ name: "example", version: "1.0.1" }),
+  );
+  const checked = () =>
+    project
+      .calls()
+      .filter(({ args }) => args[0] === "exec" && args[1] === "effect-tsgo")
+      .map(({ args }) => args.slice(6).toSorted());
+
+  const short = project.run("", ["--compact"], { FREE_MEMORY: String(0.5 * GiB) });
+  expect(short.status, short.stdout + short.stderr).toBe(0);
+  expect(checked()).toHaveLength(3);
+  expect(checked()).toEqual(
+    expect.arrayContaining([
+      ["packages/example"],
+      ["packages/web"],
+      [
+        ".github/scripts/ci-changes.cjs",
+        "scripts/check-changed-command.ts",
+        "scripts/check-changed-memory.ts",
+        "scripts/check-changed.ts",
+      ],
+    ]),
+  );
+  expect(short.stdout).toContain("so it runs in 3 parts");
+  expect(short.stdout).toContain(
+    "> vp check (packages/example) needs about 0.9 GiB of memory and 0.5 GiB is free",
+  );
+  expect(short.stdout).toContain("pass  check (files outside packages)");
+});
+
+it("checks the whole workspace in one step when the memory holds it", () => {
+  using project = launcherFixture();
+  project.write(
+    "packages/example/package.json",
+    JSON.stringify({ name: "example", version: "1.0.1" }),
+  );
+  const result = project.run("", ["--compact"], { FREE_MEMORY: String(32 * GiB) });
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+  const checks = project.calls().filter(({ args }) => args[1] === "effect-tsgo");
+  expect(checks.map(({ args }) => args.slice(6))).toEqual([[]]);
+  expect(result.stdout).not.toContain("GiB");
+});
+
+it.each([
+  ["exit 137", { FAIL_CODE: "137" }, "exec"],
+  ["SIGKILL", { KILL_PATH: "packages/example" }, ""],
+])("reports a check that ends with %s as out of memory", (_, extraEnv, failStep) => {
+  using project = launcherFixture();
+  project.write(project.source, "export const value = 2;\n");
+  const result = project.run(failStep, ["--compact"], extraEnv);
+  expect(result.status, result.stdout + result.stderr).toBe(1);
+  expect(result.stdout).toContain("> vp check  OUT OF MEMORY");
+  expect(result.stdout).toContain("fixture stdout: exec");
+  expect(result.stdout).toContain("this is not a check failure");
+  expect(result.stdout).not.toContain("FAIL");
+});
+
+describe("comparison base", () => {
+  const tipFixture = () => {
+    const project = launcherFixture();
+    const commit = (name: string) => {
+      project.write(`packages/example/${name}.ts`, "export const added = 1;\n");
+      project.git("add", ".");
+      project.git("-c", "commit.gpgsign=false", "-c", "core.hooksPath=", "commit", "-m", name);
+    };
+    project.git("remote", "add", "origin", project.root);
+    project.git("update-ref", "refs/remotes/origin/main", "HEAD");
+    project.git("checkout", "-b", "tip");
+    commit("tip-feature");
+    project.git("update-ref", "refs/remotes/origin/akiva/feature-tip", "HEAD");
+    return { ...project, commit, [Symbol.dispose]: project[Symbol.dispose] };
+  };
+  const base = (root: string) =>
+    comparisonBase(root, Option.none()).pipe(Effect.provide(NodeServices.layer));
+
+  it.effect("takes the tip for a branch cut from the tip", () =>
+    Effect.gen(function* () {
+      using project = tipFixture();
+      project.commit("branch-work");
+      expect(yield* base(project.root)).toMatchObject({
+        ref: "origin/akiva/feature-tip",
+        ahead: 1,
+      });
+    }),
+  );
+
+  it.effect("keeps main for a branch cut from origin/main", () =>
+    Effect.gen(function* () {
+      using project = tipFixture();
+      project.git("checkout", "-b", "from-main", "refs/remotes/origin/main");
+      project.commit("branch-work");
+      expect(yield* base(project.root)).toMatchObject({ ref: "origin/main", ahead: 1 });
+    }),
+  );
+
+  it("says that a pushed tip has nothing to check", () => {
+    using project = tipFixture();
+    const result = project.run("", [], {}, []);
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(result.stdout).toMatch(
+      /nothing to check, no changes since [a-f0-9]{12} \(origin\/akiva\/feature-tip\)/,
+    );
+    expect(project.calls()).toEqual([]);
+  });
 });

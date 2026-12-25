@@ -630,7 +630,9 @@ const ProviderModelRow = memo(function ProviderModelRow({
         {outageTone === null ? null : (
           <span className="flex shrink-0 items-center gap-1.5 self-center text-2xs text-muted-foreground">
             <OutageDot tone={outageTone} />
-            {gt({ context: "beside a model that can't run now" })`Out`}
+            <span className="@max-[30rem]/providers:sr-only">
+              {gt({ context: "beside a model that can't run now" })`Out`}
+            </span>
           </span>
         )}
         {model.isCustom ? (

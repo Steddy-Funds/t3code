@@ -32,11 +32,12 @@ interface PinSurfaceProps {
   readonly onOpenChange: (open: OpenPin | null) => void;
 }
 
-function PinMarker(props: {
+export function PinMarker(props: {
   readonly x: number;
   readonly y: number;
   readonly number: number;
   readonly answered?: boolean;
+  readonly quiet?: boolean;
   readonly active: boolean;
   readonly label: string;
   readonly onOpen?: () => void;
@@ -49,7 +50,7 @@ function PinMarker(props: {
       aria-expanded={props.active}
       className={cn(
         "absolute z-10 flex size-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full font-semibold text-xs shadow-md ring-2 ring-white outline-none focus-visible:ring-ring",
-        "bg-primary text-primary-foreground",
+        props.quiet ? "bg-muted-foreground text-background" : "bg-primary text-primary-foreground",
         props.active && "scale-110",
       )}
       style={{ left: `${props.x * 100}%`, top: `${props.y * 100}%` }}
@@ -78,10 +79,11 @@ const pinCardPointerProps = {
  * A card beside a pin, in a popover: the image's scroll box would clip a card placed inside it,
  * and the popover flips and shifts to stay on screen.
  */
-function PinCardBeside(props: {
+export function PinCardBeside(props: {
   readonly x: number;
   readonly y: number;
-  readonly onClose: () => void;
+  readonly onClose: (reason: string) => void;
+  readonly finalFocus?: false;
   readonly children: ReactNode;
 }) {
   const anchorRef = useRef<HTMLSpanElement>(null);
@@ -95,12 +97,13 @@ function PinCardBeside(props: {
       />
       <Popover
         open
-        onOpenChange={(open) => {
-          if (!open) props.onClose();
+        onOpenChange={(open, { reason }) => {
+          if (!open) props.onClose(reason);
         }}
       >
         <PopoverPopup
           anchor={anchorRef}
+          finalFocus={props.finalFocus}
           side="right"
           align="start"
           sideOffset={10}

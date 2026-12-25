@@ -13224,6 +13224,49 @@
   "c9cae7bac5f42342": "Mehr laden",
   "54f59582f641cbaf": "Issues",
   "5e187b57c02408b8": "Mir zugewiesene Issues",
+  "2e32bfb2980fd31a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Kommentar"],
+        "other": [["count"], " Kommentare"]
+      }
+    ],
+    " entfernt"
+  ],
+  "30e3f6da381c4dd5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Kommentar bereit"],
+        "other": [["count"], " Kommentare bereit"]
+      }
+    ]
+  ],
+  "18f973aa82e5ed53": ["+ ", ["count"], " weitere auf ", ["pictures"], " Bildern"],
+  "e2bacd6321b17abc": ["+ ", ["count"], " weitere"],
+  "fa58658dfcbcbcd7": ["Kommentar zu ", ["picture"], " entfernen"],
+  "df006a46120eae76": [["position"], " · ", ["title"], " (Mobil)"],
+  "31c0d4418d6b2793": [["position"], " · ", ["title"]],
+  "bce65dfc0d6b7e33": "Löschen",
+  "ace3070cbeb32e31": "Weniger anzeigen",
+  "ea0d9a9cbc3a7d90": ["Eine Antwort fasst ", ["count"], " Kommentare"],
+  "9475bfea9b21ca0f": "Sende erst diese, dann geht es weiter.",
+  "4ef3c40201d63f7b": "Bilder in dieser Mail",
+  "321e7353f923c889": "Desktop und Mobil",
+  "a43c8b92cce07b72": "Bild schließen",
+  "6acdf49705564f2e": "Vorheriges Bild",
+  "07106e0790c68a7b": "Nächstes Bild",
+  "e38bf1a225138b47": "Dieses Bild ist noch unterwegs.",
+  "7f8ec3c49cccc28e": "Dieses Bild ist nicht angekommen.",
+  "54d6e8d625e8b600": "Auf dem Rechner mit dem Postfach ist kein Platz mehr, daher blieb dieses Bild beim Absender.",
+  "f670159808c7f0d6": "Dieses Bild konnte nicht geladen werden.",
+  "a556ad72af955917": [["title"], " (Mobil)"],
+  "7e2f438f5ae3c81f": ["Pin ", ["number"], " · ", ["title"], " (Desktop)"],
+  "a9b1dbd60e76cde8": ["Pin ", ["number"], " · ", ["title"], " (Mobil)"],
+  "358b6e5030f05082": ["Pin ", ["number"], " · ", ["title"]],
   "d10b9053652c352a": "App",
   "e97ae06dbdd1bb66": "Zugriff",
   "11940688ec3a7047": "Verbinden",
@@ -25375,6 +25418,11 @@
   "c7640e4a50d49ea3": ["Pin ", ["number"]],
   "f399c91dbd9f1739": "Delete pin",
   "d334a053db470e0e": "Comment on this spot…",
+  "458017c498c3949b": "Kommentar speichern",
+  "a77a0bb59800869a": "Einzeln",
+  "f69f2ecee1f8801b": "Nebeneinander",
+  "3b5027192f9a223a": "Desktop",
+  "8d9ff8d11ae284b7": "Mobil",
   "3a70f07f5378999a": "Posten",
   "786846ae791ece17": ["Pin ", ["number"], ": ", ["comment"]],
   "032930709b34ba5e": ["New pin ", ["number"]],

@@ -351,6 +351,33 @@ it.effect("a custom endpoint that refused is asked for each model before a start
   }),
 );
 
+it.effect("a turn that began before the last refusal ends no hold, however late its answer", () =>
+  Effect.gen(function* () {
+    const login = yield* makeLimitedLogin({
+      status: "authenticated",
+      endpoint: "https://endpoint.test",
+    });
+    const { asked, started, refuse, start, answer } = login;
+    yield* Effect.gen(function* () {
+      const launches = yield* DelegateLaunches.DelegateLaunches;
+      const startedAt = DateTime.toEpochMillis(yield* DateTime.now);
+      yield* TestClock.adjust("5 seconds");
+      yield* refuse("one", "1970-01-01T04:00:00.000Z");
+      yield* start("one");
+      yield* TestClock.adjust("5 seconds");
+      yield* launches.finish(RunAttemptId.make("earlier"), true, {
+        instanceId: ProviderInstanceId.make("limited"),
+        model: "one",
+        startedAt,
+      });
+      yield* TestClock.adjust("40 seconds");
+      assert.deepEqual([asked, started], [[], []]);
+      yield* answer("one");
+      assert.deepEqual([asked, started], [[], ["one"]]);
+    }).pipe(Effect.provide(login.layer));
+  }),
+);
+
 it.effect("a sub-agent refused after its release waits longer than the first time", () =>
   Effect.gen(function* () {
     const login = yield* makeLimitedLogin({

@@ -361,8 +361,12 @@ function ViewerPicture({
             : null;
   return (
     <figure
-      className="flex min-w-0 flex-col items-center gap-2"
-      style={{ "--media-width": `calc((92vw - 6rem) * ${widthShare})` } as CSSProperties}
+      className="flex min-w-0 flex-col items-center gap-2 [--arrows-width:0rem] sm:[--arrows-width:6rem]"
+      style={
+        {
+          "--media-width": `calc((92vw - var(--arrows-width)) * ${widthShare})`,
+        } as CSSProperties
+      }
     >
       {side === "only" ? null : (
         <figcaption className="text-xs text-white/60">

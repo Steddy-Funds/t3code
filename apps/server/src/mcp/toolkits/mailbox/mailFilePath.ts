@@ -1,0 +1,46 @@
+import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Path from "effect/Path";
+
+import { realPathWithoutNativeResolver } from "../../../assets/MediaFile.ts";
+import { makeIsServerInternalPath } from "../../../auth/serverInternalPaths.ts";
+import { isWithinRoot } from "../../../workspace/KnownWorkspaces.ts";
+
+const refused = (message: string) =>
+  new OrchestratorMcpFailure({ code: "capability_denied", message });
+
+export const mailFilePath = Effect.fn("mcp.mailFilePath")(function* (input: {
+  readonly path: string;
+  readonly checkout: string | null;
+  readonly anywhere: boolean;
+}) {
+  const path = yield* Path.Path;
+  if (input.checkout === null && !path.isAbsolute(input.path)) {
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: `Pass \`${input.path}\` as an absolute path: this client has no checkout here.`,
+    });
+  }
+  const requested = path.resolve(input.checkout ?? "/", input.path);
+  const file = yield* realPathWithoutNativeResolver(requested);
+  if (!input.anywhere) {
+    const checkout =
+      input.checkout === null ? null : yield* realPathWithoutNativeResolver(input.checkout);
+    if (file === null || checkout === null || !isWithinRoot(path, file, checkout)) {
+      return yield* refused(
+        `\`${input.path}\` is no file in this thread's checkout. Copy it there: only a full-access caller may send one from elsewhere.`,
+      );
+    }
+  }
+  if (file === null) {
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: `There is no file \`${input.path}\`, so the mail wasn't sent.`,
+    });
+  }
+  const isServerInternalPath = yield* makeIsServerInternalPath;
+  if (yield* isServerInternalPath(file)) {
+    return yield* refused(`\`${input.path}\` is T3 Code's own data, which no mail may carry.`);
+  }
+  return { path: file, name: path.basename(requested) };
+});

@@ -110,6 +110,10 @@ export type T3McpToolSummaryAction =
   | "talkto-send"
   | "talkto-read"
   | "talkto-leave"
+  | "mail-send"
+  | "mail-list"
+  | "mail-read"
+  | "mail-withdraw"
   | "feedback"
   | "tool-search";
 
@@ -528,6 +532,11 @@ const T3_MCP_TOOL_DEFINITIONS = {
   t3_talkto_send: tool(["Send", "Sending", "Sent", "a TalkTo message"], "talkto-send"),
   t3_talkto_read: tool(["Read", "Reading", "Read", "TalkTo"], "talkto-read"),
   t3_talkto_leave: tool(["Leave", "Leaving", "Left", "TalkTo"], "talkto-leave"),
+  t3_mail_send: tool(["Send", "Sending", "Sent", "a mail"], "mail-send"),
+  t3_mail: tool(["Check", "Checking", "Checked", "mail"], "mail-read"),
+  t3_mail_list: tool(["List", "Listing", "Listed", "mail"], "mail-list"),
+  t3_mail_read: tool(["Read", "Reading", "Read", "a mail"], "mail-read"),
+  t3_mail_withdraw: tool(["Withdraw", "Withdrawing", "Withdrew", "a mail"], "mail-withdraw"),
   t3_feedback: tool(["Write", "Writing", "Wrote", "T3 feedback"], "feedback"),
   tool_search: tool(["Search", "Searching", "Searched", "T3 tools"], "tool-search"),
 } satisfies Record<string, T3McpToolDefinition>;
@@ -610,6 +619,7 @@ const asSummaryInput = (input: unknown): SummaryInput | undefined =>
 const ACTION_TOOLS: Readonly<Record<string, (action: string) => string | undefined>> = {
   preview_act: (action) => `preview_${action}`,
   t3_queue: (action) => `t3_queue_${action}`,
+  t3_mail: (action) => `t3_mail_${action}`,
   t3_gateway_budget: (action) =>
     action === "status" || action === "forecast" ? undefined : "t3_gateway_budget_change",
   t3_pending_request: (action) => `t3_pending_request_${action}`,

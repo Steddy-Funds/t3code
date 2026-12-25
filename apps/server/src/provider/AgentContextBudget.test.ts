@@ -35,6 +35,8 @@ import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as IssueService from "../issue/IssueService.ts";
 import * as IssueTrackerConnections from "../issue/IssueTrackerConnections.ts";
 import * as IssueTrackerRegistry from "../issue/IssueTrackerRegistry.ts";
+import * as MailOutbox from "../mailbox/MailOutbox.ts";
+import * as MailScreening from "../mailbox/MailScreening.ts";
 import * as McpClientOAuth from "../mcp/McpClientOAuth.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -232,6 +234,8 @@ const layerIdentityAndStores = Layer.mergeAll(
   DocumentText.layer,
   EnvironmentThemeService.layer,
   HomeWidgets.layer,
+  MailOutbox.layer,
+  MailScreening.layer,
   HostResources.layer,
   ProjectStore.layer,
   ProjectionStoreV2.layer,

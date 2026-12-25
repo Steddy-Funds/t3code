@@ -1,3 +1,4 @@
+import { RegistryContext } from "@effect/atom-react";
 import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
 import {
   EnvironmentId,
@@ -7,8 +8,9 @@ import {
   type MailReply,
   mailReplyProblem,
 } from "@t3tools/contracts";
+import { injectHtmlRenderBootstrap } from "@t3tools/shared/htmlRender";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
@@ -61,7 +63,7 @@ const mail = Schema.decodeSync(MailDetail)({
   status: { state: "open" },
   opened: true,
   questionCount: 0,
-  fileCount: 5,
+  fileCount: 6,
   origin: {
     arrivedOver: { via: "this_machine", machine: "Laptop" },
     claimed: {
@@ -74,7 +76,7 @@ const mail = Schema.decodeSync(MailDetail)({
   written: {
     title: "Release v1.11.1 to staging?",
     message:
-      "Verified [14 contract checks](card:checks), [2 checkout screens](card:screens), [before and after](card:diff), [invoice export spec](card:spec), and [missing card](card:unknown).",
+      "Verified [14 contract checks](card:checks), [2 checkout screens](card:screens), [before and after](card:diff), [invoice export spec](card:spec), [checkout flow](card:flow), and [missing card](card:unknown).",
     writtenBy: "gemini-4-neon",
     previews: {
       checks: [
@@ -143,6 +145,11 @@ const mail = Schema.decodeSync(MailDetail)({
             pairs: [{ title: "Cart header", before: "before.png", after: "after.png" }],
           },
         },
+        flow: {
+          title: "Checkout review",
+          preview: { show: "drawing", html: "flow.html" },
+          full: { preset: "html", file: "flow.html" },
+        },
         spec: {
           title: "Invoice export spec",
           preview: {
@@ -189,6 +196,14 @@ const mail = Schema.decodeSync(MailDetail)({
           state: "here",
         },
         {
+          sha256: hash("f"),
+          name: "flow.html",
+          mimeType: "text/html",
+          bytes: 100,
+          state: "here",
+          page: { title: "Cart", height: 320 },
+        },
+        {
           sha256: hashes.specDoc,
           name: "spec.md",
           mimeType: "text/markdown",
@@ -208,6 +223,20 @@ const mail = Schema.decodeSync(MailDetail)({
   closing: null,
 });
 
+const preparedConnection = Option.some({
+  environmentId,
+  label: "Mail",
+  httpBaseUrl: location.origin,
+  socketUrl: "",
+  httpAuthorization: null,
+  target: new PrimaryConnectionTarget({
+    environmentId,
+    label: "Mail",
+    httpBaseUrl: location.origin,
+    wsBaseUrl: location.origin,
+  }),
+});
+
 function stubAssets() {
   const imgA = Atom.make(
     AsyncResult.success({ relativeUrl: pictureUrl("#dbeafe"), expiresAt: 4_000_000_000_000 }),
@@ -221,21 +250,7 @@ function stubAssets() {
       expiresAt: 4_000_000_000_000,
     }),
   );
-  const connection = Atom.make(
-    Option.some({
-      environmentId,
-      label: "Mail",
-      httpBaseUrl: location.origin,
-      socketUrl: "",
-      httpAuthorization: null,
-      target: new PrimaryConnectionTarget({
-        environmentId,
-        label: "Mail",
-        httpBaseUrl: location.origin,
-        wsBaseUrl: location.origin,
-      }),
-    }),
-  );
+  const connection = Atom.make(preparedConnection);
   const spyConn = vi
     .spyOn(environmentSession, "preparedConnectionValueAtom")
     .mockReturnValue(connection);
@@ -584,4 +599,63 @@ it("renders question domain logos, letter fallbacks, picture icons, and card tri
   await expect
     .element(page.getByRole("dialog", { name: "14 contract checks" }))
     .not.toBeInTheDocument();
+});
+
+it("keeps page text out of the reader's own comment and queues both part and whole-page comments", async () => {
+  const onReply = vi.fn<(reply: MailReply) => void>();
+  const html = injectHtmlRenderBootstrap(
+    '<section data-comment="Totals">Approve payment</section><button data-comment="Cart">Items</button>',
+  );
+  const url = assetEnvironment.createUrl({
+    environmentId,
+    input: { resource: { _tag: "mail-file", mailId, sha256: hash("f") } },
+  });
+  const registry = AtomRegistry.make();
+  using _registry = { [Symbol.dispose]: () => registry.dispose() };
+  await using screen = await render(
+    <RegistryContext value={registry}>
+      <Subject onReply={onReply} />
+    </RegistryContext>,
+    { router: `/mailbox/${mailId}` },
+  );
+  await screen.getByRole("button", { name: "checkout flow" }).click();
+  const dialog = page.getByRole("dialog", { name: "Checkout review" });
+  registry
+    .ensureNode(environmentSession.preparedConnectionValueAtom(environmentId))
+    .setInitialValue(preparedConnection);
+  registry.ensureNode(url).setInitialValue(
+    AsyncResult.success({
+      relativeUrl: `data:text/html,${encodeURIComponent(html)}`,
+      expiresAt: 4_000_000_000_000,
+    }),
+  );
+  await expect.element(dialog.getByTitle("Cart")).toBeVisible();
+  const frame = page.frameLocator(dialog.getByTitle("Cart"));
+  await frame.getByText("Approve payment").click();
+  await expect.element(dialog.getByText("Totals", { exact: true })).toBeVisible();
+  await expect.element(dialog.getByText("Approve payment")).toBeVisible();
+  const editor = dialog.getByRole("textbox");
+  await expect.element(editor).toHaveValue("");
+  await editor.fill("Show the tax first");
+  await frame.getByRole("button", { name: "Items" }).click();
+  await expect.element(editor).toHaveValue("Show the tax first");
+  expect(onReply.mock.lastCall?.[0].comments).toEqual([]);
+  await dialog.getByRole("button", { name: "Save comment" }).click();
+  await dialog.getByRole("button", { name: "Comment on this view" }).click();
+  await editor.fill("Use more space");
+  await dialog.getByRole("button", { name: "Save comment" }).click();
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect.element(screen.getByText("Show the tax first")).toBeVisible();
+  const draft = onReply.mock.lastCall![0];
+  expect(draft.text).toBe("");
+  expect(draft.comments).toMatchObject([
+    {
+      seq: 1,
+      text: "Show the tax first",
+      on: { what: "html", card: "flow", part: "Totals", quote: "Approve payment" },
+    },
+    { seq: 1, text: "Use more space", on: { what: "html", card: "flow" } },
+  ]);
+  expect(draft.comments[1]?.on).toEqual({ what: "html", card: "flow" });
+  expect(mailReplyProblem(mail.messages, draft)).toBeNull();
 });

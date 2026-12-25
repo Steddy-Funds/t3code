@@ -13,6 +13,10 @@ import {
   KEY_DOWN_METHOD,
   OPEN_IMAGE_METHOD,
   COMPOSER_FILL_METHOD,
+  COMMENT_PART_METHOD,
+  COMMENT_PART_FRAGMENT_KEY,
+  COMMENT_PART_LIMIT,
+  COMMENT_QUOTE_LIMIT,
   THEME_FRAGMENT_KEY,
   CONTAIN_SCROLL_FRAGMENT_KEY,
   FILE_PREVIEW_SCROLL_METHOD,
@@ -36,6 +40,7 @@ export const HTML_RENDER_MAX_HEIGHT = 2000;
 export const HTML_RENDER_MAX_FIT_HEIGHT = 20_000;
 export const HTML_RENDER_MAX_TITLE_LENGTH = 200;
 export const HTML_RENDER_MAX_COMPOSER_FILL_CHARS = 50_000;
+export const HTML_RENDER_COMMENT_PART_FRAGMENT = `&${COMMENT_PART_FRAGMENT_KEY}`;
 
 export interface HtmlRenderReference {
   readonly attachmentId: string;
@@ -374,13 +379,7 @@ function readHtmlRenderImage(src: unknown, name: unknown): HtmlRenderImage | und
   if (typeof src !== "string" || !isHtmlRenderImageSource(src)) return undefined;
   const trimmed = typeof name === "string" ? name.trim() : "";
   // The page sends any alt text; never end the label inside a grapheme cluster.
-  const characters = Array.from(trimmed);
-  let end = 0;
-  for (let units = 0; end < characters.length; end++) {
-    units += characters[end]!.length;
-    if (units > HTML_RENDER_MAX_TITLE_LENGTH) break;
-  }
-  const label = characters.slice(0, graphemeCutIndex(characters, end)).join("");
+  const label = cutGraphemeText(trimmed, HTML_RENDER_MAX_TITLE_LENGTH);
   return { src, name: label || "Image" };
 }
 
@@ -431,6 +430,38 @@ export function readHtmlRenderComposerFill(data: unknown): string | undefined {
     return undefined;
   }
   return text;
+}
+
+export interface HtmlRenderCommentPart {
+  readonly part: string;
+  readonly quote?: string | undefined;
+}
+
+function cutGraphemeText(text: string, maxUnits: number): string {
+  const characters = Array.from(text);
+  let end = 0;
+  for (let units = 0; end < characters.length; end++) {
+    units += characters[end]!.length;
+    if (units > maxUnits) break;
+  }
+  return characters.slice(0, graphemeCutIndex(characters, end)).join("");
+}
+
+export function readHtmlRenderCommentPart(data: unknown): HtmlRenderCommentPart | undefined {
+  if (typeof data !== "object" || data === null) return undefined;
+  const { jsonrpc, method, params } = data as Record<string, unknown>;
+  if (jsonrpc !== "2.0" || method !== COMMENT_PART_METHOD) return undefined;
+  if (typeof params !== "object" || params === null) return undefined;
+  const { part, quote } = params as Record<string, unknown>;
+  if (typeof part !== "string" || part.length > 2 * COMMENT_PART_LIMIT || part.includes("\0"))
+    return undefined;
+  const name = cutGraphemeText(part.replace(/\s+/g, " ").trim(), COMMENT_PART_LIMIT).trimEnd();
+  if (name.length === 0) return undefined;
+  if (quote === undefined) return { part: name };
+  if (typeof quote !== "string" || quote.length > 2 * COMMENT_QUOTE_LIMIT || quote.includes("\0"))
+    return undefined;
+  const excerpt = cutGraphemeText(quote.replace(/\s+/g, " ").trim(), COMMENT_QUOTE_LIMIT).trimEnd();
+  return excerpt.length > 0 ? { part: name, quote: excerpt } : { part: name };
 }
 
 export function readHtmlRenderKeyDown(data: unknown):

@@ -3,6 +3,10 @@ import { containedScrollIntoView } from "./scrollIntoView.js";
 import { listenForShortcuts } from "./shortcuts.js";
 import {
   COMPOSER_FILL_METHOD,
+  COMMENT_PART_METHOD,
+  COMMENT_PART_FRAGMENT_KEY,
+  COMMENT_PART_LIMIT,
+  COMMENT_QUOTE_LIMIT,
   CONTAIN_SCROLL_FRAGMENT_KEY,
   HOST_CONTEXT_CHANGED_METHOD,
   OPEN_LINK_METHOD,
@@ -43,14 +47,14 @@ function installTheme(sheet) {
   });
 }
 
-function listenForLinks() {
+function listenForLinks(commentParts) {
   let nextId = 0;
   document.addEventListener(
     "click",
     (event) => {
       if (!event.isTrusted) return;
       const link = event.composedPath().find((node) => node.matches?.("a[href]"));
-      if (!link) return;
+      if (!link || (commentParts && link.getAttribute("data-comment")?.trim())) return;
       let url;
       try {
         url = new URL(link.getAttribute("href"), document.baseURI);
@@ -141,12 +145,55 @@ function installComposerFill() {
   }
 }
 
+function listenForCommentParts() {
+  document.documentElement.setAttribute("data-t3-comment-parts", "");
+  document.addEventListener("DOMContentLoaded", () => {
+    for (const part of document.querySelectorAll("[data-comment]:not([tabindex])")) {
+      if (part.tabIndex < 0) part.tabIndex = 0;
+    }
+  });
+  const post = (event, element) => {
+    if (navigator.userActivation?.isActive === false) return;
+    const part = element
+      .getAttribute("data-comment")
+      .trim()
+      .slice(0, 2 * COMMENT_PART_LIMIT);
+    if (!part) return;
+    const quote = (element.innerText ?? element.getAttribute("alt") ?? element.textContent ?? "")
+      .trim()
+      .slice(0, 2 * COMMENT_QUOTE_LIMIT);
+    event.preventDefault();
+    window.parent.postMessage(
+      { jsonrpc: "2.0", method: COMMENT_PART_METHOD, params: { part, quote } },
+      "*",
+    );
+  };
+  const controls = "a[href],button,input,select,textarea,label,summary";
+  document.addEventListener("click", (event) => {
+    if (!event.isTrusted || event.defaultPrevented || event.button !== 0) return;
+    const target = event.composedPath()[0];
+    const element = target?.closest?.("[data-comment]");
+    if (!element) return;
+    const control = target.closest(controls);
+    if (control && control !== element && element.contains(control)) return;
+    post(event, element);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (!event.isTrusted || event.defaultPrevented || event.repeat) return;
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const target = event.composedPath()[0];
+    if (target?.matches?.("[data-comment]") && !target.matches(controls)) post(event, target);
+  });
+}
+
 const sheet = document.getElementById("t3-theme");
 if (sheet) {
   const containScroll = new RegExp(`[#&]${CONTAIN_SCROLL_FRAGMENT_KEY}(?:&|$)`).test(location.hash);
+  const commentParts = new RegExp(`[#&]${COMMENT_PART_FRAGMENT_KEY}(?:&|$)`).test(location.hash);
   installTheme(sheet);
   installComposerFill();
-  listenForLinks();
+  if (commentParts && window.parent !== window) listenForCommentParts();
+  listenForLinks(commentParts && window.parent !== window);
   document.addEventListener(
     "click",
     (event) => {

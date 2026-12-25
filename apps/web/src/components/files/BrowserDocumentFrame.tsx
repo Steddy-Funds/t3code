@@ -20,6 +20,9 @@ import {
   htmlRenderHeightFollower,
   htmlRenderResult,
   readHtmlRenderComposerFill,
+  type HtmlRenderCommentPart,
+  HTML_RENDER_COMMENT_PART_FRAGMENT,
+  readHtmlRenderCommentPart,
   readHtmlRenderContentHeight,
   readHtmlRenderImageRequest,
   readHtmlRenderKeyDown,
@@ -358,6 +361,7 @@ export function HtmlRenderDocument(props: {
   readonly onContentHeight?: (height: number) => void;
   readonly onUnhandledEscape?: () => void;
   readonly onComposerFill?: ((text: string) => void) | undefined;
+  readonly onCommentPart?: ((context: HtmlRenderCommentPart) => void) | undefined;
   readonly onLoadError?: (() => void) | undefined;
   /** Keeps the page's scrollIntoView calls from scrolling the host, for frames inline in the chat. */
   readonly containScroll?: boolean | undefined;
@@ -369,7 +373,7 @@ export function HtmlRenderDocument(props: {
   const frameRef = props.frameRef ?? internalFrameRef;
   const [src] = useState(
     () =>
-      `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
+      `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}${props.onCommentPart ? HTML_RENDER_COMMENT_PART_FRAGMENT : ""}`,
   );
   const [loaded, setLoaded] = useState(false);
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
@@ -412,6 +416,7 @@ export function HtmlRenderDocument(props: {
   }
   const shortcuts = [...shortcutsByKey.values()];
   const isComposerPanel = props.onComposerFill !== undefined;
+  const trackPageInput = isComposerPanel || props.onCommentPart !== undefined;
   const postShortcuts = () => {
     if (isComposerPanel) return;
     const frame = frameRef.current;
@@ -508,6 +513,21 @@ export function HtmlRenderDocument(props: {
       return;
     }
     if (view.navigator.userActivation?.isActive === false) return;
+    if (props.onCommentPart !== undefined) {
+      const context = readHtmlRenderCommentPart(event.data);
+      if (context !== undefined) {
+        const hoverCapable = view.matchMedia?.("(hover: hover)").matches ?? false;
+        if (
+          !hoverCapable ||
+          pointerOverFrameRef.current ||
+          frame.matches(":hover") ||
+          tabbedIntoFrameRef.current
+        ) {
+          props.onCommentPart(context);
+        }
+        return;
+      }
+    }
     const linkRequest = readHtmlRenderLinkRequest(event.data);
     if (linkRequest !== undefined) {
       open(linkRequest.url, linkRequest);
@@ -559,7 +579,7 @@ export function HtmlRenderDocument(props: {
       tabbedIntoFrameRef.current = false;
     };
     view.addEventListener("message", onMessage);
-    if (isComposerPanel) {
+    if (trackPageInput) {
       frame.addEventListener("pointerenter", onPointerEnter);
       frame.addEventListener("pointerleave", onPointerLeave);
       view.addEventListener("keydown", onKeyDown, true);
@@ -568,7 +588,7 @@ export function HtmlRenderDocument(props: {
     }
     return () => {
       view.removeEventListener("message", onMessage);
-      if (isComposerPanel) {
+      if (trackPageInput) {
         frame.removeEventListener("pointerenter", onPointerEnter);
         frame.removeEventListener("pointerleave", onPointerLeave);
         view.removeEventListener("keydown", onKeyDown, true);
@@ -576,7 +596,7 @@ export function HtmlRenderDocument(props: {
         view.removeEventListener("focus", onWindowFocus);
       }
     };
-  }, [frameRef, isComposerPanel]);
+  }, [frameRef, trackPageInput]);
   return (
     <>
       <iframe

@@ -7,7 +7,7 @@ import {
   type MailFileView,
   type MailId,
 } from "@t3tools/contracts";
-import { clampHtmlRenderHeight } from "@t3tools/shared/htmlRender";
+import { clampHtmlRenderHeight, type HtmlRenderCommentPart } from "@t3tools/shared/htmlRender";
 import { T, useGT } from "gt-react";
 import { CircleAlertIcon, MessageCircleIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
@@ -25,6 +25,8 @@ import { useMailCards } from "./MailCardsContext";
 import { type HtmlComment, mailHtmlCommentsOn } from "./mailCards.logic";
 
 const DEFAULT_HTML_CARD_HEIGHT = 420;
+const revealComment = (editor: HTMLDivElement | null) =>
+  editor?.scrollIntoView({ block: "nearest" });
 
 export function MailCardHtmlView({
   message,
@@ -53,6 +55,7 @@ export function MailCardHtmlView({
   const htmlComments = mailHtmlCommentsOn(messages, comments, { seq: message.seq, card: cardId });
 
   const startComment = (part?: string, quote?: string) => {
+    if (draft !== null) return;
     if (comments.length >= MAIL_REPLY_MAX_COMMENTS) {
       toastManager.add(
         stackedThreadToast({
@@ -88,6 +91,7 @@ export function MailCardHtmlView({
           mailId={mailRef.mailId}
           title={file.page?.title ?? card.title}
           file={file}
+          onCommentPart={canComment ? ({ part, quote }) => startComment(part, quote) : undefined}
           onUnhandledEscape={onUnhandledEscape}
         />
       )}
@@ -152,7 +156,10 @@ export function MailCardHtmlView({
       ) : null}
 
       {canComment && draft !== null && !htmlComments.waiting.some(({ id }) => id === draft.id) ? (
-        <div className="overflow-hidden rounded-lg border border-border bg-card">
+        <div
+          ref={revealComment}
+          className="overflow-hidden rounded-lg border border-border bg-card"
+        >
           <QuotedPartContext part={draft.part} quote={draft.quote} />
           <DiffCommentAnnotation
             kind="draft"
@@ -197,12 +204,14 @@ function HtmlCardFrame({
   mailId,
   title,
   file,
+  onCommentPart,
   onUnhandledEscape,
 }: {
   readonly environmentId: EnvironmentId;
   readonly mailId: MailId;
   readonly title: string;
   readonly file: MailFileView;
+  readonly onCommentPart: ((context: HtmlRenderCommentPart) => void) | undefined;
   readonly onUnhandledEscape?: (() => void) | undefined;
 }) {
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
@@ -235,10 +244,12 @@ function HtmlCardFrame({
       style={{ height }}
     >
       <HtmlRenderDocument
+        key={onCommentPart === undefined ? "read" : "comment"}
         src={loadedSrc}
         title={title}
         className="block size-full"
         onContentHeight={setContentHeight}
+        onCommentPart={onCommentPart}
         {...(onUnhandledEscape === undefined ? {} : { onUnhandledEscape })}
       />
     </div>
@@ -256,13 +267,13 @@ function QuotedPartContext({
   return (
     <div className="border-b border-border bg-muted/30 px-3 py-2 text-2xs text-muted-foreground">
       {part !== undefined ? (
-        <div className="font-medium text-foreground/80" dir={textDirection(part)}>
+        <div className="font-medium wrap-anywhere text-foreground/80" dir={textDirection(part)}>
           {part}
         </div>
       ) : null}
       {quote !== undefined ? (
         <blockquote
-          className="mt-1 line-clamp-3 border-s-2 border-border ps-2 italic"
+          className="mt-1 line-clamp-3 border-s-2 border-border ps-2 wrap-anywhere italic"
           dir={textDirection(quote)}
         >
           {quote}
@@ -299,7 +310,9 @@ function HtmlCommentItem({
       />
       <div className="min-w-0 flex-1">
         {comment.on.part !== undefined ? (
-          <div className="mb-0.5 text-2xs font-medium text-muted-foreground">{comment.on.part}</div>
+          <div className="mb-0.5 text-2xs font-medium wrap-anywhere text-muted-foreground">
+            {comment.on.part}
+          </div>
         ) : null}
         {comment.on.quote !== undefined ? (
           <blockquote

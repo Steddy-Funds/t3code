@@ -91,12 +91,14 @@ import {
   PinOffIcon,
   PlugIcon,
   SquarePenIcon,
+  TargetIcon,
   TextSearchIcon,
   UserPlusIcon,
   WorkflowIcon,
   CalendarRangeIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
+import { openThreadProgressPopover } from "./roadmap/threadProgressPopoverState";
 import { useCapableMachines } from "./nodeResources/capableMachines";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
@@ -2292,6 +2294,36 @@ function OpenCommandPaletteDialog(props: {
       await navigate({ to: "/roadmap" });
     },
   });
+
+  if (
+    paletteRouteTarget?.kind === "server" &&
+    environments.some(
+      (environment) =>
+        environment.environmentId === paletteRouteTarget.threadRef.environmentId &&
+        environment.serverConfig?.environment.capabilities.roadmapProgress === true,
+    ) &&
+    readEnvironmentScope(paletteRouteTarget.threadRef.environmentId, AuthOrchestrationOperateScope)
+  ) {
+    const progressThreadRef = paletteRouteTarget.threadRef;
+    actionItems.push({
+      kind: "action",
+      value: "action:track-thread-progress",
+      searchTerms: [
+        "track thread progress",
+        "progress",
+        "points",
+        "checkpoints",
+        "roadmap",
+        "score",
+        "dependencies",
+      ],
+      title: gt`Track thread progress`,
+      icon: <TargetIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        openThreadProgressPopover(progressThreadRef);
+      },
+    });
+  }
 
   actionItems.push({
     kind: "action",

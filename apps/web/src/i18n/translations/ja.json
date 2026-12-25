@@ -6495,6 +6495,7 @@
   "c239ef746faef305": "他のアプリで T3 Code を使用 (MCP)",
   "c4a57796810f295b": "ワークフローを開く",
   "fd3e3d58b41e19d0": "Open roadmap",
+  "27bfb7494dfa1741": "スレッドの進捗を追跡",
   "cb786d50180baabf": "使用量を開く",
   "43bf8f748f083289": "次のワークスペース領域にフォーカス",
   "b67bb846c01caafa": "前のワークスペース領域にフォーカス",
@@ -15009,6 +15010,7 @@
   "f52752fa2ecef485": "現在",
   "1def7da6605df6de": "最近のスレッド",
   "8e36744e6d4d7f62": "離して開く",
+  "4d4429715a885dc1": ["リスクあり: ", ["days"], "日遅延"],
   "75d04b62348c9c64": ["Expand ", ["title"]],
   "e889ecd4b86eec0d": ["Collapse ", ["title"]],
   "e2a9cd3d5a5b3363": ["Confirm delete ", ["title"]],
@@ -15306,7 +15308,33 @@
   "ac6cda4a07280973": "スレッドのアーカイブを解除できませんでした",
   "d63271c7d563fbea": "削除",
   "a71dbfe78544267d": [["title"], " を削除"],
+  "2f4450d6d077026d": ["イニシアチブ ", ["title"]],
+  "82886c4639ae1859": [["title"], " の開始日を調整"],
+  "3a8c6fb420c061fd": [["title"], " の目標日を調整"],
   "ef739f0494c3851b": ["Open thread ", ["title"]],
+  "79589a98f808b2c2": "スケジュール遅延",
+  "ce0cb69e31c41bb4": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " と重複"
+  ],
+  "19a61cd4a14844c0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " が期限超過"
+  ],
+  "bd2148de17b330db": [
+    "+",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "日後ろ倒し"
+  ],
   "b5b0d0ef71a12e7b": "Initiatives & Threads",
   "ffb37ba7ae41476e": "Score",
   "db046871e24073f1": "Today",
@@ -15369,8 +15397,12 @@
     " selected"
   ],
   "82d19e72f239570e": "No matching threads",
+  "706a834f87133410": "依存するイニシアチブ",
+  "b7d250aab46087a3": "循環依存が発生します",
   "07c796228103b692": "Create initiative",
   "f1c4eb22b8102be5": "Could not save initiative",
+  "0d8bf5a3bbd13acf": "イニシアチブの日程を変更できませんでした",
+  "d6e113317bf4bae7": "スレッドの日程を変更できませんでした",
   "1cdb97665728ecbe": "Could not delete initiative",
   "682208fa285104d5": "Roadmap breadcrumb",
   "89604efdead4f095": "Timeline zoom",
@@ -15382,8 +15414,14 @@
   "775eb51513ef11b9": "Loading roadmap…",
   "76f44665f3af8be7": "No roadmap initiatives yet",
   "cf4c092ca34ba1aa": "Group threads under a timeline initiative to roll up complexity scores and track delivery milestones.",
+  "3d97913173decff1": "進捗の追跡を有効にできませんでした",
+  "344a809e157bacd7": "進捗は有効になりましたが、イニシアチブに紐付けられませんでした",
+  "666097dddf680971": "ロードマップイニシアチブ",
+  "b89d4a856ae6901b": ["チェックポイントを削除 ", ["label"]],
   "d04c54f5755d4beb": "Could not update checkpoint",
+  "1c633fecdad77ae5": "チェックポイントを削除できませんでした",
   "a20b5f9fbe176d81": "Could not add checkpoint",
+  "09209e525cf406da": "依存関係を更新できませんでした",
   "cfa7080071fece15": [
     "Thread progress: ",
     ["completed"],
@@ -15395,12 +15433,26 @@
     ["percent"],
     "%"
   ],
+  "e2ff99e4fbc72846": "進捗を編集",
+  "1800271c8f28c37a": "進捗ステータス",
+  "19053d9cd60acf87": ["チェックポイントを削除 ", ["label"]],
+  "3723fe0e1cdae80c": ["依存関係を削除 ", ["title"]],
   "61619078622b91cc": "Checkpoint label",
   "b32cafbfe4d10514": "Points",
+  "76d11fc7a0fc5699": "初期チェックポイントを追加",
+  "cb40574f65000869": "進捗を更新できませんでした",
   "e4b5c99ad0087175": "Completed",
   "0220e05bdb2165dd": "In progress",
   "2c6e306631fe4555": "Blocked",
   "dd8e6c48f1e6b655": "Not started",
+  "79cdf70a293cbf04": "進捗を追跡",
+  "89a390b24fcc51dc": "合計ポイント",
+  "0114d25e16e5cfad": "ロードマップイニシアチブ",
+  "a87212dee280b4c9": "なし",
+  "4861020eee24e0ab": "初期チェックポイント",
+  "c56933c2ae96043c": "追跡を開始",
+  "3768d0f3d7498f99": "進捗を編集",
+  "496f4b9a48eba645": "完了",
   "3b26f5bed6c5db6b": "Direct thread score",
   "aa0346eeaf56b293": [
     "Checkpoints (",
@@ -17552,6 +17604,7 @@
   "111a44209dc6e701": "削除",
   "daafb41c2b3c066f": "ワークスペースファイルに記載",
   "2c5c798252f91fdc": "追加",
+  "5c5be8f4aae9b1cb": "依存先",
   "764c2a587cc0f72b": "Child thread rollup",
   "b8f25cb180174c18": "Roadmap initiatives",
   "652567f74af69a8b": [
@@ -21911,6 +21964,8 @@
   "49c4cd88ca4d260a": "この期間にアクティビティはありません。",
   "0a492183a4c7bb3d": "価格不明",
   "7853bd9e23f25bb6": "合計",
+  "88aafb793b67fa90": "単位",
+  "326b7d8b64e173fe": "完了ポイントは合計ポイントを超えられません。",
   "873ae13250e5bc5c": "すべての環境",
   "e051bdc6c63a0b4b": "接続されている環境はありません。",
   "b11af3f3da3d494e": "選択した環境のスキャン中は、合計は一部のみです。",

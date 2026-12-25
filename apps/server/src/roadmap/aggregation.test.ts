@@ -41,6 +41,7 @@ const progress = (
   checkpoints: [],
   startDate: "2026-12-16",
   targetDate: "2026-12-28",
+  dependsOnThreadIds: [],
   updatedAt: NOW,
   ...overrides,
 });
@@ -142,6 +143,7 @@ describe("computeRoadmapSnapshot", () => {
           ThreadId.make("child-a1"),
           ThreadId.make("root-b"),
         ],
+        dependsOnInitiativeIds: [],
         createdAt: NOW,
         updatedAt: NOW,
       },
@@ -192,6 +194,7 @@ describe("computeRoadmapSnapshot", () => {
           ThreadId.make("cycle-b"),
           ThreadId.make("self"),
         ],
+        dependsOnInitiativeIds: [],
         createdAt: NOW,
         updatedAt: NOW,
       },
@@ -234,6 +237,7 @@ describe("computeRoadmapSnapshot", () => {
         status: "active",
         scoreLabel: "pts",
         registeredThreadIds: [ThreadId.make("live-1"), ThreadId.make("deleted-1")],
+        dependsOnInitiativeIds: [],
         createdAt: NOW,
         updatedAt: NOW,
       },
@@ -275,6 +279,7 @@ describe("computeRoadmapSnapshot", () => {
         status: "active",
         scoreLabel: "pts",
         registeredThreadIds: [ThreadId.make("shared-pts"), ThreadId.make("near-done")],
+        dependsOnInitiativeIds: [],
         createdAt: NOW,
         updatedAt: NOW,
       },
@@ -287,6 +292,7 @@ describe("computeRoadmapSnapshot", () => {
         status: "active",
         scoreLabel: null,
         registeredThreadIds: [ThreadId.make("shared-pts"), ThreadId.make("design-hrs")],
+        dependsOnInitiativeIds: [],
         createdAt: NOW,
         updatedAt: NOW,
       },
@@ -307,5 +313,183 @@ describe("computeRoadmapSnapshot", () => {
       { unit: "pts", pointsCompleted: 204, pointsTotal: 208, percent: 98 },
       { unit: "hrs", pointsCompleted: 2, pointsTotal: 4, percent: 50 },
     ]);
+  });
+
+  it("computes exact overlap and overdue prerequisite slip days for threads and initiatives while clearing completed prerequisites", () => {
+    const nodes = [
+      node("t-prereq-overlap", "Ledger API"),
+      node("t-dependent-overlap", "Checkout UI"),
+      node("t-prereq-overdue", "Legacy Auth Cutover"),
+      node("t-dependent-overdue", "SSO Rollout"),
+      node("t-prereq-done", "Done Foundation"),
+      node("t-dependent-clean", "Clean Consumer"),
+    ];
+    const records = [
+      progress("t-prereq-overlap", {
+        startDate: "2026-12-18",
+        targetDate: "2026-12-30",
+        status: "in_progress",
+      }),
+      progress("t-dependent-overlap", {
+        startDate: "2026-12-26",
+        targetDate: "2027-01-08",
+        status: "in_progress",
+        dependsOnThreadIds: [ThreadId.make("t-prereq-overlap")],
+      }),
+      progress("t-prereq-overdue", {
+        startDate: "2026-12-10",
+        targetDate: "2026-12-21",
+        status: "in_progress",
+      }),
+      progress("t-dependent-overdue", {
+        startDate: "2026-12-22",
+        targetDate: "2027-01-05",
+        status: "not_started",
+        dependsOnThreadIds: [ThreadId.make("t-prereq-overdue")],
+      }),
+      progress("t-prereq-done", {
+        startDate: "2026-12-10",
+        targetDate: "2026-12-20",
+        pointsTotal: 5,
+        pointsCompleted: 5,
+        status: "completed",
+      }),
+      progress("t-dependent-clean", {
+        startDate: "2026-12-18",
+        targetDate: "2026-12-30",
+        status: "in_progress",
+        dependsOnThreadIds: [ThreadId.make("t-prereq-done")],
+      }),
+    ];
+
+    const initiatives: ReadonlyArray<RoadmapInitiativeRecord> = [
+      {
+        id: RoadmapInitiativeId.make("init-core"),
+        title: "Core Ledger",
+        description: null,
+        startDate: "2026-12-10",
+        targetDate: "2026-12-22",
+        status: "active",
+        scoreLabel: "pts",
+        registeredThreadIds: [
+          ThreadId.make("t-prereq-overlap"),
+          ThreadId.make("t-dependent-overlap"),
+        ],
+        dependsOnInitiativeIds: [],
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+      {
+        id: RoadmapInitiativeId.make("init-billing"),
+        title: "Billing Launch",
+        description: null,
+        startDate: "2026-12-20",
+        targetDate: "2027-01-15",
+        status: "active",
+        scoreLabel: "pts",
+        registeredThreadIds: [
+          ThreadId.make("t-prereq-overdue"),
+          ThreadId.make("t-dependent-overdue"),
+        ],
+        dependsOnInitiativeIds: [RoadmapInitiativeId.make("init-core")],
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+      {
+        id: RoadmapInitiativeId.make("init-done"),
+        title: "Completed Launch",
+        description: null,
+        startDate: "2026-12-18",
+        targetDate: "2026-12-24",
+        status: "completed",
+        scoreLabel: "pts",
+        registeredThreadIds: [],
+        dependsOnInitiativeIds: [RoadmapInitiativeId.make("init-core")],
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+
+    const snapshot = computeRoadmapSnapshot({
+      progressRecords: records,
+      initiatives,
+      threadNodes: nodes,
+      nowIso: NOW,
+    });
+
+    const overlapThread = snapshot.threadProgress.find(
+      (item) => item.threadId === ThreadId.make("t-dependent-overlap"),
+    );
+    expect(overlapThread?.slip).toEqual({
+      atRisk: true,
+      maxSlipDays: 4,
+      blockingPredecessorIds: ["t-prereq-overlap"],
+      causes: [
+        {
+          predecessorId: "t-prereq-overlap",
+          predecessorKind: "thread",
+          predecessorTitle: "Ledger API",
+          kind: "overlap",
+          slipDays: 4,
+          predecessorTargetDate: "2026-12-30",
+        },
+      ],
+    });
+
+    const overdueThread = snapshot.threadProgress.find(
+      (item) => item.threadId === ThreadId.make("t-dependent-overdue"),
+    );
+    expect(overdueThread?.slip).toEqual({
+      atRisk: true,
+      maxSlipDays: 4,
+      blockingPredecessorIds: ["t-prereq-overdue"],
+      causes: [
+        {
+          predecessorId: "t-prereq-overdue",
+          predecessorKind: "thread",
+          predecessorTitle: "Legacy Auth Cutover",
+          kind: "overdue_prerequisite",
+          slipDays: 4,
+          predecessorTargetDate: "2026-12-21",
+        },
+      ],
+    });
+
+    const cleanThread = snapshot.threadProgress.find(
+      (item) => item.threadId === ThreadId.make("t-dependent-clean"),
+    );
+    expect(cleanThread?.slip).toBeNull();
+
+    const billingInit = snapshot.initiatives.find(
+      (item) => item.id === RoadmapInitiativeId.make("init-billing"),
+    );
+    expect(billingInit?.slip).toEqual({
+      atRisk: true,
+      maxSlipDays: 3,
+      blockingPredecessorIds: ["init-core"],
+      causes: [
+        {
+          predecessorId: "init-core",
+          predecessorKind: "initiative",
+          predecessorTitle: "Core Ledger",
+          kind: "overdue_prerequisite",
+          slipDays: 3,
+          predecessorTargetDate: "2026-12-22",
+        },
+        {
+          predecessorId: "init-core",
+          predecessorKind: "initiative",
+          predecessorTitle: "Core Ledger",
+          kind: "overlap",
+          slipDays: 2,
+          predecessorTargetDate: "2026-12-22",
+        },
+      ],
+    });
+
+    const doneInit = snapshot.initiatives.find(
+      (item) => item.id === RoadmapInitiativeId.make("init-done"),
+    );
+    expect(doneInit?.slip).toBeNull();
   });
 });

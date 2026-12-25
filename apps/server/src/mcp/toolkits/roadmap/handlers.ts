@@ -73,6 +73,7 @@ export const layer = McpToolAccess.toLayer(
           Effect.gen(function* () {
             const threadId = yield* resolveThreadId(input.threadId);
             yield* assertLiveThread(threadId);
+            yield* assertLiveThreads(input.dependsOnThreadIds);
             if (input.toggleCheckpointId !== undefined) {
               if (input.toggleCheckpointDone === undefined) {
                 return yield* invalidRequest(
@@ -100,6 +101,9 @@ export const layer = McpToolAccess.toLayer(
                 ...(input.checkpoints !== undefined ? { checkpoints: input.checkpoints } : {}),
                 ...(input.startDate !== undefined ? { startDate: input.startDate } : {}),
                 ...(input.targetDate !== undefined ? { targetDate: input.targetDate } : {}),
+                ...(input.dependsOnThreadIds !== undefined
+                  ? { dependsOnThreadIds: input.dependsOnThreadIds }
+                  : {}),
               })
               .pipe(Effect.mapError(roadmapFailure));
           }),
@@ -162,6 +166,9 @@ export const layer = McpToolAccess.toLayer(
                       ...(input.threadIds !== undefined
                         ? { registeredThreadIds: input.threadIds }
                         : {}),
+                      ...(input.dependsOnInitiativeIds !== undefined
+                        ? { dependsOnInitiativeIds: input.dependsOnInitiativeIds }
+                        : {}),
                     })
                     .pipe(Effect.mapError(roadmapFailure));
                   return { initiative };
@@ -191,6 +198,9 @@ export const layer = McpToolAccess.toLayer(
                         input.scoreLabel !== undefined ? input.scoreLabel : existing.scoreLabel,
                       ...(input.threadIds !== undefined
                         ? { registeredThreadIds: input.threadIds }
+                        : {}),
+                      ...(input.dependsOnInitiativeIds !== undefined
+                        ? { dependsOnInitiativeIds: input.dependsOnInitiativeIds }
                         : {}),
                     })
                     .pipe(Effect.mapError(roadmapFailure));

@@ -80,10 +80,22 @@ const BooleanFromSqliteInt = Schema.Number.pipe(
   ),
 );
 
-const ThreadProgressRow = Schema.Struct({
-  ...ThreadProgressRecord.fields,
+const ThreadProgressHeaderRow = Schema.Struct({
+  threadId: ThreadProgressRecord.fields.threadId,
   managed: BooleanFromSqliteInt,
+  pointsTotal: ThreadProgressRecord.fields.pointsTotal,
+  pointsCompleted: ThreadProgressRecord.fields.pointsCompleted,
+  scoreLabel: ThreadProgressRecord.fields.scoreLabel,
+  status: ThreadProgressRecord.fields.status,
   checkpoints: Schema.fromJsonString(Schema.Array(ProgressCheckpoint)),
+  startDate: ThreadProgressRecord.fields.startDate,
+  targetDate: ThreadProgressRecord.fields.targetDate,
+  updatedAt: ThreadProgressRecord.fields.updatedAt,
+});
+
+const ThreadDependencyRow = Schema.Struct({
+  threadId: ThreadId,
+  dependsOnThreadId: ThreadId,
 });
 
 const InitiativeHeaderRow = Schema.Struct({
@@ -101,6 +113,11 @@ const InitiativeHeaderRow = Schema.Struct({
 const InitiativeThreadRow = Schema.Struct({
   initiativeId: RoadmapInitiativeId,
   threadId: ThreadId,
+});
+
+const InitiativeDependencyRow = Schema.Struct({
+  initiativeId: RoadmapInitiativeId,
+  dependsOnInitiativeId: RoadmapInitiativeId,
 });
 
 const ThreadLineageRow = Schema.Struct({
@@ -159,6 +176,32 @@ export const migrateRoadmapSchema = Effect.fn("RoadmapStore.migrateSchema")(func
     CREATE INDEX IF NOT EXISTS roadmap_initiative_threads_thread_idx
     ON roadmap_initiative_threads (thread_id)
   `;
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS roadmap_thread_dependencies (
+      thread_id TEXT NOT NULL,
+      depends_on_thread_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (thread_id, depends_on_thread_id),
+      CHECK (thread_id <> depends_on_thread_id)
+    )
+  `;
+  yield* sql`
+    CREATE INDEX IF NOT EXISTS roadmap_thread_dependencies_dep_idx
+    ON roadmap_thread_dependencies (depends_on_thread_id)
+  `;
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS roadmap_initiative_dependencies (
+      initiative_id TEXT NOT NULL REFERENCES roadmap_initiatives(id) ON DELETE CASCADE,
+      depends_on_initiative_id TEXT NOT NULL REFERENCES roadmap_initiatives(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (initiative_id, depends_on_initiative_id),
+      CHECK (initiative_id <> depends_on_initiative_id)
+    )
+  `;
+  yield* sql`
+    CREATE INDEX IF NOT EXISTS roadmap_initiative_dependencies_dep_idx
+    ON roadmap_initiative_dependencies (depends_on_initiative_id)
+  `;
 });
 
 const make = Effect.gen(function* () {
@@ -167,7 +210,7 @@ const make = Effect.gen(function* () {
 
   const listProgressRows = SqlSchema.findAll({
     Request: Schema.Void,
-    Result: ThreadProgressRow,
+    Result: ThreadProgressHeaderRow,
     execute: () => sql`
       SELECT
         thread_id AS "threadId",
@@ -187,7 +230,7 @@ const make = Effect.gen(function* () {
 
   const getProgressRow = SqlSchema.findOneOption({
     Request: ThreadId,
-    Result: ThreadProgressRow,
+    Result: ThreadProgressHeaderRow,
     execute: (threadId) => sql`
       SELECT
         thread_id AS "threadId",
@@ -202,6 +245,31 @@ const make = Effect.gen(function* () {
         updated_at AS "updatedAt"
       FROM thread_progress
       WHERE thread_id = ${threadId}
+    `,
+  });
+
+  const listAllThreadDependencyRows = SqlSchema.findAll({
+    Request: Schema.Void,
+    Result: ThreadDependencyRow,
+    execute: () => sql`
+      SELECT
+        thread_id AS "threadId",
+        depends_on_thread_id AS "dependsOnThreadId"
+      FROM roadmap_thread_dependencies
+      ORDER BY created_at ASC, depends_on_thread_id ASC
+    `,
+  });
+
+  const listThreadDependencyRowsForId = SqlSchema.findAll({
+    Request: ThreadId,
+    Result: ThreadDependencyRow,
+    execute: (threadId) => sql`
+      SELECT
+        thread_id AS "threadId",
+        depends_on_thread_id AS "dependsOnThreadId"
+      FROM roadmap_thread_dependencies
+      WHERE thread_id = ${threadId}
+      ORDER BY created_at ASC, depends_on_thread_id ASC
     `,
   });
 
@@ -268,6 +336,31 @@ const make = Effect.gen(function* () {
     `,
   });
 
+  const listAllInitiativeDependencyRows = SqlSchema.findAll({
+    Request: Schema.Void,
+    Result: InitiativeDependencyRow,
+    execute: () => sql`
+      SELECT
+        initiative_id AS "initiativeId",
+        depends_on_initiative_id AS "dependsOnInitiativeId"
+      FROM roadmap_initiative_dependencies
+      ORDER BY created_at ASC, depends_on_initiative_id ASC
+    `,
+  });
+
+  const listInitiativeDependencyRowsForId = SqlSchema.findAll({
+    Request: RoadmapInitiativeId,
+    Result: InitiativeDependencyRow,
+    execute: (id) => sql`
+      SELECT
+        initiative_id AS "initiativeId",
+        depends_on_initiative_id AS "dependsOnInitiativeId"
+      FROM roadmap_initiative_dependencies
+      WHERE initiative_id = ${id}
+      ORDER BY created_at ASC, depends_on_initiative_id ASC
+    `,
+  });
+
   const listLineageRows = SqlSchema.findAll({
     Request: Schema.Void,
     Result: ThreadLineageRow,
@@ -291,7 +384,7 @@ const make = Effect.gen(function* () {
     `,
   });
 
-  const encodeProgressRow = Schema.encodeEffect(ThreadProgressRow);
+  const encodeProgressRow = Schema.encodeEffect(ThreadProgressHeaderRow);
 
   const replaceThreadsUnlocked = Effect.fnUntraced(function* (
     id: RoadmapInitiativeId,
@@ -309,47 +402,134 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const replaceThreadDependenciesUnlocked = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    dependsOnThreadIds: ReadonlyArray<ThreadId>,
+    createdAt: IsoDateTime,
+  ) {
+    yield* sql`DELETE FROM roadmap_thread_dependencies WHERE thread_id = ${threadId}`;
+    const unique = [...new Set(dependsOnThreadIds)].filter((depId) => depId !== threadId);
+    for (const depId of unique) {
+      yield* sql`
+        INSERT INTO roadmap_thread_dependencies (thread_id, depends_on_thread_id, created_at)
+        VALUES (${threadId}, ${depId}, ${createdAt})
+        ON CONFLICT (thread_id, depends_on_thread_id) DO NOTHING
+      `;
+    }
+  });
+
+  const replaceInitiativeDependenciesUnlocked = Effect.fnUntraced(function* (
+    initiativeId: RoadmapInitiativeId,
+    dependsOnInitiativeIds: ReadonlyArray<RoadmapInitiativeId>,
+    createdAt: IsoDateTime,
+  ) {
+    yield* sql`
+      DELETE FROM roadmap_initiative_dependencies
+      WHERE initiative_id = ${initiativeId}
+    `;
+    const unique = [...new Set(dependsOnInitiativeIds)].filter((depId) => depId !== initiativeId);
+    for (const depId of unique) {
+      yield* sql`
+        INSERT INTO roadmap_initiative_dependencies (
+          initiative_id, depends_on_initiative_id, created_at
+        )
+        VALUES (${initiativeId}, ${depId}, ${createdAt})
+        ON CONFLICT (initiative_id, depends_on_initiative_id) DO NOTHING
+      `;
+    }
+  });
+
   return RoadmapStore.of({
-    listThreadProgress: listProgressRows(undefined).pipe(
+    listThreadProgress: Effect.gen(function* () {
+      const rows = yield* listProgressRows(undefined);
+      const depRows = yield* listAllThreadDependencyRows(undefined);
+      const depsByThread = new Map<ThreadId, Array<ThreadId>>();
+      for (const dep of depRows) {
+        const existing = depsByThread.get(dep.threadId);
+        if (existing === undefined) {
+          depsByThread.set(dep.threadId, [dep.dependsOnThreadId]);
+        } else {
+          existing.push(dep.dependsOnThreadId);
+        }
+      }
+      return rows.map((row) => ({
+        ...row,
+        dependsOnThreadIds: depsByThread.get(row.threadId) ?? [],
+      }));
+    }).pipe(
       Effect.mapError(toSqlOrDecodeError("RoadmapStore.listThreadProgress")),
       Effect.withSpan("RoadmapStore.listThreadProgress"),
     ),
     getThreadProgress: Effect.fn("RoadmapStore.getThreadProgress")(
       function* (threadId) {
-        return yield* getProgressRow(threadId);
+        const row = yield* getProgressRow(threadId);
+        if (Option.isNone(row)) return Option.none();
+        const deps = yield* listThreadDependencyRowsForId(threadId);
+        return Option.some({
+          ...row.value,
+          dependsOnThreadIds: deps.map((dep) => dep.dependsOnThreadId),
+        });
       },
       Effect.mapError(toSqlOrDecodeError("RoadmapStore.getThreadProgress")),
     ),
     upsertThreadProgress: Effect.fn("RoadmapStore.upsertThreadProgress")(
       function* (record) {
-        const row = yield* encodeProgressRow(record);
-        yield* sql`
-          INSERT INTO thread_progress (
-            thread_id, managed, points_total, points_completed, score_label,
-            status, checkpoints_json, start_date, target_date, updated_at
-          )
-          VALUES (
-            ${row.threadId}, ${row.managed}, ${row.pointsTotal}, ${row.pointsCompleted},
-            ${row.scoreLabel}, ${row.status}, ${row.checkpoints}, ${row.startDate},
-            ${row.targetDate}, ${row.updatedAt}
-          )
-          ON CONFLICT (thread_id) DO UPDATE SET
-            managed = excluded.managed,
-            points_total = excluded.points_total,
-            points_completed = excluded.points_completed,
-            score_label = excluded.score_label,
-            status = excluded.status,
-            checkpoints_json = excluded.checkpoints_json,
-            start_date = excluded.start_date,
-            target_date = excluded.target_date,
-            updated_at = excluded.updated_at
-        `;
+        const row = yield* encodeProgressRow({
+          threadId: record.threadId,
+          managed: record.managed,
+          pointsTotal: record.pointsTotal,
+          pointsCompleted: record.pointsCompleted,
+          scoreLabel: record.scoreLabel,
+          status: record.status,
+          checkpoints: record.checkpoints,
+          startDate: record.startDate,
+          targetDate: record.targetDate,
+          updatedAt: record.updatedAt,
+        });
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`
+              INSERT INTO thread_progress (
+                thread_id, managed, points_total, points_completed, score_label,
+                status, checkpoints_json, start_date, target_date, updated_at
+              )
+              VALUES (
+                ${row.threadId}, ${row.managed}, ${row.pointsTotal}, ${row.pointsCompleted},
+                ${row.scoreLabel}, ${row.status}, ${row.checkpoints}, ${row.startDate},
+                ${row.targetDate}, ${row.updatedAt}
+              )
+              ON CONFLICT (thread_id) DO UPDATE SET
+                managed = excluded.managed,
+                points_total = excluded.points_total,
+                points_completed = excluded.points_completed,
+                score_label = excluded.score_label,
+                status = excluded.status,
+                checkpoints_json = excluded.checkpoints_json,
+                start_date = excluded.start_date,
+                target_date = excluded.target_date,
+                updated_at = excluded.updated_at
+            `;
+            yield* replaceThreadDependenciesUnlocked(
+              record.threadId,
+              record.dependsOnThreadIds,
+              record.updatedAt,
+            );
+          }),
+        );
       },
       Effect.mapError(toSqlOrDecodeError("RoadmapStore.upsertThreadProgress")),
     ),
     deleteThreadProgress: Effect.fn("RoadmapStore.deleteThreadProgress")(
       function* (threadId) {
-        yield* sql`DELETE FROM thread_progress WHERE thread_id = ${threadId}`;
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`DELETE FROM thread_progress WHERE thread_id = ${threadId}`;
+            yield* sql`
+              DELETE FROM roadmap_thread_dependencies
+              WHERE thread_id = ${threadId} OR depends_on_thread_id = ${threadId}
+            `;
+          }),
+        );
       },
       Effect.mapError(toSqlOrDecodeError("RoadmapStore.deleteThreadProgress")),
     ),
@@ -359,6 +539,10 @@ const make = Effect.gen(function* () {
           Effect.gen(function* () {
             yield* sql`DELETE FROM thread_progress WHERE thread_id = ${threadId}`;
             yield* sql`DELETE FROM roadmap_initiative_threads WHERE thread_id = ${threadId}`;
+            yield* sql`
+              DELETE FROM roadmap_thread_dependencies
+              WHERE thread_id = ${threadId} OR depends_on_thread_id = ${threadId}
+            `;
           }),
         );
       },
@@ -367,6 +551,7 @@ const make = Effect.gen(function* () {
     listInitiatives: Effect.gen(function* () {
       const headers = yield* listInitiativeHeaderRows(undefined);
       const links = yield* listAllInitiativeThreadRows(undefined);
+      const deps = yield* listAllInitiativeDependencyRows(undefined);
       const threadIdsByInitiative = new Map<RoadmapInitiativeId, Array<ThreadId>>();
       for (const link of links) {
         const existing = threadIdsByInitiative.get(link.initiativeId);
@@ -376,9 +561,19 @@ const make = Effect.gen(function* () {
           existing.push(link.threadId);
         }
       }
+      const depIdsByInitiative = new Map<RoadmapInitiativeId, Array<RoadmapInitiativeId>>();
+      for (const dep of deps) {
+        const existing = depIdsByInitiative.get(dep.initiativeId);
+        if (existing === undefined) {
+          depIdsByInitiative.set(dep.initiativeId, [dep.dependsOnInitiativeId]);
+        } else {
+          existing.push(dep.dependsOnInitiativeId);
+        }
+      }
       return headers.map((header) => ({
         ...header,
         registeredThreadIds: threadIdsByInitiative.get(header.id) ?? [],
+        dependsOnInitiativeIds: depIdsByInitiative.get(header.id) ?? [],
       }));
     }).pipe(
       Effect.mapError(toSqlOrDecodeError("RoadmapStore.listInitiatives")),
@@ -389,9 +584,11 @@ const make = Effect.gen(function* () {
         const header = yield* getInitiativeHeaderRow(id);
         if (Option.isNone(header)) return Option.none();
         const links = yield* listInitiativeThreadRowsForId(id);
+        const deps = yield* listInitiativeDependencyRowsForId(id);
         return Option.some({
           ...header.value,
           registeredThreadIds: links.map((link) => link.threadId),
+          dependsOnInitiativeIds: deps.map((dep) => dep.dependsOnInitiativeId),
         });
       },
       Effect.mapError(toSqlOrDecodeError("RoadmapStore.getInitiative")),
@@ -424,6 +621,11 @@ const make = Effect.gen(function* () {
               initiative.registeredThreadIds,
               initiative.updatedAt,
             );
+            yield* replaceInitiativeDependenciesUnlocked(
+              initiative.id,
+              initiative.dependsOnInitiativeIds,
+              initiative.updatedAt,
+            );
           }),
         );
       },
@@ -436,6 +638,10 @@ const make = Effect.gen(function* () {
         yield* sql.withTransaction(
           Effect.gen(function* () {
             yield* sql`DELETE FROM roadmap_initiative_threads WHERE initiative_id = ${id}`;
+            yield* sql`
+              DELETE FROM roadmap_initiative_dependencies
+              WHERE initiative_id = ${id} OR depends_on_initiative_id = ${id}
+            `;
             yield* sql`DELETE FROM roadmap_initiatives WHERE id = ${id}`;
           }),
         );

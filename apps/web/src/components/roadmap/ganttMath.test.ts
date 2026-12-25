@@ -8,9 +8,15 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   addCalendarDays,
+  applyGanttDateDrag,
+  buildGanttDependencyLayout,
   buildGanttTimelineGeometry,
+  collectConnectedDependencyNodes,
+  computeAutoShiftDaysForSlip,
   computeBarPlacement,
   computeCheckpointDotOffsets,
+  computeDependencyConnectorPath,
+  computeSnappedDayDelta,
   dayNumberToIsoDate,
   isoDateToDayNumber,
   localDateToIsoCalendarDate,
@@ -25,6 +31,8 @@ const sampleInitiative: RoadmapInitiativeSummary = {
   status: "active",
   scoreLabel: "pts",
   registeredThreadIds: [ThreadId.make("t-1")],
+  dependsOnInitiativeIds: [],
+  slip: null,
   pointsTotal: 21,
   pointsCompleted: 13,
   percent: 62,
@@ -122,5 +130,118 @@ describe("ganttMath", () => {
   it("formats local calendar date from local Date components without UTC day shift", () => {
     expect(localDateToIsoCalendarDate(new Date(2026, 11, 25, 23, 30, 0))).toBe("2026-12-25");
     expect(localDateToIsoCalendarDate(new Date(2027, 0, 1, 0, 5, 0))).toBe("2027-01-01");
+  });
+
+  it("snaps drag deltas to calendar days and clamps resize edges so startDate <= targetDate", () => {
+    expect(computeSnappedDayDelta(34, 34)).toBe(1);
+    expect(computeSnappedDayDelta(20, 13)).toBe(2);
+    expect(computeSnappedDayDelta(-10, 6.5)).toBe(-2);
+    expect(computeSnappedDayDelta(2, 34)).toBe(0);
+
+    expect(
+      applyGanttDateDrag({
+        startDate: "2026-12-20",
+        targetDate: "2026-12-28",
+        mode: "move",
+        deltaDays: 5,
+      }),
+    ).toEqual({ startDate: "2026-12-25", targetDate: "2027-01-02" });
+
+    expect(
+      applyGanttDateDrag({
+        startDate: "2026-12-20",
+        targetDate: "2026-12-28",
+        mode: "resize-start",
+        deltaDays: 20,
+      }),
+    ).toEqual({ startDate: "2026-12-28", targetDate: "2026-12-28" });
+
+    expect(
+      applyGanttDateDrag({
+        startDate: "2026-12-20",
+        targetDate: "2026-12-28",
+        mode: "resize-end",
+        deltaDays: -15,
+      }),
+    ).toEqual({ startDate: "2026-12-20", targetDate: "2026-12-20" });
+  });
+
+  it("computes dependency SVG edges, blocking slip status, and transitive hover trace", () => {
+    const initA: RoadmapInitiativeSummary = {
+      ...sampleInitiative,
+      id: RoadmapInitiativeId.make("init-a"),
+      title: "Phase A",
+      startDate: "2026-12-16",
+      targetDate: "2026-12-30",
+      threads: [],
+    };
+    const initB: RoadmapInitiativeSummary = {
+      ...sampleInitiative,
+      id: RoadmapInitiativeId.make("init-b"),
+      title: "Phase B",
+      startDate: "2026-12-26",
+      targetDate: "2027-01-10",
+      dependsOnInitiativeIds: [initA.id],
+      threads: [],
+    };
+    const geometry = buildGanttTimelineGeometry({
+      initiatives: [initA, initB],
+      todayIso: "2026-12-25",
+      zoom: "weeks",
+    });
+
+    const layout = buildGanttDependencyLayout({
+      initiatives: [initA, initB],
+      collapsedIds: new Set(),
+      geometry,
+      previewDates: new Map(),
+      todayIso: "2026-12-25",
+    });
+
+    expect(layout.edges).toHaveLength(1);
+    expect(layout.edges[0]?.isBlocking).toBe(true);
+    expect(layout.edges[0]?.slipDays).toBe(4);
+    expect(layout.edges[0]?.path).toContain("M ");
+    expect(layout.edges[0]?.path).toContain("Q ");
+
+    const shiftedLayout = buildGanttDependencyLayout({
+      initiatives: [initA, initB],
+      collapsedIds: new Set(),
+      geometry,
+      previewDates: new Map([
+        ["initiative:init-b", { startDate: "2026-12-30", targetDate: "2027-01-14" }],
+      ]),
+      todayIso: "2026-12-25",
+    });
+    expect(shiftedLayout.edges[0]?.isBlocking).toBe(false);
+    expect(shiftedLayout.edges[0]?.slipDays).toBe(0);
+
+    const connected = collectConnectedDependencyNodes("initiative:init-b", layout.edges);
+    expect(connected.has("initiative:init-a")).toBe(true);
+    expect(connected.has("initiative:init-b")).toBe(true);
+
+    expect(
+      computeAutoShiftDaysForSlip({
+        atRisk: true,
+        maxSlipDays: 6,
+        blockingPredecessorIds: ["init-a"],
+        causes: [
+          {
+            predecessorId: "init-a",
+            predecessorKind: "initiative",
+            predecessorTitle: "Phase A",
+            kind: "overlap",
+            slipDays: 4,
+            predecessorTargetDate: "2026-12-30",
+          },
+        ],
+      }),
+    ).toBe(4);
+
+    const forwardPath = computeDependencyConnectorPath(
+      { x: 100, y: 24, rowHeight: 48 },
+      { x: 200, y: 72, rowHeight: 48 },
+    );
+    expect(forwardPath.startsWith("M 100 24")).toBe(true);
   });
 });

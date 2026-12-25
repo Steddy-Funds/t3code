@@ -1,7 +1,9 @@
 import {
+  findDependencyCycle,
   formatScoreNumber,
   formatScoreUnit,
   type IsoCalendarDate,
+  type RoadmapInitiativeId,
   type RoadmapInitiativeStatus,
   type RoadmapInitiativeSummary,
   type ThreadId,
@@ -26,8 +28,9 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Textarea } from "../ui/textarea";
-import { addCalendarDays } from "./ganttMath";
+import { addCalendarDays, formatShortCalendarDate } from "./ganttMath";
 
 export interface RoadmapSelectableThread {
   readonly id: ThreadId;
@@ -45,6 +48,7 @@ export interface RoadmapInitiativeFormValue {
   readonly status: RoadmapInitiativeStatus;
   readonly scoreLabel: string | null;
   readonly registeredThreadIds: ReadonlyArray<ThreadId>;
+  readonly dependsOnInitiativeIds: ReadonlyArray<RoadmapInitiativeId>;
 }
 
 const INITIATIVE_STATUS_VALUES: ReadonlyArray<RoadmapInitiativeStatus> = [
@@ -77,6 +81,7 @@ export function RoadmapInitiativeDialog(props: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly initialInitiative: RoadmapInitiativeSummary | null;
+  readonly allInitiatives?: ReadonlyArray<RoadmapInitiativeSummary>;
   readonly todayIso: IsoCalendarDate;
   readonly threads: ReadonlyArray<RoadmapSelectableThread>;
   readonly progressByThreadId: ReadonlyMap<ThreadId, ThreadProgressRollup>;
@@ -104,6 +109,15 @@ export function RoadmapInitiativeDialog(props: {
   );
   const [selectedThreadIds, setSelectedThreadIds] =
     useState<ReadonlyArray<ThreadId>>(initialSelectedIds);
+  const otherInitiatives = (props.allInitiatives ?? []).filter(
+    (item) => item.id !== props.initialInitiative?.id,
+  );
+  const availableDepIdSet = new Set(otherInitiatives.map((item) => item.id));
+  const initialDependsOnIds = (props.initialInitiative?.dependsOnInitiativeIds ?? []).filter((id) =>
+    availableDepIdSet.has(id),
+  );
+  const [selectedDependsOnIds, setSelectedDependsOnIds] =
+    useState<ReadonlyArray<RoadmapInitiativeId>>(initialDependsOnIds);
   const [threadSearch, setThreadSearch] = useState("");
   const [attemptedSubmit, setAttemptedSubmit] = useState(false);
 
@@ -116,6 +130,7 @@ export function RoadmapInitiativeDialog(props: {
     setStatus(props.initialInitiative?.status ?? "active");
     setScoreLabel(props.initialInitiative?.scoreLabel ?? "");
     setSelectedThreadIds(initialSelectedIds);
+    setSelectedDependsOnIds(initialDependsOnIds);
     setThreadSearch("");
     setAttemptedSubmit(false);
   }
@@ -125,6 +140,11 @@ export function RoadmapInitiativeDialog(props: {
   const dateRangeInvalid =
     startDate.length === 10 && targetDate.length === 10 && startDate > targetDate;
   const selectedSet = new Set(selectedThreadIds);
+  const selectedDepSet = new Set(selectedDependsOnIds);
+  const dependencyGraph = new Map<RoadmapInitiativeId, ReadonlyArray<RoadmapInitiativeId>>();
+  for (const item of props.allInitiatives ?? []) {
+    dependencyGraph.set(item.id, item.dependsOnInitiativeIds);
+  }
   const query = threadSearch.trim().toLowerCase();
 
   const filteredThreads = props.threads.filter((thread) => {
@@ -138,6 +158,14 @@ export function RoadmapInitiativeDialog(props: {
   const toggleThread = (threadId: ThreadId) => {
     setSelectedThreadIds((current) =>
       current.includes(threadId) ? current.filter((id) => id !== threadId) : [...current, threadId],
+    );
+  };
+
+  const toggleDependency = (initiativeId: RoadmapInitiativeId) => {
+    setSelectedDependsOnIds((current) =>
+      current.includes(initiativeId)
+        ? current.filter((id) => id !== initiativeId)
+        : [...current, initiativeId],
     );
   };
 
@@ -155,6 +183,7 @@ export function RoadmapInitiativeDialog(props: {
       status,
       scoreLabel: trimmedUnit.length > 0 ? trimmedUnit : null,
       registeredThreadIds: selectedThreadIds,
+      dependsOnInitiativeIds: selectedDependsOnIds,
     });
   };
 
@@ -340,6 +369,72 @@ export function RoadmapInitiativeDialog(props: {
                 )}
               </div>
             </div>
+
+            {otherInitiatives.length > 0 ? (
+              <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-foreground">
+                    <T>Depends on initiatives</T>
+                  </span>
+                  <Badge size="sm" variant="secondary">
+                    <T>
+                      <Var>{selectedDependsOnIds.length}</Var> selected
+                    </T>
+                  </Badge>
+                </div>
+                <div className="max-h-36 overflow-y-auto rounded-lg border border-border/70 bg-muted/20 p-1">
+                  {otherInitiatives.map((candidate) => {
+                    const checked = selectedDepSet.has(candidate.id);
+                    const wouldCycle =
+                      !checked &&
+                      props.initialInitiative !== null &&
+                      findDependencyCycle(
+                        props.initialInitiative.id,
+                        [...selectedDependsOnIds, candidate.id],
+                        dependencyGraph,
+                      ) !== null;
+                    const rowButton = (
+                      <button
+                        type="button"
+                        disabled={wouldCycle}
+                        onClick={() => toggleDependency(candidate.id)}
+                        className={cn(
+                          "flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors",
+                          wouldCycle
+                            ? "cursor-not-allowed opacity-45"
+                            : "cursor-pointer hover:bg-accent/60",
+                          checked && "bg-accent/40",
+                        )}
+                      >
+                        <span className="flex min-w-0 flex-1 items-center gap-2">
+                          <CheckboxMark checked={checked} />
+                          <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                            {candidate.title}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-muted-foreground tabular-nums whitespace-nowrap">
+                          {formatShortCalendarDate(candidate.startDate)} →{" "}
+                          {formatShortCalendarDate(candidate.targetDate)}
+                        </span>
+                      </button>
+                    );
+                    return wouldCycle ? (
+                      <SharedTooltipTrigger
+                        key={candidate.id}
+                        side="top"
+                        disabled={false}
+                        label={<T>Would create a circular dependency</T>}
+                        render={<div />}
+                      >
+                        {rowButton}
+                      </SharedTooltipTrigger>
+                    ) : (
+                      <div key={candidate.id}>{rowButton}</div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
           </div>
         </DialogPanel>
         <DialogFooter>

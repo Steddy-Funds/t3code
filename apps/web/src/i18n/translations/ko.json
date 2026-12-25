@@ -6378,6 +6378,7 @@
   "c239ef746faef305": "다른 앱에서 T3 Code 사용(MCP)",
   "c4a57796810f295b": "워크플로 열기",
   "fd3e3d58b41e19d0": "Open roadmap",
+  "27bfb7494dfa1741": "스레드 진행률 추적",
   "cb786d50180baabf": "사용량 열기",
   "43bf8f748f083289": "다음 작업 영역으로 포커스 이동",
   "b67bb846c01caafa": "이전 작업 영역으로 포커스 이동",
@@ -14926,6 +14927,7 @@
   "f52752fa2ecef485": "현재",
   "1def7da6605df6de": "최근 스레드",
   "8e36744e6d4d7f62": "손을 떼면 열기",
+  "4d4429715a885dc1": ["위험: ", ["days"], "일 지연"],
   "75d04b62348c9c64": ["Expand ", ["title"]],
   "e889ecd4b86eec0d": ["Collapse ", ["title"]],
   "e2a9cd3d5a5b3363": ["Confirm delete ", ["title"]],
@@ -15219,7 +15221,33 @@
   "ac6cda4a07280973": "스레드 보관을 해제하지 못했습니다",
   "d63271c7d563fbea": "삭제",
   "a71dbfe78544267d": [["title"], " 삭제"],
+  "2f4450d6d077026d": ["이니셔티브 ", ["title"]],
+  "82886c4639ae1859": [["title"], " 시작일 조정"],
+  "3a8c6fb420c061fd": [["title"], " 목표일 조정"],
   "ef739f0494c3851b": ["Open thread ", ["title"]],
+  "79589a98f808b2c2": "일정 지연",
+  "ce0cb69e31c41bb4": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "과(와) 겹침"
+  ],
+  "19a61cd4a14844c0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 기한 초과"
+  ],
+  "bd2148de17b330db": [
+    "+",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "일 뒤로 이동"
+  ],
   "b5b0d0ef71a12e7b": "Initiatives & Threads",
   "ffb37ba7ae41476e": "Score",
   "db046871e24073f1": "Today",
@@ -15282,8 +15310,12 @@
     " selected"
   ],
   "82d19e72f239570e": "No matching threads",
+  "706a834f87133410": "선행 이니셔티브",
+  "b7d250aab46087a3": "순환 종속성이 생성됩니다",
   "07c796228103b692": "Create initiative",
   "f1c4eb22b8102be5": "Could not save initiative",
+  "0d8bf5a3bbd13acf": "이니셔티브 일정을 변경할 수 없습니다",
+  "d6e113317bf4bae7": "스레드 일정을 변경할 수 없습니다",
   "1cdb97665728ecbe": "Could not delete initiative",
   "682208fa285104d5": "Roadmap breadcrumb",
   "89604efdead4f095": "Timeline zoom",
@@ -15295,8 +15327,14 @@
   "775eb51513ef11b9": "Loading roadmap…",
   "76f44665f3af8be7": "No roadmap initiatives yet",
   "cf4c092ca34ba1aa": "Group threads under a timeline initiative to roll up complexity scores and track delivery milestones.",
+  "3d97913173decff1": "진행률 추적을 활성화할 수 없습니다",
+  "344a809e157bacd7": "진행률은 활성화되었지만 이니셔티브를 연결할 수 없습니다",
+  "666097dddf680971": "로드맵 이니셔티브",
+  "b89d4a856ae6901b": ["체크포인트 제거 ", ["label"]],
   "d04c54f5755d4beb": "Could not update checkpoint",
+  "1c633fecdad77ae5": "체크포인트를 삭제할 수 없습니다",
   "a20b5f9fbe176d81": "Could not add checkpoint",
+  "09209e525cf406da": "종속성을 업데이트할 수 없습니다",
   "cfa7080071fece15": [
     "Thread progress: ",
     ["completed"],
@@ -15308,12 +15346,26 @@
     ["percent"],
     "%"
   ],
+  "e2ff99e4fbc72846": "진행률 편집",
+  "1800271c8f28c37a": "진행 상태",
+  "19053d9cd60acf87": ["체크포인트 삭제 ", ["label"]],
+  "3723fe0e1cdae80c": ["종속성 제거 ", ["title"]],
   "61619078622b91cc": "Checkpoint label",
   "b32cafbfe4d10514": "Points",
+  "76d11fc7a0fc5699": "초기 체크포인트 추가",
+  "cb40574f65000869": "진행률을 업데이트할 수 없습니다",
   "e4b5c99ad0087175": "Completed",
   "0220e05bdb2165dd": "In progress",
   "2c6e306631fe4555": "Blocked",
   "dd8e6c48f1e6b655": "Not started",
+  "79cdf70a293cbf04": "진행률 추적",
+  "89a390b24fcc51dc": "총 포인트",
+  "0114d25e16e5cfad": "로드맵 이니셔티브",
+  "a87212dee280b4c9": "없음",
+  "4861020eee24e0ab": "초기 체크포인트",
+  "c56933c2ae96043c": "추적 시작",
+  "3768d0f3d7498f99": "진행률 편집",
+  "496f4b9a48eba645": "완료",
   "3b26f5bed6c5db6b": "Direct thread score",
   "aa0346eeaf56b293": [
     "Checkpoints (",
@@ -17446,6 +17498,7 @@
   "111a44209dc6e701": "제거",
   "daafb41c2b3c066f": "작업 영역 파일에 있음",
   "2c5c798252f91fdc": "추가",
+  "5c5be8f4aae9b1cb": "선행 작업",
   "764c2a587cc0f72b": "Child thread rollup",
   "b8f25cb180174c18": "Roadmap initiatives",
   "652567f74af69a8b": [
@@ -21754,6 +21807,8 @@
   "49c4cd88ca4d260a": "이 기간에 활동이 없습니다.",
   "0a492183a4c7bb3d": "가격 없음",
   "7853bd9e23f25bb6": "합계",
+  "88aafb793b67fa90": "단위",
+  "326b7d8b64e173fe": "완료 포인트는 총 포인트를 초과할 수 없습니다.",
   "873ae13250e5bc5c": "모든 환경",
   "e051bdc6c63a0b4b": "연결된 환경이 없습니다.",
   "b11af3f3da3d494e": "선택한 환경을 스캔하는 동안에는 합계가 일부만 표시됩니다.",

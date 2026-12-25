@@ -7599,6 +7599,7 @@
   "c239ef746faef305": "Użyj T3 Code w innej aplikacji (MCP)",
   "c4a57796810f295b": "Otwórz przepływy pracy",
   "fd3e3d58b41e19d0": "Open roadmap",
+  "27bfb7494dfa1741": "Śledź postęp wątku",
   "cb786d50180baabf": "Otwórz użycie",
   "43bf8f748f083289": "Przejdź do następnego obszaru workspace",
   "b67bb846c01caafa": "Przejdź do poprzedniego obszaru workspace",
@@ -17186,6 +17187,7 @@
   "f52752fa2ecef485": "Bieżący",
   "1def7da6605df6de": "Ostatnie wątki",
   "8e36744e6d4d7f62": "Puść, aby otworzyć",
+  "4d4429715a885dc1": ["Zagrożone: ", ["days"], " dni opóźnienia"],
   "75d04b62348c9c64": ["Expand ", ["title"]],
   "e889ecd4b86eec0d": ["Collapse ", ["title"]],
   "e2a9cd3d5a5b3363": ["Confirm delete ", ["title"]],
@@ -17527,7 +17529,33 @@
   "ac6cda4a07280973": "Nie udało się przywrócić wątku z archiwum",
   "d63271c7d563fbea": "Usuń",
   "a71dbfe78544267d": ["Usuń ", ["title"]],
+  "2f4450d6d077026d": ["Inicjatywa ", ["title"]],
+  "82886c4639ae1859": ["Zmień datę rozpoczęcia dla ", ["title"]],
+  "3a8c6fb420c061fd": ["Zmień datę docelową dla ", ["title"]],
   "ef739f0494c3851b": ["Open thread ", ["title"]],
+  "79589a98f808b2c2": "Poślizg harmonogramu",
+  "ce0cb69e31c41bb4": [
+    "Nakłada się z ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "19a61cd4a14844c0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " po terminie"
+  ],
+  "bd2148de17b330db": [
+    "Przesuń +",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "d"
+  ],
   "b5b0d0ef71a12e7b": "Initiatives & Threads",
   "ffb37ba7ae41476e": "Score",
   "db046871e24073f1": "Today",
@@ -17590,8 +17618,12 @@
     " selected"
   ],
   "82d19e72f239570e": "No matching threads",
+  "706a834f87133410": "Zależy od inicjatyw",
+  "b7d250aab46087a3": "Utworzyłoby zależność cykliczną",
   "07c796228103b692": "Create initiative",
   "f1c4eb22b8102be5": "Could not save initiative",
+  "0d8bf5a3bbd13acf": "Nie udało się zmienić terminu inicjatywy",
+  "d6e113317bf4bae7": "Nie udało się zmienić terminu wątku",
   "1cdb97665728ecbe": "Could not delete initiative",
   "682208fa285104d5": "Roadmap breadcrumb",
   "89604efdead4f095": "Timeline zoom",
@@ -17603,8 +17635,14 @@
   "775eb51513ef11b9": "Loading roadmap…",
   "76f44665f3af8be7": "No roadmap initiatives yet",
   "cf4c092ca34ba1aa": "Group threads under a timeline initiative to roll up complexity scores and track delivery milestones.",
+  "3d97913173decff1": "Nie udało się włączyć śledzenia postępu",
+  "344a809e157bacd7": "Śledzenie włączone, ale nie udało się powiązać z inicjatywą",
+  "666097dddf680971": "Inicjatywa mapy drogowej",
+  "b89d4a856ae6901b": ["Usuń punkt kontrolny ", ["label"]],
   "d04c54f5755d4beb": "Could not update checkpoint",
+  "1c633fecdad77ae5": "Nie udało się usunąć punktu kontrolnego",
   "a20b5f9fbe176d81": "Could not add checkpoint",
+  "09209e525cf406da": "Nie udało się zaktualizować zależności",
   "cfa7080071fece15": [
     "Thread progress: ",
     ["completed"],
@@ -17616,12 +17654,26 @@
     ["percent"],
     "%"
   ],
+  "e2ff99e4fbc72846": "Edytuj postęp",
+  "1800271c8f28c37a": "Status postępu",
+  "19053d9cd60acf87": ["Usuń punkt kontrolny ", ["label"]],
+  "3723fe0e1cdae80c": ["Usuń zależność ", ["title"]],
   "61619078622b91cc": "Checkpoint label",
   "b32cafbfe4d10514": "Points",
+  "76d11fc7a0fc5699": "Dodaj początkowy punkt kontrolny",
+  "cb40574f65000869": "Nie udało się zaktualizować postępu",
   "e4b5c99ad0087175": "Completed",
   "0220e05bdb2165dd": "In progress",
   "2c6e306631fe4555": "Blocked",
   "dd8e6c48f1e6b655": "Not started",
+  "79cdf70a293cbf04": "Śledź postęp",
+  "89a390b24fcc51dc": "Łączne punkty",
+  "0114d25e16e5cfad": "Inicjatywa mapy drogowej",
+  "a87212dee280b4c9": "Brak",
+  "4861020eee24e0ab": "Początkowe punkty kontrolne",
+  "c56933c2ae96043c": "Rozpocznij śledzenie",
+  "3768d0f3d7498f99": "Edytuj postęp",
+  "496f4b9a48eba645": "Ukończono",
   "3b26f5bed6c5db6b": "Direct thread score",
   "aa0346eeaf56b293": [
     "Checkpoints (",
@@ -19909,6 +19961,7 @@
   "111a44209dc6e701": "Usuń",
   "daafb41c2b3c066f": "W pliku workspace",
   "2c5c798252f91fdc": "Dodaj",
+  "5c5be8f4aae9b1cb": "Zależy od",
   "764c2a587cc0f72b": "Child thread rollup",
   "b8f25cb180174c18": "Roadmap initiatives",
   "652567f74af69a8b": [
@@ -24607,6 +24660,8 @@
   "49c4cd88ca4d260a": "Brak aktywności w tym oknie.",
   "0a492183a4c7bb3d": "Bez ceny",
   "7853bd9e23f25bb6": "Razem",
+  "88aafb793b67fa90": "Jednostka",
+  "326b7d8b64e173fe": "Ukończone punkty nie mogą przekraczać łącznych punktów.",
   "873ae13250e5bc5c": "Wszystkie środowiska",
   "e051bdc6c63a0b4b": "Brak połączonych środowisk.",
   "b11af3f3da3d494e": "Sumy są częściowe, dopóki wybrane środowiska się skanują.",

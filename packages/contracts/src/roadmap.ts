@@ -43,6 +43,91 @@ export const IsoCalendarDate = Schema.String.check(
 );
 export type IsoCalendarDate = typeof IsoCalendarDate.Type;
 
+export function isoDateToDayNumber(iso: string): number {
+  const parts = iso.split("-");
+  const year = Number(parts[0]);
+  const month = Number(parts[1]);
+  const day = Number(parts[2]);
+  const adjustedYear = year - (month <= 2 ? 1 : 0);
+  const era = Math.floor(adjustedYear / 400);
+  const yearOfEra = adjustedYear - era * 400;
+  const monthPrime = month + (month > 2 ? -3 : 9);
+  const dayOfYear = Math.floor((153 * monthPrime + 2) / 5) + day - 1;
+  const dayOfEra =
+    yearOfEra * 365 + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100) + dayOfYear;
+  return era * 146097 + dayOfEra - 719468;
+}
+
+export function dayNumberToDateParts(dayNumber: number): {
+  readonly year: number;
+  readonly month: number;
+  readonly day: number;
+} {
+  const z = dayNumber + 719468;
+  const era = Math.floor((z >= 0 ? z : z - 146096) / 146097);
+  const doe = z - era * 146097;
+  const yoe = Math.floor(
+    (doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365,
+  );
+  const y = yoe + era * 400;
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  const mp = Math.floor((5 * doy + 2) / 153);
+  const day = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  const month = mp + (mp < 10 ? 3 : -9);
+  const year = y + (month <= 2 ? 1 : 0);
+  return { year, month, day };
+}
+
+export function dayNumberToIsoDate(dayNumber: number): IsoCalendarDate {
+  const { year, month, day } = dayNumberToDateParts(dayNumber);
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+export function addCalendarDays(iso: IsoCalendarDate, deltaDays: number): IsoCalendarDate {
+  return dayNumberToIsoDate(isoDateToDayNumber(iso) + deltaDays);
+}
+
+export function calendarDayDiff(earlierIso: IsoCalendarDate, laterIso: IsoCalendarDate): number {
+  return isoDateToDayNumber(laterIso) - isoDateToDayNumber(earlierIso);
+}
+
+export function findDependencyCycle<Id extends string>(
+  nodeId: Id,
+  proposedDependsOn: ReadonlyArray<Id>,
+  existingGraph: ReadonlyMap<Id, ReadonlyArray<Id>>,
+): ReadonlyArray<Id> | null {
+  for (const dep of proposedDependsOn) {
+    if (dep === nodeId) {
+      return [nodeId, nodeId];
+    }
+  }
+
+  const visited = new Set<Id>();
+  const path: Array<Id> = [nodeId];
+
+  const dfs = (current: Id): ReadonlyArray<Id> | null => {
+    if (current === nodeId) {
+      return [...path, nodeId];
+    }
+    if (visited.has(current)) return null;
+    visited.add(current);
+    path.push(current);
+    const deps = existingGraph.get(current) ?? [];
+    for (const next of deps) {
+      const cycle = dfs(next);
+      if (cycle !== null) return cycle;
+    }
+    path.pop();
+    return null;
+  };
+
+  for (const dep of proposedDependsOn) {
+    const cycle = dfs(dep);
+    if (cycle !== null) return cycle;
+  }
+  return null;
+}
+
 export const NonNegativeScore = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
 export type NonNegativeScore = typeof NonNegativeScore.Type;
 
@@ -83,6 +168,27 @@ export const ProgressCheckpointInput = Schema.Struct({
 });
 export type ProgressCheckpointInput = typeof ProgressCheckpointInput.Type;
 
+export const RoadmapSlipKind = Schema.Literals(["overlap", "overdue_prerequisite"]);
+export type RoadmapSlipKind = typeof RoadmapSlipKind.Type;
+
+export const RoadmapSlipCause = Schema.Struct({
+  predecessorId: TrimmedNonEmptyString,
+  predecessorKind: Schema.Literals(["thread", "initiative"]),
+  predecessorTitle: Schema.String,
+  kind: RoadmapSlipKind,
+  slipDays: NonNegativeInt,
+  predecessorTargetDate: IsoCalendarDate,
+});
+export type RoadmapSlipCause = typeof RoadmapSlipCause.Type;
+
+export const RoadmapSlipStatus = Schema.Struct({
+  atRisk: Schema.Boolean,
+  maxSlipDays: NonNegativeInt,
+  blockingPredecessorIds: Schema.Array(TrimmedNonEmptyString),
+  causes: Schema.Array(RoadmapSlipCause),
+});
+export type RoadmapSlipStatus = typeof RoadmapSlipStatus.Type;
+
 export const ThreadProgressRecord = Schema.Struct({
   threadId: ThreadId,
   managed: Schema.Boolean,
@@ -93,6 +199,7 @@ export const ThreadProgressRecord = Schema.Struct({
   checkpoints: Schema.Array(ProgressCheckpoint),
   startDate: Schema.NullOr(IsoCalendarDate),
   targetDate: Schema.NullOr(IsoCalendarDate),
+  dependsOnThreadIds: Schema.Array(ThreadId),
   updatedAt: IsoDateTime,
 });
 export type ThreadProgressRecord = typeof ThreadProgressRecord.Type;
@@ -133,6 +240,8 @@ export const ThreadProgressRollup = Schema.Struct({
   checkpointsCompleted: NonNegativeInt,
   startDate: Schema.NullOr(IsoCalendarDate),
   targetDate: Schema.NullOr(IsoCalendarDate),
+  dependsOnThreadIds: Schema.Array(ThreadId),
+  slip: Schema.NullOr(RoadmapSlipStatus),
   updatedAt: IsoDateTime,
   childContributions: Schema.Array(ThreadProgressChildContribution),
   initiativeIds: Schema.Array(RoadmapInitiativeId),
@@ -148,6 +257,7 @@ export const RoadmapInitiativeRecord = Schema.Struct({
   status: RoadmapInitiativeStatus,
   scoreLabel: Schema.NullOr(TrimmedNonEmptyString),
   registeredThreadIds: Schema.Array(ThreadId),
+  dependsOnInitiativeIds: Schema.Array(RoadmapInitiativeId),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
@@ -170,6 +280,8 @@ export const RoadmapInitiativeThreadBar = Schema.Struct({
   checkpoints: Schema.Array(ProgressCheckpoint),
   checkpointsTotal: NonNegativeInt,
   checkpointsCompleted: NonNegativeInt,
+  dependsOnThreadIds: Schema.Array(ThreadId),
+  slip: Schema.NullOr(RoadmapSlipStatus),
 });
 export type RoadmapInitiativeThreadBar = typeof RoadmapInitiativeThreadBar.Type;
 
@@ -182,6 +294,8 @@ export const RoadmapInitiativeSummary = Schema.Struct({
   status: RoadmapInitiativeStatus,
   scoreLabel: Schema.NullOr(TrimmedNonEmptyString),
   registeredThreadIds: Schema.Array(ThreadId),
+  dependsOnInitiativeIds: Schema.Array(RoadmapInitiativeId),
+  slip: Schema.NullOr(RoadmapSlipStatus),
   pointsTotal: NonNegativeScore,
   pointsCompleted: NonNegativeScore,
   percent: ProgressPercent,
@@ -225,6 +339,7 @@ export const RoadmapUpdateThreadProgressInput = Schema.Struct({
   checkpoints: Schema.optionalKey(Schema.Array(ProgressCheckpointInput)),
   startDate: Schema.optionalKey(Schema.NullOr(IsoCalendarDate)),
   targetDate: Schema.optionalKey(Schema.NullOr(IsoCalendarDate)),
+  dependsOnThreadIds: Schema.optionalKey(Schema.Array(ThreadId)),
 });
 export type RoadmapUpdateThreadProgressInput = typeof RoadmapUpdateThreadProgressInput.Type;
 
@@ -243,6 +358,12 @@ export const RoadmapToggleCheckpointInput = Schema.Struct({
 });
 export type RoadmapToggleCheckpointInput = typeof RoadmapToggleCheckpointInput.Type;
 
+export const RoadmapDeleteCheckpointInput = Schema.Struct({
+  threadId: ThreadId,
+  checkpointId: ProgressCheckpointId,
+});
+export type RoadmapDeleteCheckpointInput = typeof RoadmapDeleteCheckpointInput.Type;
+
 export const RoadmapUpsertInitiativeInput = Schema.Struct({
   id: Schema.optionalKey(RoadmapInitiativeId),
   title: TrimmedNonEmptyString,
@@ -252,6 +373,7 @@ export const RoadmapUpsertInitiativeInput = Schema.Struct({
   status: Schema.optionalKey(RoadmapInitiativeStatus),
   scoreLabel: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   registeredThreadIds: Schema.optionalKey(Schema.Array(ThreadId)),
+  dependsOnInitiativeIds: Schema.optionalKey(Schema.Array(RoadmapInitiativeId)),
 });
 export type RoadmapUpsertInitiativeInput = typeof RoadmapUpsertInitiativeInput.Type;
 

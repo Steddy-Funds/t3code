@@ -43,6 +43,7 @@ const ThreadProgressUpdateTool = Tool.make("t3_thread_progress_update", {
     toggleCheckpointDone: Schema.optionalKey(Schema.Boolean),
     startDate: Schema.optionalKey(Schema.NullOr(IsoCalendarDate)),
     targetDate: Schema.optionalKey(Schema.NullOr(IsoCalendarDate)),
+    dependsOnThreadIds: Schema.optionalKey(Schema.Array(ThreadId)),
   }),
   success: ThreadProgressRollup,
 }).annotate(Tool.Destructive, false);
@@ -84,6 +85,7 @@ const RoadmapManageTool = Tool.make("t3_roadmap_manage", {
     status: Schema.optionalKey(RoadmapInitiativeStatus),
     scoreLabel: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
     threadIds: Schema.optionalKey(Schema.Array(ThreadId)),
+    dependsOnInitiativeIds: Schema.optionalKey(Schema.Array(RoadmapInitiativeId)),
   }),
   success: Schema.Struct({
     initiative: Schema.optionalKey(Schema.NullOr(RoadmapInitiativeSummary)),

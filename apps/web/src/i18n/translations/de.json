@@ -6932,6 +6932,7 @@
   "c239ef746faef305": "T3 Code in einer anderen App verwenden (MCP)",
   "c4a57796810f295b": "Workflows öffnen",
   "fd3e3d58b41e19d0": "Open roadmap",
+  "27bfb7494dfa1741": "Thread-Fortschritt verfolgen",
   "cb786d50180baabf": "Nutzung öffnen",
   "43bf8f748f083289": "Nächsten Arbeitsbereich fokussieren",
   "b67bb846c01caafa": "Vorherigen Arbeitsbereich fokussieren",
@@ -15871,6 +15872,7 @@
   "f52752fa2ecef485": "Aktuell",
   "1def7da6605df6de": "Letzte Threads",
   "8e36744e6d4d7f62": "Loslassen zum Öffnen",
+  "4d4429715a885dc1": ["Gefährdet: ", ["days"], " Tage Verzug"],
   "75d04b62348c9c64": ["Expand ", ["title"]],
   "e889ecd4b86eec0d": ["Collapse ", ["title"]],
   "e2a9cd3d5a5b3363": ["Confirm delete ", ["title"]],
@@ -16199,7 +16201,33 @@
   "ac6cda4a07280973": "Thread konnte nicht aus dem Archiv geholt werden",
   "d63271c7d563fbea": "Löschen",
   "a71dbfe78544267d": [["title"], " löschen"],
+  "2f4450d6d077026d": ["Initiative ", ["title"]],
+  "82886c4639ae1859": ["Startdatum anpassen für ", ["title"]],
+  "3a8c6fb420c061fd": ["Zieldatum anpassen für ", ["title"]],
   "ef739f0494c3851b": ["Open thread ", ["title"]],
+  "79589a98f808b2c2": "Terminverzug",
+  "ce0cb69e31c41bb4": [
+    "Überschneidet ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "19a61cd4a14844c0": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " überfällig"
+  ],
+  "bd2148de17b330db": [
+    "Vorziehen +",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "T"
+  ],
   "b5b0d0ef71a12e7b": "Initiatives & Threads",
   "ffb37ba7ae41476e": "Score",
   "db046871e24073f1": "Today",
@@ -16262,8 +16290,12 @@
     " selected"
   ],
   "82d19e72f239570e": "No matching threads",
+  "706a834f87133410": "Abhängig von Initiativen",
+  "b7d250aab46087a3": "Würde eine zirkuläre Abhängigkeit erzeugen",
   "07c796228103b692": "Create initiative",
   "f1c4eb22b8102be5": "Could not save initiative",
+  "0d8bf5a3bbd13acf": "Initiative konnte nicht neu terminiert werden",
+  "d6e113317bf4bae7": "Thread konnte nicht neu terminiert werden",
   "1cdb97665728ecbe": "Could not delete initiative",
   "682208fa285104d5": "Roadmap breadcrumb",
   "89604efdead4f095": "Timeline zoom",
@@ -16275,8 +16307,14 @@
   "775eb51513ef11b9": "Loading roadmap…",
   "76f44665f3af8be7": "No roadmap initiatives yet",
   "cf4c092ca34ba1aa": "Group threads under a timeline initiative to roll up complexity scores and track delivery milestones.",
+  "3d97913173decff1": "Fortschrittsverfolgung konnte nicht aktiviert werden",
+  "344a809e157bacd7": "Fortschritt aktiviert, Initiative konnte aber nicht verknüpft werden",
+  "666097dddf680971": "Roadmap-Initiative",
+  "b89d4a856ae6901b": ["Meilenstein entfernen ", ["label"]],
   "d04c54f5755d4beb": "Could not update checkpoint",
+  "1c633fecdad77ae5": "Meilenstein konnte nicht gelöscht werden",
   "a20b5f9fbe176d81": "Could not add checkpoint",
+  "09209e525cf406da": "Abhängigkeiten konnten nicht aktualisiert werden",
   "cfa7080071fece15": [
     "Thread progress: ",
     ["completed"],
@@ -16288,12 +16326,26 @@
     ["percent"],
     "%"
   ],
+  "e2ff99e4fbc72846": "Fortschritt bearbeiten",
+  "1800271c8f28c37a": "Fortschrittsstatus",
+  "19053d9cd60acf87": ["Meilenstein löschen ", ["label"]],
+  "3723fe0e1cdae80c": ["Abhängigkeit entfernen ", ["title"]],
   "61619078622b91cc": "Checkpoint label",
   "b32cafbfe4d10514": "Points",
+  "76d11fc7a0fc5699": "Start-Meilenstein hinzufügen",
+  "cb40574f65000869": "Fortschritt konnte nicht aktualisiert werden",
   "e4b5c99ad0087175": "Completed",
   "0220e05bdb2165dd": "In progress",
   "2c6e306631fe4555": "Blocked",
   "dd8e6c48f1e6b655": "Not started",
+  "79cdf70a293cbf04": "Fortschritt verfolgen",
+  "89a390b24fcc51dc": "Gesamtpunkte",
+  "0114d25e16e5cfad": "Roadmap-Initiative",
+  "a87212dee280b4c9": "Keine",
+  "4861020eee24e0ab": "Erste Meilensteine",
+  "c56933c2ae96043c": "Verfolgung starten",
+  "3768d0f3d7498f99": "Fortschritt bearbeiten",
+  "496f4b9a48eba645": "Abgeschlossen",
   "3b26f5bed6c5db6b": "Direct thread score",
   "aa0346eeaf56b293": [
     "Checkpoints (",
@@ -18515,6 +18567,7 @@
   "111a44209dc6e701": "Entfernen",
   "daafb41c2b3c066f": "In Arbeitsbereichsdatei",
   "2c5c798252f91fdc": "Hinzufügen",
+  "5c5be8f4aae9b1cb": "Abhängig von",
   "764c2a587cc0f72b": "Child thread rollup",
   "b8f25cb180174c18": "Roadmap initiatives",
   "652567f74af69a8b": [
@@ -23001,6 +23054,8 @@
   "49c4cd88ca4d260a": "Keine Aktivität in diesem Zeitraum.",
   "0a492183a4c7bb3d": "Ohne Preis",
   "7853bd9e23f25bb6": "Gesamt",
+  "88aafb793b67fa90": "Einheit",
+  "326b7d8b64e173fe": "Abgeschlossene Punkte dürfen die Gesamtpunkte nicht überschreiten.",
   "873ae13250e5bc5c": "Alle Umgebungen",
   "e051bdc6c63a0b4b": "Keine Umgebungen verbunden.",
   "b11af3f3da3d494e": "Die Summen sind unvollständig, während ausgewählte Umgebungen scannen.",

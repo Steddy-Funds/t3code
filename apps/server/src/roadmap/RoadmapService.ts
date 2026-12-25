@@ -1,4 +1,5 @@
 import {
+  findDependencyCycle,
   type IsoCalendarDate,
   type IsoDateTime,
   type ProgressCheckpoint,
@@ -6,6 +7,7 @@ import {
   type ProgressCheckpointInput,
   type ProgressStatus,
   type RoadmapAddCheckpointInput,
+  type RoadmapDeleteCheckpointInput,
   type RoadmapDeleteInitiativeInput,
   RoadmapError,
   RoadmapInitiativeId,
@@ -159,6 +161,9 @@ export class RoadmapService extends Context.Service<
     readonly toggleCheckpoint: (
       input: RoadmapToggleCheckpointInput,
     ) => Effect.Effect<ThreadProgressRollup, RoadmapError>;
+    readonly deleteCheckpoint: (
+      input: RoadmapDeleteCheckpointInput,
+    ) => Effect.Effect<ThreadProgressRollup, RoadmapError>;
     readonly upsertInitiative: (
       input: RoadmapUpsertInitiativeInput,
     ) => Effect.Effect<RoadmapInitiativeSummary, RoadmapError>;
@@ -258,7 +263,35 @@ const make = Effect.gen(function* () {
         const existing = Option.getOrUndefined(existingOpt);
         const now = yield* nowIso;
 
-        const managed = input.managed ?? existing?.managed ?? true;
+        const hasScoreFields =
+          input.pointsTotal !== undefined ||
+          input.pointsCompleted !== undefined ||
+          input.scoreLabel !== undefined ||
+          input.status !== undefined ||
+          input.checkpoints !== undefined;
+        const managed = input.managed ?? existing?.managed ?? hasScoreFields;
+
+        let dependsOnThreadIds: ReadonlyArray<ThreadId> = existing?.dependsOnThreadIds ?? [];
+        if (input.dependsOnThreadIds !== undefined) {
+          dependsOnThreadIds = [...new Set(input.dependsOnThreadIds)];
+          if (dependsOnThreadIds.includes(input.threadId)) {
+            return yield* invalid(`Thread ${input.threadId} cannot depend on itself.`);
+          }
+          if (dependsOnThreadIds.length > 0) {
+            const allProgress = yield* store.listThreadProgress.pipe(
+              Effect.catch(mapStoreError("listThreadProgress")),
+            );
+            const graph = new Map<ThreadId, ReadonlyArray<ThreadId>>();
+            for (const item of allProgress) {
+              graph.set(item.threadId, item.dependsOnThreadIds);
+            }
+            const cycle = findDependencyCycle(input.threadId, dependsOnThreadIds, graph);
+            if (cycle !== null) {
+              return yield* invalid(`Circular thread dependency detected: ${cycle.join(" -> ")}.`);
+            }
+          }
+        }
+
         const checkpoints =
           input.checkpoints !== undefined
             ? yield* normalizeCheckpoints(
@@ -324,6 +357,7 @@ const make = Effect.gen(function* () {
           checkpoints,
           startDate,
           targetDate,
+          dependsOnThreadIds,
           updatedAt: now,
         };
 
@@ -353,6 +387,8 @@ const make = Effect.gen(function* () {
           checkpointsCompleted: 0,
           startDate: record.startDate,
           targetDate: record.targetDate,
+          dependsOnThreadIds: record.dependsOnThreadIds,
+          slip: null,
           updatedAt: record.updatedAt,
           childContributions: [],
           initiativeIds: [],
@@ -422,6 +458,7 @@ const make = Effect.gen(function* () {
           checkpoints,
           startDate: existing?.startDate ?? null,
           targetDate: existing?.targetDate ?? null,
+          dependsOnThreadIds: existing?.dependsOnThreadIds ?? [],
           updatedAt: now,
         };
 
@@ -506,6 +543,73 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const deleteCheckpoint = Effect.fn("RoadmapService.deleteCheckpoint")(function* (
+    input: RoadmapDeleteCheckpointInput,
+  ) {
+    return yield* lock.withPermits(1)(
+      Effect.gen(function* () {
+        const existingOpt = yield* store
+          .getThreadProgress(input.threadId)
+          .pipe(Effect.catch(mapStoreError("getThreadProgress")));
+        if (Option.isNone(existingOpt)) {
+          return yield* notFound(`No progress record found for thread ${input.threadId}.`);
+        }
+        const existing = existingOpt.value;
+        const target = existing.checkpoints.find((item) => item.id === input.checkpointId);
+        if (target === undefined) {
+          return yield* notFound(
+            `Checkpoint ${input.checkpointId} was not found on thread ${input.threadId}.`,
+          );
+        }
+        const now = yield* nowIso;
+        const oldCheckpointTotal = roundScore(
+          existing.checkpoints.reduce((sum, item) => sum + item.points, 0),
+        );
+        const oldCheckpointDone = roundScore(
+          existing.checkpoints.reduce((sum, item) => sum + (item.done ? item.points : 0), 0),
+        );
+        const checkpoints = existing.checkpoints.filter((item) => item.id !== input.checkpointId);
+        const newCheckpointTotal = roundScore(
+          checkpoints.reduce((sum, item) => sum + item.points, 0),
+        );
+        const newCheckpointDone = roundScore(
+          checkpoints.reduce((sum, item) => sum + (item.done ? item.points : 0), 0),
+        );
+        const trackedByCheckpoints =
+          existing.pointsTotal === oldCheckpointTotal &&
+          existing.pointsCompleted === oldCheckpointDone;
+
+        const pointsTotal = trackedByCheckpoints ? newCheckpointTotal : existing.pointsTotal;
+        const pointsCompleted = trackedByCheckpoints
+          ? newCheckpointDone
+          : roundScore(
+              Math.max(
+                0,
+                Math.min(pointsTotal, existing.pointsCompleted - (target.done ? target.points : 0)),
+              ),
+            );
+        const status = deriveStatusFromPoints(pointsCompleted, pointsTotal, existing.status);
+
+        yield* store
+          .upsertThreadProgress({
+            ...existing,
+            pointsTotal,
+            pointsCompleted,
+            status,
+            checkpoints,
+            updatedAt: now,
+          })
+          .pipe(Effect.catch(mapStoreError("upsertThreadProgress")));
+        const snapshot = yield* refreshUnlocked();
+        const rollup = snapshot.threadProgress.find((item) => item.threadId === input.threadId);
+        if (rollup === undefined) {
+          return yield* notFound(`No progress rollup found for thread ${input.threadId}.`);
+        }
+        return rollup;
+      }),
+    );
+  });
+
   const upsertInitiative = Effect.fn("RoadmapService.upsertInitiative")(function* (
     input: RoadmapUpsertInitiativeInput,
   ) {
@@ -526,6 +630,39 @@ const make = Effect.gen(function* () {
             `init_${(yield* random.uuidV4()).replaceAll("-", "").slice(0, 12)}`,
           );
 
+        let dependsOnInitiativeIds: ReadonlyArray<RoadmapInitiativeId> =
+          existing?.dependsOnInitiativeIds ?? [];
+        if (input.dependsOnInitiativeIds !== undefined) {
+          dependsOnInitiativeIds = [...new Set(input.dependsOnInitiativeIds)];
+          if (dependsOnInitiativeIds.includes(id)) {
+            return yield* invalid(`Initiative ${id} cannot depend on itself.`);
+          }
+          if (dependsOnInitiativeIds.length > 0) {
+            const allInitiatives = yield* store.listInitiatives.pipe(
+              Effect.catch(mapStoreError("listInitiatives")),
+            );
+            const initiativeById = new Map(allInitiatives.map((item) => [item.id, item]));
+            for (const depId of dependsOnInitiativeIds) {
+              if (!initiativeById.has(depId)) {
+                return yield* invalid(`Prerequisite initiative ${depId} was not found.`);
+              }
+            }
+            const graph = new Map<RoadmapInitiativeId, ReadonlyArray<RoadmapInitiativeId>>();
+            for (const item of allInitiatives) {
+              graph.set(item.id, item.dependsOnInitiativeIds);
+            }
+            const cycle = findDependencyCycle(id, dependsOnInitiativeIds, graph);
+            if (cycle !== null) {
+              const names = cycle.map((itemId) =>
+                itemId === id ? input.title : (initiativeById.get(itemId)?.title ?? itemId),
+              );
+              return yield* invalid(
+                `Circular initiative dependency detected: ${names.join(" -> ")}.`,
+              );
+            }
+          }
+        }
+
         const record: RoadmapInitiativeRecord = {
           id,
           title: input.title,
@@ -540,6 +677,7 @@ const make = Effect.gen(function* () {
             input.registeredThreadIds !== undefined
               ? [...new Set(input.registeredThreadIds)]
               : (existing?.registeredThreadIds ?? []),
+          dependsOnInitiativeIds,
           createdAt: existing?.createdAt ?? now,
           updatedAt: now,
         };
@@ -614,6 +752,7 @@ const make = Effect.gen(function* () {
     updateThreadProgress,
     addCheckpoint,
     toggleCheckpoint,
+    deleteCheckpoint,
     upsertInitiative,
     deleteInitiative,
     setInitiativeThreads,

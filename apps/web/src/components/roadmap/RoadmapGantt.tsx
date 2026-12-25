@@ -1,4 +1,6 @@
 import {
+  addCalendarDays,
+  calendarDayDiff,
   formatScoreNumber,
   formatScoreUnit,
   type IsoCalendarDate,
@@ -6,23 +8,71 @@ import {
   type RoadmapInitiativeId,
   type RoadmapInitiativeStatus,
   type RoadmapInitiativeSummary,
+  type RoadmapSlipStatus,
   type ThreadId,
 } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
-import { ChevronDownIcon, ChevronRightIcon, Link2Icon, PencilIcon, Trash2Icon } from "lucide-react";
-import { useState, type RefObject } from "react";
+import {
+  AlertTriangleIcon,
+  ArrowRightIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  Link2Icon,
+  PencilIcon,
+  Trash2Icon,
+} from "lucide-react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+} from "react";
 
 import { cn } from "~/lib/utils";
+import { useStableCallback } from "../../hooks/useStableCallback";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
+  applyGanttDateDrag,
+  buildGanttDependencyLayout,
   buildGanttTimelineGeometry,
+  collectConnectedDependencyNodes,
+  computeAutoShiftDaysForSlip,
   computeBarPlacement,
   computeCheckpointDotOffsets,
+  computeSnappedDayDelta,
   formatShortCalendarDate,
+  GANTT_EMPTY_THREADS_ROW_HEIGHT_PX,
+  GANTT_INITIATIVE_ROW_HEIGHT_PX,
+  GANTT_THREAD_ROW_HEIGHT_PX,
+  type GanttDateRange,
+  type GanttDragMode,
+  type GanttTimelineGeometry,
   type GanttZoomLevel,
 } from "./ganttMath";
+
+interface ActiveDragState {
+  readonly kind: "initiative" | "thread";
+  readonly id: string;
+  readonly nodeKey: string;
+  readonly title: string;
+  readonly initiative?: RoadmapInitiativeSummary | undefined;
+  readonly mode: GanttDragMode;
+  readonly originStartDate: IsoCalendarDate;
+  readonly originTargetDate: IsoCalendarDate;
+  readonly previewStartDate: IsoCalendarDate;
+  readonly previewTargetDate: IsoCalendarDate;
+  readonly deltaDays: number;
+  readonly pointerStartX: number;
+  readonly activated: boolean;
+  readonly source: "pointer" | "keyboard";
+  readonly rowTopPx: number;
+  readonly frozenGeometry: GanttTimelineGeometry;
+}
 
 function initiativeBarTrackClass(status: RoadmapInitiativeStatus): string {
   switch (status) {
@@ -108,6 +158,119 @@ function threadStatusDotClass(status: ProgressStatus): string {
   }
 }
 
+function computeGanttRowOffsets(
+  initiatives: ReadonlyArray<RoadmapInitiativeSummary>,
+  collapsedIds: ReadonlySet<RoadmapInitiativeId>,
+) {
+  let runningRowTopPx = 0;
+  return initiatives.map((initiative) => {
+    const initTop = runningRowTopPx;
+    runningRowTopPx += GANTT_INITIATIVE_ROW_HEIGHT_PX;
+    const threadTops: Array<number> = [];
+    if (!collapsedIds.has(initiative.id)) {
+      if (initiative.threads.length === 0) {
+        runningRowTopPx += GANTT_EMPTY_THREADS_ROW_HEIGHT_PX;
+      } else {
+        for (let index = 0; index < initiative.threads.length; index += 1) {
+          threadTops.push(runningRowTopPx);
+          runningRowTopPx += GANTT_THREAD_ROW_HEIGHT_PX;
+        }
+      }
+    }
+    return { initiative, initTop, threadTops };
+  });
+}
+
+function SlipBadgePopover(props: {
+  readonly id: string;
+  readonly slip: RoadmapSlipStatus;
+  readonly canOperate: boolean;
+  readonly onAutoShift?: (days: number) => void;
+}) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const autoShiftDays = computeAutoShiftDaysForSlip(props.slip);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            data-testid={`roadmap-slip-badge-${props.id}`}
+            aria-label={gt`At risk: ${{ days: props.slip.maxSlipDays }} day slip`}
+            onClick={(event) => {
+              event.stopPropagation();
+            }}
+            onPointerDown={(event) => {
+              event.stopPropagation();
+            }}
+            className="inline-flex h-5 shrink-0 cursor-pointer items-center gap-1 rounded-sm border border-warning/50 bg-warning/15 px-1.5 text-3xs font-semibold text-warning-foreground tabular-nums whitespace-nowrap transition-colors hover:bg-warning/25"
+          />
+        }
+      >
+        <AlertTriangleIcon aria-hidden className="size-2.5 text-warning" />
+        <span>+{props.slip.maxSlipDays}d</span>
+      </PopoverTrigger>
+      <PopoverPopup align="start" width="sm" padding="default">
+        <div
+          className="flex flex-col gap-2.5 text-xs"
+          data-testid={`roadmap-slip-popover-${props.id}`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+              <AlertTriangleIcon aria-hidden className="size-3.5 text-warning" />
+              <T>Schedule slip</T>
+            </span>
+            <Badge size="sm" variant="warning">
+              <span className="tabular-nums">+{props.slip.maxSlipDays}d</span>
+            </Badge>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            {props.slip.causes.map((cause) => (
+              <div
+                key={`${cause.predecessorId}:${cause.kind}`}
+                className="flex items-center justify-between gap-2 rounded-md bg-muted/50 px-2 py-1.5"
+              >
+                <span className="min-w-0 truncate text-foreground">
+                  {cause.kind === "overlap" ? (
+                    <T>
+                      Overlaps <Var>{cause.predecessorTitle}</Var>
+                    </T>
+                  ) : (
+                    <T>
+                      <Var>{cause.predecessorTitle}</Var> overdue
+                    </T>
+                  )}
+                </span>
+                <span className="shrink-0 font-medium text-warning-foreground tabular-nums whitespace-nowrap">
+                  +{cause.slipDays}d
+                </span>
+              </div>
+            ))}
+          </div>
+          {props.canOperate && autoShiftDays > 0 && props.onAutoShift !== undefined ? (
+            <Button
+              data-testid={`roadmap-autoshift-${props.id}`}
+              size="compact"
+              variant="outline"
+              onClick={() => {
+                setOpen(false);
+                props.onAutoShift?.(autoShiftDays);
+              }}
+            >
+              <ArrowRightIcon />
+              <T>
+                Shift forward +<Var>{autoShiftDays}</Var>d
+              </T>
+            </Button>
+          ) : null}
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
 export function RoadmapGantt({
   initiatives,
   todayIso,
@@ -119,6 +282,8 @@ export function RoadmapGantt({
   onOpenThread,
   onEditInitiative,
   onDeleteInitiative,
+  onRescheduleInitiative,
+  onRescheduleThread,
 }: {
   readonly initiatives: ReadonlyArray<RoadmapInitiativeSummary>;
   readonly todayIso: IsoCalendarDate;
@@ -130,21 +295,410 @@ export function RoadmapGantt({
   readonly onOpenThread: (threadId: ThreadId) => void;
   readonly onEditInitiative: (initiative: RoadmapInitiativeSummary) => void;
   readonly onDeleteInitiative: (initiative: RoadmapInitiativeSummary) => void;
+  readonly onRescheduleInitiative?: (
+    initiative: RoadmapInitiativeSummary,
+    startDate: IsoCalendarDate,
+    targetDate: IsoCalendarDate,
+  ) => Promise<boolean>;
+  readonly onRescheduleThread?: (
+    threadId: ThreadId,
+    startDate: IsoCalendarDate,
+    targetDate: IsoCalendarDate,
+  ) => Promise<boolean>;
 }) {
   const gt = useGT();
   const [confirmDeleteId, setConfirmDeleteId] = useState<RoadmapInitiativeId | null>(null);
-  const geometry = buildGanttTimelineGeometry({
+  const [hoveredNodeKey, setHoveredNodeKey] = useState<string | null>(null);
+  const [activeDrag, setActiveDrag] = useState<ActiveDragState | null>(null);
+  const [optimisticSchedules, setOptimisticSchedules] = useState<
+    ReadonlyMap<string, GanttDateRange>
+  >(() => new Map());
+  const suppressClickNodeRef = useRef<string | null>(null);
+  const activeDragRef = useRef<ActiveDragState | null>(null);
+
+  const liveGeometry = buildGanttTimelineGeometry({
     initiatives,
     todayIso,
     zoom,
   });
+
+  const geometry = activeDrag?.activated ? activeDrag.frozenGeometry : liveGeometry;
+
+  let effectiveOptimisticSchedules = optimisticSchedules;
+  if (optimisticSchedules.size > 0) {
+    const serverDates = new Map<string, GanttDateRange>();
+    for (const initiative of initiatives) {
+      serverDates.set(`initiative:${initiative.id}`, {
+        startDate: initiative.startDate,
+        targetDate: initiative.targetDate,
+      });
+      for (const thread of initiative.threads) {
+        serverDates.set(`thread:${thread.threadId}`, {
+          startDate: thread.startDate,
+          targetDate: thread.targetDate,
+        });
+      }
+    }
+    let changed = false;
+    const next = new Map<string, GanttDateRange>();
+    for (const [key, range] of optimisticSchedules.entries()) {
+      const server = serverDates.get(key);
+      if (
+        server !== undefined &&
+        server.startDate === range.startDate &&
+        server.targetDate === range.targetDate
+      ) {
+        changed = true;
+        continue;
+      }
+      next.set(key, range);
+    }
+    if (changed) {
+      effectiveOptimisticSchedules = next;
+    }
+  }
+
+  const previewDates = new Map<string, GanttDateRange>(effectiveOptimisticSchedules);
+  if (activeDrag?.activated) {
+    previewDates.set(activeDrag.nodeKey, {
+      startDate: activeDrag.previewStartDate,
+      targetDate: activeDrag.previewTargetDate,
+    });
+  }
+
+  const dependencyLayout = buildGanttDependencyLayout({
+    initiatives,
+    collapsedIds,
+    geometry,
+    previewDates,
+    todayIso,
+  });
+
+  const focusedNodeKey = activeDrag?.activated ? activeDrag.nodeKey : hoveredNodeKey;
+  const connectedNodes = collectConnectedDependencyNodes(focusedNodeKey, dependencyLayout.edges);
+
+  const commitSchedule = async (input: {
+    readonly kind: "initiative" | "thread";
+    readonly id: string;
+    readonly nodeKey: string;
+    readonly initiative?: RoadmapInitiativeSummary | undefined;
+    readonly startDate: IsoCalendarDate;
+    readonly targetDate: IsoCalendarDate;
+  }) => {
+    setOptimisticSchedules((current) => {
+      const next = new Map(current);
+      next.set(input.nodeKey, { startDate: input.startDate, targetDate: input.targetDate });
+      return next;
+    });
+
+    let ok = true;
+    try {
+      if (input.kind === "initiative" && input.initiative !== undefined && onRescheduleInitiative) {
+        ok = await onRescheduleInitiative(input.initiative, input.startDate, input.targetDate);
+      } else if (input.kind === "thread" && onRescheduleThread) {
+        ok = await onRescheduleThread(input.id as ThreadId, input.startDate, input.targetDate);
+      }
+    } catch {
+      ok = false;
+    }
+
+    if (!ok) {
+      setOptimisticSchedules((current) => {
+        if (!current.has(input.nodeKey)) return current;
+        const next = new Map(current);
+        next.delete(input.nodeKey);
+        return next;
+      });
+    }
+  };
+
+  const commitScheduleStable = useStableCallback(commitSchedule);
+
+  const pointerDragCleanupRef = useRef<(() => void) | null>(null);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- detaches window pointer drag listeners if the Gantt unmounts mid-drag
+  useEffect(
+    () => () => {
+      pointerDragCleanupRef.current?.();
+      pointerDragCleanupRef.current = null;
+    },
+    [],
+  );
+
+  const startPointerDrag = (
+    event: ReactPointerEvent<HTMLElement>,
+    params: {
+      readonly kind: "initiative" | "thread";
+      readonly id: string;
+      readonly nodeKey: string;
+      readonly title: string;
+      readonly initiative?: RoadmapInitiativeSummary | undefined;
+      readonly mode: GanttDragMode;
+      readonly startDate: IsoCalendarDate;
+      readonly targetDate: IsoCalendarDate;
+      readonly rowTopPx: number;
+    },
+  ) => {
+    if (!canOperate || event.button !== 0) return;
+    const canPersist =
+      params.kind === "initiative"
+        ? onRescheduleInitiative !== undefined
+        : onRescheduleThread !== undefined;
+    if (!canPersist) return;
+    if (params.mode !== "move") {
+      event.stopPropagation();
+      event.preventDefault();
+    }
+    pointerDragCleanupRef.current?.();
+    const dayWidthPx = geometry.dayWidthPx;
+    const initialDrag: ActiveDragState = {
+      kind: params.kind,
+      id: params.id,
+      nodeKey: params.nodeKey,
+      title: params.title,
+      initiative: params.initiative,
+      mode: params.mode,
+      originStartDate: params.startDate,
+      originTargetDate: params.targetDate,
+      previewStartDate: params.startDate,
+      previewTargetDate: params.targetDate,
+      deltaDays: 0,
+      pointerStartX: event.clientX,
+      activated: params.mode !== "move",
+      source: "pointer",
+      rowTopPx: params.rowTopPx,
+      frozenGeometry: geometry,
+    };
+    activeDragRef.current = initialDrag;
+    setActiveDrag(initialDrag);
+
+    const handlePointerMove = (moveEvent: PointerEvent) => {
+      const current = activeDragRef.current;
+      if (current === null || current.source !== "pointer") return;
+      const deltaPx = moveEvent.clientX - current.pointerStartX;
+      const activated = current.activated || Math.abs(deltaPx) >= 4;
+      if (!activated) return;
+      const deltaDays = computeSnappedDayDelta(deltaPx, dayWidthPx);
+      const nextRange = applyGanttDateDrag({
+        startDate: current.originStartDate,
+        targetDate: current.originTargetDate,
+        mode: current.mode,
+        deltaDays,
+      });
+      if (
+        current.activated &&
+        current.deltaDays === deltaDays &&
+        current.previewStartDate === nextRange.startDate &&
+        current.previewTargetDate === nextRange.targetDate
+      ) {
+        return;
+      }
+      const nextDrag: ActiveDragState = {
+        ...current,
+        activated: true,
+        deltaDays,
+        previewStartDate: nextRange.startDate,
+        previewTargetDate: nextRange.targetDate,
+      };
+      activeDragRef.current = nextDrag;
+      setActiveDrag(nextDrag);
+    };
+
+    const finishPointerDrag = (cancelled: boolean) => {
+      pointerDragCleanupRef.current?.();
+      pointerDragCleanupRef.current = null;
+      const current = activeDragRef.current;
+      if (current === null || current.source !== "pointer") return;
+      activeDragRef.current = null;
+      setActiveDrag(null);
+      if (current.activated) {
+        suppressClickNodeRef.current = current.nodeKey;
+        window.setTimeout(() => {
+          if (suppressClickNodeRef.current === current.nodeKey) {
+            suppressClickNodeRef.current = null;
+          }
+        }, 0);
+      }
+      if (
+        !cancelled &&
+        current.activated &&
+        (current.previewStartDate !== current.originStartDate ||
+          current.previewTargetDate !== current.originTargetDate)
+      ) {
+        void commitScheduleStable({
+          kind: current.kind,
+          id: current.id,
+          nodeKey: current.nodeKey,
+          initiative: current.initiative,
+          startDate: current.previewStartDate,
+          targetDate: current.previewTargetDate,
+        });
+      }
+    };
+
+    const handlePointerUp = () => finishPointerDrag(false);
+    const handlePointerCancel = () => finishPointerDrag(true);
+    const handleKeyDown = (keyEvent: KeyboardEvent) => {
+      if (keyEvent.key === "Escape") {
+        keyEvent.preventDefault();
+        finishPointerDrag(true);
+      }
+    };
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerCancel);
+    window.addEventListener("keydown", handleKeyDown);
+    pointerDragCleanupRef.current = () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerCancel);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  };
+
+  const handleBarKeyDown = (
+    event: ReactKeyboardEvent<HTMLElement>,
+    params: {
+      readonly kind: "initiative" | "thread";
+      readonly id: string;
+      readonly nodeKey: string;
+      readonly title: string;
+      readonly initiative?: RoadmapInitiativeSummary | undefined;
+      readonly startDate: IsoCalendarDate;
+      readonly targetDate: IsoCalendarDate;
+      readonly rowTopPx: number;
+    },
+  ) => {
+    if (!canOperate) return;
+    const canPersist =
+      params.kind === "initiative"
+        ? onRescheduleInitiative !== undefined
+        : onRescheduleThread !== undefined;
+    if (!canPersist) return;
+
+    const current =
+      activeDrag?.nodeKey === params.nodeKey && activeDrag.source === "keyboard"
+        ? activeDrag
+        : null;
+
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      event.stopPropagation();
+      const step = event.key === "ArrowRight" ? 1 : -1;
+      const mode: GanttDragMode = event.shiftKey ? "resize-end" : "move";
+      const baseStart = current?.previewStartDate ?? params.startDate;
+      const baseTarget = current?.previewTargetDate ?? params.targetDate;
+      const nextRange = applyGanttDateDrag({
+        startDate: baseStart,
+        targetDate: baseTarget,
+        mode,
+        deltaDays: step,
+      });
+      const originStart = current?.originStartDate ?? params.startDate;
+      const originTarget = current?.originTargetDate ?? params.targetDate;
+      const totalDelta = calendarDayDiff(originTarget, nextRange.targetDate);
+      const nextDrag: ActiveDragState = {
+        kind: params.kind,
+        id: params.id,
+        nodeKey: params.nodeKey,
+        title: params.title,
+        initiative: params.initiative,
+        mode,
+        originStartDate: originStart,
+        originTargetDate: originTarget,
+        previewStartDate: nextRange.startDate,
+        previewTargetDate: nextRange.targetDate,
+        deltaDays: totalDelta,
+        pointerStartX: 0,
+        activated: true,
+        source: "keyboard",
+        rowTopPx: params.rowTopPx,
+        frozenGeometry: current?.frozenGeometry ?? geometry,
+      };
+      activeDragRef.current = nextDrag;
+      setActiveDrag(nextDrag);
+      return;
+    }
+
+    if (event.key === "Escape" && current !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      activeDragRef.current = null;
+      setActiveDrag(null);
+      return;
+    }
+
+    if (event.key === "Enter" && current !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      activeDragRef.current = null;
+      setActiveDrag(null);
+      if (
+        current.previewStartDate !== current.originStartDate ||
+        current.previewTargetDate !== current.originTargetDate
+      ) {
+        void commitSchedule({
+          kind: current.kind,
+          id: current.id,
+          nodeKey: current.nodeKey,
+          initiative: current.initiative,
+          startDate: current.previewStartDate,
+          targetDate: current.previewTargetDate,
+        });
+      }
+    }
+  };
+
+  const handleBarBlur = (nodeKey: string) => {
+    const current = activeDragRef.current;
+    if (current === null || current.source !== "keyboard" || current.nodeKey !== nodeKey) return;
+    activeDragRef.current = null;
+    setActiveDrag(null);
+    if (
+      current.previewStartDate !== current.originStartDate ||
+      current.previewTargetDate !== current.originTargetDate
+    ) {
+      void commitSchedule({
+        kind: current.kind,
+        id: current.id,
+        nodeKey: current.nodeKey,
+        initiative: current.initiative,
+        startDate: current.previewStartDate,
+        targetDate: current.previewTargetDate,
+      });
+    }
+  };
+
+  const activeDragPlacement = activeDrag?.activated
+    ? computeBarPlacement(geometry, activeDrag.previewStartDate, activeDrag.previewTargetDate)
+    : null;
+
+  let activeDragBlockingSlipDays = 0;
+  if (activeDrag?.activated) {
+    for (const edge of dependencyLayout.edges) {
+      if (
+        (edge.toNodeKey === activeDrag.nodeKey || edge.fromNodeKey === activeDrag.nodeKey) &&
+        edge.isBlocking &&
+        edge.slipDays > activeDragBlockingSlipDays
+      ) {
+        activeDragBlockingSlipDays = edge.slipDays;
+      }
+    }
+  }
+
+  const outgoingNodeKeys = new Set(dependencyLayout.edges.map((edge) => edge.fromNodeKey));
+  const rowsWithOffsets = computeGanttRowOffsets(initiatives, collapsedIds);
 
   return (
     <div
       ref={scrollContainerRef}
       data-testid="roadmap-gantt-scroll"
       data-today-offset={geometry.todayOffsetPx}
-      className="min-h-0 flex-1 overflow-auto bg-background [--gantt-label-w:15rem] sm:[--gantt-label-w:18rem] lg:[--gantt-label-w:20rem]"
+      className={cn(
+        "min-h-0 flex-1 overflow-auto bg-background [--gantt-label-w:15rem] sm:[--gantt-label-w:18rem] lg:[--gantt-label-w:20rem]",
+        activeDrag?.activated && "select-none",
+      )}
     >
       <div
         className="relative flex min-w-full flex-col"
@@ -241,16 +795,147 @@ export function RoadmapGantt({
             style={{ left: `calc(var(--gantt-label-w) + ${geometry.todayOffsetPx}px)` }}
           />
 
-          {initiatives.map((initiative) => {
+          {dependencyLayout.edges.length > 0 ? (
+            <svg
+              aria-hidden
+              data-testid="roadmap-dependency-svg"
+              className="pointer-events-none absolute top-0 z-10 overflow-visible"
+              style={{
+                left: "var(--gantt-label-w)",
+                width: `${geometry.totalWidthPx}px`,
+                height: `${dependencyLayout.totalHeightPx}px`,
+              }}
+              width={geometry.totalWidthPx}
+              height={dependencyLayout.totalHeightPx}
+            >
+              <defs>
+                <marker
+                  id="roadmap-arrow-default"
+                  viewBox="0 0 8 8"
+                  refX="6"
+                  refY="4"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto"
+                >
+                  <path d="M 0 1 L 7 4 L 0 7 z" className="fill-muted-foreground/65" />
+                </marker>
+                <marker
+                  id="roadmap-arrow-active"
+                  viewBox="0 0 8 8"
+                  refX="6"
+                  refY="4"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto"
+                >
+                  <path d="M 0 1 L 7 4 L 0 7 z" className="fill-primary" />
+                </marker>
+                <marker
+                  id="roadmap-arrow-blocking"
+                  viewBox="0 0 8 8"
+                  refX="6"
+                  refY="4"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto"
+                >
+                  <path d="M 0 1 L 7 4 L 0 7 z" className="fill-warning" />
+                </marker>
+              </defs>
+              {dependencyLayout.edges.map((edge) => {
+                const isConnected =
+                  connectedNodes.size > 0 &&
+                  connectedNodes.has(edge.fromNodeKey) &&
+                  connectedNodes.has(edge.toNodeKey);
+                const dimmed = connectedNodes.size > 0 && !isConnected;
+                const strokeClass = edge.isBlocking
+                  ? "stroke-warning"
+                  : isConnected
+                    ? "stroke-primary"
+                    : "stroke-muted-foreground/50";
+                const markerEnd = edge.isBlocking
+                  ? "url(#roadmap-arrow-blocking)"
+                  : isConnected
+                    ? "url(#roadmap-arrow-active)"
+                    : "url(#roadmap-arrow-default)";
+
+                return (
+                  <path
+                    key={edge.key}
+                    data-testid={`roadmap-dep-edge-${edge.fromId}-${edge.toId}`}
+                    data-blocking={edge.isBlocking ? "true" : "false"}
+                    data-highlighted={isConnected ? "true" : "false"}
+                    d={edge.path}
+                    fill="none"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={isConnected ? 2.25 : edge.isBlocking ? 1.85 : 1.5}
+                    markerEnd={markerEnd}
+                    className={cn(
+                      "transition-opacity duration-150",
+                      strokeClass,
+                      dimmed ? "opacity-20" : "opacity-95",
+                    )}
+                  />
+                );
+              })}
+            </svg>
+          ) : null}
+
+          {activeDrag?.activated && activeDragPlacement !== null ? (
+            <div
+              data-testid="roadmap-drag-date-pill"
+              className="pointer-events-none absolute z-30 flex items-center gap-1.5 rounded-md border border-border bg-popover px-2 py-1 text-2xs font-medium text-popover-foreground shadow-md tabular-nums whitespace-nowrap"
+              style={{
+                left: `calc(var(--gantt-label-w) + ${Math.max(8, Math.min(activeDragPlacement.leftPx, Math.max(8, geometry.totalWidthPx - 210)))}px)`,
+                top: `${activeDrag.rowTopPx < 34 ? activeDrag.rowTopPx + (activeDrag.kind === "initiative" ? GANTT_INITIATIVE_ROW_HEIGHT_PX : GANTT_THREAD_ROW_HEIGHT_PX) + 4 : activeDrag.rowTopPx - 28}px`,
+              }}
+            >
+              <span data-testid="roadmap-drag-date-range">
+                {formatShortCalendarDate(activeDrag.previewStartDate)} →{" "}
+                {formatShortCalendarDate(activeDrag.previewTargetDate)}
+              </span>
+              {activeDrag.deltaDays !== 0 ? (
+                <span
+                  data-testid="roadmap-drag-date-delta"
+                  className="rounded-xs bg-primary/15 px-1 text-primary"
+                >
+                  {activeDrag.deltaDays > 0
+                    ? `+${activeDrag.deltaDays}d`
+                    : `${activeDrag.deltaDays}d`}
+                </span>
+              ) : null}
+              {activeDragBlockingSlipDays > 0 ? (
+                <span className="inline-flex items-center gap-0.5 rounded-xs bg-warning/20 px-1 text-warning-foreground">
+                  <AlertTriangleIcon aria-hidden className="size-2.5 text-warning" />+
+                  {activeDragBlockingSlipDays}d
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+
+          {rowsWithOffsets.map(({ initiative, initTop, threadTops }) => {
             const collapsed = collapsedIds.has(initiative.id);
             const unit = formatScoreUnit(initiative.scoreLabel);
+            const initNodeKey = `initiative:${initiative.id}`;
+            const initRange = previewDates.get(initNodeKey) ?? {
+              startDate: initiative.startDate,
+              targetDate: initiative.targetDate,
+            };
             const initBar = computeBarPlacement(
               geometry,
-              initiative.startDate,
-              initiative.targetDate,
+              initRange.startDate,
+              initRange.targetDate,
             );
             const completedText = formatScoreNumber(initiative.pointsCompleted);
             const totalText = formatScoreNumber(initiative.pointsTotal);
+            const isInitDragging = activeDrag?.activated && activeDrag.nodeKey === initNodeKey;
+            const isInitConnected =
+              connectedNodes.size > 0 &&
+              connectedNodes.has(initNodeKey) &&
+              focusedNodeKey !== initNodeKey;
+            const canDragInit = canOperate && onRescheduleInitiative !== undefined;
 
             return (
               <div key={initiative.id} data-testid={`roadmap-initiative-${initiative.id}`}>
@@ -288,8 +973,8 @@ export function RoadmapGantt({
                             <div className="text-muted-foreground">{initiative.description}</div>
                           ) : null}
                           <div className="text-muted-foreground tabular-nums">
-                            {formatShortCalendarDate(initiative.startDate)} →{" "}
-                            {formatShortCalendarDate(initiative.targetDate)}
+                            {formatShortCalendarDate(initRange.startDate)} →{" "}
+                            {formatShortCalendarDate(initRange.targetDate)}
                           </div>
                         </div>
                       }
@@ -392,35 +1077,165 @@ export function RoadmapGantt({
                     className="relative shrink-0"
                     style={{ width: `${geometry.totalWidthPx}px` }}
                   >
-                    <button
-                      type="button"
-                      onClick={() => onToggleCollapse(initiative.id)}
+                    <div
                       data-testid={`roadmap-initiative-bar-${initiative.id}`}
+                      data-start-date={initRange.startDate}
+                      data-target-date={initRange.targetDate}
+                      data-dragging={isInitDragging ? "true" : undefined}
+                      data-slip={initiative.slip !== null ? "true" : undefined}
                       data-clipped-start={initBar.clippedStart ? "true" : undefined}
                       data-clipped-end={initBar.clippedEnd ? "true" : undefined}
+                      onMouseEnter={() => setHoveredNodeKey(initNodeKey)}
+                      onMouseLeave={() =>
+                        setHoveredNodeKey((current) => (current === initNodeKey ? null : current))
+                      }
+                      onPointerDown={(event) =>
+                        startPointerDrag(event, {
+                          kind: "initiative",
+                          id: initiative.id,
+                          nodeKey: initNodeKey,
+                          title: initiative.title,
+                          initiative,
+                          mode: "move",
+                          startDate: initRange.startDate,
+                          targetDate: initRange.targetDate,
+                          rowTopPx: initTop,
+                        })
+                      }
                       className={cn(
-                        "absolute top-2 bottom-2 flex cursor-pointer items-center overflow-hidden rounded-md border px-2 text-left transition-colors hover:brightness-95 dark:hover:brightness-110",
+                        "group/init-bar absolute top-2 bottom-2 z-20 flex items-center rounded-md border transition-shadow",
                         initiativeBarTrackClass(initiative.status),
                         initBar.clippedStart && "rounded-s-none border-dashed",
                         initBar.clippedEnd && "rounded-e-none border-dashed",
+                        canDragInit &&
+                          (isInitDragging
+                            ? "cursor-grabbing shadow-md ring-2 ring-primary/60"
+                            : "cursor-grab"),
+                        initiative.slip !== null &&
+                          !isInitDragging &&
+                          "border-warning/75 ring-1 ring-warning/50",
+                        isInitConnected && !isInitDragging && "ring-2 ring-primary/50",
                       )}
                       style={{ left: `${initBar.leftPx}px`, width: `${initBar.widthPx}px` }}
                     >
-                      <span
-                        aria-hidden
-                        className={cn(
-                          "pointer-events-none absolute inset-y-0 left-0",
-                          initiativeBarFillClass(initiative.status),
-                        )}
-                        style={{ width: `${initiative.percent}%` }}
-                      />
-                      <span className="relative z-10 flex min-w-0 flex-1 items-center justify-between gap-2 text-xs font-medium whitespace-nowrap">
-                        <span className="truncate">{initiative.title}</span>
-                        <span className="shrink-0 tabular-nums">
-                          {initiative.percent}% · {completedText}/{totalText} {unit}
+                      <button
+                        type="button"
+                        aria-label={gt`Initiative ${{ title: initiative.title }}`}
+                        onClick={() => {
+                          if (suppressClickNodeRef.current === initNodeKey) return;
+                          onToggleCollapse(initiative.id);
+                        }}
+                        onKeyDown={(event) =>
+                          handleBarKeyDown(event, {
+                            kind: "initiative",
+                            id: initiative.id,
+                            nodeKey: initNodeKey,
+                            title: initiative.title,
+                            initiative,
+                            startDate: initRange.startDate,
+                            targetDate: initRange.targetDate,
+                            rowTopPx: initTop,
+                          })
+                        }
+                        onBlur={() => handleBarBlur(initNodeKey)}
+                        className="relative flex size-full cursor-[inherit] items-center overflow-hidden rounded-[inherit] px-2.5 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      >
+                        <span
+                          aria-hidden
+                          className={cn(
+                            "pointer-events-none absolute inset-y-0 left-0",
+                            initiativeBarFillClass(initiative.status),
+                          )}
+                          style={{ width: `${initiative.percent}%` }}
+                        />
+                        <span className="relative z-10 flex min-w-0 flex-1 items-center justify-between gap-2 text-xs font-medium whitespace-nowrap">
+                          <span className="truncate">{initiative.title}</span>
+                          <span className="shrink-0 tabular-nums">
+                            {initiative.percent}% · {completedText}/{totalText} {unit}
+                          </span>
                         </span>
-                      </span>
-                    </button>
+                      </button>
+
+                      {canDragInit ? (
+                        <>
+                          <div
+                            role="separator"
+                            aria-orientation="vertical"
+                            aria-label={gt`Resize start date for ${{ title: initiative.title }}`}
+                            data-testid={`roadmap-resize-start-${initiative.id}`}
+                            onPointerDown={(event) =>
+                              startPointerDrag(event, {
+                                kind: "initiative",
+                                id: initiative.id,
+                                nodeKey: initNodeKey,
+                                title: initiative.title,
+                                initiative,
+                                mode: "resize-start",
+                                startDate: initRange.startDate,
+                                targetDate: initRange.targetDate,
+                                rowTopPx: initTop,
+                              })
+                            }
+                            className="absolute inset-y-0 left-0 z-30 flex w-2.5 cursor-ew-resize items-center justify-center rounded-s-md"
+                          >
+                            <span
+                              aria-hidden
+                              className="h-3.5 w-0.5 rounded-full bg-foreground/45 opacity-0 transition-opacity group-hover/init-bar:opacity-100"
+                            />
+                          </div>
+                          <div
+                            role="separator"
+                            aria-orientation="vertical"
+                            aria-label={gt`Resize target date for ${{ title: initiative.title }}`}
+                            data-testid={`roadmap-resize-end-${initiative.id}`}
+                            onPointerDown={(event) =>
+                              startPointerDrag(event, {
+                                kind: "initiative",
+                                id: initiative.id,
+                                nodeKey: initNodeKey,
+                                title: initiative.title,
+                                initiative,
+                                mode: "resize-end",
+                                startDate: initRange.startDate,
+                                targetDate: initRange.targetDate,
+                                rowTopPx: initTop,
+                              })
+                            }
+                            className="absolute inset-y-0 right-0 z-30 flex w-2.5 cursor-ew-resize items-center justify-center rounded-e-md"
+                          >
+                            <span
+                              aria-hidden
+                              className="h-3.5 w-0.5 rounded-full bg-foreground/45 opacity-0 transition-opacity group-hover/init-bar:opacity-100"
+                            />
+                          </div>
+                        </>
+                      ) : null}
+                    </div>
+
+                    {initiative.slip !== null && !isInitDragging ? (
+                      <div
+                        className="absolute top-1/2 z-20 -translate-y-1/2"
+                        style={{
+                          left: `${initBar.leftPx + initBar.widthPx + (outgoingNodeKeys.has(initNodeKey) ? 16 : 8)}px`,
+                        }}
+                      >
+                        <SlipBadgePopover
+                          id={initiative.id}
+                          slip={initiative.slip}
+                          canOperate={canDragInit}
+                          onAutoShift={(days) => {
+                            void commitSchedule({
+                              kind: "initiative",
+                              id: initiative.id,
+                              nodeKey: initNodeKey,
+                              initiative,
+                              startDate: addCalendarDays(initRange.startDate, days),
+                              targetDate: addCalendarDays(initRange.targetDate, days),
+                            });
+                          }}
+                        />
+                      </div>
+                    ) : null}
                   </div>
                 </div>
 
@@ -447,11 +1262,16 @@ export function RoadmapGantt({
                       />
                     </div>
                   ) : (
-                    initiative.threads.map((thread) => {
+                    initiative.threads.map((thread, threadIndex) => {
+                      const threadNodeKey = `thread:${thread.threadId}`;
+                      const threadRange = previewDates.get(threadNodeKey) ?? {
+                        startDate: thread.startDate,
+                        targetDate: thread.targetDate,
+                      };
                       const threadBar = computeBarPlacement(
                         geometry,
-                        thread.startDate,
-                        thread.targetDate,
+                        threadRange.startDate,
+                        threadRange.targetDate,
                       );
                       const threadUnit = formatScoreUnit(thread.scoreLabel);
                       const dotOffsets = computeCheckpointDotOffsets(
@@ -459,6 +1279,15 @@ export function RoadmapGantt({
                         threadBar.widthPx,
                       );
                       const indentPx = 28 + Math.min(thread.depth, 3) * 16;
+                      const isThreadDragging =
+                        activeDrag?.activated && activeDrag.nodeKey === threadNodeKey;
+                      const isThreadConnected =
+                        connectedNodes.size > 0 &&
+                        connectedNodes.has(threadNodeKey) &&
+                        focusedNodeKey !== threadNodeKey;
+                      const canDragThread = canOperate && onRescheduleThread !== undefined;
+                      const threadRowTopPx =
+                        threadTops[threadIndex] ?? initTop + GANTT_INITIATIVE_ROW_HEIGHT_PX;
 
                       return (
                         <div
@@ -496,13 +1325,43 @@ export function RoadmapGantt({
                           >
                             <div
                               data-testid={`roadmap-thread-bar-${thread.threadId}`}
+                              data-start-date={threadRange.startDate}
+                              data-target-date={threadRange.targetDate}
+                              data-dragging={isThreadDragging ? "true" : undefined}
+                              data-slip={thread.slip !== null ? "true" : undefined}
                               data-clipped-start={threadBar.clippedStart ? "true" : undefined}
                               data-clipped-end={threadBar.clippedEnd ? "true" : undefined}
+                              onMouseEnter={() => setHoveredNodeKey(threadNodeKey)}
+                              onMouseLeave={() =>
+                                setHoveredNodeKey((current) =>
+                                  current === threadNodeKey ? null : current,
+                                )
+                              }
+                              onPointerDown={(event) =>
+                                startPointerDrag(event, {
+                                  kind: "thread",
+                                  id: thread.threadId,
+                                  nodeKey: threadNodeKey,
+                                  title: thread.title,
+                                  mode: "move",
+                                  startDate: threadRange.startDate,
+                                  targetDate: threadRange.targetDate,
+                                  rowTopPx: threadRowTopPx,
+                                })
+                              }
                               className={cn(
-                                "absolute top-2 bottom-2 flex items-center rounded-sm border",
+                                "group/thread-bar absolute top-2 bottom-2 z-20 flex items-center rounded-sm border transition-shadow",
                                 threadBarTrackClass(thread.status),
                                 threadBar.clippedStart && "rounded-s-none border-dashed",
                                 threadBar.clippedEnd && "rounded-e-none border-dashed",
+                                canDragThread &&
+                                  (isThreadDragging
+                                    ? "cursor-grabbing shadow-md ring-2 ring-primary/60"
+                                    : "cursor-grab"),
+                                thread.slip !== null &&
+                                  !isThreadDragging &&
+                                  "border-warning/75 ring-1 ring-warning/50",
+                                isThreadConnected && !isThreadDragging && "ring-2 ring-primary/50",
                               )}
                               style={{
                                 left: `${threadBar.leftPx}px`,
@@ -512,8 +1371,23 @@ export function RoadmapGantt({
                               <button
                                 type="button"
                                 aria-label={gt`Open thread ${{ title: thread.title }}`}
-                                onClick={() => onOpenThread(thread.threadId)}
-                                className="relative flex size-full cursor-pointer items-center overflow-hidden rounded-[inherit] text-left"
+                                onClick={() => {
+                                  if (suppressClickNodeRef.current === threadNodeKey) return;
+                                  onOpenThread(thread.threadId);
+                                }}
+                                onKeyDown={(event) =>
+                                  handleBarKeyDown(event, {
+                                    kind: "thread",
+                                    id: thread.threadId,
+                                    nodeKey: threadNodeKey,
+                                    title: thread.title,
+                                    startDate: threadRange.startDate,
+                                    targetDate: threadRange.targetDate,
+                                    rowTopPx: threadRowTopPx,
+                                  })
+                                }
+                                onBlur={() => handleBarBlur(threadNodeKey)}
+                                className="relative flex size-full cursor-[inherit] items-center overflow-hidden rounded-[inherit] text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                               >
                                 <span
                                   aria-hidden
@@ -552,6 +1426,7 @@ export function RoadmapGantt({
                                     <span
                                       aria-label={checkpoint.label}
                                       data-checkpoint-done={checkpoint.done ? "true" : "false"}
+                                      onPointerDown={(event) => event.stopPropagation()}
                                       className={cn(
                                         "pointer-events-auto absolute top-1/2 z-20 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border",
                                         checkpoint.done
@@ -563,14 +1438,90 @@ export function RoadmapGantt({
                                   }
                                 />
                               ))}
+
+                              {canDragThread ? (
+                                <>
+                                  <div
+                                    role="separator"
+                                    aria-orientation="vertical"
+                                    aria-label={gt`Resize start date for ${{ title: thread.title }}`}
+                                    data-testid={`roadmap-resize-start-${thread.threadId}`}
+                                    onPointerDown={(event) =>
+                                      startPointerDrag(event, {
+                                        kind: "thread",
+                                        id: thread.threadId,
+                                        nodeKey: threadNodeKey,
+                                        title: thread.title,
+                                        mode: "resize-start",
+                                        startDate: threadRange.startDate,
+                                        targetDate: threadRange.targetDate,
+                                        rowTopPx: threadRowTopPx,
+                                      })
+                                    }
+                                    className="absolute inset-y-0 left-0 z-30 flex w-2 cursor-ew-resize items-center justify-center rounded-s-sm"
+                                  >
+                                    <span
+                                      aria-hidden
+                                      className="h-3 w-0.5 rounded-full bg-foreground/45 opacity-0 transition-opacity group-hover/thread-bar:opacity-100"
+                                    />
+                                  </div>
+                                  <div
+                                    role="separator"
+                                    aria-orientation="vertical"
+                                    aria-label={gt`Resize target date for ${{ title: thread.title }}`}
+                                    data-testid={`roadmap-resize-end-${thread.threadId}`}
+                                    onPointerDown={(event) =>
+                                      startPointerDrag(event, {
+                                        kind: "thread",
+                                        id: thread.threadId,
+                                        nodeKey: threadNodeKey,
+                                        title: thread.title,
+                                        mode: "resize-end",
+                                        startDate: threadRange.startDate,
+                                        targetDate: threadRange.targetDate,
+                                        rowTopPx: threadRowTopPx,
+                                      })
+                                    }
+                                    className="absolute inset-y-0 right-0 z-30 flex w-2 cursor-ew-resize items-center justify-center rounded-e-sm"
+                                  >
+                                    <span
+                                      aria-hidden
+                                      className="h-3 w-0.5 rounded-full bg-foreground/45 opacity-0 transition-opacity group-hover/thread-bar:opacity-100"
+                                    />
+                                  </div>
+                                </>
+                              ) : null}
                             </div>
-                            <span
-                              aria-hidden
-                              className="pointer-events-none absolute top-1/2 -translate-y-1/2 text-2xs font-medium text-muted-foreground tabular-nums whitespace-nowrap"
-                              style={{ left: `${threadBar.leftPx + threadBar.widthPx + 8}px` }}
+
+                            <div
+                              className="absolute top-1/2 z-20 flex -translate-y-1/2 items-center gap-1.5"
+                              style={{
+                                left: `${threadBar.leftPx + threadBar.widthPx + (outgoingNodeKeys.has(threadNodeKey) ? 16 : 8)}px`,
+                              }}
                             >
-                              {thread.percent}%
-                            </span>
+                              <span
+                                aria-hidden
+                                className="pointer-events-none text-2xs font-medium text-muted-foreground tabular-nums whitespace-nowrap"
+                              >
+                                {thread.percent}%
+                              </span>
+                              {thread.slip !== null && !isThreadDragging ? (
+                                <SlipBadgePopover
+                                  id={thread.threadId}
+                                  slip={thread.slip}
+                                  canOperate={canDragThread}
+                                  onAutoShift={(days) => {
+                                    void commitSchedule({
+                                      kind: "thread",
+                                      id: thread.threadId,
+                                      nodeKey: threadNodeKey,
+                                      startDate: addCalendarDays(threadRange.startDate, days),
+                                      targetDate: addCalendarDays(threadRange.targetDate, days),
+                                    });
+                                  }}
+                                />
+                              ) : null}
+                            </div>
                           </div>
                         </div>
                       );

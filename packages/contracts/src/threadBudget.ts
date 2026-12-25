@@ -145,8 +145,12 @@ export const ThreadBudgetAgent = Schema.Struct({
   usd: Schema.NullOr(UsdLimit),
   dueAt: Schema.NullOr(Time),
   isStopped: Schema.Boolean,
+  isSettled: Schema.Boolean,
 });
 export type ThreadBudgetAgent = typeof ThreadBudgetAgent.Type;
+
+export const ThreadBudgetRest = Schema.Struct({ agents: NonNegativeInt, usedUsd: Usd });
+export type ThreadBudgetRest = typeof ThreadBudgetRest.Type;
 
 export const ThreadBudgetApp = Schema.Struct({
   label: Schema.String,
@@ -165,7 +169,9 @@ export const ThreadBudgetRead = Schema.Struct({
   threadId: ThreadId,
   budget: Schema.NullOr(ThreadBudgetReading),
   nearestAbove: Schema.NullOr(ThreadBudgetReading),
+  ownUsd: Usd,
   agents: ForwardCompatibleArray(ThreadBudgetAgent),
+  rest: ThreadBudgetRest,
   apps: ForwardCompatibleArray(ThreadBudgetApp),
   unpricedModels: Schema.Array(Schema.String),
   uncounted: ForwardCompatibleArray(ThreadBudgetUncounted),

@@ -140,7 +140,9 @@ class T3WorkspaceNavigationView(
   private val onTabSelected by EventDispatcher()
   private val onNewThread by EventDispatcher()
   private val onOverlayChange by EventDispatcher()
-  var tabs by mutableStateOf(listOf("mail", "threads", "pullRequests", "issues", "usage", "settings"))
+  var tabs by mutableStateOf(
+    listOf("mail", "threads", "pullRequests", "issues", "usage", "settings")
+  )
   var tabBadges by mutableStateOf(emptyMap<String, String>())
   var tabTitles by mutableStateOf(emptyMap<String, String>())
   var expandedTabTitles by mutableStateOf(emptyMap<String, String>())
@@ -243,8 +245,9 @@ class T3WorkspaceNavigationView(
         tabs.forEach { tab ->
           val selected = selectedTab == tab
           val tint = Color(if (selected) selectedColor else unselectedColor)
+          val title = expandedTabTitle(tab)
           val badge = tabBadges[tab]?.takeIf { it.isNotEmpty() }
-          val desc = if (badge != null) "${expandedTabTitle(tab)}, $badge" else expandedTabTitle(tab)
+          val desc = if (badge != null) "$title, $badge" else title
           Box(
             modifier = Modifier
               .weight(1f)
@@ -430,7 +433,7 @@ class T3WorkspaceNavigationView(
     tab: String,
     badge: String?,
     modifier: Modifier = Modifier,
-    tint: Color = Color.Unspecified,
+    tint: Color = Color.Unspecified
   ) {
     val icon: @Composable () -> Unit = {
       if (tint == Color.Unspecified) {

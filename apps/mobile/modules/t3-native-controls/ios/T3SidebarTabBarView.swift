@@ -142,8 +142,11 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
 
   private func updateBadges() {
     for (tab, item) in itemsByTab {
-      let badge = tabBadges[tab]
-      item.badgeValue = (badge?.isEmpty == false) ? badge : nil
+      if let badge = tabBadges[tab], !badge.isEmpty {
+        item.badgeValue = badge
+      } else {
+        item.badgeValue = nil
+      }
       item.badgeColor = selectedColor
     }
   }

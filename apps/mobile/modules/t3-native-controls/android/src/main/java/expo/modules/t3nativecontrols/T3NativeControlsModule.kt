@@ -3,12 +3,6 @@ package expo.modules.t3nativecontrols
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -22,20 +16,14 @@ import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URI
-import java.util.UUID
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class T3NativeControlsModule : Module() {
   private var filePreviewPromise: Promise? = null
 
-  @Suppress("TooGenericExceptionCaught") // Clear the pending promise before rethrowing.
   override fun definition() = ModuleDefinition {
     Name("T3NativeControls")
 
@@ -63,28 +51,7 @@ class T3NativeControlsModule : Module() {
 
     AsyncFunction("signDpop") { key: ByteArray, input: ByteArray -> T3DpopKeys.sign(key, input) }
 
-    AsyncFunction("openFile") { uri: String, mimeType: String, promise: Promise ->
-      check(filePreviewPromise == null) { "A document viewer is already open." }
-      val activity = appContext.currentActivity ?: error("The app is not active.")
-      val file = File(URI(uri)).canonicalFile
-      require(file.isFile) { "The file is no longer available." }
-      val contentUri = FileProvider.getUriForFile(
-        activity,
-        "${activity.packageName}.FileSystemFileProvider",
-        file
-      )
-      val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(contentUri, mimeType)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      }
-      filePreviewPromise = promise
-      try {
-        activity.startActivityForResult(intent, 7343)
-      } catch (error: Exception) {
-        filePreviewPromise = null
-        throw error
-      }
-    }
+    AsyncFunction("openFile", ::openFile)
 
     // Off the shared module queue: copying a long video must not hold up other native calls.
     AsyncFunction("saveToMediaLibrary").Coroutine { uri: String, mimeType: String, name: String ->
@@ -96,16 +63,7 @@ class T3NativeControlsModule : Module() {
       }
     }
 
-    AsyncFunction("drawMarkedCopy").Coroutine {
-      sourceUri: String,
-      pins: List<Map<String, Any>>,
-      maxEdge: Double,
-      maxBytes: Int ->
-      val context = appContext.reactContext ?: return@Coroutine null
-      withContext(Dispatchers.IO) {
-        drawMarkedCopy(context, sourceUri, pins, maxEdge, maxBytes)
-      }
-    }
+    AsyncFunction("drawMarkedCopy").Coroutine(::drawMarkedCopyAsync)
 
     OnActivityResult { _, (requestCode) ->
       if (requestCode == 7343) {
@@ -149,6 +107,42 @@ class T3NativeControlsModule : Module() {
 
   // Clears a consumed cold-start navigation intent so an in-process JS reload
   // (such as an expo-updates background restart) or activity recreation cannot reopen the same thread.
+  @Suppress("TooGenericExceptionCaught") // Clear the pending promise before rethrowing.
+  private fun openFile(uri: String, mimeType: String, promise: Promise) {
+    check(filePreviewPromise == null) { "A document viewer is already open." }
+    val activity = appContext.currentActivity ?: error("The app is not active.")
+    val file = File(URI(uri)).canonicalFile
+    require(file.isFile) { "The file is no longer available." }
+    val contentUri = FileProvider.getUriForFile(
+      activity,
+      "${activity.packageName}.FileSystemFileProvider",
+      file
+    )
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+      setDataAndType(contentUri, mimeType)
+      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    filePreviewPromise = promise
+    try {
+      activity.startActivityForResult(intent, 7343)
+    } catch (error: Exception) {
+      filePreviewPromise = null
+      throw error
+    }
+  }
+
+  private suspend fun drawMarkedCopyAsync(
+    sourceUri: String,
+    pins: List<Map<String, Any>>,
+    maxEdge: Double,
+    maxBytes: Int
+  ): Map<String, Any>? {
+    val context = appContext.reactContext ?: return null
+    return withContext(Dispatchers.IO) {
+      drawMarkedCopy(context, sourceUri, pins, maxEdge, maxBytes)
+    }
+  }
+
   private fun consumeLaunchIntent(kind: String): Boolean {
     val activity = appContext.currentActivity
     val currentIntent = activity?.intent ?: return false
@@ -190,88 +184,6 @@ internal fun isConsumableLaunchIntent(
       action !in setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)
   }
   else -> false
-}
-
-private fun drawMarkedCopy(
-  context: Context,
-  sourceUri: String,
-  pins: List<Map<String, Any>>,
-  maxEdge: Double,
-  maxBytes: Int
-): Map<String, Any>? {
-  val sourceFile = runCatching { File(URI(sourceUri)) }.getOrNull() ?: return null
-  if (!sourceFile.isFile) return null
-  val decoded = BitmapFactory.decodeFile(sourceFile.absolutePath) ?: return null
-  if (decoded.width <= 0 || decoded.height <= 0) {
-    decoded.recycle()
-    return null
-  }
-  val scale = min(1.0, maxEdge / max(decoded.width, max(decoded.height, 1)).toDouble())
-  val width = max(1, (decoded.width * scale).roundToInt())
-  val height = max(1, (decoded.height * scale).roundToInt())
-  val scaled = if (width != decoded.width || height != decoded.height) {
-    Bitmap.createScaledBitmap(decoded, width, height, true).also { decoded.recycle() }
-  } else {
-    decoded.copy(Bitmap.Config.ARGB_8888, true).also { decoded.recycle() }
-  } ?: return null
-  val bitmap = if (scaled.isMutable && scaled.config == Bitmap.Config.ARGB_8888) {
-    scaled
-  } else {
-    scaled.copy(Bitmap.Config.ARGB_8888, true).also { scaled.recycle() }
-  } ?: return null
-  try {
-    val canvas = Canvas(bitmap)
-    val radius = max(12f, (min(width, height) * 0.018f).roundToInt().toFloat())
-    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      style = Paint.Style.FILL
-      color = Color.rgb(225, 29, 72)
-    }
-    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      style = Paint.Style.STROKE
-      color = Color.WHITE
-      strokeWidth = max(2f, radius / 6f)
-    }
-    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = Color.WHITE
-      textSize = (radius * 1.1f).roundToInt().toFloat()
-      typeface = Typeface.DEFAULT_BOLD
-      textAlign = Paint.Align.CENTER
-    }
-    val metrics = textPaint.fontMetrics
-    val baselineOffset = -(metrics.ascent + metrics.descent) / 2f
-    for (pin in pins) {
-      val px = (pin["x"] as? Number)?.toDouble() ?: continue
-      val py = (pin["y"] as? Number)?.toDouble() ?: continue
-      val number = (pin["number"] as? Number)?.toDouble() ?: continue
-      val cx = (px * width).toFloat()
-      val cy = (py * height).toFloat()
-      canvas.drawCircle(cx, cy, radius, fillPaint)
-      canvas.drawCircle(cx, cy, radius, strokePaint)
-      canvas.drawText(number.roundToInt().toString(), cx, cy + baselineOffset, textPaint)
-    }
-    val stream = ByteArrayOutputStream()
-    bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
-    var bytes = stream.toByteArray()
-    var mimeType = "image/png"
-    var ext = "png"
-    if (bytes.size > maxBytes) {
-      stream.reset()
-      bitmap.compress(Bitmap.CompressFormat.JPEG, 85, stream)
-      bytes = stream.toByteArray()
-      mimeType = "image/jpeg"
-      ext = "jpg"
-    }
-    if (bytes.size > maxBytes) return null
-    val outFile = File(context.cacheDir, "t3-marked-${UUID.randomUUID()}.$ext")
-    outFile.writeBytes(bytes)
-    return mapOf(
-      "uri" to outFile.toURI().toString(),
-      "mimeType" to mimeType,
-      "bytes" to bytes.size
-    )
-  } finally {
-    bitmap.recycle()
-  }
 }
 
 // Android 10+ lets apps add their own media without a storage permission.

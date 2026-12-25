@@ -14,6 +14,7 @@ import {
   ProviderSessionId,
   ProviderTurnId,
   pauseOf,
+  RunId,
   type ThreadBudget,
   ThreadBudgetError,
   ThreadBudgetId,
@@ -28,6 +29,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Random from "effect/Random";
 import type * as Scope from "effect/Scope";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -98,7 +100,6 @@ const adapter = {
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerServer = Layer.mergeAll(
   ThreadPauseService.layer,
-  BudgetStore.layer,
   RuntimeLayer.layerEventSink,
   IdAllocator.layer,
 ).pipe(
@@ -109,6 +110,8 @@ const layerServer = Layer.mergeAll(
       { databaseLayer: layerDatabase, runEffectWorker: false },
     ),
   ),
+  Layer.provideMerge(BudgetQuickAction.layer.pipe(Layer.provide(BudgetFigures.layer))),
+  Layer.provideMerge(BudgetStore.layer),
   Layer.provideMerge(ProjectionStore.layer),
   Layer.provideMerge(ThreadAppUsage.layer),
   Layer.provideMerge(ServerSettings.layerTest({})),
@@ -138,6 +141,7 @@ const makeWorld = () => ({
   countsFromEarlierMs: 0,
   pausedAtUsd: new Map<ThreadId, number | undefined>(),
   failsToStop: new Set<ThreadId>(),
+  turnsEndBeforeSteer: false,
 });
 type World = ReturnType<typeof makeWorld>;
 
@@ -216,11 +220,18 @@ const startServer = (world: World) =>
         if (command.type === "thread.budget.write") world.writes += 1;
         if (command.type === "message.dispatch" && world.failsToSend)
           return Effect.die("the server went down");
-        return orchestrator.dispatch(
-          command.type === "thread.budget.write" && world.failsToWrite
-            ? { ...command, basedOn: null }
-            : command,
-        );
+        if (command.type === "thread.budget.write" && world.failsToWrite)
+          return orchestrator.dispatch({ ...command, basedOn: null });
+        if (
+          command.type === "message.dispatch" &&
+          command.dispatchMode.type === "steer_active" &&
+          world.turnsEndBeforeSteer
+        )
+          return orchestrator.dispatch({
+            ...command,
+            dispatchMode: { ...command.dispatchMode, targetRunId: RunId.make("run:over") },
+          });
+        return orchestrator.dispatch(command);
       },
     };
     const layer = Layer.mergeAll(
@@ -777,6 +788,27 @@ describe("the worker", () => {
           assert.isFalse(yield* isStopped(threadId));
           assert.isUndefined((yield* budgetOf(threadId))?.alerts);
         }
+      }),
+    ),
+  );
+
+  it.effect("wakes the manager once when its turn ends just before the message goes in", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        const child = yield* working(world, "child", { under: top });
+        yield* server.budgets.set(agent(top), { threadId: child, dueAt: yield* inMinutes(100) });
+        world.turnsEndBeforeSteer = true;
+        yield* TestClock.adjust("100 minutes");
+        yield* server.refresh;
+        assert.lengthOf(yield* heardBy(top), 1);
+
+        world.turnsEndBeforeSteer = false;
+        yield* TestClock.adjust("6 minutes");
+        yield* server.refresh;
+        yield* (yield* startServer(world)).refresh;
+        assert.lengthOf(yield* heardBy(top), 1);
       }),
     ),
   );
@@ -1354,6 +1386,67 @@ describe("Let it go on", () => {
           assert.isFalse(yield* isStopped(child));
         }),
       ),
+  );
+
+  it.effect("goes on with the turn of the click itself, then the queue, and no turn besides", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const sql = yield* SqlClient.SqlClient;
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        yield* server.budgets.set(user, { threadId: top, usd: 100 });
+        yield* saySomething(top, "waiting");
+        yield* spend(world, top, 130);
+        yield* server.refresh;
+        yield* patchLastRun(top, { status: "interrupted", completedAt: yield* DateTime.now }, 0);
+        assert.isTrue(yield* isStopped(top));
+
+        const { thread, runs } = yield* projections.getThreadRecords(top, ["runs"]);
+        const offer = yield* server.action.actionsFor(thread, runs);
+        const action = offer!.actions[0]!;
+        const click = {
+          type: "message.dispatch",
+          commandId: CommandId.make("click"),
+          threadId: top,
+          messageId: MessageId.make("message:click"),
+          text: action.label,
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+          quickActionClick: {
+            actionId: action.id,
+            text: "",
+            from: { type: "socket", offer: offer! },
+          },
+        } as const;
+        yield* TestClock.adjust("1 second");
+        yield* orchestrator.dispatch(click);
+        yield* orchestrator.dispatch(click);
+        assert.equal((yield* budgetOf(top))?.wentOnTo.usd, 150);
+        assert.isFalse(yield* isStopped(top));
+
+        yield* server.refresh;
+        assert.equal((yield* budgetOf(top))?.wentOnTo.usd, 150);
+        const after = yield* projections.getThreadRecords(top, ["runs", "messages"]);
+        const saidIn = (run: OrchestrationV2Run) =>
+          after.messages.find(({ id }) => id === run.userMessageId)?.text;
+        assert.deepEqual(
+          after.runs.map((run) => [saidIn(run), run.status, run.queueHeld === true]),
+          [
+            ["work", "interrupted", false],
+            ["go on then", "queued", false],
+            [action.label, "preparing", false],
+          ],
+        );
+        const continuations = yield* sql`
+          SELECT 1 FROM orchestration_v2_effect_outbox WHERE payload_json LIKE '%cutRunId%'
+        `;
+        assert.lengthOf(continuations, 0);
+      }),
+    ),
   );
 
   it.effect("lasts below a manager's date, and past one that is over", () =>

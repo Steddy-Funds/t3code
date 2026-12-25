@@ -25,7 +25,7 @@ import {
   shouldHandleComposerAttachmentPaste,
 } from "../chat/composerAttachmentFiles";
 import { ComposerAttachButton, ComposerAttachInput } from "../chat/ComposerAttachmentStrip";
-import { ComposerSurface } from "../chat/ComposerSurface";
+import { composerMainSurfaceClassName, ComposerSurface } from "../chat/ComposerSurface";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { MailCommentStrip } from "./MailCommentStrip";
@@ -110,10 +110,10 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
         onAction={act}
         disabled={locked || uploads.length > 0}
       />
-      <div>
-        <MailCommentStrip />
-        <ComposerSurface.Shell>
-          <ComposerSurface.Host>
+      <ComposerSurface.Shell>
+        <ComposerSurface.Host>
+          <MailCommentStrip />
+          <div className={composerMainSurfaceClassName()}>
             <form
               tabIndex={-1}
               className="relative z-10 flex flex-col outline-none"
@@ -192,9 +192,9 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
                 </button>
               </div>
             </form>
-          </ComposerSurface.Host>
-        </ComposerSurface.Shell>
-      </div>
+          </div>
+        </ComposerSurface.Host>
+      </ComposerSurface.Shell>
     </div>
   );
 }

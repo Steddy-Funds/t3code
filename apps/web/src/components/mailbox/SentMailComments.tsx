@@ -16,8 +16,8 @@ export function SentMailComments({ comments }: { readonly comments: ReadonlyArra
   const folds = comments.length > SHOWN_AT_FIRST + 1;
   const shown = folds && !expanded ? comments.slice(0, SHOWN_AT_FIRST) : comments;
   return (
-    <div className="flex flex-col items-start gap-1">
-      <ul aria-label={gt`Comments`} className="flex flex-col gap-1">
+    <div className="flex flex-col items-start gap-1 border-border not-last:border-b not-last:pb-2">
+      <ul aria-label={gt`Comments`} className="flex flex-col gap-2.5">
         {shown.map((comment) => (
           <SentComment key={comment.id} comment={comment} />
         ))}

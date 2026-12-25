@@ -298,6 +298,18 @@ export const ThreadUsageCounted = Schema.Struct({
 });
 export type ThreadUsageCounted = typeof ThreadUsageCounted.Type;
 
+export const ThreadUsageMachine = Schema.Struct({
+  environmentId: EnvironmentId,
+  label: Schema.String,
+  costUsd: Schema.Number,
+});
+export type ThreadUsageMachine = typeof ThreadUsageMachine.Type;
+
+const ThreadUsagePlace = Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId });
+
+export const ThreadUsageMoved = Schema.Struct({ from: ThreadUsagePlace, to: ThreadUsagePlace });
+export type ThreadUsageMoved = typeof ThreadUsageMoved.Type;
+
 export const ThreadUsageElsewhere = Schema.Struct({
   environmentId: EnvironmentId,
   threadId: ThreadId,
@@ -306,9 +318,8 @@ export const ThreadUsageElsewhere = Schema.Struct({
   managerOf: Schema.optionalKey(Schema.Array(ThreadId)),
   firstAt: Schema.String,
   usage: ThreadUsageScope,
-  under: ForwardCompatibleArray(
-    Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId }),
-  ),
+  under: ForwardCompatibleArray(ThreadUsagePlace),
+  machines: Schema.optionalKey(ForwardCompatibleArray(ThreadUsageMachine)),
 });
 export type ThreadUsageElsewhere = typeof ThreadUsageElsewhere.Type;
 
@@ -328,7 +339,9 @@ export const ThreadUsageEntry = Schema.Struct({
   ),
   ...ThreadUsageTreeFields,
   counted: Schema.optionalKey(ForwardCompatibleArray(ThreadUsageCounted)),
+  moved: Schema.optionalKey(ForwardCompatibleArray(ThreadUsageMoved)),
   elsewhere: Schema.optionalKey(ForwardCompatibleArray(ThreadUsageElsewhere)),
+  machines: Schema.optionalKey(ForwardCompatibleArray(ThreadUsageMachine)),
   missing: Schema.optionalKey(ForwardCompatibleArray(ThreadUsageMissing)),
 });
 export type ThreadUsageEntry = typeof ThreadUsageEntry.Type;

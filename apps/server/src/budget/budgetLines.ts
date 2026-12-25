@@ -1,12 +1,7 @@
-import type {
-  EnvironmentId,
-  ThreadBudgetAbove,
-  ThreadBudgetId,
-  ThreadBudgetLinkedMachine,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { ThreadBudgetAbove, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+import type { MachineCosts } from "./budgetMachines.ts";
 import { sameTime } from "./budgetPolicy.ts";
 import { timeText } from "./budgetText.ts";
 import { type BudgetThread, type BudgetTree, childrenOf, threadsUnder } from "./budgetTree.ts";
@@ -65,13 +60,8 @@ const isUnderAnother = (tree: BudgetTree, threadId: ThreadId, roots: ReadonlySet
 
 export const linedThreadsOf = (tree: BudgetTree): ReadonlyArray<LinedThreads> => {
   const groups = new Map<string, { line: ThreadBudgetAbove; threads: Array<BudgetThread> }>();
-  const deleted = new Map<ThreadBudgetId, Set<ThreadId>>();
   for (const thread of tree.values())
     for (const line of thread.budgetsAbove) {
-      if (thread.isDeleted) {
-        deleted.set(line.id, (deleted.get(line.id) ?? new Set()).add(thread.id));
-        continue;
-      }
       const group = groups.get(lineKey(line));
       if (group === undefined) groups.set(lineKey(line), { line, threads: [thread] });
       else {
@@ -81,7 +71,7 @@ export const linedThreadsOf = (tree: BudgetTree): ReadonlyArray<LinedThreads> =>
     }
   const children = childrenOf(tree);
   return [...groups].map(([key, { line, threads }]) => {
-    const roots = new Set([...threads.map(({ id }) => id), ...(deleted.get(line.id) ?? [])]);
+    const roots = new Set(threads.map(({ id }) => id));
     const under = new Map(
       [...roots]
         .flatMap((id) => threadsUnder(children, id))
@@ -100,7 +90,7 @@ export const linedThreadsOf = (tree: BudgetTree): ReadonlyArray<LinedThreads> =>
 
 export interface HeldLine extends LinedThreads {
   readonly usedUsd: number;
-  readonly machines: ReadonlyArray<ThreadBudgetLinkedMachine>;
+  readonly machines: MachineCosts;
   readonly isOutOfMoney: boolean;
   readonly isOutOfTime: boolean;
 }
@@ -115,7 +105,7 @@ export const heldLineOf = (
     now,
   }: {
     readonly usedUsd: number;
-    readonly machines: ReadonlyArray<ThreadBudgetLinkedMachine>;
+    readonly machines: MachineCosts;
     readonly now: DateTime.Utc;
   },
 ): HeldLine => {
@@ -138,17 +128,4 @@ export const lineStopText = ({ line, isOutOfMoney, isOutOfTime }: HeldLine, titl
     ...(isOutOfTime && line.dueAt !== null ? [`it was due ${timeText(line.dueAt)}`] : []),
   ];
   return `Stopped with "${title}": ${reasons.join(" and ")}.`;
-};
-
-export const machinesAfter = (
-  before: ReadonlyArray<ThreadBudgetLinkedMachine>,
-  now: ReadonlyArray<ThreadBudgetLinkedMachine>,
-): ReadonlyArray<ThreadBudgetLinkedMachine> => {
-  const machines = new Map<EnvironmentId, ThreadBudgetLinkedMachine>();
-  for (const machine of [...before, ...now]) {
-    const known = machines.get(machine.environmentId);
-    if (known === undefined || known.usedUsd < machine.usedUsd)
-      machines.set(machine.environmentId, machine);
-  }
-  return [...machines.values()];
 };

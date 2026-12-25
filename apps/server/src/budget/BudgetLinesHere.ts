@@ -5,7 +5,7 @@ import {
   ForwardCompatibleArray,
   ThreadBudgetAbove,
   ThreadBudgetError,
-  ThreadBudgetId,
+  type ThreadBudgetId,
   type ThreadBudgetLateThread,
   ThreadBudgetLinkedMachine,
   type ThreadBudgetLinesInput,
@@ -42,9 +42,16 @@ import {
   type LinedThreads,
   lineKey,
   linesAfterWrite,
-  machinesAfter,
 } from "./budgetLines.ts";
-import * as BudgetMachineCosts from "./BudgetMachineCosts.ts";
+import {
+  costsOf,
+  costsStoredIn,
+  highestCosts,
+  linkedOf,
+  type MachineCosts,
+  silentUsdOf,
+  summedCosts,
+} from "./budgetMachines.ts";
 import type { BudgetTree } from "./budgetTree.ts";
 
 const ENDS_AFTER = { minutes: 2 } as const;
@@ -85,13 +92,19 @@ const encodeMachines = Schema.encodeSync(Machines);
 interface LineUse {
   readonly usedUsd: number;
   readonly savedUsd: number;
-  readonly machines: ReadonlyArray<ThreadBudgetLinkedMachine>;
+  readonly machines: MachineCosts;
 }
+
+interface LineCount {
+  readonly usedUsd: number;
+  readonly machines: MachineCosts;
+}
+
+const NOT_COUNTED: LineCount = { usedUsd: 0, machines: new Map() };
 
 interface LinedRow {
   readonly thread_id: string;
   readonly link_session: string | null;
-  readonly deleted_at: string | null;
   readonly budgets_above: string | null;
 }
 
@@ -131,7 +144,6 @@ export const make = Effect.gen(function* () {
   const { dispatch } = yield* Orchestrator.OrchestratorV2;
   const counting = yield* BudgetCounting.BudgetCounting;
   const figures = yield* BudgetFigures.BudgetFigures;
-  const costs = yield* BudgetMachineCosts.BudgetMachineCosts;
   const oneAtATime = yield* Semaphore.make(1);
   yield* ensureTables(sql).pipe(Effect.orDie);
 
@@ -146,7 +158,7 @@ export const make = Effect.gen(function* () {
     });
 
   const linedRow = sql`
-    SELECT t.thread_id, t.deleted_at,
+    SELECT t.thread_id,
       json_extract(t.payload_json, '$.linkOrigin.sessionId') AS link_session,
       json_extract(t.payload_json, '$.budgetsAbove') AS budgets_above
     FROM orchestration_v2_projection_threads t
@@ -187,9 +199,11 @@ export const make = Effect.gen(function* () {
       (_, row) => ({
         usedUsd: row.used_usd,
         savedUsd: row.used_usd,
-        machines: Option.getOrElse(decodeMachines(row.machines_json), () => []),
+        machines: highestCosts(
+          costsStoredIn(Option.getOrElse(decodeMachines(row.machines_json), () => [])),
+        ),
       }),
-      { usedUsd: 0, savedUsd: 0, machines: [] },
+      { usedUsd: 0, savedUsd: 0, machines: new Map() },
     );
   });
 
@@ -198,7 +212,7 @@ export const make = Effect.gen(function* () {
     { usedUsd, machines }: Pick<LineUse, "usedUsd" | "machines">,
   ) => sql`
     INSERT INTO budget_line_use (session_id, budget_id, used_usd, machines_json)
-    VALUES (${linkSessionId}, ${id}, ${usedUsd}, ${encodeMachines(machines)})
+    VALUES (${linkSessionId}, ${id}, ${usedUsd}, ${encodeMachines(linkedOf(machines))})
     ON CONFLICT (session_id, budget_id) DO UPDATE SET
       used_usd = MAX(used_usd, excluded.used_usd),
       machines_json = excluded.machines_json
@@ -217,7 +231,7 @@ export const make = Effect.gen(function* () {
         next = {
           usedUsd,
           savedUsd: usedUsd,
-          machines: machinesAfter(next.machines, before.machines),
+          machines: highestCosts(costsOf(next.machines), costsOf(before.machines)),
         };
       }
       const line = { linkSessionId: sessionId, id };
@@ -241,8 +255,7 @@ export const make = Effect.gen(function* () {
     replaces: ReadonlyArray<AuthSessionId>,
     lines: ReadonlyArray<ThreadBudgetAbove>,
   ) {
-    if (row.deleted_at !== null || linesAfterWrite(linesOf(row), { replaces, lines }) === null)
-      return;
+    if (linesAfterWrite(linesOf(row), { replaces, lines }) === null) return;
     yield* dispatch({
       type: "thread.budget-lines.write",
       commandId: CommandId.make(`server:thread-budget-lines:${yield* randomUuidV4}`),
@@ -269,7 +282,6 @@ export const make = Effect.gen(function* () {
     set: Pick<ThreadBudgetLinesResult, "revision" | "isTaken" | "refusedThreadIds">,
     now: DateTime.Utc,
   ): Effect.fn.Return<ThreadBudgetLinesResult> {
-    const prefix = `${sessionId} `;
     const [own] = yield* peerLinkSessions(sql, { sessionIds: [sessionId] }).pipe(
       Effect.orElseSucceed(() => []),
     );
@@ -283,11 +295,6 @@ export const make = Effect.gen(function* () {
     );
     return {
       ...set,
-      used: [...uses].flatMap(([key, { usedUsd }]) =>
-        key.startsWith(prefix)
-          ? [{ id: ThreadBudgetId.make(key.slice(prefix.length)), usedUsd }]
-          : [],
-      ),
       late: managed.flatMap(({ late }) => (late === null ? [] : [late])),
       nextDueAt: coming.length === 0 ? null : coming.reduce((a, b) => DateTime.min(a, b)),
     };
@@ -346,9 +353,8 @@ export const make = Effect.gen(function* () {
   });
 
   const endLinesOfEndedLinks = Effect.fnUntraced(function* (rows: ReadonlyArray<LinedRow>) {
-    const live = rows.filter(({ deleted_at }) => deleted_at === null);
     const sessionIds = [
-      ...new Set(live.flatMap((row) => linesOf(row).map(({ linkSessionId }) => linkSessionId))),
+      ...new Set(rows.flatMap((row) => linesOf(row).map(({ linkSessionId }) => linkSessionId))),
     ];
     if (sessionIds.length === 0) return false;
     const endsBefore = DateTime.subtract(yield* DateTime.now, ENDS_AFTER).epochMilliseconds;
@@ -359,7 +365,7 @@ export const make = Effect.gen(function* () {
     );
     if (ended.length === 0) return false;
     const replaces = ended.map(({ sessionId }) => sessionId);
-    yield* Effect.forEach(live, (row) => write(row, replaces, []), { discard: true });
+    yield* Effect.forEach(rows, (row) => write(row, replaces, []), { discard: true });
     yield* forgetSessions(replaces);
     return true;
   });
@@ -367,16 +373,12 @@ export const make = Effect.gen(function* () {
   const lined = Effect.gen(function* () {
     let rows = yield* linedRows;
     if (yield* endLinesOfEndedLinks(rows)) rows = yield* linedRows;
-    const read = rows.map((row) => ({ row, ids: linesOf(row).map(({ id }) => id) }));
-    const isHeld = new Set(read.flatMap(({ row, ids }) => (row.deleted_at === null ? ids : [])));
-    return read.flatMap(({ row, ids }) =>
-      ids.some((id) => isHeld.has(id)) ? [ThreadId.make(row.thread_id)] : [],
-    );
+    return rows.map(({ thread_id }) => ThreadId.make(thread_id));
   }).pipe(oneAtATime.withPermits(1), Effect.mapError(failed));
 
   const countOf = Effect.fnUntraced(function* (groups: ReadonlyArray<LinedThreads>) {
     const bySince = Map.groupBy(groups, ({ line }) => line.startedAt.epochMilliseconds);
-    const counts = new Map<string, { usedUsd: number; isPartial: boolean }>();
+    const counts = new Map<string, LineCount>();
     for (const together of bySince.values()) {
       const read = yield* counting
         .readAll(
@@ -395,7 +397,7 @@ export const make = Effect.gen(function* () {
         const found = counted.flatMap((threadId) => read.get(threadId) ?? []);
         counts.set(key, {
           usedUsd: found.reduce((sum, { usedUsd }) => sum + usedUsd, 0),
-          isPartial: found.length < counted.length || found.some(({ isPartial }) => isPartial),
+          machines: summedCosts(found.flatMap(({ machines }) => machines)),
         });
       }
     }
@@ -404,18 +406,18 @@ export const make = Effect.gen(function* () {
 
   const useAfter = Effect.fnUntraced(function* (
     group: LinedThreads,
-    count: { readonly usedUsd: number; readonly isPartial: boolean } | undefined,
+    count: LineCount,
     now: DateTime.Utc,
   ) {
     const { key, line } = group;
     const before = yield* useOf(line);
-    const { machines, silentUsd } = yield* costs.of(line.id, before.machines);
-    const countedUsd = count === undefined ? 0 : count.usedUsd + (count.isPartial ? silentUsd : 0);
-    const usedUsd = Math.max(before.usedUsd, countedUsd);
+    const machines = highestCosts(costsOf(before.machines), costsOf(count.machines));
+    const silentUsd = silentUsdOf(machines, count.machines);
+    const usedUsd = Math.max(before.usedUsd, count.usedUsd + silentUsd);
     const one = heldLineOf(group, { usedUsd, machines, now });
     const keepEvery = line.stopUsd === null ? KEEP_USD_WITHOUT_AMOUNT : line.stopUsd * KEEP_SHARE;
     const unsavedUsd = usedUsd - before.savedUsd;
-    const isSaved = unsavedUsd > 0 && (unsavedUsd >= keepEvery || isHeldOut(one));
+    const isSaved = unsavedUsd > 0 && (unsavedUsd >= keepEvery || silentUsd > 0 || isHeldOut(one));
     if (isSaved) yield* saveUse(line, { usedUsd, machines });
     uses.set(key, { usedUsd, savedUsd: isSaved ? usedUsd : before.savedUsd, machines });
     return one;
@@ -426,7 +428,7 @@ export const make = Effect.gen(function* () {
     if (groups.length === 0) return [];
     const counts = yield* countOf(groups);
     return yield* Effect.forEach(groups, (group) =>
-      useAfter(group, counts.get(group.key), now),
+      useAfter(group, counts.get(group.key) ?? NOT_COUNTED, now),
     ).pipe(oneAtATime.withPermits(1));
   });
 

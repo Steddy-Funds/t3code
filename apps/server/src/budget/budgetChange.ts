@@ -7,14 +7,14 @@ import type {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
-import { machinesAfter } from "./budgetLines.ts";
+import type { BudgetCount } from "./BudgetCounting.ts";
+import { highestCosts, linkedWithCosts, mergedLinked } from "./budgetMachines.ts";
 import {
   alertsStillOn,
   type BudgetFigures,
   sameTime,
   standingOf,
   stepsReached,
-  wentOnAfter,
 } from "./budgetPolicy.ts";
 
 export interface BudgetBasis {
@@ -47,7 +47,7 @@ export const budgetAfterWrite = (
   if (current === null || next === null || current.id !== next.id)
     return { isRefused: false, budget: next };
   const usedUsd = Math.max(current.usedUsd, next.usedUsd);
-  const linked = machinesAfter(current.linked, next.linked);
+  const linked = mergedLinked(current.linked, next.linked);
   if (!isUnchanged(current, next))
     return { isRefused: false, budget: { ...next, usedUsd, linked } };
   return {
@@ -69,17 +69,16 @@ export const firstBudget = (
   id: ThreadBudgetId,
   figures: BudgetFigures,
   now: DateTime.Utc,
-  countedUsd: number,
+  counted: Pick<BudgetCount, "usedUsd" | "machines">,
 ): ThreadBudget => ({
   id,
   startedAt: now,
   changedAt: now,
-  offsetUsd: -countedUsd,
+  offsetUsd: -counted.usedUsd,
   ...figures,
-  wentOnTo: {},
   usedUsd: 0,
   warnedPercent: { usd: 0, due: 0 },
-  linked: [],
+  linked: linkedWithCosts([], highestCosts(counted.machines)),
 });
 
 export interface BudgetChangeAt {
@@ -117,7 +116,6 @@ export const withFigures = (
     {
       ...current,
       ...figures,
-      wentOnTo: wentOnAfter(current, figures),
       ...(figures.dueAt !== null && spanStart !== undefined && { dueFrom: spanStart }),
     },
     at,

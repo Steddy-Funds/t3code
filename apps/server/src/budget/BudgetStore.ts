@@ -21,6 +21,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
+import * as ThreadAppUsage from "../appKeys/ThreadAppUsage.ts";
+import type { PersistenceSqlError } from "../persistence/Errors.ts";
 import { ensurePurgedThreadUsage, senderThreadId } from "../orchestration-v2/purgedThreadUsage.ts";
 import type { BudgetStoppedThread } from "./BudgetPauses.ts";
 import {
@@ -46,6 +48,8 @@ export class BudgetStore extends Context.Service<
   }
 >()("t3/budget/BudgetStore") {}
 
+const APP_CALLS_STILL_RUN = { minutes: 2 } as const;
+
 interface ThreadRow {
   readonly thread_id: string;
   readonly title: string;
@@ -61,7 +65,7 @@ interface ThreadRow {
   readonly archived_at: string | null;
   readonly deleted_at: string | null;
   readonly settled: number;
-  readonly at_work: number;
+  readonly has_turn: number;
   readonly budget: string | null;
   readonly budgets_above: string | null;
 }
@@ -88,6 +92,7 @@ const ensureIndexes = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const appUsage = yield* ThreadAppUsage.ThreadAppUsage;
   yield* ensurePurgedThreadUsage(sql).pipe(Effect.orDie);
   yield* ensureIndexes(sql).pipe(Effect.orDie);
 
@@ -96,7 +101,7 @@ const make = Effect.gen(function* () {
       `CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '${path}') END`,
     );
 
-  const unreadable = (cause: SqlError) =>
+  const unreadable = (cause: SqlError | PersistenceSqlError) =>
     new ThreadBudgetError({ reason: "failed", detail: "The budgets could not be read.", cause });
 
   const launches = sql<{ readonly thread_id: string; readonly sender: string | null }>`
@@ -140,7 +145,7 @@ const make = Effect.gen(function* () {
             run.status IN ('preparing', 'starting', 'running', 'waiting')
             OR (run.status = 'queued' AND json_extract(run.payload_json, '$.queueHeld') IS NOT 1)
           )
-      ) AS at_work,
+      ) AS has_turn,
       json_extract(t.payload_json, '$.budget') AS budget,
       json_extract(t.payload_json, '$.budgetsAbove') AS budgets_above
     FROM orchestration_v2_projection_threads t
@@ -161,7 +166,11 @@ const make = Effect.gen(function* () {
     return Option.getOrNull(decodeLauncher(row.launched_from));
   };
 
-  const threadOf = (row: ThreadRow, launcher: ThreadId | undefined): BudgetThread => {
+  const threadOf = (
+    row: ThreadRow,
+    launcher: ThreadId | undefined,
+    hasAppCalls: boolean,
+  ): BudgetThread => {
     const isLaunchedOverLink = row.launched_over_link === 1 && !isMovedThreadId(row.thread_id);
     return {
       id: ThreadId.make(row.thread_id),
@@ -175,7 +184,8 @@ const make = Effect.gen(function* () {
       isArchived: row.archived_at !== null,
       isDeleted: row.deleted_at !== null,
       isSettled: row.settled === 1,
-      isAtWork: row.at_work === 1,
+      hasTurn: row.has_turn === 1,
+      isAtWork: row.has_turn === 1 || hasAppCalls,
       budget: Option.getOrNull(decodeBudget(row.budget)),
       budgetsAbove: Option.getOrElse(decodeAbove(row.budgets_above), () => []),
     };
@@ -196,9 +206,16 @@ const make = Effect.gen(function* () {
       const missing = [...new Set(ids)].filter((id) => !tree.has(id) && !asked.has(id));
       if (missing.length === 0) return false;
       for (const id of missing) asked.add(id);
-      for (const row of yield* lineagesOf(missing)) {
-        const thread = threadOf(row, launcherOf.get(ThreadId.make(row.thread_id)));
-        tree.set(thread.id, thread);
+      const rows = yield* lineagesOf(missing);
+      const appCalls = yield* appUsage.forThreads(
+        rows.flatMap(({ thread_id, has_turn }) =>
+          has_turn === 1 ? [] : [ThreadId.make(thread_id)],
+        ),
+        DateTime.subtract(yield* DateTime.now, APP_CALLS_STILL_RUN),
+      );
+      for (const row of rows) {
+        const id = ThreadId.make(row.thread_id);
+        tree.set(id, threadOf(row, launcherOf.get(id), appCalls.has(id)));
       }
       return true;
     });

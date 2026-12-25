@@ -42,6 +42,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as AppKeys from "../appKeys/AppKeys.ts";
 import * as AppKeyRows from "../appKeys/appKeyRows.ts";
+import * as ThreadAppUsage from "../appKeys/ThreadAppUsage.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -65,7 +66,6 @@ import * as BudgetFigures from "./BudgetFigures.ts";
 import * as BudgetLinesHere from "./BudgetLinesHere.ts";
 import * as BudgetLinesHttp from "./budgetLinesHttp.ts";
 import * as BudgetLinks from "./BudgetLinks.ts";
-import * as BudgetMachineCosts from "./BudgetMachineCosts.ts";
 import * as BudgetMessages from "./BudgetMessages.ts";
 import * as BudgetMoves from "./BudgetMoves.ts";
 import * as BudgetPauses from "./BudgetPauses.ts";
@@ -134,6 +134,7 @@ const layerMachine = (environmentId: EnvironmentId) =>
       ),
     ),
     Layer.provideMerge(ProjectionStore.layer),
+    Layer.provideMerge(ThreadAppUsage.layer),
     Layer.provideMerge(ServerSettings.layerTest({})),
     Layer.provideMerge(SqlitePersistence.layerMemory),
     Layer.provideMerge(
@@ -218,11 +219,16 @@ const makeMachine = (name: string) =>
     return machine;
   });
 
-const countOn = (
-  machine: Machine,
-  top: ThreadId,
-  since: number,
-): { readonly usd: number; readonly isPartial: boolean } => {
+interface CountOn {
+  readonly usd: number;
+  readonly isPartial: boolean;
+  readonly machines: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly costUsd: number;
+  }>;
+}
+
+const countOn = (machine: Machine, top: ThreadId, since: number): CountOn => {
   const isUnder = (threadId: ThreadId): boolean => {
     const manager = machine.managerOf.get(threadId);
     return threadId === top || (manager !== undefined && isUnder(manager));
@@ -230,12 +236,17 @@ const countOn = (
   const here = machine.costs
     .filter(({ threadId, atMs }) => isUnder(threadId) && atMs >= since)
     .reduce((sum, { usd }) => sum + usd, 0);
-  const there = machine.remotes
-    .filter(({ under }) => isUnder(under))
-    .map(({ at, id }) => (at.isReachable ? countOn(at, id, since) : { usd: 0, isPartial: true }));
+  const remotes = machine.remotes.filter(({ under }) => isUnder(under));
+  const there = remotes
+    .filter(({ at }) => at.isReachable)
+    .map(({ at, id }) => ({ at, ...countOn(at, id, since) }));
   return {
     usd: there.reduce((sum, { usd }) => sum + usd, here),
-    isPartial: there.some(({ isPartial }) => isPartial),
+    isPartial: there.length < remotes.length || there.some(({ isPartial }) => isPartial),
+    machines: [...Map.groupBy(there, ({ at }) => at.id)].map(([environmentId, counts]) => ({
+      environmentId,
+      costUsd: counts.reduce((sum, { usd }) => sum + usd, 0),
+    })),
   };
 };
 
@@ -245,15 +256,21 @@ const countingOf = (machine: Machine): BudgetCounting.BudgetCounting["Service"] 
       () =>
         new Map(
           asks.map(({ threadId, since }): [ThreadId, BudgetCounting.BudgetCount] => {
-            const { usd, isPartial } = countOn(machine, threadId, since?.epochMilliseconds ?? 0);
+            const { usd, isPartial, machines } = countOn(
+              machine,
+              threadId,
+              since?.epochMilliseconds ?? 0,
+            );
             return [
               threadId,
               {
                 usedUsd: usd,
                 ownUsd: usd,
-                threads: 1,
-                isPartial,
                 agents: [],
+                unnamedAgents: 0,
+                apps: [],
+                machines,
+                isPartial,
                 unpricedModels: [],
                 uncounted: [],
               },
@@ -320,13 +337,7 @@ const layerNetwork = (from: Machine) => {
             machine.interrupted.push(ThreadId.make(String(args.threadId)));
             return Effect.succeed({} as never);
           }
-          const { threadIds, since } = args as { threadIds: Array<ThreadId>; since: string };
-          return Effect.succeed({
-            threads: threadIds.map((threadId) => ({
-              threadId,
-              tree: { costUsd: countOn(machine, threadId, Date.parse(since)).usd },
-            })),
-          } as never);
+          return Effect.die(`${tool} is not called here`);
         }),
     }),
     Layer.succeed(
@@ -354,7 +365,6 @@ const startServer = (machine: Machine) =>
       BudgetFigures.layer,
       BudgetPauses.layer,
       BudgetMessages.layer,
-      BudgetMachineCosts.layer,
       Layer.succeed(BudgetCounting.BudgetCounting, countingOf(machine)),
       Layer.effect(
         AppKeys.AppKeys,
@@ -569,15 +579,17 @@ const newThread = (
   name: string,
   {
     linkedSender,
+    senderThreadId,
     ...origin
   }: Pick<OrchestrationV2AppThread, "linkOrigin" | "delegatedFrom"> & {
     readonly linkedSender?: OrchestrationV2LinkedSender;
+    readonly senderThreadId?: ThreadId;
   } = {},
 ) =>
   Effect.gen(function* () {
     const threadId = ThreadId.make(name);
     const orchestrator = Context.get(machine.context, Orchestrator.OrchestratorV2);
-    const isByAgent = origin.linkOrigin !== undefined;
+    const isByAgent = origin.linkOrigin !== undefined || senderThreadId !== undefined;
     const by = {
       createdBy: isByAgent ? ("agent" as const) : ("user" as const),
       creationSource: isByAgent ? ("mcp" as const) : ("web" as const),
@@ -606,6 +618,7 @@ const newThread = (
       dispatchMode: { type: "start_immediately" },
       ...by,
       ...(linkedSender && { linkedSender }),
+      ...(senderThreadId && { senderThreadId }),
     });
     yield* setRun(machine, threadId, "running");
     return threadId;
@@ -772,6 +785,37 @@ describe("a budget over an agent on a linked machine", () => {
       yield* spend(laptop, top, 5);
       yield* look(laptop);
       assert.equal((yield* lineAbove(box, child))?.stopUsd, 90);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps a launched thread stopped when the thread that launched it is deleted", () =>
+    Effect.gen(function* () {
+      const { laptop, box, top, child } = yield* stoppedWhileCutOff;
+      const launched = yield* newThread(box, "launched", { senderThreadId: child });
+      yield* look(box);
+      assert.isTrue(yield* isStopped(box, launched));
+
+      yield* Context.get(box.context, Orchestrator.OrchestratorV2).dispatch({
+        type: "thread.delete",
+        commandId: CommandId.make("delete:child"),
+        threadId: child,
+      });
+      yield* look(box);
+      assert.isTrue(yield* isStopped(box, launched));
+
+      box.isReachable = true;
+      yield* look(laptop, box);
+      assert.isTrue(yield* isStopped(box, launched));
+      yield* letGoOn(laptop, top, 200);
+      yield* look(laptop, box);
+      assert.isFalse(yield* isStopped(box, launched));
+
+      yield* serverOf(laptop).budgets.set(
+        { type: "user" },
+        { threadId: top, usd: null, dueAt: null },
+      );
+      yield* look(laptop, box);
+      assert.isUndefined(yield* lineAbove(box, child));
     }).pipe(Effect.scoped),
   );
 
@@ -1170,11 +1214,12 @@ const usedNeverFalls = (steps: ReadonlyArray<Step>) =>
       }
       yield* look(laptop, box, laptop);
       const read = yield* serverOf(laptop).budgets.read(top);
-      const { used } = yield* serverOf(box).here.take(link.sessionId, {
-        revision: 0,
-        lines: [],
-      });
-      const now = { here: read.budget?.usedUsd ?? 0, there: used[0]?.usedUsd ?? 0 };
+      const tree = yield* on(
+        box,
+        Effect.flatMap(BudgetStore.BudgetStore, (store) => store.treeOf([child])),
+      );
+      const held = yield* serverOf(box).here.held(tree, yield* DateTime.now);
+      const now = { here: read.budget?.usedUsd ?? 0, there: held[0]?.usedUsd ?? 0 };
       assert.isAtLeast(now.here, known.here);
       if (step !== "restart") assert.isAtLeast(now.there, known.there);
       known = now;

@@ -290,13 +290,7 @@ const make = Effect.gen(function* () {
           parents,
           updatedAt: artifact.updatedAt,
           behind: !threadRecords.enabled || artifact.dueAt !== null,
-          cloudflare: Option.isNone(yield* cloudflare.account)
-            ? ("off" as const)
-            : artifact.saveError !== null
-              ? ("failing" as const)
-              : artifact.savedRevision < artifact.revision
-                ? ("waiting" as const)
-                : ("saved" as const),
+          cloudflare: CloudflareArtifacts.saveState(yield* cloudflare.account, artifact),
         };
       }),
     ),

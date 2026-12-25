@@ -3,12 +3,12 @@ import type {
   ThreadBudget,
   ThreadBudgetId,
   ThreadBudgetLine,
-  ThreadBudgetLinkedMachine,
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { type HeldLine, leftOf } from "./budgetLines.ts";
+import type { MachineCosts } from "./budgetMachines.ts";
 import { type BudgetStanding, sameTime } from "./budgetPolicy.ts";
 import { type BudgetThread, type BudgetTree, childrenOf, threadsUnder } from "./budgetTree.ts";
 
@@ -23,7 +23,7 @@ export interface BudgetOver {
   readonly leftUsd: number | null;
   readonly stopAt: DateTime.Utc | null;
   readonly threadIds: ReadonlyArray<ThreadId>;
-  readonly machines: ReadonlyArray<ThreadBudgetLinkedMachine>;
+  readonly machines: MachineCosts;
 }
 
 export interface RemoteThread {
@@ -120,6 +120,7 @@ export const oversOf = (
   budgets: ReadonlyArray<{
     readonly thread: BudgetThread;
     readonly budget: ThreadBudget;
+    readonly machines: MachineCosts;
     readonly standing: Pick<BudgetStanding, "usedUsd" | "stopUsd" | "stopAt">;
   }>,
   held: ReadonlyArray<HeldLine>,
@@ -130,7 +131,7 @@ export const oversOf = (
     ...threadsUnder(children, threadId).map(({ id }) => id),
   ];
   return [
-    ...budgets.map(({ thread, budget, standing }) => ({
+    ...budgets.map(({ thread, budget, machines, standing }) => ({
       id: budget.id,
       from: { environmentId: hereId, threadId: thread.id },
       title: thread.title,
@@ -138,7 +139,7 @@ export const oversOf = (
       leftUsd: standing.stopUsd === null ? null : Math.max(0, standing.stopUsd - standing.usedUsd),
       stopAt: standing.stopAt,
       threadIds: withUnder(thread.id),
-      machines: budget.linked,
+      machines,
     })),
     ...held.map((one) => ({
       id: one.line.id,

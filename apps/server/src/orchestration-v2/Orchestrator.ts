@@ -20382,7 +20382,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.budget-lines.write": {
         const { thread } = yield* loadProjectionForCommand(command, []);
         const budgetsAbove = linesAfterWrite(thread.budgetsAbove ?? [], command);
-        if (budgetsAbove === null || thread.deletedAt !== null) break;
+        if (budgetsAbove === null) break;
         yield* emit(
           events,
           command,

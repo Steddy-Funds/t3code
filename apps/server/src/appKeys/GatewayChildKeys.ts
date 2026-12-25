@@ -48,6 +48,8 @@ export type ChildKeysAnswer = typeof ChildKeysAnswer.Type;
 const PutAnswer = Schema.Struct({ id: Schema.String, used_usd: Count });
 
 const decodeKeys = Schema.decodeUnknownEffect(ChildKeysAnswer);
+const isListOfKeys = Schema.is(Schema.Struct({ keys: Schema.Array(Schema.Unknown) }));
+const countKeys = (body: unknown) => (isListOfKeys(body) ? body.keys.length : 0);
 const decodePut = Schema.decodeUnknownEffect(PutAnswer);
 
 const failureMessages = {
@@ -134,7 +136,12 @@ const make = Effect.gen(function* () {
     list: Effect.fn("GatewayChildKeys.list")(function* (parent, after) {
       const query = after === undefined ? "" : `?${new URLSearchParams({ after })}`;
       const body = yield* ask(parent, (url) => HttpClientRequest.get(`${url}${query}`));
-      return yield* decodeKeys(body).pipe(Effect.mapError(() => unavailable("no_child_keys")));
+      const answer = yield* decodeKeys(body).pipe(
+        Effect.mapError(() => unavailable("no_child_keys")),
+      );
+      const unreadable = countKeys(body) - answer.keys.length;
+      if (unreadable > 0) yield* Effect.logWarning("app-keys.unreadable-keys", { unreadable });
+      return answer;
     }),
     put: Effect.fn("GatewayChildKeys.put")(function* (parent, { id, keySha256, label, terms }) {
       const body = yield* ask(parent, (url) =>

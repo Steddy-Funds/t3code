@@ -12814,8 +12814,15 @@
   "fa38c677c3af4f00": "Dieses Projekt hat keinen Checkout in den ausgewählten verbundenen Umgebungen. Ändere den Filter oben.",
   "4614a422f1430cd7": "Name",
   "89c5ab924f851b78": "Checkout entfernen",
+  "923433741e1c10a2": "Verbunden",
   "e127a4080352792f": "Verbinden, um Modelle zu laden",
   "4a5edce8eacf5f5a": "Unvollständige Verbindung entfernen",
+  "df97f92a03d0354e": "Verbindung trennen?",
+  "d9713e074eda1c8e": [
+    "Laufende Threads mit dieser Verbindung auf ",
+    ["environment"],
+    " werden beendet. Der Thread-Verlauf bleibt erhalten."
+  ],
   "76a590ec14e574b9": "Die Anbieter-Dokumentation konnte nicht geöffnet werden.",
   "59c47b8b26ebf553": ["Kontooptionen für ", ["provider"]],
   "0f76020eb2fe072e": ["Bei ", ["provider"], " anmelden"],

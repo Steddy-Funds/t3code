@@ -6,7 +6,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
-import { ThreadBudgetAbove, ThreadBudgetId } from "./threadBudget.ts";
+import { ThreadBudgetAbove } from "./threadBudget.ts";
 
 export const PEER_LINK_BUDGET_LINES_ROUTE = "/api/links/budgets";
 
@@ -44,12 +44,6 @@ export const ThreadBudgetLinesResult = Schema.Struct({
   revision: NonNegativeInt,
   isTaken: Schema.Boolean,
   refusedThreadIds: Schema.Array(ThreadId),
-  used: ForwardCompatibleArray(
-    Schema.Struct({
-      id: ThreadBudgetId,
-      usedUsd: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
-    }),
-  ),
   late: ForwardCompatibleArray(ThreadBudgetLateThread),
   nextDueAt: Schema.NullOr(Schema.DateTimeUtcFromString),
 });

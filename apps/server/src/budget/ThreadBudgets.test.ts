@@ -14,7 +14,7 @@ import {
   ProviderTurnId,
   pauseOf,
   type ThreadBudget,
-  type ThreadBudgetError,
+  ThreadBudgetError,
   ThreadId,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -22,10 +22,13 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Random from "effect/Random";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import type { ChildKey } from "../appKeys/GatewayChildKeys.ts";
+import * as ThreadAppUsage from "../appKeys/ThreadAppUsage.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -41,7 +44,6 @@ import * as BudgetCounting from "./BudgetCounting.ts";
 import * as BudgetFigures from "./BudgetFigures.ts";
 import * as BudgetLinesHere from "./BudgetLinesHere.ts";
 import * as BudgetLinks from "./BudgetLinks.ts";
-import * as BudgetMachineCosts from "./BudgetMachineCosts.ts";
 import * as BudgetMessages from "./BudgetMessages.ts";
 import * as BudgetPauses from "./BudgetPauses.ts";
 import * as BudgetQuickAction from "./BudgetQuickAction.ts";
@@ -53,6 +55,7 @@ import * as ThreadBudgetWorker from "./ThreadBudgetWorker.ts";
 
 const HERE = EnvironmentId.make("environment-here");
 const THERE = EnvironmentId.make("environment-there");
+const BEHIND = EnvironmentId.make("environment-behind");
 const instanceId = ProviderInstanceId.make("codex");
 const driver = ProviderDriverKind.make("codex");
 const modelSelection = { instanceId, model: "gpt-5.1-codex" };
@@ -104,6 +107,7 @@ const layerServer = Layer.mergeAll(
     ),
   ),
   Layer.provideMerge(ProjectionStore.layer),
+  Layer.provideMerge(ThreadAppUsage.layer),
   Layer.provideMerge(ServerSettings.layerTest({})),
   Layer.provideMerge(layerDatabase),
   Layer.provideMerge(NodeCrypto.layer),
@@ -113,15 +117,20 @@ interface Cost {
   readonly threadId: ThreadId;
   readonly usd: number;
   readonly atMs: number;
+  readonly app?: string;
 }
 
 const makeWorld = () => ({
   costs: [] as Array<Cost>,
   managerOf: new Map<ThreadId, ThreadId>(),
+  machineOf: new Map<ThreadId, EnvironmentId>(),
+  silent: new Set<EnvironmentId>(),
   reads: 0,
   writes: 0,
   failsToSend: false,
   failsToWrite: false,
+  failsToCount: false,
+  countsFromEarlierMs: 0,
   pausedAtUsd: new Map<ThreadId, number | undefined>(),
   failsToStop: new Set<ThreadId>(),
 });
@@ -129,42 +138,61 @@ type World = ReturnType<typeof makeWorld>;
 
 const countingOf = (world: World): BudgetCounting.BudgetCounting["Service"] => ({
   readAll: (asks) =>
-    Effect.sync(() => {
+    Effect.suspend(() => {
       world.reads += 1;
+      if (world.failsToCount)
+        return Effect.fail(new ThreadBudgetError({ reason: "failed", detail: "no answer" }));
       const isUnder = (threadId: ThreadId, top: ThreadId): boolean => {
         const manager = world.managerOf.get(threadId);
         return threadId === top || (manager !== undefined && isUnder(manager, top));
       };
-      return new Map(
+      const counts = new Map(
         asks.map(({ threadId, since }): [ThreadId, BudgetCounting.BudgetCount] => {
+          const machineOf = (id: ThreadId) => world.machineOf.get(id) ?? HERE;
           const costs = world.costs.filter(
             (cost) =>
               isUnder(cost.threadId, threadId) &&
-              (since === null || cost.atMs >= since.epochMilliseconds),
+              !world.silent.has(machineOf(cost.threadId)) &&
+              (since === null || cost.atMs >= since.epochMilliseconds - world.countsFromEarlierMs),
           );
           const sumOf = (some: ReadonlyArray<Cost>) => some.reduce((sum, { usd }) => sum + usd, 0);
-          const ids = [...new Set(costs.map((cost) => cost.threadId))];
+          const turns = costs.filter(({ app }) => app === undefined);
+          const calls = costs.filter(({ app }) => app !== undefined);
+          const agents = [...new Set(turns.map((cost) => cost.threadId))].filter(
+            (id) => id !== threadId,
+          );
+          const machines = [...new Set(costs.map((cost) => machineOf(cost.threadId)))].filter(
+            (id) => id !== HERE,
+          );
           return [
             threadId,
             {
               usedUsd: sumOf(costs),
-              ownUsd: sumOf(costs.filter((cost) => cost.threadId === threadId)),
-              threads: ids.length,
-              isPartial: false,
-              agents: ids
-                .filter((id) => id !== threadId)
-                .map((id) => ({
-                  environmentId: HERE,
-                  threadId: id,
-                  title: id,
-                  usedUsd: sumOf(costs.filter((cost) => cost.threadId === id)),
-                })),
+              ownUsd: sumOf(turns.filter((cost) => cost.threadId === threadId)),
+              isPartial: world.silent.size > 0,
+              agents: agents.map((id) => ({
+                environmentId: machineOf(id),
+                threadId: id,
+                title: id,
+                usedUsd: sumOf(turns.filter((cost) => cost.threadId === id)),
+                isSettled: false,
+              })),
+              unnamedAgents: 0,
+              apps: [...new Set(calls.map(({ app }) => app!))].map((label) => {
+                const own = calls.filter(({ app }) => app === label);
+                return { label, usedUsd: sumOf(own), calls: own.length };
+              }),
+              machines: machines.map((id) => ({
+                environmentId: id,
+                costUsd: sumOf(costs.filter((cost) => machineOf(cost.threadId) === id)),
+              })),
               unpricedModels: [],
-              uncounted: [],
+              uncounted: [...world.silent].map((id) => ({ environmentId: id, label: id })),
             },
           ];
         }),
       );
+      return Effect.succeed(counts);
     }),
 });
 
@@ -215,11 +243,7 @@ const startServer = (world: World) =>
       return yield* Effect.gen(function* () {
         const worker = yield* ThreadBudgetWorker.make.pipe(
           Effect.provide(
-            Layer.mergeAll(
-              BudgetLinesHere.layer,
-              BudgetLinks.layerNone,
-              BudgetAppKeys.layerNone,
-            ).pipe(Layer.provideMerge(BudgetMachineCosts.layer)),
+            Layer.mergeAll(BudgetLinesHere.layer, BudgetLinks.layerNone, BudgetAppKeys.layerNone),
           ),
         );
         const budgets = yield* ThreadBudgetsLive.make.pipe(
@@ -405,12 +429,62 @@ const setRun = (threadId: ThreadId, status: OrchestrationV2Run["status"]) =>
     });
   });
 
+const patchLastRun = (threadId: ThreadId, patch: Partial<OrchestrationV2Run>, index = -1) =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const run = (yield* runsOf(threadId)).at(index)!;
+    yield* projections.apply({
+      id: EventId.make(`event:${run.id}:${JSON.stringify(patch)}`),
+      type: "run.updated",
+      threadId,
+      runId: run.id,
+      occurredAt: yield* DateTime.now,
+      payload: { ...run, ...patch },
+    });
+  });
+
 const working = (world: World, name: string, options?: Parameters<typeof newThread>[2]) =>
   newThread(world, name, options).pipe(Effect.tap((threadId) => setRun(threadId, "running")));
 
-const spend = (world: World, threadId: ThreadId, usd: number) =>
+const spend = (world: World, threadId: ThreadId, usd: number, app?: string) =>
   Effect.gen(function* () {
-    world.costs.push({ threadId, usd, atMs: (yield* DateTime.now).epochMilliseconds });
+    const atMs = (yield* DateTime.now).epochMilliseconds;
+    world.costs.push({ threadId, usd, atMs, ...(app !== undefined && { app }) });
+  });
+
+const threadOn = (world: World, machine: EnvironmentId, name: string, manager: ThreadId) => {
+  const threadId = ThreadId.make(name);
+  world.managerOf.set(threadId, manager);
+  world.machineOf.set(threadId, machine);
+  return threadId;
+};
+
+const callApp = (threadId: ThreadId, total: { readonly calls: number }) =>
+  Effect.gen(function* () {
+    const usage = yield* ThreadAppUsage.ThreadAppUsage;
+    const now = yield* DateTime.now;
+    yield* usage.record(
+      [
+        {
+          threadId,
+          label: "documents",
+          total: {
+            id: `key-${threadId}`,
+            counting_since: DateTime.makeUnsafe(0),
+            used_usd: total.calls,
+            calls: total.calls,
+            tokens: {
+              input: 0,
+              cached_input: 0,
+              cache_write_5m: 0,
+              cache_write_1h: 0,
+              output: 0,
+            },
+          } as ChildKey,
+        },
+      ],
+      now,
+    );
   });
 
 const noticesTo = (threadId: ThreadId) =>
@@ -559,7 +633,32 @@ describe("the worker", () => {
     ),
   );
 
-  it.effect("tells each thing once over a restart, also when the server goes down in between", () =>
+  it.effect("takes a thread whose app still makes calls for one at work", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        const child = yield* working(world, "child", { under: top });
+        yield* setRun(top, "completed");
+        yield* setRun(child, "completed");
+        yield* server.budgets.set(user, { threadId: top, usd: 100 });
+        yield* callApp(child, { calls: 1 });
+        yield* TestClock.adjust("3 minutes");
+        yield* spend(world, child, 101, "documents");
+        yield* server.refresh;
+        assert.deepEqual(yield* warningsTo(top), []);
+
+        yield* callApp(child, { calls: 2 });
+        yield* server.refresh;
+        assert.lengthOf(yield* warningsTo(top), 1);
+      }),
+    ),
+  );
+
+  it.effect.each([
+    { name: "before it sent", fails: "failsToSend" },
+    { name: "after it sent, before it wrote that down", fails: "failsToWrite" },
+  ] as const)("tells each thing once when the server goes down $name", ({ fails }) =>
     scenario((world) =>
       Effect.gen(function* () {
         const before = yield* startServer(world);
@@ -569,9 +668,9 @@ describe("the worker", () => {
         yield* before.budgets.set(agent(top), { threadId: child, dueAt: yield* inMinutes(60) });
         yield* spend(world, top, 91);
         yield* TestClock.adjust("60 minutes");
-        world.failsToSend = true;
+        world[fails] = true;
         yield* before.refresh;
-        world.failsToSend = false;
+        world[fails] = false;
         yield* TestClock.adjust("6 minutes");
 
         const between = yield* startServer(world);
@@ -707,6 +806,32 @@ describe("the worker", () => {
           assert.equal((yield* budgetOf(top))?.wentOnTo.usd, 150);
         }),
       ),
+  );
+
+  it.effect("stops a thread that was making its sandbox at the next look", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        const child = yield* newThread(world, "child", { under: top });
+        yield* patchLastRun(child, { status: "preparing", place: "sandbox" });
+        yield* server.budgets.set(user, { threadId: top, usd: 10, hard: true });
+        yield* spend(world, top, 10);
+        yield* server.refresh;
+        assert.isTrue(yield* isStopped(top));
+        assert.isFalse(yield* isStopped(child));
+
+        yield* saySomething(child, "meanwhile");
+        const statusesOf = (threadId: ThreadId) =>
+          runsOf(threadId).pipe(Effect.map((runs) => runs.map(({ status }) => status)));
+        assert.deepEqual(yield* statusesOf(child), ["preparing", "queued"]);
+
+        yield* patchLastRun(child, { status: "running" }, 0);
+        yield* server.refresh;
+        assert.isTrue(yield* isStopped(child));
+        assert.equal((yield* statusesOf(child))[1], "queued");
+      }),
+    ),
   );
 
   it.effect("starts nothing under a stopped thread, from the user's one turn either", () =>
@@ -1073,35 +1198,217 @@ describe("Let it go on", () => {
         }),
       ),
   );
-});
 
-describe("what is used", () => {
-  it.effect("never falls when costs vanish, over a restart too", () =>
+  it.effect.each([{ who: "the user" }, { who: "its own agent" }])(
+    "ends for the figure $who names again, and stops what is spent or late",
+    ({ who }) =>
+      scenario((world) =>
+        Effect.gen(function* () {
+          const by = (threadId: ThreadId) => (who === "the user" ? user : agent(threadId));
+          const server = yield* startServer(world);
+          const top = yield* working(world, "top");
+          yield* server.budgets.set(user, { threadId: top, usd: 600 });
+          yield* spend(world, top, 760);
+          yield* server.refresh;
+          yield* server.budgets.goOn(user, { threadId: top });
+          assert.isFalse(yield* isStopped(top));
+          yield* server.budgets.set(by(top), { threadId: top, usd: 600 });
+          assert.deepEqual((yield* budgetOf(top))?.wentOnTo, {});
+          assert.isTrue(yield* isStopped(top));
+          const { changedAt } = (yield* budgetOf(top))!;
+          yield* TestClock.adjust("1 second");
+          yield* server.budgets.set(by(top), { threadId: top, usd: 600 });
+          assert.deepEqual((yield* budgetOf(top))?.changedAt, changedAt);
+
+          const late = yield* working(world, "late");
+          const dueAt = yield* inMinutes(60);
+          yield* server.budgets.set(user, { threadId: late, dueAt });
+          yield* TestClock.adjust("61 minutes");
+          yield* server.refresh;
+          assert.isTrue(yield* isStopped(late));
+          yield* server.budgets.goOn(user, { threadId: late });
+          assert.isFalse(yield* isStopped(late));
+          yield* server.budgets.set(by(late), {
+            threadId: late,
+            dueAt,
+          });
+          assert.deepEqual((yield* budgetOf(late))?.wentOnTo, {});
+          assert.isTrue(yield* isStopped(late));
+        }),
+      ),
+  );
+
+  it.effect("ends below a manager whose date is named again, in one write", () =>
     scenario((world) =>
       Effect.gen(function* () {
         const server = yield* startServer(world);
         const top = yield* working(world, "top");
-        yield* server.budgets.set(user, { threadId: top, usd: 100 });
-        yield* spend(world, top, 60);
+        const child = yield* working(world, "child", { under: top });
+        const dueAt = yield* inMinutes(60);
+        yield* server.budgets.set(user, { threadId: top, usd: 100, dueAt });
+        yield* server.budgets.set(user, { threadId: child, usd: 10, dueAt });
+        const on = yield* inMinutes(90);
+        yield* server.budgets.goOn(user, { threadId: top, at: on });
+        yield* server.budgets.goOn(user, { threadId: child, at: on });
+        yield* TestClock.adjust("1 second");
+        yield* server.budgets.set(user, { threadId: top, dueAt });
+        const pulled = yield* budgetOf(child);
+        assert.deepEqual(pulled?.wentOnTo, {});
+        yield* TestClock.adjust("1 second");
         yield* server.refresh;
-        world.costs.length = 0;
+        assert.deepEqual(yield* budgetOf(child), pulled);
+      }),
+    ),
+  );
+});
+
+describe("what is used", () => {
+  it.effect("never falls, whatever vanishes, fails or restarts in whatever order", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        let server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        const child = yield* working(world, "child", { under: top });
+        const far = threadOn(world, THERE, "far", top);
+        yield* server.budgets.set(user, { threadId: top, usd: 20, hard: true });
+        const steps = [
+          spend(world, far, 1.3),
+          Effect.sync(() => {
+            if (!world.silent.delete(THERE)) world.silent.add(THERE);
+          }),
+          spend(world, top, 1.7),
+          spend(world, child, 2.3),
+          Effect.sync(() => {
+            world.costs = world.costs.filter(({ threadId }) => threadId !== child);
+          }),
+          Effect.sync(() => {
+            world.costs.shift();
+          }),
+          Effect.sync(() => {
+            world.failsToCount = !world.failsToCount;
+          }),
+          startServer(world).pipe(
+            Effect.map((next) => {
+              server = next;
+            }),
+          ),
+        ];
+        let highestUsd = 0;
+        let wasOut = false;
+        for (const _ of Array.from({ length: 300 })) {
+          yield* steps[yield* Random.nextIntBetween(0, steps.length - 1)]!;
+          yield* server.refresh;
+          const { budget } = yield* threadOf(top);
+          const usedUsd = yield* server.figures.usedUsd(budget!);
+          assert.isAtLeast(usedUsd, highestUsd);
+          highestUsd = usedUsd;
+          const isOut = yield* isStopped(top);
+          assert.isTrue(isOut || !wasOut);
+          wasOut = isOut;
+        }
+        assert.isTrue(wasOut);
+      }).pipe(Random.withSeed("used never falls")),
+    ),
+  );
+
+  it.effect("keeps the last cost of a machine that is silent, and adds what is new here", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const before = yield* startServer(world);
+        const top = yield* working(world, "top");
+        const near = threadOn(world, THERE, "near", top);
+        const behind = threadOn(world, BEHIND, "behind", near);
+        yield* before.budgets.set(user, { threadId: top, usd: 100 });
+        yield* spend(world, top, 10);
+        yield* spend(world, near, 20);
+        yield* spend(world, behind, 5);
+        yield* before.refresh;
+        world.silent.add(THERE);
+        yield* spend(world, top, 1);
+        yield* before.refresh;
+        assert.equal((yield* before.budgets.read(top)).budget?.usedUsd, 36);
+
+        const server = yield* startServer(world);
+        yield* spend(world, top, 2);
         yield* server.refresh;
-        assert.equal((yield* server.budgets.read(top)).budget?.usedUsd, 60);
-        const after = yield* startServer(world);
-        yield* after.refresh;
-        assert.equal((yield* after.budgets.read(top)).budget?.usedUsd, 60);
+        assert.equal((yield* server.budgets.read(top)).budget?.usedUsd, 38);
+
+        world.silent.clear();
+        yield* spend(world, near, 4);
+        yield* server.refresh;
+        assert.equal((yield* server.budgets.read(top)).budget?.usedUsd, 42);
+
+        world.costs = world.costs.filter(({ threadId }) => threadId !== behind);
+        yield* spend(world, top, 3);
+        yield* server.refresh;
+        assert.equal((yield* server.budgets.read(top)).budget?.usedUsd, 45);
       }),
     ),
   );
 
-  it.effect("starts at nothing, whatever the thread cost before", () =>
+  it.effect("is the sum of the thread, its agents, its apps and the rest", () =>
     scenario((world) =>
       Effect.gen(function* () {
         const server = yield* startServer(world);
         const top = yield* working(world, "top");
-        yield* spend(world, top, 500);
+        const child = yield* working(world, "child", { under: top });
+        const far = threadOn(world, THERE, "far", top);
+        yield* server.budgets.set(user, { threadId: top, usd: 100 });
+        yield* spend(world, top, 10);
+        yield* spend(world, child, 7);
+        yield* spend(world, far, 20);
+        yield* spend(world, child, 5, "documents");
+        yield* server.refresh;
+        const rowsOf = (threadId: ThreadId) =>
+          server.budgets.read(threadId).pipe(
+            Effect.map(({ ownUsd, agents, apps, rest }) => ({
+              ownUsd,
+              agents: agents.map(({ title, usedUsd }) => [title, usedUsd]),
+              apps: apps.map(({ label, usedUsd }) => [label, usedUsd]),
+              restUsd: rest.usedUsd,
+            })),
+          );
+        assert.deepEqual(yield* rowsOf(top), {
+          ownUsd: 10,
+          agents: [
+            ["far", 20],
+            ["child", 7],
+          ],
+          apps: [["documents", 5]],
+          restUsd: 0,
+        });
+
+        world.silent.add(THERE);
+        yield* server.refresh;
+        assert.deepEqual(yield* rowsOf(top), {
+          ownUsd: 10,
+          agents: [["child", 7]],
+          apps: [["documents", 5]],
+          restUsd: 20,
+        });
+      }),
+    ),
+  );
+
+  it.effect("starts at nothing, and counts each cost around the change once", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        world.countsFromEarlierMs = 30_000;
+        yield* spend(world, top, 400);
+        yield* TestClock.adjust("40 seconds");
+        yield* spend(world, top, 100);
+        yield* TestClock.adjust("10 seconds");
         const { budget } = yield* server.budgets.set(user, { threadId: top, usd: 100 });
         assert.equal(budget?.usedUsd, 0);
+        yield* spend(world, top, 7);
+        yield* server.refresh;
+        assert.equal((yield* server.budgets.read(top)).budget?.usedUsd, 7);
+        yield* TestClock.adjust("1 minute");
+        yield* spend(world, top, 5);
+        yield* server.refresh;
+        assert.equal((yield* server.budgets.read(top)).budget?.usedUsd, 12);
       }),
     ),
   );

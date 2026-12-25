@@ -12551,8 +12551,15 @@
   "fa38c677c3af4f00": "This project has no checkout on the selected connected environments. Change the filter above.",
   "4614a422f1430cd7": "Name",
   "89c5ab924f851b78": "Remove checkout",
+  "923433741e1c10a2": "Connected",
   "e127a4080352792f": "Connect to load models",
   "4a5edce8eacf5f5a": "Remove incomplete connection",
+  "df97f92a03d0354e": "Disconnect?",
+  "d9713e074eda1c8e": [
+    "Running threads that use this connection on ",
+    ["environment"],
+    " will stop. Thread history is kept."
+  ],
   "76a590ec14e574b9": "Could not open the provider docs.",
   "59c47b8b26ebf553": [["provider"], " account options"],
   "0f76020eb2fe072e": ["Sign in to ", ["provider"]],

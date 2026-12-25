@@ -15,6 +15,7 @@ import {
 
 const Usd = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
 const UsdLimit = Schema.Finite.check(Schema.isGreaterThan(0));
+const UsdLimitToSet = UsdLimit.check(Schema.isLessThanOrEqualTo(1_000_000_000));
 const Percent = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
 const Time = Schema.DateTimeUtcFromString;
 
@@ -108,7 +109,7 @@ export type ThreadBudgetSettingsPatch = typeof ThreadBudgetSettingsPatch.Type;
 
 export const ThreadBudgetSetInput = Schema.Struct({
   threadId: ThreadId,
-  usd: Schema.optionalKey(Schema.NullOr(UsdLimit)),
+  usd: Schema.optionalKey(Schema.NullOr(UsdLimitToSet)),
   dueAt: Schema.optionalKey(Schema.NullOr(Time)),
   hard: Schema.optionalKey(Schema.Boolean),
 });
@@ -120,7 +121,7 @@ export type ThreadBudgetClearInput = typeof ThreadBudgetClearInput.Type;
 export const ThreadBudgetGoOnInput = Schema.Struct({
   threadId: ThreadId,
   budgetId: ThreadBudgetId,
-  to: ThreadBudgetStop,
+  to: Schema.Struct({ ...ThreadBudgetStop.fields, usd: Schema.optionalKey(UsdLimitToSet) }),
 });
 export type ThreadBudgetGoOnInput = typeof ThreadBudgetGoOnInput.Type;
 

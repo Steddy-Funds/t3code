@@ -307,7 +307,6 @@ import * as BudgetFigures from "./budget/BudgetFigures.ts";
 import * as BudgetLinesHere from "./budget/BudgetLinesHere.ts";
 import * as BudgetLinesHttp from "./budget/budgetLinesHttp.ts";
 import * as BudgetLinks from "./budget/BudgetLinks.ts";
-import * as BudgetMachineCosts from "./budget/BudgetMachineCosts.ts";
 import * as BudgetMessages from "./budget/BudgetMessages.ts";
 import * as BudgetMoves from "./budget/BudgetMoves.ts";
 import * as BudgetPauses from "./budget/BudgetPauses.ts";
@@ -327,6 +326,7 @@ import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as ThreadSnoozeLog from "./orchestration-v2/ThreadSnoozeLog.ts";
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
 import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
+import * as ThreadArtifactReader from "./threadRecords/ThreadArtifactReader.ts";
 import * as ThreadRecords from "./threadRecords/ThreadRecords.ts";
 import * as ThreadRecordWorker from "./threadRecords/ThreadRecordWorker.ts";
 import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
@@ -834,7 +834,10 @@ const layerTaskFolders = TaskFolders.layer.pipe(
   Layer.provide(layerGitWorkflow),
 );
 
-const layerGatewayKeys = GatewayKeys.layer.pipe(Layer.provide(ProjectionStoreV2.layer));
+const layerGatewayKeys = GatewayKeys.layer.pipe(
+  Layer.provide(ProjectionStoreV2.layer),
+  Layer.provide(SecretResolver.layer),
+);
 
 const layerKeyUse = KeyUse.layer.pipe(
   Layer.provide(layerGatewayKeys),
@@ -903,7 +906,7 @@ const layerThreadRecordWorker = Layer.effectDiscard(
     yield* worker.start(orchestrator.streamDomainEvents);
   }),
 ).pipe(
-  Layer.provideMerge(ThreadRecordWorker.layer),
+  Layer.provideMerge(Layer.merge(ThreadRecordWorker.layer, ThreadArtifactReader.layer)),
   Layer.provide(ThreadRecords.layer),
   Layer.provide(ProjectionMaintenance.layer),
   Layer.provide(ProcessRunner.layer),
@@ -1182,7 +1185,6 @@ const layerThreadBudgets = BudgetMoves.layer.pipe(
   Layer.provide(
     Layer.merge(layerBudgetLinks, BudgetAppKeys.layer.pipe(Layer.provide(layerAppKeys))),
   ),
-  Layer.provide(BudgetMachineCosts.layer),
   Layer.provide(BudgetMessages.layer),
   Layer.provide(BudgetPauses.layer),
   Layer.provide(BudgetCounting.layer),
@@ -1195,7 +1197,12 @@ const layerRuntimeDependencies = layerThreadBudgets.pipe(
   Layer.provideMerge(layerRuntimeCoreDependencies),
   Layer.provideMerge(
     Layer.merge(BudgetTurnLine.layer, BudgetQuickAction.layer).pipe(
-      Layer.provideMerge(Layer.merge(BudgetFigures.layer, BudgetStore.layer)),
+      Layer.provideMerge(
+        Layer.merge(
+          BudgetFigures.layer,
+          BudgetStore.layer.pipe(Layer.provide(ThreadAppUsage.layer)),
+        ),
+      ),
     ),
   ),
   Layer.provideMerge(layerThreadUsage),

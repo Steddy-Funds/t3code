@@ -2787,6 +2787,15 @@ const WsOrchestrationV2GetWorktreeThreadIdsRpc = Rpc.make(
   },
 );
 
+const WsOrchestrationV2RecheckRemoteAgentsRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.recheckRemoteAgents,
+  {
+    payload: OrchestrationV2RpcSchemas.recheckRemoteAgents.input,
+    success: OrchestrationV2RpcSchemas.recheckRemoteAgents.output,
+    error: EnvironmentAuthorizationError,
+  },
+);
+
 const WsOrchestrationV2GetOlderSettledThreadsRpc = Rpc.make(
   ORCHESTRATION_V2_WS_METHODS.getOlderSettledThreads,
   {
@@ -3473,6 +3482,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2GetThreadLinkMetadataRpc,
   WsOrchestrationV2GetThreadOpeningPromptRpc,
   WsOrchestrationV2GetWorktreeThreadIdsRpc,
+  WsOrchestrationV2RecheckRemoteAgentsRpc,
   WsOrchestrationV2GetOlderSettledThreadsRpc,
   WsOrchestrationV2GetThreadProjectionRpc,
   WsOrchestrationV2LaunchThreadRpc,

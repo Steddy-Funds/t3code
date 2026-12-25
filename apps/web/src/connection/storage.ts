@@ -14,6 +14,7 @@ import {
   removeConnectionFromCatalog,
   setConnectionEnabledInCatalog,
   setConnectionPinnedInCatalog,
+  setConnectionReachedInCatalog,
   setLastConnectedRouteInCatalog,
   setRoutesInCatalog,
   replaceCatalogValue,
@@ -157,6 +158,8 @@ const PERSISTENCE_FAILURE = {
     msg`Could not set connection enabled: ${{ cause }}`,
   "set-connection-pinned": ({ cause }: { cause: string }) =>
     msg`Could not set connection pinned: ${{ cause }}`,
+  "set-connection-reached": ({ cause }: { cause: string }) =>
+    msg`Could not save connection state: ${{ cause }}`,
   "load-shell": ({ cause }: { cause: string }) => msg`Could not load shell: ${{ cause }}`,
   "save-shell": ({ cause }: { cause: string }) => msg`Could not save shell: ${{ cause }}`,
   "load-thread": ({ cause }: { cause: string }) => msg`Could not load thread: ${{ cause }}`,
@@ -832,6 +835,10 @@ export const layer = Layer.effectContext(
         Effect.map((document) => document.pinnedEnvironmentIds),
         Effect.mapError((cause) => persistenceError("list-pinned-targets", cause)),
       ),
+      listUnreached: catalog.read.pipe(
+        Effect.map((document) => document.unreachedEnvironmentIds ?? []),
+        Effect.mapError((cause) => persistenceError("list-targets", cause)),
+      ),
       listLastConnectedRoutes: catalog.read.pipe(
         Effect.map(lastConnectedRoutesFromCatalog),
         Effect.mapError((cause) => persistenceError("list-targets", cause)),
@@ -879,6 +886,12 @@ export const layer = Layer.effectContext(
             .update((document) => setConnectionPinnedInCatalog(document, environmentId, pinned))
             .pipe(Effect.mapError((cause) => persistenceError("set-connection-pinned", cause)));
         },
+      ),
+      setReached: Effect.fn("Persistence.ConnectionRegistrationStore.setReached")(
+        (environmentId, reached) =>
+          catalog
+            .update((document) => setConnectionReachedInCatalog(document, environmentId, reached))
+            .pipe(Effect.mapError((cause) => persistenceError("set-connection-reached", cause))),
       ),
       setLastConnectedRoute: Effect.fn(
         "Persistence.ConnectionRegistrationStore.setLastConnectedRoute",

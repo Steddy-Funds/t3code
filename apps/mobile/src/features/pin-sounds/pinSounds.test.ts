@@ -1,3 +1,4 @@
+import type { ThreadAgents } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentShellState } from "@t3tools/client-runtime/state/shell";
 import {
   EnvironmentId,
@@ -90,7 +91,7 @@ function setup() {
   const audioListeners = new Set<() => void>();
   let audioTaken = false;
   const requestsAtom = Atom.make(new Map());
-  const agentsWorkingAtom = Atom.make<ReadonlySet<ThreadId>>(new Set<ThreadId>());
+  const threadAgentsAtom = Atom.make<ReadonlyMap<ThreadId, ThreadAgents>>(new Map());
   const listeners = new Set<(inFront: boolean) => void>();
   const sounds: string[] = [];
   const ringingHere = vi.fn();
@@ -132,7 +133,7 @@ function setup() {
     ),
     hiddenThreadKeysAtom: Atom.make(new Set<string>()),
     pendingSubagentRequestsAtom: () => requestsAtom,
-    agentsWorkingAtom: () => agentsWorkingAtom,
+    threadAgentsAtom: () => threadAgentsAtom,
     delegatedUnderParentAtom: Atom.make(new Set<string>()),
     inFront: () => true,
     subscribeInFront: (listener) => {

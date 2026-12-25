@@ -1,5 +1,6 @@
 import { isOrchestrationV2WorkActive } from "@t3tools/contracts";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
@@ -19,7 +20,6 @@ import {
   deriveThreadRelationshipGraph,
   immediateThreadRelationships,
   isParentThreadRelationship,
-  liveSubagentCount,
   threadRelationshipRowStatus,
   orderWebThreadLineageRows,
   resolveMergeBackTargetThreadId,
@@ -46,6 +46,7 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
   type ScopedThreadRef,
+  type ServerConfig,
   type ServerProvider,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -89,14 +90,18 @@ import {
   deriveProviderInstanceEntries,
   hasInstanceBadge,
 } from "../../providerInstances";
-import { threadEnvironment } from "../../state/threads";
+import { threadEnvironment, threadFamilies } from "../../state/threads";
 import { orchestrationEnvironment, threadTitlesRead } from "../../state/orchestration";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useEnvironmentQuery } from "../../state/query";
 import { AgentElapsed } from "./AgentElapsed";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import { ThreadLineageWorkflowRow } from "./ThreadLineageWorkflowRow";
-import { reconcileProjectedSubagent, toSubagentElapsedInput } from "./threadSubagentsPanel.logic";
+import {
+  agentRequestLabel,
+  reconcileProjectedSubagent,
+  toSubagentElapsedInput,
+} from "./threadSubagentsPanel.logic";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useOwnerWindow } from "../../lib/ownerWindow";
@@ -181,6 +186,9 @@ type RemoteAgentRow = ThreadSubagentOverviewRow & { readonly remote: OverviewRem
 type LineageRow = ThreadRelationshipWalkRow | RemoteAgentRow;
 
 const lineageRowStatus = (row: LineageRow) => ("remote" in row ? row.status : row.edge.status);
+
+const NO_FAMILY_ATOM = Atom.make(null);
+const selectCountsAgents = (config: ServerConfig | null) => config?.shellAgentCounts === true;
 
 const isFinishedAgentStatus = (status: string | null | undefined) =>
   ["completed", "failed", "error", "cancelled", "interrupted", "idle"].includes(status ?? "");
@@ -370,6 +378,7 @@ function RemoteSubagentRow(props: {
       : null,
   );
   const failed = status === "failed";
+  const attention = offline ? null : agentRequestLabel(remoteChild.shell, m);
   const timing = toSubagentElapsedInput(props.row);
   const showElapsed = !failed && deriveSubagentElapsedMs(timing, 0) !== null;
   const title = relationshipThreadTitle({
@@ -405,7 +414,7 @@ function RemoteSubagentRow(props: {
             fallbackIcon={BotIcon}
             status={status}
           />
-          <span className="min-w-0 flex-1">
+          <span className="min-w-0 grow">
             <span
               className="block truncate text-left text-sm font-medium leading-4 text-foreground/85"
               dir={textDirection(title)}
@@ -414,8 +423,9 @@ function RemoteSubagentRow(props: {
             </span>
           </span>
           <AgentsWorkingBelow count={props.workingBelow} />
+          {/* The machine's name gives way first: the title says which agent this is. */}
           <span
-            className={`flex max-w-1/2 shrink-0 gap-1 text-2xs ${failed ? "text-destructive" : "text-muted-foreground"}`}
+            className={`flex min-w-20 max-w-1/2 shrink-20 justify-end gap-1 text-2xs ${failed ? "text-destructive" : "text-muted-foreground"}`}
           >
             <span className="truncate">
               <T>
@@ -424,7 +434,9 @@ function RemoteSubagentRow(props: {
             </span>
             <span className="shrink-0 tabular-nums">
               ·{" "}
-              {showElapsed ? (
+              {attention !== null ? (
+                <span className="font-medium text-info">{attention}</span>
+              ) : showElapsed ? (
                 <AgentElapsed agent={timing} compact />
               ) : offline ? (
                 gt({ context: "agent status" })`Offline`
@@ -574,9 +586,10 @@ export function ThreadRelationshipsPanel(props: {
   const archivedShells = archived.snapshots.find(
     (entry) => entry.environmentId === props.environmentId,
   )?.snapshot.threads;
+  const currentShell = relationshipShells.find((thread) => thread.id === props.threadId);
   const currentThread =
     projection?.thread ??
-    relationshipShells.find((thread) => thread.id === props.threadId) ??
+    currentShell ??
     archivedShells?.find((thread) => thread.id === props.threadId);
   const parentThreadId =
     currentThread?.forkedFrom?.type === "run"
@@ -629,8 +642,21 @@ export function ThreadRelationshipsPanel(props: {
   const detachErrorToastId = useRef<string | null>(null);
   const [stoppingId, setStoppingId] = useState<string | null>(null);
   const [expandedPreviousKey, setExpandedPreviousKey] = useState<string | null>(null);
+  const [familyKey, setFamilyKey] = useState<string | null>(null);
   const threadScopeKey = scopedThreadKey(ref);
   const previousExpanded = expandedPreviousKey === threadScopeKey;
+  useAtomMount(
+    props.showLineage && familyKey === threadScopeKey
+      ? threadFamilies.mountAtom(props.environmentId, props.threadId, "lineage")
+      : NO_FAMILY_ATOM,
+  );
+  const familyComplete = useAtomValue(
+    threadFamilies.completeAtom(props.environmentId, props.threadId),
+  );
+  const countsAgents = useAtomValue(
+    serverEnvironment.configValueAtom(props.environmentId),
+    selectCountsAgents,
+  );
   // Derive graphs after hooks to preserve their compiler cache.
   const providers = providersByEnvironment.get(props.environmentId);
   const derivedProviderEntries = deriveProviderInstanceEntries(providers ?? []);
@@ -671,6 +697,29 @@ export function ThreadRelationshipsPanel(props: {
   const workflowGroupsById = new Map(
     deriveWorkflowGroups(runtimeSubagents, m).map((group) => [group.workflow.id, group]),
   );
+  const liveShellIds = new Set(relationshipShells.map((thread) => thread.id));
+  const isAgentRow = ({ edge }: ThreadRelationshipWalkRow) =>
+    edge.kind === "subagent" && !isParentThreadRelationship(edge, props.threadId);
+  // A deleted or archived agent leaves its record here, and shells leave out idle ones. The thread's
+  // count says whether any agent they left out exists, and only its family says which.
+  const countsUnlistedAgents = countsAgents && liveShellIds.has(props.threadId);
+  const unlistedAgentsLeft =
+    (currentShell?.agentCount ?? 0) -
+    relationshipShells
+      .filter(
+        ({ lineage }) =>
+          lineage.parentThreadId === props.threadId &&
+          lineage.relationshipToParent === "subagent" &&
+          lineage.sideChat !== true,
+      )
+      .reduce((count, agent) => count + 1 + (agent.agentCount ?? 0), 0);
+  const noUnlistedAgent = countsUnlistedAgents && unlistedAgentsLeft <= 0;
+  const isGoneAgent = (row: ThreadRelationshipWalkRow) =>
+    isAgentRow(row) &&
+    !liveShellIds.has(row.threadId) &&
+    isFinishedAgentStatus(row.edge.status) &&
+    liveShellIds.has(props.threadId) &&
+    (familyComplete || noUnlistedAgent);
   const shells: ReadonlyArray<OrchestrationV2ThreadShell> = [
     ...relationshipShells,
     ...(archivedShells ?? []),
@@ -687,9 +736,24 @@ export function ThreadRelationshipsPanel(props: {
   const currentProject = projects.find((project) => project.id === currentThread?.projectId);
   const latestMergeBackRun = projection === null ? null : resolveLatestMergeBackRun(projection);
   const mergeTargetThreadId = resolveMergeBackTargetThreadId(projection);
+  const graphRows = immediateThreadRelationships(graph, props.threadId);
+  const goneAgentIds = new Set(graphRows.filter(isGoneAgent).map(({ threadId }) => threadId));
+  // Read once a row needs it: an agent that is not listed though it works, "Previous agents" open,
+  // or records of agents the count says are gone. It stays loaded, since its rows end the need.
+  const needsFamily =
+    previousExpanded ||
+    graphRows.some(
+      (row) =>
+        isAgentRow(row) &&
+        !liveShellIds.has(row.threadId) &&
+        (noUnlistedAgent || !isFinishedAgentStatus(row.edge.status)),
+    );
+  if (props.showLineage && needsFamily && familyKey !== threadScopeKey) {
+    setFamilyKey(threadScopeKey);
+  }
   const relationshipRows = orderWebThreadLineageRows({
     graph,
-    rows: immediateThreadRelationships(graph, props.threadId),
+    rows: graphRows.filter((row) => !goneAgentIds.has(row.threadId)),
     currentThreadId: props.threadId,
     mergeTargetThreadId,
   })
@@ -758,29 +822,6 @@ export function ThreadRelationshipsPanel(props: {
       ? "previous"
       : "active";
   });
-  const liveShellIds = new Set(relationshipShells.map((thread) => thread.id));
-  const hasOmittedAppOwnedChild = (rows: ReadonlyArray<ThreadRelationshipWalkRow>) =>
-    rows.some(({ threadId, edge }) => {
-      if (edge.kind !== "subagent" || isParentThreadRelationship(edge, props.threadId)) {
-        return false;
-      }
-      const subagent = subagentsByThreadId.get(threadId);
-      return subagent?.origin === "app_owned" && !liveShellIds.has(threadId);
-    });
-  // Idle children are omitted from the shell. Load the family once an omitted child row is visible
-  // (typically when Previous agents is expanded).
-  const family = useEnvironmentQuery(
-    props.showLineage &&
-      (hasOmittedAppOwnedChild(active) || (previousExpanded && hasOmittedAppOwnedChild(previous)))
-      ? orchestrationEnvironment.threadFamily({
-          environmentId: props.environmentId,
-          input: { threadId: props.threadId },
-        })
-      : null,
-  );
-  const familyShellById = new Map(
-    (family.data?.threads ?? []).map((thread) => [thread.id, thread]),
-  );
   // Each follow-up sent to a linked thread is its own task; the thread gets one row, like local ones.
   const { remoteActive = [], remotePrevious = [] } = groupBy(
     deriveThreadSubagentsOverview({
@@ -812,13 +853,15 @@ export function ThreadRelationshipsPanel(props: {
       expanded: previousExpanded,
     },
   ];
-  // Every agent at work below this thread, as the sidebar's agent count has it. Side chats have
-  // their own section.
-  const runningCount = liveSubagentCount(agentTree);
+  // Every agent at work below this thread, as the sidebar's agent count has it.
+  const runningCount = agentTree === null ? 0 : agentTree.live - (agentTree.working ? 1 : 0);
 
   // A linked environment's agent may have delegated this thread from there.
   const delegatedFrom = currentThread?.delegatedFrom;
-  const hasProjectionSubagents = partitionProjectionSubagents(projection).eligible.length > 0;
+  const hasProjectionSubagents = partitionProjectionSubagents(projection).eligible.some(
+    ({ childThreadId, remoteChild }) =>
+      remoteChild === undefined && (childThreadId === null || !goneAgentIds.has(childThreadId)),
+  );
 
   const lineageVisible =
     props.showLineage &&
@@ -951,11 +994,7 @@ export function ThreadRelationshipsPanel(props: {
 
   const renderRelationshipRow = ({ threadId, edge }: ThreadRelationshipWalkRow) => {
     const node = graph.nodes.get(threadId);
-    // The family read is fresher than an archived snapshot's copy of an omitted child.
-    const childThread =
-      (liveShellIds.has(threadId) ? node?.thread : familyShellById.get(threadId)) ??
-      node?.thread ??
-      null;
+    const childThread = node?.thread ?? null;
     const isSubagent = edge.kind === "subagent";
     const isMergeTarget = threadId === mergeTargetThreadId;
     const isParent = isParentThreadRelationship(edge, props.threadId);
@@ -991,6 +1030,7 @@ export function ThreadRelationshipsPanel(props: {
         ? { ...projectedAgent, status: "waiting" as const, completedAt: null }
         : (reconcileProjectedSubagent(projectedAgent, childThread) ?? undefined);
     const failed = rowStatus === "failed" || rowStatus === "error";
+    const attention = isSubagent && !isParent ? agentRequestLabel(childThread, m) : null;
     const awaitingChildren = rowStatus === AWAITING_CHILDREN_STATUS;
     // A parked agent is idle but alive; it reads as waiting instead of its finished time.
     const parked = projectedAgent?.parked === true;
@@ -1083,11 +1123,15 @@ export function ThreadRelationshipsPanel(props: {
         {agent ? null : (
           <ArrowRightIcon className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
         )}
-        {agent &&
-        !failed &&
-        !awaitingChildren &&
-        !parked &&
-        (deriveSubagentElapsedMs(agent, 0) !== null || canStopWorkflow) ? (
+        {attention !== null ? (
+          <span className={`shrink-0 text-2xs font-medium text-info ${trailingVisibilityClass}`}>
+            {attention}
+          </span>
+        ) : agent &&
+          !failed &&
+          !awaitingChildren &&
+          !parked &&
+          (deriveSubagentElapsedMs(agent, 0) !== null || canStopWorkflow) ? (
           <span
             className={`shrink-0 text-2xs font-normal tabular-nums text-muted-foreground ${canStopWorkflow ? "min-w-6 text-end" : ""} ${trailingVisibilityClass}`}
           >

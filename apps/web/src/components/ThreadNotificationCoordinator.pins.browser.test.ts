@@ -1,4 +1,5 @@
 import type { AnyRouter } from "@tanstack/react-router";
+import type { ThreadAgents } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import {
@@ -68,7 +69,7 @@ vi.mock(import("../state/threads"), async (original) => {
     environmentThreadShells: {
       ...actual.environmentThreadShells,
       pendingSubagentRequestsAtom: (() => noRequestsAtom) as never,
-      agentsWorkingAtom: (() => noAgentsAtom) as never,
+      threadAgentsAtom: (() => noAgentsAtom) as never,
       get delegatedUnderParentAtom() {
         return noDelegatedAtom as never;
       },
@@ -121,7 +122,7 @@ const SEEN_AT = Date.parse("2026-09-13T07:30:00.000Z");
 const shellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
 const environmentIdsAtom = Atom.make<ReadonlyArray<string>>([]);
 const noRequestsAtom = Atom.make(new Map());
-const noAgentsAtom = Atom.make<ReadonlySet<ThreadId>>(new Set<ThreadId>());
+const noAgentsAtom = Atom.make<ReadonlyMap<ThreadId, ThreadAgents>>(new Map());
 const noDelegatedAtom = Atom.make<ReadonlySet<string>>(new Set<string>());
 // The mocked module exports plain writable atoms in place of the derived ones.
 const chipsAtom = pinChipsAtom as unknown as Atom.Writable<

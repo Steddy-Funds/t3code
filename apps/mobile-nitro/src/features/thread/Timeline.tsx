@@ -1,3 +1,4 @@
+import { isSubagentOffline } from "@t3tools/client-runtime/state/subagentRuntime";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -1199,7 +1200,7 @@ const ThinkingRow = memo(function ThinkingRow(props: {
         paddingRight: 16,
       }}
     >
-      <ShimmerWorkContent active label={label} icon="brain" />
+      <ShimmerWorkContent active={props.entry.still !== true} label={label} icon="brain" />
     </View>
   );
 });
@@ -1854,6 +1855,7 @@ function Subagents({
     projectedItem.item.type === "subagent" ? [projectedItem.item] : [],
   );
   const reach = useLinkedThreadReach(threadRef.environmentId, agents);
+  const unreachable = useAtomValue(environmentThreadShells.unreachableEnvironmentsAtom);
   return (
     <View layout={ACTIVITY_GROUP_END}>
       {agents.map((agent) => {
@@ -1863,7 +1865,12 @@ function Subagents({
           reach.ownConnection,
           reach.isLinked,
         );
-        const presentation = resolveSubagentRowPresentation(agent, target !== null, m);
+        const presentation = resolveSubagentRowPresentation(
+          agent,
+          target !== null,
+          m,
+          isSubagentOffline(agent, { environmentId: threadRef.environmentId, unreachable }),
+        );
         return (
           <Pressable
             key={agent.id}

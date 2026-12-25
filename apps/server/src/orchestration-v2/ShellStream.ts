@@ -593,13 +593,24 @@ export type ShellApplicationEvent =
       readonly sequence: number;
       readonly event: Pick<OrchestrationV2StoredEvent["event"], "threadId">;
       readonly acknowledgesCommand?: true;
-      /** An agent came or went, so the threads above it count again. */
+      /** An agent came, went or finished, so the threads above it are told. */
       readonly changesAgentTree?: true;
     };
 
-const AGENT_TREE_EVENTS: ReadonlySet<string> = new Set<OrchestrationV2StoredEvent["event"]["type"]>(
-  ["thread.created", "thread.archived", "thread.unarchived", "thread.deleted"],
-);
+function changesAgentTree(event: OrchestrationV2StoredEvent["event"]): boolean {
+  switch (event.type) {
+    case "thread.created":
+    case "thread.archived":
+    case "thread.unarchived":
+    case "thread.deleted":
+      return true;
+    case "run.updated":
+    case "subagent.updated":
+      return event.payload.status === "completed" || event.payload.status === "failed";
+    default:
+      return false;
+  }
+}
 
 /** Optimistic client updates wait for these receipts, even when the command changed nothing. */
 const ACKNOWLEDGED_THREAD_EVENTS: ReadonlySet<string> = new Set<
@@ -697,7 +708,7 @@ export function toShellApplicationEvent(stored: ApplicationStoredEvent): ShellAp
         sequence: stored.sequence,
         event: { threadId: stored.event.threadId },
         ...(ACKNOWLEDGED_THREAD_EVENTS.has(stored.event.type) && { acknowledgesCommand: true }),
-        ...(AGENT_TREE_EVENTS.has(stored.event.type) && { changesAgentTree: true }),
+        ...(changesAgentTree(stored.event) && { changesAgentTree: true }),
       };
 }
 
@@ -1048,7 +1059,11 @@ export function applyShellStreamWireOptions<E, R>(
                   if (item.sequence > state.cursor) {
                     lastSent.set(item.threadId, {
                       ...previous,
-                      thread: { ...previous.thread, agentCount: item.agentCount || undefined },
+                      thread: {
+                        ...previous.thread,
+                        agentCount: item.agentCount || undefined,
+                        agentsEndedAt: item.agentsEndedAt,
+                      },
                     });
                   } else {
                     lastSent.delete(item.threadId);

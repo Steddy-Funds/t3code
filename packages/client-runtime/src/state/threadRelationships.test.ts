@@ -149,20 +149,16 @@ describe("thread relationships", () => {
     children.set("done", [node("finished")]);
     expect(buildAgentTree(node("done"), childrenOf)).toMatchObject({ live: 0, size: 2 });
 
-    // An active run lists no tasks, only how many subagents run; one of them has its own thread.
+    // An active run lists no tasks, only how many of its subagents have no thread yet.
     children.set("holds", [scout, node("idle")]);
-    const holds = node("holds", { activityRunStatus: "running", runningSubagentCount: 3 });
-    expect(buildAgentTree(holds, childrenOf)).toMatchObject({ working: true, live: 4, size: 5 });
-    // A side chat at work is not one of them.
-    children.set("holds", [
-      scout,
-      node("side", { activityRunStatus: "running", lineage: { sideChat: true } }),
-    ]);
-    expect(buildAgentTree(holds, childrenOf)).toMatchObject({ live: 5, size: 5 });
-    children.set("holds", [scout, node("idle")]);
-    // Between runs the tasks say what still works, so a stale count adds nothing.
-    const between = node("holds", { runningSubagentCount: 3 });
-    expect(buildAgentTree(between, childrenOf)).toMatchObject({ live: 1, size: 3 });
+    const holds = node("holds", { activityRunStatus: "running", startingSubagentCount: 1 });
+    expect(buildAgentTree(holds, childrenOf)).toMatchObject({ working: true, live: 3, size: 4 });
+    // Its tasks name the same one between runs.
+    const between = node("holds", {
+      startingSubagentCount: 1,
+      pendingBackgroundTasks: [{ kind: "subagent" }],
+    });
+    expect(buildAgentTree(between, childrenOf)).toMatchObject({ live: 2, size: 4 });
 
     // A thread blocked in t3_thread_wait is waiting, not working.
     expect(

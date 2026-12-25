@@ -58,6 +58,7 @@ import type { RootRoutes, TabRoutes, TabStackRoutes, UsageRoutes } from "./route
 import { beginNewChat, restoreUnsentNewChats } from "./state/newChat.ts";
 import { preferencesAtom, preferencesLoadedAtom } from "./state/preferences.ts";
 import { appAtomRegistry } from "./state/registry.ts";
+import { startRemoteAgents } from "./state/remoteAgents.ts";
 import { workspaceConnections } from "./state/threadList.ts";
 import { onAppStateChange } from "./platform/deviceSignals.ts";
 import { flushComposerDrafts } from "./state/composerDrafts.ts";
@@ -174,9 +175,11 @@ export function App() {
     const stopShares = installIncomingShareRuntime();
     const stopSplitSync = subscribeTabSplitLayout(syncComposeTabVisibility);
     const stopAgentRowLayout = installAgentThreadRowLayout();
+    const stopRemoteAgents = startRemoteAgents();
     return () => {
       stopDraftFlush();
       stopAgentRowLayout();
+      stopRemoteAgents();
       stopShortcuts();
       stopIntents();
       stopShares();

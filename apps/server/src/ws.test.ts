@@ -119,6 +119,7 @@ import {
 import { createThreadFamilyAtoms } from "../../../packages/client-runtime/src/state/threadFamilies.ts";
 import { flattenAgentTree } from "../../../packages/client-runtime/src/state/threadRelationships.ts";
 import { createEnvironmentThreadShellAtoms } from "../../../packages/client-runtime/src/state/threadShell.ts";
+import { agentsHoldThread } from "../../../packages/client-runtime/src/state/threadStatus.ts";
 import * as Statement from "effect/sql/Statement";
 
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
@@ -4453,11 +4454,14 @@ const agentTreeWorld = Effect.fn("test.agentTreeWorld")(function* (seed: number)
         Atom.make((get) => AsyncResult.success(get(connectionOf(environmentId).shell))),
       ),
     );
-    const threads = createEnvironmentThreadShellAtoms({
-      catalogValueAtom: Atom.make({
+    const catalogOf = (ids: ReadonlyArray<EnvironmentId>) =>
+      ({
         isReady: true,
-        entries: new Map(environmentIds.map((id) => [id, { enabled: true }])),
-      } as unknown as EnvironmentCatalogState),
+        entries: new Map(ids.map((id) => [id, { enabled: true }])),
+      }) as unknown as EnvironmentCatalogState;
+    const catalogValueAtom = Atom.make(catalogOf(environmentIds)).pipe(Atom.keepAlive);
+    const threads = createEnvironmentThreadShellAtoms({
+      catalogValueAtom,
       snapshotAtom: families.snapshotAtom,
       connectionPhaseAtom: (environmentId) => connectionOf(environmentId).phase,
       shellStateAtom: (environmentId) => connectionOf(environmentId).shell,
@@ -4466,6 +4470,8 @@ const agentTreeWorld = Effect.fn("test.agentTreeWorld")(function* (seed: number)
       threadGroupsEnabledAtom: () => Atom.make(true),
     });
     const trees = createAgentTreeFamilyAtoms({ families, agentTreeAtom: threads.agentTreeAtom });
+    // The app keeps these for as long as it runs.
+    registry.mount(threads.goneAgentsAtom);
 
     let generation = 0;
     const receive = (
@@ -4584,6 +4590,14 @@ const agentTreeWorld = Effect.fn("test.agentTreeWorld")(function* (seed: number)
       connect,
       drop,
       caughtUp,
+      /** What the app knows of a machine that stopped answering, or that the user took out. */
+      lose: (index: number, how: "away" | "removed" | "back") => {
+        registry.set(connections[index]!.phase, how === "back" ? "connected" : "offline");
+        registry.set(
+          catalogValueAtom,
+          catalogOf(environmentIds.filter((_id, other) => how !== "removed" || other !== index)),
+        );
+      },
       registry,
       threads,
       trees,
@@ -4669,10 +4683,12 @@ it.live.each([3, 12, 21])(
             [thread.lineage.parentThreadId, thread.delegatedFrom?.threadId].includes(id),
           );
         /** The agents the databases hold below a thread, itself included, on either machine. */
+        const agentsOf = (id: ThreadId) =>
+          startedBy(id).filter(({ thread }) => thread.lineage.sideChat !== true);
         const below = (id: ThreadId): ReadonlyArray<(typeof rows)[number]> =>
           rows
             .filter(({ thread }) => thread.id === id)
-            .concat(startedBy(id).flatMap(({ thread }) => below(thread.id)));
+            .concat(agentsOf(id).flatMap(({ thread }) => below(thread.id)));
         /** Whether an agent keeps a thread going. A side chat and its agents don't. */
         const agentsWork = (id: ThreadId): boolean =>
           startedBy(id).some(
@@ -4728,10 +4744,54 @@ it.live.each([3, 12, 21])(
             const { size, live } = client.summaryOf(agent);
             const shell = client.registry.get(client.threads.threadShellAtom(client.refOf(agent)));
             assert.deepEqual(
-              { size, live, held: shell?.agentsWorking === true },
+              { size, live, held: agentsHoldThread(shell!) },
               expected,
               `badge of ${agent.thread.id}, client ${index}, round ${round}:\n${log.join("\n")}`,
             );
+          }
+          // With a machine gone, what was deleted there stays deleted and the rest stays counted.
+          const lost = random(2);
+          const kept = agents.filter((agent) => agent.server !== lost && world.present(agent));
+          const running = (all: ReadonlyArray<(typeof rows)[number]>, on: number) =>
+            all.filter(
+              ({ thread, server }) => server === on && thread.activityRunStatus === "running",
+            ).length;
+          /** Without the other machine only its agents that a thread here started are known. */
+          const known = (id: ThreadId): typeof rows =>
+            rows
+              .filter(({ thread }) => thread.id === id)
+              .concat(
+                agentsOf(id).flatMap((row) => (row.server === lost ? [row] : known(row.thread.id))),
+              );
+          for (const how of ["away", "removed", "back"] as const) {
+            client.lose(lost, how);
+            for (const agent of kept) {
+              if (client.registry.get(client.threads.agentTreeAtom(client.refOf(agent))) === null) {
+                continue;
+              }
+              const { size, live, unreachable } = client.summaryOf(agent);
+              const all = how === "removed" ? known(agent.thread.id) : below(agent.thread.id);
+              const here = running(all, 1 - lost);
+              const there = running(all, lost);
+              assert.deepEqual(
+                { size, live, unreachable },
+                {
+                  size: all.length,
+                  live: how === "away" ? here : here + there,
+                  unreachable: how === "away" ? there : 0,
+                },
+                `${agent.thread.id} with machine ${lost} ${how}, client ${index}, round ${round}:\n${log.join("\n")}`,
+              );
+              if (how === "removed") continue;
+              const shell = client.registry.get(
+                client.threads.threadShellAtom(client.refOf(agent)),
+              );
+              assert.equal(
+                agentsHoldThread(shell!),
+                agentsWork(agent.thread.id),
+                `hold on ${agent.thread.id} with machine ${lost} ${how}, client ${index}, round ${round}:\n${log.join("\n")}`,
+              );
+            }
           }
           for (const root of roots) {
             const all = below(root.thread.id);

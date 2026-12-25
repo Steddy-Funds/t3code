@@ -4,11 +4,14 @@ import { part, plural, useGT, useMessages } from "gt-react-native";
 import { Pressable } from "react-native";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { isActiveSubagentStatus } from "@t3tools/client-runtime/state/subagentRuntime";
+import {
+  isActiveSubagentStatus,
+  isSubagentOffline,
+} from "@t3tools/client-runtime/state/subagentRuntime";
 import type { EnvironmentId, OrchestrationV2TurnItem } from "@t3tools/contracts";
 import { AppText as Text } from "../../components/ui/AppText";
 import type { ThreadFeedEntry } from "@t3tools/client-runtime/work-log/thread-feed";
-import { environmentThreadDetails } from "../../state/threads";
+import { environmentThreadDetails, environmentThreadShells } from "../../state/threads";
 import { subagentCardElapsed } from "./subagent-card-presentation";
 import { SubagentProviderMark, useSubagentProvider } from "./SubagentRow";
 import { SubagentStatusDot } from "./SubagentStatusDot";
@@ -68,10 +71,15 @@ export function ThreadSubagentGroup(props: {
     };
   });
   const reach = useLinkedThreadReach(props.environmentId, agents);
+  const unreachable = useAtomValue(environmentThreadShells.unreachableEnvironmentsAtom);
   return (
     <WorkLogBlock continues={props.entry.continuesWorkLog}>
       {agents.map((agent) => {
-        const presentation = resolveSubagentRowPresentation(agent, false, messages);
+        const offline = isSubagentOffline(agent, {
+          environmentId: props.environmentId,
+          unreachable,
+        });
+        const presentation = resolveSubagentRowPresentation(agent, false, messages, offline);
         // A task in a linked environment opens there, if this app is connected to it.
         const target = subagentThreadTarget(
           agent,
@@ -131,7 +139,7 @@ export function ThreadSubagentGroup(props: {
             >
               {presentation.title}
             </Text>
-            <AgentElapsed agent={agent} />
+            {offline ? null : <AgentElapsed agent={agent} />}
             <Text className="text-xs text-foreground-muted">{presentation.statusLabel}</Text>
             <SubagentStatusDot tone={presentation.tone} placement="sheet" />
           </WorkLogPressable>

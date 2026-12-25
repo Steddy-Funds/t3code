@@ -37,6 +37,8 @@ interface VisitedShell {
   readonly lastVisitedAt?: string | null | undefined;
   readonly opens?: { readonly openedAt: number } | null | undefined;
   readonly latestRun: { readonly completedAt: string | null } | null;
+  /** An agent's end moves nothing of the thread itself, and seeing the thread now covers it. */
+  readonly agentsEndedAt?: string | undefined;
   /**
    * When a wake the user is looking at took effect. Any wake newer than
    * `lastVisitedAt` bypasses the streaming throttle (and advances the watermark
@@ -227,9 +229,15 @@ function startThreadVisitTracker(hooks: ThreadVisitTrackerHooks) {
     const shellUpdatedAtMs = Date.parse(shell.updatedAt);
     if (Number.isNaN(shellUpdatedAtMs)) return;
     const wokeAtMs = shell.wokeAt ? Date.parse(shell.wokeAt) : NaN;
-    const wakeIsLatest = wokeAtMs > shellUpdatedAtMs;
-    const visitedAt = wakeIsLatest && shell.wokeAt ? shell.wokeAt : shell.updatedAt;
-    const updatedAtMs = wakeIsLatest ? wokeAtMs : shellUpdatedAtMs;
+    const agentsEndedAtMs = shell.agentsEndedAt ? Date.parse(shell.agentsEndedAt) : NaN;
+    const wakeIsLatest = wokeAtMs > shellUpdatedAtMs && !(agentsEndedAtMs > wokeAtMs);
+    const visitedAt =
+      wakeIsLatest && shell.wokeAt
+        ? shell.wokeAt
+        : agentsEndedAtMs > shellUpdatedAtMs && shell.agentsEndedAt
+          ? shell.agentsEndedAt
+          : shell.updatedAt;
+    const updatedAtMs = Date.parse(visitedAt);
     if (shell.lastVisitedAt === undefined) {
       hooks.markLocalVisit?.(ref, visitedAt);
       return;
@@ -301,7 +309,10 @@ function startThreadVisitTracker(hooks: ThreadVisitTrackerHooks) {
       return;
 
     const completedAtMs = shell.latestRun?.completedAt
-      ? Date.parse(shell.latestRun.completedAt)
+      ? Math.max(
+          Date.parse(shell.latestRun.completedAt),
+          Number.isNaN(agentsEndedAtMs) ? -Infinity : agentsEndedAtMs,
+        )
       : NaN;
     const hasUnseenCompletion =
       !Number.isNaN(completedAtMs) &&

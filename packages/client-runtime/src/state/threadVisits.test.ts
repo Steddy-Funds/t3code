@@ -44,6 +44,7 @@ interface Shell {
   readonly lastVisitedAt?: string | null;
   readonly opens?: { readonly openedAt: number } | null;
   readonly latestRun: { readonly completedAt: string | null } | null;
+  agentsEndedAt?: string;
   readonly wokeAt?: string | null;
 }
 
@@ -143,6 +144,18 @@ it("sends an unseen completion without waiting for the throttle", () => {
   });
   t.mount();
   t.update({ updatedAt: at(20), latestRun: { completedAt: at(20) } });
+  expect(t.visits.slice(1)).toEqual([{ threadId: t.ref.threadId, visitedAt: at(20) }]);
+});
+
+it("counts the end of the last agent as seen on the open thread", () => {
+  using t = setup("thread-agents-end", {
+    updatedAt: at(10),
+    lastVisitedAt: at(0),
+    latestRun: { completedAt: at(10) },
+  });
+  t.mount();
+  t.update({ lastVisitedAt: at(10) });
+  t.update({ agentsEndedAt: at(20) });
   expect(t.visits.slice(1)).toEqual([{ threadId: t.ref.threadId, visitedAt: at(20) }]);
 });
 

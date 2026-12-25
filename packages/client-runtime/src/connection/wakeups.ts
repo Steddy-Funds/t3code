@@ -1,4 +1,6 @@
+import type { EnvironmentId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import type * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type * as Stream from "effect/Stream";
 
@@ -38,6 +40,7 @@ export function shouldRelistAccountAfterWakeup(reason: ConnectionWakeup): boolea
 }
 
 // Focus fires on every window switch; any wakeup would arm a running probe's silent-socket check.
+// The supervisor hears it on its own, and only to end a wait for the next try.
 export function reachesConnectionSupervisor(reason: ConnectionWakeup): boolean {
   return reason !== "application-focused";
 }
@@ -46,6 +49,9 @@ export class ConnectionWakeups extends Context.Service<
   ConnectionWakeups,
   {
     readonly changes: Stream.Stream<ConnectionWakeup>;
+    /** Environments another window on this device just connected to. */
+    readonly reachedElsewhere?: Stream.Stream<EnvironmentId>;
+    readonly announceReached?: (environmentId: EnvironmentId) => Effect.Effect<void>;
   }
 >()("@t3tools/client-runtime/connection/wakeups/ConnectionWakeups") {}
 

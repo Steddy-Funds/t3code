@@ -1,4 +1,5 @@
 import {
+  agentParentRef,
   type ArchivedSnapshotEntry,
   threadDeletionCascadeIds,
   threadDeletionMessage,
@@ -17,7 +18,10 @@ import {
 import { RETURN_FROM_SANDBOX_FIRST } from "@t3tools/client-runtime/state/compute";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
-import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
+import {
+  type EnvironmentThreadShell,
+  threadRuntimeCanArchive,
+} from "@t3tools/client-runtime/state/models";
 import {
   AuthOrchestrationOperateScope,
   BACKGROUNDED_THREAD_TAG,
@@ -279,6 +283,14 @@ async function requestThreadUnpinConfirmation(input: {
   }
 
   return settlePromise(() => confirm(input.message));
+}
+
+/** The thread that started this agent, where leaving the agent leads; null when it can't open. */
+function readableAgentParent(
+  thread: Pick<EnvironmentThreadShell, "environmentId" | "source">,
+): ScopedThreadRef | null {
+  const parent = agentParentRef(thread.environmentId, thread.source);
+  return parent !== null && readThreadShell(parent)?.archivedAt === null ? parent : null;
 }
 
 export async function navigateAfterThreadDeletion(navigate: () => Promise<void>) {
@@ -564,9 +576,18 @@ export function useThreadActions() {
     });
 
     if (shouldNavigateToDraft && !navigatedDuringArchive) {
-      const navigationResult = await settlePromise(() =>
-        handleNewThread(scopeProjectRef(thread.environmentId, thread.projectId)),
-      );
+      const parentRef = readableAgentParent(thread);
+      const navigationResult = await settlePromise(async () => {
+        if (parentRef === null) {
+          await handleNewThread(scopeProjectRef(thread.environmentId, thread.projectId));
+          return;
+        }
+        await router.navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(parentRef),
+          replace: true,
+        });
+      });
       if (navigationResult._tag === "Failure") {
         return navigationResult;
       }
@@ -842,16 +863,19 @@ export function useThreadActions() {
     clearDeletedThreadPanelState(threadRef);
 
     if (shouldNavigateToFallback && !navigatedDuringDelete) {
-      const fallbackThread = fallbackThreadId
-        ? readThreadShell(scopeThreadRef(threadRef.environmentId, fallbackThreadId))
-        : null;
+      const parentRef = readableAgentParent(thread);
+      const fallbackThread =
+        fallbackThreadId && parentRef === null
+          ? readThreadShell(scopeThreadRef(threadRef.environmentId, fallbackThreadId))
+          : null;
+      const fallbackRef =
+        parentRef ??
+        (fallbackThread && scopeThreadRef(fallbackThread.environmentId, fallbackThread.id));
       await navigateAfterThreadDeletion(() =>
-        fallbackThread
+        fallbackRef
           ? router.navigate({
               to: "/$environmentId/$threadId",
-              params: buildThreadRouteParams(
-                scopeThreadRef(fallbackThread.environmentId, fallbackThread.id),
-              ),
+              params: buildThreadRouteParams(fallbackRef),
               replace: true,
             })
           : router.navigate({ to: "/", replace: true }),

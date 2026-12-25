@@ -19,7 +19,9 @@ import {
 } from "@t3tools/client-runtime/state/thread-shelves";
 import { resolveThreadWait } from "@t3tools/client-runtime/state/thread-relationships";
 import {
+  agentsHoldThread,
   hasUnseenCompletion,
+  planAwaitsUser,
   resolveThreadListStatus,
   type ThreadListStatusInput,
   waitsOnlyOnUserAction,
@@ -59,7 +61,6 @@ import {
 } from "@t3tools/client-runtime/state/thread-sort";
 import type { SidebarThreadSummary, Thread } from "../types";
 import { normalizeSearchText } from "../lib/utils";
-import { isLatestRunSettled } from "../session-logic";
 import { THREAD_STATUS_TEXT } from "@t3tools/client-runtime/state/thread-activity-announcement";
 import { observeIntersection } from "../lib/observeIntersection";
 import { deadlineAfter, deadlineStore, type ClockStore } from "@t3tools/client-runtime/clock";
@@ -935,6 +936,8 @@ type ThreadStatusInput = Pick<
   | "runtime"
   | "connectionPhase"
   | "agentsWorking"
+  | "agentsEndedAt"
+  | "unreachableAgentCount"
 > & {
   lastVisitedAt?: string | null | undefined;
   pendingBackgroundTasks?: SidebarThreadSummary["pendingBackgroundTasks"] | undefined;
@@ -1424,25 +1427,20 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  if (
-    thread.agentsWorking === true ||
-    backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])
-  ) {
-    return waiting();
-  }
-
-  const hasPlanReadyPrompt =
-    !thread.hasPendingUserInput &&
-    thread.interactionMode === "plan" &&
-    isLatestRunSettled(thread.latestRun, thread.runtime) &&
-    thread.hasActionableProposedPlan;
-  if (hasPlanReadyPrompt) {
+  if (planAwaitsUser(thread)) {
     return {
       label: msg("Plan Ready"),
       colorClass: "text-violet-600 dark:text-violet-300/90",
       dotClass: "bg-violet-500 dark:bg-violet-300/90",
       pulse: false,
     };
+  }
+
+  if (
+    agentsHoldThread(thread) ||
+    backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])
+  ) {
+    return waiting();
   }
 
   if (hasUnseenCompletion(thread)) {

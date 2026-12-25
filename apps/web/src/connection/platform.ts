@@ -123,6 +123,41 @@ const networkPathChanges = Stream.callback<"network-changed">((queue) =>
   ).pipe(Effect.asVoid),
 );
 
+const REACHED_CHANNEL = "t3code:environment-reached";
+
+/** A window that connects tells the others, which may be waiting to try that machine again. */
+const makeReachedElsewhere = Effect.gen(function* () {
+  const channel = yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      try {
+        return new BroadcastChannel(REACHED_CHANNEL);
+      } catch {
+        return null;
+      }
+    }),
+    (opened) => Effect.sync(() => opened?.close()),
+  );
+  const reachedElsewhere = yield* Stream.callback<EnvironmentId>((queue) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const listener = (event: MessageEvent<EnvironmentId>) =>
+          void Queue.offerUnsafe(queue, event.data);
+        channel?.addEventListener("message", listener);
+        return listener;
+      }),
+      (listener) => Effect.sync(() => channel?.removeEventListener("message", listener)),
+    ).pipe(Effect.asVoid),
+  ).pipe(Stream.share({ capacity: "unbounded" }));
+  return {
+    reachedElsewhere,
+    announceReached: (environmentId: EnvironmentId) =>
+      Effect.sync(() => {
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel is scoped to the origin
+        channel?.postMessage(environmentId);
+      }),
+  };
+});
+
 const layerWakeups = Layer.effect(
   Wakeups.ConnectionWakeups,
   Stream.mergeAll(
@@ -182,7 +217,7 @@ const layerWakeups = Layer.effect(
   ).pipe(
     // All environments and subscriptions share one Electron listener.
     Stream.share({ capacity: "unbounded" }),
-    Effect.map((changes) => ({ changes })),
+    Effect.zipWith(makeReachedElsewhere, (changes, reached) => ({ changes, ...reached })),
   ),
 );
 

@@ -3,7 +3,7 @@ import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
-import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
+import { hasUnseenCompletion, threadEndedAt } from "@t3tools/client-runtime/state/thread-status";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget } from "../../composerDraftStore";
 import type { ComposerHandleRef } from "../../composerHandleContext";
@@ -735,7 +735,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         useUiStateStore.getState().threadLastVisitedAtById[scopedThreadKey(activeThreadRef)],
       );
       if (hasUnseenCompletion({ ...thread, lastVisitedAt })) {
-        const completedAt = thread.latestRun?.completedAt ?? thread.updatedAt;
+        const completedAt = threadEndedAt(thread) ?? thread.updatedAt;
         const visitedAt =
           Date.parse(thread.updatedAt) > Date.parse(completedAt) ? thread.updatedAt : completedAt;
         markThreadVisited(activeThreadRef, visitedAt);

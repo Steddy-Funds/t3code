@@ -2523,7 +2523,7 @@ export default function ChatView(props: ChatViewProps) {
     rolledBackOnlyChildThreadIds,
   );
   const reopenedRemoteTasks = useReopenedRemoteTasks(subagentsOwnerRef);
-  const hasActiveSubagents = useAgentTreeSummary(subagentsOwnerRef).subagentsLive > 0;
+  const hasActiveSubagents = useAgentTreeSummary(subagentsOwnerRef).descendantsLive > 0;
   const subagentsSurfaceAvailable =
     isServerThread &&
     activeThreadId !== null &&

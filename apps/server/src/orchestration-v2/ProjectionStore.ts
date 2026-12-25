@@ -114,7 +114,8 @@ import {
 import {
   deriveBlockedOnThreadWait,
   derivePendingBackgroundWork,
-  deriveRunningSubagentCount,
+  backgroundWorkHoldsCompletion,
+  deriveRunningSubagentCounts,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -832,6 +833,12 @@ export interface OlderSettledThreadsListing {
   readonly counts: ReadonlyArray<OrchestrationV2OlderSettledCount>;
 }
 
+/** What a shell row says about the agents below its thread. */
+export type ShellAgentFields = {
+  readonly agentCount: number;
+  readonly agentsEndedAt: OrchestrationV2ThreadShell["agentsEndedAt"];
+};
+
 export interface ProjectionStoreV2Shape {
   readonly searchThreadStream: (
     input: OrchestrationV2SearchThreadInput,
@@ -951,11 +958,11 @@ export interface ProjectionStoreV2Shape {
     ReadonlyArray<ThreadId>,
     ProjectionStoreV2Error
   >;
-  /** The shell's `agentCount` of every thread above these, archived and deleted ones included. */
+  /** The shell's agent fields of every thread above these, archived and deleted ones included. */
   readonly getAgentCountsAbove: (
     threadIds: ReadonlyArray<ThreadId>,
   ) => Effect.Effect<
-    ReadonlyArray<{ readonly threadId: ThreadId; readonly agentCount: number }>,
+    ReadonlyArray<{ readonly threadId: ThreadId } & ShellAgentFields>,
     ProjectionStoreV2Error
   >;
   /** Whether a subagent at any depth below the thread is at work. Side chats don't count. */
@@ -2509,7 +2516,7 @@ export function threadShellFromProjection(
     runs,
     pullRequests: projection.thread.pullRequests,
   });
-  const runningSubagentCount = deriveRunningSubagentCount({
+  const runningSubagents = deriveRunningSubagentCounts({
     latestRun,
     providerThreads: projection.providerThreads,
     turnItems: projection.turnItems,
@@ -2609,9 +2616,11 @@ export function threadShellFromProjection(
       ).length,
     ),
     pendingBackgroundTasks: [...pendingBackgroundTasks],
-    ...(runningSubagentCount > 0 || pendingBackgroundTasks.some((task) => task.kind === "subagent")
-      ? { runningSubagentCount }
+    ...(runningSubagents.running > 0 ||
+    pendingBackgroundTasks.some((task) => task.kind === "subagent")
+      ? { runningSubagentCount: runningSubagents.running }
       : {}),
+    ...startingSubagentCountField(runningSubagents.starting),
     providerInstanceHistory: providerInstanceHistoryForShell({
       threadId: projection.thread.id,
       providerThreads: projection.providerThreads,
@@ -2658,6 +2667,7 @@ function remoteAgentsByThreadId(
     readonly remote_thread_id: string;
     readonly label: string;
     readonly title: string | null;
+    readonly gone: number | null;
   }>,
 ) {
   const byThread = new Map<string, Map<string, OrchestrationV2RemoteAgent>>();
@@ -2665,6 +2675,10 @@ function remoteAgentsByThreadId(
     let agents = byThread.get(row.thread_id);
     if (agents === undefined) byThread.set(row.thread_id, (agents = new Map()));
     const key = `${row.environment_id}:${row.remote_thread_id}`;
+    if (row.gone === 1) {
+      agents.delete(key);
+      continue;
+    }
     const previous = agents.get(key);
     const title = row.title ?? previous?.title;
     agents.set(key, {
@@ -2679,6 +2693,10 @@ function remoteAgentsByThreadId(
 }
 
 const OPEN_SUBAGENT_STATUSES: ReadonlySet<string> = new Set(["pending", "running", "waiting"]);
+
+function startingSubagentCountField(count: number) {
+  return count === 0 ? {} : { startingSubagentCount: count };
+}
 
 function nativeSubagentsCompletedField(count: number) {
   return count === 0 ? {} : { nativeSubagentsCompleted: count };
@@ -2837,9 +2855,10 @@ type ShellThreadState = {
   readonly hasActionableProposedPlan: boolean;
   readonly nativeSubagentsCompleted: number;
   readonly agentCount: number;
+  readonly agentsEndedAt: DateTime.Utc | null;
   readonly remoteAgents: ReadonlyArray<OrchestrationV2RemoteAgent>;
   readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
-  readonly runningSubagentCount: number;
+  readonly runningSubagents: ReturnType<typeof deriveRunningSubagentCounts>;
   readonly providerInstanceHistory: OrchestrationV2ThreadShell["providerInstanceHistory"];
   readonly goal: OrchestrationV2ThreadShell["goal"];
   readonly itemCount: number;
@@ -2937,11 +2956,13 @@ function shellFromState(input: {
     hasActionableProposedPlan: input.state.hasActionableProposedPlan,
     ...nativeSubagentsCompletedField(input.state.nativeSubagentsCompleted),
     pendingBackgroundTasks: input.state.pendingBackgroundTasks,
-    ...(input.state.runningSubagentCount > 0 ||
+    ...(input.state.runningSubagents.running > 0 ||
     (input.state.pendingBackgroundTasks?.some((task) => task.kind === "subagent") ?? false)
-      ? { runningSubagentCount: input.state.runningSubagentCount }
+      ? { runningSubagentCount: input.state.runningSubagents.running }
       : {}),
+    ...startingSubagentCountField(input.state.runningSubagents.starting),
     ...(input.state.agentCount === 0 ? {} : { agentCount: input.state.agentCount }),
+    ...(input.state.agentsEndedAt === null ? {} : { agentsEndedAt: input.state.agentsEndedAt }),
     ...(input.state.remoteAgents.length === 0 ? {} : { remoteAgents: input.state.remoteAgents }),
     providerInstanceHistory: input.state.providerInstanceHistory,
     goal: input.state.goal,
@@ -12434,8 +12455,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         GROUP BY thread_id
       `;
 
+    /** Side chats and what is below them are left out. `ended_at` is '' while no agent has finished. */
     const selectAgentCounts = (threadIds: ReadonlyArray<ThreadId>) =>
-      sql<{ readonly thread_id: string; readonly count: number }>`
+      sql<{ readonly thread_id: string; readonly count: number; readonly ended_at: string }>`
         WITH RECURSIVE tree(top, id) AS (
           SELECT value, value FROM json_each(${encodeIdList(threadIds)})
           UNION
@@ -12444,9 +12466,28 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           CROSS JOIN orchestration_v2_projection_threads t
             INDEXED BY orchestration_v2_projection_threads_agent_children_idx
           WHERE ${indexedField("$.lineage.parentThreadId")} = tree.id
-            AND ${isCountedAgent}
+            AND ${isCountedAgent} AND ${indexedField("$.lineage.sideChat")} IS NOT 1
         )
-        SELECT top AS thread_id, COUNT(*) - 1 AS count FROM tree GROUP BY top HAVING count > 0
+        SELECT top AS thread_id, COUNT(*) - 1 AS count,
+          MAX(max(
+            CASE WHEN id = top THEN '' ELSE COALESCE((
+              SELECT CASE WHEN run.status IN ('completed', 'failed') THEN run.completed_at END
+              FROM orchestration_v2_projection_runs run
+              WHERE run.thread_id = tree.id
+              ORDER BY run.ordinal DESC LIMIT 1
+            ), '') END,
+            CASE WHEN id = top THEN '' ELSE COALESCE((
+              SELECT MAX(done.completed_at) FROM orchestration_v2_projection_subagents done
+              WHERE done.child_thread_id = tree.id AND done.status IN ('completed', 'failed')
+            ), '') END,
+            COALESCE((
+              SELECT MAX(done.completed_at) FROM orchestration_v2_projection_subagents done
+                INDEXED BY orchestration_v2_projection_subagents_remote_idx
+              WHERE done.thread_id = tree.id AND done.origin = 'app_owned'
+                AND done.child_thread_id IS NULL AND done.status IN ('completed', 'failed')
+            ), '')
+          )) AS ended_at
+        FROM tree GROUP BY top HAVING count > 0 OR ended_at <> ''
       `;
 
     const selectRemoteAgents = (threadIds: ReadonlyArray<ThreadId>) =>
@@ -12457,6 +12498,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         readonly remote_thread_id: string;
         readonly label: string;
         readonly title: string | null;
+        readonly gone: number | null;
       }>`
         SELECT
           subagent.thread_id,
@@ -12467,7 +12509,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           COALESCE(
             json_extract(subagent.payload_json, '$.remoteChild.title'),
             json_extract(subagent.payload_json, '$.title')
-          ) AS title
+          ) AS title,
+          json_extract(subagent.payload_json, '$.remoteChild.gone') AS gone
         FROM orchestration_v2_projection_subagents subagent
           INDEXED BY orchestration_v2_projection_subagents_remote_idx
         LEFT JOIN orchestration_v2_projection_runs run ON run.run_id = subagent.run_id
@@ -12955,6 +12998,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         readonly itemCount: number;
         readonly nativeSubagentsCompleted: number;
         readonly agentCount: number;
+        readonly agentsEndedAt: string;
         readonly remoteAgents: ReadonlyArray<OrchestrationV2RemoteAgent>;
         readonly providerThreadsByThreadId: ReadonlyMap<
           ThreadId,
@@ -12970,6 +13014,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           itemCount,
           nativeSubagentsCompleted,
           agentCount,
+          agentsEndedAt,
           remoteAgents,
           providerThreadsByThreadId,
           pendingTurnItemsByThreadId,
@@ -13085,7 +13130,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             pullRequests: thread.pullRequests,
           }),
         ];
-        const runningSubagentCount = deriveRunningSubagentCount({
+        const runningSubagents = deriveRunningSubagentCounts({
           latestRun: latestRunForBackground,
           providerThreads,
           turnItems: pendingTurnItems.filter((item) => item.owedDelivery !== true),
@@ -13124,9 +13169,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           hasActionableProposedPlan: row.has_actionable_proposed_plan === 1,
           nativeSubagentsCompleted,
           agentCount,
+          agentsEndedAt: agentsEndedAt === "" ? null : DateTime.makeUnsafe(agentsEndedAt),
           remoteAgents,
           pendingBackgroundTasks,
-          runningSubagentCount,
+          runningSubagents,
           providerInstanceHistory: providerInstanceHistoryForShell({
             threadId: thread.id,
             providerThreads: providerThreadsByThreadId.get(thread.id) ?? [],
@@ -13218,7 +13264,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       const nativeSubagentCounts = new Map(
         rows.nativeSubagentCountRows.map((row) => [row.thread_id, row.count]),
       );
-      const agentCounts = new Map(rows.agentCountRows.map((row) => [row.thread_id, row.count]));
+      const agents = new Map(rows.agentCountRows.map((row) => [row.thread_id, row]));
       const remoteAgents = remoteAgentsByThreadId(rows.remoteAgentRows);
       const background = yield* pendingBackgroundDataByThreadId(rows);
       const shells: Array<OrchestrationV2ThreadShell> = [];
@@ -13227,7 +13273,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           row,
           itemCount: itemCounts.get(row.thread_id) ?? 0,
           nativeSubagentsCompleted: nativeSubagentCounts.get(row.thread_id) ?? 0,
-          agentCount: agentCounts.get(row.thread_id) ?? 0,
+          agentCount: agents.get(row.thread_id)?.count ?? 0,
+          agentsEndedAt: agents.get(row.thread_id)?.ended_at ?? "",
           remoteAgents: [...(remoteAgents.get(row.thread_id)?.values() ?? [])],
           ...background,
         });
@@ -13517,6 +13564,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             itemCount: 0,
             nativeSubagentsCompleted: 0,
             agentCount: 0,
+            agentsEndedAt: "",
             remoteAgents: [],
             providerThreadsByThreadId,
             pendingTurnItemsByThreadId,
@@ -13550,6 +13598,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               pendingRuntimeRequest: state.pendingRuntimeRequest,
               pendingBackgroundTasks: state.pendingBackgroundTasks,
               blockedOnThreadWait: state.blockedOnThreadWait,
+              interactionMode: state.thread.interactionMode,
             })),
           ),
         );
@@ -13604,10 +13653,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       `;
       if (above.length === 0) return [];
       const ids = above.map((row) => ThreadId.make(row.thread_id));
-      const counts = new Map(
-        (yield* selectAgentCounts(ids)).map((row) => [row.thread_id, row.count]),
-      );
-      return ids.map((threadId) => ({ threadId, agentCount: counts.get(threadId) ?? 0 }));
+      const agents = new Map((yield* selectAgentCounts(ids)).map((row) => [row.thread_id, row]));
+      return ids.map((threadId) => {
+        const row = agents.get(threadId);
+        return {
+          threadId,
+          agentCount: row?.count ?? 0,
+          agentsEndedAt: row?.ended_at ? DateTime.makeUnsafe(row.ended_at) : undefined,
+        };
+      });
     }, Effect.mapError(shellSnapshotReadError));
 
     const hasWorkingAgents = Effect.fn("ProjectionStore.hasWorkingAgents")(function* (
@@ -13633,11 +13687,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       for (const candidate of candidates) {
         const [agent] = (yield* getAgentAwarenessSnapshot(ThreadId.make(candidate.thread_id)))
           .threads;
-        // The clients' rule: a live run, or an agent of its own that it still waits for.
+        // The clients' rule: a live run, unless it only waits on a thread, or work it awaits.
         if (
           agent !== undefined &&
           ((agent.activityRunStatus != null && agent.blockedOnThreadWait !== true) ||
-            (agent.pendingBackgroundTasks ?? []).some((task) => task.kind === "subagent"))
+            backgroundWorkHoldsCompletion(agent.pendingBackgroundTasks ?? []))
         ) {
           return true;
         }

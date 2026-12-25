@@ -1507,14 +1507,20 @@ describe("sidebar thread card layout", () => {
         ({ id }) => id === ref?.threadId,
       )!;
       const { live, size, working, unreachable } = buildAgentTree(
-        { key: thread.id, thread: { ...thread, activityRunStatus: thread.latestRun?.status } },
+        {
+          key: thread.id,
+          thread: {
+            ...thread,
+            activityRunStatus: thread.latestRun?.status,
+            startingSubagentCount: thread.runningSubagentCount,
+          },
+        },
         () => [],
       );
       return {
         live,
         size,
         descendantsLive: live - (working ? 1 : 0),
-        subagentsLive: 0,
         unreachable,
       };
     });

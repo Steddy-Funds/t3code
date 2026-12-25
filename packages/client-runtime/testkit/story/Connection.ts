@@ -201,6 +201,36 @@ export const Connection = {
     );
   },
 
+  /** Another window of this client adds the environment and saves. */
+  addInAnotherWindow(box: HostRef): StoryStep {
+    return doStep(`add ${box.environmentId} in another window`, (state) =>
+      Effect.sync(() => {
+        const { environmentId, descriptor, httpBaseUrl, wsBaseUrl } = state.host(box);
+        const saved = {
+          environmentId,
+          label: descriptor.label,
+          connectionId: `bearer:${environmentId}`,
+        };
+        state.storage.targetsByEnv.set(environmentId, [new BearerConnectionTarget(saved)]);
+        state.storage.profiles.set(
+          saved.connectionId,
+          new BearerConnectionProfile({ ...saved, httpBaseUrl, wsBaseUrl }),
+        );
+        state.storage.credentials.set(
+          saved.connectionId,
+          new BearerConnectionCredential({ token: "bearer-token-1" }),
+        );
+        for (const notify of state.storage.changedElsewhere) notify();
+      }),
+    );
+  },
+
+  reachInAnotherWindow(box: HostRef): StoryStep {
+    return doStep(`another window connects to ${box.environmentId}`, (state) =>
+      state.platform.emitReachedElsewhere(box.environmentId),
+    );
+  },
+
   removeRoute(box: HostRef, connectionId: string): StoryStep {
     return doStep(`remove route ${connectionId} from ${box.environmentId}`, (state) =>
       state.registry().removeRoute(box.environmentId, connectionId),

@@ -6,6 +6,7 @@ import {
   removeConnectionFromCatalog,
   setConnectionEnabledInCatalog,
   setConnectionPinnedInCatalog,
+  setConnectionReachedInCatalog,
   setLastConnectedRouteInCatalog,
   setRoutesInCatalog,
   removeCatalogValue,
@@ -38,7 +39,8 @@ function targetPersistenceError(
     | "set-connection-routes"
     | "remove-connection"
     | "set-connection-enabled"
-    | "set-connection-pinned",
+    | "set-connection-pinned"
+    | "set-connection-reached",
   error: ConnectionTransientError,
 ) {
   return new Persistence.ConnectionPersistenceError({
@@ -72,6 +74,10 @@ export const layer = Layer.effectContext(
       listPinned: catalog.read.pipe(
         Effect.map((document) => document.pinnedEnvironmentIds),
         Effect.mapError((error) => targetPersistenceError("list-pinned-targets", error)),
+      ),
+      listUnreached: catalog.read.pipe(
+        Effect.map((document) => document.unreachedEnvironmentIds ?? []),
+        Effect.mapError((error) => targetPersistenceError("list-targets", error)),
       ),
       listLastConnectedRoutes: catalog.read.pipe(
         Effect.map(lastConnectedRoutesFromCatalog),
@@ -116,6 +122,14 @@ export const layer = Layer.effectContext(
             .update((document) => setConnectionPinnedInCatalog(document, environmentId, pinned))
             .pipe(
               Effect.mapError((error) => targetPersistenceError("set-connection-pinned", error)),
+            ),
+      ),
+      setReached: Effect.fn("Persistence.ConnectionRegistrationStore.setReached")(
+        (environmentId, reached) =>
+          catalog
+            .update((document) => setConnectionReachedInCatalog(document, environmentId, reached))
+            .pipe(
+              Effect.mapError((error) => targetPersistenceError("set-connection-reached", error)),
             ),
       ),
       setLastConnectedRoute: Effect.fn(

@@ -316,6 +316,10 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       idleTtlMs: 0,
       refreshTrigger: ({ environmentId }) => snoozeReasonsRecorded(environmentId),
     }),
+    recheckRemoteAgents: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:orchestration:recheck-remote-agents",
+      tag: ORCHESTRATION_V2_WS_METHODS.recheckRemoteAgents,
+    }),
     recordSnooze: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:orchestration:record-snooze",
       tag: WS_METHODS.threadsRecordSnooze,

@@ -27,12 +27,58 @@ export type ThreadListStatusInput = Pick<
   | "blockedOnThreadWait"
   | "connectionPhase"
   | "agentsWorking"
-> & {
-  readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
-  readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest"> | undefined;
-};
+  | "unreachableAgentCount"
+> &
+  Partial<PlanThreadInput> & {
+    readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
+    readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest"> | undefined;
+  };
 
-export type ThreadUnseenCompletionInput = Pick<EnvironmentThreadShell, "latestRun"> & {
+type PlanThreadInput = Pick<
+  EnvironmentThreadShell,
+  "hasActionableProposedPlan" | "interactionMode" | "latestRun" | "runtime"
+>;
+
+/** A finished plan run left a plan to approve: a question, so nothing at work holds it back. */
+export function planAwaitsUser(thread: Partial<PlanThreadInput>): boolean {
+  const run = thread.latestRun;
+  return (
+    thread.interactionMode === "plan" &&
+    thread.hasActionableProposedPlan === true &&
+    run != null &&
+    run.status !== "preparing" &&
+    run.status !== "queued" &&
+    run.status !== "starting" &&
+    run.status !== "running" &&
+    run.status !== "waiting" &&
+    thread.runtime?.activeRunId !== run.runId
+  );
+}
+
+/** Agents below the thread are at work, or were when their machine was last reached. */
+export function agentsHoldThread(
+  thread: Pick<EnvironmentThreadShell, "agentsWorking" | "unreachableAgentCount">,
+): boolean {
+  return thread.agentsWorking === true || (thread.unreachableAgentCount ?? 0) > 0;
+}
+
+/** When the thread was through: its latest run, or its last agent if that one finished later. */
+export function threadEndedAt(
+  thread: Pick<EnvironmentThreadShell, "latestRun" | "agentsEndedAt">,
+): string | null {
+  const completedAt = thread.latestRun?.completedAt ?? null;
+  const agentsEndedAt = thread.agentsEndedAt;
+  return completedAt !== null &&
+    agentsEndedAt !== undefined &&
+    Date.parse(agentsEndedAt) > Date.parse(completedAt)
+    ? agentsEndedAt
+    : completedAt;
+}
+
+export type ThreadUnseenCompletionInput = Pick<
+  EnvironmentThreadShell,
+  "latestRun" | "agentsEndedAt"
+> & {
   readonly lastVisitedAt?: string | null | undefined;
   readonly source?: Pick<EnvironmentThreadShell["source"], "latestRunQuiet"> | undefined;
 };
@@ -40,7 +86,7 @@ export type ThreadUnseenCompletionInput = Pick<EnvironmentThreadShell, "latestRu
 export type ThreadListRowStatusInput = ThreadListStatusInput & ThreadUnseenCompletionInput;
 
 export function hasUnseenCompletion(thread: ThreadUnseenCompletionInput): boolean {
-  const completedAt = thread.latestRun?.completedAt;
+  const completedAt = threadEndedAt(thread);
   if (!completedAt) return false;
   if (thread.latestRun?.status === "interrupted" || thread.latestRun?.status === "cancelled") {
     return false;
@@ -100,6 +146,7 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
   ) {
     return "working";
   }
+  if (planAwaitsUser(thread)) return "ready";
   if (thread.runtime?.status === "idle") {
     return "waiting";
   }
@@ -111,11 +158,13 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
 
 /** A finished thread is not done while its agents, their agents, or work it awaits still run. */
 function holdsCompletion(
-  thread: Pick<ThreadListStatusInput, "agentsWorking" | "pendingBackgroundTasks">,
+  thread: Pick<
+    ThreadListStatusInput,
+    "agentsWorking" | "unreachableAgentCount" | "pendingBackgroundTasks"
+  >,
 ): boolean {
   return (
-    thread.agentsWorking === true ||
-    backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])
+    agentsHoldThread(thread) || backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])
   );
 }
 
@@ -125,7 +174,7 @@ export function resolveThreadListRowStatus(thread: ThreadListRowStatusInput): Th
   // A runtime failure without a failed run has nothing to date it, so it stays.
   const seenFailure =
     status === "failed" && thread.latestRun?.status === "failed" && !hasUnseenRunFailure(thread);
-  if (status !== "ready" && !seenFailure) return status;
+  if (!seenFailure) return status;
   return holdsCompletion(thread) ? "waiting" : "ready";
 }
 

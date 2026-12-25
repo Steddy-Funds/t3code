@@ -16,7 +16,10 @@ import {
   isLiveSubagentTurnItem,
   countLiveSubagentTurnItems,
   createSubagentWakeMatcher,
-  waitingOnSubagentsLabel,
+  awaitedSubagentsLabel,
+  countAwaitedSubagents,
+  isSubagentOffline,
+  type SubagentReach,
 } from "../state/subagentRuntime.ts";
 import { extractToolActivityPresentation } from "./toolPresentation.ts";
 import { getQuestionAnswerHistory, getQuestionTextPreview } from "./userInput.ts";
@@ -356,6 +359,8 @@ type ThreadFeedEntryContent =
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly label?: string;
+      /** Nothing this client can see is at work, so the row doesn't move. */
+      readonly still?: boolean;
       /** Shown instead of "Thinking" while the provider has not started a turn. */
       readonly providerStartingLabel?: string;
       /** The starting provider's driver, whose logo replaces the thinking icon. */
@@ -2095,6 +2100,7 @@ function presentationRestart(
     previous.display.hasSubagents !== display.hasSubagents ||
     previous.display.environmentId !== display.environmentId ||
     previous.display.childThreadInputs !== display.childThreadInputs ||
+    previous.display.unreachableEnvironments !== display.unreachableEnvironments ||
     !setsEqual(previous.expandedRunIds, expandedRunIds) ||
     !setsEqual(previous.expandedWorkGroupIds, expandedWorkGroupIds)
   ) {
@@ -2338,6 +2344,8 @@ function liveAnswerPreview(feed: ReadonlyArray<ThreadFeedEntry>): {
 export interface ThreadFeedDisplay {
   readonly hasSubagents?: boolean;
   readonly environmentId?: EnvironmentId;
+  /** Machines out of reach, whose agents show as offline. */
+  readonly unreachableEnvironments?: ReadonlySet<EnvironmentId>;
   readonly childThreadInputs?:
     | ReadonlyArray<{ readonly id: ThreadId; readonly environmentId: EnvironmentId }>
     | undefined;
@@ -2351,6 +2359,12 @@ const DEFAULT_THREAD_FEED_DISPLAY: ThreadFeedDisplay = {
   toolCallVisibility: "showAll",
   revealedMessageId: null,
 };
+
+const NO_ENVIRONMENTS: ReadonlySet<EnvironmentId> = new Set();
+const agentReach = (display: ThreadFeedDisplay): SubagentReach => ({
+  environmentId: display.environmentId,
+  unreachable: display.unreachableEnvironments ?? NO_ENVIRONMENTS,
+});
 
 function isAgentGroup(entry: ThreadFeedEntry): entry is ThreadFeedActivityGroup {
   return (
@@ -2369,11 +2383,15 @@ function mobileAgentRows(
   const visible = new Set<ThreadFeedActivity>();
   const running: ThreadFeedActivity[] = [];
   const settled: ThreadFeedActivity[] = [];
-  const active = countLiveSubagentTurnItems(agents.map(({ projectedItem }) => projectedItem.item));
+  const reach = agentReach(display);
+  const active = countLiveSubagentTurnItems(
+    agents.map(({ projectedItem }) => projectedItem.item),
+    reach,
+  );
   for (const activity of agents) {
     const { item } = activity.projectedItem;
     if (item.type !== "subagent") continue;
-    const live = isLiveSubagentTurnItem(item);
+    const live = isLiveSubagentTurnItem(item) && !isSubagentOffline(item, reach);
     if (
       item.status === "failed" ||
       item.status === "waiting" ||
@@ -2806,7 +2824,11 @@ export function deriveThreadFeedPresentation(
           row.activities[0]?.projectedItem.item.status === "running"),
     )
   ) {
-    const waitingOn = activeRunId === null ? 0 : runningSubagentsAtRunTail(feed, activeRunId);
+    const awaited =
+      activeRunId === null
+        ? { working: 0, offline: 0 }
+        : awaitedSubagentsAtRunTail(feed, activeRunId, agentReach(display));
+    const waitingOn = awaited.working + awaited.offline;
     const providerStartingLabel =
       latestRun?.providerStartingLabelMsg === undefined
         ? latestRun?.providerStartingLabel
@@ -2824,10 +2846,11 @@ export function deriveThreadFeedPresentation(
         thinkingRow(
           activeWorkStartedAt,
           activeRunId,
-          waitingOn > 0 ? waitingOnSubagentsLabel(waitingOn, resolve) : (zenPreview?.line ?? null),
+          awaitedSubagentsLabel(awaited, resolve) ?? zenPreview?.line ?? null,
           providerStartingLabel,
           latestRun?.providerStarting?.driver,
           zenPreview?.streamingSource,
+          waitingOn > 0 && awaited.working === 0,
         ),
       );
     }
@@ -2918,7 +2941,11 @@ function isWorkLogFeedRow(row: ThreadFeedEntry | undefined): boolean {
 export const LIVE_ACTIVITY_ROW_ID = "live-activity-row";
 
 /** Reads the feed before tool visibility filters it, so hidden newer parent work still counts. */
-function runningSubagentsAtRunTail(feed: ReadonlyArray<ThreadFeedEntry>, runId: RunId): number {
+function awaitedSubagentsAtRunTail(
+  feed: ReadonlyArray<ThreadFeedEntry>,
+  runId: RunId,
+  reach: SubagentReach,
+) {
   const subagents: OrchestrationV2TurnItem[] = [];
   for (let index = feed.length - 1; index >= 0; index -= 1) {
     const entry = feed[index]!;
@@ -2936,7 +2963,7 @@ function runningSubagentsAtRunTail(feed: ReadonlyArray<ThreadFeedEntry>, runId: 
     if (items.some((item) => item.type !== "subagent")) break;
     subagents.push(...items);
   }
-  return countLiveSubagentTurnItems(subagents);
+  return countAwaitedSubagents(subagents, reach);
 }
 
 let cachedLiveRunFoldRow: Extract<ThreadFeedEntry, { readonly type: "run-fold" }> | null = null;
@@ -2968,11 +2995,13 @@ function thinkingRow(
   providerStartingLabel: string | undefined,
   providerStartingDriver: string | undefined,
   streamingSource?: ThreadFeedStreamingTextSource,
+  still = false,
 ) {
   if (
     cachedThinkingRow?.createdAt !== createdAt ||
     cachedThinkingRow.runId !== runId ||
     (cachedThinkingRow.label ?? null) !== label ||
+    (cachedThinkingRow.still ?? false) !== still ||
     cachedThinkingRow.providerStartingLabel !== providerStartingLabel ||
     cachedThinkingRow.providerStartingDriver !== providerStartingDriver ||
     cachedThinkingRow.streamingSource?.type !== streamingSource?.type ||
@@ -2984,6 +3013,7 @@ function thinkingRow(
       createdAt,
       runId,
       ...(label === null ? {} : { label }),
+      ...(still ? { still } : {}),
       ...(providerStartingLabel === undefined ? {} : { providerStartingLabel }),
       ...(providerStartingLabel === undefined || providerStartingDriver === undefined
         ? {}

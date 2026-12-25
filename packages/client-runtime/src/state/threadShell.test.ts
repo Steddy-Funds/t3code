@@ -1,6 +1,8 @@
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import { createThreadFamilyAtoms } from "./threadFamilies.ts";
+import { startRemoteAgentUpkeep } from "./remoteAgentUpkeep.ts";
 import { flattenAgentTree, resolveThreadWait } from "./threadRelationships.ts";
 import { EMPTY_SHELL_STATE } from "./shell.ts";
 import {
@@ -12,6 +14,7 @@ import {
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadFamily,
   type OrchestrationV2ThreadShell,
+  type ServerConfig,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -26,9 +29,16 @@ import { presentThreadShell } from "./models.ts";
 import { applyShellStreamEvent } from "./shellReducer.ts";
 import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
 import { isThreadWorking } from "./threadInbox.ts";
-import { observeThreadForNotification } from "./threadNotifications.ts";
+import {
+  createThreadNotificationGate,
+  observeThreadForNotification,
+} from "./threadNotifications.ts";
 import { filterVisibleThreadListThreads } from "./threadList.ts";
-import { resolveThreadListRowStatus, resolveThreadListStatus } from "./threadStatus.ts";
+import {
+  hasUnseenCompletion,
+  resolveThreadListRowStatus,
+  resolveThreadListStatus,
+} from "./threadStatus.ts";
 import {
   childThreadInputsTitle,
   createEnvironmentThreadShellAtoms,
@@ -201,8 +211,8 @@ describe("v2 thread shell lists", () => {
     const unmount = registry.mount(summary);
     const wait = () => resolveThreadWait(registry.get(threads.threadShellAtom(ref))!).reason;
 
-    const reached = { live: 1, size: 2, descendantsLive: 1, subagentsLive: 1, unreachable: 0 };
-    const outOfReach = { live: 0, size: 2, descendantsLive: 0, subagentsLive: 0, unreachable: 1 };
+    const reached = { live: 1, size: 2, descendantsLive: 1, unreachable: 0 };
+    const outOfReach = { live: 0, size: 2, descendantsLive: 0, unreachable: 1 };
     expect([registry.get(summary), wait()]).toEqual([reached, "agents"]);
     const reach = (phase: EnvironmentConnectionPhase) => {
       registry.set(connectionPhaseAtom(remoteEnvironmentId), phase);
@@ -282,9 +292,12 @@ describe("v2 thread shell lists", () => {
       const row = registry.get(threads.threadShellAtom(ref))!;
       const { live } = registry.get(threads.agentTreeSummaryAtom(ref));
       const { settled } = observeThreadForNotification(row);
-      const working = registry.get(threads.agentsWorkingAtom(environmentId));
+      const agents = registry.get(threads.threadAgentsAtom(environmentId)).get(idle.id);
       // What reads the raw shells must hold the same threads as the rows.
-      expect(working.has(idle.id)).toBe(row.agentsWorking === true);
+      expect([agents?.working ?? false, agents?.offline ?? 0]).toEqual([
+        row.agentsWorking === true,
+        row.unreachableAgentCount ?? 0,
+      ]);
       return {
         row: resolveThreadListRowStatus(row),
         wait: resolveThreadWait(row).reason,
@@ -303,10 +316,13 @@ describe("v2 thread shell lists", () => {
     );
     expect(show([], [{ ...remote, activityRunStatus: "running" }])).toEqual(working);
     expect(show([], [remote, below(remote.id, "nested", "running")])).toEqual(working);
+    // A lost machine says nothing about its agents' end, so the thread is not done either.
     registry.set(connectionPhaseAtom(remoteEnvironmentId), "offline");
-    expect(shown()).toEqual(done);
+    expect(shown()).toEqual({ ...working, wait: "agents_offline", live: 0 });
+    registry.set(connectionPhaseAtom(remoteEnvironmentId), "connected");
+    expect(show([], [remote])).toEqual(done);
 
-    // A side chat answers on the side, so neither it nor its agents hold the thread.
+    // A side chat answers on the side, so neither it nor its agents hold the thread or count for it.
     const sideChat = (status: "running" | null): OrchestrationV2ThreadShell => ({
       ...below(idle.id, "side", status),
       lineage: {
@@ -317,9 +333,10 @@ describe("v2 thread shell lists", () => {
       },
     });
     const side = ThreadId.make("side");
-    expect(show([sideChat("running")])).toEqual({ ...done, live: 1 });
-    expect(show([sideChat(null), below(side, "nested", "running")])).toEqual({ ...done, live: 1 });
-    expect(registry.get(threads.agentsWorkingAtom(environmentId))).toEqual(new Set([side]));
+    expect(show([sideChat("running")])).toEqual(done);
+    expect(registry.get(threads.agentTreeSummaryAtom(ref)).size).toBe(1);
+    expect(show([sideChat(null), below(side, "nested", "running")])).toEqual(done);
+    expect([...registry.get(threads.threadAgentsAtom(environmentId)).keys()]).toEqual([side]);
 
     // Agents never hide that the thread itself needs the user.
     const needs = (thread: Partial<OrchestrationV2ThreadShell>) => {
@@ -340,6 +357,183 @@ describe("v2 thread shell lists", () => {
         },
       }),
     ).toEqual([false, true]);
+
+    // A plan to approve is a question too: it shows and is announced while an agent works.
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [
+        { ...idle, interactionMode: "plan", hasActionableProposedPlan: true },
+        below(idle.id, "child", "running"),
+      ],
+    });
+    expect(shown()).toMatchObject({ row: "ready", inWorking: false, done: true });
+    unmount();
+    registry.dispose();
+  });
+
+  it("marks a thread completed again when an agent ends after the last visit", () => {
+    const { registry, threads, snapshotAtom } = makeHarness([environmentId, remoteEnvironmentId]);
+    const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 11, 25, 9, minute));
+    const parent: OrchestrationV2ThreadShell = {
+      ...v2ThreadShell,
+      status: "completed",
+      latestRunId: RunId.make("run-done"),
+      activityRunStatus: null,
+      latestRunCompletedAt: at(1),
+      lastVisitedAt: at(5),
+    };
+    const agent: OrchestrationV2ThreadShell = {
+      ...parent,
+      id: ThreadId.make("agent"),
+      delegatedFrom: { environmentId, threadId: parent.id, title: parent.title },
+      latestRunCompletedAt: at(4),
+      lastVisitedAt: null,
+    };
+    const ref = { environmentId, threadId: parent.id };
+    const unmount = registry.mount(threads.threadShellAtom(ref));
+    const unseen = (
+      here: Partial<OrchestrationV2ThreadShell>,
+      there: Partial<OrchestrationV2ThreadShell>,
+    ) => {
+      registry.set(snapshotAtom(environmentId), {
+        ...v2ShellSnapshot,
+        threads: [{ ...parent, ...here }],
+      });
+      registry.set(snapshotAtom(remoteEnvironmentId), {
+        ...v2ShellSnapshot,
+        threads: [{ ...agent, ...there }],
+      });
+      const shell = registry.get(threads.threadShellAtom(ref))!;
+      expect(resolveThreadListRowStatus(shell)).toBe("ready");
+      return hasUnseenCompletion(shell);
+    };
+    expect(unseen({}, {})).toBe(false);
+    expect(unseen({}, { latestRunCompletedAt: at(6) })).toBe(true);
+    expect(unseen({ agentsEndedAt: at(6) }, {})).toBe(true);
+    expect(unseen({ agentsEndedAt: at(6), lastVisitedAt: at(7) }, {})).toBe(false);
+    unmount();
+    registry.dispose();
+  });
+
+  it("changes a count together with the row it counts when an agent finishes", () => {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    const parent: OrchestrationV2ThreadShell = {
+      ...v2ThreadShell,
+      status: "running",
+      activityRunStatus: "running",
+      runningSubagentCount: 2,
+      agentCount: 1,
+    };
+    const agent: OrchestrationV2ThreadShell = {
+      ...v2ThreadShell,
+      id: ThreadId.make("agent"),
+      status: "completed",
+      activityRunStatus: null,
+      lineage: {
+        ...v2ThreadShell.lineage,
+        parentThreadId: parent.id,
+        relationshipToParent: "subagent",
+      },
+    };
+    // The agent's thread says it is through before its parent has the result.
+    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [parent, agent] });
+    const summary = threads.agentTreeSummaryAtom({ environmentId, threadId: parent.id });
+    const unmount = registry.mount(summary);
+    expect(registry.get(summary)).toMatchObject({ live: 1, size: 2 });
+    // One that has no thread yet is counted by the parent alone.
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [{ ...parent, startingSubagentCount: 1 }, agent],
+    });
+    expect(registry.get(summary)).toMatchObject({ live: 2, size: 3 });
+    unmount();
+    registry.dispose();
+  });
+
+  it("keeps a deleted agent away while its machine is out of reach and once that is removed", async () => {
+    const harness = makeHarness([environmentId, remoteEnvironmentId]);
+    const { registry, threads, snapshotAtom, connectionPhaseAtom, catalogValueAtom } = harness;
+    const agent = {
+      environmentId: remoteEnvironmentId,
+      threadId: ThreadId.make("agent"),
+      label: "Server",
+      title: "Audit",
+      working: false,
+    };
+    const parent: OrchestrationV2ThreadShell = {
+      ...v2ThreadShell,
+      status: "completed",
+      activityRunStatus: null,
+      remoteAgents: [agent],
+    };
+    const child: OrchestrationV2ThreadShell = {
+      ...parent,
+      id: agent.threadId,
+      remoteAgents: undefined,
+      delegatedFrom: { environmentId, threadId: parent.id, title: parent.title },
+    };
+    const remote = (...rows: ReadonlyArray<OrchestrationV2ThreadShell>) =>
+      registry.set(snapshotAtom(remoteEnvironmentId), { ...v2ShellSnapshot, threads: rows });
+    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [parent] });
+    remote(child);
+    const summary = threads.agentTreeSummaryAtom({ environmentId, threadId: parent.id });
+    const unmount = registry.mount(summary);
+    const size = () => registry.get(summary).size;
+
+    // The server that started it is asked to look, once while it is up and again when it is back.
+    const shellAgentCountsAtom = Atom.make<ServerConfig | null>({
+      shellAgentCounts: true,
+    } as Partial<ServerConfig> as ServerConfig);
+    const recheck = vi.fn();
+    const retryNow = vi.fn();
+    const connectionStateAtom = Atom.make(AsyncResult.success({ phase: "backoff" } as never));
+    const stop = startRemoteAgentUpkeep({
+      registry,
+      catalogValueAtom,
+      snapshotAtom,
+      shellStateAtom: harness.shellStateAtom,
+      configValueAtom: () => shellAgentCountsAtom,
+      connectionStateAtom: () => connectionStateAtom,
+      goneAgentsAtom: threads.goneAgentsAtom,
+      recheck: { label: "test", run: (_registry, input) => Effect.sync(() => recheck(input)) },
+      retryNow: { label: "test", run: (_registry, input) => Effect.sync(() => retryNow(input)) },
+    });
+    expect(size()).toBe(2);
+    remote();
+    expect(size()).toBe(1);
+    const asked = {
+      environmentId,
+      input: {
+        threadId: parent.id,
+        agents: [{ environmentId: remoteEnvironmentId, threadId: agent.threadId }],
+      },
+    };
+    expect(recheck.mock.calls).toEqual([[asked]]);
+    registry.set(connectionPhaseAtom(remoteEnvironmentId), "offline");
+    expect(size()).toBe(1);
+    const shell = harness.shellStateAtom(environmentId);
+    registry.set(shell, { status: "cached", removedAt: new Map() });
+    registry.set(shell, { status: "live", removedAt: new Map() });
+    expect(recheck.mock.calls).toEqual([[asked], [asked]]);
+
+    // Its server's news of another agent there means that machine is back.
+    expect(retryNow).not.toHaveBeenCalled();
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [
+        { ...parent, remoteAgents: [agent, { ...agent, threadId: ThreadId.make("other") }] },
+      ],
+    });
+    expect(retryNow.mock.calls).toEqual([[remoteEnvironmentId]]);
+    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [parent] });
+
+    const catalog = registry.get(catalogValueAtom);
+    registry.set(catalogValueAtom, {
+      ...catalog,
+      entries: new Map([...catalog.entries].filter(([id]) => id !== remoteEnvironmentId)),
+    });
+    expect(size()).toBe(1);
+    stop();
     unmount();
     registry.dispose();
   });
@@ -360,6 +554,7 @@ describe("v2 thread shell lists", () => {
       ],
     };
     registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [parent] });
+    registry.set(snapshotAtom(remoteEnvironmentId), null);
     const summary = threads.agentTreeSummaryAtom({ environmentId, threadId: parent.id });
     const unmount = registry.mount(summary);
     const olderSettled = { before: "2026-10-01T00:00:00.000Z", asOfSequence: 1, counts: [] };
@@ -726,6 +921,80 @@ describe("v2 thread shell lists", () => {
     registry.dispose();
   });
 
+  it("asks for an agent's question or approval once, and at once, on either machine", () => {
+    const { registry, threads, snapshotAtom } = makeHarness([environmentId, remoteEnvironmentId]);
+    const ref = { environmentId, threadId: v2ThreadShell.id };
+    const unmount = registry.mount(threads.threadShellAtom(ref));
+    const run = (id: string): Partial<OrchestrationV2ThreadShell> => ({
+      latestRunId: RunId.make(id),
+      latestRunRequestedAt: DateTime.makeUnsafe("2026-06-19T23:00:00.000Z"),
+      latestRunCompletedAt: v2Now,
+    });
+    const ended = (id: string) => ({
+      ...v2ThreadShell,
+      ...run(id),
+      status: "completed" as const,
+      activityRunStatus: null,
+    });
+    // A run wakes the parent for the request, may answer it, and here leaves it to the user.
+    const frames = [ended("run-1"), ended("run-1"), "wake" as const, ended("run-wake")];
+    for (const kind of ["user_input", "command"] as const) {
+      for (const agentEnvironment of [environmentId, remoteEnvironmentId]) {
+        const notify = vi.fn();
+        const gate = createThreadNotificationGate<string>(notify);
+        let prior: ReturnType<typeof observeThreadForNotification> | undefined;
+        const heard = frames.map((frame, index) => {
+          const agent = (name: string, asks: boolean): OrchestrationV2ThreadShell => ({
+            ...v2ThreadShell,
+            id: ThreadId.make(name),
+            status: "running",
+            activityRunStatus: "running",
+            ...(agentEnvironment === environmentId
+              ? {
+                  lineage: {
+                    ...v2ThreadShell.lineage,
+                    parentThreadId: v2ThreadShell.id,
+                    relationshipToParent: "subagent" as const,
+                  },
+                }
+              : { delegatedFrom: { ...ref, title: v2ThreadShell.title } }),
+            pendingRuntimeRequest: asks
+              ? { id: RuntimeRequestId.make("request"), kind, createdAt: v2Now }
+              : null,
+          });
+          const parent =
+            frame === "wake"
+              ? {
+                  ...ended("run-wake"),
+                  status: "running" as const,
+                  activityRunStatus: "running" as const,
+                }
+              : frame;
+          const agents = [agent("asks", index > 0), agent("works on", false)];
+          Atom.batch(() => {
+            registry.set(snapshotAtom(environmentId), {
+              ...v2ShellSnapshot,
+              threads: agentEnvironment === environmentId ? [parent, ...agents] : [parent],
+            });
+            registry.set(snapshotAtom(remoteEnvironmentId), {
+              ...v2ShellSnapshot,
+              threads: agentEnvironment === environmentId ? [] : agents,
+            });
+          });
+          const row = registry.get(threads.threadShellAtom(ref))!;
+          const next = observeThreadForNotification(row);
+          gate.observe("thread", prior, next, { archived: false, quiet: false, snoozed: false });
+          prior = next;
+          return notify.mock.calls.length;
+        });
+        expect([kind, agentEnvironment, heard]).toEqual([kind, agentEnvironment, [0, 1, 1, 1]]);
+        expect(notify).toHaveBeenCalledWith("thread", "input");
+      }
+    }
+    unmount();
+    registry.dispose();
+  });
+
   it("flags a live subagent question once its coordinator stops without answering", () => {
     const { registry, threads, snapshotAtom } = makeHarness();
     const root = {
@@ -776,18 +1045,9 @@ describe("v2 thread shell lists", () => {
       registry.get(threads.threadShellAtom({ environmentId, threadId: child.id }))
         ?.hasPendingUserInput,
     ).toBe(true);
-    // An idle coordinator is woken for the question in a later commit.
-    const before = DateTime.makeUnsafe("2026-06-19T23:00:00.000Z");
-    expect(requestWith({ status: "completed", latestRunRequestedAt: before })).toBeNull();
-    expect(requestWith({ status: "queued", latestRunRequestedAt: v2Now })).toBeNull();
-    expect(requestWith({ status: "completed", latestRunRequestedAt: v2Now })).toBe("user_input");
-    expect(
-      requestWith({
-        status: "interrupted",
-        latestRunRequestedAt: before,
-        latestRunCompletedAt: v2Now,
-      }),
-    ).toBe("user_input");
+    // An idle coordinator is woken for the question in a later commit; the user hears of it now.
+    expect(requestWith({ status: "completed" })).toBe("user_input");
+    expect(requestWith({ status: "interrupted" })).toBe("user_input");
     registry.set(snapshotAtom(environmentId), {
       ...v2ShellSnapshot,
       threads: [root, { ...child, status: "queued" as const }],

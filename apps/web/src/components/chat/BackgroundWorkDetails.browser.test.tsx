@@ -36,11 +36,29 @@ vi.mock(import("../../state/orchestration"), async (importOriginal) => {
   };
 });
 
+let unreachableAtom = Atom.make<ReadonlySet<EnvironmentId>>(new Set<EnvironmentId>());
+vi.mock(import("../../state/threads"), async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    environmentThreadShells: {
+      ...actual.environmentThreadShells,
+      get unreachableEnvironmentsAtom() {
+        return unreachableAtom;
+      },
+    },
+  };
+});
+
 import { render } from "../../../test/render";
 import { backgroundWorkNowItems } from "./ThreadActivityBanners";
 import { ThreadNow } from "./ThreadNow";
 
-it("offers to open a subagent running in a linked environment", async () => {
+it.each([
+  { machine: "reached", unreachable: [], status: "Running" },
+  { machine: "out of reach", unreachable: [EnvironmentId.make("boat")], status: "Offline" },
+])("offers to open a subagent in a linked environment that is $machine", async (expected) => {
+  unreachableAtom = Atom.make<ReadonlySet<EnvironmentId>>(new Set(expected.unreachable));
   const remoteItemId = TurnItemId.make("subagent-item-1");
   await using screen = await render(
     <ThreadNow
@@ -101,7 +119,7 @@ it("offers to open a subagent running in a linked environment", async () => {
   const details = page.getByRole("region", { name: "Background work" });
   await expect.element(details.getByRole("heading", { name: "Subagents" })).toBeVisible();
   const agent = details.getByRole("button", { name: "Open subagent: Implement Anzen" });
-  await expect.element(agent.getByText("Running")).toBeVisible();
+  await expect.element(agent.getByText(expected.status)).toBeVisible();
   await screen.getByRole("button", { name: "Hide", exact: true }).click();
   await expect.element(details).not.toBeInTheDocument();
 });

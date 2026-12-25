@@ -20,7 +20,6 @@ import {
   subagentThreadTarget,
   type ThreadSubagentOverviewRow,
 } from "@t3tools/client-runtime/state/thread-subagents";
-import { threadFamilyRead } from "@t3tools/client-runtime/state/threads";
 import type {
   EnvironmentId,
   OrchestrationProjectShell,
@@ -465,8 +464,8 @@ export function ThreadAgentsScreen(props?: { readonly inspector?: ThreadAgentsIn
 
   useAtomMount(agentTreeFamilies.mountAtom(threadRef, "sheet"));
   const treeRead = useAtomValue(agentTreeFamilies.readAtom(threadRef));
-  const familyReadState = threadFamilyRead(
-    useAtomValue(threadFamilies.familyAtom(threadRef.environmentId, threadRef.threadId)),
+  const childShellsComplete = useAtomValue(
+    threadFamilies.completeAtom(threadRef.environmentId, threadRef.threadId),
   );
 
   const subagentsSource = useAtomValue(environmentThreadDetails.subagentsSourceAtom(threadRef));
@@ -503,10 +502,10 @@ export function ThreadAgentsScreen(props?: { readonly inspector?: ThreadAgentsIn
         projection: subagentsSource,
         shells: descendantShells,
         agentTree,
-        childShellsComplete: familyReadState === "settled",
+        childShellsComplete,
         resolve: m,
       }),
-    [agentTree, descendantShells, familyReadState, m, subagentsSource, threadRef.threadId],
+    [agentTree, childShellsComplete, descendantShells, m, subagentsSource, threadRef.threadId],
   );
   const sections = useMemo(() => agentSections(overview.rows), [overview.rows]);
   const reachSubagents = useMemo(

@@ -69,7 +69,6 @@ const EMPTY_AGENT_TREE_ATOM = Atom.make<AgentTreeSummary>({
   live: 0,
   size: 0,
   descendantsLive: 0,
-  subagentsLive: 0,
   unreachable: 0,
 }).pipe(Atom.withLabel("web-agent-tree-summary:empty"));
 const EMPTY_THREAD_WORKSPACE_ATOM = Atom.make(null).pipe(

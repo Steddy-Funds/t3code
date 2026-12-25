@@ -10,6 +10,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { subagentCardDetail } from "@t3tools/client-runtime/state/subagent-display";
+import { isSubagentOffline } from "@t3tools/client-runtime/state/subagentRuntime";
 import {
   BACKGROUND_WORK_STOP_RETRY_AFTER_MS,
   type PendingBackgroundWorkItem,
@@ -213,13 +214,20 @@ function SectionTitle(props: { readonly text: string }) {
 function AgentRow(props: {
   readonly row: Sections["agents"][number];
   readonly target: SubagentThreadTarget | null;
+  readonly environmentId: EnvironmentId;
   readonly onOpen: (target: SubagentThreadTarget, title: string) => void;
 }) {
   const theme = useTheme();
   const m = useMessages();
   const { row, target } = props;
   const { agent, request, item } = row;
-  const info = agent ? resolveSubagentRowPresentation(agent, target !== null, m) : null;
+  const offline = useAtomValue(
+    environmentThreadShells.unreachableEnvironmentsAtom,
+    (unreachable) =>
+      agent !== undefined &&
+      isSubagentOffline(agent, { environmentId: props.environmentId, unreachable }),
+  );
+  const info = agent ? resolveSubagentRowPresentation(agent, target !== null, m, offline) : null;
   const title = (agent?.title ? info?.title : undefined) ?? item.label;
   const progress = subagentCardDetail(info?.detail || agent?.prompt.slice(0, 500));
   const status =
@@ -247,7 +255,7 @@ function AgentRow(props: {
             {status}
           </Text>
         ) : null}
-        {agent ? <Elapsed timing={agent} /> : null}
+        {agent && !offline ? <Elapsed timing={agent} /> : null}
       </View>
       {progress && progress !== title ? (
         <Text fontSize={12} color={theme.muted} numberOfLines={1}>
@@ -639,6 +647,7 @@ export function ThreadBackgroundWorkScreen() {
               <AgentRow
                 key={row.item.taskId}
                 row={row}
+                environmentId={environmentId}
                 target={subagentThreadTarget(
                   row,
                   environmentId,

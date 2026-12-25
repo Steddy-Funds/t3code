@@ -256,6 +256,7 @@ import {
   type ActiveShellIndexEntry,
   type ActiveThreadListEntry,
   type OlderSettledThreadsQuery,
+  type ShellAgentFields,
   type ShellSnapshotOptions,
 } from "./ProjectionStore.ts";
 import { ProviderAdapterRegistryV2 } from "./ProviderAdapterRegistry.ts";
@@ -682,7 +683,7 @@ export interface OrchestratorV2Shape {
   readonly getAgentCountsAbove: (
     threadIds: ReadonlyArray<ThreadId>,
   ) => Effect.Effect<
-    ReadonlyArray<{ readonly threadId: ThreadId; readonly agentCount: number }>,
+    ReadonlyArray<{ readonly threadId: ThreadId } & ShellAgentFields>,
     OrchestratorV2Error
   >;
   readonly hasWorkingAgents: (threadId: ThreadId) => Effect.Effect<boolean, OrchestratorV2Error>;
@@ -887,6 +888,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "delegated_task.remote.complete":
     case "delegated_task.remote.start":
     case "delegated_task.remote.stop":
+    case "delegated_task.remote.gone":
     case "delegated_task.wake-policy":
     case "delegated_task.completion-delivery.acknowledge":
     case "delegated_task.completion-delivery.dispose":
@@ -12833,6 +12835,49 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     yield* emitRemoteStopOwed(events, command, task, task.remoteChild);
   });
 
+  /** A later task on the same thread is a new record, so an agent that comes back counts again. */
+  const dispatchRemoteDelegatedTaskGone = Effect.fn(
+    "orchestrationV2.dispatch.remoteDelegatedTaskGone",
+  )(function* (
+    command: Extract<
+      OrchestrationV2InternalCommand,
+      { readonly type: "delegated_task.remote.gone" }
+    >,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const { subagents } = yield* projectionStore
+      .getThreadRecords(command.parentThreadId, ["subagents"])
+      .pipe(
+        Effect.mapError(
+          (cause) => new OrchestratorProjectionError({ threadId: command.parentThreadId, cause }),
+        ),
+      );
+    const now = yield* DateTime.now;
+    for (const task of subagents) {
+      const { remoteChild } = task;
+      if (
+        remoteChild?.environmentId !== command.environmentId ||
+        remoteChild.threadId !== command.threadId ||
+        remoteChild.gone === true ||
+        task.result === null
+      ) {
+        continue;
+      }
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "subagent.updated",
+        threadId: command.parentThreadId,
+        ...(task.runId === null ? {} : { runId: task.runId }),
+        nodeId: task.id,
+        driver: task.driver,
+        occurredAt: now,
+        payload: { ...task, remoteChild: { ...remoteChild, gone: true }, updatedAt: now },
+      });
+    }
+  });
+
   const emitRemoteStopOwed = Effect.fn("orchestrationV2.dispatch.remoteStopOwed")(function* (
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     command: Extract<
@@ -19954,6 +19999,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "delegated_task.remote.stop":
         yield* dispatchRemoteDelegatedTaskStop(command, events);
+        break;
+      case "delegated_task.remote.gone":
+        yield* dispatchRemoteDelegatedTaskGone(command, events);
         break;
       case "delegated_task.wake-policy":
         updateDelegatedCompletionOnlyRunId = yield* dispatchDelegatedTaskWakePolicy(

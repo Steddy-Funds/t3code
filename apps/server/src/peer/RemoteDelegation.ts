@@ -14,6 +14,7 @@ import {
   type OrchestratorMcpThreadSendInput,
   type OrchestratorMcpThreadSendResult,
   type OrchestratorMcpThreadTimelineItem,
+  type OrchestrationV2RecheckRemoteAgentsInput,
   type OrchestrationV2RemoteTaskChild,
   type OrchestrationV2Subagent,
   type ProjectId,
@@ -62,8 +63,8 @@ import * as PeerLinks from "./PeerLinks.ts";
 /** How long one follow of a remote task waits on its thread there before checking again. */
 const FOLLOW_WAIT_MS = 10 * 60 * 1_000;
 const PENDING_WAIT_MS = 15 * 1_000;
-/** A linked environment that stops answering is retried, backing off to this. */
-const FOLLOW_MAX_BACKOFF = Duration.minutes(5);
+/** A linked environment that stops answering is retried, at most this far apart once it is back. */
+const FOLLOW_MAX_BACKOFF = Duration.seconds(15);
 /** A follower that hits this many defects in a row fails its task instead of retrying. */
 const FOLLOW_MAX_DEFECTS = 3;
 /** How a follower retries; tests step it by hand. */
@@ -143,6 +144,11 @@ export class RemoteDelegation extends Context.Service<
       scope: ThreadScope,
       task: OrchestrationV2Subagent,
     ) => Effect.Effect<OrchestratorMcpThreadRun["status"] | null>;
+    /**
+     * Asks linked environments whether finished agents of a thread still exist there, and records
+     * the ones that are gone. One that does not answer is asked again until it does.
+     */
+    readonly recheck: (input: OrchestrationV2RecheckRemoteAgentsInput) => Effect.Effect<void>;
     /**
      * Follows every open remote task until it ends, including after a
      * restart, and a finished one again when a Stop here owes it a stop there.
@@ -809,6 +815,13 @@ const make = Effect.gen(function* () {
    */
   const finalReason = Effect.fn("RemoteDelegation.finalReason")(
     function* (parentThreadId: ThreadId, taskId: NodeId, error: OrchestratorMcpFailure) {
+      // The far side names the thread by its id, which says nothing to a reader of this task.
+      if (error.code === "thread_not_found") {
+        const { task } = yield* readTask(parentThreadId, taskId);
+        return task?.remoteChild === undefined
+          ? error.message
+          : `This agent's thread is no longer on ${task.remoteChild.label}.`;
+      }
       if (isFinal(error)) return error.message;
       if (error.code !== "invalid_request") return undefined;
       const { task } = yield* readTask(parentThreadId, taskId);
@@ -1255,6 +1268,57 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => null),
   );
 
+  const rechecking = new Set<string>();
+  const recheckOne = Effect.fn("RemoteDelegation.recheckOne")(function* (
+    parentThreadId: ThreadId,
+    agent: OrchestrationV2RecheckRemoteAgentsInput["agents"][number],
+  ) {
+    const { thread, subagents } = yield* threads.getThreadRecords(parentThreadId, ["subagents"]);
+    const remote = subagents.find(
+      ({ remoteChild }) =>
+        remoteChild?.environmentId === agent.environmentId &&
+        remoteChild.threadId === agent.threadId &&
+        remoteChild.gone !== true,
+    )?.remoteChild;
+    if (remote === undefined) return;
+    const gone = yield* forwarding
+      .readThread(
+        followScope({ threadId: thread.id, providerInstanceId: thread.providerInstanceId }, remote),
+        agent.environmentId,
+        { threadId: agent.threadId, limit: 1, runLimit: 1 },
+      )
+      .pipe(
+        Effect.map((read) => read.thread.archived),
+        Effect.catchIf(
+          (error) => error.code === "thread_not_found",
+          () => Effect.succeed(true),
+        ),
+        Effect.retry({ schedule: followRetry, while: (error) => !isFinal(error) }),
+      );
+    if (!gone) return;
+    yield* threads.dispatch({
+      type: "delegated_task.remote.gone",
+      commandId: CommandId.make(`command:remote-agent-gone:${yield* random.uuidV4()}`),
+      parentThreadId,
+      ...agent,
+    });
+  });
+
+  const recheck: RemoteDelegation["Service"]["recheck"] = Effect.fn("RemoteDelegation.recheck")(
+    function* ({ threadId, agents }) {
+      for (const agent of agents) {
+        const key = `${threadId}:${agent.environmentId}:${agent.threadId}`;
+        if (rechecking.has(key)) continue;
+        rechecking.add(key);
+        yield* recheckOne(threadId, agent).pipe(
+          Effect.ensuring(Effect.sync(() => rechecking.delete(key))),
+          Effect.ignoreCause({ log: true }),
+          Effect.forkIn(followers),
+        );
+      }
+    },
+  );
+
   const start: RemoteDelegation["Service"]["start"] = () =>
     forkParked(
       Effect.gen(function* () {
@@ -1307,7 +1371,7 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.ignoreCause({ log: true })),
     );
 
-  return RemoteDelegation.of({ delegate, followUp, cancel, runStatus, start });
+  return RemoteDelegation.of({ delegate, followUp, cancel, runStatus, recheck, start });
 });
 
 /** A defect, logged, as a failure, so a retry covers it. */

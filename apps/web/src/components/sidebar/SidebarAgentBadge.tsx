@@ -13,7 +13,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { agentTreeFamilies } from "../../state/threads";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { part as gtPart, plural, useGT } from "gt-react";
-import { useState, type MouseEvent } from "react";
+import { useRef, type MouseEvent } from "react";
 
 import { getClientSettings, updateClientSettings } from "../../hooks/useSettings";
 import { cn } from "~/lib/utils";
@@ -37,11 +37,13 @@ export function SidebarAgentBadge(props: {
   threadRef: ScopedThreadRef;
   agents: AgentTreeSummary;
   fullLineage: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   onThreadActivate: (threadRef: ScopedThreadRef) => void;
 }) {
   const gt = useGT();
-  const { agents } = props;
-  const [open, setOpen] = useState(false);
+  const { agents, open, onOpenChange: setOpen } = props;
+  const pressedBy = useRef("mouse");
   const openThread = (threadRef: ScopedThreadRef) => {
     setOpen(false);
     props.onThreadActivate(threadRef);
@@ -58,12 +60,20 @@ export function SidebarAgentBadge(props: {
   return (
     <Tooltip open={open} onOpenChange={setOpen}>
       <TooltipTrigger
+        closeOnClick={false}
         render={
           <button
             type="button"
             aria-label={offlineLabel === null ? label : `${label}, ${offlineLabel}`}
-            onPointerDown={stopRowActivation}
-            onClick={stopRowActivation}
+            onPointerDown={(event) => {
+              stopRowActivation(event);
+              pressedBy.current = event.pointerType;
+            }}
+            // Touch has no hover, so there a tap opens and closes the card.
+            onClick={(event) => {
+              stopRowActivation(event);
+              setOpen(pressedBy.current === "touch" && !open);
+            }}
             className="inline-flex shrink-0 cursor-default items-center gap-0.5 rounded-sm font-normal text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           />
         }
@@ -168,6 +178,7 @@ function AgentLineageRows(props: {
   const gt = useGT();
   const { tree } = props;
   const { node } = tree;
+  const failed = !tree.working && !tree.lastSeenWorking && node?.thread.status === "failed";
   // An agent that stopped stays listed while its five-minute rate winds down.
   const children = props.fullLineage
     ? tree.children
@@ -178,7 +189,11 @@ function AgentLineageRows(props: {
         aria-hidden
         className={cn(
           "size-1.5 shrink-0 rounded-full",
-          tree.working ? "bg-info-foreground" : "bg-muted-foreground/40",
+          tree.working
+            ? "bg-info-foreground"
+            : failed
+              ? "bg-destructive"
+              : "bg-muted-foreground/40",
         )}
       />
       <span
@@ -197,6 +212,10 @@ function AgentLineageRows(props: {
           <span className="sr-only">
             {gt({ context: "screen reader status suffix" })`, offline, last seen working`}
           </span>
+        </span>
+      ) : failed ? (
+        <span className="shrink-0 text-destructive-foreground">
+          {gt({ context: "agent status" })`Failed`}
         </span>
       ) : (
         <span className="sr-only">

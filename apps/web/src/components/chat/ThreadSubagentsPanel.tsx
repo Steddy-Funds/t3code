@@ -25,7 +25,6 @@ import {
   type OverviewRemoteAgent,
   type ThreadSubagentOverviewRow,
 } from "@t3tools/client-runtime/state/thread-subagents";
-import { subagentRequest, threadFamilyRead } from "@t3tools/client-runtime/state/threads";
 import {
   AuthOrchestrationOperateScope,
   type OrchestrationV2ThreadShell,
@@ -88,6 +87,7 @@ import { phaseElapsed } from "./ThreadLineageWorkflowRow";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import { EnvironmentSubagentAvatar } from "./V2LifecycleRow";
 import {
+  agentRequestLabel,
   resolvePanelSubagentStopTarget,
   toSubagentElapsedInput,
   type PanelSubagentStopTarget,
@@ -197,7 +197,12 @@ function SubagentRowTrailing(props: {
   const failed = props.status === "failed";
   const hasElapsed = deriveSubagentElapsedMs(props.timing, 0) !== null;
   const showLabel =
-    props.active || failed || props.status === "waiting" || Boolean(props.attention) || !hasElapsed;
+    props.active ||
+    props.offline ||
+    failed ||
+    props.status === "waiting" ||
+    Boolean(props.attention) ||
+    !hasElapsed;
   return (
     <span
       className={cn(
@@ -351,6 +356,7 @@ function RemoteSubagentRow(props: {
 }) {
   const ctx = use(PanelCtx)!;
   const gt = useGT();
+  const m = useMessages();
   const trigger = useSideThreadTrigger();
   const { row, remote: remoteChild } = props;
   const { subagent } = row;
@@ -416,6 +422,7 @@ function RemoteSubagentRow(props: {
             status={row.status}
             active={row.active}
             offline={row.offline}
+            attention={row.offline ? null : agentRequestLabel(remoteChild.shell, m)}
             timing={toSubagentElapsedInput(row)}
           />
         }
@@ -512,13 +519,7 @@ function SubagentRowItem(props: {
       ? childShell.branch
       : null;
   const failed = status === "failed";
-  const attentionKind = childShell === null ? null : subagentRequest(childShell)?.kind;
-  const attention =
-    attentionKind === "approval"
-      ? gt`Needs approval`
-      : attentionKind === "user_input"
-        ? gt`Needs input`
-        : null;
+  const attention = agentRequestLabel(childShell, m);
   const preview = formatCompactPreview(
     (subagent ? subagentDetailPreview(subagent) : null) ??
       (childShell?.latestVisibleMessage?.role === "assistant"
@@ -682,6 +683,7 @@ function SubagentRowItem(props: {
           <SubagentRowTrailing
             status={shownStatus}
             active={active}
+            offline={row.offline}
             attention={attention}
             timing={timing}
           />
@@ -709,7 +711,9 @@ function SubagentRowItem(props: {
             </>
           ) : null
         }
-        updatedAt={!active && row.updatedAt ? DateTime.formatIso(row.updatedAt) : null}
+        updatedAt={
+          !active && !row.offline && row.updatedAt ? DateTime.formatIso(row.updatedAt) : null
+        }
         triggerProps={openTrigger(childThreadId)}
         tooltip={
           subagent && providerInstanceId ? (
@@ -725,6 +729,7 @@ function SubagentRowItem(props: {
                 driver={driver}
                 elapsed={hasElapsed ? <AgentElapsed agent={timing} /> : null}
                 status={shownStatus}
+                offline={row.offline}
                 result={subagent.result}
                 progress={subagent.progress}
                 parentThread={ctx.currentThread ?? undefined}
@@ -737,7 +742,10 @@ function SubagentRowItem(props: {
             <TooltipPopup side="left">
               <span className="block font-medium">{title}</span>
               <span className="block text-muted-foreground">
-                {attention ?? threadRelationshipStatusLabel(shownStatus, m)}
+                {attention ??
+                  (row.offline
+                    ? gt({ context: "agent status" })`Offline`
+                    : threadRelationshipStatusLabel(shownStatus, m))}
               </span>
             </TooltipPopup>
           )
@@ -869,9 +877,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
 
   useAtomMount(agentTreeFamilies.mountAtom(threadRef, "panel"));
   const familyReadState = useAtomValue(agentTreeFamilies.readAtom(threadRef));
-  const ownFamilyRead = threadFamilyRead(
-    useAtomValue(threadFamilies.familyAtom(environmentId, threadId)),
-  );
+  const childShellsComplete = useAtomValue(threadFamilies.completeAtom(environmentId, threadId));
   const projection = useQuietThreadProjection(threadRef)?.projection ?? null;
   const currentShell = useQuietThreadShell(threadRef);
   const descendantShells = useDescendantSubagentShells(threadRef);
@@ -897,7 +903,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     shells: descendantShells,
     agentTree,
     isThreadHidden: (targetId) => hiddenKeys.has(threadKey({ environmentId, threadId: targetId })),
-    childShellsComplete: ownFamilyRead === "settled",
+    childShellsComplete,
     resolve: m,
   });
 

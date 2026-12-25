@@ -200,6 +200,8 @@ export interface SupervisorConnectionState {
   readonly retryAt: number | null;
   /** While connected: saved routes whose host refused this device's credential on the way. */
   readonly refusedRouteIds: ReadonlyArray<string>;
+  /** While connecting: the last connection was lost, in this session or before, and none came since. */
+  readonly unreached?: boolean;
   /**
    * Counts returns of the app from the background after which the live socket answered its
    * probe, so it had delivered every earlier update. Missing until the first.

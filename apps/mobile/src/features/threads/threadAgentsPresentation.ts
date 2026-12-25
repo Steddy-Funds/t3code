@@ -89,13 +89,17 @@ export function resolveSubagentRowPresentation(
   >,
   canOpenRemote = false,
   resolve: MessageResolver = mSource,
+  /** Its machine is out of reach, so its status is the last one known. */
+  offline = false,
 ): SubagentRowPresentation {
-  const live = isActiveSubagentStatus(subagent.status);
+  const live = !offline && isActiveSubagentStatus(subagent.status);
   return {
     title: rowTitle(subagent, resolve),
     detail: subagentCardPreview(subagent),
-    statusLabel: rowStatusLabel(orchestrationV2SubagentDisplayStatus(subagent), resolve),
-    tone: rowTone(subagent.status),
+    statusLabel: offline
+      ? resolve(msg({ context: "agent status" })`Offline, last seen working`)
+      : rowStatusLabel(orchestrationV2SubagentDisplayStatus(subagent), resolve),
+    tone: offline ? "stopped" : rowTone(subagent.status),
     live,
     canOpenThread:
       subagent.childThreadId !== null || (subagent.remoteChild !== undefined && canOpenRemote),

@@ -1988,7 +1988,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         ) : null}
         <ThreadHoverCardTrigger
           card={detailsTooltip}
-          disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}
+          disabled={
+            isRenaming ||
+            snoozeMenuOpen ||
+            agents.holdsThreadCard ||
+            sortable?.isDragging ||
+            props.preview
+          }
           render={
             <div
               ref={rowRef}
@@ -2346,7 +2352,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     >
       <ThreadHoverCardTrigger
         card={detailsTooltip}
-        disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}
+        disabled={
+          isRenaming ||
+          snoozeMenuOpen ||
+          agents.holdsThreadCard ||
+          sortable?.isDragging ||
+          props.preview
+        }
         render={
           <div
             ref={rowRef}

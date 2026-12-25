@@ -160,6 +160,7 @@ export type PartitionableThread = Pick<
   | "promotedAt"
   | "projectId"
   | "agentsWorking"
+  | "unreachableAgentCount"
   | "runtime"
   | "settledAt"
   | "settledOverride"

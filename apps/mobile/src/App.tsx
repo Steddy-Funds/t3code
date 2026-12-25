@@ -57,6 +57,7 @@ import { I18nProvider } from "./i18n/I18nProvider";
 import { appAtomRegistry } from "./state/atom-registry";
 import { subscribeComposerDraftModelReconciliation } from "./state/use-composer-drafts";
 import { environmentThreadShells, foregroundReturnsAtom, threadEnvironment } from "./state/threads";
+import { startRemoteAgents } from "./state/remoteAgents";
 import { environmentShell, shellCachesReadAtom } from "./state/shell";
 import { machineIndicator } from "./state/machineResources";
 import { OverlayPortalHost } from "./components/ui/OverlayPortal";
@@ -260,6 +261,7 @@ const appServiceDisposers = [
   installAppUpdateChecks(),
   machineIndicator.startMachineStatus(appAtomRegistry),
   installPinSounds(),
+  startRemoteAgents(),
   installShowcaseCapture(rootPathnameFromState),
 ];
 disposeOnFoundationReplace(typeof module === "undefined" ? undefined : module.hot, () => {

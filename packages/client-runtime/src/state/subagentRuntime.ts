@@ -1,6 +1,7 @@
 import { groupBy } from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import type {
+  EnvironmentId,
   ModelSelection,
   NodeId,
   OrchestrationV2AppThread,
@@ -101,13 +102,48 @@ export function isActiveSubagentStatus(status: RuntimeSubagentStatus): boolean {
   return isOrchestrationV2WorkActive(status);
 }
 
+/** Which machines this client can reach, for a thread's agents. */
+export interface SubagentReach {
+  /** Where the thread and the agents without a `remoteChild` run. */
+  readonly environmentId: EnvironmentId | undefined;
+  readonly unreachable: ReadonlySet<EnvironmentId>;
+}
+
+const EVERY_MACHINE_REACHED: SubagentReach = { environmentId: undefined, unreachable: new Set() };
+
+/** Was at work when its machine was last reached. */
+export function isSubagentOffline(
+  agent: Pick<OrchestrationV2Subagent, "status"> & {
+    readonly remoteChild?: { readonly environmentId: EnvironmentId } | undefined;
+  },
+  reach: SubagentReach,
+): boolean {
+  const environmentId = agent.remoteChild?.environmentId ?? reach.environmentId;
+  return (
+    isOrchestrationV2WorkActive(agent.status) &&
+    environmentId !== undefined &&
+    reach.unreachable.has(environmentId)
+  );
+}
+
 export function isLiveSubagentTurnItem(item: OrchestrationV2TurnItem): boolean {
   return item.type === "subagent" && isOrchestrationV2WorkActive(item.status);
 }
 
 /** Follow-ups queued to one linked-environment thread are separate items but one subagent. */
-export function countLiveSubagentTurnItems(items: Iterable<OrchestrationV2TurnItem>): number {
-  let count = 0;
+export function countLiveSubagentTurnItems(
+  items: Iterable<OrchestrationV2TurnItem>,
+  reach: SubagentReach = EVERY_MACHINE_REACHED,
+): number {
+  return countAwaitedSubagents(items, reach).working;
+}
+
+/** An agent whose machine is out of reach was only at work when last seen, as the agent tree says. */
+export function countAwaitedSubagents(
+  items: Iterable<OrchestrationV2TurnItem>,
+  reach: SubagentReach = EVERY_MACHINE_REACHED,
+): { readonly working: number; readonly offline: number } {
+  const count = { working: 0, offline: 0 };
   const remoteThreads = new Set<string>();
   for (const item of items) {
     if (item.type !== "subagent" || !isOrchestrationV2WorkActive(item.status)) continue;
@@ -116,7 +152,7 @@ export function countLiveSubagentTurnItems(items: Iterable<OrchestrationV2TurnIt
       if (remoteThreads.has(key)) continue;
       remoteThreads.add(key);
     }
-    count += 1;
+    count[isSubagentOffline(item, reach) ? "offline" : "working"] += 1;
   }
   return count;
 }
@@ -151,7 +187,22 @@ export function createSubagentWakeMatcher() {
   };
 }
 
-export function waitingOnSubagentsLabel(count: number, resolve: M = mSource): string {
+export function agentsOfflineLabel(count: number, resolve: M = mSource): string {
+  return resolve(
+    msg`${plural({ count }, { one: part`${{ count }} agent offline`, other: part`${{ count }} agents offline` })}`,
+  );
+}
+
+/** What a run that only waits on its agents says; null when it waits on none. */
+export function awaitedSubagentsLabel(
+  { working, offline }: { readonly working: number; readonly offline: number },
+  resolve: M = mSource,
+): string | null {
+  if (working > 0) return waitingOnSubagentsLabel(working, resolve);
+  return offline > 0 ? agentsOfflineLabel(offline, resolve) : null;
+}
+
+function waitingOnSubagentsLabel(count: number, resolve: M = mSource): string {
   return resolve(
     msg`${plural(
       { count },

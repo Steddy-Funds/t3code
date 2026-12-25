@@ -1282,6 +1282,8 @@ export const OrchestrationV2RemoteTaskChild = Schema.Struct({
    * one owed, so each reaches the thread there once however often it is sent.
    */
   stopCount: Schema.optional(NonNegativeInt),
+  /** The thread was deleted or archived there, so the task no longer counts as an agent. */
+  gone: Schema.optional(Schema.Boolean),
 });
 export type OrchestrationV2RemoteTaskChild = typeof OrchestrationV2RemoteTaskChild.Type;
 
@@ -3015,11 +3017,15 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   ),
   /** Active subagents currently running on this thread, including during an active run. Absent when 0 with no pending subagent tasks, or from older servers. */
   runningSubagentCount: Schema.optional(NonNegativeInt),
+  /** The running subagents with no thread yet, so no row of their own says so. Omitted at 0. */
+  startingSubagentCount: Schema.optional(NonNegativeInt),
   /**
-   * Every agent below this thread in its own environment, idle ones included: subagents and side
-   * chats at any depth. Shells leave idle ones out, so clients count them here. Omitted at 0.
+   * Every subagent below this thread in its own environment at any depth, idle ones included, side
+   * chats left out. Shells leave idle ones out, so clients count them here. Omitted at 0.
    */
   agentCount: Schema.optional(NonNegativeInt),
+  /** When an agent below this thread last finished, side chats left out. Omitted when none has. */
+  agentsEndedAt: Schema.optional(Schema.DateTimeUtc),
   /** The agents it started in linked environments, one entry each. Omitted when it has none. */
   remoteAgents: Schema.optional(Schema.Array(OrchestrationV2RemoteAgent)),
   providerInstanceHistory: Schema.optional(Schema.Array(ProviderInstanceId)).pipe(
@@ -3118,7 +3124,9 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   ),
   pendingBackgroundTasks: Schema.optionalKey(Schema.Array(OrchestrationV2PendingBackgroundTask)),
   runningSubagentCount: OrchestrationV2ThreadShell.fields.runningSubagentCount,
+  startingSubagentCount: OrchestrationV2ThreadShell.fields.startingSubagentCount,
   agentCount: OrchestrationV2ThreadShell.fields.agentCount,
+  agentsEndedAt: OrchestrationV2ThreadShell.fields.agentsEndedAt,
   remoteAgents: OrchestrationV2ThreadShell.fields.remoteAgents,
   nativeSubagentsCompleted: OrchestrationV2ThreadShell.fields.nativeSubagentsCompleted,
   loadPause: OrchestrationV2ThreadShell.fields.loadPause,
@@ -3325,7 +3333,7 @@ export const OrchestrationV2ShellStreamItemBase = Schema.Union([
     threadId: ThreadId,
   }),
   /**
-   * A thread's `agentCount` after an agent below it came or went. It precedes the item of that
+   * A thread's agent fields after an agent below it came, went or finished. It precedes the item of that
    * agent and shares its sequence, so it never moves the cursor. Sent with `acceptAgentCounts`.
    */
   Schema.Struct({
@@ -3333,6 +3341,7 @@ export const OrchestrationV2ShellStreamItemBase = Schema.Union([
     sequence: NonNegativeInt,
     threadId: ThreadId,
     agentCount: NonNegativeInt,
+    agentsEndedAt: OrchestrationV2ThreadShell.fields.agentsEndedAt,
   }),
 ]);
 
@@ -4633,6 +4642,14 @@ const OrchestrationV2InternalCommand = Schema.Union([
     parentThreadId: ThreadId,
     taskId: NodeId,
   }),
+  /** Records that the thread of finished remote tasks was deleted or archived there. */
+  Schema.Struct({
+    type: Schema.Literal("delegated_task.remote.gone"),
+    commandId: CommandId,
+    parentThreadId: ThreadId,
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+  }),
   Schema.Struct({
     type: Schema.Literal("checkpoint.rollback.fail"),
     commandId: CommandId,
@@ -4833,6 +4850,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getThreadLinkMetadata: "orchestration.getThreadLinkMetadata",
   getThreadOpeningPrompt: "orchestration.getThreadOpeningPrompt",
   getWorktreeThreadIds: "orchestration.getWorktreeThreadIds",
+  recheckRemoteAgents: "orchestration.recheckRemoteAgents",
   getOlderSettledThreads: "orchestration.getOlderSettledThreads",
   getThreadProjection: "orchestration.getThreadProjection",
   getWorkflowScript: "orchestration.getWorkflowScript",
@@ -5072,6 +5090,18 @@ export const OrchestrationV2ThreadOpeningPrompt = Schema.Struct({
   text: Schema.NullOr(Schema.String),
 });
 export type OrchestrationV2ThreadOpeningPrompt = typeof OrchestrationV2ThreadOpeningPrompt.Type;
+
+/**
+ * Agents of `threadId` that their environments no longer list. The server asks each environment
+ * and leaves out of `remoteAgents` the ones that are gone. Send only to servers that advertise
+ * `shellAgentCounts`.
+ */
+export const OrchestrationV2RecheckRemoteAgentsInput = Schema.Struct({
+  threadId: ThreadId,
+  agents: Schema.Array(Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId })),
+});
+export type OrchestrationV2RecheckRemoteAgentsInput =
+  typeof OrchestrationV2RecheckRemoteAgentsInput.Type;
 
 export const OrchestrationV2GetWorktreeThreadIdsInput = Schema.Struct({
   worktreePath: TrimmedNonEmptyString,
@@ -5707,6 +5737,10 @@ export const OrchestrationV2RpcSchemas = {
   getWorktreeThreadIds: {
     input: OrchestrationV2GetWorktreeThreadIdsInput,
     output: OrchestrationV2WorktreeThreadIds,
+  },
+  recheckRemoteAgents: {
+    input: OrchestrationV2RecheckRemoteAgentsInput,
+    output: Schema.Void,
   },
   getOlderSettledThreads: {
     input: OrchestrationV2GetOlderSettledThreadsInput,

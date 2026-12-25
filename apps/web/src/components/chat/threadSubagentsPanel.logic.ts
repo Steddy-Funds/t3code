@@ -7,6 +7,7 @@ import {
   type OverviewSubagentStopTarget,
   type SubagentShellTimingSource,
 } from "@t3tools/client-runtime/state/thread-subagents";
+import { subagentRequest } from "@t3tools/client-runtime/state/threads";
 import { resolveActiveThreadRun } from "@t3tools/client-runtime/state/thread-workflows";
 import {
   isOrchestrationV2WorkActive,
@@ -18,8 +19,21 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import { msg } from "gt-react";
+
+import type { MessageResolver } from "../../i18n/messages";
 
 export type PanelSubagentStopTarget = OverviewSubagentStopTarget;
+
+/** What an agent asks of the user, if it does. */
+export function agentRequestLabel(
+  shell: OrchestrationV2ThreadShell | null | undefined,
+  resolve: MessageResolver,
+): string | null {
+  const kind = shell ? subagentRequest(shell)?.kind : undefined;
+  if (kind === undefined) return null;
+  return kind === "approval" ? resolve(msg`Needs approval`) : resolve(msg`Needs input`);
+}
 
 export function toSubagentElapsedInput(input: {
   readonly status: OrchestrationV2TurnItemStatus;

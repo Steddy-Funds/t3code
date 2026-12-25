@@ -42,6 +42,8 @@ export const ConnectionCatalogDocument = Schema.Struct({
     Schema.withDecodingDefaultKey(Effect.succeed([])),
   ),
   lastConnectedRoutes: Schema.optionalKey(Schema.Array(StoredLastConnectedRoute)),
+  // Environments the last attempt to connect to did not reach.
+  unreachedEnvironmentIds: Schema.optionalKey(Schema.Array(EnvironmentId)),
 });
 export type ConnectionCatalogDocument = typeof ConnectionCatalogDocument.Type;
 
@@ -187,7 +189,11 @@ export function removeConnectionFromCatalog(
   environmentId: EnvironmentId,
   options?: { readonly preservePin?: boolean },
 ): ConnectionCatalogDocument {
-  const next = setRoutesInCatalog(document, environmentId, []);
+  const next = setConnectionReachedInCatalog(
+    setRoutesInCatalog(document, environmentId, []),
+    environmentId,
+    true,
+  );
   return {
     ...next,
     removedEnvironmentIds: [
@@ -258,6 +264,23 @@ export function setConnectionPinnedInCatalog(
   return {
     ...document,
     pinnedEnvironmentIds: pinned ? [...without, environmentId] : without,
+  };
+}
+
+export function setConnectionReachedInCatalog(
+  document: ConnectionCatalogDocument,
+  environmentId: EnvironmentId,
+  reached: boolean,
+): ConnectionCatalogDocument {
+  const current = document.unreachedEnvironmentIds ?? [];
+  const registered = document.targets.some((target) => target.environmentId === environmentId);
+  const unreached = registered && !reached;
+  if (current.includes(environmentId) === unreached) return document;
+  return {
+    ...document,
+    unreachedEnvironmentIds: unreached
+      ? [...current, environmentId]
+      : current.filter((id) => id !== environmentId),
   };
 }
 

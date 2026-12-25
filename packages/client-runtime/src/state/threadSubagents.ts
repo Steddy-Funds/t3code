@@ -701,7 +701,7 @@ export function deriveThreadSubagentsOverview(input: {
    */
   readonly agentTree?: OverviewAgentTree | null | undefined;
   readonly isThreadHidden?: ((threadId: ThreadId) => boolean) | undefined;
-  /** True once a settled family read backs `shells`, so a missing child shell means it is gone. */
+  /** True once a family read backs `shells`, so a missing child shell means it is gone. */
   readonly childShellsComplete?: boolean | undefined;
   readonly includeEarlier?: boolean | undefined;
   readonly focusedSettledLimit?: number | undefined;
@@ -782,7 +782,7 @@ export function deriveThreadSubagentsOverview(input: {
   const indexAgents = (parent: OverviewAgentTree, localPath: ReadonlyArray<ThreadId>) => {
     for (const agent of parent.children) {
       const ref = agentTreeRef(agent);
-      if (ref === null || agent.node?.thread.lineage.sideChat === true) continue;
+      if (ref === null) continue;
       agentsByKey.set(remoteAgentKey(ref), agent);
       const parentId = localPath.at(-1);
       if (ref.environmentId === ownEnvironmentId && parentId !== undefined) {
@@ -812,7 +812,8 @@ export function deriveThreadSubagentsOverview(input: {
     if (subagent.childThreadId !== null) continue;
     if (subagent.remoteChild !== undefined) {
       const key = remoteAgentKey(subagent.remoteChild);
-      if (goneRemoteKeys.has(key) && !isActiveSubagentStatus(subagent.status)) continue;
+      const gone = subagent.remoteChild.gone === true || goneRemoteKeys.has(key);
+      if (gone && !isActiveSubagentStatus(subagent.status)) continue;
       const existing = latestByRemoteKey.get(key);
       if (existing === undefined || isPreferredRemoteSubagent(subagent, existing)) {
         latestByRemoteKey.set(key, subagent);
@@ -1075,7 +1076,7 @@ export function deriveThreadSubagentsOverview(input: {
   ): OverviewTreeNode[] =>
     agents.flatMap((agent) => {
       const ref = agentTreeRef(agent);
-      if (ref === null || agent.node?.thread.lineage.sideChat === true) return [];
+      if (ref === null) return [];
       const key = remoteAgentKey(ref);
       const shared = {
         depth: parent.depth,

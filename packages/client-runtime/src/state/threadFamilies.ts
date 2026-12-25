@@ -20,6 +20,7 @@ import { EnvironmentRpcUnavailableError, request } from "../rpc/client.ts";
 import { arrayElementsEqual } from "./entities.ts";
 import { createEnvironmentQueryAtomFamily, selectEnvironmentQueryData } from "./runtime.ts";
 import type { EnvironmentShellState } from "./shell.ts";
+import { withAgentFields } from "./shellReducer.ts";
 
 const EMPTY_FAMILY: OrchestrationV2ThreadFamily = { snapshotSequence: 0, threads: [] };
 /** A family whose read for this generation has not landed, unlike a page that is empty. */
@@ -73,9 +74,8 @@ function threadFamilyRowsMissingFromShell(input: {
       // Held rows are from before every count received since the snapshot.
       const newer =
         count !== undefined &&
-        (family.snapshotSequence === HELD_SEQUENCE || count.sequence > family.snapshotSequence) &&
-        count.agentCount !== (thread.agentCount ?? 0);
-      missing.push(newer ? { ...thread, agentCount: count.agentCount } : thread);
+        (family.snapshotSequence === HELD_SEQUENCE || count.sequence > family.snapshotSequence);
+      missing.push(newer ? withAgentFields(thread, count) : thread);
     }
   }
   return missing;
@@ -89,7 +89,7 @@ function heldRow(thread: OrchestrationV2ThreadShell): OrchestrationV2ThreadShell
   if (thread.activityRunStatus === null && (thread.pendingBackgroundTasks ?? []).length === 0) {
     return thread;
   }
-  const { runningSubagentCount: _count, ...rest } = thread;
+  const { runningSubagentCount: _count, startingSubagentCount: _starting, ...rest } = thread;
   return {
     ...rest,
     status: "idle",
@@ -101,7 +101,7 @@ function heldRow(thread: OrchestrationV2ThreadShell): OrchestrationV2ThreadShell
 }
 
 const isAgent = ({ lineage }: OrchestrationV2ThreadShell) =>
-  lineage.relationshipToParent === "subagent" || lineage.sideChat === true;
+  lineage.relationshipToParent === "subagent" && lineage.sideChat !== true;
 
 /**
  * Held rows that a new authoritative snapshot shows to be gone. It always lists side chats, and
@@ -224,6 +224,17 @@ export function createThreadFamilyAtoms<R, ER, E>(
   const mountsAtom = Atom.family((_environmentId: EnvironmentId) =>
     Atom.make(EMPTY_MOUNTS).pipe(Atom.keepAlive),
   );
+
+  // Rows from before a reconnect are held until its read lands. What they showed to be gone then
+  // stays gone too, or a deleted agent would come back for as long as that takes.
+  const completeAtom = Atom.family((key: string) => {
+    const [environmentId] = JSON.parse(key) as [EnvironmentId, ThreadId];
+    return Atom.make((get): boolean => {
+      if (!get(mountsAtom(environmentId)).has(`${FAMILY_MOUNT}${key}`)) return false;
+      const settled = threadFamilyRead(get(familyAtom(key))) === "settled";
+      return settled || Option.getOrElse(get.self<boolean>(), () => false);
+    }).pipe(Atom.withLabel(`environment-thread-family-complete:${key}`));
+  });
 
   const familyRowsAtom = Atom.family((key: string) =>
     Atom.make((get): ReadonlyArray<OrchestrationV2ThreadFamily> => {
@@ -453,6 +464,9 @@ export function createThreadFamilyAtoms<R, ER, E>(
     /** The current generation's family read, for decisions that need a settled answer. */
     familyAtom: (environmentId: EnvironmentId, threadId: ThreadId) =>
       familyAtom(familyKey(environmentId, threadId)),
+    /** Whether the merged rows say which threads of a mounted family are gone. */
+    completeAtom: (environmentId: EnvironmentId, threadId: ThreadId) =>
+      completeAtom(familyKey(environmentId, threadId)),
     /** Atom that mounts a thread's family for as long as it has a subscriber (for `useAtomMount`). */
     mountAtom: (environmentId: EnvironmentId, threadId: ThreadId, scope = "default") =>
       mountAtom(JSON.stringify([environmentId, threadId, scope])),

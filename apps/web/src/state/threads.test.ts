@@ -413,6 +413,7 @@ describe("createRunningThreadKeepAliveAtom", () => {
     expect(resolveBackgroundThreadRequest(approvalThread)).toEqual({
       request: "approval",
       requestId: "req-approval",
+      agentRequest: null,
     });
 
     const inputThread = presentThreadShell(RELAY, remoteInputShell);
@@ -421,6 +422,7 @@ describe("createRunningThreadKeepAliveAtom", () => {
     expect(resolveBackgroundThreadRequest(inputThread)).toEqual({
       request: "input",
       requestId: "req-input",
+      agentRequest: null,
     });
   });
 });

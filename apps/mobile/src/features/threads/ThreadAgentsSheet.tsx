@@ -24,7 +24,6 @@ import {
   type ThreadTurnSubagents,
 } from "@t3tools/client-runtime/state/thread-subagents";
 import type { SubagentWorkflowGroup } from "@t3tools/client-runtime/state/subagentRuntime";
-import { threadFamilyRead } from "@t3tools/client-runtime/state/threads";
 import {
   isOrchestrationV2WorkActive,
   type EnvironmentId,
@@ -351,8 +350,8 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
   ] as const;
   useAtomMount(agentTreeFamilies.mountAtom(target, "sheet"));
   const treeRead = useAtomValue(agentTreeFamilies.readAtom(target));
-  const familyReadState = threadFamilyRead(
-    useAtomValue(threadFamilies.familyAtom(target.environmentId, target.threadId)),
+  const childShellsComplete = useAtomValue(
+    threadFamilies.completeAtom(target.environmentId, target.threadId),
   );
 
   const subagentsSource = useAtomValue(environmentThreadDetails.subagentsSourceAtom(target));
@@ -380,7 +379,7 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
     projection: subagentsSource,
     shells: descendantShells,
     agentTree,
-    childShellsComplete: familyReadState === "settled",
+    childShellsComplete,
     resolve: messages,
   });
   const reachSubagents = [

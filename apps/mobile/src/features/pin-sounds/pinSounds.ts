@@ -1,8 +1,10 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   type EnvironmentThreadShell,
+  NO_THREAD_AGENTS,
   type PendingSubagentRequest,
   presentThreadShell,
+  type ThreadAgents,
 } from "@t3tools/client-runtime/state/models";
 import {
   type PinTagCatalogs,
@@ -23,6 +25,7 @@ import {
   type ThreadNotificationKind,
   type ThreadNotificationObservation,
 } from "@t3tools/client-runtime/state/thread-notifications";
+import { agentsHoldThread } from "@t3tools/client-runtime/state/thread-status";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import {
   type EnvironmentId,
@@ -45,6 +48,7 @@ interface PinnedThreadState extends ThreadNotificationObservation {
   readonly raw: OrchestrationV2ThreadShell;
   readonly subagentRequest: PendingSubagentRequest | null;
   readonly thread: EnvironmentThreadShell;
+  readonly agents: ThreadAgents;
 }
 
 interface WatchedEnvironment {
@@ -52,6 +56,8 @@ interface WatchedEnvironment {
   /** Pinned threads only: no other thread has a class to ring for. */
   pinned: Map<ThreadId, PinnedThreadState>;
   live: boolean;
+  /** The machines this app had when it last looked. */
+  machines: ReadonlySet<EnvironmentId>;
   /** Threads whose change came with the first snapshot after a gap. */
   caughtUp: ReadonlySet<ThreadId>;
   readonly gate: ReturnType<typeof createThreadNotificationGate<ThreadId>>;
@@ -71,7 +77,9 @@ export interface PinSoundsInput {
   readonly pendingSubagentRequestsAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<ReadonlyMap<ThreadId, PendingSubagentRequest>>;
-  readonly agentsWorkingAtom: (environmentId: EnvironmentId) => Atom.Atom<ReadonlySet<ThreadId>>;
+  readonly threadAgentsAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<ReadonlyMap<ThreadId, ThreadAgents>>;
   readonly delegatedUnderParentAtom: Atom.Atom<ReadonlySet<string>>;
   readonly inFront: () => boolean;
   /** Reports the app coming to the front and leaving for the background. */
@@ -180,7 +188,10 @@ function startRinging(input: PinSoundsInput): () => void {
     const next = new Map<ThreadId, PinnedThreadState>();
     // A parent here also hears of what its tasks on linked environments ask.
     const requests = registry.get(input.pendingSubagentRequestsAtom(environmentId));
-    const agentsWorking = registry.get(input.agentsWorkingAtom(environmentId));
+    const agentsOf = registry.get(input.threadAgentsAtom(environmentId));
+    const machines = registry.get(input.environmentIdsAtom);
+    const machineLeft = [...entry.machines].some((id) => !machines.has(id));
+    entry.machines = machines;
     const underParent = registry.get(input.delegatedUnderParentAtom);
     const changed: Array<[PinnedThreadState | undefined, PinnedThreadState]> = [];
     for (const raw of threads) {
@@ -192,18 +203,20 @@ function startRinging(input: PinSoundsInput): () => void {
         wasLive &&
         prior?.raw === raw &&
         prior.subagentRequest === subagentRequest &&
-        (prior.thread.agentsWorking === true) === agentsWorking.has(raw.id)
+        prior.agents === (agentsOf.get(raw.id) ?? NO_THREAD_AGENTS)
       ) {
         next.set(raw.id, prior);
         continue;
       }
-      const thread = presentThreadShell(
-        environmentId,
+      const agents = agentsOf.get(raw.id) ?? NO_THREAD_AGENTS;
+      const thread = presentThreadShell(environmentId, raw, subagentRequest, agents);
+      const state = {
         raw,
         subagentRequest,
-        agentsWorking.has(raw.id),
-      );
-      const state = { raw, subagentRequest, thread, ...observeThreadForNotification(thread) };
+        thread,
+        agents,
+        ...observeThreadForNotification(thread, agents.unconfirmed),
+      };
       next.set(raw.id, state);
       changed.push([prior, state]);
     }
@@ -222,8 +235,12 @@ function startRinging(input: PinSoundsInput): () => void {
     for (const [prior, state] of changed) {
       entry.gate.observe(state.thread.id, returning ? undefined : prior, state, {
         archived: state.thread.archivedAt !== null,
-        quiet: state.raw.latestRunStopRequested === true || state.raw.latestRunQuiet === true,
-        snoozed: isSnoozedForNotification(state.thread, state.completedAt, now),
+        quiet:
+          state.raw.latestRunStopRequested === true ||
+          state.raw.latestRunQuiet === true ||
+          // Taking the machine of its last agents out of the app is not the thread finishing.
+          (machineLeft && prior !== undefined && agentsHoldThread(prior.thread)),
+        snoozed: isSnoozedForNotification(state.thread, state.endedAt, now),
       });
     }
   };
@@ -232,6 +249,7 @@ function startRinging(input: PinSoundsInput): () => void {
     const entry: WatchedEnvironment = {
       pinned: new Map(),
       live: false,
+      machines: new Set(),
       caughtUp: new Set(),
       unsubscribe: () => {},
       gate: createThreadNotificationGate<ThreadId>((threadId, kind) => {
@@ -267,7 +285,7 @@ function startRinging(input: PinSoundsInput): () => void {
         { immediate: true },
       ),
       registry.subscribe(input.pendingSubagentRequestsAtom(environmentId), reobserve),
-      registry.subscribe(input.agentsWorkingAtom(environmentId), reobserve),
+      registry.subscribe(input.threadAgentsAtom(environmentId), reobserve),
       registry.subscribe(input.delegatedUnderParentAtom, reobserve),
     ];
     entry.unsubscribe = () => {

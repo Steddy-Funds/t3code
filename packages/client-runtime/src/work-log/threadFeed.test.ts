@@ -38,6 +38,7 @@ import {
   messageFoldRunId,
   threadFeedEntryMatchesSource,
   type ThreadFeedCache,
+  type ThreadFeedDisplay,
   type ThreadFeedEntry,
   type ThreadFeedLatestRun,
 } from "./threadFeed.ts";
@@ -2009,6 +2010,7 @@ describe("buildThreadFeed", () => {
     const present = (
       tail: ReadonlyArray<OrchestrationV2TurnItem>,
       toolCallVisibility: "showAll" | "zen" = "showAll",
+      reach: Pick<ThreadFeedDisplay, "environmentId" | "unreachableEnvironments"> = {},
     ) =>
       deriveThreadFeedPresentation(
         buildThreadFeed([
@@ -2024,7 +2026,7 @@ describe("buildThreadFeed", () => {
         startedAt,
         false,
         undefined,
-        { toolCallVisibility, revealedMessageId: null },
+        { toolCallVisibility, revealedMessageId: null, ...reach },
       );
     const thinkingLabel = (rows: ReadonlyArray<ThreadFeedEntry>) => {
       const row = rows.find((entry) => entry.type === "thinking");
@@ -2032,6 +2034,13 @@ describe("buildThreadFeed", () => {
     };
     expect(present([]).map((row) => row.type)).toEqual(["message", "activity-group", "run-fold"]);
     expect(thinkingLabel(present([], "zen"))).toBe("Waiting on 2 subagents");
+    // While their machine is out of reach they are offline, as in the agent tree, and nothing moves.
+    const environmentId = EnvironmentId.make("away");
+    const away = { environmentId, unreachableEnvironments: new Set([environmentId]) };
+    expect(present([], "zen", away).find((row) => row.type === "thinking")).toMatchObject({
+      label: "2 agents offline",
+      still: true,
+    });
     expect(
       thinkingLabel(
         present([

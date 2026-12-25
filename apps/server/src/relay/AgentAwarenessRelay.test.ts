@@ -910,6 +910,104 @@ describe("AgentAwarenessRelay", () => {
     }),
   );
 
+  it.effect("keeps a finished thread's end owed across a restart while its agent asks", () =>
+    Effect.gen(function* () {
+      const run = { latestRunId: RunId.make("run") };
+      const idleChild = waitingChild({
+        status: "completed",
+        activityRunStatus: null,
+        pendingRuntimeRequest: null,
+      });
+      const shells = new Map([
+        [THREAD_ID, shell(run)],
+        [CHILD_THREAD_ID, idleChild],
+      ]);
+      let working = true;
+      const options = {
+        readShell: (id: ThreadId) => Effect.sync(() => shells.get(id) ?? null),
+        hasWorkingAgents: (id: ThreadId) => Effect.sync(() => working && id === THREAD_ID),
+      };
+      const before = yield* makeTestRelay(options);
+      yield* before.relay.publishThread(THREAD_ID);
+      shells.set(THREAD_ID, shell({ ...run, status: "completed" }));
+      yield* before.relay.publishThread(THREAD_ID);
+      shells.set(CHILD_THREAD_ID, waitingChild());
+      yield* before.relay.publishThread(CHILD_THREAD_ID);
+      assert.equal(before.publications.at(-1)?.state?.phase, "waiting_for_approval");
+
+      // The agent gets its answer and finishes while the server is down.
+      shells.set(CHILD_THREAD_ID, idleChild);
+      working = false;
+      const { relay, publications } = yield* makeTestRelay({
+        ...options,
+        sharedSecrets: before.secrets,
+      });
+      yield* relay.start();
+      yield* TestClock.adjust("1 second");
+      yield* relay.drain;
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(
+        publications.map(({ state }) => state?.phase),
+        ["completed"],
+      );
+    }),
+  );
+
+  it.effect("asks for a ready plan at once while an agent works", () =>
+    Effect.gen(function* () {
+      const { relay, currentShell, publications } = yield* makeTestRelay({
+        hasWorkingAgents: () => Effect.succeed(true),
+      });
+      const planning = { interactionMode: "plan" as const, latestRunId: RunId.make("run") };
+      yield* Ref.set(currentShell, shell(planning));
+      yield* relay.publishThread(THREAD_ID);
+      yield* Ref.set(
+        currentShell,
+        shell({ ...planning, status: "completed", hasActionableProposedPlan: true }),
+      );
+      yield* relay.publishThread(THREAD_ID);
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(
+        publications.map(({ state }) => state?.phase),
+        ["running", "completed"],
+      );
+    }),
+  );
+
+  it.effect("announces a thread whose last agent finishes after its snooze is over", () =>
+    Effect.gen(function* () {
+      const start = yield* DateTime.now;
+      const completed = shell({
+        status: "completed",
+        latestRunId: RunId.make("run"),
+        latestRunCompletedAt: DateTime.add(start, { seconds: 10 }),
+        snoozedAt: start,
+        snoozedUntil: DateTime.add(start, { seconds: 60 }),
+      });
+      for (const endsAfter of ["30 seconds", "90 seconds"] as const) {
+        yield* TestClock.setTime(DateTime.toEpochMillis(start));
+        let working = true;
+        const { relay, currentShell, publications } = yield* makeTestRelay({
+          hasWorkingAgents: () => Effect.sync(() => working),
+        });
+        yield* relay.publishThread(THREAD_ID);
+        yield* Ref.set(currentShell, completed);
+        yield* relay.publishThread(THREAD_ID);
+        yield* TestClock.adjust(endsAfter);
+        working = false;
+        yield* relay.publishThread(THREAD_ID);
+        yield* TestClock.adjust("5 seconds");
+        yield* relay.drain;
+        assert.equal(
+          publications.some(({ state }) => state?.phase === "completed"),
+          endsAfter === "90 seconds",
+        );
+      }
+    }),
+  );
+
   it.effect("still publishes a completion when the thread settles during the hold", () =>
     Effect.gen(function* () {
       const { relay, currentShell, publications } = yield* makeTestRelay();

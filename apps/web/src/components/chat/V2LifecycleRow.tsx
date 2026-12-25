@@ -15,7 +15,8 @@ import { SubagentTooltipContent } from "./SubagentTooltipContent";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { scopeThreadRef, scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { environmentThreadDetails } from "../../state/threads";
+import { isSubagentOffline } from "@t3tools/client-runtime/state/subagentRuntime";
+import { environmentThreadDetails, environmentThreadShells } from "../../state/threads";
 import {
   EMPTY_SERVER_PROVIDERS,
   providersIgnoringCheckedAtAtom,
@@ -64,6 +65,7 @@ import {
   EraserIcon,
   GitForkIcon,
   MessageSquareIcon,
+  UnplugIcon,
 } from "lucide-react";
 
 import { Spinner } from "../ui/spinner";
@@ -546,12 +548,24 @@ function SubagentTimelineLink(props: {
       : (remoteOpener?.open ?? null);
   // A task on a connected linked environment opens there, on the main screen only.
   const panel = threadId !== null || remoteOpener?.mode === "linked";
-  const liveStatus = agent?.status ?? props.status;
+  const recordedStatus = agent?.status ?? props.status;
+  const offline = useAtomValue(environmentThreadShells.unreachableEnvironmentsAtom, (unreachable) =>
+    isSubagentOffline(
+      { status: recordedStatus, remoteChild: remote },
+      { environmentId: props.parentRef.environmentId, unreachable },
+    ),
+  );
+  const liveStatus = offline ? "idle" : recordedStatus;
   const status = props.event ? props.event.status : liveStatus;
   const requests = use(TimelineRowCtx)?.subagentRequests;
   const request = !props.event && threadId ? requests?.get(threadId) : undefined;
   const attention = request === "approval" ? gt`Needs approval` : request ? gt`Needs input` : null;
-  const statusLabel = props.event?.label ?? attention ?? m(subagentStatusVisual(liveStatus).label);
+  const statusLabel =
+    props.event?.label ??
+    attention ??
+    (offline
+      ? gt({ context: "agent status" })`Offline`
+      : m(subagentStatusVisual(liveStatus).label));
   const result = (agent?.result ?? props.result)?.trim();
   const progress = (agent?.progress ?? props.progress)?.trim();
   const settled = SETTLED_SUBAGENT_STATUSES.has(status ?? liveStatus);
@@ -560,15 +574,18 @@ function SubagentTimelineLink(props: {
   const failed = status === "failed";
   const timing = {
     status: liveStatus,
-    startedAt: isoOrNull(agent?.startedAt ?? props.startedAt),
-    completedAt: isoOrNull(agent?.completedAt ?? props.completedAt),
+    startedAt: offline ? null : isoOrNull(agent?.startedAt ?? props.startedAt),
+    completedAt: offline ? null : isoOrNull(agent?.completedAt ?? props.completedAt),
   };
   const tooltip = (
     <SubagentTimelineTooltip
       {...props}
       threadId={threadId}
       remote={remote}
-      elapsed={agent ? <AgentElapsed agent={projectedSubagentsToRuntime([agent])[0]!} /> : null}
+      offline={offline}
+      elapsed={
+        agent && !offline ? <AgentElapsed agent={projectedSubagentsToRuntime([agent])[0]!} /> : null
+      }
       model={agent?.executedModel ?? agent?.model ?? null}
       modelSelection={agent?.modelSelection}
       status={liveStatus}
@@ -697,6 +714,11 @@ function SubagentTimelineLink(props: {
             <AgentElapsed agent={timing} />
             {failed ? (
               <XIcon aria-hidden className="size-3.5 text-destructive" />
+            ) : offline ? (
+              <>
+                <span>{statusLabel}</span>
+                <UnplugIcon aria-hidden className="size-3.5" />
+              </>
             ) : liveStatus === "completed" ? (
               <CheckIcon aria-hidden className="size-3.5 text-success" />
             ) : settled || liveStatus === "idle" ? (
@@ -735,6 +757,7 @@ function SubagentTimelineTooltip(
     model: string | null;
     modelSelection: OrchestrationV2Subagent["modelSelection"];
     elapsed: ReactNode;
+    offline: boolean;
   },
 ) {
   const environmentId = props.parentRef.environmentId;
@@ -769,6 +792,7 @@ function SubagentTimelineTooltip(
       providers={providers}
       driver={props.remote === undefined ? props.driver : undefined}
       elapsed={props.elapsed}
+      offline={props.offline}
       status={props.status}
       result={props.result}
       progress={props.progress}

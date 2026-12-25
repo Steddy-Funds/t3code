@@ -6,6 +6,8 @@ import {
 
 import { mSource, msg } from "gt-react";
 
+import { RELEASED_COMPLETION_GRACE_MS } from "@t3tools/client-runtime/state/thread-notifications";
+import { agentsHoldThread, planAwaitsUser } from "@t3tools/client-runtime/state/thread-status";
 import type { MessageResolver } from "../i18n/messages";
 import type { SidebarThreadSummary } from "../types";
 import {
@@ -19,34 +21,70 @@ export interface BackgroundThreadSnapshot {
   readonly request: "approval" | "input" | null;
   /** A subagent's request is keyed by the child's own request id, never the parent's. */
   readonly requestId: string | null;
+  /** Names one ask of an agent below the thread; null for the thread's own. */
+  readonly agentRequest: string | null;
   readonly runId: RunId | null;
   readonly runStatus: OrchestrationV2RunStatus | null;
   /** The run doing work now, which can be older than a queued run cancelled while it ran. */
   readonly activeRunId: RunId | null;
+  /** Whether an agent on another machine still works is not known yet. */
+  readonly unconfirmed: boolean;
   /** A snoozed thread stays hidden until its timer, so it stays quiet too. */
   readonly snoozed: boolean;
 }
 
+/** Another agent often starts right after the last one, so Done waits as long as a notification's does. */
+export function createReleasedCompletionGrace() {
+  const heldUntil = new Map<string, number>();
+  return {
+    settle(
+      key: string,
+      thread: {
+        readonly held: boolean;
+        readonly runStatus: OrchestrationV2RunStatus | null;
+      },
+      nowMs: number,
+    ): { readonly runStatus: OrchestrationV2RunStatus | null; readonly checkAt: number | null } {
+      if (thread.held) heldUntil.set(key, nowMs + RELEASED_COMPLETION_GRACE_MS);
+      const until = heldUntil.get(key) ?? 0;
+      if (thread.runStatus === "completed" && until > nowMs) {
+        return { runStatus: null, checkAt: until };
+      }
+      if (!thread.held) heldUntil.delete(key);
+      return { runStatus: thread.runStatus, checkAt: null };
+    },
+  };
+}
+
 /** Suppresses Done announcements for stopped or quiet runs, agents at work below, awaited background work, and monitor wakes. */
-export function resolveBackgroundThreadRunStatus(thread: {
-  readonly latestRun: { readonly status: OrchestrationV2RunStatus } | null;
-  readonly pendingBackgroundTasks: SidebarThreadSummary["pendingBackgroundTasks"];
-  readonly agentsWorking?: SidebarThreadSummary["agentsWorking"];
-  readonly source: Pick<
-    SidebarThreadSummary["source"],
-    | "latestRunBackgroundWake"
-    | "latestRunQuiet"
-    | "latestRunStopRequested"
+export function resolveBackgroundThreadRunStatus(
+  thread: Pick<
+    SidebarThreadSummary,
+    | "agentsWorking"
+    | "hasActionableProposedPlan"
+    | "interactionMode"
+    | "latestRun"
     | "pendingBackgroundTasks"
-  >;
-}): OrchestrationV2RunStatus | null {
+    | "runtime"
+    | "unreachableAgentCount"
+  > & {
+    readonly source: Pick<
+      SidebarThreadSummary["source"],
+      | "latestRunBackgroundWake"
+      | "latestRunQuiet"
+      | "latestRunStopRequested"
+      | "pendingBackgroundTasks"
+    >;
+  },
+): OrchestrationV2RunStatus | null {
   const status = thread.latestRun?.status ?? null;
   if (
     status === "completed" &&
     (thread.source.latestRunStopRequested === true ||
       thread.source.latestRunQuiet === true ||
-      thread.agentsWorking === true ||
-      backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks) ||
+      (!planAwaitsUser(thread) &&
+        (agentsHoldThread(thread) ||
+          backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks))) ||
       monitorHoldsWakeCompletion(thread.source))
   ) {
     return null;
@@ -57,9 +95,13 @@ export function resolveBackgroundThreadRunStatus(thread: {
 interface BackgroundThreadMemoryEntry {
   readonly request: BackgroundThreadSnapshot["request"];
   readonly requestId: string | null;
+  /** Agents' requests it had so far: one comes back when a run of the thread left it unanswered. */
+  readonly askedByAgents: ReadonlySet<string>;
   /** The last run whose ending is known, so each run's ending is announced once. */
   readonly settledRunId: RunId | null;
 }
+
+const NOTHING_ASKED: ReadonlySet<string> = new Set();
 
 export type BackgroundThreadMemory = ReadonlyMap<string, BackgroundThreadMemoryEntry>;
 
@@ -77,16 +119,22 @@ export function nextBackgroundThreadAnnouncement(
   const announcements: string[] = [];
   for (const thread of threads) {
     const before = previous.get(thread.key);
+    // Its first sighting counts once every machine it has an agent on has answered.
+    if (before === undefined && thread.unconfirmed) continue;
+    const asked = before?.askedByAgents ?? NOTHING_ASKED;
+    const known = thread.agentRequest === null || asked.has(thread.agentRequest);
     const outcome = runOutcomeText(thread.runStatus, resolve);
     const settled = outcome !== null || thread.runStatus === "rolled_back";
     memory.set(thread.key, {
       request: thread.request,
       requestId: thread.requestId,
+      askedByAgents: known ? asked : new Set(asked).add(thread.agentRequest!),
       settledRunId: settled ? thread.runId : (before?.settledRunId ?? null),
     });
     if (before === undefined || thread.key === openThreadKey || thread.snoozed) continue;
     if (
       thread.request !== null &&
+      (thread.agentRequest === null || !known) &&
       (thread.request !== before.request || thread.requestId !== before.requestId)
     ) {
       announcements.push(

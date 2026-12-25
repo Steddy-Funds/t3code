@@ -16,7 +16,10 @@ import {
   isLiveSubagentTurnItem,
   countLiveSubagentTurnItems,
   createSubagentWakeMatcher,
-  waitingOnSubagentsLabel,
+  awaitedSubagentsLabel,
+  countAwaitedSubagents,
+  isSubagentOffline,
+  type SubagentReach,
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import * as Equal from "effect/Equal";
 import { shallow } from "zustand/vanilla/shallow";
@@ -71,6 +74,7 @@ import {
   idleCompactionOf,
   isCompactionCommandMessage,
   isOrchestrationV2WorkActive,
+  type EnvironmentId,
   type MessageId,
   type OrchestrationV2IdleCompaction,
   type WorktreeSetupSnapshot,
@@ -655,6 +659,8 @@ type MessagesTimelineRowContent =
       createdAt: string | null;
       /** Replaces "Thinking" while the run has done nothing since launching children that still run. */
       label?: string;
+      /** Nothing this client can see is at work, so the row doesn't move. */
+      still?: true;
       groupId?: string;
       expanded?: boolean;
     }
@@ -1882,7 +1888,11 @@ export function liveAnswerPreview(entries: ReadonlyArray<TimelineEntry>): string
 }
 
 /** Reads entries before tool visibility filters them, so hidden newer parent work still counts. */
-function runningSubagentsAtRunTail(entries: ReadonlyArray<TimelineEntry>, runId: RunId): number {
+function awaitedSubagentsAtRunTail(
+  entries: ReadonlyArray<TimelineEntry>,
+  runId: RunId,
+  reach: SubagentReach,
+) {
   const items: Array<OrchestrationV2ProjectedTurnItem["item"]> = [];
   for (let index = entries.length - 1; index >= 0; index -= 1) {
     const entry = entries[index]!;
@@ -1900,8 +1910,10 @@ function runningSubagentsAtRunTail(entries: ReadonlyArray<TimelineEntry>, runId:
     if (item.type !== "subagent" || item.runId !== runId) break;
     items.push(item);
   }
-  return countLiveSubagentTurnItems(items);
+  return countAwaitedSubagents(items, reach);
 }
+
+const NO_ENVIRONMENTS: ReadonlySet<EnvironmentId> = new Set();
 
 function timelineRowEntries(
   input: Pick<
@@ -2005,6 +2017,9 @@ export function deriveMessagesTimelineRows(
     runningRunId?: RunId | null;
     expandedRunIds?: ReadonlySet<RunId>;
     subagentRequests?: ReadonlyMap<ThreadId, "approval" | "user_input"> | undefined;
+    /** Machines out of reach, whose agents show as offline. */
+    unreachableEnvironments?: ReadonlySet<EnvironmentId>;
+    environmentId?: EnvironmentId;
     expandedAttemptIds?: ReadonlySet<RunAttemptId>;
     expandedWorkGroupIds?: ReadonlySet<string>;
     isWorking: boolean;
@@ -2147,6 +2162,10 @@ export function deriveMessagesTimelineRows(
     : timelineEntries.length;
 
   const agentDisclosures = new Map<string, AgentDisclosure>();
+  const agentReach: SubagentReach = {
+    environmentId: input.environmentId,
+    unreachable: input.unreachableEnvironments ?? NO_ENVIRONMENTS,
+  };
   const agentsByRun = new Map<RunId, TurnAgents>();
   let workingAgents: Extract<MessagesTimelineRow, { kind: "working" }>["agents"];
   for (const [runId, group] of turnGroups?.groupsByRunId ?? []) {
@@ -2162,7 +2181,7 @@ export function deriveMessagesTimelineRows(
       const item = entry.projectedItem.item;
       agentIds.push(entry.id);
       items.push(item);
-      const isLive = isLiveSubagentTurnItem(item);
+      const isLive = isLiveSubagentTurnItem(item) && !isSubagentOffline(item, agentReach);
       if (
         item.status === "failed" ||
         item.status === "waiting" ||
@@ -2179,7 +2198,7 @@ export function deriveMessagesTimelineRows(
     if (agentIds.length === 0) continue;
     const groupId = `collapsed-work:${runId}`;
     const collapsed = active && input.expandedWorkGroupIds?.has(groupId);
-    const agents = { running: countLiveSubagentTurnItems(items) };
+    const agents = { running: countLiveSubagentTurnItems(items, agentReach) };
     if (active) workingAgents = { ...agents, groupId, expanded: !collapsed };
     else agentsByRun.set(runId, agents);
     const count = running.length + settled.length - INLINE_AGENT_LIMIT;
@@ -3013,18 +3032,21 @@ export function deriveMessagesTimelineRows(
       }
       nextRows.push(...viewedImagesRows(groupId, failedGroupAnchor.createdAt, groupedEntries));
     } else {
-      const waitingOn =
+      const awaited =
         unsettledRunId === null
-          ? 0
-          : runningSubagentsAtRunTail(
+          ? { working: 0, offline: 0 }
+          : awaitedSubagentsAtRunTail(
               withoutSubagentDelegationRows(input.timelineEntries),
               unsettledRunId,
+              agentReach,
             );
+      const label = awaitedSubagentsLabel(awaited, resolve);
       nextRows.push({
         kind: "thinking",
         id: LIVE_ACTIVITY_ROW_ID,
         createdAt: input.activeTurnStartedAt ?? null,
-        ...(waitingOn > 0 ? { label: waitingOnSubagentsLabel(waitingOn, resolve) } : {}),
+        ...(label === null ? {} : { label }),
+        ...(label !== null && awaited.working === 0 ? { still: true } : {}),
       });
     }
   }
@@ -3416,7 +3438,8 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.createdAt === bt.createdAt &&
         a.groupId === bt.groupId &&
         a.expanded === bt.expanded &&
-        a.label === bt.label
+        a.label === bt.label &&
+        a.still === bt.still
       );
     }
     case "worktree-setup": {

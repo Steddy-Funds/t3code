@@ -403,6 +403,8 @@ export const make = Effect.gen(function* () {
   // A run seen completing, kept only until the thread's next targeted sweep. A quiet check settles
   // its thread then or never, so a guard lifted later or a restart does not settle it.
   const completedRunIds = new Map<ThreadId, RunId>();
+  // Quiet checks kept open by an agent at work below them, tried again when an agent is through.
+  const heldQuietRuns = new Map<ThreadId, RunId>();
 
   const sweep = Effect.fn("ThreadSettlementServiceV2.sweep")(function* (
     mergedPullRequest: PullRequestService.PullRequestMergeEvent | null,
@@ -438,6 +440,10 @@ export const make = Effect.gen(function* () {
         if (settlesWithoutTimer(thread)) {
           if (isSnoozed(thread, nowMs)) return null;
           if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) return null;
+          if (!settlesAsChild(thread) && (yield* projections.hasWorkingAgents(thread.id))) {
+            if (completedRunId !== undefined) heldQuietRuns.set(thread.id, completedRunId);
+            return null;
+          }
           // The store returns a subagent once its parent is done, or once its own run ended and
           // the parent holds its result. A task delegated from a linked environment has no parent
           // here, so it settles once its own work is done. Neither runs its own lookup.
@@ -1049,6 +1055,22 @@ export const make = Effect.gen(function* () {
     ),
   );
 
+  const retryHeldQuietRuns = Effect.suspend(() => {
+    const held = [...heldQuietRuns];
+    heldQuietRuns.clear();
+    return Effect.forEach(
+      held,
+      ([threadId, runId]) => {
+        if (!completedRunIds.has(threadId)) completedRunIds.set(threadId, runId);
+        return enqueueThread(threadId);
+      },
+      { discard: true },
+    );
+  });
+  // The work that ended may be an agent's that kept a quiet check above it open.
+  const sweepEnded = (threadId: ThreadId) =>
+    enqueueThread(threadId).pipe(Effect.andThen(retryHeldQuietRuns));
+
   const isForegroundItem = makeForegroundWorkTracker();
   const processEvent = (event: OrchestrationV2DomainEvent) => {
     const foreground = isForegroundItem(event);
@@ -1060,7 +1082,10 @@ export const make = Effect.gen(function* () {
         );
       case "thread.archived":
       case "thread.deleted":
-        return retryHeldSettleScripts.pipe(Effect.andThen(enqueueFullSweep()));
+        return retryHeldSettleScripts.pipe(
+          Effect.andThen(retryHeldQuietRuns),
+          Effect.andThen(enqueueFullSweep()),
+        );
       case "thread.metadata-updated":
         return retryHeldSettleScripts;
       case "thread.demoted":
@@ -1069,16 +1094,16 @@ export const make = Effect.gen(function* () {
       case "thread.issue-synced":
       case "provider-session.detached":
       case "run.background-work-cancelled":
-        return enqueueThread(event.threadId);
+        return sweepEnded(event.threadId);
       // Sweep only when the work can have ended: progress updates cannot settle anything.
       case "subagent.updated":
         return isOrchestrationV2WorkActive(event.payload.status)
           ? Effect.void
-          : enqueueThread(event.threadId);
+          : sweepEnded(event.threadId);
       case "provider-thread.updated":
         return backgroundWorkHoldsCompletion(event.payload.pendingBackgroundTasks ?? [])
           ? Effect.void
-          : enqueueThread(event.threadId);
+          : sweepEnded(event.threadId);
       case "turn-item.updated": {
         const item = event.payload;
         if (
@@ -1091,12 +1116,12 @@ export const make = Effect.gen(function* () {
           shellClosedThreads.add(event.threadId);
         }
         return !foreground && turnItemUpdateCanEndBackgroundWork(item)
-          ? enqueueThread(event.threadId)
+          ? sweepEnded(event.threadId)
           : Effect.void;
       }
       case "provider-session.updated":
         return event.payload.status !== "starting" && event.payload.status !== "running"
-          ? enqueueThread(event.threadId)
+          ? sweepEnded(event.threadId)
           : Effect.void;
       case "run.updated":
         if (event.payload.status === "completed") {
@@ -1105,7 +1130,7 @@ export const make = Effect.gen(function* () {
         return ["completed", "interrupted", "failed", "cancelled", "rolled_back"].includes(
           event.payload.status,
         )
-          ? enqueueThread(event.threadId)
+          ? sweepEnded(event.threadId)
           : Effect.void;
       default:
         return Effect.void;

@@ -28,7 +28,6 @@ vi.mock("../../state/entities", () => ({
     live: 2,
     size: 3,
     descendantsLive: 1,
-    subagentsLive: 1,
     unreachable: 0,
   }),
   useQuietThreadShell: () => ({ providerInstanceId: "instance-1", runtime: null }),

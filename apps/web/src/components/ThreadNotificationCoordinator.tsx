@@ -4,6 +4,8 @@ import {
   type EnvironmentThreadShell,
   type PendingSubagentRequest,
   presentThreadShell,
+  NO_THREAD_AGENTS,
+  type ThreadAgents,
 } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
@@ -42,7 +44,10 @@ import {
   unlockNotificationAudio,
 } from "../threadNotifications";
 import { useUiStateStore } from "../uiStateStore";
-import { type ThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
+import {
+  agentsHoldThread,
+  type ThreadListStatus,
+} from "@t3tools/client-runtime/state/thread-status";
 import { resolveThreadLastVisitedAt } from "./Sidebar.logic";
 import {
   createPinReminderClock,
@@ -72,6 +77,7 @@ interface NotificationState extends ThreadNotificationObservation {
   readonly raw: OrchestrationV2ThreadShell;
   readonly subagentRequest: PendingSubagentRequest | null;
   readonly thread: EnvironmentThreadShell;
+  readonly agents: ThreadAgents;
   readonly status: ThreadListStatus;
 }
 
@@ -81,6 +87,8 @@ interface WatchedEnvironment {
   unsubscribe: () => void;
   previous: Map<ThreadId, NotificationState>;
   reconnecting: boolean;
+  /** The machines this app had when it last looked. */
+  machines: ReadonlySet<EnvironmentId>;
   readonly gate: ReturnType<typeof createThreadNotificationGate<ThreadId>>;
 }
 
@@ -378,7 +386,10 @@ export function startThreadNotifications(
     const subagentRequests = registry.get(
       environmentThreadShells.pendingSubagentRequestsAtom(environmentId),
     );
-    const agentsWorking = registry.get(environmentThreadShells.agentsWorkingAtom(environmentId));
+    const agentsOf = registry.get(environmentThreadShells.threadAgentsAtom(environmentId));
+    const machines = new Set(registry.get(environmentSummaries.environmentIdsAtom));
+    const machineLeft = [...entry.machines].some((id) => !machines.has(id));
+    entry.machines = machines;
     const delegatedUnderParent = registry.get(environmentThreadShells.delegatedUnderParentAtom);
     const changed: Array<[NotificationState | undefined, NotificationState]> = [];
     for (const rawThread of threads) {
@@ -397,22 +408,19 @@ export function startThreadNotifications(
         !entry.reconnecting &&
         prior?.raw === rawThread &&
         prior.subagentRequest === subagentRequest &&
-        (prior.thread.agentsWorking === true) === agentsWorking.has(rawThread.id)
+        prior.agents === (agentsOf.get(rawThread.id) ?? NO_THREAD_AGENTS)
       ) {
         next.set(rawThread.id, prior);
         continue;
       }
-      const thread = presentThreadShell(
-        environmentId,
-        rawThread,
-        subagentRequest,
-        agentsWorking.has(rawThread.id),
-      );
+      const agents = agentsOf.get(rawThread.id) ?? NO_THREAD_AGENTS;
+      const thread = presentThreadShell(environmentId, rawThread, subagentRequest, agents);
       const state = {
         raw: rawThread,
         subagentRequest,
         thread,
-        ...observeThreadForNotification(thread),
+        agents,
+        ...observeThreadForNotification(thread, agents.unconfirmed),
       };
       next.set(thread.id, state);
       changed.push([prior, state]);
@@ -434,8 +442,10 @@ export function startThreadNotifications(
         quiet:
           state.raw.latestRunStopRequested === true ||
           state.raw.latestRunQuiet === true ||
+          // Taking the machine of its last agents out of the app is not the thread finishing.
+          (machineLeft && prior !== undefined && agentsHoldThread(prior.thread)) ||
           !inProjectScope(environmentId, state.thread),
-        snoozed: isSnoozedForNotification(state.thread, state.completedAt, now),
+        snoozed: isSnoozedForNotification(state.thread, state.endedAt, now),
       });
     }
   };
@@ -444,6 +454,7 @@ export function startThreadNotifications(
     const entry: WatchedEnvironment = {
       previous: new Map(),
       reconnecting: false,
+      machines: new Set(),
       unsubscribe: () => {},
       gate: createThreadNotificationGate<ThreadId>((threadId, kind) => {
         const state = entry.previous.get(threadId);
@@ -491,7 +502,7 @@ export function startThreadNotifications(
       reobserve,
     );
     const unsubscribeAgents = registry.subscribe(
-      environmentThreadShells.agentsWorkingAtom(environmentId),
+      environmentThreadShells.threadAgentsAtom(environmentId),
       reobserve,
     );
     const unsubscribeDelegated = registry.subscribe(

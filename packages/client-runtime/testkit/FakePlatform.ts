@@ -142,6 +142,7 @@ export const makeInMemoryStorage = (): InMemoryStorage => {
   const removedEnvs = new Set<EnvironmentId>();
   const pinnedEnvs = new Set<EnvironmentId>();
   const changedElsewhere = new Set<() => void>();
+  const unreachedEnvs = new Set<EnvironmentId>();
   const lastConnectedRoutes = new Map<EnvironmentId, string>();
   const lastConnectedRouteWaiters = new Set<() => void>();
   const notifyLastConnectedRouteWaiters = () => {
@@ -219,6 +220,7 @@ export const makeInMemoryStorage = (): InMemoryStorage => {
           listDisabled: Effect.sync(() => Array.from(disabledEnvs)),
           listRemoved: Effect.sync(() => Array.from(removedEnvs)),
           listPinned: Effect.sync(() => Array.from(pinnedEnvs)),
+          listUnreached: Effect.sync(() => Array.from(unreachedEnvs)),
           listLastConnectedRoutes: Effect.sync(
             () => new Map<EnvironmentId, string>(lastConnectedRoutes),
           ),
@@ -341,6 +343,11 @@ export const makeInMemoryStorage = (): InMemoryStorage => {
             Effect.sync(() => {
               if (pinned) pinnedEnvs.add(environmentId);
               else pinnedEnvs.delete(environmentId);
+            }),
+          setReached: (environmentId, reached) =>
+            Effect.sync(() => {
+              if (reached) unreachedEnvs.delete(environmentId);
+              else unreachedEnvs.add(environmentId);
             }),
           setLastConnectedRoute: (environmentId, routeId) =>
             Effect.sync(() => {
@@ -543,6 +550,8 @@ export interface FakePlatform {
   /** Crash the active connectivity change stream with a defect to verify self-healing resubscription. */
   readonly crashConnectivityStream: () => Effect.Effect<void>;
   readonly emitWakeup: (wakeup: ConnectionWakeups.ConnectionWakeup) => Effect.Effect<void>;
+  /** Another window of this client connected to the environment. */
+  readonly emitReachedElsewhere: (environmentId: EnvironmentId) => Effect.Effect<void>;
   readonly setPlatformRegistrations: (
     registrations: ReadonlyArray<PlatformConnectionRegistration>,
   ) => Effect.Effect<void>;
@@ -610,6 +619,7 @@ export const makeFakePlatform = Effect.fn("ClientTestkit.makeFakePlatform")(func
     { readonly _tag: "status"; readonly status: NetworkStatus } | { readonly _tag: "crash" }
   >();
   const wakeupsPubSub = yield* PubSub.unbounded<ConnectionWakeups.ConnectionWakeup>();
+  const reachedElsewherePubSub = yield* PubSub.unbounded<EnvironmentId>();
   const platformRegistrationsRef = yield* SubscriptionRef.make<
     ReadonlyArray<PlatformConnectionRegistration>
   >(options.initialPlatformRegistrations ?? []);
@@ -680,6 +690,7 @@ export const makeFakePlatform = Effect.fn("ClientTestkit.makeFakePlatform")(func
       }),
       ConnectionWakeups.layer({
         changes: Stream.fromPubSub(wakeupsPubSub),
+        reachedElsewhere: Stream.fromPubSub(reachedElsewherePubSub),
       }),
       Layer.succeed(
         PlatformConnectionSource.PlatformConnectionSource,
@@ -746,6 +757,7 @@ export const makeFakePlatform = Effect.fn("ClientTestkit.makeFakePlatform")(func
     }),
     crashConnectivityStream: () => PubSub.publish(connectivityEvents, { _tag: "crash" }),
     emitWakeup: (wakeup) => PubSub.publish(wakeupsPubSub, wakeup),
+    emitReachedElsewhere: (environmentId) => PubSub.publish(reachedElsewherePubSub, environmentId),
     setPlatformRegistrations: (registrations) =>
       SubscriptionRef.set(platformRegistrationsRef, registrations),
     signInCloud: (accountId, clerkToken = `clerk-token-${accountId}`) => {

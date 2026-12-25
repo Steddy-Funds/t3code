@@ -3685,6 +3685,7 @@ it.effect("SQL shells read a subagent family and a worktree's threads", () =>
       readonly root?: string;
       readonly worktreePath?: string;
       readonly archived?: boolean;
+      readonly sideChat?: boolean;
     }) =>
       ({
         createdBy: "user",
@@ -3701,8 +3702,10 @@ it.effect("SQL shells read a subagent family and a worktree's threads", () =>
         activeProviderThreadId: null,
         lineage: {
           parentThreadId: input.parent === undefined ? null : id(input.parent),
-          relationshipToParent: input.parent === undefined ? null : "subagent",
+          relationshipToParent:
+            input.parent === undefined ? null : input.sideChat === true ? "fork" : "subagent",
           rootThreadId: id(input.root ?? input.name),
+          ...(input.sideChat === true ? { sideChat: true } : {}),
         },
         forkedFrom: null,
         createdAt: now,
@@ -3733,6 +3736,8 @@ it.effect("SQL shells read a subagent family and a worktree's threads", () =>
       root: "other",
       worktreePath: `${worktreePath}/`,
     });
+    yield* createThread({ name: "side", parent: "other", root: "other", sideChat: true });
+    yield* createThread({ name: "side-child", parent: "side", root: "other" });
     yield* createThread({ name: "cased", worktreePath: worktreePath.toUpperCase() });
     yield* createThread({ name: "windows", worktreePath: "C:\\Répo\\WT" });
     yield* createThread({ name: "nested", worktreePath: `${worktreePath}/nested` });
@@ -3751,7 +3756,7 @@ it.effect("SQL shells read a subagent family and a worktree's threads", () =>
     assert.sameMembers([...(yield* family(id("grandchild")))], tree);
     assert.deepEqual([...(yield* family(id("missing")))], []);
 
-    // Every agent below a thread counts, whether or not a shell lists its row.
+    // Every agent below a thread counts, whether or not a shell lists its row; a side chat is none.
     const counts = store
       .getShellSnapshot({ location: "active" })
       .pipe(
@@ -3763,13 +3768,13 @@ it.effect("SQL shells read a subagent family and a worktree's threads", () =>
           ),
         ),
       );
-    assert.deepEqual(yield* counts, { root: 2, child: 1, other: 2 });
+    assert.deepEqual(yield* counts, { root: 2, child: 1, other: 2, side: 1 });
     // An agent that just left its tree still names the threads above it.
     assert.sameDeepMembers(
       [...(yield* store.getAgentCountsAbove([id("grandchild"), id("archived-child")]))],
       [
-        { threadId: id("child"), agentCount: 1 },
-        { threadId: id("root"), agentCount: 2 },
+        { threadId: id("child"), agentCount: 1, agentsEndedAt: undefined },
+        { threadId: id("root"), agentCount: 2, agentsEndedAt: undefined },
       ],
     );
     assert.deepEqual([...(yield* store.getAgentCountsAbove([id("root")]))], []);
@@ -3780,9 +3785,11 @@ it.effect("SQL shells read a subagent family and a worktree's threads", () =>
       thread: string,
       status: "running" | "completed",
       minute: number,
+      endMinute = 0,
+      gone = false,
     ) =>
       store.apply({
-        id: EventId.make(`event:family:task:${name}`),
+        id: EventId.make(`event:family:task:${name}:${endMinute}`),
         type: "subagent.updated",
         threadId: id("child"),
         driver,
@@ -3804,6 +3811,7 @@ it.effect("SQL shells read a subagent family and a worktree's threads", () =>
             threadId: ThreadId.make(thread),
             label: "Server",
             ...(name === "first" ? { title: "Audit" } : {}),
+            ...(gone ? { gone } : {}),
           },
           nativeTaskRef: null,
           prompt: "Do the work",
@@ -3812,7 +3820,7 @@ it.effect("SQL shells read a subagent family and a worktree's threads", () =>
           status,
           result: null,
           startedAt: DateTime.add(now, { minutes: minute }),
-          completedAt: status === "completed" ? now : null,
+          completedAt: status === "completed" ? DateTime.add(now, { minutes: endMinute }) : null,
           updatedAt: now,
         },
       });
@@ -3824,6 +3832,21 @@ it.effect("SQL shells read a subagent family and a worktree's threads", () =>
       { ...remoteAgent, threadId: "remote-a", title: "Audit", working: true },
       { ...remoteAgent, threadId: "remote-b", working: false },
     ]);
+    // An agent's end reaches every thread above, and a deleted one is no longer listed.
+    const endedAt = store
+      .getThreadShell(id("root"))
+      .pipe(
+        Effect.map((shell) =>
+          shell?.agentsEndedAt === undefined ? null : DateTime.formatIso(shell.agentsEndedAt),
+        ),
+      );
+    assert.equal(yield* endedAt, DateTime.formatIso(now));
+    yield* remoteTask("other", "remote-b", "completed", 2, 7, true);
+    assert.equal(yield* endedAt, DateTime.formatIso(DateTime.add(now, { minutes: 7 })));
+    assert.deepEqual(
+      (yield* store.getThreadShell(id("child")))?.remoteAgents?.map(({ threadId }) => threadId),
+      [ThreadId.make("remote-a")],
+    );
 
     const discovery = yield* store.getPullRequestSnapshot({});
     const sweep = yield* store.getPullRequestSnapshot({
@@ -3910,7 +3933,7 @@ it.effect("SQL shells read a subagent family and a worktree's threads", () =>
       SET payload_json = '{' WHERE thread_id = ${id("aliased-child")}`;
     assert.sameMembers(
       [...(yield* store.listActiveSubagentThreadIds())],
-      [id("child"), id("grandchild")],
+      [id("child"), id("grandchild"), id("side-child")],
     );
   }).pipe(Effect.provide(layerTest)),
 );
@@ -13084,6 +13107,92 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         yield* assertHistory();
       }
     }),
+  );
+
+  it.effect(
+    "a finished agent that awaits its own command works, one that waits on a thread doesn't",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const at = DateTime.makeUnsafe("2026-09-28T12:00:00.000Z");
+        const parentId = ThreadId.make("thread:agents-work:parent");
+        const agentId = ThreadId.make("thread:agents-work:agent");
+        const runId = RunId.make("run:agents-work");
+        const providerThreadId = ProviderThreadId.make("provider-thread:agents-work");
+        yield* store.apply(
+          threadCreatedEvent("event:agents-work:parent", makeThread(parentId, at)),
+        );
+        yield* store.apply(
+          threadCreatedEvent(
+            "event:agents-work:agent",
+            makeThread(agentId, at, {
+              lineage: {
+                rootThreadId: parentId,
+                parentThreadId: parentId,
+                relationshipToParent: "subagent",
+              },
+            }),
+          ),
+        );
+        const run = (status: "running" | "completed") =>
+          store.apply(
+            runEvent(
+              `event:agents-work:run:${status}`,
+              status === "running" ? "run.created" : "run.updated",
+              makeRun(agentId, runId, at, { status, providerThreadId }),
+            ),
+          );
+        const command = (awaited: boolean) =>
+          store.apply(
+            providerThreadUpdatedEvent(
+              `event:agents-work:command:${awaited}`,
+              makeProviderThread(agentId, providerThreadId, at, {
+                pendingBackgroundTasks: [
+                  { taskId: "watch", kind: "command", ...(awaited ? { awaited: true } : {}) },
+                ],
+              }),
+            ),
+          );
+        const wait = (status: "running" | "completed") =>
+          store.apply({
+            id: EventId.make(`event:agents-work:wait:${status}`),
+            type: "turn-item.updated",
+            threadId: agentId,
+            runId,
+            occurredAt: at,
+            payload: {
+              id: TurnItemId.make("item:agents-work:wait"),
+              threadId: agentId,
+              runId,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 1,
+              status,
+              title: null,
+              startedAt: at,
+              completedAt: status === "completed" ? at : null,
+              updatedAt: at,
+              type: "dynamic_tool",
+              toolName: "mcp__t3-code__t3_thread_wait",
+              input: {},
+            },
+          });
+        const works = store.hasWorkingAgents(parentId);
+
+        yield* run("running");
+        assert.isTrue(yield* works);
+        yield* wait("running");
+        assert.isFalse(yield* works);
+        yield* wait("completed");
+        yield* run("completed");
+        yield* command(false);
+        assert.isFalse(yield* works);
+        yield* command(true);
+        assert.isTrue(yield* works);
+      }),
   );
 
   it.effect("getRuntimeRecoveryProjection reads live items through active partial indexes", () =>

@@ -308,11 +308,11 @@ export function applyShellStreamEvent(
       // The item of the agent that came or went shares this sequence and moves the cursor.
       const index = findIndexById(snapshot.threads, event.threadId);
       const thread = snapshot.threads[index];
-      if (thread === undefined || (thread.agentCount ?? 0) === event.agentCount) return snapshot;
-      return {
-        ...snapshot,
-        threads: replaceAt(snapshot.threads, index, { ...thread, agentCount: event.agentCount }),
-      };
+      if (thread === undefined) return snapshot;
+      const next = withAgentFields(thread, event);
+      return next === thread
+        ? snapshot
+        : { ...snapshot, threads: replaceAt(snapshot.threads, index, next) };
     }
     default:
       return snapshot;
@@ -424,8 +424,9 @@ export function applyShellStreamEventsWithStatus(
         break;
       case "thread.agents": {
         const thread = threads.get(event.threadId);
-        if (thread !== undefined && (thread.agentCount ?? 0) !== event.agentCount) {
-          threads.set({ ...thread, agentCount: event.agentCount });
+        const next = thread && withAgentFields(thread, event);
+        if (next !== undefined && next !== thread) {
+          threads.set(next);
           countsChanged = true;
         }
         continue;
@@ -459,9 +460,23 @@ export function applyShellStreamEvents(
   return applyShellStreamEventsWithStatus(snapshot, events).snapshot;
 }
 
-export interface ReceivedAgentCount {
+type AgentFields = Pick<
+  Extract<OrchestrationV2ShellStreamItem, { readonly kind: "thread.agents" }>,
+  "agentCount" | "agentsEndedAt"
+>;
+
+export interface ReceivedAgentCount extends AgentFields {
   readonly sequence: number;
-  readonly agentCount: number;
+}
+
+/** The thread with these agent fields, or itself when it has them already. */
+export function withAgentFields(
+  thread: OrchestrationV2ThreadShell,
+  { agentCount, agentsEndedAt }: AgentFields,
+): OrchestrationV2ThreadShell {
+  return (thread.agentCount ?? 0) === agentCount && sameData(thread.agentsEndedAt, agentsEndedAt)
+    ? thread
+    : { ...thread, agentCount, agentsEndedAt };
 }
 
 /** What an environment's shell holds, with what the deltas said about threads it has no row of. */
@@ -496,6 +511,7 @@ export function applyShellDeltas(
         agentCounts.set(delta.threadId, {
           sequence: delta.sequence,
           agentCount: delta.agentCount,
+          agentsEndedAt: delta.agentsEndedAt,
         });
       }
       continue;

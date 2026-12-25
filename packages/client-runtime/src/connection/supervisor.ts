@@ -52,7 +52,13 @@ import {
 
 const RETRY_BASE_DELAY_MS = 1_000;
 const LEARNED_ROUTE_SAVE_RETRY_DELAY_MS = 1_000;
-const RETRY_MAX_DELAY_MS = 300_000;
+const LEARNED_ROUTE_SAVE_RETRY_MAX_DELAY_MS = 300_000;
+// Until it reconnects, a machine that is back still reads as offline. Most are only restarting, so
+// the first minutes try often. T3 Connect does more per try.
+const RETRY_MAX_DELAY_MS = 5_000;
+const RETRIES_BEFORE_LONG_DELAY = 60;
+const LONG_RETRY_MAX_DELAY_MS = 15_000;
+const RELAY_RETRY_MAX_DELAY_MS = 30_000;
 const SESSION_LOSS_RETRY_DELAY_MS = 250;
 // Someone is approving this device on the host; check back soon rather than climbing the ladder.
 const APPROVAL_PENDING_RETRY_DELAY_MS = 4_000;
@@ -230,12 +236,22 @@ export interface EnvironmentSupervisorOptions {
   readonly followLabel?: (
     label: string,
   ) => Effect.Effect<Option.Option<ConnectionCatalogEntry>, ConnectionPersistenceError>;
+  /** It was out of reach when the last session ended, so the first attempt here is a further try. */
+  readonly startsUnreached?: boolean;
+  /** Records whether it is connected or was lost, for the next session's `startsUnreached`. */
+  readonly rememberReached?: (reached: boolean) => Effect.Effect<void>;
   /** Records the active route id after connecting so future cold starts skip dead routes. */
   readonly rememberConnectedRoute?: (routeId: string) => Effect.Effect<void>;
 }
 
-function retryDelayMs(failureCount: number, random: number): number {
-  const ceiling = Math.min(RETRY_MAX_DELAY_MS, RETRY_BASE_DELAY_MS * 2 ** (failureCount + 1));
+/** Whether a state shows that the environment was reached; the others say nothing about it. */
+function reachedIn(phase: SupervisorConnectionState["phase"]): boolean | undefined {
+  if (phase === "connected") return true;
+  return phase === "backoff" || phase === "blocked" ? false : undefined;
+}
+
+function retryDelayMs(failureCount: number, random: number, maxDelayMs: number): number {
+  const ceiling = Math.min(maxDelayMs, RETRY_BASE_DELAY_MS * 2 ** (failureCount + 1));
   return Math.round(ceiling / 2 + (ceiling / 2) * random);
 }
 
@@ -371,6 +387,12 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   const usesRelay = connectionRoutes(entry).some(
     (route) => route.target._tag === "RelayConnectionTarget",
   );
+  const maxRetryDelayMs = (failures: number) =>
+    usesRelay
+      ? RELAY_RETRY_MAX_DELAY_MS
+      : failures <= RETRIES_BEFORE_LONG_DELAY
+        ? RETRY_MAX_DELAY_MS
+        : LONG_RETRY_MAX_DELAY_MS;
   const setupTimeout = msg`${{ host: target.label }} did not respond during connection setup.`;
   const setupTimeoutDetail = usesRelay
     ? translatableDetail(setupTimeout, NETWORK_BLOCKING_HINT)
@@ -394,12 +416,15 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   const signals = yield* Queue.unbounded<SupervisorSignal>();
   const resetRetryState = yield* Ref.make(false);
   const probeUnanswered = yield* Ref.make(false);
+  let unreached = options?.startsUnreached === true;
+  const markUnreached = (next: SupervisorConnectionState): SupervisorConnectionState =>
+    unreached && next.phase === "connecting" ? { ...next, unreached } : next;
   const state = yield* SubscriptionRef.make<SupervisorConnectionState>(
     !initialIntent.desired
       ? availableState(initialIntent, 0)
       : initialIntent.network === "offline"
         ? offlineState(initialIntent, 0, 0, null)
-        : connectingState(initialIntent, 0, 1, null),
+        : markUnreached(connectingState(initialIntent, 0, 1, null)),
   );
   const session = yield* SubscriptionRef.make<Option.Option<RpcSession.RpcSession>>(Option.none());
   const openingSession = yield* SubscriptionRef.make<Option.Option<RpcSession.RpcSession>>(
@@ -578,7 +603,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
             }
             return;
           }
-          delay = Math.min(delay * 2, RETRY_MAX_DELAY_MS);
+          delay = Math.min(delay * 2, LEARNED_ROUTE_SAVE_RETRY_MAX_DELAY_MS);
         }
       }).pipe(Effect.forkIn(scope));
       pendingRetry = {
@@ -828,11 +853,14 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   // These and `reportProgress` are untraced: they run per event inside the attempt's span, and
   // a traced call captures a stack each time.
   const setState = (next: SupervisorConnectionState) =>
-    setIfChanged(
-      state,
-      confirmedResumes === 0 ? next : { ...next, confirmedResumes },
-      sameConnectionState,
-    );
+    Effect.suspend(() => {
+      unreached = !(reachedIn(next.phase) ?? !unreached);
+      return setIfChanged(
+        state,
+        markUnreached(confirmedResumes === 0 ? next : { ...next, confirmedResumes }),
+        sameConnectionState,
+      );
+    });
   const confirmResume = Effect.suspend(() => {
     confirmedResumes += 1;
     return SubscriptionRef.update(state, (current) => ({ ...current, confirmedResumes }));
@@ -1670,6 +1698,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       retryAt: null,
       refusedRouteIds,
     });
+    yield* wakeups.announceReached?.(target.environmentId) ?? Effect.void;
     if (options?.rememberConnectedRoute !== undefined) {
       yield* options.rememberConnectedRoute(activeRouteId).pipe(Effect.forkIn(supervisorScope));
     }
@@ -1739,10 +1768,11 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           switch (next._tag) {
             case "Wakeup":
               return ConnectionWakeups.resetsRetryBackoff(next.reason);
+            case "NetworkChanged":
+              return next.network !== "offline";
             case "ConnectRequested":
             case "DisconnectRequested":
             case "RetryRequested":
-            case "NetworkChanged":
               return false;
             case "BetterRouteAvailable":
               break;
@@ -1756,7 +1786,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     Effect.andThen(Queue.take(signals)),
     Effect.repeat({ while: (next) => next._tag === "BetterRouteAvailable" }),
     Effect.map(
-      (next) => next._tag === "Wakeup" && ConnectionWakeups.resetsRetryBackoff(next.reason),
+      (next) =>
+        (next._tag === "Wakeup" && ConnectionWakeups.resetsRetryBackoff(next.reason)) ||
+        (next._tag === "NetworkChanged" && next.network !== "offline"),
     ),
   );
 
@@ -1905,9 +1937,17 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           : error.reason === "approval-pending"
             ? Math.max(
                 APPROVAL_PENDING_RETRY_DELAY_MS,
-                retryDelayMs(backoffFailures - 1, yield* Random.next),
+                retryDelayMs(
+                  backoffFailures - 1,
+                  yield* Random.next,
+                  maxRetryDelayMs(backoffFailures),
+                ),
               )
-            : retryDelayMs(retryAfterWake ? 0 : backoffFailures - 1, yield* Random.next);
+            : retryDelayMs(
+                retryAfterWake ? 0 : backoffFailures - 1,
+                yield* Random.next,
+                maxRetryDelayMs(backoffFailures),
+              );
       pendingRetry = Option.map(attemptSpan, (previousAttempt) => ({
         previousAttempt,
         failureCount,
@@ -1982,6 +2022,33 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     connectivity.changes.pipe(Stream.runForEach(applyNetwork)),
     connectivity.status.pipe(Effect.flatMap(applyNetwork)),
   );
+  const { rememberReached } = options ?? {};
+  if (rememberReached !== undefined) {
+    yield* keepRunning(
+      "reached-recorder",
+      SubscriptionRef.changes(state).pipe(
+        Stream.map((current) => reachedIn(current.phase)),
+        Stream.filter((reached) => reached !== undefined),
+        Stream.changes,
+        Stream.runForEach(rememberReached),
+      ),
+    );
+  }
+  // Ends the wait for the next try, and touches nothing else: a live session keeps its probe.
+  const tryAgainIfWaiting = SubscriptionRef.get(state).pipe(
+    Effect.flatMap((current) =>
+      current.phase === "backoff" ? signal({ _tag: "RetryRequested" }) : Effect.void,
+    ),
+  );
+  yield* keepRunning(
+    "early-retry-listener",
+    Stream.merge(
+      wakeups.changes.pipe(Stream.filter((reason) => reason === "application-focused")),
+      (wakeups.reachedElsewhere ?? Stream.empty).pipe(
+        Stream.filter((environmentId) => environmentId === target.environmentId),
+      ),
+    ).pipe(Stream.runForEach(() => tryAgainIfWaiting)),
+  );
   yield* keepRunning(
     "wakeup-listener",
     wakeups.changes.pipe(
@@ -2008,7 +2075,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     Queue.take(httpOriginChecks).pipe(Effect.flatMap(checkHttpOriginForLease), Effect.forever),
   );
   // A restarted loop has forgotten its retry ladder, so it waits out the
-  // ladder's ceiling unless a signal cuts the wait short.
+  // ladder's first ceiling unless a signal cuts the wait short.
   yield* run().pipe(
     Effect.catchCause((cause) =>
       Effect.gen(function* () {
@@ -2028,11 +2095,11 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
                   attempt: 1,
                   generation,
                   lastFailure,
-                  retryAt: (yield* Clock.currentTimeMillis) + RETRY_MAX_DELAY_MS,
+                  retryAt: (yield* Clock.currentTimeMillis) + maxRetryDelayMs(1),
                   refusedRouteIds: NO_REFUSED_ROUTES,
                 },
         );
-        yield* waitForRetrySignal(RETRY_MAX_DELAY_MS);
+        yield* waitForRetrySignal(maxRetryDelayMs(1));
       }),
     ),
     Effect.forever,

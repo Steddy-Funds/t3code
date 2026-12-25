@@ -262,6 +262,7 @@ export const make = Effect.gen(function* () {
   const disabledEnvironmentIds = new Set(yield* storage.listDisabled);
   const initialPinnedEnvironmentIds = new Set(yield* storage.listPinned);
   const initialLastConnectedRoutes = yield* storage.listLastConnectedRoutes;
+  const initialUnreachedEnvironmentIds = new Set(yield* storage.listUnreached);
   const loadRoute = Effect.fn("EnvironmentRegistry.loadRoute")(function* (
     target: ConnectionTarget,
   ) {
@@ -270,6 +271,34 @@ export const make = Effect.gen(function* () {
         ? yield* profiles.get(target.connectionId)
         : Option.none();
     return { target, profile } satisfies ConnectionRoute;
+  });
+  const loadCatalogEntry = Effect.fn("EnvironmentRegistry.loadCatalogEntry")(function* (
+    environmentId: EnvironmentId,
+    targets: ReadonlyArray<ConnectionTarget>,
+    saved: { readonly enabled: boolean; readonly pinned: boolean },
+  ) {
+    const loaded = yield* Effect.forEach(targets, loadRoute, { concurrency: "unbounded" });
+    const seen = new Set<string>();
+    const usable = loaded.filter((route) => {
+      const id = connectionRouteId(route.target);
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return !(id.startsWith("learned:") && Option.isNone(route.profile));
+    });
+    const routes = usable.length > 0 ? usable : loaded.slice(0, 1);
+    const first = routes[0]!;
+    return [
+      environmentId,
+      entryWithRoutes(
+        {
+          target: first.target,
+          profile: first.profile,
+          enabled: saved.enabled,
+          ...(saved.pinned ? { pinned: true } : {}),
+        },
+        routes,
+      ),
+    ] as const;
   });
   const persistedRoutesByEnvironment = new Map<EnvironmentId, Array<ConnectionTarget>>();
   for (const target of persistedTargets) {
@@ -280,30 +309,11 @@ export const make = Effect.gen(function* () {
   const initialEntries = new Map(
     yield* Effect.forEach(
       persistedRoutesByEnvironment,
-      Effect.fn("EnvironmentRegistry.loadCatalogEntry")(function* ([environmentId, targets]) {
-        const loaded = yield* Effect.forEach(targets, loadRoute, { concurrency: "unbounded" });
-        const seen = new Set<string>();
-        const usable = loaded.filter((route) => {
-          const id = connectionRouteId(route.target);
-          if (seen.has(id)) return false;
-          seen.add(id);
-          return !(id.startsWith("learned:") && Option.isNone(route.profile));
-        });
-        const routes = usable.length > 0 ? usable : loaded.slice(0, 1);
-        const first = routes[0]!;
-        return [
-          environmentId,
-          entryWithRoutes(
-            {
-              target: first.target,
-              profile: first.profile,
-              enabled: !disabledEnvironmentIds.has(environmentId),
-              ...(initialPinnedEnvironmentIds.has(environmentId) ? { pinned: true } : {}),
-            },
-            routes,
-          ),
-        ] as const;
-      }),
+      ([environmentId, targets]) =>
+        loadCatalogEntry(environmentId, targets, {
+          enabled: !disabledEnvironmentIds.has(environmentId),
+          pinned: initialPinnedEnvironmentIds.has(environmentId),
+        }),
       { concurrency: "unbounded" },
     ),
   );
@@ -322,6 +332,9 @@ export const make = Effect.gen(function* () {
   );
   const lastConnectedRoutes = yield* Ref.make<ReadonlyMap<EnvironmentId, string>>(
     initialLastConnectedRoutes,
+  );
+  const unreachedEnvironmentIds = yield* Ref.make<ReadonlySet<EnvironmentId>>(
+    initialUnreachedEnvironmentIds,
   );
   interface LeaseLock {
     readonly semaphore: Semaphore.Semaphore;
@@ -432,6 +445,36 @@ export const make = Effect.gen(function* () {
       return next;
     });
 
+  const noteReached = (environmentId: EnvironmentId, reached: boolean) =>
+    Ref.modify(
+      unreachedEnvironmentIds,
+      (current): readonly [boolean, ReadonlySet<EnvironmentId>] => {
+        if (current.has(environmentId) !== reached) return [false, current];
+        const next = new Set(current);
+        if (reached) next.delete(environmentId);
+        else next.add(environmentId);
+        return [true, next];
+      },
+    );
+
+  // A window that opens while a machine is away starts from this, so what it last saw at work there
+  // does not read as running.
+  const rememberReached = Effect.fn("EnvironmentRegistry.rememberReached")(function* (
+    environmentId: EnvironmentId,
+    reached: boolean,
+  ) {
+    if ((yield* Ref.get(platformEnvironmentIds)).has(environmentId)) return;
+    if (!(yield* noteReached(environmentId, reached))) return;
+    yield* registrations.setReached(environmentId, reached).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Could not save whether the environment was reached.", {
+          environmentId,
+          error,
+        }),
+      ),
+    );
+  });
+
   const createServiceScope = Effect.fn("EnvironmentRegistry.createServiceScope")(
     (entry: ConnectionCatalogEntry) =>
       Effect.uninterruptible(
@@ -446,6 +489,8 @@ export const make = Effect.gen(function* () {
             // before an enabled, compatible environment starts connecting.
             initiallyDesired: entry.enabled && entry.unsupportedReason === undefined,
             initialPreferredRouteId,
+            startsUnreached: (yield* Ref.get(unreachedEnvironmentIds)).has(environmentId),
+            rememberReached: (reached) => rememberReached(environmentId, reached),
             learnRoutes: (input) => learnRoutes({ environmentId, ...input }),
             followLabel: (label) => followServerLabel(environmentId, label),
             rememberConnectedRoute: (routeId) => rememberConnectedRoute(environmentId, routeId),
@@ -1041,6 +1086,7 @@ export const make = Effect.gen(function* () {
       return next;
     });
     yield* forgetLastConnectedRoute(environmentId);
+    yield* noteReached(environmentId, true);
     yield* SubscriptionRef.update(entries, (current) => {
       const next = new Map(current);
       next.delete(environmentId);
@@ -1089,11 +1135,32 @@ export const make = Effect.gen(function* () {
     effect.pipe(
       Effect.asVoid,
       Effect.catch((error) =>
-        Effect.logWarning("Could not follow a connection removed in another window.", { error }),
+        Effect.logWarning("Could not follow a connection changed in another window.", { error }),
       ),
     );
-  // Only removals follow another window: a connection it added or changed waits for a reload.
-  const removeRemovedElsewhere = Effect.fn("EnvironmentRegistry.removeRemovedElsewhere")(
+  const adoptSavedLocked = Effect.fn("EnvironmentRegistry.adoptSavedLocked")(function* (
+    environmentId: EnvironmentId,
+  ) {
+    if ((yield* SubscriptionRef.get(entries)).has(environmentId)) return;
+    if ((yield* Ref.get(platformEnvironmentIds)).has(environmentId)) return;
+    // Read under the lock, so one this window removed meanwhile stays removed.
+    const targets = (yield* storage.list).filter(
+      (target) => target.environmentId === environmentId,
+    );
+    if (targets.length === 0) return;
+    const pinned = (yield* storage.listPinned).includes(environmentId);
+    const [, entry] = yield* loadCatalogEntry(environmentId, targets, {
+      enabled: !(yield* storage.listDisabled).includes(environmentId),
+      pinned,
+    });
+    yield* Ref.update(persistedEnvironmentIds, (current) => new Set(current).add(environmentId));
+    if (pinned) {
+      yield* Ref.update(pinnedEnvironmentIds, (current) => new Set(current).add(environmentId));
+    }
+    yield* installEntryLocked(entry);
+  });
+  // Only what another window added or removed follows it: a connection it changed waits for a reload.
+  const followSavedElsewhere = Effect.fn("EnvironmentRegistry.followSavedElsewhere")(
     function* () {
       const held = yield* SubscriptionRef.get(entries);
       const platform = yield* Ref.get(platformEnvironmentIds);
@@ -1101,11 +1168,16 @@ export const make = Effect.gen(function* () {
         if (!held.has(environmentId) || platform.has(environmentId)) continue;
         yield* remove(environmentId).pipe(followFailure);
       }
+      const saved = new Set((yield* storage.list).map((target) => target.environmentId));
+      for (const environmentId of saved) {
+        if (held.has(environmentId) || platform.has(environmentId)) continue;
+        yield* withLeaseLock(environmentId, adoptSavedLocked(environmentId)).pipe(followFailure);
+      }
     },
     (effect) => followFailure(effect),
   );
   yield* (storage.changedElsewhere ?? Stream.empty).pipe(
-    Stream.runForEach(removeRemovedElsewhere),
+    Stream.runForEach(followSavedElsewhere),
     Effect.forkScoped,
   );
 

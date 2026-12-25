@@ -7,6 +7,7 @@ import {
   toSortableTimestamp,
 } from "./threadSort.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
+import { agentsHoldThread, planAwaitsUser } from "./threadStatus.ts";
 
 type WorkingThreadInput = Pick<
   EnvironmentThreadShell,
@@ -18,6 +19,7 @@ type WorkingThreadInput = Pick<
   | "latestRun"
   | "runtime"
   | "agentsWorking"
+  | "unreachableAgentCount"
 >;
 
 export function isThreadWorking(thread: WorkingThreadInput): boolean {
@@ -26,18 +28,9 @@ export function isThreadWorking(thread: WorkingThreadInput): boolean {
   // A failure needs the user now, whatever its agents still do.
   const holds =
     thread.runtime?.status === "idle" ||
-    (thread.agentsWorking === true && thread.runtime?.status !== "failed");
+    (agentsHoldThread(thread) && thread.runtime?.status !== "failed");
   if (!threadRuntimeIsActive(thread.runtime) && !holds) return false;
-  const run = thread.latestRun;
-  const runSettled =
-    run !== null &&
-    run.status !== "preparing" &&
-    run.status !== "queued" &&
-    run.status !== "starting" &&
-    run.status !== "running" &&
-    run.status !== "waiting" &&
-    thread.runtime?.activeRunId !== run.runId;
-  return !(thread.interactionMode === "plan" && thread.hasActionableProposedPlan && runSettled);
+  return !planAwaitsUser(thread);
 }
 
 /**

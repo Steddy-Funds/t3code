@@ -8,7 +8,7 @@ import { orderItemsByPreferredIds } from "./Sidebar.logic";
 import { resolveWindowTitleThreadStatus } from "./Sidebar.logic";
 import { resolveWorkingStartedAt } from "./Sidebar.logic";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
-import { presentThreadShell } from "@t3tools/client-runtime/state/models";
+import { NO_THREAD_AGENTS, presentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import {
   isThreadWorking as isSidebarThreadWorking,
@@ -807,6 +807,24 @@ describe("navigation after parking a thread", () => {
       ).toBe(expected);
     },
   );
+});
+
+it("asks for a plan's approval while an agent below the thread works", () => {
+  const thread = presentThreadShell(
+    localEnvironmentId,
+    {
+      ...makeThreadFixture().source,
+      latestRunId: RunId.make("run-plan"),
+      status: "completed",
+      interactionMode: "plan",
+      hasActionableProposedPlan: true,
+    },
+    null,
+    { ...NO_THREAD_AGENTS, working: true },
+  );
+  expect(resolveThreadStatusPill({ thread })).toMatchObject({ label: "Plan Ready" });
+  expect(resolveThreadListRowStatus(thread)).toBe("ready");
+  expect(isSidebarThreadWorking(thread)).toBe(false);
 });
 
 describe("unseen completion with background work", () => {

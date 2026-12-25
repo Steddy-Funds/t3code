@@ -89,7 +89,15 @@ const threadShell = vi.hoisted(() => ({
   projectId: "project",
   environmentId: "undo-env",
   session: null,
-  source: { tags: [] as string[] },
+  archivedAt: null,
+  source: {
+    tags: [] as string[],
+    lineage: {
+      parentThreadId: null as string | null,
+      relationshipToParent: null as string | null,
+      rootThreadId: "thread",
+    },
+  },
 }));
 // Archived rows have no loaded shell, so deleting one takes the unresolved path.
 const shellLoaded = vi.hoisted(() => ({ current: true }));
@@ -154,6 +162,8 @@ beforeEach(() => {
   threadShell.activeOrderKey = null;
   threadShell.unsettledAt = null;
   threadShell.snoozedUntil = null;
+  threadShell.source.lineage.parentThreadId = null;
+  threadShell.source.lineage.relationshipToParent = null;
   shellLoaded.current = true;
   settings.current = null;
 });
@@ -254,6 +264,22 @@ describe("archive navigation", () => {
       expect(router.state.location.href).toBe(route.expected);
     },
   );
+
+  it("goes to the parent after archiving an agent, as deleting it does", async () => {
+    threadShell.source.lineage.parentThreadId = "parent";
+    threadShell.source.lineage.relationshipToParent = "subagent";
+    router.state.matches[0]!.params = {
+      environmentId: target.environmentId,
+      threadId: target.threadId,
+    };
+    expect((await useThreadActions().archiveThread(target))._tag).toBe("Success");
+    expect(router.navigate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: target.environmentId, threadId: "parent" },
+      }),
+    );
+  });
 });
 
 describe("delete navigation", () => {

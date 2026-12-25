@@ -30,6 +30,7 @@ import {
   removeConnectionFromCatalog,
   setConnectionEnabledInCatalog,
   setConnectionPinnedInCatalog,
+  setConnectionReachedInCatalog,
   setLastConnectedRouteInCatalog,
 } from "./storageDocument.ts";
 
@@ -269,6 +270,28 @@ describe("ConnectionCatalogDocument", () => {
 
     expect(decoded.disabledEnvironmentIds).toEqual([]);
     expect(decoded.pinnedEnvironmentIds).toEqual([]);
+  });
+
+  it("remembers a registered machine that was out of reach until it is reached or removed", () => {
+    const registered = registerConnectionInCatalog(
+      EMPTY_CONNECTION_CATALOG_DOCUMENT,
+      new BearerConnectionRegistration({
+        target: BEARER_TARGET,
+        profile: BEARER_PROFILE,
+        credential: BEARER_CREDENTIAL,
+      }),
+    );
+    const away = setConnectionReachedInCatalog(registered, ENVIRONMENT_ID, false);
+    expect(away.unreachedEnvironmentIds).toEqual([ENVIRONMENT_ID]);
+    expect(setConnectionReachedInCatalog(away, ENVIRONMENT_ID, false)).toBe(away);
+    expect(
+      setConnectionReachedInCatalog(away, ENVIRONMENT_ID, true).unreachedEnvironmentIds,
+    ).toEqual([]);
+    expect(removeConnectionFromCatalog(away, ENVIRONMENT_ID).unreachedEnvironmentIds ?? []).toEqual(
+      [],
+    );
+    const stranger = EnvironmentId.make("stranger");
+    expect(setConnectionReachedInCatalog(registered, stranger, false)).toBe(registered);
   });
 
   it("pins saved and platform environments without touching records, and clears pin on removal", () => {

@@ -28,7 +28,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
-import { expect, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -43,6 +43,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Tracer from "effect/Tracer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 import { McpSchema, McpServer } from "effect/ai";
 
@@ -1959,7 +1960,7 @@ it.effect("fails the task when its thread there is gone, or the link here is", (
       const gone = yield* delegateToBox(a);
       const failed = yield* taskResult(a, gone.taskId);
       expect(failed?.status).toBe("failed");
-      expect(failed?.result).toContain("was not found");
+      expect(failed?.result).toBe("This agent's thread is no longer on Box.");
 
       // The link is forgotten here while the task runs there.
       yield* Ref.set(thread.gone, false);
@@ -2683,4 +2684,71 @@ it.effect("a task cancelled while the box is unreachable is stopped there after 
       expect(yield* taskResult(after, delegated.taskId)).toMatchObject({ status: "cancelled" });
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "notes an agent deleted there once its machine answers, and asks at least every 15 s",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const thread = yield* makeBoxThread;
+        const b = yield* serveBox(thread);
+        const offers = yield* SubscriptionRef.make<
+          ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
+        >([]);
+        const database = yield* SqlitePersistence.layerMemory.pipe(Layer.build);
+        const retries = yield* steppedRetries;
+        const a = yield* makeLaptop(database, offers).pipe(
+          Effect.provideService(RemoteDelegation.FollowRetrySchedule, retries.schedule),
+        );
+        yield* linkTo(a.links, b, "full-access");
+        yield* seedParent(a);
+        const delegated = yield* delegateToBox(a);
+        yield* Ref.set(thread.status, "completed");
+        yield* Deferred.succeed(thread.finished, undefined);
+        const remoteChild = (yield* taskResult(a, delegated.taskId))?.remoteChild;
+        assert(remoteChild !== undefined);
+        const { environmentId, threadId } = remoteChild;
+        const remoteChildren = a.projections
+          .getThreadRecords(parentThreadId, ["subagents"])
+          .pipe(Effect.map(({ subagents }) => subagents.map((task) => task.remoteChild)));
+
+        yield* Ref.set(thread.launched, null);
+        yield* Ref.set(b.descriptor, descriptorOf("environment-elsewhere", "Elsewhere"));
+        yield* a.remote.recheck({
+          threadId: parentThreadId,
+          agents: [{ environmentId, threadId }],
+        });
+        yield* Queue.take(retries.failed);
+        expect(yield* remoteChildren).toEqual([remoteChild]);
+
+        yield* Ref.set(b.descriptor, box);
+        yield* Queue.offer(retries.retry, undefined);
+        yield* a.orchestrator
+          .streamStoredEventsFrom({
+            threadId: parentThreadId,
+            afterSequence: 0,
+            eventType: "subagent.updated",
+          })
+          .pipe(
+            Stream.filter(
+              ({ event }) =>
+                event.type === "subagent.updated" && event.payload.remoteChild?.gone === true,
+            ),
+            Stream.runHead,
+          );
+        expect(yield* remoteChildren).toEqual([{ ...remoteChild, gone: true }]);
+
+        const attempts = yield* Ref.make(0);
+        yield* Ref.update(attempts, (count) => count + 1).pipe(
+          Effect.andThen(Effect.fail("away")),
+          Effect.retry(yield* RemoteDelegation.FollowRetrySchedule),
+          Effect.forkScoped,
+        );
+        yield* TestClock.adjust("10 minutes");
+        const afterLongAway = yield* Ref.get(attempts);
+        yield* TestClock.adjust("15 seconds");
+        expect(yield* Ref.get(attempts)).toBe(afterLongAway + 1);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

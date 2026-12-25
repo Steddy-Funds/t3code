@@ -608,6 +608,10 @@
       "types": "./src/state/threadOrder.ts",
       "default": "./src/state/threadOrder.ts"
     },
+    "./state/remote-agent-upkeep": {
+      "types": "./src/state/remoteAgentUpkeep.ts",
+      "default": "./src/state/remoteAgentUpkeep.ts"
+    },
     "./state/thread-relationships": {
       "types": "./src/state/threadRelationships.ts",
       "default": "./src/state/threadRelationships.ts"

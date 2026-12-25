@@ -204,8 +204,10 @@ export interface EnvironmentThreadShell {
   readonly connectionPhase?: EnvironmentConnectionPhase | undefined;
   /** An agent below it is at work, on any machine this client reaches, so it is not done. */
   readonly agentsWorking?: boolean | undefined;
-  /** Agents it started that were at work in a linked environment this client cannot reach now. */
+  /** Agents below it last seen at work on machines this client cannot reach, so it is not done. */
   readonly unreachableAgentCount?: number | undefined;
+  /** When an agent below it last finished, on any machine. */
+  readonly agentsEndedAt?: string | undefined;
   readonly id: ThreadId;
   readonly projectId: ProjectId;
   readonly title: string;
@@ -347,12 +349,37 @@ export interface PendingSubagentRequest {
   readonly createdAt: string;
 }
 
+/** What the agents below a thread say about it, on every machine this client knows. */
+export interface ThreadAgents {
+  /** One is at work on a machine this client reaches. */
+  readonly working: boolean;
+  /** Agents last seen at work on machines out of reach. */
+  readonly offline: number;
+  /** When one on another machine last finished; the thread's own shell has the local ones. */
+  readonly endedAt: string | null;
+  /** A machine it has an agent on has not said yet what that agent is doing. */
+  readonly unconfirmed: boolean;
+}
+
+export const NO_THREAD_AGENTS: ThreadAgents = {
+  working: false,
+  offline: 0,
+  endedAt: null,
+  unconfirmed: false,
+};
+
+/** The later of two ISO stamps from projections. */
+export function laterStamp(left: string | null, right: string | null): string | null {
+  return left === null || (right !== null && right > left) ? right : left;
+}
+
 export function presentThreadShell(
   environmentId: EnvironmentId,
   thread: OrchestrationV2ThreadShell,
   pendingSubagentRequest: PendingSubagentRequest | null = null,
-  agentsWorking = false,
+  agents: ThreadAgents = NO_THREAD_AGENTS,
 ): EnvironmentThreadShell {
+  const agentsEndedAt = laterStamp(nullableIso(thread.agentsEndedAt ?? null), agents.endedAt);
   const updatedAt = iso(thread.updatedAt);
   const latestRun =
     thread.latestRunId === null
@@ -389,7 +416,9 @@ export function presentThreadShell(
   const branchPullRequest = thread.branchPullRequest ?? null;
   return {
     environmentId,
-    ...(agentsWorking ? { agentsWorking } : {}),
+    ...(agents.working ? { agentsWorking: true } : {}),
+    ...(agents.offline > 0 ? { unreachableAgentCount: agents.offline } : {}),
+    ...(agentsEndedAt === null ? {} : { agentsEndedAt }),
     id: thread.id,
     projectId: thread.projectId,
     title:

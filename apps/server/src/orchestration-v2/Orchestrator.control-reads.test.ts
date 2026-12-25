@@ -2605,7 +2605,7 @@ it.effect("the settlement worker settles a promoted thread's quiet run and a dem
       commandId: CommandId.make("pin-worker-parent"),
       threadId: parentId,
     });
-    const addChild = Effect.fnUntraced(function* (name: string, reply: string) {
+    const addChild = Effect.fnUntraced(function* (name: string, reply: string, above?: ThreadId) {
       const threadId = ThreadId.make(name);
       const runId = RunId.make(`run:${name}`);
       const run: OrchestrationV2Run = {
@@ -2635,13 +2635,23 @@ it.effect("the settlement worker settles a promoted thread's quiet run and a dem
             payload: {
               ...parent,
               id: threadId,
-              // Delegated from a linked environment: no parent here holds its result.
-              delegatedFrom: {
-                environmentId: EnvironmentId.make("other"),
-                threadId: parentId,
-                title: "Parent",
-              },
-              promotedAt: now,
+              ...(above === undefined
+                ? {
+                    // Delegated from a linked environment: no parent here holds its result.
+                    delegatedFrom: {
+                      environmentId: EnvironmentId.make("other"),
+                      threadId: parentId,
+                      title: "Parent",
+                    },
+                    promotedAt: now,
+                  }
+                : {
+                    lineage: {
+                      rootThreadId: above,
+                      parentThreadId: above,
+                      relationshipToParent: "subagent" as const,
+                    },
+                  }),
             },
           },
           { ...event, id: EventId.make(`run:${name}`), type: "run.created", runId, payload: run },
@@ -2694,6 +2704,10 @@ it.effect("the settlement worker settles a promoted thread's quiet run and a dem
 
     const endQuiet = yield* addChild("quiet", " ");
     const endReported = yield* addChild("reported", "Host is offline.");
+    const heldId = ThreadId.make("held");
+    const endHeld = yield* addChild("held", " ");
+    const endAgent = yield* addChild("held-agent", "Checked.", heldId);
+    const heldSettled = yield* settled(heldId);
     const quietSettled = yield* settled(ThreadId.make("quiet"));
     const reportedSettled = yield* settled(ThreadId.make("reported"));
     // Runs that end before the worker listens never settle, so wait until its position is taken.
@@ -2713,9 +2727,14 @@ it.effect("the settlement worker settles a promoted thread's quiet run and a dem
     yield* worker.start();
     yield* Deferred.await(listening);
     yield* endReported;
+    yield* endHeld;
     yield* endQuiet;
     yield* Fiber.join(quietSettled);
     yield* worker.drain;
+    // An agent at work below a quiet run keeps it open, and its end is when that run settles.
+    assert.isNull((yield* projections.getThread(heldId)).settledOverride);
+    yield* endAgent;
+    yield* Fiber.join(heldSettled);
     assert.equal((yield* projections.getThread(ThreadId.make("quiet"))).settledOverride, "settled");
     assert.isNull((yield* projections.getThread(ThreadId.make("reported"))).settledOverride);
 

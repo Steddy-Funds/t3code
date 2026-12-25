@@ -36,6 +36,7 @@ export class ConnectionPersistenceError extends Schema.TaggedError<ConnectionPer
       "remove-connection",
       "set-connection-enabled",
       "set-connection-pinned",
+      "set-connection-reached",
       "load-shell",
       "save-shell",
       "load-thread",
@@ -66,6 +67,8 @@ export class ConnectionTargetStore extends Context.Service<
       ReadonlyMap<EnvironmentId, string>,
       ConnectionPersistenceError
     >;
+    /** Environments the last attempt to connect to did not reach. */
+    readonly listUnreached: Effect.Effect<ReadonlyArray<EnvironmentId>, ConnectionPersistenceError>;
     /** Fires when another window on this device saved connections. Absent where there is none. */
     readonly changedElsewhere?: Stream.Stream<void>;
   }
@@ -101,6 +104,10 @@ export class ConnectionRegistrationStore extends Context.Service<
     readonly setPinned: (
       environmentId: EnvironmentId,
       pinned: boolean,
+    ) => Effect.Effect<void, ConnectionPersistenceError>;
+    readonly setReached: (
+      environmentId: EnvironmentId,
+      reached: boolean,
     ) => Effect.Effect<void, ConnectionPersistenceError>;
     readonly setLastConnectedRoute: (
       environmentId: EnvironmentId,

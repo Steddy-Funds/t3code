@@ -217,11 +217,14 @@ describe("createThreadFamilyAtoms", () => {
         Effect.ignore,
         Effect.tap(() => Effect.yieldNow),
       );
+      const complete = families.completeAtom(TARGET.environmentId, parent.id);
       registry.mount(families.snapshotAtom(TARGET.environmentId));
-      families.mount(registry, TARGET.environmentId, parent.id);
+      registry.mount(complete);
+      const release = families.mount(registry, TARGET.environmentId, parent.id);
 
       // A cached shell from before this session's first snapshot reads nothing.
       expect(threadFamilyRead(registry.get(family))).toBe("pending");
+      expect(registry.get(complete)).toBe(false);
       expect(yield* Queue.size(replies)).toBe(0);
 
       registry.set(shellState, AsyncResult.success(shellAt(1)));
@@ -248,6 +251,7 @@ describe("createThreadFamilyAtoms", () => {
       // it left out is at rest. One it counts no more is gone.
       registry.set(shellState, AsyncResult.success(shellAt(2, new Map([[removed.id, 4]]))));
       expect(threadFamilyRead(registry.get(family))).toBe("pending");
+      expect(registry.get(complete)).toBe(true);
       expect(mergedIds()).toEqual(["parent", "listed-child", "idle-child", "busy-child"]);
       yield* Queue.offer(
         replies,
@@ -263,6 +267,12 @@ describe("createThreadFamilyAtoms", () => {
       yield* settle;
       expect(threadFamilyRead(registry.get(family))).toBe("settled");
       expect(mergedIds()).toEqual(["parent", "listed-child", "idle-child"]);
+
+      // Without its rows, a missing one says nothing.
+      expect(registry.get(complete)).toBe(true);
+      release();
+      expect(mergedIds()).toEqual(["parent", "listed-child"]);
+      expect(registry.get(complete)).toBe(false);
     }),
   );
 

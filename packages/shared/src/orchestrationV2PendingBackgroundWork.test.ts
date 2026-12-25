@@ -3,7 +3,7 @@ import { EnvironmentId, ProviderInstanceId, ProviderThreadId, ThreadId } from "@
 import {
   backgroundWorkHoldsCompletion,
   derivePendingBackgroundWork,
-  deriveRunningSubagentCount,
+  deriveRunningSubagentCounts,
   monitorHoldsWakeCompletion,
 } from "./orchestrationV2PendingBackgroundWork.ts";
 
@@ -477,7 +477,7 @@ describe("derivePendingBackgroundWork kinds", () => {
   });
 });
 
-describe("deriveRunningSubagentCount", () => {
+describe("deriveRunningSubagentCounts", () => {
   it("counts active subagent items while the parent run is active", () => {
     const input = {
       latestRun: { id: "run-1" as never, ordinal: 1, status: "running" as const },
@@ -526,12 +526,12 @@ describe("deriveRunningSubagentCount", () => {
     };
 
     expect(derivePendingBackgroundWork(input)).toEqual([]);
-    expect(deriveRunningSubagentCount(input)).toBe(2);
+    expect(deriveRunningSubagentCounts(input)).toEqual({ running: 2, starting: 0 });
   });
 
   it("dedupes provider-thread roster subagents and follow-ups sharing a child thread", () => {
     expect(
-      deriveRunningSubagentCount({
+      deriveRunningSubagentCounts({
         latestRun: { id: "run-1" as never, ordinal: 1, status: "running" },
         activeProviderThreadId: "pt-active",
         providerThreads: [
@@ -573,7 +573,7 @@ describe("deriveRunningSubagentCount", () => {
           },
         ],
       }),
-    ).toBe(3);
+    ).toEqual({ running: 3, starting: 2 });
   });
 
   it("counts follow-ups queued to one linked-environment thread as one subagent", () => {
@@ -600,12 +600,12 @@ describe("deriveRunningSubagentCount", () => {
     expect(derivePendingBackgroundWork(input)).toMatchObject([
       { taskId: "follow-up-1", kind: "subagent", remoteChild },
     ]);
-    expect(deriveRunningSubagentCount(input)).toBe(1);
+    expect(deriveRunningSubagentCounts(input)).toEqual({ running: 1, starting: 0 });
   });
 
   it("returns 0 when the latest run is rolled back and skips items from rolled-back runs", () => {
     expect(
-      deriveRunningSubagentCount({
+      deriveRunningSubagentCounts({
         latestRun: { id: "run-1" as never, ordinal: 1, status: "rolled_back" },
         providerThreads: [
           {
@@ -623,10 +623,10 @@ describe("deriveRunningSubagentCount", () => {
           },
         ],
       }),
-    ).toBe(0);
+    ).toEqual({ running: 0, starting: 0 });
 
     expect(
-      deriveRunningSubagentCount({
+      deriveRunningSubagentCounts({
         latestRun: { id: "run-2" as never, ordinal: 2, status: "running" },
         runs: [
           { id: "run-1" as never, ordinal: 1, status: "rolled_back" },
@@ -650,6 +650,6 @@ describe("deriveRunningSubagentCount", () => {
           },
         ],
       }),
-    ).toBe(1);
+    ).toEqual({ running: 1, starting: 1 });
   });
 });

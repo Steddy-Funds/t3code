@@ -12,7 +12,7 @@ import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2Pendi
 import type { EnvironmentThreadShell } from "./models.ts";
 import { type PinChip, type PinTagCatalogs, resolvePinChips } from "./pinChips.ts";
 import { effectiveSnoozed, type ThreadSnoozeShell } from "./threadSettled.ts";
-import { resolveThreadListStatus, type ThreadListStatus } from "./threadStatus.ts";
+import { resolveThreadListStatus, threadEndedAt, type ThreadListStatus } from "./threadStatus.ts";
 
 export type ThreadNotificationKind = "input" | "completion";
 
@@ -21,10 +21,20 @@ export interface ThreadNotificationObservation {
   readonly attention: string | null;
   /** The pending request's id, when it has one; null whenever attention is. */
   readonly requestId: string | null;
+  /** Names one ask of an agent below the thread; null for the thread's own. */
+  readonly agentRequest: string | null;
   /** The thread is idle and its latest run completed. */
   readonly settled: boolean;
-  /** When the latest run completed, if it did. */
+  /** When the latest run completed, once the thread is settled. */
   readonly completedAt: number | null;
+  /** The same while agents or awaited work still hold the thread. */
+  readonly runCompletedAt: number | null;
+  /** When the settled thread was through, its last agent included. */
+  readonly endedAt: number | null;
+  /** Another machine has yet to say whether an agent there is at work. */
+  readonly unconfirmed: boolean;
+  /** The user has looked at the thread since it was through. */
+  readonly seen: boolean;
   /** The latest run answers a background-work progress wake, like a Monitor line. */
   readonly backgroundWake: boolean;
 }
@@ -37,14 +47,23 @@ export function resolveBackgroundThreadRequest(
   > & {
     readonly source: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest">;
   },
-): { readonly request: "approval" | "input" | null; readonly requestId: string | null } {
-  const ownRequestId = thread.source.pendingRuntimeRequest?.id ?? null;
+): {
+  readonly request: "approval" | "input" | null;
+  readonly requestId: string | null;
+  readonly agentRequest: string | null;
+} {
+  const own = { requestId: thread.source.pendingRuntimeRequest?.id ?? null, agentRequest: null };
   const child = thread.pendingSubagentRequest ?? null;
-  if (thread.hasPendingApprovals) return { request: "approval", requestId: ownRequestId };
-  if (child?.kind === "approval") return { request: "approval", requestId: child.id };
-  if (thread.hasPendingUserInput) return { request: "input", requestId: ownRequestId };
-  if (child?.kind === "user_input") return { request: "input", requestId: child.id };
-  return { request: null, requestId: null };
+  // An agent that waits on the user again does so for the same task, so the time is part of it.
+  const agents = child && {
+    requestId: child.id,
+    agentRequest: `${child.kind}:${child.id}@${child.createdAt}`,
+  };
+  if (thread.hasPendingApprovals) return { request: "approval", ...own };
+  if (child?.kind === "approval") return { request: "approval", ...agents! };
+  if (thread.hasPendingUserInput) return { request: "input", ...own };
+  if (child?.kind === "user_input") return { request: "input", ...agents! };
+  return { request: null, requestId: null, agentRequest: null };
 }
 
 const ATTENTION_STATUSES: ReadonlySet<ThreadListStatus> = new Set([
@@ -59,11 +78,14 @@ const ATTENTION_STATUSES: ReadonlySet<ThreadListStatus> = new Set([
 /** What the notification gate compares between two updates of a thread. */
 export function observeThreadForNotification(
   thread: EnvironmentThreadShell,
+  agentsUnconfirmed = false,
 ): ThreadNotificationObservation & { readonly status: ThreadListStatus } {
   let status = resolveThreadListStatus(thread);
   if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
   const needsAttention = ATTENTION_STATUSES.has(status);
-  const requestId = needsAttention ? resolveBackgroundThreadRequest(thread).requestId : null;
+  const { requestId, agentRequest } = needsAttention
+    ? resolveBackgroundThreadRequest(thread)
+    : { requestId: null, agentRequest: null };
   // Queued messages become the latest run while a request stays pending, so a request
   // with an id is keyed by that id alone and announces once.
   const attention = !needsAttention
@@ -72,19 +94,30 @@ export function observeThreadForNotification(
       ? `${status}:${requestId}`
       : `${thread.latestRun?.runId ?? ""}:${status}`;
   const completed = status === "ready" && thread.latestRun?.status === "completed";
-  const settled = completed && !monitorHoldsWakeCompletion(thread.source);
+  const settled = completed && !agentsUnconfirmed && !monitorHoldsWakeCompletion(thread.source);
   const completedAt = Date.parse(thread.latestRun?.completedAt ?? "");
+  const runCompletedAt =
+    thread.latestRun?.status === "completed" && Number.isFinite(completedAt) ? completedAt : null;
+  const endedAt = Date.parse(threadEndedAt(thread) ?? "");
   return {
     status,
     attention,
     requestId,
+    agentRequest,
     settled,
-    completedAt: settled && Number.isFinite(completedAt) ? completedAt : null,
+    completedAt: settled ? runCompletedAt : null,
+    runCompletedAt,
+    endedAt: settled && Number.isFinite(endedAt) ? endedAt : null,
+    unconfirmed: agentsUnconfirmed,
+    seen: thread.lastVisitedAt != null && Date.parse(thread.lastVisitedAt) >= endedAt,
     backgroundWake: thread.source.latestRunBackgroundWake === true,
   };
 }
 
-/** Matches the push relay's completion confirmation: a final wake can start right after a progress wake. */
+/**
+ * Matches the push relay's completion confirmation: a final wake can start right after a progress
+ * wake, and an agent right after the last one.
+ */
 export const RELEASED_COMPLETION_GRACE_MS = 5_000;
 
 /**
@@ -107,7 +140,9 @@ export function createThreadNotificationGate<Key>(
 ) {
   // The newest completion already notified, or deliberately skipped.
   const handled = new Map<Key, number>();
-  // Wake completions waiting out the grace, by completion time; no timer while paused.
+  // What threads first seen before every machine had answered had completed by then.
+  const unconfirmed = new Map<Key, number | null>();
+  // Completions waiting out the grace, by completion time; no timer while paused.
   const releases = new Map<
     Key,
     { readonly at: number; readonly timer: ReturnType<typeof setTimeout> | undefined }
@@ -129,6 +164,16 @@ export function createThreadNotificationGate<Key>(
   };
   // Attention keys with a request id seen since the thread last stopped needing attention.
   const attended = new Map<Key, Set<string>>();
+  // An agent's request leaves its parent while a run there may answer it, and comes back if that
+  // run doesn't. It is the same request then.
+  const askedByAgents = new Map<Key, Set<string>>();
+  const addNew = (sets: Map<Key, Set<string>>, key: Key, value: string): boolean => {
+    const known = sets.get(key);
+    if (known?.has(value)) return false;
+    if (known) known.add(value);
+    else sets.set(key, new Set([value]));
+    return true;
+  };
   const attend = (
     key: Key,
     prior: ThreadNotificationObservation | undefined,
@@ -139,11 +184,9 @@ export function createThreadNotificationGate<Key>(
       return false;
     }
     if (next.requestId === null) return next.attention !== prior?.attention;
-    const seen = attended.get(key);
-    if (seen?.has(next.attention)) return false;
-    if (seen) seen.add(next.attention);
-    else attended.set(key, new Set([next.attention]));
-    return true;
+    const fresh = addNew(attended, key, next.attention);
+    if (next.agentRequest === null) return fresh;
+    return addNew(askedByAgents, key, next.agentRequest) && fresh;
   };
   return {
     observe(
@@ -162,6 +205,13 @@ export function createThreadNotificationGate<Key>(
       cancel(key);
       // The first sighting, archived or snoozed threads, and stopped or silent runs never notify completion.
       if (!prior || silenced) skip(key, next.completedAt);
+      if (next.unconfirmed) {
+        if (!prior) unconfirmed.set(key, next.runCompletedAt);
+      } else if (unconfirmed.has(key)) {
+        // Only now is it known that nothing held it when it was first seen.
+        if (next.settled && unconfirmed.get(key) === next.completedAt) skip(key, next.completedAt);
+        unconfirmed.delete(key);
+      }
       const fresh = attend(key, prior, next);
       if (!prior || options.archived) return;
       if (fresh) {
@@ -170,6 +220,12 @@ export function createThreadNotificationGate<Key>(
       }
       const at = next.completedAt;
       if (!next.settled || at === null || at <= (handled.get(key) ?? -Infinity)) return;
+      // Its run was over before, so what held it has just let go.
+      if (!prior.settled && prior.runCompletedAt === at) {
+        if (next.seen) skip(key, at);
+        else release(key, at);
+        return;
+      }
       if (next.backgroundWake) {
         release(key, at);
         return;
@@ -189,11 +245,15 @@ export function createThreadNotificationGate<Key>(
       for (const key of handled.keys()) if (!keys.has(key)) handled.delete(key);
       for (const key of releases.keys()) if (!keys.has(key)) cancel(key);
       for (const key of attended.keys()) if (!keys.has(key)) attended.delete(key);
+      for (const key of askedByAgents.keys()) if (!keys.has(key)) askedByAgents.delete(key);
+      for (const key of unconfirmed.keys()) if (!keys.has(key)) unconfirmed.delete(key);
     },
     clear(): void {
       for (const key of releases.keys()) cancel(key);
       handled.clear();
       attended.clear();
+      askedByAgents.clear();
+      unconfirmed.clear();
     },
   };
 }

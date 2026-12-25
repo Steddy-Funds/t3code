@@ -24,6 +24,7 @@ import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerMachineRelay from "./peer/PeerMachineRelay.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
+import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
 
 import * as DateTime from "effect/DateTime";
@@ -1947,13 +1948,15 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       );
       if (treeChanges.length === 0) return items;
       const counts = yield* threadManagement.getAgentCountsAbove(treeChanges);
-      const countOf = new Map(counts.map((count) => [count.threadId, count.agentCount] as const));
+      const countOf = new Map(
+        counts.map(({ threadId, ...agents }) => [threadId as ThreadId, agents] as const),
+      );
       // Subscribers share a row's read, and another one can have made it before this count.
       const counted = items.map((item) => {
-        const agentCount = item.kind === "thread.updated" ? countOf.get(item.thread.id) : undefined;
-        return item.kind !== "thread.updated" || agentCount === undefined
+        const agents = item.kind === "thread.updated" ? countOf.get(item.thread.id) : undefined;
+        return item.kind !== "thread.updated" || agents === undefined
           ? item
-          : { ...item, thread: { ...item.thread, agentCount } };
+          : { ...item, thread: { ...item.thread, ...agents } };
       });
       // The counts are as of every change in the batch. Under an earlier one's sequence, a snapshot
       // sent between the two would drop them.
@@ -3490,6 +3493,7 @@ const layerWsRpc = (
         const peerLinks = yield* PeerLinks.PeerLinks;
         const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
         const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
+        const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
         const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
         const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
         const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
@@ -3811,6 +3815,8 @@ const layerWsRpc = (
                   }),
               ),
             ),
+          [ORCHESTRATION_V2_WS_METHODS.recheckRemoteAgents]: (input) =>
+            remoteDelegation.recheck(input),
           [ORCHESTRATION_V2_WS_METHODS.launchThread]: (input) =>
             Effect.annotateCurrentSpan({
               "orchestration_v2.command_id": input.commandId,
@@ -5295,6 +5301,7 @@ export const layer = Layer.unwrap(
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
+    const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
     const peerMachineRelay = yield* PeerMachineRelay.PeerMachineRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
@@ -5346,9 +5353,10 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
               Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
               Layer.provide(
-                Layer.merge(
+                Layer.mergeAll(
                   Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay),
                   Layer.succeed(PeerMachineRelay.PeerMachineRelay, peerMachineRelay),
+                  Layer.succeed(RemoteDelegation.RemoteDelegation, remoteDelegation),
                 ),
               ),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),

@@ -381,17 +381,20 @@ export function derivePendingBackgroundWork(input: {
   });
 }
 
-/** Active subagents currently running on a thread, whether or not the parent run is still active. */
-export function deriveRunningSubagentCount(input: {
+/**
+ * Active subagents currently running on a thread, whether or not the parent run is still active,
+ * and how many of them have no thread yet.
+ */
+export function deriveRunningSubagentCounts(input: {
   readonly latestRun?: PendingBackgroundWorkRun | null | undefined;
   readonly providerThreads: ReadonlyArray<PendingBackgroundWorkProviderThread>;
   readonly turnItems: ReadonlyArray<PendingBackgroundWorkTurnItem>;
   readonly activeProviderThreadId?: string | null;
   /** Excludes rolled-back runs; optional only when the caller already filtered them, as SQL shell reads do. */
   readonly runs?: ReadonlyArray<PendingBackgroundWorkRun>;
-}): number {
+}): { readonly running: number; readonly starting: number } {
   if (input.latestRun?.status === "rolled_back") {
-    return 0;
+    return { running: 0, starting: 0 };
   }
 
   const byTaskId = new Map<string, string | null>();
@@ -427,15 +430,12 @@ export function deriveRunningSubagentCount(input: {
   }
 
   const childKeys = new Set<string>();
-  let count = 0;
+  let starting = 0;
   for (const childKey of byTaskId.values()) {
-    if (childKey !== null) {
-      if (childKeys.has(childKey)) continue;
-      childKeys.add(childKey);
-    }
-    count += 1;
+    if (childKey === null) starting += 1;
+    else childKeys.add(childKey);
   }
-  return count;
+  return { running: childKeys.size + starting, starting };
 }
 
 export function pullRequestWatchTaskId(

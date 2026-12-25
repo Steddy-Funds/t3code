@@ -8,6 +8,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   type BackgroundThreadMemory,
   type BackgroundThreadSnapshot,
+  createReleasedCompletionGrace,
   nextBackgroundThreadAnnouncement,
 } from "./backgroundThreadAnnouncement";
 
@@ -24,9 +25,11 @@ function thread(
     title,
     request: null,
     requestId: null,
+    agentRequest: null,
     runId: firstRun,
     runStatus: "running",
     activeRunId: null,
+    unconfirmed: false,
     snoozed: false,
     ...state,
   };
@@ -158,7 +161,17 @@ describe("resolveBackgroundThreadRequest", () => {
     });
 
   it("raises a subagent's request on the parent by the child's own request id", () => {
-    expect(childApproval(null)).toEqual({ request: "approval", requestId: "child-request" });
+    expect(childApproval(null)).toMatchObject({ request: "approval", requestId: "child-request" });
+    // A run of the parent hides it while that run may answer, which doesn't make it a new one.
+    expect(
+      speak([
+        { threads: [login()] },
+        { threads: [login(childApproval(null))] },
+        { threads: [login()] },
+        { threads: [login(childApproval(null))] },
+        { threads: [login(childApproval(null, "next-request"))] },
+      ]),
+    ).toEqual(["Needs approval: Fix login redirect", "Needs approval: Fix login redirect"]);
     // The parent's own questions come and go while the child's approval waits.
     expect(
       speak([
@@ -182,6 +195,29 @@ describe("resolveBackgroundThreadRequest", () => {
   });
 });
 
+describe("a finished thread held by its agents", () => {
+  it("is done a grace after the last one, not between one agent and the next", () => {
+    const grace = createReleasedCompletionGrace();
+    const at = (nowMs: number, held: boolean) =>
+      grace.settle("env:login", { held, runStatus: held ? null : "completed" }, nowMs);
+    expect(at(0, true).runStatus).toBeNull();
+    expect(at(1_000, false)).toEqual({ runStatus: null, checkAt: 5_000 });
+    expect(at(2_000, true).runStatus).toBeNull();
+    expect(at(6_000, false)).toEqual({ runStatus: null, checkAt: 7_000 });
+    expect(at(7_000, false)).toEqual({ runStatus: "completed", checkAt: null });
+  });
+
+  it("is judged once every machine has answered", () => {
+    const unconfirmed = login({ runStatus: null, unconfirmed: true });
+    const over = login({ runStatus: "completed" });
+    expect(speak([{ threads: [unconfirmed] }, { threads: [over] }])).toEqual([]);
+    const held = login({ runStatus: null });
+    expect(speak([{ threads: [unconfirmed] }, { threads: [held] }, { threads: [over] }])).toEqual([
+      "Done: Fix login redirect",
+    ]);
+  });
+});
+
 describe("resolveBackgroundThreadRunStatus", () => {
   const threadStatus = (overrides?: {
     readonly status?: "completed" | "failed" | "interrupted";
@@ -193,12 +229,25 @@ describe("resolveBackgroundThreadRunStatus", () => {
     readonly latestRunBackgroundWake?: boolean;
     readonly latestRunStopRequested?: boolean;
     readonly agentsWorking?: boolean;
+    readonly unreachableAgentCount?: number;
+    readonly planToApprove?: boolean;
   }) => {
     const pendingBackgroundTasks = overrides?.pendingBackgroundTasks ?? [];
     return resolveBackgroundThreadRunStatus({
-      latestRun: { status: overrides?.status ?? "completed" },
+      latestRun: {
+        runId: firstRun,
+        status: overrides?.status ?? "completed",
+        assistantMessageId: null,
+        requestedAt: "2026-03-09T10:00:00.000Z",
+        startedAt: "2026-03-09T10:00:00.000Z",
+        completedAt: "2026-03-09T10:05:00.000Z",
+      },
+      runtime: null,
+      interactionMode: overrides?.planToApprove ? "plan" : "default",
+      hasActionableProposedPlan: overrides?.planToApprove ?? false,
       pendingBackgroundTasks,
       agentsWorking: overrides?.agentsWorking,
+      unreachableAgentCount: overrides?.unreachableAgentCount,
       source: {
         pendingBackgroundTasks,
         latestRunBackgroundWake: overrides?.latestRunBackgroundWake ?? false,
@@ -211,6 +260,7 @@ describe("resolveBackgroundThreadRunStatus", () => {
     const heldCases = [
       { latestRunStopRequested: true },
       { agentsWorking: true },
+      { unreachableAgentCount: 1 },
       { pendingBackgroundTasks: [{ taskId: "sub-1", kind: "subagent" as const }] },
       {
         pendingBackgroundTasks: [
@@ -227,7 +277,8 @@ describe("resolveBackgroundThreadRunStatus", () => {
     }
   });
 
-  it("keeps Done for unawaited background work and keeps non-completed outcomes", () => {
+  it("keeps Done for a plan to approve, unawaited background work and non-completed outcomes", () => {
+    expect(threadStatus({ planToApprove: true, agentsWorking: true })).toBe("completed");
     expect(
       threadStatus({
         pendingBackgroundTasks: [{ taskId: "cmd-1", kind: "command" }],

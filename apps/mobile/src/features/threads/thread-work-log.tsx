@@ -291,6 +291,7 @@ export function ShimmeringWorkContent(props: {
   readonly iconSubtleColor: ColorValue;
   readonly label: string;
   readonly showIcon: boolean;
+  readonly still?: boolean | undefined;
   readonly themeAppearance?: "light" | "dark";
   readonly toolIcon?: ToolActivityIcon;
 }) {
@@ -313,9 +314,11 @@ export function ShimmeringWorkContent(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- steps the native shimmer value on timers while visible and active, and stops them on cleanup
   useEffect(() => {
     progress.setValue(0);
-    if (contentWidth <= 0 || reducedMotion || !appIsActive || !screenIsFocused) return;
+    if (contentWidth <= 0 || props.still || reducedMotion || !appIsActive || !screenIsFocused) {
+      return;
+    }
     return startShimmerSteps(progress);
-  }, [appIsActive, contentWidth, progress, reducedMotion, screenIsFocused]);
+  }, [appIsActive, contentWidth, progress, props.still, reducedMotion, screenIsFocused]);
 
   // The React Compiler memoizes these, so re-renders don't rebuild the native
   // animation nodes.
@@ -1835,6 +1838,7 @@ export function ThreadThinkingRow(props: {
   readonly rowSizing: ReturnType<typeof deriveThreadWorkLogSizing>;
   readonly iconSubtleColor: ColorValue;
   readonly label?: string;
+  readonly still?: boolean | undefined;
   /** Replaces "Thinking" while the provider has not started a turn. */
   readonly providerStartingLabel?: string | undefined;
   /** The starting provider, whose logo replaces the thinking icon. */
@@ -1874,6 +1878,7 @@ export function ThreadThinkingRow(props: {
         iconSubtleColor={props.iconSubtleColor}
         label={label}
         showIcon
+        still={props.still}
       />
     </View>
   );

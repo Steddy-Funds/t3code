@@ -43,6 +43,8 @@ describe("projectThreadAwarenessV2", () => {
     title: "Integrate orchestration",
     modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
     status: "running" as const,
+    interactionMode: "default" as const,
+    hasActionableProposedPlan: false,
     pendingRuntimeRequest: null,
     settledOverride: null,
     updatedAt,

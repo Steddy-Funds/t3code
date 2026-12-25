@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { subagentCardDetail } from "@t3tools/client-runtime/state/subagent-display";
+import { isSubagentOffline } from "@t3tools/client-runtime/state/subagentRuntime";
 import { presentPendingBackgroundWork } from "@t3tools/client-runtime/state/thread-execution";
 import {
   subagentThreadTarget,
@@ -115,6 +116,7 @@ export function ThreadBackgroundWorkSheet({ route }: StaticScreenProps<Backgroun
     .sort((a, b) => Number(!!b.request) - Number(!!a.request));
   const work = rows.filter((row) => row.item.kind !== "subagent");
   const reach = useLinkedThreadReach(target.environmentId, agents);
+  const unreachable = useAtomValue(environmentThreadShells.unreachableEnvironmentsAtom);
   const openThread = (child: SubagentThreadTarget, title: string) => {
     void Haptics.selectionAsync();
     if (child.linked !== undefined) {
@@ -158,7 +160,12 @@ export function ThreadBackgroundWorkSheet({ route }: StaticScreenProps<Backgroun
                   reach.ownConnection,
                   reach.isLinked,
                 );
-                const info = agent ? resolveSubagentRowPresentation(agent, !!child, m) : null;
+                const offline =
+                  agent !== undefined &&
+                  isSubagentOffline(agent, { environmentId: target.environmentId, unreachable });
+                const info = agent
+                  ? resolveSubagentRowPresentation(agent, !!child, m, offline)
+                  : null;
                 const title = agent?.title ? info?.title : item.label;
                 const progress = subagentCardDetail(info?.detail || agent?.prompt.slice(0, 500));
                 const status =
@@ -191,7 +198,7 @@ export function ThreadBackgroundWorkSheet({ route }: StaticScreenProps<Backgroun
                           {status}
                         </Text>
                       ) : null}
-                      {agent?.startedAt ? <AgentElapsed subagent={agent} /> : null}
+                      {agent?.startedAt && !offline ? <AgentElapsed subagent={agent} /> : null}
                     </View>
                     {progress && progress !== title ? (
                       <Text numberOfLines={1} className="text-xs text-foreground-muted">

@@ -76,7 +76,13 @@ export function ThreadRelationshipIcon({
     : undefined;
   const showInstanceBadge = entry !== undefined && shouldShowInstanceBadge(entry, providerEntries);
   return (
-    <span className="relative inline-flex h-4 min-w-4 shrink-0 items-center justify-center">
+    <span
+      className={cn(
+        "relative inline-flex h-4 min-w-4 shrink-0 items-center",
+        // A row without the badge keeps its room, so every title in the list starts at one edge.
+        anyInstanceBadge ? "w-8 justify-start" : "justify-center",
+      )}
+    >
       {driver ? (
         <ProviderInstanceIcon
           driverKind={driver}

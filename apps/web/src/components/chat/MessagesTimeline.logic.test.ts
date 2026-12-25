@@ -1,4 +1,4 @@
-import { ThreadId, type WorktreeSetupSnapshot } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, type WorktreeSetupSnapshot } from "@t3tools/contracts";
 import {
   CheckpointRef,
   NodeId,
@@ -2849,22 +2849,26 @@ describe("linked timeline resources", () => {
         },
       } as OrchestrationV2ProjectedTurnItem,
     });
-    const rows = deriveMessagesTimelineRows({
-      ...common,
-      isWorking: true,
-      runningRunId: runId,
-      timelineEntries: [
-        child("local", "running", false),
-        child("follow-up-1", "running", true),
-        child("follow-up-2", "pending", true),
-      ],
-    });
-    expect(rows.find((row) => row.kind === "thinking")).toMatchObject({
-      label: "Waiting on 2 subagents",
-    });
-    expect(rows.find((row) => row.kind === "working")).toMatchObject({
-      agents: { running: 2 },
-    });
+    const local = child("local", "running", false);
+    const remote = [child("follow-up-1", "running", true), child("follow-up-2", "pending", true)];
+    const show = (timelineEntries: TimelineEntry[], ...unreachable: string[]) => {
+      const rows = deriveMessagesTimelineRows({
+        ...common,
+        isWorking: true,
+        runningRunId: runId,
+        environmentId: EnvironmentId.make("here"),
+        unreachableEnvironments: new Set(unreachable.map((id) => EnvironmentId.make(id))),
+        timelineEntries,
+      });
+      const thinking = rows.find((row) => row.kind === "thinking");
+      const working = rows.find((row) => row.kind === "working");
+      return [thinking?.label, thinking?.still === true, working?.agents?.running];
+    };
+    expect(show([local, ...remote])).toEqual(["Waiting on 2 subagents", false, 2]);
+    // One on a machine out of reach is offline, as in the agent tree, not at work.
+    expect(show([local, ...remote], "linked")).toEqual(["Waiting on a subagent", false, 1]);
+    expect(show(remote, "linked")).toEqual(["1 agent offline", true, 0]);
+    expect(show([local, ...remote], "linked", "here")).toEqual(["2 agents offline", true, 0]);
   });
 
   it("keeps created-chat summaries after the final answer and folds only their timeline rows", () => {

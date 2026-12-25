@@ -3,7 +3,6 @@ import {
   EnvironmentId,
   NodeId,
   ThreadId,
-  type OrchestrationV2ThreadFamily,
   type OrchestrationV2ThreadShell,
   type ScopedThreadRef,
   type ServerProvider,
@@ -22,8 +21,8 @@ const state = vi.hoisted(() => ({
   relatedShells: [] as unknown[],
   remoteShells: new Map<string, { title: string }>(),
   connectedEnvironment: null as EnvironmentId | null,
-  family: null as OrchestrationV2ThreadFamily | null,
-  familyQuery: {},
+  familyCompleteAtom: {},
+  familyComplete: false,
   providers: new Map<EnvironmentId, ReadonlyArray<ServerProvider>>(),
   threadTitles: {} as Record<string, string>,
   threadTitlesLookup: "settled" as "settled" | "pending" | "failed",
@@ -36,9 +35,9 @@ vi.mock(import("../../state/query"), async (original) => ({
   useEnvironmentQuery: ((atom: unknown) =>
     atom === null
       ? { data: null, isSuccess: false, isPending: false }
-      : atom === state.familyQuery || state.threadTitlesLookup === "settled"
+      : state.threadTitlesLookup === "settled"
         ? {
-            data: atom === state.familyQuery ? state.family : state.threadTitles,
+            data: state.threadTitles,
             isSuccess: true,
             isPending: false,
             error: null,
@@ -51,20 +50,22 @@ vi.mock(import("../../state/query"), async (original) => ({
           }) as never,
 }));
 
-vi.mock(import("../../state/orchestration"), async (original) => {
+vi.mock(import("../../state/threads"), async (original) => {
   const actual = await original();
   return {
     ...actual,
-    orchestrationEnvironment: {
-      ...actual.orchestrationEnvironment,
-      threadFamily: () => state.familyQuery as never,
+    threadFamilies: {
+      ...actual.threadFamilies,
+      completeAtom: () => state.familyCompleteAtom as never,
     },
   };
 });
 
 vi.mock(import("@effect/atom-react"), async (original) => ({
   ...(await original()),
-  useAtomValue: (() => false) as never,
+  useAtomValue: ((atom: unknown) =>
+    atom === state.familyCompleteAtom && state.familyComplete) as never,
+  useAtomMount: (() => undefined) as never,
 }));
 
 vi.mock(import("../../state/entities"), () => ({
@@ -86,6 +87,9 @@ vi.mock(import("../../state/entities"), () => ({
       : [(state.projection as { thread: unknown }).thread, ...state.relatedShells]) as never,
   useProjects: (() => []) as never,
   useHiddenThreadKeys: (() => new Set()) as never,
+  useServerConfigs: (() => new Map([["environment", {}]])) as never,
+  useDescendantSubagentShells: (() => state.relatedShells) as never,
+  readThreadShell: () => null,
   useAnyEnvironmentHiding: (() => false) as never,
 }));
 vi.mock(import("../../state/environments"), () => ({
@@ -125,6 +129,7 @@ import { selectThreadRightPanelState, useRightPanelStore } from "../../rightPane
 import { makeThreadProjectionFixture } from "../../test-fixtures";
 import { ToastProvider } from "../ui/toast";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
+import { ThreadSubagentsPanel } from "./ThreadSubagentsPanel";
 
 const environmentId = EnvironmentId.make("environment");
 const threadId = ThreadId.make("fork");
@@ -135,7 +140,7 @@ function setup() {
   state.relatedShells = [];
   state.remoteShells.clear();
   state.connectedEnvironment = null;
-  state.family = null;
+  state.familyComplete = false;
   state.providers = new Map();
   state.threadTitles = { source: "Source" };
   state.threadTitlesLookup = "settled";
@@ -407,4 +412,120 @@ it("shows a queued follow-up to a linked-environment thread in that thread's one
   await expect.element(screen.getByText("1 agent working")).toBeInTheDocument();
   // Previous agents stays collapsed, so every visible row is in the active group.
   expect(screen.getByRole("button", { name: /Remote work/ }).all()).toHaveLength(1);
+});
+
+it("says an agent is offline while the machine it shares with its parent is away", async () => {
+  setup();
+  const projection = makeThreadProjectionFixture();
+  const agentId = ThreadId.make("agent");
+  const shell = {
+    ...projection.thread,
+    id: agentId,
+    title: "Audit",
+    status: "running",
+    activityRunStatus: "running",
+    pendingRuntimeRequest: null,
+    lineage: {
+      rootThreadId: projection.thread.id,
+      parentThreadId: projection.thread.id,
+      relationshipToParent: "subagent",
+    },
+  } as unknown as OrchestrationV2ThreadShell;
+  const node = (thread: OrchestrationV2ThreadShell) => ({
+    key: threadKey({ environmentId, threadId: thread.id }),
+    environmentId,
+    unreachable: true,
+    thread,
+  });
+  const parent = node(projection.thread as unknown as OrchestrationV2ThreadShell);
+  state.projection = projection;
+  state.relatedShells = [shell];
+  state.agentTree = buildAgentTree(parent, (item) => (item === parent ? [node(shell)] : []));
+  await using screen = await render(
+    <ThreadSubagentsPanel threadRef={{ environmentId, threadId: projection.thread.id }} />,
+    { router: "/environment/fork" },
+  );
+  await expect.element(screen.getByText("Offline", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Idle", { exact: true })).not.toBeInTheDocument();
+});
+
+it("lists no deleted agent once the thread's family is read, and says which agent asks", async () => {
+  setup();
+  const projection = makeThreadProjectionFixture();
+  const at = projection.thread.updatedAt;
+  const task = (name: string, status: "running" | "completed") => ({
+    id: NodeId.make(name),
+    threadId: projection.thread.id,
+    runId: null,
+    parentNodeId: NodeId.make("parent"),
+    origin: "app_owned",
+    createdBy: "agent",
+    driver: "codex",
+    providerInstanceId: projection.thread.providerInstanceId,
+    providerThreadId: null,
+    childThreadId: ThreadId.make(name),
+    nativeTaskRef: null,
+    prompt: name,
+    title: name,
+    model: null,
+    status,
+    result: null,
+    startedAt: at,
+    completedAt: status === "completed" ? at : null,
+    updatedAt: at,
+  });
+  const agentShell = (name: string, overrides: object = {}) => ({
+    ...projection.thread,
+    id: ThreadId.make(name),
+    title: name,
+    status: "completed",
+    activityRunStatus: null,
+    pendingRuntimeRequest: null,
+    lineage: {
+      rootThreadId: projection.thread.id,
+      parentThreadId: projection.thread.id,
+      relationshipToParent: "subagent",
+    },
+    ...overrides,
+  });
+  state.projection = {
+    ...projection,
+    subagents: [
+      task("Deleted agent", "completed"),
+      task("Idle agent", "completed"),
+      task("Asking agent", "running"),
+    ],
+  };
+  state.relatedShells = [
+    agentShell("Idle agent"),
+    agentShell("Asking agent", {
+      status: "running",
+      activityRunStatus: "running",
+      pendingRuntimeRequest: { id: "request", kind: "user_input", createdAt: at },
+    }),
+  ];
+  const panel = (
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={projection.thread.id}
+      showLineage
+      showSideChats
+    />
+  );
+  const open = async (complete: boolean) => {
+    state.familyComplete = complete;
+    const screen = await render(panel);
+    await screen.getByRole("button", { name: /Previous agents/ }).click();
+    await expect.element(screen.getByText("Idle agent", { exact: true })).toBeVisible();
+    return screen;
+  };
+  // Until the family is read, an idle agent the shells leave out looks the same as a deleted one.
+  const reading = await open(false);
+  await expect.element(reading.getByText("Deleted agent", { exact: true })).toBeVisible();
+  await reading[Symbol.asyncDispose]();
+  await using screen = await open(true);
+  await expect.element(screen.getByText("Deleted agent", { exact: true })).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: /Asking agent/ }).getByText("Needs input"))
+    .toBeVisible();
 });

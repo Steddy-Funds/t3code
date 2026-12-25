@@ -524,6 +524,104 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
     );
   });
 
+  it.effect("connects an environment another window added, without a reload", () => {
+    const kept = Story.Host.define("env-elsewhere-first", {
+      label: "First",
+      httpBaseUrl: "https://first.example.test",
+    });
+    const added = Story.Host.define("env-elsewhere-added", {
+      label: "Added",
+      httpBaseUrl: "https://added.example.test",
+    });
+    return Story.make({ name: "added-in-another-window", hosts: [kept, added] })(
+      Story.Client.registerBearer(kept),
+      Story.Client.awaitConnected(kept, { minGeneration: 1 }),
+      Connection.expectEntry(added, { present: false }),
+      Connection.addInAnotherWindow(added),
+      Story.settle(4),
+      Connection.expectEntry(added, { enabled: true }),
+      Story.Client.awaitConnected(added, { minGeneration: 1 }),
+      Story.Client.expectConnected(kept, { generation: 1 }),
+      // Still the way out: a window that removes it takes it from this one too.
+      Connection.removeInAnotherWindow(added),
+      Story.settle(4),
+      Connection.expectEntry(added, { present: false }),
+    );
+  });
+
+  it.effect("says a machine away before a reload is away still, not on its way", () => {
+    const away = Story.Host.define("env-reload-away", {
+      label: "Away",
+      httpBaseUrl: "https://reload-away.example.test",
+    });
+    const up = Story.Host.define("env-reload-up", {
+      label: "Up",
+      httpBaseUrl: "https://reload-up.example.test",
+    });
+    const reload = [
+      Connection.setEndpoint(away, { httpDelay: "2 seconds" }),
+      Connection.setEndpoint(up, { httpDelay: "2 seconds" }),
+      Story.Client.restart(),
+      Story.settle(4),
+    ];
+    return Story.make({ name: "reload-while-away", hosts: [away, up] })(
+      Story.Client.registerBearer(away),
+      Story.Client.registerBearer(up),
+      Story.Client.awaitConnected(away, { minGeneration: 1 }),
+      Story.Client.awaitConnected(up, { minGeneration: 1 }),
+      Connection.setEndpoint(away, { failSocketOpen: true }),
+      Story.Host.dropSockets(away),
+      Connection.stepUntil(away, { step: "100 millis", maxSteps: 50, phase: "backoff" }),
+
+      ...reload,
+      Connection.expectState(away, { presented: { phase: "reconnecting" } }),
+      Connection.expectState(up, { presented: { phase: "connecting" } }),
+      Connection.setEndpoint(away, { failSocketOpen: false }),
+      Connection.stepUntil(away, { step: "100 millis", maxSteps: 200, phase: "connected" }),
+
+      ...reload,
+      Connection.expectState(away, { presented: { phase: "connecting" } }),
+    );
+  });
+
+  it.effect("reaches a machine that is back within seconds, or at once when told", () => {
+    const box = Story.Host.define("env-away", {
+      label: "Away",
+      httpBaseUrl: "https://away.example.test",
+    });
+    const away = (quarterMinutes: number) => [
+      Connection.setEndpoint(box, { failSocketOpen: true }),
+      Story.Host.dropSockets(box),
+      ...Array.from({ length: quarterMinutes }, () => Story.advance("15 seconds")),
+      Connection.stepUntil(box, { step: "100 millis", maxSteps: 50, phase: "backoff" }),
+      Connection.setEndpoint(box, { failSocketOpen: false }),
+    ];
+    const awayForMinutes = away(24);
+    const connectsAtOnce = [
+      Connection.stepUntil(box, { step: "1 millis", maxSteps: 50, phase: "connected" }),
+      Story.Client.expectConnected(box),
+    ];
+    return Story.make({ name: "back-after-a-long-time", hosts: [box] })(
+      Story.Client.registerBearer(box),
+      Story.Client.awaitConnected(box, { minGeneration: 1 }),
+      ...away(5),
+      Connection.stepUntil(box, { step: "100 millis", maxSteps: 55, phase: "connected" }),
+      Story.Client.expectConnected(box),
+
+      ...awayForMinutes,
+      Connection.stepUntil(box, { step: "100 millis", maxSteps: 155, phase: "connected" }),
+      Story.Client.expectConnected(box),
+
+      ...awayForMinutes,
+      Story.Network.wakeup("application-focused"),
+      ...connectsAtOnce,
+
+      ...awayForMinutes,
+      Connection.reachInAnotherWindow(box),
+      ...connectsAtOnce,
+    );
+  });
+
   it.effect(
     "surfaces answered direct auth refusal over silent alternate route and removes environment only on last route",
     () => {

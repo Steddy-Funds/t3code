@@ -118,7 +118,9 @@ export interface ProjectThreadAwarenessV2Input {
     | "activityRunStatus"
     | "delegatedFrom"
     | "promotedAt"
+    | "hasActionableProposedPlan"
     | "id"
+    | "interactionMode"
     | "lineage"
     | "latestRunBackgroundWake"
     | "latestRunQuiet"
@@ -137,15 +139,24 @@ export interface ProjectThreadAwarenessV2Input {
   readonly agentsWorking?: boolean;
 }
 
+/** A plan thread's finished run left a plan for the user to approve. */
+export function planAwaitsApproval(
+  thread: Pick<OrchestrationV2ThreadShell, "hasActionableProposedPlan" | "interactionMode">,
+): boolean {
+  return thread.interactionMode === "plan" && thread.hasActionableProposedPlan;
+}
+
 export function projectThreadAwarenessV2(
   input: ProjectThreadAwarenessV2Input,
 ): AgentAwarenessState | null {
   const { environmentId, project, thread } = input;
   if (!isListedAppThread(thread, false)) return null;
   const subagentRequest = input.pendingSubagentRequest ?? null;
+  // A plan to approve is a question, so it doesn't wait for the agents.
   const workHolds =
-    input.agentsWorking === true ||
-    backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []);
+    !planAwaitsApproval(thread) &&
+    (input.agentsWorking === true ||
+      backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []));
   const phase = resolveThreadAwarenessPhaseV2(thread, subagentRequest, workHolds);
   if (phase === null) {
     return null;

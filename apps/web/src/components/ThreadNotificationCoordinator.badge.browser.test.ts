@@ -1,5 +1,6 @@
 import type { AnyRouter } from "@tanstack/react-router";
 import type { PendingSubagentRequest } from "@t3tools/client-runtime/state/shell";
+import { NO_THREAD_AGENTS, type ThreadAgents } from "@t3tools/client-runtime/state/models";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -62,7 +63,7 @@ vi.mock(import("../state/threads"), async (original) => {
     environmentThreadShells: {
       ...actual.environmentThreadShells,
       pendingSubagentRequestsAtom: (() => noRequestsAtom) as never,
-      agentsWorkingAtom: (() => agentsAtom) as never,
+      threadAgentsAtom: (() => agentsAtom) as never,
       get delegatedUnderParentAtom() {
         return noDelegatedAtom as never;
       },
@@ -101,6 +102,7 @@ vi.mock(import("../threadNotifications"), async (original) => ({
   setNotificationBadge: state.badge,
 }));
 
+import { getMessages } from "gt-react";
 import { useUiStateStore } from "../uiStateStore";
 import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 
@@ -108,7 +110,13 @@ let registry: AtomRegistry.AtomRegistry;
 const shellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
 const environmentIdsAtom = Atom.make<ReadonlyArray<string>>([]);
 const noRequestsAtom = Atom.make<ReadonlyMap<string, PendingSubagentRequest>>(new Map());
-const agentsAtom = Atom.make<ReadonlySet<ThreadId>>(new Set<ThreadId>());
+const agentsAtom = Atom.make<ReadonlyMap<ThreadId, ThreadAgents>>(new Map());
+/** What the agents below the thread say. */
+const agentsSay = (agents: Partial<ThreadAgents>) =>
+  registry.set(
+    agentsAtom,
+    new Map([[ThreadId.make("thread"), { ...NO_THREAD_AGENTS, ...agents }]]),
+  );
 const noDelegatedAtom = Atom.make<ReadonlySet<string>>(new Set<string>());
 const projectsAtom = Atom.make(
   ["project", "other"].map((id) => ({
@@ -235,7 +243,7 @@ function setup() {
   stack.defer(() => useUiStateStore.setState({ sidebarProjectScopeKeys: [] }));
   registry.set(environmentIdsAtom, ["one", "two"]);
   registry.set(noRequestsAtom, new Map());
-  registry.set(agentsAtom, new Set<ThreadId>());
+  registry.set(agentsAtom, new Map());
   state.shells.set("one", shell());
   state.shells.set("two", shell());
   focused = false;
@@ -297,30 +305,82 @@ it("notifies for a request added while a cursor-only snapshot keeps the thread l
   expect(TestNotification.sent[0]?.title).toBe("Approval needed");
 });
 
+const finished = {
+  latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" },
+};
+
 it("announces a finished thread once, when its last agent has finished", async () => {
+  using _clock = fakeTimers();
   await using app = setup();
   app.setEnvironmentIds(["one"]);
   app.start();
   state.shells.set("one", shell());
-  registry.set(agentsAtom, new Set([ThreadId.make("thread")]));
-  state.shells.set(
-    "one",
-    shell({
-      latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" },
-    }),
-  );
-  await vi.dynamicImportSettled();
+  agentsSay({ working: true });
+  state.shells.set("one", shell(finished));
+  await getMessages();
   expect(TestNotification.sent).toEqual([]);
 
-  registry.set(agentsAtom, new Set<ThreadId>());
-  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
-  expect(TestNotification.sent[0]?.title).toBe("Thread completed");
+  // Losing the machine it works on is not its end, and neither is another agent taking over.
+  agentsSay({ offline: 1 });
+  await vi.advanceTimersByTimeAsync(RELEASED_COMPLETION_GRACE_MS);
+  agentsSay({});
+  await vi.advanceTimersByTimeAsync(RELEASED_COMPLETION_GRACE_MS - 1);
+  agentsSay({ working: true });
+  await vi.advanceTimersByTimeAsync(RELEASED_COMPLETION_GRACE_MS);
+  expect(TestNotification.sent).toEqual([]);
+
+  agentsSay({});
+  await vi.advanceTimersByTimeAsync(RELEASED_COMPLETION_GRACE_MS);
+  expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Thread completed"]);
 
   // An agent someone writes to later is not a second completion of this run.
-  registry.set(agentsAtom, new Set([ThreadId.make("thread")]));
-  registry.set(agentsAtom, new Set<ThreadId>());
-  await vi.dynamicImportSettled();
+  agentsSay({ working: true });
+  agentsSay({});
+  await vi.advanceTimersByTimeAsync(RELEASED_COMPLETION_GRACE_MS);
   expect(TestNotification.sent).toHaveLength(1);
+});
+
+it("announces a thread that was held when the app opened, but not one that was over", async () => {
+  using _clock = fakeTimers();
+  for (const held of [false, true]) {
+    await using app = setup();
+    app.setEnvironmentIds(["one"]);
+    state.shells.set("one", shell(finished));
+    agentsSay({ unconfirmed: true });
+    app.start();
+    // The other machine answers only now.
+    agentsSay({ working: held });
+    agentsSay({});
+    await vi.advanceTimersByTimeAsync(RELEASED_COMPLETION_GRACE_MS);
+    expect(TestNotification.sent).toHaveLength(held ? 1 : 0);
+  }
+});
+
+it("announces agents that end after a snooze their thread's run ended in", async () => {
+  using _clock = fakeTimers();
+  await using app = setup();
+  app.setEnvironmentIds(["one"]);
+  const at = (time: string) => DateTime.makeUnsafe(`2026-09-13T${time}:00.000Z`);
+  const woken = (agentsEndedAt?: DateTime.Utc) => ({
+    status: "live",
+    snapshot: Option.some({
+      threads: [
+        {
+          ...toV2ThreadShell({ ...thread, ...finished } as typeof thread),
+          snoozedAt: at("06:30"),
+          snoozedUntil: at("07:30"),
+          agentsEndedAt,
+        },
+      ],
+    }),
+  });
+  agentsSay({ working: true });
+  state.shells.set("one", woken());
+  app.start();
+  state.shells.set("one", woken(at("08:00")));
+  agentsSay({});
+  await vi.advanceTimersByTimeAsync(RELEASED_COMPLETION_GRACE_MS);
+  expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Thread completed"]);
 });
 
 it.each(["hasPendingApprovals"] as const)(

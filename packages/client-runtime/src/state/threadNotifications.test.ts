@@ -16,17 +16,24 @@ import {
 const working: ThreadNotificationObservation = {
   attention: null,
   requestId: null,
+  agentRequest: null,
   settled: false,
   completedAt: null,
+  runCompletedAt: null,
+  endedAt: null,
+  unconfirmed: false,
+  seen: false,
   backgroundWake: false,
 };
 const completed = (at: number): ThreadNotificationObservation => ({
-  attention: null,
-  requestId: null,
+  ...working,
   settled: true,
   completedAt: at,
-  backgroundWake: false,
+  runCompletedAt: at,
+  endedAt: at,
 });
+/** The thread's own run is over, but an agent below it still holds it. */
+const held = (at: number): ThreadNotificationObservation => ({ ...working, runCompletedAt: at });
 const waking: ThreadNotificationObservation = { ...working, backgroundWake: true };
 const woke = (at: number): ThreadNotificationObservation => ({
   ...completed(at),
@@ -151,6 +158,53 @@ describe("createThreadNotificationGate", () => {
       ["thread", "completion"],
       ["thread", "completion"],
     ]);
+  });
+});
+
+describe("a finished run held by its agents", () => {
+  it("completes a grace after the last agent, not between one agent and the next", () => {
+    using _timers = fakeTimers();
+    const { notify, observe } = harness();
+    observe(working);
+    observe(held(1));
+    observe(completed(1));
+    vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS - 1);
+    // The next agent starts a moment after the last one ended.
+    observe(held(1));
+    vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
+    observe(completed(1));
+    vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS - 1);
+    expect(notify).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(notify.mock.calls).toEqual([["thread", "completion"]]);
+  });
+
+  it("stays silent for one the user has looked at since its last agent ended", () => {
+    using _timers = fakeTimers();
+    const { notify, observe } = harness();
+    observe(working);
+    observe(held(1));
+    observe({ ...completed(1), seen: true });
+    vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("is judged at first sight only once every machine has answered", () => {
+    using _timers = fakeTimers();
+    const unconfirmed = { ...held(1), unconfirmed: true };
+    // Nothing held it: it had ended before this client looked.
+    const over = harness();
+    over.observe(unconfirmed);
+    over.observe(completed(1));
+    vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
+    expect(over.notify).not.toHaveBeenCalled();
+    // An agent there is at work, so its end is news.
+    const atWork = harness();
+    atWork.observe(unconfirmed);
+    atWork.observe(held(1));
+    atWork.observe(completed(1));
+    vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
+    expect(atWork.notify.mock.calls).toEqual([["thread", "completion"]]);
   });
 });
 

@@ -1,4 +1,3 @@
-// oxlint-disable effecttsgo/node-builtin-import -- The server spawns this file's agent by path.
 import * as NodeURL from "node:url";
 
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";

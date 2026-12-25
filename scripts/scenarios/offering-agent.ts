@@ -1,4 +1,3 @@
-// oxlint-disable effecttsgo/node-builtin-import -- A stand-alone ACP agent the scenario's server spawns.
 import * as NodeReadline from "node:readline";
 
 interface Message {
@@ -28,6 +27,7 @@ async function offer(actions: unknown) {
     authorization,
   };
   const post = async (body: object) => {
+    // oxlint-disable-next-line effecttsgo/global-fetch -- a stand-alone ACP agent the server spawns
     const response = await fetch(endpoint, {
       method: "POST",
       headers,

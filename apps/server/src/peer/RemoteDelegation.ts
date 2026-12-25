@@ -109,7 +109,10 @@ export class RemoteDelegation extends Context.Service<
           readonly environmentId: EnvironmentId;
         };
       },
-    ) => Effect.Effect<{ readonly taskId: NodeId } & AgentThreadPlace, OrchestratorMcpFailure>;
+    ) => Effect.Effect<
+      { readonly taskId: NodeId; readonly next?: string } & AgentThreadPlace,
+      OrchestratorMcpFailure
+    >;
     /**
      * A `t3_thread_send` there that started or queued a run on the thread of
      * one of this thread's tasks that has its result: like a follow-up to a
@@ -142,7 +145,7 @@ export class RemoteDelegation extends Context.Service<
     readonly runStatus: (
       scope: ThreadScope,
       task: OrchestrationV2Subagent,
-    ) => Effect.Effect<OrchestratorMcpThreadRun["status"] | null>;
+    ) => Effect.Effect<Pick<OrchestratorMcpThreadRun, "status" | "limitedUntil"> | null>;
     /**
      * Follows every open remote task until it ends, including after a
      * restart, and a finished one again when a Stop here owes it a stop there.
@@ -248,6 +251,7 @@ const make = Effect.gen(function* () {
       readonly driverKind: ProviderDriverKind;
       readonly providerInstanceId: ProviderInstanceId | undefined;
       readonly inheritedInstanceId: ProviderInstanceId;
+      readonly model: string | undefined;
     },
   ) {
     const { providers } = yield* forwarding.call(scope, RemoteCapabilitiesTool, environmentId, {});
@@ -263,9 +267,13 @@ const make = Effect.gen(function* () {
       }
       return requested.providerInstanceId;
     }
-    const candidates = providers.filter(
+    const runnable = providers.filter(
       (provider) => provider.driverKind === requested.driverKind && provider.canRunChildTask,
     );
+    const free = runnable.filter(
+      ({ models }) => !models.some(({ id, outage }) => id === requested.model && outage),
+    );
+    const candidates = free.length > 0 ? free : runnable;
     const chosen =
       candidates.find(
         (provider) => provider.providerInstanceId === requested.inheritedInstanceId,
@@ -316,6 +324,7 @@ const make = Effect.gen(function* () {
               driverKind: target.driverKind,
               providerInstanceId: target.providerInstanceId,
               inheritedInstanceId: inherited.instanceId,
+              model: target.model,
             });
       const model =
         target.model ?? (instanceId === inherited.instanceId ? inherited.model : undefined);
@@ -392,6 +401,7 @@ const make = Effect.gen(function* () {
             threadId: parent.thread.id,
             title: parent.thread.title,
             ...(autonomy === "default" ? {} : { autonomy }),
+            ...(input.waitForLimit && { waitForLimit: true }),
           },
         });
       const launched = yield* launch(input.place).pipe(
@@ -501,6 +511,7 @@ const make = Effect.gen(function* () {
         ...(launched.runtimeModeReason !== undefined && {
           runtimeModeReason: launched.runtimeModeReason,
         }),
+        ...(launched.next !== undefined && { next: launched.next }),
       };
     },
   );
@@ -1250,7 +1261,7 @@ const make = Effect.gen(function* () {
         remote.environmentId,
         { threadId: remote.threadId, limit: 1, runLimit: 50 },
       );
-      return read.recentRuns.find((run) => run.runId === remote.runId)?.status ?? null;
+      return read.recentRuns.find((run) => run.runId === remote.runId) ?? null;
     },
     Effect.orElseSucceed(() => null),
   );

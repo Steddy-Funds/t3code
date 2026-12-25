@@ -38,6 +38,7 @@ import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
+import * as DelegateLaunches from "../../../orchestration-v2/DelegateLaunches.ts";
 import * as ThreadLaunchService from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -249,7 +250,12 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
       }),
     ),
     /** Set by a linked environment launching its agent's delegated task here; ignored otherwise. */
-    delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
+    delegatedFrom: Schema.optional(
+      Schema.Struct({
+        ...OrchestrationV2DelegatedFrom.fields,
+        waitForLimit: Schema.optional(Schema.Boolean),
+      }),
+    ),
     /** Set by a linked environment whose workflow run this thread is a step of; ignored otherwise. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
   }),
@@ -268,11 +274,13 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     attachmentsLeft: Schema.optional(NonNegativeInt).annotate({
       description: "Files of the run's message that did not come along.",
     }),
+    next: Schema.optional(Schema.String),
   }),
   dependencies: [
     ...shared.dependencies,
     ComputeService,
     ThreadLaunchService.ThreadLaunchService,
+    DelegateLaunches.DelegateLaunches,
     ManagedProjectFolders.ManagedProjectFolders,
     GitVcsDriver.GitVcsDriver,
     FileSystem.FileSystem,

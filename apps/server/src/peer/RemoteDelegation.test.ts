@@ -24,6 +24,7 @@ import {
   type RepositoryIdentity,
   RunAttemptId,
   RunId,
+  type ProviderOutage,
   type ServerProvider,
   ThreadId,
   TurnItemId,
@@ -55,6 +56,7 @@ import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
@@ -159,6 +161,7 @@ interface BoxThread {
   readonly afterLaunch: Ref.Ref<Effect.Effect<void>>;
   /** Once set, the box's thread calls go to this real orchestration. */
   readonly real: Ref.Ref<ThreadManagement.ThreadManagementService["Service"] | null>;
+  readonly outage: Ref.Ref<ProviderOutage | undefined>;
 }
 
 const makeBoxThread = Effect.gen(function* () {
@@ -198,6 +201,7 @@ const makeBoxThread = Effect.gen(function* () {
     queuedStarted: yield* Deferred.make<void>(),
     afterLaunch: yield* Ref.make<Effect.Effect<void>>(Effect.void),
     real: yield* Ref.make<ThreadManagement.ThreadManagementService["Service"] | null>(null),
+    outage: yield* Ref.make<ProviderOutage | undefined>(undefined),
   } satisfies BoxThread;
 });
 
@@ -297,6 +301,7 @@ const boxToolkitLayer = (thread: BoxThread) => {
       if (shell === null) return null;
       const status = yield* Ref.get(thread.status);
       const runless = yield* Ref.get(thread.runless);
+      const outage = yield* Ref.get(thread.outage);
       const model = yield* Ref.get(thread.executedModel);
       const sent = yield* Ref.get(thread.sent);
       const laterEnded = yield* Deferred.isDone(thread.laterFinished);
@@ -305,7 +310,11 @@ const boxToolkitLayer = (thread: BoxThread) => {
         runs: runless
           ? []
           : [
-              runOf(status),
+              {
+                ...runOf(status),
+                ...(status === "starting" &&
+                  outage?.resetsAt && { limitedUntil: DateTime.makeUnsafe(outage.resetsAt) }),
+              },
               ...(sent.length === 0
                 ? []
                 : [runOf(laterEnded ? "completed" : "running", boxLaterRunId, 2)]),
@@ -761,6 +770,15 @@ const boxToolkitLayer = (thread: BoxThread) => {
     Layer.provide(DocumentText.layer),
     Layer.provide(layerBoxThreads),
     Layer.provide(layerBoxLaunches),
+    Layer.provide(
+      Layer.effect(
+        DelegateLaunches.DelegateLaunches,
+        Effect.map(DelegateLaunches.DelegateLaunches, (real) => ({
+          ...real,
+          check: () => Ref.get(thread.outage),
+        })),
+      ),
+    ),
     Layer.provide(
       Layer.effect(
         ManagedProjectFolders.ManagedProjectFolders,
@@ -1502,6 +1520,55 @@ it.effect.each([
         );
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("a model that is out there is refused, or held and its parent here told", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* setupDelegation();
+      yield* Ref.set(thread.status, "starting");
+      yield* Ref.set(thread.outage, {
+        kind: "usage_limit",
+        model: "claude-sonnet-4-6",
+        since: "2026-03-01T08:00:00.000Z",
+        message: "You've hit your usage limit.",
+        resetsAt: "2026-03-01T12:30:00.000Z",
+      });
+      const request = {
+        task: "Run the suite on the box.",
+        target: {
+          environmentId: box.environmentId,
+          driverKind: "claudeAgent",
+          model: "claude-sonnet-4-6",
+        },
+        mode: "async",
+      };
+
+      const refused = yield* a.call("delegate_task", request);
+      expect(refused.isError).toBe(true);
+      const said = JSON.stringify(refused.content);
+      expect(said).toContain(
+        "claude-sonnet-4-6 on provider instance claude-box can't run since 2026-03-01 08:00 UTC",
+      );
+      expect(said).toContain("send it again with waitForLimit true");
+      expect(yield* Ref.get(thread.launched)).toBeNull();
+
+      const waiting =
+        "Not started yet: the provider's usage limit refuses new work. T3 starts this task by itself and tries next at 2026-03-01T12:30:00.000Z.";
+      const held = yield* a.call("delegate_task", { ...request, waitForLimit: true });
+      expect(held.isError, JSON.stringify(held.content)).toBe(false);
+      expect(held.structuredContent).toMatchObject({
+        status: "starting",
+        next: expect.stringContaining(waiting),
+      });
+      const { taskId } = held.structuredContent as { readonly taskId: string };
+      const later = yield* a.call("task_status", { taskId });
+      expect(later.structuredContent).toMatchObject({
+        status: "starting",
+        next: expect.stringContaining(waiting),
+      });
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
 it.effect("a task naming another driver there never runs its model on the parent's instance", () =>

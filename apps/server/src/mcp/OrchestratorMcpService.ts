@@ -4,6 +4,7 @@ import {
   isRuntimeModeAbove,
   CommandId,
   ProviderDriverKind,
+  type ProviderInstanceId,
   type RunId,
   idleCompactionOf,
   isProviderAvailable,
@@ -108,10 +109,14 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
+import { outageNote } from "../orchestration-v2/outageWords.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import { type LimitWait, outageOf, refuseStartOnOutage } from "./StartRefusal.ts";
 import {
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
   subagentResultForRun,
@@ -667,6 +672,9 @@ export const validateModelOptions = (
       )
     : Effect.succeed(normalized);
 };
+
+const isNotStarted = ({ status }: Pick<OrchestratorMcpDelegateTaskResult, "status">) =>
+  status === "queued" || status === "starting";
 
 function taskStatusForRun(
   run: Pick<OrchestrationV2Run, "status" | "restartCancelledBackgroundWork"> | undefined,
@@ -1663,6 +1671,7 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
   const compute = yield* ComputeService;
+  const launches = yield* DelegateLaunches.DelegateLaunches;
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -2049,6 +2058,40 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const resolveStartTarget = Effect.fn("OrchestratorMcpService.resolveStartTarget")(function* (
+    input: Parameters<typeof resolveTargetRechecking>[0],
+    limitWait: LimitWait | "nothing-starts",
+  ) {
+    const refusedInstances = new Set<ProviderInstanceId>();
+    let providers = input.providers;
+    while (true) {
+      const target = yield* resolveTargetRechecking({ ...input, providers, refusedInstances });
+      if (
+        limitWait === "nothing-starts" ||
+        input.acceptedStartRunsOn !== undefined ||
+        input.skipProjectEnablementFilter
+      )
+        return { ...target, heldBy: undefined };
+      const { instanceId } = target.modelSelection;
+      const mayTryAnother =
+        input.target?.driverKind !== undefined &&
+        input.target.providerInstanceId === undefined &&
+        !refusedInstances.has(instanceId);
+      const checked = yield* refuseStartOnOutage(
+        { launches, threads: threadManagement, getProviders: loadProviders },
+        {
+          projectId: input.parent.thread.projectId,
+          modelSelection: target.modelSelection,
+          limitWait,
+        },
+      ).pipe(Effect.result);
+      if (Result.isSuccess(checked)) return { ...target, heldBy: checked.success };
+      if (!mayTryAnother) return yield* checked.failure;
+      refusedInstances.add(instanceId);
+      providers = yield* loadProviders;
+    }
+  });
+
   /**
    * The user's top starred model on this instance, else their top visible model. With every model
    * hidden it falls back to the provider's first model, as before, rather than refusing the call.
@@ -2078,6 +2121,7 @@ const make = Effect.gen(function* () {
     readonly skipProjectEnablementFilter?: boolean;
     /** A retry replays its accepted command; refusing it here would lose that replay. */
     readonly skipAgentModeRefusal?: boolean;
+    readonly refusedInstances?: ReadonlySet<ProviderInstanceId>;
   }): Effect.fn.Return<ResolvedTarget, OrchestratorMcpFailure> {
     const requestedInstanceId = input.target?.providerInstanceId;
     const requestedDriver = input.target?.driverKind;
@@ -2102,10 +2146,17 @@ const make = Effect.gen(function* () {
       const inheritedCandidate = healthyCandidates.find(
         (candidate) => candidate.instanceId === input.parent.thread.modelSelection.instanceId,
       );
+      const isOut = (candidate: ServerProvider) =>
+        input.refusedInstances?.has(candidate.instanceId) === true ||
+        outageOf(
+          candidate,
+          input.target?.model &&
+            (advertisedModel(candidate, input.target.model)?.slug ?? input.target.model),
+        ) !== undefined;
       const orderedCandidates = [
         ...(inheritedCandidate === undefined ? [] : [inheritedCandidate]),
         ...healthyCandidates.filter((candidate) => candidate !== inheritedCandidate),
-      ];
+      ].toSorted((left, right) => Number(isOut(left)) - Number(isOut(right)));
       for (const candidate of orderedCandidates) {
         const enabledForProject =
           input.skipProjectEnablementFilter === true ||
@@ -2618,9 +2669,10 @@ const make = Effect.gen(function* () {
     waitTimedOut: boolean,
     acknowledgeTerminal: boolean,
   ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
+    const run = task.result === null ? yield* remoteDelegation.runStatus(scope, task) : null;
     const status: OrchestratorMcpDelegateTaskResult["status"] =
       task.result === null
-        ? (yield* remoteDelegation.runStatus(scope, task)) === "starting"
+        ? run?.status === "starting"
           ? "starting"
           : "running"
         : task.status === "completed" ||
@@ -2693,6 +2745,8 @@ const make = Effect.gen(function* () {
       hasPendingQuestion: false,
       pendingApproval: null,
       waitTimedOut,
+      ...(status === "starting" &&
+        run?.limitedUntil && { next: orchestratorMcpHeldTaskNext(run.limitedUntil) }),
     } satisfies OrchestratorMcpDelegateTaskResult;
   });
 
@@ -3584,6 +3638,10 @@ const make = Effect.gen(function* () {
             ),
             ...refusals,
           ];
+          const instanceOutage = provider.outages?.find(({ model }) => model === undefined);
+          const canRun =
+            constraints.length === 0 &&
+            (instanceOutage === undefined || instanceOutage.startsWait === true);
           const isFavorite = (model: ServerProviderModel) =>
             (settings.favorites ?? []).some(
               (favorite) =>
@@ -3596,6 +3654,7 @@ const make = Effect.gen(function* () {
             searchTerms,
             isPinned: (model) =>
               model.isCustom ||
+              provider.outages?.some((outage) => outage.model === model.slug) === true ||
               (inherited?.instanceId === provider.instanceId && inherited.model === model.slug) ||
               isFavorite(model),
           });
@@ -3606,6 +3665,7 @@ const make = Effect.gen(function* () {
             ...(provider === entry ? {} : { runsOnProviderInstanceId: provider.instanceId }),
             models: listed.map((model) => {
               const options = model.capabilities?.optionDescriptors ?? [];
+              const outage = provider.outages?.find((outage) => outage.model === model.slug);
               return {
                 id: model.slug,
                 ...(model.name.toLowerCase() === model.slug.toLowerCase()
@@ -3613,6 +3673,7 @@ const make = Effect.gen(function* () {
                   : { label: model.name }),
                 ...(options.length === 0 ? {} : { options: options.map(capabilityModelOption) }),
                 ...(isFavorite(model) ? { favorite: true as const } : {}),
+                ...(outage && { outage: outageNote(outage, provider.auth) }),
               };
             }),
             ...(omitted === 0 ? {} : { omittedModels: omitted }),
@@ -3620,9 +3681,12 @@ const make = Effect.gen(function* () {
             provider.supportedRuntimeModes.length === 0
               ? {}
               : { runtimeModes: [...provider.supportedRuntimeModes] }),
-            canRunChildTask: constraints.length === 0,
-            canRunCrossProviderChildTask: constraints.length === 0,
-            constraints: [...constraints],
+            canRunChildTask: canRun,
+            canRunCrossProviderChildTask: canRun,
+            constraints: [
+              ...constraints,
+              ...(instanceOutage ? [outageNote(instanceOutage, provider.auth)] : []),
+            ],
           };
         }),
         features: {
@@ -3680,7 +3744,7 @@ const make = Effect.gen(function* () {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
         // The task's child runs as an ordinary thread there; this thread keeps the task.
-        const { taskId, ...started } = yield* remoteDelegation.delegate(scope, {
+        const { taskId, next, ...started } = yield* remoteDelegation.delegate(scope, {
           ...input,
           ...(title === undefined ? {} : { title }),
           target: { ...input.target, environmentId },
@@ -3688,7 +3752,7 @@ const make = Effect.gen(function* () {
         const task = yield* input.mode === "wait"
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
           : readTask(scope, taskId, false, true);
-        return { ...task, ...started };
+        return { ...task, ...started, ...(next && isNotStarted(task) && { next }) };
       }
       const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
       if (
@@ -3726,15 +3790,18 @@ const make = Effect.gen(function* () {
             .getThreadShell(IdAllocator.derive.delegatedTaskThread({ commandId }))
             .pipe(Effect.mapError(threadManagementFailure))
         : null;
-      const target = yield* resolveTargetRechecking({
-        parent,
-        target: input.target,
-        acceptedStartRunsOn: committedChild?.modelSelection,
-        providers,
-        cwd: isComputeBound(callerScope.compute) ? undefined : yield* parentWorkspaceCwd(parent),
-        skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
-        skipAgentModeRefusal: isRetryOfAcceptedDelegation,
-      });
+      const target = yield* resolveStartTarget(
+        {
+          parent,
+          target: input.target,
+          acceptedStartRunsOn: committedChild?.modelSelection,
+          providers,
+          cwd: isComputeBound(callerScope.compute) ? undefined : yield* parentWorkspaceCwd(parent),
+          skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
+          skipAgentModeRefusal: isRetryOfAcceptedDelegation,
+        },
+        input.waitForLimit ? "any" : "short",
+      );
       const runtimeMode = yield* resolveRuntimeMode(
         parent.thread.runtimeMode,
         input.runtimeMode,
@@ -3925,7 +3992,12 @@ const make = Effect.gen(function* () {
           const task = yield* input.mode === "wait"
             ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
             : restore(readTask(scope, taskId, false, true));
-          return { ...task, ...started };
+          return {
+            ...task,
+            ...started,
+            ...(target.heldBy &&
+              isNotStarted(task) && { next: orchestratorMcpHeldTaskNext(target.heldBy.resetsAt) }),
+          };
         }),
       );
     }),
@@ -4172,28 +4244,27 @@ const make = Effect.gen(function* () {
         const inSandbox = isComputeBound(callerScope.compute);
         const cwd = inSandbox ? undefined : yield* parentWorkspaceCwd(parent);
         const key = yield* requestKey(input.clientRequestId);
-        const created = yield* Effect.forEach(
-          input.threads,
-          (request, index) =>
-            Effect.gen(function* () {
-              const commandId = stableCommandId({
-                scope,
-                requestKey: key,
-                operation: "create-thread",
-                index,
-              });
-              const threadId = stableThreadId({
-                scope,
-                requestKey: key,
-                index,
-              });
-              const isRetryOfAcceptedCreation = yield* threadManagement.hasReceipt(commandId);
-              const committedThread = isRetryOfAcceptedCreation
-                ? yield* threadManagement
-                    .getThreadShell(threadId)
-                    .pipe(Effect.mapError(threadManagementFailure))
-                : null;
-              const target = yield* resolveTargetRechecking({
+        const planned = yield* Effect.forEach(input.threads, (request, index) =>
+          Effect.gen(function* () {
+            const commandId = stableCommandId({
+              scope,
+              requestKey: key,
+              operation: "create-thread",
+              index,
+            });
+            const threadId = stableThreadId({
+              scope,
+              requestKey: key,
+              index,
+            });
+            const isRetryOfAcceptedCreation = yield* threadManagement.hasReceipt(commandId);
+            const committedThread = isRetryOfAcceptedCreation
+              ? yield* threadManagement
+                  .getThreadShell(threadId)
+                  .pipe(Effect.mapError(threadManagementFailure))
+              : null;
+            const target = yield* resolveStartTarget(
+              {
                 parent,
                 target: request.target,
                 acceptedStartRunsOn: committedThread?.modelSelection,
@@ -4201,7 +4272,16 @@ const make = Effect.gen(function* () {
                 cwd,
                 skipProjectEnablementFilter: isRetryOfAcceptedCreation,
                 skipAgentModeRefusal: isRetryOfAcceptedCreation,
-              });
+              },
+              request.prompt === undefined ? "nothing-starts" : "never",
+            );
+            return { request, index, commandId, threadId, isRetryOfAcceptedCreation, target };
+          }),
+        );
+        const created = yield* Effect.forEach(
+          planned,
+          ({ request, index, commandId, threadId, isRetryOfAcceptedCreation, target }) =>
+            Effect.gen(function* () {
               const runtimeMode = yield* resolveRuntimeMode(
                 parent.thread.runtimeMode,
                 request.runtimeMode,
@@ -4946,5 +5026,6 @@ export const layer: Layer.Layer<
   | SecretRequests.SecretRequests
   | ServerSettings.ServerSettingsService
   | RemoteDelegation.RemoteDelegation
+  | DelegateLaunches.DelegateLaunches
   | ComputeService
 > = Layer.effect(OrchestratorMcpService, make);

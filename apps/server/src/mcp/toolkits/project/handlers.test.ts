@@ -13,6 +13,7 @@ import {
   ThreadId,
   type ModelSelection,
   type OrchestrationV2ThreadShell,
+  type ProviderOutage,
   type RuntimeMode,
   type ServerProvider,
   type ServerSettings,
@@ -29,6 +30,7 @@ import type { ComputeService } from "../../../compute/ComputeService.ts";
 import { layerStub } from "../../../compute/ComputeService.testkit.ts";
 import { failure } from "../../../compute/Core.ts";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
+import * as DelegateLaunches from "../../../orchestration-v2/DelegateLaunches.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
@@ -75,6 +77,7 @@ const clientLaunchHarness = (input: {
   readonly isNonGitProject?: boolean;
   readonly onDeleteProject?: (projectId: ProjectId) => void;
   readonly importThread?: ThreadImportService.ThreadImportService["Service"]["importThread"];
+  readonly outage?: ProviderOutage;
 }) => {
   const projectId = ProjectId.make("project:client-target");
   const modelSelection = {
@@ -259,8 +262,20 @@ const clientLaunchHarness = (input: {
           ),
         ).pipe(Layer.provide(layerSupport));
 
+  const layerWrappedLaunches =
+    input.outage === undefined
+      ? Layer.empty
+      : Layer.effect(
+          DelegateLaunches.DelegateLaunches,
+          Effect.map(DelegateLaunches.DelegateLaunches, (real) => ({
+            ...real,
+            check: () => Effect.succeed(input.outage),
+          })),
+        ).pipe(Layer.provide(layerSupport));
+
   const layerDependencies = Layer.mergeAll(
     layerSupport,
+    layerWrappedLaunches,
     ProviderRegistryMock.layer(input.providers ?? []),
     layerWrappedThreads,
     layerWrappedLaunch,
@@ -935,6 +950,103 @@ describe("a launch from an instance that names the one its children run on", () 
         expect(launched).toHaveLength(0);
       }),
     ),
+  );
+});
+
+describe("a launch on a model that is out", () => {
+  const usageLimit: ProviderOutage = {
+    kind: "usage_limit",
+    model: "claude-opus",
+    since: "2026-03-01T08:00:00.000Z",
+    message: "You've hit your usage limit.",
+    resetsAt: "2026-03-01T12:30:00.000Z",
+  };
+  const shortLimit: ProviderOutage = { ...usageLimit, startsWait: true };
+  const noLogin: ProviderOutage = {
+    kind: "no_usable_login",
+    model: "claude-opus",
+    since: "2026-03-01T08:00:00.000Z",
+    message: "503 auth_unavailable: no auth available",
+  };
+  const parent = {
+    environmentId: EnvironmentId.make("environment-elsewhere"),
+    threadId: ThreadId.make("thread:elsewhere"),
+    title: "Parent",
+  };
+  const launch = Effect.fn(function* (
+    outage: ProviderOutage,
+    input: {
+      readonly message?: string;
+      readonly delegatedFrom?: typeof parent & { readonly waitForLimit?: boolean };
+    },
+    linked = false,
+  ) {
+    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+    const { projectId, call } = yield* clientLaunchHarness({
+      runtimeModeCeiling: "full-access",
+      launched,
+      outage,
+      linked,
+    });
+    const result = yield* call("t3_thread_launch", { title: "Fix", projectId, ...input });
+    return { result: result.at(-1)?.result, launched };
+  });
+
+  it.effect("refuses a usage limit of any length with its end, and launches nothing", () =>
+    Effect.gen(function* () {
+      for (const outage of [usageLimit, shortLimit]) {
+        const { result, launched } = yield* launch(outage, { message: "Fix the bug" });
+        expect(result).toMatchObject({
+          code: "model_unavailable",
+          message:
+            "claude-opus on provider instance claudeAgent can't run since 2026-03-01 08:00 UTC: its usage limit is used up. " +
+            "It said: You've hit your usage limit. It opens again around 2026-03-01 12:30 UTC. " +
+            "Nothing was started, and T3 Code won't start it later by itself. Don't send the same start again now. " +
+            "No other provider instance here can run it now.",
+        });
+        expect(launched).toHaveLength(0);
+      }
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("makes a thread that starts nothing", () =>
+    Effect.gen(function* () {
+      const { launched } = yield* launch(noLogin, {});
+      expect(launched).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("holds a linked machine's delegated task as delegate_task does there", () =>
+    Effect.gen(function* () {
+      const message = "Fix the bug";
+      const held = [
+        yield* launch(shortLimit, { message, delegatedFrom: parent }, true),
+        yield* launch(
+          usageLimit,
+          { message, delegatedFrom: { ...parent, waitForLimit: true } },
+          true,
+        ),
+      ];
+      for (const { result, launched } of held) {
+        expect(result).toMatchObject({
+          next: expect.stringContaining(
+            "T3 starts this task by itself and tries next at 2026-03-01T12:30:00.000Z.",
+          ),
+        });
+        expect(launched[0]?.delegatedFrom).toEqual(parent);
+      }
+      const refused = [
+        yield* launch(usageLimit, { message, delegatedFrom: parent }, true),
+        yield* launch(noLogin, { message, delegatedFrom: { ...parent, waitForLimit: true } }, true),
+      ];
+      for (const { result, launched } of refused) {
+        expect(result).toMatchObject({ code: "model_unavailable" });
+        expect(launched).toHaveLength(0);
+      }
+      expect(refused[0]?.result).toMatchObject({
+        message: expect.stringContaining("send it again with waitForLimit true"),
+      });
+    }).pipe(Effect.scoped),
   );
 });
 

@@ -290,8 +290,8 @@ export const orchestratorMcpThreadReadOnly = (
 // Set only on results for still-running tasks whose completion will wake the parent.
 export const ORCHESTRATOR_MCP_RUNNING_TASK_NEXT =
   "Completion wakes this thread. Do not wait on it or poll it. Continue other work, and end your turn when none is left.";
-export const orchestratorMcpHeldTaskNext = (until: string) =>
-  `Not started yet: the provider's usage limit refuses new work. T3 starts this task by itself and tries next at ${until}. Do not cancel it or delegate it again because of the wait. ${ORCHESTRATOR_MCP_RUNNING_TASK_NEXT}`;
+export const orchestratorMcpHeldTaskNext = (until?: string) =>
+  `Not started yet: the provider's usage limit refuses new work. T3 starts this task by itself ${until === undefined ? "once the limit ends" : `and tries next at ${until}`}. Do not cancel it or delegate it again because of the wait. ${ORCHESTRATOR_MCP_RUNNING_TASK_NEXT}`;
 // A string, not a literal: linked environments on other versions send their own wording.
 const OrchestratorMcpRunningTaskNext = Schema.String;
 
@@ -835,6 +835,9 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
       options: Schema.optional(Schema.Array(OrchestratorMcpModelOption)),
       /** Set only on the user's favorite models. */
       favorite: Schema.optional(Schema.Literal(true)),
+      outage: Schema.optional(Schema.String).annotate({
+        description: "Why this model can't run now. Pick one without it.",
+      }),
     }),
   ),
   /** Models left out of `models`: unlisted visible models, or matches past the cap with `search`. */

@@ -209,6 +209,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | Agents get a short model list for Codex, Claude and Muse too: at most 8 current models beside their own and favorites, a count of the rest, and `search` for those (`orchestrator_capabilities`) | #311                                                             | 8353f1d |
 | An agent whose fork or side chat is refused is told why, such as that a subagent cannot start a side chat                                                                                        | #314                                                             | a7bdb4b |
 | A child's result reaches its parent in the turn another child's result started, not after it, and still only once. Children with `settled_only` still wait for the turn's end                    | #313                                                             | 4cb7f36 |
+| A thread's artifacts open beside it: record, notes, all changes, earlier versions (`capabilities.threadArtifacts`; builds on #181)                                                               | #332                                                             | 4f39a77 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

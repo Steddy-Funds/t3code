@@ -18,7 +18,14 @@ import type {
 } from "../persistence/ThreadArtifacts.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import type { ArtifactsRemote } from "./CloudflareArtifacts.ts";
-import { EMPTY_RECORD, NOTES_DIR, noteFile, noteNameOf, renderRecord } from "./threadRecordText.ts";
+import {
+  EMPTY_RECORD,
+  NOTES_DIR,
+  noteFile,
+  noteNameOf,
+  renderRecord,
+  NOTE_CHANGE_GREP,
+} from "./threadRecordText.ts";
 
 const RECORD_FILE = "RECORD.md";
 const DATA_FILE = "record.json";
@@ -100,6 +107,8 @@ export class ArtifactFolder extends Context.Service<
     readonly history: (input: {
       readonly threadId: ThreadId;
       readonly note: string | undefined;
+      readonly recordOnly?: boolean;
+      readonly from?: string;
       readonly offset: number;
       readonly limit: number;
     }) => Effect.Effect<ReadonlyArray<ArtifactChange>, ArtifactFolderError>;
@@ -219,6 +228,9 @@ const make = Effect.gen(function* () {
     git("history", folder, ["merge-base", "--is-ancestor", commitId, "HEAD"]).pipe(
       Effect.map(({ ok }) => ok),
     );
+  const isKnown = Effect.fnUntraced(function* (folder: string, version: string) {
+    return VERSION.test(version) && (yield* contains(folder, version));
+  });
   const holds = Effect.fn("ArtifactFolder.holds")(function* (
     threadId: ThreadId,
     commitId: string | null,
@@ -318,13 +330,19 @@ const make = Effect.gen(function* () {
   );
 
   const history: ArtifactFolder["Service"]["history"] = Effect.fn("ArtifactFolder.history")(
-    function* ({ threadId, note, offset, limit }) {
-      const output = yield* mustGit("history", yield* folderOf(threadId), [
+    function* ({ threadId, note, recordOnly, from, offset, limit }) {
+      const folder = yield* folderOf(threadId);
+      if (from !== undefined && !(yield* isKnown(folder, from))) return [];
+      const output = yield* mustGit("history", folder, [
         "log",
         "--full-history",
         "--format=%H%x1f%cI%x1f%s",
+        ...(recordOnly === true
+          ? ["--extended-regexp", "--invert-grep", `--grep=${NOTE_CHANGE_GREP}`]
+          : []),
         `--skip=${offset}`,
         `--max-count=${limit}`,
+        from ?? "HEAD",
         "--",
         ...(note === undefined ? [] : [noteFile(note)]),
       ]);
@@ -342,8 +360,7 @@ const make = Effect.gen(function* () {
     "ArtifactFolder.readVersion",
   )(function* ({ threadId, note, version }) {
     const folder = yield* folderOf(threadId);
-    const known = VERSION.test(version) && (yield* contains(folder, version));
-    if (!known) return Option.none();
+    if (!(yield* isKnown(folder, version))) return Option.none();
     const file = note === undefined ? RECORD_FILE : noteFile(note);
     const shown = yield* git("history", folder, ["show", `${version}:${file}`]);
     return shown.ok ? Option.some(shown.stdout) : Option.none();

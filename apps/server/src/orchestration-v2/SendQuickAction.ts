@@ -1,4 +1,4 @@
-import type { OrchestrationV2SendQuickActionInput } from "@t3tools/contracts";
+import type { ClientSurface, OrchestrationV2SendQuickActionInput } from "@t3tools/contracts";
 import { quickActionMessage } from "@t3tools/shared/quickActions";
 import * as Effect from "effect/Effect";
 
@@ -9,7 +9,10 @@ const STALE = { type: "stale" } as const;
 
 export const sendQuickAction = Effect.fn("SendQuickAction.sendQuickAction")(function* (
   input: OrchestrationV2SendQuickActionInput,
-  sender: { readonly managesProviders: boolean },
+  sender: {
+    readonly managesProviders: boolean;
+    readonly clientSurface?: ClientSurface | undefined;
+  },
 ) {
   const {
     offer,
@@ -25,6 +28,7 @@ export const sendQuickAction = Effect.fn("SendQuickAction.sendQuickAction")(func
   const command: MessageDispatchCommand = {
     ...message,
     ...quickActionMessage(action, typed, context),
+    ...(sender.clientSurface === undefined ? {} : { clientSurface: sender.clientSurface }),
     type: "message.dispatch",
     createdBy: "user",
     quickActionClick: { actionId, text: typed, from: { type: "socket", offer } },

@@ -90,7 +90,7 @@ function reasoningPreviewMatches(preview: string, text: string): boolean {
 // A deduped item repeats a record the stream just sent, so search newest first.
 function latestBodies(projection: OrchestrationV2ThreadProjection): DedupedBodySource {
   return {
-    messageText: (id) => projection.messages.findLast((message) => message.id === id)?.text,
+    message: (id) => projection.messages.findLast((message) => message.id === id),
     checkpointFiles: (id) =>
       projection.checkpoints.findLast((checkpoint) => checkpoint.id === id)?.files,
     subagent: (id) => projection.subagents.findLast((subagent) => subagent.id === id),

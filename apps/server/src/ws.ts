@@ -46,6 +46,8 @@ import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
 import {
   AcpRegistryOperationError,
   CommandId,
+  EMPTY_IDENTITY_ROSTER_SNAPSHOT,
+  ServerSettingsError,
   authScopeResponse,
   AuthAccessStreamError,
   type AuthAccessStreamEvent,
@@ -235,6 +237,7 @@ import { dedupeSnapshotBodies } from "@t3tools/shared/orchestrationV2DedupedBodi
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
+import * as IdentityRoster from "./identity/IdentityRoster.ts";
 import { sendQuickAction } from "./orchestration-v2/SendQuickAction.ts";
 import { userFacingDispatchErrorMessage } from "./orchestration-v2/UserFacingErrors.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
@@ -2294,6 +2297,7 @@ export const layerServerConfigWsRpc = (options: {
       const hostResources = yield* HostResources.HostResources;
       const gatewayLoginsState = yield* GatewayLoginsState.GatewayLoginsState;
       const processOwnership = yield* ProcessOwnership.ProcessOwnership;
+      const identityRosterOption = yield* Effect.serviceOption(IdentityRoster.IdentityRoster);
       const deviceHostContext =
         yield* Effect.context<Effect.Services<ReturnType<typeof remoteSshDeviceHosts>>>();
       const canManageProviders = currentSession.scopes.includes(AuthProvidersManageScope);
@@ -2485,6 +2489,31 @@ export const layerServerConfigWsRpc = (options: {
             sparseResult,
             settingsDefaultsDigest,
           }) {
+            if (patch.signedMessagesOnly === true) {
+              const roster = Option.isSome(identityRosterOption)
+                ? yield* identityRosterOption.value.current.pipe(
+                    Effect.mapError(
+                      (cause) =>
+                        new ServerSettingsError({
+                          settingsPath: config.settingsPath,
+                          operation: "normalize",
+                          missingSigningKey: true,
+                          cause,
+                        }),
+                    ),
+                  )
+                : EMPTY_IDENTITY_ROSTER_SNAPSHOT;
+              const hasActivePersonKey = roster.keys.some(
+                (key) => key.removedAt === undefined && key.role === "person",
+              );
+              if (!hasActivePersonKey) {
+                return yield* new ServerSettingsError({
+                  settingsPath: config.settingsPath,
+                  operation: "normalize",
+                  missingSigningKey: true,
+                });
+              }
+            }
             const deviceHosts = patch.deviceHosts
               ? yield* remoteSshDeviceHosts(patch.deviceHosts).pipe(
                   Effect.provide(deviceHostContext),
@@ -3190,25 +3219,93 @@ export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
   }),
 );
 
+const isSignedOnlyRejection = Schema.is(ThreadMessageIntake.SignedOnlyRejectionError);
 const dispatchCommandError = (
   command: Pick<OrchestrationV2Command, "commandId" | "type">,
   cause: unknown,
 ) => {
-  const detail = userFacingDispatchErrorMessage(cause);
+  const signedOnly = isSignedOnlyRejection(cause) ? cause.signedOnly : undefined;
+  const detail = isSignedOnlyRejection(cause)
+    ? cause.message
+    : userFacingDispatchErrorMessage(cause);
   return new OrchestrationV2DispatchCommandError({
     commandId: command.commandId,
     commandType: command.type,
     message: detail ?? "Failed to dispatch orchestration V2 command",
     ...(detail === undefined ? {} : { detail }),
+    ...(signedOnly === undefined ? {} : { signedOnly }),
     cause,
   });
 };
+
+function stripClientContextFields(
+  context: OrchestrationMessageContext | undefined,
+): OrchestrationMessageContext | undefined {
+  const strippedQuotes = stripClientQuoteProofs(context);
+  if (strippedQuotes?.editedByAgent === undefined) return strippedQuotes;
+  const { editedByAgent: _dropped, ...rest } = strippedQuotes;
+  return rest;
+}
+
+function socketClientSurfaceOf(
+  originProps: Readonly<Record<string, unknown>>,
+): ClientSurface | undefined {
+  return isClientSurface(originProps.surface) ? originProps.surface : undefined;
+}
+
+function sanitizeClientCommand(
+  command: OrchestrationV2Command,
+  clientSurface: ClientSurface | undefined,
+): OrchestrationV2Command {
+  const surfaceFields = clientSurface === undefined ? {} : { clientSurface };
+  switch (command.type) {
+    case "message.dispatch": {
+      const {
+        clientSurface: _clientSurface,
+        scheduledTaskId: _scheduledTaskId,
+        senderThreadId: _senderThreadId,
+        linkedSender: _linkedSender,
+        notification: _notification,
+        delegatedCompletion: _delegatedCompletion,
+        restartContinuationOfRunId: _restartContinuationOfRunId,
+        usageLimitContinuationOfRunId: _usageLimitContinuationOfRunId,
+        steerFollowUpOfRunId: _steerFollowUpOfRunId,
+        loadPauseContinuationOfRunId: _loadPauseContinuationOfRunId,
+        ...rest
+      } = command;
+      return {
+        ...rest,
+        ...surfaceFields,
+        ...(rest.context === undefined ? {} : { context: stripClientContextFields(rest.context) }),
+      };
+    }
+    case "queued-run.edit": {
+      const { clientSurface: _clientSurface, ...rest } = command;
+      return {
+        ...rest,
+        ...surfaceFields,
+        createdBy: "user",
+        ...(rest.context === undefined ? {} : { context: stripClientContextFields(rest.context) }),
+      };
+    }
+    case "runtime-request.respond": {
+      const { clientSurface: _clientSurface, ...rest } = command;
+      return { ...rest, ...surfaceFields };
+    }
+    case "delegated_task.request":
+      return command.context === undefined
+        ? command
+        : { ...command, context: stripClientContextFields(command.context) };
+    default:
+      return command;
+  }
+}
 
 function withoutClientQuoteProofs<T extends object>(input: T): T;
 function withoutClientQuoteProofs(input: { readonly context?: OrchestrationMessageContext }) {
   return input.context === undefined
     ? input
-    : { ...input, context: stripClientQuoteProofs(input.context) };
+    : { ...input, context: stripClientContextFields(input.context) };
 }
 
 export const layerOrchestrationDispatchWsRpc = (options: {
@@ -3275,7 +3372,7 @@ export const layerOrchestrationDispatchWsRpc = (options: {
                       })
                     : ThreadMessageIntake.dispatchCommand(
                         ThreadManagementService.withCreationProvenance(
-                          withoutClientQuoteProofs(command),
+                          sanitizeClientCommand(command, socketClientSurfaceOf(originProps)),
                           {
                             createdBy: "user",
                             creationSource:
@@ -3318,6 +3415,7 @@ export const layerOrchestrationDispatchWsRpc = (options: {
               startup.enqueueCommand(
                 sendQuickAction(withoutClientQuoteProofs(input), {
                   managesProviders: currentSession.scopes.includes(AuthProvidersManageScope),
+                  clientSurface: socketClientSurfaceOf(originProps),
                 }).pipe(Effect.provide(intakeContext)),
               ),
             ),
@@ -3938,8 +4036,16 @@ const layerWsRpc = (
                                 ...(input.initialMessage.context === undefined
                                   ? {}
                                   : {
-                                      context: stripClientQuoteProofs(input.initialMessage.context),
+                                      context: stripClientContextFields(
+                                        input.initialMessage.context,
+                                      ),
                                     }),
+                                ...(input.initialMessage.signature === undefined
+                                  ? {}
+                                  : { signature: input.initialMessage.signature }),
+                                ...(socketClientSurfaceOf(originProps) === undefined
+                                  ? {}
+                                  : { clientSurface: socketClientSurfaceOf(originProps) }),
                               },
                             }),
                         createdBy: "user",
@@ -3971,6 +4077,35 @@ const layerWsRpc = (
                       projection: projectThreadProjectionForWire(result.projection),
                     })),
                     Effect.catchTags({
+                      SignedOnlyRejectionError: (cause) =>
+                        new OrchestrationV2ThreadLaunchError({
+                          commandId: input.commandId,
+                          projectId: input.projectId,
+                          message: cause.message,
+                          signedOnly: cause.signedOnly,
+                          cause,
+                        }),
+                      ServerSettingsError: (cause) =>
+                        new OrchestrationV2ThreadLaunchError({
+                          commandId: input.commandId,
+                          projectId: input.projectId,
+                          message: cause.message,
+                          cause,
+                        }),
+                      IdentityError: (cause) =>
+                        new OrchestrationV2ThreadLaunchError({
+                          commandId: input.commandId,
+                          projectId: input.projectId,
+                          message: cause.message,
+                          cause,
+                        }),
+                      OrchestratorMcpFailure: (cause) =>
+                        new OrchestrationV2ThreadLaunchError({
+                          commandId: input.commandId,
+                          projectId: input.projectId,
+                          message: cause.message,
+                          cause,
+                        }),
                       AttachmentClaimError: (cause) =>
                         new OrchestrationV2ThreadLaunchError({
                           commandId: input.commandId,

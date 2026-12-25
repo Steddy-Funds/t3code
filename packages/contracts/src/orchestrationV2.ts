@@ -1359,6 +1359,7 @@ export const OrchestrationV2Subagent = Schema.Struct({
   completedAt: Schema.NullOr(Schema.DateTimeUtc),
   updatedAt: Schema.DateTimeUtc,
   /** Omitted or preview-compacted on the wire by body deduplication or `compactItemBodies` (non-failed settled records); a matching `subagent` turn item can fetch full detail via `getTurnItem`. */
+  contextOmitted: DedupedBodyMarker,
   promptOmitted: DedupedBodyMarker,
   resultOmitted: DedupedBodyMarker,
 });
@@ -2469,6 +2470,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       text: Schema.String,
       /** Same as the text of message `messageId`. */
       textOmitted: DedupedBodyMarker,
+      contextOmitted: DedupedBodyMarker,
+      signatureOmitted: DedupedBodyMarker,
       context: Schema.optional(OrchestrationMessageContext),
       attachments: Schema.Array(ChatAttachment),
       signature: Schema.optional(MessageSignature),
@@ -2687,7 +2690,6 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       childThreadId: Schema.NullOr(ThreadId),
       remoteChild: Schema.optional(OrchestrationV2RemoteTaskChild),
       prompt: Schema.String,
-      context: Schema.optional(OrchestrationMessageContext),
       progress: Schema.optional(Schema.String),
       result: Schema.NullOr(Schema.String),
       /** Omitted on the wire by body deduplication or `compactItemBodies`; restore from subagent `subagentId` or fetch via `getTurnItem`. */
@@ -3892,6 +3894,7 @@ export const OrchestrationV2Command = Schema.Union([
         text: Schema.String,
         attachments: Schema.Array(ChatAttachment),
         context: Schema.optional(OrchestrationMessageContext),
+        clientSurface: Schema.optional(ClientSurface),
         titleSeed: Schema.optional(TrimmedNonEmptyString),
         scheduledTaskId: Schema.optional(ScheduledTaskId),
         senderThreadId: Schema.optional(ThreadId),

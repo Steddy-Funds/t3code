@@ -37,9 +37,7 @@ import { OrchestrationV2UserInputQuestion } from "./orchestrationV2.ts";
 import { ProjectIconOverride } from "./project.ts";
 
 const MAIL_BODY_MAX_CHARS = 200_000;
-/** @public */
 export const MAIL_ICON_MAX_BYTES = 32 * 1024;
-/** @public */
 export const MAIL_ANSWERS_WAIT_MAX_SECONDS = 25;
 const MAIL_TITLE_MAX_CHARS = 300;
 const MAIL_ACTION_LABEL_MAX_CHARS = 120;
@@ -569,7 +567,6 @@ type SaidInMail<Question extends AskedQuestion> =
 
 type MailTalk<Question extends AskedQuestion> = ReadonlyArray<SaidInMail<Question>>;
 
-/** @public */
 export const mailAnsweredQuestions = (
   messages: ReadonlyArray<{ readonly by: "agent" } | Pick<MailUserMessage, "by" | "reply">>,
 ): ReadonlySet<string> =>
@@ -589,7 +586,6 @@ export const mailOpenAsks = <Question extends AskedQuestion>(
   };
 };
 
-/** @public */
 export const mailReplyTakesTurn = ({ action, answers }: MailReply) =>
   action !== undefined || Object.keys(answers).length > 0;
 
@@ -815,6 +811,7 @@ export const MailStuck = Schema.Struct({
     "link_refused",
     "link_read_only",
     "mailbox_too_old",
+    "mail_not_found",
   ]),
 });
 export type MailStuck = typeof MailStuck.Type;
@@ -1077,17 +1074,11 @@ export const MailboxError = Schema.Union([
 export type MailboxError = typeof MailboxError.Type;
 
 const PEER_LINK_MAIL_ROUTE_PREFIX = "/api/links/mail";
-/** @public */
 export const PEER_LINK_MAIL_ROUTE = PEER_LINK_MAIL_ROUTE_PREFIX;
-/** @public */
 export const PEER_LINK_MAIL_FILE_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/files/:sha256` as const;
-/** @public */
 export const PEER_LINK_MAIL_MESSAGES_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/messages`;
-/** @public */
 export const PEER_LINK_MAIL_ANSWERS_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/answers`;
-/** @public */
 export const PEER_LINK_MAIL_WITHDRAW_ROUTE = `${PEER_LINK_MAIL_ROUTE_PREFIX}/withdraw`;
-/** @public */
 export const PEER_LINK_MAIL_KEY_HEADER = "x-t3-mail-key";
 
 export const MailKey = Schema.RedactedFromValue(

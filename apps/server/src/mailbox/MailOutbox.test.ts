@@ -1,4 +1,6 @@
 // oxlint-disable effecttsgo/global-fetch-in-effect -- A browser origin and a wrong key are sent to the real routes.
+// oxlint-disable effecttsgo/node-builtin-import -- a named pipe can only be made with a command
+import * as NodeChildProcess from "node:child_process";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
@@ -325,6 +327,25 @@ describe("what an agent sends", () => {
           mails.map(({ id }) => id),
           [theirs.id],
         );
+      }),
+    ),
+  );
+
+  it.effect("takes a regular file only, and neither waits on a pipe nor follows a link", () =>
+    onTwoMachines(
+      Effect.gen(function* () {
+        const { start, fileSystem, file } = yield* senderMachine();
+        const { outbox } = yield* start;
+        const real = yield* file("notes.txt", "notes");
+        yield* fileSystem.symlink(real, `${real}.link`);
+        NodeChildProcess.execFileSync("mkfifo", [`${real}.pipe`]);
+        for (const path of [`${real}.link`, `${real}.pipe`]) {
+          const refused = yield* outbox
+            .send({ caller: agent, draft: { ...picksAColour, files: [{ path }] } })
+            .pipe(Effect.flip);
+          assert.strictEqual(refused._tag, "MailFileUnreadableError");
+        }
+        assert.deepStrictEqual(yield* outbox.list({ caller: agent }), []);
       }),
     ),
   );

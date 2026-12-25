@@ -73,8 +73,6 @@
       // The generated operations export every selection's class.
       "ignoreIssues": {
         "**/*.graphql.ts": ["exports", "types", "namespaceMembers"],
-        // Goes once the mailbox's courier imports it.
-        "src/mailbox/mailReplyMessage.ts": ["files"],
       },
       // Keep the transitive Effect runtime pinned for standalone npm installs.
       // The Vite+ web build prerequisite.

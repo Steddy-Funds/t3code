@@ -146,7 +146,7 @@ const statusOf = (
 ): SentMailState => {
   const { deliverAt } = mail.envelope.draft;
   const isLater = deliverAt !== undefined && deliverAt > now;
-  if (mail.lostAt !== null) return { state: "queued", stuck: "link_refused" };
+  if (mail.lostAt !== null) return { state: "queued", stuck: "mail_not_found" };
   if (mail.closing !== null) return { state: "closed", closing: mail.closing };
   if (mail.deliveredAt === null) {
     return isLater

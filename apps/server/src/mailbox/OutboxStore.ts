@@ -557,7 +557,7 @@ const make = Effect.gen(function* () {
       `;
       return rows.flatMap(({ mailbox, mailboxName, count, since, lost }): Array<MailStuck> => {
         const environmentId = EnvironmentId.make(mailbox);
-        const reason = lost ? "link_refused" : problems.get(environmentId);
+        const reason = lost ? "mail_not_found" : problems.get(environmentId);
         return reason === undefined
           ? []
           : [{ mailbox: environmentId, mailboxName, count, since, reason }];

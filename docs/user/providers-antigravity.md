@@ -26,8 +26,18 @@ Choose **Sign-in method** in the Antigravity instance settings:
 | **Gemini Enterprise**          | Browser sign-in, GCP project, and GCP location                          |
 | **Gemini API key**             | API key (no browser required)                                           |
 | **Agent Platform / Vertex AI** | API key, or GCP project + location with Application Default Credentials |
+| **Gateway**                    | Address and API key of a CLIProxyAPI server (no Google sign-in)         |
 
 API keys are stored outside `settings.json`, and ambient `GEMINI_API_KEY` / Google env vars do not override the instance's configured method.
+
+#### Gateway
+
+Choose **Gateway**, enter its address and API key, then click **Connect**. T3 Code checks the key and loads the models that the gateway offers. Existing threads keep their history when you switch an instance to a gateway or back; the first reply can take a minute or more in a long thread, because the model reads the whole conversation again.
+
+- The address must start with `https://`, unless the gateway runs on the same host as T3 Code.
+- If the gateway refuses a request, the thread shows the gateway's answer. While a gateway can't be reached, Antigravity retries for about two minutes before it reports the error.
+- **Usage → Limits** shows a CLIProxyAPI gateway's allowances once you [connect it as a hub](./usage.md#connect-a-cliproxyapi-hub).
+- Switch the instance back to another sign-in method before you downgrade to a T3 Code version without gateways.
 
 ## Models, planning, and goals
 

@@ -387,6 +387,9 @@ export function withoutRedirectedSecrets(
     simlockDeviceHosts: next.simlockDeviceHosts.map((host) =>
       rebound(host, simlockHosts.get(host.id), "agentToken", "gatewayUrl"),
     ),
-    gatewayBudget: rebound(next.gatewayBudget, current.gatewayBudget, "key", "url"),
+    gatewayBudget: (["key", "userKey", "spareKey"] as const).reduce(
+      (gatewayBudget, key) => rebound(gatewayBudget, current.gatewayBudget, key, "url"),
+      next.gatewayBudget,
+    ),
   };
 }

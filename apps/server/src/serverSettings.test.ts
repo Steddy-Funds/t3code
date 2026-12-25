@@ -1184,7 +1184,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             elevenlabs: usageReference,
           },
           browserRun: { apiToken: usageReference },
-          gatewayBudget: { url: "https://gateway.test", key: usageReference },
+          gatewayBudget: {
+            url: "https://gateway.test",
+            key: usageReference,
+            userKey: usageReference,
+            spareKey: usageReference,
+          },
           threadRecords: { apiToken: usageReference },
           textGenerators: {
             [router]: {
@@ -1253,6 +1258,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         });
         assert.equal(legacy.browserRun.apiToken, SECRET_REDACTED);
         assert.equal(legacy.gatewayBudget.key, SECRET_REDACTED);
+        assert.equal(legacy.gatewayBudget.userKey, SECRET_REDACTED);
+        assert.equal(legacy.gatewayBudget.spareKey, SECRET_REDACTED);
         assert.equal(legacy.threadRecords.apiToken, SECRET_REDACTED);
         assert.equal(legacy.sourceControlHosts.bitbucket?.accessToken, SECRET_REDACTED);
         assert.equal(legacy.usageLimitSources[hub]?.managementKey, SECRET_REDACTED);
@@ -1558,6 +1565,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       assert.deepEqual(strictSecretReferencePaths(ServerSettings.ast), [
         "browserRun.apiToken",
         "gatewayBudget.key",
+        "gatewayBudget.userKey",
+        "gatewayBudget.spareKey",
         "threadRecords.apiToken",
         "cloudSpeechCredentials.openai",
         "cloudSpeechCredentials.xai",

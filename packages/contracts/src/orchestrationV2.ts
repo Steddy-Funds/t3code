@@ -707,6 +707,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
+  gatewayKey: Schema.optional(Schema.Literals(["user", "spare"])),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -1054,6 +1055,9 @@ export const OrchestrationV2RunOutput = Schema.Struct({
 });
 export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
 
+export const GatewayKeyName = Schema.Literals(["own", "user", "spare"]);
+export type GatewayKeyName = typeof GatewayKeyName.Type;
+
 export const OrchestrationV2Run = Schema.Struct({
   id: RunId,
   threadId: ThreadId,
@@ -1070,6 +1074,7 @@ export const OrchestrationV2Run = Schema.Struct({
   /** While it is starting: the provider refuses new work, and T3 tries again at this time. */
   limitedUntil: Schema.optional(Schema.DateTimeUtc),
   limitedByBudget: Schema.optional(Schema.Literal(true)),
+  gatewayKey: Schema.optional(GatewayKeyName),
   /**
    * While it is queued: its start was held by a limit and made way for the provider's own turn.
    * That turn failing, or a restart, does not hold it, since it already left the queue once.

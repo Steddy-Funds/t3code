@@ -141,7 +141,11 @@ export const invalidateSettingsSecrets = Effect.fn("SettingsSecrets.invalidate")
       ...collectDeviceHostSecretReferences(current),
       ...Object.values(current.cloudSpeechCredentials).filter(isSecretReference),
       ...[current.browserRun.apiToken].filter(isSecretReference),
-      ...[current.gatewayBudget.key].filter(isSecretReference),
+      ...[
+        current.gatewayBudget.key,
+        current.gatewayBudget.userKey,
+        current.gatewayBudget.spareKey,
+      ].filter(isSecretReference),
       ...[current.threadRecords.apiToken].filter(isSecretReference),
     ]),
     Effect.orElseSucceed(() => undefined),

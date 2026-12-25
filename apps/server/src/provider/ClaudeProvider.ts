@@ -535,6 +535,29 @@ const readClaudeLaunchArgAuthEnv = Effect.fn("readClaudeLaunchArgAuthEnv")(funct
   );
 });
 
+export const readClaudeApiAddress = Effect.fn("readClaudeApiAddress")(function* (
+  claudeSettings: ClaudeSettings,
+  environment: NodeJS.ProcessEnv,
+  cwd?: string,
+) {
+  const launched = yield* readClaudeLaunchArgSettings({
+    settings: claudeSettings,
+    cwd: cwd ?? null,
+    fileSystem: yield* FileSystem.FileSystem,
+    path: yield* Path.Path,
+  }).pipe(Effect.option);
+  if (Option.isNone(launched)) return undefined;
+  const settings = [
+    launched.value?.env ?? {},
+    yield* readClaudeSettingsEnv(claudeSettings, cwd, environment, cwd),
+  ];
+  if (settings.some(({ ANTHROPIC_AUTH_TOKEN: token }) => token !== undefined)) return undefined;
+  const addresses = new Set(
+    [...settings, environment].flatMap(({ ANTHROPIC_BASE_URL: address }) => address?.trim() || []),
+  );
+  return addresses.size === 1 ? [...addresses][0] : undefined;
+});
+
 const encodeClaudeProbeSettingsFile = Schema.encodeEffect(
   Schema.fromJsonString(
     Schema.Struct({

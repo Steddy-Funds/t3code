@@ -11,7 +11,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { parse } from "smol-toml";
 
 import { signInEnvironment } from "../orchestration-v2/Adapters/ComputeClaude.ts";
-import { codexRoute } from "./CodexRoute.ts";
+import { codexApiAddress, codexRoute } from "./CodexRoute.ts";
 import { harnessEnvironment, harnessProfile, isRefused } from "./HarnessProfile.ts";
 import { readUserInstructions } from "./workspace/Instructions.ts";
 
@@ -187,6 +187,22 @@ experimental_bearer_token = "other-token"
       assert.isUndefined(isolated.env.OPENAI_API_KEY);
       assert.notInclude(JSON.stringify(isolated.env), "table-token");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("knows the address Codex sends its model calls to, unless a set key goes first", () =>
+  Effect.gen(function* () {
+    const table = `[model_providers.gw]\nname = "gw"\nbase_url = "https://gw.example/v1"\n`;
+    for (const [config, launchArgs, address] of [
+      [`model_provider = "gw"\n${table}`, "", "https://gw.example/v1"],
+      [table, "", undefined],
+      [table, "-c model_provider=gw", "https://gw.example/v1"],
+      ["model_provider = oops", "", undefined],
+      [`model_provider = "gw"\n${table}env_key = "OWN_KEY"\n`, "", undefined],
+    ] as const) {
+      const { fs, homePath } = yield* codexHome(config);
+      assert.equal(yield* codexApiAddress(fs, {}, { homePath, launchArgs }), address);
+    }
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("refuses a Codex route it cannot read or sign in to, without quoting it", () =>

@@ -20,7 +20,11 @@ import * as GatewayBudgetConnection from "./GatewayBudgetConnection.ts";
 
 /** @public */
 export const KEY_FILE_NAME = "gateway-budget.key";
-const STORED_KEY_NAME = "gateway-budget-key";
+const KEY_FILES = {
+  managers: { fileName: KEY_FILE_NAME, field: "key", label: "Gateway budget key" },
+  users: { fileName: "gateway-user.key", field: "userKey", label: "The user's gateway key" },
+  spares: { fileName: "gateway-spare.key", field: "spareKey", label: "The spare gateway key" },
+} as const;
 const OWNER_READS_AND_WRITES = 0o600n;
 const PERMISSION_BITS = 0o7777n;
 const MAX_KEY_BYTES = 4096n;
@@ -117,14 +121,16 @@ const attempt = <A>(work: () => A, whenItFails: A) =>
     }
   });
 
-const make = Effect.gen(function* () {
+const makeTaker = Effect.fnUntraced(function* ({
+  fileName,
+  field,
+  label,
+}: (typeof KEY_FILES)[keyof typeof KEY_FILES]) {
   const config = yield* ServerConfig.ServerConfig;
   const settings = yield* ServerSettings.ServerSettingsService;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
-  const connection = yield* GatewayBudgetConnection.GatewayBudgetConnection;
   const serverUserId = yield* HostProcess.UserId;
-  const path = (yield* Path.Path).join(config.stateDir, KEY_FILE_NAME);
-  const oneAtATime = yield* Semaphore.make(1);
+  const path = (yield* Path.Path).join(config.stateDir, fileName);
   let standing: {
     readonly identity: FileIdentity;
     readonly reason: GatewayBudgetKeyFileRefusal;
@@ -136,16 +142,14 @@ const make = Effect.gen(function* () {
   ) {
     if (standing?.identity !== identity || standing.reason !== reason) {
       standing = { identity, reason };
-      yield* Effect.logWarning(
-        `Gateway budget key not taken from ${path}: ${refusalInWords[reason]}.`,
-      );
+      yield* Effect.logWarning(`${label} not taken from ${path}: ${refusalInWords[reason]}.`);
     }
     return Option.some(reason);
   });
 
   const storeKey = (key: Redacted.Redacted<string>) =>
-    settings.updateSettings({ gatewayBudget: { key: Redacted.value(key) } }).pipe(
-      Effect.andThen(secrets.get(STORED_KEY_NAME)),
+    settings.updateSettings({ gatewayBudget: { [field]: Redacted.value(key) } }).pipe(
+      Effect.andThen(secrets.get(`gateway-budget-${field}`)),
       Effect.map(
         (stored) =>
           Option.isSome(stored) &&
@@ -160,13 +164,13 @@ const make = Effect.gen(function* () {
     standing = null;
     yield* Effect.logInfo(
       outcome === "removed"
-        ? `Gateway budget key taken from ${path}; the file is removed.`
-        : `Gateway budget key taken from ${path}; the file has changed since and is read again.`,
+        ? `${label} taken from ${path}; the file is removed.`
+        : `${label} taken from ${path}; the file has changed since and is read again.`,
     );
     return Option.none();
   });
 
-  const take = Effect.gen(function* () {
+  return Effect.gen(function* () {
     if (serverUserId === undefined) return Option.none();
     const identity = yield* attempt(() => identityAt(path), null);
     if (identity === null) {
@@ -188,7 +192,21 @@ const make = Effect.gen(function* () {
     if (content._tag === "Refused") return yield* refuse(identity, content.reason);
     if (!(yield* storeKey(content.key))) return yield* refuse(identity, "not_stored");
     return yield* remove(identity);
-  }).pipe(oneAtATime.withPermit);
+  });
+});
+
+const make = Effect.gen(function* () {
+  const connection = yield* GatewayBudgetConnection.GatewayBudgetConnection;
+  const oneAtATime = yield* Semaphore.make(1);
+  const { managers, users, spares } = yield* Effect.all({
+    managers: makeTaker(KEY_FILES.managers),
+    users: makeTaker(KEY_FILES.users),
+    spares: makeTaker(KEY_FILES.spares),
+  });
+  const take = Effect.all([managers, users, spares]).pipe(
+    Effect.map(([refusal]) => refusal),
+    oneAtATime.withPermit,
+  );
 
   return GatewayBudgetKeyFile.of({
     take,

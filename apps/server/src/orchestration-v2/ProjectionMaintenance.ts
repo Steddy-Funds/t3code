@@ -15,6 +15,7 @@ import {
 } from "../persistence/OrchestrationEventStore.ts";
 import { awaitedDeletedThreads } from "../persistence/ThreadArtifacts.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { ensurePurgedThreadUsage, savePurgedThreadUsage } from "./purgedThreadUsage.ts";
 
 export class ProjectionMaintenanceError extends Schema.TaggedError<ProjectionMaintenanceError>()(
   "ProjectionMaintenanceError",
@@ -72,10 +73,10 @@ const LEGACY_RECEIPTS_THROUGH = "legacy-receipts-through";
 // Titles default to the first message, so a tombstone cannot keep the real one.
 export const DELETED_THREAD_TITLE = "Deleted thread";
 
-// Every thread_id table that holds conversation text. The thread row stays as the tombstone, and
-// the metadata that storage cleanup and usage history still read (checkpoints, provider sessions,
-// provider turns, run attempts, context transfers) stays with it. Storage cleanup removes the
-// checkpoint rows itself, once the refs they name are gone.
+// Every thread_id table that holds conversation text. The thread row stays as the tombstone, with
+// the metadata that storage cleanup and usage still read (checkpoints, provider sessions and turns,
+// run attempts, context transfers); savePurgedThreadUsage keeps what usage reads from these tables.
+// Storage cleanup removes the checkpoint rows itself, once the refs they name are gone.
 export const DELETED_THREAD_CONTENT_TABLES = [
   "orchestration_v2_turn_item_positions",
   "orchestration_v2_projection_turn_items",
@@ -101,6 +102,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
   ProjectionMaintenanceV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    yield* ensurePurgedThreadUsage(sql).pipe(Effect.orDie);
 
     const writeMetadata = (name: string, sequence: number, at: DateTime.Utc) => sql`
       INSERT INTO orchestration_v2_projection_metadata (
@@ -663,6 +665,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
             )
             AND ${stillDeleted}
         `;
+        yield* savePurgedThreadUsage(sql, threadId);
         for (const table of DELETED_THREAD_CONTENT_TABLES) {
           yield* drain(sql`
             DELETE FROM ${sql(table)}
@@ -773,6 +776,7 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
                   event_type = 'run.updated' AND json_extract(payload_json, '$.status') = 'running'
                 )
             `;
+            yield* savePurgedThreadUsage(sql, threadId);
             for (const table of DELETED_THREAD_CONTENT_TABLES) {
               yield* sql`DELETE FROM ${sql(table)} WHERE thread_id = ${threadId}`;
               purged += yield* readChanges();

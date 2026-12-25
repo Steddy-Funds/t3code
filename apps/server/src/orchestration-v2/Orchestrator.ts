@@ -8748,10 +8748,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const restartedRun: OrchestrationV2Run = {
       ...restarted,
       ...(yield* sandboxMark(input.command.threadId, input, input.projection.runs)),
-      ...(yield* keyOfNextTurn(input.projection.thread, input.modelSelection, {
-        ...input,
-        id: input.messageId,
-      })),
       providerInstanceId: input.modelSelection.instanceId,
       modelSelection: input.modelSelection,
       providerThreadId: restartProviderThread.id,

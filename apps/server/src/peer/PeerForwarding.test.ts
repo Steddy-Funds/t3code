@@ -73,6 +73,7 @@ interface Seen {
   readonly clones: ReadonlyArray<SourceControlCloneRepositoryInput>;
   /** Commands dispatched and delegated-task stops, as `<type> <threadId>`. */
   readonly stops: ReadonlyArray<string>;
+  readonly forkKeys: ReadonlyArray<string | undefined>;
 }
 const nothingSeen: Seen = {
   sends: [],
@@ -82,6 +83,7 @@ const nothingSeen: Seen = {
   projects: [],
   clones: [],
   stops: [],
+  forkKeys: [],
 };
 
 const makeRun = (threadId: ThreadId, status: OrchestrationV2Run["status"]): OrchestrationV2Run => ({
@@ -226,6 +228,10 @@ const wrapBoxThreads = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) =>
             stops: [
               ...current.stops,
               `${command.type} ${"threadId" in command ? command.threadId : ""}`,
+            ],
+            forkKeys: [
+              ...current.forkKeys,
+              ...(command.type === "thread.fork" ? [command.gatewayKey] : []),
             ],
           })).pipe(
             Effect.andThen(
@@ -439,7 +445,7 @@ const layerKeys = Layer.effect(
         typeof startedBy === "object" &&
           ("spendsSpareTokens" in startedBy
             ? startedBy.spendsSpareTokens
-            : startedBy.threadId === "thread:laptop-plan")
+            : startedBy.threadId === "thread:laptop-full")
           ? "spare"
           : "own",
       ),
@@ -906,9 +912,17 @@ it.effect.each([[true], [false]] as const)(
             modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
             message: "Do the work.",
           });
-        const spare = yield* launch("thread:laptop-plan");
-        const other = yield* launch("thread:laptop-full");
-        const { launches } = yield* Ref.get(seen);
+        const spare = yield* launch("thread:laptop-full");
+        const other = yield* launch("thread:laptop-plan");
+        const forked = yield* a.call("thread:laptop-full", "t3_thread_transfer", {
+          environmentId: box.environmentId,
+          threadId: boxThread,
+          action: "fork",
+          sideChat: true,
+        });
+        expect(failureOf(forked)).toBeUndefined();
+        const { launches, forkKeys } = yield* Ref.get(seen);
+        expect(forkKeys).toEqual(["spare"]);
         expect(launches.map(({ gatewayKey }) => gatewayKey)).toEqual(["spare", undefined]);
         const nextOf = (result: McpSchema.CallToolResult) =>
           (result.structuredContent as { readonly next?: string }).next;

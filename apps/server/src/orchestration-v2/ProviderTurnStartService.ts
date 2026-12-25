@@ -4151,11 +4151,12 @@ export const layer: Layer.Layer<
       const last = yield* projectionStore.getLastGatewayKey(run);
       const gatewayKey =
         last !== undefined && last !== name && (yield* keepsLiveSession(run)) ? last : name;
-      if (run.activeAttemptId === null || gatewayKey === (run.gatewayKey ?? "own")) return;
+      if (run.activeAttemptId === null || gatewayKey === (run.gatewayKey ?? "own")) return run;
       const { runs } = yield* projectionStore.getThreadRecords(run.threadId, ["runs"], {
         runIds: [run.id],
       });
-      if (runs[0] === undefined) return;
+      if (runs[0] === undefined) return run;
+      const keyed = { ...runs[0], gatewayKey };
       yield* eventSink.writeIfRunCurrent({
         threadId: run.threadId,
         runId: run.id,
@@ -4169,10 +4170,11 @@ export const layer: Layer.Layer<
             runId: run.id,
             providerInstanceId: run.providerInstanceId,
             occurredAt: yield* DateTime.now,
-            payload: { ...runs[0], gatewayKey },
+            payload: keyed,
           },
         ],
       });
+      return keyed;
     });
 
     const endStartingRun = Effect.fn("ProviderTurnStartService.endStartingRun")(function* ({
@@ -4274,10 +4276,10 @@ export const layer: Layer.Layer<
               (yield* projects
                 .get(thread.projectId, { includeDeleted: true })
                 .pipe(Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot))));
-          if (runs[0]?.status === "starting") yield* chooseGatewayKey(runs[0], cwd);
+          const starting =
+            runs[0]?.status === "starting" ? yield* chooseGatewayKey(runs[0], cwd) : runs[0];
           let admission;
           const isDelegated = isDelegatedAppThread(thread);
-          const [starting] = runs;
           if (
             input.launchSlot &&
             (isDelegated ||

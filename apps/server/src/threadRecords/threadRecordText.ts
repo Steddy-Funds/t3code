@@ -55,6 +55,15 @@ const clean = (text: string) => oneLine(scrubSecrets(text));
 const written = (text: string) =>
   clean(text.replace(/\s*\((?:in |see )?m\d+(?:, ?m\d+)*\)|\bm\d+: */gu, ""));
 
+/** False for a writer's own way to say "no change", such as `{"unchanged": null}`. */
+export const isGoal = (text: string) => !/^\s*\{/u.test(text);
+
+/** The goal that a rendered record states, if it is one. */
+export const goalIn = (rendered: string) => {
+  const goal = /^## Goal\n\n(.+)$/mu.exec(rendered)?.[1];
+  return goal !== undefined && isGoal(goal) ? goal : null;
+};
+
 /** What the user said in an entry, without the agent's question or anything else not theirs. */
 const spoken = ({ kind, text }: RecordEntry) =>
   ownWords(kind.endsWith("answered") ? text.replace(/^Q: .*$/gmu, "") : text);
@@ -177,7 +186,7 @@ export function applyRecordChanges(
 
   return {
     ...record,
-    goal: changes.goal === null ? record.goal : written(changes.goal) || record.goal,
+    goal: isGoal(changes.goal) ? written(changes.goal) || record.goal : record.goal,
     asks,
     decisions,
     remarks,

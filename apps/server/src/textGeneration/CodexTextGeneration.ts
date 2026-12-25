@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -25,6 +26,7 @@ import {
   resolveCodexLaunchArgs,
 } from "../provider/codexLaunchArgs.ts";
 import { codexAppServerEnvironment, probeCodexCliVersion } from "../provider/CodexProvider.ts";
+import { codexMessageResetAt, codexTimeZone } from "../provider/codexUsageLimits.ts";
 import { codexConfiguredProvider } from "../compute/CodexRoute.ts";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import {
@@ -484,12 +486,15 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         const stderrDetail = stderr.trim();
         const stdoutDetail = stdout.trim();
         const detail = stderrDetail.length > 0 ? stderrDetail : stdoutDetail;
+        const reason = detail.split("\n").findLast((line) => line.startsWith("ERROR: ")) ?? detail;
+        const resetAt = codexMessageResetAt(reason, yield* DateTime.now, codexTimeZone(env));
         return yield* new TextGenerationError({
           operation,
           detail:
             detail.length > 0
               ? `Codex CLI command failed: ${detail}`
               : `Codex CLI command failed with code ${exitCode}.`,
+          ...(resetAt !== null && { resetAt }),
         });
       }
     });

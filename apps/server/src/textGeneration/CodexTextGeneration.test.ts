@@ -65,6 +65,7 @@ interface FakeCodexInput {
   requireCanonicalOutputPath?: boolean;
   requireDaybreakOff?: boolean;
   cliProbeVersion?: string | null | undefined;
+  refusal?: string;
 }
 
 function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
@@ -80,6 +81,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
     requireDaybreakOff: input.requireDaybreakOff ?? false,
     cliProbeVersion: input.cliProbeVersion === undefined ? "0.174.0" : input.cliProbeVersion,
     output: input.output,
+    refusal: input.refusal ?? null,
   });
   return Effect.gen(function* () {
     const path = yield* Path.Path;
@@ -165,6 +167,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "if (check.forbidArg !== null && originalArgs.includes(` ${check.forbidArg} `)) {",
         '  fail("forbidden arg: " + check.forbidArg, 9);',
         "}",
+        'if (check.refusal !== null) fail("user\\n" + prompt + "\\nERROR: " + check.refusal, 1);',
         'if (outputPath !== null) NodeFS.writeFileSync(outputPath, check.output + "\\n");',
         "",
       ].join("\n"),
@@ -188,6 +191,7 @@ function withFakeCodexEnv<A, E, R>(
     models?: ReadonlyArray<string>;
     defaultModel?: string;
     cliVersion?: string | null;
+    environment?: NodeJS.ProcessEnv;
   },
   effectFn: (textGeneration: TextGeneration.TextGeneration["Service"]) => Effect.Effect<A, E, R>,
 ) {
@@ -204,7 +208,7 @@ function withFakeCodexEnv<A, E, R>(
     });
     const textGeneration = yield* makeCodexTextGeneration(
       config,
-      undefined,
+      input.environment,
       Effect.succeed({
         version: input.cliVersion ?? null,
         models: (input.models ?? []).map((slug) => ({
@@ -290,6 +294,27 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
           modelSelection: createModelSelection(ProviderInstanceId.make("codex"), "gpt-6-luna"),
           isAvailabilityCheck: true,
         }),
+    ),
+  );
+
+  it.effect("a refused request says when the limit ends, read in the zone Codex prints", () =>
+    withFakeCodexEnv(
+      {
+        output: "",
+        refusal: "You’ve hit your usage limit. Try again at Nov 11th, 2033 3:37 PM.",
+        environment: { ...process.env, TZ: "Asia/Dhaka" },
+      },
+      (textGeneration) =>
+        textGeneration
+          .generateThreadTitle({
+            cwd: process.cwd(),
+            message: "Try again at Nov 1st, 2033 9:00 AM.",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          })
+          .pipe(
+            Effect.flip,
+            Effect.map(({ resetAt }) => expect(resetAt).toBe("2033-11-11T09:38:00.000Z")),
+          ),
     ),
   );
 

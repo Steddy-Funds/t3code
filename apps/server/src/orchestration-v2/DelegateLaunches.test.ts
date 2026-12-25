@@ -78,6 +78,7 @@ const makeLogin = Effect.fnUntraced(function* (
     supportsTextGeneration = true,
     sourceResetsAt = null,
     isChecked = true,
+    isAwaitingFirstCheck = false,
     known = {},
     gatewayAccess,
     layerKeyBudget = Layer.empty,
@@ -86,6 +87,7 @@ const makeLogin = Effect.fnUntraced(function* (
     readonly layerKeyBudget?: Layer.Layer<never>;
     readonly known?: Readonly<Record<string, ReadonlyArray<ProviderOutage>>>;
     readonly isChecked?: boolean;
+    readonly isAwaitingFirstCheck?: boolean;
     readonly others?: ReadonlyArray<string>;
     readonly supportsTextGeneration?: boolean;
     readonly sourceResetsAt?: string | null;
@@ -98,6 +100,7 @@ const makeLogin = Effect.fnUntraced(function* (
   const serves = new Set<string>();
   const silent = new Set<string>();
   const words = new Map<string, string>();
+  const resets = new Map<string, string>();
   const published: Array<ReadonlyMap<ProviderInstanceId, ReadonlyArray<ProviderOutage>>> = [];
   const models = known.limited ? [{ slug: "one" }, { slug: "two" }] : [];
   let shown: ReadonlyMap<string, ReadonlyArray<ProviderOutage>> = new Map(Object.entries(known));
@@ -132,6 +135,7 @@ const makeLogin = Effect.fnUntraced(function* (
             ...report(instanceId),
             ...(!isChecked && { auth: { status: "unknown" as const } }),
           })),
+          isAwaitingFirstCheck: Effect.succeed(isAwaitingFirstCheck),
         },
         textGeneration: {
           generateThreadTitle: ({ modelSelection: { model } }: ThreadTitleGenerationInput) =>
@@ -139,9 +143,11 @@ const makeLogin = Effect.fnUntraced(function* (
               asked.push(model);
               if (silent.has(model)) return Effect.never;
               if (serves.has(model)) return Effect.succeed({ title: "Hello" });
+              const resetAt = resets.get(model);
               return Effect.fail(
                 new TextGenerationError({
                   operation: "generateThreadTitle",
+                  ...(resetAt && { resetAt }),
                   detail: `Codex CLI command failed: ERROR: ${words.get(model) ?? "API Error: Request rejected (429) · Limit reached."}`,
                 }),
               );
@@ -303,6 +309,7 @@ const makeLogin = Effect.fnUntraced(function* (
     serves,
     silent,
     words,
+    resets,
     outages,
     publish,
     signIn,
@@ -661,6 +668,19 @@ it.effect("a model of an endpoint never takes the end of another model's limit",
           ["two", "usage_limit", undefined],
         ],
       );
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("a usage limit T3's own look hears of ends when the provider says so", () =>
+  Effect.gen(function* () {
+    const { layer, words, resets, outages, fail } = yield* makeLogin(endpoint);
+    yield* Effect.gen(function* () {
+      const resetAt = "1970-01-02T00:00:00.000Z";
+      words.set("one", usedUpWithoutEnd);
+      resets.set("one", resetAt);
+      yield* fail("one", usedUpWithoutEnd);
+      assert.deepInclude(outages()[0], { kind: "usage_limit", resetsAt: resetAt });
     }).pipe(Effect.provide(layer));
   }),
 );
@@ -1417,6 +1437,34 @@ it.effect.each([
         assert.deepEqual(started, ["one"]);
       }).pipe(Effect.provide(layer));
     }),
+);
+
+it.effect("after a restart a held start shows when its endpoint is asked next", () =>
+  Effect.gen(function* () {
+    const login = yield* makeLogin(uncheckedEndpoint, { isAwaitingFirstCheck: true });
+    const { layer, shown, words, start } = login;
+    yield* Effect.gen(function* () {
+      const launches = yield* DelegateLaunches.DelegateLaunches;
+      yield* TestClock.adjust("1 hour");
+      const restartedAt = yield* Clock.currentTimeMillis;
+      words.set("one", usedUpWithoutEnd);
+      yield* launches.observe(limited, {
+        resetAt: "1970-01-02T00:00:00.000Z",
+        updatedAt: DateTime.makeUnsafe(0),
+        model: "one",
+      });
+      yield* start("one");
+      yield* TestClock.adjust(1);
+      yield* TestClock.adjust(1);
+      yield* TestClock.adjust("2 minutes");
+      yield* TestClock.adjust("4 minutes");
+      const minutes = shown.map(([, until]) => until && (until - restartedAt) / 60_000);
+      assert.deepEqual(
+        minutes.map((minute) => minute && Math.round(minute)),
+        [0, 2, 6, 14],
+      );
+    }).pipe(Effect.provide(layer));
+  }),
 );
 
 it.effect("after a restart a dead login stays out while a look gets no answer", () =>

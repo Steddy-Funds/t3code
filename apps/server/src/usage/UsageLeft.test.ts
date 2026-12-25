@@ -74,7 +74,11 @@ const ownLogin = (
 ) =>
   provider("own", driver, "Private", {
     usageLimits: { checkedAt: NOW, windows: [], ...usageLimits },
-    models: models.map((slug) => ({ slug, name: slug })) as unknown as ServerProvider["models"],
+    models: models.map((slug) => ({
+      slug,
+      name: slug,
+      ...(slug === "gemini-4-carbon" && { aliases: ["antigravity-default"] }),
+    })) as unknown as ServerProvider["models"],
   });
 
 const usageLeftAt = (weeks: Readonly<Record<string, Schema.Json | undefined>>) => {
@@ -336,6 +340,15 @@ it.effect.each([
     ["Private, auto: 95% of the month left.", "Private, other models: used up."],
   ],
   [
+    "cursor",
+    [window("totalPercentUsed", "monthly", 100, LATER)],
+    {
+      auto: "Private: used up until Wed 30 Dec 09:30 UTC.",
+      "claude-opus-5-6": "Private: used up until Wed 30 Dec 09:30 UTC.",
+    },
+    ["Private: used up until Wed 30 Dec 09:30 UTC."],
+  ],
+  [
     "opencode",
     [window("go_weekly", "weekly", 100, LATER)],
     {
@@ -364,6 +377,23 @@ it.effect.each([
     }),
   );
 });
+
+it.effect("Antigravity's default model hears about the quota of the model it stands for", () =>
+  usageLeftAt({}).asked(
+    Effect.gen(function* () {
+      const left = yield* UsageLeft.UsageLeft;
+      const windows = [
+        window("gemini-weekly", "weekly", 100, LATER),
+        window("gemini-carbon-weekly", "weekly", 10, LATER),
+      ];
+      const own = ownLogin({ windows }, "antigravity", ["gemini-4-carbon"]);
+      assert.equal(
+        yield* left.ofModel(own, { model: "antigravity-default" }),
+        "Private: 90% of the week left. Resets Wed 30 Dec 09:30 UTC.",
+      );
+    }),
+  ),
+);
 
 it.effect("two groups of one name say which instances use them", () =>
   usageLeftAt({ claude: claudeWeek }).asked(

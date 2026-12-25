@@ -81,6 +81,10 @@ function windowsFor(provider: ServerProvider, now: number, model: string | null)
   );
 }
 
+const isMeteredAsAWhole = ({ driver }: ServerProvider, windows: ReadonlyArray<{ id: string }>) =>
+  driver === "cursor" &&
+  !["apiPercentUsed", "autoPercentUsed"].every((pool) => windows.some(({ id }) => id === pool));
+
 function stoppingWindows(
   provider: ServerProvider,
   windows: ReadonlyArray<ServerProviderUsageWindow>,
@@ -88,7 +92,11 @@ function stoppingWindows(
   model: string | null,
 ): ReadonlyArray<ServerProviderUsageWindow> {
   const usageLimits = { checkedAt: "", ...provider.usageLimits, windows };
-  const stopping = exhaustedUsageWindow({ ...provider, usageLimits }, now, model);
+  const stopping = exhaustedUsageWindow(
+    { ...provider, usageLimits },
+    now,
+    isMeteredAsAWhole(provider, windows) ? null : model,
+  );
   if (!stopping) return [];
   const others = windows.map((window) =>
     window === stopping ? { ...window, usedPercent: 0 } : window,
@@ -153,13 +161,13 @@ function ownPools(provider: ServerProvider, now: number): ReadonlyArray<Pool> {
   }));
 }
 
-function plainName({ models }: ServerProvider, model: string) {
+function listedModel({ models }: ServerProvider, model: string) {
   const base = model.replace(MODEL_VARIANT, "");
   const listed = models.find(
     ({ slug, aliases }) => slug === model || slug === base || aliases?.includes(base),
   );
   const name = listed?.name ?? base;
-  return name.slice(name.lastIndexOf("/") + 1);
+  return { slug: listed?.slug ?? model, plainName: name.slice(name.lastIndexOf("/") + 1) };
 }
 
 function utc(at: number) {
@@ -260,10 +268,10 @@ const make = Effect.gen(function* () {
       if (!provider) return undefined;
       const now = yield* Clock.currentTimeMillis;
       const pools = yield* gatewayPoolsOf(provider);
-      const name = plainName(provider, model);
+      const { slug, plainName } = listedModel(provider, model);
       const pool = pools
-        ? pools.find(({ models }) => models.test(name))
-        : ownPool(provider, now, model);
+        ? pools.find(({ models }) => models.test(plainName))
+        : ownPool(provider, now, slug);
       return pool && lineOf(pool, now);
     }),
   });

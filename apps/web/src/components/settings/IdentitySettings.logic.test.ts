@@ -9,10 +9,12 @@ import {
   type SignedRosterEntry,
   type UnsignedMessageSummary,
 } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   aggregateRosterPeople,
+  removeSigningKey,
+  signerForRoster,
   classifyMachinePinState,
   classifySignedOnlyLock,
   collectAllSignedEntries,
@@ -339,13 +341,22 @@ describe("lost key detection and roster aggregation", () => {
     const result = aggregateRosterPeople({
       machineRosters: [
         { environmentId: ENV_MAC, label: "Maya’s MacBook", snapshot: rosterA },
-        { environmentId: ENV_OTHER, label: "build-box", snapshot: null },
+        {
+          environmentId: ENV_SERVER,
+          label: "build-box",
+          snapshot: makeRoster({ keys: rosterA.keys.filter((key) => key.fingerprint !== FP_SAM) }),
+        },
+        { environmentId: ENV_OTHER, label: "offline", snapshot: null },
+        { environmentId: EnvironmentId.make("new"), label: "new", snapshot: makeRoster() },
       ],
       ownFingerprints: new Set([FP_MAYA]),
     });
 
     expect(result.people).toHaveLength(1);
     expect(result.people[0]?.person).toBe("Sam Rivera");
+    expect(result.people[0]?.missing).toEqual([
+      { environmentId: ENV_SERVER, label: "build-box", signingFingerprint: FP_MAYA },
+    ]);
     expect(result.ownRosterKeys).toHaveLength(1);
     expect(result.removed).toHaveLength(1);
     expect(result.removed[0]?.person).toBe("Jo Lindqvist");
@@ -378,5 +389,117 @@ describe("unsigned messages sorting and grouping", () => {
 
     const grouped = groupUnsignedMessagesByDay(sorted, (iso) => iso.slice(0, 10));
     expect(grouped.map((group) => group.heading)).toEqual(["2026-12-25", "2026-12-24"]);
+  });
+});
+
+describe("signing key removal", () => {
+  const key = makeLocalKey();
+  const second = makeLocalKey({ fingerprint: FP_OTHER, publicKey: "second", isDefault: false });
+  const removal = makeSignedEntry({
+    kind: "key-remove",
+    signedBy: key.fingerprint,
+    publicKey: key.publicKey,
+  });
+  const pinned = {
+    person: key.person,
+    github: [key.github],
+    role: "person",
+    publicKey: key.publicKey,
+    fingerprint: key.fingerprint,
+    manuallyPinned: true,
+    pinnedAt: key.createdAt,
+  } as const;
+  const after = makeRoster({ keys: [{ ...pinned, removedAt: removal.createdAt }], log: [removal] });
+  const bridge = () => ({
+    getLocalRoster: async () => makeRoster(),
+    signRosterEntry: vi.fn(async () => ({ is: "signed", entry: removal }) as const),
+    syncLocalRoster: vi.fn(async () => after),
+    deleteKey: vi.fn(async () => ({
+      supported: true,
+      keys: [],
+      defaultFingerprint: null,
+      projectKeyOverrides: {},
+    })),
+  });
+
+  it("retains the key on refused signing or local replay, including an unknown remote roster", async () => {
+    const mac = bridge();
+    const send = vi.fn();
+    await expect(
+      removeSigningKey(
+        { ...mac, signRosterEntry: async () => ({ is: "failed", message: "Touch ID cancelled" }) },
+        key,
+        [null],
+        send,
+        "not saved",
+      ),
+    ).rejects.toThrow("Touch ID cancelled");
+    await expect(
+      removeSigningKey(
+        { ...mac, syncLocalRoster: async () => makeRoster() },
+        key,
+        [null],
+        send,
+        "not saved",
+      ),
+    ).rejects.toThrow("not saved");
+    expect(send).not.toHaveBeenCalled();
+    expect(mac.deleteKey).not.toHaveBeenCalled();
+  });
+
+  it("self-signs and saves before sending, then deletes even if a machine is offline", async () => {
+    const mac = bridge();
+    const deliver = vi.fn(async () => {
+      expect(mac.syncLocalRoster).toHaveBeenCalledWith([removal]);
+      expect(mac.deleteKey).not.toHaveBeenCalled();
+    });
+    await removeSigningKey(mac, key, [null, makeRoster({ keys: [pinned] })], deliver, "not saved");
+    expect(mac.signRosterEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "key-remove",
+        publicKey: key.publicKey,
+        signingFingerprint: key.fingerprint,
+      }),
+    );
+    expect(deliver).toHaveBeenCalledWith(removal);
+    expect(mac.deleteKey).toHaveBeenCalledExactlyOnceWith(key.fingerprint);
+  });
+
+  it("uses the second trusted key for a new key, but requires recovery after the last removal", () => {
+    const next = makeLocalKey({ fingerprint: FP_SAM, publicKey: "new" });
+    const both = {
+      ...after,
+      keys: [
+        ...after.keys,
+        { ...pinned, fingerprint: second.fingerprint, publicKey: second.publicKey },
+      ],
+    };
+    expect(signerForRoster(both, [next, second])).toBe(second);
+    expect(signerForRoster(after, [next])).toBeUndefined();
+    const classify = (roster: IdentityRosterSnapshot) =>
+      classifyMachinePinState({
+        environmentId: ENV_MAC,
+        label: "Studio",
+        connected: true,
+        supportsSignedMessages: true,
+        canPin: true,
+        canWriteSettings: true,
+        signedMessagesOnly: false,
+        managedPolicy: undefined,
+        roster,
+        rosterLoading: false,
+        localKeyFingerprints: new Set([second.fingerprint, next.fingerprint]),
+        allSignedEntries: [],
+        pinError: null,
+      });
+    expect(classify(both)).toEqual({ kind: "pinned", hasRecoveryBreak: false });
+    expect(classify(after).kind).toBe("different_key");
+    expect(
+      classify({
+        ...after,
+        keys: [{ ...pinned, fingerprint: next.fingerprint, publicKey: next.publicKey }],
+        hasRecoveryBreak: true,
+      }),
+    ).toEqual({ kind: "pinned", hasRecoveryBreak: true });
   });
 });

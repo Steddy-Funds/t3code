@@ -138,6 +138,7 @@ import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFol
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
 import * as PurgedThreadUsage from "./purgedThreadUsage.ts";
+import { threadBudgetForShell } from "../budget/threadBudgetForShell.ts";
 import { UNREAD_STEER_ITEM_TYPES } from "./unreadSteer.ts";
 import {
   DEFERRED_COMMAND_MESSAGE_CONDITION,
@@ -2652,6 +2653,7 @@ export function threadShellFromProjection(
     lastTitleRegeneration: projection.thread.lastTitleRegeneration ?? null,
     limitRecovery: projection.thread.limitRecovery ?? null,
     loadPause: projection.thread.loadPause ?? null,
+    ...threadBudgetForShell(projection.thread),
     deletedAt: projection.thread.deletedAt,
   };
 }
@@ -2944,6 +2946,7 @@ function shellFromState(input: {
     lastTitleRegeneration: input.state.thread.lastTitleRegeneration ?? null,
     limitRecovery: input.state.thread.limitRecovery ?? null,
     loadPause: input.state.thread.loadPause ?? null,
+    ...threadBudgetForShell(input.state.thread),
     deletedAt: input.state.thread.deletedAt,
   };
 }

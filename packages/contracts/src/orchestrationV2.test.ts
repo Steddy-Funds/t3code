@@ -19,6 +19,7 @@ import {
   latestProviderTurnForAttempt,
   OrchestrationV2Command,
   OrchestrationV2ThreadShellJson,
+  OrchestrationV2ThreadShellPatch,
   repositoryRewindCheckpoint,
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderThread,
@@ -465,6 +466,39 @@ describe("thread open stats", () => {
     };
     expect(decode({ ...shell, loadPause }).loadPause).toEqual(loadPause);
     expect(decode({ ...shell, loadPause: null }).loadPause).toBeNull();
+  });
+
+  it("reads a thread whose budget this build cannot read, without it", () => {
+    const decode = Schema.decodeUnknownSync(Schema.toCodecJson(OrchestrationV2ThreadShellPatch));
+    const encode = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2ThreadShellPatch));
+    const budget = {
+      id: "budget:1",
+      startedAt: "2026-10-01T00:00:00.000Z",
+      changedAt: "2026-10-01T00:00:00.000Z",
+      offsetUsd: 0,
+      usd: 500,
+      dueAt: null,
+      hard: false,
+      wentOnTo: { at: "2026-10-01T06:00:00.000Z" },
+      usedUsd: 12.5,
+      warnedPercent: { usd: 0, due: 0 },
+      linked: [],
+    };
+    const above = {
+      id: "budget:2",
+      from: { environmentId: "environment-other", threadId: "thread-other" },
+      stopUsd: 40,
+      dueAt: null,
+      revision: 3,
+    };
+    const stored = { budget, budgetsAbove: [above] };
+    expect(encode(decode(stored))).toEqual(stored);
+    expect(decode({ title: "Thread" }).budget).toBeUndefined();
+    expect(decode({ budget: null }).budget).toBeNull();
+    expect(decode({ budget: { ...budget, usd: null } }).budget).toBeNull();
+    expect(
+      decode({ budgetsAbove: [{ ...above, stopUsd: "all" }, above] }).budgetsAbove,
+    ).toHaveLength(1);
   });
 
   it("lets a client only resume a load pause, never set or clear one", () => {

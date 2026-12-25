@@ -24262,6 +24262,26 @@
       }
     ]
   ],
+  "757517d457a23215": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Budget de la passerelle modifié ", ["count"], " fois"],
+        "other": ["Budget de la passerelle modifié ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "44a14c8ada2f7dca": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de modification du budget de la passerelle, ", ["count"], " fois"],
+        "other": ["Tentative de modification du budget de la passerelle, ", ["count"], " fois"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",

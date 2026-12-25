@@ -15226,6 +15226,26 @@
       }
     ]
   ],
+  "757517d457a23215": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Alterou o orçamento do gateway ", ["count"], " vez"],
+        "other": ["Alterou o orçamento do gateway ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "44a14c8ada2f7dca": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou alterar o orçamento do gateway ", ["count"], " vez"],
+        "other": ["Tentou alterar o orçamento do gateway ", ["count"], " vezes"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",

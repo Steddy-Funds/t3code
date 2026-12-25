@@ -13,7 +13,7 @@ const GatewayBudgetTool = Tool.make("t3_gateway_budget", {
     ThreadManagementService.ThreadManagementService,
   ],
   description:
-    'The budget of the gateway that model calls go through: what its keys may still spend, when it opens or resets, what it refused. `status`: when a call or sub-agent was refused with "Gateway budget" or a usage limit (Codex\'s "You\'ve hit your usage limit" can be this budget; status tells), or you are asked what is left. `forecast`: before you start long work or a wave on spare tokens. Not for what a thread cost (t3_thread_usage), and not a step of ordinary work. `set_mode`, `limits` and `extra` work only in the one thread the user picked. Any other sends that thread, which status names, what it needs: which work, how many dollars, until when.',
+    'The budget of the gateway that model calls go through: what its keys may still spend, when it opens or resets, what it refused. `status`: when a call or sub-agent was refused with "Gateway budget" or a usage limit (Codex\'s "You\'ve hit your usage limit" can be this budget; status tells), or you are asked what is left. `forecast`, not status: before you start work on spare tokens, also when a message just said spare opened. Not for what a thread cost (t3_thread_usage), and not a step of ordinary work. `set_mode`, `limits` and `extra` work only in the one thread the user picked. Any other sends that thread, which status names, what it needs: which work, how many dollars, until when.',
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     action: Schema.Literals(["status", "forecast", "set_mode", "limits", "extra"]),

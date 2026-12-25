@@ -15082,6 +15082,26 @@
       }
     ]
   ],
+  "757517d457a23215": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ändrade gatewayens budget ", ["count"], " gång"],
+        "other": ["Ändrade gatewayens budget ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "44a14c8ada2f7dca": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte ändra gatewayens budget ", ["count"], " gång"],
+        "other": ["Försökte ändra gatewayens budget ", ["count"], " gånger"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",

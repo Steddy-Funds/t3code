@@ -19,7 +19,8 @@ const MAX_EVENTS = 10;
 
 export const oneLine = (text: string, most = MAX_GATEWAY_TEXT) => {
   const line = text.replace(/[\s\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").trim();
-  return line.length > most ? `${line.slice(0, most - 1)}…` : line;
+  const characters = [...line];
+  return characters.length > most ? `${characters.slice(0, most - 1).join("")}…` : line;
 };
 
 const time = (value: DateTime.Utc) => DateTime.formatIso(value).replace(/:\d{2}(?:\.\d+)?Z$/, "Z");
@@ -42,11 +43,11 @@ const madeBy = (thread: string | null, reason: string | null, nameThread: NameTh
     reason !== null && `(${oneLine(reason)})`,
   );
 
-const closedReasons: Readonly<Record<string, string>> = {
-  used: "it was used up",
-  swarm_back: "the limited keys were busy again",
-  stale: "the levels were too old to go by",
-};
+const closedReasons: ReadonlyMap<string, string> = new Map([
+  ["used", "it was used up"],
+  ["swarm_back", "the limited keys were busy again"],
+  ["stale", "the levels were too old to go by"],
+]);
 
 const spareLine = (spare: GatewayBudgetProvider["spare"]) => {
   if (spare === null) return "Spare: unknown. Wait: spare keys may be refused.";
@@ -65,35 +66,58 @@ const spareLine = (spare: GatewayBudgetProvider["spare"]) => {
   }
   const why = spare.closed_reason;
   return sentence(
-    `Spare: closed${spare.last_closed_at === null ? "" : ` since ${time(spare.last_closed_at)}`}${why === null ? "" : `, ${closedReasons[why] ?? oneLine(why)}`}.`,
+    `Spare: closed${spare.last_closed_at === null ? "" : ` since ${time(spare.last_closed_at)}`}${why === null ? "" : `, ${closedReasons.get(why) ?? oneLine(why)}`}.`,
     spare.opens_at_usd !== null && `Opens when limited keys have ${dollars(spare.opens_at_usd)}.`,
     `Not before: ${timeOrUnknown(spare.earliest_open_at)}.`,
     expected,
   );
 };
 
-const enforcingLine = ({ enforcing, error_check: check }: GatewayBudgetProvider) =>
-  sentence(
-    enforcing === null
-      ? "Whether limits are enforced here is unknown."
-      : enforcing
-        ? "Limits are enforced."
-        : "Not enforced yet: limited keys are not refused here, spare keys are.",
+const enforcedText = (
+  { enforcing, pot }: GatewayBudgetProvider,
+  { enforce, limits }: GatewayBudgetsOn,
+) => {
+  if (limits?.on === false) return "Limits are off: limited keys are not refused.";
+  if (enforcing === null) return "Whether limits are enforced here is unknown.";
+  if (!enforcing) {
+    return `Not enforced${enforce === "off" ? "" : " yet"}: limited keys are not refused here, spare keys are.`;
+  }
+  return pot === null
+    ? "Limits are enforced, but not while what is left is unknown: until then limited keys are not refused, spare keys are."
+    : "Limits are enforced.";
+};
+
+const enforcingLine = (provider: GatewayBudgetProvider, status: GatewayBudgetsOn) => {
+  const { error_check: check } = provider;
+  return sentence(
+    enforcedText(provider, status),
     check !== null &&
       `Error check: ${check.good} of ${check.blocks} blocks good, ${check.needed} needed.`,
     check !== null &&
       check.failing_since !== null &&
       `It fails since ${time(check.failing_since)}.`,
   );
+};
 
-const potLine = ({ pot, pace_usd_per_hour: pace }: GatewayBudgetProvider) =>
-  sentence(
+const potLine = (
+  { pot, pace_usd_per_hour: pace }: GatewayBudgetProvider,
+  { changes, limits }: GatewayBudgetsOn,
+) => {
+  const closed = pot !== null && limits?.on !== false && (pot.usd <= 0 || pot.opens_at !== null);
+  const extras = changes.filter(({ op }) => op === "extra");
+  return sentence(
     pot === null
       ? "Limited keys: what they have left is unknown."
       : `Limited keys share ${dollars(pot.usd)} now, ${dollars(pot.cap_usd)} at most.`,
-    pot !== null && pot.opens_at !== null && `Opens again ${time(pot.opens_at)}.`,
+    closed &&
+      (pot.opens_at === null
+        ? "When it opens again is unknown."
+        : `Opens again ${time(pot.opens_at)}.`),
     pace !== null && `${dollars(pace)} is added an hour.`,
+    extras.length > 0 &&
+      "Beyond this they may spend what is left of the extra under Changes in force.",
   );
+};
 
 const redeemBlockedBy = new Map([
   ["no_organization_id", "its organization id is missing"],
@@ -103,9 +127,11 @@ const redeemBlockedBy = new Map([
 const loginLine = (login: GatewayBudgetProvider["logins"][number]) => {
   const percent = (value: number | null) => (value === null ? "unknown" : `${value}%`);
   const resets =
-    login.free_resets !== null && login.free_resets > 0
-      ? `, ${login.free_resets} free reset${login.free_resets === 1 ? "" : "s"} (expires ${timeOrUnknown(login.free_reset_expires_at)})`
-      : "";
+    login.free_resets === null
+      ? ", free resets unknown"
+      : login.free_resets > 0
+        ? `, ${login.free_resets} free reset${login.free_resets === 1 ? "" : "s"} (expires ${timeOrUnknown(login.free_reset_expires_at)})`
+        : "";
   const redeemBlocked =
     login.redeem_blocked === null
       ? ""
@@ -177,6 +203,12 @@ const eventLine = (event: GatewayBudgetEvent) => {
 const listed = (title: string, lines: ReadonlyArray<string>) =>
   lines.length === 0 ? [] : [[title, ...lines.map((line) => `- ${line}`)].join("\n")];
 
+const problemsList = ({ problems }: Pick<GatewayBudgetsOn, "problems">) =>
+  listed(
+    "Problems",
+    problems.map(({ message }) => oneLine(message)),
+  );
+
 export const boundsText = ({ agent_bounds: bounds }: GatewayBudgetsOn) =>
   bounds === null
     ? "What agents may still add today is unknown."
@@ -196,20 +228,23 @@ export const statusText = (status: GatewayBudgetsOn, nameThread: NameThread) => 
       `Gateway budget at ${time(status.now)}. Times are UTC, dollars API list price.`,
       sentence(
         limitsLine,
-        `Levels read ${timeOrUnknown(status.levels_read_at)}${status.levels_stale === true ? ", too old to go by" : ""}.`,
+        `Oldest level reading: ${timeOrUnknown(status.levels_read_at)}.`,
+        status.levels_stale === null
+          ? "Whether every login has one from the last hour is unknown."
+          : status.levels_stale && "At least one login has none from the last hour.",
       ),
       boundsText(status),
     ].join("\n"),
     ...status.providers.map((provider) =>
       [
-        `${oneLine(provider.provider, 40)}: ${enforcingLine(provider)}`,
-        `- ${potLine(provider)}`,
+        `${oneLine(provider.provider, 40)}: ${enforcingLine(provider, status)}`,
+        `- ${potLine(provider, status)}`,
         `- ${spareLine(provider.spare)}`,
         ...provider.logins.map((login) => `- ${loginLine(login)}`),
       ].join("\n"),
     ),
     ...listed(
-      seesAll ? "Keys" : `Keys (only this server's own, ${oneLine(status.you.key, 80)}, is shown)`,
+      `Keys (${seesAll ? "" : `only this server's own, ${oneLine(status.you.key, 80)}, is shown; `}today is New York's day)`,
       status.keys.map((key) => keyLine(key, nameThread)),
     ),
     ...listed(
@@ -220,10 +255,7 @@ export const statusText = (status: GatewayBudgetsOn, nameThread: NameThread) => 
       `Last 24 hours${status.events.length > MAX_EVENTS ? `, the newest ${MAX_EVENTS} of ${status.events.length}` : ""}`,
       status.events.slice(-MAX_EVENTS).map(eventLine),
     ),
-    ...listed(
-      "Problems",
-      status.problems.map((problem) => oneLine(problem.message)),
-    ),
+    ...problemsList(status),
     ...listed(
       "Models without a price, counted at their provider's dearest",
       status.unpriced_models.length === 0
@@ -244,7 +276,7 @@ export const forecastText = (
           ? "Spare now is unknown. Wait: spare keys are refused until it is known."
           : provider.spare_now_usd > 0
             ? `Spare now: ${dollars(provider.spare_now_usd)}.`
-            : `No spare now, ${provider.spare_opens_at === null ? "and none is expected to open" : `expected to open ${time(provider.spare_opens_at)}`}.`;
+            : `No spare now, ${provider.spare_opens_at === null ? "and when it opens is unknown" : `expected to open ${time(provider.spare_opens_at)}`}.`;
       return sentence(
         `${oneLine(provider.provider, 40)}: ${spare}`,
         `Spare over these hours: ${dollarsOrUnknown(provider.spare_expected_usd)}.`,
@@ -258,8 +290,14 @@ export const forecastText = (
     "Start only work that fits in what is expected. It moves with what the other keys spend.",
   ].join("\n");
 
-export const budgetsOffText =
-  "The gateway's budgets are off: it limits no key, so a usage limit is the provider's own.";
+export const budgetsOffText = (off: Pick<GatewayBudgetsOn, "problems">) =>
+  [
+    "The gateway's budgets are off: it limits no key, so a usage limit is the provider's own.",
+    ...problemsList(off),
+  ].join("\n\n");
+
+export const readerKeyText =
+  "The key on this server may only read. The budget is changed on the server that holds the gateway's manager key, by the thread the user picked there.";
 
 export const notConfiguredText =
   "This T3 Code is not connected to a gateway's budget, so it can't tell whether a usage limit is a gateway's or the provider's own. The user connects it in Settings → Providers.";
@@ -267,10 +305,21 @@ export const notConfiguredText =
 export const nobodyMayChangeText =
   "Nobody may change the gateway budget here until the user picks the thread for it in Settings → Providers.";
 
-export const onlyThreadMayChangeText = (title: string | null) =>
-  title === null
-    ? "Only the thread the user picked may change the gateway budget, and it is no longer here. The user picks another in Settings → Providers."
-    : `Only the thread "${oneLine(title, 120)}" may change the gateway budget. Send it what you need.`;
+export type ManagingThread =
+  | { readonly _tag: "Here"; readonly title: string }
+  | { readonly _tag: "Gone" }
+  | { readonly _tag: "Unread" };
+
+export const onlyThreadMayChangeText = (managing: ManagingThread) => {
+  switch (managing._tag) {
+    case "Here":
+      return `Only the thread "${oneLine(managing.title, 120)}" may change the gateway budget. Send it what you need.`;
+    case "Gone":
+      return "Only the thread the user picked may change the gateway budget, and it is no longer here. The user picks another in Settings → Providers.";
+    case "Unread":
+      return "Only the thread the user picked may change the gateway budget. Its name can't be read right now: try once more in a few minutes.";
+  }
+};
 
 export const invalidAddressText =
   "The gateway address in Settings → Providers is not valid, so its budget can't be read or changed. The user can correct it there.";
@@ -300,11 +349,11 @@ export const changeUnavailableText = ({ reason }: GatewayBudgetUnavailableError)
     ? `${cannotAsk[reason]} Whether the change was made is unknown. Read the status in a few minutes. If the change is missing, send it once more just as it was: in this turn it counts once.`
     : `${cannotAsk[reason]} Nothing was changed.`;
 
-const boundTexts: Readonly<Record<string, (value: number) => string>> = {
-  over_daily_usd: dollars,
-  over_daily_redemptions: (value) => `${value} free reset${value === 1 ? "" : "s"}`,
-  too_long: (value) => `${value} minutes`,
-};
+const boundTexts: ReadonlyMap<string, (value: number) => string> = new Map([
+  ["over_daily_usd", dollars],
+  ["over_daily_redemptions", (value) => `${value} free reset${value === 1 ? "" : "s"}`],
+  ["too_long", (value) => `${value} minutes`],
+]);
 
 export const refusedChangeText = ({
   code,
@@ -316,7 +365,7 @@ export const refusedChangeText = ({
     return "The key this T3 Code holds may only read the gateway budget, so nothing was changed. The user can save the key that may change it in Settings → Providers.";
   }
   const why = oneLine(explanation, 500).replace(/^Agents have/, "agents have");
-  const inUnit = boundTexts[code] ?? String;
+  const inUnit = boundTexts.get(code) ?? String;
   return sentence(
     `Gateway budget: ${why}`,
     bound !== null &&
@@ -340,7 +389,7 @@ const madeText = (request: GatewayBudgetChangeRequest, change: GatewayBudgetChan
     case "limits":
       return request.state === "on" ? "Limits are on." : `Limits are off ${until}.`;
     case "extra":
-      return `Limited keys may spend ${dollars(request.usd)} more ${until}.`;
+      return `Limited keys may spend ${dollars(request.usd)} more ${until}. Asking for the same again in this turn adds nothing.`;
   }
 };
 

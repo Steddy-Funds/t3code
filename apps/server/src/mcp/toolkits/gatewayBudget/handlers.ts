@@ -1,4 +1,4 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { OrchestratorMcpFailure, ThreadId } from "@t3tools/contracts";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -11,6 +11,7 @@ import type { GatewayBudgetChangeRequest } from "../../../gatewayBudget/GatewayB
 import * as GatewayBudgetClient from "../../../gatewayBudget/GatewayBudgetClient.ts";
 import * as GatewayBudgetConnection from "../../../gatewayBudget/GatewayBudgetConnection.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { type Caller, unavailable } from "../../threadAccess.ts";
@@ -44,13 +45,13 @@ const withoutKey = <A>({ key: secret }: GatewayBudgetClient.GatewayBudgetAccess,
   return key === "" ? value : (clean(value) as A);
 };
 
-const refusalCodes: Readonly<Record<string, OrchestratorMcpFailure["code"]>> = {
-  not_manager: "capability_denied",
-  not_changeable: "capability_denied",
-  over_daily_usd: "capability_denied",
-  over_daily_redemptions: "capability_denied",
-  not_ready: "orchestration_error",
-};
+const refusalCodes: ReadonlyMap<string, OrchestratorMcpFailure["code"]> = new Map([
+  ["not_manager", "capability_denied"],
+  ["not_changeable", "capability_denied"],
+  ["over_daily_usd", "capability_denied"],
+  ["over_daily_redemptions", "capability_denied"],
+  ["not_ready", "orchestration_error"],
+]);
 
 type WantedChange = GatewayBudgetChangeRequest extends infer Request
   ? Request extends GatewayBudgetChangeRequest
@@ -103,26 +104,20 @@ export const layer = McpToolAccess.toLayer(
   Effect.gen(function* () {
     const connection = yield* GatewayBudgetConnection.GatewayBudgetConnection;
     const client = yield* GatewayBudgetClient.GatewayBudgetClient;
+    const settings = yield* ServerSettings.ServerSettingsService;
     const digest = yield* Digest.Digest;
     const random = yield* SecureRandom.SecureRandom;
 
-    const managingThread = Effect.fnUntraced(function* ({ managingThreadId }: Connected) {
-      if (Option.isNone(managingThreadId)) return null;
+    const lookedUp = Effect.fnUntraced(function* (id: ThreadId) {
       const threads = yield* ThreadManagement.ThreadManagementService;
-      const shell = yield* threads
-        .getThreadShell(managingThreadId.value)
-        .pipe(Effect.orElseSucceed(() => null));
-      return {
-        id: managingThreadId.value,
-        title: shell === null || shell.deletedAt !== null ? null : shell.title,
-      };
-    });
-
-    const whoMayChange = Effect.fnUntraced(function* (connected: Connected) {
-      const managing = yield* managingThread(connected);
-      return managing === null
-        ? Answers.nobodyMayChangeText
-        : Answers.onlyThreadMayChangeText(managing.title);
+      return yield* threads.getThreadShell(id).pipe(
+        Effect.map((shell): Answers.ManagingThread =>
+          shell === null || shell.deletedAt !== null
+            ? { _tag: "Gone" }
+            : { _tag: "Here", title: shell.title },
+        ),
+        Effect.orElseSucceed((): Answers.ManagingThread => ({ _tag: "Unread" })),
+      );
     });
 
     const readStatus = Effect.fnUntraced(function* (connected: Connected) {
@@ -131,19 +126,26 @@ export const layer = McpToolAccess.toLayer(
         Effect.map((read) => withoutKey(gateway, read)),
         Effect.mapError((error) => failure("orchestration_error", Answers.unavailableText(error))),
       );
-      if (!status.enabled) return Answers.budgetsOffText;
+      if (!status.enabled) return Answers.budgetsOffText(status);
       const { thread } = yield* McpInvocationContext.McpInvocationContext;
-      const managing = yield* managingThread(connected);
+      const managing = Option.isNone(connected.managingThreadId)
+        ? null
+        : {
+            id: connected.managingThreadId.value,
+            thread: yield* lookedUp(connected.managingThreadId.value),
+          };
       const nameThread = (id: string) =>
-        managing?.id === id && managing.title !== null
-          ? `thread "${Answers.oneLine(managing.title, 120)}"`
+        managing?.id === id && managing.thread._tag === "Here"
+          ? `thread "${Answers.oneLine(managing.thread.title, 120)}"`
           : `thread ${Answers.oneLine(id, 120)}`;
       const caller =
-        managing === null
-          ? Answers.nobodyMayChangeText
-          : managing.id === thread?.threadId
-            ? "This thread may change the budget."
-            : Answers.onlyThreadMayChangeText(managing.title);
+        status.you.role === "reader"
+          ? Answers.readerKeyText
+          : managing === null
+            ? Answers.nobodyMayChangeText
+            : managing.id === thread?.threadId
+              ? "This thread may change the budget."
+              : Answers.onlyThreadMayChangeText(managing.thread);
       return `${Answers.statusText(status, nameThread)}\n\n${caller}`;
     });
 
@@ -158,7 +160,7 @@ export const layer = McpToolAccess.toLayer(
         Effect.map((read) => withoutKey(gateway, read)),
         Effect.mapError((error) => failure("orchestration_error", Answers.unavailableText(error))),
       );
-      return forecast.enabled ? Answers.forecastText(forecast) : Answers.budgetsOffText;
+      return forecast.enabled ? Answers.forecastText(forecast) : Answers.budgetsOffText(forecast);
     });
 
     const read = Effect.fnUntraced(function* (input: GatewayBudgetInput) {
@@ -181,6 +183,21 @@ export const layer = McpToolAccess.toLayer(
     });
 
     const managingThreadOnly = Effect.fnUntraced(function* (_input: GatewayBudgetInput) {
+      const { thread } = yield* McpInvocationContext.McpInvocationContext;
+      const saved = yield* settings.getSettings.pipe(
+        Effect.map(({ gatewayBudget }) => gatewayBudget),
+        Effect.orElseSucceed(() => null),
+      );
+      if (saved === null || saved.url === "" || saved.key === "" || saved.managingThreadId === "") {
+        return yield* failure("capability_denied", Answers.nobodyMayChangeText);
+      }
+      const managingThreadId = ThreadId.make(saved.managingThreadId);
+      if (thread?.threadId !== managingThreadId) {
+        return yield* failure(
+          "capability_denied",
+          Answers.onlyThreadMayChangeText(yield* lookedUp(managingThreadId)),
+        );
+      }
       const connected = yield* connection.current;
       switch (connected._tag) {
         case "NotConfigured":
@@ -189,16 +206,10 @@ export const layer = McpToolAccess.toLayer(
           return yield* failure("orchestration_error", Answers.invalidAddressText);
         case "KeyUnreadable":
           return yield* failure("orchestration_error", Answers.keyUnreadableText);
-        case "Ready": {
-          const { thread } = yield* McpInvocationContext.McpInvocationContext;
-          if (
-            thread === undefined ||
-            !Option.contains(connected.managingThreadId, thread.threadId)
-          ) {
-            return yield* failure("capability_denied", yield* whoMayChange(connected));
-          }
-          return connected;
-        }
+        case "Ready":
+          return Option.contains(connected.managingThreadId, managingThreadId)
+            ? connected
+            : yield* failure("capability_denied", Answers.nobodyMayChangeText);
       }
     });
 
@@ -240,7 +251,7 @@ export const layer = McpToolAccess.toLayer(
           GatewayBudgetChangeRefusedError: (error) =>
             Effect.fail(
               failure(
-                refusalCodes[error.code] ?? "invalid_request",
+                refusalCodes.get(error.code) ?? "invalid_request",
                 Answers.refusedChangeText(
                   withoutKey(gateway, {
                     code: error.code,

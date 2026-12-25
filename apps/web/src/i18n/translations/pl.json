@@ -25859,6 +25859,30 @@
       }
     ]
   ],
+  "757517d457a23215": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Zmieniono budżet bramy ", ["count"], " razy"],
+        "many": ["Zmieniono budżet bramy ", ["count"], " razy"],
+        "one": ["Zmieniono budżet bramy ", ["count"], " raz"],
+        "other": ["Zmieniono budżet bramy ", ["count"], " razy"]
+      }
+    ]
+  ],
+  "44a14c8ada2f7dca": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano zmienić budżet bramy ", ["count"], " razy"],
+        "many": ["Próbowano zmienić budżet bramy ", ["count"], " razy"],
+        "one": ["Próbowano zmienić budżet bramy ", ["count"], " raz"],
+        "other": ["Próbowano zmienić budżet bramy ", ["count"], " razy"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",

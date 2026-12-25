@@ -15239,6 +15239,26 @@
       }
     ]
   ],
+  "757517d457a23215": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Cambió el presupuesto de la pasarela ", ["count"], " vez"],
+        "other": ["Cambió el presupuesto de la pasarela ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "44a14c8ada2f7dca": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó cambiar el presupuesto de la pasarela ", ["count"], " vez"],
+        "other": ["Intentó cambiar el presupuesto de la pasarela ", ["count"], " veces"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",

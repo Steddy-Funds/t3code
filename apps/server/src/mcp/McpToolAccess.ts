@@ -246,7 +246,10 @@ export const writesWhenPermitted = <P, Granted, RP, A, E, R>(
     (params: P) =>
       Effect.gen(function* () {
         const granted = yield* permit(params);
-        return yield* handle(params, granted, yield* writingCaller);
+        yield* requireThreadCaller;
+        const caller = yield* writingCaller;
+        yield* assertNotLinked(caller, "make this change");
+        return yield* handle(params, granted, caller);
       }),
     undefined,
   );

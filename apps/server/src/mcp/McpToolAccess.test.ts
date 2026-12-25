@@ -602,19 +602,21 @@ it.layer(probeServer())("local tool access", (it) => {
   );
 
   // Discovery hides these tools. The handler must refuse on its own if that ever changes.
-  it.effect.each(["reads_as_caller", "acts_as_caller"] as const)(
-    "%s refuses an outside client behind discovery",
-    (tool) =>
-      Effect.gen(function* () {
-        const built = yield* ProbeToolkit;
-        const { result } = yield* built
-          .handle(tool, {})
-          .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption));
-        expect(result).toMatchObject({ code: "thread_credential_required" });
-      }).pipe(
-        Effect.provide(McpToolAccess.HandlersLayer.layer(layerProbeHandlers)),
-        Effect.provideService(McpInvocationContext.McpInvocationContext, fullAccessClient),
-      ),
+  it.effect.each([
+    ["reads_as_caller", {}],
+    ["acts_as_caller", {}],
+    ["writes_when_permitted", { permitted: true }],
+  ] as const)("%s refuses an outside client behind discovery", ([tool, input]) =>
+    Effect.gen(function* () {
+      const built = yield* ProbeToolkit;
+      const { result } = yield* built
+        .handle(tool, input)
+        .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption));
+      expect(result).toMatchObject({ code: "thread_credential_required" });
+    }).pipe(
+      Effect.provide(McpToolAccess.HandlersLayer.layer(layerProbeHandlers)),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, fullAccessClient),
+    ),
   );
 });
 

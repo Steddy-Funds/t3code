@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  type OrchestrationV2LinkOrigin,
   ProviderInstanceId,
   RunId,
   SecretProviderId,
@@ -31,6 +32,7 @@ import {
 } from "../../../../testkit/FakeBudgetGateway.ts";
 import * as GatewayBudgetClient from "../../../gatewayBudget/GatewayBudgetClient.ts";
 import * as GatewayBudgetConnection from "../../../gatewayBudget/GatewayBudgetConnection.ts";
+import { OrchestratorProjectionError } from "../../../orchestration-v2/Orchestrator.ts";
 import * as ServerSettingsModule from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -41,6 +43,7 @@ import { type GatewayBudgetInput, GatewayBudgetToolkit } from "./tools.ts";
 const managing = ThreadId.make("thread-budget");
 const worker = ThreadId.make("thread-worker");
 const gone = ThreadId.make("thread-gone");
+const unread = ThreadId.make("thread-unread");
 const wrongThreadText =
   'Only the thread "Budget" may change the gateway budget. Send it what you need.';
 const nobodyText =
@@ -83,7 +86,10 @@ const byClient = (
 
 const connected = (settings: Partial<ServerSettings["gatewayBudget"]> = {}) => {
   const gateway = makeFakeBudgetGateway();
-  const threads = { activeRunId: RunId.make("run-1") as RunId | null };
+  const threads: {
+    activeRunId: RunId | null;
+    linkOrigin?: OrchestrationV2LinkOrigin;
+  } = { activeRunId: RunId.make("run-1") };
   const dependencies = Layer.mergeAll(
     NodeCrypto.layer,
     GatewayBudgetConnection.layer.pipe(
@@ -98,7 +104,7 @@ const connected = (settings: Partial<ServerSettings["gatewayBudget"]> = {}) => {
           }),
         ),
       ),
-      Layer.provide(
+      Layer.provideMerge(
         ServerSettingsModule.layerTest({
           gatewayBudget: {
             url: FAKE_GATEWAY_URL,
@@ -111,14 +117,17 @@ const connected = (settings: Partial<ServerSettings["gatewayBudget"]> = {}) => {
     ),
     liveThreads({
       getThreadShell: (id) =>
-        Effect.sync(() =>
-          id === gone
-            ? null
-            : {
-                ...liveThreadShell(id, { activeRunId: threads.activeRunId }),
-                title: id === managing ? "Budget" : id,
-              },
-        ),
+        id === unread
+          ? Effect.fail(new OrchestratorProjectionError({ threadId: id }))
+          : Effect.sync(() =>
+              id === gone
+                ? null
+                : {
+                    ...liveThreadShell(id, { activeRunId: threads.activeRunId }),
+                    ...(threads.linkOrigin === undefined ? {} : { linkOrigin: threads.linkOrigin }),
+                    title: id === managing ? "Budget" : id,
+                  },
+            ),
     }),
   );
   const layerHandlers = McpToolAccess.HandlersLayer.layer(GatewayBudgetHandlers.layer).pipe(
@@ -242,6 +251,28 @@ describe("who may change the gateway budget", () => {
     }).pipe(Effect.provide(layerHandlers));
   });
 
+  it.effect("does not call the picked thread gone when it can't be looked up", () => {
+    const { failure, gateway, layerHandlers } = connected({ managingThreadId: unread });
+    return Effect.gen(function* () {
+      const refused = yield* failure(nitro, byThread(worker));
+      assert.equal(refused.code, "capability_denied");
+      assert.include(refused.message, "Its name can't be read right now");
+      assert.deepEqual(gateway.requests, []);
+    }).pipe(Effect.provide(layerHandlers));
+  });
+
+  it.effect("a server whose key may only read sends nobody to pick a thread there", () =>
+    Effect.gen(function* () {
+      for (const managingThreadId of ["", managing]) {
+        const { answer, layerHandlers } = connected({ key: FAKE_READER_KEY, managingThreadId });
+        const text = yield* answer({ action: "status" }).pipe(Effect.provide(layerHandlers));
+        assert.include(text, "The key on this server may only read.");
+        assert.notInclude(text, "This thread may change the budget.");
+        assert.notInclude(text, "Nobody may change");
+      }
+    }),
+  );
+
   it.effect("refuses the managing thread once its turn is over", () => {
     const { failure, gateway, layerHandlers, threads } = connected();
     threads.activeRunId = null;
@@ -250,6 +281,42 @@ describe("who may change the gateway budget", () => {
       assert.deepEqual(gateway.requests, []);
     }).pipe(Effect.provide(layerHandlers));
   });
+
+  it.effect("refuses the picked thread when a link paired below full access started it", () => {
+    const { failure, gateway, layerHandlers, threads } = connected();
+    threads.linkOrigin = {
+      sessionId: "session-link",
+      label: "Elsewhere",
+      access: "approval-required",
+    };
+    return Effect.gen(function* () {
+      assert.equal((yield* failure(nitro)).code, "capability_denied");
+      assert.deepEqual(gateway.requests, []);
+    }).pipe(Effect.provide(layerHandlers));
+  });
+
+  it.effect("tells only the picked thread that the address or the key is broken", () =>
+    Effect.gen(function* () {
+      for (const [settings, said] of [
+        [{ url: "gateway" }, "gateway address"],
+        [
+          { key: { provider: SecretProviderId.make("vault"), reference: "op://x/y" } },
+          "can't be read",
+        ],
+      ] as const) {
+        const { failure, layerHandlers } = connected(settings);
+        for (const scope of [byThread(worker), byClient({ access: "read-only" })]) {
+          assert.deepEqual(yield* failure(nitro, scope).pipe(Effect.provide(layerHandlers)), {
+            code: "capability_denied",
+            message: wrongThreadText,
+          });
+        }
+        const refused = yield* failure(nitro).pipe(Effect.provide(layerHandlers));
+        assert.equal(refused.code, "orchestration_error");
+        assert.include(refused.message, said);
+      }
+    }),
+  );
 
   it.effect("keeps a change from being sent to a linked environment", () => {
     const { failure, gateway, layerHandlers } = connected();
@@ -279,7 +346,7 @@ describe("changing the gateway budget", () => {
       );
       assert.include(
         yield* answer({ action: "extra", dollars: 20, minutes: 60, reason: "a release" }),
-        "Limited keys may spend $20 more until 2030-01-01T18:00Z.",
+        "Limited keys may spend $20 more until 2030-01-01T18:00Z. Asking for the same again in this turn adds nothing.",
       );
       assert.include(
         yield* answer({ ...nitro, mode: "default" }),
@@ -382,6 +449,26 @@ describe("changing the gateway budget", () => {
         (yield* failure({ ...nitro, mode: "off" })).message,
         "swarm may be set to limited, spare, nitro, default.",
       );
+    }).pipe(Effect.provide(layerHandlers));
+  });
+
+  it.effect("reads a refusal code or a reason that is also a property of every object", () => {
+    const { answer, failure, gateway, layerHandlers } = connected();
+    return Effect.gen(function* () {
+      gateway.budgets = {
+        ...fakeBudgets,
+        providers: [{ ...fakeClaudeBudget, spare: { open: false, closed_reason: "constructor" } }],
+      };
+      assert.include(yield* answer({ action: "status" }), "Spare: closed, constructor.");
+      gateway.fault = {
+        _tag: "Answers",
+        status: 422,
+        body: '{"version":1,"error":{"code":"toString","message":"No.","bound":10,"asked":20}}',
+      };
+      assert.deepEqual(yield* failure(nitro), {
+        code: "invalid_request",
+        message: "Gateway budget: No. The bound is 10, this would make it 20. Nothing was changed.",
+      });
     }).pipe(Effect.provide(layerHandlers));
   });
 
@@ -512,8 +599,89 @@ describe("reading the gateway budget", () => {
       assert.include(text, "Spare: open, but how much is unknown. Wait");
       assert.include(text, "what they have left is unknown");
       assert.include(text, "What agents may still add today is unknown.");
-      assert.include(text, "too old to go by");
+      assert.include(text, "At least one login has none from the last hour.");
+      assert.include(text, "Limits are enforced, but not while what is left is unknown");
       assert.notMatch(text, /\$0|null|undefined|NaN/);
+    }).pipe(Effect.provide(layerHandlers));
+  });
+
+  it.effect("tells an unknown free reset, opening or level apart from none", () => {
+    const { answer, gateway, layerHandlers } = connected();
+    const login = { login: "a…@example.com", enabled: true };
+    gateway.budgets = {
+      ...fakeBudgets,
+      levels_stale: null,
+      providers: [
+        {
+          ...fakeClaudeBudget,
+          pot: { usd: 0, cap_usd: 210, opens_at: null },
+          logins: [
+            { ...login, index: "1", free_resets: null },
+            { ...login, index: "2", free_resets: 0 },
+          ],
+        },
+      ],
+    };
+    gateway.forecast = {
+      version: 1,
+      now: "2030-01-01T15:00:00Z",
+      hours: 9,
+      providers: [
+        { provider: "claude", spare_now_usd: 0, spare_opens_at: null, spare_expected_usd: 136 },
+      ],
+    };
+    return Effect.gen(function* () {
+      const text = yield* answer({ action: "status" });
+      assert.include(text, "Whether every login has one from the last hour is unknown.");
+      assert.include(
+        text,
+        "Limited keys share $0 now, $210 at most. When it opens again is unknown.",
+      );
+      const logins = text.split("\n").filter((line) => line.startsWith("- Login "));
+      assert.include(logins[0], "free resets unknown");
+      assert.notInclude(logins[1], "free reset");
+      assert.include(
+        yield* answer({ action: "forecast" }),
+        "No spare now, and when it opens is unknown. Spare over these hours: $136.",
+      );
+    }).pipe(Effect.provide(layerHandlers));
+  });
+
+  it.effect("never says a limit binds while limits are off or an extra is in force", () => {
+    const { answer, gateway, layerHandlers } = connected();
+    const empty = {
+      ...fakeClaudeBudget,
+      pot: { usd: 0, cap_usd: 210, opens_at: "2030-01-01T15:39:00Z" },
+    };
+    return Effect.gen(function* () {
+      gateway.budgets = {
+        ...fakeBudgets,
+        limits: { on: false, off_until: "2030-01-01T18:00:00Z" },
+        providers: [empty],
+      };
+      const off = yield* answer({ action: "status" });
+      assert.include(off, "claude: Limits are off: limited keys are not refused.");
+      assert.notInclude(off, "Limits are enforced");
+      assert.notInclude(off, "Opens again");
+
+      gateway.budgets = {
+        ...fakeBudgets,
+        providers: [empty],
+        changes: [{ id: "x1", op: "extra", value: 100, until: "2030-01-01T18:00:00Z" }],
+      };
+      const extra = yield* answer({ action: "status" });
+      assert.include(
+        extra,
+        "Beyond this they may spend what is left of the extra under Changes in force.",
+      );
+      assert.include(extra, "extra $100 until 2030-01-01T18:00Z");
+
+      gateway.budgets = {
+        ...fakeBudgets,
+        enforce: "off",
+        providers: [{ ...empty, enforcing: false }],
+      };
+      assert.include(yield* answer({ action: "status" }), "claude: Not enforced: limited keys");
     }).pipe(Effect.provide(layerHandlers));
   });
 
@@ -614,11 +782,18 @@ describe("reading the gateway budget", () => {
 
   it.effect("says a gateway without budgets limits nothing, for a status and a forecast", () => {
     const { answer, gateway, layerHandlers } = connected();
-    gateway.budgets = { version: 1, enabled: false };
-    gateway.forecast = { version: 1, enabled: false };
+    const off = {
+      version: 1,
+      enabled: false,
+      problems: [{ code: "config_invalid", message: "key-budgets did not validate" }],
+    };
+    gateway.budgets = off;
+    gateway.forecast = off;
     return Effect.gen(function* () {
       for (const action of ["status", "forecast"] as const) {
-        assert.include(yield* answer({ action }), "budgets are off");
+        const text = yield* answer({ action });
+        assert.include(text, "budgets are off");
+        assert.include(text, "Problems\n- key-budgets did not validate");
       }
       assert.lengthOf(gateway.requests, 2);
     }).pipe(Effect.provide(layerHandlers));

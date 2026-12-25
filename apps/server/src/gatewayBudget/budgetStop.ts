@@ -16,7 +16,7 @@ type StoppedThread = Pick<
   | "settledOverride"
 >;
 
-export const hasMovedModel = (
+const hasMovedModel = (
   thread: Pick<OrchestrationV2AppThread, "modelSelection" | "providerInstanceId">,
   run: Pick<OrchestrationV2Run, "modelSelection" | "providerInstanceId">,
 ) =>

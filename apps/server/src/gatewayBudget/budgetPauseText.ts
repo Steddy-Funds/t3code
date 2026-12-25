@@ -24,10 +24,10 @@ export const budgetPauseMessageId = (
 export const isBudgetPauseMessage = (messageId: MessageId, kind?: NoticeKind) =>
   messageId.startsWith(kind === undefined ? MESSAGE_PREFIX : `${MESSAGE_PREFIX}${kind}:`);
 
-export const aroundUtc = (iso: string) =>
+const aroundUtc = (iso: string) =>
   `${DateTime.formatIso(DateTime.makeUnsafe(iso)).slice(0, 16).replace("T", " ")} UTC`;
 
-export const cancelIfPausedCall = (taskId: OrchestrationV2Subagent["id"]) =>
+const cancelIfPausedCall = (taskId: OrchestrationV2Subagent["id"]) =>
   `task_cancel ${JSON.stringify({ taskId, onlyIfPaused: true })}`;
 
 export const pausedTaskNext = (

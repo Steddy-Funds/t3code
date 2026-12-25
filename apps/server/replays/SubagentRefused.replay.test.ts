@@ -90,7 +90,7 @@ const launchDuringRefusedTurn = Effect.fn("launchDuringRefusedTurn")(
           modelSelection.model,
         )
         .pipe(
-          Effect.flatMap(({ valid }) => valid),
+          Effect.flatMap(({ valid }) => valid("own")),
           Effect.forkChild,
         );
       const { projections } = yield* runOrchestratorV2Scenario(

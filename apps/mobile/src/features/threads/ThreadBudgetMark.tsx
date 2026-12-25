@@ -10,7 +10,7 @@ export function ThreadBudgetChip(props: { readonly words: string; readonly selec
     <View
       className={cn(
         "shrink-0 rounded-full px-2 py-0.5",
-        props.selected ? "bg-foreground/10" : "bg-warning/20",
+        props.selected ? "bg-foreground/10" : "bg-warning",
       )}
     >
       <Text

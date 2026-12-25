@@ -16,12 +16,12 @@ import {
   threadBudgetChange,
   type ThreadBudgetEdit,
   threadBudgetErrorWords,
-  threadBudgetStops,
   type ThreadBudgetView,
   threadBudgetView,
   timeLeftWords,
   usedWords,
 } from "@t3tools/client-runtime/state/threadBudget";
+import { stopsWithoutAmount } from "@t3tools/client-runtime/state/threadBudgetAmountOff";
 import {
   type ScopedThreadRef,
   type ThreadBudget,
@@ -207,14 +207,14 @@ function BudgetBar({ view }: { readonly view: ThreadBudgetView }) {
     >
       {limitPercent < 100 ? (
         <View
-          className="absolute inset-y-0 right-0 border-l border-warning-foreground bg-warning/20"
+          className="absolute inset-y-0 right-0 border-l border-warning-foreground bg-warning-foreground/20"
           style={{ left: `${limitPercent}%` }}
         />
       ) : null}
       <View
         className={cn(
           "absolute inset-y-0 left-0 rounded-full",
-          money.isNear ? "bg-warning" : "bg-primary",
+          money.isNear ? "bg-warning-foreground" : "bg-primary",
         )}
         style={{ width: `${usedPercent}%` }}
       />
@@ -470,19 +470,14 @@ function useThreadBudgetEditing(thread: ScopedThreadRef) {
   const takeUsdOff = () => {
     const shell = registry.get(environmentThreadShells.threadShellAtom(thread));
     const budget = shell?.source.budget;
-    const nowMs = toServerClock(environmentId, Date.now());
-    const isPastStop = (usd: number | null) => {
-      if (budget == null) return false;
-      const { at } = threadBudgetStops(
-        { ...budget, usd },
-        {
-          overPercent: readOverPercent(),
-          isTopThread: shell?.source.lineage.parentThreadId == null,
-        },
-      );
-      return at !== null && DateTime.toEpochMillis(at) <= nowMs;
-    };
-    if (budget == null || isPastStop(budget.usd) || !isPastStop(null)) {
+    const stops =
+      budget != null &&
+      stopsWithoutAmount(budget, {
+        overPercent: readOverPercent(),
+        isTopThread: shell?.source.lineage.parentThreadId == null,
+        nowMs: toServerClock(environmentId, Date.now()),
+      });
+    if (!stops) {
       void save({ usd: null });
       return;
     }

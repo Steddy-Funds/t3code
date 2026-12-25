@@ -1,0 +1,225 @@
+import { useAtomValue } from "@effect/atom-react";
+import { toServerClock } from "@t3tools/client-runtime/clock";
+import {
+  isAtomCommandInterrupted,
+  runAtomCommand,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import {
+  formatBudgetUsd,
+  moneyLeftWords,
+  readTypedUsd,
+  spentAlreadyWords,
+  threadBudgetChange,
+  type ThreadBudgetEdit,
+  threadBudgetErrorWords,
+  threadBudgetView,
+  timeLeftWords,
+  usedWords,
+} from "@t3tools/client-runtime/state/threadBudget";
+import { stopsWithoutAmount } from "@t3tools/client-runtime/state/threadBudgetAmountOff";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import { formatMessageTimestamp } from "@t3tools/shared/messageTimestamp";
+import * as DateTime from "effect/DateTime";
+import { msg } from "gt-i18n";
+
+import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
+import { environmentPresentations } from "../../state/environments.ts";
+import { commandError } from "../../state/forge.ts";
+import { appAtomRegistry } from "../../state/registry.ts";
+import { threadBudgets, useThreadBudgetView } from "../../state/threadBudgets.ts";
+import { environmentServerConfigsAtom } from "../../state/threadList.ts";
+import { environmentThreadShells } from "../../state/threads.ts";
+import { alert, chooseOption, confirm, pickDate, prompt } from "../../ui/uikit.ts";
+
+const HOUR_MS = 3_600_000;
+
+export function useThreadBudgetMenu(
+  environmentId: EnvironmentId,
+  shell: EnvironmentThreadShell | null,
+) {
+  const m = useMessages();
+  const isSettled = shell?.settledOverride === "settled";
+  const thread = shell === null ? null : { environmentId, threadId: shell.id };
+  const view = useThreadBudgetView(thread, shell?.source.budget, { isSettled });
+  const mayChange = useAtomValue(threadBudgets.set.permissionAtom(environmentId));
+  const connected = useAtomValue(
+    environmentPresentations.presentationsAtom,
+    (presentations) => presentations.get(environmentId)?.connection.phase === "connected",
+  );
+  if (view === null || thread === null) return null;
+  const { due, money } = view;
+  const line = { group: "budget", on: false, disabled: !mayChange || !connected };
+  return {
+    items: [
+      ...(due === null
+        ? []
+        : [
+            {
+              ...line,
+              id: "budget-due",
+              title: m(msg`Due ${{ time: formatMessageTimestamp(DateTime.formatIso(due.at)) }}`),
+              ...(isSettled && due.leftMs <= 0 ? {} : { subtitle: timeLeftWords(due.leftMs, m) }),
+            },
+          ]),
+      ...(money === null
+        ? []
+        : [
+            {
+              ...line,
+              id: "budget-usd",
+              title: m(
+                msg({
+                  context: "money used of a thread's budget",
+                })`${{ used: usedWords(money) }} of ${{ limit: formatBudgetUsd(money.limitUsd) }}`,
+              ),
+              subtitle: moneyLeftWords(money, m),
+            },
+          ]),
+    ],
+    onSelect: (id: string): boolean => {
+      if (id === "budget-due") void changeDue(thread, m);
+      else if (id === "budget-usd") void changeUsd(thread, m);
+      else return false;
+      return true;
+    },
+  };
+}
+
+const readShell = (thread: ScopedThreadRef) =>
+  appAtomRegistry.get(environmentThreadShells.threadShellAtom(thread));
+
+const readServerNowMs = (thread: ScopedThreadRef) =>
+  toServerClock(thread.environmentId, Date.now());
+
+const readOverPercent = (thread: ScopedThreadRef) =>
+  appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId)?.settings.budgets
+    .overPercent ?? 0;
+
+function readView(thread: ScopedThreadRef) {
+  const budget = readShell(thread)?.source.budget;
+  return budget == null
+    ? null
+    : threadBudgetView(
+        budget,
+        appAtomRegistry.get(threadBudgets.amountsAtom(thread)),
+        readServerNowMs(thread),
+      );
+}
+
+async function changeUsd(thread: ScopedThreadRef, m: MessageResolver): Promise<void> {
+  const saveText = m(msg({ context: "verb, confirm button" })`Save`);
+  let typed: string | null = null;
+  for (;;) {
+    const view = readView(thread);
+    if (view === null) return;
+    const isUnreadable = typed !== null && readTypedUsd(typed).type === "unreadable";
+    const text = await prompt({
+      title: m(msg({ context: "title, how much a thread may spend" })`Amount in dollars`),
+      message: isUnreadable
+        ? m(msg("That isn't an amount. Leave it empty to take the amount off."))
+        : m(msg`${{ used: usedWords(view) }} spent. Leave it empty to take the amount off.`),
+      initialValue: typed ?? (view.money === null ? "" : String(view.money.limitUsd)),
+      confirmText: saveText,
+    });
+    if (text === undefined) return;
+    typed = text;
+    const read = readTypedUsd(text);
+    if (read.type === "unreadable") continue;
+    if (read.type === "empty") return takeUsdOff(thread, m);
+    const latest = readView(thread);
+    const spent =
+      latest === null || latest.money?.limitUsd === read.usd
+        ? null
+        : spentAlreadyWords(latest, read.usd, { overPercent: readOverPercent(thread) }, m);
+    const isSure =
+      spent === null ||
+      (await confirm({
+        title: formatBudgetUsd(read.usd),
+        message: spent,
+        confirmText: saveText,
+      }));
+    if (isSure) return save(thread, { usd: read.usd }, m);
+  }
+}
+
+async function takeUsdOff(thread: ScopedThreadRef, m: MessageResolver): Promise<void> {
+  const shell = readShell(thread);
+  const budget = shell?.source.budget;
+  const stops =
+    budget != null &&
+    stopsWithoutAmount(budget, {
+      overPercent: readOverPercent(thread),
+      isTopThread: shell?.source.lineage.parentThreadId == null,
+      nowMs: readServerNowMs(thread),
+    });
+  const isSure =
+    !stops ||
+    (await confirm({
+      title: m(msg("Take the amount off?")),
+      message: m(msg("It is past due. Without an amount the thread stops.")),
+      confirmText: m(msg({ context: "verb, confirm button" })`Take off`),
+    }));
+  if (isSure) await save(thread, { usd: null }, m);
+}
+
+async function changeDue(thread: ScopedThreadRef, m: MessageResolver): Promise<void> {
+  const title = m(msg({ context: "title, when a thread is due" })`Due date`);
+  const choice = await chooseOption(title, [
+    { title: m(msg("Date and time")), selected: false },
+    {
+      title: m(msg({ context: "button, takes the due date off a thread" })`No due date`),
+      selected: false,
+    },
+  ]);
+  if (choice === 1) return save(thread, { dueAt: null }, m);
+  if (choice !== 0) return;
+  const now = new Date();
+  const due = readView(thread)?.due?.at;
+  const dueMs = due === undefined ? 0 : DateTime.toEpochMillis(due);
+  const picked = await pickDate({
+    title,
+    confirmText: m(msg({ context: "verb, confirm button" })`Save`),
+    initial: new Date(dueMs > now.getTime() ? dueMs : now.getTime() + HOUR_MS),
+    minimum: now,
+  });
+  if (picked === undefined) return;
+  const dueAt = DateTime.makeUnsafe(picked);
+  const current = readView(thread)?.due?.at;
+  if (current !== undefined && minuteOf(current) === minuteOf(dueAt)) return;
+  await save(thread, { dueAt }, m);
+}
+
+const minuteOf = (at: DateTime.Utc) => Math.floor(DateTime.toEpochMillis(at) / 60_000);
+
+async function save(
+  thread: ScopedThreadRef,
+  edit: ThreadBudgetEdit,
+  m: MessageResolver,
+): Promise<void> {
+  const { environmentId, threadId } = thread;
+  const budget = readShell(thread)?.source.budget ?? { usd: null, dueAt: null };
+  const change = threadBudgetChange(threadId, budget, edit);
+  if (change.type === "none") return;
+  const options = { reportFailure: false };
+  const result =
+    change.type === "clear"
+      ? await runAtomCommand(
+          appAtomRegistry,
+          threadBudgets.clear,
+          { environmentId, input: change.input },
+          options,
+        )
+      : await runAtomCommand(
+          appAtomRegistry,
+          threadBudgets.set,
+          { environmentId, input: change.input },
+          options,
+        );
+  if (result._tag !== "Failure") return;
+  const words = isAtomCommandInterrupted(result)
+    ? null
+    : threadBudgetErrorWords(squashAtomCommandFailure(result), m);
+  alert(m(msg("Could not change the budget")), words ?? commandError(result, m) ?? "");
+}

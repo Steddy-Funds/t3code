@@ -42,6 +42,7 @@ import {
   type ThreadRowProviderInstance,
 } from "@t3tools/client-runtime/state/thread-provider-instance";
 import type { EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
+import { stopReason, stopReasonWords } from "@t3tools/client-runtime/state/threadBudget";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import { shouldRecedeThreadListRow } from "@t3tools/client-runtime/state/thread-status";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
@@ -74,6 +75,7 @@ import { threadHandoffEnvironment } from "../../state/peerLinks.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
+import { type ThreadBudgetMark, useThreadBudgetMark } from "../../state/threadBudgets.ts";
 import { environmentServerConfigsAtom, useNowAfter } from "../../state/threadList.ts";
 import { environmentThreadShells, warmThread } from "../../state/threads.ts";
 import { type MenuEntry, ContextMenu } from "../../ui/ContextMenu.tsx";
@@ -90,6 +92,7 @@ import {
   type ThreadHostPressureNote,
   useThreadHostPressureNote,
 } from "../thread/ThreadHostPressureIcon.tsx";
+import { ThreadBudgetMarkView } from "./ThreadBudgetMarkView.tsx";
 import * as Actions from "./threadListActions.ts";
 import {
   addThreadToNewGroup,
@@ -538,6 +541,11 @@ const STATUS_BY_STATUS: Partial<Record<ThreadListStatus, StatusEntry>> = {
     icon: "exclamationmark.circle.fill",
     color: (theme) => theme.warningForeground,
   },
+  stopped: {
+    label: msg({ context: "a thread stopped because its money is spent" })`Out of budget`,
+    icon: "pause",
+    color: (theme) => theme.warningForeground,
+  },
 };
 const GOAL_STATUS: StatusEntry = {
   label: msg({ context: "thread status, working toward a goal" })`Goal`,
@@ -566,6 +574,7 @@ function preloadRowIcons(theme: Theme, tone: ThreadRowTone) {
     { name: "alarm.fill", size: 13, color: tone.status ?? theme.working },
     { name: "alarm", size: 12, color: tone.status === null ? theme.working : tone.muted },
     { name: "exclamationmark.triangle", size: 11, color: attention },
+    { name: "pause", size: 11, color: attention },
     { name: "tray.and.arrow.up", size: 12, color: tone.muted },
     { name: "pin", size: 11, color: tone.muted },
     ...[theme.muted, theme.online, theme.closed, theme.merged].map((color) => ({
@@ -582,13 +591,14 @@ function preloadRowIcons(theme: Theme, tone: ThreadRowTone) {
 }
 
 type StatusThread = Parameters<typeof resolveThreadListRowStatus>[0] &
-  Pick<EnvironmentThreadShell, "goal" | "runtime" | "titleRegeneration">;
+  Pick<EnvironmentThreadShell, "goal" | "runtime" | "source" | "titleRegeneration">;
 
 /** What a card shows of its thread's state; the list row and the Thread rows preview share it. */
 function threadCardStatus(
   thread: StatusThread,
   wokeAt: string | null,
   { selected, syncing = false, multiSelected }: CardContext,
+  budgetMark: ThreadBudgetMark | null,
 ) {
   const status = resolveThreadListRowStatus(thread);
   const isUnread = status === "ready" && threadHasUnseenCompletion(thread);
@@ -601,9 +611,11 @@ function threadCardStatus(
     isActive: false,
     isSelected: selected,
   });
+  const { budget } = thread.source;
   return {
     status,
     showsWoke,
+    stopReason: status === "stopped" && budget != null ? stopReason(budget) : null,
     entry:
       status === "working" && thread.goal?.status === "active"
         ? GOAL_STATUS
@@ -624,10 +636,21 @@ function threadCardStatus(
       !syncing &&
       thread.titleRegeneration == null,
     // The card dims while its thread is busy.
-    fade: (busy || status === "paused" || status === "checking") && !selected,
+    fade:
+      (busy || status === "paused" || status === "checking") &&
+      !selected &&
+      budgetMark?.kind !== "near",
     // Busy rows already fade, and rows that ask for something stay clear.
     syncDimmed: syncing && status === "ready",
   };
+}
+
+function cardStatusLabel(
+  { entry, stopReason }: Pick<ReturnType<typeof threadCardStatus>, "entry" | "stopReason">,
+  m: MessageResolver,
+): string {
+  if (stopReason !== null) return stopReasonWords(stopReason, m);
+  return entry === undefined ? "" : m(entry.label);
 }
 
 function Duration(props: {
@@ -747,6 +770,7 @@ type ThreadPrBadge = NonNullable<ReturnType<typeof threadPrBadge>>;
 /** What a listed card reads and does beyond drawing its thread. */
 interface ThreadCardLive {
   readonly parentLink: ReactNode;
+  readonly budgetMark: ThreadBudgetMark | null;
   readonly hostPressure: ThreadHostPressureNote | null;
   readonly onOpenPullRequest: (pr: ThreadPrBadge) => void;
   readonly onOpenIssues: (() => void) | undefined;
@@ -844,7 +868,8 @@ function threadCardError(
  */
 export function threadCardLines(props: ThreadCardProps, theme: Theme, m: MessageResolver) {
   const { thread, context, live } = props;
-  const card = threadCardStatus(thread, props.wokeAt, context);
+  const budgetMark = live?.budgetMark ?? null;
+  const card = threadCardStatus(thread, props.wokeAt, context, budgetMark);
   const pr = threadPrBadge(thread);
   const outline = props.outline;
   const provider = threadCardProvider(thread, context);
@@ -921,7 +946,7 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
             >
               {card.showsWoke
                 ? m(msg({ context: "thread came back from snooze" })`Woke`)
-                : m(card.entry!.label)}
+                : cardStatusLabel(card, m)}
             </Text>
             {card.showsTimer ? (
               <View layout={MARGIN_LEFT_4_LAYOUT}>
@@ -937,8 +962,15 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
         ) : undefined
       }
       topTrailing={
-        props.hasQueuedMessages || props.pinned || hostPressure !== null || live?.parentLink ? (
+        props.hasQueuedMessages ||
+        props.pinned ||
+        budgetMark !== null ||
+        hostPressure !== null ||
+        live?.parentLink ? (
           <>
+            {budgetMark === null ? null : (
+              <ThreadBudgetMarkView mark={budgetMark} selectedColor={tone.status} />
+            )}
             {live?.parentLink}
             {props.hasQueuedMessages ? (
               <Icon name="tray.and.arrow.up" size={12} color={tone.muted} opacity={fadeOpacity} />
@@ -1014,7 +1046,7 @@ function renderStatusControl(input: {
           ? m(msg({ context: "thread came back from snooze" })`Woke`)
           : card.entry === undefined
             ? input.timeLabel
-            : m(card.entry.label)}
+            : cardStatusLabel(card, m)}
       </Text>
       {card.showsTimer ? (
         <View layout={MARGIN_LEFT_4_LAYOUT}>
@@ -1040,7 +1072,7 @@ function defaultThreadCard(
   m: MessageResolver,
 ) {
   const { thread, context, live } = props;
-  const card = threadCardStatus(thread, props.wokeAt, context);
+  const card = threadCardStatus(thread, props.wokeAt, context, live.budgetMark);
   const cardTitleParts = searchTitleParts(thread.title, context.titleQuery);
   const pr = threadPrBadge(thread);
   const provider = threadCardProvider(thread, context);
@@ -1098,6 +1130,9 @@ function defaultThreadCard(
           </View>
         )}
         <View layout={STATUS_CLUSTER_LAYOUT}>
+          {live.budgetMark === null ? null : (
+            <ThreadBudgetMarkView mark={live.budgetMark} selectedColor={tone.status} />
+          )}
           {live.parentLink}
           {props.hasQueuedMessages ? (
             <Icon name="tray.and.arrow.up" size={12} color={tone.muted} opacity={fadeOpacity} />
@@ -1609,6 +1644,7 @@ function ThreadListRowView(props: ThreadRowData) {
     ) : null;
 
   const hostPressure = useThreadHostPressureNote(thread.environmentId, thread.id);
+  const budgetMark = useThreadBudgetMark(thread);
   const projectTitle = project?.title ?? "";
   const openThread = () => {
     rememberActiveThreadSearch();
@@ -1657,6 +1693,7 @@ function ThreadListRowView(props: ThreadRowData) {
         <Icon name="arrow.turn.left.up" size={14} color={theme.iconMuted} />
       </Pressable>
     ) : null,
+    budgetMark,
     hostPressure,
     onOpenPullRequest: (pr) => {
       if (selectionMode) return;
@@ -1690,7 +1727,9 @@ function ThreadListRowView(props: ThreadRowData) {
       : rowStyles.sidebarTone;
   preloadRowIcons(theme, tone);
   const inFolder = variant === "folder";
-  const folderCard = inFolder ? threadCardStatus(thread, item.item.wokeAt, context) : null;
+  const folderCard = inFolder
+    ? threadCardStatus(thread, item.item.wokeAt, context, budgetMark)
+    : null;
   const syncDimmed =
     context.syncing === true &&
     (folderCard?.syncDimmed ?? resolveThreadListRowStatus(thread) === "ready");
@@ -1832,6 +1871,9 @@ function ThreadListRowView(props: ThreadRowData) {
             />
           )}
         </View>
+        {budgetMark === null ? null : (
+          <ThreadBudgetMarkView mark={budgetMark} selectedColor={tone.status} />
+        )}
         {live.parentLink}
         {hostPressure === null ? null : (
           <ThreadHostPressureIcon

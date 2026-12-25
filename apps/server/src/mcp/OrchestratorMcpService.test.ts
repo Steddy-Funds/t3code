@@ -4275,7 +4275,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     const refusingBudgets = recordingBudgets({
       refuse: ({ input }) => (input.usd === 90 ? "noRoomAbove" : undefined),
     });
-    it.effect("a start whose budget is refused makes nothing", () =>
+    it.effect("a refused start names one reason, its budget or its model, and makes nothing", () =>
       Effect.gen(function* () {
         const service = yield* startParent;
         const tooMuch = { target: named, usd: 90 };
@@ -4284,8 +4284,8 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           yield* service
             .createThreads(scope, {
               threads: [
-                { prompt: "Look around.", target: named, usd: 5 },
                 { prompt: "Look around.", ...tooMuch },
+                { prompt: "Look around.", target: named, usd: 5 },
               ],
             })
             .pipe(Effect.flip),
@@ -4296,10 +4296,19 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           .delegateTask(scope, { ...task, target: named, due: "tonight" })
           .pipe(Effect.flip);
         assert.include(unread.message, `T3 can't read the due date "tonight"`);
+        const modelOut = yield* service
+          .delegateTask(scope, { ...task, target: named, usd: 5 })
+          .pipe(Effect.flip);
+        assert.include(modelOut.message, "Nothing was started");
+        assert.notInclude(modelOut.message, "left above");
         assert.equal(yield* threadsMade, 0);
       }).pipe(
         Effect.provide(
-          layerOut({ name: "mcp-budget-refused", ...outAt({}), budgets: refusingBudgets.layer }),
+          layerOut({
+            name: "mcp-budget-refused",
+            ...outAt({ codex: noLogin }),
+            budgets: refusingBudgets.layer,
+          }),
         ),
       ),
     );

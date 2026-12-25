@@ -1,5 +1,6 @@
 import {
   IsoDateTime,
+  OrchestratorMcpBudgetUsd,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   ThreadBudgetRead,
@@ -25,7 +26,7 @@ const ThreadBudgetTool = Tool.make("t3_thread_budget", {
     action: Schema.Literals(["read", "set", "go_on"]),
     threadId: Schema.optional(ThreadId.annotate({ description: "Default: this thread." })),
     usd: Schema.optional(
-      Schema.Finite.check(Schema.isGreaterThan(0)).annotate({
+      OrchestratorMcpBudgetUsd.annotate({
         description: "The total, not what to add. Left out of `set`, it stays as it was.",
       }),
     ),

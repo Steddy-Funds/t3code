@@ -221,9 +221,12 @@ export const OrchestratorMcpTerminalDelegatedTaskStatus = Schema.Literals([
 export type OrchestratorMcpTerminalDelegatedTaskStatus =
   typeof OrchestratorMcpTerminalDelegatedTaskStatus.Type;
 
-const OrchestratorMcpBudgetUsd = Schema.Finite.check(Schema.isGreaterThan(0));
+export const OrchestratorMcpBudgetUsd = Schema.Finite.check(
+  Schema.isGreaterThan(0),
+  Schema.isLessThanOrEqualTo(1_000_000_000),
+);
 
-export const OrchestratorMcpChildBudget = {
+const OrchestratorMcpChildBudget = {
   usd: Schema.optional(
     OrchestratorMcpBudgetUsd.annotate({
       description: "US dollars for it and its agents. Only for work the user gave a budget.",

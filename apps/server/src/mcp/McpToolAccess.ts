@@ -369,7 +369,7 @@ export const unlessPaused = <P, A, E, R>(
     (params: P) => refuseWhilePaused.pipe(Effect.andThen(checkedHandler(declaration)(params))),
     remote === undefined
       ? undefined
-      : (params, target) => refuseWhilePaused.pipe(Effect.andThen(remote(params, target))),
+      : (params: P, target) => refuseWhilePaused.pipe(Effect.andThen(remote(params, target))),
     forwardedOf(declaration) as Forwarded<P, A, E, R> | undefined,
   );
 };

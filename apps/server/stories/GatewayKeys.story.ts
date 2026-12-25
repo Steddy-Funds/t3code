@@ -46,6 +46,19 @@ const keysOfRuns = (threadId: ThreadId, keys: ReadonlyArray<GatewayKeyName>) =>
     ),
   );
 
+const namedAsTheyStart = (threadId: ThreadId, keys: ReadonlyArray<GatewayKeyName>) =>
+  Story.events(threadId, (events) => {
+    const first = new Map<string, GatewayKeyName>();
+    for (const event of events)
+      if (
+        (event.type === "run.created" || event.type === "run.updated") &&
+        event.payload.status === "starting" &&
+        !first.has(event.payload.id)
+      )
+        first.set(event.payload.id, event.payload.gatewayKey ?? "own");
+    assert.deepEqual([...first.values()], keys);
+  });
+
 const agentsTurn = (threadId: ThreadId) => [
   Story.when(Thread.create(threadId, byAgent)),
   Story.when(Thread.send(threadId, "Do the work", byAgent)),
@@ -65,6 +78,7 @@ describe("Spec: the gateway key of a thread", () => {
       Story.when(Thread.send(chat, "From an agent", byAgent)),
       Story.turnStarts(chat, /From an agent/),
       keysOfRuns(chat, ["own", "user", "user"]),
+      namedAsTheyStart(chat, ["own", "user", "user"]),
     ),
   );
 
@@ -78,6 +92,7 @@ describe("Spec: the gateway key of a thread", () => {
         Story.turnStarts(chat, "From a person"),
         Story.emit(Provider.turnCompleted(chat)),
         keysOfRuns(chat, ["own", "user"]),
+        namedAsTheyStart(chat, ["own", "user"]),
       ),
   );
 

@@ -806,12 +806,15 @@ const cases: Record<string, (machine: Machine) => Promise<void>> = {
     await turn("the user's fork", USER_KEY, isCodex ? "R" : "F", "say");
 
     await machine.useKeys({ managingThreadId: root });
-    gateway.play("R", [delegate("B1"), say("long work started")]);
+    gateway.play("R", [delegate("B1"), { do: "launch", role: "L" }, say("long work started")]);
+    gateway.play("L", [say("a thread of its own")]);
     gateway.play("B1", [say("built slowly")]);
     await machine.type(root, `${roleMark("R")} Start the long work.`);
     await until("the long work asked", () => gateway.callsOf("B1").length > 0);
     await turn("the managing thread", USER_KEY, "R", "long work started");
     machine.check(`its child: ${keysOf("B1").join()}`, keysOf("B1").join() === SPARE_KEY);
+    await until("the thread it launched asked", () => gateway.callsOf("L").length > 0);
+    machine.check(`a thread it launched: ${keysOf("L").join()}`, keysOf("L").join() === SPARE_KEY);
     seen = Date.now();
     await machine.type(machine.threadOf("B1"), "A person types here.");
     await turn("a line of the user in the long work", SPARE_KEY, "B1", "nothing left");

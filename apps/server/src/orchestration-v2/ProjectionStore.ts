@@ -276,7 +276,7 @@ export type ProjectionLimitRecoveryCandidate = Pick<
 
 export interface UserWords {
   readonly isTypedIn: boolean;
-  readonly isOpenedBySchedule: boolean;
+  readonly isOpenedBySchedule: boolean | undefined;
 }
 
 export interface UnreadLimitCause {
@@ -7223,7 +7223,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         `;
         return {
           isTypedIn: row?.is_typed_in === 1,
-          isOpenedBySchedule: row?.is_opened_by_schedule === 1,
+          isOpenedBySchedule:
+            row?.is_opened_by_schedule == null ? undefined : row.is_opened_by_schedule === 1,
         };
       },
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),

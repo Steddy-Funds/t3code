@@ -3040,6 +3040,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return true;
   });
 
+  const keyOfNextTurn = Effect.fn("Orchestrator.keyOfNextTurn")(function* (
+    thread: OrchestrationV2AppThread,
+    modelSelection: ModelSelection,
+    message: GatewayKeys.NextTurn["message"],
+  ) {
+    const wanted = yield* gatewayKeys.nameFor(thread.id, { thread, message });
+    if (wanted === "own") return { gatewayKey: undefined };
+    const cwd = yield* resolveCheckpointCwd(thread, modelSelection).pipe(
+      Effect.orElseSucceed(() => null),
+    );
+    const choice = yield* gatewayKeys.choiceOf(modelSelection.instanceId, wanted, cwd ?? undefined);
+    return { gatewayKey: choice.name === "own" ? undefined : choice.name };
+  });
+
   const limitIsOfAnotherKey = Effect.fn("Orchestrator.limitIsOfAnotherKey")(function* (
     {
       thread,
@@ -3713,6 +3727,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const { yieldedToWake: _yielded, ...unstartedRun } = queuedRun;
       const startingRun: OrchestrationV2Run = {
         ...unstartedRun,
+        ...(yield* keyOfNextTurn(projection.thread, queuedRun.modelSelection, queuedMessage)),
         providerThreadId: queuedProviderThread.id,
         ordinal,
         status: "starting",
@@ -8725,6 +8740,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const restartedRun: OrchestrationV2Run = {
       ...restarted,
       ...(yield* sandboxMark(input.command.threadId, input, input.projection.runs)),
+      ...(yield* keyOfNextTurn(input.projection.thread, input.modelSelection, {
+        ...input,
+        id: input.messageId,
+      })),
       providerInstanceId: input.modelSelection.instanceId,
       modelSelection: input.modelSelection,
       providerThreadId: restartProviderThread.id,
@@ -10680,6 +10699,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         rootNodeId,
         activeAttemptId: attemptId,
         status: dispatchMode.type === "defer_start" ? "preparing" : "starting",
+        ...(yield* keyOfNextTurn(projection.thread, modelSelection, {
+          ...command,
+          id: command.messageId,
+        })),
         queuePosition: null,
         requestedAt: now,
         startedAt: null,
@@ -11549,6 +11572,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       activeAttemptId: attemptId,
       status: "starting",
       ...(yield* sandboxMark(command.threadId, command, projection.runs)),
+      ...(yield* keyOfNextTurn(projection.thread, modelSelection, {
+        ...command,
+        id: command.messageId,
+      })),
       queuePosition: null,
       requestedAt: now,
       startedAt: null,

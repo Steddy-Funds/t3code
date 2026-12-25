@@ -761,7 +761,9 @@ const cases: Record<string, (machine: Machine) => Promise<void>> = {
       "in the same conversation",
       [...(gateway.heard.get("R") ?? [])].some((text) => text.includes("More work.")),
     );
-    machine.gateway.open();
+    await until("T3 has asked for the agents itself", () =>
+      gateway.callsOf("none").some(({ key, answered }) => key === own && answered === "refused"),
+    );
 
     gateway.play("R", [
       say("first answer"),
@@ -780,8 +782,14 @@ const cases: Record<string, (machine: Machine) => Promise<void>> = {
     await until("the native helper asked", () =>
       isCodex ? nativeThreads().size === 2 : gateway.callsOf("N").length > 0,
     );
-    await until("the child asked", () => gateway.callsOf("C").length > 0);
+    await until("the child waits", () =>
+      machine.runs().some(({ role, status }) => role === "C" && status === "starting"),
+    );
     const keysOf = (role: string) => [...new Set(gateway.callsOf(role).map(({ key }) => key))];
+    const waiting = keysOf("C").length;
+    machine.gateway.open();
+    await until("the child asked", () => gateway.callsOf("C").length > 0, FORECAST_MS + 15_000);
+    machine.check("its child waited for the agents' budget, while it went on", waiting === 0);
     await turn("the thread with a native helper and a child", USER_KEY, "R", "both at work");
     if (!isCodex)
       machine.check(`its native helper: ${keysOf("N").join()}`, keysOf("N").join() === USER_KEY);

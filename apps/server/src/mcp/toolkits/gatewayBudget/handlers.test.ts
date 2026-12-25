@@ -20,6 +20,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
+import { Tool } from "effect/ai";
 import { describe } from "vite-plus/test";
 
 import {
@@ -332,6 +333,17 @@ describe("who may change the gateway budget", () => {
 });
 
 describe("changing the gateway budget", () => {
+  it("tells a model that its amounts are plain numbers, so none is sent as text", () => {
+    const schema = Tool.getJsonSchema(GatewayBudgetToolkit.tools.t3_gateway_budget) as {
+      readonly properties: Record<string, object>;
+    };
+    for (const amount of ["hours", "dollars", "minutes"]) {
+      const told = JSON.stringify(schema.properties[amount]);
+      assert.include(told, '"type":"number"');
+      assert.notInclude(told, '"type":"string"');
+    }
+  });
+
   it.effect("sends the caller's thread, and says what is in force and what is left", () => {
     const { answer, changes, keepsChanges, layerHandlers } = connected();
     keepsChanges();

@@ -44,6 +44,7 @@ export interface Out {
 export type LookAnswer =
   | { readonly type: "answered" }
   | { readonly type: "silent" }
+  | { readonly type: "unaskable" }
   | {
       readonly type: "refused";
       readonly kind: ProviderOutageKind;

@@ -465,7 +465,8 @@ function outFor({ outs }: Account, model: string | undefined) {
 
 function outBlocking(account: Account, model: string | undefined, now: number) {
   const out = outFor(account, model);
-  if (!isOut(out) || out.standing === "byRuns") return undefined;
+  if (!isOut(out)) return undefined;
+  if (out.standing === "byRuns" && !(isLimit(out.kind) && out.resetsAt)) return undefined;
   return isLimit(out.kind) && (out.resetsAt ?? Infinity) <= now ? undefined : out;
 }
 
@@ -1054,6 +1055,8 @@ const make = Effect.gen(function* () {
     const scope = scopeOf(account, key, ask.model);
     const other = scope === EVERY_MODEL ? ask.model : EVERY_MODEL;
     const previous = account.outs.get(scope);
+    const state = account.models?.get(ask.model);
+    if (state) state.refusedAt = now;
     if (account.outs.get(other)?.kind !== answer.kind) account.outs.delete(other);
     const isSame = previous?.kind === answer.kind;
     const known = isSame ? previous.resetsAt : undefined;
@@ -1076,13 +1079,22 @@ const make = Effect.gen(function* () {
     });
   };
 
-  const noteSilence = (out: Out | undefined, now: number) => {
+  const noteSilence = (account: Account, model: string, now: number) => {
+    const out = outFor(account, model);
+    if (!out) return;
+    out.lookedAt = now;
+    if (isOut(out)) return;
+    for (const [scope, known] of account.outs) if (known === out) account.outs.delete(scope);
+  };
+
+  const noteUnaskable = (account: Account, model: string, now: number) => {
+    const out = outFor(account, model);
     if (!out) return;
     out.lookedAt = now;
     if (out.standing === "refused" || out.standing === "byRuns") return;
     if (out.failures >= 2) {
       out.standing = "byRuns";
-      out.trialAt = now + askDelay(0);
+      out.trialAt = Math.max(now + askDelay(0), out.resetsAt ?? 0);
     } else {
       out.standing = "suspected";
       out.nextAt = Infinity;
@@ -1157,7 +1169,7 @@ const make = Effect.gen(function* () {
             Effect.timeoutOption(LOOK_TIMEOUT_MS),
             Effect.map(Option.getOrElse((): LookAnswer => ({ type: "silent" }))),
           )
-      : { type: "silent" };
+      : { type: "unaskable" };
     const answer = instance ? yield* explained(heard, instance, model, startedAt) : heard;
     const now = yield* Clock.currentTimeMillis;
     if (account.loginSwitches !== loginSwitches) return;
@@ -1167,14 +1179,18 @@ const make = Effect.gen(function* () {
       lift(account, model, startedAt, now);
       endOutages(account, model, startedAt, now);
       const rest = outFor(account, model);
-      if (rest) return void (rest.nextAt = now + 1);
-    } else if (
+      if (rest) {
+        const countsFrom = account.models?.get(model)?.trustedAt ?? 0;
+        return void (rest.nextAt = Math.max(now + 1, countsFrom));
+      }
+    } else if (answer.type === "unaskable") noteUnaskable(account, model, now);
+    else if (
       answer.type === "silent" ||
       (answer.kind === "usage_limit" &&
         !answer.isNamed &&
         (!isPerModel(account, key) || !(isHeld(account, model, now) || (out && isLimit(out.kind)))))
     )
-      noteSilence(out, now);
+      noteSilence(account, model, now);
     else markRefused(account, key, ask, answer, now);
     scheduleLook(account, model, now);
   });

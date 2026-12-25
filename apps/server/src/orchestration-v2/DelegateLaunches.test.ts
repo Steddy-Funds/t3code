@@ -1013,6 +1013,55 @@ it.effect("a dead login is out for every instance on it, until another one signs
   }),
 );
 
+it.effect("a look that hears no reason marks nothing, however often the runs failed", () =>
+  Effect.gen(function* () {
+    const { layer, words, published, fail, check } = yield* makeLogin(endpoint);
+    yield* Effect.gen(function* () {
+      const launches = yield* DelegateLaunches.DelegateLaunches;
+      words.set("one", overloaded);
+      yield* fail("one", loginOut);
+      yield* fail("one", loginOut);
+      yield* launches.startFailed({
+        instanceId: limited,
+        threadId,
+        model: "one",
+        failure: makeProviderFailure({ message: loginOut, providerText: loginOut }),
+      });
+      yield* TestClock.adjust("20 minutes");
+      assert.isUndefined(yield* check("one"));
+      assert.isEmpty(published);
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("an answer that can't count yet is asked for again only once it can", () =>
+  Effect.gen(function* () {
+    const login = yield* makeLogin(endpoint);
+    const { layer, asked, serves, words, refuse, fail, outages, answer } = login;
+    yield* Effect.gen(function* () {
+      const launches = yield* DelegateLaunches.DelegateLaunches;
+      words.set("one", usedUpWithoutEnd);
+      yield* refuse("one", week);
+      yield* answer("one");
+      yield* refuse("one", week, true);
+      yield* TestClock.adjust(1);
+      serves.add("one");
+      const before = asked.length;
+      const startedAt = DateTime.toEpochMillis(yield* DateTime.now);
+      yield* fail("one", loginOut);
+      yield* launches.finish(RunAttemptId.make("early"), true, {
+        instanceId: limited,
+        model: "one",
+        startedAt,
+      });
+      yield* TestClock.adjust("90 seconds");
+      assert.isAtMost(asked.length - before, 2);
+      yield* TestClock.adjust("10 minutes");
+      assert.isEmpty(outages());
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
 it.effect("a provider that can't be asked is out after two failures, and a start tries it", () =>
   Effect.gen(function* () {
     const { layer, asked, published, outages, fail, check, answer } = yield* makeLogin(plan, {
@@ -1229,6 +1278,55 @@ it.effect.each(["usage_limit", "key_budget"] as const)(
         assert.deepEqual([started, outages()], [["one"], []]);
       }).pipe(Effect.provide(layer));
     }),
+);
+
+it.effect.each([
+  { kind: "usage_limit", supportsTextGeneration: true },
+  { kind: "key_budget", supportsTextGeneration: true },
+  { kind: "usage_limit", supportsTextGeneration: false },
+] as const)(
+  "after a restart a $kind holds until its end when no look can say more (can ask: $supportsTextGeneration)",
+  ({ kind, supportsTextGeneration }) =>
+    Effect.gen(function* () {
+      const limit = {
+        ...knownLogin,
+        kind,
+        model: "one",
+        resetsAt: "1970-01-01T04:00:00.000Z",
+      } satisfies ProviderOutage;
+      const { layer, words, serves, started, check, start } = yield* makeLogin(endpoint, {
+        supportsTextGeneration,
+        known: { limited: [limit] },
+      });
+      yield* Effect.gen(function* () {
+        words.set("one", overloaded);
+        yield* start("one");
+        yield* TestClock.adjust("3 hours");
+        assert.isEmpty(started);
+        assert.propertyVal(yield* check("one"), "resetsAt", limit.resetsAt);
+        serves.add("one");
+        yield* TestClock.adjust("1 hour");
+        yield* TestClock.adjust("40 seconds");
+        assert.deepEqual(started, ["one"]);
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect("after a restart a dead login stays out while a look gets no answer", () =>
+  Effect.gen(function* () {
+    const signIn = { ...knownLogin, kind: "sign_in", message: signedOut } as const;
+    const { layer, silent, words, outages, check } = yield* makeLogin(plan, {
+      known: { limited: [signIn] },
+    });
+    yield* Effect.gen(function* () {
+      silent.add("one");
+      words.set("two", overloaded);
+      yield* TestClock.adjust("5 minutes");
+      for (let start = 0; start < 3; start++)
+        assert.propertyVal(yield* check("two"), "kind", "sign_in");
+      assert.lengthOf(outages(), 1);
+    }).pipe(Effect.provide(layer));
+  }),
 );
 
 it.effect("a plan's usage limit is one outage after a restart, until its report has room", () =>

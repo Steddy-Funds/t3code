@@ -44,9 +44,9 @@ export function createIdentityEnvironmentAtoms<R, E>(
   });
   const overrides = (environmentId: EnvironmentId) => overridesStream({ environmentId, input: {} });
   const overridesValue = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get): IdentityOverridesSnapshot => {
+    Atom.make((get): IdentityOverridesSnapshot | null => {
       const state = get(overrides(environmentId));
-      return AsyncResult.getOrElse(state, () => EMPTY_IDENTITY_OVERRIDES_SNAPSHOT);
+      return AsyncResult.isSuccess(state) ? state.value : null;
     }).pipe(Atom.withLabel(`environment-data:identity:overrides-value:${environmentId}`)),
   );
   const getRoster = createGuardedEnvironmentRpcQueryAtomFamily(runtime, {

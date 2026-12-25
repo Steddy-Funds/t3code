@@ -51,7 +51,7 @@ export function OpenMail({
   mailId: MailId;
   queue: ReadonlyArray<MailSummary>;
 }) {
-  const { data, failure, refresh } = useEnvironmentQuery(
+  const { data, error, failure, refresh } = useEnvironmentQuery(
     mailboxEnvironment.mail({ environmentId, input: { mailId } }),
   );
   if (data !== null) {
@@ -61,11 +61,11 @@ export function OpenMail({
   return (
     <MailboxShell
       header={title === undefined ? undefined : <MailHeader title={title} />}
-      isLoading={failure === null}
+      isLoading={error === null}
     >
-      {failure === null ? (
+      {error === null ? (
         <LoadingMail />
-      ) : isGone(failure) ? (
+      ) : failure !== null && isGone(failure) ? (
         <Empty size="compact">
           <EmptyHeader>
             <EmptyTitle>
@@ -229,9 +229,7 @@ function MailPage({
               </article>
             </div>
             <aside className="relative contents @min-[60rem]/mail:flex @min-[60rem]/mail:w-[clamp(20rem,var(--chat-composer-dock-size,33%),50%)] @min-[60rem]/mail:shrink-0 @min-[60rem]/mail:flex-col @min-[60rem]/mail:border-s @min-[60rem]/mail:border-border">
-              <div className="hidden @min-[60rem]/mail:contents">
-                <ComposerDockResizeHandle />
-              </div>
+              <ComposerDockResizeHandle className="hidden @min-[60rem]/mail:block" />
               <div className="mx-auto w-full max-w-160 shrink-0 px-(--workspace-gutter-start) @min-[60rem]/mail:mx-0 @min-[60rem]/mail:flex @min-[60rem]/mail:min-h-0 @min-[60rem]/mail:max-w-none @min-[60rem]/mail:flex-1 @min-[60rem]/mail:flex-col-reverse @min-[60rem]/mail:overflow-y-auto @min-[60rem]/mail:px-3.5">
                 <div className="pb-4 @min-[60rem]/mail:mb-auto @min-[60rem]/mail:pt-3.5">
                   <MailConversation control={control} machine={machine} />

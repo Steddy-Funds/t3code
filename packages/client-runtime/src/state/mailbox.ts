@@ -63,6 +63,12 @@ export const machinesWithAnotherMailbox = (
   mailbox: EnvironmentId,
 ): ReadonlyArray<MailboxMachine> => machines.filter((machine) => mailboxOf(machine) !== mailbox);
 
+export const machinesToTell = (
+  machines: ReadonlyArray<MailboxMachine>,
+  mailbox: EnvironmentId,
+): ReadonlyArray<MailboxMachine> =>
+  machines.filter(({ settings }) => settings.environmentId !== mailbox);
+
 export const mailAgentName = ({
   claimed: { thread, client, model, machine },
 }: MailOrigin): string => thread?.title ?? client ?? model ?? machine;
@@ -194,6 +200,10 @@ export function createMailboxEnvironmentAtoms<R, E>(
       tag: WS_METHODS.mailboxGet,
       refreshTrigger: ({ environmentId, input }) =>
         revisionOf(JSON.stringify([environmentId, input.mailId])),
+    }),
+    readMail: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:mailbox:read-mail",
+      tag: WS_METHODS.mailboxGet,
     }),
     guidelines: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:mailbox:guidelines",

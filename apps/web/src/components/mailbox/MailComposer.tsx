@@ -40,6 +40,7 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
   const hasSoftwareKeyboard = useHasSoftwareKeyboard();
   const { mailRef, agent, reply, uploads, chips, sending, canReply } = control;
   const { text, files } = reply;
+  const { seen, send } = control;
   const locked = sending || !canReply;
   const speech = useTextFieldSpeech({
     environmentId: mailRef.environmentId,
@@ -55,9 +56,9 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
   const act = (action: ComposerAction) => {
     if (action === done) return void control.finish();
     const chip = chips.find((each) => each.action === action);
-    if (chip) speech.submitAfterDictation((said) => control.sendChip(chip, said));
+    if (chip) speech.submitAfterDictation((said) => void send(said, seen, chip));
   };
-  const submit = () => speech.submitAfterDictation(control.send);
+  const submit = () => speech.submitAfterDictation((said) => void send(said, seen));
   const submitDisabled =
     locked ||
     speech.preparing ||

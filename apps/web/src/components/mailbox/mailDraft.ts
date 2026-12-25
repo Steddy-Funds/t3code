@@ -5,64 +5,48 @@ import {
   type LocalMailDraft,
   mailDraftReply,
   newestMailSeq,
+  restoredMailDraft,
   savedMailDraft,
   sentMailDraft,
   undoneMailDraft,
 } from "@t3tools/client-runtime/state/mailReply";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  type EnvironmentId,
-  type MailDetail,
-  type MailId,
-  type MailMessageId,
-  MailReply,
-} from "@t3tools/contracts";
+import { type MailDetail, type MailMessageId, MailReply } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { create } from "zustand";
 
-import { resolveStorage } from "~/lib/storage";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { mailboxEnvironment } from "~/state/mailbox";
 
-export interface MailRef {
-  readonly environmentId: EnvironmentId;
-  readonly mailId: MailId;
-}
+import { keptPerMail, mailKey, type MailRef } from "./mailStorage";
+
+export type { MailRef };
 
 type LocalDrafts = Readonly<Record<string, LocalMailDraft>>;
 
-const STORAGE_KEY = "t3code:mail-drafts:v1";
 const SAVE_AFTER_MS = 800;
 const RETRY_AFTER_MS = 5_000;
 const RETRY_AT_MOST_MS = 60_000;
 
-const StoredDrafts = Schema.fromJsonString(
-  Schema.Record(Schema.String, Schema.Struct({ reply: MailReply, newest: Schema.Number })),
+const keptDrafts = keptPerMail(
+  "t3code:mail-drafts:v1",
+  Schema.Struct({
+    reply: MailReply,
+    newest: Schema.Number,
+    basedOn: Schema.NullOr(Schema.String),
+  }),
 );
-type StoredDrafts = typeof StoredDrafts.Type;
-const decodeStored = Schema.decodeUnknownOption(StoredDrafts);
-const encodeStored = Schema.encodeSync(StoredDrafts);
-
-const storage = resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined);
-
-const readStored = (): StoredDrafts =>
-  Option.getOrElse(decodeStored(storage.getItem(STORAGE_KEY)), () => ({}));
 
 const useLocalDrafts = create<{ readonly drafts: LocalDrafts }>(() => ({
   drafts: Object.fromEntries(
-    Object.entries(readStored()).map(([key, { reply, newest }]) => [
-      key,
-      { reply, newest, unsaved: true, saved: [] },
-    ]),
+    Object.entries(keptDrafts.read()).map(([key, stored]) => [key, restoredMailDraft(stored)]),
   ),
 }));
 
-const keyOf = ({ environmentId, mailId }: MailRef) => JSON.stringify([environmentId, mailId]);
-
 const readLocal = (ref: MailRef): LocalMailDraft | undefined =>
-  useLocalDrafts.getState().drafts[keyOf(ref)];
+  useLocalDrafts.getState().drafts[mailKey(ref)];
 
 const readMail = ({ environmentId, mailId }: MailRef): MailDetail | null =>
   Option.getOrNull(
@@ -72,16 +56,13 @@ const readMail = ({ environmentId, mailId }: MailRef): MailDetail | null =>
   );
 
 function writeLocal(ref: MailRef, local: LocalMailDraft | null) {
-  const key = keyOf(ref);
+  const key = mailKey(ref);
   const { [key]: _, ...others } = useLocalDrafts.getState().drafts;
   useLocalDrafts.setState({ drafts: local === null ? others : { ...others, [key]: local } });
-  const { [key]: stored, ...othersStored } = readStored();
-  if (local?.unsaved) {
-    const { reply, newest } = local;
-    storage.setItem(STORAGE_KEY, encodeStored({ ...othersStored, [key]: { reply, newest } }));
-  } else if (stored !== undefined) {
-    storage.setItem(STORAGE_KEY, encodeStored(othersStored));
-  }
+  keptDrafts.write(
+    key,
+    local?.unsaved ? { reply: local.reply, newest: local.newest, basedOn: local.basedOn } : null,
+  );
 }
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -89,7 +70,7 @@ const saving = new Set<string>();
 const failures = new Map<string, number>();
 
 function saveIn(ref: MailRef, wait: number) {
-  const key = keyOf(ref);
+  const key = mailKey(ref);
   clearTimeout(timers.get(key));
   timers.set(
     key,
@@ -98,7 +79,7 @@ function saveIn(ref: MailRef, wait: number) {
 }
 
 async function saveMailDraft(ref: MailRef): Promise<void> {
-  const key = keyOf(ref);
+  const key = mailKey(ref);
   clearTimeout(timers.get(key));
   timers.delete(key);
   const local = readLocal(ref);
@@ -124,7 +105,7 @@ async function saveMailDraft(ref: MailRef): Promise<void> {
   );
   saving.delete(key);
   if (result._tag === "Failure") {
-    if (isMailGone(squashAtomCommandFailure(result))) return;
+    if (isMailGone(squashAtomCommandFailure(result))) return writeLocal(ref, null);
     const failed = (failures.get(key) ?? 0) + 1;
     failures.set(key, failed);
     saveIn(ref, Math.min(RETRY_AFTER_MS * 2 ** (failed - 1), RETRY_AT_MOST_MS));
@@ -149,12 +130,19 @@ export function changeMailDraft(ref: MailRef, change: (reply: MailReply) => Mail
   saveIn(ref, SAVE_AFTER_MS);
 }
 
+export function resumeMailDraft(ref: MailRef): void {
+  if (readLocal(ref)?.restored !== true) return;
+  const savedByAnotherTab = keptDrafts.read()[mailKey(ref)] === undefined;
+  if (savedByAnotherTab) writeLocal(ref, null);
+  else changeMailDraft(ref, (reply) => reply);
+}
+
 export const readMailDraft = (ref: MailRef): MailReply =>
   mailDraftReply(readLocal(ref), readMail(ref));
 
-export function clearSentMailDraft(ref: MailRef, mail: MailDetail, messageId: MailMessageId): void {
-  clearTimeout(timers.get(keyOf(ref)));
-  writeLocal(ref, sentMailDraft(mail, messageId));
+export function clearSentMailDraft(ref: MailRef, mail: MailDetail): void {
+  clearTimeout(timers.get(mailKey(ref)));
+  writeLocal(ref, sentMailDraft(mail));
 }
 
 export function putBackUndoneMail(
@@ -170,6 +158,6 @@ export function putBackUndoneMail(
 
 export const useMailDraft = (ref: MailRef, mail: MailDetail): MailReply =>
   mailDraftReply(
-    useLocalDrafts(({ drafts }) => drafts[keyOf(ref)]),
+    useLocalDrafts(({ drafts }) => drafts[mailKey(ref)]),
     mail,
   );

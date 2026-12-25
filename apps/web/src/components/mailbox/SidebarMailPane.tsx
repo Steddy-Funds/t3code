@@ -3,11 +3,16 @@ import { type MailId, THREAD_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 
+import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { isModelPickerOpen } from "~/modelPickerVisibility";
 import { registerCommands } from "~/shortcuts/dispatcher";
 import { useMailboxState } from "~/state/mailbox";
 
 import { MailQueue, useOpenMailId } from "./MailQueue";
+
+const takesKeys = (event: KeyboardEvent): boolean =>
+  !event.repeat && !isCommandPaletteOpen() && !isModelPickerOpen();
 
 export function SidebarMailPane() {
   const mailbox = useMailboxState();
@@ -36,7 +41,7 @@ export function SidebarMailPane() {
           "thread.previous": (event) => step(event, -1),
           "thread.next": (event) => step(event, 1),
         },
-        { capture: true },
+        { capture: true, when: takesKeys },
       ),
       registerCommands(
         Object.fromEntries(
@@ -45,6 +50,7 @@ export function SidebarMailPane() {
             (event: KeyboardEvent) => jump(event, position),
           ]),
         ),
+        { when: takesKeys },
       ),
     ];
     return () => {

@@ -10,15 +10,17 @@ import { mailboxEnvironment, type MailboxState, useMailboxState } from "~/state/
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
-import { useSidebarMobile } from "../ui/sidebar";
+import { useSidebarMobile, useSidebarVisibility } from "../ui/sidebar";
 import { LoadingMail, MailboxProblem, MailboxShell } from "./MailboxShell";
 import { MailQueue } from "./MailQueue";
 import { useHeldMailIds } from "./mailSend";
+import { MailUndoNotice } from "./MailUndoNotice";
 import { OpenMail } from "./OpenMail";
 
 export function MailboxPage({ mailId }: { mailId?: MailId }) {
   const mailbox = useMailboxState();
   const { isMobile } = useSidebarMobile();
+  const isSidebarVisible = useSidebarVisibility();
   const held = useHeldMailIds();
   if (mailbox.state !== "ready") {
     return (
@@ -37,7 +39,16 @@ export function MailboxPage({ mailId }: { mailId?: MailId }) {
   if (newest !== undefined && !isMobile) {
     return <Navigate to="/mailbox/$mailId" params={{ mailId: newest.id }} replace />;
   }
-  return <MailboxShell>{newest === undefined ? <NoMail /> : <MailQueue />}</MailboxShell>;
+  return (
+    <MailboxShell>
+      {newest === undefined ? <NoMail /> : <MailQueue />}
+      {isSidebarVisible ? null : (
+        <div className="mx-auto w-full max-w-160 shrink-0 px-(--workspace-gutter-start) pb-3 empty:hidden">
+          <MailUndoNotice />
+        </div>
+      )}
+    </MailboxShell>
+  );
 }
 
 function NoMail() {

@@ -8,7 +8,8 @@ import { create } from "zustand";
 
 import { randomUUID } from "~/lib/utils";
 
-import { changeMailDraft, type MailRef, readMailDraft } from "./mailDraft";
+import { changeMailDraft, readMailDraft } from "./mailDraft";
+import { mailKey, type MailRef } from "./mailStorage";
 import { uploadMailFile } from "./mailUpload";
 
 export interface MailUpload {
@@ -25,19 +26,17 @@ const useUploads = create<{
   readonly byMail: Readonly<Record<string, ReadonlyArray<MailUpload>>>;
 }>(() => ({ byMail: {} }));
 
-const keyOf = ({ environmentId, mailId }: MailRef) => JSON.stringify([environmentId, mailId]);
-
-const uploadsOf = (ref: MailRef) => useUploads.getState().byMail[keyOf(ref)] ?? NONE;
+const uploadsOf = (ref: MailRef) => useUploads.getState().byMail[mailKey(ref)] ?? NONE;
 
 export const useMailUploads = (ref: MailRef): ReadonlyArray<MailUpload> =>
-  useUploads(({ byMail }) => byMail[keyOf(ref)] ?? NONE);
+  useUploads(({ byMail }) => byMail[mailKey(ref)] ?? NONE);
 
 function changeUploads(
   ref: MailRef,
   change: (uploads: ReadonlyArray<MailUpload>) => ReadonlyArray<MailUpload>,
 ) {
   const next = change(uploadsOf(ref));
-  useUploads.setState(({ byMail }) => ({ byMail: { ...byMail, [keyOf(ref)]: next } }));
+  useUploads.setState(({ byMail }) => ({ byMail: { ...byMail, [mailKey(ref)]: next } }));
 }
 
 const without = (id: string) => (uploads: ReadonlyArray<MailUpload>) =>

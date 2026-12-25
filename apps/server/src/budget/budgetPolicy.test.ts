@@ -1,5 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
-import { ThreadBudgetId, type ThreadBudget, type ThreadBudgetSettings } from "@t3tools/contracts";
+import {
+  type ThreadBudget,
+  ThreadBudgetId,
+  type ThreadBudgetSettings,
+  type ThreadBudgetStop,
+} from "@t3tools/contracts";
 import { quickActionLabel, quickActionMessage } from "@t3tools/shared/quickActions";
 import * as DateTime from "effect/DateTime";
 
@@ -152,16 +157,16 @@ describe("warnings", () => {
 describe("who hears", () => {
   const kinds = (value: ThreadBudget, usedUsd: number, hour: number) =>
     userEventsOf(value, standing(value, { usedUsd, now: at(hour) }), settings).map(
-      ({ kind }) => kind,
+      ({ kinds: told }) => told,
     );
 
   it.each([
     { usd: 100, due: null, usedUsd: 109, hour: 0, heard: [] },
-    { usd: 100, due: null, usedUsd: 110, hour: 0, heard: ["over"] },
-    { usd: 100, due: null, usedUsd: 125, hour: 0, heard: ["stopped"] },
+    { usd: 100, due: null, usedUsd: 110, hour: 0, heard: [["over"]] },
+    { usd: 100, due: null, usedUsd: 125, hour: 0, heard: [["stopped", "over"]] },
     { usd: 100, due: 10, usedUsd: 0, hour: 10.4, heard: [] },
-    { usd: 100, due: 10, usedUsd: 0, hour: 10.5, heard: ["late"] },
-    { usd: null, due: 10, usedUsd: 0, hour: 10, heard: ["stopped"] },
+    { usd: 100, due: 10, usedUsd: 0, hour: 10.5, heard: [["late"]] },
+    { usd: null, due: 10, usedUsd: 0, hour: 10, heard: [["stopped"]] },
   ])("the user, of $usedUsd at $hour h", ({ usd, due, usedUsd, hour, heard }) => {
     expect(kinds(budget({ usd, dueAt: due === null ? null : at(due) }), usedUsd, hour)).toEqual(
       heard,
@@ -177,7 +182,9 @@ describe("who hears", () => {
       alerts: {
         ...value.alerts,
         ...Object.fromEntries(
-          heardOf(value, usedUsd).map(({ kind, key }) => [kind, { key, at: now }]),
+          heardOf(value, usedUsd).flatMap(({ kinds: told, key }) =>
+            told.map((kind) => [kind, { key, at: now }]),
+          ),
         ),
       },
     });
@@ -200,7 +207,7 @@ describe("who hears", () => {
     const under = raised(over, 200, 113, 1);
     expect(heardOf(under, 113)).toEqual([]);
     const again = heardOf(under, 220);
-    expect(again.map(({ kind }) => kind)).toEqual(["over"]);
+    expect(again.map(({ kinds }) => kinds)).toEqual([["over"]]);
     expect(again[0]?.key).not.toBe(over.alerts?.over?.key);
 
     const stopped = told(over, 125);
@@ -212,7 +219,7 @@ describe("who hears", () => {
     );
     expect(heardOf(wentOn, 149)).toEqual([]);
     const nextStop = heardOf(wentOn, 150);
-    expect(nextStop.map(({ kind }) => kind)).toEqual(["stopped"]);
+    expect(nextStop.map(({ kinds }) => kinds)).toEqual([["stopped"]]);
     expect(nextStop[0]?.key).not.toBe(stopped.alerts?.stopped?.key);
   });
 
@@ -231,28 +238,42 @@ describe("letting it go on", () => {
   it("moves an amount by 25%, past what is used", () => {
     const value = budget({ usd: 600 });
     const target = (usedUsd: number) =>
-      goOnTargetOf(value, standing(value, { usedUsd }), start, settings);
+      goOnTargetOf(value, standing(value, { usedUsd }), start, settings, null);
     expect(target(751)).toEqual({ usd: 900 });
     expect(target(900)).toEqual({ usd: 1050 });
     expect(target(905)).toEqual({ usd: 1050 });
+    const cents = budget({ usd: 0.1, hard: true });
+    expect(
+      goOnTargetOf(cents, standing(cents, { usedUsd: 0.15 }), start, settings, null).usd,
+    ).toBeGreaterThan(0.15);
+  });
+
+  it("keeps the date it offered while half of the time to it is left", () => {
+    const value = budget({ dueAt: at(5) });
+    const offerAt = (hour: number, offered?: ThreadBudgetStop) =>
+      goOnOfferOf(value, { now: at(hour), usedUsd: 0, isTop: true, settings }, null, offered)!;
+    const offered = offerAt(9);
+    expect(offerAt(9.5, offered.to).action).toEqual(offered.action);
+    expect(offerAt(9.75, offered.to).to).toEqual({ at: at(11) });
   });
 
   it("moves a date by 25% of its span, from now once that has passed", () => {
     const value = budget({ dueAt: at(5) });
-    const target = (hour: number) =>
-      goOnTargetOf(value, standing(value, { now: at(hour) }), at(hour), settings);
+    const target = (hour: number, dueAbove: DateTime.Utc | null = null) =>
+      goOnTargetOf(value, standing(value, { now: at(hour) }), at(hour), settings, dueAbove);
     expect(target(5)).toEqual({ at: at(6.25) });
     expect(target(9)).toEqual({ at: at(10.25) });
+    expect(target(5, at(6))).toEqual({ at: at(6) });
+    expect(target(9, at(6))).toEqual({ at: at(10.25) });
   });
 
   it("names the moment in the zone of whoever reads it", () => {
     const now = at(5);
-    const { action } = goOnOfferOf(budget({ dueAt: now }), {
-      now,
-      usedUsd: 0,
-      isTop: true,
-      settings,
-    })!;
+    const { action } = goOnOfferOf(
+      budget({ dueAt: now }),
+      { now, usedUsd: 0, isTop: true, settings },
+      null,
+    )!;
     const read = (timeZone: string) => quickActionLabel(action, now.epochMilliseconds, timeZone);
     expect(read("UTC")).toBe("Let it go on, to 15:15");
     expect(read("America/New_York")).toBe("Let it go on, to 11:15");
@@ -284,6 +305,7 @@ describe("letting it go on", () => {
               standing(value, { usedUsd, now, live }),
               now,
               live,
+              null,
             );
             expect(standing({ ...value, wentOnTo }, { usedUsd, now, live })).toMatchObject({
               isOutOfMoney: false,

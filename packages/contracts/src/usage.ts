@@ -298,6 +298,26 @@ export const ThreadUsageCounted = Schema.Struct({
 });
 export type ThreadUsageCounted = typeof ThreadUsageCounted.Type;
 
+export const ThreadUsageElsewhere = Schema.Struct({
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  title: Schema.optionalKey(Schema.String),
+  startedBy: ThreadId,
+  managerOf: Schema.optionalKey(Schema.Array(ThreadId)),
+  firstAt: Schema.String,
+  usage: ThreadUsageScope,
+  under: ForwardCompatibleArray(
+    Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId }),
+  ),
+});
+export type ThreadUsageElsewhere = typeof ThreadUsageElsewhere.Type;
+
+export const ThreadUsageMissing = Schema.Struct({
+  environmentId: EnvironmentId,
+  label: Schema.String,
+});
+export type ThreadUsageMissing = typeof ThreadUsageMissing.Type;
+
 /** One thread's usage as `t3_thread_usage` answers it, for agents and for linked environments. */
 export const ThreadUsageEntry = Schema.Struct({
   threadId: ThreadId,
@@ -308,17 +328,31 @@ export const ThreadUsageEntry = Schema.Struct({
   ),
   ...ThreadUsageTreeFields,
   counted: Schema.optionalKey(ForwardCompatibleArray(ThreadUsageCounted)),
+  elsewhere: Schema.optionalKey(ForwardCompatibleArray(ThreadUsageElsewhere)),
+  missing: Schema.optionalKey(ForwardCompatibleArray(ThreadUsageMissing)),
 });
 export type ThreadUsageEntry = typeof ThreadUsageEntry.Type;
+
+export const ThreadUsageStarted = Schema.Struct({
+  launched: ForwardCompatibleArray(
+    Schema.Struct({ ...ThreadUsageEntry.fields, startedBy: ThreadId }),
+  ),
+  elsewhere: ForwardCompatibleArray(ThreadUsageElsewhere),
+  missing: ForwardCompatibleArray(ThreadUsageMissing),
+});
+export type ThreadUsageStarted = typeof ThreadUsageStarted.Type;
 
 /** Threads that do not exist are left out. */
 export const ThreadUsageRead = Schema.Struct({
   threads: Schema.Array(ThreadUsageEntry),
   onKeyUsd: Schema.optionalKey(Schema.Number),
+  started: Schema.optionalKey(ThreadUsageStarted),
 });
 export type ThreadUsageRead = typeof ThreadUsageRead.Type;
 
 export const THREAD_USAGE_READ_MAX_THREADS = 200;
+
+export const THREAD_USAGE_STARTED_BY_MAX_THREADS = 2_000;
 
 export const ThreadTokenBurnRate = Schema.Struct({
   threadId: ThreadId,

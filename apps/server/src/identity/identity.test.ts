@@ -10,6 +10,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
+import { makeMcpTestBaseLayer } from "../../testkit/McpToolkitSupport.ts";
 import * as Identity from "./index.ts";
 
 const ENV_1 = EnvironmentId.make("env-1");
@@ -69,11 +70,6 @@ describe("identity empty wiring and seams (A2, A3)", () => {
         );
         expect(ghError.code).toBe("not_available");
 
-        const quoteError = yield* Effect.flip(
-          handlers[WS_METHODS.identityResolveQuote]({ request: { messageId: MSG_1 } }),
-        );
-        expect(quoteError.code).toBe("not_available");
-
         const confirmError = yield* Effect.flip(
           handlers[WS_METHODS.identityConfirmMessage]({
             statement: SAMPLE_STATEMENT,
@@ -90,6 +86,6 @@ describe("identity empty wiring and seams (A2, A3)", () => {
           }),
         );
         expect(notifyError.code).toBe("not_available");
-      }).pipe(Effect.provide(Identity.layer)),
+      }).pipe(Effect.provide(makeMcpTestBaseLayer())),
   );
 });

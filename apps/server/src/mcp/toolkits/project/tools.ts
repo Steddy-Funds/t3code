@@ -41,6 +41,7 @@ import * as ServerSettings from "../../../serverSettings.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
 import * as DelegateLaunches from "../../../orchestration-v2/DelegateLaunches.ts";
+import { QuoteResolver } from "../../../identity/QuoteResolver.ts";
 import * as ThreadLaunchService from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -284,6 +285,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     ...shared.dependencies,
     ComputeService,
     ThreadLaunchService.ThreadLaunchService,
+    QuoteResolver,
     DelegateLaunches.DelegateLaunches,
     ManagedProjectFolders.ManagedProjectFolders,
     GitVcsDriver.GitVcsDriver,

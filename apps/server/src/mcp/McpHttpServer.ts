@@ -353,24 +353,21 @@ const withLinkLabel = (
     : { ...invocation, client: { ...invocation.client, label } };
 };
 
-const decodeLinkEnvironment = Schema.decodeUnknownOption(EnvironmentId);
-
-const withLinkEnvironment = (
-  invocation: McpInvocationContext.McpInvocationScope,
-  request: HttpServerRequest.HttpServerRequest,
+const withPeerIdentity = (
+  scope: McpInvocationContext.McpInvocationScope,
 ): McpInvocationContext.McpInvocationScope => {
-  const header = request.headers[McpInvocationContext.LINK_ENVIRONMENT_HEADER];
+  const client = scope.client;
   if (
-    header === undefined ||
-    invocation.client?.linked !== true ||
-    invocation.thread !== undefined
-  ) {
-    return invocation;
-  }
-  const decoded = decodeLinkEnvironment(header.trim());
-  return Option.isNone(decoded)
-    ? invocation
-    : { ...invocation, client: { ...invocation.client, peerEnvironmentId: decoded.value } };
+    client?.linked !== true ||
+    scope.thread !== undefined ||
+    client.peerEnvironmentId !== undefined
+  )
+    return scope;
+  const name = client.label.replace(/^T3 Code · /, "").trim();
+  return {
+    ...scope,
+    client: { ...client, peerEnvironmentId: EnvironmentId.make(name || client.sessionId) },
+  };
 };
 
 const decodePeerAttestedQuotes = Schema.decodeUnknownOption(Schema.Array(PeerAttestedQuote));
@@ -564,8 +561,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       });
     }
     const asked = withModeLimit(
-      withLinkEnvironment(
-        withSpareTokens(withLinkLabel(withSenderThread(invocation, request), request), request),
+      withSpareTokens(
+        withLinkLabel(withSenderThread(withPeerIdentity(invocation), request), request),
         request,
       ),
       request,

@@ -20,14 +20,15 @@ export * as QuoteResolver from "./QuoteResolver.ts";
 export * as Overrides from "./Overrides.ts";
 export * as BackSigning from "./BackSigning.ts";
 
-export const layer = Layer.mergeAll(
+export const layerCore = Layer.mergeAll(
   IdentityRoster.layer,
   GitHubKeys.layer,
   SignatureCheck.layer,
-  QuoteResolver.layer,
   Overrides.layer,
   BackSigning.layer,
 );
+
+export const layer = QuoteResolver.layer.pipe(Layer.provideMerge(layerCore));
 
 export const identityHandlers = Effect.gen(function* () {
   return handlerGroup<`identity.${string}`>()({

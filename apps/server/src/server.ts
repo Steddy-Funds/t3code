@@ -1029,7 +1029,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       Layer.provideMerge(HostedSites.layer),
     ),
     HostedSiteComments.layer,
-    Identity.layer,
+    Identity.layerCore,
   ).pipe(Layer.provide(ProcessRunner.layer), Layer.provide(layerServerEnvironment)),
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -1301,7 +1301,7 @@ const layerMakeRoutes = Layer.mergeAll(
       PeerMachineRelay.layer,
       PeerClientPairing.layer,
     ).pipe(
-      Layer.provideMerge(Identity.QuoteResolver.layer),
+      Layer.provideMerge(Identity.layer),
       Layer.provideMerge(PeerMcpClient.layer),
       Layer.provideMerge(PeerLinks.layer),
     ),

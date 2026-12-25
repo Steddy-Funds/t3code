@@ -13,7 +13,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as QuoteResolver from "../identity/QuoteResolver.ts";
@@ -195,7 +194,7 @@ const make = Effect.gen(function* () {
   const providers = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
-  const quoteResolverOpt = yield* Effect.serviceOption(QuoteResolver.QuoteResolver);
+  const quoteResolver = yield* QuoteResolver.QuoteResolver;
   // One registration at a time a thread: two parallel calls must not make two participants.
   const registering = yield* KeyedLock.make<ThreadId>();
 
@@ -544,15 +543,9 @@ const make = Effect.gen(function* () {
     const { serverId, participantId } = registration;
     let message = input.message?.trim() ?? "";
     if (input.quotes !== undefined && input.quotes.length > 0) {
-      if (Option.isNone(quoteResolverOpt)) {
-        return yield* new OrchestratorMcpFailure({
-          code: "capability_denied",
-          message: "Signed quotes are not available on this server.",
-        });
-      }
       const caller =
         input.scope === undefined ? { threadId } : QuoteResolver.quoteCallerFromScope(input.scope);
-      const records = yield* quoteResolverOpt.value.fromRequests(caller, input.quotes);
+      const records = yield* quoteResolver.fromRequests(caller, input.quotes);
       const blocks = records.flatMap((record) =>
         record.quote === undefined ? [] : [QuoteResolver.formatQuoteAsPlainFallback(record.quote)],
       );

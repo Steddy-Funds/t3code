@@ -174,7 +174,7 @@ const make = Effect.gen(function* () {
   const crypto = yield* Digest.Digest;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const gatewayKeys = yield* GatewayKeys.GatewayKeys;
-  const quoteResolverOpt = yield* Effect.serviceOption(QuoteResolver.QuoteResolver);
+  const quoteResolver = yield* QuoteResolver.QuoteResolver;
   const decodeQuoteRequests = Schema.decodeUnknownOption(Schema.Array(QuoteRequest));
 
   const isForSpareTokens = (toolName: string, args: { readonly action?: unknown }, scope: Scope) =>
@@ -287,13 +287,8 @@ const make = Effect.gen(function* () {
             message: "Invalid quote request.",
           });
         }
-        if (Option.isNone(quoteResolverOpt)) {
-          return yield* new OrchestratorMcpFailure({
-            code: "capability_denied",
-            message: "Signed quotes are not available on this server.",
-          });
-        }
-        const resolvedRecords = yield* quoteResolverOpt.value.fromRequests(
+
+        const resolvedRecords = yield* quoteResolver.fromRequests(
           QuoteResolver.quoteCallerFromScope(scope),
           decodedQuotes.value,
         );
@@ -305,7 +300,11 @@ const make = Effect.gen(function* () {
           const attestedOut: Array<PeerAttestedQuote> = [];
           for (const record of resolvedRecords) {
             const quote = record.quote;
-            if (quote === undefined || quote.found === "not_found") continue;
+            if (quote === undefined || quote.found === "not_found")
+              return yield* new OrchestratorMcpFailure({
+                code: "invalid_request",
+                message: "Nothing sent: a quote could not be found.",
+              });
             if (quote.signature !== undefined) {
               const carried = yield* Effect.try({
                 try: () =>
@@ -359,7 +358,7 @@ const make = Effect.gen(function* () {
           if (attestedOut.length > 0) {
             peerAttestedQuotes = attestedOut;
           }
-          const rawAnswers = yield* quoteResolverOpt.value.rawAnswersFor(resolvedRecords);
+          const rawAnswers = yield* quoteResolver.rawAnswersFor(resolvedRecords);
           if (rawAnswers.length > 0) {
             peerQuoteAnswers = rawAnswers;
           }

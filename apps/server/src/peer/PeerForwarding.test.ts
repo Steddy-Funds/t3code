@@ -1,3 +1,4 @@
+import * as Identity from "../identity/index.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -765,6 +766,7 @@ it.effect(
         }).pipe(
           Effect.provide(
             PeerForwarding.layer.pipe(
+              Layer.provide(Identity.layer),
               Layer.provide(
                 layerOrchestrationCore("peer-forwarding-policy").pipe(
                   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),

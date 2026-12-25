@@ -1,3 +1,4 @@
+import * as Identity from "../identity/index.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -327,7 +328,10 @@ const layerPeerCore = Layer.mergeAll(PeerLinks.layer, HandoffGit.layer).pipe(
 
 const layerPeerClients = PeerMcpClient.layer.pipe(Layer.provideMerge(layerPeerCore));
 
-const layerPeerForwarding = PeerForwarding.layer.pipe(Layer.provideMerge(layerPeerClients));
+const layerPeerForwarding = PeerForwarding.layer.pipe(
+  Layer.provideMerge(Identity.layer),
+  Layer.provideMerge(layerPeerClients),
+);
 
 const layerPeersAndHandoff = Layer.mergeAll(
   PeerLinkRequests.layer,
@@ -396,6 +400,7 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   ),
   Layer.provide(
     TalkTo.layer.pipe(
+      Layer.provide(layerPeerForwarding),
       Layer.provide(
         Layer.mergeAll(RuntimeLayer.layerEventSink, IdAllocator.layer, McpClientOAuth.layer),
       ),

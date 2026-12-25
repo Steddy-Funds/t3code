@@ -1,0 +1,239 @@
+import { makeMcpTestBaseLayer } from "../../testkit/McpToolkitSupport.ts";
+import { expect, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
+import {
+  EnvironmentId,
+  MessageId,
+  ThreadId,
+  type SignedStatement,
+  type OrchestrationV2ConversationMessage,
+  type SignatureVerdict,
+  WS_METHODS,
+} from "@t3tools/contracts";
+import { signedBlock } from "@t3tools/shared/signedText";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as TestClock from "effect/testing/TestClock";
+import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
+import { liveThreadShell, idleThreadProjection } from "../mcp/McpToolAccess.testkit.ts";
+import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
+import { PeerLinks } from "../peer/PeerLinks.ts";
+import { PeerMcpClient } from "../peer/PeerMcpClient.ts";
+
+import * as Identity from "./index.ts";
+import { appendQuoteReferences, QuoteResolver } from "./QuoteResolver.ts";
+
+const here = EnvironmentId.make("env-test");
+const environmentId = EnvironmentId.make("env-remote");
+const threadId = ThreadId.make("source");
+const messageId = MessageId.make("approval");
+const ref = { environmentId, threadId, messageId };
+const date = "2026-12-25T19:32:15.747Z";
+const now = DateTime.makeUnsafe(date);
+const armored = "-----BEGIN PGP SIGNATURE-----\n\nAAAA\n-----END PGP SIGNATURE-----";
+const statement: SignedStatement = {
+  version: 1,
+  signers: ["github:acme-test"],
+  to: { environmentId, threadId },
+  id: messageId,
+  date,
+  kind: "message",
+  files: [],
+};
+const block = (id = messageId) =>
+  signedBlock.render({ statement: { ...statement, id }, text: "approve", armored }, "sig");
+const original: OrchestrationV2ConversationMessage = {
+  id: messageId,
+  threadId,
+  text: "approve",
+  createdBy: "user",
+  creationSource: "mcp",
+  runId: null,
+  nodeId: null,
+  role: "user",
+  attachments: [],
+  streaming: false,
+  createdAt: now,
+  updatedAt: now,
+};
+const shell = liveThreadShell(threadId);
+const base = makeMcpTestBaseLayer({ environmentDescriptor: descriptorOf(here, "Test") });
+const data = (
+  messages: OrchestrationV2ConversationMessage[] = [],
+  call: PeerMcpClient["Service"]["call"] = () => Effect.die("unexpected lookup"),
+) =>
+  Layer.mergeAll(
+    Layer.effect(
+      ThreadManagementService,
+      Effect.map(ThreadManagementService, (real) =>
+        ThreadManagementService.of({
+          ...real,
+          getThreadShell: (id) => Effect.succeed(id === threadId ? shell : null),
+          getProjectThreadRecords: () =>
+            Effect.succeed({ ...idleThreadProjection(shell), messages }),
+          getMessagesById: () => Effect.succeed(new Map(messages.map((m) => [m.id, m]))),
+        }),
+      ),
+    ),
+    Layer.effect(
+      PeerLinks,
+      Effect.map(PeerLinks, (real) =>
+        PeerLinks.of({
+          ...real,
+          get: (id) =>
+            Effect.succeed(
+              id === environmentId
+                ? Option.some({
+                    environmentId,
+                    label: "Remote",
+                    urls: ["https://remote.example"],
+                    access: "auto",
+                    linkedAt: now,
+                    expiresAt: DateTime.add(now, { days: 1 }),
+                    lastReachedAt: now,
+                    lastError: null,
+                  })
+                : Option.none(),
+            ),
+        }),
+      ),
+    ),
+    Layer.succeed(PeerMcpClient, { call }),
+  ).pipe(Layer.provideMerge(base));
+const resolver = (
+  options: {
+    messages?: OrchestrationV2ConversationMessage[];
+    verdict?: SignatureVerdict;
+    call?: PeerMcpClient["Service"]["call"];
+  } = {},
+) =>
+  Layer.fresh(Identity.QuoteResolver.layer).pipe(
+    Layer.provide(
+      Layer.succeed(Identity.SignatureCheck.SignatureCheck, {
+        recheckUnknown: () => Effect.succeed(0),
+        check: (submission) =>
+          Effect.succeed({
+            ...submission,
+            checkedAt: date,
+            fingerprint: "ACME",
+            verdict: options.verdict ?? { is: "valid" },
+          }),
+      }),
+    ),
+    Layer.provide(data(options.messages, options.call)),
+  );
+
+it.effect("the production identity layer checks a pasted signature through its own checker", () =>
+  Effect.gen(function* () {
+    const checker = yield* Identity.SignatureCheck.SignatureCheck;
+    const spy = vi.spyOn(checker, "check");
+    try {
+      const handlers = yield* Identity.identityHandlers;
+      yield* handlers[WS_METHODS.identityResolveQuote]({ request: { carried: block() } });
+      expect(spy).toHaveBeenCalledOnce();
+    } finally {
+      spy.mockRestore();
+    }
+  }).pipe(Effect.provide(base)),
+);
+
+it.effect(
+  "preserves the writer's qualification alongside the original and flattens only a bare chip",
+  () => {
+    const messages = [original];
+    return Effect.gen(function* () {
+      const quotes = yield* QuoteResolver;
+      const records = yield* quotes.fromRequests({ threadId }, [{ messageId }]);
+      for (const words of ["yes, but only on staging", ""]) {
+        const id = MessageId.make(words ? "reply" : "forward");
+        const attached = appendQuoteReferences(words, records);
+        messages.push({ ...original, id, text: attached.text, context: attached.context! });
+        const next = yield* quotes.fromRequests({ threadId }, [{ messageId: id }]);
+        expect(next.map((r) => r.quote?.text)).toEqual(
+          words ? [attached.text, original.text] : [original.text],
+        );
+      }
+    }).pipe(Effect.provide(resolver({ messages })));
+  },
+);
+
+it.effect(
+  "a linked server alone can attest an unknown key and never establish a verified signer",
+  () =>
+    Effect.gen(function* () {
+      const quotes = yield* QuoteResolver;
+      const req = { carried: block() };
+      const peer = yield* quotes.fromRequests({ attestedBy: environmentId, environmentId: here }, [
+        req,
+      ]);
+      expect(peer[0]?.quote).toMatchObject({ found: "original", attestedBy: environmentId });
+      expect(peer[0]?.quote).not.toHaveProperty("signature");
+      expect(
+        (yield* quotes.fromRequests({ linkedEnvironments: false }, [req]))[0]?.quote?.found,
+      ).toBe("not_found");
+    }).pipe(Effect.provide(resolver({ verdict: { is: "unknown_key" } }))),
+);
+
+const remote = (signedBlock?: string) =>
+  resolver({
+    call: () =>
+      Effect.succeed({
+        items: [
+          {
+            itemId: "item",
+            messageId,
+            text: "peer text",
+            createdBy: null,
+            standing: signedBlock ? "person" : "unsigned",
+            signedBlock,
+            updatedAt: date,
+          },
+        ],
+        hasMore: false,
+      } as never),
+  });
+it.effect("a different signed message cannot stand in for the requested one", () =>
+  Effect.gen(function* () {
+    const quotes = yield* QuoteResolver;
+    const quote = yield* quotes.resolveOne(ref);
+    expect(quote).not.toHaveProperty("signature");
+    expect(quote.text).not.toBe("approve");
+  }).pipe(Effect.provide(remote(block(MessageId.make("another"))))),
+);
+
+it.effect("an old peer without an author does not speak for the user", () =>
+  Effect.gen(function* () {
+    const quotes = yield* QuoteResolver;
+    const quote = yield* quotes.resolveOne(ref);
+    expect(quote).toMatchObject({ attestedBy: environmentId });
+    expect(quote).not.toMatchObject({ author: { createdBy: "user" } });
+  }).pipe(Effect.provide(remote())),
+);
+
+it.effect("one five second deadline bounds the remote work for a whole paste", () => {
+  let calls = 0;
+  return Effect.gen(function* () {
+    const quotes = yield* QuoteResolver;
+    const text = Array.from({ length: 30 }, (_, i) => block(MessageId.make(`msg-${i}`))).join("\n");
+    const fiber = yield* Effect.forkChild(quotes.fromText(text));
+    yield* TestClock.adjust("5 seconds");
+    expect.soft(calls).toBeGreaterThan(1);
+    expect(calls).toBeLessThan(30);
+    expect(fiber.pollUnsafe()).toBeDefined();
+    const result = yield* Fiber.join(fiber);
+    expect(result.records).toHaveLength(30);
+    expect(result.records.every((r) => r.quote?.found === "carried")).toBe(true);
+  }).pipe(
+    Effect.provide(
+      resolver({
+        call: () => {
+          calls++;
+          return Effect.never;
+        },
+      }),
+    ),
+  );
+});

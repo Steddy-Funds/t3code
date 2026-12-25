@@ -109,7 +109,7 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const settings = yield* ServerSettings.ServerSettingsService;
   const random = yield* SecureRandom.SecureRandom;
-  const quoteResolverOpt = yield* Effect.serviceOption(QuoteResolver.QuoteResolver);
+  const quoteResolver = yield* QuoteResolver.QuoteResolver;
   const arrived = yield* Queue.sliding<void>(1);
   const followed = yield* FiberMap.make<ThreadId>();
 
@@ -394,16 +394,14 @@ const make = Effect.gen(function* () {
       serverName: registration.serverName,
     });
     const quoteRecords: QuoteContextRecord[] = [];
-    if (Option.isSome(quoteResolverOpt)) {
-      for (const message of messages) {
-        const scanned = yield* quoteResolverOpt.value.fromText(message.body).pipe(
-          Effect.orElseSucceed(() => ({
-            text: message.body,
-            records: [] as ReadonlyArray<QuoteContextRecord>,
-          })),
-        );
-        quoteRecords.push(...scanned.records);
-      }
+    for (const message of messages) {
+      const scanned = yield* quoteResolver.fromText(message.body).pipe(
+        Effect.orElseSucceed(() => ({
+          text: message.body,
+          records: [] as ReadonlyArray<QuoteContextRecord>,
+        })),
+      );
+      quoteRecords.push(...scanned.records);
     }
     const quoted = QuoteResolver.appendQuoteReferences(baseText, quoteRecords);
     const delivery: TalkToRegistrations.Delivery = {

@@ -295,7 +295,6 @@ const make = Effect.gen(function* () {
         [McpInvocationContext.LINK_LABEL_HEADER]: encodeURIComponent(
           `${PeerLinks.LINK_CLIENT_NAME_PREFIX}${descriptor.label}`.toWellFormed(),
         ),
-        [McpInvocationContext.LINK_ENVIRONMENT_HEADER]: descriptor.environmentId,
       };
       const metaEntries: Record<string, unknown> = {};
       if (input.peerAttestedQuotes !== undefined && input.peerAttestedQuotes.length > 0) {

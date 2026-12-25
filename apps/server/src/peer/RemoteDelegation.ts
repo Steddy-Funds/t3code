@@ -178,7 +178,7 @@ const make = Effect.gen(function* () {
   const followRetry = yield* FollowRetrySchedule;
   const forwarding = yield* PeerForwarding.PeerForwarding;
   const links = yield* PeerLinks.PeerLinks;
-  const quoteResolverOpt = yield* Effect.serviceOption(QuoteResolver.QuoteResolver);
+  const quoteResolver = yield* QuoteResolver.QuoteResolver;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -386,10 +386,10 @@ const make = Effect.gen(function* () {
       const key = input.clientRequestId ?? (yield* random.uuidV4());
       const task = taskPrompt(input);
       const localQuoteContext =
-        input.quotes !== undefined && input.quotes.length > 0 && Option.isSome(quoteResolverOpt)
+        input.quotes !== undefined && input.quotes.length > 0
           ? QuoteResolver.appendQuoteReferences(
               task,
-              yield* quoteResolverOpt.value.fromRequests(
+              yield* quoteResolver.fromRequests(
                 QuoteResolver.quoteCallerFromScope(scope),
                 input.quotes,
               ),

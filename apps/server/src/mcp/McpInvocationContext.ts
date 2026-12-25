@@ -99,8 +99,6 @@ export const QUESTION_CURSOR_HEADER = "t3-question-cursor";
  */
 export const LINK_LABEL_HEADER = "t3-link-label";
 
-export const LINK_ENVIRONMENT_HEADER = "t3-link-environment";
-
 export const PEER_ATTESTED_QUOTES_META_KEY = "t3/peerAttestedQuotes";
 
 export const PEER_QUOTE_ANSWERS_META_KEY = "t3/peerQuoteAnswers";

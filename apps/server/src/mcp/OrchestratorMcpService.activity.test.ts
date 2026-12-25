@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import {
+  ComposerContextId,
   EnvironmentId,
   MessageId,
   NodeId,
@@ -1009,6 +1010,99 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
             maxCharsPerItem: 50_000,
           });
           expect(underHugeTitle.items[0]?.text?.length).toBeGreaterThan(1_000);
+        }).pipe(Effect.provide(layer));
+      }),
+  );
+
+  it.effect(
+    "pages quote openings within the item budget and omits unsigned standing without a roster",
+    () =>
+      Effect.gen(function* () {
+        const shell = makeShell({ threadId: parentThreadId, title: "Parent" });
+        const id = MessageId.make("message");
+        const itemId = TurnItemId.make("item");
+        const projection = makeProjection(shell);
+        const source = { environmentId, threadId: parentThreadId, messageId: id };
+        const text = "q".repeat(20000);
+        const row = makeAssistantMessageTimelineRow({
+          position: 0,
+          sourceThreadId: parentThreadId,
+          sourceItemId: itemId,
+          messageId: id,
+          text: "ok",
+        });
+        let quoted = false;
+        const layer = layerService({
+          getThreadShell: () => Effect.succeed(shell),
+          getThreadRecords: () =>
+            Effect.succeed({
+              ...projection,
+              messages: [
+                {
+                  threadId: parentThreadId,
+                  id,
+                  text: "ok",
+                  createdBy: "user" as const,
+                  creationSource: "mcp" as const,
+                  role: "user" as const,
+                  attachments: [],
+                  streaming: false,
+                  runId: null,
+                  nodeId: null,
+                  createdAt: now,
+                  updatedAt: now,
+                  ...(quoted
+                    ? {
+                        context: {
+                          version: 1 as const,
+                          records: [
+                            {
+                              kind: "quote" as const,
+                              version: 1 as const,
+                              contextId: ComposerContextId.make("quote1"),
+                              label: "quote",
+                              request: source,
+                              quote: {
+                                found: "original" as const,
+                                source,
+                                text,
+                                author: { createdBy: "user" as const },
+                                sentAt: DateTime.formatIso(now),
+                                laterFromSigner: { signed: 0, unsigned: 0 },
+                                answers: [{ messageId: id, text, covered: false }],
+                              },
+                            },
+                          ],
+                        },
+                      }
+                    : {}),
+                },
+              ],
+            }),
+          getProjectThreadRecords: () => Effect.succeed(projection),
+          getTimelinePage: () =>
+            Effect.succeed({ items: [row], totalItems: 1, hasMore: false, hasEarlier: false }),
+          getRunCount: () => Effect.succeed(0),
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const request = { threadId: parentThreadId, maxCharsPerItem: 500 };
+          const bare = yield* service.readThread(makeScope(), request);
+          expect.soft(bare.items[0]).not.toHaveProperty("standing");
+          quoted = true;
+          const page = yield* service.readThread(makeScope(), request);
+          const preview = page.items[0]?.quotes?.[0];
+          expect(preview).toMatchObject({
+            found: "preview",
+            state: "original",
+            fullLength: text.length,
+            textTruncated: true,
+            fullQuoteWithItemId: itemId,
+          });
+          expect(preview?.text.length).toBeLessThanOrEqual(498);
+          expect(preview).not.toHaveProperty("answers");
+          const full = yield* service.readThread(makeScope(), { ...request, itemId });
+          expect(full.items[0]?.quotes?.[0]).toMatchObject({ text, answers: [{ text }] });
         }).pipe(Effect.provide(layer));
       }),
   );

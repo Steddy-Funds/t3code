@@ -1,15 +1,13 @@
 import { markOfStart, wordOnSpareKey } from "../../../gatewayBudget/spareStart.ts";
 import {
   CommandId,
-  EnvironmentId,
+  type EnvironmentId,
   GitRefName,
   linkOriginIsFenced,
   MessageId,
   type ComputeRunInput,
   type ComputeStartPlace,
   type ModelSelection,
-  type OrchestrationMessageContext,
-  type QuoteContextRecord,
   ThreadId,
   OrchestratorMcpFailure,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
@@ -69,7 +67,6 @@ import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { type AgentThreadPlace, agentThreadStart } from "../../ThreadPlace.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
-import { LINK_CLIENT_NAME_PREFIX } from "../../../peer/PeerLinks.ts";
 import * as QuoteResolver from "../../../identity/QuoteResolver.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
 import * as UsageLeft from "../../../usage/UsageLeft.ts";
@@ -760,62 +757,9 @@ const launchesThread = McpToolAccess.startsThreads(
           modelSelection,
           supportedRuntimeModes: provider?.supportedRuntimeModes,
         });
-      const peerAttested =
-        scope.client?.linked === true && scope.thread === undefined
-          ? scope.client.peerAttestedQuotes
-          : undefined;
-      const hasRequestedQuotes = input.quotes !== undefined && input.quotes.length > 0;
-      const hasPeerAttested = peerAttested !== undefined && peerAttested.length > 0;
-      let resolvedMessageText = input.message ?? "";
-      let resolvedMessageContext: OrchestrationMessageContext | undefined;
-      if (resolvedMessageText.trim().length > 0 || hasRequestedQuotes || hasPeerAttested) {
-        const quoteResolverOpt = yield* Effect.serviceOption(QuoteResolver.QuoteResolver);
-        if (Option.isNone(quoteResolverOpt)) {
-          if (hasRequestedQuotes) {
-            return yield* new OrchestratorMcpFailure({
-              code: "capability_denied",
-              message: "Signed quotes are not available on this server.",
-            });
-          }
-        } else {
-          const quoteCaller = QuoteResolver.quoteCallerFromScope(scope);
-          const records: QuoteContextRecord[] = [];
-          if (hasRequestedQuotes) {
-            records.push(
-              ...(yield* quoteResolverOpt.value.fromRequests(quoteCaller, input.quotes!)),
-            );
-          }
-          if (resolvedMessageText.length > 0) {
-            const scanned = yield* quoteResolverOpt.value
-              .fromText(resolvedMessageText, quoteCaller)
-              .pipe(
-                Effect.orElseSucceed(() => ({
-                  text: resolvedMessageText,
-                  records: [] as ReadonlyArray<QuoteContextRecord>,
-                })),
-              );
-            records.push(...scanned.records);
-          }
-          if (hasPeerAttested && scope.client !== undefined) {
-            const peerEnvId =
-              scope.client.peerEnvironmentId ??
-              scope.client.senderThread?.environmentId ??
-              EnvironmentId.make(
-                scope.client.label.replace(LINK_CLIENT_NAME_PREFIX, "").trim() ||
-                  scope.client.sessionId,
-              );
-            const attested = yield* quoteResolverOpt.value
-              .fromPeerAttested(peerEnvId, peerAttested!)
-              .pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<QuoteContextRecord>));
-            records.push(...attested);
-          }
-          if (records.length > 0) {
-            const attached = QuoteResolver.appendQuoteReferences(resolvedMessageText, records);
-            resolvedMessageText = attached.text;
-            resolvedMessageContext = attached.context;
-          }
-        }
-      }
+      const resolver = yield* QuoteResolver.QuoteResolver;
+      const { text: resolvedMessageText, context: resolvedMessageContext } =
+        yield* QuoteResolver.outgoing(resolver)(scope, input.message ?? "", input.quotes);
       // A blank message is no message: clients that fill every optional field send "".
       const initialMessage =
         !resolvedMessageText.trim() &&

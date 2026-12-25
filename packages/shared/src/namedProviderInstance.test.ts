@@ -10,7 +10,11 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { draftModelPickRunsOnThread, type ProviderInstances } from "./namedProviderInstance.ts";
+import {
+  draftModelPickRunsOnThread,
+  newThreadPick,
+  type ProviderInstances,
+} from "./namedProviderInstance.ts";
 
 const claude = ProviderDriverKind.make("claudeAgent");
 const shared = ProviderInstanceId.make("claude");
@@ -89,5 +93,124 @@ describe("draftModelPickRunsOnThread", () => {
     { name: "a server that isn't known yet", picked: pick(shared), in: thread(), on: null },
   ])("keeps the pick for $name", ({ picked, in: target, on }) => {
     expect(draftModelPickRunsOnThread(picked, target, on)).toBe(false);
+  });
+});
+
+describe("newThreadPick", () => {
+  const codex = ProviderDriverKind.make("codex");
+  const standardClaude = ProviderInstanceId.make("claudeAgent");
+  const standardCodex = ProviderInstanceId.make("codex");
+  const claudeMine = ProviderInstanceId.make("claude-mine");
+  const options = [{ id: "effort", value: "xhigh" }];
+  const standards = [
+    { ...provider(standardCodex), driver: codex },
+    { ...provider(standardClaude), models: provider(shared).models },
+  ];
+  const server = (
+    providers: ReadonlyArray<ServerProvider> = standards,
+    providerInstances: ProviderInstances["settings"]["providerInstances"] = {},
+  ): ProviderInstances => ({
+    settings: { providerInstances, projectSettingsOverrides: {} },
+    providers,
+  });
+  const pickOf = (
+    selection: ModelSelection,
+    instances: ProviderInstances = server(),
+    project: ProjectId | null = projectId,
+  ) => newThreadPick({ ...instances, projectId: project, selection });
+
+  it.each([
+    ["claude-mine", standardClaude],
+    ["claude_work", standardClaude],
+    ["claudeAgent_work", standardClaude],
+    ["codex-spare", standardCodex],
+    ["codex_personal", standardCodex],
+  ])("takes the provider's standard instance for the removed %s", (removed, standard) => {
+    expect(pickOf({ ...pick(ProviderInstanceId.make(removed)), options })).toEqual({
+      instanceId: standard,
+      model: "haiku",
+      options,
+    });
+  });
+
+  it("takes it for an instance that is switched off, whatever its name", () => {
+    const work = ProviderInstanceId.make("work");
+    const off = server([...standards, { ...provider(work), enabled: false }], {
+      [work]: { driver: claude, enabled: false },
+    });
+    expect(pickOf(pick(work), off).instanceId).toBe(standardClaude);
+  });
+
+  it("takes it where only the project switched the instance off", () => {
+    const instances = server([...standards, provider(claudeMine)], {
+      [claudeMine]: { driver: claude },
+    });
+    const forProject = {
+      ...instances,
+      settings: {
+        ...instances.settings,
+        projectSettingsOverrides: {
+          [projectId]: { providerInstances: { [claudeMine]: { enabled: false } } },
+        },
+      },
+    };
+    expect(pickOf(pick(claudeMine), forProject).instanceId).toBe(standardClaude);
+    expect(pickOf(pick(claudeMine), forProject, null).instanceId).toBe(claudeMine);
+  });
+
+  const removed = pick(claudeMine);
+  it.each<readonly [string, ModelSelection, ProviderInstances]>([
+    [
+      "the instance is there",
+      removed,
+      server([...standards, provider(claudeMine)], { [claudeMine]: { driver: claude } }),
+    ],
+    [
+      "the instance is there and can't run",
+      removed,
+      server([...standards, { ...provider(claudeMine), auth: { status: "unauthenticated" } }], {
+        [claudeMine]: { driver: claude },
+      }),
+    ],
+    [
+      "the server hasn't reported the instance yet",
+      removed,
+      server(standards, { [claudeMine]: { driver: claude } }),
+    ],
+    ["the server has reported nothing yet", removed, server([])],
+    ["the provider doesn't offer the model", pick(claudeMine, "opus"), server()],
+    ["the provider has no standard instance", removed, server([provider(shared)])],
+    ["the name tells no provider", pick(ProviderInstanceId.make("work")), server()],
+    [
+      "the name only starts like a provider",
+      pick(ProviderInstanceId.make("codexlike-one")),
+      server(),
+    ],
+    [
+      "the standard instance is signed out",
+      removed,
+      server([{ ...provider(standardClaude), auth: { status: "unauthenticated" } }]),
+    ],
+    [
+      "the standard instance isn't installed",
+      removed,
+      server([{ ...provider(standardClaude), installed: false }]),
+    ],
+    [
+      "the standard instance is switched off",
+      removed,
+      server([{ ...provider(standardClaude), enabled: false }], {
+        [standardClaude]: { driver: claude, enabled: false },
+      }),
+    ],
+    [
+      "the standard instance itself is what was picked",
+      pick(standardClaude),
+      server([{ ...provider(standardClaude), enabled: false }], {
+        [standardClaude]: { driver: claude, enabled: false },
+      }),
+    ],
+  ])("leaves the pick alone when %s", (_, selection, instances) => {
+    expect(pickOf(selection, instances)).toBe(selection);
   });
 });

@@ -309,6 +309,8 @@ import {
   type ComposerImageAttachment,
   type DraftThreadEnvMode,
   composerTargetKey,
+  newThreadDraftModelState,
+  useComposerDraftModelState,
   useComposerDraftStore,
   DraftId,
 } from "../composerDraftStore";
@@ -853,18 +855,10 @@ export default function ChatView(props: ChatViewProps) {
   const composerRuntimeMode = useComposerDraftStore(
     (store) => store.getComposerDraft(composerDraftTarget)?.runtimeMode ?? null,
   );
-  const composerActiveProvider = useComposerDraftStore(
-    (store) => store.getComposerDraft(composerDraftTarget)?.activeProvider ?? null,
-  );
   const composerModelSelectionExplicit = useComposerDraftStore(
     (store) => store.getComposerDraft(composerDraftTarget)?.modelSelectionExplicit === true,
   );
-  const composerSelectedModelSelection = useComposerDraftStore((store) => {
-    const draft = store.getComposerDraft(composerDraftTarget);
-    return draft?.activeProvider
-      ? (draft.modelSelectionByProvider[draft.activeProvider] ?? null)
-      : null;
-  });
+  const storedComposerModelState = useComposerDraftModelState(composerDraftTarget);
   const setComposerDraftPrompt = useComposerDraftStore((store) => store.setPrompt);
   const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
   const composerImagesRef = useRef<ComposerImageAttachment[]>([]);
@@ -1647,6 +1641,17 @@ export default function ChatView(props: ChatViewProps) {
     { modelSelectionExplicit: composerModelSelectionExplicit },
     threadHasStarted(activeThread),
   );
+  const composerModelState = threadHasStarted(activeThread)
+    ? storedComposerModelState
+    : newThreadDraftModelState(storedComposerModelState, {
+        settings,
+        providers: providerStatuses,
+        projectId: activeProject?.id ?? null,
+      });
+  const composerActiveProvider = composerModelState.activeProvider;
+  const composerSelectedModelSelection = composerActiveProvider
+    ? (composerModelState.modelSelectionByProvider[composerActiveProvider] ?? null)
+    : null;
   const selectedProviderByThreadId = composerModelSelectionApplies ? composerActiveProvider : null;
   // A handoff can start in the detail projection before the shell catches up.
   const composerThreadModelSelection =

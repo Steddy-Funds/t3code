@@ -232,6 +232,43 @@ describe("mobile model options", () => {
     expect(resolveSelectableModelSelection(null, disabled, null)).toBe(disabled);
   });
 
+  it("moves a pick of a removed or switched-off instance to its provider's standard one", () => {
+    const usable = { installed: true, auth: { status: "authenticated" } };
+    const model = { slug: "claude-sonnet-5", name: "Sonnet 5", isCustom: false };
+    const effort = {
+      id: "effort",
+      label: "Effort",
+      type: "select",
+      options: [
+        { id: "high", label: "High" },
+        { id: "xhigh", label: "Extra high" },
+      ],
+    };
+    const claude = {
+      ...usable,
+      driver: "claudeAgent",
+      models: [{ ...model, capabilities: { optionDescriptors: [effort] } }],
+    };
+    const config = {
+      providers: [
+        { ...usable, instanceId: "codex", driver: "codex", enabled: true, models: [] },
+        { ...claude, instanceId: "claudeAgent", enabled: true },
+        { ...claude, instanceId: "claude-spare", enabled: false },
+      ],
+    } as unknown as ServerConfig;
+    const pick = (instanceId: string, slug = model.slug) => ({
+      instanceId: ProviderInstanceId.make(instanceId),
+      model: slug,
+      options: [{ id: "effort", value: "xhigh" }],
+    });
+
+    for (const resolve of [resolveSelectableModelSelection, resolveDefaultableModelSelection]) {
+      expect(resolve(config, pick("claude-mine"), null)).toEqual(pick("claudeAgent"));
+      expect(resolve(config, pick("claude-spare"), null)).toEqual(pick("claudeAgent"));
+      expect(resolve(config, pick("claude-mine", "claude-gone-1"), null)).toBeNull();
+    }
+  });
+
   it("keeps legacy models out of implicit defaults", () => {
     const config = {
       providers: [

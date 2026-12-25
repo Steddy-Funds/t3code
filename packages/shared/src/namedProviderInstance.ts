@@ -1,10 +1,13 @@
 import {
+  defaultInstanceIdForDriver,
   isProviderAvailable,
   type ModelSelection,
   type OrchestrationV2ThreadShell,
   type ProjectId,
+  type ProviderDriverKind,
   type ProviderInstanceId,
   resolveProjectProviderInstanceEnabled,
+  resolveReportedProviderEnabled,
   type ServerProvider,
   type ServerSettings,
 } from "@t3tools/contracts";
@@ -92,6 +95,52 @@ export const userModelSelection = ({
     ) !== undefined
     ? selection
     : { ...selection, instanceId: userInstanceId };
+};
+
+const instanceIdNamesDriver = (instanceId: ProviderInstanceId, driver: ProviderDriverKind) => {
+  const [firstWord] = instanceId.split(/[-_]/);
+  const [shortDriverName] = driver.split(/(?=[A-Z])/);
+  return firstWord === driver || firstWord === shortDriverName;
+};
+
+export const newThreadPick = ({
+  settings,
+  providers,
+  projectId,
+  selection,
+}: {
+  readonly settings: ProviderInstances["settings"] | undefined;
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly projectId: ProjectId | null;
+  readonly selection: ModelSelection;
+}): ModelSelection => {
+  const { instanceId, model } = selection;
+  const isSwitchedOn = (id: ProviderInstanceId) => {
+    const reported = providers.find((provider) => provider.instanceId === id);
+    if (settings === undefined) return reported?.enabled === true;
+    return reported === undefined
+      ? resolveProjectProviderInstanceEnabled(settings, projectId, id)
+      : resolveReportedProviderEnabled(settings, projectId, reported);
+  };
+  if (isSwitchedOn(instanceId)) return selection;
+  const knownDriver =
+    providers.find((provider) => provider.instanceId === instanceId)?.driver ??
+    (settings && instanceConfig(settings, instanceId)?.driver);
+  const standard = providers.find(
+    ({ instanceId: id, driver }) =>
+      id === defaultInstanceIdForDriver(driver) &&
+      (knownDriver === undefined
+        ? instanceIdNamesDriver(instanceId, driver)
+        : driver === knownDriver),
+  );
+  return standard !== undefined &&
+    standard.instanceId !== instanceId &&
+    standard.installed &&
+    isSwitchedOn(standard.instanceId) &&
+    !providerCannotRun(standard) &&
+    advertisedModel(standard, model) !== undefined
+    ? { ...selection, instanceId: standard.instanceId }
+    : selection;
 };
 
 export const threadStartedByUser = (

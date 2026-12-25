@@ -155,6 +155,7 @@ import { RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
 
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
+import * as DelegateLaunches from "./orchestration-v2/DelegateLaunches.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
@@ -1245,6 +1246,7 @@ const SERVER_CONFIG_WS_RPC_TAGS = [
   WS_METHODS.serverUpsertKeybinding,
   WS_METHODS.serverRemoveKeybinding,
   WS_METHODS.serverRefreshProviders,
+  WS_METHODS.serverCheckProviderOutages,
 ] as const;
 export const ServerConfigWsRpcGroup = pickServerWsRpcGroup(SERVER_CONFIG_WS_RPC_TAGS);
 
@@ -2268,6 +2270,7 @@ export const layerServerConfigWsRpc = (options: {
       const directEndpoints = yield* DirectEndpoints.DirectEndpoints;
       const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
       const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+      const delegateLaunches = yield* DelegateLaunches.DelegateLaunches;
       const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
       const config = yield* ServerConfig.ServerConfig;
@@ -2503,6 +2506,8 @@ export const layerServerConfigWsRpc = (options: {
           Effect.fnUntraced(function* (rule) {
             return compactKeybindingsResult(yield* keybindings.removeKeybindingRule(rule), rule);
           }),
+        [WS_METHODS.serverCheckProviderOutages]: ({ instanceId, model }) =>
+          Effect.map(delegateLaunches.lookNow(instanceId, model), (outages) => ({ outages })),
         [WS_METHODS.serverRefreshProviders]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* (input) {

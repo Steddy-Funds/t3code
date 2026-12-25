@@ -1,3 +1,7 @@
+// oxlint-disable effecttsgo/node-builtin-import -- two real servers show where a redirected key goes
+import * as NodeHttp from "node:http";
+import type * as NodeNet from "node:net";
+
 import { assert, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -258,6 +262,37 @@ describe("GatewayBudgetClient", () => {
       Effect.provideService(FetchHttpClient.Fetch, redirectingFetch),
     );
   });
+
+  it.live("never sends the key on to where a gateway redirects", () =>
+    Effect.gen(function* () {
+      const asked: string[] = [];
+      const listen = (name: string, respond: NodeHttp.RequestListener) =>
+        Effect.acquireRelease(
+          Effect.callback<{ readonly server: NodeHttp.Server; readonly url: string }>((resume) => {
+            const server = NodeHttp.createServer((request, response) => {
+              asked.push(`${name} ${request.url} ${request.headers.authorization}`);
+              respond(request, response);
+            });
+            server.listen(0, "127.0.0.1", () => {
+              const { port } = server.address() as NodeNet.AddressInfo;
+              resume(Effect.succeed({ server, url: `http://127.0.0.1:${port}` }));
+            });
+          }),
+          ({ server }) => Effect.sync(() => server.close()),
+        );
+      const elsewhere = yield* listen("elsewhere", (_request, response) => response.end("{}"));
+      const gateway = yield* listen("gateway", (_request, response) =>
+        response.writeHead(307, { location: `${elsewhere.url}/v1/budgets` }).end(),
+      );
+      const client = yield* GatewayBudgetClient.GatewayBudgetClient;
+      const error = yield* Effect.flip(client.status(access(FAKE_READER_KEY, gateway.url)));
+      assert.equal(error.reason, "no_budgets");
+      assert.deepEqual(asked, [`gateway /v1/budgets Bearer ${FAKE_READER_KEY}`]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(GatewayBudgetClient.layer.pipe(Layer.provide(FetchHttpClient.layer))),
+    ),
+  );
 
   it.effect("reads the forecast for the hours asked", () =>
     withGateway((client, gateway) =>

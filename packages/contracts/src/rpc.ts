@@ -55,6 +55,7 @@ import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
 import {
   EnvironmentId,
+  ForwardCompatibleArray,
   IsoDateTime,
   NonNegativeInt,
   ProjectId,
@@ -457,6 +458,7 @@ import {
   DeviceShutdownInput,
 } from "./device.ts";
 import {
+  ProviderOutage,
   ServerConfigStreamEvent,
   DesktopUpdateCommitInput,
   BrowserRunCheckResult,
@@ -773,6 +775,7 @@ export const WS_METHODS = {
   toolsAgentMcpServers: "tools.agentMcpServers",
   serverGetProviderRuntimeModeLimits: "server.getProviderRuntimeModeLimits",
   serverUpdateProvider: "server.updateProvider",
+  serverCheckProviderOutages: "server.checkProviderOutages",
   serverUpdateServer: "server.updateServer",
   serverUpdateServerWithProgress: "server.updateServerWithProgress",
   serverCommitDesktopUpdate: "server.commitDesktopUpdate",
@@ -1030,6 +1033,15 @@ const WsServerGetProviderRuntimeModeLimitsRpc = Rpc.make(
     error: EnvironmentAuthorizationError,
   },
 );
+
+const WsServerCheckProviderOutagesRpc = Rpc.make(WS_METHODS.serverCheckProviderOutages, {
+  payload: Schema.Struct({
+    instanceId: ProviderInstanceId,
+    model: Schema.optional(TrimmedNonEmptyString),
+  }),
+  success: Schema.Struct({ outages: ForwardCompatibleArray(ProviderOutage) }),
+  error: EnvironmentAuthorizationError,
+});
 
 const WsServerUpdateProviderRpc = Rpc.make(WS_METHODS.serverUpdateProvider, {
   payload: ServerProviderUpdateInput,
@@ -3191,6 +3203,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsToolsListRpc,
   WsToolsAgentMcpServersRpc,
   WsServerUpdateProviderRpc,
+  WsServerCheckProviderOutagesRpc,
   WsProviderConsumeResetCreditRpc,
   WsProviderAuthStartRpc,
   WsProviderAuthCompleteRpc,

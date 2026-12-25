@@ -1,37 +1,68 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
   EnvironmentId,
   MessageId,
+  ProviderThreadId,
   ProviderTurnId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
+  TextGenerationError,
   ThreadId,
   TurnItemId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2Run,
+  type ProviderOutage,
 } from "@t3tools/contracts";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import type { GatewayAccess, ProviderInstance } from "@t3tools/provider-core/server/driver";
+import {
+  makeProviderFailure,
+  makeProviderFailureTurnItem,
+} from "@t3tools/provider-core/server/failure";
+import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import {
+  FAKE_GATEWAY_URL,
+  FAKE_READER_KEY,
+  makeFakeBudgetGateway,
+} from "../../testkit/FakeBudgetGateway.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import * as ServerConfig from "../config.ts";
+import * as GatewayBudgetClient from "../gatewayBudget/GatewayBudgetClient.ts";
+import * as GatewayKeyBudget from "../gatewayBudget/GatewayKeyBudget.ts";
 import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ModelManifest from "../provider/ModelManifest.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ProviderInstanceRegistryMutator from "../provider/ProviderInstanceRegistryMutator.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { resolveProviderStatusCachePath } from "../provider/providerStatusCache.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
@@ -41,9 +72,11 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderRuntimeRecoveryService from "./ProviderRuntimeRecoveryService.ts";
+import { readChildAtFailure } from "./QueueBehindFailure.ts";
 import { WAKE_CUT_SHORT_NOTE } from "./RestartBackgroundNote.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import {
+  makeMessage,
   makeRun,
   makeThread,
   runEvent,
@@ -204,16 +237,66 @@ const driver = ProviderDriverKind.make("claudeAgent");
 const instanceId = ProviderInstanceId.make("claudeAgent");
 const modelSelection = { instanceId, model: "claude-test" };
 
-const makeDelegationLayer = Effect.fnUntraced(function* (options: {
-  readonly name: string;
-  readonly settings: { readonly autoResumeLimitedThreads: boolean };
-  readonly runEffectWorker?: boolean;
-  readonly onInterrupt?: (
-    input: ProviderAdapter.ProviderAdapterInterruptInput,
-  ) => Effect.Effect<void>;
-}) {
+const makeDelegationLayer = Effect.fnUntraced(function* (
+  options: {
+    readonly name: string;
+    readonly settings: { readonly autoResumeLimitedThreads: boolean };
+    readonly runEffectWorker?: boolean;
+    readonly endpointRefusesWith?: () => string;
+    readonly gateway?: {
+      readonly access: GatewayAccess;
+      readonly layerKeyBudget: Layer.Layer<never>;
+      readonly makeRegistry: (
+        endpoint: ProviderInstance,
+      ) => Effect.Effect<ProviderRegistry.ProviderRegistry["Service"], never, Scope.Scope>;
+    };
+  } & Pick<
+    Parameters<typeof McpToolkitSupport.makeScriptedProviderAdapter>[0],
+    "onInterrupt" | "onOpen" | "onStart"
+  >,
+) {
   const cwd = yield* checkpointWorkspace(options.name);
   const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
+  const looks: Array<string> = [];
+  const { endpointRefusesWith, gateway } = options;
+  const endpoint = {
+    instanceId,
+    driverKind: driver,
+    auth: { credentialBinding: { owner: "provider", key: "endpoint" } },
+    snapshot: {
+      getSnapshot: Effect.succeed({
+        instanceId,
+        driver,
+        auth: {
+          status: "authenticated",
+          type: "customEndpoint",
+          endpoint: "https://gateway.example",
+        },
+        checkedAt: "1970-01-01T00:00:00.000Z",
+        models: [{ slug: modelSelection.model }],
+        enabled: true,
+        installed: true,
+        version: "test",
+        status: "ready",
+        slashCommands: [],
+        skills: [],
+      }),
+      streamChanges: Stream.empty,
+    },
+    ...(gateway && { gatewayAccess: Effect.succeed(gateway.access) }),
+    textGeneration: {
+      generateThreadTitle: ({ modelSelection: { model } }: { modelSelection: { model: string } }) =>
+        Effect.suspend(() => {
+          looks.push(model);
+          return Effect.fail(
+            new TextGenerationError({
+              operation: "generateThreadTitle",
+              detail: `Claude CLI command failed: ${endpointRefusesWith?.()}`,
+            }),
+          );
+        }),
+    },
+  } as unknown as ProviderInstance;
   const adapter = McpToolkitSupport.makeScriptedProviderAdapter({
     instanceId,
     driver,
@@ -222,23 +305,60 @@ const makeDelegationLayer = Effect.fnUntraced(function* (options: {
     capabilities: ClaudeProviderCapabilities,
     turns,
     ...(options.onInterrupt && { onInterrupt: options.onInterrupt }),
+    ...(options.onOpen && { onOpen: options.onOpen }),
+    ...(options.onStart && { onStart: options.onStart }),
   });
+  const layerRealRegistry =
+    gateway &&
+    Layer.succeed(ProviderRegistry.ProviderRegistry, yield* gateway.makeRegistry(endpoint));
   const layer = OrchestratorMcpService.layer.pipe(
     Layer.provideMerge(
       McpToolkitSupport.makeMcpTestBaseLayer({
         prefix: `t3-${options.name}-`,
         name: options.name,
         adapterRegistry: ProviderAdapterRegistry.layerSingle(adapter),
+        providerRegistry:
+          layerRealRegistry ??
+          ProviderRegistryMock.layer([
+            {
+              instanceId,
+              driver,
+              enabled: true,
+              installed: true,
+              version: "test",
+              status: "ready",
+              auth: { status: "authenticated" },
+              checkedAt: "1970-01-01T00:00:00.000Z",
+              models: [
+                {
+                  slug: modelSelection.model,
+                  name: modelSelection.model,
+                  isCustom: false,
+                  capabilities: null,
+                },
+              ],
+              slashCommands: [],
+              skills: [],
+            },
+          ]),
         settings: options.settings,
         runEffectWorker: options.runEffectWorker ?? false,
+        ...(endpointRefusesWith !== undefined && {
+          providerInstances: {
+            getInstance: () => Effect.succeed(endpoint),
+            listInstances: Effect.succeed([endpoint]),
+          },
+        }),
         environmentDescriptor: descriptorOf(
           EnvironmentId.make(`environment:${options.name}`),
           options.name,
         ),
       }),
     ),
+    Layer.provide(layerRealRegistry ?? Layer.empty),
+    Layer.provide(gateway?.layerKeyBudget ?? Layer.empty),
   );
-  return { cwd, turns, layer };
+  return { cwd, turns, looks, layer };
 });
 
 const delegationSteps = Effect.fnUntraced(function* (cwd: string) {
@@ -586,11 +706,56 @@ describe("limitRecoveryCommand arming", () => {
   );
 });
 
+describe("a child that stopped on a failure with a start in its queue", () => {
+  it.effect.each([
+    { failed: "provider_error", start: "made way for a wake", unread: undefined },
+    { failed: "usage_limit", start: "made way for a wake", unread: undefined },
+    { failed: "provider_error", start: "is held", unread: 1 },
+    { failed: "usage_limit", start: "waits for the limit", unread: 1 },
+  ] as const)("counts a start that $start as unread after $failed: $unread", (expected) =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread:child");
+      const thread = makeThread(threadId, now);
+      const person = makeRun(threadId, RunId.make("run:person"), now, { status: "failed" });
+      const start = makeRun(threadId, RunId.make("run:start"), now, {
+        ordinal: 2,
+        status: "queued",
+        ...(expected.start === "made way for a wake" && { yieldedToWake: true }),
+        ...(expected.start === "is held" && { queueHeld: true }),
+      });
+      const message = makeMessage(threadId, start.userMessageId, now, {
+        role: "user",
+        createdBy: "agent",
+        runId: start.id,
+      });
+      const failure = makeProviderFailureTurnItem({
+        id: TurnItemId.make("failure"),
+        driver,
+        threadId,
+        runId: person.id,
+        nodeId: person.rootNodeId,
+        providerThreadId: ProviderThreadId.make("provider-thread:child"),
+        providerTurnId: ProviderTurnId.make("provider-turn:person"),
+        itemOrdinal: 1,
+        failure: makeProviderFailure({ message: "It broke.", class: expected.failed }),
+        occurredAt: now,
+      });
+      const { child, stopped } = yield* readChildAtFailure(
+        { thread, runs: [person, start], messages: [], subagents: [], providerThreads: [] },
+        () => Effect.succeed({ thread, messages: [message], turnItems: [failure] }),
+      );
+      assert.equal(stopped?.messageCount, expected.unread);
+      assert.lengthOf(child.runs, expected.unread === undefined ? 2 : 1);
+    }),
+  );
+});
+
 describe("a wake behind a prompt that a limit holds", () => {
-  const setup = Effect.fnUntraced(function* ({
-    cwd,
-    turns,
-  }: Effect.Success<ReturnType<typeof makeDelegationLayer>>) {
+  const setup = Effect.fnUntraced(function* (
+    { cwd, turns }: Effect.Success<ReturnType<typeof makeDelegationLayer>>,
+    prompt: { readonly freshContext?: true } = {},
+  ) {
     const { orchestrator, startParent } = yield* delegationSteps(cwd);
     const seen = (predicate: (event: OrchestrationV2DomainEvent) => boolean, times = 1) =>
       orchestrator
@@ -665,6 +830,7 @@ describe("a wake behind a prompt that a limit holds", () => {
       text: "prompt",
       attachments: [],
       dispatchMode: { type: "queue_after_active" },
+      ...prompt,
       createdBy: "agent",
       creationSource: "mcp",
     });
@@ -676,8 +842,36 @@ describe("a wake behind a prompt that a limit holds", () => {
       );
     yield* promptHeld(1);
     yield* TestClock.adjust("1 minute");
+    const delegateHeld = Effect.fnUntraced(function* (id: string) {
+      yield* orchestrator.dispatch({ ...delegation, commandId: CommandId.make(id), task: id });
+      const { subagents } = yield* orchestrator.getThreadProjection(parentThreadId);
+      const task = subagents.find(({ prompt }) => prompt === id)!;
+      const childThreadId = task.childThreadId!;
+      const [held] = (yield* orchestrator.getThreadProjection(childThreadId)).runs;
+      const run = Effect.map(orchestrator.getThreadProjection(childThreadId), ({ runs }) =>
+        runs.find(({ id }) => id === held!.id)!,
+      );
+      const isHeld = (event: OrchestrationV2DomainEvent) =>
+        event.type === "run.updated" &&
+        event.payload.id === held!.id &&
+        event.payload.limitedUntil !== undefined;
+      return {
+        threadId: childThreadId,
+        run,
+        held: (times: number) => seen(isHeld, times),
+        task: Effect.map(orchestrator.getThreadProjection(parentThreadId), ({ subagents }) =>
+          subagents.find(({ id }) => id === task.id)!,
+        ),
+        sent: () =>
+          turns.flatMap(({ turn }) =>
+            turn.threadId === childThreadId ? [turn.message.text.split("\n").at(-1)] : [],
+          ),
+      };
+    });
     return {
       orchestrator,
+      delegateHeld,
+      started,
       resetAt,
       threadId,
       runSeen,
@@ -862,6 +1056,617 @@ describe("a wake behind a prompt that a limit holds", () => {
         });
         const prompt = yield* steps.messageStarted("prompt");
         assert.notInclude(prompt.turn.message.text, WAKE_CUT_SHORT_NOTE);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect.each(["queued", "steered", "queued for another model"] as const)(
+    "a person's message to a child whose first start is held runs at once, %s",
+    (sent) =>
+      Effect.gen(function* () {
+        const harness = yield* makeDelegationLayer({
+          name: "person-before-held-start",
+          settings: { autoResumeLimitedThreads: false },
+          runEffectWorker: true,
+        });
+        yield* Effect.gen(function* () {
+          const steps = yield* setup(harness);
+          const child = yield* steps.delegateHeld("First work");
+          yield* child.held(1);
+          const { id: targetRunId } = yield* child.run;
+          yield* steps.orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("person"),
+            threadId: child.threadId,
+            messageId: MessageId.make("message:person"),
+            text: "person",
+            attachments: [],
+            dispatchMode:
+              sent === "steered"
+                ? { type: "steer_active", targetRunId }
+                : { type: "queue_after_active" },
+            ...(sent === "queued for another model" && {
+              modelSelection: { ...modelSelection, model: "another-model" },
+            }),
+            createdBy: "user",
+            creationSource: "web",
+          });
+          const person = yield* steps.messageStarted("person");
+          assert.deepInclude(yield* child.run, { status: "queued", yieldedToWake: true });
+          assert.equal((yield* child.task).status, "running");
+          yield* endTurn(person, { status: "completed" });
+          yield* child.held(2);
+          assert.equal((yield* child.task).status, "running");
+          assert.deepEqual(child.sent(), ["person"]);
+
+          yield* TestClock.adjust("61 minutes");
+          const first = yield* steps.started(
+            (turn) => turn.threadId === child.threadId && turn.runId === targetRunId,
+          );
+          assert.equal(first.turn.modelSelection.model, modelSelection.model);
+          yield* endTurn(first, { status: "completed" });
+          yield* steps.seen(
+            (event) =>
+              event.type === "subagent.updated" &&
+              event.payload.childThreadId === child.threadId &&
+              event.payload.status === "completed",
+          );
+          assert.deepEqual(child.sent(), ["person", "First work"]);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect("a held start stopped after a person's message is what its parent hears of", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeDelegationLayer({
+        name: "held-start-stopped",
+        settings: { autoResumeLimitedThreads: false },
+        runEffectWorker: true,
+      });
+      yield* Effect.gen(function* () {
+        const steps = yield* setup(harness);
+        const child = yield* steps.delegateHeld("First work");
+        yield* child.held(1);
+        yield* TestClock.adjust("1 minute");
+        yield* steps.orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("person"),
+          threadId: child.threadId,
+          messageId: MessageId.make("message:person"),
+          text: "person",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* endTurn(yield* steps.messageStarted("person"), { status: "completed" });
+        yield* child.held(2);
+        const { id: runId } = yield* child.run;
+        yield* TestClock.adjust("1 minute");
+        yield* steps.orchestrator.dispatch({
+          type: "run.interrupt",
+          commandId: CommandId.make("stop"),
+          threadId: child.threadId,
+          runId,
+        });
+        yield* steps.seen(
+          (event) =>
+            event.type === "subagent.updated" &&
+            event.payload.childThreadId === child.threadId &&
+            event.payload.completedAt !== null,
+        );
+        assert.equal((yield* child.task).status, "interrupted");
+        assert.deepEqual(child.sent(), ["person"]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect(
+    "a person's message goes before a held fresh start, which still gets a conversation of its own",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeDelegationLayer({
+          name: "person-before-held-fresh-start",
+          settings: { autoResumeLimitedThreads: false },
+          runEffectWorker: true,
+        });
+        yield* Effect.gen(function* () {
+          const steps = yield* setup(harness, { freshContext: true });
+          yield* steps.orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("person"),
+            threadId: steps.threadId,
+            messageId: MessageId.make("message:person"),
+            text: "person",
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+          const person = yield* steps.messageStarted("person");
+          yield* endTurn(person, { status: "completed" });
+          yield* steps.promptHeld(2);
+          yield* TestClock.adjust("61 minutes");
+          const prompt = yield* steps.messageStarted("prompt");
+          assert.notEqual(prompt.turn.providerThread.id, person.turn.providerThread.id);
+          assert.deepEqual(steps.sent(), ["Review the change", "person", "prompt"]);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect("an agent's message to a child whose start is held waits behind it", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeDelegationLayer({
+        name: "agent-behind-held-start",
+        settings: { autoResumeLimitedThreads: false },
+        runEffectWorker: true,
+      });
+      yield* Effect.gen(function* () {
+        const steps = yield* setup(harness);
+        const child = yield* steps.delegateHeld("First work");
+        yield* child.held(1);
+        yield* steps.orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("agent"),
+          threadId: child.threadId,
+          messageId: MessageId.make("message:agent"),
+          text: "agent",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "agent",
+          creationSource: "mcp",
+        });
+        yield* TestClock.adjust("30 minutes");
+        assert.propertyVal(yield* child.run, "status", "starting");
+        assert.isEmpty(child.sent());
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+});
+
+const toolSteps = Effect.fnUntraced(function* ({
+  cwd,
+  turns,
+}: Effect.Success<ReturnType<typeof makeDelegationLayer>>) {
+  const { orchestrator, turnRunning, startParent } = yield* delegationSteps(cwd);
+  const parentRunning = yield* turnRunning();
+  const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+  const { parentThreadId } = yield* startParent;
+  yield* Fiber.join(parentRunning);
+  const scope: McpInvocationScope = {
+    environmentId: EnvironmentId.make("environment:never-taken"),
+    requestNamespace: "provider-session:never-taken",
+    thread: {
+      threadId: parentThreadId,
+      providerSessionId: "provider-session:never-taken",
+      providerInstanceId: instanceId,
+    },
+    client: undefined,
+    capabilities: new Set(["orchestration"]),
+    issuedAt: 1,
+  };
+  const children = Effect.map(
+    orchestrator.getThreadProjection(parentThreadId),
+    ({ subagents }) => subagents,
+  );
+  const delegate = (task: string) => service.delegateTask(scope, { task });
+  const failed = (task: string) =>
+    Effect.gen(function* () {
+      const { childThreadId } = (yield* children).find(({ prompt }) => prompt === task)!;
+      yield* orchestrator.streamDomainEventsFrom(0).pipe(
+        Stream.filter(
+          (event) =>
+            event.type === "run.updated" &&
+            event.threadId === childThreadId &&
+            event.payload.status === "failed",
+        ),
+        Stream.take(1),
+        Stream.runDrain,
+      );
+      return yield* orchestrator.getThreadProjection(childThreadId!);
+    });
+  const seen = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
+    orchestrator
+      .streamDomainEventsFrom(0)
+      .pipe(Stream.filter(predicate), Stream.take(1), Stream.runDrain);
+  const started = Effect.fnUntraced(function* (text: string) {
+    const find = () => turns.find(({ turn }) => turn.message.text.includes(text));
+    yield* seen(
+      (event) =>
+        event.type === "provider-turn.updated" &&
+        event.payload.status === "running" &&
+        event.payload.runAttemptId === find()?.turn.attemptId,
+    );
+    return find()!;
+  });
+  return { orchestrator, parentThreadId, children, delegate, failed, seen, started };
+});
+
+describe("what a run tells the launch gate", () => {
+  it.effect("only a person's turn that the model answered with tokens ends its outage", () =>
+    Effect.gen(function* () {
+      const loginOut = "auth_unavailable: no auth available (providers=claude, model=claude-test)";
+      const harness = yield* makeDelegationLayer({
+        name: "answered-turn",
+        settings: { autoResumeLimitedThreads: false },
+        runEffectWorker: true,
+        endpointRefusesWith: () => loginOut,
+      });
+      yield* Effect.gen(function* () {
+        const steps = yield* toolSteps(harness);
+        yield* steps.delegate("First");
+        const first = yield* steps.started("First");
+        yield* endTurn(first, {
+          status: "failed",
+          failureItemOrdinal: 1,
+          failure: makeProviderFailure({ message: loginOut, class: "provider_error" }),
+        });
+        yield* steps.failed("First");
+        assert.include((yield* Effect.flip(steps.delegate("Second"))).message, "can't run");
+
+        const personsTurn = Effect.fnUntraced(function* (id: string, outputTokens: number) {
+          yield* TestClock.adjust("1 second");
+          yield* steps.orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(id),
+            threadId: first.turn.threadId,
+            messageId: MessageId.make(`message:${id}`),
+            text: id,
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+          const { turn, events } = yield* steps.started(id);
+          const updatedAt = DateTime.formatIso(yield* DateTime.now);
+          yield* endTurn(
+            { turn, events },
+            { status: "completed" },
+            { tokenUsage: { usedTokens: 10, outputTokens, updatedAt } },
+          );
+          yield* steps.seen(
+            (event) =>
+              event.type === "run.updated" &&
+              event.payload.id === turn.runId &&
+              event.payload.status === "completed",
+          );
+        });
+        yield* personsTurn("without an answer", 0);
+        assert.include((yield* Effect.flip(steps.delegate("Third"))).message, "can't run");
+        yield* personsTurn("with an answer", 3);
+        yield* steps.delegate("Fourth");
+        yield* steps.started("Fourth");
+        const prompts = (yield* steps.children).map(({ prompt }) => prompt);
+        assert.includeMembers(prompts, ["First", "Fourth"]);
+        assert.notIncludeMembers(prompts, ["Second", "Third"]);
+        assert.deepEqual(harness.looks, [modelSelection.model]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("an endpoint that refuses a provider's own sub-agent keeps its model in use", () =>
+    Effect.gen(function* () {
+      const refusal = "unexpected status 429 Too Many Requests: You've hit your usage limit.";
+      const harness = yield* makeDelegationLayer({
+        name: "refused-subagent",
+        settings: { autoResumeLimitedThreads: false },
+        runEffectWorker: true,
+        endpointRefusesWith: () => refusal,
+      });
+      yield* Effect.gen(function* () {
+        const steps = yield* toolSteps(harness);
+        const { turn, events } = yield* steps.started("Delegate a review");
+        const refused = Effect.fnUntraced(function* (
+          id: string,
+          providerThreadId: ProviderThreadId,
+        ) {
+          const item = (suffix: string, occurredAt: DateTime.Utc) =>
+            ({
+              type: "turn_item.updated",
+              driver,
+              turnItem: makeProviderFailureTurnItem({
+                id: TurnItemId.make(`${id}:${suffix}`),
+                driver,
+                threadId: steps.parentThreadId,
+                runId: turn.runId,
+                nodeId: turn.rootNodeId,
+                providerThreadId,
+                providerTurnId: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
+                itemOrdinal: 1,
+                failure: makeProviderFailure({ message: refusal, class: "usage_limit" }),
+                occurredAt,
+              }),
+            }) satisfies ProviderAdapter.ProviderAdapterEvent;
+          const now = yield* DateTime.now;
+          yield* Queue.offerAll(events, [item("first", now), item("second", now)]);
+          yield* steps.seen(
+            (event) => event.type === "turn-item.updated" && event.payload.id === `${id}:second`,
+          );
+        });
+        yield* refused("subagent", ProviderThreadId.make("provider-thread:native-subagent"));
+        yield* steps.delegate("Beside the sub-agent");
+        yield* steps.started("Beside the sub-agent");
+        assert.isEmpty(harness.looks);
+
+        yield* refused("root", turn.providerThread.id);
+        const { message } = yield* Effect.flip(steps.delegate("After the turn's own refusal"));
+        assert.include(message, "You've hit your usage limit");
+        assert.deepEqual(harness.looks, [modelSelection.model]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect(
+    "no stored failure and no saved outage holds the key that a gateway's 401 repeats",
+    () =>
+      Effect.gen(function* () {
+        const loginOut =
+          "auth_unavailable: no auth available (providers=claude, model=claude-test)";
+        let refusal = "unexpected status 429 Too Many Requests: You've hit your usage limit.";
+        const gateway = makeFakeBudgetGateway();
+        gateway.fault = { _tag: "Answers", status: 401, body: `{"error":"${FAKE_READER_KEY}"}` };
+        const services = yield* Layer.build(
+          ServerConfig.layerTest(process.cwd(), { prefix: "t3-key-in-files-" }).pipe(
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        );
+        let registry: ProviderRegistry.ProviderRegistry["Service"] | undefined;
+        const harness = yield* makeDelegationLayer({
+          name: "key-in-files",
+          settings: { autoResumeLimitedThreads: false },
+          runEffectWorker: true,
+          endpointRefusesWith: () => refusal,
+          gateway: {
+            access: { url: `${FAKE_GATEWAY_URL}/v1`, key: Redacted.make(FAKE_READER_KEY) },
+            layerKeyBudget: GatewayKeyBudget.layer.pipe(
+              Layer.provide(GatewayBudgetClient.layer),
+              Layer.provide(gateway.layer),
+            ),
+            makeRegistry: Effect.fnUntraced(function* (endpoint) {
+              const layerInstances = Layer.effect(
+                ProviderInstanceRegistry.ProviderInstanceRegistry,
+                Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (empty) => ({
+                  ...empty,
+                  getInstance: () => Effect.succeed(endpoint),
+                  listInstances: Effect.succeed([endpoint]),
+                })),
+              ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty));
+              const layerMutator = Layer.effect(
+                ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator,
+                Effect.map(
+                  ProviderInstanceRegistry.makeProviderInstanceRegistry<never>({
+                    drivers: [],
+                    configMap: {},
+                  }),
+                  ({ mutator }) => mutator,
+                ),
+              ).pipe(
+                Layer.provide(
+                  SecretResolver.layer({ drivers: [], secretProviders: Effect.succeed({}) }),
+                ),
+              );
+              const built = yield* Layer.build(
+                ProviderRegistry.layer.pipe(
+                  Layer.provide(
+                    Layer.mergeAll(
+                      layerInstances,
+                      layerMutator,
+                      ServerSettings.layerTest(),
+                      ProviderLatestVersions.layer,
+                      ModelManifest.layerTest,
+                    ),
+                  ),
+                  Layer.provide(makeFakeBudgetGateway().layer),
+                  Layer.provide(Layer.succeedContext(services)),
+                  Layer.orDie,
+                ),
+              );
+              registry = Context.get(built, ProviderRegistry.ProviderRegistry);
+              return registry;
+            }),
+          },
+        });
+        const joinSoon = <A, E>(fiber: Fiber.Fiber<A, E>, step: Duration.Input) =>
+          Effect.gen(function* () {
+            while (!fiber.pollUnsafe()) yield* TestClock.adjust(step);
+            return yield* Fiber.join(fiber);
+          });
+        const savedOnce = (kind: ProviderOutage["kind"]) =>
+          Effect.gen(function* () {
+            yield* registry!.streamChanges.pipe(
+              Stream.filter((providers) =>
+                providers.some(({ outages }) => outages?.some((outage) => outage.kind === kind)),
+              ),
+              Stream.runHead,
+            );
+            const { providerStatusCacheDir: cacheDir } = yield* ServerConfig.ServerConfig;
+            const fs = yield* FileSystem.FileSystem;
+            return yield* fs.readFileString(
+              yield* resolveProviderStatusCachePath({ cacheDir, instanceId }),
+            );
+          }).pipe(Effect.provide(services), Effect.forkScoped({ startImmediately: true }));
+        yield* Effect.gen(function* () {
+          const steps = yield* toolSteps(harness);
+          yield* steps.delegate("First");
+          const first = yield* steps.started("First");
+          const limitSaved = yield* savedOnce("usage_limit");
+          const resetAt = DateTime.add(yield* DateTime.now, { minutes: 10 });
+          yield* endTurn(first, usageLimit(resetAt));
+          const refused = yield* steps.failed("First");
+          const limitFile = yield* joinSoon(limitSaved, 1);
+          assert.include(limitFile, '"usage_limit"');
+          assert.deepEqual(
+            gateway.requests.map(({ path, key }) => [path, key]),
+            [["/v1/budgets", FAKE_READER_KEY]],
+          );
+
+          const { childThreadId } = yield* steps.delegate("Second");
+          yield* steps.seen(
+            (event) =>
+              event.type === "run.updated" &&
+              event.threadId === childThreadId &&
+              event.payload.limitedUntil !== undefined,
+          );
+          refusal = loginOut;
+          const loginSaved = yield* savedOnce("no_usable_login");
+          const ended = yield* Effect.forkScoped(steps.failed("Second"));
+          const waited = yield* joinSoon(ended, "5 seconds");
+          const loginFile = yield* joinSoon(loginSaved, 1);
+          assert.include(loginFile, '"no_usable_login"');
+
+          const storedFailure = ({ turnItems }: typeof waited) =>
+            turnItems
+              .flatMap((item) => (item.type === "error" ? [item.failure.message] : []))
+              .at(-1);
+          assert.include(storedFailure(refused), "usage limit");
+          assert.include(storedFailure(waited), "still waiting when its model went out");
+          const stored = [refused, waited].map((child) => JSON.stringify(child));
+          for (const text of [...stored, limitFile, loginFile])
+            assert.notInclude(text, FAKE_READER_KEY.slice(0, 12));
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+});
+
+describe("a delegated start that the provider never takes", () => {
+  const startAndFail = Effect.fnUntraced(function* (
+    { delegate, failed }: Effect.Success<ReturnType<typeof toolSteps>>,
+    task: string,
+  ) {
+    yield* delegate(task);
+    const ended = yield* Effect.forkScoped(failed(task));
+    while (!ended.pollUnsafe()) yield* TestClock.adjust("5 seconds");
+    return (yield* Fiber.join(ended)).turnItems.at(-1);
+  });
+
+  it.effect("two turns that never start in open sessions refuse the third start", () =>
+    Effect.gen(function* () {
+      let isStuck = false;
+      const opened: Array<ThreadId> = [];
+      const harness = yield* makeDelegationLayer({
+        name: "never-starts",
+        settings: { autoResumeLimitedThreads: false },
+        runEffectWorker: true,
+        onOpen: ({ threadId }) => Effect.sync(() => void opened.push(threadId)),
+        onStart: ({ threadId, providerThread, runId }) =>
+          isStuck
+            ? Effect.fail(
+                new ProviderAdapter.ProviderAdapterTurnStartError({
+                  driver,
+                  threadId,
+                  providerThreadId: providerThread.id,
+                  runId,
+                  cause: { _tag: "AcpTransportError", detail: "the agent closed the connection" },
+                }),
+              )
+            : Effect.void,
+      });
+      yield* Effect.gen(function* () {
+        const steps = yield* toolSteps(harness);
+        isStuck = true;
+        yield* startAndFail(steps, "First");
+        yield* startAndFail(steps, "Second");
+        const children = yield* steps.children;
+        assert.sameMembers(opened, [
+          steps.parentThreadId,
+          ...children.map(({ childThreadId }) => childThreadId!),
+        ]);
+        const { message } = yield* Effect.flip(steps.delegate("Third"));
+        assert.include(message, "Provider instance claudeAgent can't run");
+        assert.include(message, "its sessions don't start");
+        assert.include(message, "The provider could not start this turn.");
+        assert.lengthOf(yield* steps.children, 2);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("two sessions that never open refuse the third start, until one opens again", () =>
+    Effect.gen(function* () {
+      let isStuck = false;
+      const opened: Array<ThreadId> = [];
+      const taken = { Fourth: yield* Deferred.make<void>(), Fifth: yield* Deferred.make<void>() };
+      const harness = yield* makeDelegationLayer({
+        name: "never-opens",
+        settings: { autoResumeLimitedThreads: false },
+        runEffectWorker: true,
+        onOpen: ({ threadId, providerSessionId }) => {
+          opened.push(threadId);
+          return isStuck
+            ? Effect.fail(
+                new ProviderAdapter.ProviderAdapterOpenSessionError({
+                  driver,
+                  providerSessionId,
+                  cause: { _tag: "AcpTransportError", detail: "the agent closed the connection" },
+                }),
+              )
+            : Effect.void;
+        },
+        onStart: ({ message }) =>
+          Effect.forEach(
+            Object.entries(taken).filter(([task]) => message.text.includes(task)),
+            ([, started]) => Deferred.succeed(started, undefined),
+            { discard: true },
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const steps = yield* toolSteps(harness);
+        const { children, delegate } = steps;
+        isStuck = true;
+        const stored = yield* startAndFail(steps, "First");
+        assert.deepInclude(stored, { type: "error", title: "Provider session failed to open" });
+        assert.include(
+          stored?.type === "error" ? stored.failure.message : "",
+          "the agent closed the connection",
+        );
+        yield* startAndFail(steps, "Second");
+        const before = opened.length;
+        const refused = yield* Effect.flip(delegate("Third"));
+        assert.include(refused.message, "Provider instance claudeAgent can't run");
+        assert.include(refused.message, "the agent closed the connection");
+        assert.lengthOf(yield* children, 2);
+        assert.lengthOf(opened, before);
+
+        isStuck = false;
+        yield* TestClock.adjust("2 minutes");
+        yield* delegate("Fourth");
+        yield* Deferred.await(taken.Fourth);
+        yield* TestClock.adjust("1 second");
+        yield* delegate("Fifth");
+        yield* Deferred.await(taken.Fifth);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("a turn that is never taken fails after 5 minutes, and its parent hears why", () =>
+    Effect.gen(function* () {
+      const handedOver = yield* Deferred.make<void>();
+      const harness = yield* makeDelegationLayer({
+        name: "never-takes",
+        settings: { autoResumeLimitedThreads: false },
+        runEffectWorker: true,
+        onStart: ({ message }) =>
+          message.text.includes("Never taken")
+            ? Effect.andThen(Deferred.succeed(handedOver, undefined), Effect.never)
+            : Effect.void,
+      });
+      yield* Effect.gen(function* () {
+        const { children, delegate, failed } = yield* toolSteps(harness);
+        yield* delegate("Never taken");
+        yield* Deferred.await(handedOver);
+        const ended = yield* Effect.forkScoped(failed("Never taken"));
+        yield* TestClock.adjust("4 minutes");
+        yield* TestClock.adjust("59 seconds");
+        assert.isUndefined(ended.pollUnsafe());
+        yield* TestClock.adjust("1 second");
+        const { turnItems, runs } = yield* Fiber.join(ended);
+        assert.lengthOf(runs, 1);
+        const reason =
+          "The provider did not take the turn within the 5 minutes a start has, so T3 Code gave up on it. Send the message again; if it keeps failing, check the provider and the server logs.";
+        const stored = turnItems.at(-1);
+        assert.equal(stored?.type === "error" ? stored.failure.message : undefined, reason);
+        const [task] = yield* children;
+        assert.equal(task?.status, "failed");
+        assert.include(task?.result ?? "", reason);
       }).pipe(Effect.provide(harness.layer));
     }),
   );

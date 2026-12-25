@@ -403,6 +403,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     environmentOnly: true,
   },
   {
+    id: "agent-task-limit-wait",
+    title: msg("Minutes agents’ tasks wait for a usage limit"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("delegate subagent child thread usage limit budget wait hold start reset")],
+    environmentOnly: true,
+  },
+  {
     id: "color-scheme",
     title: msg("Color scheme"),
     to: "/settings/appearance",

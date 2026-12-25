@@ -2777,6 +2777,7 @@
   "51a4f2af5676c203": ["Sign in with ", ["method"]],
   "dee7577532a78229": "Zmień konto",
   "d2c60c72dce56502": "Zaloguj się",
+  "10f7496b4760e1b9": "Płatności",
   "e0aa6fd386bfdbbc": "Nowy wątek przy każdym uruchomieniu",
   "8ff45796457632f4": ["Wątek ", ["id"]],
   "5d6900d755d9f5f0": "Open a scheduled task form first.",
@@ -3150,6 +3151,7 @@
   "7ad97e99a67c320a": "przywróć",
   "dbe4d4294fc7cffa": "odarchiwizuj",
   "851798a4c85015c2": "Sprawdzanie",
+  "5e3c4ceedbdccae0": "Sprawdź",
   "776b57ff6b80a04d": "Szukaj ustawień",
   "a2e7c3bdcb180f43": ["Żadne ustawienia nie pasują do “", ["query"], "”."],
   "92d06a062c5b5236": "Dodaj środowisko",
@@ -3915,6 +3917,7 @@
   "b3aad2dbbbd74823": "Nie udało się wysłać wiadomości gościa",
   "3bb3bdfb5d4897f5": "Nie udało się odrzucić wiadomości gościa",
   "a9c009ddc444e832": "Zamknij",
+  "3fc73e1c135f838e": "Sprawdzono przed chwilą",
   "aadab1f6c517e860": "Zacznij od nowa",
   "d2643e3da0f25665": ["Przełącz na ", ["machine"]],
   "07e1ec06abd2c4fd": "Wyślij",
@@ -4962,6 +4965,33 @@
     ["variable"],
     " na serwerze."
   ],
+  "fc0a92e3d0565472": "Zadania agentów i limity użycia",
+  "c68479290d273524": "Zadanie dla modelu, którego limit użycia kończy się w tym czasie, czeka, a potem się uruchamia. Przy dłuższym limicie zadanie jest odrzucane, a agent dowiaduje się, kiedy limit się kończy.",
+  "a81fa6c95c3af27b": "Nie czekaj",
+  "816ed0f400073779": [
+    [
+      "hours",
+      "plural",
+      {
+        "few": [["hours"], " godziny"],
+        "many": [["hours"], " godzin"],
+        "one": "1 godzina",
+        "other": [["hours"], " godziny"]
+      }
+    ]
+  ],
+  "94d984ac6edc5173": [
+    [
+      "minutes",
+      "plural",
+      {
+        "few": [["minutes"], " minuty"],
+        "many": [["minutes"], " minut"],
+        "one": "1 minuta",
+        "other": [["minutes"], " minuty"]
+      }
+    ]
+  ],
   "a279312cbf1d834e": "Oczekiwanie w oryginalnym wątku",
   "ba8d5d38bac36bdf": "Wysłano",
   "d9fb5f81e4193e31": "Niewysłane",
@@ -5139,12 +5169,17 @@
   "f1db5aba0c2017ff": [["label"], " nie odpowiada ", ["via"]],
   "961568ec31c542e9": [["first"], " i ", ["second"]],
   "ece098da718ddc46": [["first"], " oraz ", ["last"]],
+  "af1a2a8055c8bde6": [["first"], " lub ", ["second"]],
+  "47bb35494d9554bf": [["first"], " lub ", ["last"]],
   "4a6cef2560bb9a7d": [["first"], ", ", ["rest"]],
   "ecc6d3027eee509d": "Zwykły",
   "4d4fa2e9cff279f9": [["label"], " wł."],
   "c3ebf54d06929c29": [["label"], " wył."],
   "b1b6544a2908aef6": "Zgłoszenia",
   "883cb1fd1467ce6f": "Użycie",
+  "e968b80a38a09e77": ["Od ", ["time"]],
+  "8f061692e703803d": ["Do ", ["time"]],
+  "8c03077982024eb2": ["Do około ", ["time"]],
   "a4656c0da1840e7b": [
     "Używanie ",
     ["names"],
@@ -14037,6 +14072,7 @@
   "42fe2a15ae1a545c": "przeglądarka podglądu",
   "04999b7c7a17727c": "dokańczanie",
   "fdd539ba2fe4dd04": "uśpij",
+  "57e6431f84386644": "zadania agentów",
   "c574c9ec59fa6145": "limity użycia",
   "0fd8b9a4441ca901": "automatyczne wznawianie",
   "4fa5f8de74277060": "zachowanie wątków",
@@ -17270,6 +17306,74 @@
   "e49d5d5a797e3149": [["used"], " z ", ["limit"], " wydano lub zarezerwowano do ", ["day"], "."],
   "fa579b66cc044a65": ["Wygasły ", ["day"], "."],
   "54cb42617a374258": [["provider"], ": wylogowano"],
+  "32f61b4fa30d9d3e": ["Zaloguj się w ", ["host"]],
+  "1093ae8697876dd1": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Wymagane logowanie w ", ["provider"], " na ", ["host"]],
+        "many": ["Wymagane logowanie w ", ["provider"], " na ", ["host"]],
+        "one": ["Wymagane logowanie w ", ["provider"], " na ", ["host"]],
+        "other": ["Wymagane logowanie w ", ["provider"], " na ", ["host"]]
+      }
+    ]
+  ],
+  "3c0a1d5f227419a9": [["provider"], " wymaga płatności"],
+  "66e5508000ed6d10": ["Wymagana płatność w ", ["host"]],
+  "6bd84197656e9120": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Wymagana płatność za ", ["provider"], " w ", ["host"]],
+        "many": ["Wymagana płatność za ", ["provider"], " w ", ["host"]],
+        "one": ["Wymagana płatność za ", ["provider"], " w ", ["host"]],
+        "other": ["Wymagana płatność za ", ["provider"], " w ", ["host"]]
+      }
+    ]
+  ],
+  "617eacd73691e907": ["Wyczerpano użycie ", ["provider"]],
+  "2300594b588a7aff": ["Wyczerpano użycie w ", ["host"]],
+  "b0526c343591c8ad": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Wyczerpano użycie ", ["provider"], " w ", ["host"]],
+        "many": ["Wyczerpano użycie ", ["provider"], " w ", ["host"]],
+        "one": ["Wyczerpano użycie ", ["provider"], " w ", ["host"]],
+        "other": ["Wyczerpano użycie ", ["provider"], " w ", ["host"]]
+      }
+    ]
+  ],
+  "b9091ed4b4980b15": [["provider"], " nie uruchamia się"],
+  "6e53b3a52efda434": ["Żadne konto ", ["provider"], " nie działa"],
+  "5480cf5032f86bc9": ["Żadne konto nie działa w ", ["host"]],
+  "d56c9618dc61559d": ["Żadne konto ", ["provider"], " nie działa w ", ["host"]],
+  "0fdd5cdc6cf5adf9": "Punkt końcowy nie podaje przyczyny. Mógł wyczerpać użycie, zostać wylogowany albo wstrzymać działanie po błędach.",
+  "685c2360361b4244": ["Nie działa: ", ["count"]],
+  "bca47fde04306cd2": ["Wylogowano z ", ["provider"], " na ", ["machine"]],
+  "50015ff782515c86": [["provider"], " wymaga płatności na ", ["machine"]],
+  "fb2bdd7fe90d8bce": ["Wyczerpano użycie ", ["provider"], " na ", ["machine"]],
+  "b0917bc4c4767252": [["provider"], " nie uruchamia się na ", ["machine"]],
+  "8dfcf58a6a5b614f": ["Wylogowano z ", ["provider"], " (komputery: ", ["count"], ")"],
+  "51da4cd21fceeb66": [["provider"], " wymaga płatności (komputery: ", ["count"], ")"],
+  "6540bc35ff2fea34": ["Wyczerpano użycie ", ["provider"], " (komputery: ", ["count"], ")"],
+  "00f73d05f767083e": [["provider"], " nie uruchamia się (komputery: ", ["count"], ")"],
+  "1a7478004efc9163": ["Wszystkie modele na ", ["machines"]],
+  "272fe6171341b761": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " modele na ", ["machines"]],
+        "many": [["count"], " modeli na ", ["machines"]],
+        "one": [["model"], " na ", ["machines"]],
+        "other": [["count"], " modelu na ", ["machines"]]
+      }
+    ]
+  ],
   "ccf58550e32a948e": ["Zaloguj się do ", ["provider"], " na ", ["machine"], "."],
   "18df38bcaa1e2e2a": [
     "Ostatnie dzisiejsze uruchomienia ",
@@ -17538,6 +17642,7 @@
   "b2f0b69f3005fa52": "Nie można jej stąd ponownie uruchomić.",
   "16d131ad0de999e7": "Zatrzymaj piaskownicę",
   "2de369b3318ad385": ["Zatrzymać ", ["sandbox"], "?"],
+  "acc5ab7fd03631f4": "To połączenie nie może uruchomić sprawdzenia na tym komputerze.",
   "ecbe1d22c00cc6cf": "Nie z wieloma repozytoriami",
   "655716f840c37b98": "W tej chwili nie ma miejsca. T3 Code spróbuje je zwolnić, gdy wyślesz wiadomość.",
   "44e48f2bee56fafc": "Rozmiar piaskownicy tego projektu się nie mieści",
@@ -17853,6 +17958,274 @@
   ],
   "7e0ed517909cb10c": "Klucz wygasł lub został odwołany",
   "6ac112d1fd762a45": "Wylogowano",
+  "24fcbb05d0a2c24e": "Wymaga zalogowania",
+  "fe84dc5ee88196ab": "Wymaga płatności",
+  "751ee64e5a493f47": "Wyczerpano użycie",
+  "e0941ff9058799bf": "Nie uruchamia się",
+  "0d2499ce34c00616": "Brak działającego konta",
+  "204f2736f39abaf1": "Wyczerpano budżet klucza",
+  "2ef8dc97c180df99": "Wyłączono",
+  "fa7985129b80a1c4": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " modele niedostępne"],
+        "many": [["count"], " modeli niedostępnych"],
+        "one": [["count"], " model niedostępny"],
+        "other": [["count"], " modelu niedostępne"]
+      }
+    ]
+  ],
+  "d2ca64a37943a560": ["Wylogowano od ", ["time"]],
+  "d38328c72d5ca8d8": ["Wymaga zalogowania w ", ["host"], ", od ", ["time"]],
+  "66e541bd42896c21": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " modele: wymagane logowanie, od ", ["time"]],
+        "many": [["count"], " modeli: wymagane logowanie, od ", ["time"]],
+        "one": [["model"], ": wymagane logowanie, od ", ["time"]],
+        "other": [["count"], " modelu: wymagane logowanie, od ", ["time"]]
+      }
+    ]
+  ],
+  "dc938b5630773d28": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " modele: wymagane logowanie w ", ["host"], ", od ", ["time"]],
+        "many": [["count"], " modeli: wymagane logowanie w ", ["host"], ", od ", ["time"]],
+        "one": [["model"], ": wymagane logowanie w ", ["host"], ", od ", ["time"]],
+        "other": [["count"], " modelu: wymagane logowanie w ", ["host"], ", od ", ["time"]]
+      }
+    ]
+  ],
+  "0e46380e7eae5d7f": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " modele: wymagana płatność, od ", ["time"]],
+        "many": [["count"], " modeli: wymagana płatność, od ", ["time"]],
+        "one": [["model"], ": wymagana płatność, od ", ["time"]],
+        "other": [["count"], " modelu: wymagana płatność, od ", ["time"]]
+      }
+    ]
+  ],
+  "bfd6a13c408ec01b": ["Wymaga płatności od ", ["time"]],
+  "efcebb1ddf7c428a": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " modele: wyczerpano użycie, od ", ["time"]],
+        "many": [["count"], " modeli: wyczerpano użycie, od ", ["time"]],
+        "one": [["model"], ": wyczerpano użycie, od ", ["time"]],
+        "other": [["count"], " modelu: wyczerpano użycie, od ", ["time"]]
+      }
+    ]
+  ],
+  "e891fceedcdcf7b8": ["Wyczerpano użycie, od ", ["time"]],
+  "9ef62cfef50224eb": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " modele: wyczerpano użycie, do ", ["time"]],
+        "many": [["count"], " modeli: wyczerpano użycie, do ", ["time"]],
+        "one": [["model"], ": wyczerpano użycie, do ", ["time"]],
+        "other": [["count"], " modelu: wyczerpano użycie, do ", ["time"]]
+      }
+    ]
+  ],
+  "ed36b7b355ab0d90": ["Wyczerpano użycie, do ", ["time"]],
+  "27eaa4ff56bb760a": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " modele: wyczerpano użycie, do około ", ["time"]],
+        "many": [["count"], " modeli: wyczerpano użycie, do około ", ["time"]],
+        "one": [["model"], ": wyczerpano użycie, do około ", ["time"]],
+        "other": [["count"], " modelu: wyczerpano użycie, do około ", ["time"]]
+      }
+    ]
+  ],
+  "ec50eb312e7143a1": ["Wyczerpano użycie, do około ", ["time"]],
+  "c2cb1f5bbb806636": [
+    "Nie uruchamia się od ",
+    ["time"],
+    ". Ostatnie 2 uruchomienia nie powiodły się."
+  ],
+  "10a14053f644901b": ["Żadne konto ", ["provider"], " nie działa, od ", ["time"]],
+  "5ca662be70ad5d3c": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          "Żadne konto nie działa w ",
+          ["host"],
+          " dla ",
+          ["count"],
+          " modeli, od ",
+          ["time"]
+        ],
+        "many": [
+          "Żadne konto nie działa w ",
+          ["host"],
+          " dla ",
+          ["count"],
+          " modeli, od ",
+          ["time"]
+        ],
+        "one": ["Żadne konto nie działa w ", ["host"], " dla ", ["model"], ", od ", ["time"]],
+        "other": [
+          "Żadne konto nie działa w ",
+          ["host"],
+          " dla ",
+          ["count"],
+          " modelu, od ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "1aa8a0112bd24035": ["Żadne konto nie działa w ", ["host"], ", od ", ["time"]],
+  "5edb67e59bf4711b": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          "Żadne konto ",
+          ["provider"],
+          " nie działa w ",
+          ["host"],
+          " dla ",
+          ["count"],
+          " modeli, od ",
+          ["time"]
+        ],
+        "many": [
+          "Żadne konto ",
+          ["provider"],
+          " nie działa w ",
+          ["host"],
+          " dla ",
+          ["count"],
+          " modeli, od ",
+          ["time"]
+        ],
+        "one": [
+          "Żadne konto ",
+          ["provider"],
+          " nie działa w ",
+          ["host"],
+          " dla ",
+          ["model"],
+          ", od ",
+          ["time"]
+        ],
+        "other": [
+          "Żadne konto ",
+          ["provider"],
+          " nie działa w ",
+          ["host"],
+          " dla ",
+          ["count"],
+          " modelu, od ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "06e348cb5d3b28af": ["Żadne konto ", ["provider"], " nie działa w ", ["host"], ", od ", ["time"]],
+  "6c1dcd6432f2c52d": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Budżet tego klucza dla ", ["count"], " modeli jest wyczerpany od ", ["time"]],
+        "many": ["Budżet tego klucza dla ", ["count"], " modeli jest wyczerpany od ", ["time"]],
+        "one": ["Budżet tego klucza dla ", ["model"], " jest wyczerpany od ", ["time"]],
+        "other": ["Budżet tego klucza dla ", ["count"], " modelu jest wyczerpany od ", ["time"]]
+      }
+    ]
+  ],
+  "5ad25b4374fa14d4": ["Budżet tego klucza jest wyczerpany od ", ["time"]],
+  "57daf249f2739c3e": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          "Budżet tego klucza dla ",
+          ["count"],
+          " modeli jest wyczerpany. Znów dostępny od ",
+          ["time"]
+        ],
+        "many": [
+          "Budżet tego klucza dla ",
+          ["count"],
+          " modeli jest wyczerpany. Znów dostępny od ",
+          ["time"]
+        ],
+        "one": [
+          "Budżet tego klucza dla ",
+          ["model"],
+          " jest wyczerpany. Znów dostępny od ",
+          ["time"]
+        ],
+        "other": [
+          "Budżet tego klucza dla ",
+          ["count"],
+          " modelu jest wyczerpany. Znów dostępny od ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "c50de4820e63e39f": ["Budżet tego klucza jest wyczerpany. Znów dostępny od ", ["time"]],
+  "0fd13d3c4cd386b7": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          "Budżet tego klucza dla ",
+          ["count"],
+          " modeli jest wyczerpany. Znów dostępny od około ",
+          ["time"]
+        ],
+        "many": [
+          "Budżet tego klucza dla ",
+          ["count"],
+          " modeli jest wyczerpany. Znów dostępny od około ",
+          ["time"]
+        ],
+        "one": [
+          "Budżet tego klucza dla ",
+          ["model"],
+          " jest wyczerpany. Znów dostępny od około ",
+          ["time"]
+        ],
+        "other": [
+          "Budżet tego klucza dla ",
+          ["count"],
+          " modelu jest wyczerpany. Znów dostępny od około ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "d03404fb3df8fdd7": ["Budżet tego klucza jest wyczerpany. Znów dostępny od około ", ["time"]],
+  "c970055802c18e88": "Konto wyłączone",
+  "a9ca7617462be623": ["Konto wyłączone w ", ["host"]],
+  "f532a1f0257eb92c": ["Wylogowano z ", ["provider"], " na ", ["machine"], " od ", ["time"]],
   "57a22d22bafcb893": "Brak odpowiedzi",
   "8721281582dcfc14": "Nieuruchomione",
   "dbc0086c962f29f7": "Niezainstalowane",

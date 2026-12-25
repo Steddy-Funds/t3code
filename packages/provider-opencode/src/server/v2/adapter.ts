@@ -1794,6 +1794,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         failure: makeProviderFailure({
           message: readableProviderErrorMessage(error.message, error.status, error.response?.body),
           code: error.type,
+          httpStatus: error.status,
           class: isUsageLimit(error) ? "usage_limit" : "provider_error",
           retryable: true,
         }),
@@ -3301,6 +3302,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             failure: makeProviderFailure({
               message: readableProviderErrorMessage(message, status, response?.body),
               code: type,
+              httpStatus: status,
               class: isUsageLimit(event.data.error) ? "usage_limit" : "provider_error",
               resetAt: claudeUsageLimit(message)?.resetAt ?? usageLimitResetAt(response?.body),
             }),

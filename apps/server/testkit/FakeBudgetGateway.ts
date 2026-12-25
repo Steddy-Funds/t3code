@@ -209,6 +209,7 @@ export const makeFakeBudgetGateway = () => {
     canSaveChanges: true,
     requests: [] as Array<{
       readonly method: string;
+      readonly origin: string;
       readonly path: string;
       readonly query: Readonly<Record<string, string>>;
       readonly key: string | undefined;
@@ -312,7 +313,14 @@ export const makeFakeBudgetGateway = () => {
         request.body._tag === "Uint8Array"
           ? decodeRequestBody(new TextDecoder().decode(request.body.body))
           : null;
-      gateway.requests.push({ method: request.method, path: url.pathname, query, key, body });
+      gateway.requests.push({
+        method: request.method,
+        origin: url.origin,
+        path: url.pathname,
+        query,
+        key,
+        body,
+      });
       const { fault } = gateway;
       if (fault?._tag === "Hangs") return yield* Effect.never;
       if (fault?._tag === "Down") {

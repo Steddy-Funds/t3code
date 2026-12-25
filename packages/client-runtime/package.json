@@ -232,6 +232,10 @@
       "types": "./src/hostPressureDismissals.ts",
       "default": "./src/hostPressureDismissals.ts"
     },
+    "./provider-outages": {
+      "types": "./src/providerOutages.ts",
+      "default": "./src/providerOutages.ts"
+    },
     "./github-star-prompt": {
       "types": "./src/githubStarPrompt.ts",
       "default": "./src/githubStarPrompt.ts"

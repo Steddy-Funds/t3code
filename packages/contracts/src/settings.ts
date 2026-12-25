@@ -1550,6 +1550,12 @@ const TalkToWaitMinutes = Schema.Int.check(
   Schema.isBetween({ minimum: 0, maximum: MAX_TALKTO_WAIT_MINUTES }),
 );
 
+const DEFAULT_DELEGATE_LIMIT_WAIT_MINUTES = 15;
+export const MAX_DELEGATE_LIMIT_WAIT_MINUTES = 1_440;
+const DelegateLimitWaitMinutes = Schema.Int.check(
+  Schema.isBetween({ minimum: 0, maximum: MAX_DELEGATE_LIMIT_WAIT_MINUTES }),
+);
+
 const UsageHistoryRetentionDays = Schema.Union([
   Schema.Int.check(Schema.isGreaterThan(0)),
   Schema.Literal("unlimited"),
@@ -1759,6 +1765,9 @@ export const ServerSettings = Schema.Struct({
   /** How long the first TalkTo message collects others before a thread gets them; urgent ones don't wait. */
   talkToWaitMinutes: TalkToWaitMinutes.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_TALKTO_WAIT_MINUTES)),
+  ),
+  delegateLimitWaitMinutes: DelegateLimitWaitMinutes.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_DELEGATE_LIMIT_WAIT_MINUTES)),
   ),
   /** Skipped top-level runs kept per workflow; older ones are deleted. */
   workflowSkippedRunsKept: WorkflowSkippedRunsKept.pipe(
@@ -2586,6 +2595,7 @@ export const ServerSettingsPatch = Schema.Struct({
   threadGroupsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
   talkToWaitMinutes: Schema.optionalKey(TalkToWaitMinutes),
+  delegateLimitWaitMinutes: Schema.optionalKey(DelegateLimitWaitMinutes),
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
   agentReviewNotesEnabled: Schema.optionalKey(Schema.Boolean),

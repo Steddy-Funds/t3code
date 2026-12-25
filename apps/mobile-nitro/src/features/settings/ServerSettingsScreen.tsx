@@ -1,4 +1,9 @@
 import {
+  DELEGATE_LIMIT_WAIT_NOTE,
+  DELEGATE_LIMIT_WAIT_TITLE,
+  delegateLimitWaitChoices,
+} from "@t3tools/client-runtime/contract-labels";
+import {
   NEW_THREAD_PLACE_NOTE,
   NEW_THREAD_PLACE_TITLE,
   newThreadPlaceChoices,
@@ -780,6 +785,15 @@ export function ServerSettingsScreen() {
                   "agentTaskSandboxMode",
                   m(msg("Agents’ tasks in sandboxes")),
                   SANDBOX_MODE_CHOICES,
+                )}
+                {choices(
+                  "delegateLimitWaitMinutes",
+                  m(DELEGATE_LIMIT_WAIT_TITLE),
+                  delegateLimitWaitChoices(uniform("delegateLimitWaitMinutes"), m).map(
+                    ({ minutes, label }) => ({ value: minutes, title: label }),
+                  ),
+                  false,
+                  m(DELEGATE_LIMIT_WAIT_NOTE),
                 )}
               </>
             ) : null}

@@ -3454,6 +3454,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               const failure = makeProviderFailure({
                 message: openCodeErrorMessage(event),
                 code: error?.name ?? null,
+                httpStatus: error?.name === "APIError" ? error.data.statusCode : null,
                 class: usageLimit ? "usage_limit" : "provider_error",
               });
               if (
@@ -4823,84 +4824,90 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 }),
               );
               if (continuation) return;
-              if (turn.priorWakeSettled !== null) {
-                yield* Deferred.await(turn.priorWakeSettled);
-                turn.priorWakeSettled = null;
-                if (!turnIsLive(state, turn)) {
-                  yield* Deferred.succeed(admissionSettled, undefined);
-                  return;
+              const submit = Effect.gen(function* () {
+                if (turn.priorWakeSettled !== null) {
+                  yield* Deferred.await(turn.priorWakeSettled);
+                  turn.priorWakeSettled = null;
+                  if (!turnIsLive(state, turn)) {
+                    yield* Deferred.succeed(admissionSettled, undefined);
+                    return;
+                  }
                 }
-              }
-              if (isCompaction) {
-                yield* sdkCall(
-                  "session.summarize",
-                  { sessionID: sessionId, ...parsedModel, auto: false },
-                  (signal) =>
-                    client.session.summarize(
-                      { sessionID: sessionId, ...parsedModel, auto: false },
-                      { signal: AbortSignal.any([signal, admissionAbortController!.signal]) },
+                if (isCompaction) {
+                  yield* sdkCall(
+                    "session.summarize",
+                    { sessionID: sessionId, ...parsedModel, auto: false },
+                    (signal) =>
+                      client.session.summarize(
+                        { sessionID: sessionId, ...parsedModel, auto: false },
+                        { signal: AbortSignal.any([signal, admissionAbortController!.signal]) },
+                      ),
+                  ).pipe(
+                    Effect.tap(() =>
+                      turn.interrupted ||
+                      turn.finalized ||
+                      turn.contextOverflow !== null ||
+                      nativeStreamFailure !== null
+                        ? Effect.void
+                        : emitCompactionItem(state, turn),
                     ),
-                ).pipe(
-                  Effect.tap(() =>
-                    turn.interrupted ||
-                    turn.finalized ||
-                    turn.contextOverflow !== null ||
-                    nativeStreamFailure !== null
-                      ? Effect.void
-                      : emitCompactionItem(state, turn),
-                  ),
-                  Effect.tap(() =>
-                    finalizeTurn(state, turn, turn.interrupted ? "interrupted" : "completed"),
-                  ),
-                  Effect.tapError((cause) =>
-                    finalizeTurn(state, turn, turn.interrupted ? "interrupted" : "failed", {
-                      failure: makeProviderFailure({ cause, class: "provider_error" }),
-                    }),
-                  ),
-                  Effect.ensuring(Deferred.succeed(admissionSettled, undefined)),
-                );
-                return;
-              }
-              yield* submitPrompt(
-                state,
-                turn,
-                {
-                  sessionID: sessionId,
-                  messageID: turn.admissionMessageId!,
-                  model: parsedModel,
-                  ...turnPromptOptions(turn),
-                  parts,
-                },
-                admissionAbortController!,
-                turnInput.message.text,
-              ).pipe(
-                Effect.tapError((cause) =>
-                  admissionAbortController!.signal.aborted
-                    ? Effect.void
-                    : finalizeTurn(state, turn, "failed", {
+                    Effect.tap(() =>
+                      finalizeTurn(state, turn, turn.interrupted ? "interrupted" : "completed"),
+                    ),
+                    Effect.tapError((cause) =>
+                      finalizeTurn(state, turn, turn.interrupted ? "interrupted" : "failed", {
                         failure: makeProviderFailure({ cause, class: "provider_error" }),
                       }),
-                ),
-                Effect.catch((cause) =>
-                  admissionAbortController!.signal.aborted ? Effect.void : Effect.fail(cause),
-                ),
-                Effect.ensuring(
-                  Effect.all([
-                    Deferred.succeed(admissionSettled, undefined).pipe(Effect.ignore),
-                    Effect.sync(() => {
-                      if (turn.admissionAbortController === admissionAbortController) {
-                        turn.admissionAbortController = null;
-                      }
-                    }),
-                  ]).pipe(Effect.asVoid),
-                ),
-              );
-              if (turnIsLive(state, turn)) {
-                const admissionAction = advanceOpenCodePromptAdmission(turn, "accepted");
-                if (admissionAction === "reconcile-idle") {
-                  yield* reconcilePromptAdmission(state, turn);
+                    ),
+                    Effect.ensuring(Deferred.succeed(admissionSettled, undefined)),
+                  );
+                  return;
                 }
-              }
+                yield* submitPrompt(
+                  state,
+                  turn,
+                  {
+                    sessionID: sessionId,
+                    messageID: turn.admissionMessageId!,
+                    model: parsedModel,
+                    ...turnPromptOptions(turn),
+                    parts,
+                  },
+                  admissionAbortController!,
+                  turnInput.message.text,
+                ).pipe(
+                  Effect.tapError((cause) =>
+                    admissionAbortController!.signal.aborted
+                      ? Effect.void
+                      : finalizeTurn(state, turn, "failed", {
+                          failure: makeProviderFailure({ cause, class: "provider_error" }),
+                        }),
+                  ),
+                  Effect.catch((cause) =>
+                    admissionAbortController!.signal.aborted ? Effect.void : Effect.fail(cause),
+                  ),
+                  Effect.ensuring(
+                    Effect.all([
+                      Deferred.succeed(admissionSettled, undefined).pipe(Effect.ignore),
+                      Effect.sync(() => {
+                        if (turn.admissionAbortController === admissionAbortController) {
+                          turn.admissionAbortController = null;
+                        }
+                      }),
+                    ]).pipe(Effect.asVoid),
+                  ),
+                );
+                if (turnIsLive(state, turn)) {
+                  const admissionAction = advanceOpenCodePromptAdmission(turn, "accepted");
+                  if (admissionAction === "reconcile-idle") {
+                    yield* reconcilePromptAdmission(state, turn);
+                  }
+                }
+              });
+              const waitsForWake =
+                turn.priorWakeSettled !== null && !(yield* Deferred.isDone(turn.priorWakeSettled));
+              if (!isCompaction && !waitsForWake) return yield* submit;
+              yield* submit.pipe(Effect.ignore({ log: true }), Effect.forkIn(scope));
             },
             (effect, turnInput) =>
               Effect.suspend(() => {

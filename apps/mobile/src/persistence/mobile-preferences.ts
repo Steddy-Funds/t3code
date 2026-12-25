@@ -27,6 +27,7 @@ import {
   HostPressureDismissal,
   type HostPressureDismissals,
 } from "@t3tools/client-runtime/host-pressure-dismissals";
+import { DismissedOutage, type OutageDismissals } from "@t3tools/client-runtime/provider-outages";
 import {
   EnvironmentId,
   IssueInvolvement,
@@ -95,6 +96,7 @@ export const IssueSavedView = Schema.Struct({
 export type IssueSavedView = typeof IssueSavedView.Type;
 const isIssueSavedView = Schema.is(IssueSavedView);
 const isHostPressureDismissal = Schema.is(HostPressureDismissal);
+const isDismissedOutage = Schema.is(DismissedOutage);
 
 const ThreadListFilters = Schema.Struct({
   environmentId: Schema.NullOr(EnvironmentId),
@@ -204,6 +206,7 @@ export interface Preferences {
   /** Per host, when the newest T3 Connect device this phone has announced first signed in. */
   readonly connectDevicesSeenThrough?: Readonly<Record<string, number>>;
   readonly hostPressureDismissals?: HostPressureDismissals;
+  readonly providerOutageDismissals?: OutageDismissals;
   /** Hardware-keyboard Return behavior in the composer. */
   readonly composerEnterBehavior?: ComposerEnterBehavior;
   readonly followUpBehavior?: FollowUpBehavior;
@@ -345,6 +348,7 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
     dismissedDatabaseStorageNotices?: readonly string[];
     connectDevicesSeenThrough?: Readonly<Record<string, number>>;
     hostPressureDismissals?: HostPressureDismissals;
+    providerOutageDismissals?: OutageDismissals;
     composerEnterBehavior?: ComposerEnterBehavior;
     followUpBehavior?: FollowUpBehavior;
     reviewDefaultSection?: ReviewDefaultSection;
@@ -517,6 +521,10 @@ export function sanitizePreferences(parsed: Preferences): Preferences {
   if (Array.isArray(parsed.hostPressureDismissals)) {
     preferences.hostPressureDismissals =
       parsed.hostPressureDismissals.filter(isHostPressureDismissal);
+  }
+  if (Array.isArray(parsed.providerOutageDismissals)) {
+    preferences.providerOutageDismissals =
+      parsed.providerOutageDismissals.filter(isDismissedOutage);
   }
   if (parsed.composerEnterBehavior === "send" || parsed.composerEnterBehavior === "newline") {
     preferences.composerEnterBehavior = parsed.composerEnterBehavior;

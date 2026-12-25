@@ -49,6 +49,11 @@ import {
   NEW_THREAD_PLACE_TITLE,
   newThreadPlaceChoices,
 } from "@t3tools/client-runtime/state/compute-start";
+import {
+  DELEGATE_LIMIT_WAIT_NOTE,
+  DELEGATE_LIMIT_WAIT_TITLE,
+  delegateLimitWaitChoices,
+} from "@t3tools/client-runtime/contract-labels";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { AutoSettleSettingsRows } from "./ThreadSettingsSections";
 import {
@@ -475,6 +480,28 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       SANDBOX_MODE_CHOICES,
                       gt`The most a task or thread may do in a sandbox when an agent, the t3 thread start command or another MCP client starts it.`,
                     )}
+                    <SettingsSection
+                      title={m(DELEGATE_LIMIT_WAIT_TITLE)}
+                      footer={managed("delegateLimitWaitMinutes") ?? m(DELEGATE_LIMIT_WAIT_NOTE)}
+                      trailing={
+                        pendingWrites === 0 && uniform("delegateLimitWaitMinutes") === null ? (
+                          <MixedValuesLabel projectSelected={projectSelected} />
+                        ) : null
+                      }
+                    >
+                      {delegateLimitWaitChoices(uniform("delegateLimitWaitMinutes"), m).map(
+                        ({ minutes, label }, index) => (
+                          <SettingsChoiceRow
+                            key={minutes}
+                            label={label}
+                            selected={uniform("delegateLimitWaitMinutes") === minutes}
+                            separated={index > 0}
+                            disabled={disabledFor("delegateLimitWaitMinutes")}
+                            onPress={() => write({ delegateLimitWaitMinutes: minutes })}
+                          />
+                        ),
+                      )}
+                    </SettingsSection>
                   </>
                 )}
                 <SettingsSection

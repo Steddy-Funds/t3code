@@ -2673,6 +2673,7 @@
   "51a4f2af5676c203": ["Entrar com ", ["method"]],
   "dee7577532a78229": "Trocar de conta",
   "d2c60c72dce56502": "Entrar",
+  "10f7496b4760e1b9": "Faturamento",
   "e0aa6fd386bfdbbc": "Nova thread a cada execução",
   "8ff45796457632f4": ["Thread ", ["id"]],
   "5d6900d755d9f5f0": "Open a scheduled task form first.",
@@ -3046,6 +3047,7 @@
   "7ad97e99a67c320a": "restaurar",
   "dbe4d4294fc7cffa": "desarquivar",
   "851798a4c85015c2": "Verificando",
+  "5e3c4ceedbdccae0": "Verificar",
   "776b57ff6b80a04d": "Buscar configurações",
   "a2e7c3bdcb180f43": ["Nenhuma configuração encontrada para “", ["query"], "”."],
   "92d06a062c5b5236": "Adicionar ambiente",
@@ -3790,6 +3792,7 @@
   "b3aad2dbbbd74823": "Não foi possível enviar a mensagem do convidado",
   "3bb3bdfb5d4897f5": "Não foi possível dispensar a mensagem do convidado",
   "a9c009ddc444e832": "Dispensar",
+  "3fc73e1c135f838e": "Verificado agora mesmo",
   "aadab1f6c517e860": "Começar de novo",
   "d2643e3da0f25665": ["Mudar para ", ["machine"]],
   "07e1ec06abd2c4fd": "Enviar",
@@ -4805,6 +4808,29 @@
     ["variable"],
     " no servidor."
   ],
+  "fc0a92e3d0565472": "Tarefas dos agentes e limites de uso",
+  "c68479290d273524": "Uma tarefa para um modelo cujo limite de uso termina dentro desse tempo espera e depois começa. Com um limite mais longo, a tarefa é recusada e o agente fica sabendo quando ele termina.",
+  "a81fa6c95c3af27b": "Não esperar",
+  "816ed0f400073779": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": "1 hora",
+        "other": [["hours"], " horas"]
+      }
+    ]
+  ],
+  "94d984ac6edc5173": [
+    [
+      "minutes",
+      "plural",
+      {
+        "one": "1 minuto",
+        "other": [["minutes"], " minutos"]
+      }
+    ]
+  ],
   "a279312cbf1d834e": "Aguardando na thread original",
   "ba8d5d38bac36bdf": "Enviado",
   "d9fb5f81e4193e31": "Não enviado",
@@ -4975,12 +5001,17 @@
   "f1db5aba0c2017ff": [["label"], " não está respondendo a ", ["via"]],
   "961568ec31c542e9": [["first"], " e ", ["second"]],
   "ece098da718ddc46": [["first"], " e ", ["last"]],
+  "af1a2a8055c8bde6": [["first"], " ou ", ["second"]],
+  "47bb35494d9554bf": [["first"], " ou ", ["last"]],
   "4a6cef2560bb9a7d": [["first"], ", ", ["rest"]],
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " ativado"],
   "c3ebf54d06929c29": [["label"], " desativado"],
   "b1b6544a2908aef6": "Issues",
   "883cb1fd1467ce6f": "Uso",
+  "e968b80a38a09e77": ["Desde ", ["time"]],
+  "8f061692e703803d": ["Até ", ["time"]],
+  "8c03077982024eb2": ["Até cerca de ", ["time"]],
   "a4656c0da1840e7b": [
     "Usar ",
     ["names"],
@@ -12965,6 +12996,7 @@
   "42fe2a15ae1a545c": "navegador de pré-visualização",
   "04999b7c7a17727c": "concluir",
   "fdd539ba2fe4dd04": "adiar",
+  "57e6431f84386644": "tarefas dos agentes",
   "c574c9ec59fa6145": "limites de uso",
   "0fd8b9a4441ca901": "retomada automática",
   "4fa5f8de74277060": "comportamento das threads",
@@ -16072,6 +16104,66 @@
   ],
   "fa579b66cc044a65": ["Terminaram em ", ["day"], "."],
   "54cb42617a374258": [["provider"], " está desconectado"],
+  "32f61b4fa30d9d3e": ["Entre em ", ["host"]],
+  "1093ae8697876dd1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["É preciso entrar em ", ["provider"], " em ", ["host"]],
+        "other": ["É preciso entrar em ", ["provider"], " em ", ["host"]]
+      }
+    ]
+  ],
+  "3c0a1d5f227419a9": [["provider"], " requer um pagamento"],
+  "66e5508000ed6d10": ["Pagamento necessário em ", ["host"]],
+  "6bd84197656e9120": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["provider"], " requer um pagamento em ", ["host"]],
+        "other": [["provider"], " requerem um pagamento em ", ["host"]]
+      }
+    ]
+  ],
+  "617eacd73691e907": [["provider"], " atingiu o limite de uso"],
+  "2300594b588a7aff": ["Limite de uso atingido em ", ["host"]],
+  "b0526c343591c8ad": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["provider"], " atingiu o limite de uso em ", ["host"]],
+        "other": [["provider"], " atingiram o limite de uso em ", ["host"]]
+      }
+    ]
+  ],
+  "b9091ed4b4980b15": [["provider"], " não inicia"],
+  "6e53b3a52efda434": ["Nenhuma conta de ", ["provider"], " funciona"],
+  "5480cf5032f86bc9": ["Nenhuma conta funciona em ", ["host"]],
+  "d56c9618dc61559d": ["Nenhuma conta de ", ["provider"], " funciona em ", ["host"]],
+  "0fdd5cdc6cf5adf9": "O endpoint não diz o motivo. Ele pode ter atingido o limite de uso, estar desconectado ou em pausa após erros.",
+  "685c2360361b4244": [["count"], " não funcionam"],
+  "bca47fde04306cd2": [["provider"], " está desconectado em ", ["machine"]],
+  "50015ff782515c86": [["provider"], " requer um pagamento em ", ["machine"]],
+  "fb2bdd7fe90d8bce": [["provider"], " atingiu o limite de uso em ", ["machine"]],
+  "b0917bc4c4767252": [["provider"], " não inicia em ", ["machine"]],
+  "8dfcf58a6a5b614f": [["provider"], " está desconectado em ", ["count"], " máquinas"],
+  "51da4cd21fceeb66": [["provider"], " requer um pagamento em ", ["count"], " máquinas"],
+  "6540bc35ff2fea34": [["provider"], " atingiu o limite de uso em ", ["count"], " máquinas"],
+  "00f73d05f767083e": [["provider"], " não inicia em ", ["count"], " máquinas"],
+  "1a7478004efc9163": ["Todos os modelos em ", ["machines"]],
+  "272fe6171341b761": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " em ", ["machines"]],
+        "other": [["count"], " modelos em ", ["machines"]]
+      }
+    ]
+  ],
   "ccf58550e32a948e": ["Entre no ", ["provider"], " em ", ["machine"], "."],
   "18df38bcaa1e2e2a": [
     "Os últimos inícios de hoje do ",
@@ -16326,6 +16418,7 @@
   "b2f0b69f3005fa52": "Ele não pode ser iniciado de novo por aqui.",
   "16d131ad0de999e7": "Parar sandbox",
   "2de369b3318ad385": ["Parar ", ["sandbox"], "?"],
+  "acc5ab7fd03631f4": "Esta conexão não pode iniciar uma verificação nesta máquina.",
   "ecbe1d22c00cc6cf": "Não com vários repositórios",
   "655716f840c37b98": "Não há espaço no momento. O T3 Code tenta liberar espaço quando você envia uma mensagem.",
   "44e48f2bee56fafc": "O tamanho de sandbox deste projeto não cabe",
@@ -16616,6 +16709,213 @@
   ],
   "7e0ed517909cb10c": "Chave expirada ou revogada",
   "6ac112d1fd762a45": "Desconectado",
+  "24fcbb05d0a2c24e": "É preciso entrar",
+  "fe84dc5ee88196ab": "Requer pagamento",
+  "751ee64e5a493f47": "Limite de uso atingido",
+  "e0941ff9058799bf": "Não inicia",
+  "0d2499ce34c00616": "Nenhuma conta funciona",
+  "204f2736f39abaf1": "Orçamento da chave esgotado",
+  "2ef8dc97c180df99": "Desativado",
+  "fa7985129b80a1c4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " modelo indisponível"],
+        "other": [["count"], " modelos indisponíveis"]
+      }
+    ]
+  ],
+  "d2ca64a37943a560": ["Desconectado desde ", ["time"]],
+  "d38328c72d5ca8d8": ["É preciso entrar em ", ["host"], ", desde ", ["time"]],
+  "66e541bd42896c21": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], ": é preciso entrar, desde ", ["time"]],
+        "other": [["count"], " modelos: é preciso entrar, desde ", ["time"]]
+      }
+    ]
+  ],
+  "dc938b5630773d28": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], ": é preciso entrar em ", ["host"], ", desde ", ["time"]],
+        "other": [["count"], " modelos: é preciso entrar em ", ["host"], ", desde ", ["time"]]
+      }
+    ]
+  ],
+  "0e46380e7eae5d7f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " requer um pagamento, desde ", ["time"]],
+        "other": [["count"], " modelos requerem um pagamento, desde ", ["time"]]
+      }
+    ]
+  ],
+  "bfd6a13c408ec01b": ["Requer pagamento desde ", ["time"]],
+  "efcebb1ddf7c428a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " está sem uso disponível, desde ", ["time"]],
+        "other": [["count"], " modelos estão sem uso disponível, desde ", ["time"]]
+      }
+    ]
+  ],
+  "e891fceedcdcf7b8": ["Limite de uso atingido desde ", ["time"]],
+  "9ef62cfef50224eb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " está sem uso disponível até ", ["time"]],
+        "other": [["count"], " modelos estão sem uso disponível até ", ["time"]]
+      }
+    ]
+  ],
+  "ed36b7b355ab0d90": ["Limite de uso atingido até ", ["time"]],
+  "27eaa4ff56bb760a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " está sem uso disponível até cerca de ", ["time"]],
+        "other": [["count"], " modelos estão sem uso disponível até cerca de ", ["time"]]
+      }
+    ]
+  ],
+  "ec50eb312e7143a1": ["Limite de uso atingido até cerca de ", ["time"]],
+  "c2cb1f5bbb806636": [
+    "Não inicia desde ",
+    ["time"],
+    ". As 2 últimas tentativas de início falharam."
+  ],
+  "10a14053f644901b": ["Nenhuma conta de ", ["provider"], " funciona, desde ", ["time"]],
+  "5ca662be70ad5d3c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Nenhuma conta funciona em ", ["host"], " para ", ["model"], ", desde ", ["time"]],
+        "other": [
+          "Nenhuma conta funciona em ",
+          ["host"],
+          " para ",
+          ["count"],
+          " modelos, desde ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "1aa8a0112bd24035": ["Nenhuma conta funciona em ", ["host"], ", desde ", ["time"]],
+  "5edb67e59bf4711b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Nenhuma conta de ",
+          ["provider"],
+          " funciona em ",
+          ["host"],
+          " para ",
+          ["model"],
+          ", desde ",
+          ["time"]
+        ],
+        "other": [
+          "Nenhuma conta de ",
+          ["provider"],
+          " funciona em ",
+          ["host"],
+          " para ",
+          ["count"],
+          " modelos, desde ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "06e348cb5d3b28af": [
+    "Nenhuma conta de ",
+    ["provider"],
+    " funciona em ",
+    ["host"],
+    ", desde ",
+    ["time"]
+  ],
+  "6c1dcd6432f2c52d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["O orçamento desta chave para ", ["model"], " está esgotado desde ", ["time"]],
+        "other": [
+          "O orçamento desta chave para ",
+          ["count"],
+          " modelos está esgotado desde ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "5ad25b4374fa14d4": ["O orçamento desta chave está esgotado desde ", ["time"]],
+  "57daf249f2739c3e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "O orçamento desta chave para ",
+          ["model"],
+          " está esgotado. Disponível de novo: ",
+          ["time"]
+        ],
+        "other": [
+          "O orçamento desta chave para ",
+          ["count"],
+          " modelos está esgotado. Disponível de novo: ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "c50de4820e63e39f": ["O orçamento desta chave está esgotado. Disponível de novo: ", ["time"]],
+  "0fd13d3c4cd386b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "O orçamento desta chave para ",
+          ["model"],
+          " está esgotado. Disponível de novo por volta de ",
+          ["time"]
+        ],
+        "other": [
+          "O orçamento desta chave para ",
+          ["count"],
+          " modelos está esgotado. Disponível de novo por volta de ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "d03404fb3df8fdd7": [
+    "O orçamento desta chave está esgotado. Disponível de novo por volta de ",
+    ["time"]
+  ],
+  "c970055802c18e88": "Conta desativada",
+  "a9ca7617462be623": ["Conta desativada em ", ["host"]],
+  "f532a1f0257eb92c": [["provider"], " está desconectado em ", ["machine"], " desde ", ["time"]],
   "57a22d22bafcb893": "Sem resposta",
   "8721281582dcfc14": "Não está em execução",
   "dbc0086c962f29f7": "Não instalado",

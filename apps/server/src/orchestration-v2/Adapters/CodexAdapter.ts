@@ -213,6 +213,7 @@ import {
   makeProviderRetryTurnItem,
   PROVIDER_RETRY_BUDGET_MS,
 } from "@t3tools/provider-core/server/failure";
+import { gatewayOpensInMs } from "@t3tools/provider-core/server/outage";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import {
   isProviderNativeImageAttachment,
@@ -1537,6 +1538,9 @@ function failureResetAt(
 ) {
   // Sharing caps have no reset timestamp in the ordinary Codex allowance snapshot.
   if (classifyCodexManagedError(failure.code)?.usageLimit) return null;
+  const gatewayOpensIn = text && gatewayOpensInMs(failure.message);
+  if (gatewayOpensIn !== undefined)
+    return DateTime.formatIso(DateTime.addDuration(text!.failedAt, gatewayOpensIn));
   return (
     activeCodexUsageLimit(snapshot, text?.failedAt)?.resetAt ??
     (text === undefined ? null : codexMessageResetAt(failure.message, text.failedAt, text.zone))

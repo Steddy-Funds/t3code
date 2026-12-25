@@ -1,11 +1,14 @@
-import type {
-  ModelSelection,
-  OrchestrationV2TurnItem,
-  ProviderInstanceId,
-  RunAttemptId,
-  ServerProvider,
-  ServerProviderUsageWindow,
-  ThreadId,
+import {
+  DEFAULT_SERVER_SETTINGS,
+  type ModelSelection,
+  type OrchestrationV2ProviderFailure,
+  type OrchestrationV2TurnItem,
+  type ProviderInstanceId,
+  ProviderOutage,
+  type RunAttemptId,
+  type ServerProvider,
+  type ServerProviderUsageWindow,
+  type ThreadId,
 } from "@t3tools/contracts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import {
@@ -26,16 +29,33 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import type * as Scope from "effect/Scope";
+import { GatewayKeyBudget } from "../gatewayBudget/GatewayKeyBudget.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
 import type { EffectOutboxError } from "./EffectOutbox.ts";
+import {
+  type Ask,
+  EVERY_MODEL,
+  failureOut,
+  failureResetsAt,
+  isLimit,
+  isOut,
+  type LookAnswer,
+  lookAnswer,
+  type Out,
+  toProviderOutage,
+  withoutNews,
+} from "./ModelOutages.ts";
 
 // A provider accepts a turn before it sends the first retry. Count recent launches
 // beyond that receipt, but never hold a permit for the lifetime of a waiting parent.
@@ -47,6 +67,9 @@ const ASK_MS = 60_000;
 const MAX_ASK_MS = 15 * 60_000;
 // Each one runs the provider's CLI, so few at a time over all logins.
 const MAX_ASKS = 2;
+const LOOK_TIMEOUT_MS = 60_000;
+const START_WAITS_FOR_LOOK_MS = 20_000;
+const FRESH_LOOK_MS = 60_000;
 
 type Pressure =
   | { readonly phase: "healthy" }
@@ -156,6 +179,11 @@ function transition(
     : { ...state, limit: state.limit + 1 };
 }
 
+export class DelegateStartRefused extends Schema.TaggedError<DelegateStartRefused>()(
+  "DelegateStartRefused",
+  { outage: ProviderOutage },
+) {}
+
 export interface LaunchSlot {
   readonly release: Effect.Effect<unknown>;
   readonly capacity: number;
@@ -176,7 +204,7 @@ interface Job {
   readonly arrival: number;
   parentTurn: number;
   grantOrder?: number;
-  ready: Deferred.Deferred<void>;
+  ready: Deferred.Deferred<void, DelegateStartRefused>;
   /** Until when a limit holds it, as last sent to `limits`. */
   limitedUntil: number | null;
   readonly limits: Queue.Queue<number | null>;
@@ -214,16 +242,29 @@ function checkedAt(provider: UsageReport) {
   return Math.max(Date.parse(provider.checkedAt), probe);
 }
 
+const CLAUDE_RETRY_WITHOUT_REASON = "api_error_503";
 const isEndpoint = (auth: ServerProvider["auth"] | undefined) =>
   auth?.endpoint !== undefined || auth?.type === "customEndpoint";
 
+function holdByModel(account: Account) {
+  if (account.models) return;
+  account.models = new Map();
+  const out = account.outs.get(EVERY_MODEL);
+  if (!out) return;
+  account.outs.delete(EVERY_MODEL);
+  account.outs.set(out.ask.model, out);
+}
+
 function updateLogin(account: Account, report: UsageReport) {
   const { auth } = report;
-  if (auth.status !== "authenticated") return;
   const at = checkedAt(report);
   const previous = account.login;
   if (previous && at <= previous.at) return;
-  const switched = previous && loginChanged(previous.auth, auth);
+  if (isEndpoint(auth)) holdByModel(account);
+  if (auth.status !== "authenticated") return;
+  const switched = previous
+    ? loginChanged(previous.auth, auth)
+    : account.models !== undefined && !isEndpoint(auth);
   if (switched) {
     // Only unaccepted starts still occupy a worker. Accepted attempts are
     // observation samples for the previous login.
@@ -234,12 +275,16 @@ function updateLogin(account: Account, report: UsageReport) {
     // Startup candidates need a check of the current login, even if the cached login changed.
     if (account.quota?.candidateUntil === undefined) delete account.quota;
     account.modelResets.clear();
+    account.outs.clear();
+    account.answers.clear();
+    account.looks.clear();
+    account.loginSwitches++;
     delete account.models;
     if (account.pressure.phase !== "probing") account.pressure = { phase: "healthy" };
   }
   // A failed allowance probe can still confirm the email but omit the workspace.
   account.login = { auth: switched ? auth : { ...previous?.auth, ...auth }, at };
-  if (isEndpoint(account.login.auth)) account.models ??= new Map();
+  if (isEndpoint(account.login.auth)) holdByModel(account);
 }
 
 function limitingWindow(provider: UsageReport, model: QuotaHold["model"], now: number) {
@@ -326,9 +371,8 @@ interface EndpointModel {
   refusedAt: number;
   /** It answered since, so the hold on the login no longer holds it. */
   serves: boolean;
-  /** When to ask next whether it serves, or since when it is being asked. */
+  /** When to ask next whether it serves. */
   askAt: number;
-  asking: boolean;
   tries: number;
   /** A sub-agent was refused although the model had answered. No answer counts before this. */
   trustedAt: number;
@@ -349,6 +393,12 @@ interface Account {
   models?: Map<string, EndpointModel>;
   pressure: Pressure;
   readonly modelResets: Map<string, QuotaHold>;
+  readonly outs: Map<string, Out>;
+  readonly answers: Map<string, number>;
+  readonly looks: Map<string, number>;
+  readonly looking: Map<string, Deferred.Deferred<void>>;
+  limitMessage?: string | undefined;
+  loginSwitches: number;
   readonly pending: Set<Job>;
   readonly launches: Map<
     RunAttemptId,
@@ -363,11 +413,19 @@ interface Account {
 
 // OpenCode routes provider/model names to separate upstream credentials.
 // Its Console usage snapshot cannot lift another provider's deadline.
+const isOpenCode = (key: string) => key.startsWith("opencode:");
+
 function launchKey(binding: string, model: string | undefined) {
-  if (!binding.startsWith("opencode:") || !model?.includes("/")) return binding;
+  if (!isOpenCode(binding) || !model?.includes("/")) return binding;
   const upstream = model.slice(0, model.indexOf("/"));
   return upstream === "opencode" ? binding : `${binding}\0${upstream}`;
 }
+
+const isPerModel = (account: Account, key: string) =>
+  account.models !== undefined || isOpenCode(key);
+
+const scopeOf = (account: Account, key: string, model: string) =>
+  isPerModel(account, key) ? model : EVERY_MODEL;
 
 function openCodePools(instanceId: ProviderInstanceId, window: ServerProviderUsageWindow) {
   const models = window.modelIds ?? window.providerIds?.map((id) => `${id}/`) ?? ["opencode-go/"];
@@ -400,17 +458,54 @@ function modelBlocked({ modelResets }: Account, model: string | undefined) {
   return model && modelResets.entries().some(([id, hold]) => holdsModel(id, hold, model));
 }
 
-function isBlocked(account: Account, model: string | undefined, now: number) {
+function outFor({ outs }: Account, model: string | undefined) {
+  const found = [model ? outs.get(model) : undefined, outs.get(EVERY_MODEL)];
+  return found.find(isOut) ?? found.find((out) => out !== undefined);
+}
+
+const isOverLimit = ({ kind, resetsAt }: Pick<Out, "kind" | "resetsAt">, now: number) =>
+  isLimit(kind) && resetsAt !== undefined && resetsAt <= now;
+
+function outBlocking(account: Account, model: string | undefined, now: number) {
+  const out = outFor(account, model);
+  if (!isOut(out)) return undefined;
+  if (out.standing === "byRuns" && !(isLimit(out.kind) && out.resetsAt)) return undefined;
+  return isOverLimit(out, now) ? undefined : out;
+}
+
+function isHeld(account: Account, model: string | undefined, now: number) {
   const { quota, models } = account;
   const serves = model !== undefined && models?.get(model)?.serves;
-  return (quotaDeadline(quota) > now && !serves) || modelBlocked(account, model);
+  const out = outBlocking(account, model, now);
+  return (
+    (quotaDeadline(quota) > now && !serves) ||
+    modelBlocked(account, model) ||
+    (out !== undefined && isLimit(out.kind))
+  );
 }
+
+function outEnding(account: Account, model: string | undefined, now: number) {
+  const out = outBlocking(account, model, now);
+  return out && !isLimit(out.kind) ? out : undefined;
+}
+
+const isFresh = (at: number | undefined, now: number) =>
+  at !== undefined && now - at < FRESH_LOOK_MS;
+
+const heardLately = ({ answers, looks }: Account, model: string, now: number) =>
+  isFresh(answers.get(model), now) || isFresh(looks.get(model), now);
+
+const heardUntil = ({ answers, looks }: Account) =>
+  Math.max(0, ...answers.values(), ...looks.values()) + FRESH_LOOK_MS;
+
+const isBlocked = (account: Account, model: string | undefined, now: number) =>
+  isHeld(account, model, now) || outEnding(account, model, now) !== undefined;
 
 function endpointModel({ models, limitedAt }: Account, model: string, now: number) {
   const known = models?.get(model);
   if (known) return known;
   const askAt = Math.max(now, limitedAt + ASK_MS);
-  const fresh = { serves: false, asking: false, tries: 0, trustedAt: 0 };
+  const fresh = { serves: false, tries: 0, trustedAt: 0 };
   const state: EndpointModel = { ...fresh, refusedAt: limitedAt, askAt };
   models?.set(model, state);
   return state;
@@ -451,22 +546,48 @@ function lift(account: Account, model: string, startedAt: number, now: number) {
   const { quota, modelResets, models } = account;
   const state = models && endpointModel(account, model, now);
   if (startedAt <= (state?.refusedAt ?? account.limitedAt) || now < (state?.trustedAt ?? 0)) return;
-  const wasBlocked = isBlocked(account, model, now);
+  const wasHeld = isHeld(account, model, now);
   if (state) state.serves = true;
   else if (quota?.reset && !quota.reported) delete account.quota;
   for (const [id, hold] of modelResets)
     if ((models || !hold.reported) && holdsModel(id, hold, model)) modelResets.delete(id);
-  if (wasBlocked) limit(account, now);
+  if (wasHeld) limit(account, now);
+}
+
+function endOutages(account: Account, model: string, startedAt: number, now: number) {
+  if (now < (account.models?.get(model)?.trustedAt ?? 0)) return;
+  account.answers.set(model, now);
+  for (const key of [model, EVERY_MODEL]) {
+    const out = account.outs.get(key);
+    if (!out || startedAt <= out.refusedAt) continue;
+    account.outs.delete(key);
+  }
+}
+
+function endUsageLimits({ models, outs }: Account, covers: (model: string) => boolean) {
+  if (models) return;
+  for (const [model, { kind }] of outs)
+    if (kind === "usage_limit" && covers(model)) outs.delete(model);
+}
+
+function scheduleLook(account: Account, model: string, now: number) {
+  const state = account.models?.get(model);
+  const out = outFor(account, model);
+  const next = now + askDelay(Math.max(state?.tries ?? 0, out?.tries ?? 0));
+  if (state) state.askAt = next;
+  if (isOut(out)) out.nextAt = out.resetsAt! > now ? Math.min(next, out.resetsAt!) : next;
 }
 
 /** Until when a limit holds this start, or when its endpoint is asked. */
 function limitedUntil(account: Account, model: string | undefined, now: number) {
-  if (!isBlocked(account, model, now)) return null;
+  if (!isHeld(account, model, now)) return null;
   const { quota, modelResets, models } = account;
   const resets = [...modelResets].flatMap(([id, hold]) =>
     model && holdsModel(id, hold, model) ? [hold.reset] : [],
   );
-  const until = Math.max(quotaDeadline(quota), ...resets);
+  const out = outBlocking(account, model, now);
+  const until =
+    Math.max(quotaDeadline(quota), out?.resetsAt ?? 0, ...resets) || (out?.nextAt ?? Infinity);
   return models && model ? Math.min(until, endpointModel(account, model, now).askAt) : until;
 }
 
@@ -505,11 +626,29 @@ export class DelegateLaunches extends Context.Service<
       checkout?: string,
       options?: ModelSelection["options"],
     ) => Effect.Effect<
-      { valid: Effect.Effect<boolean>; retry: Effect.Effect<void, EffectOutboxError> },
-      EffectOutboxError,
+      {
+        valid: Effect.Effect<boolean>;
+        retry: Effect.Effect<void, EffectOutboxError | DelegateStartRefused>;
+      },
+      EffectOutboxError | DelegateStartRefused,
       Scope.Scope
     >;
-    readonly accepted: (attemptId: RunAttemptId) => Effect.Effect<void>;
+    readonly accepted: (
+      attemptId: RunAttemptId,
+      instanceId?: ProviderInstanceId,
+    ) => Effect.Effect<void>;
+    readonly startFailed: (failed: {
+      readonly instanceId: ProviderInstanceId;
+      readonly threadId: ThreadId;
+      readonly model: string;
+      readonly options?: ModelSelection["options"];
+      readonly failure: OrchestrationV2ProviderFailure;
+    }) => Effect.Effect<void>;
+    readonly check: (
+      instanceId: ProviderInstanceId,
+      model: string,
+      options?: ModelSelection["options"],
+    ) => Effect.Effect<ProviderOutage | undefined>;
     readonly observe: (
       instanceId: ProviderInstanceId,
       item: LimitSignal,
@@ -519,8 +658,10 @@ export class DelegateLaunches extends Context.Service<
           | ((retryLogin?: ServerProvider["auth"]) => boolean)
           | undefined;
         readonly model?: string;
+        readonly options?: ModelSelection["options"];
         /** The turn is a sub-agent's. */
         readonly isDelegated?: boolean;
+        readonly isProviderSubagent?: boolean;
         readonly rateLimited?: boolean;
         readonly modelCooldown?:
           | {
@@ -532,6 +673,10 @@ export class DelegateLaunches extends Context.Service<
           | undefined;
       },
     ) => Effect.Effect<void>;
+    readonly lookNow: (
+      instanceId: ProviderInstanceId,
+      model?: string,
+    ) => Effect.Effect<ReadonlyArray<ProviderOutage>>;
     /** `answered` describes the turn when the provider's model answered it. */
     readonly finish: (
       attemptId: RunAttemptId,
@@ -552,20 +697,42 @@ const make = Effect.gen(function* () {
   const providers = Option.getOrUndefined(
     yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry),
   );
+  const settings = Option.getOrUndefined(
+    yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
+  );
+  const usageLimitResets = yield* UsageLimitResetFallback;
+  const keyBudgets = yield* GatewayKeyBudget;
+  const layerScope = yield* Effect.scope;
+  const lookPermits = yield* Semaphore.make(MAX_ASKS);
   const accounts = new Map<string, Account>();
+  const startFailures = new Map<ProviderInstanceId, Out & { readonly threads: Set<ThreadId> }>();
+  const authStatuses = new Map<ProviderInstanceId, ServerProvider["auth"]["status"]>();
+  let published: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ProviderOutage>> = new Map();
   const knownAccounts = new WeakMap<ProviderInstance, string>();
+  const endpointKeys = new Set<string>();
   const wake = yield* Queue.sliding<void>(1);
   const quiescence = yield* Quiescence.Quiescence;
   const signal = Queue.offer(wake, undefined).pipe(Effect.asVoid);
+  const instanceKey = (id: ProviderInstanceId) => `instance:\0${id}`;
+  const noteEndpoint = (key: string, auth: ServerProvider["auth"] | undefined) => {
+    if (isEndpoint(auth)) {
+      endpointKeys.add(key);
+      const account = accounts.get(key);
+      if (account) holdByModel(account);
+    } else if (auth?.status === "authenticated") endpointKeys.delete(key);
+  };
   const accountKey = Effect.fn("DelegateLaunches.accountKey")(function* (
     id: ProviderInstanceId,
     cached?: ServerProvider,
   ) {
     const instance = yield* instances.getInstance(id);
     const binding = instance?.auth?.credentialBinding;
-    const individual = `instance:\0${id}`;
+    const individual = instanceKey(id);
     if (instance?.driverKind === "opencode") return { key: `opencode:\0${id}`, provider: cached };
-    if (!instance || !binding) return { key: individual, provider: cached };
+    if (!instance || !binding) {
+      noteEndpoint(individual, cached?.auth);
+      return { key: individual, provider: cached };
+    }
     const shared = `binding:\0${instance.driverKind}\0${binding.owner}\0${instance.usageLimitKey ?? binding.key}`;
     if (binding.owner === "t3")
       return { key: shared, provider: cached ?? (yield* instance.snapshot.getSnapshot) };
@@ -592,6 +759,7 @@ const make = Effect.gen(function* () {
       (auth.status === "unknown" || auth.email || auth.workspaceId || auth.profileId)
         ? shared
         : individual;
+    noteEndpoint(key, auth);
     const previous = known && known !== key ? accounts.get(known) : undefined;
     if (previous && !previous.login) {
       // First discovery can move this instance between API key and subscription queues.
@@ -605,6 +773,11 @@ const make = Effect.gen(function* () {
           previous.pressure.blockedUntil > account.pressure.blockedUntil)
       )
         account.pressure = previous.pressure;
+      for (const [model, out] of previous.outs) {
+        const scope = scopeOf(account, key, model || out.ask.model);
+        if (!account.outs.has(scope)) account.outs.set(scope, out);
+      }
+      previous.outs.clear();
     }
     knownAccounts.set(instance, key);
     return { key, provider };
@@ -616,8 +789,14 @@ const make = Effect.gen(function* () {
       limitedAt: 0,
       pressure: { phase: "healthy" },
       modelResets: new Map(),
+      outs: new Map(),
+      answers: new Map(),
+      looks: new Map(),
+      looking: new Map(),
+      loginSwitches: 0,
       pending: new Set(),
       launches: new Map(),
+      ...(endpointKeys.has(key) && { models: new Map() }),
     };
     accounts.set(key, account);
     return account;
@@ -728,6 +907,7 @@ const make = Effect.gen(function* () {
       if (next) modelResets.set(key, next);
       else {
         modelResets.delete(key);
+        endUsageLimits(account, (model) => holdsModel(key, hold, model));
         if (account.pending.size) limit(account, now);
       }
     }
@@ -769,71 +949,396 @@ const make = Effect.gen(function* () {
     }
   };
 
+  const applySnapshots = Effect.fn("DelegateLaunches.applySnapshots")(function* (
+    snapshots: readonly ServerProvider[],
+  ) {
+    const signedIn = snapshots.filter(({ instanceId, auth: { status } }) => {
+      const before = authStatuses.get(instanceId);
+      authStatuses.set(instanceId, status);
+      return before === "unauthenticated" && status === "authenticated";
+    });
+    if (!accounts.size) return;
+    const now = yield* Clock.currentTimeMillis;
+    const { sources, latest } = yield* accountSnapshots(snapshots);
+    movePending((id) => sources.get(id)?.key);
+    for (const [key, reports] of latest) {
+      const account = accounts.get(key);
+      if (!account) continue;
+      for (const report of reports) updateLogin(account, report);
+      const hold = account.quota;
+      reconcileModels(account, reports, now, hold?.at ?? Infinity);
+      if (!hold) continue;
+      const quota = reconcileQuota(hold, reports, now);
+      if (quota === hold) continue;
+      if (quota) {
+        account.quota = quota;
+        if (quota.reset && account.pressure.phase !== "recovering") limit(account, now);
+      } else {
+        delete account.quota;
+        endUsageLimits(account, (model) => model === EVERY_MODEL);
+        account.pressure = transition(account.pressure, now, { type: "quota-opened" });
+      }
+    }
+    for (const [key, { outs }] of accounts)
+      for (const [scope, { ask }] of outs) {
+        const source = sources.get(ask.instanceId);
+        if (!source || launchKey(source.key, ask.model) !== key) outs.delete(scope);
+      }
+    for (const { instanceId } of signedIn)
+      for (const account of accountsOf(sources.get(instanceId)?.key))
+        for (const out of account.outs.values()) out.nextAt = Math.min(out.nextAt, now);
+    yield* signal;
+  });
+  const accountsOf = (key: string | undefined) =>
+    key === undefined
+      ? []
+      : isOpenCode(key)
+        ? [...accounts].flatMap(([pool, account]) =>
+            pool === key || pool.startsWith(`${key}\0`) ? [account] : [],
+          )
+        : [accounts.get(key)].filter((account) => account !== undefined);
+
   // A credit redemption or new sign-in can release a quota hold early. The
   // provider's retry delay remains independent of its quota window.
   if (providers)
-    yield* providers.streamChanges.pipe(
-      Stream.runForEach((snapshots) =>
-        Effect.gen(function* () {
-          if (!accounts.size) return;
-          const now = yield* Clock.currentTimeMillis;
-          const { sources, latest } = yield* accountSnapshots(snapshots);
-          movePending((id) => sources.get(id)?.key);
-          for (const [key, reports] of latest) {
-            const account = accounts.get(key);
-            if (!account) continue;
-            for (const report of reports) updateLogin(account, report);
-            const hold = account.quota;
-            reconcileModels(account, reports, now, hold?.at ?? Infinity);
-            if (!hold) continue;
-            const quota = reconcileQuota(hold, reports, now);
-            if (quota === hold) continue;
-            if (quota) {
-              account.quota = quota;
-              if (quota.reset && account.pressure.phase !== "recovering") limit(account, now);
-            } else {
-              delete account.quota;
-              account.pressure = transition(account.pressure, now, { type: "quota-opened" });
-            }
-          }
-          yield* signal;
-        }),
-      ),
+    yield* providers.streamChanges.pipe(Stream.runForEach(applySnapshots), Effect.forkScoped);
+  if (settings)
+    yield* settings.streamChanges.pipe(
+      Stream.runForEach(() => signal),
       Effect.forkScoped,
     );
 
+  const holdWaitMs = Effect.map(
+    settings
+      ? settings.getSettings.pipe(Effect.orElseSucceed(() => DEFAULT_SERVER_SETTINGS))
+      : Effect.succeed(DEFAULT_SERVER_SETTINGS),
+    ({ delegateLimitWaitMinutes }) => delegateLimitWaitMinutes * 60_000,
+  );
+
+  const canonicalModel = Effect.fn("DelegateLaunches.canonicalModel")(function* <
+    Model extends string | undefined,
+  >(instanceId: ProviderInstanceId, model: Model) {
+    const instance = yield* instances.getInstance(instanceId);
+    if (!instance || model === undefined) return model;
+    const { models } = yield* instance.snapshot.getSnapshot;
+    if (models.some(({ slug }) => slug === model)) return model;
+    return (models.find(({ aliases }) => aliases?.includes(model))?.slug ?? model) as Model;
+  });
+
+  const joined = Effect.fnUntraced(function* (
+    looking: Map<string, Deferred.Deferred<void>>,
+    id: string,
+    effect: Effect.Effect<void>,
+  ) {
+    const running = looking.get(id);
+    if (running) return running;
+    const done = Deferred.makeUnsafe<void>();
+    looking.set(id, done);
+    yield* effect.pipe(
+      Effect.ignoreCause({ log: true, message: "A look at a provider's model failed." }),
+      Effect.ensuring(
+        Effect.gen(function* () {
+          looking.delete(id);
+          yield* Deferred.succeed(done, undefined);
+          yield* signal;
+        }),
+      ),
+      Effect.forkIn(layerScope),
+    );
+    return done;
+  });
+
+  const markRefused = (
+    account: Account,
+    key: string,
+    ask: Ask,
+    answer: Extract<LookAnswer, { type: "refused" }>,
+    now: number,
+  ) => {
+    const scope = scopeOf(account, key, ask.model);
+    const other = scope === EVERY_MODEL ? ask.model : EVERY_MODEL;
+    const previous = account.outs.get(scope);
+    const state = account.models?.get(ask.model);
+    if (state) state.refusedAt = now;
+    if (account.outs.get(other)?.kind !== answer.kind) account.outs.delete(other);
+    const isSame = previous?.kind === answer.kind;
+    const known = isSame ? previous.resetsAt : undefined;
+    const held =
+      answer.kind === "usage_limit" && scope === EVERY_MODEL ? quotaDeadline(account.quota) : 0;
+    account.outs.set(scope, {
+      kind: answer.kind,
+      message: answer.message,
+      vendors: answer.vendors ?? (isSame ? previous.vendors : undefined),
+      since: previous?.since ?? now,
+      resetsAt: answer.resetsAt ?? [known, held].find((at) => at !== undefined && at > now),
+      standing: "refused",
+      failures: previous?.failures ?? 0,
+      refusedAt: now,
+      lookedAt: now,
+      nextAt: now,
+      tries: isSame ? previous.tries : 0,
+      trialAt: 0,
+      ask,
+    });
+  };
+
+  const noteSilence = (account: Account, model: string, now: number) => {
+    const out = outFor(account, model);
+    if (!out) return;
+    out.lookedAt = now;
+    if (isOut(out) && !isOverLimit(out, now)) return;
+    for (const [scope, known] of account.outs) if (known === out) account.outs.delete(scope);
+  };
+
+  const noteUnaskable = (account: Account, model: string, now: number) => {
+    const out = outFor(account, model);
+    if (!out) return;
+    out.lookedAt = now;
+    if (out.standing === "refused" || out.standing === "byRuns") return;
+    if (out.failures >= 2) {
+      out.standing = "byRuns";
+      out.trialAt = Math.max(now + askDelay(0), out.resetsAt ?? 0);
+    } else {
+      out.standing = "suspected";
+      out.nextAt = Infinity;
+    }
+  };
+
+  const explained = Effect.fnUntraced(function* (
+    answer: LookAnswer,
+    { driverKind, snapshot, gatewayAccess }: ProviderInstance,
+    model: string,
+    askedAt: number,
+  ) {
+    if (answer.type !== "refused") return answer;
+    const gateway =
+      answer.kind === "usage_limit" && gatewayAccess ? yield* gatewayAccess : undefined;
+    const refusal = gateway && (yield* keyBudgets.refusalOf(gateway, model, askedAt));
+    if (refusal?.by === "usedUpLogins")
+      return {
+        ...answer,
+        resetsAt: refusal.opensAt ?? answer.resetsAt,
+        ...(refusal.vendor && { vendors: [refusal.vendor] }),
+        isNamed: true,
+      } satisfies LookAnswer;
+    if (refusal)
+      return {
+        ...answer,
+        kind: "key_budget",
+        message: undefined,
+        resetsAt: refusal.opensAt,
+        isNamed: true,
+      } satisfies LookAnswer;
+    if (answer.resetsAt !== undefined) return answer;
+    if (answer.kind !== "no_usable_login" && answer.kind !== "usage_limit") return answer;
+    const { endpoint } = (yield* snapshot.getSnapshot).auth;
+    const resetAt = endpoint && (yield* usageLimitResets.resetAt(driverKind, endpoint, model));
+    if (!resetAt) return answer;
+    return {
+      ...answer,
+      kind: "usage_limit",
+      resetsAt: Date.parse(resetAt),
+      isNamed: true,
+    } satisfies LookAnswer;
+  });
+
   // Until the endpoint has answered a small request, no start is risked: a refused run would end
   // as failed, and its parent would hear so.
-  let asking = 0;
-  const ask = Effect.fn("DelegateLaunches.ask")(function* (
+  const look = Effect.fn("DelegateLaunches.look")(function* (
     account: Account,
-    state: EndpointModel,
-    model: string,
-    { instanceId, options }: Job,
+    key: string,
+    ask: Ask,
   ) {
+    const { instanceId, model, options } = ask;
+    const { loginSwitches } = account;
     const startedAt = yield* Clock.currentTimeMillis;
     const instance = yield* instances.getInstance(instanceId);
+    const canAnswer =
+      instance && (yield* instance.snapshot.getSnapshot).supportsTextGeneration !== false;
     const cwd = yield* HostProcess.HomeDirectory;
-    const answer =
-      instance &&
-      (yield* instance.textGeneration
-        .generateThreadTitle({
-          cwd,
-          message: "Hello",
-          modelSelection: { instanceId, model, ...(options && { options }) },
-        })
-        .pipe(
-          Effect.as(true),
-          Effect.catch((error) => Effect.succeed(error.answered === true)),
-          Effect.exit,
-        ));
+    const heard: LookAnswer = canAnswer
+      ? yield* instance.textGeneration
+          .generateThreadTitle({
+            cwd,
+            message: "Hello",
+            modelSelection: { instanceId, model, ...(options && { options }) },
+            isAvailabilityCheck: true,
+          })
+          .pipe(
+            Effect.as<LookAnswer>({ type: "answered" }),
+            Effect.catch((error) =>
+              Effect.map(Clock.currentTimeMillis, (at) => lookAnswer(error, at)),
+            ),
+            Effect.timeoutOption(LOOK_TIMEOUT_MS),
+            Effect.map(Option.getOrElse((): LookAnswer => ({ type: "silent" }))),
+          )
+      : { type: "unaskable" };
+    const answer = instance ? yield* explained(heard, instance, model, startedAt) : heard;
     const now = yield* Clock.currentTimeMillis;
-    if (answer && Exit.isSuccess(answer) && answer.value) lift(account, model, startedAt, now);
-    state.askAt = now + askDelay(state.tries);
-    state.asking = false;
-    asking--;
-    yield* signal;
+    if (account.loginSwitches !== loginSwitches) return;
+    account.looks.set(model, now);
+    const out = outFor(account, model);
+    if (answer.type === "answered") {
+      lift(account, model, startedAt, now);
+      endOutages(account, model, startedAt, now);
+      const rest = outFor(account, model);
+      if (rest) {
+        const countsFrom = account.models?.get(model)?.trustedAt ?? 0;
+        return void (rest.nextAt = Math.max(now + 1, countsFrom));
+      }
+    } else if (answer.type === "unaskable") noteUnaskable(account, model, now);
+    else if (
+      answer.type === "silent" ||
+      (answer.kind === "usage_limit" &&
+        !answer.isNamed &&
+        (!isPerModel(account, key) || !(isHeld(account, model, now) || (out && isLimit(out.kind)))))
+    )
+      noteSilence(account, model, now);
+    else markRefused(account, key, ask, answer, now);
+    scheduleLook(account, model, now);
   });
+  const startLook = (account: Account, key: string, ask: Ask) =>
+    joined(account.looking, ask.model, lookPermits.withPermits(1)(look(account, key, ask)));
+
+  const suspect = (
+    account: Account,
+    key: string,
+    ask: Ask,
+    failed: Pick<Out, "kind" | "message" | "resetsAt" | "failures">,
+    now: number,
+  ) => {
+    if (now < (account.models?.get(ask.model)?.trustedAt ?? 0)) return;
+    const { failures: added, ...reason } = failed;
+    const isRetry = added === 0;
+    const scope = scopeOf(account, key, ask.model);
+    const previous = account.outs.get(scope);
+    if (isRetry && (previous || heardLately(account, ask.model, now))) return;
+    const failures = (previous?.failures ?? 0) + added;
+    if (isOut(previous)) {
+      previous.failures = failures;
+      previous.refusedAt = now;
+      previous.resetsAt = reason.resetsAt ?? previous.resetsAt;
+      if (previous.kind !== reason.kind) previous.nextAt = now + 1;
+      return;
+    }
+    account.outs.set(scope, {
+      ...reason,
+      vendors: undefined,
+      since: previous?.since ?? now,
+      standing: "suspected",
+      failures,
+      refusedAt: now,
+      lookedAt: -Infinity,
+      nextAt: now + 1,
+      tries: 0,
+      trialAt: 0,
+      ask,
+    });
+  };
+
+  const limitsOf = (
+    provider: ServerProvider | undefined,
+    key: string,
+    now: number,
+  ): Array<
+    readonly [model: string | undefined, limit: Pick<Out, "since" | "message" | "resetsAt">]
+  > => {
+    const plan = accounts.get(key);
+    if (plan?.models) return [];
+    const isPool = isOpenCode(key);
+    if (!isPool && plan?.quota && plan.quota.reset > now) {
+      const { at, reset } = plan.quota;
+      return [[undefined, { since: at, resetsAt: reset, message: plan.limitMessage }]];
+    }
+    const models = provider?.models ?? [];
+    const limits = models.flatMap(({ slug }) => {
+      const account = accounts.get(launchKey(key, slug));
+      if (!account) return [];
+      const holds = [
+        ...(isPool && account.quota ? [account.quota] : []),
+        ...[...account.modelResets].flatMap(([id, hold]) =>
+          holdsModel(id, hold, slug) ? [hold] : [],
+        ),
+      ].filter(({ reset }) => reset > now);
+      if (!holds.length) return [];
+      const last = holds.reduce((a, b) => (b.reset > a.reset ? b : a));
+      const limited = {
+        since: last.at,
+        resetsAt: last.reset,
+        message: account.limitMessage,
+      };
+      return [[slug, limited] as const];
+    });
+    const first = limits[0]?.[1];
+    return first && limits.length === models.length ? [[undefined, first]] : limits;
+  };
+
+  const outagesOf = Effect.fn("DelegateLaunches.outagesOf")(function* (
+    instanceId: ProviderInstanceId,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    const waitMs = yield* holdWaitMs;
+    const { key, provider } = yield* accountKey(instanceId);
+    const instance = yield* instances.getInstance(instanceId);
+    const stuck = startFailures.get(instanceId);
+    const outages = accountsOf(key).flatMap((account) =>
+      [...account.outs].flatMap(([model, out]) =>
+        isOut(out) && !isOverLimit(out, now) ? [toProviderOutage(out, model, now, waitMs)] : [],
+      ),
+    );
+    const limits = limitsOf(
+      provider ?? (yield* instance?.snapshot.getSnapshot ?? Effect.undefined),
+      key,
+      now,
+    );
+    const isListed = (limited: string | undefined) =>
+      outages.some(
+        ({ kind, model }) => kind === "usage_limit" && (model === undefined || model === limited),
+      );
+    return [
+      ...(isOut(stuck) ? [toProviderOutage(stuck, undefined, now, waitMs)] : []),
+      ...outages,
+      ...limits.flatMap(([model, limited]) =>
+        isListed(model)
+          ? []
+          : [toProviderOutage({ kind: "usage_limit", ...limited }, model, now, waitMs)],
+      ),
+    ];
+  });
+
+  const publish = Effect.gen(function* () {
+    if (!providers) return Infinity;
+    const isQuiet =
+      !published.size &&
+      !startFailures.size &&
+      !accounts
+        .values()
+        .some(({ outs, quota, modelResets }) => outs.size || quota || modelResets.size);
+    if (isQuiet) return Infinity;
+    const next = new Map<ProviderInstanceId, ReadonlyArray<ProviderOutage>>();
+    for (const { instanceId } of yield* instances.listInstances) {
+      const outages = withoutNews(published.get(instanceId) ?? [], yield* outagesOf(instanceId));
+      if (outages.length) next.set(instanceId, outages);
+    }
+    const isNews =
+      next.size !== published.size ||
+      next.entries().some(([instanceId, outages]) => published.get(instanceId) !== outages);
+    published = next;
+    if (isNews) yield* providers.setOutages(next);
+    const now = yield* Clock.currentTimeMillis;
+    const waitMs = yield* holdWaitMs;
+    return next
+      .values()
+      .flatMap((outages) => outages)
+      .flatMap(({ kind, resetsAt, startsWait }) =>
+        isLimit(kind) && resetsAt && !startsWait ? [Date.parse(resetsAt) - waitMs] : [],
+      )
+      .reduce((a, b) => (b > now ? Math.min(a, b) : a), Infinity);
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.as(Effect.logWarning("Could not publish which models can't run.", cause), Infinity),
+    ),
+  );
 
   let sequence = 0;
   const dispatch = Effect.gen(function* () {
@@ -862,7 +1367,15 @@ const make = Effect.gen(function* () {
         }
       }
     }
-    const due: Array<readonly [Account, EndpointModel, string, Job]> = [];
+    const due: Array<{ at: number; account: Account; key: string; ask: Ask }> = [];
+    const addDue = (at: number, account: Account, key: string, ask: Ask) => {
+      if (at > now) deadline = Math.min(deadline, at);
+      else if (
+        !account.looking.has(ask.model) &&
+        !due.some((other) => other.account === account && other.ask.model === ask.model)
+      )
+        due.push({ at, account, key, ask });
+    };
     for (const [key, account] of accounts) {
       const { launches, pending } = account;
       for (const [model, { reset }] of account.modelResets) {
@@ -872,15 +1385,21 @@ const make = Effect.gen(function* () {
           limit(account, now);
         }
       }
-      if (account.models)
-        for (const job of pending) {
-          const { model } = job;
-          if (!model || !isBlocked(account, model, now)) continue;
-          const state = endpointModel(account, model, now);
-          if (state.askAt > now) deadline = Math.min(deadline, state.askAt);
-          else if (!state.asking && !due.some(([, other]) => other === state))
-            due.push([account, state, model, job]);
-        }
+      for (const out of account.outs.values()) addDue(out.nextAt, account, key, out.ask);
+      for (const job of pending) {
+        const { instanceId, model, options } = job;
+        const ending = outEnding(account, model, now);
+        const ask = model ? { instanceId, model, options } : ending?.ask;
+        if (!ask) continue;
+        if (ending && isFresh(ending.lookedAt, now)) {
+          pending.delete(job);
+          const scope = account.outs.get(EVERY_MODEL) === ending ? undefined : ending.ask.model;
+          const outage = toProviderOutage(ending, scope, now, 0);
+          yield* Deferred.fail(job.ready, new DelegateStartRefused({ outage }));
+        } else if (ending) addDue(now, account, key, ask);
+        else if (model && account.models && isHeld(account, model, now))
+          addDue(endpointModel(account, model, now).askAt, account, key, ask);
+      }
       for (const job of pending) {
         const until = limitedUntil(account, job.model, now);
         const shown = job.limitedUntil;
@@ -900,8 +1419,16 @@ const make = Effect.gen(function* () {
       }
       const pressure = account.pressure;
       if (!pending.size) {
-        if (!recentLaunches(account) && !account.modelResets.size) {
-          const idleAt = pressure.phase === "healthy" ? now : pressure.blockedUntil + 5 * 60_000;
+        const isInUse =
+          recentLaunches(account) ||
+          account.modelResets.size ||
+          account.outs.size ||
+          account.looking.size;
+        if (!isInUse) {
+          const idleAt = Math.max(
+            pressure.phase === "healthy" ? now : pressure.blockedUntil + 5 * 60_000,
+            account.answers.size || account.looks.size ? heardUntil(account) : now,
+          );
           if (idleAt > now) deadline = Math.min(deadline, idleAt);
           else {
             account.pressure = { phase: "healthy" };
@@ -948,19 +1475,307 @@ const make = Effect.gen(function* () {
       yield* Deferred.succeed(job.ready, undefined);
     }
     // Those that waited longest go first. The end of one wakes this for the rest.
-    due.sort(([, a], [, b]) => a.askAt - b.askAt);
-    for (const [account, state, model, job] of due.slice(0, MAX_ASKS - asking)) {
-      state.asking = true;
-      state.tries++;
-      asking++;
-      yield* ask(account, state, model, job).pipe(Effect.forkScoped);
+    due.sort((a, b) => a.at - b.at);
+    const running = accounts.values().reduce((n, { looking }) => n + looking.size, 0);
+    for (const { account, key, ask } of due.slice(0, Math.max(0, MAX_ASKS - running))) {
+      const out = outFor(account, ask.model);
+      if (!out || out.lookedAt > -Infinity) {
+        const state = account.models?.get(ask.model);
+        if (state) state.tries++;
+        if (out) out.tries++;
+      }
+      yield* startLook(account, key, ask);
     }
+    deadline = Math.min(deadline, yield* publish);
     if (deadline === Infinity) yield* Queue.take(wake);
     else
       yield* Queue.take(wake).pipe(
         Effect.timeoutOption(Math.min(86_400_000, Math.max(1, deadline - now))),
       );
   });
+
+  const usageReads = new Map<string, Deferred.Deferred<void>>();
+  const usageReadAt = new Map<ProviderInstanceId, number>();
+  const readUsage = (
+    registry: ProviderRegistry.ProviderRegistry["Service"],
+    id: ProviderInstanceId,
+  ) =>
+    joined(
+      usageReads,
+      id,
+      Effect.gen(function* () {
+        yield* registry.refreshUsageLimits(id, { fresh: true });
+        yield* applySnapshots(yield* registry.getProviders);
+      }),
+    );
+  const awaitLooks = (looks: ReadonlyArray<Deferred.Deferred<void>>, ms: number) =>
+    Effect.forEach(looks, (look) => Deferred.await(look), {
+      concurrency: "unbounded",
+      discard: true,
+    }).pipe(Effect.timeoutOption(ms), Effect.asVoid);
+
+  const planLimit = Effect.fnUntraced(function* (
+    instanceId: ProviderInstanceId,
+    model: string | undefined,
+  ) {
+    const { key, provider } = yield* accountKey(instanceId);
+    const now = yield* Clock.currentTimeMillis;
+    const instance = yield* instances.getInstance(instanceId);
+    const known = provider ?? (yield* instance?.snapshot.getSnapshot ?? Effect.undefined);
+    const [scope, limited] =
+      limitsOf(known, key, now).find(([limitedModel]) => !limitedModel || limitedModel === model) ??
+      [];
+    return (
+      limited &&
+      toProviderOutage({ kind: "usage_limit", ...limited }, scope, now, yield* holdWaitMs)
+    );
+  });
+
+  const knownOutage = Effect.fnUntraced(function* (
+    account: Account | undefined,
+    instanceId: ProviderInstanceId,
+    model: string,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    const out = account && outFor(account, model);
+    if (!isOut(out) || isOverLimit(out, now)) return yield* planLimit(instanceId, model);
+    const scope = account?.outs.get(EVERY_MODEL) === out ? undefined : model;
+    return toProviderOutage(out, scope, now, yield* holdWaitMs);
+  });
+
+  const isTrialDue = (out: Out, now: number) => {
+    if (out.standing !== "byRuns" || out.trialAt > now) return false;
+    out.trialAt = now + askDelay(++out.tries);
+    return true;
+  };
+
+  const check = Effect.fn("DelegateLaunches.check")(function* (
+    instanceId: ProviderInstanceId,
+    requested: string,
+    options?: ModelSelection["options"],
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    const stuck = startFailures.get(instanceId);
+    if (isOut(stuck))
+      return isTrialDue(stuck, now)
+        ? undefined
+        : toProviderOutage(stuck, undefined, now, yield* holdWaitMs);
+    const model = yield* canonicalModel(instanceId, requested);
+    const { key: binding } = yield* accountKey(instanceId);
+    const key = launchKey(binding, model);
+    const account = accounts.get(key);
+    if (!account) return undefined;
+    const ask = { instanceId, model, options };
+    const out = outFor(account, model);
+    if (out?.standing === "byRuns")
+      return isTrialDue(out, now) ? undefined : yield* knownOutage(account, instanceId, model);
+    const looks: Array<Deferred.Deferred<void>> = [];
+    const isOver = out?.resetsAt !== undefined && out.resetsAt <= now;
+    const siblingIsOut = isPerModel(account, key) && account.outs.values().some(isOut);
+    if (
+      out
+        ? !isFresh(out.lookedAt, now) || isOver
+        : (siblingIsOut || (account.models !== undefined && isHeld(account, model, now))) &&
+          !heardLately(account, model, now)
+    )
+      looks.push(yield* startLook(account, key, ask));
+    const limited = yield* planLimit(instanceId, model);
+    if (limited && providers && !isFresh(usageReadAt.get(instanceId), now)) {
+      usageReadAt.set(instanceId, now);
+      looks.push(yield* readUsage(providers, instanceId));
+      const holds = [account.quota, ...account.modelResets.values()];
+      if (!holds.some((hold) => hold?.reported)) looks.push(yield* startLook(account, key, ask));
+    }
+    if (looks.length) yield* awaitLooks(looks, START_WAITS_FOR_LOOK_MS);
+    return yield* knownOutage(account, instanceId, model);
+  });
+
+  const lookNow = Effect.fn("DelegateLaunches.lookNow")(function* (
+    instanceId: ProviderInstanceId,
+    requested?: string,
+  ) {
+    const model = yield* canonicalModel(instanceId, requested);
+    const { key: binding } = yield* accountKey(instanceId);
+    const startedAt = yield* Clock.currentTimeMillis;
+    const looks: Array<Deferred.Deferred<void>> = [];
+    const stuck = startFailures.get(instanceId);
+    const own = <T extends Ask>(ask: T): Ask => ({ ...ask, instanceId });
+    const asks = model
+      ? [{ instanceId, model, options: undefined }]
+      : [
+          ...accountsOf(binding).flatMap((account) => [
+            ...account.outs.values().map(({ ask }) => own(ask)),
+            ...[...(account.models?.keys() ?? [])].flatMap((held) =>
+              isHeld(account, held, startedAt)
+                ? [{ instanceId, model: held, options: undefined }]
+                : [],
+            ),
+          ]),
+          ...(stuck ? [own(stuck.ask)] : []),
+        ];
+    if (
+      providers &&
+      accountsOf(binding).some(({ quota, modelResets }) => quota || modelResets.size)
+    )
+      looks.push(yield* readUsage(providers, instanceId));
+    for (const ask of new Map(asks.toReversed().map((ask) => [ask.model, ask])).values()) {
+      const key = launchKey(binding, ask.model);
+      const account = accountFor(key);
+      const state = account.models?.get(ask.model);
+      if (state) state.trustedAt = 0;
+      looks.push(yield* startLook(account, key, ask));
+    }
+    yield* awaitLooks(looks, LOOK_TIMEOUT_MS);
+    if (stuck) {
+      const asked = model ?? stuck.ask.model;
+      const account = accounts.get(launchKey(binding, asked));
+      const answeredAt = account?.answers.get(asked) ?? -Infinity;
+      if (answeredAt >= startedAt) startFailures.delete(instanceId);
+    }
+    yield* signal;
+    return (yield* outagesOf(instanceId)).filter(
+      (outage) => !model || !outage.model || outage.model === model,
+    );
+  });
+
+  const noteFailure = Effect.fnUntraced(function* (
+    failed: {
+      readonly instanceId: ProviderInstanceId;
+      readonly model: string;
+      readonly options?: ModelSelection["options"];
+    },
+    note: (account: Account, key: string, ask: Ask) => void,
+  ) {
+    const { instanceId, options } = failed;
+    const model = yield* canonicalModel(instanceId, failed.model);
+    const { key: binding, provider } = yield* accountKey(instanceId);
+    const key = launchKey(binding, model);
+    const account = accountFor(key);
+    const known =
+      provider?.auth.status === "authenticated"
+        ? provider
+        : ((yield* providers?.getProviders ?? Effect.succeed([])).find(
+            (cached) => cached.instanceId === instanceId,
+          ) ?? provider);
+    if (known) updateLogin(account, known);
+    note(account, key, { instanceId, model, options });
+    yield* signal;
+  });
+
+  const startFailed = Effect.fn("DelegateLaunches.startFailed")(function* ({
+    threadId,
+    failure,
+    ...failed
+  }: Parameters<DelegateLaunches["Service"]["startFailed"]>[0]) {
+    const now = yield* Clock.currentTimeMillis;
+    const reason = failureOut(failure, now);
+    if (reason)
+      return yield* noteFailure(failed, (account, key, ask) =>
+        suspect(account, key, ask, { ...reason, failures: 2 }, now),
+      );
+    if (failure.class === "usage_limit") {
+      const { message } = failure;
+      const resetsAt = failureResetsAt(failure, now);
+      return yield* noteFailure(failed, (account, key, ask) => {
+        if (isPerModel(account, key))
+          suspect(account, key, ask, { kind: "usage_limit", message, resetsAt, failures: 1 }, now);
+      });
+    }
+    const { instanceId, options } = failed;
+    const model = yield* canonicalModel(instanceId, failed.model);
+    const previous = startFailures.get(instanceId);
+    const threads = (previous?.threads ?? new Set<ThreadId>()).add(threadId);
+    const isStuck = isOut(previous) || threads.size >= 2;
+    startFailures.set(instanceId, {
+      kind: "not_starting",
+      message: failure.message,
+      since: previous?.since ?? now,
+      resetsAt: undefined,
+      vendors: undefined,
+      standing: isStuck ? "byRuns" : "suspected",
+      failures: threads.size,
+      refusedAt: now,
+      lookedAt: now,
+      nextAt: Infinity,
+      tries: previous?.tries ?? 0,
+      trialAt: now + askDelay(previous?.tries ?? 0),
+      ask: { instanceId, model, options },
+      threads,
+    });
+    yield* signal;
+  });
+
+  const restoreOutage = Effect.fnUntraced(function* (
+    { instanceId, models }: ServerProvider,
+    { kind, model: scope, message, since: startedAt, resetsAt: endsAt, vendors }: ProviderOutage,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    const since = Date.parse(startedAt);
+    const resetsAt = endsAt === undefined ? undefined : Date.parse(endsAt);
+    const known = {
+      kind,
+      message,
+      since,
+      resetsAt,
+      vendors,
+      failures: 2,
+      refusedAt: since,
+      lookedAt: -Infinity,
+      tries: 0,
+    };
+    const listed = models.map(({ slug }) => slug);
+    const asked = scope ?? listed[0] ?? EVERY_MODEL;
+    if (kind === "not_starting")
+      return void startFailures.set(instanceId, {
+        ...known,
+        standing: "byRuns",
+        nextAt: Infinity,
+        trialAt: now,
+        ask: { instanceId, model: asked, options: undefined },
+        threads: new Set(),
+      });
+    const instance = yield* instances.getInstance(instanceId);
+    const isOneModels = scope !== undefined && kind !== "usage_limit";
+    if (isOneModels && instance && instance.driverKind !== "opencode") {
+      const { auth } = yield* instance.snapshot.getSnapshot;
+      if (auth.status !== "authenticated") {
+        knownAccounts.set(instance, instanceKey(instanceId));
+        endpointKeys.add(instanceKey(instanceId));
+      }
+    }
+    const { key: binding } = yield* accountKey(instanceId);
+    const isPooled = scope === undefined && kind === "usage_limit" && isOpenCode(binding);
+    for (const model of isPooled ? listed : [asked])
+      yield* noteFailure({ instanceId, model }, (account, key, ask) => {
+        const isUnconfirmed = !account.login && !isOpenCode(key);
+        if (kind !== "usage_limit" || resetsAt === undefined || account.models || isUnconfirmed) {
+          account.outs.set(scope ?? scopeOf(account, key, ask.model), {
+            ...known,
+            standing: "restored",
+            nextAt: now,
+            trialAt: 0,
+            ask,
+          });
+          return;
+        }
+        const hold = { at: since, reset: resetsAt, auth: account.login?.auth };
+        account.limitMessage = message;
+        account.limitedAt = since;
+        if (scope === undefined && !isPooled) account.quota = hold;
+        else account.modelResets.set(ask.model, { ...hold, model: ask.model });
+      });
+  });
+
+  if (providers) {
+    const known = yield* providers.getProviders;
+    published = new Map(
+      known.flatMap(({ instanceId, outages }) =>
+        outages?.length ? [[instanceId, outages] as const] : [],
+      ),
+    );
+    for (const provider of known)
+      for (const outage of provider.outages ?? []) yield* restoreOutage(provider, outage);
+  }
   yield* dispatch.pipe(Effect.forever, Effect.forkScoped);
 
   return DelegateLaunches.of({
@@ -971,25 +1786,26 @@ const make = Effect.gen(function* () {
         const { key } = yield* accountKey(instanceId);
         const account = accounts.get(key);
         if (driverKind !== "opencode") {
-          const isHeld = quotaDeadline(account?.quota) > now;
-          if (isHeld && !account?.models?.values().some(({ serves }) => serves)) {
+          const loginHeld = quotaDeadline(account?.quota) > now;
+          if (loginHeld && !account?.models?.values().some(({ serves }) => serves)) {
             blocked.push([instanceId, null]);
             continue;
           }
-          if (!isHeld && !account?.modelResets.size) continue;
+          if (!loginHeld && !account?.modelResets.size && !account?.outs.size) continue;
         }
         // A delegate's run keeps the model name its parent typed, which can be an alias.
-        for (const { slug, aliases = [] } of (yield* snapshot.getSnapshot).models)
-          for (const model of [slug, ...aliases]) {
-            const pool = accounts.get(launchKey(key, model));
-            if (pool && isBlocked(pool, model, now)) blocked.push([instanceId, model]);
-          }
+        for (const { slug, aliases = [] } of (yield* snapshot.getSnapshot).models) {
+          const pool = accounts.get(launchKey(key, slug));
+          if (pool && isHeld(pool, slug, now))
+            for (const model of [slug, ...aliases]) blocked.push([instanceId, model]);
+        }
       }
       return blocked;
     }),
     acquire: Effect.fn("DelegateLaunches.acquire")(
-      function* (instanceId, parent, attemptId, slot, model, checkout, options) {
-        const ready = yield* Deferred.make<void>();
+      function* (instanceId, parent, attemptId, slot, requested, checkout, options) {
+        const model = yield* canonicalModel(instanceId, requested);
+        const ready = yield* Deferred.make<void, DelegateStartRefused>();
         const limits = yield* Queue.sliding<number | null>(1);
         const { key, provider } = yield* accountKey(instanceId);
         const job = yield* Effect.acquireRelease(
@@ -1039,10 +1855,13 @@ const make = Effect.gen(function* () {
                 Effect.forkScoped,
               )
             : undefined;
-          yield* quiescence.waiting(Deferred.await(job.ready));
-          if (showing) yield* Fiber.interrupt(showing);
-          if (setLimitedUntil) yield* setLimitedUntil(null);
-          if (slot.setResendWaiting) yield* slot.setResendWaiting(false);
+          const settled = Effect.gen(function* () {
+            if (showing) yield* Fiber.interrupt(showing);
+            if (setLimitedUntil) yield* setLimitedUntil(null);
+            if (slot.setResendWaiting) yield* slot.setResendWaiting(false);
+          });
+          yield* quiescence.waiting(Deferred.await(job.ready)).pipe(Effect.tapError(() => settled));
+          yield* settled;
         }).pipe(Effect.scoped);
         yield* wait;
         const retry = Effect.gen(function* () {
@@ -1051,7 +1870,7 @@ const make = Effect.gen(function* () {
           job.account.launches.delete(attemptId);
           movePending((id) => (id === instanceId ? current.key : undefined));
           job.account = accountFor(launchKey(current.key, model));
-          job.ready = Deferred.makeUnsafe<void>();
+          job.ready = Deferred.makeUnsafe<void, DelegateStartRefused>();
           job.limitedUntil = null;
           job.account.pending.add(job);
           yield* wait;
@@ -1093,7 +1912,11 @@ const make = Effect.gen(function* () {
         return { valid, retry };
       },
     ),
-    accepted: Effect.fn("DelegateLaunches.accepted")(function* (attemptId) {
+    startFailed,
+    check,
+    lookNow,
+    accepted: Effect.fn("DelegateLaunches.accepted")(function* (attemptId, instanceId) {
+      if (instanceId && startFailures.delete(instanceId)) yield* signal;
       for (const account of accounts.values()) {
         const launch = account.launches.get(attemptId);
         if (!launch || launch.acceptedAt !== undefined) continue;
@@ -1104,17 +1927,27 @@ const make = Effect.gen(function* () {
     }),
     observe: Effect.fn("DelegateLaunches.observe")(function* (instanceId, item, context) {
       const timing = retryAt(item, context?.rateLimited === true, context?.timedRetries);
-      if (!timing) return;
-      const modelCooldown = context?.modelCooldown;
-      const { at, until } = timing;
-      const reset = modelCooldown
-        ? Date.parse(modelCooldown.accountResetAt ?? "") || 0
-        : timing.reset;
       const now = yield* Clock.currentTimeMillis;
       const restoring = "resetAt" in item;
+      const isRetrying = !restoring && item.status === "running" && item.retry !== undefined;
+      const failed =
+        !restoring && (isRetrying || item.status === "failed")
+          ? failureOut(item.failure, now)
+          : undefined;
+      const mayHideReason =
+        !failed && isRetrying && item.failure.code === CLAUDE_RETRY_WITHOUT_REASON;
+      if (!timing && !failed && !mayHideReason) return;
+      const model = yield* canonicalModel(instanceId, restoring ? item.model : context?.model);
+      const modelCooldown = context?.modelCooldown && {
+        ...context.modelCooldown,
+        model: yield* canonicalModel(instanceId, context.modelCooldown.model),
+      };
       const instance = restoring ? yield* instances.getInstance(instanceId) : undefined;
       // Claude can report a known account limit alongside an undated model limit.
       if (restoring && !item.resetAt && instance?.driverKind !== "claudeAgent") return;
+      const reset = modelCooldown
+        ? Date.parse(modelCooldown.accountResetAt ?? "") || 0
+        : (timing?.reset ?? 0);
       const checkQuota =
         restoring ||
         reset > now ||
@@ -1123,7 +1956,7 @@ const make = Effect.gen(function* () {
       const snapshots = providers ? yield* providers.getProviders : [];
       const { latest, sources } = yield* accountSnapshots(snapshots);
       const source = sources.get(instanceId) ?? (yield* accountKey(instanceId));
-      const key = launchKey(source.key, restoring ? item.model : context?.model);
+      const key = launchKey(source.key, model);
       const current = latest.get(key);
       const account = accountFor(key);
       for (const report of current ?? []) updateLogin(account, report);
@@ -1140,14 +1973,43 @@ const make = Effect.gen(function* () {
         loginChanged(source.provider.auth, auth)
       )
         return yield* signal;
+      // It can pass on one full account's time although others behind it still serve.
+      if (isEndpoint(auth)) holdByModel(account);
+      const isOnAnotherKey = account.models !== undefined && context?.isProviderSubagent === true;
+      const ask = model ? { instanceId, model, options: context?.options } : undefined;
+      const failures = isRetrying ? 0 : 1;
+      if (failed && ask && !isOnAnotherKey)
+        suspect(account, key, ask, { ...failed, failures }, now);
+      if (
+        mayHideReason &&
+        ask &&
+        isEndpoint(auth) &&
+        context?.isProviderSubagent !== true &&
+        !outFor(account, ask.model) &&
+        !heardLately(account, ask.model, now)
+      )
+        yield* startLook(account, key, ask);
+      if (!timing) return yield* signal;
+      const { at, until } = timing;
       if (!checkQuota && !modelCooldown) {
         limit(account, now, until);
         return yield* signal;
       }
-      // It can pass on one full account's time although others behind it still serve.
-      if (isEndpoint(auth)) account.models ??= new Map();
-      if (!restoring && account.models) refuse(account, context ?? {}, now, reset > now);
-      else if (!restoring) account.limitedAt = now;
+      if (isOnAnotherKey) return yield* signal;
+      if (!restoring && account.models) {
+        const isDelegated = context?.isDelegated === true;
+        refuse(account, { ...(model && { model }), isDelegated }, now, reset > now);
+        if (!failed && ask) {
+          const resetsAt =
+            [reset, Date.parse(modelCooldown?.resetAt ?? "")].find((at) => at > now) ??
+            failureResetsAt(item.failure, now);
+          const { message } = item.failure;
+          suspect(account, key, ask, { kind: "usage_limit", message, resetsAt, failures }, now);
+        }
+      } else if (!restoring) {
+        account.limitedAt = now;
+        account.limitMessage = item.failure.message;
+      }
       // Persisted failures identify an instance, not its current login. After a
       // restart only the current account's own exhausted windows can set a deadline.
       const awaitingProbe =
@@ -1211,11 +2073,13 @@ const make = Effect.gen(function* () {
         break;
       }
       if (succeeded && answered) {
-        const { instanceId, model, startedAt } = answered;
+        const { instanceId, startedAt } = answered;
+        const model = yield* canonicalModel(instanceId, answered.model);
         const { key } = yield* accountKey(instanceId);
         const account = accounts.get(launchKey(key, model));
         if (account) {
           lift(account, model, startedAt, now);
+          endOutages(account, model, startedAt, now);
           const state = account.models?.get(model);
           if (state?.serves && answered.isDelegated) state.tries = 0;
         }

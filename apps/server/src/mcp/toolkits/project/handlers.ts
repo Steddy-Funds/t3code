@@ -16,6 +16,7 @@ import {
   type Project as ProjectRecord,
   type RunId,
   type ServerProvider,
+  orchestratorMcpHeldTaskNext,
 } from "@t3tools/contracts";
 import type { Tool } from "effect/ai";
 import * as Effect from "effect/Effect";
@@ -23,6 +24,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
 import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import { runOutcome } from "../../../orchestration-v2/RestartBackgroundNote.ts";
@@ -30,6 +32,8 @@ import * as ThreadImportService from "../../../orchestration-v2/ThreadImportServ
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
 import { resolveTarget } from "../../../pullRequest/pullRequestTarget.ts";
+import * as DelegateLaunches from "../../../orchestration-v2/DelegateLaunches.ts";
+import { refuseStartOnOutage } from "../../StartRefusal.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as Claims from "../../../orchestration-v2/AttachmentClaims.ts";
 import * as Project from "../../../project/ProjectService.ts";
@@ -763,6 +767,30 @@ const launchesThread = McpToolAccess.startsThreads(
               attachments,
               ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
             };
+      const delegatedFrom =
+        input.delegatedFrom && Struct.omit(input.delegatedFrom, ["waitForLimit"]);
+      const isRemoteDelegate = linkOrigin !== undefined && delegatedFrom !== undefined;
+      const heldBy =
+        replaying ||
+        initialMessage === undefined ||
+        (linkOrigin !== undefined && input.workflowRun !== undefined)
+          ? undefined
+          : yield* refuseStartOnOutage(
+              {
+                launches: yield* DelegateLaunches.DelegateLaunches,
+                threads: context.threads,
+                getProviders: (yield* ProviderRegistry.ProviderRegistry).getProviders,
+              },
+              {
+                projectId,
+                modelSelection,
+                limitWait: !isRemoteDelegate
+                  ? "never"
+                  : input.delegatedFrom?.waitForLimit
+                    ? "any"
+                    : "short",
+              },
+            );
       const launches = yield* ThreadLaunch.ThreadLaunchService;
       // A link's word for it, like `delegatedFrom`: nothing else may name a run.
       const workflowRun =
@@ -854,7 +882,7 @@ const launchesThread = McpToolAccess.startsThreads(
         creationSource: "mcp",
         ...(linkOrigin === undefined ? {} : { linkOrigin }),
         // Kept only alongside linkOrigin: thread.create drops it otherwise.
-        ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
+        ...(delegatedFrom === undefined ? {} : { delegatedFrom }),
         ...workflowRun,
       }).pipe(
         Effect.mapError((error) => {
@@ -913,6 +941,7 @@ const launchesThread = McpToolAccess.startsThreads(
         place,
         ...(startedFrom && { startedFrom }),
         ...(repeats && earlier.attachments > 0 && { attachmentsLeft: earlier.attachments }),
+        ...(heldBy && { next: orchestratorMcpHeldTaskNext(heldBy.resetsAt) }),
       };
     }),
   // The launched thread carries the caller's link, if it has one.

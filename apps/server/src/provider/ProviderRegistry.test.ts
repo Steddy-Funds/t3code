@@ -22,6 +22,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import {
   EnvironmentId,
   ClaudeSettings,
@@ -64,6 +65,8 @@ import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistryHydration from "./ProviderInstanceRegistryHydration.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as ServerConfig from "../config.ts";
+import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
+import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
 import * as ServerSettingsModule from "../serverSettings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import {
@@ -1674,6 +1677,166 @@ it.layer(
         status: "error",
         installed: true,
       } satisfies ServerProvider;
+
+      const outageLayers = (getSnapshot: Effect.Effect<ServerProvider>) => {
+        const instance = {
+          instanceId: cachedProvider.instanceId,
+          driverKind: cachedProvider.driver,
+          continuationIdentity: {
+            driverKind: cachedProvider.driver,
+            continuationKey: "codex:instance:codex-personal",
+          },
+          displayName: undefined,
+          enabled: true,
+          snapshot: {
+            resolveMaintenance: () =>
+              Effect.succeed(
+                makeManualOnlyProviderMaintenanceCapabilities({
+                  provider: cachedProvider.driver,
+                  packageName: null,
+                }),
+              ),
+            getSnapshot,
+            isAwaitingFirstCheck: Effect.succeed(true),
+            refresh: getSnapshot,
+            streamChanges: Stream.empty,
+            applyUsageLimits: () => Effect.void,
+          },
+          orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
+          textGeneration: {
+            generateThreadTitle: () => Effect.succeed({ title: "Hello" }),
+          } as unknown as ProviderInstance["textGeneration"],
+        } satisfies ProviderInstance;
+        return ProviderRegistry.layer.pipe(
+          Layer.provideMerge(
+            Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
+              getInstance: (id) =>
+                Effect.succeed(id === instance.instanceId ? instance : undefined),
+              listInstances: Effect.succeed([instance]),
+              listUnavailable: Effect.succeed([]),
+              streamChanges: Stream.empty,
+              subscribeChanges: Effect.flatMap(PubSub.unbounded<void>(), PubSub.subscribe),
+            }),
+          ),
+          Layer.provide(layerUnusedMutator),
+        );
+      };
+      const layerOutageFiles = ServerConfig.layerTest(process.cwd(), {
+        prefix: "t3-provider-outages-",
+      }).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+      const loginOut = {
+        kind: "no_usable_login",
+        model: cachedProvider.models[0]!.slug,
+        since: "1970-01-01T00:00:00.000Z",
+        message: "auth_unavailable: no auth available",
+      } as const;
+      const saveCached = (outages: NonNullable<ServerProvider["outages"]>) =>
+        Effect.gen(function* () {
+          const config = yield* ServerConfig.ServerConfig;
+          const filePath = yield* resolveProviderStatusCachePath({
+            cacheDir: config.providerStatusCacheDir,
+            instanceId: cachedProvider.instanceId,
+          });
+          yield* writeProviderStatusCache({ filePath, provider: { ...cachedProvider, outages } });
+          return filePath;
+        });
+
+      it.effect("an outage is in the first snapshot after a restart, until a look ends it", () =>
+        Effect.gen(function* () {
+          const filePath = yield* saveCached([loginOut]);
+          yield* TestClock.adjust("8 days");
+          const layer = outageLayers(Effect.succeed(pendingProvider));
+          yield* Effect.gen(function* () {
+            const registry = yield* ProviderRegistry.ProviderRegistry;
+            assert.deepStrictEqual((yield* registry.getProviders)[0]?.outages, [loginOut]);
+            yield* Effect.gen(function* () {
+              const launches = yield* DelegateLaunches.DelegateLaunches;
+              const isOver = yield* registry.streamChanges.pipe(
+                Stream.filter(([provider]) => provider?.outages === undefined),
+                Stream.runHead,
+                Effect.forkScoped({ startImmediately: true }),
+              );
+              yield* launches.lookNow(cachedProvider.instanceId);
+              yield* Fiber.join(isOver);
+            }).pipe(
+              Effect.provide(
+                DelegateLaunches.layer.pipe(
+                  Layer.provide(
+                    Layer.succeed(UsageLimitResetFallback, { resetAt: () => Effect.succeed(null) }),
+                  ),
+                ),
+              ),
+            );
+            assert.isUndefined((yield* registry.getProviders)[0]?.outages);
+          }).pipe(Effect.provide(layer), Effect.scoped);
+          assert.isUndefined((yield* readProviderStatusCache(filePath))?.outages);
+          const { getProviders } = yield* ProviderRegistry.ProviderRegistry.pipe(
+            Effect.provide(layer),
+          );
+          assert.isUndefined((yield* getProviders)[0]?.outages);
+        }).pipe(Effect.scoped, Effect.provide(layerOutageFiles)),
+      );
+
+      it.effect("a limit whose end passed while the server was off is over", () =>
+        Effect.gen(function* () {
+          const limit = {
+            ...loginOut,
+            kind: "usage_limit",
+            resetsAt: DateTime.formatIso(DateTime.add(yield* DateTime.now, { hours: 2 })),
+          } as const;
+          yield* saveCached([limit]);
+          const shown = ProviderRegistry.ProviderRegistry.pipe(
+            Effect.flatMap(({ getProviders }) => getProviders),
+            Effect.map(([provider]) => provider?.outages),
+            Effect.provide(outageLayers(Effect.succeed(pendingProvider))),
+            Effect.scoped,
+          );
+          assert.deepStrictEqual(yield* shown, [limit]);
+          yield* TestClock.adjust("3 hours");
+          assert.isUndefined(yield* shown);
+        }).pipe(Effect.provide(layerOutageFiles)),
+      );
+
+      it.effect("a health check that is still writing never brings back an outage that ended", () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const filePath = yield* saveCached([loginOut]);
+          const writing = yield* Deferred.make<void>();
+          const overtaken = yield* Deferred.make<void>();
+          let isFirst = true;
+          const rename: typeof fs.rename = (from, to) =>
+            Effect.gen(function* () {
+              if (to !== filePath) return yield* fs.rename(from, to);
+              const isCheck = isFirst;
+              isFirst = false;
+              if (isCheck) {
+                yield* Deferred.succeed(writing, undefined);
+                yield* Deferred.await(overtaken).pipe(
+                  Effect.timeoutOption("200 millis"),
+                  TestClock.withLive,
+                );
+              }
+              yield* fs.rename(from, to);
+              if (!isCheck) yield* Deferred.succeed(overtaken, undefined);
+            });
+          yield* Effect.gen(function* () {
+            const registry = yield* ProviderRegistry.ProviderRegistry;
+            const checking = yield* registry
+              .refreshInstance(cachedProvider.instanceId)
+              .pipe(Effect.forkScoped);
+            yield* Deferred.await(writing);
+            yield* registry.setOutages(new Map());
+            yield* Fiber.join(checking);
+          }).pipe(
+            Effect.provide(outageLayers(Effect.succeed(refreshedProvider))),
+            Effect.provideService(FileSystem.FileSystem, { ...fs, rename }),
+            Effect.scoped,
+          );
+          const saved = yield* readProviderStatusCache(filePath);
+          assert.isUndefined(saved?.outages);
+          assert.strictEqual(saved?.checkedAt, refreshedProvider.checkedAt);
+        }).pipe(Effect.provide(layerOutageFiles)),
+      );
 
       it.effect("persists removals across failed refreshes and registry restarts", () =>
         Effect.gen(function* () {

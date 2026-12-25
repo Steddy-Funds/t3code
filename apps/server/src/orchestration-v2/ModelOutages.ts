@@ -1,0 +1,176 @@
+import type {
+  ModelSelection,
+  OrchestrationV2ProviderFailure,
+  ProviderInstanceId,
+  ProviderOutage,
+  ProviderOutageKind,
+  TextGenerationError,
+} from "@t3tools/contracts";
+import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
+import {
+  gatewayOpensInMs,
+  outageFixUrl,
+  outageVendors,
+  providerWords,
+  resetAfterMs,
+} from "@t3tools/provider-core/server/outage";
+import * as DateTime from "effect/DateTime";
+
+export const EVERY_MODEL = "";
+const SAME_RESET_MS = 60_000;
+
+export interface Ask {
+  readonly instanceId: ProviderInstanceId;
+  readonly model: string;
+  readonly options: ModelSelection["options"];
+}
+
+export interface Out {
+  kind: ProviderOutageKind;
+  message: string | undefined;
+  readonly since: number;
+  resetsAt: number | undefined;
+  readonly vendors: ReadonlyArray<string> | undefined;
+  standing: "suspected" | "restored" | "refused" | "byRuns";
+  failures: number;
+  refusedAt: number;
+  lookedAt: number;
+  nextAt: number;
+  tries: number;
+  trialAt: number;
+  readonly ask: Ask;
+}
+
+export type LookAnswer =
+  | { readonly type: "answered" }
+  | { readonly type: "silent" }
+  | { readonly type: "unaskable" }
+  | {
+      readonly type: "refused";
+      readonly kind: ProviderOutageKind;
+      readonly message: string | undefined;
+      readonly resetsAt: number | undefined;
+      readonly vendors?: ReadonlyArray<string>;
+      readonly isNamed: boolean;
+    };
+
+type KnownOut = Out & { readonly standing: Exclude<Out["standing"], "suspected"> };
+
+export const isOut = (out: Out | undefined): out is KnownOut =>
+  out !== undefined && out.standing !== "suspected";
+
+export const isLimit = (kind: ProviderOutageKind) =>
+  kind === "usage_limit" || kind === "key_budget";
+
+const CLI_ERROR = /^(?:Claude|Codex) CLI command failed: /u;
+const USAGE_LIMIT_TEXT = /\b(?:usage|rate|session|weekly) limit\b|\bquota\b|\blimit reached\b/iu;
+
+function cliErrorText(detail: string) {
+  const text = detail.replace(CLI_ERROR, "");
+  const lastError = text.split("\n").findLast((line) => line.startsWith("ERROR: "));
+  return lastError?.slice("ERROR: ".length) ?? text;
+}
+
+export function lookAnswer(error: TextGenerationError, now: number): LookAnswer {
+  if (error.answered === true) return { type: "answered" };
+  const text = cliErrorText(error.detail);
+  const words = providerWords(text);
+  const failure = makeProviderFailure({ message: words.text, providerText: text });
+  const named =
+    failure.outage ??
+    (failure.class === "usage_limit"
+      ? failure.class
+      : makeProviderFailure({ cause: error.cause }).outage);
+  const kind =
+    named ??
+    (words.status === 429 || USAGE_LIMIT_TEXT.test(words.text) ? "usage_limit" : undefined);
+  if (kind === undefined) return { type: "silent" };
+  const resetsIn = resetAfterMs(words.text);
+  return {
+    type: "refused",
+    kind,
+    message: failure.message,
+    resetsAt: resetsIn === undefined ? undefined : now + resetsIn,
+    isNamed: named !== undefined,
+  };
+}
+
+export function failureResetsAt(
+  { message, resetAt }: Pick<OrchestrationV2ProviderFailure, "message" | "resetAt">,
+  now: number,
+  failedAt = now,
+) {
+  const reset =
+    resetAt == null ? failedAt + (gatewayOpensInMs(message) ?? NaN) : Date.parse(resetAt);
+  return reset > now ? reset : undefined;
+}
+
+export function failureOut(failure: OrchestrationV2ProviderFailure, now: number, failedAt = now) {
+  const { outage: kind, message } = failure;
+  return kind && { kind, message, resetsAt: failureResetsAt(failure, now, failedAt) };
+}
+
+export function asUsageLimit(
+  { outage, ...failure }: OrchestrationV2ProviderFailure,
+  resetAt: string,
+): OrchestrationV2ProviderFailure {
+  return {
+    ...failure,
+    class: "usage_limit",
+    resetAt,
+    ...(outage && outage !== "no_usable_login" && { outage }),
+  };
+}
+
+const iso = (at: number) => DateTime.formatIso(DateTime.makeUnsafe(at));
+
+export function toProviderOutage(
+  out: Pick<Out, "kind" | "message" | "since" | "resetsAt"> & Partial<Pick<Out, "vendors">>,
+  model: string | undefined,
+  now: number,
+  waitMs: number,
+): ProviderOutage {
+  const { kind, message, since, resetsAt } = out;
+  const named = message === undefined ? [] : outageVendors(message);
+  const vendors = named.length > 0 ? named : (out.vendors ?? []);
+  const isFixable = kind === "billing" || kind === "sign_in";
+  const fixUrl = isFixable && message !== undefined ? outageFixUrl(message) : undefined;
+  const ends = resetsAt !== undefined && resetsAt > now ? resetsAt : undefined;
+  return {
+    kind,
+    ...(model && { model }),
+    since: iso(since),
+    ...(message !== undefined && { message }),
+    ...(ends !== undefined && { resetsAt: iso(ends) }),
+    ...(fixUrl !== undefined && fixUrl.length <= 2_048 && { fixUrl }),
+    ...(vendors.length > 0 && { vendors }),
+    ...(isLimit(kind) && ends !== undefined && ends - now <= waitMs && { startsWait: true }),
+  };
+}
+
+function isSameReset(left: string | undefined, right: string | undefined) {
+  if (left === undefined || right === undefined) return left === right;
+  return Math.abs(Date.parse(left) - Date.parse(right)) < SAME_RESET_MS;
+}
+
+export function withoutNews(
+  previous: ReadonlyArray<ProviderOutage>,
+  current: ReadonlyArray<ProviderOutage>,
+): ReadonlyArray<ProviderOutage> {
+  const outages = current.map((outage) => {
+    const known = previous.find(
+      ({ kind, model }) => kind === outage.kind && model === outage.model,
+    );
+    if (!known) return outage;
+    return known.vendors?.join() === outage.vendors?.join() &&
+      known.fixUrl === outage.fixUrl &&
+      known.startsWait === outage.startsWait &&
+      isSameReset(known.resetsAt, outage.resetsAt)
+      ? known
+      : { ...outage, since: known.since };
+  });
+  return outages.length === previous.length &&
+    outages.every((outage, index) => outage === previous[index])
+    ? previous
+    : outages;
+}

@@ -184,6 +184,7 @@ function setTempDirectory(directory: string): () => void {
 function withFakeCodexEnv<A, E, R>(
   input: FakeCodexInput & {
     launchArgs?: string;
+    codexConfigToml?: string;
     models?: ReadonlyArray<string>;
     defaultModel?: string;
     cliVersion?: string | null;
@@ -194,9 +195,12 @@ function withFakeCodexEnv<A, E, R>(
     const fs = yield* FileSystem.FileSystem;
     const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-codex-text-" });
     const codexPath = yield* makeFakeCodexBinary(tempDir, input);
+    if (input.codexConfigToml !== undefined)
+      yield* fs.writeFileString(`${tempDir}/config.toml`, input.codexConfigToml);
     const config = decodeCodexSettings({
       binaryPath: codexPath,
       launchArgs: input.launchArgs,
+      ...(input.codexConfigToml === undefined ? {} : { homePath: tempDir }),
     });
     const textGeneration = yield* makeCodexTextGeneration(
       config,
@@ -269,6 +273,65 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
             expect(result.title).toBe("Live title");
           }),
       ),
+  );
+
+  it.effect("asks the very model whose availability is checked, listed or not", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ title: "Hello" }),
+        models: ["gpt-5.6-luna", "gpt-6-astra"],
+        defaultModel: "gpt-6-astra",
+        requireArg: "--model gpt-6-luna",
+      },
+      (textGeneration) =>
+        textGeneration.generateThreadTitle({
+          cwd: process.cwd(),
+          message: "Hello",
+          modelSelection: createModelSelection(ProviderInstanceId.make("codex"), "gpt-6-luna"),
+          isAvailabilityCheck: true,
+        }),
+    ),
+  );
+
+  const gatewayRetriesOff =
+    "--config model_providers.gateway.request_max_retries=0 --config model_providers.gateway.stream_max_retries=0";
+  const gatewayTable =
+    '[model_providers.gateway]\nname = "Gateway"\nbase_url = "https://gateway.example/v1"\n';
+  it.effect.each([
+    {
+      name: "a check at a provider of the user's own takes the first answer",
+      isAvailabilityCheck: true,
+      codexConfigToml: `model_provider = "gateway"\n${gatewayTable}`,
+      requireArg: gatewayRetriesOff,
+    },
+    {
+      name: "a check follows the provider the launch arguments pick",
+      isAvailabilityCheck: true,
+      codexConfigToml: gatewayTable,
+      launchArgs: "--config model_provider=gateway",
+      requireArg: gatewayRetriesOff,
+    },
+    {
+      name: "a check leaves the built-in provider alone, which Codex lets no setting change",
+      isAvailabilityCheck: true,
+      codexConfigToml: 'openai_base_url = "https://gateway.example/v1"\n',
+      forbidArg: "--config model_providers.openai.request_max_retries=0",
+    },
+    {
+      name: "a title retries as Codex does",
+      isAvailabilityCheck: false,
+      codexConfigToml: `model_provider = "gateway"\n${gatewayTable}`,
+      forbidArg: gatewayRetriesOff,
+    },
+  ])("$name", ({ name: _, isAvailabilityCheck, ...input }) =>
+    withFakeCodexEnv({ output: JSON.stringify({ title: "Hello" }), ...input }, (textGeneration) =>
+      textGeneration.generateThreadTitle({
+        cwd: process.cwd(),
+        message: "Hello",
+        modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+        isAvailabilityCheck,
+      }),
+    ),
   );
 
   it.effect("preserves custom PR instructions while allowing checkout inspection", () =>

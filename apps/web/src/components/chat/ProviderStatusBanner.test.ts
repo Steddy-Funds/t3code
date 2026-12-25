@@ -60,6 +60,25 @@ describe("compatibility banners", () => {
   });
 });
 
+describe("beside an outage", () => {
+  const { compatibilityAdvisory: _advisory, ...healthy } = provider;
+  const signedOut: ServerProvider = {
+    ...healthy,
+    status: "error",
+    auth: { status: "unauthenticated" },
+    outages: [{ kind: "sign_in", since: "2026-09-22T00:00:00Z", message: "401 Unauthorized" }],
+  };
+
+  it("leaves the sign-in to the outage and keeps every other reason", () => {
+    expect(getProviderStatusBannerKey(signedOut)).toBeNull();
+    expect(getProviderStatusBannerKey({ ...signedOut, outages: [] })).not.toBeNull();
+    expect(getProviderStatusBannerKey({ ...signedOut, installed: false })).not.toBeNull();
+    expect(
+      getProviderStatusBannerKey({ ...signedOut, auth: { status: "authenticated" } }),
+    ).not.toBeNull();
+  });
+});
+
 describe("banner dismissal", () => {
   const { compatibilityAdvisory: _advisory, ...healthy } = provider;
   const failing: ServerProvider = {

@@ -7,13 +7,10 @@ import {
   ProviderThreadId,
   RunAttemptId,
   RunId,
-  type ServerProvider,
   ThreadId,
   TurnItemId,
   VcsProcessExitError,
 } from "@t3tools/contracts";
-import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
-import type { ThreadTitleGenerationInput } from "@t3tools/provider-core/server/textGeneration";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -23,16 +20,13 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as SqlError from "effect/sql/SqlError";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
 import * as CheckpointService from "./CheckpointService.ts";
@@ -193,233 +187,6 @@ it.effect(
         DelegateLaunches.layer.pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
       ),
     ),
-);
-
-/** Launches on one login. It serves the models in `serves` and publishes `report` when told to. */
-const makeLimitedLogin = Effect.fnUntraced(function* (initial: ServerProvider["auth"]) {
-  const instance = ProviderInstanceId.make("limited");
-  const asked: string[] = [];
-  const started: string[] = [];
-  const shown: Array<readonly [model: string, until: number | null]> = [];
-  const serves = new Set<string>();
-  let auth = initial;
-  let checkedAt = "1970-01-01T00:00:00.000Z";
-  let usageLimits: ServerProvider["usageLimits"];
-  const report = () =>
-    ({
-      instanceId: instance,
-      driver: "claudeAgent",
-      auth,
-      checkedAt,
-      ...(usageLimits && { usageLimits }),
-    }) as ServerProvider;
-  const changes = yield* Queue.unbounded<ReadonlyArray<ServerProvider>>();
-  const provider = {
-    instanceId: instance,
-    driverKind: "claudeAgent",
-    auth: { credentialBinding: { owner: "provider", key: "limited" } },
-    snapshot: { getSnapshot: Effect.sync(report) },
-    textGeneration: {
-      generateThreadTitle: ({ modelSelection: { model } }: ThreadTitleGenerationInput) =>
-        Effect.suspend(() => {
-          asked.push(model);
-          return serves.has(model) ? Effect.succeed({ title: "Hello" }) : Effect.fail("429");
-        }),
-    },
-  } as unknown as ProviderInstance;
-  const layer = DelegateLaunches.layer.pipe(
-    Layer.provide(
-      Layer.merge(
-        Layer.effect(
-          ProviderInstanceRegistry.ProviderInstanceRegistry,
-          Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (empty) => ({
-            ...empty,
-            getInstance: () => Effect.succeed(provider),
-          })),
-        ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
-        Layer.succeed(ProviderRegistry.ProviderRegistry, {
-          getProviders: Effect.sync(() => [report()]),
-          streamChanges: Stream.fromQueue(changes),
-        } as unknown as ProviderRegistry.ProviderRegistry["Service"]),
-      ),
-    ),
-  );
-  const publish = Effect.fnUntraced(function* (usedPercent: number, resetsAt: string) {
-    const checkedAt = DateTime.formatIso(yield* DateTime.now);
-    const window = {
-      id: "five_hour",
-      kind: "session",
-      label: "5h",
-      usedPercent,
-      resetsAt,
-    } as const;
-    usageLimits = { checkedAt, windows: [window] };
-    yield* Queue.offer(changes, [report()]);
-    yield* TestClock.adjust(1);
-  });
-  const signIn = Effect.fnUntraced(function* (next: ServerProvider["auth"]) {
-    auth = next;
-    checkedAt = DateTime.formatIso(yield* DateTime.now);
-    yield* Queue.offer(changes, [report()]);
-    yield* TestClock.adjust(1);
-  });
-  const refuse = Effect.fnUntraced(function* (model: string, resetAt: string, isDelegated = false) {
-    const launches = yield* DelegateLaunches.DelegateLaunches;
-    const at = yield* DateTime.now;
-    const failure = {
-      class: "usage_limit",
-      code: "api_error_429",
-      message: "Request rejected (429)",
-      retryable: true,
-      resetAt,
-    } as const;
-    yield* launches.observe(
-      instance,
-      {
-        id: TurnItemId.make("refusal"),
-        providerThreadId,
-        startedAt: at,
-        updatedAt: at,
-        status: "failed",
-        failure,
-      },
-      { model, isDelegated, timedRetries: new Map() },
-    );
-  });
-  /** The start of a sub-agent. One that is not accepted keeps the login in use. */
-  const start = (model: string, id = model, isAccepted = true) =>
-    Effect.gen(function* () {
-      const launches = yield* DelegateLaunches.DelegateLaunches;
-      const setLimitedUntil = (until: number | null) =>
-        Effect.sync(() => void shown.push([model, until]));
-      const slot = { capacity: 4, release: Effect.void, setLimitedUntil };
-      const attempt = RunAttemptId.make(id);
-      const { valid } = yield* launches.acquire(instance, threadId, attempt, slot, model);
-      assert.isTrue(yield* valid);
-      started.push(id);
-      if (isAccepted) yield* launches.accepted(attempt);
-      return yield* Effect.never;
-    }).pipe(Effect.scoped, Effect.forkScoped);
-  /** A turn of a top-level thread that starts now and is answered. */
-  const answer = Effect.fnUntraced(function* (model: string) {
-    const launches = yield* DelegateLaunches.DelegateLaunches;
-    yield* TestClock.adjust(1);
-    const startedAt = DateTime.toEpochMillis(yield* DateTime.now);
-    const turn = { instanceId: instance, model, startedAt };
-    yield* launches.finish(RunAttemptId.make("top-level"), true, turn);
-    yield* TestClock.adjust("40 seconds");
-  });
-  return { layer, asked, started, shown, serves, publish, signIn, refuse, start, answer };
-});
-
-it.effect("a custom endpoint that refused is asked for each model before a start is risked", () =>
-  Effect.gen(function* () {
-    const login = yield* makeLimitedLogin({
-      status: "authenticated",
-      endpoint: "https://endpoint.test",
-    });
-    const { asked, started, shown, serves, publish, refuse, start, answer } = login;
-    yield* Effect.gen(function* () {
-      const resetAt = "1970-01-01T04:00:00.000Z";
-      // The endpoint passes on the full window of one account behind it.
-      yield* publish(100, resetAt);
-      yield* refuse("one", resetAt);
-      yield* start("one");
-      yield* start("two");
-      yield* TestClock.adjust("59 seconds");
-      assert.deepEqual(asked, []);
-      yield* TestClock.adjust("1 second");
-      assert.deepEqual(asked, ["one", "two"]);
-      // Refusals of other turns meanwhile put nothing off.
-      yield* TestClock.adjust("100 seconds");
-      yield* refuse("one", resetAt);
-      yield* TestClock.adjust("19 seconds");
-      assert.lengthOf(asked, 2);
-      serves.add("one");
-      yield* TestClock.adjust("1 second");
-      assert.deepEqual(asked, ["one", "two", "one", "two"]);
-      const shownForOne = shown.filter(([model]) => model === "one").map(([, until]) => until);
-      assert.deepEqual(shownForOne.slice(0, 3), [60_001, 180_001, null]);
-      // One model's answer says nothing about another, and its refusal later holds only itself.
-      assert.deepEqual(started, ["one"]);
-      yield* answer("one");
-      assert.deepEqual(started, ["one"]);
-      yield* refuse("one", resetAt);
-      yield* answer("two");
-      assert.deepEqual(started, ["one", "two"]);
-    }).pipe(Effect.provide(login.layer));
-  }),
-);
-
-it.effect("a sub-agent refused after its release waits longer than the first time", () =>
-  Effect.gen(function* () {
-    const login = yield* makeLimitedLogin({
-      status: "authenticated",
-      endpoint: "https://endpoint.test",
-    });
-    const { asked, started, refuse, start, answer } = login;
-    yield* Effect.gen(function* () {
-      const resetAt = "1970-01-01T04:00:00.000Z";
-      yield* refuse("one", resetAt);
-      yield* start("one", "first");
-      yield* answer("one");
-      assert.deepEqual(started, ["first"]);
-      yield* refuse("one", resetAt, true);
-      yield* start("one", "second");
-      yield* answer("one");
-      yield* answer("one");
-      assert.deepEqual([asked, started], [[], ["first"]]);
-      yield* TestClock.adjust("40 seconds");
-      assert.deepEqual(asked, ["one"]);
-      yield* answer("one");
-      assert.deepEqual(started, ["first", "second"]);
-    }).pipe(Effect.provide(login.layer));
-  }),
-);
-
-it.effect("what a custom endpoint answered releases nothing on the API key that replaced it", () =>
-  Effect.gen(function* () {
-    const login = yield* makeLimitedLogin({
-      status: "authenticated",
-      endpoint: "https://endpoint.test",
-    });
-    const { started, signIn, refuse, start, answer } = login;
-    yield* Effect.gen(function* () {
-      yield* refuse("one", "1970-01-01T04:00:00.000Z");
-      yield* start("one", "first", false);
-      yield* answer("one");
-      yield* signIn({ status: "authenticated", type: "apiKey" });
-      yield* answer("one");
-      yield* refuse("one", "1970-01-01T09:00:00.000Z");
-      yield* start("one", "second");
-      yield* TestClock.adjust("40 seconds");
-      assert.deepEqual(started, ["first"]);
-    }).pipe(Effect.provide(login.layer));
-  }),
-);
-
-it.effect("a window that the provider reports as full holds although a turn is answered", () =>
-  Effect.gen(function* () {
-    const login = yield* makeLimitedLogin({
-      status: "authenticated",
-      type: "max",
-      email: "person@example.test",
-    });
-    const { started, publish, refuse, start, answer } = login;
-    yield* Effect.gen(function* () {
-      // The report comes first, the refusal just after it.
-      yield* publish(100, "1970-01-01T04:00:00.000Z");
-      yield* refuse("one", "1970-01-01T04:00:00.000Z");
-      yield* start("one");
-      yield* answer("one");
-      yield* refuse("one", "1970-01-03T00:00:00.000Z");
-      yield* answer("one");
-      assert.deepEqual(started, []);
-      yield* publish(20, "1970-01-01T04:00:00.000Z");
-      yield* TestClock.adjust("40 seconds");
-      assert.deepEqual(started, ["one"]);
-    }).pipe(Effect.provide(login.layer));
-  }),
 );
 
 const lockedIndexMessage =

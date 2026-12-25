@@ -33,11 +33,13 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
@@ -82,6 +84,7 @@ const layerWorktreeLocation = (
 
 function makeLocalCommandHarness(input: {
   readonly text: string;
+  readonly launches?: Partial<DelegateLaunches.DelegateLaunches["Service"]>;
   readonly context?: OrchestrationV2ThreadProjection["messages"][number]["context"];
   readonly agentReviewNotesEnabled?: boolean;
   readonly computeStore?: Layer.Layer<ComputeStore>;
@@ -838,7 +841,13 @@ function makeLocalCommandHarness(input: {
           startTurn(ProviderAdapter.resumeTurnInput(input)),
     compactThread,
   };
-  const open = vi.fn(() =>
+  const open = vi.fn<
+    (
+      ...input: Partial<
+        Parameters<ProviderSessionManager.ProviderSessionManagerV2["Service"]["open"]>
+      >
+    ) => Effect.Effect<never, ProviderSessionManager.ProviderSessionManagerV2Error>
+  >(() =>
     input.sideChat !== undefined || input.promptedTurn === true
       ? Effect.succeed(sideChatSession as never)
       : input.interruptOpen === true
@@ -1074,7 +1083,9 @@ function makeLocalCommandHarness(input: {
               currentBranch: () => Effect.succeed("main"),
             })
           : Layer.succeed(GitWorkflow.GitWorkflowService, input.gitWorkflow),
-        DelegateLaunches.layer.pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
+        input.launches
+          ? Layer.mock(DelegateLaunches.DelegateLaunches)(input.launches)
+          : DelegateLaunches.layer.pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
         Layer.mock(ProjectService.ProjectService)({}),
         Layer.mock(ProjectStore.ProjectStoreV2)({
           get: () =>
@@ -1129,8 +1140,21 @@ function makeLocalCommandHarness(input: {
       ),
     ),
   );
+  const layerStarting = layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        BackgroundCompactionService.layer,
+        NodeCrypto.layer,
+        Layer.mock(ThreadWorktreeRestore)({
+          restore: () => Effect.void,
+          pendingSetup: () => Effect.undefined,
+        }),
+      ),
+    ),
+  );
   return {
     layer,
+    layerStarting,
     detach,
     interruptRun,
     settledRuns,
@@ -1161,44 +1185,14 @@ function makeLocalCommandHarness(input: {
     projection: () => projection,
     start: Effect.gen(function* () {
       yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2).start({ threadId, runId });
-    }).pipe(
-      Effect.provide(
-        layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              BackgroundCompactionService.layer,
-              NodeCrypto.layer,
-              Layer.mock(ThreadWorktreeRestore)({
-                restore: () => Effect.void,
-                pendingSetup: () => Effect.undefined,
-              }),
-            ),
-          ),
-        ),
-      ),
-    ),
+    }).pipe(Effect.provide(layerStarting)),
     startWithRetry: Effect.gen(function* () {
       yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2).start({
         threadId,
         runId,
         willRetry: true,
       });
-    }).pipe(
-      Effect.provide(
-        layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              BackgroundCompactionService.layer,
-              NodeCrypto.layer,
-              Layer.mock(ThreadWorktreeRestore)({
-                restore: () => Effect.void,
-                pendingSetup: () => Effect.undefined,
-              }),
-            ),
-          ),
-        ),
-      ),
-    ),
+    }).pipe(Effect.provide(layerStarting)),
   };
 }
 
@@ -1289,6 +1283,110 @@ effectIt.effect.each([
         }
       }
       expect(harness.projection().messages.at(-1)?.text).toBe(text);
+    }),
+);
+
+effectIt.effect(
+  "a start the provider never answers fails after 5 minutes in all, retries included",
+  () =>
+    Effect.gen(function* () {
+      const failed: Array<
+        Parameters<DelegateLaunches.DelegateLaunches["Service"]["startFailed"]>[0]
+      > = [];
+      const harness = makeLocalCommandHarness({
+        text: "Go on",
+        promptedTurn: true,
+        launches: {
+          finish: () => Effect.void,
+          startFailed: (failure) => Effect.sync(() => void failed.push(failure)),
+        },
+      });
+      harness.open.mockImplementation((asked) =>
+        asked!
+          .startLimit!.within(
+            "open a session",
+            harness.open.mock.calls.length === 1
+              ? Effect.delay(Effect.fail("connection reset"), "3 minutes")
+              : Effect.never,
+          )
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderSessionManager.ProviderSessionOpenError({
+                  instanceId: harness.newInstanceId,
+                  providerSessionId: ProviderSessionId.make("new-provider-session"),
+                  cause,
+                }),
+            ),
+          ),
+      );
+      yield* Effect.gen(function* () {
+        const { start } = yield* ProviderTurnStart.ProviderTurnStartServiceV2;
+        const run = harness.projection().runs.at(-1)!;
+        const attempt = start({ threadId: run.threadId, runId: run.id, willRetry: true });
+        const first = yield* Effect.forkChild(Effect.exit(attempt));
+        yield* TestClock.adjust("3 minutes");
+        expect((yield* Fiber.join(first))._tag).toBe("Failure");
+        const second = yield* Effect.forkChild(attempt);
+        yield* TestClock.adjust("119 seconds");
+        expect(harness.projection().runs.at(-1)?.status).toBe("starting");
+        yield* TestClock.adjust("1 second");
+        yield* Fiber.join(second);
+      }).pipe(Effect.provide(harness.layerStarting));
+
+      expect(harness.projection().runs.at(-1)?.status).toBe("failed");
+      const error = harness.projection().turnItems.at(-1);
+      const failure = {
+        message:
+          "The provider did not open a session within the 5 minutes a start has, so T3 Code gave up on it. Send the message again; if it keeps failing, check the provider and the server logs.",
+      };
+      expect(error).toMatchObject({ type: "error", failure });
+      expect(failed).toMatchObject([{ model: "gpt-5.4", failure }]);
+      expect(harness.detach).toHaveBeenCalledTimes(1);
+      expect(harness.startRootRun).not.toHaveBeenCalled();
+    }),
+);
+
+effectIt.effect(
+  "a waiting start ends with the reason once its model is out, and isn't retried",
+  () =>
+    Effect.gen(function* () {
+      const refused = new DelegateLaunches.DelegateStartRefused({
+        outage: {
+          kind: "no_usable_login",
+          model: "gpt-5.4",
+          since: "2026-09-04T11:30:00.000Z",
+          message: "auth_unavailable: no auth available (providers=codex, model=gpt-5.4)",
+          vendors: ["Codex"],
+        },
+      });
+      const harness = makeLocalCommandHarness({
+        text: "Go on",
+        createdBy: "agent",
+        delegatedFrom: true,
+        launches: { finish: () => Effect.void, acquire: () => Effect.fail(refused) },
+      });
+      yield* Effect.gen(function* () {
+        const { start } = yield* ProviderTurnStart.ProviderTurnStartServiceV2;
+        const run = harness.projection().runs.at(-1)!;
+        yield* start({
+          threadId: run.threadId,
+          runId: run.id,
+          willRetry: true,
+          launchSlot: { capacity: 1, release: Effect.void },
+        });
+      }).pipe(Effect.provide(harness.layerStarting));
+
+      expect(harness.projection().runs.at(-1)?.status).toBe("failed");
+      expect(harness.projection().turnItems.at(-1)).toMatchObject({
+        type: "error",
+        failure: {
+          outage: "no_usable_login",
+          message:
+            "This start was still waiting when its model went out. gpt-5.4 on provider instance codex-personal can't run since 2026-09-04 11:30 UTC: no Codex login can serve it, and the endpoint doesn't say why. It said: auth_unavailable: no auth available (providers=codex, model=gpt-5.4). When it can run again isn't known. T3 Code won't start it later by itself.",
+        },
+      });
+      expect(harness.open).not.toHaveBeenCalled();
     }),
 );
 

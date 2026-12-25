@@ -64,7 +64,9 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as TokenBurnRates from "../usage/TokenBurnRates.ts";
 import type { ProjectionStoreV2Error } from "./ProjectionStore.ts";
+import { isStartTimeout, type StartLimit } from "./StartLimit.ts";
 import {
+  isProviderStartFault,
   knownProviderFailureMessage,
   makeProviderFailure,
   makeProviderFailureTurnItem,
@@ -753,10 +755,26 @@ export interface RunExecutionServiceV2StartRootRunInput {
     OrchestrationV2ProviderThread | undefined,
     ProviderAdapter.ProviderAdapterError
   >;
+  readonly startLimit?: StartLimit;
+  readonly leaveSession?: Effect.Effect<void>;
   readonly message: ProviderAdapter.ProviderAdapterTurnMessage;
   readonly modelSelection: ModelSelection;
   readonly runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy;
 }
+
+const startFailure = (
+  cause: Cause.Cause<unknown>,
+  shouldStart: Exit.Exit<unknown, unknown>,
+  run: OrchestrationV2Run,
+) => {
+  const isStartFault =
+    Exit.isSuccess(shouldStart) && run.inSandbox !== true && isProviderStartFault(cause);
+  const failure = makeProviderFailure({
+    cause: Cause.squash(cause),
+    class: Exit.isFailure(shouldStart) ? "unknown" : "provider_error",
+  });
+  return { isStartFault, failure };
+};
 
 type RunBaselineInput = Pick<
   RunExecutionServiceV2StartRootRunInput,
@@ -2059,7 +2077,12 @@ export const layer: Layer.Layer<
                   model:
                     (event.type === "turn_item.updated" && event.retryModel) ||
                     input.run.modelSelection.model,
+                  options: input.run.modelSelection.options,
                   isDelegated: isDelegatedAppThread(input.appThread),
+                  isProviderSubagent:
+                    event.type === "turn_item.updated" &&
+                    event.turnItem.providerThreadId !== null &&
+                    event.turnItem.providerThreadId !== input.providerThread.id,
                   rateLimited: "rateLimited" in event && event.rateLimited === true,
                   modelCooldown: modelCooldown
                     ? { ...modelCooldown, model: input.run.modelSelection.model }
@@ -2749,8 +2772,9 @@ export const layer: Layer.Layer<
                     ),
                   );
         turnRequestedAt = DateTime.toEpochMillis(yield* DateTime.now);
-        yield* Effect.andThen(shouldStart, startTurn).pipe(
-          Effect.tap(() => launches.accepted(input.attempt.id)),
+        const limitedStart = input.startLimit?.within("take the turn", startTurn) ?? startTurn;
+        yield* Effect.andThen(shouldStart, limitedStart).pipe(
+          Effect.tap(() => launches.accepted(input.attempt.id, input.run.providerInstanceId)),
           // Wait for acceptance so abandoned startup cannot leave a refresher
           // on the already-detached ingestion fiber.
           Effect.tap(() =>
@@ -2759,12 +2783,27 @@ export const layer: Layer.Layer<
               Effect.forkDetach,
             ),
           ),
-          Effect.catchCause((cause) =>
-            Effect.logError("orchestration V2 provider turn start failed", {
+          Effect.catchCause((cause) => {
+            const { isStartFault, failure } = startFailure(cause, shouldStart, input.run);
+            return Effect.logError("orchestration V2 provider turn start failed", {
               runId: input.run.id,
               cause,
             }).pipe(
               Effect.andThen(launches.finish(input.attempt.id, false)),
+              Effect.andThen(
+                isStartFault
+                  ? launches.startFailed({
+                      instanceId: input.run.providerInstanceId,
+                      threadId: input.run.threadId,
+                      model: input.run.modelSelection.model,
+                      options: input.run.modelSelection.options,
+                      failure,
+                    })
+                  : Effect.void,
+              ),
+              Effect.andThen(
+                (isStartTimeout(Cause.squash(cause)) && input.leaveSession) || Effect.void,
+              ),
               Effect.andThen(Fiber.interrupt(providerEventFiber)),
               Effect.andThen(Ref.get(latestProviderThread)),
               Effect.flatMap((providerThread) =>
@@ -2783,13 +2822,7 @@ export const layer: Layer.Layer<
                             expectedStatus: "running",
                           },
                           openRunOwnedSubagents: openSubagents,
-                          terminal: makeFailedTerminalEvent(
-                            makeProviderFailure({
-                              cause: Cause.squash(cause),
-                              class: Exit.isFailure(shouldStart) ? "unknown" : "provider_error",
-                            }),
-                            latestItemOrdinal + 1,
-                          ),
+                          terminal: makeFailedTerminalEvent(failure, latestItemOrdinal + 1),
                           failureItemPersisted: false,
                           refreshAfterTurn,
                         }),
@@ -2806,8 +2839,8 @@ export const layer: Layer.Layer<
                     cause: { start: cause, write: writeCause },
                   }),
               ),
-            ),
-          ),
+            );
+          }),
         );
       }),
     } satisfies RunExecutionServiceV2Shape);

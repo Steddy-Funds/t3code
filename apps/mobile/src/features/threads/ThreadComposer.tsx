@@ -29,6 +29,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { isForkComposerCommand } from "@t3tools/shared/composerTrigger";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
+import { threadStartedByUser } from "@t3tools/shared/namedProviderInstance";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import type { ComponentProps, ReactNode } from "react";
@@ -83,7 +84,15 @@ import type { ComposerDocumentAttachment } from "../../lib/composerContext";
 import { useProject, useProjects, useVisibleThreadShells } from "../../state/entities";
 import { useMentionableEnvironments } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";
+import { useOutageFormat } from "../../state/providerOutages";
 import { useEnvironmentScopeDenied } from "../../state/session";
+import {
+  messageRoute,
+  modelOutage,
+  outageTone,
+  providerForMessage,
+  threadOutageText,
+} from "@t3tools/client-runtime/provider-outages";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -391,6 +400,33 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const selectedProviderStatus =
     workspaceConfig?.providers.find((p) => p.instanceId === currentModelSelection.instanceId) ??
     null;
+  const outageFormat = useOutageFormat();
+  const runningProvider = providerForMessage(
+    selectedProviderStatus,
+    currentModelSelection.model,
+    messageRoute(
+      workspaceConfig,
+      props.selectedThread.projectId,
+      threadStartedByUser(props.selectedThread.source),
+    ),
+  );
+  const outage = modelOutage(runningProvider, currentModelSelection.model);
+  const modelOutageMark =
+    workspaceConfig && runningProvider && outage
+      ? {
+          tone: outageTone(outage),
+          text: messages(
+            threadOutageText(
+              {
+                provider: runningProvider,
+                machine: workspaceConfig.environment.label,
+                outage,
+              },
+              outageFormat,
+            ),
+          ),
+        }
+      : null;
   const openDraftDocument = (attachment: ComposerDocumentAttachment) => {
     Keyboard.dismiss();
     navigation.navigate("ThreadAttachment", {
@@ -904,6 +940,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         reportedSelection={props.reportedModelSelection}
         prompt={draftMessage}
         surfaceColor={composerPanel}
+        outage={modelOutageMark}
         iconOnly={!compactEditor.isExpanded}
         onPress={openSettings}
       />

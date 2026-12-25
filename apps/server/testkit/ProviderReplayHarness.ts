@@ -46,6 +46,7 @@ import {
   ThreadWorktreeRestore,
 } from "../src/workspace/restoreMissingWorktree.ts";
 import * as EffectOutbox from "../src/orchestration-v2/EffectOutbox.ts";
+import * as DelegateLaunches from "../src/orchestration-v2/DelegateLaunches.ts";
 import * as EffectWorker from "../src/orchestration-v2/EffectWorker.ts";
 import type * as EventSink from "../src/orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../src/orchestration-v2/Orchestrator.ts";
@@ -277,6 +278,7 @@ export function layerProviderReplay<Transcript extends ProviderReplayTranscript,
 ): Layer.Layer<
   | Orchestrator.OrchestratorV2
   | EffectWorker.OrchestrationEffectWorkerV2
+  | DelegateLaunches.DelegateLaunches
   | EventSink.EventSinkV2
   | CommandOutputRecorder.CommandOutputRecorder
   | ProviderSessionManager.ProviderSessionManagerV2,

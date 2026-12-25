@@ -17,6 +17,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import {
+  isProviderStartFault,
   knownProviderFailureMessage,
   makeProviderFailure,
   makeProviderFailureTurnItem,
@@ -25,6 +26,7 @@ import {
   ContextHandoffBackgroundWorkError,
 } from "./failure.ts";
 import * as IdAllocator from "./IdAllocator.ts";
+import { gatewayOpensInMs, outageFixUrl, outageVendors, resetAfterMs } from "./outage.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 it("redacts credentials and URL secrets from provider failures", () => {
@@ -45,6 +47,218 @@ it("redacts credentials and URL secrets from provider failures", () => {
   assert.notInclude(failure.message, "json-secret");
   assert.notInclude(failure.message, "key-secret");
   assert.notInclude(failure.message, "sk-abcdefghijklmnop");
+});
+
+it("asks for a sign-in only when the text says that a login or key was refused", () => {
+  const gateway = (words: string) => `Gateway: every Codex login ${words}`;
+  const refused = "no auth available (providers=codex, model=gpt-5)";
+  const cases: ReadonlyArray<
+    readonly [text: string, outage: string | undefined, failureClass?: "usage_limit"]
+  > = [
+    [`auth_unavailable: ${refused}`, "no_usable_login"],
+    [
+      '{"error":{"code":"auth_unavailable","message":"The request was refused."}}',
+      "no_usable_login",
+    ],
+    [
+      gateway(`has used up its limit: ${refused}. Opens 2026-01-02 03:04Z. (reset after 9h5m0s)`),
+      undefined,
+      "usage_limit",
+    ],
+    [gateway("is switched off in the gateway's dashboard. Sign in again there."), "switched_off"],
+    [gateway(`is resting: ${refused}`), "no_usable_login"],
+    ["Gateway: this key has been removed. Sign in again.", undefined],
+    [
+      "Gateway budget: key build has used its pace. (reset after 30m0s)",
+      "key_budget",
+      "usage_limit",
+    ],
+  ];
+  const wrappers = [
+    (text: string) => ({ message: `503 ${text}` }),
+    (text: string) => ({
+      message: `unexpected status 503 Service Unavailable: ${text}, url: https://gateway.example/v1/responses`,
+    }),
+    (text: string) => ({
+      message: "Claude API error.",
+      providerText: `API Error: 503 ${text}`,
+      code: "authentication_failed",
+      outage: "sign_in" as const,
+    }),
+  ];
+  for (const [text, outage, failureClass = "provider_error"] of cases) {
+    for (const wrap of wrappers) {
+      const input = wrap(text);
+      const failure = makeProviderFailure({ ...input, class: "provider_error" });
+      assert.equal(failure.outage, outage, input.message);
+      assert.equal(failure.class, failureClass, input.message);
+      if (text.startsWith("Gateway")) assert.equal(failure.message, text);
+    }
+  }
+  const signIn = gateway(`needs a new sign-in: ${refused}`);
+  assert.include(makeProviderFailure({ message: `429 ${signIn}` }), {
+    outage: "sign_in",
+    message: signIn,
+  });
+});
+
+it("reads a gateway's text behind its error code, and not where another text quotes it", () => {
+  const refused = "no auth available (providers=codex, model=gpt-5)";
+  const texts = [
+    [
+      `Gateway: every Codex login has used up its limit: ${refused}. Opens 2030-01-01 01:47Z. (reset after 43h50m0s)`,
+      { class: "usage_limit", outage: undefined },
+      { vendors: ["codex"], opensInMs: 157_800_000 },
+    ],
+    [
+      `Gateway: every Codex login needs a new sign-in: ${refused}`,
+      { class: "provider_error", outage: "sign_in" },
+      { vendors: ["codex"], opensInMs: undefined },
+    ],
+    [
+      "Gateway: every Codex login is switched off in the gateway's dashboard.",
+      { class: "provider_error", outage: "switched_off" },
+      { vendors: ["Codex"], opensInMs: undefined },
+    ],
+    [
+      "Gateway budget: key build has used its pace. Opens 15:39Z. (reset after 30m0s)",
+      { class: "usage_limit", outage: "key_budget" },
+      { vendors: [], opensInMs: 1_800_000 },
+    ],
+  ] as const;
+  const printed = (text: string) => [
+    text,
+    `unexpected status 503 Service Unavailable: ${text}`,
+    `unexpected status 503 Service Unavailable: ${text}, url: https://gateway.example/v1/responses`,
+    `API Error: 503 ${text}`,
+    `API Error: Request rejected (429) · ${text}`,
+    `API Error: 503 ${text.replace(/\.$/u, "")}. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (gateway.example).`,
+    `Failed to authenticate. API Error: 403 ${text}`,
+    `API Error: 503 {"error":{"type":"server_error","message":"${text}"}}`,
+  ];
+  for (const [text, { outage, ...expected }, { vendors, opensInMs }] of texts) {
+    for (const coded of [text, `auth_unavailable: ${text}`]) {
+      for (const message of printed(coded)) {
+        const failure = makeProviderFailure({ message, class: "provider_error" });
+        assert.include(failure, { ...expected, message: text }, message);
+        assert.equal(failure.outage, outage, message);
+        assert.deepEqual(outageVendors(message), vendors, message);
+        assert.equal(gatewayOpensInMs(message), opensInMs, message);
+      }
+    }
+    for (const quoted of [`The tool printed: ${text}`, `one_code: other_code: ${text}`]) {
+      const message = `API Error: 400 ${quoted}`;
+      const failure = makeProviderFailure({ message, class: "provider_error" });
+      assert.include(failure, { class: "provider_error", message }, message);
+      assert.notInclude(["key_budget", "switched_off"], failure.outage, message);
+      assert.isUndefined(gatewayOpensInMs(message), message);
+    }
+  }
+});
+
+it("says when a login or a bill is why a model can't run, and never for a passing failure", () => {
+  const cases: ReadonlyArray<
+    readonly [
+      expected: string | undefined,
+      message: string,
+      known?: { readonly code?: string; readonly httpStatus?: number },
+    ]
+  > = [
+    [
+      "no_usable_login",
+      "503 auth_unavailable: no auth available (providers=codex, model=gpt-5)",
+      { code: "401", httpStatus: 401 },
+    ],
+    [
+      "no_usable_login",
+      "unexpected status 503 Service Unavailable: auth_unavailable: no auth available (providers=codex, model=gpt-5), url: https://gateway.example/v1/responses",
+    ],
+    ["sign_in", "unexpected status 401 Unauthorized: Missing bearer token"],
+    ["sign_in", "Failed to authenticate. API Error: 401 OAuth token has expired."],
+    ["sign_in", "Invalid API key · Please run /login"],
+    ["sign_in", "The request was refused.", { code: "unauthorized" }],
+    ["sign_in", "The request was refused.", { httpStatus: 401 }],
+    [
+      "billing",
+      "API error 402 [claude/claude-opus]: Billing verification failed. Please go here: https://gateway.example/billing (billing_error)",
+    ],
+    ["billing", 'API Error: 402 {"error":{"type":"billing_error","message":"Pay the invoice."}}'],
+    ["billing", "Your credit balance is too low to access the API."],
+    ["billing", "The request was refused.", { code: "insufficient_quota" }],
+    [
+      "key_budget",
+      "API Error: Request rejected (429) · Gateway budget: key build has used its pace. Opens 15:39Z. (reset after 30m0s)",
+    ],
+    [
+      "switched_off",
+      "Failed to authenticate. API Error: 403 Gateway: every claude login is switched off in the gateway's dashboard.",
+      { code: "authentication_failed" },
+    ],
+    [
+      "switched_off",
+      "unexpected status 400 Bad Request: Gateway: every codex login is switched off in the gateway's dashboard.",
+    ],
+    [undefined, "401 Gateway: this key has been removed. Sign in again.", { code: "401" }],
+    [undefined, "429 All credentials for model gpt-5 are cooling down (reset after 5m0s)"],
+    [undefined, "503 Service Unavailable"],
+    [undefined, "unexpected status 503 Service Unavailable: upstream connect error"],
+    [undefined, "API Error: 529 overloaded_error"],
+    [undefined, "API Error: 403 Your account does not have access to this model."],
+    [undefined, "API Error: Request rejected (429) · This request would exceed your rate limit."],
+    [
+      undefined,
+      "You exceeded your current quota, please check your plan and billing details.",
+      { httpStatus: 429 },
+    ],
+    [undefined, "The request timed out."],
+    [undefined, "The model discussed a billing page and how to sign in."],
+  ];
+  for (const [expected, message, known] of cases) {
+    assert.equal(makeProviderFailure({ message, ...known }).outage, expected, message);
+  }
+  assert.equal(
+    makeProviderFailure({ cause: { _tag: "AcpRequestError", code: -32000 } }).outage,
+    "sign_in",
+  );
+});
+
+it("shows a gateway's own words in place of T3's", () => {
+  const failure = makeProviderFailure({
+    message: "Claude API rate limit reached. Try again later.",
+    providerText:
+      "API Error: Request rejected (429) · Gateway budget: key build has used its pace. Opens 15:39Z. (reset after 30m0s)",
+    class: "usage_limit",
+  });
+  assert.equal(
+    failure.message,
+    "Gateway budget: key build has used its pace. Opens 15:39Z. (reset after 30m0s)",
+  );
+});
+
+it("reads the vendors, the page that fixes it and the wait from the provider's words", () => {
+  for (const [text, vendors] of [
+    ["no auth available (providers=codex, model=gpt-5)", ["codex"]],
+    ["no auth available (providers=codex,claude,codex, model=x)", ["claude", "codex"]],
+    ["no auth available (providers=codex, claude)", ["claude", "codex"]],
+    ["Gateway: every Codex and Claude login is switched off", ["Claude", "Codex"]],
+    ["Gateway: every Codex login needs a new sign-in: (providers=codex, model=x)", ["codex"]],
+    ["503 Service Unavailable", []],
+  ] as const) {
+    assert.deepEqual(outageVendors(text), vendors, text);
+  }
+  assert.equal(
+    outageFixUrl("Please go here: https://gateway.example/billing (billing_error)"),
+    "https://gateway.example/billing",
+  );
+  assert.equal(
+    outageFixUrl("Pay at HTTPS://gateway.example/Bill."),
+    "https://gateway.example/Bill",
+  );
+  assert.equal(outageFixUrl("Pay at http://gateway.example/billing"), undefined);
+  assert.equal(
+    resetAfterMs("Gateway budget: key a (reset after 9h) has used its pace. (reset after 30m0s)"),
+    1_800_000,
+  );
 });
 
 it("redacts credentials whose key names end in a credential word", () => {
@@ -152,6 +366,70 @@ it("tells the user to sign in only when an ACP agent answers auth_required", () 
     "The provider needs you to sign in. Sign in from its provider settings or with its own CLI or app, then retry the turn.",
   );
   assert.isUndefined(knownProviderFailureMessage(sessionOpenFailure(-32603)));
+});
+
+it("says why a session never opened, and whether the provider is at fault", () => {
+  const driver = ProviderDriverKind.make("antigravity");
+  const providerSessionId = ProviderSessionId.make("provider-session:unopened");
+  const opening = (cause: unknown, signIn?: true) => ({
+    _tag: "ProviderSessionOpenError",
+    cause: new ProviderAdapter.ProviderAdapterOpenSessionError({
+      driver,
+      providerSessionId,
+      cause,
+      ...(signIn && { requiresSignIn: signIn }),
+    }),
+  });
+  const acp = (tag: string, fields: object) => ({ _tag: `Acp${tag}Error`, ...fields });
+  const noBrowser = acp("Request", { code: -32603, errorMessage: "Private agent text" });
+  const signIn = makeProviderFailure({ cause: opening(noBrowser, true) });
+  assert.include(signIn.message, "needs you to sign in");
+  assert.equal(signIn.outage, "sign_in");
+  assert.equal(
+    makeProviderFailure({
+      cause: opening(noBrowser, true),
+      message: knownProviderFailureMessage(opening(noBrowser, true)),
+    }).outage,
+    "sign_in",
+  );
+  for (const [cause, reason, isProvider] of [
+    [
+      acp("Transport", { detail: "session/new timed out waiting for RPC response" }),
+      "session/new timed out waiting for RPC response",
+      true,
+    ],
+    [acp("Spawn", { cause: { _tag: "PlatformError" } }), "its program could not be started", true],
+    [
+      acp("Request", { code: -32603, method: "session/new", errorMessage: "Private agent text" }),
+      "its agent answered `session/new` with error -32603",
+      true,
+    ],
+    [
+      acp("Request", { code: -32602, method: "session/new", errorMessage: "Private agent text" }),
+      "its agent answered `session/new` with error -32602",
+      false,
+    ],
+    [acp("Spawn", { cause: { code: "ENOMEM" } }), "its program could not be started", false],
+  ] as const) {
+    assert.equal(
+      knownProviderFailureMessage(opening(cause)),
+      `The provider session could not be opened: ${reason}. Check that the provider is installed and signed in, then retry the turn.`,
+    );
+    assert.equal(isProviderStartFault(opening(cause)), isProvider, reason);
+  }
+  const sandboxRefusal = opening("This sandbox can’t use that sign-in.", true);
+  assert.isUndefined(makeProviderFailure({ cause: sandboxRefusal }).outage);
+  for (const [cause, isProvider] of [
+    [sandboxRefusal, false],
+    [Cause.interrupt(), false],
+    [opening(acp("ProcessExited", { signal: "SIGKILL" })), false],
+    [opening(acp("ProcessExited", { code: 1, stderr: "JavaScript heap out of memory" })), false],
+    [opening(acp("ProcessExited", { code: 1 })), true],
+    [{ _tag: "ProviderWorkspaceMissingError" }, false],
+    [opening({ _tag: "ProviderSetupError", operation: "start" }), false],
+    [opening({ _tag: "ProviderSetupError", operation: "runtime" }), true],
+  ] as const)
+    assert.equal(isProviderStartFault(cause), isProvider);
 });
 
 it("surfaces Codex managed requirements rejections for simple and compound policy variants", () => {

@@ -310,6 +310,7 @@ import {
   PROVIDER_RETRY_BUDGET_MS,
   providerProcessExitGuidance,
 } from "@t3tools/provider-core/server/failure";
+import { gatewayOpensInMs } from "@t3tools/provider-core/server/outage";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import {
   CAPTURED_WINDOW_HEADING,
@@ -5788,7 +5789,9 @@ function providerFailureFromResult(
   receivedAt: DateTime.Utc,
   failureHint?: string,
   usageLimited = false,
+  signedOut = false,
 ): OrchestrationV2ProviderFailure | null {
+  const outage = signedOut ? ("sign_in" as const) : undefined;
   const gatewayResetAt =
     failureHint === undefined &&
     message.subtype === "success" &&
@@ -5832,8 +5835,10 @@ function providerFailureFromResult(
   if (message.subtype !== "success") {
     return makeProviderFailure({
       message: listedError ?? structuredError ?? message.errors.join("\n"),
+      providerText: message.errors.join("\n") || undefined,
       code: message.subtype,
       class: failureClass,
+      outage,
     });
   }
   if (!message.is_error && structuredError === undefined) {
@@ -5841,27 +5846,32 @@ function providerFailureFromResult(
   }
   const apiErrorStatus = message.api_error_status ?? null;
   // API-key sessions get no rate_limit_info, so a gateway's 429 carries its reset only as text.
+  const gatewayOpensIn = gatewayOpensInMs(message.result);
   const resetAt =
-    apiErrorStatus === 429 && message.result.startsWith("API Error:")
-      ? gatewayCooldownResetAt(
-          // CLIProxyAPI nests upstream errors in its message; only its own cooldown counts.
-          message.result.startsWith(
-            "API Error: Request rejected (429) · All credentials for model ",
-          )
-            ? (/^API Error: Request rejected \(429\) · All credentials for model [^\s()]+ are cooling down(?: via provider [^\s()]+)? \((?:reset|retry) after (?:(\d+)h ?)?(?:(\d+)m ?)?(?:(\d+)s)?\)/.exec(
-                message.result,
-              ) ??
-                /^API Error: Request rejected \(429\) · All credentials for model [^\s()]+ are cooling down(?: via provider [^\s()]+)? \(last error: [\s\S]*\) \((?:reset|retry) after (?:(\d+)h ?)?(?:(\d+)m ?)?(?:(\d+)s)?\)$/.exec(
+    gatewayOpensIn !== undefined
+      ? DateTime.formatIso(DateTime.addDuration(receivedAt, gatewayOpensIn))
+      : apiErrorStatus === 429 && message.result.startsWith("API Error:")
+        ? gatewayCooldownResetAt(
+            // CLIProxyAPI nests upstream errors in its message; only its own cooldown counts.
+            message.result.startsWith(
+              "API Error: Request rejected (429) · All credentials for model ",
+            )
+              ? (/^API Error: Request rejected \(429\) · All credentials for model [^\s()]+ are cooling down(?: via provider [^\s()]+)? \((?:reset|retry) after (?:(\d+)h ?)?(?:(\d+)m ?)?(?:(\d+)s)?\)/.exec(
                   message.result,
-                ))
-            : /\((?:reset|retry) after (?:(\d+)h ?)?(?:(\d+)m ?)?(?:(\d+)s)?\)/.exec(
-                message.result,
-              ),
-          receivedAt,
-        )
-      : undefined;
+                ) ??
+                  /^API Error: Request rejected \(429\) · All credentials for model [^\s()]+ are cooling down(?: via provider [^\s()]+)? \(last error: [\s\S]*\) \((?:reset|retry) after (?:(\d+)h ?)?(?:(\d+)m ?)?(?:(\d+)s)?\)$/.exec(
+                    message.result,
+                  ))
+              : /\((?:reset|retry) after (?:(\d+)h ?)?(?:(\d+)m ?)?(?:(\d+)s)?\)/.exec(
+                  message.result,
+                ),
+            receivedAt,
+          )
+        : undefined;
   return makeProviderFailure({
     message: listedError ?? structuredError ?? failureHint ?? message.result,
+    providerText: message.result,
+    outage,
     code:
       apiErrorStatus === null
         ? (message.terminal_reason ?? "sdk_result_error")
@@ -14489,6 +14499,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
                     bufferedArrivals.get(message) ?? completedAt,
                     failureHint,
                     usageLimited,
+                    context.authenticationFailureMessage !== undefined && !permissionDenied,
                   );
             const resultResetAt =
               resultFailure?.class === "usage_limit" ? resultFailure.resetAt : null;

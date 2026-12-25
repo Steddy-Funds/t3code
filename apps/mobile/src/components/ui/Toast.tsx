@@ -38,6 +38,7 @@ export type ToastProps = {
   readonly singleLine?: boolean;
   readonly tone?: "default" | "success" | "warning" | "danger";
   readonly busy?: boolean;
+  readonly leading?: ReactNode;
   readonly action?: { readonly label: string; readonly onPress: () => void };
   /** Details a chevron beside the message reveals below it while `expanded`. */
   readonly children?: ReactNode;
@@ -109,6 +110,8 @@ function ToastContent(props: ToastProps & { readonly glassReady?: boolean }) {
         >
           {props.busy ? (
             <AppActivityIndicator />
+          ) : props.leading ? (
+            props.leading
           ) : (
             <SymbolView
               name={

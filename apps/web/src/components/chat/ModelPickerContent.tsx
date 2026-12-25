@@ -14,6 +14,13 @@ import {
   formatProviderUpdateRequiredNotice,
   providerUpdateChannelLags,
 } from "@t3tools/client-runtime/providerUpdateRequiredModels";
+import {
+  type MessageRoute,
+  modelOutage,
+  modelOutageLabel,
+  outageTone,
+  providerForMessage,
+} from "@t3tools/client-runtime/provider-outages";
 import { groupModelsBySubProvider } from "@t3tools/client-runtime/providerSubProviders";
 import { useNavigate } from "@tanstack/react-router";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
@@ -51,6 +58,7 @@ import { ModelEsque } from "./providerIconUtils";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { registerModelPickerContent } from "../../modelPickerVisibility";
+import { useOutageFormat } from "../../state/providerOutages";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import {
   modelPickerJumpCommandForIndex,
@@ -359,6 +367,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   lockedProvider: ProviderDriverKind | null;
   lockedContinuationGroupKey?: string | null;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
+  messageRoute: MessageRoute | null;
   keybindings?: ResolvedKeybindingsConfig;
   modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
   terminalOpen: boolean;
@@ -905,6 +914,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           [entry.instanceId, resolveProviderInstanceInitials(entry, instanceEntries)] as const,
       ),
   );
+  const outageFormat = useOutageFormat();
   const modelListExtraData = {
     badgedInstanceIds,
     badgeTextByInstanceId,
@@ -912,6 +922,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     modelJumpLabelByKey,
     activeModelKey,
     selectedModelKeySet,
+    entryByInstanceId,
+    outageFormat,
   };
 
   const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -998,6 +1010,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             onSelectInstance={handleSelectInstance}
             onFocusSearch={focusSearchInput}
             instanceEntries={sidebarInstanceEntries}
+            messageRoute={props.messageRoute}
             badgeTextByInstanceId={badgeTextByInstanceId}
             showFavorites
             {...(props.onAddProvider ? { onAddProvider: props.onAddProvider } : {})}
@@ -1229,6 +1242,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 }
                 const disabledReason =
                   getModelDisabledReason?.(model.instanceId, model.slug) ?? null;
+                const provider = providerForMessage(
+                  entryByInstanceId.get(model.instanceId)?.snapshot,
+                  model.slug,
+                  props.messageRoute,
+                );
+                const outage = modelOutage(provider, model.slug);
                 return (
                   <ModelListRow
                     key={modelKey}
@@ -1253,6 +1272,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     providerBadgeText={badgeTextByInstanceId.get(model.instanceId)}
                     showNewBadge={model.badge === "new"}
                     unavailable={model.isUnavailable === true}
+                    outageTone={outage && outageTone(outage)}
+                    outageLabel={
+                      provider && outage
+                        ? messages(modelOutageLabel(provider, outage, outageFormat))
+                        : null
+                    }
                     jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
                     disabledReason={disabledReason}
                     onToggleFavorite={toggleFavorite}

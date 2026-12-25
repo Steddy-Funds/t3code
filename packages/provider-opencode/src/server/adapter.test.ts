@@ -1530,11 +1530,10 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
           assert.isTrue(Option.isNone(yield* inv.dispatchOffer()));
 
           const cmp = yield* openWakeFixture();
-          const cStart = yield* cmp.thread.startTurn("/compact").pipe(Effect.forkScoped);
-          yield* TestClock.adjust(0);
+          const cTurn = yield* cmp.thread.startTurn("/compact");
           assert.equal(cmp.stats.summaries, 0);
           yield* cmp.push(ev.status("idle"));
-          yield* (yield* Fiber.join(cStart)).awaitTerminal();
+          yield* cTurn.awaitTerminal();
           assert.equal(cmp.stats.summaries, 1);
 
           const seq = yield* openWakeFixture();

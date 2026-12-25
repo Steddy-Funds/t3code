@@ -4,8 +4,10 @@ import { memo, useEffect, useId, useRef, useState } from "react";
 import {
   ProviderDriverKind,
   type ProviderInstanceId,
+  type ServerProvider,
   type ServerProviderModel,
 } from "@t3tools/contracts";
+import { type OutageTone, singledOutModelTone } from "@t3tools/client-runtime/provider-outages";
 import { isReasoningControl } from "@t3tools/client-runtime/model-traits";
 import { type CustomModelDefinition, normalizeCustomModelSlug } from "@t3tools/shared/model";
 
@@ -14,6 +16,7 @@ import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
 import { sortModelsForProviderInstance } from "../../modelOrdering";
 import { MAX_CUSTOM_MODEL_LENGTH } from "../../modelSelection";
+import { OutageDot } from "../outages/OutageDot";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
@@ -105,6 +108,7 @@ function nextHiddenModelsForBulkToggle(
 interface ProviderModelsSectionProps {
   readonly instanceId: ProviderInstanceId;
   readonly driverKind: ProviderDriverKind | null;
+  readonly provider?: ServerProvider | undefined;
   readonly models: ReadonlyArray<ServerProviderModel>;
   readonly customModels: ReadonlyArray<CustomModelDefinition>;
   readonly canManageCustomModels: boolean;
@@ -126,6 +130,7 @@ interface ProviderModelsSectionProps {
 export function ProviderModelsSection({
   instanceId,
   driverKind,
+  provider,
   models,
   customModels,
   canManageCustomModels,
@@ -328,6 +333,7 @@ export function ProviderModelsSection({
       <ProviderModelRow
         key={`${instanceId}:${model.slug}`}
         model={model}
+        outageTone={singledOutModelTone(provider, model.slug)}
         isHidden={!model.isCustom && hiddenModelSet.has(model.slug)}
         isFavorite={group === "favorite"}
         canMoveUp={!isFiltering && previousModel !== undefined && groupOf(previousModel) === group}
@@ -530,6 +536,7 @@ export function ProviderModelsSection({
 
 const ProviderModelRow = memo(function ProviderModelRow({
   model,
+  outageTone,
   isHidden,
   isFavorite,
   canMoveUp,
@@ -545,6 +552,7 @@ const ProviderModelRow = memo(function ProviderModelRow({
   onRemove,
 }: {
   readonly model: ServerProviderModel;
+  readonly outageTone: OutageTone | null;
   readonly isHidden: boolean;
   readonly isFavorite: boolean;
   readonly canMoveUp: boolean;
@@ -619,6 +627,14 @@ const ProviderModelRow = memo(function ProviderModelRow({
             </code>
           ) : null}
         </SharedTooltipTrigger>
+        {outageTone === null ? null : (
+          <span className="flex shrink-0 items-center gap-1.5 self-center text-2xs text-muted-foreground">
+            <OutageDot tone={outageTone} />
+            <span className="@max-[30rem]/providers:sr-only">
+              {gt({ context: "beside a model that can't run now" })`Out`}
+            </span>
+          </span>
+        )}
         {model.isCustom ? (
           <span className="shrink-0 text-2xs text-muted-foreground/70">
             {gt({ context: "badge, user-added model" })`custom`}

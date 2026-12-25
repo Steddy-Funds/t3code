@@ -149,6 +149,29 @@
     ["variable"],
     " på servern."
   ],
+  "fc0a92e3d0565472": "Agenternas uppgifter och användningsgränser",
+  "c68479290d273524": "En uppgift för en modell vars användningsgräns upphör inom den här tiden väntar och startar sedan. Varar gränsen längre avvisas uppgiften, och agenten får veta när den upphör.",
+  "a81fa6c95c3af27b": "Vänta inte",
+  "816ed0f400073779": [
+    [
+      "hours",
+      "plural",
+      {
+        "one": "1 timme",
+        "other": [["hours"], " timmar"]
+      }
+    ]
+  ],
+  "94d984ac6edc5173": [
+    [
+      "minutes",
+      "plural",
+      {
+        "one": "1 minut",
+        "other": [["minutes"], " minuter"]
+      }
+    ]
+  ],
   "a279312cbf1d834e": "Väntar i den ursprungliga tråden",
   "ba8d5d38bac36bdf": "Skickat",
   "d9fb5f81e4193e31": "Inte skickat",
@@ -314,6 +337,8 @@
   "f1db5aba0c2017ff": [["label"], " svarar inte ", ["via"]],
   "961568ec31c542e9": [["first"], " och ", ["second"]],
   "ece098da718ddc46": [["first"], " och ", ["last"]],
+  "af1a2a8055c8bde6": [["first"], " eller ", ["second"]],
+  "47bb35494d9554bf": [["first"], " eller ", ["last"]],
   "4a6cef2560bb9a7d": [["first"], ", ", ["rest"]],
   "ecc6d3027eee509d": "Normal",
   "4d4fa2e9cff279f9": [["label"], " på"],
@@ -321,6 +346,9 @@
   "b6bcd5a674924f68": "Pull requests",
   "b1b6544a2908aef6": "Ärenden",
   "883cb1fd1467ce6f": "Användning",
+  "e968b80a38a09e77": ["Sedan ", ["time"]],
+  "8f061692e703803d": ["Till ", ["time"]],
+  "8c03077982024eb2": ["Till omkring ", ["time"]],
   "a4656c0da1840e7b": [
     ["names"],
     " kräver ",
@@ -9832,6 +9860,42 @@
   "08f979c38ed4282d": ["Använder ", ["model"]],
   "895bec2dd692227a": [["provider"], " har slut på användning · återställs ", ["time"]],
   "617eacd73691e907": [["provider"], " har slut på användning"],
+  "2300594b588a7aff": ["Slut på användning på ", ["host"]],
+  "b0526c343591c8ad": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["provider"], " har slut på användning på ", ["host"]],
+        "other": [["provider"], " har slut på användning på ", ["host"]]
+      }
+    ]
+  ],
+  "b9091ed4b4980b15": [["provider"], " startar inte"],
+  "6e53b3a52efda434": ["Inget konto för ", ["provider"], " fungerar"],
+  "5480cf5032f86bc9": ["Inget konto fungerar på ", ["host"]],
+  "d56c9618dc61559d": ["Inget konto för ", ["provider"], " fungerar på ", ["host"]],
+  "0fdd5cdc6cf5adf9": "Slutpunkten säger inte varför. Användningen kan vara slut, kontot utloggat eller pausat efter fel.",
+  "685c2360361b4244": [["count"], " fungerar inte"],
+  "bca47fde04306cd2": [["provider"], " är utloggad på ", ["machine"]],
+  "50015ff782515c86": [["provider"], " kräver betalning på ", ["machine"]],
+  "fb2bdd7fe90d8bce": [["provider"], " har slut på användning på ", ["machine"]],
+  "b0917bc4c4767252": [["provider"], " startar inte på ", ["machine"]],
+  "8dfcf58a6a5b614f": [["provider"], " är utloggad på ", ["count"], " datorer"],
+  "51da4cd21fceeb66": [["provider"], " kräver betalning på ", ["count"], " datorer"],
+  "6540bc35ff2fea34": [["provider"], " har slut på användning på ", ["count"], " datorer"],
+  "00f73d05f767083e": [["provider"], " startar inte på ", ["count"], " datorer"],
+  "1a7478004efc9163": ["Alla modeller på ", ["machines"]],
+  "272fe6171341b761": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " på ", ["machines"]],
+        "other": [["count"], " modeller på ", ["machines"]]
+      }
+    ]
+  ],
   "8e06c110d8bdbf7b": ["Använd ", ["model"]],
   "2609a5de095121e5": "Stäng meddelandet om reservmodell",
   "5050d02bde9c371f": "Växla synlighet för kontoetikett",
@@ -13123,6 +13187,28 @@
   "7b87ecd5d1497d56": "inloggningssidan",
   "e960190b2d7ffefd": [["host"], " öppnad"],
   "32f61b4fa30d9d3e": ["Logga in på ", ["host"]],
+  "1093ae8697876dd1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Inloggning krävs för ", ["provider"], " på ", ["host"]],
+        "other": ["Inloggning krävs för ", ["provider"], " på ", ["host"]]
+      }
+    ]
+  ],
+  "3c0a1d5f227419a9": [["provider"], " kräver betalning"],
+  "66e5508000ed6d10": ["Betalning krävs på ", ["host"]],
+  "6bd84197656e9120": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["provider"], " kräver betalning på ", ["host"]],
+        "other": [["provider"], " kräver betalning på ", ["host"]]
+      }
+    ]
+  ],
   "f1163af4ee00a757": ["Slutför inloggningen på ", ["host"], ". Sidan uppdateras när du är klar."],
   "2cf71d200399706e": [
     "Öppnar ",
@@ -13403,6 +13489,8 @@
     "."
   ],
   "f5d986fad54b4670": "Lägg till i PATH",
+  "5e3c4ceedbdccae0": "Kontrollera",
+  "acc5ab7fd03631f4": "Den här anslutningen kan inte starta en kontroll på den här datorn.",
   "7f5a37821edc1814": "Tillåten",
   "86a2917f997a6e61": "Tillåt",
   "7293917d0331ceb3": "Kunde inte kontrollera behörigheter. Vi försöker igen automatiskt.",
@@ -18365,6 +18453,7 @@
   "aabe73827bb155fc": "Visas i väljaren",
   "703c4066fe412be9": ["Ta bort ", ["name"], " från favoriter"],
   "ff2683cc0fc0098e": ["Lägg till ", ["name"], " i favoriter"],
+  "279a3c537364c80e": "Otillgänglig",
   "f3f28e2408689268": "anpassad",
   "6b8b811cc2ca7614": ["Visa ", ["name"], " i modellväljaren"],
   "1f52ac7bf9eba697": "Lägg till anpassad modell",
@@ -18372,6 +18461,8 @@
   "f3208165e06efd92": "Flytta ned",
   "b6ad307ba765d6f4": "Redigera namn och alternativ",
   "082c6baa31baf1c7": "Ta bort anpassad modell",
+  "3fc73e1c135f838e": "Kontrollerades nyss",
+  "600433e7972a7e75": "Betalning",
   "6dd647ab5f06aad0": "Startargument",
   "1133859d617c8eea": "Sökväg för CLAUDE_CONFIG_DIR",
   "edc61db5a86061b3": "Komprimera automatiskt efter",
@@ -18445,6 +18536,7 @@
   "f5e6fabea1e206a2": "Leverantörsinställningarna är inte tillgängliga",
   "716c9edf77921ec7": "Kontrollerar vad den här sessionen får ändra.",
   "a86874fadf5bd02d": ["Väntar på konfigurationen för ", ["environment"], "."],
+  "0094e091e78b507a": "kräver åtgärd",
   "d9a5354fa8141ace": "Enheten är inte tillgänglig",
   "048f85ecd7dc17b2": "Återanslut enheten för att konfigurera dess leverantör, eller välj en annan enhet.",
   "1270f500ab82a525": "Inga anslutna enheter",
@@ -21338,6 +21430,8 @@
   "5930c9e40418961b": "Agenternas uppgifter på datorn",
   "c7cc3cd514a558e4": "subagent undertråd gräns högsta behörigheter körläge",
   "fab797610f6e1fe3": "Agenternas uppgifter i sandlådor",
+  "cd19901ce59764de": "Antal minuter som agenternas uppgifter väntar på en användningsgräns",
+  "c6228500ba1b2b95": "delegate delegera underagent uppgift tråd användning gräns budget vänta starta återställning",
   "07b88f0e514ec75b": "Färgschema",
   "814fc53dfb629524": "utseende ljust mörkt system läge",
   "8892e553d5365d77": "Teman",
@@ -24974,6 +25068,7 @@
   "677caf80530e2f73": "Till i morgon",
   "4d970aee6c2460b3": "Read only: this connection can browse files but not change them.",
   "cf32214a4f037913": "Threads",
+  "7de81d1e9977dcf1": "Stäng tills det är över",
   "62580a33fad60aa7": [["count"], " snoozed"],
   "30a448765ff98f35": [["label"], ": ", ["counts"]],
   "88275480dffe412d": [["label"], ", ", ["count"]],
@@ -26914,6 +27009,203 @@
   ],
   "7e0ed517909cb10c": "Nyckeln har gått ut eller återkallats",
   "6ac112d1fd762a45": "Utloggad",
+  "24fcbb05d0a2c24e": "Inloggning krävs",
+  "fe84dc5ee88196ab": "Betalning krävs",
+  "751ee64e5a493f47": "Slut på användning",
+  "e0941ff9058799bf": "Startar inte",
+  "0d2499ce34c00616": "Inget konto fungerar",
+  "204f2736f39abaf1": "Nyckelns budget är slut",
+  "2ef8dc97c180df99": "Avstängd",
+  "fa7985129b80a1c4": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " modell otillgänglig"],
+        "other": [["count"], " modeller otillgängliga"]
+      }
+    ]
+  ],
+  "d2ca64a37943a560": ["Utloggad sedan ", ["time"]],
+  "d38328c72d5ca8d8": ["Inloggning krävs på ", ["host"], ", sedan ", ["time"]],
+  "66e541bd42896c21": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Inloggning krävs för ", ["model"], ", sedan ", ["time"]],
+        "other": ["Inloggning krävs för ", ["count"], " modeller, sedan ", ["time"]]
+      }
+    ]
+  ],
+  "dc938b5630773d28": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Inloggning krävs på ", ["host"], " för ", ["model"], ", sedan ", ["time"]],
+        "other": [
+          "Inloggning krävs på ",
+          ["host"],
+          " för ",
+          ["count"],
+          " modeller, sedan ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "0e46380e7eae5d7f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " kräver betalning, sedan ", ["time"]],
+        "other": [["count"], " modeller kräver betalning, sedan ", ["time"]]
+      }
+    ]
+  ],
+  "bfd6a13c408ec01b": ["Betalning krävs sedan ", ["time"]],
+  "efcebb1ddf7c428a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " har slut på användning, sedan ", ["time"]],
+        "other": [["count"], " modeller har slut på användning, sedan ", ["time"]]
+      }
+    ]
+  ],
+  "e891fceedcdcf7b8": ["Slut på användning sedan ", ["time"]],
+  "9ef62cfef50224eb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " har slut på användning till ", ["time"]],
+        "other": [["count"], " modeller har slut på användning till ", ["time"]]
+      }
+    ]
+  ],
+  "ed36b7b355ab0d90": ["Slut på användning till ", ["time"]],
+  "27eaa4ff56bb760a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["model"], " har slut på användning till omkring ", ["time"]],
+        "other": [["count"], " modeller har slut på användning till omkring ", ["time"]]
+      }
+    ]
+  ],
+  "ec50eb312e7143a1": ["Slut på användning till omkring ", ["time"]],
+  "c2cb1f5bbb806636": ["Startar inte sedan ", ["time"], ". De 2 senaste starterna misslyckades."],
+  "10a14053f644901b": ["Inget konto för ", ["provider"], " fungerar, sedan ", ["time"]],
+  "5ca662be70ad5d3c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Inget konto fungerar på ", ["host"], " för ", ["model"], ", sedan ", ["time"]],
+        "other": [
+          "Inget konto fungerar på ",
+          ["host"],
+          " för ",
+          ["count"],
+          " modeller, sedan ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "1aa8a0112bd24035": ["Inget konto fungerar på ", ["host"], ", sedan ", ["time"]],
+  "5edb67e59bf4711b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Inget konto för ",
+          ["provider"],
+          " fungerar på ",
+          ["host"],
+          " för ",
+          ["model"],
+          ", sedan ",
+          ["time"]
+        ],
+        "other": [
+          "Inget konto för ",
+          ["provider"],
+          " fungerar på ",
+          ["host"],
+          " för ",
+          ["count"],
+          " modeller, sedan ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "06e348cb5d3b28af": [
+    "Inget konto för ",
+    ["provider"],
+    " fungerar på ",
+    ["host"],
+    ", sedan ",
+    ["time"]
+  ],
+  "6c1dcd6432f2c52d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Den här nyckelns budget för ", ["model"], " är slut sedan ", ["time"]],
+        "other": ["Den här nyckelns budget för ", ["count"], " modeller är slut sedan ", ["time"]]
+      }
+    ]
+  ],
+  "5ad25b4374fa14d4": ["Den här nyckelns budget är slut sedan ", ["time"]],
+  "57daf249f2739c3e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Den här nyckelns budget för ", ["model"], " är slut. Öppnar igen ", ["time"]],
+        "other": [
+          "Den här nyckelns budget för ",
+          ["count"],
+          " modeller är slut. Öppnar igen ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "c50de4820e63e39f": ["Den här nyckelns budget är slut. Öppnar igen ", ["time"]],
+  "0fd13d3c4cd386b7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Den här nyckelns budget för ",
+          ["model"],
+          " är slut. Öppnar igen omkring ",
+          ["time"]
+        ],
+        "other": [
+          "Den här nyckelns budget för ",
+          ["count"],
+          " modeller är slut. Öppnar igen omkring ",
+          ["time"]
+        ]
+      }
+    ]
+  ],
+  "d03404fb3df8fdd7": ["Den här nyckelns budget är slut. Öppnar igen omkring ", ["time"]],
+  "c970055802c18e88": "Kontot är avstängt",
+  "a9ca7617462be623": ["Kontot är avstängt på ", ["host"]],
+  "f532a1f0257eb92c": [["provider"], " är utloggad på ", ["machine"], " sedan ", ["time"]],
   "57a22d22bafcb893": "Inget svar",
   "8721281582dcfc14": "Körs inte",
   "dbc0086c962f29f7": "Inte installerad",

@@ -48,6 +48,7 @@ import {
   type OrchestrationV2ServerCommand,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
+  type ProviderOutage,
   type ServerProvider,
   type RuntimeMode,
   isRuntimeModeAbove,
@@ -82,6 +83,7 @@ import { rawTarget } from "../compute/Policy.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -118,6 +120,8 @@ import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
+import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
+import { outageVendors } from "@t3tools/provider-core/server/outage";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
@@ -524,6 +528,7 @@ const layerIsolatedMcpEnvironment = (options: {
     real: RemoteDelegation.RemoteDelegation["Service"],
     orchestrator: Orchestrator.OrchestratorV2["Service"],
   ) => RemoteDelegation.RemoteDelegation["Service"];
+  readonly checkStart?: DelegateLaunches.DelegateLaunches["Service"]["check"];
 }) => {
   const layerConfig = ServerConfig.layerTest(process.cwd(), {
     prefix: `t3-${options.name}-`,
@@ -599,11 +604,20 @@ const layerIsolatedMcpEnvironment = (options: {
             return options.wrapRemoteDelegation!(real, orchestrator);
           }),
         );
+  const { checkStart } = options;
+  const layerLaunches =
+    checkStart === undefined
+      ? Layer.empty
+      : Layer.effect(
+          DelegateLaunches.DelegateLaunches,
+          Effect.map(DelegateLaunches.DelegateLaunches, (real) => ({ ...real, check: checkStart })),
+        );
   return OrchestratorMcpService.layer.pipe(
     Layer.provide(layerProviders),
     Layer.provide(layerAdapters),
     Layer.provide(layerThreads),
     Layer.provide(layerRemote),
+    Layer.provide(layerLaunches),
     Layer.provideMerge(layerSupport),
     Layer.fresh,
   );
@@ -3793,6 +3807,470 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           accepted.childThreadId,
         );
       }).pipe(Effect.provide(layerInstances("mcp-children-off"))),
+    );
+  });
+
+  describe("a start on a model that is out", () => {
+    const spareInstanceId = ProviderInstanceId.make("codex_spare");
+    const driver = ProviderDriverKind.make("codex");
+    const since = "2026-03-01T08:00:00.000Z";
+    const resetsAt = "2026-03-01T12:30:00.000Z";
+    const endpoint = "https://gateway.example/v1";
+    const noLogin: ProviderOutage = {
+      kind: "no_usable_login",
+      model: "gpt-5.4",
+      since,
+      message: "503 auth_unavailable: no auth available (providers=codex, model=gpt-5.4)",
+      vendors: ["Codex"],
+    };
+    const signIn: ProviderOutage = { kind: "sign_in", since, message: "Your key was refused." };
+    const usageLimit: ProviderOutage = {
+      kind: "usage_limit",
+      model: "gpt-5.4",
+      since,
+      message: "You've hit your usage limit",
+      resetsAt,
+    };
+    const heldText =
+      "Not started yet: the provider's usage limit refuses new work. T3 starts this task by itself and tries next at 2026-03-01T12:30:00.000Z.";
+
+    const outAt = (outages: Readonly<Record<string, ProviderOutage>>) => {
+      const asked: string[] = [];
+      return {
+        asked,
+        checkStart: (instanceId: ProviderInstanceId, model: string) =>
+          Effect.sync(() => {
+            asked.push(instanceId);
+            const outage = outages[instanceId];
+            return outage?.model === undefined || outage.model === model ? outage : undefined;
+          }),
+      };
+    };
+    const layerOut = (options: {
+      readonly name: string;
+      readonly checkStart: DelegateLaunches.DelegateLaunches["Service"]["check"];
+      readonly shown?: Readonly<Record<string, ReadonlyArray<ProviderOutage>>>;
+      readonly runsChildrenOn?: Readonly<Record<string, ProviderInstanceId>>;
+    }) => {
+      const instanceIds = [
+        codexInstanceId,
+        ...Object.entries(options.runsChildrenOn ?? {}).flat(),
+        spareInstanceId,
+      ].map((id) => ProviderInstanceId.make(id));
+      return layerIsolatedMcpEnvironment({
+        name: options.name,
+        checkStart: options.checkStart,
+        adapters: instanceIds.map((id) => makeStubAdapter(id, driver)),
+        settings: {
+          providerInstances: Object.fromEntries(
+            instanceIds.map((id) => {
+              const childrenInstanceId = options.runsChildrenOn?.[id];
+              return [
+                id,
+                {
+                  driver: "codex",
+                  enabled: true,
+                  ...(childrenInstanceId && { childrenInstanceId }),
+                },
+              ];
+            }),
+          ),
+        },
+        providers: instanceIds.map((instanceId) => {
+          const snapshot = providerSnapshot({ instanceId, driver, model: "gpt-5.4" });
+          return {
+            ...snapshot,
+            auth: { ...snapshot.auth, endpoint },
+            models: ["gpt-5.4", "gpt-5.5"].map((slug) => ({ ...snapshot.models[0]!, slug })),
+            ...(options.shown?.[instanceId] && { outages: options.shown[instanceId] }),
+          };
+        }),
+      });
+    };
+    const startParent = Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("parent:create"),
+        threadId: parentThreadId,
+        projectId,
+        title: "MCP parent",
+        modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("parent:start"),
+        threadId: parentThreadId,
+        messageId: MessageId.make("parent:message"),
+        text: "Delegate the work.",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+      return yield* OrchestratorMcpService.OrchestratorMcpService;
+    });
+    const threadsMade = Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { threads } = yield* orchestrator.getShellSnapshot();
+      return threads.filter(({ id }) => id !== parentThreadId).length;
+    });
+    const task = { task: "Review the change.", mode: "async" } as const;
+    const named = { providerInstanceId: codexInstanceId, model: "gpt-5.4" };
+
+    it.effect("is refused with the reason and what to do, and makes nothing", () =>
+      Effect.gen(function* () {
+        const service = yield* startParent;
+        const refused = yield* service
+          .delegateTask(scope, { ...task, target: named })
+          .pipe(Effect.flip);
+        assert.equal(refused.code, "model_unavailable");
+        assert.equal(
+          refused.message,
+          "gpt-5.4 on provider instance codex can't run since 2026-03-01 08:00 UTC: " +
+            "no Codex login at gateway.example can serve it, and the endpoint doesn't say why. " +
+            "It said: 503 auth_unavailable: no auth available (providers=codex, model=gpt-5.4). " +
+            "When it can run again isn't known. " +
+            "Nothing was started, and T3 Code won't start it later by itself. Don't send the same start again now. " +
+            "Not known to be out: other models of codex, codex_spare. orchestrator_capabilities lists their models.",
+        );
+        assert.notMatch(refused.message, /sign[- ]?in|waitForLimit/i);
+        const batch = yield* service
+          .createThreads(scope, {
+            threads: [
+              {
+                prompt: "Look around.",
+                target: { providerInstanceId: spareInstanceId, model: "gpt-5.4" },
+              },
+              { prompt: "Look around.", target: named },
+            ],
+          })
+          .pipe(Effect.flip);
+        assert.equal(batch.message, refused.message);
+        assert.equal(yield* threadsMade, 0);
+      }).pipe(Effect.provide(layerOut({ name: "mcp-out-refused", ...outAt({ codex: noLogin }) }))),
+    );
+
+    it.effect.each([
+      { outModel: "gpt-5.4", freeModel: "gpt-5.5" },
+      { outModel: "gpt-5.5", freeModel: "gpt-5.4" },
+    ])("where only $outModel is out, $freeModel starts", ({ outModel, freeModel }) => {
+      const on = (model: string) => ({ providerInstanceId: codexInstanceId, model });
+      return Effect.gen(function* () {
+        const service = yield* startParent;
+        const delegate = (model: string) =>
+          service.delegateTask(scope, { ...task, target: on(model) });
+        const create = (model: string) =>
+          service.createThreads(scope, {
+            threads: [{ prompt: "Look around.", target: on(model) }],
+          });
+        for (const refused of [
+          yield* delegate(outModel).pipe(Effect.flip),
+          yield* create(outModel).pipe(Effect.flip),
+        ]) {
+          assert.equal(refused.code, "model_unavailable");
+          assert.include(refused.message, `${outModel} on provider instance codex can't run`);
+        }
+        assert.equal(yield* threadsMade, 0);
+        yield* delegate(freeModel);
+        yield* create(freeModel);
+        assert.equal(yield* threadsMade, 2);
+      }).pipe(
+        Effect.provide(
+          layerOut({
+            name: `mcp-out-only-${outModel}`,
+            ...outAt({ codex: { ...noLogin, model: outModel } }),
+          }),
+        ),
+      );
+    });
+
+    it.effect(
+      "says that every login is switched off in the gateway's words, not to sign in",
+      () => {
+        const words = "Gateway: every Codex login is switched off in the gateway's dashboard.";
+        const failure = makeProviderFailure({
+          message: `unexpected status 400 Bad Request: ${words}`,
+        });
+        const switchedOff: ProviderOutage = {
+          kind: failure.outage!,
+          model: "gpt-5.4",
+          since,
+          message: failure.message,
+          vendors: outageVendors(failure.message),
+        };
+        return Effect.gen(function* () {
+          const service = yield* startParent;
+          const refused = yield* service
+            .delegateTask(scope, { ...task, target: named, waitForLimit: true })
+            .pipe(Effect.flip);
+          assert.equal(
+            refused.message,
+            "gpt-5.4 on provider instance codex can't run since 2026-03-01 08:00 UTC: " +
+              "every Codex login for it at gateway.example is switched off. " +
+              "It said: Gateway: every Codex login is switched off in the gateway's dashboard. " +
+              "When it can run again isn't known. " +
+              "Nothing was started, and T3 Code won't start it later by itself. Don't send the same start again now. " +
+              "Not known to be out: other models of codex, codex_spare. orchestrator_capabilities lists their models.",
+          );
+          assert.equal(yield* threadsMade, 0);
+        }).pipe(
+          Effect.provide(layerOut({ name: "mcp-out-off", ...outAt({ codex: switchedOff }) })),
+        );
+      },
+    );
+
+    it.effect("names the whole instance when its login is out, whatever the caller waits for", () =>
+      Effect.gen(function* () {
+        const service = yield* startParent;
+        const refused = yield* service
+          .delegateTask(scope, { ...task, target: named, waitForLimit: true })
+          .pipe(Effect.flip);
+        assert.equal(refused.code, "provider_unavailable");
+        assert.include(
+          refused.message,
+          "Provider instance codex can't run since 2026-03-01 08:00 UTC: the login at gateway.example needs a new sign-in.",
+        );
+        assert.include(refused.message, "Not known to be out: codex_spare.");
+        assert.equal(yield* threadsMade, 0);
+      }).pipe(Effect.provide(layerOut({ name: "mcp-out-login", ...outAt({ codex: signIn }) }))),
+    );
+
+    it.effect("refuses a long usage limit with its end, and holds it when asked to wait", () =>
+      Effect.gen(function* () {
+        const service = yield* startParent;
+        const refused = yield* service
+          .delegateTask(scope, { ...task, target: named })
+          .pipe(Effect.flip);
+        assert.include(refused.message, "It opens again around 2026-03-01 12:30 UTC.");
+        assert.include(
+          refused.message,
+          "Only for work that no other model can do: send it again with waitForLimit true, and T3 Code starts it by itself when the limit ends.",
+        );
+        assert.equal(yield* threadsMade, 0);
+        const held = yield* service.delegateTask(scope, {
+          ...task,
+          target: named,
+          waitForLimit: true,
+        });
+        assert.include(held.next, heldText);
+        assert.equal(yield* threadsMade, 1);
+      }).pipe(Effect.provide(layerOut({ name: "mcp-out-long", ...outAt({ codex: usageLimit }) }))),
+    );
+
+    it.effect("delegate_task holds a short usage limit, create_threads refuses it", () =>
+      Effect.gen(function* () {
+        const service = yield* startParent;
+        const held = yield* service.delegateTask(scope, { ...task, target: named });
+        assert.include(held.next, heldText);
+        const refused = yield* service
+          .createThreads(scope, { threads: [{ prompt: "Look around.", target: named }] })
+          .pipe(Effect.flip);
+        assert.include(refused.message, "It opens again around 2026-03-01 12:30 UTC.");
+        assert.include(refused.message, "T3 Code won't start it later by itself.");
+        assert.notInclude(refused.message, "waitForLimit");
+        assert.equal(yield* threadsMade, 1);
+      }).pipe(
+        Effect.provide(
+          layerOut({
+            name: "mcp-out-short",
+            ...outAt({ codex: { ...usageLimit, startsWait: true } }),
+          }),
+        ),
+      ),
+    );
+
+    const shownOut = outAt({ codex: noLogin });
+    const foundOut = outAt({ codex: noLogin });
+    it.effect.each([
+      {
+        how: "is shown as out",
+        gate: shownOut,
+        layer: layerOut({
+          name: "mcp-out-shown",
+          ...shownOut,
+          shown: { [codexInstanceId]: [noLogin] },
+        }),
+        asks: [spareInstanceId],
+      },
+      {
+        how: "turns out to be out at the start",
+        gate: foundOut,
+        layer: layerOut({ name: "mcp-out-found", ...foundOut }),
+        asks: [codexInstanceId, spareInstanceId],
+      },
+    ])("a driver alone passes over the instance that $how", ({ gate, layer, asks }) =>
+      Effect.gen(function* () {
+        const service = yield* startParent;
+        const started = yield* service.delegateTask(scope, {
+          ...task,
+          target: { driverKind: driver, model: "gpt-5.4" },
+        });
+        assert.equal(started.providerInstanceId, spareInstanceId);
+        assert.deepEqual(gate.asked, asks);
+      }).pipe(Effect.provide(layer)),
+    );
+
+    it.effect("a driver whose every instance shows as out tries each, and one may be back", () => {
+      const gate = outAt({ codex: noLogin });
+      const shown = { [codexInstanceId]: [noLogin], [spareInstanceId]: [noLogin] };
+      return Effect.gen(function* () {
+        const service = yield* startParent;
+        const started = yield* service.delegateTask(scope, {
+          ...task,
+          target: { driverKind: driver, model: "gpt-5.4" },
+        });
+        assert.equal(started.providerInstanceId, spareInstanceId);
+        assert.deepEqual(gate.asked, [codexInstanceId, spareInstanceId]);
+      }).pipe(Effect.provide(layerOut({ name: "mcp-out-all-shown", ...gate, shown })));
+    });
+
+    it.effect("a driver alone passes over an instance whose children's one is out", () => {
+      const childrenInstanceId = ProviderInstanceId.make("codex_children");
+      const gate = outAt({ codex: noLogin, [childrenInstanceId]: noLogin });
+      return Effect.gen(function* () {
+        const service = yield* startParent;
+        const started = yield* service.delegateTask(scope, {
+          ...task,
+          target: { driverKind: driver, model: "gpt-5.4" },
+        });
+        assert.equal(started.providerInstanceId, spareInstanceId);
+        assert.deepEqual(gate.asked, [codexInstanceId, childrenInstanceId, spareInstanceId]);
+      }).pipe(
+        Effect.provide(
+          layerOut({
+            name: "mcp-out-children",
+            ...gate,
+            runsChildrenOn: { codex_mine: childrenInstanceId },
+          }),
+        ),
+      );
+    });
+
+    it.effect("a driver whose every instance is out is refused once", () => {
+      const gate = outAt({ codex: noLogin, codex_spare: { ...noLogin, kind: "billing" } });
+      return Effect.gen(function* () {
+        const service = yield* startParent;
+        const refused = yield* service
+          .delegateTask(scope, { ...task, target: { driverKind: driver, model: "gpt-5.4" } })
+          .pipe(Effect.flip);
+        assert.equal(refused.code, "model_unavailable");
+        assert.equal(yield* threadsMade, 0);
+      }).pipe(Effect.provide(layerOut({ name: "mcp-out-driver", ...gate })));
+    });
+
+    it.effect("an accepted start replays, and a thread without a prompt is made", () => {
+      const outages: Record<string, ProviderOutage> = {};
+      return Effect.gen(function* () {
+        const service = yield* startParent;
+        const request = { ...task, target: named, clientRequestId: "accepted" };
+        const threads = {
+          threads: [{ prompt: "Look around.", target: named }],
+          clientRequestId: "accepted-threads",
+        };
+        const accepted = yield* service.delegateTask(scope, request);
+        const created = yield* service.createThreads(scope, threads);
+        outages[codexInstanceId] = noLogin;
+        assert.equal(
+          (yield* service.delegateTask(scope, request)).childThreadId,
+          accepted.childThreadId,
+        );
+        assert.deepEqual(yield* service.createThreads(scope, threads), created);
+        yield* service.createThreads(scope, { threads: [{ target: named }] });
+        assert.equal(yield* threadsMade, 3);
+      }).pipe(Effect.provide(layerOut({ name: "mcp-out-replay", ...outAt(outages) })));
+    });
+
+    it.effect("capabilities say what is out, since when and why", () =>
+      Effect.gen(function* () {
+        const service = yield* startParent;
+        const { providers } = yield* service.capabilities(scope);
+        const codex = providers.find((entry) => entry.providerInstanceId === codexInstanceId)!;
+        const spare = providers.find((entry) => entry.providerInstanceId === spareInstanceId)!;
+        assert.isTrue(codex.canRunChildTask);
+        assert.deepEqual(codex.constraints, []);
+        assert.deepEqual(
+          codex.models.map(({ id, outage }) => [id, outage]),
+          [
+            [
+              "gpt-5.4",
+              "Can't run since 2026-03-01 08:00 UTC: no Codex login at gateway.example can serve it, and the endpoint doesn't say why. When it can run again isn't known.",
+            ],
+            ["gpt-5.5", undefined],
+          ],
+        );
+        assert.isFalse(spare.canRunChildTask);
+        assert.isFalse(spare.canRunCrossProviderChildTask);
+        assert.deepEqual(spare.constraints, [
+          "Can't run since 2026-03-01 08:00 UTC: the provider refuses it over billing at gateway.example. When it can run again isn't known. This page fixes it: https://billing.example/fix",
+        ]);
+      }).pipe(
+        Effect.provide(
+          layerOut({
+            name: "mcp-out-capabilities",
+            ...outAt({}),
+            shown: {
+              [codexInstanceId]: [noLogin],
+              [spareInstanceId]: [
+                {
+                  kind: "billing",
+                  since,
+                  message: "Billing verification failed.",
+                  fixUrl: "https://billing.example/fix",
+                },
+              ],
+            },
+          }),
+        ),
+      ),
+    );
+
+    it.effect("capabilities give a usage limit's end, and leave one a start waits for free", () =>
+      Effect.gen(function* () {
+        const service = yield* startParent;
+        const { providers } = yield* service.capabilities(scope);
+        const codex = providers.find((entry) => entry.providerInstanceId === codexInstanceId)!;
+        const spare = providers.find((entry) => entry.providerInstanceId === spareInstanceId)!;
+        assert.equal(
+          codex.models[0]?.outage,
+          "Can't run since 2026-03-01 08:00 UTC: its usage limit at gateway.example is used up. It opens again around 2026-03-01 12:30 UTC.",
+        );
+        assert.isTrue(spare.canRunChildTask);
+        assert.deepEqual(spare.constraints, []);
+        assert.deepEqual(
+          spare.models.map(({ outage }) => outage),
+          [
+            "Can't run since 2026-03-01 08:00 UTC: the key of this provider instance has used up its budget for it at gateway.example. It opens again around 2026-03-01 12:30 UTC. delegate_task waits for it by itself.",
+            undefined,
+          ],
+        );
+      }).pipe(
+        Effect.provide(
+          layerOut({
+            name: "mcp-out-limits",
+            ...outAt({}),
+            shown: {
+              [codexInstanceId]: [usageLimit],
+              [spareInstanceId]: [
+                {
+                  kind: "key_budget",
+                  model: "gpt-5.4",
+                  since,
+                  message: "Gateway budget: key example has used its pace.",
+                  resetsAt,
+                  startsWait: true,
+                },
+              ],
+            },
+          }),
+        ),
+      ),
     );
   });
 

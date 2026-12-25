@@ -5,6 +5,7 @@ import {
   type NodeId,
   type OrchestrationV2ProviderFailure,
   type OrchestrationV2ProviderFailureClass,
+  type OrchestrationV2ProviderFailureOutage,
   type OrchestrationV2ProviderRetry,
   type OrchestrationV2TurnItem,
   type ProviderDriverKind,
@@ -19,6 +20,7 @@ import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 
 import * as IdAllocator from "./IdAllocator.ts";
+import { classifyProviderOutage, isGatewayText, providerWords } from "./outage.ts";
 import type { ProviderAdapterFailureReason } from "./ProviderAdapter.ts";
 import * as Schema from "effect/Schema";
 
@@ -101,6 +103,11 @@ const CODEX_ACCESS_REQUIREMENT_REJECTION =
 const CODEX_PERMISSION_PROFILE_REJECTION =
   /managed requirements do not allow `(:?[A-Za-z][\w-]{0,63})`/u;
 
+const SIGN_IN_MESSAGE =
+  "The provider needs you to sign in. Sign in from its provider settings or with its own CLI or app, then retry the turn.";
+const isAcpMethod = (method: unknown): method is string =>
+  typeof method === "string" && /^[a-z_]{1,32}(?:\/[a-z_]{1,32}){0,2}$/u.test(method);
+
 const PROVIDER_FAILURE_REASONS: Record<ProviderAdapterFailureReason, string> = {
   previous_turn_active: "the previous turn is still running",
   attachment_unreadable: "an attachment could not be read",
@@ -114,10 +121,18 @@ const PROVIDER_FAILURE_REASONS: Record<ProviderAdapterFailureReason, string> = {
 function curatedCauseMessages(cause: unknown): {
   readonly known: string | undefined;
   readonly category: string | undefined;
+  readonly outage?: OrchestrationV2ProviderFailureOutage;
 } {
   const seen = new Set<unknown>();
   let category: (typeof PROVIDER_FAILURE_CATEGORIES)[string];
   let reason: string | undefined;
+  let isReasonShown = false;
+  const isOpening = () => category === PROVIDER_FAILURE_CATEGORIES.ProviderAdapterOpenSessionError;
+  const nameOpenFailure = (named: string) => {
+    if (reason !== undefined) return;
+    reason = named;
+    isReasonShown = true;
+  };
   const categoryMessage = () => {
     if (category === undefined) return undefined;
     return reason
@@ -155,6 +170,7 @@ function curatedCauseMessages(cause: unknown): {
         case "CodexAppServerUnresponsiveError":
         case "CodexAppServerRetiredError":
         case "ProviderSetupError":
+        case "ProviderStartTimeoutError":
         case "ProviderAdapterThreadInUseError":
         case "ProviderCompactionUnsupportedError":
           return { known: stringField(cause, "message"), category: categoryMessage() };
@@ -214,14 +230,30 @@ function curatedCauseMessages(cause: unknown): {
             category: categoryMessage(),
           };
         }
+        case "ProviderAdapterOpenSessionError": {
+          const { requiresSignIn, cause: opening } = cause as Record<string, unknown>;
+          if (requiresSignIn !== true || typeof opening === "string") break;
+          return { known: SIGN_IN_MESSAGE, category: categoryMessage(), outage: "sign_in" };
+        }
         // ACP reserves -32000 for auth_required; the agent's own text is not shown.
-        case "AcpRequestError":
-          if ((cause as Record<string, unknown>).code !== -32000) break;
-          return {
-            known:
-              "The provider needs you to sign in. Sign in from its provider settings or with its own CLI or app, then retry the turn.",
-            category: categoryMessage(),
-          };
+        case "AcpRequestError": {
+          const { code, method } = cause as Record<string, unknown>;
+          if (code === -32000)
+            return { known: SIGN_IN_MESSAGE, category: categoryMessage(), outage: "sign_in" };
+          if (isOpening() && typeof code === "number" && isAcpMethod(method))
+            nameOpenFailure(`its agent answered \`${method}\` with error ${code}`);
+          break;
+        }
+        case "AcpTransportError": {
+          const { detail } = cause as Record<string, unknown>;
+          if (isOpening() && typeof detail === "string")
+            nameOpenFailure(detail.replace(/\.$/u, ""));
+          break;
+        }
+        case "AcpSpawnError":
+        case "CodexAppServerSpawnError":
+          if (isOpening()) nameOpenFailure("its program could not be started");
+          break;
         case "ContextHandoffDeliveryUncertainError":
           return {
             known:
@@ -243,13 +275,77 @@ function curatedCauseMessages(cause: unknown): {
       if (typeof tag === "string" && Object.hasOwn(PROVIDER_FAILURE_CATEGORIES, tag)) {
         category = PROVIDER_FAILURE_CATEGORIES[tag];
         reason = undefined;
+        isReasonShown = false;
       }
       cause = (cause as Record<string, unknown>).cause;
     } catch {
       break;
     }
   }
-  return { known: undefined, category: categoryMessage() };
+  return { known: isReasonShown ? categoryMessage() : undefined, category: categoryMessage() };
+}
+
+const REQUEST_FAULTS = new Set([
+  "AcpModelSelectionError",
+  "ClaudeBackgroundWorkBlocksQueryReplacementError",
+  "ClaudeConversationNotFoundError",
+  "CodexGoalObjectiveTooLongError",
+  "CommandExecutionError",
+  "ContextHandoffBackgroundWorkError",
+  "ContextHandoffBudgetError",
+  "ContextHandoffDeliveryUncertainError",
+  "CursorModelUnavailableError",
+  "ProviderAdapterThreadInUseError",
+  "ProviderCompactionUnsupportedError",
+  "ProviderResumeUnsupportedError",
+  "ProviderWorkspaceMissingError",
+]);
+const REFUSED_REQUEST_CODES = new Set<unknown>([-32600, -32602]);
+const MACHINE_FAULT_CODES = new Set<unknown>(["EAGAIN", "EMFILE", "ENFILE", "ENOMEM", "ENOSPC"]);
+const KILLED_SIGNALS = new Set<unknown>(["SIGINT", "SIGKILL", "SIGTERM"]);
+const KILLED_CODES = new Set<unknown>([130, 137, 143]);
+const OUT_OF_MEMORY = /\bout of memory\b/iu;
+
+/** Whether the provider itself is why a start failed, not the request, T3 or the machine. */
+export function isProviderStartFault(cause: unknown): boolean {
+  const seen = new Set<unknown>();
+  let holder: string | undefined;
+  for (let depth = 0; depth < 16 && cause != null && !seen.has(cause); depth++) {
+    seen.add(cause);
+    if (Cause.isCause(cause)) {
+      if (Cause.hasInterruptsOnly(cause)) return false;
+      cause = Cause.squash(cause);
+      continue;
+    }
+    if (typeof cause === "string") return holder?.startsWith("Provider") !== true;
+    if (typeof cause !== "object") return true;
+    const {
+      _tag,
+      code,
+      signal,
+      stderr,
+      operation,
+      reason,
+      cause: inner,
+    } = cause as Record<string, unknown>;
+    if (typeof _tag === "string") {
+      if (REQUEST_FAULTS.has(_tag)) return false;
+      if (_tag === "ProviderSetupError") return operation === "runtime";
+      if (_tag === "ProviderAdapterProtocolError" && reason !== undefined) return false;
+      if (_tag.endsWith("RequestError") && REFUSED_REQUEST_CODES.has(code)) return false;
+      if (
+        _tag.endsWith("ProcessExitedError") &&
+        (KILLED_SIGNALS.has(signal) ||
+          KILLED_CODES.has(code) ||
+          (typeof stderr === "string" && OUT_OF_MEMORY.test(stderr)))
+      )
+        return false;
+      holder = _tag;
+    }
+    if (MACHINE_FAULT_CODES.has(code)) return false;
+    cause = inner;
+  }
+  return true;
 }
 
 // Only the structured status; stderr and the spawner cause can carry provider output.
@@ -349,14 +445,34 @@ export function makeProviderFailure(input: {
   readonly retryable?: boolean | null;
   readonly resetAt?: string | null;
   readonly verificationUrl?: unknown;
+  readonly providerText?: string | undefined;
+  readonly httpStatus?: number | null | undefined;
+  readonly outage?: OrchestrationV2ProviderFailureOutage | undefined;
 }): OrchestrationV2ProviderFailure {
   const curated = curatedCauseMessages(input.cause);
   const requestTooLarge =
     input.message !== undefined &&
     (REQUEST_TOO_LARGE_STATUS.test(input.message) || REQUEST_TOO_LARGE_REASON.test(input.message));
+  const providerText = input.providerText ?? input.message;
+  const words = providerText === undefined ? undefined : providerWords(providerText);
+  const isGateway = words !== undefined && isGatewayText(words);
+  const reason =
+    (words === undefined
+      ? undefined
+      : classifyProviderOutage(words, {
+          status: input.httpStatus ?? undefined,
+          code: input.code,
+        })) ??
+    (isGateway ? undefined : input.outage) ??
+    (input.message === undefined || input.message === curated.known ? curated.outage : undefined);
+  const outage = reason === "usage_limit" ? undefined : reason;
+  const failureClass =
+    reason === "usage_limit" || reason === "key_budget" ? "usage_limit" : input.class;
   const rawMessage = requestTooLarge
     ? REQUEST_TOO_LARGE_MESSAGE
-    : (input.message ?? curated.known ?? curated.category ?? DEFAULT_PROVIDER_FAILURE_MESSAGE);
+    : isGateway
+      ? words.text
+      : (input.message ?? curated.known ?? curated.category ?? DEFAULT_PROVIDER_FAILURE_MESSAGE);
   const message = boundedText(rawMessage, MAX_PROVIDER_FAILURE_MESSAGE_LENGTH);
   const rawCode = input.code ?? stringField(input.cause, "code") ?? null;
   const code =
@@ -364,16 +480,17 @@ export function makeProviderFailure(input: {
   const verificationUrl = Option.getOrUndefined(decodeVerificationUrl(input.verificationUrl));
 
   return {
-    class: input.class ?? "unknown",
+    class: failureClass ?? "unknown",
     message: message || DEFAULT_PROVIDER_FAILURE_MESSAGE,
     code,
     retryable: requestTooLarge ? false : (input.retryable ?? null),
-    ...(input.class === "usage_limit" &&
+    ...(failureClass === "usage_limit" &&
     input.resetAt != null &&
     Number.isFinite(Date.parse(input.resetAt))
       ? { resetAt: DateTime.formatIso(DateTime.makeUnsafe(input.resetAt)) }
       : {}),
     ...(verificationUrl === undefined ? {} : { verificationUrl }),
+    ...(outage === undefined || requestTooLarge ? {} : { outage }),
   };
 }
 

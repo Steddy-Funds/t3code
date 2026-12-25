@@ -190,6 +190,7 @@
       "locked": true
     },
     "talkToWaitMinutes": { "value": 5, "locked": true },
+    "delegateLimitWaitMinutes": { "value": 15, "locked": true },
     "textGenerationModelSelection": {
       "value": {
         "instanceId": "codex",

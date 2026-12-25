@@ -1,3 +1,6 @@
+import { RegistryContext } from "@effect/atom-react";
+import { EnvironmentId, ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
+import { AtomRegistry } from "effect/reactivity";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -6,6 +9,7 @@ import "~/index.css";
 import { act, render, stubGlobal } from "../../test/render";
 import { SidebarFooter, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "./ui/sidebar";
 import { __setClientSettingsForTests } from "../hooks/useSettings";
+import { environmentPresentations } from "../state/presentation";
 
 vi.mock(import("../state/server"), async (original) => {
   const actual = await original();
@@ -122,4 +126,49 @@ it("disables macOS window dragging in native fullscreen and restores it on exit"
   expect(region()).not.toBe("drag");
   await act(() => setFullscreen(false));
   expect(region()).toBe("drag");
+});
+
+it("says on the sidebar button what can't run while the sidebar is closed", async () => {
+  await page.viewport(1280, 800);
+  localStorage.clear();
+  const registry = AtomRegistry.make({
+    initialValues: [
+      [
+        environmentPresentations.outageMachinesAtom,
+        [
+          {
+            environmentId: EnvironmentId.make("studio"),
+            label: "studio",
+            connected: true,
+            providers: [
+              {
+                instanceId: ProviderInstanceId.make("codex"),
+                driver: ProviderDriverKind.make("codex"),
+                displayName: "Codex",
+                enabled: true,
+                installed: true,
+                version: null,
+                status: "ready",
+                auth: { status: "authenticated" },
+                checkedAt: "2026-07-24T12:00:00.000Z",
+                models: [],
+                slashCommands: [],
+                skills: [],
+                outages: [{ kind: "sign_in", since: "2026-07-24T12:00:00.000Z", message: "401" }],
+              },
+            ],
+          },
+        ],
+      ],
+    ],
+  });
+  await using screen = await render(
+    <RegistryContext value={registry}>
+      <AppSidebarLayout>{null}</AppSidebarLayout>
+    </RegistryContext>,
+  );
+  const button = screen.getByRole("button", { name: "Toggle main sidebar" });
+  await expect.element(button).not.toHaveAccessibleDescription(/signed out/);
+  await button.click();
+  await expect.element(button).toHaveAccessibleDescription("Codex is signed out on studio");
 });

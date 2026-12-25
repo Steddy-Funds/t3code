@@ -3,6 +3,7 @@ import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Predicate from "effect/Predicate";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import { parse, stringify } from "smol-toml";
 
@@ -65,6 +66,54 @@ function applyOverrides(config: Record<string, unknown>, launchArgs: string) {
   }
 }
 
+const readRoute = Effect.fn("Compute.readRoute")(function* (
+  fs: FileSystem.FileSystem,
+  source: NodeJS.ProcessEnv,
+  settings: { readonly homePath: string; readonly launchArgs: string },
+) {
+  const home = harnessHome("codex", source, settings.homePath);
+  const text = yield* fs.readFileString(`${home}/config.toml`).pipe(
+    Effect.catchIf(
+      ({ reason }) => home !== undefined && reason._tag === "NotFound",
+      () => Effect.succeed(""),
+    ),
+  );
+  const config = yield* Effect.try({
+    try: () => {
+      const parsed: Record<string, unknown> = parse(text);
+      applyOverrides(parsed, resolveCodexLaunchArgs(settings.launchArgs, source));
+      return parsed;
+    },
+    catch: () => "invalid settings",
+  });
+  return yield* decodeRoute(config);
+});
+
+export const codexConfiguredProvider = Effect.fn("Compute.codexConfiguredProvider")(
+  function* (...input: Parameters<typeof readRoute>) {
+    const { model_provider, model_providers } = yield* readRoute(...input);
+    return model_provider !== undefined &&
+      /^[\w-]+$/u.test(model_provider) &&
+      model_providers?.[model_provider] !== undefined
+      ? model_provider
+      : undefined;
+  },
+  Effect.orElseSucceed(() => undefined),
+);
+
+export const codexGatewayAccess = Effect.fn("Compute.codexGatewayAccess")(
+  function* (...input: Parameters<typeof readRoute>) {
+    const [, source] = input;
+    const { model_provider, model_providers } = yield* readRoute(...input);
+    const table = model_provider === undefined ? undefined : model_providers?.[model_provider];
+    if (typeof table?.base_url !== "string") return undefined;
+    const { env_key, experimental_bearer_token } = yield* decodeTable(table);
+    const key = env_key ? source[env_key] : experimental_bearer_token;
+    return key?.trim() ? { url: table.base_url, key: Redacted.make(key) } : undefined;
+  },
+  Effect.orElseSucceed(() => undefined),
+);
+
 /**
  * Where this provider's Codex sends its model calls, and nothing else from its settings. An error
  * never carries its cause: a TOML error quotes the lines around it, which can hold a token.
@@ -75,22 +124,7 @@ export const codexRoute = Effect.fn("Compute.codexRoute")(
     source: NodeJS.ProcessEnv,
     settings: { readonly homePath: string; readonly launchArgs: string },
   ) {
-    const home = harnessHome("codex", source, settings.homePath);
-    const text = yield* fs.readFileString(`${home}/config.toml`).pipe(
-      Effect.catchIf(
-        ({ reason }) => home !== undefined && reason._tag === "NotFound",
-        () => Effect.succeed(""),
-      ),
-    );
-    const config = yield* Effect.try({
-      try: () => {
-        const parsed: Record<string, unknown> = parse(text);
-        applyOverrides(parsed, resolveCodexLaunchArgs(settings.launchArgs, source));
-        return parsed;
-      },
-      catch: () => "invalid settings",
-    });
-    const { model_providers, ...route } = yield* decodeRoute(config);
+    const { model_providers, ...route } = yield* readRoute(fs, source, settings);
     const id = route.model_provider ?? "openai";
     const table = model_providers?.[id];
     if (cloudProviders.includes(id) || cloudSignIn.some((name) => table?.[name] !== undefined))

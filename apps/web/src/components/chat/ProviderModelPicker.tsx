@@ -5,8 +5,15 @@ import {
   type ProviderDriverKind,
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
-import { RegistryContext } from "@effect/atom-react";
-import { T, useGT, plural, part } from "gt-react";
+import {
+  type MessageRoute,
+  modelOutage,
+  outageTone,
+  providerForMessage,
+  threadOutageText,
+} from "@t3tools/client-runtime/provider-outages";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { T, useGT, useMessages, plural, part } from "gt-react";
 import {
   createContext,
   memo,
@@ -36,8 +43,11 @@ import {
 import { ComposerControl, type ComposerControlSize } from "./ComposerControl";
 import { takeOpenTarget, useComposerMenuProps } from "./composerEventScope";
 import { shortcutLabelForCommand } from "../../keybindings";
+import { environmentPresentations } from "../../state/presentation";
+import { useOutageFormat } from "../../state/providerOutages";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { OutageDot } from "../outages/OutageDot";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 /** Holds the page still behind the open picker; its lifetime is the popup element's. */
@@ -109,6 +119,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   lockedProvider: ProviderDriverKind | null;
   lockedContinuationGroupKey?: string | null;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
+  messageRoute?: MessageRoute | null;
   keybindings?: ResolvedKeybindingsConfig;
   modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
   activeProviderIconClassName?: string;
@@ -310,6 +321,37 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     .filter(Boolean)
     .join(" · ");
 
+  const m = useMessages();
+  const outageFormat = useOutageFormat();
+  const machine = useAtomValue(environmentPresentations.outageMachinesAtom).find(
+    ({ environmentId }) => environmentId === props.environmentId,
+  );
+  const outages = (
+    props.selectedModels ?? [
+      { instanceId: activeInstanceId, model: selectedModel?.slug ?? props.model },
+    ]
+  ).flatMap(({ instanceId, model }) => {
+    const provider = providerForMessage(
+      props.instanceEntries.find((entry) => entry.instanceId === instanceId)?.snapshot,
+      model,
+      props.messageRoute ?? null,
+    );
+    const outage = modelOutage(provider, model);
+    return machine && provider && outage
+      ? [
+          {
+            tone: outageTone(outage),
+            text: m(threadOutageText({ provider, machine: machine.label, outage }, outageFormat)),
+          },
+        ]
+      : [];
+  });
+  const outageText = [...new Set(outages.map(({ text }) => text))].join("\n");
+  const outageDot =
+    outages.length === 0 ? null : (
+      <OutageDot tone={outages.some(({ tone }) => tone === "act") ? "act" : "wait"} corner />
+    );
+
   const triggerText = props.triggerLabel ?? multipleLabel ?? triggerTitle;
   const triggerTextProps = {
     className: cn(
@@ -338,6 +380,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       lockedProvider={props.lockedProvider}
       lockedContinuationGroupKey={props.lockedContinuationGroupKey ?? null}
       instanceEntries={props.instanceEntries}
+      messageRoute={props.messageRoute ?? null}
       {...(props.keybindings ? { keybindings: props.keybindings } : {})}
       modelOptionsByInstance={props.modelOptionsByInstance}
       terminalOpen={props.terminalOpen ?? false}
@@ -395,6 +438,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             ]
               .filter(Boolean)
               .join(", ")}
+            aria-description={outageText || undefined}
             size={size}
             data-chat-provider-model-picker="true"
             data-composer-shortcut={props.triggerShortcuts}
@@ -419,13 +463,23 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           />
         }
       >
-        <span
-          className={cn("flex min-w-0 flex-1 items-center", size === "xs" ? "gap-1" : "gap-1.5")}
+        <SharedTooltipTrigger
+          render={
+            <span
+              className={cn(
+                "flex min-w-0 flex-1 items-center",
+                size === "xs" ? "gap-1" : "gap-1.5",
+              )}
+            />
+          }
+          label={outageText}
+          className="whitespace-pre-line"
+          disabled={outageText === "" || isMenuOpen}
         >
           {selectedEntries && props.triggerLabel === undefined ? (
             <span
               data-chat-provider-model-picker-icon
-              className="flex shrink-0 items-center -space-x-1"
+              className="relative flex shrink-0 items-center -space-x-1"
               aria-hidden="true"
             >
               {selectedEntries
@@ -449,10 +503,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                   +{selectedEntries.length - 3}
                 </span>
               ) : null}
+              {outageDot}
             </span>
           ) : activeEntry && props.triggerLabel === undefined ? (
             // Narrow compacted composers hide the provider icon before truncating the name.
-            <span data-chat-provider-model-picker-icon className="contents">
+            <span data-chat-provider-model-picker-icon className="relative inline-flex shrink-0">
               <ProviderInstanceIcon
                 driverKind={activeEntry.driverKind}
                 displayName={activeEntry.displayName}
@@ -467,6 +522,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 iconClassName={cn("size-4 mx-0!", props.activeProviderIconClassName)}
                 indicatorBackground={props.instanceIndicatorBackground ?? "var(--contrast-input)"}
               />
+              {outageDot}
             </span>
           ) : null}
           {props.isComposerOwned ? (
@@ -475,6 +531,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             <SharedTooltipTrigger
               render={<span {...triggerTextProps} />}
               label={triggerTooltipContent}
+              disabled={outageText !== ""}
             >
               {triggerText}
             </SharedTooltipTrigger>
@@ -485,7 +542,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               <T context="badge on a model that cannot be selected">Unavailable</T>
             </Badge>
           ) : null}
-        </span>
+        </SharedTooltipTrigger>
       </PopoverTrigger>
       <PopoverPopup
         {...(props.isComposerOwned ? composerFloatingLayerProps : {})}

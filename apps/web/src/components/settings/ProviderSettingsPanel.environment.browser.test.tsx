@@ -32,6 +32,8 @@ const state = vi.hoisted(() => ({
   updateProvider: vi.fn(),
   uninstall: vi.fn(),
   acceptUrlAuth: vi.fn(),
+  checkOutages: vi.fn(),
+  startAuth: vi.fn(),
   updateSettings: vi.fn(),
   updateModelPreferences: vi.fn(),
   toggleFavorite: vi.fn(),
@@ -52,7 +54,9 @@ vi.mock(import("../../state/server"), async (original) => {
     updateProvider: "update",
     uninstallAcpRegistryManagedBinary: "uninstall",
     acceptAcpRegistryUrlAuth: "accept-url-auth",
+    checkProviderOutages: "check-outages",
   } as const;
+  const allowed = Atom.make(true);
   const labelled = Object.fromEntries(
     Object.entries(commandLabels).map(([key, label]) => [
       key,
@@ -65,6 +69,7 @@ vi.mock(import("../../state/server"), async (original) => {
     serverEnvironment: {
       ...actual.serverEnvironment,
       ...labelled,
+      startProviderAuth: { label: "start-auth", permissionAtom: () => allowed },
       configValueAtom: (() => config) as never,
       providerAuthState: (() => providerAuth) as never,
       providersValueAtom: (() => providers) as never,
@@ -79,6 +84,8 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
       update: state.updateProvider,
       uninstall: state.uninstall,
       "accept-url-auth": state.acceptUrlAuth,
+      "check-outages": state.checkOutages,
+      "start-auth": state.startAuth,
     })[command.label ?? ""] ?? vi.fn()) as never,
 }));
 vi.mock(import("~/localApi"), async (original) => {
@@ -122,11 +129,13 @@ vi.mock(import("../../state/session"), async (original) => {
       ? state.canManageProviders
       : requested === "settings:write"
         ? state.canWriteSettings
-        : requested === "orchestration:read");
+        : requested === "orchestration:read" || requested === "orchestration:operate");
   return {
     ...(await original()),
     useEnvironmentScope: scope as never,
     readEnvironmentScope: scope as never,
+    useEnvironmentsWithScope: ((targets: ReadonlyArray<{ environmentId: string }>) =>
+      new Set(targets.map((target) => target.environmentId))) as never,
   };
 });
 vi.mock(import("../../state/entities"), async (original) => ({
@@ -171,6 +180,7 @@ vi.mock(import("../ProviderUpdatesAction"), async (original) => ({
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { providerManualRefreshStampAtom } from "../../state/server";
+import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { EnvironmentProviderSettings } from "./ProviderSettingsPanel";
 
 const environmentId = EnvironmentId.make("remote-device");
@@ -246,8 +256,120 @@ async function setup() {
   state.updateProvider.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.uninstall.mockReset().mockResolvedValue(AsyncResult.success({}));
   state.acceptUrlAuth.mockReset().mockResolvedValue(AsyncResult.success({ accepted: true }));
+  state.startAuth.mockReset().mockResolvedValue(AsyncResult.success({}));
+  state.checkOutages.mockReset().mockResolvedValue(AsyncResult.success({ outages: [] }));
   await setProviders([]);
 }
+
+describe("a provider that can't run", () => {
+  const signedOut = {
+    kind: "sign_in",
+    since: "2026-07-24T12:00:00.000Z",
+    message: "401 Unauthorized",
+  } as const;
+
+  it("reads as signed out, not as authenticated, and offers a check and a sign-in", async () => {
+    await setup();
+    await setProviders([
+      {
+        ...provider(),
+        setup: { canAuthenticate: true, canInstall: false },
+        outages: [signedOut],
+      },
+    ]);
+    await using _screen = await render(panel({ targetInstanceId: codexId }));
+
+    await expect.element(page.getByText("Signed out", { exact: true })).toBeVisible();
+    await expect.element(page.getByText(/^Signed out since/)).toBeVisible();
+    expect(page.getByText(/^Authenticated/).elements()).toHaveLength(0);
+    expect(page.getByText("Signed in.").elements()).toHaveLength(0);
+    expect(page.getByText("Out", { exact: true }).elements()).toHaveLength(0);
+
+    await userEvent.click(page.getByRole("button", { name: "Check again" }));
+    expect(state.checkOutages).toHaveBeenCalledWith({
+      environmentId,
+      input: { instanceId: codexId },
+    });
+    await userEvent.click(page.getByRole("button", { name: "Sign in" }).first());
+    expect(state.startAuth).toHaveBeenCalledWith({
+      environmentId,
+      input: { instanceId: codexId, callbackMode: "client" },
+    });
+
+    await setProviders([provider()]);
+    await expect.element(page.getByText(/^Signed out/)).not.toBeInTheDocument();
+    expect(page.getByRole("button", { name: "Check again" }).elements()).toHaveLength(0);
+  });
+
+  it("shows the provider's own words on hover, and no hover without them", async () => {
+    await setup();
+    const { message: _message, ...withoutWords } = signedOut;
+    await setProviders([{ ...provider(), outages: [signedOut] }]);
+    await using _screen = await render(
+      <SharedTooltipProvider>{panel({ targetInstanceId: codexId })}</SharedTooltipProvider>,
+    );
+    const signedOutLine = page.getByText(/^Signed out since/);
+    expect(signedOutLine.element().parentElement?.tabIndex).toBe(0);
+    await userEvent.hover(signedOutLine);
+    await expect.element(page.getByText("401 Unauthorized")).toBeVisible();
+
+    await setProviders([{ ...provider(), outages: [{ ...withoutWords, kind: "key_budget" }] }]);
+    const line = page.getByText(/^This key's budget/);
+    await userEvent.hover(line);
+    await expect.element(page.getByText("401 Unauthorized")).not.toBeInTheDocument();
+    expect(line.element().parentElement?.tabIndex).toBe(-1);
+  });
+
+  it("looks again at what is out when the provider status is refreshed", async () => {
+    await setup();
+    await setProviders([{ ...provider(), outages: [signedOut] }]);
+    await using _screen = await render(panel());
+    await userEvent.click(page.getByRole("button", { name: /Refresh provider status/ }));
+    await vi.waitFor(() =>
+      expect(state.checkOutages).toHaveBeenCalledExactlyOnceWith({
+        environmentId,
+        input: { instanceId: codexId },
+      }),
+    );
+  });
+
+  it("marks only the model that is out, and says why a provider doesn't start", async () => {
+    await setup();
+    const models = ["chosen", "other"].map((slug) => ({
+      slug,
+      name: slug,
+      isCustom: false,
+      capabilities: null,
+    }));
+    await setProviders([
+      {
+        ...provider(),
+        models,
+        auth: { status: "unknown", endpoint: "https://gateway.example" },
+        outages: [{ ...signedOut, model: "chosen" }],
+      },
+    ]);
+    await using screen = await render(panel({ targetInstanceId: codexId }));
+
+    await expect.element(page.getByText("1 model out")).toBeVisible();
+    await expect
+      .element(page.getByText(/^chosen needs a sign-in at gateway\.example/))
+      .toBeVisible();
+    const row = (slug: string) => screen.container.querySelector(`[data-model-slug="${slug}"]`);
+    expect(row("chosen")?.textContent).toContain("Out");
+    expect(row("other")?.textContent).not.toContain("Out");
+    expect(page.getByRole("button", { name: "Sign in" }).elements()).toHaveLength(0);
+
+    await setProviders([
+      {
+        ...provider(),
+        outages: [{ ...signedOut, kind: "not_starting", message: "agent exited with code 1" }],
+      },
+    ]);
+    await expect.element(page.getByText(/^Doesn't start since/)).toBeVisible();
+    await expect.element(page.getByText("agent exited with code 1")).toBeVisible();
+  });
+});
 
 describe("EnvironmentProviderSettings routing", () => {
   it("does not substitute another account when the requested instance was removed", async () => {

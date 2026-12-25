@@ -1,8 +1,11 @@
 import { Text } from "nitro-ui-renderer";
 
+import { ActivityIndicator } from "./ActivityIndicator.tsx";
 import { Icon } from "./Icon.tsx";
 import { Pressable } from "./Pressable.tsx";
 import { type Theme, useTheme } from "./theme.ts";
+
+const SPINNER = { width: 18, height: 18 } as const;
 
 export type ButtonTone = "primary" | "secondary" | "danger" | "text" | "contrast";
 
@@ -28,11 +31,12 @@ export function Button(props: {
   readonly tone?: ButtonTone;
   readonly icon?: string;
   readonly disabled?: boolean;
+  readonly loading?: boolean;
   readonly fullWidth?: boolean;
   readonly compact?: boolean;
 }) {
   const theme = useTheme();
-  const disabled = props.disabled === true;
+  const disabled = props.disabled === true || props.loading === true;
   const colors = toneColors(theme, props.tone ?? "secondary");
   const background = disabled ? theme.subtleStrong : colors.background;
   const foreground = disabled ? theme.muted : colors.foreground;
@@ -55,7 +59,11 @@ export function Button(props: {
         ...(disabled ? { opacity: 0.5 } : {}),
       }}
     >
-      {props.icon ? <Icon name={props.icon} size={18} color={foreground} /> : null}
+      {props.loading ? (
+        <ActivityIndicator layout={SPINNER} />
+      ) : props.icon ? (
+        <Icon name={props.icon} size={18} color={foreground} />
+      ) : null}
       <Text
         fontSize={16}
         fontWeight="medium"

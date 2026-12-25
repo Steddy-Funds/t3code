@@ -8,18 +8,24 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
+  ProviderThreadId,
+  ProviderTurnId,
   RunId,
   ThreadId,
   type OrchestrationV2PlanArtifact,
 } from "@t3tools/contracts";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
@@ -42,7 +48,7 @@ const plan: OrchestrationV2PlanArtifact = {
   steps: [{ id: "1", text: "Count to three", status: "running" }],
 };
 
-const layer = (() => {
+const makeLayer = (instances: typeof ProviderInstanceRegistry.layerEmpty) => {
   const database = SqlitePersistence.layerMemory;
   const stores = Layer.merge(
     EventStore.layer,
@@ -59,11 +65,12 @@ const layer = (() => {
         EventSink.layer.pipe(Layer.provide(Layer.mergeAll(stores, database))),
         IdAllocator.layer,
         ThreadCommandExecutor.layer,
-        ProviderInstanceRegistry.layerEmpty,
+        instances,
       ).pipe(Layer.provideMerge(git)),
     ),
   );
-})();
+};
+const layer = makeLayer(ProviderInstanceRegistry.layerEmpty);
 
 const reportedBy = (runId: RunId) =>
   Effect.gen(function* () {
@@ -128,5 +135,83 @@ describe("ProviderEventIngestor plan updates", () => {
       assert.equal(yield* reportedBy(laterRunId), laterRunId);
       assert.equal(yield* reportedBy(originRunId), originRunId);
     }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("ProviderEventIngestor failures", () => {
+  const driver = ProviderDriverKind.make("codex");
+  const endpoint = "https://gateway.example";
+  const resetAt = "1970-01-01T05:00:00.000Z";
+  const behindEndpoint = Layer.effect(
+    ProviderInstanceRegistry.ProviderInstanceRegistry,
+    Effect.map(ProviderInstanceRegistry.ProviderInstanceRegistry, (empty) => ({
+      ...empty,
+      getInstance: () =>
+        Effect.succeed({
+          snapshot: {
+            getSnapshot: Effect.succeed({ auth: { status: "authenticated", endpoint } }),
+          },
+        } as unknown as ProviderInstance),
+    })),
+  ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty));
+
+  const stored = (message: string, sourceResetsAt: string | null) =>
+    Effect.gen(function* () {
+      yield* createThread;
+      yield* TestClock.setTime(3_600_000);
+      const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+      const events = yield* ingestor.normalize({
+        providerSessionId: ProviderSessionId.make("provider-session:ingest-plan"),
+        providerInstanceId: instanceId,
+        threadId,
+        event: {
+          type: "turn.terminal",
+          driver,
+          providerThreadId: ProviderThreadId.make("provider-thread:ingest-plan"),
+          providerTurnId: ProviderTurnId.make("provider-turn:ingest-plan"),
+          runOrdinal: 1,
+          failureItemOrdinal: 1,
+          status: "failed",
+          failure: makeProviderFailure({ message, class: "provider_error" }),
+          threadDisposition: "reusable",
+        },
+      });
+      const item = events.find(({ type }) => type === "turn-item.updated");
+      assert(item?.type === "turn-item.updated" && item.payload.type === "error");
+      const { class: failureClass, outage, resetAt } = item.payload.failure;
+      return { failureClass, outage, resetAt };
+    }).pipe(
+      Effect.provide(makeLayer(behindEndpoint)),
+      Effect.provideService(UsageLimitResetFallback, {
+        resetAt: (_driver, source, model) =>
+          Effect.succeed(source === endpoint && model === "test" ? sourceResetsAt : null),
+      }),
+    );
+
+  it.effect("a login that ran out is a usage limit once anyone knows when it opens", () =>
+    Effect.gen(function* () {
+      const refused = "no auth available (providers=codex, model=test)";
+      assert.deepEqual(yield* stored(`503 auth_unavailable: ${refused}`, resetAt), {
+        failureClass: "usage_limit",
+        outage: undefined,
+        resetAt,
+      });
+      assert.deepEqual(yield* stored(`503 auth_unavailable: ${refused}`, null), {
+        failureClass: "provider_error",
+        outage: "no_usable_login",
+        resetAt: undefined,
+      });
+      const usedUp = `Gateway: every Codex login has used up its limit: ${refused}. Opens 1970-01-01 03:00Z. (reset after 2h0m0s)`;
+      assert.deepEqual(yield* stored(`503 auth_unavailable: ${usedUp}`, resetAt), {
+        failureClass: "usage_limit",
+        outage: undefined,
+        resetAt: "1970-01-01T03:00:00.000Z",
+      });
+      assert.deepEqual(yield* stored("429 Gateway budget: key one has used its pace.", resetAt), {
+        failureClass: "usage_limit",
+        outage: "key_budget",
+        resetAt: undefined,
+      });
+    }),
   );
 });

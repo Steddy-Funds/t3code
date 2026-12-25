@@ -9,6 +9,7 @@ import {
 import { AuthClientPresentationMetadata, ServerAuthDescriptor } from "./auth.ts";
 import {
   ForwardCompatibleArray,
+  ForwardCompatibleOptional,
   IsoDateTime,
   NonNegativeInt,
   PositiveInt,
@@ -283,6 +284,34 @@ export const McpStartupFailure = Schema.Struct({
 });
 export type McpStartupFailure = typeof McpStartupFailure.Type;
 
+export const ProviderOutageKind = Schema.Literals([
+  "sign_in",
+  "billing",
+  "usage_limit",
+  "not_starting",
+  "no_usable_login",
+  "key_budget",
+  "switched_off",
+]);
+export type ProviderOutageKind = typeof ProviderOutageKind.Type;
+
+const ProviderOutageFixUrl = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(2_048),
+  Schema.isPattern(/^https:\/\/[^\s\p{Cc}]+$/u),
+);
+
+export const ProviderOutage = Schema.Struct({
+  kind: ProviderOutageKind,
+  model: Schema.optionalKey(TrimmedNonEmptyString),
+  since: IsoDateTime,
+  message: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(4_096))),
+  resetsAt: Schema.optionalKey(IsoDateTime),
+  fixUrl: ForwardCompatibleOptional(ProviderOutageFixUrl),
+  vendors: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
+  startsWait: Schema.optionalKey(Schema.Boolean),
+});
+export type ProviderOutage = typeof ProviderOutage.Type;
+
 export const ServerProvider = Schema.Struct({
   mcpStartupFailures: Schema.optionalKey(Schema.Array(McpStartupFailure)),
   // Only instanceId is stable enough for provider routing.
@@ -355,6 +384,7 @@ export const ServerProvider = Schema.Struct({
    */
   workspaceRescannedAt: Schema.optionalKey(IsoDateTime),
   usageLimits: Schema.optional(ServerProviderUsageLimits),
+  outages: Schema.optionalKey(ForwardCompatibleArray(ProviderOutage)),
   versionAdvisory: Schema.optionalKey(ServerProviderVersionAdvisory),
   compatibilityAdvisory: Schema.optionalKey(ServerProviderCompatibilityAdvisory),
   updateState: Schema.optionalKey(ServerProviderUpdateState),

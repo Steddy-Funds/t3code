@@ -1,4 +1,13 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  canSignInHere,
+  isSignedOutHere,
+  type OutageCause,
+  outageAction,
+  outagesOfProvider,
+  outageTone,
+  withRefusedSignIn,
+} from "@t3tools/client-runtime/provider-outages";
 import { useMessages, T, useGT, Var } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import {
@@ -6,28 +15,35 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
+import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   AuthProvidersManageScope,
+  type EnvironmentId,
   isManagedDriverAllowed,
   PROVIDER_DISPLAY_NAMES,
   type ProviderAuthResponse,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import type { StaticScreenProps } from "@react-navigation/native";
 import { useRef, useState } from "react";
 import { Pressable, ScrollView, TextInput, useWindowDimensions, View } from "react-native";
+import { cn } from "../../lib/cn";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { MenuAction } from "@react-native-menu/menu";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { OutageCheckButton } from "../../components/outages/OutageCheckButton";
+import { OutageLines, useOutageLines } from "../../components/outages/OutageLines";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { Menu } from "../../components/ui/Menu";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { environmentPresentations } from "../../state/presentation";
+import { type OutageCheck, useOutageCheck } from "../../state/providerOutages";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentsWithScope } from "../../state/session";
@@ -40,10 +56,17 @@ import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts";
 import { CLAUDE_DRIVER } from "./claude-accounts";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 
-export function SettingsProviderAccountsRouteScreen() {
+export function SettingsProviderAccountsRouteScreen({
+  route,
+}: StaticScreenProps<{ readonly environmentId: EnvironmentId } | undefined>) {
   const gt = useGT();
   const environmentMenu = useSettingsEnvironmentMenu();
   const { selectedTargets } = useSettingsEnvironmentFilter();
+  const openedFor = route.params?.environmentId;
+  const targets = [...selectedTargets].sort(
+    (left, right) =>
+      Number(right.environmentId === openedFor) - Number(left.environmentId === openedFor),
+  );
   const permittedEnvironments = useEnvironmentsWithScope(selectedTargets, AuthProvidersManageScope);
   const providersByEnvironment = useAtomValue(environmentPresentations.providersByEnvironmentAtom);
   const insets = useSafeAreaInsets();
@@ -61,17 +84,29 @@ export function SettingsProviderAccountsRouteScreen() {
             <T>Select a connected environment.</T>
           </Text>
         ) : (
-          selectedTargets.map((environment) => (
+          targets.map((environment) => (
             <SettingsSection key={environment.environmentId} title={environment.label}>
               {!permittedEnvironments.has(environment.environmentId) ? (
-                <View className="gap-1 p-4">
-                  <Text className="text-base text-foreground">
-                    <T>Limited permissions</T>
-                  </Text>
-                  <Text className="text-sm text-foreground-muted">
-                    {gt`This session can view ${{ environment: environment.label }}'s providers but can't change their settings.`}
-                  </Text>
-                </View>
+                <>
+                  <View className="gap-1 p-4">
+                    <Text className="text-base text-foreground">
+                      <T>Limited permissions</T>
+                    </Text>
+                    <Text className="text-sm text-foreground-muted">
+                      {gt`This session can view ${{ environment: environment.label }}'s providers but can't change their settings.`}
+                    </Text>
+                  </View>
+                  {managedProviders(environment, providersByEnvironment)
+                    .filter(isOut)
+                    .map((provider) => (
+                      <ProviderOutageRow
+                        key={provider.instanceId}
+                        environment={environment}
+                        provider={provider}
+                        divider
+                      />
+                    ))}
+                </>
               ) : (
                 <EnvironmentProviders
                   environment={environment}
@@ -93,10 +128,13 @@ function EnvironmentProviders({
   readonly environment: SettingsTarget;
   readonly providers: ReadonlyArray<ServerProvider>;
 }) {
-  const accounts = providers.filter(canManageProvider);
+  const accounts = providers.filter(canSignInHere).map(withRefusedSignIn);
+  const outElsewhere = providers.filter(
+    (provider) => isOut(provider) && !canSignInHere(provider) && provider.driver !== CLAUDE_DRIVER,
+  );
   // Claude on an older server has no in-app sign-in; each account is its own instance on a signed-in config folder.
   const claudeAccounts = providers.filter(
-    (provider) => provider.driver === CLAUDE_DRIVER && !canManageProvider(provider),
+    (provider) => provider.driver === CLAUDE_DRIVER && !canSignInHere(provider),
   );
   const canAddClaude = isManagedDriverAllowed(
     environment.serverConfig.managedPolicy,
@@ -112,7 +150,15 @@ function EnvironmentProviders({
           divider={index > 0}
         />
       ))}
-      {accounts.length === 0 && claudeAccounts.length === 0 ? (
+      {outElsewhere.map((provider, index) => (
+        <ProviderOutageRow
+          key={provider.instanceId}
+          environment={environment}
+          provider={provider}
+          divider={accounts.length + index > 0}
+        />
+      ))}
+      {accounts.length === 0 && outElsewhere.length === 0 && claudeAccounts.length === 0 ? (
         <Text className="p-4 text-foreground-muted">
           <T>Configure a provider with in-app sign-in in web or desktop Settings.</T>
         </Text>
@@ -122,7 +168,7 @@ function EnvironmentProviders({
           key={provider.instanceId}
           environment={environment}
           provider={provider}
-          divider={accounts.length + index > 0}
+          divider={accounts.length + outElsewhere.length + index > 0}
         />
       ))}
       {canAddClaude ? <AddClaudeAccount environment={environment} /> : null}
@@ -140,9 +186,59 @@ function managedProviders(
   );
 }
 
-function canManageProvider(provider: ServerProvider) {
-  return Boolean(
-    provider.setup?.canAuthenticate || (provider.driver === "acpRegistry" && provider.installed),
+const isOut = (provider: ServerProvider) => provider.enabled && (provider.outages?.length ?? 0) > 0;
+
+function OutageButton({
+  causes,
+  check,
+}: {
+  readonly causes: ReadonlyArray<OutageCause>;
+  readonly check: OutageCheck;
+}) {
+  const gt = useGT();
+  const billing = causes.map(outageAction).find((action) => action?.type === "billing");
+  return billing ? (
+    <ControlPill
+      variant="primary"
+      label={gt`Billing`}
+      onPress={() => void tryOpenExternalUrl(billing.url)}
+    />
+  ) : (
+    <OutageCheckButton check={check} />
+  );
+}
+
+const needsAction = (causes: ReadonlyArray<OutageCause>) =>
+  causes.some(({ standing }) => outageTone(standing[0].outage) === "act");
+
+function ProviderOutageRow({
+  environment,
+  provider,
+  divider,
+}: {
+  readonly environment: SettingsTarget;
+  readonly provider: ServerProvider;
+  readonly divider: boolean;
+}) {
+  const causes = outagesOfProvider(environment, provider);
+  const check = useOutageCheck(causes.flatMap(({ standing }) => standing));
+  const lines = useOutageLines(causes, check.checkedJustNow);
+  return (
+    <View
+      className={cn(
+        "min-h-16 flex-row items-center gap-3 px-4 py-3",
+        divider && "border-t border-border-subtle",
+      )}
+    >
+      <ProviderIcon provider={provider.driver} iconUrl={provider.iconUrl} size={22} />
+      <ProviderAccountSummary
+        name={resolveProviderInstanceDisplayName(provider)}
+        status={null}
+        email={undefined}
+        outages={lines}
+      />
+      {needsAction(causes) ? <OutageButton causes={causes} check={check} /> : null}
+    </View>
   );
 }
 
@@ -254,7 +350,16 @@ function ProviderAccount({
   }
   const providerName = PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
   const name = provider.displayName ?? providerName;
-  const email = signedIn && !active && provider.enabled ? provider.auth.email?.trim() : undefined;
+  const outages = active || !isOut(provider) ? [] : outagesOfProvider(environment, provider);
+  const isOutHere = outages.length > 0;
+  const outageCheck = useOutageCheck(outages.flatMap(({ standing }) => standing));
+  const outageLines = useOutageLines(outages, outageCheck.checkedJustNow);
+  const outageButton =
+    needsAction(outages) && !isSignedOutHere(provider) ? (
+      <OutageButton causes={outages} check={outageCheck} />
+    ) : null;
+  const email =
+    signedIn && !active && !isOutHere && provider.enabled ? provider.auth.email?.trim() : undefined;
   const methods = state?.methods ?? [];
   // The status line says why a provider that is missing or turned off can't sign in.
   const canSignIn =
@@ -272,21 +377,23 @@ function ProviderAccount({
     provider.driver === "antigravity" &&
     (provider.auth.type === "gemini-api-key" || provider.auth.type === "agent-platform");
   const status =
-    active || state?.phase === "failed" || state?.phase === "cancelled"
+    active || state?.phase === "failed" || (state?.phase === "cancelled" && !isOutHere)
       ? state.message
-      : !provider.enabled
-        ? gt`Turned off`
-        : signedIn
-          ? gt`Signed in`
-          : isDiscovering
-            ? gt`Discovering sign-in methods…`
-            : needsExternalSetup
-              ? gt`No in-app sign-in advertised. Follow the provider's docs to finish setup.`
-              : !provider.installed
-                ? gt`Not installed`
-                : usesCredentials
-                  ? gt`Connect to load models`
-                  : gt`Not signed in`;
+      : isOutHere
+        ? null
+        : !provider.enabled
+          ? gt`Turned off`
+          : signedIn
+            ? gt`Signed in`
+            : isDiscovering
+              ? gt`Discovering sign-in methods…`
+              : needsExternalSetup
+                ? gt`No in-app sign-in advertised. Follow the provider's docs to finish setup.`
+                : !provider.installed
+                  ? gt`Not installed`
+                  : usesCredentials
+                    ? gt`Connect to load models`
+                    : gt`Not signed in`;
   // A provider with several sign-in methods picks one from a menu on the same control.
   const methodActions: MenuAction[] = methods.map((method) => ({
     id: `method:${method.id}`,
@@ -328,6 +435,7 @@ function ProviderAccount({
   }
   function onMenuAction(id: string) {
     if (id === "signOut") signOut();
+    else if (id === "check") void outageCheck.check();
     // iOS keeps a disabled submenu's children selectable, so sign-in guards here too.
     else if (signInDisabled) return;
     else if (id.startsWith("remove:")) {
@@ -339,6 +447,16 @@ function ProviderAccount({
     else if (id === "change") startSignIn();
   }
   const accountActions: MenuAction[] = [
+    ...(isOutHere
+      ? [
+          {
+            id: "check",
+            title: gt`Check again`,
+            image: "arrow.clockwise",
+            attributes: { disabled: !outageCheck.canCheck || outageCheck.checking },
+          },
+        ]
+      : []),
     ...removeActions,
     ...(canSignIn
       ? [
@@ -369,69 +487,73 @@ function ProviderAccount({
         ]
       : []),
   ];
-  const trailing = pending ? (
-    <View className="h-11 w-11 items-center justify-center">
-      <AppActivityIndicator colorClassName="accent-icon" />
-    </View>
-  ) : needsExternalSetup && provider.setup?.documentationUrl ? (
-    <ControlPill
-      variant="pill"
-      label={gt`Docs`}
-      onPress={() => {
-        void tryOpenExternalUrl(provider.setup!.documentationUrl!).then((opened) => {
-          if (!opened) setError(gt`Could not open the provider docs.`);
-        });
-      }}
-    />
-  ) : active && state?.flowId ? (
-    <ControlPill
-      variant="pill"
-      label={gt`Cancel`}
-      accessibilityLabel={gt`Cancel ${{ provider: name }} sign-in`}
-      disabled={disabled}
-      onPress={() => {
-        void run(() => cancel({ environmentId, input: { instanceId, flowId: state.flowId! } }));
-      }}
-    />
-  ) : signedIn && !active && accountActions.length > 0 ? (
-    <Menu
-      accessible
-      accessibilityRole="button"
-      accessibilityLabel={gt`${{ provider: name }} account options`}
-      title={name}
-      actions={accountActions}
-      onPressAction={({ nativeEvent }) => onMenuAction(nativeEvent.event)}
-    >
-      <ControlPill icon="ellipsis" accessibilityLabel={gt`${{ provider: name }} account options`} />
-    </Menu>
-  ) : canSignIn && !signedIn && methodActions.length > 1 && !signInDisabled ? (
-    <Menu
-      accessible
-      accessibilityRole="button"
-      accessibilityLabel={gt`Sign in to ${{ provider: name }}`}
-      title={gt`Sign in with`}
-      actions={[...methodActions, ...removeActions]}
-      onPressAction={({ nativeEvent }) => onMenuAction(nativeEvent.event)}
-    >
+  const trailing =
+    pending || (outageCheck.checking && outageButton === null) ? (
+      <View className="h-11 w-11 items-center justify-center">
+        <AppActivityIndicator colorClassName="accent-icon" />
+      </View>
+    ) : needsExternalSetup && provider.setup?.documentationUrl ? (
+      <ControlPill
+        variant="pill"
+        label={gt`Docs`}
+        onPress={() => {
+          void tryOpenExternalUrl(provider.setup!.documentationUrl!).then((opened) => {
+            if (!opened) setError(gt`Could not open the provider docs.`);
+          });
+        }}
+      />
+    ) : active && state?.flowId ? (
+      <ControlPill
+        variant="pill"
+        label={gt`Cancel`}
+        accessibilityLabel={gt`Cancel ${{ provider: name }} sign-in`}
+        disabled={disabled}
+        onPress={() => {
+          void run(() => cancel({ environmentId, input: { instanceId, flowId: state.flowId! } }));
+        }}
+      />
+    ) : signedIn && !active && accountActions.length > 0 ? (
+      <Menu
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={gt`${{ provider: name }} account options`}
+        title={name}
+        actions={accountActions}
+        onPressAction={({ nativeEvent }) => onMenuAction(nativeEvent.event)}
+      >
+        <ControlPill
+          icon="ellipsis"
+          accessibilityLabel={gt`${{ provider: name }} account options`}
+        />
+      </Menu>
+    ) : canSignIn && !signedIn && methodActions.length > 1 && !signInDisabled ? (
+      <Menu
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={gt`Sign in to ${{ provider: name }}`}
+        title={gt`Sign in with`}
+        actions={[...methodActions, ...removeActions]}
+        onPressAction={({ nativeEvent }) => onMenuAction(nativeEvent.event)}
+      >
+        <ControlPill
+          variant="primary"
+          label={gt`Sign in`}
+          accessibilityLabel={gt`Sign in to ${{ provider: name }}`}
+        />
+      </Menu>
+    ) : canSignIn && !signedIn ? (
       <ControlPill
         variant="primary"
-        label={gt`Sign in`}
-        accessibilityLabel={gt`Sign in to ${{ provider: name }}`}
+        label={usesCredentials ? gt`Connect` : gt`Sign in`}
+        accessibilityLabel={
+          usesCredentials
+            ? gt`Connect to ${{ provider: name }}`
+            : gt`Sign in to ${{ provider: name }}`
+        }
+        disabled={signInDisabled}
+        onPress={() => startSignIn()}
       />
-    </Menu>
-  ) : canSignIn && !signedIn ? (
-    <ControlPill
-      variant="primary"
-      label={usesCredentials ? gt`Connect` : gt`Sign in`}
-      accessibilityLabel={
-        usesCredentials
-          ? gt`Connect to ${{ provider: name }}`
-          : gt`Sign in to ${{ provider: name }}`
-      }
-      disabled={signInDisabled}
-      onPress={() => startSignIn()}
-    />
-  ) : null;
+    ) : null;
   return (
     <View className={divider ? "border-t border-border-subtle" : undefined}>
       <View
@@ -452,8 +574,10 @@ function ProviderAccount({
                 : [providerName, status].filter(Boolean).join(" · ")
             }
             email={email}
+            outages={outageLines}
           />
         </View>
+        {active || needsExternalSetup ? null : outageButton}
         {trailing}
       </View>
       {interaction?.type === "deviceCode" ||
@@ -564,10 +688,12 @@ function ProviderAccountSummary({
   name,
   status,
   email,
+  outages,
 }: {
   readonly name: string;
   readonly status: string | null | undefined;
   readonly email: string | undefined;
+  readonly outages: ReturnType<typeof useOutageLines>;
 }) {
   const gt = useGT();
   const [revealed, setRevealed] = useState(false);
@@ -576,16 +702,25 @@ function ProviderAccountSummary({
       <Text textRole="body" className="text-foreground" numberOfLines={1}>
         {name}
       </Text>
-      <Text accessibilityLiveRegion="polite" textRole="footnote" className="text-foreground-muted">
-        {email ? `${status} · ${revealed ? email : "••••••@••••••"}` : status}
-      </Text>
+      {status ? (
+        <Text
+          accessibilityLiveRegion="polite"
+          textRole="footnote"
+          className="text-foreground-muted"
+        >
+          {email ? `${status} · ${revealed ? email : "••••••@••••••"}` : status}
+        </Text>
+      ) : null}
+      <OutageLines lines={outages} />
     </>
   );
   if (!email) {
     return (
       <View
         accessible
-        accessibilityLabel={[name, status].filter(Boolean).join(", ")}
+        accessibilityLabel={[name, status, ...outages.map(({ text }) => text)]
+          .filter(Boolean)
+          .join(", ")}
         className="min-w-0 shrink grow gap-0.5"
       >
         {content}

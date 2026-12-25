@@ -1,35 +1,51 @@
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
+  canSignInHere,
+  isSignedOutHere,
+  type OutageCause,
+  outageAction,
+  outagesOfProvider,
+  outageTone,
+  withRefusedSignIn,
+} from "@t3tools/client-runtime/provider-outages";
+import {
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
+import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   AuthProvidersManageScope,
   isManagedDriverAllowed,
   PROVIDER_DISPLAY_NAMES,
-  type EnvironmentId,
   type ProviderAuthResponse,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-i18n";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
+import { useRoute } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
 
 import { environmentPresentations } from "../../state/environments.ts";
+import { openUrl } from "../../platform/native.ts";
+import type { SettingsRoutes } from "../../routes.ts";
+import { type OutageCheck, useOutageCheck } from "../../state/providerOutages.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
+import { Button } from "../../ui/Button.tsx";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { OpenLink } from "../../ui/OpenLink.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { promptSecret, showAlert } from "../../ui/uikit.ts";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
+import { OutageCheckButton } from "../outages/OutageCheckButton.tsx";
+import { OutageLines } from "../outages/OutageLines.tsx";
 import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts.tsx";
 import { CLAUDE_DRIVER } from "./claudeAccounts.ts";
 import { ActionRow, FieldRow, Note, SettingsPage, TextBlock } from "./controls.tsx";
@@ -37,7 +53,12 @@ import { type SettingsTarget, settingsTargetsAtom } from "./EnvironmentPicker.ts
 
 export function ProvidersScreen() {
   const m = useMessages();
-  const targets = useAtomValue(settingsTargetsAtom);
+  const route = useRoute();
+  const openedFor = (route.params as SettingsRoutes["Providers"])?.environmentId;
+  const targets = [...useAtomValue(settingsTargetsAtom)].sort(
+    (left, right) =>
+      Number(right.environmentId === openedFor) - Number(left.environmentId === openedFor),
+  );
   const providersByEnvironment = useAtomValue(environmentPresentations.providersByEnvironmentAtom);
   return (
     <SettingsPage lazy>
@@ -55,11 +76,10 @@ export function ProvidersScreen() {
   );
 }
 
-function canManageProvider(provider: ServerProvider) {
-  return Boolean(
-    provider.setup?.canAuthenticate || (provider.driver === "acpRegistry" && provider.installed),
-  );
-}
+const isOut = (provider: ServerProvider) => provider.enabled && (provider.outages?.length ?? 0) > 0;
+
+const needsAction = (causes: ReadonlyArray<OutageCause>) =>
+  causes.some(({ standing }) => outageTone(standing[0].outage) === "act");
 
 function EnvironmentProviders(props: {
   readonly target: SettingsTarget;
@@ -67,10 +87,13 @@ function EnvironmentProviders(props: {
 }) {
   const m = useMessages();
   const canManage = useEnvironmentScope(props.target.environmentId, AuthProvidersManageScope);
-  const accounts = props.providers.filter(canManageProvider);
+  const accounts = props.providers.filter(canSignInHere).map(withRefusedSignIn);
+  const outElsewhere = props.providers.filter(
+    (provider) => isOut(provider) && !canSignInHere(provider) && provider.driver !== CLAUDE_DRIVER,
+  );
   // Claude on an older server has no in-app sign-in; each account is its own instance on a signed-in config folder.
   const claudeAccounts = props.providers.filter(
-    (provider) => provider.driver === CLAUDE_DRIVER && !canManageProvider(provider),
+    (provider) => provider.driver === CLAUDE_DRIVER && !canSignInHere(provider),
   );
   const canAddClaude = isManagedDriverAllowed(
     props.target.serverConfig.managedPolicy,
@@ -87,20 +110,29 @@ function EnvironmentProviders(props: {
             ),
           ]}
         />
+        {props.providers.filter(isOut).map((provider) => (
+          <ProviderOutageRow
+            key={provider.instanceId}
+            environment={props.target}
+            provider={provider}
+          />
+        ))}
       </GroupedSection>
     );
   }
   return (
     <GroupedSection title={props.target.label}>
       {accounts.map((provider) => (
-        <ProviderAccount
+        <ProviderAccount key={provider.instanceId} environment={props.target} provider={provider} />
+      ))}
+      {outElsewhere.map((provider) => (
+        <ProviderOutageRow
           key={provider.instanceId}
-          environmentId={props.target.environmentId}
-          environmentLabel={props.target.label}
+          environment={props.target}
           provider={provider}
         />
       ))}
-      {accounts.length === 0 && claudeAccounts.length === 0 ? (
+      {accounts.length === 0 && outElsewhere.length === 0 && claudeAccounts.length === 0 ? (
         <TextBlock
           lines={[m(msg("Configure a provider with in-app sign-in in web or desktop Settings."))]}
         />
@@ -113,12 +145,43 @@ function EnvironmentProviders(props: {
   );
 }
 
-function ProviderAccount(props: {
-  readonly environmentId: EnvironmentId;
-  readonly environmentLabel: string;
+function OutageButton(props: {
+  readonly causes: ReadonlyArray<OutageCause>;
+  readonly check: OutageCheck;
+}) {
+  const m = useMessages();
+  const billing = props.causes.map(outageAction).find((action) => action?.type === "billing");
+  return billing ? (
+    <Button label={m(msg("Billing"))} tone="primary" compact onPress={() => openUrl(billing.url)} />
+  ) : (
+    <OutageCheckButton check={props.check} />
+  );
+}
+
+function ProviderOutageRow(props: {
+  readonly environment: SettingsTarget;
   readonly provider: ServerProvider;
 }) {
-  const { environmentId, provider } = props;
+  const causes = outagesOfProvider(props.environment, props.provider);
+  const check = useOutageCheck(causes.flatMap(({ standing }) => standing));
+  return (
+    <ProviderAccountSummary
+      provider={props.provider}
+      name={resolveProviderInstanceDisplayName(props.provider)}
+      status={null}
+      email={undefined}
+      outages={<OutageLines causes={causes} checkedJustNow={check.checkedJustNow} />}
+      action={needsAction(causes) ? <OutageButton causes={causes} check={check} /> : null}
+    />
+  );
+}
+
+function ProviderAccount(props: {
+  readonly environment: SettingsTarget;
+  readonly provider: ServerProvider;
+}) {
+  const { environment, provider } = props;
+  const { environmentId } = environment;
   const m = useMessages();
   const theme = useTheme();
   const instanceId = provider.instanceId;
@@ -217,29 +280,40 @@ function ProviderAccount(props: {
       ),
     );
 
+  const outages = active || !isOut(provider) ? [] : outagesOfProvider(environment, provider);
+  const isOutHere = outages.length > 0;
+  const outageCheck = useOutageCheck(outages.flatMap(({ standing }) => standing));
+  const hasOutageButton = needsAction(outages) && !isSignedOutHere(provider);
   const status =
-    active || state?.phase === "failed" || state?.phase === "cancelled"
+    active || state?.phase === "failed" || (state?.phase === "cancelled" && !isOutHere)
       ? state.message
-      : !provider.enabled
-        ? m(msg("Turned off"))
-        : signedIn
-          ? m(msg("Signed in"))
-          : discovering
-            ? m(msg("Discovering sign-in methods…"))
-            : needsExternalSetup
-              ? m(msg("No in-app sign-in advertised. Follow the provider's docs to finish setup."))
-              : !provider.installed
-                ? m(msg("Not installed"))
-                : m(msg("Not signed in"));
+      : isOutHere
+        ? null
+        : !provider.enabled
+          ? m(msg("Turned off"))
+          : signedIn
+            ? m(msg("Signed in"))
+            : discovering
+              ? m(msg("Discovering sign-in methods…"))
+              : needsExternalSetup
+                ? m(
+                    msg(
+                      "No in-app sign-in advertised. Follow the provider's docs to finish setup.",
+                    ),
+                  )
+                : !provider.installed
+                  ? m(msg("Not installed"))
+                  : m(msg("Not signed in"));
   const methods = state?.methods ?? [];
   const providerName = PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
   const name = provider.displayName ?? providerName;
-  const email = signedIn && !active && provider.enabled ? provider.auth.email?.trim() : undefined;
+  const email =
+    signedIn && !active && !isOutHere && provider.enabled ? provider.auth.email?.trim() : undefined;
   const signOut = async () => {
     const choice = await showAlert(
       m(msg("Sign out?")),
       m(
-        msg`Running threads sharing this sign-in on ${{ environment: props.environmentLabel }} will stop. Thread history is kept.`,
+        msg`Running threads sharing this sign-in on ${{ environment: environment.label }} will stop. Thread history is kept.`,
       ),
       [
         { title: m(msg("Cancel")), style: "cancel" },
@@ -262,7 +336,23 @@ function ProviderAccount(props: {
             : [providerName, status].filter(Boolean).join(" · ")
         }
         email={email}
+        outages={<OutageLines causes={outages} checkedJustNow={outageCheck.checkedJustNow} />}
+        action={
+          hasOutageButton && !needsExternalSetup ? (
+            <OutageButton causes={outages} check={outageCheck} />
+          ) : null
+        }
       />
+      {isOutHere && signedIn && !hasOutageButton ? (
+        <ActionRow
+          icon="arrow.clockwise"
+          title={m(msg("Check again"))}
+          busyTitle={m(msg("Checking"))}
+          busy={outageCheck.checking}
+          disabled={!outageCheck.canCheck}
+          onPress={() => void outageCheck.check()}
+        />
+      ) : null}
       {needsExternalSetup && provider.setup?.documentationUrl ? (
         <View layout={{ marginLeft: 18, marginRight: 18, marginBottom: 10 }}>
           <OpenLink url={provider.setup.documentationUrl} label={m(msg("Docs"))} />
@@ -426,6 +516,8 @@ function ProviderAccountSummary(props: {
   readonly name: string;
   readonly status: string | null | undefined;
   readonly email: string | undefined;
+  readonly outages: ReactNode;
+  readonly action: ReactNode;
 }) {
   const theme = useTheme();
   const [revealed, setRevealed] = useState(false);
@@ -446,12 +538,16 @@ function ProviderAccountSummary(props: {
         <Text fontSize={17} color={theme.foreground} numberOfLines={1} iosRenderer="core-text">
           {props.name}
         </Text>
-        <Text fontSize={14} color={theme.secondary} numberOfLines={0} lineHeight={19}>
-          {props.email
-            ? `${props.status} · ${revealed ? props.email : "••••••@••••••"}`
-            : (props.status ?? "")}
-        </Text>
+        {props.status ? (
+          <Text fontSize={14} color={theme.secondary} numberOfLines={0} lineHeight={19}>
+            {props.email
+              ? `${props.status} · ${revealed ? props.email : "••••••@••••••"}`
+              : props.status}
+          </Text>
+        ) : null}
+        {props.outages}
       </View>
+      {props.action}
     </View>
   );
   if (!props.email) return content;

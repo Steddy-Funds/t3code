@@ -46,6 +46,13 @@ import { HtmlRenderScreen } from "../features/thread/HtmlRender.tsx";
 import { LinkedThreadScreen } from "../features/thread/LinkedThreadScreen.tsx";
 import { McpAppScreen } from "../features/thread/McpApp.tsx";
 import { ThreadAgentsScreen } from "../features/thread/ThreadAgentsScreen.tsx";
+import {
+  ThreadArtifactHistoryScreen,
+  ThreadArtifactScreen,
+  ThreadArtifactsScreen,
+  ThreadArtifactVersionScreen,
+} from "../features/thread/ThreadArtifactScreens.tsx";
+import { artifactTitle } from "../features/thread/threadArtifacts.ts";
 import { ThreadBackgroundWorkScreen } from "../features/thread/ThreadBackgroundWorkScreen.tsx";
 import { NativeChildWorkSheet } from "../features/thread/NativeChildWorkSheet.tsx";
 import { RunDetailsSheet } from "../features/thread/RunDetailsSheet.tsx";
@@ -238,6 +245,30 @@ export function detailScreens(m: MessageResolver) {
         options={({ route }) => ({
           title: route.params.path.split("/").at(-1) ?? m(msg({ context: "noun" })`File`),
         })}
+      />
+      <DetailStack.Screen
+        name="ThreadArtifacts"
+        component={ThreadArtifactsScreen}
+        options={{
+          title: m(msg({ context: "noun, a thread's record and notes" })`Artifacts`),
+        }}
+      />
+      <DetailStack.Screen
+        name="ThreadArtifact"
+        component={ThreadArtifactScreen}
+        options={({ route }) => ({ title: artifactTitle(route.params.note, m).text })}
+      />
+      <DetailStack.Screen
+        name="ThreadArtifactHistory"
+        component={ThreadArtifactHistoryScreen}
+        options={({ route }) => ({
+          title: route.params.all ? m(msg("All changes")) : m(msg("Earlier versions")),
+        })}
+      />
+      <DetailStack.Screen
+        name="ThreadArtifactVersion"
+        component={ThreadArtifactVersionScreen}
+        options={({ route }) => ({ title: artifactTitle(route.params.note, m).text })}
       />
       <DetailStack.Screen
         name="ThreadAttachment"

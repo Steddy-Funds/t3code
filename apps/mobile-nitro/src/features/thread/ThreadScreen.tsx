@@ -152,6 +152,7 @@ import { Composer, insertComposerCitation, useComposerQuoteLocked } from "./Comp
 import { useThreadContentInsets, useTimelineEmbedWidth } from "./embedWidth.ts";
 import { GitOverviewScreen } from "./git/GitOverviewScreen.tsx";
 import { useThreadGitMenu } from "./git/useThreadGitMenu.ts";
+import { useThreadHasArtifacts } from "./threadArtifacts.ts";
 import { useThreadTitleMenu } from "./useThreadTitleMenu.ts";
 import { LinkedThreadScreen } from "./LinkedThreadScreen.tsx";
 import { threadLinkStep } from "./messageLinks.ts";
@@ -670,6 +671,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       : {}),
   });
   const canShareWithGuest = useCanShareWithGuest(environmentId);
+  const hasArtifacts = useThreadHasArtifacts(inspectorPreview === undefined ? threadRef : null);
   const { totalCount: linkedPullRequests, hasOverflow: hasLinkedPullRequestOverflow } =
     gitMenu.linkedPullRequests;
   const hasSubagents = useThreadHasSubagents(threadRef);
@@ -779,6 +781,16 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             icon: promotion.id === "promote" ? "arrow.up" : "arrow.down",
             disabled: !canOperate,
             onPress: () => void changeThreadPromotion(threadRef, promotion.id),
+          },
+        ]
+      : []),
+    ...(hasArtifacts
+      ? [
+          {
+            id: "thread-artifacts",
+            title: m(msg({ context: "noun, a thread's record and notes" })`Artifacts`),
+            icon: "doc.text",
+            onPress: () => navigation.push("ThreadArtifacts", threadRef),
           },
         ]
       : []),

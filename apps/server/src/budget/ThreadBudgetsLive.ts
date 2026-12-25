@@ -18,6 +18,7 @@ import * as Option from "effect/Option";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { UserClock } from "../userClock/UserClock.ts";
 import { breakdownOf } from "./budgetBreakdown.ts";
 import { type BudgetChangeAt, firstBudget, withFigures, withStopMoved } from "./budgetChange.ts";
 import * as BudgetCounting from "./BudgetCounting.ts";
@@ -27,6 +28,7 @@ import * as BudgetPauses from "./BudgetPauses.ts";
 import {
   type BudgetAbove,
   type BudgetActor,
+  type BudgetRefusal,
   dueOf,
   figuresAfter,
   goOnToOf,
@@ -38,7 +40,7 @@ import {
   stopsOf,
 } from "./budgetPolicy.ts";
 import * as BudgetStore from "./BudgetStore.ts";
-import { changedText } from "./budgetText.ts";
+import { changedText, dueAboveText } from "./budgetText.ts";
 import {
   actorOf,
   type BudgetThread,
@@ -93,6 +95,7 @@ export const make = Effect.gen(function* () {
   const pauses = yield* BudgetPauses.BudgetPauses;
   const worker = yield* ThreadBudgetWorker;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const clock = yield* UserClock;
   const scope = yield* Effect.scope;
   const hereId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
   const write = writeBudgetWith(yield* Orchestrator.OrchestratorV2);
@@ -108,6 +111,13 @@ export const make = Effect.gen(function* () {
         }),
     ),
   );
+
+  const refused = Effect.fnUntraced(function* (refusal: BudgetRefusal) {
+    if (refusal.reason !== "dueAfterManager") return yield* refuse(refusal.reason, refusal.detail);
+    const { reason, dueAbove } = refusal;
+    const detail = dueAboveText(dueAbove.title, yield* clock.say(dueAbove.dueAt));
+    return yield* new ThreadBudgetError({ reason, detail, dueAbove });
+  });
 
   const placeOf = Effect.fn("ThreadBudgets.placeOf")(function* (
     by: ThreadBudgetBy,
@@ -199,7 +209,7 @@ export const make = Effect.gen(function* () {
       nextUsd: input.nextUsd,
       nextDueAt: input.nextDueAt,
     });
-    if (refusal !== null) return yield* refuse(refusal.reason, refusal.detail);
+    if (refusal !== null) return yield* refused(refusal);
   });
 
   const changeAt = Effect.fnUntraced(function* (place: Place, settings: ThreadBudgetSettings) {
@@ -226,7 +236,12 @@ export const make = Effect.gen(function* () {
     now: DateTime.Utc,
   ) {
     if (actor === "self" || !thread.isAtWork) return;
-    const text = changedText(next, by.type === "user" ? "The user" : "The agent above you");
+    const dueAt = next && dueOf(next);
+    const dueTime = dueAt && (yield* clock.say(dueAt));
+    const text = changedText(
+      next && { ...next, dueTime },
+      by.type === "user" ? "The user" : "The agent above you",
+    );
     yield* messages.intoRunningTurn(thread.id, {
       key: `changed:${next?.id ?? thread.budget?.id}:${now.epochMilliseconds}`,
       text,
@@ -423,7 +438,7 @@ export const make = Effect.gen(function* () {
       nextUsd: next.usd,
       nextDueAt: next.dueAt,
     });
-    if (refusal !== null) return yield* refuse(refusal.reason, refusal.detail);
+    if (refusal !== null) return yield* refused(refusal);
     return budget;
   });
 

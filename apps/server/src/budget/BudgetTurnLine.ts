@@ -5,10 +5,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as ServerSettings from "../serverSettings.ts";
+import { UserClock } from "../userClock/UserClock.ts";
 import * as BudgetFigures from "./BudgetFigures.ts";
 import { dueOf, FIRST_WARNING_PERCENT, standingOf } from "./budgetPolicy.ts";
 import * as BudgetStore from "./BudgetStore.ts";
-import { dueNoticeOf, moneyOf, turnLine } from "./budgetText.ts";
+import { dueNoticeOf, moneyOf, sayDue, turnLine } from "./budgetText.ts";
 import { isTopThread, managersOf } from "./budgetTree.ts";
 
 export const BudgetTurnLine = Context.Reference<(threadId: ThreadId) => Effect.Effect<string>>(
@@ -16,10 +17,16 @@ export const BudgetTurnLine = Context.Reference<(threadId: ThreadId) => Effect.E
   { defaultValue: () => () => Effect.succeed("") },
 );
 
+export const BudgetBeforeTurn = Context.Reference<(threadId: ThreadId) => Effect.Effect<void>>(
+  "t3/budget/BudgetBeforeTurn",
+  { defaultValue: () => () => Effect.void },
+);
+
 export const make = Effect.gen(function* () {
   const store = yield* BudgetStore.BudgetStore;
   const figures = yield* BudgetFigures.BudgetFigures;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const clock = yield* UserClock;
 
   return Effect.fn("BudgetTurnLine.of")(
     function* (threadId: ThreadId) {
@@ -41,9 +48,10 @@ export const make = Effect.gen(function* () {
       ).pipe(Effect.map((all) => all.flat()));
       const timed = nearest.find(({ budget }) => budget.dueAt !== null);
       const paid = nearest.find(({ standing }) => standing.usdPercent >= FIRST_WARNING_PERCENT);
+      const due = timed === undefined ? null : dueNoticeOf(dueOf(timed.budget), timed.standing);
       return turnLine(
         {
-          due: timed === undefined ? null : dueNoticeOf(dueOf(timed.budget), timed.standing),
+          due: yield* sayDue(clock, due),
           money: paid === undefined ? null : moneyOf(paid.budget, paid.standing),
           moneyAbove: paid === undefined || paid.holder.id === threadId ? null : paid.holder.title,
         },
@@ -59,4 +67,9 @@ export const make = Effect.gen(function* () {
   );
 });
 
-export const layer = Layer.effect(BudgetTurnLine, make);
+const layerBeforeTurn = Layer.effect(
+  BudgetBeforeTurn,
+  Effect.map(BudgetFigures.BudgetFigures, ({ beforeTurn }) => beforeTurn),
+);
+
+export const layer = Layer.merge(Layer.effect(BudgetTurnLine, make), layerBeforeTurn);

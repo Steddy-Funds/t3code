@@ -205,11 +205,15 @@ export const ThreadBudgetErrorReason = Schema.Literals([
 ]);
 export type ThreadBudgetErrorReason = typeof ThreadBudgetErrorReason.Type;
 
+export const ThreadBudgetDueAbove = Schema.Struct({ title: Schema.String, dueAt: Time });
+export type ThreadBudgetDueAbove = typeof ThreadBudgetDueAbove.Type;
+
 export class ThreadBudgetError extends Schema.TaggedError<ThreadBudgetError>()(
   "ThreadBudgetError",
   {
     reason: ForwardCompatibleOptional(ThreadBudgetErrorReason),
     detail: TrimmedNonEmptyString,
+    dueAbove: Schema.optional(ThreadBudgetDueAbove),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {

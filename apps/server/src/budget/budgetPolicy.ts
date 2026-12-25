@@ -1,6 +1,7 @@
 import type {
   ThreadBudget,
   ThreadBudgetAlerts,
+  ThreadBudgetDueAbove,
   ThreadBudgetErrorReason,
   ThreadBudgetSettings,
   ThreadBudgetStop,
@@ -351,7 +352,7 @@ export interface BudgetAbove extends BudgetStops {
 }
 
 const earliestDue = (above: ReadonlyArray<BudgetAbove>) =>
-  above.reduce<{ readonly title: string; readonly dueAt: DateTime.Utc } | null>(
+  above.reduce<ThreadBudgetDueAbove | null>(
     (first, { title, dueAt }) =>
       dueAt !== null && (first === null || DateTime.isLessThan(dueAt, first.dueAt))
         ? { title, dueAt }
@@ -366,6 +367,13 @@ const roomAbove = (above: ReadonlyArray<BudgetAbove>) =>
     Infinity,
   );
 
+export type BudgetRefusal =
+  | { readonly reason: "dueAfterManager"; readonly dueAbove: ThreadBudgetDueAbove }
+  | {
+      readonly reason: Exclude<ThreadBudgetErrorReason, "dueAfterManager">;
+      readonly detail: string;
+    };
+
 export const refusalOf = (input: {
   readonly actor: BudgetActor;
   readonly isMore: boolean;
@@ -374,7 +382,7 @@ export const refusalOf = (input: {
   readonly usedUsd: number;
   readonly nextUsd: number | null;
   readonly nextDueAt: DateTime.Utc | null;
-}): { readonly reason: ThreadBudgetErrorReason; readonly detail: string } | null => {
+}): BudgetRefusal | null => {
   const { actor, isMore, place, above, usedUsd, nextUsd, nextDueAt } = input;
   if (!mayChange(actor, isMore, place))
     return {
@@ -388,10 +396,7 @@ export const refusalOf = (input: {
     };
   const limit = earliestDue(above);
   if (nextDueAt !== null && limit !== null && DateTime.isGreaterThan(nextDueAt, limit.dueAt))
-    return {
-      reason: "dueAfterManager",
-      detail: `"${limit.title}" above it is due at ${DateTime.formatIso(limit.dueAt)}, so this can't be due later.`,
-    };
+    return { reason: "dueAfterManager", dueAbove: limit };
   const room = roomAbove(above);
   if (actor === "above" && isMore && nextUsd !== null && nextUsd - usedUsd > room + USD_PER_CENT)
     return {

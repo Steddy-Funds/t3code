@@ -62,7 +62,7 @@ import {
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
 } from "./Adapters/ClaudeAdapterSupport.ts";
 import { withTurnStartLease, withTurnStartReservation } from "../workspace/workspaceLease.ts";
-import { BudgetTurnLine } from "../budget/BudgetTurnLine.ts";
+import { BudgetBeforeTurn, BudgetTurnLine } from "../budget/BudgetTurnLine.ts";
 import * as GatewayKeys from "../gatewayBudget/GatewayKeys.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ProjectService from "../project/ProjectService.ts";
@@ -566,6 +566,7 @@ export const layer: Layer.Layer<
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
     const gatewayKeys = yield* GatewayKeys.GatewayKeys;
     const budgetTurnLine = yield* BudgetTurnLine;
+    const budgetBeforeTurn = yield* BudgetBeforeTurn;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const policyOnUsedKey = Effect.fn("ProviderTurnStartService.policyOnUsedKey")(function* (
       run: OrchestrationV2Run,
@@ -1052,6 +1053,7 @@ export const layer: Layer.Layer<
     ) {
       const { runId, threadId } = input;
       yield* compute.settled(threadId);
+      yield* budgetBeforeTurn(threadId);
       const computeBinding = yield* currentBinding(input.threadId);
       const projection = yield* projectionStore.getTurnStartContext(input.threadId, runId);
       const storedRun = projection.runs.find((candidate) => candidate.id === runId);

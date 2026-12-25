@@ -51,6 +51,7 @@ import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as ThreadPauseService from "../orchestration-v2/ThreadPauseService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as UserClock from "../userClock/UserClock.ts";
 import { breakdownOf } from "./budgetBreakdown.ts";
 import * as BudgetCounting from "./BudgetCounting.ts";
 import * as BudgetFigures from "./BudgetFigures.ts";
@@ -120,6 +121,7 @@ const layerServer = Layer.mergeAll(
   Layer.provideMerge(ProjectionStore.layer),
   Layer.provideMerge(ThreadAppUsage.layer),
   Layer.provideMerge(ServerSettings.layerTest({})),
+  Layer.provideMerge(UserClock.layerOf({ timeZone: "America/New_York", hour12: true })),
   Layer.provideMerge(layerDatabase),
   Layer.provideMerge(NodeCrypto.layer),
 );
@@ -216,8 +218,10 @@ const startServer = (world: World) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const pauses = yield* BudgetPauses.make;
     const figures = yield* BudgetFigures.make;
+    const pauses = yield* BudgetPauses.make.pipe(
+      Effect.provideService(BudgetFigures.BudgetFigures, figures),
+    );
     const counting = yield* countingOf(world);
     const watched: Orchestrator.OrchestratorV2["Service"] = {
       ...orchestrator,
@@ -840,6 +844,7 @@ describe("the worker", () => {
           assert.lengthOf(yield* about("child"), times);
           assert.lengthOf(yield* about("launched"), times);
         }
+        assert.include((yield* about("child"))[0], "It was due 8:40 PM America/New_York and");
         for (const threadId of [child, launched]) {
           assert.isFalse(yield* isStopped(threadId));
           assert.isUndefined((yield* budgetOf(threadId))?.alerts);
@@ -1222,10 +1227,18 @@ describe("what a due date does", () => {
         yield* TestClock.adjust("59 minutes");
         yield* server.refresh;
         assert.isFalse(yield* isStopped(threadId));
+        assert.include(
+          (yield* linesOf(threadId)).at(-1)?.message,
+          "due 8:00 PM America/New_York, 1m left",
+        );
         yield* TestClock.adjust("1 minute");
         yield* server.refresh;
         assert.equal(yield* isStopped(threadId), stops);
         assert.equal(yield* isStopped(under), stops);
+        const stopLines = (yield* linesOf(under)).filter(({ message }) =>
+          message?.includes("it was due 8:00 PM America/New_York"),
+        );
+        assert.lengthOf(stopLines, stops ? 1 : 0);
       }),
     ),
   );
@@ -1236,12 +1249,19 @@ describe("what a due date does", () => {
         const server = yield* startServer(world);
         const top = yield* working(world, "top");
         const child = yield* working(world, "child", { under: top });
-        yield* server.budgets.set(user, { threadId: top, dueAt: yield* inMinutes(600) });
+        const managersDate = yield* inMinutes(600);
+        yield* server.budgets.set(user, { threadId: top, dueAt: managersDate });
+        const refusal = yield* server.budgets
+          .set(agent(top), { threadId: child, dueAt: yield* inMinutes(601) })
+          .pipe(
+            Effect.flip,
+            Effect.flatMap((error) => overTheWire(ThreadBudgetError, error)),
+          );
+        assert.equal(refusal.reason, "dueAfterManager");
+        assert.deepEqual(refusal.dueAbove, { title: "top", dueAt: managersDate });
         assert.equal(
-          yield* reasonOf(
-            server.budgets.set(agent(top), { threadId: child, dueAt: yield* inMinutes(601) }),
-          ),
-          "dueAfterManager",
+          refusal.detail,
+          '"top" above it is due Thu, Jan 1, 1970, 5:00 AM America/New_York, so this can\'t be due later.',
         );
         yield* server.budgets.set(agent(top), { threadId: child, dueAt: yield* inMinutes(500) });
         const earlier = yield* inMinutes(300);
@@ -1250,7 +1270,9 @@ describe("what a due date does", () => {
         assert.deepEqual((yield* budgetOf(child))?.dueAt, earlier);
         assert.lengthOf(
           (yield* heardBy(child)).filter((text) =>
-            text.includes("The thread above it is due then"),
+            text.includes(
+              "now due Thu, Jan 1, 1970, 12:00 AM America/New_York. The thread above it is due then",
+            ),
           ),
           1,
         );
@@ -1797,6 +1819,28 @@ describe("what is used", () => {
     ),
   );
 
+  it.effect("has the limits of a click in force before its turn while a count is slow", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        yield* server.budgets.set(user, { threadId: top, usd: 10, hard: true });
+        yield* TestClock.adjust("1 second");
+        yield* spend(world, top, 11);
+        yield* server.refresh;
+        const budgetId = (yield* budgetOf(top))!.id;
+        assert.equal((yield* server.figures.amounts(budgetId))?.stopUsd, 10);
+
+        world.answers = Effect.never;
+        yield* server.refresh.pipe(Effect.forkScoped);
+        yield* TestClock.adjust("1 second");
+        yield* click(top, (yield* offerSeenOn(top))!);
+        yield* server.lookBeforeTurns([]);
+        assert.isAbove((yield* server.figures.amounts(budgetId))?.stopUsd ?? 0, 11);
+      }),
+    ),
+  );
+
   it.effect("is the sum of the thread, its agents, its apps and the rest", () =>
     scenario((world) =>
       Effect.gen(function* () {
@@ -1989,7 +2033,7 @@ describe("the line at a turn's start", () => {
         assert.equal(yield* server.turnLine(child), "");
         yield* server.budgets.set(user, { threadId: top, usd: 100, dueAt: yield* inMinutes(120) });
         const early = yield* server.turnLine(child);
-        assert.include(early, "2h left");
+        assert.include(early, "due 9:00 PM America/New_York, 2h left");
         assert.notInclude(early, "$");
         yield* spend(world, child, 93);
         yield* server.refresh;

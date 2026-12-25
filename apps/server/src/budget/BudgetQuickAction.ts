@@ -60,6 +60,7 @@ const make = Effect.gen(function* () {
           isTop: place !== undefined && isTopThread(tree, place),
           settings,
         });
+        yield* figures.letGoOn(threadId);
         yield* figures.askToLook;
         return { ...thread, budget: moved, pause: ThreadPause.dropCause(pause, budget.id) };
       },

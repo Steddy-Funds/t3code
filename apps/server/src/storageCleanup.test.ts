@@ -171,21 +171,18 @@ describe("V2 storage cleanup eligibility", () => {
     ).toBe(false);
   });
 
-  it("retains an ended run's worktree while its thread is load paused", () => {
+  it("retains an ended run's worktree while its thread is paused", () => {
     const paused = {
-      runId: RunId.make("run"),
-      episodeId: "episode:1",
-      pausedAt: "2026-01-01T00:00:00.000Z",
-      reason: { rule: "loadPerCore", value: 4, threshold: 3, shareOfLoad: 0.8 },
-      containersPaused: [],
+      cutRunId: RunId.make("run"),
+      causes: [{ type: "budget" as const, id: "budget:1", at: "2026-01-01T00:00:00.000Z" }],
     };
-    for (const [loadPause, idle] of [
+    for (const [pause, idle] of [
       [paused, false],
       [null, true],
     ] as const) {
       expect(
         storageCleanupThreadIdle(
-          { ...candidateWithStatus("interrupted"), loadPause },
+          { ...candidateWithStatus("interrupted"), pause },
           NOW_MS,
           DEFAULT_SERVER_SETTINGS,
         ),

@@ -3,6 +3,7 @@ import {
   backgroundWorkNeedsUserAction,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { isThreadPullRequestDismissed, threadPullRequestsOf } from "../threadPullRequests.ts";
+import { pauseOf } from "@t3tools/contracts";
 import type {
   ThreadLinkedPullRequest,
   EnvironmentId,
@@ -244,7 +245,7 @@ export interface EnvironmentThreadShell {
   readonly snoozedUntil: string | null;
   readonly snoozedAt: string | null;
   readonly limitRecovery?: import("@t3tools/contracts").OrchestrationV2LimitRecovery | null;
-  readonly loadPause?: import("@t3tools/contracts").OrchestrationV2LoadPause | null;
+  readonly pause?: import("@t3tools/contracts").OrchestrationV2ThreadPause | null;
   readonly promotedAt?: string | null;
   readonly pinnedAt: string | null;
   readonly autoSettleDisabledAt?: string | null;
@@ -439,7 +440,7 @@ export function presentThreadShell(
     snoozedUntil: nullableIso(thread.snoozedUntil ?? null),
     snoozedAt: nullableIso(thread.snoozedAt ?? null),
     limitRecovery: thread.limitRecovery ?? null,
-    loadPause: thread.loadPause ?? null,
+    pause: pauseOf(thread),
     promotedAt: nullableIso(thread.promotedAt ?? null),
     pinnedAt: nullableIso(thread.pinnedAt ?? null),
     autoSettleDisabledAt: nullableIso(thread.autoSettleDisabledAt ?? null),

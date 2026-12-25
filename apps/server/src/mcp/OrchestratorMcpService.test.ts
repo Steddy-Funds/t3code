@@ -6352,12 +6352,17 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread list", (it) => {
     {
       ...shell("thread:d-paused", "project:d", false),
       tags: ["backgrounded"],
-      loadPause: {
-        runId: RunId.make("run:d-paused"),
-        episodeId: "episode:1",
-        pausedAt: "2026-01-01T00:00:00.000Z",
-        reason: { rule: "loadPerCore", value: 4, threshold: 3, shareOfLoad: 0.8 },
-        containersPaused: [],
+      pause: {
+        cutRunId: RunId.make("run:d-paused"),
+        causes: [
+          {
+            type: "load",
+            id: "episode:1",
+            at: "2026-01-01T00:00:00.000Z",
+            reason: { rule: "loadPerCore", value: 4, threshold: 3, shareOfLoad: 0.8 },
+            containersPaused: [],
+          },
+        ],
       },
     },
     {

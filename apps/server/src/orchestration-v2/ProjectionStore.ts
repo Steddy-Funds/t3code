@@ -2,6 +2,8 @@ import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwarene
 import {
   isIntermediateCheckpointBaseline,
   isOrchestrationV2WorkActive,
+  LOAD_PAUSE_INTERRUPT_REASON,
+  OrchestrationV2StoredAppThread,
   findProviderHandoffAtRewindBoundary,
   applyOrchestrationV2ThreadVisit,
   pendingGuestMessageCount,
@@ -16,7 +18,6 @@ import * as Stream from "effect/Stream";
 import { budgetStopOf } from "../gatewayBudget/budgetStop.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { HANDOFF_COMMAND_OUTPUT_CHARS } from "@t3tools/provider-core/server/handoffBudget";
-import { LOAD_PAUSE_INTERRUPT_REASON } from "./LoadPausePolicy.ts";
 import { makeThreadFind } from "./ThreadFind.ts";
 import { openCompletionWakes } from "./NotificationMailbox.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
@@ -268,7 +269,7 @@ export type ProjectionLimitRecoveryCandidate = Pick<
   | "latestRunCompletedAt"
   | "updatedAt"
   | "limitRecovery"
-  | "loadPause"
+  | "pause"
   | "snoozedUntil"
 > & {
   readonly isOurBudget?: boolean;
@@ -324,7 +325,7 @@ export type ProjectionSettlementCandidate = Pick<
   | "pendingRuntimeRequest"
   | "pendingBackgroundTasks"
   | "pendingGuestMessageCount"
-  | "loadPause"
+  | "pause"
 > &
   Pick<OrchestrationV2AppThread, "lastSnoozeWakeAt"> & {
     /** Latest user or MCP agent message; automatic server and provider wakes are excluded. */
@@ -1177,14 +1178,14 @@ export interface ProjectionStoreV2Shape {
     resultId: TurnItemId,
   ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
   /**
-   * Whether an interrupt reached the run, so it is ending. A load pause interrupts too, but its
-   * work resumes: `ignoreLoadPause` asks whether someone stopped the run. Reads one index entry,
+   * Whether an interrupt reached the run, so it is ending. A pause interrupts too, but its
+   * work resumes: `ignorePause` asks whether someone stopped the run. Reads one index entry,
    * however long the thread is.
    */
   readonly hasRunInterruptRequest: (
     threadId: ThreadId,
     runId: RunId,
-    options?: { readonly ignoreLoadPause?: boolean },
+    options?: { readonly ignorePause?: boolean },
   ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
   /** One run and node with the run's provider thread, active attempt and provider turn, read together. */
   readonly getRunProviderRecords: (
@@ -1894,7 +1895,7 @@ const matchesNothing = (...filters: ReadonlyArray<ReadonlyArray<unknown> | undef
   filters.some((values) => values?.length === 0);
 
 const encodeThreadPayload = Schema.encodeEffect(
-  Schema.fromJsonString(OrchestrationV2AppThreadJsonSchema),
+  Schema.fromJsonString(OrchestrationV2StoredAppThread),
 );
 const encodeThreadUpdatedAt = Schema.encodeEffect(
   OrchestrationV2AppThreadJsonSchema.fields.updatedAt,
@@ -1991,7 +1992,7 @@ const decodeForkRunIds = Schema.decodeUnknownEffect(forkRunIdsJson);
 const encodeForkRunIds = Schema.encodeEffect(forkRunIdsJson);
 
 const decodeThreadPayload = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2AppThreadJsonSchema),
+  Schema.fromJsonString(OrchestrationV2StoredAppThread),
 );
 const decodeRunPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2RunJsonSchema),
@@ -2659,7 +2660,7 @@ export function threadShellFromProjection(
     titleRegeneration: projection.thread.titleRegeneration ?? null,
     lastTitleRegeneration: projection.thread.lastTitleRegeneration ?? null,
     limitRecovery: projection.thread.limitRecovery ?? null,
-    loadPause: projection.thread.loadPause ?? null,
+    pause: projection.thread.pause ?? null,
     ...threadBudgetForShell(projection.thread),
     deletedAt: projection.thread.deletedAt,
   };
@@ -2952,7 +2953,7 @@ function shellFromState(input: {
     titleRegeneration: input.state.thread.titleRegeneration ?? null,
     lastTitleRegeneration: input.state.thread.lastTitleRegeneration ?? null,
     limitRecovery: input.state.thread.limitRecovery ?? null,
-    loadPause: input.state.thread.loadPause ?? null,
+    pause: input.state.thread.pause ?? null,
     ...threadBudgetForShell(input.state.thread),
     deletedAt: input.state.thread.deletedAt,
   };
@@ -7086,7 +7087,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             settledOverride: thread.settledOverride,
             pendingRuntimeRequest: null,
             limitRecovery: thread.limitRecovery ?? null,
-            loadPause: thread.loadPause ?? null,
+            pause: thread.pause ?? null,
             snoozedUntil: thread.snoozedUntil ?? null,
           });
         }
@@ -8590,8 +8591,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             INDEXED BY orchestration_v2_projection_turn_items_stop_request_idx
           WHERE thread_id = ${threadId} AND run_id = ${runId} AND type = 'run_interrupt_request' AND status <> 'cancelled'
             ${
-              options?.ignoreLoadPause === true
-                ? sql`AND json_extract(payload_json, '$.message') IS NOT ${LOAD_PAUSE_INTERRUPT_REASON}`
+              options?.ignorePause === true
+                ? sql`AND json_extract(payload_json, '$.pause') IS NOT 1
+                  AND json_extract(payload_json, '$.message') IS NOT ${LOAD_PAUSE_INTERRUPT_REASON}`
                 : sql``
             }
           LIMIT 1`;
@@ -12850,7 +12852,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   autoSettleDisabledAt: thread.autoSettleDisabledAt ?? null,
                   snoozedUntil: thread.snoozedUntil ?? null,
                   snoozedAt: thread.snoozedAt ?? null,
-                  loadPause: thread.loadPause ?? null,
+                  pause: thread.pause ?? null,
                   status,
                   latestRunId,
                   latestRunRequestedAt:

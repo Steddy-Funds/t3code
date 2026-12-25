@@ -706,7 +706,10 @@ export const layerExecutor: Layer.Layer<
                       `${LOAD_PAUSE_CONTINUATION_ID_PREFIX}${effect.threadId}:${continuation.episodeId}`,
                     ),
                     threadId: effect.threadId,
-                    loadPauseContinuationOfRunId: continuation.runId,
+                    pauseContinuation: continuation.owed ?? {
+                      afterRunId: continuation.runId,
+                      cutRunId: continuation.runId,
+                    },
                     text: "Continue where you left off.",
                     attachments: [],
                     dispatchMode: { type: "start_immediately" },

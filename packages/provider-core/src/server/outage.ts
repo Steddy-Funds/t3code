@@ -41,14 +41,23 @@ const SIGN_IN_CODES = new Set([
 ]);
 const BILLING_CODES = new Set(["402", "billing_error", "insufficient_quota"]);
 
+const NO_USABLE_LOGIN_CODE = "auth_unavailable";
+const NO_USABLE_LOGIN_TEXT = /\bauth_unavailable\b|\bno auth available\b/iu;
 const SIGN_IN_TEXT =
-  /\bauth_unavailable\b|\bno auth available\b|\bauthentication_error\b|\binvalid x-api-key\b|\binvalid_api_key\b|\bIncorrect API key provided\b|^Invalid API key\b|^Not logged in\b|\bPlease run \/login\b|\bOAuth (?:access )?token (?:has )?(?:expired|been revoked)\b|\b(?:sign|log) in again\b/iu;
+  /\bauthentication_error\b|\binvalid x-api-key\b|\binvalid_api_key\b|\bIncorrect API key provided\b|^Invalid API key\b|^Not logged in\b|\bPlease run \/login\b|\bOAuth (?:access )?token (?:has )?(?:expired|been revoked)\b|\b(?:sign|log) in again\b/iu;
 const BILLING_TEXT =
   /\bbilling_error\b|\binsufficient_quota\b|\bBilling verification failed\b|\bPayment Required\b|\bcredit balance is (?:too )?low\b|\binsufficient (?:credits?|balance|funds)\b|\bout of credits\b/iu;
 
 const GATEWAY_KEY_BUDGET = /^Gateway budget: key /u;
-const GATEWAY_SWITCHED_OFF = /^Gateway: every (\S+) login is switched off\b/u;
+const GATEWAY_NO_LOGIN = /^Gateway: every /u;
+const GATEWAY_REASONS = [
+  [/\blogin is switched off\b/u, "switched_off"],
+  [/\blogin has used up its limit\b/u, "usage_limit"],
+  [/\blogin needs a new sign-in\b/u, "sign_in"],
+] as const;
 const GATEWAY = /^Gateway(?: budget)?: /u;
+const VENDORS = /\bproviders=([\w.-]+(?:,\s*[\w.-]+(?![\w.-]*=))*)/u;
+const GATEWAY_VENDORS = /^Gateway: every ([\w.-]+(?:(?:, | and |, and )[\w.-]+)*) login\b/u;
 
 export interface ProviderWords {
   readonly text: string;
@@ -86,9 +95,12 @@ export function isGatewayText(words: ProviderWords): boolean {
 export function classifyProviderOutage(
   words: ProviderWords,
   known: { readonly status?: number | undefined; readonly code?: string | null | undefined } = {},
-): OrchestrationV2ProviderFailureOutage | undefined {
+): OrchestrationV2ProviderFailureOutage | "usage_limit" | undefined {
   if (GATEWAY_KEY_BUDGET.test(words.text)) return "key_budget";
-  if (GATEWAY_SWITCHED_OFF.test(words.text)) return "switched_off";
+  if (GATEWAY_NO_LOGIN.test(words.text)) {
+    const [, reason] = GATEWAY_REASONS.find(([text]) => text.test(words.text)) ?? [];
+    return reason ?? "no_usable_login";
+  }
   if (isGatewayText(words)) return undefined;
   const status = known.status ?? words.status;
   const codes = [
@@ -96,6 +108,9 @@ export function classifyProviderOutage(
     ...(known.code == null ? [] : [known.code.replace(/^api_error_/u, "")]),
     ...words.codes,
   ];
+  if (codes.includes(NO_USABLE_LOGIN_CODE) || NO_USABLE_LOGIN_TEXT.test(words.text)) {
+    return "no_usable_login";
+  }
   if (codes.some((code) => BILLING_CODES.has(code)) || BILLING_TEXT.test(words.text)) {
     return "billing";
   }
@@ -103,8 +118,10 @@ export function classifyProviderOutage(
   return status !== 429 && SIGN_IN_TEXT.test(words.text) ? "sign_in" : undefined;
 }
 
-export function outageVendor(text: string): string | undefined {
-  return (/\bproviders=([\w.-]+)(?=,?\s|\)|$)/u.exec(text) ?? GATEWAY_SWITCHED_OFF.exec(text))?.[1];
+export function outageVendors(text: string): ReadonlyArray<string> {
+  const listed = VENDORS.exec(text)?.[1]?.split(/,\s*/u);
+  const named = GATEWAY_VENDORS.exec(text)?.[1]?.split(/,? and |, /u);
+  return [...new Set(listed ?? named ?? [])].toSorted();
 }
 
 export function outageFixUrl(text: string): string | undefined {
@@ -118,3 +135,6 @@ export function resetAfterMs(text: string): number | undefined {
     (Number(match[1] ?? 0) * 3_600 + Number(match[2] ?? 0) * 60 + Number(match[3] ?? 0)) * 1_000;
   return ms > 0 ? ms : undefined;
 }
+
+export const gatewayOpensInMs = (text: string) =>
+  GATEWAY.test(text) ? resetAfterMs(text) : undefined;

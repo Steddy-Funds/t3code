@@ -363,18 +363,22 @@ export function makeProviderFailure(input: {
     (REQUEST_TOO_LARGE_STATUS.test(input.message) || REQUEST_TOO_LARGE_REASON.test(input.message));
   const providerText = input.providerText ?? input.message;
   const words = providerText === undefined ? undefined : providerWords(providerText);
-  const outage =
+  const isGateway = words !== undefined && isGatewayText(words);
+  const reason =
     (words === undefined
       ? undefined
       : classifyProviderOutage(words, {
           status: input.httpStatus ?? undefined,
           code: input.code,
         })) ??
-    input.outage ??
+    (isGateway ? undefined : input.outage) ??
     (input.message === undefined ? curated.outage : undefined);
+  const outage = reason === "usage_limit" ? undefined : reason;
+  const failureClass =
+    reason === "usage_limit" || reason === "key_budget" ? "usage_limit" : input.class;
   const rawMessage = requestTooLarge
     ? REQUEST_TOO_LARGE_MESSAGE
-    : words !== undefined && isGatewayText(words)
+    : isGateway
       ? words.text
       : (input.message ?? curated.known ?? curated.category ?? DEFAULT_PROVIDER_FAILURE_MESSAGE);
   const message = boundedText(rawMessage, MAX_PROVIDER_FAILURE_MESSAGE_LENGTH);
@@ -384,11 +388,11 @@ export function makeProviderFailure(input: {
   const verificationUrl = Option.getOrUndefined(decodeVerificationUrl(input.verificationUrl));
 
   return {
-    class: input.class ?? "unknown",
+    class: failureClass ?? "unknown",
     message: message || DEFAULT_PROVIDER_FAILURE_MESSAGE,
     code,
     retryable: requestTooLarge ? false : (input.retryable ?? null),
-    ...(input.class === "usage_limit" &&
+    ...(failureClass === "usage_limit" &&
     input.resetAt != null &&
     Number.isFinite(Date.parse(input.resetAt))
       ? { resetAt: DateTime.formatIso(DateTime.makeUnsafe(input.resetAt)) }

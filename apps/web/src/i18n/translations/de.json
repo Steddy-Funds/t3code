@@ -24249,6 +24249,11 @@
   "9a0dec0467a9d35e": ["Verbindung zu ", ["target"], " konnte nicht hergestellt werden."],
   "308d0f4d21435be5": [["target"], " ist in T3 Code nicht online."],
   "8b02d3cdb4d6ac64": "Starte T3 Code dort und verbinde dich neu, um ohne Kopplungscode zu verknüpfen.",
+  "308cc6f4ce992c57": [
+    "Die alte Verknüpfung besteht noch auf ",
+    ["label"],
+    ". Widerrufe sie dort unter Einstellungen → Freigabe & Zugriff."
+  ],
   "fa895ba7c209a3e5": [
     "Deine Sitzung auf ",
     {

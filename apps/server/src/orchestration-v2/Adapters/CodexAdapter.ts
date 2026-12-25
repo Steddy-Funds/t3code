@@ -9338,6 +9338,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               threadId,
               mcpSession: yield* readMcpSession(threadId),
               mcpServerNames,
+              runtimePolicy: turnInput.runtimePolicy,
               keyConfig,
               reasoningEffort: codexReasoningEffort(
                 adapterOptions.models === undefined ? [] : yield* adapterOptions.models,

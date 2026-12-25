@@ -5,8 +5,10 @@ import {
   ProviderDriverKind,
   type ProviderOutage,
   type ProviderOutageKind,
+  type ProjectId,
   type ServerProvider,
 } from "@t3tools/contracts";
+import { type ProviderInstances, userModelSelection } from "@t3tools/shared/namedProviderInstance";
 import * as Schema from "effect/Schema";
 import { type M, msg, part, plural } from "gt-i18n";
 
@@ -595,6 +597,45 @@ export function providerOutageTone(provider: ServerProvider): OutageTone | null 
       : whole;
   if (outages.length === 0) return null;
   return outages.some((outage) => outageTone(outage) === "act") ? "act" : "wait";
+}
+
+export interface MessageRoute extends ProviderInstances {
+  readonly projectId: ProjectId | null;
+}
+
+export const messageRoute = (
+  instances: ProviderInstances | null | undefined,
+  projectId: ProjectId | null,
+  startedByUser: boolean,
+): MessageRoute | null =>
+  instances && startedByUser
+    ? { settings: instances.settings, providers: instances.providers, projectId }
+    : null;
+
+export function providerForMessage<Provider extends ServerProvider | null | undefined>(
+  provider: Provider,
+  model: string,
+  route: MessageRoute | null,
+): Provider | ServerProvider {
+  if (!provider || !route) return provider;
+  const { instanceId } = userModelSelection({
+    ...route,
+    selection: { instanceId: provider.instanceId, model },
+  });
+  return instanceId === provider.instanceId
+    ? provider
+    : (route.providers.find((candidate) => candidate.instanceId === instanceId) ?? provider);
+}
+
+export function providerOutageForMessage(provider: ServerProvider, route: MessageRoute | null) {
+  const models = provider.models.length === 0 ? [""] : provider.models.map(({ slug }) => slug);
+  const outages = [
+    ...new Set(models.map((model) => providerForMessage(provider, model, route))),
+  ].map((runsOn) => ({ tone: providerOutageTone(runsOn), label: providerOutageLabel(runsOn) }));
+  const [first] = outages;
+  return first?.tone && first.label && outages.every(({ tone }) => tone !== null)
+    ? { tone: first.tone, label: first.label }
+    : null;
 }
 
 export const machineNeedsAction = (providers: ReadonlyArray<ServerProvider>): boolean =>

@@ -94,6 +94,8 @@ import {
 } from "./folderDrop";
 import { splitTransferredFiles } from "./workspaceFileDrop";
 import { createModelSelection, normalizeModelSlug } from "@t3tools/shared/model";
+import { threadStartedByUser } from "@t3tools/shared/namedProviderInstance";
+import { messageRoute } from "@t3tools/client-runtime/provider-outages";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import {
   lazy,
@@ -1135,6 +1137,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     (config) => config?.pastedSecretFiles === true,
   );
   const permitted = useAtomValue(serverEnvironment.storePastedSecret.permissionAtom(environmentId));
+  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const startedByUser = !activeThread || threadStartedByUser(activeThread.source);
+  const composerMessageRoute = messageRoute(serverConfig, activeProjectId, startedByUser);
   const canStorePastedSecrets = canOperateThread && permitted && supportsPastedSecretFiles;
   const storeKey = useAtomCommand(serverEnvironment.storePastedSecret, {
     label: "store pasted secret",
@@ -3417,6 +3422,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         providerSetupInstanceId={providerSetupInstanceId}
         onOpenProviderSetup={onOpenProviderSetup}
         onAddProvider={canAddProvider ? openAddProvider : undefined}
+        messageRoute={composerMessageRoute}
         providerCatalogPending={providerCatalogPending}
         isSendBusy={isSendBusy}
         multipleModelsEnabled={routeKind === "draft" && supportsMultipleModels}

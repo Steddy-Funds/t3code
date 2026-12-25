@@ -96,6 +96,8 @@ const HEADING_STATUS_RANK: Partial<Record<ThreadListStatus, number>> = {
   preparing: 4,
   working: 4,
   waiting: 5,
+  paused: 5,
+  checking: 5,
 };
 const UNREAD_DONE_RANK = 6;
 
@@ -443,7 +445,9 @@ export function SidebarThreadGroup(props: {
             <>
               <TopStatusIcon
                 icon={status.icon}
-                className={status.icon === "waiting" ? "text-info-foreground" : status.className}
+                className={
+                  headingStatus?.status === "waiting" ? "text-info-foreground" : status.className
+                }
               />
               <span className="sr-only">{status.label}</span>
             </>

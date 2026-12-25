@@ -24,6 +24,14 @@ import { notifyClipboardWriteStart } from "../../lib/clipboardWriteObserver";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 
+const formatResetDate = (iso: string) =>
+  new Date(iso).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+
 export function UsageLimitRecoveryCard({
   thread,
   environmentId,
@@ -71,16 +79,13 @@ export function UsageLimitRecoveryCard({
   const resumes = canSchedule && scheduled;
   const resumesUpcoming = resumes && !displayPassed;
   const shownAt = resumesUpcoming ? displayAt : resetAt;
-  const resetDate = shownAt
-    ? new Date(shownAt).toLocaleString(undefined, {
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-      })
-    : null;
+  const resetDate = shownAt ? formatResetDate(shownAt) : null;
   const budgetStop = thread.source.budgetStop;
-  const budgetPause = budgetPauseNotice(budgetStop, resumesUpcoming ? resetDate : null, m);
+  const budgetPause = budgetPauseNotice(
+    budgetStop,
+    budgetStop?.until === undefined || resetPassed ? null : formatResetDate(budgetStop.until),
+    m,
+  );
   const offersResume = budgetStop === undefined || budgetStop.state === "paused";
   const resetText =
     resetDate === null

@@ -119,7 +119,15 @@ export function usageLimitRecoveryBannerItem(
       : resolve(msg("Reset time unavailable; retry manually"));
   const budgetPause = budgetPauseNotice(
     props.budgetStop,
-    resumesUpcoming ? formattedTime : null,
+    props.budgetStop?.until === undefined || resetPassed
+      ? null
+      : formatUpcomingTimestamp(
+          props.budgetStop.until,
+          timestampFormat,
+          undefined,
+          undefined,
+          resolve,
+        ),
     resolve,
   );
   if (budgetPause !== null) {

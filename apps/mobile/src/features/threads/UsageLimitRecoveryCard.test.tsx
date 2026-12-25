@@ -93,9 +93,15 @@ describe("UsageLimitRecoveryCard", () => {
       /^Paused, budget opens around \S/,
       ["Cancel auto-resume", "Snooze until reset"],
     ],
+    [
+      { state: "paused", until: new Date(DAY_MS).toISOString() },
+      new RegExp(`^Paused, budget opens around .*${new Date(DAY_MS).getDate()}`),
+      ["Cancel auto-resume", "Snooze until reset"],
+      new Date(3 * DAY_MS).toISOString(),
+    ],
     [{ state: "checking" }, /^Stopped, checking why$/, []],
     [{ state: "stopped" }, /^Usage limit reached\. Reset/, []],
-  ])("says what a budget stop means: %o", (budgetStop, words, actions) => {
+  ])("says what a budget stop means: %o", (budgetStop, words, actions, snoozedUntil?: string) => {
     using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
     vi.useFakeTimers({ now: 0 });
     const resetAt = new Date(DAY_MS).toISOString();
@@ -103,6 +109,7 @@ describe("UsageLimitRecoveryCard", () => {
       ...failedThread(resetAt),
       limitRecovery: { runId: "run-1", resetAt, autoResume: budgetStop.state !== "stopped" },
       source: { budgetStop },
+      snoozedUntil: snoozedUntil ?? null,
     } as unknown as EnvironmentThreadShell;
     const container = document.createElement("div");
     const root = createRoot(container);

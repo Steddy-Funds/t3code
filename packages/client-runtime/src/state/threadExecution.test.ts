@@ -397,6 +397,13 @@ describe("thread execution presentation", () => {
         () => "14:05",
       )?.providerStartingLabel,
     ).toBe("Waiting for OMP's usage limit, next try: 14:05");
+    expect(
+      deriveThreadActivityRun(
+        { ...projection, runs: [{ ...held, limitedByBudget: true }] },
+        [{ instanceId, driver, displayName: "OMP" }],
+        () => "14:05",
+      )?.providerStartingLabel,
+    ).toBe("Paused, budget opens around 14:05");
   });
 });
 

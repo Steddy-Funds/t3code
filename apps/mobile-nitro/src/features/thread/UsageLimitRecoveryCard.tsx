@@ -88,7 +88,11 @@ function UsageLimitRecoveryCardContent(props: {
   const shownAt = resumesUpcoming ? displayAt : resetAt;
   const resetDate = shownAt ? formatResetDate(shownAt) : null;
   const budgetStop = thread.source.budgetStop;
-  const budgetPause = budgetPauseNotice(budgetStop, resumesUpcoming ? resetDate : null, m);
+  const budgetPause = budgetPauseNotice(
+    budgetStop,
+    budgetStop?.until === undefined || resetPassed ? null : formatResetDate(budgetStop.until),
+    m,
+  );
   const offersResume = budgetStop === undefined || budgetStop.state === "paused";
   const resetText =
     resetDate === null

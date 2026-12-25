@@ -55,6 +55,3 @@ export function budgetStopOf(
     Date.parse(resetAt) > DateTime.toEpochMillis(latestRun.completedAt ?? latestRun.requestedAt);
   return isDated ? { state: "paused", until: resetAt } : { state: "stopped" };
 }
-
-export const goesOnByItself = (stop: OrchestrationV2BudgetStop | undefined) =>
-  stop?.state === "paused" || stop?.state === "checking";

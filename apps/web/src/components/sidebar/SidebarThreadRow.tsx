@@ -1,3 +1,4 @@
+import { goesOnByItself } from "@t3tools/shared/budgetStop";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -494,7 +495,7 @@ function SidebarThreadTooltip({
             </div>
           </div>
         ) : null}
-        {thread.runtime?.lastError ? (
+        {thread.runtime?.lastError && !goesOnByItself(thread.source.budgetStop) ? (
           <div
             className={cn(
               "flex min-w-0 items-center gap-2",

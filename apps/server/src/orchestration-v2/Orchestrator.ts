@@ -212,7 +212,8 @@ import {
   runOutcome,
 } from "./RestartBackgroundNote.ts";
 import { isBudgetPauseMessage } from "../gatewayBudget/budgetPauseText.ts";
-import { budgetStopOf, goesOnByItself } from "../gatewayBudget/budgetStop.ts";
+import { budgetStopOf } from "../gatewayBudget/budgetStop.ts";
+import { goesOnByItself } from "@t3tools/shared/budgetStop";
 import { readChildAtFailure, withQueueNote, type StoppedChild } from "./QueueBehindFailure.ts";
 import {
   isBufferedProviderNotification,

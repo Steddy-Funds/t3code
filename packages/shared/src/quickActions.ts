@@ -20,12 +20,7 @@ export function storedQuickActions(
   return latest?.id === stored.runId && latest.status !== "rolled_back" ? stored : null;
 }
 
-export const momentText = (
-  at: number,
-  now: number,
-  zone: { readonly timeZone?: string; readonly isNamed?: boolean } = {},
-): string => {
-  const { timeZone, isNamed = false } = zone;
+const momentText = (at: number, now: number, timeZone: string | undefined): string => {
   const inZone = (options: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat("en-GB", { ...options, ...(timeZone && { timeZone }) });
   const day = inZone({ year: "numeric", month: "numeric", day: "numeric" });
@@ -34,7 +29,6 @@ export const momentText = (
     ...(!isToday && { day: "numeric", month: "short" }),
     hour: "2-digit",
     minute: "2-digit",
-    ...(isNamed && { timeZoneName: "short" }),
   }).format(at);
 };
 
@@ -45,9 +39,7 @@ export const quickActionLabel = (
 ): string =>
   moment === undefined
     ? label
-    : label.replace(moment.writtenInLabel, () =>
-        momentText(Date.parse(moment.at), now, timeZone === undefined ? {} : { timeZone }),
-      );
+    : label.replace(moment.writtenInLabel, () => momentText(Date.parse(moment.at), now, timeZone));
 
 const isKnownZone = (timeZone: string) => {
   try {

@@ -1,5 +1,5 @@
-import type { ThreadBudget, ThreadBudgetId, ThreadId } from "@t3tools/contracts";
-import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
+import type { ThreadBudget, ThreadId } from "@t3tools/contracts";
+import { budgetGoOnActions } from "@t3tools/shared/threadBudgetGoOn";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -12,37 +12,21 @@ import * as ThreadPause from "../orchestration-v2/ThreadPause.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { withStopMoved } from "./budgetChange.ts";
 import * as BudgetFigures from "./BudgetFigures.ts";
-import { type GoOnOffer, goOnOfferOf, isStoppedByOwnBudget } from "./budgetGoOn.ts";
+import { isAhead } from "./budgetPolicy.ts";
 import * as BudgetStore from "./BudgetStore.ts";
-import { dueAboveOf, isTopThread } from "./budgetTree.ts";
+import { isTopThread } from "./budgetTree.ts";
 
 export const make = Effect.gen(function* () {
   const store = yield* BudgetStore.BudgetStore;
   const figures = yield* BudgetFigures.BudgetFigures;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
 
-  const offered = new Map<ThreadBudgetId, GoOnOffer & Pick<ThreadBudget, "changedAt">>();
-
-  const offeredFor = ({ id, changedAt }: ThreadBudget) => {
-    const offer = offered.get(id);
-    return offer !== undefined && DateTime.Equivalence(offer.changedAt, changedAt)
-      ? offer
-      : undefined;
-  };
-
-  const placeOf = Effect.fnUntraced(function* (threadId: ThreadId, budget: ThreadBudget) {
-    const tree = yield* store.treeOf([threadId]);
-    const thread = tree.get(threadId);
-    const { budgets: settings } = yield* serverSettings.getSettings;
-    return {
-      dueAbove: thread === undefined ? null : dueAboveOf(tree, thread),
-      at: {
-        now: yield* DateTime.now,
-        usedUsd: yield* figures.usedUsd(budget),
-        isTop: thread !== undefined && isTopThread(tree, thread),
-        settings,
-      },
-    };
+  const isPassed = Effect.fnUntraced(function* (budget: ThreadBudget) {
+    const { usd, at } = budget.goOnTo ?? {};
+    return (
+      (at !== undefined && !isAhead(at, yield* DateTime.now)) ||
+      (usd !== undefined && (yield* figures.usedUsd(budget)) >= usd)
+    );
   });
 
   const orElse = <A>(threadId: ThreadId, instead: A) =>
@@ -55,34 +39,29 @@ export const make = Effect.gen(function* () {
   const source: QuickActionSource = {
     actionsFor: Effect.fn("BudgetQuickAction.actionsFor")(
       function* (thread, runs) {
-        const run = latestExecutedRun(runs);
-        const { budget } = thread;
-        if (run === null || budget == null || !isStoppedByOwnBudget(thread, budget)) return null;
-        const { at, dueAbove } = yield* placeOf(thread.id, budget);
-        const offer = goOnOfferOf(budget, at, dueAbove, offeredFor(budget)?.to);
-        if (offer === null) {
-          offered.delete(budget.id);
-          return null;
-        }
-        offered.set(budget.id, { ...offer, changedAt: budget.changedAt });
-        return { runId: run.id, actions: [offer.action] };
+        const offer = budgetGoOnActions(thread, runs);
+        if (offer === null || thread.budget == null) return null;
+        if (!(yield* isPassed(thread.budget))) return offer;
+        yield* figures.askToLook;
+        return null;
       },
       (effect, thread) => effect.pipe(orElse(thread.id, null)),
     ),
     onClick: Effect.fn("BudgetQuickAction.onClick")(
-      function* (thread, actionId) {
-        const { budget, pause } = thread;
-        if (budget == null || pause == null) return thread;
-        const offer = offeredFor(budget);
-        if (offer?.action.id !== actionId) return thread;
-        const { at } = yield* placeOf(thread.id, budget);
-        offered.delete(budget.id);
+      function* (thread) {
+        const { id: threadId, budget, pause } = thread;
+        if (budget?.goOnTo === undefined || pause == null) return thread;
+        const tree = yield* store.treeOf([threadId]);
+        const place = tree.get(threadId);
+        const { budgets: settings } = yield* serverSettings.getSettings;
+        const moved = withStopMoved(budget, budget.goOnTo, {
+          now: yield* DateTime.now,
+          usedUsd: yield* figures.usedUsd(budget),
+          isTop: place !== undefined && isTopThread(tree, place),
+          settings,
+        });
         yield* figures.askToLook;
-        return {
-          ...thread,
-          budget: withStopMoved(budget, offer.to, at),
-          pause: ThreadPause.dropCause(pause, budget.id),
-        };
+        return { ...thread, budget: moved, pause: ThreadPause.dropCause(pause, budget.id) };
       },
       (effect, thread) => effect.pipe(orElse(thread.id, thread)),
     ),

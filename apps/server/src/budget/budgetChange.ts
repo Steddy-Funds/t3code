@@ -89,7 +89,7 @@ export interface BudgetChangeAt {
 }
 
 const afterChange = (
-  { alerts, ...changed }: ThreadBudget,
+  { alerts, goOnTo: _goOnTo, ...changed }: ThreadBudget,
   { now, usedUsd, isTop, settings }: BudgetChangeAt,
 ): ThreadBudget => {
   const justAfter = DateTime.add(changed.changedAt, { milliseconds: 1 });

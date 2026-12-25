@@ -149,7 +149,9 @@ export const sentMessageContent = (
 ): Pick<QueuedThreadMessage, "text" | "context"> =>
   message.quickAction === undefined
     ? message
-    : quickActionMessage(message.quickAction.action, message.text, message.context);
+    : quickActionMessage(message.quickAction.action, message.text, message.context, {
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      });
 
 export interface ThreadSettingsSnapshot {
   readonly modelSelection: ModelSelectionType;

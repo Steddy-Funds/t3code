@@ -1,22 +1,322 @@
 import {
+  type ChatAttachment,
+  type ComposerContextRecord,
   type MailAgentMessage,
-  MailboxNotAvailableError,
+  type MailAnswer,
+  type MailCard,
+  mailCardOf,
+  type MailComment,
   type MailId,
+  mailOpenAsks,
+  type MailQuestion,
   type MailUserMessage,
+  type ReviewCommentContextRecord,
 } from "@t3tools/contracts";
-import * as Effect from "effect/Effect";
+import {
+  formatComposerContextReference,
+  sanitizeComposerContextLabel,
+  toKindScopedComposerContextId,
+} from "@t3tools/shared/composerContextReferences";
+import { imageCommentSectionId } from "@t3tools/shared/reviewNote";
+import { breakMentions, truncate } from "@t3tools/shared/String";
+
+const AGENT_TEXT_MAX_CHARS = 200;
+const CHIP_MAX_CHARS = 60;
+const QUOTE_MAX_CHARS = 2_000;
+const ALL_QUOTES_MAX_CHARS = 10_000;
+const OPEN_QUESTIONS_SHOWN = 10;
+
+export interface MailReplyMessageInput {
+  readonly mailId: MailId;
+  readonly title: string;
+  readonly earlier: ReadonlyArray<MailAgentMessage | MailUserMessage>;
+  readonly message: MailUserMessage;
+  readonly originalPath: (seq: number, file: string) => string | undefined;
+  readonly attached: ReadonlyMap<string, ChatAttachment>;
+}
 
 export interface MailReplyMessage {
   readonly text: string;
   readonly typedLength: number;
+  readonly records: ReadonlyArray<ComposerContextRecord>;
 }
 
-export const mailReplyMessage = Effect.fn("mailReplyMessage")(
-  (_input: {
-    readonly mailId: MailId;
-    readonly title: string;
-    readonly earlier: ReadonlyArray<MailAgentMessage | MailUserMessage>;
-    readonly message: MailUserMessage;
-  }): Effect.Effect<MailReplyMessage, MailboxNotAvailableError> =>
-    Effect.fail(new MailboxNotAvailableError({ operation: "mailReplyMessage" })),
-);
+interface Remark {
+  readonly record: ReviewCommentContextRecord;
+  readonly about: string;
+}
+
+const inert = (text: string) => breakMentions(text).replaceAll("t3-context:", "t3-context\u2060:");
+
+const named = (text: string, maxChars = AGENT_TEXT_MAX_CHARS) =>
+  `"${truncate(inert(text.replace(/\s+/g, " ").trim()), maxChars)}"`;
+
+const briefly = (text: string) => named(text, CHIP_MAX_CHARS);
+
+const quoted = (words: string) =>
+  words
+    .split(/\r\n?|\n/)
+    .map((line) => `  > ${line}`.trimEnd())
+    .join("\n");
+
+const agentMessages = (messages: MailReplyMessageInput["earlier"]) =>
+  messages.filter((said) => said.by === "agent");
+
+const answerLine = (question: MailQuestion | undefined, id: string, answer: MailAnswer) => {
+  const asked = named(question?.question ?? id);
+  if ("typed" in answer) return `- ${asked}, in their own words:\n${quoted(answer.typed)}`;
+  if (answer.picked.length === 0) return `- ${asked}: none of these`;
+  const labels = answer.picked.map((picked) => {
+    const option = question?.options.find(({ label, value }) => (value ?? label) === picked);
+    return named(option?.label ?? picked);
+  });
+  return `- ${asked}: ${labels.join(", ")}`;
+};
+
+const pictureRoles = (said: MailAgentMessage, name: string) => {
+  const file = said.files.find((each) => each.name === name);
+  const desktop = said.files.find(({ mobile }) => mobile === name);
+  const compared = Object.values(said.cards ?? {}).flatMap(({ title, full }) =>
+    full.preset === "before_after"
+      ? full.pairs.flatMap(({ before, after }) => [
+          ...(before === name ? [`"before" in ${briefly(title)}`] : []),
+          ...(after === name ? [`"after" in ${briefly(title)}`] : []),
+        ])
+      : [],
+  );
+  return [
+    ...(file?.caption ? [`caption ${briefly(file.caption)}`] : []),
+    ...(desktop === undefined ? [] : [`the phone version of ${briefly(desktop.name)}`]),
+    ...compared,
+  ];
+};
+
+const documentTitle = (said: MailAgentMessage, file: string) =>
+  said.documents?.find((document) => document.file === file)?.title ??
+  Object.values(said.cards ?? {}).find(
+    ({ full }) => full.preset === "document" && full.file === file,
+  )?.title ??
+  file;
+
+const rowOf = (card: MailCard | undefined, id: string) =>
+  card?.full.preset === "results" ? card.full.rows.find((row) => row.id === id) : undefined;
+
+const remarkOf = (
+  { mailId, earlier, message, originalPath, attached }: MailReplyMessageInput,
+  comment: MailComment,
+  quoteChars: number,
+): Remark | null => {
+  const { seq, on } = comment;
+  const said = agentMessages(earlier).find((each) => each.seq === seq);
+  if (said === undefined) return null;
+
+  const remark = (
+    about: string,
+    place: { label: string; file: string; range: string; quote?: string },
+    rest: Partial<ReviewCommentContextRecord> = {},
+  ): Remark => ({
+    about,
+    record: {
+      version: 1,
+      contextId: toKindScopedComposerContextId("review-comment", `${message.id}-${comment.id}`),
+      kind: "review-comment",
+      label: sanitizeComposerContextLabel(
+        truncate(inert(place.label), CHIP_MAX_CHARS),
+        "review-comment",
+      ),
+      sectionId: `mail:${mailId}:${seq}`,
+      sectionTitle: "Mail comment",
+      filePath: place.file,
+      startIndex: 0,
+      endIndex: 0,
+      rangeLabel: truncate(place.range, CHIP_MAX_CHARS),
+      text: comment.text,
+      diff: truncate(place.quote ?? "", quoteChars),
+      fenceLanguage: "text",
+      ...rest,
+    },
+  });
+  const pathOf = (file: string) => {
+    const path = originalPath(seq, file);
+    return path !== undefined && path.length <= 2_048 ? path : file;
+  };
+  const mail = `mail ${mailId}, message ${seq}`;
+
+  switch (on.what) {
+    case "picture": {
+      if (!said.files.some(({ name }) => name === on.file)) return null;
+      const path = originalPath(seq, on.file);
+      const image =
+        path !== undefined && path.length <= 4_096
+          ? ({ source: "file", path } as const)
+          : ({ source: "mail-file", mailId, seq, file: on.file } as const);
+      const marked = on.marked === undefined ? undefined : attached.get(on.marked);
+      return remark(
+        [`the picture ${briefly(on.file)}`, ...pictureRoles(said, on.file)].join(", "),
+        { label: `pin ${on.pin} on ${on.file}`, file: pathOf(on.file), range: `pin ${on.pin}` },
+        {
+          sectionId: imageCommentSectionId(image),
+          image: {
+            image,
+            name: on.file,
+            x: on.x,
+            y: on.y,
+            pin: on.pin,
+            ...(marked?.type === "image"
+              ? { markedContextId: toKindScopedComposerContextId("image", marked.id) }
+              : {}),
+          },
+        },
+      );
+    }
+    case "text": {
+      const title = on.file === null ? "your message" : documentTitle(said, on.file);
+      const heading = on.heading?.trim();
+      return remark(
+        `a passage of ${on.file === null ? title : briefly(title)}${heading ? `, under ${briefly(heading)}` : ""}`,
+        {
+          label: `passage of ${title}`,
+          file: on.file === null ? mail : pathOf(on.file),
+          range: heading || "passage",
+          quote: on.quote,
+        },
+        { startIndex: on.start, endIndex: on.end },
+      );
+    }
+    case "result": {
+      const card = mailCardOf(said.cards, on.card);
+      const row = rowOf(card, on.row);
+      if (card === undefined || row === undefined) return null;
+      return remark(`the result ${briefly(row.title)} (${row.state}) in ${briefly(card.title)}`, {
+        label: row.title,
+        file: mail,
+        range: row.title,
+        quote: [row.note, row.detail].filter(Boolean).join("\n"),
+      });
+    }
+    case "html": {
+      const card = mailCardOf(said.cards, on.card);
+      if (card === undefined) return null;
+      const part = on.part?.trim();
+      return remark(
+        `${part ? `the part ${briefly(part)} of ` : ""}the page ${briefly(card.title)}`,
+        {
+          label: part || card.title,
+          file: card.full.preset === "html" ? pathOf(card.full.file) : mail,
+          range: part || "whole page",
+          quote: on.quote ?? "",
+        },
+      );
+    }
+    case "question": {
+      const question = agentMessages(earlier)
+        .flatMap(({ questions = [] }) => questions)
+        .find(({ id }) => id === on.question);
+      if (question === undefined) return null;
+      return remark(`the question ${briefly(question.question)}`, {
+        label: question.header || question.question,
+        file: mail,
+        range: "question",
+        quote: question.question,
+      });
+    }
+  }
+};
+
+const attachmentRecord = ({
+  type,
+  id,
+  name,
+  mimeType,
+  sizeBytes,
+}: ChatAttachment): ComposerContextRecord => {
+  const kind = type === "image" ? "image" : "file";
+  const record = {
+    version: 1,
+    contextId: toKindScopedComposerContextId(kind, id),
+    label: sanitizeComposerContextLabel(name, kind),
+    attachmentId: id,
+    name,
+    mimeType,
+    sizeBytes,
+  } as const;
+  return kind === "image" ? { ...record, kind } : { ...record, kind };
+};
+
+const section = (title: string, lines: ReadonlyArray<string>) =>
+  lines.length === 0 ? [] : [[title, ...lines].join("\n")];
+
+export const mailReplyMessage = (input: MailReplyMessageInput): MailReplyMessage => {
+  const { mailId, title, earlier, message, attached } = input;
+  const { bundle, reply } = message;
+  const before = mailOpenAsks(earlier);
+  const stillOpen = mailOpenAsks([...earlier, message]).questions;
+  const questions = agentMessages(earlier).flatMap((said) => said.questions ?? []);
+  const clicked =
+    reply.action &&
+    before.actions.find(({ id, label }) => id === reply.action?.id && label === reply.action.label);
+
+  const quoteChars = Math.min(
+    QUOTE_MAX_CHARS,
+    Math.floor(ALL_QUOTES_MAX_CHARS / Math.max(reply.comments.length, 1)),
+  );
+  const remarks = reply.comments.map((comment) => ({
+    comment,
+    remark: remarkOf(input, comment, quoteChars),
+  }));
+  const attachments = reply.files.flatMap(({ name }) => attached.get(name) ?? []);
+  const attachmentRecords = attachments.map(attachmentRecord);
+  const lost = reply.files.filter(({ name }) => !attached.has(name));
+
+  const answers = Object.entries(reply.answers).map(([id, answer]) =>
+    answerLine(
+      questions.find((question) => question.id === id),
+      id,
+      answer,
+    ),
+  );
+  const open = stillOpen
+    .slice(0, OPEN_QUESTIONS_SHOWN)
+    .map(({ question }) => `- ${named(question)}`);
+  const comments = remarks.map(({ comment, remark }) =>
+    remark === null
+      ? `- On something in message ${comment.seq} that isn't there any more:\n${quoted(comment.text)}`
+      : `- ${formatComposerContextReference(remark.record)}: on ${remark.about}`,
+  );
+
+  const fromT3 = [
+    [
+      `The user answered your mail ${named(title)} (${mailId}).`,
+      "Answer with `t3_mail`, action `reply`: the user reads the mail, not this thread.",
+    ].join("\n"),
+    ...(bundle === undefined
+      ? []
+      : [`This reply went to ${bundle.mails} mails at once. Yours is row ${bundle.row}.`]),
+    ...(clicked?.says === undefined
+      ? []
+      : [`They clicked ${named(clicked.label)}, which says:\n${quoted(inert(clicked.says))}`]),
+    ...(reply.action !== undefined && clicked === undefined
+      ? [`They clicked ${named(reply.action.label)}, which the mail doesn't offer any more.`]
+      : []),
+    ...section("Their answers:", answers),
+    ...section("Not answered yet:", [
+      ...open,
+      ...(stillOpen.length > open.length ? [`- and ${stillOpen.length - open.length} more`] : []),
+    ]),
+    ...section("Their comments:", comments),
+    ...section("Files they added:", [
+      ...attachmentRecords.map((record) => `- ${formatComposerContextReference(record)}`),
+      ...lost.map(({ name }) => `- ${named(name)}: it couldn't be attached`),
+    ]),
+  ];
+
+  const typed = [clicked?.label.trim() ?? "", reply.text.trim()].filter(Boolean).join("\n\n");
+  return {
+    text: [...fromT3, ...(typed === "" ? [] : ["They say:", typed])].join("\n\n"),
+    typedLength: typed.length,
+    records: [
+      ...attachmentRecords,
+      ...remarks.flatMap(({ remark }) => (remark === null ? [] : [remark.record])),
+    ],
+  };
+};

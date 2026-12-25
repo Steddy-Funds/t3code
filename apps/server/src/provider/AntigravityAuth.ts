@@ -45,6 +45,29 @@ const NO_RESPONSE_MESSAGE =
   "Antigravity has not reached Google after 30 seconds. Check this machine's network connection. Broken IPv6 is a common cause.";
 const UNREACHABLE_MESSAGE =
   "Antigravity could not reach Google. Check this machine's network connection, then start sign-in again.";
+const GOOGLE_MESSAGES = {
+  noResponse: NO_RESPONSE_MESSAGE,
+  unreachable: UNREACHABLE_MESSAGE,
+  expired: "Google sign-in expired. Start sign-in again.",
+  notStarted: "Could not start Google sign-in. Try again.",
+  cancelled: "Google sign-in was cancelled.",
+  cancelledBySignOut: "Google sign-in was cancelled by sign-out.",
+  signedOut: "Signed out of Google.",
+  startAgain: "Start sign-in again.",
+  busy: "Antigravity sign-in or sign-out is in progress. Try again after it finishes.",
+};
+const GATEWAY_MESSAGES: typeof GOOGLE_MESSAGES = {
+  noResponse:
+    "Antigravity has not opened a session after 30 seconds. It may still be loading the gateway's models.",
+  unreachable: "Antigravity did not open a session through the gateway. Connect again.",
+  expired: "Antigravity took too long to connect to the gateway. Connect again.",
+  notStarted: "Could not start the connection to the gateway. Try again.",
+  cancelled: "The connection to the gateway was cancelled.",
+  cancelledBySignOut: "The connection to the gateway was cancelled.",
+  signedOut: "Disconnected from the gateway.",
+  startAgain: "Connect again.",
+  busy: "Antigravity is connecting to the gateway or disconnecting from it. Try again after it finishes.",
+};
 const FORWARDING_FAILED_MESSAGE = "Could not deliver the sign-in response. Start sign-in again.";
 const LOGIN_CODE_FIELD = "code";
 const isSetupError = Schema.is(ProviderSetupError);
@@ -113,6 +136,7 @@ export interface AntigravityAuthOptions<
   readonly onSignedOut: Effect.Effect<void>;
   readonly forwardCallback?: (callback: URL) => Effect.Effect<void, ProviderSetupError>;
   readonly usesBrowser?: boolean;
+  readonly gateway?: boolean;
   /** Undefined when the runtime signs in through ACP `authenticate` and T3's browser helper. */
   readonly codeLogin?: (input: {
     readonly onAuthorizationUrl: (url: string) => Effect.Effect<void, AcpErrors.AcpError>;
@@ -138,7 +162,11 @@ function visibleSnapshot(snapshot: AuthSnapshot, ownerSessionId: string): Provid
   };
 }
 
-function safeAuthFailure(cause: Cause.Cause<unknown>, usesBrowser: boolean): string {
+function safeAuthFailure(
+  cause: Cause.Cause<unknown>,
+  usesBrowser: boolean,
+  startAgain: string,
+): string {
   const error = Cause.findErrorOption(cause);
   if (Option.isSome(error)) {
     if (isSetupError(error.value)) {
@@ -156,7 +184,7 @@ function safeAuthFailure(cause: Cause.Cause<unknown>, usesBrowser: boolean): str
           : code !== undefined
             ? ` with code ${code}`
             : "";
-      return `Antigravity exited unexpectedly${reason}. Start sign-in again.`;
+      return `Antigravity exited unexpectedly${reason}. ${startAgain}`;
     }
     if (isAcpRequestError(error.value)) {
       if (error.value.errorMessage.includes("SUBSCRIPTION_REQUIRED")) {
@@ -186,6 +214,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
   const random = yield* SecureRandom.SecureRandom;
   const instanceScope = yield* Scope.Scope;
   const usesBrowser = options.usesBrowser ?? true;
+  const messages = options.gateway ? GATEWAY_MESSAGES : GOOGLE_MESSAGES;
   const lock = yield* Semaphore.make(1);
   const closed = yield* Deferred.make<void>();
   const emptyState: ProviderAuthState = {
@@ -244,7 +273,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
                 "startProcess",
                 operation === "closed"
                   ? "This Antigravity session belongs to a provider instance that was reconfigured. Send the message again to start a new session."
-                  : "Antigravity sign-in or sign-out is in progress. Try again after it finishes.",
+                  : messages.busy,
               );
             }
             processes.add(owned);
@@ -288,7 +317,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
             ? usesBrowser
               ? "Signed in with Google."
               : "Connected to Antigravity."
-            : safeAuthFailure(result.cause, usesBrowser),
+            : safeAuthFailure(result.cause, usesBrowser, messages.startAgain),
         });
       }),
     );
@@ -361,7 +390,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
       yield* runtime.initialize();
       flow.initialized = true;
       yield* Fiber.interrupt(startupHint);
-      yield* publishStartingHint(flow, NO_RESPONSE_HINT_MS, NO_RESPONSE_MESSAGE);
+      yield* publishStartingHint(flow, NO_RESPONSE_HINT_MS, messages.noResponse);
       const started = yield* runtime.start();
       yield* lock.withPermits(1)(
         Effect.gen(function* () {
@@ -387,9 +416,9 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
               setupError(
                 "start",
                 flow.state.phase !== "starting"
-                  ? "Google sign-in expired. Start sign-in again."
+                  ? messages.expired
                   : flow.initialized
-                    ? UNREACHABLE_MESSAGE
+                    ? messages.unreachable
                     : NOT_RESPONDING_MESSAGE,
               ),
             ),
@@ -440,7 +469,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
     }
     const now = yield* Clock.currentTimeMillis;
     if (now >= flow.expiresAtMillis) {
-      return yield* setupError(name, "Google sign-in expired. Start sign-in again.");
+      return yield* setupError(name, messages.expired);
     }
     return flow;
   });
@@ -458,11 +487,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
             }
             const flowId = yield* random
               .uuidV4()
-              .pipe(
-                Effect.mapError(() =>
-                  setupError("start", "Could not start Google sign-in. Try again."),
-                ),
-              );
+              .pipe(Effect.mapError(() => setupError("start", messages.notStarted)));
             const expiresAtMillis = (yield* Clock.currentTimeMillis) + AUTH_TIMEOUT_MS;
             const state: ProviderAuthState = {
               ...emptyState,
@@ -581,7 +606,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
     }),
     cancel: Effect.fn("AntigravityAuth.cancel")(function* (ownerSessionId, flowId) {
       const flow = yield* lock.withPermits(1)(requireFlow(ownerSessionId, flowId, "cancel"));
-      yield* stopFlow(flow, "cancelled", "Google sign-in was cancelled.");
+      yield* stopFlow(flow, "cancelled", messages.cancelled);
       return flow.state;
     }),
     logout: Effect.fn("AntigravityAuth.logout")(function* (stopSessions) {
@@ -602,7 +627,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
                   phase: "cancelled",
                   authorizationUrl: null,
                   expiresAt: null,
-                  message: "Google sign-in was cancelled by sign-out.",
+                  message: messages.cancelledBySignOut,
                 });
               }
               return currentFlow;
@@ -643,7 +668,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
                   ...emptyState,
                   phase: Exit.isSuccess(result) ? "idle" : "failed",
                   message: Exit.isSuccess(result)
-                    ? "Signed out of Google."
+                    ? messages.signedOut
                     : "Antigravity sign-out failed. Try again.",
                 },
               });

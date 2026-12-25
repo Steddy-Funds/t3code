@@ -33,6 +33,19 @@ const API_ERROR =
   /Error (\d{3}), Message: ((?:(?!, Status: |Error \d{3}, Message: ).)+), Status: ([A-Z_]+|\d{3}[^,\n]*)/s;
 // Antigravity 1.5 with a Google account writes "STATUS (code NNN): message".
 const STATUS_ERROR = /(?<![A-Z_])([A-Z_]+) \(code (\d{3})\): (\P{Cc}+)/u;
+// In gateway mode agy writes an answer without a Google status as "request failed (code NNN): body".
+const GATEWAY_ERROR = /\brequest failed \(code (\d{3})\): /;
+const PRINTABLE_START = /^\P{Cc}+/u;
+const decodeGatewayBody = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      error: Schema.Union([
+        Schema.String,
+        Schema.Struct({ message: Schema.String, code: Schema.optionalKey(Schema.Unknown) }),
+      ]),
+    }),
+  ),
+);
 // Newer Antigravity builds attach the HTTP JSON body (pretty-printed or compact) to the error step.
 const ERROR_JSON_START = /\{\s*"error"\s*:/g;
 const decodeVerificationError = Schema.decodeUnknownOption(
@@ -73,6 +86,10 @@ const RETRY_DELAY =
   /\bretryDelay"?\s*:\s*"?((?:\d+(?:\.\d+)?(?:ns|us|µs|μs|ms|h|m|s))+)(?=[\s\]",}])/;
 // Antigravity 1.5 may state the reset only in the message: "... Resets in 4m42s.".
 const RESETS_IN = /\bResets in ((?:\d+(?:\.\d+)?(?:ns|us|µs|μs|ms|h|m|s))+)(?!\w|\.\d)/;
+// CLIProxyAPI's own cooldown body, and the quota message it passes on from Google.
+const GATEWAY_RESET_SECONDS = /"reset_seconds"\s*:\s*(\d+)/;
+const GATEWAY_RESET_AFTER =
+  /\bwill reset after ((?:\d+(?:\.\d+)?(?:ns|us|µs|μs|ms|h|m|s))+)(?!\w|\.\d)/;
 const GO_DURATION_PART = /(\d+(?:\.\d+)?)(ns|us|µs|μs|ms|h|m|s)/g;
 const GO_DURATION_UNIT_MS: Record<string, number> = {
   ns: 1e-6,
@@ -194,12 +211,24 @@ const lastStepAfter =
     };
   };
 
-function resetAtFrom(text: string, now: DateTime.Utc | undefined): string | undefined {
+function gatewayResetDelay(text: string): string | undefined {
+  const seconds = GATEWAY_RESET_SECONDS.exec(text)?.[1];
+  return seconds === undefined ? GATEWAY_RESET_AFTER.exec(text)?.[1] : `${seconds}s`;
+}
+
+function resetAtFrom(
+  text: string,
+  now: DateTime.Utc | undefined,
+  gateway: boolean,
+): string | undefined {
   // makeProviderFailure drops a timestamp that does not parse, so fall back to the delay.
   const timestamp = RESET_TIMESTAMP.exec(text)?.[1];
   if (timestamp !== undefined && Option.isSome(DateTime.make(timestamp))) return timestamp;
   const delay =
-    RESET_DELAY.exec(text)?.[1] ?? RETRY_DELAY.exec(text)?.[1] ?? RESETS_IN.exec(text)?.[1];
+    RESET_DELAY.exec(text)?.[1] ??
+    RETRY_DELAY.exec(text)?.[1] ??
+    RESETS_IN.exec(text)?.[1] ??
+    (gateway ? gatewayResetDelay(text) : undefined);
   if (delay === undefined || now === undefined) return undefined;
   let delayMs = 0;
   for (const [, amount, unit] of delay.matchAll(GO_DURATION_PART)) {
@@ -242,6 +271,39 @@ function balancedJsonObject(text: string, start: number): string | undefined {
   return undefined;
 }
 
+function gatewayFailure(
+  text: string,
+  reachedModel: boolean,
+  now: DateTime.Utc | undefined,
+): OrchestrationV2ProviderFailure | undefined {
+  const match = GATEWAY_ERROR.exec(text);
+  if (match === null) return undefined;
+  const start = match.index + match[0].length;
+  const body =
+    (text[start] === "{" ? balancedJsonObject(text, start) : undefined) ??
+    PRINTABLE_START.exec(text.slice(start))?.[0] ??
+    "";
+  const decoded = Option.getOrUndefined(decodeGatewayBody(body))?.error;
+  const message = (typeof decoded === "string" ? decoded : (decoded?.message ?? body)).trim();
+  const httpStatus = Number(match[1]);
+  const summary =
+    httpStatus === 401
+      ? "The gateway refused the key"
+      : httpStatus >= 500
+        ? "The gateway failed"
+        : "The gateway refused this turn";
+  return makeProviderFailure({
+    class: httpStatus === 429 ? "usage_limit" : "provider_error",
+    message: `${summary} (HTTP ${httpStatus})${message ? `: ${message}` : "."}`,
+    providerText: body,
+    code: `HTTP_${httpStatus}`,
+    // A refused key is no lost sign-in, which is what a 401 means to the outage check.
+    httpStatus: httpStatus === 401 ? null : httpStatus,
+    retryable: httpStatus === 429 || httpStatus >= 500 || (httpStatus === 404 && reachedModel),
+    resetAt: resetAtFrom(text, now, true) ?? null,
+  });
+}
+
 function verificationErrorInfo(text: string) {
   for (const match of text.matchAll(ERROR_JSON_START)) {
     const json = balancedJsonObject(text, match.index);
@@ -260,6 +322,7 @@ function turnFailure(
   stopReason: EffectAcpSchema.StopReason,
   step: LastStep | undefined,
   now: DateTime.Utc | undefined,
+  gateway: boolean,
 ):
   | {
       readonly failure: OrchestrationV2ProviderFailure;
@@ -281,10 +344,12 @@ function turnFailure(
     return reusable(
       makeProviderFailure({
         class: "usage_limit",
-        message: "You have reached your Antigravity quota for this period.",
+        message: gateway
+          ? "The gateway has no Antigravity quota left for this model."
+          : "You have reached your Antigravity quota for this period.",
         code: apiError?.[3] ?? "QUOTA_EXHAUSTED",
         retryable: true,
-        resetAt: resetAtFrom(text, now) ?? null,
+        resetAt: resetAtFrom(text, now, gateway) ?? null,
       }),
     );
   }
@@ -312,7 +377,9 @@ function turnFailure(
       threadDisposition: "broken",
     };
   }
-  const verification = verificationErrorInfo(text);
+  const refusal = gateway ? gatewayFailure(text, step?.reachedModel === true, now) : undefined;
+  if (refusal !== undefined) return reusable(refusal);
+  const verification = gateway ? undefined : verificationErrorInfo(text);
   if (verification !== undefined) {
     return reusable(
       makeProviderFailure({
@@ -331,7 +398,9 @@ function turnFailure(
         class: "transport_error",
         message: streamIdleTimeout
           ? "Antigravity timed out waiting for a response from the server. Retry this turn."
-          : "There was a network issue connecting to Antigravity. Retry this turn.",
+          : gateway
+            ? "Antigravity could not reach the gateway. Retry this turn."
+            : "There was a network issue connecting to Antigravity. Retry this turn.",
         code: streamIdleTimeout ? "STREAM_IDLE_TIMEOUT" : "NETWORK_ERROR",
         retryable: true,
       });
@@ -356,7 +425,7 @@ function turnFailure(
     code: status ?? null,
     httpStatus: Number(httpStatus) || null,
     retryable: rateLimited || transientNotFound || Number(httpStatus) >= 500,
-    resetAt: resetAtFrom(text, now) ?? null,
+    resetAt: resetAtFrom(text, now, gateway) ?? null,
   });
   return transientNotFound
     ? { failure, threadDisposition: "reusable", resumeWith: "continue" }
@@ -390,9 +459,10 @@ export const watchAntigravityPromptOutcome = Effect.fn("AntigravityTurnOutcome.w
   profileDirectory: string,
   sessionId: string,
   turnStart?: PromptOutcomeCheck,
+  gateway = false,
 ) {
   const typedOnly: PromptOutcomeCheck = (result) =>
-    DateTime.now.pipe(Effect.map((now) => turnFailure(result.stopReason, undefined, now)));
+    DateTime.now.pipe(Effect.map((now) => turnFailure(result.stopReason, undefined, now, gateway)));
   if (!NATIVE_SESSION_ID.test(sessionId)) return typedOnly;
   const segments = [...conversationSegments, `${sessionId}.db`];
   const before = yield* Effect.tryPromise({
@@ -469,7 +539,7 @@ export const watchAntigravityPromptOutcome = Effect.fn("AntigravityTurnOutcome.w
     // A retired prompt's check runs long after the error, so a relative delay has no anchor.
     const retired = options?.retired === true;
     const now = retired ? undefined : yield* DateTime.now;
-    const failure = turnFailure(result.stopReason, step, now);
+    const failure = turnFailure(result.stopReason, step, now, gateway);
     // The reply finished but session/prompt never answered.
     const finished = retired && failure === undefined && step?.plannerFinal === true;
     return finished ? ("completed" as const) : failure;

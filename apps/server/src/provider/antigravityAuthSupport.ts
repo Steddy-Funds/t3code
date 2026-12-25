@@ -83,6 +83,8 @@ const removedEnvironmentKeys = new Set([
   "CHROME_CRASHPAD_PIPE_NAME",
 ]);
 
+const gatewayEnvironmentPrefix = "AGY_LLM_GATEWAY_";
+
 export interface AntigravityProfile {
   readonly platform: NodeJS.Platform;
   readonly geminiHome: string;
@@ -95,6 +97,9 @@ export interface AntigravityProfile {
 export interface AntigravityAuthConfig {
   readonly authMethod: AntigravityAuthMethod;
   readonly apiKey: string;
+  /** Without a trailing path; see `antigravityGatewayAddress`. */
+  readonly gatewayUrl?: string;
+  readonly gatewayKey?: string;
   readonly gcpProject: string;
   readonly gcpLocation: string;
 }
@@ -120,7 +125,27 @@ export function antigravityAuthLabel(authMethod: AntigravityAuthMethod): string 
       return "Gemini API key";
     case "agent-platform":
       return "Agent Platform";
+    case "gateway":
+      return "Gateway";
   }
+}
+
+const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** agy appends `/v1beta` itself and refuses plain HTTP to any host but this one. */
+export function antigravityGatewayAddress(value: string): string | undefined {
+  const url = URL.parse(value.trim());
+  if (
+    url === null ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.search !== "" ||
+    url.hash !== "" ||
+    !(url.protocol === "https:" || (url.protocol === "http:" && loopbackHosts.has(url.hostname)))
+  ) {
+    return undefined;
+  }
+  return `${url.origin}${url.pathname.replace(/\/+$/, "").replace(/\/v1(?:beta)?$/, "")}`;
 }
 
 export function antigravityAuthConfigIssue(auth: AntigravityAuthConfig): string | null {
@@ -137,6 +162,11 @@ export function antigravityAuthConfigIssue(auth: AntigravityAuthConfig): string 
       return auth.apiKey || (auth.gcpProject && auth.gcpLocation)
         ? null
         : "Agent Platform needs an API key, or a GCP project and location, in the Antigravity provider settings.";
+    case "gateway":
+      if (!auth.gatewayUrl) {
+        return "Enter the gateway address in the Antigravity provider settings. It needs HTTPS, or HTTP on this host.";
+      }
+      return auth.gatewayKey ? null : "Enter a gateway key in the Antigravity provider settings.";
   }
 }
 
@@ -208,7 +238,10 @@ function antigravityEnvironment(
   const environment: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(baseEnv)) {
     // Windows treats environment keys as case-insensitive. Remove aliases too.
-    if (!removedEnvironmentKeys.has(key.toUpperCase())) environment[key] = value;
+    const name = key.toUpperCase();
+    if (removedEnvironmentKeys.has(name)) continue;
+    if (auth.authMethod === "gateway" && name.startsWith(gatewayEnvironmentPrefix)) continue;
+    environment[key] = value;
   }
   // Put the GCP pair in settings.json because GOOGLE_API_KEY takes precedence in the environment.
   const credential =
@@ -216,7 +249,12 @@ function antigravityEnvironment(
       ? { GEMINI_API_KEY: auth.apiKey }
       : auth.authMethod === "agent-platform" && auth.apiKey
         ? { GOOGLE_API_KEY: auth.apiKey }
-        : {};
+        : auth.authMethod === "gateway"
+          ? {
+              AGY_LLM_GATEWAY_URL: auth.gatewayUrl,
+              AGY_LLM_GATEWAY_API_KEY: auth.gatewayKey,
+            }
+          : {};
   return {
     ...environment,
     ...credential,

@@ -297,7 +297,13 @@ import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAcco
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as ThreadUsageService from "./usage/ThreadUsageService.ts";
 import * as TokenBurnRates from "./usage/TokenBurnRates.ts";
-import * as ThreadBudgets from "./budget/ThreadBudgets.ts";
+import * as BudgetCounting from "./budget/BudgetCounting.ts";
+import * as BudgetFigures from "./budget/BudgetFigures.ts";
+import * as BudgetMessages from "./budget/BudgetMessages.ts";
+import * as BudgetPauses from "./budget/BudgetPauses.ts";
+import * as BudgetStore from "./budget/BudgetStore.ts";
+import * as ThreadBudgetsLive from "./budget/ThreadBudgetsLive.ts";
+import * as ThreadBudgetWorker from "./budget/ThreadBudgetWorker.ts";
 import * as TurnUsageCorrections from "./usage/TurnUsageCorrections.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
@@ -825,7 +831,7 @@ const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
   ),
   Layer.provide(UsageLimitSources.layerResetFallback),
   Layer.provide(GatewayKeyBudget.layer),
-  Layer.provide(GatewayKeys.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
+  Layer.provideMerge(GatewayKeys.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
   Layer.provide(layerTaskFolders),
   Layer.provide(layerScheduledTaskWebhookOrigin),
   Layer.provide(ProviderUsageAnalytics.layer),
@@ -1125,8 +1131,19 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   ),
 );
 
-const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
-  Layer.provideMerge(ThreadBudgets.layerNone),
+const layerThreadBudgets = ThreadBudgetsLive.layer.pipe(
+  Layer.provide(ThreadBudgetWorker.layer),
+  Layer.provide(BudgetMessages.layer),
+  Layer.provide(BudgetPauses.layerNone),
+  Layer.provide(BudgetCounting.layer),
+  Layer.provide(
+    Layer.mergeAll(RuntimeLayer.layerEventSink, IdAllocator.layer, ProjectionStoreV2.layer),
+  ),
+);
+
+const layerRuntimeDependencies = layerThreadBudgets.pipe(
+  Layer.provideMerge(layerRuntimeCoreDependencies),
+  Layer.provideMerge(Layer.merge(BudgetFigures.layer, BudgetStore.layer)),
   Layer.provideMerge(layerThreadUsage),
   Layer.provideMerge(layerBackground),
   // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.

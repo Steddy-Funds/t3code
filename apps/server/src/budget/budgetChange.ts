@@ -1,0 +1,128 @@
+import type {
+  ThreadBudget,
+  ThreadBudgetAlerts,
+  ThreadBudgetId,
+  ThreadBudgetSettings,
+  ThreadBudgetStop,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+
+import {
+  alertsStillOn,
+  type BudgetFigures,
+  standingOf,
+  stepsReached,
+  wentOnAfter,
+} from "./budgetPolicy.ts";
+
+export interface BudgetBasis {
+  readonly id: ThreadBudgetId;
+  readonly changedAt: DateTime.Utc;
+}
+
+export const basisOf = (budget: ThreadBudget | null): BudgetBasis | null =>
+  budget === null ? null : { id: budget.id, changedAt: budget.changedAt };
+
+const isBasedOn = (current: ThreadBudget | null, basis: BudgetBasis | null) =>
+  current === null || basis === null
+    ? current === basis
+    : current.id === basis.id && DateTime.Equivalence(current.changedAt, basis.changedAt);
+
+const mergedAlerts = (
+  current: ThreadBudgetAlerts | undefined,
+  next: ThreadBudgetAlerts | undefined,
+) => (current === undefined && next === undefined ? {} : { alerts: { ...next, ...current } });
+
+const isUnchanged = (current: ThreadBudget, next: ThreadBudget) =>
+  DateTime.Equivalence(current.changedAt, next.changedAt);
+
+export const budgetAfterWrite = (
+  current: ThreadBudget | null,
+  write: { readonly basedOn: BudgetBasis | null; readonly budget: ThreadBudget | null },
+): { readonly isRefused: boolean; readonly budget: ThreadBudget | null } => {
+  if (!isBasedOn(current, write.basedOn)) return { isRefused: true, budget: current };
+  const next = write.budget;
+  if (current === null || next === null || current.id !== next.id)
+    return { isRefused: false, budget: next };
+  const usedUsd = Math.max(current.usedUsd, next.usedUsd);
+  if (!isUnchanged(current, next)) return { isRefused: false, budget: { ...next, usedUsd } };
+  return {
+    isRefused: false,
+    budget: {
+      ...next,
+      usedUsd,
+      warnedPercent: {
+        usd: Math.max(current.warnedPercent.usd, next.warnedPercent.usd),
+        due: Math.max(current.warnedPercent.due, next.warnedPercent.due),
+      },
+      ...mergedAlerts(current.alerts, next.alerts),
+    },
+  };
+};
+
+export const firstBudget = (
+  id: ThreadBudgetId,
+  figures: BudgetFigures,
+  now: DateTime.Utc,
+  countedUsd: number,
+): ThreadBudget => ({
+  id,
+  startedAt: now,
+  changedAt: now,
+  offsetUsd: -countedUsd,
+  ...figures,
+  wentOnTo: {},
+  usedUsd: 0,
+  warnedPercent: { usd: 0, due: 0 },
+  linked: [],
+});
+
+export interface BudgetChangeAt {
+  readonly now: DateTime.Utc;
+  readonly usedUsd: number;
+  readonly isTop: boolean;
+  readonly settings: ThreadBudgetSettings;
+}
+
+const afterChange = (
+  { alerts, ...changed }: ThreadBudget,
+  { now, usedUsd, isTop, settings }: BudgetChangeAt,
+): ThreadBudget => {
+  const next = { ...changed, changedAt: now, usedUsd: Math.max(changed.usedUsd, usedUsd) };
+  const standing = standingOf(next, { usedUsd: next.usedUsd, now, isTop, settings });
+  const reached = stepsReached(standing, settings);
+  const stillOn = alertsStillOn(alerts, next, standing, settings);
+  return {
+    ...next,
+    warnedPercent: {
+      usd: Math.min(next.warnedPercent.usd, reached.usd),
+      due: Math.min(next.warnedPercent.due, reached.due),
+    },
+    ...(stillOn && { alerts: stillOn }),
+  };
+};
+
+export const withFigures = (
+  current: ThreadBudget,
+  figures: BudgetFigures,
+  countedSinceNowUsd: number | null,
+  at: BudgetChangeAt,
+): ThreadBudget =>
+  afterChange(
+    {
+      ...current,
+      ...figures,
+      wentOnTo: wentOnAfter(current, figures),
+      ...(countedSinceNowUsd !== null && {
+        startedAt: at.now,
+        offsetUsd: Math.max(current.usedUsd, at.usedUsd) - countedSinceNowUsd,
+      }),
+    },
+    at,
+  );
+
+export const withStopMoved = (
+  current: ThreadBudget,
+  to: ThreadBudgetStop,
+  at: BudgetChangeAt,
+): ThreadBudget => afterChange({ ...current, wentOnTo: { ...current.wentOnTo, ...to } }, at);

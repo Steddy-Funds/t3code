@@ -340,7 +340,6 @@ const layerMachineTools = Layer.mergeAll(
   HostProcesses.layer,
   MachineStatus.layer,
   ServedSites.layer.pipe(Layer.provideMerge(HostedSites.layer)),
-  ThreadBudgets.layerNone,
   ReviewNotes.layer.pipe(
     Layer.provide(WorkspaceFileSystem.layer),
     Layer.provide([WorkspaceEntries.layer, KnownWorkspaces.layer]),
@@ -362,6 +361,7 @@ const layerMachineTools = Layer.mergeAll(
 const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(PullRequestSyncReactor.layer),
+  Layer.provide(ThreadBudgets.layerNone),
   Layer.provide(layerMachineTools),
   Layer.provide(
     Layer.effect(

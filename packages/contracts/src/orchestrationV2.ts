@@ -68,7 +68,7 @@ import {
 } from "./compute.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
-import { ThreadBudget, ThreadBudgetFields } from "./threadBudget.ts";
+import { ThreadBudget, ThreadBudgetFields, ThreadBudgetId } from "./threadBudget.ts";
 import { ThreadBudgetNotice } from "./threadBudgetNotice.ts";
 import { MAX_PIN_TAGS_PER_THREAD, PinTagSlug } from "./pinTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
@@ -188,6 +188,9 @@ export const OrchestrationV2LinkedSender = Schema.Struct({
   title: Schema.String,
 });
 export type OrchestrationV2LinkedSender = typeof OrchestrationV2LinkedSender.Type;
+
+export const ThreadGatewayKey = Schema.Literals(["user", "spare"]);
+export type ThreadGatewayKey = typeof ThreadGatewayKey.Type;
 
 /**
  * The workflow run a thread is an agent step of, with the step's name. `environmentId` is where
@@ -710,7 +713,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
-  gatewayKey: Schema.optional(Schema.Literals(["user", "spare"])),
+  gatewayKey: Schema.optional(ThreadGatewayKey),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -1856,6 +1859,7 @@ export const OrchestrationV2Notification = Schema.Struct({
   outcome: OrchestrationV2NotificationOutcome,
   summary: TrimmedNonEmptyString,
   detail: Schema.optional(Schema.String),
+  budget: ForwardCompatibleOptional(ThreadBudgetNotice),
 });
 export type OrchestrationV2Notification = typeof OrchestrationV2Notification.Type;
 
@@ -3849,6 +3853,7 @@ export const OrchestrationV2Command = Schema.Union([
     /** Only the server sets this, for a thread that is a workflow run's agent step. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
     budget: Schema.optional(ThreadBudget),
+    gatewayKey: Schema.optional(ThreadGatewayKey),
     importedNativeThread: Schema.optional(
       Schema.Struct({
         ref: Schema.Struct({
@@ -4358,6 +4363,7 @@ export const OrchestrationV2Command = Schema.Union([
     runtimeMode: Schema.optional(RuntimeMode),
     /** Instead of its source's. */
     modelSelection: Schema.optional(ModelSelection),
+    gatewayKey: Schema.optional(ThreadGatewayKey),
     createdAt: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({
@@ -4429,6 +4435,13 @@ export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
 const OrchestrationV2InternalCommand = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("thread.budget.write"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    basedOn: Schema.NullOr(Schema.Struct({ id: ThreadBudgetId, changedAt: Schema.DateTimeUtc })),
+    budget: Schema.NullOr(ThreadBudget),
+  }),
   Schema.Struct({
     type: Schema.Literal("thread.load-pause.set"),
     commandId: CommandId,

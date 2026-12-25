@@ -12,6 +12,7 @@ import {
   OrchestrationV2ProviderTurnTokenUsage,
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
+  ThreadGatewayKey,
   ThreadGroup,
   ThreadId,
   withPinTags,
@@ -69,6 +70,7 @@ export interface ThreadForkServiceV2Shape {
     readonly modelSelection?: ModelSelection | undefined;
     /** The group the fork joins: its source's, or one made for both. Not for a side chat. */
     readonly group?: ThreadGroup;
+    readonly gatewayKey?: ThreadGatewayKey | undefined;
     readonly createdBy: OrchestrationV2Actor;
     readonly creationSource: OrchestrationV2CreationSource;
     readonly createdAt: DateTime.Utc;
@@ -118,6 +120,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         budgetsAbove: _budgetsAbove,
         // A side chat or a hidden fork joins no group, and no fork does while Thread groups is off.
         group: _group,
+        gatewayKey: sourceKey,
         ...inherited
       } = input.sourceProjection.thread;
       const targetThread: OrchestrationV2AppThread = {
@@ -131,6 +134,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
           providerInstanceId: input.modelSelection.instanceId,
         }),
         ...(input.group === undefined ? {} : { group: input.group }),
+        ...((input.gatewayKey === "spare" || sourceKey === "spare") && { gatewayKey: "spare" }),
         // PR context follows the conversation; watches and review ownership stay with the source.
         pullRequests: input.sourceProjection.thread.pullRequests?.map(
           ({ watch: _watch, reviewTarget: _reviewTarget, ...link }) => link,

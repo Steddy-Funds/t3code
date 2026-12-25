@@ -120,6 +120,7 @@ export function withCreationProvenance(
         reviewPullRequest: _reviewPullRequest,
         workflowRun: _workflowRun,
         budget: _budget,
+        gatewayKey: _gatewayKey,
         ...rest
       } = command;
       return { ...rest, ...provenance };
@@ -131,8 +132,11 @@ export function withCreationProvenance(
       const { machineAccess: _machineAccess, ...rest } = dispatchMode;
       return { ...command, dispatchMode: rest, ...provenance };
     }
+    case "thread.fork": {
+      const { gatewayKey: _gatewayKey, ...rest } = command;
+      return { ...rest, ...provenance };
+    }
     case "runtime-request.respond":
-    case "thread.fork":
     case "thread.merge_back":
       return { ...command, ...provenance };
     case "delegated_task.request": {
@@ -726,7 +730,7 @@ export function latestActiveRun(
     .toSorted((left, right) => right.ordinal - left.ordinal)[0];
 }
 
-function latestSteerableRun(
+export function latestSteerableRun(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "providerTurns">,
 ): OrchestrationV2Run | undefined {
   return projection.runs

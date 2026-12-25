@@ -1,3 +1,4 @@
+import { markOfStart } from "../../../gatewayBudget/spareStart.ts";
 import {
   CommandId,
   type EnvironmentId,
@@ -892,6 +893,10 @@ const launchesThread = McpToolAccess.startsThreads(
         ...(delegatedFrom === undefined ? {} : { delegatedFrom }),
         ...workflowRun,
         ...(budget && { budget }),
+        ...(yield* markOfStart({
+          callerId: caller?.id,
+          spendsSpareTokensThere: scope.client?.spendsSpareTokens,
+        })),
       }).pipe(
         Effect.mapError((error) => {
           if (error._tag === "AttachmentClaimError") {

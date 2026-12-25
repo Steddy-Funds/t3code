@@ -49,7 +49,7 @@ import {
   type TurnItemId,
 } from "@t3tools/contracts";
 import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
-import { readQueueBehindFailure, withoutQueueBehindFailure } from "./QueueBehindFailure.ts";
+import { readChildAtFailure } from "./QueueBehindFailure.ts";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import {
   latestExecutedRun,
@@ -1387,14 +1387,26 @@ const make = Effect.gen(function* () {
       };
     });
     const untilDelegatedWorkSettled = input.untilDelegatedWorkSettled === true;
+    const readDelegatedWork = getProjectThreadRecords(
+      input,
+      ["runs", "messages", "subagents", "providerThreads"],
+      { messageRoles: ["user"], monitorNotificationsOnly: true },
+    );
+    const readStopped = (records: Effect.Success<typeof readDelegatedWork>) =>
+      readChildAtFailure(records, (filter) =>
+        getProjectThreadRecords(input, ["messages", "turnItems"], filter),
+      );
+    const stoppedResult = (failedRun: OrchestrationV2Run) =>
+      orchestrator.restartContinuationPending(failedRun).pipe(
+        Effect.map((pending) => ({
+          resultRun: pending ? undefined : failedRun,
+          runs: [failedRun],
+        })),
+      );
     const delegatedWorkResult = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
       // A named run removed before it started has no work; another run's reply is not its answer.
       if (input.runId !== undefined && neverStarted(run)) return { resultRun: run, runs: [] };
-      const all = yield* getProjectThreadRecords(
-        input,
-        ["runs", "messages", "subagents", "providerThreads"],
-        { messageRoles: ["user"], monitorNotificationsOnly: true },
-      );
+      const all = yield* readDelegatedWork;
       // A run's work is its own tasks and the wakes they lead to, not what a message sent to the
       // thread after it started: that would hold it until the whole queue drains. A later run
       // counts when it continues a counted run or wakes for one. Notifications without a source
@@ -1454,14 +1466,9 @@ const make = Effect.gen(function* () {
           pendingBackgroundTasks: thread.pendingBackgroundTasks?.filter((task) => kept(task.runId)),
         })),
       };
-      const progress = delegatedTaskProgress(
-        withoutQueueBehindFailure(
-          records,
-          yield* readQueueBehindFailure(records.runs, (filter) =>
-            getProjectThreadRecords(input, ["messages", "turnItems"], filter),
-          ),
-        ),
-      );
+      const { stopped } = yield* readStopped(all);
+      if (stopped?.runs.some((run) => kept(run.id))) return yield* stoppedResult(stopped.failedRun);
+      const progress = delegatedTaskProgress(records);
       // A thread rolled back past all its work, with nothing left running, has no answer to wait for.
       if (
         progress.resultRun === undefined &&
@@ -1518,6 +1525,18 @@ const make = Effect.gen(function* () {
       runs: ReadonlyArray<OrchestrationV2Run>,
     ) {
       const current = yield* outcome(runs);
+      if (
+        current.run.status === "queued" &&
+        !current.settled &&
+        (untilDelegatedWorkSettled || input.runId === undefined)
+      ) {
+        const { stopped } = yield* readStopped(yield* readDelegatedWork);
+        if (stopped?.runs.some((run) => run.id === current.run.id)) {
+          const { resultRun } = yield* stoppedResult(stopped.failedRun);
+          if (resultRun !== undefined)
+            return { ...current, run: resultRun, settled: true, resultRun };
+        }
+      }
       // Only the runs whose work holds this wait open can ask its caller a question.
       const delegated =
         current.settled && untilDelegatedWorkSettled

@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { ProviderInstanceId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
@@ -528,6 +529,107 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
           ["completed", "failed", "failed"],
         ),
       ),
+    );
+  });
+
+  it.effect("keeps a follow-up open while the failed child waits for its own agent", () => {
+    const parent = Thread.ref("held-followup-parent");
+    const child = Thread.ref("held-followup-child");
+    const worker = Thread.ref("held-followup-worker");
+    return noContinueStory(
+      Story.runningTurn(parent, "Delegate the work"),
+      Story.when(Thread.delegate(parent, "Do the work", { as: child, completionWake: "always" })),
+      Story.turnStarts(child),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.emit(Provider.assistantMessage(child, "WORK_DONE")),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.turnStarts(parent, /WORK_DONE/),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.when(Thread.send(child, "First follow-up", fromParent(parent))),
+      Story.turnStarts(child, /First follow-up/),
+      Story.when(Thread.delegate(child, "Build it", { as: worker, completionWake: "always" })),
+      Story.turnStarts(worker),
+      Story.when(Thread.queue(child, "Second follow-up", fromParent(parent))),
+      Story.emit(Provider.turnFailed(child, { message: "Connection lost" })),
+      Story.runs(child, ["completed", "failed", "queued:held"]),
+      Story.projection(parent, (p) =>
+        assert.deepEqual(
+          p.subagents.map((task) => task.result !== null),
+          [true, false, false],
+        ),
+      ),
+      Story.emit(Provider.assistantMessage(worker, "BUILT")),
+      Story.emit(Provider.turnCompleted(worker)),
+      Story.turnStarts(child, /BUILT/),
+      Story.emit(Provider.assistantMessage(child, "FIRST_DONE")),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.turnStarts(child, /Second follow-up/),
+      Story.turnStarts(parent, /FIRST_DONE/),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.emit(Provider.assistantMessage(child, "SECOND_DONE")),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.turnStarts(parent, /SECOND_DONE/),
+    );
+  });
+
+  it.effect("fails a follow-up whose agent's result a later failed turn left unread", () => {
+    const parent = Thread.ref("unread-followup-parent");
+    const child = Thread.ref("unread-followup-child");
+    const worker = Thread.ref("unread-followup-worker");
+    return noContinueStory(
+      Story.runningTurn(parent, "Delegate the work"),
+      Story.when(Thread.delegate(parent, "Do the work", { as: child, completionWake: "always" })),
+      Story.turnStarts(child),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.emit(Provider.assistantMessage(child, "WORK_DONE")),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.turnStarts(parent, /WORK_DONE/),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.when(Thread.send(child, "First follow-up", fromParent(parent))),
+      Story.turnStarts(child, /First follow-up/),
+      Story.when(Thread.delegate(child, "Build it", { as: worker, completionWake: "always" })),
+      Story.turnStarts(worker),
+      Story.emit(Provider.assistantMessage(child, "WAITING_FOR_THE_WORKER")),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.when(Thread.send(child, "Second follow-up", fromParent(parent))),
+      Story.turnStarts(child, /Second follow-up/),
+      Story.emit(Provider.assistantMessage(worker, "BUILT")),
+      Story.emit(Provider.turnCompleted(worker)),
+      Story.call(Provider.steerTurn, { threadId: child }),
+      Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+      Story.emit(Provider.turnFailed(child, { message: "Connection lost" })),
+      Story.projection(parent, (p) => {
+        assert.deepEqual(
+          p.subagents.map((task) => task.status),
+          ["completed", "failed", "failed"],
+        );
+        assert.include(p.subagents[1]?.result, "1 result");
+      }),
+      Story.turnStarts(parent, /Connection lost/),
+    );
+  });
+
+  it.effect("tells the parent when a limit also blocks a message for another provider", () => {
+    const parent = Thread.ref("two-providers-parent");
+    const child = Thread.ref("two-providers-child");
+    const claude = { instanceId: ProviderInstanceId.make("claude"), model: "claude-sonnet-4-6" };
+    const twoProviders = Story.make({
+      name: "delegated-two-providers",
+      defaultModel: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      continueThreadsAfterServerUpdate: false,
+      providers: { codex: { driver: "codex" }, claude: { driver: "claudeAgent" } },
+    });
+    return twoProviders(
+      Story.runningTurn(parent, "Delegate the work"),
+      Story.when(Thread.delegate(parent, "Do the work", { as: child, completionWake: "always" })),
+      Story.turnStarts(child),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.when(Thread.queue(child, "Check one more case", fromParent(parent))),
+      Story.when(Thread.queue(child, "Look at it as Claude", { modelSelection: claude })),
+      Story.emit(Provider.turnFailed(child, limitReached)),
+      Story.runs(child, ["failed", "queued", "queued"]),
+      Story.turnStarts(parent, /Usage limit reached/),
+      Story.projection(parent, (p) => assert.include(p.subagents[0]?.result, "2 messages")),
     );
   });
 

@@ -44,6 +44,7 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
+  TurnItemId,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
@@ -1150,6 +1151,111 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService", (it) => {
           }),
         ),
       );
+    }),
+  );
+
+  it.effect("says what still waits when it reads a stopped task before its result is stored", () =>
+    Effect.gen(function* () {
+      const parentThreadId = ThreadId.make("thread:mcp-stopped-parent");
+      const childThreadId = ThreadId.make("thread:mcp-stopped-child");
+      const taskId = NodeId.make("node:mcp-stopped-task");
+      const failedRunId = RunId.make("run:mcp-stopped-failed");
+      const queuedRunId = RunId.make("run:mcp-stopped-queued");
+      const at = DateTime.makeUnsafe("2026-10-03T10:10:00Z");
+      const parentProjection = makeThreadProjection(parentThreadId, {
+        subagents: [
+          makeSubagent({
+            id: taskId,
+            threadId: parentThreadId,
+            childThreadId,
+            model: "gpt-5.6-terra",
+            status: "running",
+            result: null,
+            completionDelivery: { state: "pending", observedByRunId: null },
+          }),
+        ],
+      });
+      const failedRun = makeRun({
+        id: failedRunId,
+        threadId: childThreadId,
+        ordinal: 1,
+        status: "failed",
+      });
+      const childProjection = makeThreadProjection(childThreadId, {
+        thread: { title: "Child task", forkedFrom: { type: "node", nodeId: taskId } },
+        runs: [
+          failedRun,
+          makeRun({ id: queuedRunId, threadId: childThreadId, ordinal: 2, status: "queued" }),
+        ],
+        messages: [
+          makeMessage({
+            id: MessageId.make("message:mcp-stopped-queued"),
+            threadId: childThreadId,
+            runId: queuedRunId,
+            role: "user",
+            text: "Check one more case",
+            createdAt: at,
+            updatedAt: at,
+          }),
+        ],
+        turnItems: [
+          {
+            id: TurnItemId.make("turn-item:mcp-stopped-error"),
+            threadId: childThreadId,
+            runId: failedRunId,
+            nodeId: failedRun.rootNodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 1,
+            type: "error",
+            status: "failed",
+            title: null,
+            startedAt: at,
+            completedAt: at,
+            updatedAt: at,
+            failure: {
+              class: "usage_limit",
+              message: "Usage limit reached",
+              code: null,
+              retryable: null,
+            },
+          },
+        ],
+      });
+      const scope: McpInvocationScope = {
+        environmentId: EnvironmentId.make("environment:mcp-stopped"),
+        requestNamespace: "provider-session:mcp-stopped",
+        thread: {
+          threadId: parentThreadId,
+          providerSessionId: "provider-session:mcp-stopped",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+      };
+
+      const status = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+        Effect.flatMap((service) => service.taskStatus(scope, taskId)),
+        Effect.provide(
+          layerOrchestratorMcp({
+            wrapThreads: (real) =>
+              ThreadManagementService.ThreadManagementService.of({
+                ...real,
+                getThreadRecords: (threadId) =>
+                  Effect.succeed(threadId === parentThreadId ? parentProjection : childProjection),
+                getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId)),
+                delegatedTaskResultPending: () => Effect.succeed(false),
+                dispatch: () => Effect.succeed(emptyDispatchResult),
+              }),
+          }),
+        ),
+      );
+      assert.equal(status.status, "failed");
+      assert.include(status.summary, "Usage limit reached");
+      assert.include(status.summary, "1 message");
     }),
   );
 

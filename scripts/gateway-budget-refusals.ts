@@ -450,6 +450,7 @@ const toldAboveOnce = async (machine: Machine, above: string, stopped: string) =
   const wakes = () =>
     machine.runs().filter(({ role, by }) => role === above && by.endsWith("/childResult")).length;
   const wakesBefore = wakes();
+  machine.check(`${above} was told once`, wakesBefore === 1);
   await machine.restart();
   await NodeTimersPromises.setTimeout(8_000);
   machine.check(`a restart does not tell ${above} again`, wakes() === wakesBefore);

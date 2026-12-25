@@ -895,6 +895,7 @@ export const layer: Layer.Layer<
                 : undefined;
               const endpoint =
                 gatewayOpensIn === undefined &&
+                reported.outage !== "key_budget" &&
                 (isUndatedLimit || reported.outage === "no_usable_login")
                   ? (yield* Effect.flatMap(
                       instances.getInstance(input.providerInstanceId),

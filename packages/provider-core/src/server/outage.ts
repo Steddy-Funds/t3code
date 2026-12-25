@@ -131,7 +131,10 @@ export function outageVendors(text: string): ReadonlyArray<string> {
 }
 
 export function outageFixUrl(text: string): string | undefined {
-  return /\bhttps:\/\/[^\s<>"']+/iu.exec(text)?.[0].replace(/[),.;!?\]]+$/u, "");
+  return /\bhttps:\/\/[^\s<>"']+/iu
+    .exec(text)?.[0]
+    .replace(/^https/iu, "https")
+    .replace(/[),.;!?\]]+$/u, "");
 }
 
 export function resetAfterMs(text: string): number | undefined {

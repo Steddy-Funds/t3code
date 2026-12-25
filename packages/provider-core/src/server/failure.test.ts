@@ -250,6 +250,10 @@ it("reads the vendors, the page that fixes it and the wait from the provider's w
     outageFixUrl("Please go here: https://gateway.example/billing (billing_error)"),
     "https://gateway.example/billing",
   );
+  assert.equal(
+    outageFixUrl("Pay at HTTPS://gateway.example/Bill."),
+    "https://gateway.example/Bill",
+  );
   assert.equal(outageFixUrl("Pay at http://gateway.example/billing"), undefined);
   assert.equal(
     resetAfterMs("Gateway budget: key a (reset after 9h) has used its pace. (reset after 30m0s)"),

@@ -1290,7 +1290,7 @@ function ThreadSettingsMainContent(props: {
       <ModelRail />
       <View className="my-2 w-px bg-foreground/[0.08]" />
       <View className="flex-1" onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
-        <View className="flex-1">
+        <View className={cn("flex-1", pinsOptions && "min-h-[80px]")}>
           {
             // oxlint-disable-next-line t3code/require-registered-list-scroll -- Sheet content; sheets sit outside workspace columns and keep their own header handling.
             <AnimatedLegendList
@@ -1326,7 +1326,16 @@ function ThreadSettingsMainContent(props: {
           {props.topInset > 0 ? <PickerFade edge="top" colorClassName="accent-screen" /> : null}
           {pinsOptions ? <PickerFade edge="bottom" colorClassName="accent-screen" /> : null}
         </View>
-        {pinsOptions ? options : null}
+        {pinsOptions ? (
+          <ScrollView
+            alwaysBounceVertical={false}
+            className="shrink grow-0"
+            contentInsetAdjustmentBehavior="never"
+            keyboardShouldPersistTaps="handled"
+          >
+            {options}
+          </ScrollView>
+        ) : null}
       </View>
     </View>
   );

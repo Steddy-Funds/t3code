@@ -164,20 +164,30 @@ async function open(phone: Phone, screen: (shell: OrchestrationV2ThreadShell) =>
       </RegistryContext>,
     ),
   );
+  const confirmPrompt = (text: string) => {
+    const buttons = prompt.mock.lastCall![2] as ReadonlyArray<{
+      readonly onPress?: (value?: string) => void;
+    }>;
+    buttons[1]!.onPress!(text);
+  };
   const control = (name: string) => container.querySelector<HTMLElement>(`[aria-label="${name}"]`)!;
   return {
     sent,
+    budgetChanges: (fields: Partial<ThreadBudget>) =>
+      act(async () =>
+        registry
+          .ensureNode(environmentThreadShells.threadShellAtom(thread))
+          .setInitialValue(
+            presentThreadShell(environmentId, { ...shell, budget: budgetOf(fields) }),
+          ),
+      ),
     prompt,
     alert,
     control,
     text: () => container.textContent,
     press: (name: string) => act(async () => control(name).click()),
-    type: async (text: string) => {
-      const buttons = prompt.mock.lastCall![2] as ReadonlyArray<{
-        readonly onPress?: (value?: string) => void;
-      }>;
-      await act(async () => buttons[1]!.onPress!(text));
-    },
+    confirmPrompt,
+    type: (text: string) => act(async () => confirmPrompt(text)),
     [Symbol.asyncDispose]: async () => {
       await act(async () => root.unmount());
       registry.dispose();
@@ -228,6 +238,21 @@ it("sends the amount typed for this thread, and asks again before one that is sp
   expect(screen.alert.mock.lastCall![1]).toBe("$552 is spent, so this stops the thread.");
   await act(async () => screen.alert.mock.lastCall![2]![1]!.onPress!());
   expect(screen.sent.at(-1)).toEqual({ environmentId, input: { threadId, usd: 400 } });
+});
+
+it("sends one change for a double tap, and none for an amount left as it was", async () => {
+  await using screen = await open({ budget: {} }, lines);
+  await screen.press("$552 of $600");
+  await screen.budgetChanges({ usd: 900 });
+  await screen.type("600");
+  expect(screen.sent).toEqual([]);
+
+  await screen.press("$552 of $600");
+  await act(async () => {
+    screen.confirmPrompt("800");
+    screen.confirmPrompt("800");
+  });
+  expect(screen.sent).toHaveLength(1);
 });
 
 it("takes off only the amount when it is left empty, or the budget when that was all", async () => {

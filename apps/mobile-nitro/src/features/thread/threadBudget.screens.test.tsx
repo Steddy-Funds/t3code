@@ -271,6 +271,37 @@ it("takes off only the amount when it is left empty, or the budget when that was
   expect(screen.sent).toEqual([{ clear: { environmentId, input: { threadId } } }]);
 });
 
+it("refuses a due date that has passed, as Android's picker hands one back", async () => {
+  const { alert } = answers([]);
+  const pickDate = vi.fn(async (..._: ReadonlyArray<unknown>) => new Date(NOW).toISOString());
+  Object.assign(T3UIKit.prototype, { chooseOption: vi.fn(async () => 0), pickDate });
+  await using screen = await open({ budget: { usd: null, dueAt: inHours(2) } }, menu);
+  await screen.press("budget-due");
+  expect(screen.sent).toEqual([]);
+  expect(alert.mock.lastCall![1]).toBe("Choose a date and time in the future.");
+
+  pickDate.mockResolvedValueOnce(new Date(NOW + 5 * HOUR_MS).toISOString());
+  await screen.press("budget-due");
+  expect(screen.sent).toEqual([{ environmentId, input: { threadId, dueAt: inHours(5) } }]);
+});
+
+it("sends a change once while the same one is on its way", async () => {
+  await using screen = await open({ budget: {} }, menu);
+  const arrived = Promise.withResolvers<void>();
+  const set = vi
+    .spyOn(threadBudgets.set, "run")
+    .mockImplementation(() => Effect.promise(() => arrived.promise) as never);
+  answers(["800", "800", "900", "800"]);
+  await screen.press("budget-usd");
+  await screen.press("budget-usd");
+  expect(set).toHaveBeenCalledTimes(1);
+  await screen.press("budget-usd");
+  expect(set).toHaveBeenCalledTimes(2);
+  await act(async () => arrived.resolve());
+  await screen.press("budget-usd");
+  expect(set).toHaveBeenCalledTimes(3);
+});
+
 it("shows the amount to someone who may not change it, and says so on a tap", async () => {
   const { prompt, alert } = answers(["800"]);
   await using screen = await open({ budget: {}, mayChange: false }, menu);

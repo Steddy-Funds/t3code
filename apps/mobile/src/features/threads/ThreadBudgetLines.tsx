@@ -1,5 +1,6 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { toServerClock } from "@t3tools/client-runtime/clock";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   atomCommandFailureMessage,
   isAtomCommandInterrupted,
@@ -205,12 +206,6 @@ function BudgetBar({ view }: { readonly view: ThreadBudgetView }) {
       importantForAccessibility="no-hide-descendants"
       className="mb-1 h-1.5 overflow-hidden rounded-full bg-foreground/10"
     >
-      {limitPercent < 100 ? (
-        <View
-          className="absolute inset-y-0 right-0 border-l border-warning-foreground bg-warning-foreground/20"
-          style={{ left: `${limitPercent}%` }}
-        />
-      ) : null}
       <View
         className={cn(
           "absolute inset-y-0 left-0 rounded-full",
@@ -218,6 +213,12 @@ function BudgetBar({ view }: { readonly view: ThreadBudgetView }) {
         )}
         style={{ width: `${usedPercent}%` }}
       />
+      {limitPercent < 100 ? (
+        <View
+          className="absolute inset-y-0 right-0 border-l-2 border-screen bg-warning-foreground/20"
+          style={{ left: `${limitPercent}%` }}
+        />
+      ) : null}
     </View>
   );
 }
@@ -293,7 +294,7 @@ function ByAgentRows(props: {
     <View className="pb-2">
       <CostRow
         label={gt({ context: "row for the thread's own cost, beside its agents" })`This thread`}
-        cost={formatBudgetUsd(ownUsd)}
+        cost={formatBudgetUsd(ownUsd, "down")}
       />
       {agents.map((agent) => (
         <AgentRow
@@ -308,7 +309,7 @@ function ByAgentRows(props: {
           label={gt({
             context: "agents folded away",
           })`${plural({ count: more.count }, { one: part`${{ count: more.count }} more`, other: part`${{ count: more.count }} more` })}`}
-          cost={formatBudgetUsd(more.usedUsd)}
+          cost={formatBudgetUsd(more.usedUsd, "down")}
           onPress={more.canOpen ? props.onShowAll : undefined}
         />
       )}
@@ -318,7 +319,7 @@ function ByAgentRows(props: {
             context: "model calls made by the user's own apps",
           })`App calls`}
           detail={{ text: String(apps.calls), isLate: false }}
-          cost={formatBudgetUsd(apps.usedUsd)}
+          cost={formatBudgetUsd(apps.usedUsd, "down")}
         />
       )}
       {notCountedWords(query.data, m).map((words) => (
@@ -350,7 +351,9 @@ function AgentRow(props: {
                 context: "when an agent's work is due",
               })`due ${{ time: format(DateTime.formatIso(agent.dueAt)) }}`,
         };
-  return <CostRow label={agent.title} detail={detail} cost={formatBudgetUsd(agent.usedUsd)} />;
+  return (
+    <CostRow label={agent.title} detail={detail} cost={formatBudgetUsd(agent.usedUsd, "down")} />
+  );
 }
 
 function CostRow(props: {
@@ -369,14 +372,17 @@ function CostRow(props: {
       {detail === undefined ? null : (
         <Text
           className={cn(
-            "text-sm tabular-nums",
+            "shrink text-right text-sm tabular-nums",
             detail.isLate ? "text-warning-foreground" : "text-foreground-muted",
           )}
         >
           {detail.text}
         </Text>
       )}
-      <Text className="min-w-14 text-right text-sm text-foreground-secondary tabular-nums">
+      <Text
+        className="min-w-14 shrink-0 text-right text-sm text-foreground-secondary tabular-nums"
+        numberOfLines={1}
+      >
         {props.cost}
       </Text>
     </>
@@ -401,6 +407,8 @@ function CostRow(props: {
   );
 }
 
+const changesInFlight = new Map<string, string>();
+
 function useThreadBudgetEditing(thread: ScopedThreadRef) {
   const gt = useGT();
   const m = useMessages();
@@ -408,7 +416,10 @@ function useThreadBudgetEditing(thread: ScopedThreadRef) {
   const setBudget = useAtomCommand(threadBudgets.set, { reportFailure: false });
   const clearBudget = useAtomCommand(threadBudgets.clear, { reportFailure: false });
   const [saving, setSaving] = useState<"usd" | "due" | null>(null);
-  const [dueFrom, setDueFrom] = useState<Date | null>(null);
+  const [dueEditing, setDueEditing] = useState<{
+    readonly from: Date;
+    readonly openedWith: DateTime.Utc | undefined;
+  } | null>(null);
   const { environmentId, threadId } = thread;
 
   const readBudget = () =>
@@ -432,11 +443,16 @@ function useThreadBudgetEditing(thread: ScopedThreadRef) {
   const save = async (edit: ThreadBudgetEdit) => {
     const change = threadBudgetChange(threadId, readBudget() ?? { usd: null, dueAt: null }, edit);
     if (change.type === "none") return;
+    const threadKey = scopedThreadKey(thread);
+    const sending = JSON.stringify(change);
+    if (changesInFlight.get(threadKey) === sending) return;
+    changesInFlight.set(threadKey, sending);
     setSaving("usd" in edit ? "usd" : "due");
     const result =
       change.type === "clear"
         ? await clearBudget({ environmentId, input: change.input })
         : await setBudget({ environmentId, input: change.input });
+    if (changesInFlight.get(threadKey) === sending) changesInFlight.delete(threadKey);
     setSaving(null);
     if (result._tag !== "Failure") return;
     Dialog.alert(
@@ -448,7 +464,7 @@ function useThreadBudgetEditing(thread: ScopedThreadRef) {
     );
   };
 
-  const saveUsd = (usd: number, typed: string) => {
+  const saveUsd = (usd: number, typed: string, openedWith: string) => {
     const view = readView();
     const spent =
       view === null || view.money?.limitUsd === usd
@@ -463,7 +479,7 @@ function useThreadBudgetEditing(thread: ScopedThreadRef) {
       message: spent,
       confirmText: gt({ context: "verb, confirm button" })`Save`,
       onConfirm: () => void save({ usd }),
-      onCancel: () => editUsd(typed),
+      onCancel: () => editUsd({ typed, openedWith }),
     });
   };
 
@@ -489,47 +505,50 @@ function useThreadBudgetEditing(thread: ScopedThreadRef) {
     });
   };
 
-  const editUsd = (typed?: string) => {
+  const editUsd = (again?: { readonly typed: string; readonly openedWith: string }) => {
     const view = readView();
     if (view === null) return;
-    const isAgain = typed !== undefined && readTypedUsd(typed).type === "unreadable";
+    const openedWith =
+      again?.openedWith ?? (view.money === null ? "" : String(view.money.limitUsd));
+    const isAgain = again !== undefined && readTypedUsd(again.typed).type === "unreadable";
     Dialog.prompt({
       title: gt({ context: "title, how much a thread may spend" })`Amount in dollars`,
       message: isAgain
         ? gt`That isn't an amount. Leave it empty to take the amount off.`
         : gt`${{ used: usedWords(view) }} spent. Leave it empty to take the amount off.`,
-      initialValue: typed ?? (view.money === null ? "" : String(view.money.limitUsd)),
+      initialValue: again?.typed ?? openedWith,
       keyboardType: "decimal-pad",
       confirmText: gt({ context: "verb, confirm button" })`Save`,
       onConfirm: (text) => {
+        if (text === openedWith) return;
         const read = readTypedUsd(text);
-        if (read.type === "unreadable") editUsd(text);
+        if (read.type === "unreadable") editUsd({ typed: text, openedWith });
         else if (read.type === "empty") takeUsdOff();
-        else saveUsd(read.usd, text);
+        else saveUsd(read.usd, text, openedWith);
       },
     });
   };
 
   const editDue = () => {
     const nowMs = Date.now();
-    const dueMs = readView()?.due?.at;
-    const fromMs = dueMs === undefined ? 0 : DateTime.toEpochMillis(dueMs);
-    setDueFrom(new Date(fromMs > nowMs ? fromMs : nowMs + HOUR_MS));
+    const openedWith = readView()?.due?.at;
+    const fromMs = openedWith === undefined ? 0 : DateTime.toEpochMillis(openedWith);
+    setDueEditing({ from: new Date(fromMs > nowMs ? fromMs : nowMs + HOUR_MS), openedWith });
   };
 
   const saveDue = (iso: string) => {
     const picked = DateTime.makeUnsafe(iso);
-    const current = readView()?.due?.at;
-    if (current !== undefined && minuteOf(current) === minuteOf(picked)) return;
+    const openedWith = dueEditing?.openedWith;
+    if (openedWith !== undefined && minuteOf(openedWith) === minuteOf(picked)) return;
     void save({ dueAt: picked });
   };
 
   const dueEdit =
-    dueFrom === null ? null : (
+    dueEditing === null ? null : (
       <CustomSnoozeSheet
         purpose="due"
-        initialDate={dueFrom}
-        onClose={() => setDueFrom(null)}
+        initialDate={dueEditing.from}
+        onClose={() => setDueEditing(null)}
         onSnooze={saveDue}
         onClear={() => void save({ dueAt: null })}
       />

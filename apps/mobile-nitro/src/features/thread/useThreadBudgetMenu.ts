@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { toServerClock } from "@t3tools/client-runtime/clock";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
@@ -119,6 +120,9 @@ function readView(thread: ScopedThreadRef) {
 
 async function changeUsd(thread: ScopedThreadRef, m: MessageResolver): Promise<void> {
   const saveText = m(msg({ context: "verb, confirm button" })`Save`);
+  const opened = readView(thread);
+  if (opened === null) return;
+  const openedWith = opened.money === null ? "" : String(opened.money.limitUsd);
   let typed: string | null = null;
   for (;;) {
     const view = readView(thread);
@@ -129,10 +133,10 @@ async function changeUsd(thread: ScopedThreadRef, m: MessageResolver): Promise<v
       message: isUnreadable
         ? m(msg("That isn't an amount. Leave it empty to take the amount off."))
         : m(msg`${{ used: usedWords(view) }} spent. Leave it empty to take the amount off.`),
-      initialValue: typed ?? (view.money === null ? "" : String(view.money.limitUsd)),
+      initialValue: typed ?? openedWith,
       confirmText: saveText,
     });
-    if (text === undefined) return;
+    if (text === undefined || text === openedWith) return;
     typed = text;
     const read = readTypedUsd(text);
     if (read.type === "unreadable") continue;
@@ -195,12 +199,17 @@ async function changeDue(thread: ScopedThreadRef, m: MessageResolver): Promise<v
   });
   if (picked === undefined) return;
   const dueAt = DateTime.makeUnsafe(picked);
-  const current = readView(thread)?.due?.at;
-  if (current !== undefined && minuteOf(current) === minuteOf(dueAt)) return;
+  if (due !== undefined && minuteOf(due) === minuteOf(dueAt)) return;
+  if (DateTime.toEpochMillis(dueAt) <= Math.max(Date.now(), readServerNowMs(thread))) {
+    alert(title, m(msg("Choose a date and time in the future.")));
+    return;
+  }
   await save(thread, { dueAt }, m);
 }
 
 const minuteOf = (at: DateTime.Utc) => Math.floor(DateTime.toEpochMillis(at) / 60_000);
+
+const changesInFlight = new Map<string, string>();
 
 async function save(
   thread: ScopedThreadRef,
@@ -211,6 +220,10 @@ async function save(
   const budget = readShell(thread)?.source.budget ?? { usd: null, dueAt: null };
   const change = threadBudgetChange(threadId, budget, edit);
   if (change.type === "none") return;
+  const threadKey = scopedThreadKey(thread);
+  const sending = JSON.stringify(change);
+  if (changesInFlight.get(threadKey) === sending) return;
+  changesInFlight.set(threadKey, sending);
   const options = { reportFailure: false };
   const result =
     change.type === "clear"
@@ -226,6 +239,7 @@ async function save(
           { environmentId, input: change.input },
           options,
         );
+  if (changesInFlight.get(threadKey) === sending) changesInFlight.delete(threadKey);
   if (result._tag !== "Failure") return;
   const words = isAtomCommandInterrupted(result)
     ? null

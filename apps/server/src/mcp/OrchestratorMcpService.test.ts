@@ -4284,8 +4284,8 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           yield* service
             .createThreads(scope, {
               threads: [
-                { prompt: "Look around.", target: named, usd: 5 },
                 { prompt: "Look around.", ...tooMuch },
+                { prompt: "Look around.", target: named, usd: 5 },
               ],
             })
             .pipe(Effect.flip),

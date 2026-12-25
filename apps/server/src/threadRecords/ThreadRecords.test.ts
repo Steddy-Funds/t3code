@@ -12,6 +12,7 @@ import {
   type OrchestrationV2Run,
   RunId,
   TextGenerationError,
+  type ThreadArtifactReadError,
   ThreadId,
   type ThreadRecordChanges,
 } from "@t3tools/contracts";
@@ -51,6 +52,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as ArtifactFolder from "./ArtifactFolder.ts";
 import * as CloudflareArtifacts from "./CloudflareArtifacts.ts";
+import * as ThreadArtifactReader from "./ThreadArtifactReader.ts";
 import * as ThreadRecordWorker from "./ThreadRecordWorker.ts";
 import { applyRecordChanges, EMPTY_RECORD, type RecordEntry } from "./threadRecordText.ts";
 import { ownWords, pageInput, shorten, writtenOut } from "./userWords.ts";
@@ -866,6 +868,56 @@ it.effect("puts back a goal that a writer's own text for no change had replaced"
       applyRecordChanges(restored.record ?? EMPTY_RECORD, { ...NO_CHANGES, goal: "{}" }, []).goal,
       "Ship owner tabs.",
     );
+  }).pipe(Effect.provide(testLayer())),
+);
+
+it.effect("shows a thread's record, notes and earlier versions, and says what is missing", () =>
+  Effect.gen(function* () {
+    const artifacts = yield* ThreadArtifacts.ThreadArtifacts;
+    const driver = yield* threadDriver();
+    const outsideWorld = outside(echo([]));
+    const reader = yield* ThreadArtifactReader.ThreadArtifactReader.pipe(
+      Effect.provide(ThreadArtifactReader.layer.pipe(Layer.provide(outsideWorld))),
+    );
+    const worker = yield* ThreadRecordWorker.ThreadRecordWorker.pipe(
+      Effect.provide(ThreadRecordWorker.layer.pipe(Layer.provide(outsideWorld))),
+    );
+    const reasonOf = <A>(effect: Effect.Effect<A, ThreadArtifactReadError>) =>
+      Effect.flip(effect).pipe(Effect.map(({ reason }) => reason));
+
+    const empty = yield* reader.overview(threadId);
+    assert.deepEqual([empty.record, empty.notes, empty.updatedAt], [null, [], null]);
+    assert.equal(yield* reasonOf(reader.read({ threadId })), "notFound");
+
+    yield* driver.run(1, 1, "completed");
+    const now = "2026-11-12T10:00:00.000Z";
+    yield* artifacts.setNote({ threadId, name: "design", text: "First", now });
+    yield* artifacts.finish({
+      threadId,
+      activity: 0,
+      record: recordWith({ goal: "Ship owner tabs.", asks: [ask({})] }),
+      change: "record started",
+      dueAt: null,
+      now,
+    });
+    yield* artifacts.setNote({ threadId, name: "design", text: "Second", now });
+    const overview = yield* reader.overview(threadId);
+    assert.deepEqual(overview.record, { asks: 1, unfinishedAsks: 1 });
+    assert.deepEqual([overview.notes, overview.cloudflare], [["design"], "off"]);
+    assert.include((yield* reader.read({ threadId })).text, "Ship owner tabs.");
+    assert.equal(yield* reasonOf(reader.history({ threadId })), "preparing");
+
+    yield* worker.saveChanged();
+    const { changes } = yield* reader.history({ threadId, note: "design" });
+    assert.deepEqual(
+      changes.map(({ summary }) => summary),
+      ["note design changed", "note design added"],
+    );
+    const version = changes[1]?.version ?? "";
+    assert.equal((yield* reader.read({ threadId, note: "design", version })).text, "First");
+    assert.equal((yield* reader.read({ threadId, note: "design" })).text, "Second");
+    assert.equal(yield* reasonOf(reader.read({ threadId, note: "gone" })), "notFound");
+    assert.equal(yield* reasonOf(reader.read({ threadId, version: "--help" })), "notFound");
   }).pipe(Effect.provide(testLayer())),
 );
 

@@ -327,6 +327,7 @@ import { pullRequestSyncKey } from "./pullRequest/pullRequestSyncKey.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
+import * as ThreadArtifactReader from "./threadRecords/ThreadArtifactReader.ts";
 import * as ThreadRecordWorker from "./threadRecords/ThreadRecordWorker.ts";
 import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
 import * as BrowserRun from "./preview/BrowserRun.ts";
@@ -3498,6 +3499,7 @@ const layerWsRpc = (
         const sourceControlDiscovery = yield* SourceControlDiscovery.SourceControlDiscovery;
         const secretCheck = yield* SecretCheck.SecretCheck;
         const threadRecords = yield* ThreadRecordWorker.ThreadRecordWorker;
+        const threadArtifacts = yield* ThreadArtifactReader.ThreadArtifactReader;
         const otlpEndpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;
         const browserRun = yield* BrowserRun.BrowserRun;
         const gatewayBudget = yield* GatewayBudgetKeyFile.GatewayBudgetKeyFile;
@@ -4458,6 +4460,10 @@ const layerWsRpc = (
           [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
           [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
           [WS_METHODS.serverRemoveThreadRecord]: ({ threadId }) => threadRecords.remove(threadId),
+          [WS_METHODS.serverGetThreadArtifacts]: ({ threadId }) =>
+            threadArtifacts.overview(threadId),
+          [WS_METHODS.serverReadThreadArtifact]: threadArtifacts.read,
+          [WS_METHODS.serverGetThreadArtifactHistory]: threadArtifacts.history,
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
           [WS_METHODS.serverCheckBrowserRun]: (_input) => browserRun.check,
           [WS_METHODS.serverCheckGatewayBudget]: (_input) => gatewayBudget.check,

@@ -228,6 +228,63 @@ export const ThreadRecordHistoryResult = Schema.Struct({
   behind: Schema.Boolean,
 });
 
+const ThreadArtifactName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(400));
+
+export const ThreadArtifactsInput = Schema.Struct({ threadId: ThreadId });
+
+export const ThreadArtifactsOverview = Schema.Struct({
+  enabled: Schema.Boolean,
+  record: Schema.NullOr(Schema.Struct({ asks: NonNegativeInt, unfinishedAsks: NonNegativeInt })),
+  notes: Schema.Array(Schema.String),
+  updatedAt: Schema.NullOr(IsoDateTime),
+  behind: Schema.Boolean,
+  cloudflare: ThreadRecordReadResult.fields.cloudflare,
+});
+export type ThreadArtifactsOverview = typeof ThreadArtifactsOverview.Type;
+
+export const ThreadArtifactReadInput = Schema.Struct({
+  threadId: ThreadId,
+  note: Schema.optionalKey(ThreadArtifactName),
+  version: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
+});
+export type ThreadArtifactReadInput = typeof ThreadArtifactReadInput.Type;
+
+export const ThreadArtifactText = Schema.Struct({ text: Schema.String });
+export type ThreadArtifactText = typeof ThreadArtifactText.Type;
+
+export const ThreadArtifactHistoryInput = Schema.Struct({
+  threadId: ThreadId,
+  note: Schema.optionalKey(ThreadArtifactName),
+  cursor: Schema.optionalKey(NonNegativeInt),
+});
+export type ThreadArtifactHistoryInput = typeof ThreadArtifactHistoryInput.Type;
+
+export const ThreadArtifactHistory = Schema.Struct({
+  changes: ThreadRecordHistoryResult.fields.changes,
+  nextCursor: Schema.NullOr(NonNegativeInt),
+  behind: Schema.Boolean,
+});
+export type ThreadArtifactHistory = typeof ThreadArtifactHistory.Type;
+
+export class ThreadArtifactReadError extends Schema.TaggedError<ThreadArtifactReadError>()(
+  "ThreadArtifactReadError",
+  {
+    reason: Schema.Literals(["notFound", "preparing", "storage"]),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "notFound":
+        return "This artifact is no longer there.";
+      case "preparing":
+        return "The history is being put together. Try again in a minute.";
+      case "storage":
+        return "The artifact could not be read. Try again.";
+    }
+  }
+}
+
 /** Deletes everything kept for one thread, history included. For people only: agents have no tool. */
 export const ThreadRecordRemoveInput = Schema.Struct({ threadId: ThreadId });
 

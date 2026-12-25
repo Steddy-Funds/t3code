@@ -6,6 +6,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
+import type { ThreadArtifact } from "../persistence/ThreadArtifacts.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
@@ -43,6 +44,15 @@ export const isRefused = ({ status }: { readonly status: number | null }) =>
 /** Whether the repository may exist although asking for it failed. */
 export const mayHaveCreated = ({ operation, status }: CloudflareArtifactsError) =>
   operation === "createToken" || (operation === "createRepo" && (status === null || status >= 500));
+
+export const saveState = (
+  account: Option.Option<string>,
+  artifact: Pick<ThreadArtifact, "revision" | "savedRevision" | "saveError">,
+) => {
+  if (Option.isNone(account)) return "off" as const;
+  if (artifact.saveError !== null) return "failing" as const;
+  return artifact.savedRevision < artifact.revision ? ("waiting" as const) : ("saved" as const);
+};
 
 export interface ArtifactsRemote {
   readonly url: string;

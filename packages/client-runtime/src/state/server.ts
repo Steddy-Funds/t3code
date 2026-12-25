@@ -1830,6 +1830,22 @@ export function createServerEnvironmentAtoms<R, E>(
       // Threads under this one can spend while it is idle, so no event of its own says to reread.
       refreshIntervalMs: 60_000,
     }),
+    threadArtifacts: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:thread-artifacts",
+      tag: WS_METHODS.serverGetThreadArtifacts,
+      staleTimeMs: 15_000,
+      refreshIntervalMs: 60_000,
+    }),
+    threadArtifact: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:thread-artifact",
+      tag: WS_METHODS.serverReadThreadArtifact,
+      staleTimeMs: 5_000,
+    }),
+    threadArtifactHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:thread-artifact-history",
+      tag: WS_METHODS.serverGetThreadArtifactHistory,
+      staleTimeMs: 5_000,
+    }),
     resourceTelemetry: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:resource-telemetry",
       tag: WS_METHODS.subscribeResourceTelemetry,

@@ -413,8 +413,8 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   ),
   Layer.provide(layerUnbound),
   Layer.provide(ThreadBudgets.layerNone),
-  Layer.provide(AppKeys.layerNone),
   Layer.provide(UserClock.layerOf(null)),
+  Layer.provide(AppKeys.layerNone),
 );
 
 const utf8Bytes = (text: string) => Buffer.byteLength(text, "utf8");

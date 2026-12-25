@@ -106,13 +106,6 @@ export const layers = (
   return {
     overTheOrchestrator: ThreadBudgetsLive.layer.pipe(
       Layer.provide(ThreadBudgetWorker.layer),
-      Layer.provide(
-        Layer.mergeAll(
-          BudgetLinesHere.layer.pipe(Layer.provide(LinkStops.layer)),
-          BudgetLinks.layerNone,
-          BudgetAppKeys.layerNone,
-        ),
-      ),
       Layer.provide(BudgetMessages.layer),
       Layer.provide(BudgetPauses.layer),
       Layer.provide(

@@ -13,7 +13,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import { providerTurnCapabilities } from "../orchestration-v2/CommandPolicy.ts";
+import { unattendedSteerAllowed } from "../orchestration-v2/CommandPolicy.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -109,21 +109,24 @@ export const make = Effect.gen(function* () {
   });
 
   const steerableRunId = Effect.fnUntraced(function* (threadId: ThreadId) {
-    const records = yield* projections.getThreadRecords(threadId, [
-      "runs",
-      "providerTurns",
-      "runtimeRequests",
-      "providerThreads",
-      "providerSessions",
-    ]);
+    const records = yield* projections.getThreadRecords(
+      threadId,
+      [
+        "runs",
+        "messages",
+        "providerTurns",
+        "runtimeRequests",
+        "providerThreads",
+        "providerSessions",
+      ],
+      { messageRoles: ["user"] },
+    );
     const run = latestSteerableRun(records);
     if (run === undefined) return null;
-    const turns = providerTurnCapabilities(records, run);
-    const takesIt =
-      turns?.supportsActiveSteering === true &&
-      turns.activeSteeringInterruptsTools !== true &&
-      !records.runtimeRequests.some(({ status }) => status === "pending");
-    return takesIt ? run.id : null;
+    const runs = records.runs.filter(({ queueHeld }) => queueHeld !== true);
+    return unattendedSteerAllowed({ ...records, runs }, run.id, run.modelSelection, false)
+      ? run.id
+      : null;
   });
 
   const quietly = <A>(threadId: ThreadId, instead: A) =>
@@ -141,7 +144,12 @@ export const make = Effect.gen(function* () {
     ),
     wake: Effect.fn("BudgetMessages.wake")(
       function* (threadId, message) {
-        return yield* send(threadId, message, yield* steerableRunId(threadId));
+        const runId = yield* steerableRunId(threadId);
+        if (yield* send(threadId, message, runId)) return true;
+        return (
+          runId !== null &&
+          (yield* send(threadId, { ...message, key: `${message.key}:queued` }, null))
+        );
       },
       (effect, threadId) => effect.pipe(quietly(threadId, false)),
     ),

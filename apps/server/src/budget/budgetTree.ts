@@ -30,8 +30,6 @@ export interface BudgetThread {
 
 export type BudgetTree = ReadonlyMap<ThreadId, BudgetThread>;
 
-export const isAlive = ({ isArchived, isDeleted }: BudgetThread) => !isArchived && !isDeleted;
-
 export const managersOf = (tree: BudgetTree, threadId: ThreadId): ReadonlyArray<BudgetThread> => {
   const seen = new Set([threadId]);
   const managers: Array<BudgetThread> = [];

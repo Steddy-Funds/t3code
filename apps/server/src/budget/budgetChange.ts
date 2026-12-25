@@ -10,6 +10,7 @@ import * as DateTime from "effect/DateTime";
 import {
   alertsStillOn,
   type BudgetFigures,
+  sameTime,
   standingOf,
   stepsReached,
   wentOnAfter,
@@ -103,23 +104,21 @@ const afterChange = (
 };
 
 export const withFigures = (
-  current: ThreadBudget,
+  { dueFrom, ...current }: ThreadBudget,
   figures: BudgetFigures,
-  countedSinceNowUsd: number | null,
   at: BudgetChangeAt,
-): ThreadBudget =>
-  afterChange(
+): ThreadBudget => {
+  const spanStart = sameTime(current.dueAt, figures.dueAt) ? dueFrom : at.now;
+  return afterChange(
     {
       ...current,
       ...figures,
       wentOnTo: wentOnAfter(current, figures),
-      ...(countedSinceNowUsd !== null && {
-        startedAt: at.now,
-        offsetUsd: Math.max(current.usedUsd, at.usedUsd) - countedSinceNowUsd,
-      }),
+      ...(figures.dueAt !== null && spanStart !== undefined && { dueFrom: spanStart }),
     },
     at,
   );
+};
 
 export const withStopMoved = (
   current: ThreadBudget,

@@ -29,6 +29,7 @@ import {
   MessageId,
   EnvironmentId,
   NodeId,
+  ForwardCompatibleNullable,
   ForwardCompatibleOptional,
   ForwardCompatibleUnion,
   ForwardCompatibleUnionArray,
@@ -67,12 +68,20 @@ import {
   ComputeStartPlace,
 } from "./compute.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
+import { ThreadQuickActions } from "./composerAction.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { ThreadBudget, ThreadBudgetFields, ThreadBudgetId } from "./threadBudget.ts";
 import { ThreadBudgetNotice } from "./threadBudgetNotice.ts";
 import { MAX_PIN_TAGS_PER_THREAD, PinTagSlug } from "./pinTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
 import { ThreadToolOverrides } from "./agentTools.ts";
+import {
+  OrchestrationV2LegacyLoadPause,
+  OrchestrationV2PauseContinuation,
+  OrchestrationV2ThreadPause,
+  OrchestrationV2ThreadPauseCause,
+  withStoredLoadPause,
+} from "./threadPause.ts";
 import {
   OrchestrationSearchThreadsInput,
   OrchestrationSearchThreadsResult,
@@ -558,32 +567,6 @@ export const OrchestrationV2LimitRecoveryUpdate = Schema.Struct({
 );
 export type OrchestrationV2LimitRecoveryUpdate = typeof OrchestrationV2LimitRecoveryUpdate.Type;
 
-export const OrchestrationV2LoadPausedContainer = Schema.Struct({
-  id: TrimmedNonEmptyString,
-  dockerHost: Schema.optional(TrimmedNonEmptyString),
-});
-export type OrchestrationV2LoadPausedContainer = typeof OrchestrationV2LoadPausedContainer.Type;
-
-export const OrchestrationV2LoadPauseReason = Schema.Struct({
-  // A MachineVerdictRule; a string so a rule added later still decodes on older servers.
-  rule: Schema.String,
-  value: Schema.Finite,
-  threshold: Schema.Finite,
-  /** This thread's owned plus claimed share of the machine's load, 0 to 1. */
-  shareOfLoad: Schema.Finite,
-});
-export type OrchestrationV2LoadPauseReason = typeof OrchestrationV2LoadPauseReason.Type;
-
-/** Set and cleared only by the server; `runId` is the run the pause interrupted. */
-export const OrchestrationV2LoadPause = Schema.Struct({
-  runId: RunId,
-  episodeId: TrimmedNonEmptyString,
-  pausedAt: IsoDateTime,
-  reason: OrchestrationV2LoadPauseReason,
-  containersPaused: Schema.Array(OrchestrationV2LoadPausedContainer),
-});
-export type OrchestrationV2LoadPause = typeof OrchestrationV2LoadPause.Type;
-
 /**
  * `openedAt` is the latest open time for recency sorting.
  * `score` is an open count that halves every two weeks, as of `scoredAt ?? openedAt`.
@@ -699,7 +682,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
-  loadPause: Schema.optional(Schema.NullOr(OrchestrationV2LoadPause)),
+  pause: Schema.optional(Schema.NullOr(OrchestrationV2ThreadPause)),
+  quickActions: Schema.optional(ForwardCompatibleNullable(ThreadQuickActions)),
   ...ThreadBudgetFields,
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   promotedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -2581,6 +2565,7 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       ...base,
       type: Schema.Literal("run_interrupt_request"),
       message: Schema.String,
+      pause: Schema.optionalKey(Schema.Literal(true)),
       /** Set when the provider did not confirm the stop in time; clients then offer Force stop. */
       unresponsiveAt: Schema.optionalKey(timestamp),
     }),
@@ -3052,7 +3037,9 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
-  loadPause: Schema.optional(Schema.NullOr(OrchestrationV2LoadPause)),
+  pause: Schema.optional(Schema.NullOr(OrchestrationV2ThreadPause)),
+  /** Only servers from before `pause` send this. */
+  loadPause: Schema.optional(Schema.NullOr(OrchestrationV2LegacyLoadPause)),
   ...ThreadBudgetFields,
   promotedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -3136,6 +3123,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   pendingBackgroundTasks: Schema.optionalKey(Schema.Array(OrchestrationV2PendingBackgroundTask)),
   runningSubagentCount: OrchestrationV2ThreadShell.fields.runningSubagentCount,
   nativeSubagentsCompleted: OrchestrationV2ThreadShell.fields.nativeSubagentsCompleted,
+  pause: OrchestrationV2ThreadShell.fields.pause,
   loadPause: OrchestrationV2ThreadShell.fields.loadPause,
   budget: OrchestrationV2ThreadShell.fields.budget,
   budgetsAbove: OrchestrationV2ThreadShell.fields.budgetsAbove,
@@ -3407,6 +3395,8 @@ export const OrchestrationV2AppThreadJson = OrchestrationV2AppThread.mapFields((
 }));
 export type OrchestrationV2AppThreadJson = typeof OrchestrationV2AppThreadJson.Type;
 
+export const OrchestrationV2StoredAppThread = withStoredLoadPause(OrchestrationV2AppThreadJson);
+
 export const OrchestrationV2ThreadVisitJson = Schema.Struct({
   lastVisitedAt: OrchestrationV2AppThreadJson.fields.lastVisitedAt,
   opens: OrchestrationV2AppThreadJson.fields.opens,
@@ -3655,7 +3645,7 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,
     type: Schema.Literal("thread.created"),
-    payload: OrchestrationV2AppThreadJson,
+    payload: OrchestrationV2StoredAppThread,
   }),
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,
@@ -3687,7 +3677,7 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
       "thread.provider-switched",
       "thread.guest-share-updated",
     ]),
-    payload: OrchestrationV2AppThreadJson,
+    payload: OrchestrationV2StoredAppThread,
   }),
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,
@@ -4197,7 +4187,7 @@ export const OrchestrationV2Command = Schema.Union([
     steerFollowUpOfRunId: Schema.optional(RunId),
     steerFollowUpAfterRunOrdinal: Schema.optional(NonNegativeInt),
     usageLimitRecoveryRequestId: Schema.optional(CommandId),
-    loadPauseContinuationOfRunId: Schema.optional(RunId),
+    pauseContinuation: Schema.optional(OrchestrationV2PauseContinuation),
     deliveryIntent: Schema.optional(Schema.Literals(["auto", "steer", "restart"])),
     explicitQueue: Schema.optional(Schema.Literal(true)),
     delegatedCompletion: Schema.optional(
@@ -4443,20 +4433,23 @@ const OrchestrationV2InternalCommand = Schema.Union([
     budget: Schema.NullOr(ThreadBudget),
   }),
   Schema.Struct({
-    type: Schema.Literal("thread.load-pause.set"),
+    type: Schema.Literal("thread.pause.add"),
     commandId: CommandId,
     threadId: ThreadId,
-    runId: RunId,
-    episodeId: TrimmedNonEmptyString,
-    reason: OrchestrationV2LoadPauseReason,
-    containersPaused: Schema.Array(OrchestrationV2LoadPausedContainer),
+    cause: OrchestrationV2ThreadPauseCause,
+    onlyWhileRunning: Schema.optional(RunId),
   }),
-  /** Idempotent; with `episodeId` it clears only that episode. */
   Schema.Struct({
-    type: Schema.Literal("thread.load-pause.clear"),
+    type: Schema.Literal("thread.pause.drop"),
     commandId: CommandId,
     threadId: ThreadId,
-    episodeId: Schema.optional(TrimmedNonEmptyString),
+    causeId: TrimmedNonEmptyString,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.quick-actions.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    ...ThreadQuickActions.fields,
   }),
   // The server issues this after checking the value against the run's declared schema.
   Schema.Struct({

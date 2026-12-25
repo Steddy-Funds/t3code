@@ -5,6 +5,7 @@ import {
   ThreadBudget,
   ThreadBudgetAbove,
   ThreadBudgetError,
+  ThreadBudgetId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -18,7 +19,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { senderThreadId } from "../orchestration-v2/purgedThreadUsage.ts";
+import { ensurePurgedThreadUsage, senderThreadId } from "../orchestration-v2/purgedThreadUsage.ts";
+import type { BudgetStoppedThread } from "./BudgetPauses.ts";
 import {
   type BudgetThread,
   type BudgetTree,
@@ -31,6 +33,7 @@ export class BudgetStore extends Context.Service<
   BudgetStore,
   {
     readonly withBudget: Effect.Effect<ReadonlyArray<ThreadId>, ThreadBudgetError>;
+    readonly stopped: Effect.Effect<ReadonlyArray<BudgetStoppedThread>, ThreadBudgetError>;
     readonly treeOf: (
       threadIds: ReadonlyArray<ThreadId>,
     ) => Effect.Effect<BudgetTree, ThreadBudgetError>;
@@ -64,15 +67,23 @@ const decodeAbove = Schema.decodeUnknownOption(
   Schema.fromJsonString(ForwardCompatibleArray(ThreadBudgetAbove)),
 );
 
-const ensureBudgetIndex = (sql: SqlClient.SqlClient) => sql`
-  CREATE INDEX IF NOT EXISTS orchestration_v2_projection_threads_budget_idx
-  ON orchestration_v2_projection_threads(thread_id)
-  WHERE CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.budget.id') END IS NOT NULL
-`;
+const ensureIndexes = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
+  yield* sql`
+    CREATE INDEX IF NOT EXISTS orchestration_v2_projection_threads_budget_idx
+    ON orchestration_v2_projection_threads(thread_id)
+    WHERE CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.budget.id') END IS NOT NULL
+  `;
+  yield* sql`
+    CREATE INDEX IF NOT EXISTS orchestration_v2_projection_threads_pause_idx
+    ON orchestration_v2_projection_threads(thread_id)
+    WHERE CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.pause.causes') END IS NOT NULL
+  `;
+});
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  yield* ensureBudgetIndex(sql).pipe(Effect.orDie);
+  yield* ensurePurgedThreadUsage(sql).pipe(Effect.orDie);
+  yield* ensureIndexes(sql).pipe(Effect.orDie);
 
   const field = (path: string) =>
     sql.literal(
@@ -188,6 +199,21 @@ const make = Effect.gen(function* () {
     WHERE ${field("$.budget.id")} IS NOT NULL
   `.pipe(Effect.map((rows) => rows.map(({ thread_id }) => ThreadId.make(thread_id))));
 
+  const stopped = sql<{ readonly thread_id: string; readonly budget_id: string }>`
+    SELECT t.thread_id, json_extract(cause.value, '$.id') AS budget_id
+    FROM orchestration_v2_projection_threads t, json_each(${field("$.pause.causes")}) cause
+    WHERE ${field("$.pause.causes")} IS NOT NULL
+      AND t.deleted_at IS NULL
+      AND json_extract(cause.value, '$.type') = 'budget'
+  `.pipe(
+    Effect.map((rows) =>
+      rows.map(({ thread_id, budget_id }) => ({
+        threadId: ThreadId.make(thread_id),
+        budgetId: ThreadBudgetId.make(budget_id),
+      })),
+    ),
+  );
+
   const userWroteSince = Effect.fn("BudgetStore.userWroteSince")(function* (
     threadId: ThreadId,
     since: DateTime.Utc,
@@ -207,6 +233,7 @@ const make = Effect.gen(function* () {
 
   return BudgetStore.of({
     withBudget: withBudget.pipe(Effect.mapError(unreadable), NodeSqliteClient.readOnly),
+    stopped: stopped.pipe(Effect.mapError(unreadable), NodeSqliteClient.readOnly),
     treeOf: flow(treeOf, Effect.mapError(unreadable), NodeSqliteClient.readOnly),
     userWroteSince: flow(userWroteSince, Effect.mapError(unreadable), NodeSqliteClient.readOnly),
   });

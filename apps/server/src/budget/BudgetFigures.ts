@@ -8,6 +8,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
@@ -17,6 +18,8 @@ export class BudgetFigures extends Context.Service<
     readonly usedUsd: (budget: Pick<ThreadBudget, "id" | "usedUsd">) => Effect.Effect<number>;
     readonly amounts: (id: ThreadBudgetId) => Effect.Effect<ThreadBudgetAmounts | undefined>;
     readonly keep: (budgets: ReadonlyArray<ThreadBudgetAmounts>) => Effect.Effect<void>;
+    readonly askToLook: Effect.Effect<void>;
+    readonly wasAskedToLook: Effect.Effect<boolean>;
     readonly changes: Stream.Stream<ThreadBudgetsSnapshot>;
   }
 >()("t3/budget/BudgetFigures") {}
@@ -38,7 +41,10 @@ export const make = Effect.gen(function* () {
     const { budgets } = yield* SubscriptionRef.get(snapshot);
     return budgets.find(({ budgetId }) => budgetId === id);
   });
+  const asked = yield* Ref.make(false);
   return BudgetFigures.of({
+    askToLook: Ref.set(asked, true),
+    wasAskedToLook: Ref.getAndSet(asked, false),
     amounts,
     usedUsd: Effect.fn("BudgetFigures.usedUsd")(function* ({ id, usedUsd }) {
       const known = yield* amounts(id);

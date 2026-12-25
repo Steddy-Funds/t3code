@@ -150,7 +150,9 @@ import {
   restartCancelledBackgroundWorkNote,
   stoppedDelegatedTasksNote,
   stoppedPullRequestWatchesNote,
+  WAKE_CUT_SHORT_NOTE,
 } from "./RestartBackgroundNote.ts";
+import { followsWakeCutShort } from "./RestartContinuation.ts";
 import { runningWork } from "./RunningWork.ts";
 
 export class ProviderTurnStartError extends Schema.TaggedError<ProviderTurnStartError>()(
@@ -2405,6 +2407,15 @@ export const layer: Layer.Layer<
         !compactionMessageIds().has(run.userMessageId) &&
         previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })
           ? SERVER_FAILURE_INTERRUPT_NOTE
+          : "",
+        !compactionMessageIds().has(run.userMessageId) &&
+        (yield* followsWakeCutShort(
+          projectionStore.getThreadRecords,
+          projection.thread,
+          run,
+          projection.runs,
+        ))
+          ? WAKE_CUT_SHORT_NOTE
           : "",
         restartCancelledWork.length === 0
           ? ""

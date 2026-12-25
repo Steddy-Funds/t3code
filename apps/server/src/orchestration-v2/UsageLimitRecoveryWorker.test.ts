@@ -41,6 +41,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderRuntimeRecoveryService from "./ProviderRuntimeRecoveryService.ts";
+import { WAKE_CUT_SHORT_NOTE } from "./RestartBackgroundNote.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import {
   makeRun,
@@ -750,6 +751,7 @@ describe("a wake behind a prompt that a limit holds", () => {
 
           yield* TestClock.adjust("61 minutes");
           const prompt = yield* steps.messageStarted("prompt");
+          assert.equal(prompt.turn.message.text.includes(WAKE_CUT_SHORT_NOTE), end === "limited");
           yield* endTurn(prompt, { status: "completed" });
           yield* steps.seen(
             (event) =>
@@ -821,7 +823,8 @@ describe("a wake behind a prompt that a limit holds", () => {
         yield* steps.promptHeld(2);
         assert.equal(yield* steps.taskStatus, "running");
         yield* TestClock.adjust("61 minutes");
-        yield* steps.messageStarted("prompt");
+        const prompt = yield* steps.messageStarted("prompt");
+        assert.include(prompt.turn.message.text, WAKE_CUT_SHORT_NOTE);
         assert.deepEqual(steps.sent(), ["Review the change", "wake", "prompt"]);
       }).pipe(Effect.provide(harness.layer));
     }),
@@ -852,6 +855,13 @@ describe("a wake behind a prompt that a limit holds", () => {
         yield* TestClock.adjust("2 hours");
         assert.deepInclude(yield* steps.prompt, { status: "queued", queueHeld: true });
         assert.deepEqual(steps.sent(), ["Review the change", "wake"]);
+        yield* steps.orchestrator.dispatch({
+          type: "queue.resume",
+          commandId: CommandId.make("resume"),
+          threadId: steps.threadId,
+        });
+        const prompt = yield* steps.messageStarted("prompt");
+        assert.notInclude(prompt.turn.message.text, WAKE_CUT_SHORT_NOTE);
       }).pipe(Effect.provide(harness.layer));
     }),
   );

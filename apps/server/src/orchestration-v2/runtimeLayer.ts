@@ -471,7 +471,9 @@ export const layerProduction = Layer.mergeAll(
     Layer.provide(Layer.merge(layerThreadManagementProvided, layerOrchestratorProvided)),
   ),
   BudgetPauseNotices.layer.pipe(
-    Layer.provide(Layer.merge(layerOrchestratorProvided, DelegateLaunches.layer)),
+    Layer.provide(
+      Layer.mergeAll(layerOrchestratorProvided, DelegateLaunches.layer, ProjectStore.layer),
+    ),
   ),
   LimitCauseReads.layer.pipe(
     Layer.provide(Layer.mergeAll(layerOrchestratorProvided, layerEventSink, IdAllocator.layer)),

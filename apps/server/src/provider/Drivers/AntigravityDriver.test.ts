@@ -1552,6 +1552,31 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
     }),
   );
 
+  it.effect.skipIf(windowsHost)("asks a model on the gateway key it is told, or on its own", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ config: gatewayConfig });
+      for (const gatewayKey of [undefined, Redacted.make("user-key")])
+        yield* h.instance.textGeneration
+          .generateThreadTitle({
+            cwd: h.profileDirectory,
+            message: "Hello",
+            modelSelection: { instanceId: h.instance.instanceId, model: "gemini-test-low" },
+            isAvailabilityCheck: true,
+            gatewayKey,
+          })
+          .pipe(Effect.ignore);
+      const agents = h.launches.filter((launch) => launch.agent);
+      expect(agents.map(({ environment }) => environment.AGY_LLM_GATEWAY_API_KEY)).toEqual([
+        "instance-key",
+        "user-key",
+      ]);
+      expect(agents.map(({ args }) => args.join(" ")).join(" ")).not.toContain("user-key");
+      const own = yield* h.instance.gatewayAccess ?? Effect.undefined;
+      expect(own?.url).toBe(gatewayConfig.gatewayUrl);
+      expect(own && Redacted.value(own.key)).toBe("instance-key");
+    }),
+  );
+
   it.effect.skipIf(windowsHost)("names a gateway that refuses the key and starts no agent", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({ config: gatewayConfig, gatewayStatus: 401 });

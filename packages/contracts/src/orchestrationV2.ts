@@ -66,6 +66,7 @@ import {
   ComputeStartAccess,
   ComputeStartPlace,
 } from "./compute.ts";
+import { GatewayKeyName } from "./gatewayKey.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { ThreadBudgetFields } from "./threadBudget.ts";
@@ -1059,9 +1060,6 @@ export const OrchestrationV2RunOutput = Schema.Struct({
   submittedAt: IsoDateTime,
 });
 export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
-
-export const GatewayKeyName = Schema.Literals(["own", "user", "spare"]);
-export type GatewayKeyName = typeof GatewayKeyName.Type;
 
 export const OrchestrationV2Run = Schema.Struct({
   id: RunId,

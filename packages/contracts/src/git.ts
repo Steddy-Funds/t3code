@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import {
   GitRefName,
   ForwardCompatibleOptional,
+  IsoDateTime,
   NonBlankString,
   NonNegativeInt,
   PositiveInt,
@@ -444,6 +445,7 @@ export class TextGenerationError extends Schema.TaggedError<TextGenerationError>
     cause: Schema.optional(Schema.Defect()),
     /** The model did answer, but not in a form that can be used. */
     answered: Schema.optional(Schema.Literal(true)),
+    resetAt: Schema.optional(IsoDateTime),
   },
 ) {
   override get message(): string {

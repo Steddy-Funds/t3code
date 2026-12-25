@@ -52,6 +52,7 @@ export type LookAnswer =
       readonly resetsAt: number | undefined;
       readonly vendors?: ReadonlyArray<string>;
       readonly isNamed: boolean;
+      readonly namesItsEnd: boolean;
     };
 
 type KnownOut = Out & { readonly standing: Exclude<Out["standing"], "suspected"> };
@@ -86,12 +87,15 @@ export function lookAnswer(error: TextGenerationError, now: number): LookAnswer 
     (words.status === 429 || USAGE_LIMIT_TEXT.test(words.text) ? "usage_limit" : undefined);
   if (kind === undefined) return { type: "silent" };
   const resetsIn = resetAfterMs(words.text);
+  const resetsAt =
+    error.resetAt === undefined ? now + (resetsIn ?? NaN) : Date.parse(error.resetAt);
   return {
     type: "refused",
     kind,
     message: failure.message,
-    resetsAt: resetsIn === undefined ? undefined : now + resetsIn,
+    resetsAt: resetsAt > now ? resetsAt : undefined,
     isNamed: named !== undefined,
+    namesItsEnd: error.resetAt !== undefined,
   };
 }
 

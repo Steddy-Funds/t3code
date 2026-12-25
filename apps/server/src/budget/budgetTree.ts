@@ -33,7 +33,11 @@ export interface BudgetThread {
 
 export type BudgetTree = ReadonlyMap<ThreadId, BudgetThread>;
 
-export const managersOf = (tree: BudgetTree, threadId: ThreadId): ReadonlyArray<BudgetThread> => {
+export const managersOf = (
+  tree: BudgetTree,
+  threadId: ThreadId,
+  { withDeleted = false }: { readonly withDeleted?: boolean } = {},
+): ReadonlyArray<BudgetThread> => {
   const seen = new Set([threadId]);
   const managers: Array<BudgetThread> = [];
   let next = tree.get(threadId)?.managerId ?? null;
@@ -41,7 +45,7 @@ export const managersOf = (tree: BudgetTree, threadId: ThreadId): ReadonlyArray<
     seen.add(next);
     const manager = tree.get(next);
     if (manager === undefined) break;
-    if (!manager.isDeleted) managers.push(manager);
+    if (withDeleted || !manager.isDeleted) managers.push(manager);
     next = manager.managerId;
   }
   return managers;

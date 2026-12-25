@@ -1,9 +1,4 @@
-import type {
-  OrchestrationV2AppThread,
-  ThreadBudget,
-  ThreadBudgetId,
-  ThreadBudgetStop,
-} from "@t3tools/contracts";
+import type { ThreadBudget, ThreadBudgetId, ThreadId } from "@t3tools/contracts";
 import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -13,10 +8,11 @@ import {
   type QuickActionSource,
   QuickActionSourcesBeforeStored,
 } from "../orchestration-v2/QuickActions.ts";
+import * as ThreadPause from "../orchestration-v2/ThreadPause.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { withStopMoved } from "./budgetChange.ts";
 import * as BudgetFigures from "./BudgetFigures.ts";
-import { goOnOfferOf, isStoppedByOwnBudget } from "./budgetGoOn.ts";
+import { type GoOnOffer, goOnOfferOf, isStoppedByOwnBudget } from "./budgetGoOn.ts";
 import * as BudgetStore from "./BudgetStore.ts";
 import { dueAboveOf, isTopThread } from "./budgetTree.ts";
 
@@ -25,63 +21,71 @@ export const make = Effect.gen(function* () {
   const figures = yield* BudgetFigures.BudgetFigures;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
 
-  const offered = new Map<
-    ThreadBudgetId,
-    { readonly changedAt: ThreadBudget["changedAt"]; readonly to: ThreadBudgetStop }
-  >();
+  const offered = new Map<ThreadBudgetId, GoOnOffer & Pick<ThreadBudget, "changedAt">>();
 
-  const offerOf = Effect.fn("BudgetQuickAction.offerOf")(
-    function* (thread: OrchestrationV2AppThread) {
-      const budget = thread.budget ?? null;
-      if (budget === null || !isStoppedByOwnBudget(thread, budget)) return null;
-      const tree = yield* store.treeOf([thread.id]);
-      const place = tree.get(thread.id);
-      const { budgets: settings } = yield* serverSettings.getSettings;
-      const at = {
+  const offeredFor = ({ id, changedAt }: ThreadBudget) => {
+    const offer = offered.get(id);
+    return offer !== undefined && DateTime.Equivalence(offer.changedAt, changedAt)
+      ? offer
+      : undefined;
+  };
+
+  const placeOf = Effect.fnUntraced(function* (threadId: ThreadId, budget: ThreadBudget) {
+    const tree = yield* store.treeOf([threadId]);
+    const thread = tree.get(threadId);
+    const { budgets: settings } = yield* serverSettings.getSettings;
+    return {
+      dueAbove: thread === undefined ? null : dueAboveOf(tree, thread),
+      at: {
         now: yield* DateTime.now,
         usedUsd: yield* figures.usedUsd(budget),
-        isTop: place !== undefined && isTopThread(tree, place),
+        isTop: thread !== undefined && isTopThread(tree, thread),
         settings,
-      };
-      const earlier = offered.get(budget.id);
-      const offer = goOnOfferOf(
-        budget,
-        at,
-        place === undefined ? null : dueAboveOf(tree, place),
-        earlier !== undefined && DateTime.Equivalence(earlier.changedAt, budget.changedAt)
-          ? earlier.to
-          : undefined,
-      );
-      if (offer === null) {
-        offered.delete(budget.id);
-        return null;
-      }
-      offered.set(budget.id, { changedAt: budget.changedAt, to: offer.to });
-      return { ...offer, budget, at };
-    },
-    (effect, thread) =>
-      effect.pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("thread-budget.no-quick-action", { threadId: thread.id, cause }).pipe(
-            Effect.as(null),
-          ),
-        ),
+      },
+    };
+  });
+
+  const orElse = <A>(threadId: ThreadId, instead: A) =>
+    Effect.catchCause((cause: unknown) =>
+      Effect.logWarning("thread-budget.no-quick-action", { threadId, cause }).pipe(
+        Effect.as(instead),
       ),
-  );
+    );
 
   const source: QuickActionSource = {
-    actionsFor: Effect.fn("BudgetQuickAction.actionsFor")(function* (thread, runs) {
-      const run = latestExecutedRun(runs);
-      if (run === null) return null;
-      const offer = yield* offerOf(thread);
-      return offer === null ? null : { runId: run.id, actions: [offer.action] };
-    }),
-    onClick: Effect.fn("BudgetQuickAction.onClick")(function* (thread, actionId) {
-      const offer = yield* offerOf(thread);
-      if (offer === null || offer.action.id !== actionId) return thread;
-      yield* figures.askToLook;
-      return { ...thread, budget: withStopMoved(offer.budget, offer.to, offer.at) };
-    }),
+    actionsFor: Effect.fn("BudgetQuickAction.actionsFor")(
+      function* (thread, runs) {
+        const run = latestExecutedRun(runs);
+        const { budget } = thread;
+        if (run === null || budget == null || !isStoppedByOwnBudget(thread, budget)) return null;
+        const { at, dueAbove } = yield* placeOf(thread.id, budget);
+        const offer = goOnOfferOf(budget, at, dueAbove, offeredFor(budget)?.to);
+        if (offer === null) {
+          offered.delete(budget.id);
+          return null;
+        }
+        offered.set(budget.id, { ...offer, changedAt: budget.changedAt });
+        return { runId: run.id, actions: [offer.action] };
+      },
+      (effect, thread) => effect.pipe(orElse(thread.id, null)),
+    ),
+    onClick: Effect.fn("BudgetQuickAction.onClick")(
+      function* (thread, actionId) {
+        const { budget, pause } = thread;
+        if (budget == null || pause == null) return thread;
+        const offer = offeredFor(budget);
+        if (offer?.action.id !== actionId) return thread;
+        const { at } = yield* placeOf(thread.id, budget);
+        offered.delete(budget.id);
+        yield* figures.askToLook;
+        return {
+          ...thread,
+          budget: withStopMoved(budget, offer.to, at),
+          pause: ThreadPause.dropCause(pause, budget.id),
+        };
+      },
+      (effect, thread) => effect.pipe(orElse(thread.id, thread)),
+    ),
   };
   return source;
 });

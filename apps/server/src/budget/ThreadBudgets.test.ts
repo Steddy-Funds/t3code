@@ -801,6 +801,9 @@ describe("the worker", () => {
           yield* server.budgets.set(user, { threadId: top, usd: 200 });
           assert.isUndefined(yield* alerts);
           assert.isFalse(yield* isStopped(top));
+          const { changedAt } = (yield* budgetOf(top))!;
+          yield* server.budgets.set(user, { threadId: top, usd: 201 });
+          assert.isTrue(DateTime.isGreaterThan((yield* budgetOf(top))!.changedAt, changedAt));
 
           yield* spend(world, top, 130);
           yield* setRun(top, "running");
@@ -938,7 +941,30 @@ describe("the worker", () => {
           createdBy: "agent",
           creationSource: "mcp",
         });
-        for (const refused of [delegate("held"), launch("held"), fork("held", "agent"), start])
+        const delegateElsewhere = orchestrator.dispatch({
+          type: "delegated_task.remote.request",
+          commandId: CommandId.make("delegate:elsewhere"),
+          parentThreadId: top,
+          parentRunId: turn!.id,
+          parentNodeId: turn!.rootNodeId!,
+          task: "look into it there",
+          driver,
+          modelSelection,
+          remoteChild: {
+            environmentId: THERE,
+            threadId: ThreadId.make("child-there"),
+            taskId: "task-there",
+          },
+          createdBy: "agent",
+          creationSource: "mcp",
+        });
+        for (const refused of [
+          delegate("held"),
+          delegateElsewhere,
+          launch("held"),
+          fork("held", "agent"),
+          start,
+        ])
           assert.include(String((yield* Effect.flip(refused)).cause), 'A budget stopped "top"');
         assert.deepEqual(yield* runsOf(prepared), []);
 
@@ -1236,6 +1262,29 @@ describe("who may change it", () => {
     ),
   );
 
+  it.effect("stays with the threads above a deleted one that launched it", () =>
+    scenario((world) =>
+      Effect.gen(function* () {
+        const server = yield* startServer(world);
+        const top = yield* working(world, "top");
+        const between = yield* working(world, "between", { launchedBy: top });
+        const leaf = yield* working(world, "leaf", { launchedBy: between });
+        yield* server.budgets.set(user, { threadId: top, dueAt: yield* inMinutes(60) });
+        yield* patchThread(between, { deletedAt: yield* DateTime.now });
+        assert.equal(
+          yield* reasonOf(server.budgets.set(agent(top), { threadId: leaf, usd: 5 })),
+          "allowed",
+        );
+        assert.equal(
+          yield* reasonOf(
+            server.budgets.set(user, { threadId: leaf, dueAt: yield* inMinutes(61) }),
+          ),
+          "dueAfterManager",
+        );
+      }),
+    ),
+  );
+
   it.effect("an agent above goes up to the room above it", () =>
     scenario((world) =>
       Effect.gen(function* () {
@@ -1289,10 +1338,11 @@ describe("Let it go on", () => {
           const stopped = yield* threadOf(top);
           const moved = yield* server.action.onClick(stopped, id, "", from);
           assert.equal(moved.budget?.wentOnTo.usd, 900);
+          assert.isNull(moved.pause);
           assert.deepEqual(yield* server.action.onClick(moved, id, "", from), moved);
           assert.deepEqual(yield* server.action.onClick(stopped, `${id}0`, "", from), stopped);
 
-          yield* patchThread(top, { budget: moved.budget! });
+          yield* patchThread(top, { budget: moved.budget!, pause: moved.pause! });
           yield* server.poll();
           assert.isFalse(yield* isStopped(top));
           assert.isFalse(yield* isStopped(child));
@@ -1318,8 +1368,8 @@ describe("Let it go on", () => {
           const { thread, runs } = yield* projections.getThreadRecords(child, ["runs"]);
           const offer = (yield* server.action.actionsFor(thread, runs))!;
           const from = { type: "socket", offer } as const;
-          const { budget } = yield* server.action.onClick(thread, offer.actions[0]!.id, "", from);
-          yield* patchThread(child, { budget: budget! });
+          const moved = yield* server.action.onClick(thread, offer.actions[0]!.id, "", from);
+          yield* patchThread(child, { budget: moved.budget!, pause: moved.pause! });
           yield* server.refresh;
           yield* server.refresh;
           assert.isFalse(yield* isStopped(child));

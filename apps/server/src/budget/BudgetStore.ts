@@ -194,8 +194,9 @@ const make = Effect.gen(function* () {
     });
     const highestManagers = () =>
       threadIds.flatMap((id) => {
-        const { managerId } = managersOf(tree, id).at(-1) ?? tree.get(id) ?? {};
-        return managerId == null ? [] : [managerId];
+        const { managerId } = managersOf(tree, id, { withDeleted: true }).at(-1) ??
+          tree.get(id) ?? { managerId: null };
+        return managerId === null ? [] : [managerId];
       });
     const launchedUnder = () => {
       const children = childrenOf(tree);

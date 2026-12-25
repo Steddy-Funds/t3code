@@ -84,6 +84,8 @@ export const ProviderInstanceConfig = Schema.Struct({
   environment: Schema.optionalKey(ProviderInstanceEnvironment),
   enabled: Schema.optionalKey(Schema.Boolean),
   usageAccess: Schema.optionalKey(ProviderUsageAccess),
+  /** The instance that takes what agents start from this one. Unset, or its own id: this one. */
+  childrenInstanceId: Schema.optionalKey(ProviderInstanceId),
   config: Schema.optionalKey(Schema.Unknown),
 });
 export type ProviderInstanceConfig = typeof ProviderInstanceConfig.Type;

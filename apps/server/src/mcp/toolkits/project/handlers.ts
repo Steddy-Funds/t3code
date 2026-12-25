@@ -40,6 +40,7 @@ import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.t
 import * as Repositories from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
+import { childrenModelSelection } from "../../../provider/childrenInstance.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as DateTime from "effect/DateTime";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
@@ -589,9 +590,33 @@ const launchesThread = McpToolAccess.startsThreads(
       } else {
         workspaceStrategy = input.workspaceStrategy;
       }
+      const settings = replaying
+        ? undefined
+        : yield* ServerSettings.ServerSettingsService.pipe(
+            Effect.flatMap((service) => service.getSettings),
+            Effect.mapError(unavailable),
+          );
+      const onChildrenInstance = Effect.fn("mcp.launchOnChildrenInstance")(function* (
+        selection: ModelSelection,
+      ) {
+        if (settings === undefined) return selection;
+        const registry = yield* ProviderRegistry.ProviderRegistry;
+        return yield* childrenModelSelection({
+          settings,
+          providers: yield* registry.getProviders,
+          projectId,
+          selection,
+        }).pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({ code: "provider_unavailable", message: error.message }),
+          ),
+        );
+      });
       let validatedModelSelection = input.modelSelection;
       if (!replaying && input.modelSelection !== undefined) {
-        const requestedSelection = input.modelSelection;
+        const askedInstanceId = input.modelSelection.instanceId;
+        const requestedSelection = yield* onChildrenInstance(input.modelSelection);
         const { instanceId, model } = requestedSelection;
         const registry = yield* ProviderRegistry.ProviderRegistry;
         // The thread runs in this folder, whose own provider config can add models.
@@ -611,6 +636,7 @@ const launchesThread = McpToolAccess.startsThreads(
             picked: requestedSelection.options,
             descriptors: providerOptionDescriptors(provider),
             held:
+              caller?.modelSelection.instanceId === askedInstanceId ||
               caller?.modelSelection.instanceId === instanceId
                 ? caller.modelSelection.options
                 : undefined,
@@ -651,12 +677,6 @@ const launchesThread = McpToolAccess.startsThreads(
               ),
             );
       }
-      const settings = replaying
-        ? undefined
-        : yield* ServerSettings.ServerSettingsService.pipe(
-            Effect.flatMap((service) => service.getSettings),
-            Effect.mapError(unavailable),
-          );
       const projectSettings =
         settings === undefined || project === undefined
           ? undefined
@@ -687,9 +707,7 @@ const launchesThread = McpToolAccess.startsThreads(
       // project's effective defaults, as the composer does. Its mode stays
       // within the ceiling it was approved with.
       const projectDefaults = caller === undefined ? projectSettings : undefined;
-      const modelSelection =
-        launchedModel ??
-        validatedModelSelection ??
+      const inheritedSelection =
         caller?.modelSelection ??
         (projectDefaults
           ? resolveNewThreadModelSelection({
@@ -704,6 +722,10 @@ const launchesThread = McpToolAccess.startsThreads(
             }).selection
           : null) ??
         undefined;
+      const modelSelection =
+        launchedModel ??
+        validatedModelSelection ??
+        (inheritedSelection && (yield* onChildrenInstance(inheritedSelection)));
       if (modelSelection === undefined)
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",

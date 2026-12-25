@@ -74,6 +74,7 @@ import {
   isOrchestrationV2WorkActive,
   latestProviderTurnForAttempt,
   orchestratorMcpThreadReadOnly,
+  type ProviderInstanceId,
   resolveProjectProviderInstanceEnabled,
   type ComputeMachineLevel,
   computeMachineLevel,
@@ -143,6 +144,11 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import {
+  childrenInstanceIdOf,
+  childrenModelSelection,
+  resolveChildrenInstance,
+} from "../provider/childrenInstance.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
@@ -1683,22 +1689,22 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed((): PinCatalog => null),
   );
 
+  const readSettings = serverSettings.getSettings.pipe(
+    Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+  );
+
   const taskLimit = Effect.fn("OrchestratorMcpService.taskLimit")(function* (
     providers: ReadonlyArray<ServerProvider>,
     { instanceId }: ModelSelection,
   ): Effect.fn.Return<AgentTaskLimit, OrchestratorMcpFailure> {
-    const settings = yield* serverSettings.getSettings.pipe(
-      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
-    );
+    const settings = yield* readSettings;
     return { settings, provider: providers.find((one) => one.instanceId === instanceId) };
   });
 
   const projectDefaultModelSelection = Effect.fn(
     "OrchestratorMcpService.projectDefaultModelSelection",
   )(function* (project: Effect.Success<ReturnType<typeof requireProject>>) {
-    const settings = yield* serverSettings.getSettings.pipe(
-      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
-    );
+    const settings = yield* readSettings;
     const selection = resolveProjectSettings(settings, project.id, project).settings
       .defaultModelSelection;
     if (selection === null)
@@ -1957,6 +1963,18 @@ const make = Effect.gen(function* () {
 
   const loadProviders = providerRegistry.getProviders;
 
+  const childrenSelection = Effect.fn("OrchestratorMcpService.childrenSelection")(function* (
+    projectId: ProjectId,
+    selection: ModelSelection,
+  ) {
+    return yield* childrenModelSelection({
+      settings: yield* readSettings,
+      providers: yield* loadProviders,
+      projectId,
+      selection,
+    }).pipe(Effect.mapError((error) => failure("provider_unavailable", error.message)));
+  });
+
   /** The folder the composer's model picker scans for this thread. */
   const parentWorkspaceCwd = (parent: Pick<OrchestrationV2ThreadProjection, "thread">) =>
     parent.thread.worktreePath
@@ -1994,36 +2012,40 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.mapError(threadManagementFailure));
 
-  const resolveTargetRechecking = (
-    input: Parameters<typeof resolveTarget>[0] & { readonly cwd: string | undefined },
-  ) => {
-    const instanceId =
-      input.target?.providerInstanceId ??
-      (input.target?.driverKind === undefined
-        ? input.parent.thread.modelSelection.instanceId
-        : undefined);
-    const resolved = resolveTarget({
-      ...input,
-      providers: withWorkspaceModels(input.providers, input.cwd),
-    });
-    if (instanceId === undefined) return resolved;
-    return resolved.pipe(
-      Effect.catchIf(
-        (error) => error.code === "provider_unavailable" || error.code === "model_unavailable",
-        () =>
-          (input.cwd === undefined
-            ? providerRegistry.refreshInstance(instanceId)
-            : providerRegistry
-                .refreshInstance(instanceId)
-                .pipe(Effect.andThen(scanWorkspace(instanceId, input.cwd)))
-          ).pipe(
-            Effect.flatMap((providers) =>
-              resolveTarget({ ...input, providers: withWorkspaceModels(providers, input.cwd) }),
+  const resolveTargetRechecking = Effect.fn("OrchestratorMcpService.resolveTargetRechecking")(
+    function* (input: Parameters<typeof resolveTarget>[0] & { readonly cwd: string | undefined }) {
+      const pickedInstanceId =
+        input.target?.providerInstanceId ??
+        (input.target?.driverKind === undefined
+          ? input.parent.thread.modelSelection.instanceId
+          : undefined);
+      const instanceId =
+        pickedInstanceId === undefined || input.skipProjectEnablementFilter === true
+          ? pickedInstanceId
+          : childrenInstanceIdOf(yield* readSettings, pickedInstanceId);
+      const resolved = resolveTarget({
+        ...input,
+        providers: withWorkspaceModels(input.providers, input.cwd),
+      });
+      if (instanceId === undefined) return yield* resolved;
+      return yield* resolved.pipe(
+        Effect.catchIf(
+          (error) => error.code === "provider_unavailable" || error.code === "model_unavailable",
+          () =>
+            (input.cwd === undefined
+              ? providerRegistry.refreshInstance(instanceId)
+              : providerRegistry
+                  .refreshInstance(instanceId)
+                  .pipe(Effect.andThen(scanWorkspace(instanceId, input.cwd)))
+            ).pipe(
+              Effect.flatMap((providers) =>
+                resolveTarget({ ...input, providers: withWorkspaceModels(providers, input.cwd) }),
+              ),
             ),
-          ),
-      ),
-    );
-  };
+        ),
+      );
+    },
+  );
 
   /**
    * The user's top starred model on this instance, else their top visible model. With every model
@@ -2032,9 +2054,7 @@ const make = Effect.gen(function* () {
   const instanceDefaultModel = Effect.fn("OrchestratorMcpService.instanceDefaultModel")(function* (
     provider: ServerProvider,
   ) {
-    const settings = yield* serverSettings.getSettings.pipe(
-      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
-    );
+    const settings = yield* readSettings;
     const starred = new Set(
       (settings.favorites ?? [])
         .filter((favorite) => favorite.provider === provider.instanceId)
@@ -2105,7 +2125,21 @@ const make = Effect.gen(function* () {
         );
       }
     }
-    instanceId ??= input.parent.thread.modelSelection.instanceId;
+    const inheritedSelection = input.parent.thread.modelSelection;
+    const pickedInstanceId = instanceId ?? inheritedSelection.instanceId;
+    // A retry only replays its accepted command, which already names the instance it runs on.
+    instanceId =
+      input.skipProjectEnablementFilter === true
+        ? pickedInstanceId
+        : yield* resolveChildrenInstance({
+            settings: yield* readSettings,
+            providers: input.providers,
+            projectId: input.parent.thread.projectId,
+            instanceId: pickedInstanceId,
+          }).pipe(Effect.mapError((error) => failure("provider_unavailable", error.message)));
+    const inheritsInstance =
+      pickedInstanceId === inheritedSelection.instanceId ||
+      instanceId === inheritedSelection.instanceId;
 
     const provider = input.providers.find((candidate) => candidate.instanceId === instanceId);
     if (provider === undefined) {
@@ -2131,14 +2165,13 @@ const make = Effect.gen(function* () {
       );
     }
 
-    const inheritedSelection = input.parent.thread.modelSelection;
     const requestedModel = input.target?.model;
     const antigravityTarget =
       requestedModel === undefined ? undefined : antigravitySuffixedModel(provider, requestedModel);
     const model =
       antigravityTarget?.model ??
       requestedModel ??
-      (instanceId === inheritedSelection.instanceId
+      (inheritsInstance
         ? inheritedSelection.model
         : input.skipProjectEnablementFilter === true
           ? // A retry only replays its accepted command, so it resolves as before preferences.
@@ -2174,15 +2207,12 @@ const make = Effect.gen(function* () {
         callerRuntimeMode: input.parent.thread.runtimeMode,
         picked: requestedOptions,
         descriptors: descriptors ?? [],
-        held:
-          instanceId === input.parent.thread.modelSelection.instanceId
-            ? input.parent.thread.modelSelection.options
-            : undefined,
+        held: inheritsInstance ? inheritedSelection.options : undefined,
       });
     }
 
     const inheritsOptions =
-      instanceId === inheritedSelection.instanceId &&
+      inheritsInstance &&
       (advertised?.slug ?? model) ===
         (advertisedModel(provider, inheritedSelection.model)?.slug ?? inheritedSelection.model);
     let options = inheritsOptions
@@ -2970,8 +3000,12 @@ const make = Effect.gen(function* () {
             : "bindToCurrentThread binds to this thread, which belongs to a different project.",
         );
       }
-      const modelSelection =
+      const callerSelection =
         parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
+      // A run in this thread keeps the thread's own instance; a new thread is work an agent starts.
+      const modelSelection = bindToCurrentThread
+        ? callerSelection
+        : yield* childrenSelection(projectId, callerSelection);
       const derivedTitle = promptTitle(input.prompt);
       const title =
         firstLineTitle(input.title) ?? (derivedTitle.length > 0 ? derivedTitle : "Scheduled task");
@@ -3128,11 +3162,16 @@ const make = Effect.gen(function* () {
           (existing.threadId !== null ||
             (place ?? "machine") !== (existing.place ?? "machine") ||
             (input.prompt !== undefined && input.prompt !== existing.prompt));
+        // Unbound, the task leaves its thread's own instance for new threads.
+        const modelSelection =
+          threadId === null && existing.threadId !== null
+            ? yield* childrenSelection(existing.projectId, existing.modelSelection)
+            : existing.modelSelection;
         const { runtimeModeReason, ...start } = changed
           ? yield* withinTaskLimit(
               place ?? "machine",
-              existing,
-              yield* taskLimit(yield* loadProviders, existing.modelSelection),
+              { ...existing, modelSelection },
+              yield* taskLimit(yield* loadProviders, modelSelection),
             )
           : { ...existing, runtimeModeReason: undefined };
         const upsertInput: ScheduledTaskUpsertInput = {
@@ -3390,9 +3429,7 @@ const make = Effect.gen(function* () {
       const { parent, limits } = yield* loadCaller(scope, []);
       const cwd = parent === undefined ? undefined : yield* parentWorkspaceCwd(parent);
       const orchestrationCapableInstanceIds = yield* loadOrchestrationCapableInstanceIds();
-      const settings = yield* serverSettings.getSettings.pipe(
-        Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
-      );
+      const settings = yield* readSettings;
       const enabledForCaller = (provider: ServerProvider) =>
         parent === undefined ||
         resolveProjectProviderInstanceEnabled(
@@ -3489,9 +3526,24 @@ const make = Effect.gen(function* () {
         toScan.length > 0 ? yield* loadProviders : machineProviders,
         cwd,
       );
-      const inherited = parent?.thread.modelSelection;
+      const own = parent?.thread.modelSelection;
+      const inherited = own && {
+        ...own,
+        instanceId: childrenInstanceIdOf(settings, own.instanceId),
+      };
       const searchTerms =
         input.search?.normalize("NFD").toLowerCase().split(/\s+/).filter(Boolean) ?? [];
+      const childrenRefusals = new Map<ProviderInstanceId, ReadonlyArray<string>>();
+      if (parent !== undefined)
+        for (const { instanceId } of providers) {
+          const refused = yield* resolveChildrenInstance({
+            settings,
+            providers,
+            projectId: parent.thread.projectId,
+            instanceId,
+          }).pipe(Effect.flip, Effect.option);
+          if (Option.isSome(refused)) childrenRefusals.set(instanceId, [refused.value.message]);
+        }
       return {
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inherited?.instanceId ?? null,
@@ -3508,10 +3560,13 @@ const make = Effect.gen(function* () {
         interactionMode: limits.interactionMode,
         providers: providers.map((provider) => {
           // Snapshots list instances any project enables; delegate_task checks the caller's project.
-          const constraints = providerConstraints(
-            enabledForCaller(provider) ? provider : { ...provider, enabled: false },
-            orchestrationCapableInstanceIds.has(provider.instanceId),
-          );
+          const constraints = [
+            ...providerConstraints(
+              enabledForCaller(provider) ? provider : { ...provider, enabled: false },
+              orchestrationCapableInstanceIds.has(provider.instanceId),
+            ),
+            ...(childrenRefusals.get(provider.instanceId) ?? []),
+          ];
           const isFavorite = (model: ServerProviderModel) =>
             (settings.favorites ?? []).some(
               (favorite) =>

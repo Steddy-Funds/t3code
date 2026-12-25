@@ -71,6 +71,7 @@ import { PROVIDER_PRESENTATION } from "../usage/usageProviders";
 import { UsageAccessReads } from "../usage/UsageAccessReads";
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
 import { AcpSessionManagementSection } from "./AcpSessionManagementSection";
+import { ChildrenInstanceRow, type ChildrenInstanceOption } from "./ChildrenInstanceRow";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import {
@@ -795,6 +796,8 @@ interface ProviderInstanceCardProps {
   readonly environmentId?: EnvironmentId | undefined;
   readonly secretSources?: ReadonlyArray<SecretSource>;
   readonly projectOverride?: ProjectOverrideControl | undefined;
+  /** Every instance of this driver, this one included. */
+  readonly childrenInstanceOptions?: ReadonlyArray<ChildrenInstanceOption> | undefined;
   readonly acpProjects?:
     | ReadonlyArray<{
         readonly id: ProjectId;
@@ -805,6 +808,7 @@ interface ProviderInstanceCardProps {
 }
 
 const EMPTY_ACP_PROJECTS: NonNullable<ProviderInstanceCardProps["acpProjects"]> = [];
+const NO_CHILDREN_INSTANCES: ReadonlyArray<ChildrenInstanceOption> = [];
 const NO_SECRET_SOURCES: ReadonlyArray<SecretSource> = [];
 const NO_CUSTOM_MODELS: ReadonlyArray<CustomModelDefinition> = [];
 
@@ -867,6 +871,7 @@ export function ProviderInstanceCard({
   acpProjects = EMPTY_ACP_PROJECTS,
   secretSources = NO_SECRET_SOURCES,
   projectOverride,
+  childrenInstanceOptions = NO_CHILDREN_INSTANCES,
 }: ProviderInstanceCardProps) {
   const gt = useGT();
   const m = useMessages();
@@ -993,6 +998,11 @@ export function ProviderInstanceCard({
         ? ({ ...rest, displayName: trimmed } as ProviderInstanceConfig)
         : (rest as ProviderInstanceConfig),
     );
+  };
+
+  const updateChildrenInstance = (next: ProviderInstanceId | undefined) => {
+    const { childrenInstanceId: _omit, ...rest } = instance;
+    void onUpdate(next === undefined ? rest : { ...rest, childrenInstanceId: next });
   };
 
   const updateEnabled = (value: boolean) => {
@@ -1484,6 +1494,13 @@ export function ProviderInstanceCard({
             }
           />
         ) : null}
+        <ChildrenInstanceRow
+          instanceId={instanceId}
+          childrenInstanceId={instance.childrenInstanceId}
+          options={childrenInstanceOptions}
+          readOnly={readOnly}
+          onChange={updateChildrenInstance}
+        />
       </SettingsSection>
 
       {setup || environmentFields.length > 0 ? (

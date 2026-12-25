@@ -79,9 +79,13 @@ const keyFilePath = Effect.gen(function* () {
   return (yield* Path.Path).join(stateDir, GatewayBudgetKeyFile.KEY_FILE_NAME);
 });
 
-const writeKeyFile = Effect.fnUntraced(function* (content: string, mode = 0o600) {
+const writeKeyFile = Effect.fnUntraced(function* (
+  content: string,
+  mode = 0o600,
+  fileName: string = GatewayBudgetKeyFile.KEY_FILE_NAME,
+) {
   const fs = yield* FileSystem.FileSystem;
-  const path = yield* keyFilePath;
+  const path = (yield* Path.Path).join(yield* keyFilePath, "..", fileName);
   yield* fs.writeFileString(path, content);
   yield* fs.chmod(path, mode);
 });
@@ -166,6 +170,37 @@ describe("GatewayBudgetKeyFile", () => {
       assert.isFalse(yield* keyFileExists);
       assert.notInclude(lines.join("\n"), "first-key");
       assert.notInclude(lines.join("\n"), FAKE_MANAGER_KEY);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("takes the user's and the spare key too, and none of them reaches a client", () => {
+    const { layer, lines } = makeHome();
+    const keys = [FAKE_MANAGER_KEY, "made-up-user-key", "made-up-spare-key"];
+    return Effect.gen(function* () {
+      yield* saveAddress;
+      const server = yield* startServer;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const saved = Effect.map(settings.getSettings, ({ gatewayBudget }) => gatewayBudget);
+      yield* writeKeyFile(FAKE_MANAGER_KEY);
+      yield* writeKeyFile("made-up-user-key", 0o644, "gateway-user.key");
+      yield* writeKeyFile("made-up-spare-key", 0o600, "gateway-spare.key");
+      assert.deepEqual(yield* server.check, { _tag: "Accepted", role: "manager" });
+      assert.deepInclude(yield* saved, { userKey: "", spareKey: "made-up-spare-key" });
+
+      yield* writeKeyFile("made-up-user-key", 0o600, "gateway-user.key");
+      yield* server.take;
+      assert.deepInclude(yield* saved, { key: FAKE_MANAGER_KEY, userKey: "made-up-user-key" });
+
+      const client = ServerSettings.redactServerSettingsForClient(yield* settings.getSettings, {
+        secretReferences: true,
+      });
+      const { settingsPath } = yield* ServerConfig.ServerConfig;
+      const disk = yield* (yield* FileSystem.FileSystem).readFileString(settingsPath);
+      for (const key of keys)
+        for (const text of [JSON.stringify(client), disk, ...lines]) assert.notInclude(text, key);
+
+      yield* saveAddressAs("https://another-gateway.example");
+      assert.deepInclude(yield* saved, { key: "", userKey: "", spareKey: "" });
     }).pipe(Effect.provide(layer));
   });
 

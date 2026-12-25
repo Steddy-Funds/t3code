@@ -22,7 +22,10 @@ const vaultKey = {
 };
 const saved = { url: FAKE_GATEWAY_URL, key: FAKE_MANAGER_KEY, managingThreadId: "thread-budget" };
 
-const connect = (gatewayBudget: ServerSettings["gatewayBudget"], vaultHolds?: string) => {
+const connect = (
+  gatewayBudget: Pick<ServerSettings["gatewayBudget"], keyof typeof saved>,
+  vaultHolds?: string,
+) => {
   const gateway = makeFakeBudgetGateway();
   const invalidated: Array<unknown> = [];
   const layer = GatewayBudgetConnection.layer.pipe(

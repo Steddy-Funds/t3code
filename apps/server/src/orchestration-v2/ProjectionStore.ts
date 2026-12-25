@@ -272,6 +272,11 @@ export type ProjectionLimitRecoveryCandidate = Pick<
   readonly hasMovedModel?: boolean;
 };
 
+export interface UserWords {
+  readonly isTypedIn: boolean;
+  readonly isOpenedBySchedule: boolean;
+}
+
 export interface UnreadLimitCause {
   readonly item: Extract<OrchestrationV2TurnItem, { readonly type: "error" }>;
   readonly run: OrchestrationV2Run;
@@ -1021,6 +1026,7 @@ export interface ProjectionStoreV2Shape {
     readonly snooze: boolean;
   }) => Effect.Effect<ReadonlyArray<LimitRecoveryRow>, ProjectionStoreV2Error>;
   readonly getThreadsHeldByBudget: Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
+  readonly getUserWords: (threadId: ThreadId) => Effect.Effect<UserWords, ProjectionStoreV2Error>;
   readonly getThreadsLeftByBudget: Effect.Effect<
     ReadonlyArray<{ readonly threadId: ThreadId; readonly runId: RunId }>,
     ProjectionStoreV2Error
@@ -7180,6 +7186,40 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         INDEXED BY orchestration_v2_projection_runs_recovery_idx
       WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
     `;
+
+    const getUserWords = Effect.fn("ProjectionStore.getUserWords")(
+      function* (threadId: ThreadId) {
+        const [row] = yield* sql<{
+          readonly is_typed_in: number;
+          readonly is_opened_by_schedule: number | null;
+        }>`
+          SELECT EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_messages typed
+            WHERE typed.thread_id = ${threadId} AND typed.role = 'user'
+              AND typed.message_id NOT LIKE 'async-answer:%'
+              AND CASE WHEN json_valid(typed.payload_json) THEN
+                json_extract(typed.payload_json, '$.createdBy') = 'user'
+                AND json_extract(typed.payload_json, '$.creationSource') IN ('web', 'mobile')
+                AND json_extract(typed.payload_json, '$.scheduledTaskId') IS NULL
+                AND json_extract(typed.payload_json, '$.notification') IS NULL
+                ELSE 0 END
+          ) AS is_typed_in,
+          (
+            SELECT CASE WHEN json_valid(first.payload_json)
+              THEN json_extract(first.payload_json, '$.scheduledTaskId') IS NOT NULL
+              ELSE 0 END
+            FROM orchestration_v2_projection_messages first
+            WHERE first.thread_id = ${threadId} AND first.role = 'user'
+            ORDER BY first.created_at ASC, first.message_id ASC LIMIT 1
+          ) AS is_opened_by_schedule
+        `;
+        return {
+          isTypedIn: row?.is_typed_in === 1,
+          isOpenedBySchedule: row?.is_opened_by_schedule === 1,
+        };
+      },
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
 
     const getThreadsHeldByBudget = sql<{ readonly thread_id: string }>`
       SELECT DISTINCT held.thread_id FROM (${recoveryRuns}) AS held
@@ -14197,6 +14237,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getPlan: readOnReader(getPlan),
       getProviderControlContext: readOnReader(getProviderControlContext),
       getLimitRecoveryCandidates: readOnReader(getLimitRecoveryCandidates),
+      getUserWords: readOnReader(getUserWords),
       getThreadsHeldByBudget: getThreadsHeldByBudget.pipe(NodeSqliteClient.readOnly),
       getThreadsLeftByBudget: getThreadsLeftByBudget.pipe(NodeSqliteClient.readOnly),
       getUnreadLimitCauses: getUnreadLimitCauses.pipe(NodeSqliteClient.readOnly),

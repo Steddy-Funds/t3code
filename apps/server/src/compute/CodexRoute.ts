@@ -107,6 +107,15 @@ export const codexConfiguredProvider = Effect.fn("Compute.codexConfiguredProvide
   Effect.orElseSucceed(() => undefined),
 );
 
+export const codexApiAddress = Effect.fn("Compute.codexApiAddress")(
+  function* (...input: Parameters<typeof readRoute>) {
+    const { model_provider, model_providers } = yield* readRoute(...input);
+    const table = model_provider === undefined ? undefined : model_providers?.[model_provider];
+    return typeof table?.base_url === "string" ? table.base_url : undefined;
+  },
+  Effect.orElseSucceed(() => undefined),
+);
+
 export const codexGatewayAccess = Effect.fn("Compute.codexGatewayAccess")(
   function* (...input: Parameters<typeof readRoute>) {
     const [fs, source, { homePath }] = input;

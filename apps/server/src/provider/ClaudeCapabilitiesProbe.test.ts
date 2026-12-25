@@ -16,6 +16,7 @@ import {
   buildClaudeCapabilitiesProbeQueryOptions,
   probeClaudeCapabilities,
   probeClaudeWorkspaceSnapshot,
+  readClaudeApiAddress,
 } from "./ClaudeProvider.ts";
 
 const hostPath = process.env.PATH;
@@ -250,5 +251,47 @@ it.effect("keeps the launch --settings endpoint when Claude Code cannot report i
       getSettingsError: "Unsupported control request subtype: get_settings",
     });
     assert.equal(rejected.settingsBaseUrl, "http://127.0.0.1:1");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each([
+  { from: "its environment", environment: "https://gw.example", isKnown: true },
+  { from: "its settings", settings: "https://gw.example", isKnown: true },
+  {
+    from: "both",
+    environment: "https://gw.example",
+    settings: "https://gw.example",
+    isKnown: true,
+  },
+  { from: "none", isKnown: false },
+  {
+    from: "settings that go elsewhere",
+    environment: "https://gw.example",
+    settings: "https://other.example",
+    isKnown: false,
+  },
+  {
+    from: "launch arguments that go elsewhere",
+    environment: "https://gw.example",
+    launch: "https://other.example",
+    isKnown: false,
+  },
+])("knows Claude's address from $from", ({ environment, settings, launch, isKnown }) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const homePath = yield* fileSystem.makeTempDirectoryScoped();
+    const envOf = (address: string | undefined) =>
+      address === undefined ? {} : { ANTHROPIC_BASE_URL: address };
+    yield* fileSystem.writeFileString(
+      `${homePath}/settings.json`,
+      JSON.stringify({ env: envOf(settings) }),
+    );
+    const launchArgs =
+      launch === undefined ? "" : `--settings '${JSON.stringify({ env: envOf(launch) })}'`;
+    const address = yield* readClaudeApiAddress(yield* decodeClaudeSettings({ launchArgs }), {
+      ...envOf(environment),
+      CLAUDE_CONFIG_DIR: homePath,
+    }).pipe(Effect.provideService(HostProcess.HomeDirectory, homePath));
+    assert.equal(address, isKnown ? "https://gw.example" : undefined);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

@@ -45,7 +45,7 @@ import {
   withCodexAppServerClient,
 } from "../CodexProvider.ts";
 import { resolveCodexLaunchArgs } from "../codexLaunchArgs.ts";
-import { codexGatewayAccess } from "../../compute/CodexRoute.ts";
+import { codexApiAddress, codexGatewayAccess } from "../../compute/CodexRoute.ts";
 import {
   watchDirectoryEntry,
   watchDirectoryReplacements,
@@ -573,6 +573,7 @@ export const CodexDriver: ProviderDriver<
       textGeneration,
       investigatesCheckout: true,
       gatewayAccess: codexGatewayAccess(fileSystem, processEnv, effectiveConfig),
+      apiAddress: codexApiAddress(fileSystem, processEnv, effectiveConfig),
     } satisfies ProviderInstance;
   }),
 };

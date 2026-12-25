@@ -1,0 +1,182 @@
+import {
+  type GatewayKeyName,
+  isListedAppThread,
+  ProviderInstanceId,
+  type GatewayBudgetSettings,
+  type ThreadId,
+} from "@t3tools/contracts";
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import { threadStartedByUser } from "@t3tools/shared/namedProviderInstance";
+import * as Cache from "effect/Cache";
+import type * as Cause from "effect/Cause";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
+import * as Stream from "effect/Stream";
+
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { GATEWAY_KEY, gatewayBudgetsUrl } from "./GatewayBudgetClient.ts";
+
+export type GatewayKeyChoice =
+  | { readonly name: "own" }
+  | {
+      readonly name: "user" | "spare";
+      readonly url: string;
+      readonly key: Redacted.Redacted<string>;
+    };
+
+export type ThreadStarter =
+  | "user"
+  | "server"
+  | { readonly threadId: ThreadId }
+  | { readonly spendsSpareTokens: boolean };
+
+const CHOICE_IS_FRESH_FOR = "5 seconds";
+const MOST_CHOICES = 256;
+
+export const withClaudeKey = (
+  environment: Readonly<Record<string, string | undefined>>,
+  choice: GatewayKeyChoice,
+): Readonly<Record<string, string | undefined>> =>
+  choice.name === "own"
+    ? environment
+    : {
+        ...environment,
+        ANTHROPIC_API_KEY: undefined,
+        ANTHROPIC_AUTH_TOKEN: Redacted.value(choice.key),
+      };
+
+const OWN = { name: "own" } as const satisfies GatewayKeyChoice;
+
+export class GatewayKeys extends Context.Reference<{
+  readonly nameFor: (threadId: ThreadId) => Effect.Effect<GatewayKeyName>;
+  readonly nameForStart: (startedBy: ThreadStarter) => Effect.Effect<GatewayKeyName>;
+  readonly choiceOf: (
+    instanceId: ProviderInstanceId,
+    name: GatewayKeyName,
+  ) => Effect.Effect<GatewayKeyChoice>;
+  readonly changes: Stream.Stream<void>;
+}>("t3/gatewayBudget/GatewayKeys", {
+  defaultValue: () => ({
+    nameFor: () => Effect.succeed("own"),
+    nameForStart: () => Effect.succeed("own"),
+    choiceOf: () => Effect.succeed(OWN),
+    changes: Stream.empty,
+  }),
+}) {}
+
+const OWN_WHEN_UNREADABLE = Effect.catchCause((cause: Cause.Cause<unknown>) =>
+  Effect.logWarning("gateway-keys.unreadable", { cause }).pipe(Effect.as(OWN)),
+);
+
+type OtherKey = Exclude<GatewayKeyName, "own">;
+const cacheKeyOf = (instanceId: ProviderInstanceId, name: OtherKey) => `${name} ${instanceId}`;
+const decodeCacheKey = (cacheKey: string): readonly [ProviderInstanceId, OtherKey] => {
+  const name = cacheKey.startsWith("user ") ? "user" : "spare";
+  return [ProviderInstanceId.make(cacheKey.slice(name.length + 1)), name];
+};
+
+const partsOf = ({
+  url,
+  managingThreadId,
+  userKey,
+  spareKey,
+  standingThreadIds,
+}: GatewayBudgetSettings) =>
+  JSON.stringify([url, managingThreadId, userKey, spareKey, standingThreadIds]);
+
+const isSameGateway = (address: string | undefined, gatewayUrl: string) => {
+  const own = gatewayBudgetsUrl(address ?? "");
+  return Option.isSome(own) && Option.getOrUndefined(gatewayBudgetsUrl(gatewayUrl)) === own.value;
+};
+
+export const layer = Layer.effect(
+  GatewayKeys,
+  Effect.gen(function* () {
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const resolver = yield* SecretResolver.SecretResolver;
+    const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const saved = Effect.map(settings.getSettings, ({ gatewayBudget }) => gatewayBudget);
+
+    const nameFor = Effect.fn("GatewayKeys.nameFor")(
+      function* (threadId: ThreadId) {
+        const thread = yield* projections.getThread(threadId);
+        if (thread.spendsSpareTokens) return { name: "spare" } as const;
+        const { managingThreadId, standingThreadIds } = yield* saved;
+        if (threadId === managingThreadId || standingThreadIds.includes(threadId))
+          return { name: "user" } as const;
+        const isStartedByUser = threadStartedByUser(thread);
+        if (!isStartedByUser && !isListedAppThread(thread)) return OWN;
+        const { isTypedIn, isOpenedBySchedule } = yield* projections.getUserWords(threadId);
+        return isTypedIn || (isStartedByUser && !isOpenedBySchedule)
+          ? ({ name: "user" } as const)
+          : OWN;
+      },
+      OWN_WHEN_UNREADABLE,
+      Effect.map(({ name }): GatewayKeyName => name),
+    );
+
+    const nameForStart = Effect.fn("GatewayKeys.nameForStart")(
+      function* (startedBy: ThreadStarter) {
+        if (startedBy === "user") return { name: "user" } as const;
+        if (startedBy === "server") return OWN;
+        const { managingThreadId } = yield* saved;
+        const isSpare =
+          "spendsSpareTokens" in startedBy
+            ? startedBy.spendsSpareTokens
+            : startedBy.threadId === managingThreadId ||
+              (yield* projections.getThread(startedBy.threadId)).spendsSpareTokens;
+        return isSpare ? ({ name: "spare" } as const) : OWN;
+      },
+      OWN_WHEN_UNREADABLE,
+      Effect.map(({ name }): GatewayKeyName => name),
+    );
+
+    const readChoice = Effect.fn("GatewayKeys.readChoice")(function* (cacheKey: string) {
+      const [instanceId, name] = decodeCacheKey(cacheKey);
+      const { url, userKey, spareKey } = yield* saved;
+      const slot = name === "user" ? userKey : spareKey;
+      if (url === "" || slot === "") return OWN;
+      const instance = yield* instances.getInstance(instanceId);
+      const address = yield* instance?.apiAddress ?? Effect.undefined;
+      if (!isSameGateway(address, url)) return OWN;
+      const key = (yield* requireSettingsSecret(resolver, slot)).trim();
+      if (GATEWAY_KEY.test(key)) return { name, url, key: Redacted.make(key) } as const;
+      yield* Effect.logWarning("gateway-keys.not-a-key", { name });
+      return OWN;
+    }, OWN_WHEN_UNREADABLE);
+    const choices = yield* Cache.make({
+      capacity: MOST_CHOICES,
+      timeToLive: CHOICE_IS_FRESH_FOR,
+      lookup: readChoice,
+    });
+    const choiceOf = (instanceId: ProviderInstanceId, name: GatewayKeyName) =>
+      name === "own" ? Effect.succeed(OWN) : Cache.get(choices, cacheKeyOf(instanceId, name));
+
+    const changes = Stream.unwrap(
+      Effect.gen(function* () {
+        const later = yield* settings.subscribeChanges;
+        const now = yield* Effect.orElseSucceed(Effect.map(saved, partsOf), () => "");
+        return Stream.succeed(now).pipe(
+          Stream.concat(Stream.map(later, ({ gatewayBudget }) => partsOf(gatewayBudget))),
+          Stream.changes,
+          Stream.drop(1),
+          Stream.map(() => undefined),
+        );
+      }),
+    );
+
+    yield* changes.pipe(
+      Stream.runForEach(() => Cache.invalidateAll(choices)),
+      Effect.forkScoped({ startImmediately: true }),
+    );
+
+    return { nameFor, nameForStart, choiceOf, changes };
+  }),
+);

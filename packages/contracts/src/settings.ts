@@ -1583,6 +1583,9 @@ export const GatewayBudgetSettings = Schema.Struct({
   url: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   key: SettingsSecretValue.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   managingThreadId: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  userKey: SettingsSecretValue.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  spareKey: SettingsSecretValue.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  standingThreadIds: Schema.Array(ThreadId).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type GatewayBudgetSettings = typeof GatewayBudgetSettings.Type;
 
@@ -1651,7 +1654,7 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed({ enabled: false, accountId: "", apiToken: "" })),
   ),
   gatewayBudget: GatewayBudgetSettings.pipe(
-    Schema.withDecodingDefault(Effect.succeed({ url: "", key: "", managingThreadId: "" })),
+    Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(GatewayBudgetSettings)({}))),
   ),
   /** Lets clients reach this machine's loopback ports over `/api/preview/tunnel`. */
   enablePreviewTunnel: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -2507,6 +2510,9 @@ export const ServerSettingsPatch = Schema.Struct({
       url: Schema.optionalKey(TrimmedString),
       key: Schema.optionalKey(SettingsSecretValue),
       managingThreadId: Schema.optionalKey(TrimmedString),
+      userKey: Schema.optionalKey(SettingsSecretValue),
+      spareKey: Schema.optionalKey(SettingsSecretValue),
+      standingThreadIds: Schema.optionalKey(Schema.Array(ThreadId)),
     }),
   ),
   browserRun: Schema.optionalKey(

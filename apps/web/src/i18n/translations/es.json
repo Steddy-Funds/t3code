@@ -3659,6 +3659,97 @@
   "f5655e9e3559a718": "Trabajando",
   "8f87dd57633cf866": "Necesita aprobación",
   "775c4a4f12684201": "Necesita tu respuesta",
+  "8cd4abe646d0d310": [["amount"], " de más"],
+  "9d077fd976b240fa": ["quedan ", ["amount"]],
+  "330774e4bcfd5576": ["quedan ", ["duration"]],
+  "0e6f65452b924e78": [["duration"], " de retraso"],
+  "503fa95dd2751f9f": "Fuera de plazo",
+  "ed3604c14baa5c2c": "Sin presupuesto",
+  "d9484c96fea5e647": "Por encima de su presupuesto",
+  "e953303d60bd8ffe": "Fuera de plazo",
+  "1f952b11dc5bab25": "Detenido por su presupuesto",
+  "b1214a64d0cb4cde": ["Detenido al vencer el plazo: ", ["time"]],
+  "48e23fa68262519e": "Detenido junto con el hilo superior.",
+  "477f02c1490be56c": ["Detenido junto con ", ["thread"], "."],
+  "d603ebcea143e3a6": ["Detenido con ", ["used"], " gastados de su presupuesto de ", ["limit"]],
+  "e885333e4a220d54": [
+    "Detenido con ",
+    ["used"],
+    " gastados, un ",
+    ["percent"],
+    " % por encima de su presupuesto de ",
+    ["limit"]
+  ],
+  "b020b904386e2db0": ["Vence: ", ["time"], ". Se detiene entonces."],
+  "3db58b59e46d5db8": ["Vence: ", ["time"], "."],
+  "4491bbf5b3366b5b": ["Venció: ", ["time"], "."],
+  "e25a86c4eaf8cd65": ["Venció: ", ["time"], ". Sigue hasta ", ["stop"], "."],
+  "432236c3ac19623e": [["amount"], " por encima de su presupuesto de ", ["limit"], "."],
+  "9becadcde1618072": [
+    ["amount"],
+    " por encima de su presupuesto de ",
+    ["limit"],
+    ". Se detiene en ",
+    ["stop"],
+    "."
+  ],
+  "db8ee097a453a74c": ["Quedan ", ["amount"], " de su presupuesto de ", ["limit"], "."],
+  "c1b7715028ff0c1d": [
+    "Quedan ",
+    ["amount"],
+    " de su presupuesto de ",
+    ["limit"],
+    ". Se detiene en ",
+    ["stop"],
+    "."
+  ],
+  "a38328ac389e5801": ["Ya se gastaron ", ["used"], ", así que esto detiene el hilo."],
+  "cb85ab90322ce999": [
+    "Ya se gastaron ",
+    ["used"],
+    ". Con esto, el hilo se detiene en ",
+    ["stop"],
+    "."
+  ],
+  "a5950b9316b9269b": "El hilo superior vence antes.",
+  "fde783b88a186a93": "El presupuesto superior no tiene margen para eso.",
+  "6d45bb0f3a3c1a51": "No puedes cambiar este presupuesto.",
+  "ddd28774da5fe2bd": "Su equipo necesita una versión más reciente de T3 Code para los presupuestos.",
+  "f335eeb33cd25318": [["machine"], " no responde. Sus hilos se detienen por sí solos."],
+  "d113406fe0979428": [
+    [
+      "count",
+      "plural",
+      {
+        "many": [["models"], " no tienen precio y no se cuentan."],
+        "one": [["models"], " no tiene precio y no se cuenta."],
+        "other": [["models"], " no tienen precio y no se cuentan."]
+      }
+    ]
+  ],
+  "30a8a159c8742c4d": "Detenido por un presupuesto en otra máquina",
+  "e8295413471c68ed": ["Detenido por un presupuesto en ", ["machine"]],
+  "559611604b2ed4d5": ["Detenido junto con ", ["thread"], ", que está fuera de plazo"],
+  "5f4dc8c011839e40": ["Detenido junto con ", ["thread"], ", que se quedó sin presupuesto"],
+  "f7a09b6f55f03b01": ["Detenido por el presupuesto de ", ["thread"]],
+  "6d6c0a87089cc6f9": [
+    "Detenido con el plazo vencido (",
+    ["time"],
+    ") y ",
+    ["used"],
+    " gastados de su presupuesto de ",
+    ["limit"]
+  ],
+  "3e1620a0ab2b35ba": ["Agente avisado: ", ["timeLeft"], ", vence: ", ["time"]],
+  "99d1120c54a1331f": ["Agente avisado: ", ["used"], " de ", ["limit"], " gastados"],
+  "27371e681109dcba": [
+    "Agente avisado: ",
+    ["used"],
+    " de ",
+    ["limit"],
+    " gastados, ",
+    ["timeLeft"]
+  ],
   "0a85b907cb9dc873": "Terminado",
   "7648cd8201317d85": "Falló",
   "cfc3f175863ddf0f": "Detenido",
@@ -8137,6 +8228,7 @@
       "v": "v"
     }
   ],
+  "665cee773c0cc409": "Parte de su coste no se cuenta.",
   "4f55be1fe16f685e": "Está en otra máquina, así que el agente de esta máquina no puede leerlo. Quítalo o vuelve a cambiar para enviar.",
   "5bbac0e5afeec779": "Hilo actual",
   "1f5e04895bb5ed00": ["Hilo, ", ["title"]],
@@ -10710,6 +10802,32 @@
   "bc4f9e0dbf9ed78b": [["item"], " devuelto a su lugar."],
   "0e88ab9f5175886c": [["item"], " se soltó en ", ["target"], "."],
   "01c4c228140e4c4d": ["Mover ", ["name"]],
+  "951072bd0d5502f3": "Presupuesto",
+  "31d9cdd3f3f84140": "No se guardó. Inténtalo de nuevo.",
+  "408ce76b6a305c9c": [["label"], " ", ["value"], ". Cambiar."],
+  "b55953735750dab5": "Enter quita el presupuesto.",
+  "7e179aa0daebe56d": "Enter quita el plazo.",
+  "d375955c3cebae80": "Escribe una hora, como 20:00, mañana 9:00 o 3 horas.",
+  "612f170cd1d43716": "Esa hora ya pasó.",
+  "d274ce8ac3d996e9": ["Vence: ", ["time"], ". Enter lo guarda."],
+  "e0021368afe3af3a": "Plazo",
+  "bedc6cf70e85288b": "Está fuera de plazo. Enter quita el importe y detiene el hilo.",
+  "b2b01d5cbb80a81e": "Enter quita el importe.",
+  "7acc5cde129bdb38": "Escribe un importe, como 900.",
+  "0f737f3d5049a75a": [["amount"], ". Enter lo guarda."],
+  "ca864f0bf9af0c32": [["warning"], " Enter lo guarda."],
+  "de21883e6e2a57a1": "Presupuesto",
+  "8aa1dcbd0ec99e6d": [
+    [
+      "count",
+      "plural",
+      {
+        "many": [["count"], " más"],
+        "one": [["count"], " más"],
+        "other": [["count"], " más"]
+      }
+    ]
+  ],
   "3ed9c97f8d57c3ee": "Detalles del hilo",
   "43c5fbd02c6f330a": "Mostrar menos",
   "28d123ab4d64cf98": [
@@ -11554,6 +11672,7 @@
   "6420d1b544e25bc0": "Permite comandos y ediciones sin preguntar.",
   "176a04cb74bd9045": "Hacer todo en su sandbox. No puede acceder a ninguna máquina.",
   "f3e628efe079a3fc": [["organization"], " limita los hilos a ", ["mode"], "."],
+  "71d440181f7ff3a1": "Plazo y presupuesto",
   "d7cb45af5c78b157": "Checkout local o worktree",
   "4a5b2fa42b4f00e5": "Rama y pull request",
   "aa3c0b142e86e0b7": "Cambios",
@@ -19509,6 +19628,7 @@
   "388f38e8ab00ab3f": "Mantener los hilos con PR",
   "b30df6c651944a20": "Resolver automáticamente los hilos fusionados",
   "0b9bf3c26e587da8": "Reanudar tras los límites de uso",
+  "0ba0d1d29225bef5": "Presupuestos",
   "f969738f6417c716": "Posponer hasta que se restablezcan los límites",
   "d5110e041bd41b25": "Opciones de posponer",
   "ce4c1599719b5fd0": "Ajuste de línea",
@@ -21080,6 +21200,11 @@
   "ca8b75a7d7d7ce7e": "Duplicar tema",
   "f2043e87a10cb831": "Editar tema",
   "595bdeefcdc9bf31": "Exportar archivo de tema",
+  "309874a62c9b1564": "Antes solo se avisa a su agente. Los agentes de un hilo informan a ese hilo.",
+  "8cd50474ddc577b4": "Del tiempo que se le dio.",
+  "3bd3da478ce50303": "Sus agentes se detienen con él. Un plazo sin importe lo detiene a su hora.",
+  "9dc76d2b73ee33f8": "A partir del 90 % del presupuesto.",
+  "108269e690af714a": [["percent"], " % por encima"],
   "fa7d4ad3c25e571f": "Elige qué muestra la tarjeta de detalles del hilo. En la tarjeta, haz clic derecho para ver esta lista o arrastra un elemento para moverlo.",
   "924e03e2b25540c1": "Restablecer los detalles del hilo al valor predeterminado",
   "6376ba05eace0f70": ["Detalles del hilo: ", ["enabled"], " de ", ["total"], " activados"],
@@ -21600,6 +21725,14 @@
   "fab797610f6e1fe3": "Tareas de los agentes en sandboxes",
   "cd19901ce59764de": "Minutos que las tareas de los agentes esperan por un límite de uso",
   "c6228500ba1b2b95": "delegate delegar subagente tarea hilo uso límite presupuesto esperar iniciar restablecer",
+  "20562fd54d0f30a1": "Avisarme en",
+  "26c47561417b9d4d": "presupuesto dinero coste exceso aviso notificar importe",
+  "f36733bd0166dfc1": "Avisarme con un retraso de",
+  "d5e7ebd97537b21d": "presupuesto plazo vencimiento retraso aviso notificar tiempo",
+  "a5ff62baaeb2c6e2": "Detener un hilo en",
+  "2ebcf98274d4a8c1": "presupuesto dinero coste exceso límite pausa detener importe",
+  "5e2b7d8dcf10cdfe": "Avisar al agente cada",
+  "086eb917555713fa": "presupuesto dinero coste plazo aviso agente",
   "07b88f0e514ec75b": "Esquema de colores",
   "814fc53dfb629524": "apariencia claro oscuro modo del sistema",
   "8892e553d5365d77": "Temas",
@@ -24756,7 +24889,39 @@
   "79e2a19eaaf134ca": "Mem",
   "f0af9dd6ce143a1d": [["summary"], ". Show on the machine tab"],
   "ea62d9a0179276c0": ["Lineage, ", ["threads"], " threads"],
-  "120eb06b162f0b8e": "This thread",
+  "120eb06b162f0b8e": "Este hilo",
+  "e976825cbf7180e1": ["vence: ", ["time"]],
+  "23e92e3261917fe3": "Llamadas de apps",
+  "6415ab1211e940c7": {
+    "t": "span",
+    "i": 1,
+    "c": [
+      {
+        "i": 2,
+        "v": "v"
+      },
+      " gastados"
+    ]
+  },
+  "f956e8f432d286ec": "Por agente",
+  "f0ebd17721c50a75": [
+    "Plazo: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "23989f0272871040": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "48dee7cfe8a006b0": "Cost and activity",
   "e0055e1f78f39893": ["Este hilo y todo lo que depende de él, ", ["threads"], " hilos"],
   "c6dcb7df47b9a2df": "Cost",

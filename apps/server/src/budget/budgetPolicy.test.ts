@@ -260,9 +260,15 @@ describe("letting it go on", () => {
     expect(quickActionLabel(action, at(-20).epochMilliseconds, "UTC")).toBe(
       "Let it go on, to 20 Apr, 15:15",
     );
-    expect(quickActionMessage(action, "", undefined, now.epochMilliseconds, "UTC").text).toBe(
-      read("UTC"),
-    );
+    const sent = (timeZone?: string) =>
+      quickActionMessage(action, "", undefined, {
+        now: now.epochMilliseconds,
+        ...(timeZone !== undefined && { timeZone }),
+      }).text;
+    expect(sent("Asia/Tokyo")).toBe(read("Asia/Tokyo"));
+    expect(sent()).toBe(action.label);
+    expect(sent("Nowhere/Land")).toBe(action.label);
+    expect(action.label).toMatch(/\d\d:\d\d \S+$/);
   });
 
   it("always reaches a standing that is not stopped", () => {

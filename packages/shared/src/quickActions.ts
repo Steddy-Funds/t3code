@@ -49,6 +49,24 @@ export const quickActionLabel = (
         momentText(Date.parse(moment.at), now, timeZone === undefined ? {} : { timeZone }),
       );
 
+const isKnownZone = (timeZone: string) => {
+  try {
+    return new Intl.DateTimeFormat("en-GB", { timeZone }).resolvedOptions().timeZone !== "";
+  } catch {
+    return false;
+  }
+};
+
+export interface QuickActionReader {
+  readonly now?: number;
+  readonly timeZone?: string;
+}
+
+const labelReadBy = (action: ComposerAction, { now, timeZone }: QuickActionReader) =>
+  timeZone !== undefined && isKnownZone(timeZone)
+    ? quickActionLabel(action, now, timeZone)
+    : action.label;
+
 export const isSameQuickAction = (left: ComposerAction, right: ComposerAction): boolean =>
   left.id === right.id && left.label === right.label && left.says === right.says;
 
@@ -72,10 +90,9 @@ export function quickActionMessage(
   action: ComposerAction,
   typed: string,
   typedContext: OrchestrationMessageContext | undefined,
-  now?: number,
-  timeZone?: string,
+  reader: QuickActionReader = {},
 ): { readonly text: string; readonly context: OrchestrationMessageContext } {
-  const says = action.says ?? quickActionLabel(action, now, timeZone);
+  const says = action.says ?? labelReadBy(action, reader);
   const hasTyped = typed.trim() !== "";
   return {
     text: hasTyped ? `${says}\n\n${typed}` : says,

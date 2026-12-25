@@ -3570,6 +3570,50 @@
   "f5655e9e3559a718": "Working",
   "8f87dd57633cf866": "Needs approval",
   "775c4a4f12684201": "Needs your input",
+  "8cd4abe646d0d310": [["amount"], " over"],
+  "9d077fd976b240fa": [["amount"], " left"],
+  "330774e4bcfd5576": [["duration"], " left"],
+  "0e6f65452b924e78": [["duration"], " late"],
+  "503fa95dd2751f9f": "Past due",
+  "ed3604c14baa5c2c": "Out of budget",
+  "df763ae9fc700cf3": "Stopped at its due date",
+  "b1214a64d0cb4cde": ["Stopped at its due date, ", ["time"]],
+  "d603ebcea143e3a6": ["Stopped with ", ["used"], " spent of its ", ["limit"], " budget"],
+  "e885333e4a220d54": [
+    "Stopped with ",
+    ["used"],
+    " spent, ",
+    ["percent"],
+    "% over its ",
+    ["limit"],
+    " budget"
+  ],
+  "b020b904386e2db0": ["Due ", ["time"], ", and stops then."],
+  "3db58b59e46d5db8": ["Due ", ["time"], "."],
+  "4491bbf5b3366b5b": ["Was due ", ["time"], "."],
+  "e25a86c4eaf8cd65": ["Was due ", ["time"], ". Goes on until ", ["stop"], "."],
+  "432236c3ac19623e": [["amount"], " over its ", ["limit"], " budget."],
+  "9becadcde1618072": [["amount"], " over its ", ["limit"], " budget. Stops at ", ["stop"], "."],
+  "db8ee097a453a74c": [["amount"], " left of its ", ["limit"], " budget."],
+  "c1b7715028ff0c1d": [["amount"], " left of its ", ["limit"], " budget. Stops at ", ["stop"], "."],
+  "53249900a2492f9a": [["used"], " is spent. Enter saves it and stops the thread."],
+  "90256daf8a7509fd": [
+    ["used"],
+    " is spent. Enter saves it, and the thread stops at ",
+    ["stop"],
+    "."
+  ],
+  "f335eeb33cd25318": [["machine"], " doesn't answer. Its threads stop by themselves."],
+  "d113406fe0979428": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["models"], " has no price and is not counted."],
+        "other": [["models"], " have no price and are not counted."]
+      }
+    ]
+  ],
   "0a85b907cb9dc873": "Done",
   "7648cd8201317d85": "Failed",
   "cfc3f175863ddf0f": "Stopped",

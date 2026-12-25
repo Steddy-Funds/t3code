@@ -1024,6 +1024,14 @@
       "types": "./src/state/machineFormat.ts",
       "default": "./src/state/machineFormat.ts"
     },
+    "./state/threadBudget": {
+      "types": "./src/state/threadBudget.ts",
+      "default": "./src/state/threadBudget.ts"
+    },
+    "./state/threadBudgetDue": {
+      "types": "./src/state/threadBudgetDue.ts",
+      "default": "./src/state/threadBudgetDue.ts"
+    },
     "./state/loadPause": {
       "types": "./src/state/loadPause.ts",
       "default": "./src/state/loadPause.ts"

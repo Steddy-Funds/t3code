@@ -3662,6 +3662,65 @@
   "f5655e9e3559a718": "Trabalhando",
   "8f87dd57633cf866": "Precisa de aprovação",
   "775c4a4f12684201": "Precisa da sua resposta",
+  "8cd4abe646d0d310": [["amount"], " acima"],
+  "9d077fd976b240fa": ["restam ", ["amount"]],
+  "330774e4bcfd5576": ["restam ", ["duration"]],
+  "0e6f65452b924e78": [["duration"], " de atraso"],
+  "503fa95dd2751f9f": "Prazo vencido",
+  "ed3604c14baa5c2c": "Sem orçamento",
+  "df763ae9fc700cf3": "Parada no fim do prazo",
+  "b1214a64d0cb4cde": ["Parada no fim do prazo: ", ["time"]],
+  "d603ebcea143e3a6": ["Parada com ", ["used"], " gastos do orçamento de ", ["limit"]],
+  "e885333e4a220d54": [
+    "Parada com ",
+    ["used"],
+    " gastos, ",
+    ["percent"],
+    "% acima do orçamento de ",
+    ["limit"]
+  ],
+  "b020b904386e2db0": ["Prazo: ", ["time"], ". Para nesse momento."],
+  "3db58b59e46d5db8": ["Prazo: ", ["time"], "."],
+  "4491bbf5b3366b5b": ["O prazo era: ", ["time"], "."],
+  "e25a86c4eaf8cd65": ["O prazo era: ", ["time"], ". Continua até ", ["stop"], "."],
+  "432236c3ac19623e": [["amount"], " acima do orçamento de ", ["limit"], "."],
+  "9becadcde1618072": [
+    ["amount"],
+    " acima do orçamento de ",
+    ["limit"],
+    ". Para em ",
+    ["stop"],
+    "."
+  ],
+  "db8ee097a453a74c": ["Restam ", ["amount"], " do orçamento de ", ["limit"], "."],
+  "c1b7715028ff0c1d": [
+    "Restam ",
+    ["amount"],
+    " do orçamento de ",
+    ["limit"],
+    ". Para em ",
+    ["stop"],
+    "."
+  ],
+  "53249900a2492f9a": [["used"], " já foram gastos. Enter salva e para a thread."],
+  "90256daf8a7509fd": [
+    ["used"],
+    " já foram gastos. Enter salva, e a thread para em ",
+    ["stop"],
+    "."
+  ],
+  "f335eeb33cd25318": [["machine"], " não responde. As threads dela param sozinhas."],
+  "d113406fe0979428": [
+    [
+      "count",
+      "plural",
+      {
+        "many": [["models"], " não têm preço e não são contados."],
+        "one": [["models"], " não tem preço e não é contado."],
+        "other": [["models"], " não têm preço e não são contados."]
+      }
+    ]
+  ],
   "0a85b907cb9dc873": "Concluído",
   "7648cd8201317d85": "Falhou",
   "cfc3f175863ddf0f": "Parado",

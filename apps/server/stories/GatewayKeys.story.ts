@@ -22,14 +22,18 @@ const keyStory = (
   name: string,
   {
     isBusy = () => false,
-    managingThreadId,
-  }: { isBusy?: () => boolean; managingThreadId?: ThreadId } = {},
+    ...gatewayKeys
+  }: {
+    isBusy?: () => boolean;
+    areReadable?: () => boolean;
+    managingThreadId?: ThreadId;
+  } = {},
 ) =>
   Story.make({
     name,
     continueThreadsAfterServerUpdate: false,
     gatewayCause: () => ourBudget,
-    gatewayKeys: managingThreadId === undefined ? {} : { managingThreadId },
+    gatewayKeys,
     providers: {
       codex: {
         capabilities: { sessions: { supportsMultipleProviderThreadsPerSession: false } },
@@ -114,6 +118,51 @@ describe("Spec: the gateway key of a thread", () => {
     );
   });
 
+  it.effect("keeps the user's threads going while the agents' closed budget holds a start", () => {
+    const held = Thread.ref("keys-held");
+    const theirs = Thread.ref("keys-theirs");
+    return keyStory("keys-closed")(
+      ...agentsTurn(chat),
+      Story.emit(Provider.turnFailed(chat, refused)),
+      Story.advance("1 second"),
+      Story.when(Thread.create(held, byAgent)),
+      Story.when(Thread.send(held, "More work", byAgent)),
+      Story.runs(held, ["starting"]),
+      ...Story.runningTurn(theirs, "From a person"),
+      Story.emit(Provider.turnCompleted(theirs)),
+      Story.advance("5 minutes"),
+      Story.runs(held, ["starting"]),
+      Story.projection(held, ({ runs }) => assert.isTrue(runs[0]?.limitedByBudget)),
+      Story.when(Thread.queue(held, "From a person")),
+      Story.turnStarts(held, "From a person"),
+      Story.emit(Provider.turnCompleted(held)),
+      Story.turnStarts(held, /More work/),
+      Story.emit(Provider.turnCompleted(held)),
+      keysOfRuns(held, ["user", "user"]),
+      keysOfRuns(theirs, ["user"]),
+    );
+  });
+
+  it.effect(
+    "tells the user's thread that its agent is paused, though both use the same model",
+    () =>
+      keyStory("keys-pause-told")(
+        Story.when(Thread.create(chat)),
+        Story.when(Thread.send(chat, "Delegate the work")),
+        Story.turnStarts(chat, "Delegate the work"),
+        Story.when(
+          Thread.delegate(chat, "Do the long work", { as: child, completionWake: "always" }),
+        ),
+        Story.turnStarts(child),
+        Story.emit(Provider.turnCompleted(chat)),
+        Story.emit(Provider.turnFailed(child, refused)),
+        Story.advance("5 seconds"),
+        Story.turnStarts(chat, /is paused/),
+        keysOfRuns(child, ["own"]),
+        keysOfRuns(chat, ["user", "user"]),
+      ),
+  );
+
   it.effect.each([
     [true, "own"],
     [false, "user"],
@@ -128,6 +177,24 @@ describe("Spec: the gateway key of a thread", () => {
         keysOfRuns(chat, [key]),
       ),
   );
+
+  it.effect("is the one a turn really ran on, also once the user's can't be read any more", () => {
+    let areReadable = true;
+    return keyStory("keys-unreadable", { isBusy: () => true, areReadable: () => areReadable })(
+      Story.when(Thread.create(chat)),
+      Story.when(Thread.send(chat, "From a person")),
+      Story.turnStarts(chat, "From a person"),
+      Story.emit(Provider.turnCompleted(chat)),
+      Story.projection(chat, () => {
+        areReadable = false;
+      }),
+      Story.advance("6 seconds"),
+      Story.when(Thread.send(chat, "One more")),
+      Story.turnStarts(chat, "One more"),
+      Story.emit(Provider.turnCompleted(chat)),
+      keysOfRuns(chat, ["user", "own"]),
+    );
+  });
 
   it.effect(
     "holds the user's queue behind work on a closed key, and starts it when the work ends",

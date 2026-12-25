@@ -38,9 +38,11 @@ import { GatewayKeyBudget, type RefusalCause } from "../../src/gatewayBudget/Gat
 import * as BudgetPauseNotices from "../../src/gatewayBudget/BudgetPauseNotices.ts";
 import * as GatewayKeys from "../../src/gatewayBudget/GatewayKeys.ts";
 import * as ProjectionStore from "../../src/orchestration-v2/ProjectionStore.ts";
+import * as ProjectStore from "../../src/orchestration-v2/ProjectStore.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as LimitCauseReads from "../../src/gatewayBudget/LimitCauseReads.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import type { ThreadTitleGenerationInput } from "@t3tools/provider-core/server/textGeneration";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderInstanceRegistry from "../../src/provider/ProviderInstanceRegistry.ts";
 import * as Redacted from "effect/Redacted";
@@ -84,6 +86,7 @@ export interface StoryOptions extends Pick<
   /** Instances that sign in to their provider itself, so T3 has no gateway key to ask with. */
   readonly withoutGateway?: ReadonlyArray<string>;
   readonly gatewayKeys?: {
+    readonly areReadable?: () => boolean;
     readonly managingThreadId?: ThreadId;
     readonly standingThreadIds?: ReadonlyArray<ThreadId>;
   };
@@ -165,9 +168,9 @@ const run = Effect.fn("Story.run")(function* (
         }),
       },
       textGeneration: {
-        generateThreadTitle: () =>
+        generateThreadTitle: ({ gatewayKey }: ThreadTitleGenerationInput) =>
           Effect.flatMap(causeNow(instanceId), (cause) =>
-            cause.by === "keyBudget" || cause.by === "usedUpLogins"
+            (cause.by === "keyBudget" && gatewayKey === undefined) || cause.by === "usedUpLogins"
               ? Effect.fail(
                   new TextGenerationError({
                     operation: "generateThreadTitle",
@@ -209,6 +212,7 @@ const run = Effect.fn("Story.run")(function* (
           Layer.provide(
             Layer.mergeAll(
               IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer)),
+              ProjectStore.layer.pipe(Layer.provide(layerDatabase)),
               ServerSettings.layerTest(settings),
               Layer.effect(
                 ProviderInstanceRegistry.ProviderInstanceRegistry,
@@ -232,6 +236,7 @@ const run = Effect.fn("Story.run")(function* (
             ),
           causeOf: ({ url }) => causeNow(instanceAt(url)),
         });
+  const { areReadable = () => true, ...savedThreads } = gatewayKeys ?? {};
   const layerKeys =
     gatewayKeys === undefined
       ? Layer.empty
@@ -243,7 +248,7 @@ const run = Effect.fn("Story.run")(function* (
                   url: STORY_GATEWAY,
                   userKey: "made-up-user-key",
                   spareKey: "made-up-spare-key",
-                  ...gatewayKeys,
+                  ...savedThreads,
                 },
               }),
               Layer.succeed(SecretResolver.SecretResolver, {
@@ -257,7 +262,8 @@ const run = Effect.fn("Story.run")(function* (
                   ...empty,
                   getInstance: () =>
                     Effect.succeed({
-                      apiAddress: () => Effect.succeed(STORY_GATEWAY),
+                      apiAddress: () =>
+                        Effect.sync(() => (areReadable() ? STORY_GATEWAY : undefined)),
                     } as unknown as ProviderInstance),
                 })),
               ).pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),

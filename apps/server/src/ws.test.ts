@@ -2983,7 +2983,7 @@ it.effect("subscribeServerConfig passes on the gateway's logins to the client th
   }).pipe(Effect.provide(Layer.fresh(layerConfigSources))),
 );
 
-it.effect("a message or an answer in words marks the device it came from as typed on", () =>
+it.effect("words in a message, an answer or a quick action mark their device as typed on", () =>
   Effect.gen(function* () {
     let typed = 0;
     const threadId = ThreadId.make("typed");
@@ -3057,6 +3057,21 @@ it.effect("a message or an answer in words marks the device it came from as type
         requestId: RuntimeRequestId.make("request"),
         ...response,
       });
+    const click = (text: string) =>
+      client[ORCHESTRATION_V2_WS_METHODS.sendQuickAction]({
+        commandId: CommandId.make(`click:${text}`),
+        threadId,
+        messageId: MessageId.make(`click:${text}`),
+        creationSource: "web",
+        offer: {
+          runId: RunId.make("run"),
+          actions: [{ id: "go-on", label: "Go on", says: "Go on." }],
+        },
+        actionId: "go-on",
+        typed: text,
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
 
     yield* send(MessageId.make("sent"));
     assert.equal(typed, 1);
@@ -3066,6 +3081,10 @@ it.effect("a message or an answer in words marks the device it came from as type
     assert.equal(typed, 2);
     yield* respond({ answers: { when: "at six" } });
     assert.equal(typed, 3);
+    assert.deepEqual(yield* click(" "), { type: "sent", sequence: 1 });
+    assert.equal(typed, 3);
+    assert.deepEqual(yield* click("Be done by six"), { type: "sent", sequence: 1 });
+    assert.equal(typed, 4);
   }).pipe(Effect.scoped, Effect.provide(layerConfigSources)),
 );
 

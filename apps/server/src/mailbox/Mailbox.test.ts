@@ -438,6 +438,7 @@ describe("a mail the user put off", () => {
         mails: mails.map(({ id, status, queuedAt }) => [id, status, queuedAt]),
       })),
     );
+  type ShownNow = Effect.Success<ReturnType<typeof shownNow>>;
   const queuedTimes = Effect.map(
     eventsOf,
     (types) => types.filter((type) => type === "queued").length,
@@ -452,12 +453,11 @@ describe("a mail the user put off", () => {
       yield* setTime("11:00:00");
       yield* first.arrivals.deliver({ envelope: envelopeOf(other), key, arrivedOver: overLink });
       yield* untilMailIs(first.mailbox, "open", other);
-      const until = { state: "delayed", until: at("12:00:00") };
-      const waiting = {
+      const waiting: ShownNow = {
         open: 1,
         mails: [
           [other, { state: "open" }, at("11:00:00")],
-          [mailId, until, at("10:00:00")],
+          [mailId, { state: "delayed", until: at("12:00:00") }, at("10:00:00")],
         ],
       };
       assert.deepStrictEqual(yield* shownNow(first.mailbox), waiting);
@@ -468,7 +468,7 @@ describe("a mail the user put off", () => {
       assert.strictEqual(yield* queuedTimes, 2);
       yield* setTime("12:00:00");
       yield* untilMailIs(second.mailbox, "open");
-      const back = {
+      const back: ShownNow = {
         open: 2,
         mails: [
           [mailId, { state: "open" }, at("12:00:00")],

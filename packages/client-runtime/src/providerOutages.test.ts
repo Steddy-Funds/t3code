@@ -1,0 +1,425 @@
+// oxlint-disable effecttsgo/global-date -- Tests name times on the device's own calendar.
+import {
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ProviderOutage,
+  type ServerProvider,
+} from "@t3tools/contracts";
+import { mSource } from "gt-i18n";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  dismissOutages,
+  machineNeedsAction,
+  modelOutage,
+  modelOutageLabel,
+  nextOutageLook,
+  outageAction,
+  outageCauses,
+  outageChecks,
+  outageDetails,
+  type OutageDismissals,
+  type OutageMachine,
+  outageNotices,
+  outagePlace,
+  outagesOfProvider,
+  outageStatus,
+  outageTimeText,
+  outageTitle,
+  outageTitleWithMachines,
+  providerOutageLabel,
+  providerOutageTone,
+  settleOutageDismissals,
+  threadOutageText,
+} from "./providerOutages.ts";
+
+const at = (hour: number, minute = 0, day = 24) =>
+  new Date(2026, 11, day, hour, minute).toISOString();
+const clock = {
+  now: Date.parse(at(15)),
+  locale: "en-US",
+  formatTime: (iso: string) =>
+    new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }),
+};
+
+const MODELS = { "gpt-6.1": "GPT-6.1", "gpt-6.1-mini": "GPT-6.1 mini", "opus-5": "Opus 5" };
+
+const signIn: ProviderOutage = { kind: "sign_in", since: at(14, 20), message: "401 Unauthorized" };
+const limit: ProviderOutage = { kind: "usage_limit", since: at(13, 10), message: "Limit reached" };
+
+const provider = (
+  outages: ReadonlyArray<ProviderOutage> | undefined,
+  overrides: Partial<ServerProvider> = {},
+): ServerProvider => ({
+  instanceId: ProviderInstanceId.make("codex"),
+  driver: ProviderDriverKind.make("codex"),
+  setup: { canAuthenticate: true, canInstall: true },
+  enabled: true,
+  installed: true,
+  version: "1.0.0",
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt: at(15),
+  models: Object.entries(MODELS).map(([slug, name]) => ({
+    slug,
+    name,
+    isCustom: false,
+    capabilities: null,
+  })),
+  slashCommands: [],
+  skills: [],
+  ...(outages === undefined ? {} : { outages }),
+  ...overrides,
+});
+
+const atEndpoint = { auth: { status: "unknown", endpoint: "https://gateway.example" } } as const;
+
+const machine = (label: string, ...providers: ServerProvider[]): OutageMachine => ({
+  environmentId: EnvironmentId.make(label),
+  label,
+  connected: true,
+  providers,
+});
+
+const words = (machines: ReadonlyArray<OutageMachine>, dismissals: OutageDismissals = []) =>
+  outageNotices(outageCauses(machines), dismissals).map((notice) => [
+    mSource(outageTitle(notice)),
+    mSource(outagePlace(notice)),
+    mSource(outageTimeText(notice, clock)),
+  ]);
+
+const statusWords = (...args: Parameters<typeof provider>) =>
+  outagesOfProvider(
+    { environmentId: EnvironmentId.make("studio"), label: "studio" },
+    provider(...args),
+  ).map((cause) => mSource(outageStatus(cause, clock)));
+
+describe("what the notice says", () => {
+  it("counts the models of one dead login as one notice, over every machine", () => {
+    const vendor = "codex";
+    expect(
+      words([
+        machine(
+          "studio",
+          provider(
+            [
+              { ...signIn, model: "gpt-6.1", vendor },
+              { ...signIn, model: "gpt-6.1-mini", vendor },
+            ],
+            atEndpoint,
+          ),
+        ),
+        machine(
+          "laptop",
+          provider([{ ...signIn, model: "gpt-6.1", since: at(13, 52), vendor }], {
+            ...atEndpoint,
+            instanceId: ProviderInstanceId.make("codex_work"),
+            displayName: "Codex (work)",
+          }),
+        ),
+      ]),
+    ).toEqual([
+      ["Codex needs a sign-in at gateway.example", "2 models on studio, laptop", "Since 1:52 PM"],
+    ]);
+  });
+
+  it("keeps different logins, vendors and kinds apart, those to act on first", () => {
+    expect(
+      words([
+        machine(
+          "studio",
+          provider([limit]),
+          provider(
+            [
+              { ...signIn, model: "gpt-6.1", vendor: "codex" },
+              { ...signIn, model: "opus-5" },
+            ],
+            { ...atEndpoint, instanceId: ProviderInstanceId.make("gateway") },
+          ),
+          provider([{ ...signIn, since: at(14, 30) }], {
+            instanceId: ProviderInstanceId.make("codex_work"),
+            displayName: "Codex (work)",
+          }),
+        ),
+      ]),
+    ).toEqual([
+      ["Codex (work) is signed out", "All models on studio", "Since 2:30 PM"],
+      ["Codex needs a sign-in at gateway.example", "GPT-6.1 on studio", "Since 2:20 PM"],
+      ["Sign in at gateway.example", "Opus 5 on studio", "Since 2:20 PM"],
+      ["Codex is out of usage", "All models on studio", "Since 1:10 PM"],
+    ]);
+  });
+
+  it("names an end only when every machine has the same one", () => {
+    const until = (resetsAt: string) => provider([{ ...limit, resetsAt }]);
+    const monday = at(9, 0, 28);
+    const joined = [machine("studio", until(monday)), machine("laptop", until(monday))];
+    expect(words(joined)[0]?.[2]).toBe("Until Mon 9:00 AM");
+
+    const apart = [machine("studio", until(monday)), machine("laptop", until(at(18)))];
+    expect(words(apart)[0]?.[2]).toBe("Since 1:10 PM");
+    expect(
+      outageDetails(outageCauses(apart)[0]!, clock).map(({ machine: name, time }) => [
+        name,
+        mSource(time),
+      ]),
+    ).toEqual([
+      ["studio", "Until Mon 9:00 AM"],
+      ["laptop", "Until 6:00 PM"],
+    ]);
+
+    const passed = [machine("studio", until(at(14)))];
+    expect(words(passed)[0]?.[2]).toBe("Since 1:10 PM");
+  });
+
+  it("says around for a time an endpoint gave", () => {
+    expect(
+      words([machine("studio", provider([{ ...limit, resetsAt: at(15, 40) }], atEndpoint))]),
+    ).toEqual([
+      ["Out of usage at gateway.example", "All models on studio", "Until around 3:40 PM"],
+    ]);
+  });
+
+  it("stays quiet about a key's budget, a login switched off, waiting starts and what is off", () => {
+    const quiet = [
+      provider([{ ...signIn, kind: "key_budget" }], atEndpoint),
+      provider([{ ...signIn, kind: "switched_off" }], atEndpoint),
+      provider([{ ...limit, startsWait: true }]),
+      provider([signIn], { enabled: false }),
+      provider([]),
+      provider(undefined),
+    ];
+    expect(words(quiet.map((entry, index) => machine(`machine-${index}`, entry)))).toEqual([]);
+  });
+
+  it("leaves out a machine that isn't connected", () => {
+    expect(
+      words([
+        { ...machine("studio", provider([signIn])), connected: false },
+        machine("laptop", provider([signIn])),
+      ]),
+    ).toEqual([["Codex is signed out", "All models on laptop", "Since 2:20 PM"]]);
+  });
+
+  it("fits one line that names the machine, or counts them", () => {
+    const line = (...machines: OutageMachine[]) =>
+      mSource(outageTitleWithMachines(outageNotices(outageCauses(machines), [])[0]!));
+    const [studio, laptop, attic] = ["studio", "laptop", "attic"].map((label) =>
+      machine(label, provider([signIn])),
+    ) as [OutageMachine, OutageMachine, OutageMachine];
+    expect(line(studio)).toBe("Codex is signed out on studio");
+    expect(line(studio, laptop, attic)).toBe("Codex is signed out on 3 machines");
+  });
+});
+
+describe("dismissing", () => {
+  const studio = (...outages: ProviderOutage[]) => machine("studio", provider(outages));
+  const laptop = (...outages: ProviderOutage[]) => machine("laptop", provider(outages));
+  const dismissed = (machines: ReadonlyArray<OutageMachine>) =>
+    dismissOutages([], outageCauses(machines));
+  const settle = (dismissals: OutageDismissals, machines: ReadonlyArray<OutageMachine>) =>
+    settleOutageDismissals(dismissals, outageCauses(machines), machines);
+
+  it("holds for machines and models that join, until it is over everywhere", () => {
+    let dismissals = dismissed([studio(signIn), laptop()]);
+    const later = { ...signIn, since: at(14, 40) };
+
+    const joined = [studio(signIn), laptop(later)];
+    expect(words(joined, dismissals)).toEqual([]);
+    dismissals = settle(dismissals, joined);
+
+    const firstOver = [studio(), laptop(later)];
+    dismissals = settle(dismissals, firstOver);
+    expect(words(firstOver, dismissals)).toEqual([]);
+
+    dismissals = settle(dismissals, [studio(), laptop()]);
+    expect(dismissals).toEqual([]);
+    expect(words([studio({ ...signIn, since: at(14, 55) })], dismissals)).toHaveLength(1);
+  });
+
+  it("shows an outage that ended and came back while nobody looked", () => {
+    const dismissals = dismissed([studio(signIn)]);
+    const again = [studio({ ...signIn, since: at(14, 50) })];
+    expect(words(again, dismissals)).toHaveLength(1);
+    expect(settle(dismissals, again)).toEqual([]);
+  });
+
+  it("keeps a dismissal while its machine is away, and hides nothing else with it", () => {
+    const dismissals = dismissed([studio(signIn)]);
+    const away = [
+      { ...studio(signIn), connected: false },
+      laptop({ ...signIn, since: at(14, 50) }),
+    ];
+    expect(settle(dismissals, away)).toBe(dismissals);
+    expect(words(away, dismissals)).toHaveLength(1);
+    expect(words([studio(signIn), laptop()], settle(dismissals, away))).toEqual([]);
+  });
+
+  it("hides one cause and leaves the others", () => {
+    const both = [studio(signIn), laptop(limit)];
+    const [first] = outageNotices(outageCauses(both), []);
+    expect(words(both, dismissOutages([], [first!])).map(([title]) => title)).toEqual([
+      "Codex is out of usage",
+    ]);
+  });
+
+  it("shows a start that began to wait and then stopped waiting only if it wasn't dismissed", () => {
+    const waiting = [studio({ ...limit, startsWait: true })];
+    expect(words(waiting)).toEqual([]);
+    expect(words([studio(limit)], settle([], waiting))).toHaveLength(1);
+    expect(words([studio(limit)], settle(dismissed([studio(limit)]), waiting))).toEqual([]);
+  });
+});
+
+describe("what fixes it", () => {
+  const action = (entry: ServerProvider) =>
+    outageAction(outageCauses([machine("studio", entry)])[0]!)?.type ?? null;
+
+  it("offers a sign-in only where T3 can do it", () => {
+    expect(action(provider([signIn]))).toBe("sign_in");
+    expect(action(provider([signIn], atEndpoint))).toBe("check");
+    expect(action(provider([signIn], { setup: undefined }))).toBe("details");
+  });
+
+  it("opens the billing page when there is one, and Settings when there isn't", () => {
+    const billing: ProviderOutage = { ...signIn, kind: "billing" };
+    expect(action(provider([billing]))).toBe("details");
+    expect(action(provider([{ ...billing, fixUrl: "https://billing.example/pay" }]))).toBe(
+      "billing",
+    );
+    expect(action(provider([limit]))).toBeNull();
+  });
+
+  it("looks again at each model that is out, on its own machine", () => {
+    const [cause] = outageCauses([
+      machine(
+        "studio",
+        provider([
+          { ...signIn, model: "gpt-6.1" },
+          { ...signIn, model: "opus-5" },
+        ]),
+      ),
+      machine("laptop", provider([signIn])),
+    ]);
+    expect(outageChecks(cause!.standing)).toEqual([
+      { environmentId: "studio", input: { instanceId: "codex", model: "gpt-6.1" } },
+      { environmentId: "studio", input: { instanceId: "codex", model: "opus-5" } },
+      { environmentId: "laptop", input: { instanceId: "codex" } },
+    ]);
+  });
+
+  it("names the next look only while it is ahead", () => {
+    const cause = (nextLookAt: string) =>
+      outageCauses([machine("studio", provider([{ ...signIn, nextLookAt }]))])[0]!;
+    expect(nextOutageLook(cause(at(15, 5)), clock.now)).toBe(at(15, 5));
+    expect(nextOutageLook(cause(at(14, 55)), clock.now)).toBeNull();
+  });
+});
+
+describe("Settings", () => {
+  it("says what is out and since when, for each kind", () => {
+    expect(statusWords([signIn])).toEqual(["Signed out since 2:20 PM"]);
+    expect(statusWords([{ ...signIn, model: "gpt-6.1" }], atEndpoint)).toEqual([
+      "GPT-6.1 needs a sign-in at gateway.example, since 2:20 PM",
+    ]);
+    expect(
+      statusWords(
+        Object.keys(MODELS).map((model) => ({ ...signIn, model })),
+        atEndpoint,
+      ),
+    ).toEqual(["3 models need a sign-in at gateway.example, since 2:20 PM"]);
+    expect(statusWords([{ ...signIn, kind: "billing" }])).toEqual([
+      "Needs a payment since 2:20 PM",
+    ]);
+    expect(statusWords([{ ...signIn, kind: "not_starting" }])).toEqual([
+      "Doesn't start since 2:20 PM. The last 2 starts failed.",
+    ]);
+    expect(statusWords([limit])).toEqual(["Out of usage since 1:10 PM"]);
+    expect(statusWords([{ ...limit, resetsAt: at(9, 0, 28) }])).toEqual([
+      "Out of usage until Mon 9:00 AM",
+    ]);
+    expect(
+      statusWords([{ ...limit, kind: "key_budget", resetsAt: at(15, 40) }], atEndpoint),
+    ).toEqual(["This key's budget is used up. Opens again around 3:40 PM"]);
+    expect(statusWords([{ ...signIn, kind: "switched_off" }], atEndpoint)).toEqual([
+      "Login switched off at gateway.example",
+    ]);
+  });
+
+  it("puts one line under the provider's name", () => {
+    const label = (...args: Parameters<typeof provider>) => {
+      const message = providerOutageLabel(provider(...args));
+      return message === null ? null : mSource(message);
+    };
+    expect(label([signIn])).toBe("Signed out");
+    expect(label([signIn], atEndpoint)).toBe("Needs a sign-in");
+    expect(label([{ ...signIn, model: "gpt-6.1" }])).toBe("1 model out");
+    expect(
+      label([
+        { ...signIn, model: "gpt-6.1" },
+        { ...limit, model: "opus-5" },
+      ]),
+    ).toBe("2 models out");
+    expect(label([{ ...signIn, kind: "not_starting" }])).toBe("Doesn't start");
+    expect(label([{ ...signIn, kind: "key_budget" }])).toBe("Key budget used up");
+    expect(label(undefined)).toBeNull();
+  });
+
+  it("marks a machine only when someone has to act there", () => {
+    expect(machineNeedsAction([provider([signIn])])).toBe(true);
+    expect(machineNeedsAction([provider([limit])])).toBe(false);
+    expect(machineNeedsAction([provider([signIn], { enabled: false })])).toBe(false);
+  });
+});
+
+describe("the picker and the thread", () => {
+  const label = (slug: string, ...args: Parameters<typeof provider>) => {
+    const entry = provider(...args);
+    const outage = modelOutage(entry, slug);
+    return outage === null ? null : mSource(modelOutageLabel(entry, outage, clock));
+  };
+
+  it("labels the model that is out and no other", () => {
+    const one = [{ ...signIn, model: "gpt-6.1" }];
+    expect(label("gpt-6.1", one, atEndpoint)).toBe("Needs a sign-in");
+    expect(label("opus-5", one, atEndpoint)).toBeNull();
+    expect(label("opus-5", [signIn])).toBe("Signed out");
+    expect(label("opus-5", [{ ...limit, resetsAt: at(9, 0, 28) }])).toBe("Until Mon 9:00 AM");
+    expect(label("opus-5", [{ ...signIn, kind: "switched_off" }], atEndpoint)).toBe("Switched off");
+    expect(label("opus-5", undefined)).toBeNull();
+  });
+
+  it("finds a model by the other name an outage uses for it", () => {
+    const models = [
+      { slug: "opus-5", name: "Opus 5", aliases: ["opus"], isCustom: false, capabilities: null },
+    ];
+    expect(label("opus-5", [{ ...signIn, model: "opus" }], { models })).toBe("Signed out");
+    expect(statusWords([{ ...signIn, model: "opus" }], { models })).toEqual([
+      "Opus 5 needs a sign-in, since 2:20 PM",
+    ]);
+  });
+
+  it("marks the provider only when every model of it is out", () => {
+    expect(providerOutageTone(provider([{ ...signIn, model: "gpt-6.1" }]))).toBeNull();
+    expect(
+      providerOutageTone(provider(Object.keys(MODELS).map((model) => ({ ...limit, model })))),
+    ).toBe("wait");
+    expect(providerOutageTone(provider([signIn]))).toBe("act");
+    expect(providerOutageTone(provider(undefined))).toBeNull();
+  });
+
+  it("says why on the thread's model button", () => {
+    const why = (outage: ProviderOutage, overrides?: Partial<ServerProvider>) =>
+      mSource(
+        threadOutageText(
+          { provider: provider([outage], overrides), machine: "studio", outage },
+          clock,
+        ),
+      );
+    expect(why(signIn)).toBe("Codex is signed out on studio since 2:20 PM");
+    expect(why({ ...signIn, model: "gpt-6.1" }, atEndpoint)).toBe(
+      "GPT-6.1 needs a sign-in at gateway.example, since 2:20 PM",
+    );
+  });
+});

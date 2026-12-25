@@ -10,6 +10,7 @@ export type Json = Record<string, unknown>;
 
 export const RUN_IT = "[[run it]]";
 export const CALL_IT = "[[call it]]";
+const CODEX_DIRECT_TOOLS = ["delegate_task"];
 
 interface T3ToolCall {
   readonly name: string;
@@ -217,28 +218,39 @@ export class Gateway {
 
   #sayCodex(response: NodeHttp.ServerResponse, latest: string) {
     const id = this.#nextId++;
-    const script = latest.includes(RUN_IT)
-      ? `const r = await tools.exec_command({cmd: ${JSON.stringify(this.command)}, yield_time_ms: 30000}); text(r.output);`
-      : latest.includes(CALL_IT) && this.toolCall !== null
-        ? `const name = ALL_TOOLS.map((tool) => tool.name).find((name) => name.endsWith(${JSON.stringify(this.toolCall.name)})); text(await tools[name](${JSON.stringify(this.toolCall.input)}));`
-        : null;
-    const item =
-      script === null
-        ? {
+    const call = { call_id: `call_fake${id}`, status: "completed" };
+    const inScript = (script: string) => ({
+      ...call,
+      type: "custom_tool_call",
+      id: `ctc_fake${id}`,
+      name: "exec",
+      namespace: "functions",
+      input: script,
+    });
+    const { toolCall } = this;
+    const item = latest.includes(RUN_IT)
+      ? inScript(
+          `const r = await tools.exec_command({cmd: ${JSON.stringify(this.command)}, yield_time_ms: 30000}); text(r.output);`,
+        )
+      : latest.includes(CALL_IT) && toolCall !== null
+        ? CODEX_DIRECT_TOOLS.includes(toolCall.name)
+          ? {
+              ...call,
+              type: "function_call",
+              id: `fc_fake${id}`,
+              name: toolCall.name,
+              namespace: "mcp__t3_code_direct",
+              arguments: JSON.stringify(toolCall.input),
+            }
+          : inScript(
+              `text(await tools.mcp__t3_code__${toolCall.name}(${JSON.stringify(toolCall.input)}));`,
+            )
+        : {
             type: "message",
             id: `msg_fake${id}`,
             role: "assistant",
             status: "completed",
             content: [{ type: "output_text", text: "Done", annotations: [] }],
-          }
-        : {
-            type: "custom_tool_call",
-            id: `ctc_fake${id}`,
-            call_id: `call_fake${id}`,
-            status: "completed",
-            name: "exec",
-            namespace: "functions",
-            input: script,
           };
     const usage = { input_tokens: 1000, output_tokens: 10, total_tokens: 1010 };
     response.writeHead(200, { "content-type": "text/event-stream" });

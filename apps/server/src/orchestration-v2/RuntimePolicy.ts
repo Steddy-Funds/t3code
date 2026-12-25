@@ -174,6 +174,16 @@ export const layerEnforcingCeiling: Layer.Layer<
   }),
 );
 
+export const sessionsGatewayKey = Effect.fnUntraced(function* (
+  gatewayKeys: Pick<Effect.Success<typeof GatewayKeys.GatewayKeys>, "nameFor" | "choiceOf">,
+  { thread, modelSelection, gatewayKey }: Parameters<RuntimePolicyV2Shape["resolve"]>[0],
+  cwd?: string,
+) {
+  const name = gatewayKey ?? (yield* gatewayKeys.nameFor(thread.id));
+  const choice = yield* gatewayKeys.choiceOf(modelSelection.instanceId, name, cwd);
+  return choice.name === "own" ? {} : { gatewayKey: choice.key };
+});
+
 export const layerFromProjectStore: Layer.Layer<
   RuntimePolicyV2,
   never,
@@ -227,11 +237,6 @@ export const layerFromProjectStore: Layer.Layer<
             return yield* refuse(error.code, sandboxMessage(error, status));
           }),
         );
-        const withGatewayKey = Effect.fnUntraced(function* (cwd?: string) {
-          const name = input.gatewayKey ?? (yield* gatewayKeys.nameFor(threadId));
-          const choice = yield* gatewayKeys.choiceOf(input.modelSelection.instanceId, name, cwd);
-          return choice.name === "own" ? {} : { gatewayKey: choice.key };
-        });
         const adapter = instance?.orchestrationAdapter;
         const inSandbox = yield* compute.bound(threadId).pipe(explained);
         if (inSandbox && !adapter?.computeV1)
@@ -260,7 +265,7 @@ export const layerFromProjectStore: Layer.Layer<
             interactionMode: input.thread.interactionMode,
             ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
             environment: ownEnvironment,
-            ...(yield* withGatewayKey()),
+            ...(yield* sessionsGatewayKey(gatewayKeys, input)),
           });
         const projectRoot = projects.get(input.thread.projectId).pipe(
           Effect.mapError(
@@ -359,7 +364,7 @@ export const layerFromProjectStore: Layer.Layer<
           ...(shellIsApart && Object.keys(appVariables).length > 0
             ? { shellEnvironment: appVariables }
             : {}),
-          ...(yield* withGatewayKey(cwd)),
+          ...(yield* sessionsGatewayKey(gatewayKeys, input, cwd)),
         });
       }),
     });

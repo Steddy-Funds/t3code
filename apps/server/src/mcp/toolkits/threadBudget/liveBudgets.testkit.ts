@@ -20,24 +20,23 @@ const countOf = (usedUsd = 0): BudgetCounting.BudgetCount => ({
   unnamedAgents: 0,
   apps: [],
   machines: [],
+  roots: [],
   unpricedModels: [],
   uncounted: [],
 });
 
-export const liveBudgets = (usedUsd: ReadonlyMap<ThreadId, number>) =>
-  ThreadBudgetsLive.layer.pipe(
+export const liveBudgets = (usedUsd: ReadonlyMap<ThreadId, number>) => {
+  const readAll: BudgetCounting.BudgetCounting["Service"]["readAll"] = (asks) =>
+    Effect.sync(
+      () => new Map(asks.map(({ threadId }) => [threadId, countOf(usedUsd.get(threadId))])),
+    );
+  return ThreadBudgetsLive.layer.pipe(
     Layer.provide(Layer.succeed(ThreadBudgetWorker, { refresh: Effect.void })),
     Layer.provide(BudgetMessages.layer),
     Layer.provide(IdAllocator.layer),
     Layer.provide(NodeCrypto.layerSecureRandom),
-    Layer.provide(
-      Layer.succeed(BudgetCounting.BudgetCounting, {
-        readAll: (asks) =>
-          Effect.sync(
-            () => new Map(asks.map(({ threadId }) => [threadId, countOf(usedUsd.get(threadId))])),
-          ),
-      }),
-    ),
+    Layer.provide(Layer.succeed(BudgetCounting.BudgetCounting, { readAll, readSoon: readAll })),
     Layer.provide(BudgetFigures.layer),
     Layer.provide(BudgetStore.layer.pipe(Layer.provide(ThreadAppUsage.layer))),
   );
+};

@@ -63,6 +63,7 @@ const makeHarness = Effect.fn("makeAuthTestHarness")(function* (
     readonly beforeInitialize?: Effect.Effect<void>;
     readonly forwardCallback?: Effect.Effect<void, ProviderSetupError>;
     readonly codeLogin?: boolean;
+    readonly gateway?: boolean;
   } = {},
 ) {
   const loginCodes: string[] = [];
@@ -79,6 +80,7 @@ const makeHarness = Effect.fn("makeAuthTestHarness")(function* (
   let catalog = ["previous-account-model"];
   const auth = yield* makeAntigravityAuth({
     instanceId,
+    gateway: options.gateway ?? false,
     makeRuntime: (input) =>
       Effect.gen(function* () {
         receiveAuthorizationUrl = input.onAuthorizationUrl;
@@ -430,6 +432,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AntigravityAuth"
       ]);
       assert.deepEqual(harness.catalog(), []);
       yield* harness.auth.withProcess(Effect.void, Effect.void).pipe(Effect.scoped);
+    }),
+  );
+
+  it.effect("disconnects from a gateway without the agent, whose sign-out is Google's", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ gateway: true });
+      const result = yield* harness.auth.controller.logout(
+        Effect.sync(() => void harness.events.push("sessions-stop")),
+      );
+      assert.equal(result.phase, "idle");
+      assert.deepEqual(harness.events, ["sessions-stop", "catalog-cleared"]);
     }),
   );
 });

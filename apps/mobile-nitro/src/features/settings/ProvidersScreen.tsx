@@ -284,6 +284,7 @@ function ProviderAccount(props: {
   const isOutHere = outages.length > 0;
   const outageCheck = useOutageCheck(outages.flatMap(({ standing }) => standing));
   const hasOutageButton = needsAction(outages) && !isSignedOutHere(provider);
+  const usesGateway = provider.driver === "antigravity" && provider.auth.type === "gateway";
   const status =
     active || state?.phase === "failed" || (state?.phase === "cancelled" && !isOutHere)
       ? state.message
@@ -292,7 +293,9 @@ function ProviderAccount(props: {
         : !provider.enabled
           ? m(msg("Turned off"))
           : signedIn
-            ? m(msg("Signed in"))
+            ? usesGateway
+              ? m(msg("Connected"))
+              : m(msg("Signed in"))
             : discovering
               ? m(msg("Discovering sign-in methods…"))
               : needsExternalSetup
@@ -303,7 +306,9 @@ function ProviderAccount(props: {
                   )
                 : !provider.installed
                   ? m(msg("Not installed"))
-                  : m(msg("Not signed in"));
+                  : usesGateway
+                    ? m(msg("Connect to load models"))
+                    : m(msg("Not signed in"));
   const methods = state?.methods ?? [];
   const providerName = PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
   const name = provider.displayName ?? providerName;
@@ -311,13 +316,20 @@ function ProviderAccount(props: {
     signedIn && !active && !isOutHere && provider.enabled ? provider.auth.email?.trim() : undefined;
   const signOut = async () => {
     const choice = await showAlert(
-      m(msg("Sign out?")),
-      m(
-        msg`Running threads sharing this sign-in on ${{ environment: environment.label }} will stop. Thread history is kept.`,
-      ),
+      usesGateway ? m(msg("Disconnect?")) : m(msg("Sign out?")),
+      usesGateway
+        ? m(
+            msg`Running threads that use this connection on ${{ environment: environment.label }} will stop. Thread history is kept.`,
+          )
+        : m(
+            msg`Running threads sharing this sign-in on ${{ environment: environment.label }} will stop. Thread history is kept.`,
+          ),
       [
         { title: m(msg("Cancel")), style: "cancel" },
-        { title: m(msg("Sign out")), style: "destructive" },
+        {
+          title: usesGateway ? m(msg("Disconnect")) : m(msg("Sign out")),
+          style: "destructive",
+        },
       ],
     );
     if (choice !== 1) return;
@@ -488,7 +500,15 @@ function ProviderAccount(props: {
       ) : canSignIn ? (
         <ActionRow
           icon="person.crop.circle"
-          title={signedIn ? m(msg("Change account")) : m(msg("Sign in"))}
+          title={
+            usesGateway
+              ? signedIn
+                ? m(msg("Reconnect"))
+                : m(msg("Connect"))
+              : signedIn
+                ? m(msg("Change account"))
+                : m(msg("Sign in"))
+          }
           busy={pending}
           disabled={disabled}
           onPress={() => start()}
@@ -497,7 +517,7 @@ function ProviderAccount(props: {
       {canSignOut ? (
         <GroupedRow
           icon="rectangle.portrait.and.arrow.right"
-          title={m(msg("Sign out"))}
+          title={usesGateway ? m(msg("Disconnect")) : m(msg("Sign out"))}
           tint={theme.danger}
           disabled={disabled}
           onPress={() => void signOut()}

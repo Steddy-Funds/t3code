@@ -17,6 +17,7 @@ import {
   ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE,
   type AntigravityAuthConfig,
   type AntigravityProfile,
+  antigravityGatewayAddress,
   buildAntigravityAcpSpawnInput,
   isAntigravitySignInRequiredError,
   makeAntigravityStderrHandler,
@@ -105,7 +106,11 @@ describe("Antigravity process environment", () => {
   });
 
   it("passes only the configured method's credential and keeps the GCP pair out of the environment", () => {
-    const baseEnv = { PATH: "/usr/bin", GOOGLE_API_KEY: "ambient-key" };
+    const baseEnv = {
+      PATH: "/usr/bin",
+      GOOGLE_API_KEY: "ambient-key",
+      AGY_LLM_GATEWAY_HEADERS: "ambient-header",
+    };
     const spawnFor = (auth: AntigravityAuthConfig) =>
       buildAntigravityAcpSpawnInput({
         installation: { executablePath: "/usr/bin/agy" },
@@ -143,8 +148,22 @@ describe("Antigravity process environment", () => {
     expect(business.GEMINI_API_KEY).toBeUndefined();
     expect(business.GOOGLE_API_KEY).toBeUndefined();
 
+    const gateway = spawnFor({
+      authMethod: "gateway",
+      apiKey: "ignored",
+      gatewayUrl: "https://gateway.example.com",
+      gatewayKey: "gateway-secret",
+      gcpProject: "",
+      gcpLocation: "",
+    });
+    expect(gateway).toMatchObject({
+      AGY_LLM_GATEWAY_URL: "https://gateway.example.com",
+      AGY_LLM_GATEWAY_API_KEY: "gateway-secret",
+    });
+    expect(gateway.AGY_LLM_GATEWAY_HEADERS).toBeUndefined();
+
     // Only the Google account method has the `--login` sign-in that works without the keyring.
-    for (const env of [geminiKey, vertexKey, business]) {
+    for (const env of [geminiKey, vertexKey, business, gateway]) {
       expect(env.SSH_CONNECTION).toBeUndefined();
       expect(env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBeUndefined();
     }
@@ -156,6 +175,20 @@ describe("Antigravity process environment", () => {
     });
     expect(personal.SSH_CONNECTION).toBe("127.0.0.1 0 127.0.0.1 0");
     expect(personal.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBe("1");
+  });
+});
+
+describe("Antigravity gateway address", () => {
+  it.each([
+    ["https://gateway.example.com/", "https://gateway.example.com"],
+    [" https://gateway.example.com/base/v1 ", "https://gateway.example.com/base"],
+    ["http://127.0.0.1:8317/v1beta", "http://127.0.0.1:8317"],
+    ["http://gateway.example.com", undefined],
+    ["https://user:secret@gateway.example.com", undefined],
+    ["gateway.example.com", undefined],
+    ["", undefined],
+  ])("reads %j as %j", (value, address) => {
+    expect(antigravityGatewayAddress(value)).toBe(address);
   });
 });
 

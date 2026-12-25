@@ -22,6 +22,7 @@ export const THREAD_DETAILS_ITEMS = [
     defaultVisible: true,
   },
   { id: "sandbox", label: msg("Sandbox"), defaultVisible: true },
+  { id: "artifacts", label: msg("Artifacts"), defaultVisible: true },
   { id: "images", label: msg("Images"), defaultVisible: true },
   {
     id: "sites",
@@ -130,6 +131,7 @@ export const THREAD_DETAILS_BLOCKS = [
     label: msg({ context: "thread details item: CPU, memory and disk use" })`Machine load`,
   },
   { id: "sandbox", group: null, label: msg("Sandbox") },
+  { id: "artifacts", group: null, label: msg("Artifacts") },
   { id: "images", group: null, label: msg("Images") },
   {
     id: "sites",

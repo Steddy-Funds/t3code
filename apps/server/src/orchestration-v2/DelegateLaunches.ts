@@ -624,7 +624,10 @@ function endOutages(account: Account, model: string, startedAt: number, now: num
 function askWithNewKey(account: Account, now: number) {
   const { outs, models } = account;
   account.credentialChanges++;
-  for (const out of outs.values()) out.nextAt = Math.min(out.nextAt, now);
+  for (const out of outs.values()) {
+    out.nextAt = Math.min(out.nextAt, now);
+    out.lookedAt = -Infinity;
+  }
   for (const state of models?.values() ?? []) {
     state.askAt = Math.min(state.askAt, now);
     state.trustedAt = 0;
@@ -1149,6 +1152,7 @@ const make = Effect.gen(function* () {
       account.outs.set(scope, {
         ...out,
         standing: "restored",
+        lookedAt: -Infinity,
         nextAt: now,
         tries: 0,
         trialAt: 0,
@@ -1223,7 +1227,7 @@ const make = Effect.gen(function* () {
     const done = Deferred.makeUnsafe<void>();
     looking.set(id, done);
     yield* effect.pipe(
-      Effect.ignoreCause({ log: true, message: "A look at a provider's model failed." }),
+      Effect.ignoreCause({ log: true, message: "A look at a provider failed." }),
       Effect.ensuring(
         Effect.gen(function* () {
           looking.delete(id);
@@ -1240,14 +1244,13 @@ const make = Effect.gen(function* () {
     for (const { instanceId } of yield* instances.listInstances)
       for (const name of OTHER_KEYS)
         yield* joined(keyReads, otherKeyId(instanceId, name), learnKey(instanceId, name));
-    const waiting = [...accounts.values()].flatMap(({ pending }) => [...pending]);
-    for (const job of waiting) {
+    for (const job of [...accounts.values()].flatMap(({ pending }) => [...pending])) {
       const { readGatewayKey } = job.slot;
       if (!readGatewayKey || (otherKeys.size === 0 && job.gatewayKey === "own")) continue;
       yield* joined(keyReads, job.attemptId, followThread(job, readGatewayKey));
     }
     const news = Queue.take(keyNews);
-    yield* waiting.length ? Effect.timeoutOption(news, KEYS_ASKED_AGAIN_MS) : news;
+    yield* (yield* gatewayKeys.areSet) ? Effect.timeoutOption(news, KEYS_ASKED_AGAIN_MS) : news;
   });
   yield* gatewayKeys.changes.pipe(
     Stream.runForEach(() => Queue.offer(keyNews, undefined)),
@@ -2165,7 +2168,6 @@ const make = Effect.gen(function* () {
             }),
         );
         const wait = Effect.gen(function* () {
-          if (slot.readGatewayKey) yield* Queue.offer(keyNews, undefined);
           if (slot.setResendWaiting) yield* slot.setResendWaiting(true);
           yield* slot.release;
           yield* signal;

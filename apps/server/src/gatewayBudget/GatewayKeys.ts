@@ -87,6 +87,7 @@ const isTypedByUser = ({ id, ...message }: NextTurn["message"]) =>
   !id.startsWith("async-answer:");
 
 export class GatewayKeys extends Context.Reference<{
+  readonly areSet: Effect.Effect<boolean>;
   readonly nameFor: (threadId: ThreadId, next?: NextTurn) => Effect.Effect<GatewayKeyName>;
   readonly nameForStart: (startedBy: ThreadStarter) => Effect.Effect<GatewayKeyName>;
   readonly choiceOf: (
@@ -97,6 +98,7 @@ export class GatewayKeys extends Context.Reference<{
   readonly changes: Stream.Stream<void>;
 }>("t3/gatewayBudget/GatewayKeys", {
   defaultValue: () => ({
+    areSet: Effect.succeed(false),
     nameFor: () => Effect.succeed("own"),
     nameForStart: () => Effect.succeed("own"),
     choiceOf: () => Effect.succeed(OWN),
@@ -133,6 +135,11 @@ export const layer = Layer.effect(
     const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const saved = Effect.map(settings.getSettings, ({ gatewayBudget }) => gatewayBudget);
+
+    const areSet = saved.pipe(
+      Effect.map(({ url, userKey, spareKey }) => url !== "" && (userKey !== "" || spareKey !== "")),
+      Effect.orElseSucceed(() => false),
+    );
 
     const nameFor = Effect.fn("GatewayKeys.nameFor")(
       function* (threadId: ThreadId, next?: NextTurn) {
@@ -218,6 +225,6 @@ export const layer = Layer.effect(
       Effect.forkScoped({ startImmediately: true }),
     );
 
-    return { nameFor, nameForStart, choiceOf, changes: Stream.fromPubSub(changed) };
+    return { areSet, nameFor, nameForStart, choiceOf, changes: Stream.fromPubSub(changed) };
   }),
 );

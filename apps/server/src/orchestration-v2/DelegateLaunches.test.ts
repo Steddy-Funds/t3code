@@ -91,8 +91,10 @@ const makeLogin = Effect.fnUntraced(function* (
     gatewayAccess,
     layerKeyBudget = Layer.empty,
     otherKeys = {},
+    areKeysSet = true,
   }: {
     readonly otherKeys?: OtherKeys;
+    readonly areKeysSet?: boolean;
     readonly gatewayAccess?: Effect.Effect<GatewayAccess | undefined>;
     readonly layerKeyBudget?: Layer.Layer<never>;
     readonly known?: Readonly<Record<string, ReadonlyArray<ProviderOutage>>>;
@@ -109,6 +111,7 @@ const makeLogin = Effect.fnUntraced(function* (
   const heldUntil: Array<readonly [model: string, until: number | null]> = [];
   const serves = new Set<string>();
   const silent = new Set<string>();
+  const slow = new Set<string>();
   const words = new Map<string, string>();
   const resets = new Map<string, string>();
   const published: Array<ReadonlyMap<ProviderInstanceId, ReadonlyArray<ProviderOutage>>> = [];
@@ -138,8 +141,10 @@ const makeLogin = Effect.fnUntraced(function* (
     if (isAnnounced) yield* Queue.offer(keyChanges, undefined);
     yield* settle;
   });
+  const keysAsked: Array<GatewayKeyName> = [];
   const choiceOf = (_id: ProviderInstanceId, name: GatewayKeyName) =>
     Effect.suspend((): Effect.Effect<GatewayKeyChoice> => {
+      keysAsked.push(name);
       if (name !== "own" && keys[name] === LOCKED) return Effect.never;
       return Effect.succeed(choice(name));
     });
@@ -173,7 +178,10 @@ const makeLogin = Effect.fnUntraced(function* (
                 : modelSelection.model;
               asked.push(model);
               if (silent.has(model)) return Effect.never;
-              if (serves.has(model)) return Effect.succeed({ title: "Hello" });
+              if (serves.has(model))
+                return Effect.as(Effect.sleep(slow.has(model) ? "5 seconds" : 0), {
+                  title: "Hello",
+                });
               const resetAt = resets.get(model);
               return Effect.fail(
                 new TextGenerationError({
@@ -191,6 +199,7 @@ const makeLogin = Effect.fnUntraced(function* (
     Layer.provide(layerKeyBudget),
     Layer.provide(
       Layer.succeed(GatewayKeys, {
+        areSet: Effect.succeed(areKeysSet),
         nameFor: () => Effect.succeed("own"),
         nameForStart: () => Effect.succeed("own"),
         choiceOf,
@@ -369,9 +378,11 @@ const makeLogin = Effect.fnUntraced(function* (
     shown: heldUntil,
     serves,
     silent,
+    slow,
     words,
     resets,
     outages,
+    keysAsked,
     setKeys,
     publish,
     signIn,
@@ -1961,6 +1972,61 @@ describe("where the user's threads have a gateway key of their own", () => {
         yield* after("16 minutes");
         yield* after("40 seconds");
         assert.deepEqual(started, ["spare's"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect.each<[string, OtherKeys, GatewayKeyName]>([
+    ["added", {}, "own"],
+    ["replaced", { spare: "old-key" }, "spare"],
+  ])("a start on a key that was just %s waits for the look with it", ([, otherKeys, refused]) =>
+    Effect.gen(function* () {
+      const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys });
+      const { layer, started, words, serves, slow, fail, start, setKeys } = login;
+      yield* Effect.gen(function* () {
+        words.set("one", signedOut).set("one on old-key", signedOut);
+        yield* fail("one", signedOut, { gatewayKey: refused });
+        yield* settle;
+        serves.add("one on spare-key");
+        slow.add("one on spare-key");
+        yield* setKeys({ spare: "spare-key" });
+        yield* start("one", "spare's", true, false, "spare");
+        yield* after("10 seconds");
+        assert.deepEqual(started, ["spare's"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect(
+    "a key nobody announced frees the user's starts within a minute, though none waits",
+    () =>
+      Effect.gen(function* () {
+        const login = yield* makeLogin(endpoint, { ...onKeys, otherKeys: {} });
+        const { layer, words, fail, setKeys } = login;
+        yield* Effect.gen(function* () {
+          const launches = yield* DelegateLaunches.DelegateLaunches;
+          words.set("one", keyBudget);
+          yield* fail("one", keyBudget);
+          yield* settle;
+          assert.deepEqual(yield* launches.budgetBlocks, [[limited, "one", null]]);
+          yield* setKeys({ user: "user-key" }, false);
+          yield* after("1 minute");
+          assert.deepEqual(yield* launches.budgetBlocks, [
+            [limited, "one", "own"],
+            [limited, "one", "spare"],
+          ]);
+        }).pipe(Effect.provide(layer));
+      }),
+  );
+
+  it.effect("a server without other keys never looks for one by itself", () =>
+    Effect.gen(function* () {
+      const { layer, keysAsked } = yield* makeLogin(endpoint, { areKeysSet: false });
+      yield* Effect.gen(function* () {
+        yield* settle;
+        keysAsked.length = 0;
+        yield* after("1 hour");
+        assert.isEmpty(keysAsked);
       }).pipe(Effect.provide(layer));
     }),
   );

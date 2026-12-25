@@ -1097,6 +1097,7 @@ function makeLocalCommandHarness(input: {
           : DelegateLaunches.layer.pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
         input.gatewayKeys
           ? Layer.succeed(GatewayKeys.GatewayKeys, {
+              areSet: Effect.succeed(true),
               nameForStart: () => Effect.succeed("own"),
               changes: Stream.empty,
               ...input.gatewayKeys,

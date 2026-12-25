@@ -74,7 +74,7 @@ const stopsOf = (pictures: ReadonlyArray<MailPicture>, sideBySide: boolean): Rea
         ];
   });
 
-export function MailPictureViewer({
+export function MailPinViewer({
   pins,
   at,
   onClosed,

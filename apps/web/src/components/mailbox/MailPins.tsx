@@ -20,7 +20,7 @@ import { createContext, type ReactNode, use, useState } from "react";
 
 import { cn } from "~/lib/utils";
 
-import { MailPictureViewer } from "./MailPictureViewer";
+import { MailPinViewer } from "./MailPinViewer";
 
 export interface MailPins {
   readonly environmentId: EnvironmentId;
@@ -92,7 +92,7 @@ export function MailPinsProvider({
     <MailPinsContext value={pins}>
       {children}
       {opened?.mailId === mailId ? (
-        <MailPictureViewer
+        <MailPinViewer
           key={opened.opening}
           pins={pins}
           at={opened}

@@ -15,10 +15,11 @@ import * as MailWriter from "./MailWriter.ts";
 import * as OutboxFiles from "./OutboxFiles.ts";
 import * as OutboxStore from "./OutboxStore.ts";
 
-export const layer = Layer.mergeAll(MailCourier.layer, MailOutbox.layer).pipe(
+export const layerWithoutHtmlRender = Layer.mergeAll(MailCourier.layer, MailOutbox.layer).pipe(
   Layer.provideMerge(Layer.mergeAll(MailCarriers.layer, OutboxFiles.layer)),
   Layer.provideMerge(Layer.mergeAll(Mailbox.layer, MailArrivals.layer, MailScreening.layer)),
   Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
   Layer.provideMerge(Layer.mergeAll(MailWriter.layer, MailScreener.layer, MailPush.layer)),
-  Layer.provide(HtmlRender.layer),
 );
+
+export const layer = layerWithoutHtmlRender.pipe(Layer.provide(HtmlRender.layer));

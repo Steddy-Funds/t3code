@@ -997,7 +997,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     ),
     HostedSiteComments.layer,
   ).pipe(Layer.provide(ProcessRunner.layer), Layer.provide(layerServerEnvironment)),
-  MailboxServices.layer,
+  MailboxServices.layer.pipe(Layer.provide(PreviewBrowser.layer), Layer.provide(PeerLinks.layer)),
   Layer.effectDiscard(
     Effect.gen(function* () {
       const settings = yield* ServerSettings.ServerSettingsService;

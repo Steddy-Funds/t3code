@@ -58,7 +58,12 @@ import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.test
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
 import * as ThreadBudgets from "../budget/ThreadBudgets.ts";
-import { recordingBudgets } from "../mcp/toolkits/threadBudget/recordingBudgets.testkit.ts";
+import {
+  budgetAgent,
+  budgetReading,
+  emptyBudgetRead,
+  recordingBudgets,
+} from "../mcp/toolkits/threadBudget/recordingBudgets.testkit.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
@@ -1582,25 +1587,30 @@ it.effect("a budget without room here never reaches the box", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const there = recordingBudgets();
+      const onBox = ThreadId.make("thread:box");
       const { thread, a } = yield* setupDelegation({
-        budgetsHere: recordingBudgets({ refuse: () => "noRoomAbove" }).layer,
+        budgetsHere: recordingBudgets({
+          refuse: () => "dueAfterManager",
+          read: (threadId) => ({
+            ...emptyBudgetRead(threadId),
+            nearestAbove: budgetReading(parentThreadId, { leftUsd: 4.2 }),
+            agents: [budgetAgent(onBox, 3, box.environmentId)],
+          }),
+        }).layer,
         budgetsThere: there.layer,
       });
-      for (const [tool, args] of [
-        ["delegate_task", budgeted],
-        [
-          "t3_thread_budget",
-          {
-            environmentId: box.environmentId,
-            action: "set",
-            threadId: ThreadId.make("thread:box"),
-            usd: 9,
-          },
-        ],
+      const change = { environmentId: box.environmentId, threadId: onBox };
+      for (const [tool, args, refusal] of [
+        ["delegate_task", budgeted, "Only $4.20 is left above."],
+        ["t3_thread_budget", { ...change, action: "set", due: "3 hours" }, "Only $4.20"],
+        ["t3_thread_budget", { ...change, action: "set", usd: 9 }, "can go up to $7.20"],
+        ["t3_thread_budget", { ...change, action: "go_on", usd: 9 }, "can go up to $7.20"],
       ] as const)
-        expect(JSON.stringify(yield* a.call(tool, args))).toContain("Only $4.20 is left above.");
+        expect(JSON.stringify(yield* a.call(tool, args))).toContain(refusal);
       expect(yield* Ref.get(thread.launched)).toBeNull();
       expect(there.calls).toEqual([]);
+      yield* a.call("t3_thread_budget", { ...change, action: "set", usd: 7 });
+      expect(there.calls).toMatchObject([{ method: "set", input: { threadId: onBox, usd: 7 } }]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

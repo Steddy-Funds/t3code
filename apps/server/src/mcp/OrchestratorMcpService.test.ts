@@ -72,6 +72,7 @@ import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
@@ -117,9 +118,13 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import * as ServerSettings from "../serverSettings.ts";
 import { agentThreadStart } from "./ThreadPlace.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
-import type { McpInvocationScope } from "./McpInvocationContext.ts";
+import { McpInvocationContext, type McpInvocationScope } from "./McpInvocationContext.ts";
+import * as McpToolAccess from "./McpToolAccess.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
+import * as ThreadBudgetHandlers from "./toolkits/threadBudget/handlers.ts";
+import { liveBudgets } from "./toolkits/threadBudget/liveBudgets.testkit.ts";
 import { recordingBudgets } from "./toolkits/threadBudget/recordingBudgets.testkit.ts";
+import { ThreadBudgetToolkit, type ThreadBudgetToolInput } from "./toolkits/threadBudget/tools.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import * as UsageLeft from "../usage/UsageLeft.ts";
 import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
@@ -518,6 +523,17 @@ const layerOrchestratorMcp = (
   return layer;
 };
 
+type BudgetsLayer = Layer.Layer<
+  ThreadBudgets,
+  never,
+  | EventSink.EventSinkV2
+  | Orchestrator.OrchestratorV2
+  | ProjectionStore.ProjectionStoreV2
+  | ServerEnvironment.ServerEnvironment
+  | ServerSettings.ServerSettingsService
+  | SqlClient.SqlClient
+>;
+
 const layerIsolatedMcpEnvironment = (options: {
   readonly name: string;
   readonly runtimePolicyOverride?: { readonly cwd?: string };
@@ -532,7 +548,7 @@ const layerIsolatedMcpEnvironment = (options: {
     orchestrator: Orchestrator.OrchestratorV2["Service"],
   ) => RemoteDelegation.RemoteDelegation["Service"];
   readonly checkStart?: DelegateLaunches.DelegateLaunches["Service"]["check"];
-  readonly budgets?: Layer.Layer<ThreadBudgets>;
+  readonly budgets?: BudgetsLayer;
 }) => {
   const layerConfig = ServerConfig.layerTest(process.cwd(), {
     prefix: `t3-${options.name}-`,
@@ -3913,7 +3929,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       readonly shown?: Readonly<Record<string, ReadonlyArray<ProviderOutage>>>;
       readonly runsChildrenOn?: Readonly<Record<string, ProviderInstanceId>>;
       readonly signedOut?: ProviderInstanceId;
-      readonly budgets?: Layer.Layer<ThreadBudgets>;
+      readonly budgets?: BudgetsLayer;
     }) => {
       const instanceIds = [
         codexInstanceId,
@@ -4324,6 +4340,86 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           layerOut({ name: "mcp-budget-given", ...outAt({}), budgets: givenBudgets.layer }),
         ),
       ),
+    );
+
+    const usedUsd = new Map<ThreadId, number>();
+    const budgets = liveBudgets(usedUsd);
+    it.effect("an agent raises budgets under its own, and its own once the user has written", () =>
+      Effect.gen(function* () {
+        const service = yield* startParent;
+        const layerTool = McpToolAccess.HandlersLayer.layer(ThreadBudgetHandlers.layer).pipe(
+          Layer.provide(budgets),
+        );
+        const by = (threadId: ThreadId) => (input: ThreadBudgetToolInput) =>
+          TestClock.adjust("1 minute").pipe(
+            Effect.andThen(ThreadBudgetToolkit),
+            Effect.flatMap((kit) =>
+              kit
+                .handle("t3_thread_budget", input as Schema.Json)
+                .pipe(Stream.unwrap, Stream.runCollect),
+            ),
+            Effect.map((results) => results.at(-1)?.result),
+            Effect.provideService(McpInvocationContext, {
+              ...scope,
+              thread: { ...scope.thread!, threadId },
+            }),
+            Effect.provide(layerTool),
+          );
+        const parent = by(parentThreadId);
+        assert.deepInclude(yield* parent({ action: "read" }), { budget: null });
+        yield* parent({ action: "set", usd: 100, due: "1970-01-01T06:00:00Z" });
+        const own = yield* parent({ action: "set", usd: 200 });
+        assert.deepInclude(own, { code: "capability_denied" });
+        assert.include(JSON.stringify(own), "Only the user may raise this budget");
+
+        const late = yield* service
+          .delegateTask(scope, { ...task, target: named, due: "1970-01-01T07:00:00Z" })
+          .pipe(Effect.flip);
+        assert.include(late.message, "is due at 1970-01-01T06:00:00.000Z, so this can't be due");
+        assert.equal(yield* threadsMade, 0);
+        const { childThreadId } = yield* service.delegateTask(scope, {
+          ...task,
+          target: named,
+          usd: 20,
+          due: "1970-01-01T05:00:00Z",
+        });
+        usedUsd.set(childThreadId!, 25).set(parentThreadId, 110);
+        const child = by(childThreadId!);
+        assert.include(
+          JSON.stringify(yield* child({ action: "go_on" })),
+          "An agent does not raise its own budget",
+        );
+        assert.include(
+          JSON.stringify(yield* child({ action: "set", threadId: parentThreadId, usd: 10 })),
+          "an agent above it may change this budget",
+        );
+        assert.include(
+          JSON.stringify(yield* parent({ action: "set", threadId: childThreadId!, usd: 50 })),
+          "The budget above has $15.00 left, so this can go up to $40.00.",
+        );
+        assert.nestedInclude(
+          yield* parent({ action: "go_on", threadId: childThreadId!, usd: 40 }),
+          { "budget.stopUsd": 40, "nearestAbove.leftUsd": 15 },
+        );
+
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* TestClock.adjust("1 minute");
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("parent:raise"),
+          threadId: parentThreadId,
+          messageId: MessageId.make("parent:raise"),
+          text: "Make it $200.",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+        });
+        assert.nestedInclude(yield* parent({ action: "set", usd: 200 }), { "budget.usd": 200 });
+        assert.deepInclude(yield* parent({ action: "set", usd: 300 }), {
+          code: "capability_denied",
+        });
+      }).pipe(Effect.provide(layerOut({ name: "mcp-budget-live", ...outAt({}), budgets }))),
     );
 
     it.effect("the list and each start say what the logins behind the models have left", () =>

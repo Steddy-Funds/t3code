@@ -3,11 +3,11 @@ import {
   OrchestratorMcpFailure,
   type ThreadBudgetError,
   type ThreadBudgetRead,
-  type ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
+import { usdText } from "../../../budget/budgetText.ts";
 import { ThreadBudgets } from "../../../budget/ThreadBudgets.ts";
 import { fencingLinkOrigin } from "../../linkOrigin.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -47,6 +47,8 @@ const answer = Effect.fn("threadBudget.answer")(function* (caller: Caller, read:
     now: DateTime.formatIso(yield* DateTime.now),
   };
 });
+
+const leftOf = (budget: ThreadBudgetRead["budget"]) => budget?.leftUsd ?? Infinity;
 
 const targetOf = (caller: Caller, input: Input) => {
   const threadId = input.threadId ?? caller.scope.thread?.threadId;
@@ -105,29 +107,25 @@ export const layer = McpToolAccess.toLayer(
       );
     });
 
-    const usedBy = (agentThreadId: ThreadId | undefined, own: ThreadId) =>
-      budgets.read(own).pipe(
-        Effect.map(
-          ({ agents }) => agents.find(({ threadId }) => threadId === agentThreadId)?.usedUsd ?? 0,
-        ),
-        Effect.orElseSucceed(() => 0),
-      );
-
     const fitsHere = Effect.fn("threadBudget.fitsHere")(function* (input: Input) {
       if (input.action === "read") return;
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const by = yield* requireBudgetCaller(scope);
       const dueAt = yield* parseOptionalDue(input.due);
-      const more =
-        input.usd === undefined ? 0 : input.usd - (yield* usedBy(input.threadId, by.threadId));
-      if (more <= 0 && dueAt === undefined) return;
-      yield* budgets
-        .first(by, {
-          parentThreadId: by.threadId,
-          ...(more > 0 && { usd: more }),
-          ...(dueAt !== undefined && { dueAt }),
-        })
+      if (dueAt !== undefined)
+        yield* budgets
+          .first(by, { parentThreadId: by.threadId, dueAt })
+          .pipe(Effect.mapError(budgetRefused));
+      if (input.usd === undefined) return;
+      const { budget, nearestAbove, agents } = yield* budgets
+        .read(by.threadId)
         .pipe(Effect.mapError(budgetRefused));
+      const roomUsd = Math.max(0, Math.min(leftOf(budget), leftOf(nearestAbove)));
+      const usedUsd = agents.find(({ threadId }) => threadId === input.threadId)?.usedUsd ?? 0;
+      if (input.usd - usedUsd > roomUsd)
+        return yield* invalid(
+          `The budget above has ${usdText(roomUsd)} left, so this can go up to ${usdText(usedUsd + roomUsd)}. Nothing was changed.`,
+        );
     });
 
     return {

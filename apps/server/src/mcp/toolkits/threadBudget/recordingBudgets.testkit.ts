@@ -53,6 +53,26 @@ export const budgetAgent = (
   isSettled: false,
 });
 
+export const budgetReading = (
+  threadId: ThreadId,
+  { leftUsd }: { readonly leftUsd: number },
+): NonNullable<ThreadBudgetRead["budget"]> => ({
+  threadId,
+  budgetId: ThreadBudgetId.make(`budget:${threadId}`),
+  environmentId: EnvironmentId.make("environment"),
+  title: `Agent ${threadId}`,
+  startedAt,
+  usedUsd: 100 - leftUsd,
+  usedIsPartial: false,
+  usd: 80,
+  stopUsd: 100,
+  leftUsd,
+  dueAt: null,
+  stopAt: null,
+  hard: false,
+  isStopped: false,
+});
+
 export const recordingBudgets = (
   options: {
     readonly refuse?: (call: BudgetCall) => ThreadBudgetError["reason"] | undefined;

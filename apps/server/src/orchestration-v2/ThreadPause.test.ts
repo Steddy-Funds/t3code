@@ -161,7 +161,10 @@ describe("what may start", () => {
       false,
     );
     expect(
-      mayGoOn({ pause: pausedBy([ownBudget, { ...parentBudget, at: "2026-12-01T10:10:00.000Z" }]) }, usersRun),
+      mayGoOn(
+        { pause: pausedBy([ownBudget, { ...parentBudget, at: "2026-12-01T10:10:00.000Z" }]) },
+        usersRun,
+      ),
     ).toBe(false);
     expect(mayGoOn({ pause: null }, undefined)).toBe(true);
   });

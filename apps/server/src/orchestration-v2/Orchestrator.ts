@@ -22215,14 +22215,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ),
           mapDispatchError(command),
         );
-        const waitsPaused = projectionStore
-          .getThreadRecords(command.threadId, ["runs"])
-          .pipe(
-            Effect.map(
-              ({ thread, runs }) => ThreadPause.isPaused(thread) && !runs.some(isActiveRun),
-            ),
-            mapDispatchError(command),
-          );
+        const waitsPaused = projectionStore.getThreadRecords(command.threadId, ["runs"]).pipe(
+          Effect.map(({ thread, runs }) => ThreadPause.isPaused(thread) && !runs.some(isActiveRun)),
+          mapDispatchError(command),
+        );
         const unsettled =
           (yield* isPaused) ||
           (followUpRun === undefined

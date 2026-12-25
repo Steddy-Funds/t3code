@@ -1712,12 +1712,16 @@ describe("a delegated task that the gateway's budget paused", () => {
     Effect.gen(function* () {
       const { layer, run } = yield* paused("budget-pause-follow-up", "a pause");
       yield* Effect.gen(function* () {
-        const { childThreadId, orchestrator, parentThreadId, scope, service } = yield* run;
+        const { childThreadId, orchestrator, parentThreadId, scope, service, watch } = yield* run;
+        const isToldAsStopped = yield* watch(
+          (event) => event.type === "subagent.updated" && event.payload.result !== null,
+        );
         yield* orchestrator.dispatch({
           type: "thread.stop",
           commandId: CommandId.make("stop:budget-pause-follow-up"),
           threadId: childThreadId,
         });
+        yield* Fiber.join(isToldAsStopped);
         yield* orchestrator.dispatch({
           type: "message.dispatch",
           commandId: CommandId.make("send:budget-pause-follow-up"),

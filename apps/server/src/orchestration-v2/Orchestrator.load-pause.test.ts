@@ -494,7 +494,10 @@ it.effect("while paused the queue waits for the user; a user send resumes it", (
       }),
     );
     assert.isTrue(Exit.isFailure(resumeQueue));
-    assert.include(String(resumeQueue), "This thread is paused, and its queue goes on when the pause ends.");
+    assert.include(
+      String(resumeQueue),
+      "This thread is paused, and its queue goes on when the pause ends.",
+    );
     // Even an unheld queued run waits while the thread is paused.
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const nudge = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
@@ -798,45 +801,47 @@ it.effect.each([
   ["load", ["load"]],
   ["a budget", ["budget"]],
   ["both", ["load", "budget"]],
-] as const)("Force stop on a thread paused by %s ends the pause, so its run is not continued", ([name, causes]) =>
-  Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const threads = yield* ThreadManagementService.ThreadManagementService;
-    const threadId = ThreadId.make(`thread:load-pause-force-stop:${name}`);
-    yield* createThread(threadId);
-    yield* userSend(threadId, "active", "start_immediately");
-    const runId = yield* makeRunLive(threadId);
-    const attempt = (yield* orchestrator.getThreadProjection(threadId)).attempts.at(-1)!;
-    const now = yield* DateTime.now;
-    yield* projections.apply({
-      id: EventId.make("event:load-pause-force-stop:attempt"),
-      type: "run-attempt.updated",
-      threadId,
-      runId,
-      occurredAt: now,
-      payload: { ...attempt, status: "running", startedAt: now },
-    });
-    yield* userSend(threadId, "user follow-up", "queue_after_active");
-    if (causes.some((cause) => cause === "load")) yield* pause(threadId, runId);
-    if (causes.some((cause) => cause === "budget")) {
-      yield* orchestrator.dispatch({
-        type: "thread.pause.add",
-        commandId: CommandId.make("pause:budget"),
+] as const)(
+  "Force stop on a thread paused by %s ends the pause, so its run is not continued",
+  ([name, causes]) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const threadId = ThreadId.make(`thread:load-pause-force-stop:${name}`);
+      yield* createThread(threadId);
+      yield* userSend(threadId, "active", "start_immediately");
+      const runId = yield* makeRunLive(threadId);
+      const attempt = (yield* orchestrator.getThreadProjection(threadId)).attempts.at(-1)!;
+      const now = yield* DateTime.now;
+      yield* projections.apply({
+        id: EventId.make("event:load-pause-force-stop:attempt"),
+        type: "run-attempt.updated",
         threadId,
-        cause: { type: "budget", id: "budget:1", at: PAUSED_AT },
+        runId,
+        occurredAt: now,
+        payload: { ...attempt, status: "running", startedAt: now },
       });
-    }
+      yield* userSend(threadId, "user follow-up", "queue_after_active");
+      if (causes.some((cause) => cause === "load")) yield* pause(threadId, runId);
+      if (causes.some((cause) => cause === "budget")) {
+        yield* orchestrator.dispatch({
+          type: "thread.pause.add",
+          commandId: CommandId.make("pause:budget"),
+          threadId,
+          cause: { type: "budget", id: "budget:1", at: PAUSED_AT },
+        });
+      }
 
-    yield* threads.forceStopThread({ threadId, runId });
-    assert.isNull((yield* orchestrator.getThreadProjection(threadId)).thread.pause ?? null);
-    const cleared = yield* resume(threadId, "thread.pause.drop");
-    assert.deepEqual(yield* outbox(cleared), []);
-    assert.deepEqual(yield* runState(threadId), [
-      "active:interrupted",
-      "user follow-up:queued:held",
-    ]);
-  }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
+      yield* threads.forceStopThread({ threadId, runId });
+      assert.isNull((yield* orchestrator.getThreadProjection(threadId)).thread.pause ?? null);
+      const cleared = yield* resume(threadId, "thread.pause.drop");
+      assert.deepEqual(yield* outbox(cleared), []);
+      assert.deepEqual(yield* runState(threadId), [
+        "active:interrupted",
+        "user follow-up:queued:held",
+      ]);
+    }).pipe(Effect.provide(layerTest.pipe(Layer.provide(NodeCrypto.layer)))),
 );
 
 it.effect(

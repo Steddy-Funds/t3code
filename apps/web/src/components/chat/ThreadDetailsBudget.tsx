@@ -479,7 +479,7 @@ function DueRow({
             </Var>
           </T>
         </span>
-        <span className="ms-auto shrink-0">{end}</span>
+        {edit.text === null ? <span className="ms-auto shrink-0">{end}</span> : null}
       </div>
       <EditNote id={noteId} edit={edit} typed={typed} />
     </div>

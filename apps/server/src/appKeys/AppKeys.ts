@@ -240,7 +240,7 @@ const make = Effect.gen(function* () {
     const usedBeforeUsd =
       missingThereUsd > row.usedBeforeUsd + ROUNDING_USD ? missingThereUsd : row.usedBeforeUsd;
     yield* rows.taken(ref, terms, usedBeforeUsd);
-    return usedBeforeUsd === row.usedBeforeUsd;
+    return false;
   });
 
   const send = Effect.fn("AppKeys.send")((ref: AppKeyRows.AppKeyRef) =>

@@ -40,8 +40,10 @@ export const moneyOf = ({ usd }: Pick<ThreadBudget, "usd">, standing: BudgetStan
 export const dueNoticeOf = (dueAt: DateTime.Utc | null, standing: BudgetStanding) =>
   dueAt === null ? null : ({ dueAt, stopAt: standing.stopAt } satisfies Due);
 
-const moneySentence = ({ usedUsd, usd, stopUsd }: Money) =>
-  `${usdText(usedUsd)} of this thread's ${usdText(usd)} budget is used. The thread and all agents under it stop at ${usdText(stopUsd)}.`;
+const moneySentence = ({ usedUsd, usd, stopUsd }: Money, above: string | null = null) =>
+  above === null
+    ? `${usdText(usedUsd)} of this thread's ${usdText(usd)} budget is used. The thread and all agents under it stop at ${usdText(stopUsd)}.`
+    : `${usdText(usedUsd)} of the ${usdText(usd)} budget of "${above}", which this thread works under, is used. All of it stops at ${usdText(stopUsd)}, this thread too.`;
 
 const dueSentence = ({ dueAt, stopAt }: Due, now: DateTime.Utc) =>
   `This thread is ${dueText(dueAt, now)}.${stopAt === null ? "" : ` The thread and all agents under it stop at ${timeText(stopAt)}.`}`;
@@ -79,14 +81,15 @@ export const stopLine = (
 export const turnLine = (
   input: {
     readonly money: Money | null;
+    readonly moneyAbove: string | null;
     readonly due: Due | null;
   },
   now: DateTime.Utc,
 ) => {
-  const { money, due } = input;
+  const { money, moneyAbove, due } = input;
   const parts = [
     ...(due === null ? [] : [dueSentence(due, now)]),
-    ...(money === null ? [] : [moneySentence(money)]),
+    ...(money === null ? [] : [moneySentence(money, moneyAbove)]),
   ];
   return parts.length === 0 ? "" : `[T3 Code] ${parts.join(" ")}`;
 };

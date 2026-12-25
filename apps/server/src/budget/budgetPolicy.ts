@@ -7,7 +7,7 @@ import type {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
-const FIRST_WARNING_PERCENT = 90;
+export const FIRST_WARNING_PERCENT = 90;
 const GO_ON_PERCENT = 25;
 const SHORTEST_SPAN_MS = 60_000;
 const GO_ON_ROUNDING_MS = 5 * 60_000;

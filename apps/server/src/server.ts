@@ -302,6 +302,7 @@ import * as BudgetFigures from "./budget/BudgetFigures.ts";
 import * as BudgetMessages from "./budget/BudgetMessages.ts";
 import * as BudgetPauses from "./budget/BudgetPauses.ts";
 import * as BudgetStore from "./budget/BudgetStore.ts";
+import * as BudgetTurnLine from "./budget/BudgetTurnLine.ts";
 import * as ThreadBudgetsLive from "./budget/ThreadBudgetsLive.ts";
 import * as ThreadBudgetWorker from "./budget/ThreadBudgetWorker.ts";
 import * as TurnUsageCorrections from "./usage/TurnUsageCorrections.ts";
@@ -1143,7 +1144,11 @@ const layerThreadBudgets = ThreadBudgetsLive.layer.pipe(
 
 const layerRuntimeDependencies = layerThreadBudgets.pipe(
   Layer.provideMerge(layerRuntimeCoreDependencies),
-  Layer.provideMerge(Layer.merge(BudgetFigures.layer, BudgetStore.layer)),
+  Layer.provideMerge(
+    BudgetTurnLine.layer.pipe(
+      Layer.provideMerge(Layer.merge(BudgetFigures.layer, BudgetStore.layer)),
+    ),
+  ),
   Layer.provideMerge(layerThreadUsage),
   Layer.provideMerge(layerBackground),
   // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.

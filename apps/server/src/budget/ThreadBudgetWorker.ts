@@ -45,7 +45,6 @@ import {
   type BudgetThread,
   type BudgetTree,
   childrenOf,
-  isAlive,
   isTopThread,
   managersOf,
   threadsUnder,
@@ -164,7 +163,7 @@ export const make = Effect.gen(function* () {
   ) {
     const threads = budgetIds.flatMap((id) => {
       const thread = tree.get(id);
-      return thread !== undefined && thread.budget !== null && isAlive(thread) ? [thread] : [];
+      return thread !== undefined && thread.budget !== null && !thread.isDeleted ? [thread] : [];
     });
     const counts = yield* counting
       .readAll(
@@ -195,7 +194,7 @@ export const make = Effect.gen(function* () {
         const usedUsd =
           count === undefined ? knownUsd : Math.max(knownUsd, count.usedUsd + budget.offsetUsd);
         const isTop = isTopThread(tree, thread);
-        const under = threadsUnder(children, thread.id).filter(isAlive);
+        const under = threadsUnder(children, thread.id).filter(({ isDeleted }) => !isDeleted);
         return [
           {
             thread,
@@ -300,7 +299,7 @@ export const make = Effect.gen(function* () {
     const { thread, budget, standing, isAtWork } = one;
     const wake = managerWakeOf(budget, standing);
     const dueAt = dueOf(budget);
-    const manager = managersOf(tree, thread.id).find(isAlive);
+    const manager = managersOf(tree, thread.id).find(({ isArchived }) => !isArchived);
     if (wake === null || dueAt === null || manager === undefined || !isAtWork) return;
     yield* messages.wake(manager.id, {
       key: wake.key,

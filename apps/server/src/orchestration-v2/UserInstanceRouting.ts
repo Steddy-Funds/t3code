@@ -18,6 +18,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { isProviderSignOutPrompt } from "./CommandPolicy.ts";
 import { sessionIsBusy } from "./ProviderSessionBusy.ts";
+import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import type * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
@@ -42,9 +43,11 @@ const canMove = Effect.fn("UserInstanceRouting.canMove")(function* (
         (transfer.type === "fork" && transfer.sourceProviderInstanceId !== to)),
   );
   if (contextNeedsSource) return false;
+  const sessions = yield* Effect.serviceOption(ProviderSessionManager.ProviderSessionManagerV2);
   for (const session of providerSessions) {
     if (session.providerInstanceId === to) continue;
-    if (yield* sessionIsBusy(session, providerThreads)) return false;
+    if (Option.isNone(sessions)) return false;
+    if (yield* sessionIsBusy(sessions.value, session, providerThreads)) return false;
   }
   return true;
 });

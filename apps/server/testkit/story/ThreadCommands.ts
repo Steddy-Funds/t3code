@@ -161,6 +161,8 @@ export const Thread = {
       readonly interactionMode?: ProviderInteractionMode;
       readonly branch?: string;
       readonly worktreePath?: string;
+      readonly createdBy?: "user" | "agent";
+      readonly creationSource?: "web" | "mcp";
     } = {},
   ): CommandBuilder => ({
     _tag: "CommandBuilder",
@@ -178,8 +180,8 @@ export const Thread = {
         interactionMode: options.interactionMode ?? "default",
         branch: options.branch ?? null,
         worktreePath: options.worktreePath ?? null,
-        createdBy: "user",
-        creationSource: "web",
+        createdBy: options.createdBy ?? "user",
+        creationSource: options.creationSource ?? "web",
       }),
   }),
 

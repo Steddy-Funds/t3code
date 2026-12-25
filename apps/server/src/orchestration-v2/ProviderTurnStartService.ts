@@ -4131,19 +4131,19 @@ export const layer: Layer.Layer<
     );
 
     const keepsLiveSession = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
-      const { providerSessions, providerThreads, messages } =
-        yield* projectionStore.getThreadRecords(
-          run.threadId,
-          ["providerSessions", "providerThreads", "messages"],
-          { messageIds: [run.userMessageId] },
-        );
-      const sessionId = providerThreads.find(
+      const projection = yield* projectionStore.getThreadRecords(
+        run.threadId,
+        ["providerSessions", "providerThreads", "messages"],
+        { messageIds: [run.userMessageId] },
+      );
+      const sessionId = projection.providerThreads.find(
         ({ id }) => id === run.providerThreadId,
       )?.providerSessionId;
-      const session = providerSessions.find(({ id }) => id === sessionId);
+      const session = projection.providerSessions.find(({ id }) => id === sessionId);
       return (
-        messages.some(isBufferedProviderNotification) ||
-        (session !== undefined && (yield* sessionIsBusy(session, providerThreads)))
+        projection.messages.some(isBufferedProviderNotification) ||
+        (session !== undefined &&
+          (yield* sessionIsBusy(providerSessions, session, projection.providerThreads)))
       );
     });
 

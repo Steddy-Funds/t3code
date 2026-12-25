@@ -5,15 +5,14 @@ import type {
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
-import * as ProviderSessionManager from "./ProviderSessionManager.ts";
+import type * as ProviderSessionManager from "./ProviderSessionManager.ts";
 
 export const sessionIsBusy = Effect.fn("ProviderSessionBusy.sessionIsBusy")(function* (
+  sessions: ProviderSessionManager.ProviderSessionManagerV2["Service"],
   session: OrchestrationV2ProviderSession,
   providerThreads: ReadonlyArray<OrchestrationV2ProviderThread>,
 ) {
-  const sessions = yield* Effect.serviceOption(ProviderSessionManager.ProviderSessionManagerV2);
-  if (Option.isNone(sessions)) return true;
-  const live = yield* sessions.value.get(session.id);
+  const live = yield* sessions.get(session.id);
   if (Option.isNone(live)) return false;
   const runtime = live.value;
   const probes =

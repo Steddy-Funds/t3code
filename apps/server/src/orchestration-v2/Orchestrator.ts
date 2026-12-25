@@ -3040,6 +3040,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return true;
   });
 
+  const limitIsOfAnotherKey = Effect.fn("Orchestrator.limitIsOfAnotherKey")(function* (
+    {
+      thread,
+      runs,
+      turnItems,
+    }: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "turnItems">,
+    instanceId: ModelSelection["instanceId"],
+  ) {
+    const limited = latestExecutedRun(runs.filter((run) => run.providerInstanceId === instanceId));
+    const failure = latestRootProviderFailure(limited, turnItems);
+    if (limited === null || (failure?.outage !== "key_budget" && failure?.causeUnread !== true))
+      return false;
+    const wanted = yield* gatewayKeys.nameFor(thread.id);
+    if (wanted === (limited.gatewayKey ?? "own")) return false;
+    const cwd = yield* resolveCheckpointCwd(thread, limited.modelSelection).pipe(
+      Effect.orElseSucceed(() => null),
+    );
+    const { name } = yield* gatewayKeys.choiceOf(instanceId, wanted, cwd ?? undefined);
+    return name !== (limited.gatewayKey ?? "own");
+  });
+
   const startNextQueuedRunOnce = Effect.fn("Orchestrator.startNextQueuedRun")(
     function* (
       threadId: ThreadId,
@@ -3125,11 +3146,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         modelSelection,
         providerInstanceId: modelSelection.instanceId,
       };
-      const usageLimited = usageLimitHoldsQueue(
-        projection,
-        queuedRun.providerInstanceId,
-        options?.userStarted === true ? undefined : yield* DateTime.now,
-      );
+      const isKeyChanged = yield* limitIsOfAnotherKey(projection, queuedRun.providerInstanceId);
+      const usageLimited =
+        !isKeyChanged &&
+        usageLimitHoldsQueue(
+          projection,
+          queuedRun.providerInstanceId,
+          options?.userStarted === true ? undefined : yield* DateTime.now,
+        );
       // A limited provider would fail and consume every waiting message. A start that made way for
       // a wake returns to the gate that held it, which shows its wait and ends it.
       if (usageLimited && options?.alreadyRunning !== true && !awaitsWakeEnd(storedQueuedRun)) {
@@ -3166,6 +3190,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
       const providerFailed =
         !usageLimited &&
+        !isKeyChanged &&
         failureClass !== undefined &&
         failureClass !== "validation_error" &&
         failedRun?.providerInstanceId === queuedRun.providerInstanceId;
@@ -20217,7 +20242,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               turnItemRunId: latest.id,
             },
           );
-          if (usageLimitHoldsQueue({ ...failure, runs }, nextInstanceId)) {
+          if (
+            usageLimitHoldsQueue({ ...failure, runs }, nextInstanceId) &&
+            !(yield* limitIsOfAnotherKey({ ...failure, runs }, nextInstanceId))
+          ) {
             return yield* new OrchestratorDispatchError({
               commandId: command.commandId,
               commandType: command.type,

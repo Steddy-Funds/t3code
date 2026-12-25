@@ -1,5 +1,6 @@
 import {
   type ComposerAction,
+  type MailAnswer,
   type MailCombinedAnswer,
   mailCombinedAnswers,
   type MailDetail,
@@ -99,6 +100,15 @@ export const replyWithChip = (reply: MailReply, chip: MailChip): MailReply =>
   chip.kind === "combined"
     ? { ...reply, answers: { ...reply.answers, ...chip.answers } }
     : { ...reply, action: { id: chip.action.id, label: chip.action.label } };
+
+export function withMailAnswer(
+  reply: MailReply,
+  questionId: string,
+  answer: MailAnswer | null,
+): MailReply {
+  const { [questionId]: _, ...others } = reply.answers;
+  return { ...reply, answers: answer === null ? others : { ...others, [questionId]: answer } };
+}
 
 export const isUsersTurn = ({ status }: Pick<MailDetail, "status">): boolean =>
   status.state === "open" || status.state === "incoming" || status.state === "delayed";

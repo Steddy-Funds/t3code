@@ -13329,6 +13329,8 @@
   "c9cae7bac5f42342": "Mehr laden",
   "54f59582f641cbaf": "Issues",
   "5e187b57c02408b8": "Mir zugewiesene Issues",
+  "eaa940998a964b59": "Beantwortete Mails",
+  "8b47a9633cdfc90e": "Beantwortet",
   "bd9f449016e9688c": ["Zurückgezogen von ", ["agent"]],
   "5cd690ed3dbf0105": "Auf deinem Handy beantwortet",
   "1cf3a866e3da00f6": "In der Desktop-App beantwortet",
@@ -13446,6 +13448,8 @@
   ],
   "81353cccfb7acd83": "Mail",
   "87f6533b148f5a72": "Mail",
+  "ac4af68920aaa994": "Noch keine beantworteten Mails.",
+  "7733b97bac87289a": "Beantwortete Mails konnten nicht geladen werden.",
   "46dd1c4eaaa202a0": "Einstellungen öffnen",
   "95c13ce1ac77056b": [
     ["machine"],

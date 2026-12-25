@@ -25,6 +25,7 @@ import {
 import { Button } from "../ui/button";
 import { Empty, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { useSidebarMobile, useSidebarVisibility } from "../ui/sidebar";
+import { MailboxAwayNotice } from "./MailboxAwayNotice";
 import { LoadingMail, MailboxProblem, MailboxShell } from "./MailboxShell";
 import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
 import { MailComposer } from "./MailComposer";
@@ -227,7 +228,9 @@ function MailPage({
           }}
         >
           <div
-            className="flex h-full flex-col overflow-y-auto scrollbar-gutter-both @min-[60rem]/mail:scrollbar-gutter-auto @min-[60rem]/mail:flex-row @min-[60rem]/mail:overflow-hidden"
+            tabIndex={-1}
+            data-workspace-focus-default={isMobile ? "" : undefined}
+            className="flex h-full flex-col overflow-y-auto outline-none scrollbar-gutter-both @min-[60rem]/mail:scrollbar-gutter-auto @min-[60rem]/mail:flex-row @min-[60rem]/mail:overflow-hidden"
             style={
               {
                 "--chat-composer-dock-size": dockWidth === null ? undefined : `${dockWidth}px`,
@@ -236,7 +239,6 @@ function MailPage({
           >
             <div
               tabIndex={-1}
-              data-workspace-focus-default={isMobile ? "" : undefined}
               className="min-w-0 outline-none @min-[60rem]/mail:flex-1 scrollbar-gutter-both @min-[60rem]/mail:overflow-y-auto"
             >
               <article className="mx-auto w-full max-w-160 px-(--workspace-gutter-start) pt-2 pb-6 @min-[60rem]/mail:max-w-172 @min-[60rem]/mail:pb-12">
@@ -273,6 +275,7 @@ function MailPage({
                     isDropping && "opacity-60",
                   )}
                 >
+                  <MailboxAwayNotice />
                   {isSidebarVisible ? null : <MailUndoNotice />}
                   <MailComposer control={control} />
                 </div>

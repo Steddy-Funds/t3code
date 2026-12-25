@@ -242,6 +242,7 @@ function checkedAt(provider: UsageReport) {
   return Math.max(Date.parse(provider.checkedAt), probe);
 }
 
+const CLAUDE_RETRY_WITHOUT_REASON = "api_error_503";
 const isEndpoint = (auth: ServerProvider["auth"] | undefined) =>
   auth?.endpoint !== undefined || auth?.type === "customEndpoint";
 
@@ -1399,7 +1400,12 @@ const make = Effect.gen(function* () {
       }
       const pressure = account.pressure;
       if (!pending.size) {
-        if (!recentLaunches(account) && !account.modelResets.size && !account.outs.size) {
+        const isInUse =
+          recentLaunches(account) ||
+          account.modelResets.size ||
+          account.outs.size ||
+          account.looking.size;
+        if (!isInUse) {
           const idleAt = Math.max(
             pressure.phase === "healthy" ? now : pressure.blockedUntil + 5 * 60_000,
             account.answers.size || account.looks.size ? heardUntil(account) : now,
@@ -1909,7 +1915,9 @@ const make = Effect.gen(function* () {
         !restoring && (isRetrying || item.status === "failed")
           ? failureOut(item.failure, now)
           : undefined;
-      if (!timing && !failed) return;
+      const mayHideReason =
+        !failed && isRetrying && item.failure.code === CLAUDE_RETRY_WITHOUT_REASON;
+      if (!timing && !failed && !mayHideReason) return;
       const model = yield* canonicalModel(instanceId, restoring ? item.model : context?.model);
       const modelCooldown = context?.modelCooldown && {
         ...context.modelCooldown,
@@ -1953,6 +1961,15 @@ const make = Effect.gen(function* () {
       const failures = isRetrying ? 0 : 1;
       if (failed && ask && !isOnAnotherKey)
         suspect(account, key, ask, { ...failed, failures }, now);
+      if (
+        mayHideReason &&
+        ask &&
+        isEndpoint(auth) &&
+        context?.isProviderSubagent !== true &&
+        !outFor(account, ask.model) &&
+        !heardLately(account, ask.model, now)
+      )
+        yield* startLook(account, key, ask);
       if (!timing) return yield* signal;
       const { at, until } = timing;
       if (!checkQuota && !modelCooldown) {

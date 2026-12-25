@@ -1,7 +1,7 @@
 import * as NodeUtil from "node:util";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
+import { assert, describe, it } from "@effect/vitest";
 import {
   ProviderInstanceId,
   type ProviderOutage,
@@ -16,6 +16,7 @@ import type { GatewayAccess, ProviderInstance } from "@t3tools/provider-core/ser
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { gatewayOpensInMs } from "@t3tools/provider-core/server/outage";
 import type { ThreadTitleGenerationInput } from "@t3tools/provider-core/server/textGeneration";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -228,8 +229,13 @@ const makeLogin = Effect.fnUntraced(function* (
     text: string,
     {
       isRetrying = false,
+      code,
       ...context
-    }: { readonly isRetrying?: boolean; readonly isProviderSubagent?: boolean } = {},
+    }: {
+      readonly isRetrying?: boolean;
+      readonly code?: string;
+      readonly isProviderSubagent?: boolean;
+    } = {},
   ) {
     const launches = yield* DelegateLaunches.DelegateLaunches;
     const at = yield* DateTime.now;
@@ -244,6 +250,7 @@ const makeLogin = Effect.fnUntraced(function* (
         failure: makeProviderFailure({
           message: text,
           providerText: text,
+          ...(code && { code }),
           class: text === usedUpWithoutEnd ? "usage_limit" : "provider_error",
           ...(opensIn !== undefined && {
             resetAt: DateTime.formatIso(DateTime.add(at, { milliseconds: opensIn })),
@@ -532,6 +539,64 @@ it.effect("a retry that comes through marks nothing, and the next one asks nothi
     }).pipe(Effect.provide(layer));
   }),
 );
+
+describe("a retry of Claude that says 503 and not why", () => {
+  const retried = "Claude API server error.";
+  const retrying = { isRetrying: true, code: "api_error_503" } as const;
+
+  it.effect("marks the model out as soon as T3's own look hears the reason", () =>
+    Effect.gen(function* () {
+      const { layer, asked, words, nextNews, outages, fail, check } = yield* makeLogin(endpoint);
+      yield* Effect.gen(function* () {
+        words.set("one", usedUp);
+        for (let run = 0; run < 10; run++) yield* fail("one", retried, retrying);
+        yield* nextNews;
+        assert.deepEqual(asked, ["one"]);
+        assert.deepInclude(outages()[0], { kind: "usage_limit", model: "one" });
+        assert.propertyVal(yield* check("one"), "kind", "usage_limit");
+        assert.isBelow(yield* Clock.currentTimeMillis, 1_000);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect.each([
+    { look: "is answered", reply: undefined },
+    { look: "hears no reason either", reply: overloaded },
+  ])("marks nothing where the look $look, and asks once a minute at most", ({ reply }) =>
+    Effect.gen(function* () {
+      const { layer, asked, serves, words, outages, fail, check } = yield* makeLogin(endpoint);
+      yield* Effect.gen(function* () {
+        if (reply) words.set("one", reply);
+        else serves.add("one");
+        for (let run = 0; run < 10; run++) yield* fail("one", retried, retrying);
+        yield* TestClock.adjust("59 seconds");
+        yield* fail("one", retried, retrying);
+        assert.deepEqual(asked, ["one"]);
+        yield* TestClock.adjust("1 second");
+        yield* fail("one", retried, retrying);
+        assert.deepEqual(asked, ["one", "one"]);
+        assert.isUndefined(yield* check("one"));
+        assert.isEmpty(outages());
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect.each([
+    { where: "without an endpoint", login: plan, isProviderSubagent: false },
+    { where: "inside a provider's own sub-agent", login: endpoint, isProviderSubagent: true },
+  ])("asks nothing $where", ({ login, isProviderSubagent }) =>
+    Effect.gen(function* () {
+      const { layer, asked, words, outages, fail } = yield* makeLogin(login);
+      yield* Effect.gen(function* () {
+        words.set("one", usedUp);
+        yield* fail("one", retried, { ...retrying, isProviderSubagent });
+        yield* TestClock.adjust("1 minute");
+        assert.isEmpty(asked);
+        assert.isEmpty(outages());
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+});
 
 it.effect("while one model of an endpoint is out, its others are asked before they start", () =>
   Effect.gen(function* () {

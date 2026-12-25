@@ -6070,6 +6070,9 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "Fil plus disponible",
   "fa3ff3772d3cb1ba": "Fil sur une autre machine",
+  "2e1faaa18f472048": "Appels d'apps",
+  "a4fe0feb7507cc1c": ["Appels d'apps: ", ["label"]],
+  "cb112b6c3c6326b8": "Autres appels d'apps",
   "2a69e5a7c987613a": "Contrôle de l’ordinateur",
   "cade4b3919fbf44c": "Exécuter du JavaScript",
   "406c5498b85143cb": ["Skill : ", ["name"]],
@@ -24815,6 +24818,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["Les appels d'apps à ", ["model"], " n'ont pas de tarif"],
   "0701b4cb498eba8a": "Fils les plus coûteux",
   "6c9aa89730dc32f3": "Par modèle",
   "354ea2435a38c9a8": "unpriced",

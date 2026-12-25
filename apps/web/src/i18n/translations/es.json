@@ -6036,6 +6036,9 @@
   "b45f9c97ff41e89b": "Web",
   "754ba940c1d26125": "El hilo ya no está disponible",
   "fa3ff3772d3cb1ba": "Hilo en otra máquina",
+  "2e1faaa18f472048": "Llamadas de apps",
+  "a4fe0feb7507cc1c": ["Llamadas de apps: ", ["label"]],
+  "cb112b6c3c6326b8": "Otras llamadas de apps",
   "2a69e5a7c987613a": "Uso del ordenador",
   "cade4b3919fbf44c": "Ejecutar JavaScript",
   "406c5498b85143cb": ["Skill: ", ["name"]],
@@ -24702,6 +24705,7 @@
       }
     ]
   ],
+  "c3a74e623ea14bda": ["Las llamadas de apps a ", ["model"], " no tienen precio"],
   "0701b4cb498eba8a": "Hilos más caros",
   "6c9aa89730dc32f3": "Por modelo",
   "354ea2435a38c9a8": "unpriced",

@@ -4,11 +4,11 @@ import type {
   ThreadBudgetId,
   ThreadId,
 } from "@t3tools/contracts";
-import { utcMinuteText as timeText } from "@t3tools/shared/threadBudgetGoOn";
 import * as DateTime from "effect/DateTime";
 
 import type { LinkedCount } from "./budgetMachines.ts";
 import { sameTime } from "./budgetPolicy.ts";
+import type { SaidDue } from "./budgetText.ts";
 import { type BudgetThread, type BudgetTree, childrenOf, threadsUnder } from "./budgetTree.ts";
 
 const viaOf = ({
@@ -176,10 +176,14 @@ export const withoutLoops = (
   });
 };
 
-export const lineStopText = ({ line, isOutOfMoney, isOutOfTime }: HeldLine, title: string) => {
+export const lineStopText = (
+  { isOutOfMoney }: Pick<HeldLine, "isOutOfMoney">,
+  title: string,
+  due: SaidDue | null,
+) => {
   const reasons = [
     ...(isOutOfMoney ? ["its budget is used up"] : []),
-    ...(isOutOfTime && line.dueAt !== null ? [`it was due ${timeText(line.dueAt)}`] : []),
+    ...(due === null ? [] : [`it was due ${due.dueTime}`]),
   ];
   return `Stopped with "${title}": ${reasons.join(" and ")}.`;
 };

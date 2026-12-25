@@ -61,6 +61,7 @@ import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as UserClock from "../userClock/UserClock.ts";
 import * as BudgetAppKeys from "./BudgetAppKeys.ts";
 import * as BudgetCounting from "./BudgetCounting.ts";
 import * as BudgetFigures from "./BudgetFigures.ts";
@@ -68,6 +69,7 @@ import * as BudgetLinesHere from "./BudgetLinesHere.ts";
 import * as BudgetLinesHttp from "./budgetLinesHttp.ts";
 import * as BudgetLinks from "./BudgetLinks.ts";
 import * as BudgetMessages from "./BudgetMessages.ts";
+import { writeBudgetWith } from "./budgetWrites.ts";
 import * as BudgetMoves from "./BudgetMoves.ts";
 import * as BudgetPauses from "./BudgetPauses.ts";
 import * as BudgetStore from "./BudgetStore.ts";
@@ -138,7 +140,12 @@ const layerMachine = (environmentId: EnvironmentId) =>
     ),
     Layer.provideMerge(ProjectionStore.layer),
     Layer.provideMerge(ThreadAppUsage.layer),
-    Layer.provideMerge(ServerSettings.layerTest({})),
+    Layer.provideMerge(
+      Layer.merge(
+        ServerSettings.layerTest({}),
+        UserClock.layerOf({ timeZone: "America/New_York", hour12: true }),
+      ),
+    ),
     Layer.provideMerge(SqlitePersistence.layerMemory),
     Layer.provideMerge(
       Layer.mergeAll(
@@ -174,6 +181,7 @@ interface Server {
   readonly moves: Effect.Success<typeof BudgetMoves.make>;
   readonly here: BudgetLinesHere.BudgetLinesHere["Service"];
   readonly look: Effect.Effect<void>;
+  readonly lookBeforeTurn: Effect.Effect<void>;
   readonly answer: (request: Request) => Effect.Effect<Response>;
 }
 
@@ -379,8 +387,7 @@ const layerNetwork = (from: Machine) => {
 const startServer = (machine: Machine) =>
   Effect.gen(function* () {
     const layerBase = Layer.mergeAll(
-      BudgetFigures.layer,
-      BudgetPauses.layer,
+      BudgetPauses.layer.pipe(Layer.provideMerge(BudgetFigures.layer)),
       BudgetMessages.layer,
       Layer.succeed(BudgetCounting.BudgetCounting, countingOf(machine)),
       Layer.effect(
@@ -421,6 +428,7 @@ const startServer = (machine: Machine) =>
       moves: built.moves,
       here,
       look: built.worker.refresh.pipe(Effect.andThen(drain)),
+      lookBeforeTurn: built.worker.lookBeforeTurns([]),
       answer: (request: Request) =>
         route.pipe(
           Effect.provideService(
@@ -809,6 +817,31 @@ describe("a budget over an agent on a linked machine", () => {
       assert.equal((yield* lineAbove(box, child))?.stopUsd, 90);
       assert.isFalse(yield* isStopped(box, child));
       assert.isFalse(yield* isStopped(laptop, top));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("says on this machine's clock when the budget over it was due", () =>
+    Effect.gen(function* () {
+      const { laptop, box, link } = yield* twoMachines;
+      const top = yield* newThread(laptop, "top");
+      const child = yield* delegate(laptop, top, link, "child");
+      yield* serverOf(laptop).budgets.set(
+        { type: "user" },
+        { threadId: top, dueAt: DateTime.add(yield* DateTime.now, { minutes: 20 }) },
+      );
+      yield* look(laptop, box);
+      yield* TestClock.adjust("21 minutes");
+      yield* look(box);
+      assert.isTrue(yield* isStopped(box, child));
+      const { turnItems } = yield* Context.get(
+        box.context,
+        ProjectionStore.ProjectionStoreV2,
+      ).getThreadRecords(child, ["turnItems"]);
+      const notice = turnItems.find((item) => item.type === "system_notice");
+      assert.equal(
+        notice?.type === "system_notice" && notice.message,
+        'Stopped with "environment-laptop": it was due 7:20 PM America/New_York.',
+      );
     }).pipe(Effect.scoped),
   );
 
@@ -1345,6 +1378,61 @@ describe("a budget over an agent on a linked machine", () => {
 });
 
 describe("app keys", () => {
+  it.effect.each([
+    { of: "an amount", stop: { usd: 100, hard: true }, spent: 100, to: { usd: 125 } },
+    { of: "a date", stop: { inMinutes: 20 }, spent: 0, to: { inMinutes: 60 } },
+  ])("are open again before the first turn after Let it go on: $of", ({ stop, spent, to }) =>
+    Effect.gen(function* () {
+      const { laptop } = yield* twoMachines;
+      const top = yield* newThread(laptop, "top");
+      const start = yield* DateTime.now;
+      const stopOf = ({ inMinutes, ...rest }: { inMinutes?: number; usd?: number }) => ({
+        ...rest,
+        ...(inMinutes !== undefined && { dueAt: DateTime.add(start, { minutes: inMinutes }) }),
+      });
+      yield* serverOf(laptop).budgets.set({ type: "user" }, { threadId: top, ...stopOf(stop) });
+      yield* spend(laptop, top, spent);
+      yield* TestClock.adjust("21 minutes");
+      yield* look(laptop);
+      assert.isTrue(yield* isStopped(laptop, top));
+      const isOpen = Effect.map(DateTime.now, (now) => {
+        const { stopUsd, stopAt } = laptop.appLimits.get(top)!;
+        return (
+          (stopUsd === null || stopUsd > 0) &&
+          (stopAt === null || DateTime.isGreaterThan(stopAt, now))
+        );
+      });
+      assert.isFalse(yield* isOpen);
+
+      const { budget } = yield* threadOf(laptop, top);
+      yield* writeBudgetWith(Context.get(laptop.context, Orchestrator.OrchestratorV2))(
+        top,
+        budget!,
+        { ...budget!, ...stopOf(to) },
+      );
+      yield* serverOf(laptop).lookBeforeTurn;
+      assert.isTrue(yield* isOpen);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("are set before a turn without counting under a linked budget again", () =>
+    Effect.gen(function* () {
+      const { laptop, box, link } = yield* twoMachines;
+      const top = yield* newThread(laptop, "top");
+      const child = yield* delegate(laptop, top, link, "child");
+      yield* give(laptop, top, 100);
+      yield* spend(box, child, 5);
+      yield* look(laptop, box);
+      assert.equal(box.appLimits.get(child)?.stopUsd, 95);
+
+      yield* spend(box, child, 30);
+      yield* serverOf(box).lookBeforeTurn;
+      assert.equal(box.appLimits.get(child)?.stopUsd, 95);
+      yield* look(box);
+      assert.equal(box.appLimits.get(child)?.stopUsd, 65);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("get the smallest of what is left above them, and no cap once no budget is", () =>
     Effect.gen(function* () {
       const { laptop, box, link } = yield* twoMachines;
@@ -1521,7 +1609,7 @@ const usedNeverFalls = (steps: ReadonlyArray<Step>) =>
         box,
         Effect.flatMap(BudgetStore.BudgetStore, (store) => store.treeOf([child])),
       );
-      const held = yield* serverOf(box).here.held(tree, yield* DateTime.now);
+      const held = yield* serverOf(box).here.held(tree, yield* DateTime.now, "a new count");
       const now = { here: read.budget?.usedUsd ?? 0, there: held[0]?.usedUsd ?? 0 };
       assert.isAtLeast(now.here, known.here);
       if (step !== "restart") assert.isAtLeast(now.there, known.there);

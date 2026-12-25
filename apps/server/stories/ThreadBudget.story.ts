@@ -275,6 +275,46 @@ describe("Spec: a thread stopped by its budget", () => {
     );
   });
 
+  it.effect.each(waysOut)(
+    "has its new limits in force when it starts again after %s",
+    ([way, goOn]) => {
+      const thread = Thread.ref("budget-limits-in-force");
+      const { anHourOfTurns } = recorder();
+      return story(
+        workingAndStopped(thread),
+        Story.when(Thread.queue(thread, "Go on with this", fromAgent)),
+        goOn(thread),
+        Story.turnStarts(thread),
+        Budget.limitsInForce(thread, (now) =>
+          way === "no budget any more"
+            ? assert.isUndefined(now)
+            : assert.isAbove(now?.stopUsd ?? 0, 130),
+        ),
+        Story.emit(Provider.turnCompleted(thread)),
+        anHourOfTurns,
+      );
+    },
+  );
+
+  it.effect("has its new date in force when the turn of the click starts", () => {
+    const thread = Thread.ref("budget-date-in-force");
+    return story(
+      Story.when(Thread.create(thread)),
+      Budget.dueIn(thread, "1 hour"),
+      Story.when(Thread.send(thread, "Long work")),
+      Story.turnStarts(thread, /Long work$/),
+      Story.advance("61 minutes"),
+      Story.turnInterrupts(thread),
+      isStopped(thread, true),
+      Story.when(Budget.clickGoOn(thread)),
+      Story.turnStarts(thread, /Let it go on/),
+      Budget.limitsInForce(thread, (now, atMs) =>
+        assert.isAbove(now?.stopAt?.epochMilliseconds ?? 0, atMs),
+      ),
+      Story.emit(Provider.turnCompleted(thread)),
+    );
+  });
+
   it.effect("stands again when what it may use is spent again, and goes on again", () => {
     const thread = Thread.ref("budget-twice");
     const { anHourOfTurns } = recorder();

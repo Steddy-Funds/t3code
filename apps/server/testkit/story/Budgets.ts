@@ -1,5 +1,10 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { EnvironmentId, type ThreadBudgetError, type ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type ThreadBudgetAmounts,
+  type ThreadBudgetError,
+  type ThreadId,
+} from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { quickActionMessage } from "@t3tools/shared/quickActions";
 import { budgetGoOnActions } from "@t3tools/shared/threadBudgetGoOn";
@@ -8,6 +13,8 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 
 import * as ThreadAppUsage from "../../src/appKeys/ThreadAppUsage.ts";
 import * as LinkStops from "../../src/auth/LinkStops.ts";
@@ -31,6 +38,7 @@ import * as RuntimeLayer from "../../src/orchestration-v2/runtimeLayer.ts";
 import * as ThreadPauseService from "../../src/orchestration-v2/ThreadPauseService.ts";
 import type * as SqlitePersistence from "../../src/persistence/Sqlite.ts";
 import * as ServerSettings from "../../src/serverSettings.ts";
+import * as UserClock from "../../src/userClock/UserClock.ts";
 import { StepFailed } from "./Report.ts";
 import type { Step } from "./Step.ts";
 import { type CommandBuilder, projectionOf } from "./ThreadCommands.ts";
@@ -98,7 +106,7 @@ export const layers = (
   layerDatabase: typeof SqlitePersistence.layerMemory,
   costs: ReadonlyArray<Cost>,
 ) => {
-  const layerSettings = ServerSettings.layerTest({});
+  const layerReader = Layer.merge(ServerSettings.layerTest({}), UserClock.layerOf(null));
   const layerShared = Layer.mergeAll(
     BudgetFigures.layer,
     BudgetStore.layer.pipe(Layer.provide(ThreadAppUsage.layer)),
@@ -106,6 +114,13 @@ export const layers = (
   return {
     overTheOrchestrator: ThreadBudgetsLive.layer.pipe(
       Layer.provide(ThreadBudgetWorker.layer),
+      Layer.provide(
+        Layer.mergeAll(
+          BudgetLinesHere.layer.pipe(Layer.provide(LinkStops.layer)),
+          BudgetLinks.layerNone,
+          BudgetAppKeys.layerNone,
+        ),
+      ),
       Layer.provide(BudgetMessages.layer),
       Layer.provide(BudgetPauses.layer),
       Layer.provide(
@@ -122,7 +137,7 @@ export const layers = (
           RuntimeLayer.layerEventSink,
           ProjectionStore.layer,
           IdAllocator.layer,
-          layerSettings,
+          layerReader,
           layerShared,
           Layer.succeed(ServerEnvironment.ServerEnvironment, {
             getEnvironmentId: Effect.succeed(HERE),
@@ -133,7 +148,7 @@ export const layers = (
       Layer.provide(Layer.merge(layerDatabase, NodeCrypto.layer)),
     ),
     underTheOrchestrator: Layer.merge(BudgetTurnLine.layer, BudgetQuickAction.layer).pipe(
-      Layer.provide(Layer.merge(layerShared, layerSettings)),
+      Layer.provide(Layer.merge(layerShared, layerReader)),
     ),
   };
 };
@@ -172,6 +187,22 @@ export const Budget = {
       Effect.flatMap(DateTime.now, (now) =>
         budgets.set(user, { threadId: id, dueAt: DateTime.addDuration(now, wait) }),
       ),
+    ),
+
+  limitsInForce: (
+    threadId: ThreadId,
+    check: (now: ThreadBudgetAmounts | undefined, atMs: number) => void,
+  ): Step =>
+    change("the limits in force", threadId, ({ budgets }, id) =>
+      Effect.gen(function* () {
+        const snapshot = Option.getOrUndefined(yield* Stream.runHead(budgets.changes));
+        const amounts = snapshot?.budgets.find((one) => one.threadId === id);
+        const atMs = yield* Clock.currentTimeMillis;
+        yield* Effect.try({
+          try: () => check(amounts, atMs),
+          catch: (cause) => new StepFailed({ message: String(cause) }),
+        });
+      }),
     ),
 
   takeOff: (threadId: ThreadId): Step =>

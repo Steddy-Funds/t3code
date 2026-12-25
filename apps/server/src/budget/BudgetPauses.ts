@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as ThreadPauseService from "../orchestration-v2/ThreadPauseService.ts";
+import * as BudgetFigures from "./BudgetFigures.ts";
 import * as BudgetStore from "./BudgetStore.ts";
 
 export interface BudgetStoppedThread {
@@ -32,6 +33,7 @@ const notDone = (detail: string) => (cause: unknown) =>
 
 export const make = Effect.gen(function* () {
   const store = yield* BudgetStore.BudgetStore;
+  const figures = yield* BudgetFigures.BudgetFigures;
   const pauses = yield* ThreadPauseService.ThreadPauseService;
   return BudgetPauses.of({
     stopped: store.stopped,
@@ -47,6 +49,7 @@ export const make = Effect.gen(function* () {
         .pipe(Effect.mapError(notDone("The thread could not be stopped.")));
     }),
     goOn: Effect.fn("BudgetPauses.goOn")(function* ({ threadId, budgetId }) {
+      yield* figures.letGoOn(threadId);
       yield* pauses
         .drop(threadId, budgetId)
         .pipe(Effect.mapError(notDone("The thread could not go on.")));

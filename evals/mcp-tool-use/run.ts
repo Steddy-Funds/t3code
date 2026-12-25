@@ -4174,6 +4174,23 @@ const spend = (usages: ReadonlyArray<Usage>, model: ShellModel | undefined) => {
   return { cost, tokens: USAGE_KEYS.map((key) => `${key} ${total(key)}`).join(", ") };
 };
 
+export const startResults = Effect.fn("evaluateMcpToolUse.startResults")(function* (out: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const file = path.join(out, "results.jsonl");
+  const oneWriter = yield* Semaphore.make(1);
+  yield* fs.makeDirectory(out, { recursive: true });
+  yield* fs.remove(path.join(out, "summary.md"), { force: true });
+  yield* fs.writeFileString(file, "");
+  return (rows: ReadonlyArray<unknown>) =>
+    Effect.forEach(rows, (row) => encodeJson(row)).pipe(
+      Effect.flatMap((lines) =>
+        fs.writeFileString(file, lines.map((line) => `${line}\n`).join(""), { flag: "a" }),
+      ),
+      oneWriter.withPermits(1),
+    );
+});
+
 /** Markdown report. With a baseline, each case shows its earlier pass rate and the change. */
 export const summarize = (
   rows: Array<ResultRow>,
@@ -4610,13 +4627,20 @@ const main = Effect.gen(function* () {
     ? selected.toSorted((a, b) => Number(passedBefore(b.id)) - Number(passedBefore(a.id)))
     : selected;
   const rows: Array<Effect.Success<ReturnType<typeof runOne>>> = [];
+  const saveRows = yield* startResults(out);
   const regressions: Array<string> = [];
   yield* Effect.forEach(
     ordered,
     (testCase) =>
       runCase(testCase).pipe(
+        Effect.tap((caseRows) =>
+          saveRows(caseRows).pipe(
+            Effect.andThen(Effect.sync(() => rows.push(...caseRows))),
+            Effect.orDie,
+            Effect.uninterruptible,
+          ),
+        ),
         Effect.flatMap((caseRows) => {
-          rows.push(...caseRows);
           // A case whose samples all errored has no rate, so it is no regression either.
           if (!stopEarly || !passedBefore(testCase.id) || !(passRate(caseRows) <= 0.5)) {
             return Effect.void;
@@ -4645,9 +4669,6 @@ const main = Effect.gen(function* () {
     },
     flags.baseline === undefined ? undefined : baseline,
   );
-  yield* fs.makeDirectory(out, { recursive: true });
-  const lines = yield* Effect.forEach(rows, (row) => encodeJson(row));
-  yield* fs.writeFileString(path.join(out, "results.jsonl"), `${lines.join("\n")}\n`);
   yield* fs.writeFileString(path.join(out, "summary.md"), summary);
   yield* Effect.log(`Wrote ${rows.length} samples to ${out}.\n\n${summary}`);
 });

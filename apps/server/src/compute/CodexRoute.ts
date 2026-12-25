@@ -7,7 +7,13 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import { parse, stringify } from "smol-toml";
 
-import { harnessHome, HarnessRefused, isRefused, signsInElsewhere } from "./HarnessProfile.ts";
+import {
+  codexSignInKey,
+  harnessHome,
+  HarnessRefused,
+  isRefused,
+  signsInElsewhere,
+} from "./HarnessProfile.ts";
 
 const RouteConfig = Schema.Struct({
   model_provider: Schema.optionalKey(Schema.NonEmptyString),
@@ -20,15 +26,22 @@ const RouteConfig = Schema.Struct({
 const decodeRoute = Schema.decodeUnknownEffect(RouteConfig);
 
 const Headers = Schema.optionalKey(Schema.Record(Schema.String, Schema.String));
-const decodeTable = Schema.decodeUnknownEffect(
-  Schema.Struct({
-    env_key: Schema.optionalKey(Schema.String),
-    experimental_bearer_token: Schema.optionalKey(Schema.String),
-    http_headers: Headers,
-    env_http_headers: Headers,
-    requires_openai_auth: Schema.optionalKey(Schema.Boolean),
-  }),
-);
+const ProviderTable = Schema.Struct({
+  env_key: Schema.optionalKey(Schema.String),
+  experimental_bearer_token: Schema.optionalKey(Schema.String),
+  http_headers: Headers,
+  env_http_headers: Headers,
+  requires_openai_auth: Schema.optionalKey(Schema.Boolean),
+});
+const decodeTable = Schema.decodeUnknownEffect(ProviderTable);
+
+const usesCodexSignIn = (table: typeof ProviderTable.Type) =>
+  table.requires_openai_auth === true &&
+  !table.env_key &&
+  !table.experimental_bearer_token &&
+  !Object.keys({ ...table.http_headers, ...table.env_http_headers }).some(
+    (name) => name.toLowerCase() === "authorization",
+  );
 
 /** The variables Codex itself reads for a provider it has built in. */
 const builtIn: Readonly<Record<string, ReadonlyArray<string>>> = {
@@ -103,12 +116,18 @@ export const codexConfiguredProvider = Effect.fn("Compute.codexConfiguredProvide
 
 export const codexGatewayAccess = Effect.fn("Compute.codexGatewayAccess")(
   function* (...input: Parameters<typeof readRoute>) {
-    const [, source] = input;
+    const [fs, source, { homePath }] = input;
     const { model_provider, model_providers } = yield* readRoute(...input);
     const table = model_provider === undefined ? undefined : model_providers?.[model_provider];
     if (typeof table?.base_url !== "string") return undefined;
-    const { env_key, experimental_bearer_token } = yield* decodeTable(table);
-    const key = env_key ? source[env_key] : experimental_bearer_token;
+    const provider = yield* decodeTable(table);
+    const { env_key, experimental_bearer_token } = provider;
+    const loginFile = `${harnessHome("codex", source, homePath)}/auth.json`;
+    const key = usesCodexSignIn(provider)
+      ? codexSignInKey(yield* fs.readFileString(loginFile))
+      : env_key
+        ? source[env_key]
+        : experimental_bearer_token;
     return key?.trim() ? { url: table.base_url, key: Redacted.make(key) } : undefined;
   },
   Effect.orElseSucceed(() => undefined),
@@ -130,11 +149,8 @@ export const codexRoute = Effect.fn("Compute.codexRoute")(
     if (cloudProviders.includes(id) || cloudSignIn.some((name) => table?.[name] !== undefined))
       return yield* signsInElsewhere("codex");
     if (!table && !Object.hasOwn(builtIn, id)) return yield* Effect.fail("unknown provider");
-    const { env_key, env_http_headers = {}, ...rest } = yield* decodeTable(table ?? {});
-    const headers = Object.keys({ ...rest.http_headers, ...env_http_headers });
-    const ownSignIn =
-      Boolean(env_key || rest.experimental_bearer_token) ||
-      headers.some((name) => name.toLowerCase() === "authorization");
+    const provider = yield* decodeTable(table ?? {});
+    const { env_key, env_http_headers = {} } = provider;
     return {
       config: stringify({ ...route, ...(table ? { model_providers: { [id]: table } } : {}) }),
       variables: [
@@ -142,7 +158,7 @@ export const codexRoute = Effect.fn("Compute.codexRoute")(
         ...(env_key ? [env_key] : []),
         ...Object.values(env_http_headers),
       ],
-      needsLogin: id === "openai" || (rest.requires_openai_auth === true && !ownSignIn),
+      needsLogin: id === "openai" || usesCodexSignIn(provider),
     };
   },
   Effect.mapError((cause) =>

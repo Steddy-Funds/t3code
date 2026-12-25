@@ -189,6 +189,11 @@ const decodeExpiry = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ exp: Schema.Number })),
 );
 
+export function codexSignInKey(raw: string) {
+  const login = Option.getOrUndefined(decodeCodexLogin(raw));
+  return login?.tokens ? undefined : (login?.OPENAI_API_KEY ?? undefined);
+}
+
 function accessOnlyLogin(provider: Harness, raw: string) {
   if (provider === "claude") {
     const login = Option.getOrUndefined(decodeClaudeLogin(raw));

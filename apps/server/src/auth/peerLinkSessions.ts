@@ -6,17 +6,23 @@ export const ensurePeerLinkSessions = (sql: SqlClient.SqlClient) => sql`
   CREATE TABLE IF NOT EXISTS peer_link_sessions (
     session_id TEXT PRIMARY KEY,
     environment_id TEXT,
+    replaces_session_id TEXT,
     holds_budget_lines INTEGER NOT NULL DEFAULT 0
   ) WITHOUT ROWID
 `;
 
-export const recordPairedMachine = (
+export interface PeerLinkPairing {
+  readonly sessionId: AuthSessionId;
+  readonly peerEnvironmentId?: EnvironmentId;
+  readonly replacesLinkSessionId?: AuthSessionId;
+}
+
+export const recordPairing = (
   sql: SqlClient.SqlClient,
-  sessionId: AuthSessionId,
-  environmentId: EnvironmentId,
+  { sessionId, peerEnvironmentId, replacesLinkSessionId }: PeerLinkPairing,
 ) => sql`
-  INSERT INTO peer_link_sessions (session_id, environment_id)
-  VALUES (${sessionId}, ${environmentId})
+  INSERT INTO peer_link_sessions (session_id, environment_id, replaces_session_id)
+  VALUES (${sessionId}, ${peerEnvironmentId ?? null}, ${replacesLinkSessionId ?? null})
   ON CONFLICT (session_id) DO NOTHING
 `;
 
@@ -28,7 +34,28 @@ export const setHoldsBudgetLines = (
   INSERT INTO peer_link_sessions (session_id, holds_budget_lines)
   VALUES (${sessionId}, ${holds ? 1 : 0})
   ON CONFLICT (session_id) DO UPDATE SET holds_budget_lines = excluded.holds_budget_lines
+  WHERE holds_budget_lines <> excluded.holds_budget_lines
 `;
+
+export const replacedLinkSessions = (sql: SqlClient.SqlClient, sessionId: string) =>
+  sql<{ readonly session_id: string; readonly holds_budget_lines: number }>`
+    WITH RECURSIVE replaced (session_id) AS (
+      SELECT replaces_session_id FROM peer_link_sessions WHERE session_id = ${sessionId}
+      UNION
+      SELECT link.replaces_session_id FROM peer_link_sessions link
+      JOIN replaced ON link.session_id = replaced.session_id
+    )
+    SELECT replaced.session_id, COALESCE(link.holds_budget_lines, 0) AS holds_budget_lines
+    FROM replaced LEFT JOIN peer_link_sessions link ON link.session_id = replaced.session_id
+    WHERE replaced.session_id IS NOT NULL AND replaced.session_id <> ${sessionId}
+  `.pipe(
+    Effect.map((rows) =>
+      rows.map((row) => ({
+        sessionId: AuthSessionId.make(row.session_id),
+        holdsBudgetLines: row.holds_budget_lines === 1,
+      })),
+    ),
+  );
 
 export const holdsBudgetLines = (sql: SqlClient.SqlClient, sessionId: AuthSessionId) =>
   sql`

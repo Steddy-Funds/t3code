@@ -4,7 +4,7 @@ import type * as DateTime from "effect/DateTime";
 
 import type { BudgetStanding } from "./budgetPolicy.ts";
 
-export { timeText, usdText };
+export { usdText };
 
 const lengthText = (ms: number) => {
   const minutes = Math.max(1, Math.round(Math.abs(ms) / 60_000));

@@ -604,6 +604,8 @@ const make = Effect.gen(function* () {
           access: pending.access,
           peerLink: pending.peerLink,
           peerEnvironmentId: registered.peerEnvironmentId,
+          previousLinkToken:
+            token.t3_previous_link_token && Redacted.value(token.t3_previous_link_token),
           client: deriveAuthClientMetadata({ request }),
           approvedAtRevocationCount: pending.approvedAtRevocationCount,
         })

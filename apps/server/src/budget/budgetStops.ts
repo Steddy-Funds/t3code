@@ -8,7 +8,7 @@ import type {
 import type { BudgetStoppedThread } from "./BudgetPauses.ts";
 import { type HeldLine, isHeldOut, lineStopText } from "./budgetLines.ts";
 import { stopLine } from "./budgetText.ts";
-import type { BudgetThread } from "./budgetTree.ts";
+import { type BudgetThread, managersOf } from "./budgetTree.ts";
 
 export interface BudgetStop {
   readonly at: BudgetStoppedThread;
@@ -50,6 +50,16 @@ export const stopsOf = (
 export const lineThreadsOf = ({ threads, under }: HeldLine): ReadonlyArray<BudgetThread> =>
   [...threads, ...under].filter(({ isDeleted }) => !isDeleted);
 
+const isShown = ({ isDeleted, isArchived, isSettled }: BudgetThread) =>
+  !isDeleted && !isArchived && !isSettled;
+
+const isTopIn = ({ threads, under }: HeldLine) => {
+  const lined = new Set(threads.map(({ id }) => id));
+  const together = new Map([...threads, ...under].map((thread) => [thread.id, thread]));
+  return (thread: BudgetThread) =>
+    lined.has(thread.id) || !managersOf(together, thread.id).some(isShown);
+};
+
 export const lineStopsOf = (held: ReadonlyArray<HeldLine>): ReadonlyArray<BudgetStop> =>
   held.filter(isHeldOut).flatMap((one) => {
     const { line, isOutOfTime } = one;
@@ -68,10 +78,11 @@ export const lineStopsOf = (held: ReadonlyArray<HeldLine>): ReadonlyArray<Budget
         above: { ...line.from, title },
       },
     } as const;
+    const isTop = isTopIn(one);
     return lineThreadsOf(one).map((thread) => ({
       at: { threadId: thread.id, budgetId: line.id },
       thread,
-      isTop: one.threads.some(({ id }) => id === thread.id),
+      isTop: isTop(thread),
       ...stop,
     }));
   });

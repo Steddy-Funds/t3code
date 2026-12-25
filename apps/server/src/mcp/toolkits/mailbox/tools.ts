@@ -62,6 +62,10 @@ export type MailThread = typeof MailThread.Type;
 const draftFields = MailDraft.fields;
 const actionFields = draftFields.actions.schema.value.fields;
 
+const body = draftFields.body.annotate({
+  description: "Markdown. The questions show below it: don't repeat them.",
+});
+
 const saidParameters = {
   questions: Schema.optional(Schema.Array(AskedQuestion)),
   combined: Schema.optional(Schema.Array(MailCombinedAnswer)).annotate({
@@ -93,7 +97,7 @@ export type SaidParameters = Schema.Struct.Type<typeof saidParameters>;
 
 const MailSendParameters = Schema.Struct({
   title: draftFields.title,
-  body: draftFields.body.annotate({ description: "Markdown." }),
+  body,
   kind: draftFields.kind,
   ...saidParameters,
   about: Schema.optional(Schema.Array(MailThread)).annotate({
@@ -178,7 +182,7 @@ const MailTool = Tool.make("t3_mail", {
   parameters: Schema.Struct({
     action: Schema.Literals([...MAIL_READ_ACTIONS, "reply", "withdraw"]),
     mailId: Schema.optional(NamedMailId),
-    body: Schema.optional(draftFields.body),
+    body: Schema.optional(body),
     ...saidParameters,
   }),
   success: Schema.Union([

@@ -235,16 +235,16 @@ const make = Effect.gen(function* () {
       McpToolAccess.reads(({ action, mailId }) =>
         Effect.gen(function* () {
           const caller = yield* mailCaller();
+          const scope = yield* McpInvocationContext.McpInvocationContext;
           if (action === "list") {
             const mails = yield* outbox.list({ caller }).pipe(Effect.mapError(toFailure));
-            return {
+            return yield* withoutSavedValues(scope, {
               mails: mails.map(summary).toSorted((a, b) => b.sentAt.localeCompare(a.sentAt)),
-            };
+            });
           }
           const mail = yield* outbox
             .read({ caller, mailId: yield* requireMailId(mailId) })
             .pipe(Effect.mapError(toFailure));
-          const scope = yield* McpInvocationContext.McpInvocationContext;
           return yield* withoutSavedValues(scope, {
             mail: summary(mail),
             messages: mail.messages.map(messageOf),

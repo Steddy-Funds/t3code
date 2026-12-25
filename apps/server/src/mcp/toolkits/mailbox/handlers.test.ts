@@ -269,7 +269,11 @@ it.layer(NodeServices.layer)("mail tools", (it) => {
             return carry(draft.files);
           },
           reply: ({ said }) => carry(said.files),
+          list: () => Effect.succeed([{ ...sentMail, title: "Rotate hunter2" }]),
         },
+      });
+      expect(yield* call("t3_mail", { action: "list" })).toMatchObject({
+        mails: [{ title: "Rotate ***" }],
       });
       const mail = { ...decision, body: "Key hunter2", files: [{ path: "today.png" }] };
       yield* call("t3_mail_send", mail);

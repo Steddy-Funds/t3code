@@ -4,7 +4,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import { T3_HOME } from "../e2e.config.ts";
-import { makeState, rpcClient, type T3Thread } from "./t3.ts";
+import { decodeLaunched, makeState, rpcClient } from "./t3.ts";
 
 const instanceId = ProviderInstanceId.make("scenario-offering-agent");
 
@@ -51,7 +51,7 @@ export const startOfferingAgentThread = Effect.fn("scenario.startOfferingAgentTh
       ],
       [0],
     );
-    return JSON.parse(started.stdout) as T3Thread;
+    return yield* decodeLaunched(started.stdout);
   },
   Effect.scoped,
 );

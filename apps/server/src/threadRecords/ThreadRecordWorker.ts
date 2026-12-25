@@ -41,6 +41,8 @@ import {
   EMPTY_RECORD,
   foldedName,
   formatEntries,
+  goalIn,
+  isGoal,
   isKeptNote,
   isUnfinished,
   keptNoteName,
@@ -372,6 +374,8 @@ export class ThreadRecordWorker extends Context.Service<
     readonly updateNext: () => Effect.Effect<void, WorkError>;
     /** Copies the text files of threads' `keep` folders into their records, once a save has them. */
     readonly copyKept: () => Effect.Effect<void, WorkError>;
+    /** Puts the last real goal back where a writer's "no change" was stored as one. */
+    readonly restoreGoals: () => Effect.Effect<void, WorkError>;
     readonly saveChanged: () => Effect.Effect<void, WorkError>;
     /** Deletes everything kept for a thread, on Cloudflare too. Its record starts over from now. */
     readonly remove: (threadId: ThreadId) => Effect.Effect<void, ThreadRecordRemoveError>;
@@ -755,6 +759,46 @@ const make = Effect.gen(function* () {
     }
   }, folderLock.withPermits(1));
 
+  /** The last real goal of a thread, or none. */
+  const goalBefore = Effect.fn("ThreadRecordWorker.goalBefore")(function* (threadId: ThreadId) {
+    const limit = 100;
+    for (let offset = 0; ; offset += limit) {
+      const changes = yield* folder.history({ threadId, note: undefined, offset, limit });
+      for (const { version } of changes) {
+        const rendered = yield* folder.readVersion({ threadId, note: undefined, version });
+        const goal = Option.isSome(rendered) ? goalIn(rendered.value) : null;
+        if (goal !== null) return goal;
+      }
+      if (changes.length < limit) return "";
+    }
+  });
+
+  /** Older versions stored a writer's "no change" as the goal, which no later update replaced. */
+  const restoreGoals = Effect.fn("ThreadRecordWorker.restoreGoals")(function* () {
+    if (!(yield* enabled)) return;
+    const all = yield* artifacts.list({ query: undefined, offset: 0, limit: 100_000 });
+    for (const { threadId } of all) {
+      yield* Effect.gen(function* () {
+        const artifact = yield* artifacts.get(threadId);
+        if (Option.isNone(artifact)) return;
+        const { record, activity, dueAt } = artifact.value;
+        if (record === null || isGoal(record.goal)) return;
+        yield* artifacts.finish({
+          threadId,
+          activity,
+          record: { ...record, goal: yield* goalBefore(threadId) },
+          change: "goal restored",
+          dueAt,
+          now: iso(yield* DateTime.now),
+        });
+      }).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not restore a thread record's goal", { threadId, cause }),
+        ),
+      );
+    }
+  }, recordLock.withPermits(1));
+
   const removeRecord = Effect.fn("ThreadRecordWorker.remove")(
     function* (threadId: ThreadId) {
       yield* artifacts.noticeDeleted(yield* nowMs);
@@ -845,6 +889,11 @@ const make = Effect.gen(function* () {
     events: Stream.Stream<OrchestrationV2DomainEvent, OrchestratorV2Error>,
   ) {
     yield* forkParked(Stream.runForEach(events, observe));
+    yield* forkParked(
+      restoreGoals().pipe(
+        Effect.catchCause((cause) => Effect.logWarning("Thread record work failed", { cause })),
+      ),
+    );
     // Two loops, so slow pushes do not hold up the writer.
     yield* forever(settleDeleted().pipe(Effect.andThen(updateNext())));
     yield* forever(copyKept().pipe(Effect.andThen(saveChanged())));
@@ -854,6 +903,7 @@ const make = Effect.gen(function* () {
     settleDeleted,
     updateNext,
     copyKept,
+    restoreGoals,
     saveChanged,
     start,
     remove: removeRecord,

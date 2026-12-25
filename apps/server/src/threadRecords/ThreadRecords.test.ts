@@ -57,7 +57,7 @@ import { ownWords, pageInput, shorten, writtenOut } from "./userWords.ts";
 
 const threadId = ThreadId.make("thread-1");
 const NO_CHANGES: ThreadRecordChanges = {
-  goal: null,
+  goal: "",
   asks: [],
   decisions: [],
   remarks: [],
@@ -823,6 +823,48 @@ it.effect("keeps every version, also those between two writes and after losing t
     assert.equal(Option.getOrNull(yield* versionOf("later")), "Still here");
     const onDisk = yield* folder.recordPath(threadId, "plaid-unlink/last.tsp");
     assert.equal(yield* fileSystem.readFileString(onDisk), "Added after");
+  }).pipe(Effect.provide(testLayer())),
+);
+
+it.effect("puts back a goal that a writer's own text for no change had replaced", () =>
+  Effect.gen(function* () {
+    const artifacts = yield* ThreadArtifacts.ThreadArtifacts;
+    const folder = yield* ArtifactFolder.ArtifactFolder;
+    yield* threadDriver();
+    const worker = yield* ThreadRecordWorker.ThreadRecordWorker.pipe(
+      Effect.provide(workerWith(echo([]))),
+    );
+    const now = "2026-11-12T10:00:00.000Z";
+    yield* artifacts.touch({ threadId, attach: true, dueAt: 5, now });
+    const store = (goal: string, change: string) =>
+      artifacts.finish({
+        threadId,
+        activity: 1,
+        record: { ...EMPTY_RECORD, goal },
+        change,
+        dueAt: 5,
+        now,
+      });
+    yield* store("Ship owner tabs.", "goal changed");
+    yield* store('{"unchanged": null}', "goal changed");
+    yield* store("{{null}}", "goal changed");
+    yield* worker.saveChanged();
+
+    yield* worker.restoreGoals();
+    yield* worker.restoreGoals();
+    yield* worker.saveChanged();
+    const restored = Option.getOrThrow(yield* artifacts.get(threadId));
+    assert.equal(restored.record?.goal, "Ship owner tabs.");
+    assert.equal(restored.dueAt, 5, "a waiting update still runs");
+    const changes = yield* folder.history({ threadId, note: undefined, offset: 0, limit: 50 });
+    assert.deepEqual(
+      changes.map(({ summary }) => summary),
+      ["goal restored", "goal changed", "goal changed", "goal changed"],
+    );
+    assert.equal(
+      applyRecordChanges(restored.record ?? EMPTY_RECORD, { ...NO_CHANGES, goal: "{}" }, []).goal,
+      "Ship owner tabs.",
+    );
   }).pipe(Effect.provide(testLayer())),
 );
 

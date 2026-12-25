@@ -81,7 +81,8 @@ export type ThreadRecord = typeof ThreadRecord.Type;
  * lost. Every key is required because OpenAI's structured output accepts no optional ones.
  */
 export const ThreadRecordChanges = Schema.Struct({
-  goal: Schema.NullOr(Schema.String),
+  /** Empty for no change: a model that may answer null here sometimes writes its own text for it. */
+  goal: Schema.String,
   asks: Schema.Array(
     Schema.Struct({
       id: Schema.NullOr(Schema.String),

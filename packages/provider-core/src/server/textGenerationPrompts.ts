@@ -590,7 +590,7 @@ export function buildThreadRecordPrompt(input: {
     "You get the record so far and the messages since it was last updated. Return only what changes. Whatever you leave out stays in the record as it is, so never repeat an unchanged line. Nothing changed: return empty lists.",
     "",
     "Return a JSON object with keys goal, asks, decisions, remarks, questions.",
-    "- goal: what the user wants from this conversation overall, in one to three sentences. null when the record's goal still holds.",
+    '- goal: what the user wants from this conversation overall, in one to three sentences. "" when the record\'s goal still holds.',
     "- asks: each thing the user wants done or answered, one entry per separate outcome. A long message often holds several, some in passing; catch every one, above all those the agent did not pick up.",
     '  - id: the record\'s id ("A3") to update that ask, null for a new one. A follow-up that only refines an ask updates it.',
     '  - message: the label of the message it comes from ("m4"). null when updating.',

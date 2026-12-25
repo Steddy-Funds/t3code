@@ -131,6 +131,7 @@ import { environmentPresentations } from "../../state/presentation";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
 import { useLinkedEnvironments } from "../../state/peerLinks";
+import { ThreadBudgetNoticeRow, threadBudgetNoticeOf } from "./ThreadBudgetNoticeRow";
 import { startShimmerSteps } from "./work-shimmer-steps";
 import { useMcpServerIcon } from "./McpServerIconsContext";
 
@@ -1112,6 +1113,18 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
       : NO_STREAMING_TEXT,
   );
   const failureItem = row.projectedItem.item;
+  const budgetNotice = threadBudgetNoticeOf(failureItem);
+  if (budgetNotice !== null) {
+    return (
+      <ThreadBudgetNoticeRow
+        environmentId={props.environmentId}
+        notice={budgetNotice}
+        at={failureItem.updatedAt}
+        copied={props.copied}
+        onCopy={() => props.onCopyRow({ row, fetchedItem: null, isRead: false })}
+      />
+    );
+  }
   if (failureItem.type === "error" && failureItem.status === "failed") {
     const warning = failureItem.failure.class === "usage_limit";
     const timestamp = new Date(row.createdAt);

@@ -184,6 +184,7 @@ registration under the Linux process launcher, so #117 stays reverted.
 | Work Claude began by itself is shown at once, not held at the gate for new agent starts                                                                                                          | #292                                                             | 512d30e |
 | A deleted agent's cost stays in its thread's total (builds on #287)                                                                                                                              | #293                                                             | e1d1e41 |
 | Work Claude began by itself runs before a prompt of its thread that a usage limit holds (builds on #292)                                                                                         | #294                                                             | 960de87 |
+| A thread's cost stays the same when a deleted agent's content is purged (`purged_thread_usage`; builds on #293)                                                                                  | #295                                                             | 4ee4734 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 

@@ -370,6 +370,26 @@ describe("AppKeys", () => {
     }).pipe(running, Effect.provide(layer));
   });
 
+  it.effect("counts a call once when storing it broke off halfway", () =>
+    Effect.gen(function* () {
+      const gateway = makeFakeChildKeyGateway();
+      const server = yield* startServer(gateway);
+      yield* TICK;
+      yield* openThread(THREAD);
+      yield* gateway.call(yield* shellKeyOf(server), CALL);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        CREATE TRIGGER breaks_off BEFORE INSERT ON thread_app_usage_read
+        BEGIN SELECT RAISE(ABORT, 'broke off'); END
+      `;
+      yield* TICK;
+      assert.strictEqual(yield* usdOf(server), 0);
+      yield* sql`DROP TRIGGER breaks_off`;
+      yield* TICK;
+      assert.strictEqual(yield* usdOf(server), 1);
+    }).pipe(running),
+  );
+
   it.effect("holds a key's own amount, over a lost store too", () =>
     Effect.gen(function* () {
       const gateway = makeFakeChildKeyGateway();

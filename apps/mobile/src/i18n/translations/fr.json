@@ -8416,6 +8416,14 @@
   "c1600e511e771dce": ["L’environnement ", ["environmentId"], " n’est pas connecté."],
   "706d2488c425d873": "Identifiants et clés pour les commandes dans les bacs à sable de ce projet. Un agent nomme la valeur dont une commande a besoin, et la commande la reçoit comme variable d’environnement.",
   "2839fda8f264bc95": "Utilisez des lettres, des chiffres et des tirets bas, sans commencer par un chiffre.",
+  "6ab220a47fc9da98": "Les shells et d’autres programmes utilisent eux-mêmes ce nom. Choisissez-en un autre.",
+  "7ca8872969111be0": "T3 Code ou un agent utilise lui-même ce nom. Choisissez-en un autre.",
+  "abbcb5a546445722": "Saisissez un chemin qui commence par / et ne contient que des lettres, des chiffres et . _ ~ / -",
+  "d9cd1defd2829680": "La clé propre au fil",
+  "05f2a29daf51d07e": "L’adresse de la passerelle",
+  "d8ba83559e598953": "Une valeur vide",
+  "2ba71d4b421cd138": "T3 Code ne définit pas cette valeur. Utilisez la clé, l’adresse ou rien.",
+  "ce0698ebfef7e6fb": ["L’adresse de la passerelle, puis ", ["path"]],
   "a25bd35d23a77e9a": "Une commande utilise déjà ce nom. Choisissez-en un autre.",
   "9be7fe1b4a4908ea": ["Saisissez entre ", ["min"], " et ", ["max"], " caractères."],
   "919ef6f81dd41eb6": "En veille",
@@ -12699,6 +12707,14 @@
   ],
   "97dc8d17b7903d75": "Mettre à jour",
   "29ae57a173db626e": "Aucune version plus récente n’est encore disponible.",
+  "7ac188b474401a46": "Impossible d’enregistrer les variables",
+  "373a431aa984e70d": "Ajouter une variable",
+  "b80aee6a7a3b1f15": "Chemin après l’adresse (facultatif)",
+  "fdeff5b932246f75": "Suivant",
+  "9ae3279ec45de26c": ["Ce projet a déjà ", ["name"], "."],
+  "a62038f663ebc6b7": "Retirer",
+  "4f98a58a8f112e36": "Ajouter une variable",
+  "f274820b4705cd3e": ["Utiliser ", ["file"]],
   "4e75e24839ff0af8": ["Retirer ", ["name"], " du projet"],
   "37e80263a4e725ab": "Retirer",
   "81ab183754e08ba1": ["Autoriser les agents à utiliser ", ["name"]],
@@ -12821,6 +12837,8 @@
   "ece74a6a5db59887": ["Échec de la suppression de « ", ["project"], " »"],
   "631cdfb02e12bd33": "Désarchiver le projet",
   "ae211d5b43d0bd29": "Masque le projet dans les sélecteurs de projet. Les fils et les fichiers sont conservés.",
+  "1adf67467381f999": "Variables pour les apps",
+  "88e3b5061772e02d": ["Variables pour les apps · ", ["environment"]],
   "fbc4eeaff3065c7c": "Zone dangereuse",
   "728196a992e71c49": "Supprimer ce projet partout",
   "d58cd2a76b084587": "Supprime les entrées de checkout de la machine sélectionnée et leurs fils. Les autres machines et les fichiers sur le disque ne sont pas touchés.",
@@ -15404,6 +15422,26 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " clé d’app créée"],
+        "other": [["count"], " clés d’app créées"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de création de ", ["count"], " clé d’app"],
+        "other": ["Tentative de création de ", ["count"], " clés d’app"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -15488,6 +15526,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "Pour une app qui appelle elle-même des modèles, comme une eval ou un script. Le shell d’un agent reçoit ces variables avec une clé de passerelle propre au fil, et les appels de l’app comptent dans ce fil.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [

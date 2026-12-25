@@ -3543,6 +3543,14 @@
   "c1600e511e771dce": ["O ambiente ", ["environmentId"], " não está conectado."],
   "706d2488c425d873": "Logins e chaves para comandos nos sandboxes deste projeto. Um agente indica o nome do valor de que um comando precisa, e o comando o recebe como variável de ambiente.",
   "2839fda8f264bc95": "Use letras, dígitos e sublinhados, e não comece com um dígito.",
+  "6ab220a47fc9da98": "Shells e outros programas usam este nome. Escolha outro.",
+  "7ca8872969111be0": "O T3 Code ou um agente usa este nome. Escolha outro.",
+  "abbcb5a546445722": "Digite um caminho que comece com / e tenha apenas letras, dígitos e . _ ~ / -",
+  "d9cd1defd2829680": "A chave da própria thread",
+  "05f2a29daf51d07e": "O endereço do gateway",
+  "d8ba83559e598953": "Um valor vazio",
+  "2ba71d4b421cd138": "O T3 Code não define este valor. Use a chave, o endereço ou nada.",
+  "ce0698ebfef7e6fb": ["O endereço do gateway, seguido de ", ["path"]],
   "a25bd35d23a77e9a": "Um comando já usa este nome. Escolha outro.",
   "9be7fe1b4a4908ea": ["Digite de ", ["min"], " a ", ["max"], " caracteres."],
   "919ef6f81dd41eb6": "Em repouso",
@@ -18338,6 +18346,9 @@
   "cd2acbace965052d": "Uma ou duas letras ou números.",
   "fc10b8da35c8560e": "Ou cole qualquer emoji",
   "4051af9bdf152942": "Salvar ícone",
+  "1adf67467381f999": "Variáveis para apps",
+  "7ac188b474401a46": "Não foi possível salvar as variáveis",
+  "a8436e3ceab80365": ["Alterar ", ["name"]],
   "b752d257b98e76e8": "Repositório Git",
   "bf3283f05a785a2d": "Pasta",
   "e9e59cea46148bff": "Ausente",
@@ -18367,6 +18378,25 @@
   "745ae24b44c20aea": ["Substituir o valor de ", ["name"]],
   "81ab183754e08ba1": ["Permitir que agentes usem ", ["name"]],
   "9ae3279ec45de26c": ["Este projeto já tem ", ["name"], "."],
+  "fd7771222f22f843": "Alterar",
+  "a59881f41996f82a": "Remover",
+  "18b571e9c92a129a": [
+    "As variáveis de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " estão desativadas neste projeto."
+  ],
+  "87ffe02f81c711d3": "Adicionar uma variável",
+  "1a7279d9b40bef27": [
+    "Alterar ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bd32b2f62b167f82": "As threads a recebem na próxima vez que o agente delas iniciar.",
   "c978eb836bac1834": "Cole o login ou a chave",
   "9a8be057d0a6aea3": "Adicionar valor",
   "b7088cd1c566d9c9": "Substituir",
@@ -18383,6 +18413,8 @@
   "e178160e3f691fbf": "Estas configurações nunca mais o mostrarão. Os agentes podem usá-lo assim que for salvo, para tudo o que a chave permite. Se um comando o gravar em um arquivo, quem puder abrir os arquivos da thread o verá ali.",
   "d42a5963d29c7bdf": "Revogue também a chave antiga onde ela foi criada, pois um sandbox ainda pode ter uma cópia.",
   "5e30f0a44711f04a": "Nome",
+  "8927bbb505465027": "Valor",
+  "5a26ff6ca8c32058": "Caminho depois do endereço (opcional)",
   "1c7e271fa4073c8d": "Valor",
   "0aed6e958d5fffcd": "Não foi possível salvar a regra de agrupamento",
   "15acc9e2fc4d0919": ["Regra de agrupamento de ", ["path"], " em ", ["environment"]],
@@ -21790,6 +21822,7 @@
   "2188f8c4a49df39f": "pull request pr revisão guiada guia preferências gosto prompt personalizado",
   "461a015c5a76d153": "comandos scripts setup executar servidor dev checkout worktree t3.json importar",
   "fa837fdbe5649031": "pastas rastreadas multi repo workspace code-workspace reescanear adicionar pasta",
+  "d80a2a9cd65693f8": "modelo gateway chave endereço variável de ambiente eval script custo thread t3.json modelEnv",
   "d842bbb512f50220": "sandbox segredo login chave token senha variável de ambiente npm registro privado",
   "56530cce23d87a06": "Ícone do ambiente",
   "1101a5eddb2993e3": "máquina glifo barra lateral mac mini studio notebook desktop servidor nuvem vm",
@@ -24351,6 +24384,26 @@
       }
     ]
   ],
+  "5b899fe41789c625": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Criou ", ["count"], " chave de app"],
+        "other": ["Criou ", ["count"], " chaves de app"]
+      }
+    ]
+  ],
+  "740fea6dd66df132": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou criar ", ["count"], " chave de app"],
+        "other": ["Tentou criar ", ["count"], " chaves de app"]
+      }
+    ]
+  ],
   "a141a7ad5d505ae2": [
     [
       "count",
@@ -24435,6 +24488,7 @@
   "325561509b94daa3": "No sample yet",
   "10ee318dc7d3cbef": "Stressed",
   "4a121c6eb5158083": ["Stressed: ", ["formatMachineReason"], ", ", ["formatAge"]],
+  "88be176efb62fac2": "Para um app que chama modelos por conta própria, como uma eval ou um script. O shell de um agente recebe estas variáveis com uma chave do gateway da própria thread, então as chamadas do app contam nessa thread.",
   "c467a1db86874893": "Agents",
   "cbb8436db5502238": "PR",
   "c8fb00dedf618f0c": [

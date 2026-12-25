@@ -549,29 +549,31 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
-  it.effect("keeps the instance children run on when an older client's write omits it", () =>
-    Effect.gen(function* () {
-      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
-      const mine = ProviderInstanceId.make("codex_mine");
-      const shared = ProviderInstanceId.make("codex");
-      const driver = ProviderDriverKind.make("codex");
-      const saved = { driver, childrenInstanceId: shared };
-      const upsert = (instance: ProviderInstanceConfig) =>
-        serverSettings
-          .updateProviderInstance({ operation: "upsert", instanceId: mine, instance })
-          .pipe(Effect.map((settings) => settings.providerInstances[mine]?.childrenInstanceId));
+  it.effect.each(["childrenInstanceId", "userInstanceId"] as const)(
+    "keeps the instance %s names when an older client's write omits it",
+    (field) =>
+      Effect.gen(function* () {
+        const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+        const mine = ProviderInstanceId.make("codex_mine");
+        const shared = ProviderInstanceId.make("codex");
+        const driver = ProviderDriverKind.make("codex");
+        const saved = { driver, [field]: shared };
+        const upsert = (instance: ProviderInstanceConfig) =>
+          serverSettings
+            .updateProviderInstance({ operation: "upsert", instanceId: mine, instance })
+            .pipe(Effect.map((settings) => settings.providerInstances[mine]?.[field]));
 
-      assert.equal(yield* upsert(saved), shared);
-      assert.equal(yield* upsert({ driver, displayName: "Renamed" }), shared);
-      const patched = yield* serverSettings.updateSettings({
-        providerInstances: { [mine]: { driver }, [shared]: { driver } },
-      });
-      assert.deepEqual(patched.providerInstances, { [mine]: saved, [shared]: { driver } });
+        assert.equal(yield* upsert(saved), shared);
+        assert.equal(yield* upsert({ driver, displayName: "Renamed" }), shared);
+        const patched = yield* serverSettings.updateSettings({
+          providerInstances: { [mine]: { driver }, [shared]: { driver } },
+        });
+        assert.deepEqual(patched.providerInstances, { [mine]: saved, [shared]: { driver } });
 
-      assert.equal(yield* upsert({ driver, childrenInstanceId: mine }), mine);
-      yield* serverSettings.updateProviderInstance({ operation: "remove", instanceId: mine });
-      assert.isUndefined(yield* upsert({ driver }));
-    }).pipe(Effect.provide(layerServerSettings())),
+        assert.equal(yield* upsert({ driver, [field]: mine }), mine);
+        yield* serverSettings.updateProviderInstance({ operation: "remove", instanceId: mine });
+        assert.isUndefined(yield* upsert({ driver }));
+      }).pipe(Effect.provide(layerServerSettings())),
   );
 
   it.effect("refuses to save over a settings file it cannot parse", () =>

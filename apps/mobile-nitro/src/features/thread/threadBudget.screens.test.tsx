@@ -324,6 +324,11 @@ it("refuses a due date that has passed, as Android's picker hands one back", asy
   expect(screen.sent).toEqual([{ environmentId, input: { threadId, dueAt: inHours(5) } }]);
 });
 
+it("says first that it stopped with the thread above", async () => {
+  await using screen = await open({ budget: {}, stoppedBy: "budget-above" }, menu);
+  expect(screen.text()).toBe("Stopped with the thread above.$552 of $600, $48 left");
+});
+
 it("sends a change once while the same one is on its way", async () => {
   await using screen = await open({ budget: {} }, menu);
   const arrived = Promise.withResolvers<void>();

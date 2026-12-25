@@ -6,12 +6,14 @@ import {
   PrimaryConnectionTarget,
 } from "@t3tools/client-runtime/connection";
 import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { budgetStopCause } from "@t3tools/client-runtime/state/threadBudgetStop";
 import { DEFAULT_SIDEBAR_ROW_LAYOUT } from "@t3tools/client-runtime/thread-row-layout";
 import {
   AuthOrchestrationOperateScope,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   type OrchestrationV2ThreadShell,
+  type ScopedThreadRef,
   type ServerConfig,
   type ThreadBudget,
   type ThreadBudgetAgent,
@@ -51,6 +53,7 @@ const HOUR_MS = 3_600_000;
 const NOW = Date.parse("2026-01-05T18:00:00Z");
 const ELSEWHERE = EnvironmentId.make("elsewhere");
 const START = DateTime.makeUnsafe("2026-01-01T00:00:00Z");
+const ABOVE = ThreadBudgetId.make("budget-above");
 const inHours = (hours: number) => DateTime.makeUnsafe(NOW + hours * HOUR_MS);
 
 const budgetOf = (fields: Partial<ThreadBudget>): ThreadBudget => ({
@@ -80,6 +83,7 @@ type Phone = {
   readonly usedUsd?: number;
   readonly read?: Partial<ThreadBudgetRead>;
   readonly stoppedBy?: string;
+  readonly above?: { readonly thread: ScopedThreadRef; readonly title: string | null };
   readonly linkedMachine?: string;
   readonly connected?: boolean;
   readonly mayChange?: boolean;
@@ -102,6 +106,13 @@ async function open(phone: Phone, screen: (shell: OrchestrationV2ThreadShell) =>
             ],
           },
         }),
+    ...(phone.above && phone.above.thread.environmentId !== environmentId
+      ? {
+          budgetsAbove: [
+            { id: ABOVE, from: phone.above.thread, stopUsd: 750, dueAt: null, revision: 1 },
+          ],
+        }
+      : {}),
   };
   const registry = AtomRegistry.make();
   const holds = <Value,>(atom: Atom.Atom<Value>, value: Value) => {
@@ -165,6 +176,23 @@ async function open(phone: Phone, screen: (shell: OrchestrationV2ThreadShell) =>
           : [{ environmentId: ELSEWHERE, label: phone.linkedMachine }],
     }),
   );
+  if (phone.above) {
+    const { thread: above, title } = phone.above;
+    const isHere = above.environmentId === environmentId;
+    holds(
+      threadBudgets.ownersAtom(environmentId),
+      new Map(isHere ? [[ABOVE, above.threadId]] : []),
+    );
+    holds(
+      environmentThreadShells.threadShellAtom(above),
+      title === null
+        ? null
+        : presentThreadShell(above.environmentId, {
+            ...makeRawThreadShell({ id: above.threadId }),
+            title,
+          }),
+    );
+  }
   holds(threadBudgets.amountsAtom(thread), {
     threadId,
     budgetId: budget.id,
@@ -266,6 +294,7 @@ const lines = (shell: OrchestrationV2ThreadShell, fold: "folded" | "open" = "fol
     thread={thread}
     budget={shell.budget!}
     isSettled={false}
+    isStoppedAbove={budgetStopCause(shell)?.by === "above"}
     fold={fold}
     onFold={vi.fn()}
     agentsMaxHeight={200}
@@ -456,6 +485,31 @@ it("names the machine whose budget stopped a thread, and links only a thread it 
   expect(await shown("", "build-box")).toEqual(["Stopped by a budget on build-box", "link"]);
   expect(await shown("Checkout")).toEqual(["Stopped by the budget of Checkout", "text"]);
   expect(await shown("")).toEqual(["Stopped by a budget on another machine", "text"]);
+});
+
+it("says in the details which thread it stopped with, and links one it can open", async () => {
+  const shown = async (phone: Partial<Phone>) => {
+    await using screen = await open({ budget: {}, stoppedBy: ABOVE, ...phone }, lines);
+    expect(screen.text()).toContain("$48 left");
+    return screen
+      .labels()
+      .filter((label) => label.startsWith("Stopped"))
+      .map((label) => [label, screen.control(label).textContent, screen.control(label).role]);
+  };
+  const here = { environmentId, threadId: ThreadId.make("above") };
+  const elsewhere = { ...here, environmentId: ELSEWHERE };
+  const named = "Stopped with Checkout.";
+  const unnamed = "Stopped with the thread above.";
+  expect(await shown({ above: { thread: here, title: "Checkout" } })).toEqual([
+    [named, named, "link"],
+  ]);
+  expect(
+    await shown({ above: { thread: elsewhere, title: null }, linkedMachine: "build-box" }),
+  ).toEqual([[unnamed, unnamed, "link"]]);
+  expect(await shown({ above: { thread: elsewhere, title: null } })).toEqual([
+    [unnamed, unnamed, "text"],
+  ]);
+  expect(await shown({ stoppedBy: "budget" })).toEqual([]);
 });
 
 it("marks the thread in the list by what is left, or by the budget that stopped it", async () => {

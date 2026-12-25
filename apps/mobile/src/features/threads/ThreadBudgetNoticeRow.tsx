@@ -1,22 +1,17 @@
-import { useAtomValue } from "@effect/atom-react";
 import {
   threadBudgetNoticeLine,
   threadBudgetNoticeText,
 } from "@t3tools/client-runtime/state/threadBudgetNotice";
 import type { EnvironmentId, ScopedThreadRef, ThreadBudgetNotice } from "@t3tools/contracts";
 import type * as DateTime from "effect/DateTime";
-import { Atom } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
-import { useLinkedEnvironments } from "../../state/peerLinks";
-import { environmentIdentitiesAtom, environmentPresentations } from "../../state/presentation";
 import { useMessageTimeFormatter } from "./useMessageTimeFormatter";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "./useOpenLinkedThread";
+import { useThreadAbove } from "./useThreadAbove";
 import { WorkLogIconSlot, WorkLogPressable } from "./work-log-layout";
-
-const NO_PRESENTATION = Atom.make(null);
 
 export function ThreadBudgetNoticeRow(props: {
   readonly environmentId: EnvironmentId;
@@ -28,10 +23,15 @@ export function ThreadBudgetNoticeRow(props: {
   const gt = useGT();
   const m = useMessages();
   const format = useMessageTimeFormatter();
-  const { machine, openThread } = useThreadAbove(props.environmentId, props.notice);
+  const above = props.notice.kind === "stopped" ? props.notice.above : null;
+  const { machine, linked } = useThreadAbove(props.environmentId, above);
+  const open = useOpenLinkedThread();
+  const openRead = useOpenLinkedThreadRead();
   const line = threadBudgetNoticeLine(props.notice, props.at, format, m, () => machine);
   const { link } = line;
   const isStopped = props.notice.kind === "stopped";
+  const openThread = (thread: ScopedThreadRef) =>
+    linked === null ? open(thread) : openRead(thread, linked, above?.title || null);
 
   return (
     <WorkLogPressable
@@ -71,40 +71,4 @@ export function ThreadBudgetNoticeRow(props: {
       ) : null}
     </WorkLogPressable>
   );
-}
-
-function useThreadAbove(environmentId: EnvironmentId, notice: ThreadBudgetNotice) {
-  const open = useOpenLinkedThread();
-  const openRead = useOpenLinkedThreadRead();
-  const above = notice.kind === "stopped" ? notice.above : null;
-  const elsewhere =
-    above !== null && above.environmentId !== environmentId ? above.environmentId : null;
-  const phase = useAtomValue(
-    elsewhere === null ? NO_PRESENTATION : environmentPresentations.presentationAtom(elsewhere),
-    (environment) => environment?.connection.phase ?? null,
-  );
-  const ownName = useAtomValue(
-    environmentIdentitiesAtom,
-    (machines) =>
-      machines.find((machine) => machine.environmentId === above?.environmentId)?.label ?? null,
-  );
-  const readsThrough = elsewhere !== null && phase !== "connected" ? elsewhere : null;
-  const linkedNames = useLinkedEnvironments(
-    readsThrough === null ? null : environmentId,
-    readsThrough === null ? [] : [readsThrough],
-  );
-  const linkedName = readsThrough === null ? undefined : linkedNames.get(readsThrough);
-  return {
-    machine: ownName ?? linkedName ?? null,
-    openThread: (thread: ScopedThreadRef) => {
-      if (linkedName === undefined) open(thread);
-      else {
-        openRead(
-          thread,
-          { viaEnvironmentId: environmentId, label: linkedName },
-          above?.title || null,
-        );
-      }
-    },
-  };
 }

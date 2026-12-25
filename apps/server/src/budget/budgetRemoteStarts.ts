@@ -3,20 +3,15 @@ import {
   type OrchestrationV2ThreadPause,
   OrchestratorMcpFailure,
   type OrchestratorMcpThreadReadResult,
+  pauseOf,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import { startRefusedText } from "./budgetStarts.ts";
-
-const startsThread = (toolName: string, { action }: { readonly action?: unknown }) =>
-  toolName === "t3_thread_launch" || (toolName === "t3_thread_transfer" && action === "fork");
+import { startRefusal } from "../orchestration-v2/ThreadPause.ts";
 
 export const refuseStartWhileStopped = Effect.fn("budget.refuseStartWhileStopped")(function* <R>(
-  caller: {
-    readonly title: string;
-    readonly pause?: OrchestrationV2ThreadPause | null | undefined;
-  },
+  caller: { readonly pause?: OrchestrationV2ThreadPause | null | undefined },
   toolName: string,
   args: { readonly action?: unknown; readonly threadId?: unknown },
   readThere: (
@@ -27,14 +22,16 @@ export const refuseStartWhileStopped = Effect.fn("budget.refuseStartWhileStopped
     R
   >,
 ) {
-  if (!isStoppedByBudget(caller)) return;
+  const pause = pauseOf(caller);
+  if (pause === null || !isStoppedByBudget(caller)) return;
+  const forks = toolName === "t3_thread_transfer" && args.action === "fork";
   const opensThread =
     toolName === "t3_thread_send" &&
     typeof args.threadId === "string" &&
     (yield* readThere(ThreadId.make(args.threadId))).recentRuns.length === 0;
-  if (!opensThread && !startsThread(toolName, args)) return;
+  if (!opensThread && !forks) return;
   return yield* new OrchestratorMcpFailure({
     code: "invalid_request",
-    message: startRefusedText(caller),
+    message: startRefusal(pause),
   });
 });

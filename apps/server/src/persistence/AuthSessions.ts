@@ -15,7 +15,11 @@ import {
   ServerAuthSessionMethod,
 } from "@t3tools/contracts";
 
-import { ensurePeerLinkSessions, recordPairedMachine } from "../auth/peerLinkSessions.ts";
+import {
+  ensurePeerLinkSessions,
+  holdsBudgetLines,
+  recordPairedMachine,
+} from "../auth/peerLinkSessions.ts";
 import {
   type AuthSessionRepositoryError,
   PersistenceDecodeError,
@@ -129,6 +133,9 @@ export class AuthSessionRepository extends Context.Service<
     readonly listActive: (
       input: ListActiveAuthSessionsInput,
     ) => Effect.Effect<ReadonlyArray<AuthSessionRecord>, AuthSessionRepositoryError>;
+    readonly holdsBudgetLines: (
+      sessionId: AuthSessionId,
+    ) => Effect.Effect<boolean, AuthSessionRepositoryError>;
     readonly revoke: (
       input: RevokeAuthSessionInput,
     ) => Effect.Effect<boolean, AuthSessionRepositoryError>;
@@ -610,6 +617,17 @@ export const make = Effect.gen(function* () {
     createIfAbsent,
     getById,
     listActive,
+    holdsBudgetLines: (sessionId) =>
+      holdsBudgetLines(sql, sessionId).pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError(
+          (cause) =>
+            new PersistenceSqlError({
+              operation: "AuthSessionRepository.holdsBudgetLines:query",
+              cause,
+            }),
+        ),
+      ),
     revoke,
     extend,
     revokeAllExcept,

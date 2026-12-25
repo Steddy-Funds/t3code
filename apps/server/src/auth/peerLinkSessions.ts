@@ -30,6 +30,11 @@ export const setHoldsBudgetLines = (
   ON CONFLICT (session_id) DO UPDATE SET holds_budget_lines = excluded.holds_budget_lines
 `;
 
+export const holdsBudgetLines = (sql: SqlClient.SqlClient, sessionId: AuthSessionId) =>
+  sql`
+    SELECT 1 FROM peer_link_sessions WHERE session_id = ${sessionId} AND holds_budget_lines = 1
+  `.pipe(Effect.map((rows) => rows.length > 0));
+
 export interface PeerLinkSession {
   readonly sessionId: AuthSessionId;
   readonly environmentId: EnvironmentId | null;

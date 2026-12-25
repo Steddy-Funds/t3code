@@ -49,6 +49,7 @@ import type { ProjectionTimelinePageOptions } from "../orchestration-v2/Projecti
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { startRefusal } from "../orchestration-v2/ThreadPause.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -1089,7 +1090,7 @@ it.effect("starts nothing on a linked environment while a budget has the caller 
         });
         expect(failureOf(refused), name).toMatchObject({
           code: "invalid_request",
-          message: expect.stringContaining('A budget stopped "thread:laptop-stopped"'),
+          message: startRefusal(stoppedByBudget),
         });
       }
       const send = {
@@ -1102,11 +1103,13 @@ it.effect("starts nothing on a linked environment while a budget has the caller 
       expect([launches, forkKeys]).toEqual([[], []]);
       expect(sends).toHaveLength(1);
 
-      const caller = { title: "Stopped", pause: stoppedByBudget };
-      const opening = yield* refuseStartWhileStopped(caller, "t3_thread_send", send, () =>
-        Effect.succeed({ recentRuns: [] }),
+      const opening = yield* refuseStartWhileStopped(
+        { pause: stoppedByBudget },
+        "t3_thread_send",
+        send,
+        () => Effect.succeed({ recentRuns: [] }),
       ).pipe(Effect.flip);
-      expect(opening.code).toBe("invalid_request");
+      expect(opening.message).toBe(startRefusal(stoppedByBudget));
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

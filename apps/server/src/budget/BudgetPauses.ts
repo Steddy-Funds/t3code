@@ -12,10 +12,14 @@ export interface BudgetStoppedThread {
   readonly budgetId: ThreadBudgetId;
 }
 
+export interface BudgetPausedThread extends BudgetStoppedThread {
+  readonly isHeldByLoad: boolean;
+}
+
 export class BudgetPauses extends Context.Service<
   BudgetPauses,
   {
-    readonly stopped: Effect.Effect<ReadonlyArray<BudgetStoppedThread>, ThreadBudgetError>;
+    readonly stopped: Effect.Effect<ReadonlyArray<BudgetPausedThread>, ThreadBudgetError>;
     readonly stop: (at: BudgetStoppedThread) => Effect.Effect<void, ThreadBudgetError>;
     readonly goOn: (at: BudgetStoppedThread) => Effect.Effect<void, ThreadBudgetError>;
   }

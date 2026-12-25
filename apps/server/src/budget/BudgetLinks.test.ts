@@ -44,6 +44,7 @@ import * as AppKeys from "../appKeys/AppKeys.ts";
 import * as AppKeyRows from "../appKeys/appKeyRows.ts";
 import * as ThreadAppUsage from "../appKeys/ThreadAppUsage.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as LinkStops from "../auth/LinkStops.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -121,6 +122,7 @@ const layerMachine = (environmentId: EnvironmentId) =>
     BudgetStore.layer,
     RuntimeLayer.layerEventSink,
     IdAllocator.layer,
+    LinkStops.layer,
     EnvironmentAuth.layer.pipe(
       Layer.provide(ManagedPolicy.layerTest()),
       Layer.provide(ServerSecretStore.layer),
@@ -260,8 +262,8 @@ const countOn = (machine: Machine, top: ThreadId, since: number): CountOn => {
   };
 };
 
-const countingOf = (machine: Machine): BudgetCounting.BudgetCounting["Service"] => ({
-  readAll: (asks) =>
+const countingOf = (machine: Machine): BudgetCounting.BudgetCounting["Service"] => {
+  const readAll: BudgetCounting.BudgetCounting["Service"]["readAll"] = (asks) =>
     Effect.sync(
       () =>
         new Map(
@@ -288,8 +290,9 @@ const countingOf = (machine: Machine): BudgetCounting.BudgetCounting["Service"] 
             ];
           }),
         ),
-    ),
-});
+    );
+  return { readAll, readSoon: readAll };
+};
 
 const urlOf = ({ id }: Machine) => `http://${id}`;
 
@@ -759,6 +762,13 @@ const stoppedWhileCutOff = Effect.gen(function* () {
   return { laptop, box, link, top, child };
 });
 
+const stoppedThreadsOn = Effect.fnUntraced(function* (machine: Machine, link: Link) {
+  const auth = Context.get(machine.context, EnvironmentAuth.EnvironmentAuth);
+  const shown = (yield* auth.listSessions()).find(({ sessionId }) => sessionId === link.sessionId);
+  assert.isDefined(shown);
+  return shown?.stoppedThreads;
+});
+
 describe("a budget over an agent on a linked machine", () => {
   it.effect("stops it at what is left while cut off, and lets it go on once the link is back", () =>
     Effect.gen(function* () {
@@ -877,11 +887,20 @@ describe("a budget over an agent on a linked machine", () => {
       yield* start(box);
       yield* look(box);
       assert.isTrue(yield* isStopped(box, child));
-      const auth = Context.get(box.context, EnvironmentAuth.EnvironmentAuth);
-      assert.include(
-        (yield* auth.listSessions()).map(({ sessionId }) => sessionId),
-        link.sessionId,
-      );
+      assert.equal(yield* stoppedThreadsOn(box, link), 1);
+      const pauses = Context.get(box.context, ThreadPauseService.ThreadPauseService);
+      yield* pauses.add(child, {
+        type: "load",
+        id: "load:1",
+        at: DateTime.formatIso(yield* DateTime.now),
+        reason: { rule: "cpu", value: 99, threshold: 90, shareOfLoad: 1 },
+        containersPaused: [],
+      });
+      yield* look(box);
+      assert.isUndefined(yield* stoppedThreadsOn(box, link));
+      yield* pauses.drop(child, "load:1");
+      yield* look(box);
+      assert.equal(yield* stoppedThreadsOn(box, link), 1);
 
       laptop.links.clear();
       yield* revoke(link);

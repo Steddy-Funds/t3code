@@ -1,4 +1,9 @@
-import type { EnvironmentId, ThreadBudgetNotice } from "@t3tools/contracts";
+import type {
+  AuthSessionId,
+  EnvironmentId,
+  ThreadBudgetNotice,
+  ThreadId,
+} from "@t3tools/contracts";
 
 import type { BudgetStoppedThread } from "./BudgetPauses.ts";
 import { type HeldLine, isHeldOut, lineStopText } from "./budgetLines.ts";
@@ -9,6 +14,7 @@ export interface BudgetStop {
   readonly at: BudgetStoppedThread;
   readonly thread: BudgetThread;
   readonly isTop: boolean;
+  readonly linkSessionId: AuthSessionId | null;
   readonly key: string;
   readonly text: string;
   readonly notice: ThreadBudgetNotice;
@@ -34,6 +40,7 @@ export const stopsOf = (
       at: { threadId: thread.id, budgetId: one.budget.id },
       thread,
       isTop,
+      linkSessionId: null,
       key: `budget-stop:${one.budget.id}:${one.budget.changedAt.epochMilliseconds}`,
       text: stopLine(one.parts, above),
       notice: { kind: "stopped", budgetId: one.budget.id, ...one.parts, above },
@@ -50,6 +57,7 @@ export const lineStopsOf = (held: ReadonlyArray<HeldLine>): ReadonlyArray<Budget
     const label = one.threads.find(({ linkLabel }) => linkLabel !== null)?.linkLabel;
     const title = line.title ?? label ?? "The thread on another machine";
     const stop = {
+      linkSessionId: line.linkSessionId,
       key: `budget-stop:${line.id}:${line.linkSessionId}:${line.revision}`,
       text: lineStopText(one, title),
       notice: {
@@ -67,3 +75,21 @@ export const lineStopsOf = (held: ReadonlyArray<HeldLine>): ReadonlyArray<Budget
       ...stop,
     }));
   });
+
+export const stoppedThreadsByLink = (
+  stops: ReadonlyArray<BudgetStop>,
+  isHeldByLoad: (threadId: ThreadId) => boolean,
+): ReadonlyMap<AuthSessionId, number> => {
+  const counts = new Map<AuthSessionId, number>();
+  for (const [threadId, together] of Map.groupBy(stops, ({ thread }) => thread.id)) {
+    const isShown = together.some(
+      ({ isTop, thread }) => isTop && !thread.isArchived && !thread.isSettled,
+    );
+    const isHeldHere =
+      isHeldByLoad(threadId) || together.some(({ linkSessionId }) => linkSessionId === null);
+    if (!isShown || isHeldHere) continue;
+    for (const linkSessionId of new Set(together.flatMap((stop) => stop.linkSessionId ?? [])))
+      counts.set(linkSessionId, (counts.get(linkSessionId) ?? 0) + 1);
+  }
+  return counts;
+};

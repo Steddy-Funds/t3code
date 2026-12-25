@@ -249,6 +249,7 @@ import {
   RELAY_URL_SECRET,
 } from "./cloud/config.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import * as LinkStops from "./auth/LinkStops.ts";
 import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
 import * as CloudHttp from "./cloud/http.ts";
 import * as GuestHttp from "./guest/http.ts";
@@ -1188,7 +1189,7 @@ const layerBudgetLinks = BudgetLinks.layer.pipe(
 const layerThreadBudgets = BudgetMoves.layer.pipe(
   Layer.provideMerge(ThreadBudgetsLive.layer),
   Layer.provide(ThreadBudgetWorker.layer),
-  Layer.provideMerge(BudgetLinesHere.layer),
+  Layer.provideMerge(BudgetLinesHere.layer.pipe(Layer.provide(LinkStops.layer))),
   Layer.provide(
     Layer.merge(layerBudgetLinks, BudgetAppKeys.layer.pipe(Layer.provide(layerAppKeys))),
   ),

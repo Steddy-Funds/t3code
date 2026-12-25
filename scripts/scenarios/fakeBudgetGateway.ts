@@ -46,6 +46,7 @@ const textsOf = (content: unknown): ReadonlyArray<string> =>
 
 interface Conversation {
   readonly finishedCalls: ReadonlyArray<string>;
+  readonly outputs: ReadonlyArray<string>;
   readonly answers: ReadonlyArray<string>;
 }
 
@@ -53,10 +54,12 @@ const conversationIn = (body: Json): Conversation => {
   const calls = new Map<unknown, string>();
   const finished = new Set<unknown>();
   const answers: Array<string> = [];
+  const outputs: Array<string> = [];
   for (const { role, content } of asList(body.messages)) {
     if (role === "assistant") answers.push(...textsOf(content));
-    for (const { type, id, input, tool_use_id, is_error } of asList(content)) {
+    for (const { type, id, input, tool_use_id, is_error, content: inner } of asList(content)) {
       if (type === "tool_use") calls.set(id, JSON.stringify(input));
+      if (type === "tool_result") outputs.push(JSON.stringify(inner));
       if (type === "tool_result" && is_error !== true) finished.add(tool_use_id);
     }
   }
@@ -64,20 +67,24 @@ const conversationIn = (body: Json): Conversation => {
     if (item.role === "assistant") answers.push(...textsOf(item.content));
     if (item.type === "custom_tool_call" || item.type === "function_call")
       calls.set(item.call_id, String(item.input ?? item.arguments));
-    if (item.type === "custom_tool_call_output" || item.type === "function_call_output")
+    if (item.type === "custom_tool_call_output" || item.type === "function_call_output") {
+      outputs.push(JSON.stringify(item.output));
       finished.add(item.call_id);
+    }
   }
   return {
     finishedCalls: [...calls].flatMap(([id, input]) => (finished.has(id) ? [input] : [])),
+    outputs,
     answers,
   };
 };
 
 const ASIDES = ["[SUGGESTION MODE", "Predict the human user's next message"];
 
-const NOTHING_SAID: Conversation = { finishedCalls: [], answers: [] };
+const NOTHING_SAID: Conversation = { finishedCalls: [], outputs: [], answers: [] };
 
 const pieceMark = (name: string) => `[[piece:${name}]]`;
+const endMark = (name: string) => `[[ended:${name}]]`;
 
 const spelled = (seconds: number) =>
   [
@@ -289,11 +296,11 @@ export class FakeBudgetGateway {
     };
   }
 
-  #isDone(role: string, step: Step, { finishedCalls, answers }: Conversation) {
+  #isDone(role: string, step: Step, { finishedCalls, outputs, answers }: Conversation) {
     if (step.do === "work") return this.#released.has(role);
     if (step.do === "say") return answers.some((answer) => answer.includes(step.text));
-    const mark = step.do === "piece" ? pieceMark(step.name) : roleMark(step.role);
-    return finishedCalls.some((call) => call.includes(mark));
+    if (step.do === "piece") return outputs.some((output) => output.includes(endMark(step.name)));
+    return finishedCalls.some((call) => call.includes(roleMark(step.role)));
   }
 
   #next(role: string, conversation: Conversation): Step {
@@ -311,7 +318,7 @@ export class FakeBudgetGateway {
     const sleep = `sleep ${step.seconds ?? 2}`;
     if (step.do === "work") return sleep;
     const note = (when: string) => `echo '${when} ${step.name}' >> '${this.piecesFile}'`;
-    return `: '${pieceMark(step.name)}'; ${note("start")}; ${sleep}; ${note("end")}`;
+    return `: '${pieceMark(step.name)}'; ${note("start")}; ${sleep}; ${note("end")}; echo '${endMark(step.name)}'`;
   }
 
   async #answer(request: NodeHttp.IncomingMessage, response: NodeHttp.ServerResponse) {

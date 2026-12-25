@@ -414,6 +414,30 @@ const resolveCanonicalWorkspaceFile = Effect.fn("AssetAccess.resolveCanonicalWor
   },
 );
 
+export const projectIconAsset = Effect.fn("AssetAccess.projectIconAsset")(function* (project: {
+  readonly workspaceRoot: string;
+  readonly faviconPath: string | undefined;
+}) {
+  const path = yield* Path.Path;
+  const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
+  const faviconResolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
+  const chosen = project.faviconPath;
+  const workspaceRoot = yield* workspacePaths.normalizeWorkspaceRoot(project.workspaceRoot);
+  const found = yield* faviconResolver.resolvePath(workspaceRoot, chosen);
+  if (found === null) return null;
+  const isChosenOutside =
+    chosen !== undefined &&
+    path.isAbsolute(chosen) &&
+    path.normalize(found) === path.normalize(chosen);
+  const file = yield* isChosenOutside
+    ? resolveCanonicalFile(found)
+    : resolveCanonicalWorkspaceFile({
+        workspaceRoot,
+        relativePath: path.relative(workspaceRoot, found),
+      });
+  return file === null ? null : yield* projectFaviconAsset(file);
+});
+
 const resolveCanonicalWorkspaceFileForRequest = (input: {
   readonly workspaceRoot: string;
   readonly relativePath: string;

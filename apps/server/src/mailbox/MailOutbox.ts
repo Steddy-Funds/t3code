@@ -3,44 +3,45 @@ import {
   type EnvironmentId,
   type IsoDateTime,
   type MailAgentMessage,
-  type MailAlreadyClosedError,
-  MailboxNotAvailableError,
-  type MailboxStorageError,
-  type MailboxUnreachableError,
+  MailAlreadyClosedError,
+  type MailboxNotAvailableError,
+  MailboxStorageError,
+  MailboxUnreachableError,
   type MailClosing,
   type MailDelivery,
-  type MailDraft,
-  type MailId,
+  MailDraft,
+  MailId,
+  MailKey,
   type MailKind,
-  type MailNotFoundError,
-  type MailSaidDraft,
+  MailMessageId,
+  MailNotFoundError,
+  MailSaidDraft,
   type MailStuck,
   type MailUserMessage,
+  mailWriteBackProblem,
   OrchestratorMcpClientRequestId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Base64Url from "effect/encoding/Base64Url";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
-export class MailDraftRefusedError extends Schema.TaggedError<MailDraftRefusedError>()(
-  "MailDraftRefusedError",
-  { problem: Schema.String },
-) {
-  override get message() {
-    return this.problem;
-  }
-}
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
+import * as MailCarriers from "./MailCarriers.ts";
+import type { Rows } from "./mailDatabase.ts";
+import { MailDraftRefusedError, type MailFileUnreadableError, packDraft } from "./mailPacking.ts";
+import { mailSenderOf } from "./mailSender.ts";
+import * as OutboxFiles from "./OutboxFiles.ts";
+import * as OutboxStore from "./OutboxStore.ts";
 
-export class MailFileUnreadableError extends Schema.TaggedError<MailFileUnreadableError>()(
-  "MailFileUnreadableError",
-  { path: Schema.String, cause: Schema.optionalKey(Schema.Defect()) },
-) {
-  override get message() {
-    return `The file ${this.path} couldn't be read, so the mail wasn't sent.`;
-  }
-}
+export { MailDraftRefusedError, MailFileUnreadableError } from "./mailPacking.ts";
 
 export class MailRequestReusedError extends Schema.TaggedError<MailRequestReusedError>()(
   "MailRequestReusedError",
@@ -125,13 +126,284 @@ export class MailOutbox extends Context.Service<
   }
 >()("t3/mailbox/MailOutbox") {}
 
-const notAvailable = (operation: string) => () =>
-  Effect.fail(new MailboxNotAvailableError({ operation }));
+type RequestId = typeof OrchestratorMcpClientRequestId.Type;
 
-export const layer = Layer.succeed(MailOutbox, {
-  send: notAvailable("outbox.send"),
-  reply: notAvailable("outbox.reply"),
-  list: notAvailable("outbox.list"),
-  read: notAvailable("outbox.read"),
-  withdraw: notAvailable("outbox.withdraw"),
+const refusedDraft = Effect.mapError(
+  (error: Schema.SchemaError) => new MailDraftRefusedError({ problem: error.message }),
+);
+
+const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
+
+const encodeDraft = Schema.encodeEffect(MailDraft);
+const encodeSaid = Schema.encodeEffect(MailSaidDraft);
+const decodeKey = Schema.decodeUnknownEffect(MailKey);
+
+const statusOf = (
+  mail: OutboxStore.OutgoingMail,
+  said: ReadonlyArray<OutboxStore.OutboxSaid>,
+  stuck: MailStuck["reason"] | null,
+  now: IsoDateTime,
+): SentMailState => {
+  const { deliverAt } = mail.envelope.draft;
+  const isLater = deliverAt !== undefined && deliverAt > now;
+  if (mail.lostAt !== null) return { state: "queued", stuck: "link_refused" };
+  if (mail.closing !== null) return { state: "closed", closing: mail.closing };
+  if (mail.deliveredAt === null) {
+    return isLater
+      ? { state: "scheduled", deliverAt, atMailbox: false }
+      : { state: "queued", stuck };
+  }
+  if (isLater) return { state: "scheduled", deliverAt, atMailbox: true };
+  const waits = said.some(
+    (each) => each.by === "agent" && each.deliveredAt === null && each.refusedAt === null,
+  );
+  if (waits) return { state: "queued", stuck };
+  return { state: said.at(-1)?.by === "user" ? "answered" : "open" };
+};
+
+const messageOf = (said: OutboxStore.OutboxSaid): SentMailMessage =>
+  said.by === "agent"
+    ? { ...said.message, seq: said.seq }
+    : { ...said.message, delivery: said.arrival ?? { reached: "not_yet" } };
+
+const make = Effect.gen(function* () {
+  const store = yield* OutboxStore.OutboxStore;
+  const files = yield* OutboxFiles.OutboxFiles;
+  const carriers = yield* MailCarriers.MailCarriers;
+  const settings = yield* ServerSettingsService;
+  const environment = yield* ServerEnvironment.ServerEnvironment;
+  const random = yield* SecureRandom.SecureRandom;
+  const services = yield* Effect.context<
+    Effect.Services<ReturnType<typeof mailSenderOf>> | Effect.Services<ReturnType<typeof packDraft>>
+  >();
+
+  const mailboxNow = settings.getSettings.pipe(
+    Effect.map(({ mailbox }) => mailbox.environmentId),
+    Effect.mapError((cause) => new MailboxStorageError({ operation: "outbox.settings", cause })),
+    Effect.filterOrElse(Predicate.isNotNullish, () => environment.getEnvironmentId),
+  );
+
+  const shown = Effect.fn("MailOutbox.shown")(function* (
+    mail: OutboxStore.OutgoingMail,
+    now: IsoDateTime,
+  ) {
+    const said = yield* store.said(mail.id);
+    const { title, kind } = mail.envelope.draft;
+    const sent: SentMail = {
+      id: mail.id,
+      title,
+      kind,
+      sentAt: mail.envelope.sentAt,
+      mailbox: mail.mailbox,
+      status: statusOf(mail, said, store.stuckReason(mail.mailbox), now),
+    };
+    return { sent, said };
+  });
+
+  const own = Effect.fn("MailOutbox.own")(function* (caller: MailCaller, mailId: MailId) {
+    return (yield* store.mailOf(caller, mailId)) ?? (yield* new MailNotFoundError({ mailId }));
+  });
+
+  const sentMail = Effect.fn("MailOutbox.sentMail")(function* (caller: MailCaller, mailId: MailId) {
+    return (yield* shown(yield* own(caller, mailId), yield* nowIso)).sent;
+  });
+
+  const requestOf = (clientRequestId: RequestId | undefined, content: unknown) =>
+    clientRequestId === undefined ? null : { id: clientRequestId, content };
+
+  const answeredBefore = Effect.fn("MailOutbox.answeredBefore")(function* (
+    caller: MailCaller,
+    request: ReturnType<typeof requestOf>,
+  ) {
+    if (request === null) return null;
+    const before = yield* store.requestOf(caller, request.id);
+    if (before === null) return null;
+    return Equal.equals(before.content, request.content)
+      ? before.mailId
+      : yield* new MailRequestReusedError({ clientRequestId: request.id });
+  });
+
+  const once = Effect.fn("MailOutbox.once")(function* <Unwritten, Refused, Needed>({
+    caller,
+    clientRequestId,
+    content,
+    write,
+  }: {
+    readonly caller: MailCaller;
+    readonly clientRequestId: RequestId | undefined;
+    readonly content: unknown;
+    readonly write: (
+      messageId: MailMessageId,
+      request: OutboxStore.OutboxRequest | null,
+    ) => Effect.Effect<Rows<MailId, Refused>, Unwritten, Needed>;
+  }) {
+    const request = requestOf(clientRequestId, content);
+    const known = yield* answeredBefore(caller, request).pipe(store.read("outbox.request"));
+    if (known !== null) return known;
+    const messageId = MailMessageId.make(yield* random.uuidV4());
+    return yield* write(messageId, request).pipe(
+      Effect.flatMap((insert) =>
+        Effect.gen(function* () {
+          return (yield* answeredBefore(caller, request)) ?? (yield* insert);
+        }).pipe(store.change("outbox.write")),
+      ),
+      Effect.onError(() => files.drop(messageId)),
+    );
+  });
+
+  const send: MailOutbox["Service"]["send"] = Effect.fn("MailOutbox.send")(function* ({
+    caller,
+    draft,
+    clientRequestId,
+  }) {
+    const content = { mail: yield* encodeDraft(draft).pipe(refusedDraft) };
+    const mailId = yield* once({
+      caller,
+      clientRequestId,
+      content,
+      write: Effect.fnUntraced(function* (messageId, request) {
+        const { said, files, paths } = yield* packDraft(messageId, draft);
+        const mailbox = yield* mailboxNow;
+        const name = yield* carriers.nameOf(mailbox);
+        const from = yield* mailSenderOf(caller).pipe(
+          Effect.mapError((cause) => new MailboxStorageError({ operation: "outbox.from", cause })),
+        );
+        const key = yield* random
+          .randomBytes(32)
+          .pipe(Effect.map(Base64Url.encode), Effect.flatMap(decodeKey), Effect.orDie);
+        const id = MailId.make(messageId);
+        const envelope = { v: 1 as const, id, sentAt: yield* nowIso, draft: said, files, from };
+        return store
+          .addMail({
+            caller,
+            mailbox: { environmentId: mailbox, name },
+            envelope,
+            key,
+            paths,
+            request,
+          })
+          .pipe(Effect.as(id));
+      }),
+    });
+    return yield* sentMail(caller, mailId).pipe(
+      store.read("outbox.sent"),
+      Effect.catchTags({
+        MailNotFoundError: (cause) =>
+          Effect.fail(new MailboxStorageError({ operation: "outbox.sent", cause })),
+      }),
+    );
+  }, Effect.provide(services));
+
+  const mayGoOn = Effect.fn("MailOutbox.mayGoOn")(function* (
+    caller: MailCaller,
+    mailId: MailId,
+    questions: Pick<MailSaidDraft, "questions" | "combined">,
+  ) {
+    const { closing } = yield* own(caller, mailId);
+    if (closing?.outcome === "withdrawn" || closing?.outcome === "returned") {
+      return yield* new MailAlreadyClosedError({ mailId, outcome: closing.outcome });
+    }
+    const earlier = (yield* store.said(mailId)).flatMap((each) =>
+      each.by === "agent" && each.refusedAt === null ? [each.message] : [],
+    );
+    const problem = mailWriteBackProblem(earlier, questions);
+    if (problem !== null) return yield* new MailDraftRefusedError({ problem });
+  });
+
+  const reply: MailOutbox["Service"]["reply"] = Effect.fn("MailOutbox.reply")(function* ({
+    caller,
+    mailId,
+    said: draft,
+    clientRequestId,
+  }) {
+    yield* own(caller, mailId).pipe(store.read("outbox.reply"));
+    const content = { mailId, said: yield* encodeSaid(draft).pipe(refusedDraft) };
+    yield* once({
+      caller,
+      clientRequestId,
+      content,
+      write: Effect.fnUntraced(function* (messageId, request) {
+        yield* mayGoOn(caller, mailId, draft).pipe(store.read("outbox.reply"));
+        const { said, files, paths } = yield* packDraft(messageId, draft);
+        const message = {
+          ...said,
+          id: messageId,
+          at: yield* nowIso,
+          by: "agent" as const,
+          files,
+        };
+        return mayGoOn(caller, mailId, draft).pipe(
+          Effect.andThen(store.addReply({ caller, mailId, message, paths, request })),
+          Effect.as(mailId),
+        );
+      }),
+    });
+    return yield* sentMail(caller, mailId).pipe(store.read("outbox.sent"));
+  }, Effect.provide(services));
+
+  const list: MailOutbox["Service"]["list"] = Effect.fn("MailOutbox.list")(function* ({ caller }) {
+    const now = yield* nowIso;
+    return yield* store.mailsOf(caller).pipe(
+      Effect.flatMap(Effect.forEach((mail) => shown(mail, now))),
+      Effect.map((mails) => mails.map(({ sent }) => sent)),
+      store.read("outbox.list"),
+    );
+  });
+
+  const read: MailOutbox["Service"]["read"] = Effect.fn("MailOutbox.read")(function* ({
+    caller,
+    mailId,
+  }) {
+    const now = yield* nowIso;
+    const { sent, said } = yield* own(caller, mailId).pipe(
+      Effect.flatMap((mail) => shown(mail, now)),
+      store.read("outbox.read"),
+    );
+    return { ...sent, messages: said.map(messageOf) };
+  });
+
+  const withdraw: MailOutbox["Service"]["withdraw"] = Effect.fn("MailOutbox.withdraw")(function* ({
+    caller,
+    mailId,
+  }) {
+    const closeAsWithdrawn = Effect.fnUntraced(function* () {
+      const closedAt = yield* nowIso;
+      yield* store
+        .close(mailId, { outcome: "withdrawn", closedAt })
+        .pipe(store.change("outbox.withdraw"));
+    });
+    const atMailbox = Effect.fnUntraced(function* (mail: OutboxStore.OutgoingMail) {
+      const { mailbox, key, deliveredAt } = mail;
+      return yield* carriers
+        .to(mailbox)
+        .withdraw({ mailId, key })
+        .pipe(
+          Effect.map(({ outcome }) => outcome),
+          Effect.catchTags({
+            MailRefusedError: ({ refused }) =>
+              refused === "mail_not_found" && deliveredAt === null
+                ? Effect.succeed("withdrawn" as const)
+                : Effect.fail(new MailboxUnreachableError({ environmentId: mailbox })),
+            MailboxAwayError: (cause) =>
+              Effect.fail(new MailboxUnreachableError({ environmentId: mailbox, cause })),
+          }),
+        );
+    });
+    yield* Effect.gen(function* () {
+      const mail = yield* own(caller, mailId).pipe(store.read("outbox.withdraw"));
+      if (mail.closing !== null) {
+        if (mail.closing.outcome === "withdrawn") return;
+        return yield* new MailAlreadyClosedError({ mailId, outcome: mail.closing.outcome });
+      }
+      const outcome = mail.attemptedAt === null ? "withdrawn" : yield* atMailbox(mail);
+      if (outcome !== "withdrawn") return yield* new MailAlreadyClosedError({ mailId, outcome });
+      yield* closeAsWithdrawn();
+      if (mail.deliveredAt === null) yield* files.drop(MailMessageId.make(mailId));
+    }).pipe((withdrawing) => store.alone(mailId, withdrawing));
+    return yield* sentMail(caller, mailId).pipe(store.read("outbox.sent"));
+  });
+
+  return MailOutbox.of({ send, reply, list, read, withdraw });
 });
+
+export const layer = Layer.effect(MailOutbox, make);

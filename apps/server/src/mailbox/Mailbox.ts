@@ -79,6 +79,7 @@ import * as MailScreener from "./MailScreener.ts";
 import { incomingOf, isUsersTurn, type StoredStanding, withIncoming } from "./mailStanding.ts";
 import * as MailStore from "./MailStore.ts";
 import * as MailWriter from "./MailWriter.ts";
+import * as OutboxStore from "./OutboxStore.ts";
 
 const UNDO_TIME = Duration.seconds(10);
 const WRITER_TIME = Duration.seconds(90);
@@ -180,6 +181,7 @@ const make = Effect.gen(function* () {
   const { attachmentsDir } = yield* ServerConfig.ServerConfig;
   const store = yield* MailStore.MailStore;
   const files = yield* MailFiles.MailFiles;
+  const outbox = yield* OutboxStore.OutboxStore;
   const writer = yield* MailWriter.MailWriter;
   const screener = yield* MailScreener.MailScreener;
   const push = yield* MailPush.MailPush;
@@ -196,11 +198,15 @@ const make = Effect.gen(function* () {
 
   const snapshotOf = Effect.fn("Mailbox.snapshot")(function* (sentIcons: Set<string>) {
     const now = yield* nowIso;
-    const { mails, closedRevision, newIcons } = yield* Effect.gen(function* () {
+    const { mails, closedRevision, newIcons, stuck } = yield* Effect.gen(function* () {
       const rows = yield* store.inQueue;
       const wanted = new Set(rows.mails.flatMap(({ iconId }) => iconId ?? []));
       const missing = [...wanted].filter((iconId) => !sentIcons.has(iconId));
-      return { ...rows, newIcons: yield* store.icons(missing) };
+      return {
+        ...rows,
+        newIcons: yield* store.icons(missing),
+        stuck: yield* outbox.stuck,
+      };
     }).pipe(store.read("mailbox.changes"));
     for (const iconId of Object.keys(newIcons)) sentIcons.add(iconId);
     const counted = (state: MailboxSnapshot["mails"][number]["status"]["state"]) =>
@@ -211,17 +217,25 @@ const make = Effect.gen(function* () {
       newIcons,
       counts: { open: counted("open"), incoming: counted("incoming") },
       closedRevision,
-      stuck: [],
+      stuck,
     } satisfies MailboxSnapshot;
   });
 
   const changes = Stream.unwrap(
     Effect.gen(function* () {
-      const subscription = yield* store.changes;
+      const mailChanges = yield* store.changes;
+      const outboxChanges = yield* outbox.changes;
       const sentIcons = new Set<string>();
+      const later = Stream.merge(
+        Stream.fromSubscription(mailChanges),
+        Stream.fromSubscription(outboxChanges).pipe(
+          Stream.mapEffect(() => outbox.stuck.pipe(outbox.read("mailbox.stuck"))),
+          Stream.changesWith(Equal.equals),
+        ),
+      );
       return Stream.concat(
         Stream.fromEffect(snapshotOf(sentIcons)),
-        Stream.fromSubscription(subscription).pipe(Stream.mapEffect(() => snapshotOf(sentIcons))),
+        later.pipe(Stream.mapEffect(() => snapshotOf(sentIcons))),
       );
     }),
   );
@@ -232,7 +246,11 @@ const make = Effect.gen(function* () {
       record: shown(mailId, now),
       draft: store.draft(mailId),
     }).pipe(store.read("mailbox.get"));
-    const states = yield* files.statesOf(agentMessagesOf(record).flatMap((said) => said.files));
+    const progress = yield* files.progressOf(
+      mailId,
+      agentMessagesOf(record).flatMap((said) => said.files),
+    );
+    const states = new Map(progress.map(({ sha256, state }) => [sha256, state]));
     const detail = mailDetailOf(record, {
       now,
       draft,

@@ -11,7 +11,7 @@ import {
   type MailFileState,
   type MailId,
   MailKind,
-  type MailMessageId,
+  MailMessageId,
   type MailMessageView,
   mailOpenAsks,
   type MailOrigin,
@@ -73,6 +73,24 @@ export const MailRowSummary = Schema.Struct({
   bundle: Schema.optionalKey(MailBundle),
   iconId: Schema.optionalKey(Schema.String),
 });
+
+export const firstMessageOf = ({ id, sentAt, draft, files }: MailEnvelope): MailAgentMessage => {
+  const { body, questions, combined, actions, panel, documents, cards } = draft;
+  return {
+    id: MailMessageId.make(id),
+    seq: 1,
+    at: sentAt,
+    by: "agent",
+    body,
+    questions,
+    files,
+    ...(combined === undefined ? {} : { combined }),
+    ...(actions === undefined ? {} : { actions }),
+    ...(panel === undefined ? {} : { panel }),
+    ...(documents === undefined ? {} : { documents }),
+    ...(cards === undefined ? {} : { cards }),
+  };
+};
 
 export const standsStill = (said: Said) => said.by === "agent" || said.undoneAt === null;
 

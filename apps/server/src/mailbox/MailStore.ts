@@ -3,7 +3,6 @@ import {
   MailAgentMessage,
   type MailAnswersResponse,
   MailArrival,
-  MailboxStorageError,
   MailEnvelope,
   type MailEventType,
   MailFile,
@@ -21,7 +20,6 @@ import {
   MailWritten,
   ThreadId,
 } from "@t3tools/contracts";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
@@ -30,11 +28,12 @@ import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as SqlError from "effect/sql/SqlError";
 
+import { mailDatabase, type MailDatabase, type Rows } from "./mailDatabase.ts";
 import { sameMailKey } from "./mailKey.ts";
 import {
   type AgentSaid,
+  firstMessageOf,
   type MailRecord,
   MailRowSummary,
   mailSummaryOf,
@@ -127,23 +126,6 @@ const jsonOf = {
   asks: Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown)),
 };
 
-type RowError = SqlError.SqlError | Schema.SchemaError;
-const isRowError = (error: unknown): error is RowError =>
-  SqlError.isSqlError(error) || Schema.isSchemaError(error);
-
-const asStorageError =
-  (operation: string) =>
-  <E>(error: E) =>
-    isRowError(error)
-      ? new MailboxStorageError({ operation, cause: error })
-      : (error as Exclude<E, RowError>);
-
-type InDatabase = (
-  operation: string,
-) => <A, E>(
-  body: Effect.Effect<A, E>,
-) => Effect.Effect<A, Exclude<E, RowError> | MailboxStorageError>;
-
 export interface MailAsk {
   readonly mailId: MailId;
   readonly keyHash: MailKeyHash;
@@ -171,14 +153,9 @@ interface EventDetail {
   readonly messageId?: MailMessageId;
 }
 
-type Rows<A, E = never> = Effect.Effect<A, E | RowError>;
-
 export class MailStore extends Context.Service<
   MailStore,
-  {
-    readonly change: InDatabase;
-    readonly keep: InDatabase;
-    readonly read: InDatabase;
+  MailDatabase & {
     readonly changes: Effect.Effect<PubSub.Subscription<void>, never, Scope.Scope>;
 
     readonly load: (mailId: MailId, now: IsoDateTime) => Rows<MailRecord, MailNotFoundError>;
@@ -449,7 +426,7 @@ const make = Effect.gen(function* () {
     origin,
     now,
   }) {
-    const { draft, files, from, sentAt } = envelope;
+    const { draft, from, sentAt } = envelope;
     const icon = from.project?.icon;
     const iconId =
       icon === undefined
@@ -458,21 +435,7 @@ const make = Effect.gen(function* () {
             Digest.sha256,
             new TextEncoder().encode(yield* jsonOf.icon(icon)),
           );
-    const { body, questions, combined, actions, panel, documents, cards } = draft;
-    const first: MailAgentMessage = {
-      id: MailMessageId.make(envelope.id),
-      seq: 1,
-      at: sentAt,
-      by: "agent",
-      body,
-      questions,
-      files,
-      ...(combined === undefined ? {} : { combined }),
-      ...(actions === undefined ? {} : { actions }),
-      ...(panel === undefined ? {} : { panel }),
-      ...(documents === undefined ? {} : { documents }),
-      ...(cards === undefined ? {} : { cards }),
-    };
+    const first = firstMessageOf(envelope);
     const standing: StoredStanding =
       draft.deliverAt !== undefined && draft.deliverAt > now
         ? { state: "not_due", deliverAt: draft.deliverAt }
@@ -508,20 +471,7 @@ const make = Effect.gen(function* () {
     rows.map(({ mailId }) => MailId.make(mailId));
 
   return MailStore.of({
-    change: (operation) => (body) =>
-      sql.withTransaction(body).pipe(
-        Effect.tap(() => PubSub.publish(changes, undefined)),
-        Effect.mapError(asStorageError(operation)),
-        Effect.uninterruptible,
-      ),
-    keep: (operation) => (body) =>
-      sql
-        .withTransaction(body)
-        .pipe(Effect.mapError(asStorageError(operation)), Effect.uninterruptible),
-    read: (operation) => (body) =>
-      NodeSqliteClient.readOnly(sql.withTransaction(body)).pipe(
-        Effect.mapError(asStorageError(operation)),
-      ),
+    ...mailDatabase(sql, changes),
     changes: PubSub.subscribe(changes),
 
     load,

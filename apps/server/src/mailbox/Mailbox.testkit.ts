@@ -35,9 +35,10 @@ import * as MailPush from "./MailPush.ts";
 import * as MailScreener from "./MailScreener.ts";
 import * as MailStore from "./MailStore.ts";
 import * as MailWriter from "./MailWriter.ts";
+import * as OutboxStore from "./OutboxStore.ts";
 
 const layerMailbox = Layer.mergeAll(Mailbox.layer, MailArrivals.layer).pipe(
-  Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer)),
+  Layer.provideMerge(Layer.mergeAll(MailStore.layer, MailFiles.layer, OutboxStore.layer)),
   Layer.provide(Layer.mergeAll(MailWriter.layer, MailScreener.layer, MailPush.layer)),
 );
 

@@ -1,0 +1,56 @@
+import {
+  EnvironmentId,
+  type MailAnswersRequest,
+  type MailAnswersResponse,
+  type MailDeliverRequest,
+  type MailDeliverResponse,
+  type MailFileHash,
+  MailFileProgress,
+  type MailId,
+  type MailKey,
+  MailRouteRefusal,
+  MailStuck,
+  type MailWithdrawRequest,
+  type MailWithdrawResponse,
+  type MailWriteBackRequest,
+  type MailWriteBackResponse,
+} from "@t3tools/contracts";
+import type * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+export class MailboxAwayError extends Schema.TaggedError<MailboxAwayError>()("MailboxAwayError", {
+  mailbox: EnvironmentId,
+  reason: MailStuck.fields.reason,
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {}
+
+export class MailRefusedError extends Schema.TaggedError<MailRefusedError>()("MailRefusedError", {
+  refused: MailRouteRefusal.fields.refused,
+  file: Schema.optionalKey(MailFileProgress),
+}) {}
+
+export type MailCarrierError = MailboxAwayError | MailRefusedError;
+
+export interface MailFileToSend {
+  readonly mailId: MailId;
+  readonly key: MailKey;
+  readonly sha256: MailFileHash;
+  readonly path: string;
+  readonly offset: number;
+}
+
+export interface MailCarrier {
+  readonly deliver: (
+    input: MailDeliverRequest,
+  ) => Effect.Effect<MailDeliverResponse, MailCarrierError>;
+  readonly writeBack: (
+    input: MailWriteBackRequest,
+  ) => Effect.Effect<MailWriteBackResponse, MailCarrierError>;
+  readonly sendFile: (input: MailFileToSend) => Effect.Effect<MailFileProgress, MailCarrierError>;
+  readonly answers: (
+    input: MailAnswersRequest,
+  ) => Effect.Effect<MailAnswersResponse, MailCarrierError>;
+  readonly withdraw: (
+    input: MailWithdrawRequest,
+  ) => Effect.Effect<MailWithdrawResponse, MailCarrierError>;
+}

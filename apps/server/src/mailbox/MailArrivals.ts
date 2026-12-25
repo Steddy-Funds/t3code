@@ -9,6 +9,7 @@ import {
   type MailDeliverRequest,
   type MailDeliverResponse,
   type MailFileHash,
+  type MailFileProgress,
   type MailId,
   type MailKey,
   MailMessageId,
@@ -30,6 +31,7 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
+import type * as Stream from "effect/Stream";
 
 import type { StoredMailFile } from "./Mailbox.ts";
 import * as MailFiles from "./MailFiles.ts";
@@ -62,6 +64,22 @@ export class MailArrivals extends Context.Service<
       input: MailAnswersRequest,
     ) => Effect.Effect<MailAnswersResponse, MailboxStorageError>;
     readonly withdraw: (input: MailWithdrawRequest) => Effect.Effect<MailOutcome, Refused>;
+    readonly receiveFile: (input: {
+      readonly mailId: MailId;
+      readonly key: MailKey;
+      readonly sha256: MailFileHash;
+      readonly offset: number;
+      readonly body: Stream.Stream<Uint8Array, unknown>;
+    }) => Effect.Effect<
+      MailFileProgress | null,
+      MailFiles.MailFileOffsetError | MailFiles.MailFileSpoiltError | Refused
+    >;
+    readonly adoptFile: (input: {
+      readonly mailId: MailId;
+      readonly key: MailKey;
+      readonly sha256: MailFileHash;
+      readonly path: string;
+    }) => Effect.Effect<MailFileProgress | null, Refused>;
     readonly userFile: (input: {
       readonly mailId: MailId;
       readonly key: MailKey;
@@ -265,6 +283,51 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const agentFileOf = Effect.fn("MailArrivals.agentFileOf")(function* ({
+    mailId,
+    key,
+    sha256,
+  }: {
+    readonly mailId: MailId;
+    readonly key: MailKey;
+    readonly sha256: MailFileHash;
+  }) {
+    const keyHash = yield* hashOf(key);
+    const now = yield* nowIso;
+    const record = yield* loadWithKey(mailId, keyHash, now).pipe(store.read("mailbox.agentFile"));
+    return agentMessagesOf(record)
+      .flatMap((said) => said.files)
+      .find((file) => file.sha256 === sha256);
+  });
+
+  const fileArrived = Effect.fn("MailArrivals.fileArrived")(function* (mailId: MailId) {
+    const now = yield* nowIso;
+    yield* store.load(mailId, now).pipe(
+      Effect.flatMap((record) => store.update(record, {}, now)),
+      store.change("mailbox.fileArrived"),
+    );
+  });
+
+  const receiveFile: MailArrivals["Service"]["receiveFile"] = Effect.fn("MailArrivals.receiveFile")(
+    function* ({ mailId, key, sha256, offset, body }) {
+      const file = yield* agentFileOf({ mailId, key, sha256 });
+      if (file === undefined) return null;
+      const progress = yield* files.receive({ mailId, file, offset, body });
+      if (progress.state === "here") yield* fileArrived(mailId);
+      return progress;
+    },
+  );
+
+  const adoptFile: MailArrivals["Service"]["adoptFile"] = Effect.fn("MailArrivals.adoptFile")(
+    function* ({ mailId, key, sha256, path }) {
+      const file = yield* agentFileOf({ mailId, key, sha256 });
+      if (file === undefined) return null;
+      yield* files.adopt(sha256, path);
+      yield* fileArrived(mailId);
+      return { sha256, state: "here", receivedBytes: file.bytes };
+    },
+  );
+
   const userFile: MailArrivals["Service"]["userFile"] = Effect.fn("MailArrivals.userFile")(
     function* ({ mailId, key, sha256 }) {
       const keyHash = yield* hashOf(key);
@@ -282,7 +345,15 @@ const make = Effect.gen(function* () {
     },
   );
 
-  return MailArrivals.of({ deliver, writeBack, answers, withdraw, userFile });
+  return MailArrivals.of({
+    deliver,
+    writeBack,
+    answers,
+    withdraw,
+    receiveFile,
+    adoptFile,
+    userFile,
+  });
 });
 
 export const layer = Layer.effect(MailArrivals, make);

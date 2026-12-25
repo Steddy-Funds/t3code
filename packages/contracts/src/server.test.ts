@@ -93,6 +93,40 @@ describe("provider status deltas", () => {
     expect(applyServerProviderDeltas([], received)).toEqual([claude]);
   });
 
+  it("keep the outages a reader knows and clear them once they are over", () => {
+    const outage = {
+      kind: "sign_in",
+      model: "gpt",
+      since: "2026-04-10T00:00:00.000Z",
+      message: "503 auth_unavailable: no auth available (providers=codex)",
+      vendor: "codex",
+    };
+    const codex = decodeServerProvider({
+      ...baseProviderSnapshot,
+      outages: [
+        outage,
+        { ...outage, kind: "a_later_kind" },
+        { ...outage, kind: "billing", fixUrl: "https://gateway.example/billing" },
+        { ...outage, kind: "billing", fixUrl: "javascript:alert(1)" },
+      ],
+    });
+    expect(codex.outages).toEqual([
+      outage,
+      { ...outage, kind: "billing", fixUrl: "https://gateway.example/billing" },
+      { ...outage, kind: "billing" },
+    ]);
+
+    const { outages: _, ...recovered } = codex;
+    const codec = Schema.toCodecJson(ServerConfigProviderStatusDeltasPayload);
+    const wire = JSON.parse(
+      JSON.stringify(
+        Schema.encodeSync(codec)({ providers: serverProviderDeltas([codex], [recovered]) }),
+      ),
+    );
+    const received = Schema.decodeUnknownSync(codec)(wire).providers;
+    expect(applyServerProviderDeltas([codex], received)).toEqual([recovered]);
+  });
+
   it("extracts, round-trips, and reapplies provider and usage-limit check stamps", () => {
     const codex = decodeServerProvider({
       ...baseProviderSnapshot,

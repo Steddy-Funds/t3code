@@ -29,6 +29,7 @@ import {
   MessageId,
   EnvironmentId,
   NodeId,
+  ForwardCompatibleOptional,
   ForwardCompatibleUnion,
   ForwardCompatibleUnionArray,
   hasUnknownUnionTag,
@@ -2110,6 +2111,14 @@ export const GoogleAccountVerificationUrl = TrimmedNonEmptyString.check(
   ),
 );
 
+export const OrchestrationV2ProviderFailureOutage = Schema.Literals([
+  "sign_in",
+  "billing",
+  "key_budget",
+  "switched_off",
+]);
+export type OrchestrationV2ProviderFailureOutage = typeof OrchestrationV2ProviderFailureOutage.Type;
+
 /** Producers must redact credentials from diagnostic text before construction. */
 export const OrchestrationV2ProviderFailure = Schema.Struct({
   class: OrchestrationV2ProviderFailureClass,
@@ -2118,6 +2127,7 @@ export const OrchestrationV2ProviderFailure = Schema.Struct({
   retryable: Schema.NullOr(Schema.Boolean),
   resetAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   verificationUrl: Schema.optionalKey(GoogleAccountVerificationUrl),
+  outage: ForwardCompatibleOptional(OrchestrationV2ProviderFailureOutage),
   /** The sandbox the run was to start in, and why it didn't. `message` says it in English. */
   sandbox: Schema.optionalKey(ComputeSandboxStart),
 });

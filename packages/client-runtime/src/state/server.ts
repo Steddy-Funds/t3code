@@ -1925,6 +1925,15 @@ export function createServerEnvironmentAtoms<R, E>(
           ]),
       },
     }),
+    checkProviderOutages: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:check-provider-outages",
+      tag: WS_METHODS.serverCheckProviderOutages,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) =>
+          JSON.stringify([environmentId, input.instanceId, input.model ?? null]),
+      },
+    }),
     updateProvider: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:update-provider",
       tag: WS_METHODS.serverUpdateProvider,

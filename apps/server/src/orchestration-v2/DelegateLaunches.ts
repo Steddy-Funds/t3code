@@ -2,6 +2,7 @@ import type {
   ModelSelection,
   OrchestrationV2TurnItem,
   ProviderInstanceId,
+  ProviderOutage,
   RunAttemptId,
   ServerProvider,
   ServerProviderUsageWindow,
@@ -532,6 +533,10 @@ export class DelegateLaunches extends Context.Service<
           | undefined;
       },
     ) => Effect.Effect<void>;
+    readonly lookNow: (
+      instanceId: ProviderInstanceId,
+      model?: string,
+    ) => Effect.Effect<ReadonlyArray<ProviderOutage>>;
     /** `answered` describes the turn when the provider's model answered it. */
     readonly finish: (
       attemptId: RunAttemptId,
@@ -1195,6 +1200,14 @@ const make = Effect.gen(function* () {
       if (!restoring || quota?.reset) limit(account, now, until);
       else if (quota) account.pressure = transition(account.pressure, now, { type: "probe" });
       yield* signal;
+    }),
+    lookNow: Effect.fn("DelegateLaunches.lookNow")(function* (instanceId, model) {
+      const provider = (yield* providers?.getProviders ?? Effect.succeed([])).find(
+        (candidate) => candidate.instanceId === instanceId,
+      );
+      return (provider?.outages ?? []).filter(
+        (outage) => !model || !outage.model || outage.model === model,
+      );
     }),
     finish: Effect.fn("DelegateLaunches.finish")(function* (attemptId, succeeded, answered) {
       if (!accounts.size) return;

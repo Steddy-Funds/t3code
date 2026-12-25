@@ -238,6 +238,12 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   timeoutMs: Schema.optional(Schema.Finite).annotate({
     description: "Mode 'wait' only. At most 45 s. A timeout does not cancel the child.",
   }),
+  waitForLimit: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "True only after a refusal for a usage limit offers it, for work no other model can do. T3 then starts the task by itself once the limit ends, however long that takes.",
+    }),
+  ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
   runtimeMode: Schema.optional(
     OrchestratorMcpRuntimeMode.annotate({

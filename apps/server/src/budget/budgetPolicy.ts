@@ -273,7 +273,7 @@ export const isRaise = (
 
 export type BudgetActor = "user" | "self" | "above" | "other";
 
-export const mayChange = (
+const mayChange = (
   actor: BudgetActor,
   isMore: boolean,
   {
@@ -298,7 +298,7 @@ export interface BudgetAbove extends BudgetStops {
   readonly usedUsd: number | null;
 }
 
-export const earliestDue = (above: ReadonlyArray<BudgetAbove>) =>
+const earliestDue = (above: ReadonlyArray<BudgetAbove>) =>
   above.reduce<{ readonly title: string; readonly dueAt: DateTime.Utc } | null>(
     (first, { title, dueAt }) =>
       dueAt !== null && (first === null || DateTime.isLessThan(dueAt, first.dueAt))
@@ -307,7 +307,7 @@ export const earliestDue = (above: ReadonlyArray<BudgetAbove>) =>
     null,
   );
 
-export const roomAbove = (above: ReadonlyArray<BudgetAbove>) =>
+const roomAbove = (above: ReadonlyArray<BudgetAbove>) =>
   above.reduce(
     (room, { stopUsd, usedUsd }) =>
       stopUsd === null || usedUsd === null ? room : Math.min(room, Math.max(0, stopUsd - usedUsd)),

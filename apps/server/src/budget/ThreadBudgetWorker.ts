@@ -62,7 +62,7 @@ export class ThreadBudgetWorker extends Context.Service<
   { readonly refresh: Effect.Effect<void> }
 >()("t3/budget/ThreadBudgetWorker") {}
 
-export const tellUserWith =
+const tellUserWith =
   (write: WriteBudget) =>
   (input: {
     readonly threadId: ThreadId;

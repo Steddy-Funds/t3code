@@ -1,6 +1,6 @@
 import type { AnyRouter } from "@tanstack/react-router";
 import type { PendingSubagentRequest } from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { Atom, AtomRegistry } from "effect/reactivity";
@@ -62,6 +62,7 @@ vi.mock(import("../state/threads"), async (original) => {
     environmentThreadShells: {
       ...actual.environmentThreadShells,
       pendingSubagentRequestsAtom: (() => noRequestsAtom) as never,
+      agentsWorkingAtom: (() => agentsAtom) as never,
       get delegatedUnderParentAtom() {
         return noDelegatedAtom as never;
       },
@@ -107,6 +108,7 @@ let registry: AtomRegistry.AtomRegistry;
 const shellAtom = Atom.family((_id: string) => Atom.make<unknown>(null));
 const environmentIdsAtom = Atom.make<ReadonlyArray<string>>([]);
 const noRequestsAtom = Atom.make<ReadonlyMap<string, PendingSubagentRequest>>(new Map());
+const agentsAtom = Atom.make<ReadonlySet<ThreadId>>(new Set<ThreadId>());
 const noDelegatedAtom = Atom.make<ReadonlySet<string>>(new Set<string>());
 const projectsAtom = Atom.make(
   ["project", "other"].map((id) => ({
@@ -233,6 +235,7 @@ function setup() {
   stack.defer(() => useUiStateStore.setState({ sidebarProjectScopeKeys: [] }));
   registry.set(environmentIdsAtom, ["one", "two"]);
   registry.set(noRequestsAtom, new Map());
+  registry.set(agentsAtom, new Set<ThreadId>());
   state.shells.set("one", shell());
   state.shells.set("two", shell());
   focused = false;
@@ -292,6 +295,32 @@ it("notifies for a request added while a cursor-only snapshot keeps the thread l
   );
   await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
   expect(TestNotification.sent[0]?.title).toBe("Approval needed");
+});
+
+it("announces a finished thread once, when its last agent has finished", async () => {
+  await using app = setup();
+  app.setEnvironmentIds(["one"]);
+  app.start();
+  state.shells.set("one", shell());
+  registry.set(agentsAtom, new Set([ThreadId.make("thread")]));
+  state.shells.set(
+    "one",
+    shell({
+      latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" },
+    }),
+  );
+  await vi.dynamicImportSettled();
+  expect(TestNotification.sent).toEqual([]);
+
+  registry.set(agentsAtom, new Set<ThreadId>());
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent[0]?.title).toBe("Thread completed");
+
+  // An agent someone writes to later is not a second completion of this run.
+  registry.set(agentsAtom, new Set([ThreadId.make("thread")]));
+  registry.set(agentsAtom, new Set<ThreadId>());
+  await vi.dynamicImportSettled();
+  expect(TestNotification.sent).toHaveLength(1);
 });
 
 it.each(["hasPendingApprovals"] as const)(

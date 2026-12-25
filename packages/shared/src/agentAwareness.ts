@@ -133,6 +133,8 @@ export interface ProjectThreadAwarenessV2Input {
   >;
   /** What a live subagent below this thread is waiting on the user for. */
   readonly pendingSubagentRequest?: SubagentRequestAwareness | null;
+  /** An agent at any depth below this thread is at work, so its finished run is not the end. */
+  readonly agentsWorking?: boolean;
 }
 
 export function projectThreadAwarenessV2(
@@ -141,7 +143,10 @@ export function projectThreadAwarenessV2(
   const { environmentId, project, thread } = input;
   if (!isListedAppThread(thread, false)) return null;
   const subagentRequest = input.pendingSubagentRequest ?? null;
-  const phase = resolveThreadAwarenessPhaseV2(thread, subagentRequest);
+  const workHolds =
+    input.agentsWorking === true ||
+    backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []);
+  const phase = resolveThreadAwarenessPhaseV2(thread, subagentRequest, workHolds);
   if (phase === null) {
     return null;
   }
@@ -167,7 +172,7 @@ export function projectThreadAwarenessV2(
     (phase === "completed" ||
       phase === "failed" ||
       (phase === "running" && runStatus === "completed")) &&
-    !backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])
+    !workHolds
   ) {
     return null;
   }
@@ -200,6 +205,7 @@ export function projectThreadAwarenessV2(
 function resolveThreadAwarenessPhaseV2(
   thread: ProjectThreadAwarenessV2Input["thread"],
   subagentRequest: SubagentRequestAwareness | null,
+  workHolds: boolean,
 ): AgentAwarenessPhase | null {
   if (thread.pendingRuntimeRequest?.kind === "user_input") return "waiting_for_input";
   if (
@@ -224,10 +230,7 @@ function resolveThreadAwarenessPhaseV2(
     case "waiting":
       return "running";
     case "completed":
-      return backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) ||
-        monitorHoldsWakeCompletion(thread)
-        ? "running"
-        : "completed";
+      return workHolds || monitorHoldsWakeCompletion(thread) ? "running" : "completed";
     case "failed":
       return "failed";
     case "idle":

@@ -192,11 +192,13 @@ describe("resolveBackgroundThreadRunStatus", () => {
     }>;
     readonly latestRunBackgroundWake?: boolean;
     readonly latestRunStopRequested?: boolean;
+    readonly agentsWorking?: boolean;
   }) => {
     const pendingBackgroundTasks = overrides?.pendingBackgroundTasks ?? [];
     return resolveBackgroundThreadRunStatus({
       latestRun: { status: overrides?.status ?? "completed" },
       pendingBackgroundTasks,
+      agentsWorking: overrides?.agentsWorking,
       source: {
         pendingBackgroundTasks,
         latestRunBackgroundWake: overrides?.latestRunBackgroundWake ?? false,
@@ -205,9 +207,10 @@ describe("resolveBackgroundThreadRunStatus", () => {
     });
   };
 
-  it("suppresses Done while awaited background work or a monitor wake holds completion, or when stop was requested", () => {
+  it("suppresses Done while an agent below, awaited background work or a monitor wake holds completion, or when stop was requested", () => {
     const heldCases = [
       { latestRunStopRequested: true },
+      { agentsWorking: true },
       { pendingBackgroundTasks: [{ taskId: "sub-1", kind: "subagent" as const }] },
       {
         pendingBackgroundTasks: [
@@ -239,6 +242,7 @@ describe("resolveBackgroundThreadRunStatus", () => {
     expect(
       threadStatus({
         status: "failed",
+        agentsWorking: true,
         pendingBackgroundTasks: [{ taskId: "sub-1", kind: "subagent" }],
       }),
     ).toBe("failed");

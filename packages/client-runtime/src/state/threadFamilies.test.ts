@@ -158,24 +158,45 @@ describe("createThreadFamilyAtoms", () => {
           } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]),
         ),
       );
-      const parent = row("parent");
-      const child = row("idle-child");
-      const busy = { ...row("busy-child"), status: "running", activityRunStatus: "running" };
-      const removed = row("removed-child");
+      const agentRow = (id: string, parentId: string, agentCount?: number) => {
+        const thread = row(id);
+        const lineage = {
+          ...thread.lineage,
+          parentThreadId: ThreadId.make(parentId),
+          relationshipToParent: "subagent" as const,
+        };
+        return { ...thread, lineage, ...(agentCount === undefined ? {} : { agentCount }) };
+      };
+      const parent = { ...row("parent"), agentCount: 5 };
+      const child = agentRow("idle-child", "parent");
+      const deleted = agentRow("deleted-grandchild", "listed-child");
+      const busy = {
+        ...agentRow("busy-child", "parent"),
+        status: "running",
+        activityRunStatus: "running",
+      };
+      const removed = agentRow("removed-child", "parent");
       const shellSnapshot = {
         schemaVersion: 1,
         snapshotSequence: 3,
         projects: [],
-        threads: [parent],
+        threads: [parent, agentRow("listed-child", "parent", 1)],
         archivedThreads: [],
-      } as OrchestrationV2ShellSnapshot;
+      } as unknown as OrchestrationV2ShellSnapshot;
       const shellAt = (
         generation: number,
         removedAt: EnvironmentShellState["removedAt"] = new Map(),
       ): EnvironmentShellState => ({
         ...EMPTY_SHELL_STATE,
         status: "live",
-        snapshot: Option.some(shellSnapshot),
+        snapshot: Option.some(
+          generation < 2
+            ? shellSnapshot
+            : {
+                ...shellSnapshot,
+                threads: [{ ...parent, agentCount: 3 }, agentRow("listed-child", "parent")],
+              },
+        ),
         generation,
         removedAt,
       });
@@ -208,33 +229,40 @@ describe("createThreadFamilyAtoms", () => {
         replies,
         Effect.succeed({
           snapshotSequence: 3,
-          threads: [child, busy as OrchestrationV2ThreadShell, removed],
+          threads: [child, busy as OrchestrationV2ThreadShell, removed, deleted],
         }),
       );
       yield* settle;
       expect(threadFamilyRead(registry.get(family))).toBe("settled");
-      expect(mergedIds()).toEqual(["parent", "idle-child", "busy-child running", "removed-child"]);
+      expect(mergedIds()).toEqual([
+        "parent",
+        "listed-child",
+        "idle-child",
+        "busy-child running",
+        "removed-child",
+        "deleted-grandchild",
+      ]);
 
       // A new authoritative snapshot decides nothing from the old read, but its rows stay on
       // screen while the next one waits or fails. A shell keeps every live child, so the busy one
-      // it left out is at rest.
+      // it left out is at rest. One it counts no more is gone.
       registry.set(shellState, AsyncResult.success(shellAt(2, new Map([[removed.id, 4]]))));
       expect(threadFamilyRead(registry.get(family))).toBe("pending");
-      expect(mergedIds()).toEqual(["parent", "idle-child", "busy-child"]);
+      expect(mergedIds()).toEqual(["parent", "listed-child", "idle-child", "busy-child"]);
       yield* Queue.offer(
         replies,
         Effect.fail(new OrchestrationV2GetShellSnapshotError({ message: "read failed" })),
       );
       yield* settle;
       expect(threadFamilyRead(registry.get(family))).toBe("failed");
-      expect(mergedIds()).toEqual(["parent", "idle-child", "busy-child"]);
+      expect(mergedIds()).toEqual(["parent", "listed-child", "idle-child", "busy-child"]);
 
       families.refresh(registry, TARGET.environmentId, parent.id);
       expect(threadFamilyRead(registry.get(family))).toBe("pending");
       yield* Queue.offer(replies, Effect.succeed({ snapshotSequence: 5, threads: [child] }));
       yield* settle;
       expect(threadFamilyRead(registry.get(family))).toBe("settled");
-      expect(mergedIds()).toEqual(["parent", "idle-child"]);
+      expect(mergedIds()).toEqual(["parent", "listed-child", "idle-child"]);
     }),
   );
 

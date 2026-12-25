@@ -5,6 +5,7 @@ import {
   PLAIN_PIN_TAG_DEFINITION,
   pinTagOf,
   type PinTagDefinition,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -19,6 +20,7 @@ const OFFLINE: EnvironmentShellState = {
   error: Option.none(),
   generation: 0,
   removedAt: new Map(),
+  agentCounts: new Map(),
 };
 const ENV = EnvironmentId.make("env");
 const OTHER = EnvironmentId.make("other");
@@ -88,6 +90,7 @@ function setup() {
   const audioListeners = new Set<() => void>();
   let audioTaken = false;
   const requestsAtom = Atom.make(new Map());
+  const agentsWorkingAtom = Atom.make<ReadonlySet<ThreadId>>(new Set<ThreadId>());
   const listeners = new Set<(inFront: boolean) => void>();
   const sounds: string[] = [];
   const ringingHere = vi.fn();
@@ -129,6 +132,7 @@ function setup() {
     ),
     hiddenThreadKeysAtom: Atom.make(new Set<string>()),
     pendingSubagentRequestsAtom: () => requestsAtom,
+    agentsWorkingAtom: () => agentsWorkingAtom,
     delegatedUnderParentAtom: Atom.make(new Set<string>()),
     inFront: () => true,
     subscribeInFront: (listener) => {

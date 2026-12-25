@@ -71,6 +71,7 @@ export interface PinSoundsInput {
   readonly pendingSubagentRequestsAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<ReadonlyMap<ThreadId, PendingSubagentRequest>>;
+  readonly agentsWorkingAtom: (environmentId: EnvironmentId) => Atom.Atom<ReadonlySet<ThreadId>>;
   readonly delegatedUnderParentAtom: Atom.Atom<ReadonlySet<string>>;
   readonly inFront: () => boolean;
   /** Reports the app coming to the front and leaving for the background. */
@@ -179,6 +180,7 @@ function startRinging(input: PinSoundsInput): () => void {
     const next = new Map<ThreadId, PinnedThreadState>();
     // A parent here also hears of what its tasks on linked environments ask.
     const requests = registry.get(input.pendingSubagentRequestsAtom(environmentId));
+    const agentsWorking = registry.get(input.agentsWorkingAtom(environmentId));
     const underParent = registry.get(input.delegatedUnderParentAtom);
     const changed: Array<[PinnedThreadState | undefined, PinnedThreadState]> = [];
     for (const raw of threads) {
@@ -186,11 +188,21 @@ function startRinging(input: PinSoundsInput): () => void {
       if (isShownUnderParent({ environmentId, threadId: raw.id }, raw, underParent)) continue;
       const prior = previous.get(raw.id);
       const subagentRequest = requests.get(raw.id) ?? null;
-      if (wasLive && prior?.raw === raw && prior.subagentRequest === subagentRequest) {
+      if (
+        wasLive &&
+        prior?.raw === raw &&
+        prior.subagentRequest === subagentRequest &&
+        (prior.thread.agentsWorking === true) === agentsWorking.has(raw.id)
+      ) {
         next.set(raw.id, prior);
         continue;
       }
-      const thread = presentThreadShell(environmentId, raw, subagentRequest);
+      const thread = presentThreadShell(
+        environmentId,
+        raw,
+        subagentRequest,
+        agentsWorking.has(raw.id),
+      );
       const state = { raw, subagentRequest, thread, ...observeThreadForNotification(thread) };
       next.set(raw.id, state);
       changed.push([prior, state]);
@@ -255,6 +267,7 @@ function startRinging(input: PinSoundsInput): () => void {
         { immediate: true },
       ),
       registry.subscribe(input.pendingSubagentRequestsAtom(environmentId), reobserve),
+      registry.subscribe(input.agentsWorkingAtom(environmentId), reobserve),
       registry.subscribe(input.delegatedUnderParentAtom, reobserve),
     ];
     entry.unsubscribe = () => {

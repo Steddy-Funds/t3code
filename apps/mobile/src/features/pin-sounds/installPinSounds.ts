@@ -34,6 +34,7 @@ export function installPinSounds(): () => void {
     pinTagCatalogsAtom,
     hiddenThreadKeysAtom: environmentThreadShells.hiddenThreadKeysAtom,
     pendingSubagentRequestsAtom: environmentThreadShells.pendingSubagentRequestsAtom,
+    agentsWorkingAtom: environmentThreadShells.agentsWorkingAtom,
     delegatedUnderParentAtom: environmentThreadShells.delegatedUnderParentAtom,
     inFront: () => AppState.currentState !== "background",
     subscribeInFront: (listener) => {

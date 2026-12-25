@@ -65,14 +65,13 @@ const EMPTY_SIDE_CHATS_BY_PARENT: ReadonlyMap<
 const EMPTY_THREAD_SHELLS: ReadonlyArray<EnvironmentThreadShell> = Object.freeze([]);
 
 interface AgentWork {
-  /** Keys of threads with a task at work in another environment. */
-  readonly remote: ReadonlySet<string>;
   /** Keys of threads with an agent at work anywhere below them. */
   readonly below: ReadonlySet<string>;
   readonly unreachable: ReadonlySet<EnvironmentId>;
 }
 
-const NO_AGENT_WORK: AgentWork = { remote: new Set(), below: new Set(), unreachable: new Set() };
+const NO_AGENT_WORK: AgentWork = { below: new Set(), unreachable: new Set() };
+const NO_THREAD_IDS: ReadonlySet<ThreadId> = new Set();
 
 /** The thread an agent or side chat is counted under, on whichever machine that one runs. */
 function agentParentRef(
@@ -539,7 +538,6 @@ function sameQuietThreadShell(
     previous.environmentId === next.environmentId &&
     previous.connectionPhase === next.connectionPhase &&
     previous.pendingSubagentRequest === next.pendingSubagentRequest &&
-    previous.remoteWorking === next.remoteWorking &&
     previous.agentsWorking === next.agentsWorking &&
     previous.unreachableAgentCount === next.unreachableAgentCount &&
     sameQuietThread(previous.source, next.source, threadRuntimeIsActive(next.runtime))
@@ -710,33 +708,20 @@ export function createEnvironmentThreadShellAtoms(input: {
       scopedThreads.set(thread, byEnvironment);
     }
     const request = subagentRequests.get(thread.id) ?? null;
-    // A task at work elsewhere is an agent at work below, so most rows need no key.
     const agentsWorking =
       agentWork.below.size > 0 &&
       agentWork.below.has(threadKey({ environmentId, threadId: thread.id }));
-    const remote =
-      agentsWorking && agentWork.remote.has(threadKey({ environmentId, threadId: thread.id }));
     const unreachableAgentCount =
       agentWork.unreachable.size === 0 || thread.remoteAgents === undefined
         ? 0
         : thread.remoteAgents.filter(
             (agent) => agent.working && agentWork.unreachable.has(agent.environmentId),
           ).length;
-    const key = `${environmentId}:${request?.kind ?? ""}:${remote}:${agentsWorking}:${unreachableAgentCount}`;
+    const key = `${environmentId}:${request?.kind ?? ""}:${agentsWorking}:${unreachableAgentCount}`;
     let value = byEnvironment.get(key);
     if (value === undefined || value.pendingSubagentRequest !== request) {
-      const shell = presentThreadShell(environmentId, thread, request);
-      // Its own run, background wait or failure outranks work it delegated elsewhere.
-      const ownState =
-        threadRuntimeIsActive(shell.runtime) ||
-        shell.runtime?.status === "idle" ||
-        shell.runtime?.status === "failed";
-      value = {
-        ...shell,
-        remoteWorking: remote && !ownState,
-        ...(agentsWorking ? { agentsWorking } : {}),
-        ...(unreachableAgentCount === 0 ? {} : { unreachableAgentCount }),
-      };
+      const shell = presentThreadShell(environmentId, thread, request, agentsWorking);
+      value = unreachableAgentCount === 0 ? shell : { ...shell, unreachableAgentCount };
       byEnvironment.set(key, value);
     }
     // A reconnect flips the phase of every environment at once. Idle rows keep their
@@ -789,10 +774,10 @@ export function createEnvironmentThreadShellAtoms(input: {
     }).pipe(Atom.withLabel(`environment-unreachable:${environmentId}`)),
   );
 
-  // Which threads have agents at work, and the environments out of reach.
+  // Which threads have agents at work, and the environments out of reach. A side chat answers on
+  // the side: neither it nor its agents keep the thread it was opened from going.
   let previousAgentWork: AgentWork = NO_AGENT_WORK;
   const agentWorkAtom = Atom.make((get): AgentWork => {
-    const remote = new Set<string>();
     const below = new Set<string>();
     const unreachable = new Set<EnvironmentId>();
     const environmentIds = new Set(enabledEnvironmentIds(get(input.catalogValueAtom)));
@@ -802,7 +787,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     for (const environmentId of environmentIds) {
       if (unreachable.has(environmentId)) continue;
       for (const thread of get(environmentThreadsAtom(environmentId))) {
-        if (thread.archivedAt !== null) continue;
+        if (thread.archivedAt !== null || thread.lineage.sideChat === true) continue;
         const working = delegatedChildIsWorking(thread);
         // A task on an agent out of reach is offline, not work.
         const awaits = thread.pendingBackgroundTasks?.some(
@@ -811,10 +796,6 @@ export function createEnvironmentThreadShellAtoms(input: {
             (task.remoteChild === undefined || !unreachable.has(task.remoteChild.environmentId)),
         );
         if (!working && awaits !== true) continue;
-        const delegator = thread.delegatedFrom;
-        if (working && delegator && delegator.environmentId !== environmentId) {
-          remote.add(threadKey(delegator));
-        }
         let parent = agentParentRef(environmentId, thread);
         while (parent !== null) {
           const key = threadKey(parent);
@@ -825,19 +806,35 @@ export function createEnvironmentThreadShellAtoms(input: {
           )
             ? get(environmentThreadIndexAtom(parent.environmentId)).get(parent.threadId)
             : undefined;
-          parent = above === undefined ? null : agentParentRef(parent.environmentId, above);
+          parent =
+            above === undefined || above.lineage.sideChat === true
+              ? null
+              : agentParentRef(parent.environmentId, above);
         }
       }
     }
     if (
-      !sameMembers(previousAgentWork.remote, remote) ||
       !sameMembers(previousAgentWork.below, below) ||
       !sameMembers(previousAgentWork.unreachable, unreachable)
     ) {
-      previousAgentWork = { remote, below, unreachable };
+      previousAgentWork = { below, unreachable };
     }
     return previousAgentWork;
   }).pipe(Atom.withLabel("environment-agent-work"));
+
+  /** The environment's threads with an agent at work below, for readers of its raw shells. */
+  const agentsWorkingAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get): ReadonlySet<ThreadId> => {
+      const { below } = get(agentWorkAtom);
+      const ids = new Set<ThreadId>();
+      for (const key of below) {
+        const ref = parseThreadKey(key);
+        if (ref.environmentId === environmentId) ids.add(ref.threadId);
+      }
+      const previous = Option.getOrElse(get.self<ReadonlySet<ThreadId>>(), () => NO_THREAD_IDS);
+      return sameMembers(previous, ids) ? previous : ids;
+    }).pipe(Atom.withLabel(`environment-agents-working:${environmentId}`)),
+  );
 
   const environmentThreadIndexAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get): ReadonlyMap<ThreadId, OrchestrationV2ThreadShell> => {
@@ -1689,6 +1686,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     listedThreadGroupsAtom,
     delegatedUnderParentAtom,
     pendingSubagentRequestsAtom,
+    agentsWorkingAtom,
     childThreadsByParentAtom: childrenByParentKeyAtom,
     threadShellsForProjectRefsAtom: (refs: ReadonlyArray<ScopedProjectRef>) =>
       threadShellsForProjectRefsAtomFamily(projectRefCollectionKey(refs)),

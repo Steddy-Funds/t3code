@@ -26,6 +26,7 @@ import { presentThreadShell } from "./models.ts";
 import { applyShellStreamEvent } from "./shellReducer.ts";
 import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
 import { isThreadWorking } from "./threadInbox.ts";
+import { observeThreadForNotification } from "./threadNotifications.ts";
 import { filterVisibleThreadListThreads } from "./threadList.ts";
 import { resolveThreadListRowStatus, resolveThreadListStatus } from "./threadStatus.ts";
 import {
@@ -280,23 +281,65 @@ describe("v2 thread shell lists", () => {
     const shown = () => {
       const row = registry.get(threads.threadShellAtom(ref))!;
       const { live } = registry.get(threads.agentTreeSummaryAtom(ref));
-      return [resolveThreadListRowStatus(row), resolveThreadWait(row).reason, live];
+      const { settled } = observeThreadForNotification(row);
+      const working = registry.get(threads.agentsWorkingAtom(environmentId));
+      // What reads the raw shells must hold the same threads as the rows.
+      expect(working.has(idle.id)).toBe(row.agentsWorking === true);
+      return {
+        row: resolveThreadListRowStatus(row),
+        wait: resolveThreadWait(row).reason,
+        inWorking: isThreadWorking(row),
+        done: settled,
+        live,
+      };
     };
     const child = ThreadId.make("child");
-    expect(show([below(idle.id, "child", null)])).toEqual(["ready", "background", 0]);
-    expect(show([below(idle.id, "child", "running")])).toEqual(["waiting", "agents", 1]);
-    expect(show([below(idle.id, "child", null), below(child, "nested", "running")])).toEqual([
-      "waiting",
-      "agents",
-      1,
-    ]);
-    expect(show([], [remote, below(remote.id, "nested", "running")])).toEqual([
-      "waiting",
-      "agents",
-      1,
-    ]);
+    const working = { row: "waiting", wait: "agents", inWorking: true, done: false, live: 1 };
+    const done = { row: "ready", wait: "background", inWorking: false, done: true, live: 0 };
+    expect(show([below(idle.id, "child", null)])).toEqual(done);
+    expect(show([below(idle.id, "child", "running")])).toEqual(working);
+    expect(show([below(idle.id, "child", null), below(child, "nested", "running")])).toEqual(
+      working,
+    );
+    expect(show([], [{ ...remote, activityRunStatus: "running" }])).toEqual(working);
+    expect(show([], [remote, below(remote.id, "nested", "running")])).toEqual(working);
     registry.set(connectionPhaseAtom(remoteEnvironmentId), "offline");
-    expect(shown()).toEqual(["ready", "background", 0]);
+    expect(shown()).toEqual(done);
+
+    // A side chat answers on the side, so neither it nor its agents hold the thread.
+    const sideChat = (status: "running" | null): OrchestrationV2ThreadShell => ({
+      ...below(idle.id, "side", status),
+      lineage: {
+        ...idle.lineage,
+        parentThreadId: idle.id,
+        relationshipToParent: "fork",
+        sideChat: true,
+      },
+    });
+    const side = ThreadId.make("side");
+    expect(show([sideChat("running")])).toEqual({ ...done, live: 1 });
+    expect(show([sideChat(null), below(side, "nested", "running")])).toEqual({ ...done, live: 1 });
+    expect(registry.get(threads.agentsWorkingAtom(environmentId))).toEqual(new Set([side]));
+
+    // Agents never hide that the thread itself needs the user.
+    const needs = (thread: Partial<OrchestrationV2ThreadShell>) => {
+      registry.set(snapshotAtom(environmentId), {
+        ...v2ShellSnapshot,
+        threads: [{ ...idle, ...thread }, below(idle.id, "child", "running")],
+      });
+      const row = registry.get(threads.threadShellAtom(ref))!;
+      return [isThreadWorking(row), observeThreadForNotification(row).attention !== null];
+    };
+    expect(needs({ status: "failed" })).toEqual([false, true]);
+    expect(
+      needs({
+        pendingRuntimeRequest: {
+          id: RuntimeRequestId.make("ask"),
+          kind: "user_input",
+          createdAt: v2Now,
+        },
+      }),
+    ).toEqual([false, true]);
     unmount();
     registry.dispose();
   });

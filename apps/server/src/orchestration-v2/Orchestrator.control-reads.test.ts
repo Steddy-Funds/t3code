@@ -2729,6 +2729,90 @@ it.effect("the settlement worker settles a promoted thread's quiet run and a dem
   }).pipe(Effect.scoped, Effect.provide(layerSettlementWorker)),
 );
 
+it.effect("the settlement worker leaves a finished thread open while an agent below it works", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const { write } = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const threadId = ThreadId.make("finished");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-finished"),
+      threadId,
+      projectId: ProjectId.make("project:settlement-agents"),
+      title: "Finished",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const thread = yield* projections.getThread(threadId);
+    const agentId = ThreadId.make("agent");
+    const runId = RunId.make("run:agent");
+    const run: OrchestrationV2Run = {
+      id: runId,
+      threadId: agentId,
+      ordinal: 1,
+      providerInstanceId: instanceId,
+      modelSelection,
+      providerThreadId: null,
+      userMessageId: MessageId.make("message:agent"),
+      rootNodeId: null,
+      activeAttemptId: null,
+      status: "running",
+      requestedAt: now,
+      startedAt: now,
+      completedAt: null,
+      checkpointId: null,
+      contextHandoffId: null,
+    };
+    const event = { threadId: agentId, occurredAt: now };
+    yield* write({
+      events: [
+        {
+          ...event,
+          id: EventId.make("created:agent"),
+          type: "thread.created",
+          payload: {
+            ...thread,
+            id: agentId,
+            lineage: {
+              parentThreadId: threadId,
+              relationshipToParent: "subagent",
+              rootThreadId: threadId,
+            },
+          },
+        },
+        { ...event, id: EventId.make("run:agent"), type: "run.created", runId, payload: run },
+      ],
+    });
+    yield* TestClock.adjust("30 days");
+    const worker = yield* ThreadSettlementService.make;
+    yield* worker.start();
+    const sweep = TestClock.adjust("1 minute").pipe(Effect.andThen(worker.drain));
+    yield* sweep;
+    assert.isNull((yield* projections.getThread(threadId)).settledOverride);
+
+    yield* write({
+      events: [
+        {
+          ...event,
+          id: EventId.make("ended:agent"),
+          type: "run.updated",
+          runId,
+          payload: { ...run, status: "completed", completedAt: now },
+        },
+      ],
+    });
+    yield* sweep;
+    assert.equal((yield* projections.getThread(threadId)).settledOverride, "settled");
+  }).pipe(Effect.scoped, Effect.provide(layerSettlementWorker)),
+);
+
 it.effect("explicit settle clears snooze atomically and stays idempotent after re-snoozing", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;

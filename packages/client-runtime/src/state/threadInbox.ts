@@ -17,14 +17,17 @@ type WorkingThreadInput = Pick<
   | "interactionMode"
   | "latestRun"
   | "runtime"
-  | "remoteWorking"
+  | "agentsWorking"
 >;
 
 export function isThreadWorking(thread: WorkingThreadInput): boolean {
   if (thread.hasPendingApprovals || thread.hasPendingUserInput) return false;
   if (thread.pendingSubagentRequest != null) return false;
-  if (thread.remoteWorking) return true;
-  if (!threadRuntimeIsActive(thread.runtime) && thread.runtime?.status !== "idle") return false;
+  // A failure needs the user now, whatever its agents still do.
+  const holds =
+    thread.runtime?.status === "idle" ||
+    (thread.agentsWorking === true && thread.runtime?.status !== "failed");
+  if (!threadRuntimeIsActive(thread.runtime) && !holds) return false;
   const run = thread.latestRun;
   const runSettled =
     run !== null &&

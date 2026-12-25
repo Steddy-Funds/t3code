@@ -314,6 +314,7 @@ describe("resolveThreadListStatus", () => {
       [{ ...idle, runtime, pendingGuestMessageCount: 1 }, "Working"],
       [{ ...idle, runtime, blockedOnThreadWait: true }, "Working"],
       [{ ...idle, runtime: { ...runtime, status: "idle" as const } }, null],
+      [{ ...idle, agentsWorking: true }, "Working"],
       [{ ...idle, runtime: { ...runtime, status: "failed" as const } }, null],
       [{ ...idle, runtime: { ...runtime, status: "completed" as const } }, null],
       [idle, null],

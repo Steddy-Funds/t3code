@@ -100,6 +100,51 @@ function heldRow(thread: OrchestrationV2ThreadShell): OrchestrationV2ThreadShell
   };
 }
 
+const isAgent = ({ lineage }: OrchestrationV2ThreadShell) =>
+  lineage.relationshipToParent === "subagent" || lineage.sideChat === true;
+
+/**
+ * Held rows that a new authoritative snapshot shows to be gone. It always lists side chats, and
+ * once the agents it lists below a thread make up that thread's count, no other is left there.
+ */
+function goneHeldRows(
+  held: ReadonlyArray<OrchestrationV2ThreadShell>,
+  listed: ReadonlyArray<OrchestrationV2ThreadShell>,
+  sendsCounts: boolean,
+): ReadonlySet<ThreadId> {
+  const rows = new Map([...held, ...listed].map((thread) => [thread.id, thread]));
+  const above = (thread: OrchestrationV2ThreadShell) => {
+    const ids = new Set<ThreadId>();
+    let current: OrchestrationV2ThreadShell | undefined = thread;
+    while (current !== undefined && isAgent(current)) {
+      const parentId: ThreadId | null = current.lineage.parentThreadId;
+      if (parentId === null || ids.has(parentId)) break;
+      ids.add(parentId);
+      current = rows.get(parentId);
+    }
+    return ids;
+  };
+  const unlisted = new Map(
+    sendsCounts ? listed.map((thread) => [thread.id, thread.agentCount ?? 0]) : [],
+  );
+  for (const thread of listed) {
+    for (const id of above(thread)) {
+      const count = unlisted.get(id);
+      if (count !== undefined) unlisted.set(id, count - 1);
+    }
+  }
+  const listedIds = new Set(listed.map((thread) => thread.id));
+  return new Set(
+    held.flatMap((thread) =>
+      !listedIds.has(thread.id) &&
+      (thread.lineage.sideChat === true ||
+        [...above(thread)].some((id) => (unlisted.get(id) ?? 1) <= 0))
+        ? [thread.id]
+        : [],
+    ),
+  );
+}
+
 /**
  * Shells with `omitIdleSubagents` or `omitOlderSettled` leave rows to on-demand reads: a family is
  * every active thread sharing a `lineage.rootThreadId`, read once per shell generation; shelf pages
@@ -300,6 +345,10 @@ export function createThreadFamilyAtoms<R, ER, E>(
 
   const snapshotAtom = Atom.family((environmentId: EnvironmentId) => {
     interface FamilySnapshot {
+      /** The shell generation the held rows were last checked against. */
+      readonly heldGeneration: number;
+      /** A count is omitted at 0 and by older servers, so one seen tells the two apart. */
+      readonly sendsCounts: boolean;
       readonly snapshot: OrchestrationV2ShellSnapshot;
       readonly removedAt: ReadonlyMap<ThreadId, number>;
       readonly agentCounts: EnvironmentShellState["agentCounts"];
@@ -314,6 +363,10 @@ export function createThreadFamilyAtoms<R, ER, E>(
       const mounts = get(mountsAtom(environmentId));
       if (snapshot === null || state === null) return null;
       const previous = Option.getOrNull(get.self<FamilySnapshot | null>());
+      let heldGeneration = previous?.heldGeneration ?? 0;
+      const sendsCounts =
+        previous?.sendsCounts === true ||
+        snapshot.threads.some((thread) => thread.agentCount !== undefined);
       // A read from before the latest authoritative snapshot can hold threads removed before it,
       // and that snapshot cleared those removals; such reads (a cached search) wait for new ones.
       const cut = snapshot.olderSettled?.asOfSequence ?? 0;
@@ -335,11 +388,17 @@ export function createThreadFamilyAtoms<R, ER, E>(
         families.push(...reads.filter((read) => read.snapshotSequence >= cut));
       }
       if (previous !== null && heldRoots.size > 0) {
-        const threads = previous.merged.threads.flatMap((thread) =>
+        let threads = previous.merged.threads.flatMap((thread) =>
           heldRoots.has(thread.lineage.rootThreadId) && !state.removedAt.has(thread.id)
             ? [heldRow(thread)]
             : [],
         );
+        // Later counts can arrive ahead of the rows they count, so only the snapshot decides.
+        if (heldGeneration !== state.generation) {
+          heldGeneration = state.generation;
+          const gone = goneHeldRows(threads, snapshot.threads, sendsCounts);
+          if (gone.size > 0) threads = threads.filter((thread) => !gone.has(thread.id));
+        }
         const held = previous.families.find((read) => read.snapshotSequence === HELD_SEQUENCE);
         families.push(
           held !== undefined && arrayElementsEqual(held.threads, threads)
@@ -371,7 +430,16 @@ export function createThreadFamilyAtoms<R, ER, E>(
         if (extras.length > 0) merged = { ...snapshot, threads: [...snapshot.threads, ...extras] };
       }
       const { removedAt, agentCounts } = state;
-      return { snapshot, removedAt, agentCounts, families, familyRoots, merged };
+      return {
+        heldGeneration,
+        sendsCounts,
+        snapshot,
+        removedAt,
+        agentCounts,
+        families,
+        familyRoots,
+        merged,
+      };
     });
     return view.pipe(
       Atom.map((value) => value?.merged ?? null),

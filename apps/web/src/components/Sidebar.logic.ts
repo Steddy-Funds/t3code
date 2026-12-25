@@ -934,7 +934,6 @@ type ThreadStatusInput = Pick<
   | "latestRun"
   | "runtime"
   | "connectionPhase"
-  | "remoteWorking"
   | "agentsWorking"
 > & {
   lastVisitedAt?: string | null | undefined;
@@ -1192,8 +1191,10 @@ export function resolveWindowTitleThreadStatus(
     case "working":
       return resolve(THREAD_STATUS_TEXT.working);
     case "waiting":
-      // Waiting on a child thread is still this turn, so it must not read as finished.
-      return thread.runtime?.status === "running" ? resolve(THREAD_STATUS_TEXT.working) : null;
+      // Agents at work below a thread keep it going, so it must not read as finished.
+      return thread.runtime?.status === "running" || thread.agentsWorking === true
+        ? resolve(THREAD_STATUS_TEXT.working)
+        : null;
     default:
       return null;
   }
@@ -1371,7 +1372,6 @@ export function resolveThreadStatusPill(input: {
   }
 
   if (
-    thread.remoteWorking ||
     (thread.runtime?.status === "running" && thread.blockedOnThreadWait !== true) ||
     thread.runtime?.status === "waiting"
   ) {

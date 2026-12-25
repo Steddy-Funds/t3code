@@ -378,6 +378,7 @@ export function startThreadNotifications(
     const subagentRequests = registry.get(
       environmentThreadShells.pendingSubagentRequestsAtom(environmentId),
     );
+    const agentsWorking = registry.get(environmentThreadShells.agentsWorkingAtom(environmentId));
     const delegatedUnderParent = registry.get(environmentThreadShells.delegatedUnderParentAtom);
     const changed: Array<[NotificationState | undefined, NotificationState]> = [];
     for (const rawThread of threads) {
@@ -395,12 +396,18 @@ export function startThreadNotifications(
       if (
         !entry.reconnecting &&
         prior?.raw === rawThread &&
-        prior.subagentRequest === subagentRequest
+        prior.subagentRequest === subagentRequest &&
+        (prior.thread.agentsWorking === true) === agentsWorking.has(rawThread.id)
       ) {
         next.set(rawThread.id, prior);
         continue;
       }
-      const thread = presentThreadShell(environmentId, rawThread, subagentRequest);
+      const thread = presentThreadShell(
+        environmentId,
+        rawThread,
+        subagentRequest,
+        agentsWorking.has(rawThread.id),
+      );
       const state = {
         raw: rawThread,
         subagentRequest,
@@ -459,8 +466,8 @@ export function startThreadNotifications(
             ? shell.snapshot.value.threads
             : null;
         if (nextThreads !== null) {
-          // Cursor and project events keep the thread snapshot. Requests and delegated
-          // visibility are subscribed separately, so changes there still get observed.
+          // Cursor and project events keep the thread snapshot. Requests, agents at work and
+          // delegated visibility are subscribed separately, so changes there still get observed.
           if (threads === nextThreads) return;
           threads = nextThreads;
           const wasStale = entry.reconnecting;
@@ -483,6 +490,10 @@ export function startThreadNotifications(
       environmentThreadShells.pendingSubagentRequestsAtom(environmentId),
       reobserve,
     );
+    const unsubscribeAgents = registry.subscribe(
+      environmentThreadShells.agentsWorkingAtom(environmentId),
+      reobserve,
+    );
     const unsubscribeDelegated = registry.subscribe(
       environmentThreadShells.delegatedUnderParentAtom,
       reobserve,
@@ -490,6 +501,7 @@ export function startThreadNotifications(
     entry.unsubscribe = () => {
       unsubscribeShell();
       unsubscribeRequests();
+      unsubscribeAgents();
       unsubscribeDelegated();
       entry.gate.clear();
     };

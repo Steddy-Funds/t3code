@@ -4003,6 +4003,62 @@ it.effect("tells the threads above an agent how many they have when one comes or
   }).pipe(Effect.scoped, Effect.provide(Layer.fresh(ReplayTestLayer))),
 );
 
+it.effect("sends a thread's row with the count that goes with it when an agent comes between", () =>
+  Effect.gen(function* () {
+    const store = yield* OrchestrationEventStore.OrchestrationEventStore;
+    const sink = yield* EventSink.EventSinkV2;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const rootId = ThreadId.make("thread:race-root");
+    const seed = (name: string, parentThreadId: ThreadId | null) =>
+      seedOmittableShellThread({
+        id: ThreadId.make(`thread:race-${name}`),
+        projectId: ProjectId.make("project:race"),
+        instanceId: ProviderInstanceId.make("codex"),
+        parentThreadId,
+        rootThreadId: rootId,
+      }).pipe(Effect.provideService(EventSink.EventSinkV2, sink));
+    const afterSequence = yield* store.latestApplicationSequence;
+    yield* seed("root", null);
+    yield* seed("child", rootId);
+    let raced = false;
+    // The rows are read by now, so they are from before the second agent.
+    const getAgentCountsAbove: typeof threads.getAgentCountsAbove = (threadIds) =>
+      Effect.suspend(() => {
+        if (raced) return Effect.void;
+        raced = true;
+        return seed("late", rootId).pipe(Effect.orDie);
+      }).pipe(Effect.andThen(threads.getAgentCountsAbove(threadIds)));
+    const stream = yield* subscribeOrchestrationV2Shell({
+      afterSequence,
+      requestCompletionMarker: true,
+      acceptAgentCounts: true,
+    }).pipe(
+      Effect.provideService(ThreadManagement.ThreadManagementService, {
+        ...threads,
+        getAgentCountsAbove,
+      }),
+    );
+    const items = yield* stream.pipe(
+      Stream.takeUntil((item) => item.kind === "synchronized"),
+      Stream.runCollect,
+    );
+    assert.isTrue(raced);
+    assert.sameDeepMembers(
+      items.flatMap((item) =>
+        item.kind === "thread.agents" && item.threadId === rootId
+          ? [["count", item.agentCount]]
+          : item.kind === "thread.updated" && item.thread.id === rootId
+            ? [["row", item.thread.agentCount]]
+            : [],
+      ),
+      [
+        ["row", 2],
+        ["count", 2],
+      ],
+    );
+  }).pipe(Effect.scoped, Effect.provide(Layer.fresh(ReplayTestLayer))),
+);
+
 const CONNECTED: SupervisorConnectionState = {
   ...AVAILABLE_CONNECTION_STATE,
   desired: true,
@@ -4608,20 +4664,58 @@ it.live.each([3, 12, 21])(
         const rows = stored.flatMap(({ threads }, server) =>
           threads.map((thread) => ({ thread, server })),
         );
+        const startedBy = (id: ThreadId) =>
+          rows.filter(({ thread }) =>
+            [thread.lineage.parentThreadId, thread.delegatedFrom?.threadId].includes(id),
+          );
         /** The agents the databases hold below a thread, itself included, on either machine. */
         const below = (id: ThreadId): ReadonlyArray<(typeof rows)[number]> =>
           rows
             .filter(({ thread }) => thread.id === id)
-            .concat(
-              rows
-                .filter(({ thread }) =>
-                  [thread.lineage.parentThreadId, thread.delegatedFrom?.threadId].includes(id),
-                )
-                .flatMap(({ thread }) => below(thread.id)),
-            );
+            .concat(startedBy(id).flatMap(({ thread }) => below(thread.id)));
+        /** Whether an agent keeps a thread going. A side chat and its agents don't. */
+        const agentsWork = (id: ThreadId): boolean =>
+          startedBy(id).some(
+            ({ thread }) =>
+              thread.lineage.sideChat !== true &&
+              (thread.activityRunStatus === "running" || agentsWork(thread.id)),
+          );
+        // A server knows an agent on another machine by the task its parent holds.
+        const agentsWorkHere = (id: ThreadId): boolean =>
+          startedBy(id).some(
+            ({ thread }) =>
+              thread.lineage.parentThreadId === id &&
+              thread.lineage.sideChat !== true &&
+              (thread.activityRunStatus === "running" ||
+                (thread.pendingBackgroundTasks ?? []).some(({ kind }) => kind === "subagent") ||
+                agentsWorkHere(thread.id)),
+          );
+        for (const { thread, server } of rows) {
+          assert.equal(
+            yield* ThreadManagement.ThreadManagementService.pipe(
+              Effect.flatMap((threads) => threads.hasWorkingAgents(thread.id)),
+              Effect.provide(world.servers[server]!),
+            ),
+            agentsWorkHere(thread.id),
+            `server's word on ${thread.id}, round ${round}:\n${log.join("\n")}`,
+          );
+        }
         for (const [index, client] of clients.entries()) {
           yield* client.caughtUp;
           for (const root of client.hovered.keys()) yield* client.loaded(root);
+          for (const [server, connection] of client.connections.entries()) {
+            const counts = new Map(
+              stored[server]!.threads.map(({ id, agentCount }) => [id, agentCount ?? 0]),
+            );
+            for (const row of Option.getOrThrow(client.registry.get(connection.shell).snapshot)
+              .threads) {
+              assert.equal(
+                row.agentCount ?? 0,
+                counts.get(row.id),
+                `count of ${row.id}, client ${index}, round ${round}:\n${log.join("\n")}`,
+              );
+            }
+          }
           for (const agent of agents.filter(world.present)) {
             const held = client.registry.get(client.threads.agentTreeAtom(client.refOf(agent)));
             if (held === null) continue;
@@ -4629,10 +4723,12 @@ it.live.each([3, 12, 21])(
             const expected = {
               size: all.length,
               live: all.filter(({ thread }) => thread.activityRunStatus === "running").length,
+              held: agentsWork(agent.thread.id),
             };
             const { size, live } = client.summaryOf(agent);
+            const shell = client.registry.get(client.threads.threadShellAtom(client.refOf(agent)));
             assert.deepEqual(
-              { size, live },
+              { size, live, held: shell?.agentsWorking === true },
               expected,
               `badge of ${agent.thread.id}, client ${index}, round ${round}:\n${log.join("\n")}`,
             );

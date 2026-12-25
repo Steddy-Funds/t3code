@@ -469,8 +469,10 @@ export const make = Effect.gen(function* () {
           autoSettleKeepPullRequests: currentSettings.sidebarAutoSettleKeepPullRequests,
         });
         if (settledAt === null) return thread;
-        // A terminal still running a program keeps its thread open; a later sweep settles it.
+        // A terminal still running a program, or an agent at work below, keeps its thread open; a
+        // later sweep settles it.
         if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) return null;
+        if (yield* projections.hasWorkingAgents(thread.id)) return null;
         const uuid = yield* random.uuidV4();
         yield* orchestrator.dispatch({
           type: "thread.auto-settle",

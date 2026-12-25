@@ -958,6 +958,8 @@ export interface ProjectionStoreV2Shape {
     ReadonlyArray<{ readonly threadId: ThreadId; readonly agentCount: number }>,
     ProjectionStoreV2Error
   >;
+  /** Whether a subagent at any depth below the thread is at work. Side chats don't count. */
+  readonly hasWorkingAgents: (threadId: ThreadId) => Effect.Effect<boolean, ProjectionStoreV2Error>;
   /** Threads with a run preparing, starting or running now. */
   readonly listRunningThreadIds: () => Effect.Effect<
     ReadonlyArray<ThreadId>,
@@ -1765,6 +1767,7 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "activeRunId"
     | "latestRunId"
     | "hasActionableProposedPlan"
+    | "blockedOnThreadWait"
   >;
 
 type ShellThreadRow = {
@@ -13402,8 +13405,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       AND ${indexedField("$.lineage.workflowStep")} IS NOT 1
     `;
 
-    const getAgentAwarenessSnapshot = Effect.fn("ProjectionStore.getAgentAwarenessSnapshot")(
-      function* (
+    const getAgentAwarenessSnapshot: ProjectionStoreV2Shape["getAgentAwarenessSnapshot"] =
+      Effect.fn("ProjectionStore.getAgentAwarenessSnapshot")(function* (
         threadId?: ThreadId,
         options?: {
           readonly completedAfter?: string;
@@ -13546,13 +13549,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               latestRunQuiet: state.latestRunQuiet,
               pendingRuntimeRequest: state.pendingRuntimeRequest,
               pendingBackgroundTasks: state.pendingBackgroundTasks,
+              blockedOnThreadWait: state.blockedOnThreadWait,
             })),
           ),
         );
         return { threads };
-      },
-      Effect.mapError(shellSnapshotReadError),
-    );
+      }, Effect.mapError(shellSnapshotReadError));
 
     const getShellSnapshot: ProjectionStoreV2Shape["getShellSnapshot"] = (options) =>
       sql
@@ -13607,6 +13609,41 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       );
       return ids.map((threadId) => ({ threadId, agentCount: counts.get(threadId) ?? 0 }));
     }, Effect.mapError(shellSnapshotReadError));
+
+    const hasWorkingAgents = Effect.fn("ProjectionStore.hasWorkingAgents")(function* (
+      threadId: ThreadId,
+    ) {
+      const candidates = yield* sql<{ readonly thread_id: string }>`
+        WITH RECURSIVE tree(id) AS (
+          SELECT ${threadId}
+          UNION
+          SELECT t.thread_id
+          FROM tree
+          CROSS JOIN orchestration_v2_projection_threads t
+            INDEXED BY orchestration_v2_projection_threads_agent_children_idx
+          WHERE ${indexedField("$.lineage.parentThreadId")} = tree.id
+            AND ${isCountedAgent}
+            AND ${indexedField("$.lineage.sideChat")} IS NOT 1
+        )
+        SELECT t.thread_id
+        FROM tree
+        CROSS JOIN orchestration_v2_projection_threads t ON t.thread_id = tree.id
+        WHERE tree.id <> ${threadId} AND (${mayBeLiveSql})
+      `.pipe(Effect.mapError(shellSnapshotReadError));
+      for (const candidate of candidates) {
+        const [agent] = (yield* getAgentAwarenessSnapshot(ThreadId.make(candidate.thread_id)))
+          .threads;
+        // The clients' rule: a live run, or an agent of its own that it still waits for.
+        if (
+          agent !== undefined &&
+          ((agent.activityRunStatus != null && agent.blockedOnThreadWait !== true) ||
+            (agent.pendingBackgroundTasks ?? []).some((task) => task.kind === "subagent"))
+        ) {
+          return true;
+        }
+      }
+      return false;
+    });
 
     const listActiveSubagentThreadIds = Effect.fn("ProjectionStore.listActiveSubagentThreadIds")(
       function* () {
@@ -14208,6 +14245,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getPendingHandoffSnapshot: readOnReader(getPendingHandoffSnapshot),
       listActiveSubagentThreadIds: readOnReader(listActiveSubagentThreadIds),
       getAgentCountsAbove: readOnReader(getAgentCountsAbove),
+      hasWorkingAgents: readOnReader(hasWorkingAgents),
       listRunningThreadIds: readOnReader(listRunningThreadIds),
       listSubagentLinks: readOnReader(listSubagentLinks),
       listActiveThreadIds: readOnReader(listActiveThreadIds),

@@ -165,6 +165,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
     readonly respond?: (attempt: number) => Response;
     readonly linked?: boolean;
     readonly readShell?: (threadId: ThreadId) => Effect.Effect<OrchestrationV2ThreadShell | null>;
+    readonly hasWorkingAgents?: (threadId: ThreadId) => Effect.Effect<boolean>;
     readonly domainEvents?: Stream.Stream<OrchestrationV2DomainEvent>;
     readonly catchUpThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
     readonly sharedSecrets?: ServerSecretStore.ServerSecretStore["Service"];
@@ -221,6 +222,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
             Effect.andThen(options.readShell?.(threadId) ?? Ref.get(currentShell)),
             Effect.map((thread) => ({ threads: thread === null ? [] : [thread] })),
           ),
+    hasWorkingAgents: options.hasWorkingAgents ?? (() => Effect.succeed(false)),
     streamDomainEvents: options.domainEvents ?? Stream.empty,
   };
   const publications: Array<{
@@ -839,6 +841,72 @@ describe("AgentAwarenessRelay", () => {
         publications.map((publication) => publication.state?.phase),
         ["running", "completed"],
       );
+    }),
+  );
+
+  it.effect("announces a finished thread once, when its last agent has finished", () =>
+    Effect.gen(function* () {
+      const nested = ThreadId.make("relay-nested-thread");
+      const agent = (id: ThreadId, parentThreadId: ThreadId) =>
+        waitingChild({
+          id,
+          status: "completed",
+          activityRunStatus: null,
+          pendingRuntimeRequest: null,
+          lineage: { rootThreadId: THREAD_ID, parentThreadId, relationshipToParent: "subagent" },
+        });
+      const completed = shell({ status: "completed", latestRunId: RunId.make("run") });
+      const shells = new Map([
+        [THREAD_ID, shell({ latestRunId: RunId.make("run") })],
+        [CHILD_THREAD_ID, agent(CHILD_THREAD_ID, THREAD_ID)],
+        [nested, agent(nested, CHILD_THREAD_ID)],
+      ]);
+      let working = true;
+      const options = {
+        readShell: (id: ThreadId) => Effect.sync(() => shells.get(id) ?? null),
+        hasWorkingAgents: (id: ThreadId) => Effect.sync(() => working && id === THREAD_ID),
+      };
+      const before = yield* makeTestRelay(options);
+      const phases = (publications: typeof before.publications) =>
+        publications.map(({ state }) => state?.phase);
+      yield* before.relay.publishThread(THREAD_ID);
+      shells.set(THREAD_ID, completed);
+      yield* before.relay.publishThread(THREAD_ID);
+      yield* TestClock.adjust("10 seconds");
+      yield* before.relay.drain;
+      assert.deepEqual(phases(before.publications), ["running"]);
+
+      // The completion is still owed after a restart.
+      const { relay, publications } = yield* makeTestRelay({
+        ...options,
+        sharedSecrets: before.secrets,
+      });
+      yield* relay.start();
+      yield* TestClock.adjust("10 seconds");
+      yield* relay.drain;
+      assert.deepEqual(phases(publications), ["running"]);
+
+      // The agent's own end is the only event there is.
+      working = false;
+      yield* relay.publishThread(nested);
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(phases(publications), ["running", "completed"]);
+
+      // An agent someone writes to later is not a second completion.
+      working = true;
+      yield* relay.publishThread(THREAD_ID);
+      working = false;
+      yield* relay.publishThread(nested);
+      yield* TestClock.adjust("10 seconds");
+      yield* relay.drain;
+      assert.deepEqual(phases(publications), ["running", "completed"]);
+
+      // Agents at work never keep a failure back.
+      working = true;
+      shells.set(THREAD_ID, { ...completed, status: "failed", latestRunId: RunId.make("next") });
+      yield* relay.publishThread(THREAD_ID);
+      assert.deepEqual(phases(publications), ["running", "completed", "failed"]);
     }),
   );
 

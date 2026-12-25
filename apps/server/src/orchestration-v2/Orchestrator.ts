@@ -685,6 +685,7 @@ export interface OrchestratorV2Shape {
     ReadonlyArray<{ readonly threadId: ThreadId; readonly agentCount: number }>,
     OrchestratorV2Error
   >;
+  readonly hasWorkingAgents: (threadId: ThreadId) => Effect.Effect<boolean, OrchestratorV2Error>;
   readonly countThreads: () => Effect.Effect<number, OrchestratorV2Error>;
   readonly listActiveShellIndex: () => Effect.Effect<
     ReadonlyArray<ActiveShellIndexEntry>,
@@ -21519,6 +21520,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return projectionStore
         .getAgentCountsAbove(threadIds)
         .pipe(Effect.mapError(shellProjectionError));
+    }),
+    hasWorkingAgents: Effect.fn("OrchestratorV2.hasWorkingAgents")(function (threadId) {
+      return projectionStore.hasWorkingAgents(threadId).pipe(Effect.mapError(shellProjectionError));
     }),
     countThreads: Effect.fn("OrchestratorV2.countThreads")(function () {
       return projectionStore.countThreads().pipe(Effect.mapError(shellProjectionError));

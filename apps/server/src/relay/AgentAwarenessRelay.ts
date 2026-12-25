@@ -121,12 +121,14 @@ function shouldPublishAgentAwarenessEvent(
     case "run.output-submitted":
     case "run-attempt.created":
     case "run-attempt.updated":
-    case "node.updated":
     case "provider-session.attached":
     case "provider-session.updated":
     case "provider-session.detached":
     case "provider-turn.updated":
       return false;
+    // A provider-native subagent's work has no run, only this node.
+    case "node.updated":
+      return event.payload.kind === "root_turn" && event.payload.runId === null;
     case "turn-item.updated":
       return (
         turnItemCanChangeUserWait(event.payload) ||
@@ -344,6 +346,7 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
   readonly thread: Option.Option<AgentAwarenessThread>;
   readonly project: Option.Option<Project>;
   readonly pendingSubagentRequest: SubagentWait | null;
+  readonly agentsWorking: boolean;
 }): {
   readonly projectId: string | null;
   readonly state: RelayAgentActivityState | null;
@@ -375,6 +378,7 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
     environmentId: input.environmentId,
     project: input.project.value,
     thread: input.thread.value,
+    agentsWorking: input.agentsWorking,
   };
   const state = projectThreadAwarenessV2({
     ...awarenessInput,
@@ -451,7 +455,7 @@ export function resolveAgentAwarenessRelayActiveThreadIds(input: {
 export interface AgentAwarenessSource {
   readonly threads: Pick<
     ThreadManagement.ThreadManagementService["Service"],
-    "getAgentAwarenessSnapshot" | "streamDomainEvents"
+    "getAgentAwarenessSnapshot" | "hasWorkingAgents" | "streamDomainEvents"
   >;
   readonly projects: Pick<ProjectService.ProjectService["Service"], "getById" | "snapshot">;
 }
@@ -556,6 +560,8 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
   const publishConfirmDeadlines = new Map<ThreadId, number>();
   // Threads whose confirmation holds a completion, so a thread that settles during the hold still alerts.
   const heldCompletions = new Set<ThreadId>();
+  // Finished threads shown as running because an agent below them still works.
+  const heldByAgents = new Set<ThreadId>();
   let schedulePublishConfirm: (threadId: ThreadId) => Effect.Effect<void> = () => Effect.void;
   const publishRetries = new Map<
     ThreadId,
@@ -605,6 +611,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     cachedRelayClient = undefined;
     publishConfirmDeadlines.clear();
     heldCompletions.clear();
+    heldByAgents.clear();
     heartbeatDueByWorkingThread.clear();
     publishedWaitByThread.clear();
     yield* Ref.set(publishedStateByThreadRef, new Map());
@@ -696,6 +703,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     // Read only this thread; full shell reads would make each activity event scale with all threads.
     const threadShell = yield* readAwarenessThread(threadId);
     yield* trackSubagentRequest(threadId, threadShell);
+    yield* publishHeldAbove(threadId, threadShell);
     const publishedStateByThread = yield* Ref.get(publishedStateByThreadRef);
     const relayMayHoldRow =
       hasLivePublishedState(publishedStateByThread, threadId) || pendingRemovals.has(threadId);
@@ -710,22 +718,42 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     const project = Option.isSome(thread)
       ? yield* projects.getById(thread.value.projectId)
       : Option.none<Project>();
-    const snapshot = resolveAgentAwarenessRelayPublishSnapshot({
-      environmentId,
-      thread,
-      project,
-      pendingSubagentRequest: yield* currentSubagentRequestFor(threadId),
-    });
-    const publishIdentity = agentAwarenessPublishIdentity(
-      snapshot.state,
-      snapshot.waitRequestId,
-      threadShell?.latestRunId,
-    );
+    const pendingSubagentRequest = yield* currentSubagentRequestFor(threadId);
+    const readSnapshot = (agentsWorking: boolean) => {
+      const snapshot = resolveAgentAwarenessRelayPublishSnapshot({
+        environmentId,
+        thread,
+        project,
+        pendingSubagentRequest,
+        agentsWorking,
+      });
+      return {
+        snapshot,
+        publishIdentity: agentAwarenessPublishIdentity(
+          snapshot.state,
+          snapshot.waitRequestId,
+          threadShell?.latestRunId,
+        ),
+      };
+    };
+    let { snapshot, publishIdentity } = readSnapshot(false);
     if (
       (snapshot.state?.phase === "completed" || snapshot.state?.phase === "failed") &&
       !relayMayHoldRow
     ) {
       if (Option.isNone(thread) || !terminalWorkSinceStart(thread.value, startedAt)) return;
+    }
+    // The completion goes out once, when the last agent has finished, so agents put to work after
+    // that don't take it back.
+    const held =
+      snapshot.state?.phase === "completed" &&
+      publishedStateByThread.get(threadId) !== publishIdentity &&
+      (yield* threads.hasWorkingAgents(threadId));
+    if (held) {
+      heldByAgents.add(threadId);
+      ({ snapshot, publishIdentity } = readSnapshot(true));
+    } else {
+      heldByAgents.delete(threadId);
     }
     const heartbeatDue =
       heartbeatDueByWorkingThread.get(threadId) === true &&
@@ -740,7 +768,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       // Clear moot deadlines so later transient nulls cannot skip their deferral window.
       publishConfirmDeadlines.delete(threadId);
       heldCompletions.delete(threadId);
-      yield* setPendingRemoval(threadId, false);
+      yield* setPendingRemoval(threadId, held);
       yield* Effect.logDebug("agent activity publish skipped; projected state unchanged", {
         environmentId,
         threadId,
@@ -796,6 +824,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
               thread: Option.some({ ...thread.value, settledOverride: null }),
               project,
               pendingSubagentRequest: null,
+              agentsWorking: false,
             })
           : null;
       if (unsettled?.state?.phase === "completed") {
@@ -879,7 +908,8 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     yield* Ref.update(publishedStateByThreadRef, (publishedStates) =>
       new Map(publishedStates).set(threadId, publishIdentity),
     );
-    yield* setPendingRemoval(threadId, false);
+    // A held completion is still owed, also after a restart.
+    yield* setPendingRemoval(threadId, held);
   });
 
   const readAwarenessThread = (threadId: ThreadId) =>
@@ -922,6 +952,31 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     if (topLevelThreadId === null) return;
     if (previous === undefined) subagentRequests.set(threadId, { topLevelThreadId });
     yield* enqueueTopLevelPublish(topLevelThreadId);
+  });
+
+  // No event of the thread itself says that its last agent has finished.
+  const publishHeldAbove = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    threadShell: AgentAwarenessThread | null,
+  ) {
+    if (heldByAgents.size === 0) return;
+    if (threadShell === null) {
+      // A deleted agent names no parent.
+      for (const id of heldByAgents) if (id !== threadId) yield* enqueueTopLevelPublish(id);
+      return;
+    }
+    const seen = new Set<ThreadId>([threadId]);
+    let current: AgentAwarenessThread | null = threadShell;
+    while (
+      current?.lineage.relationshipToParent === "subagent" &&
+      current.lineage.sideChat !== true
+    ) {
+      const parentId: ThreadId | null = current.lineage.parentThreadId;
+      if (parentId === null || seen.has(parentId)) return;
+      seen.add(parentId);
+      if (heldByAgents.has(parentId)) yield* enqueueTopLevelPublish(parentId);
+      current = yield* readAwarenessThread(parentId);
+    }
   });
 
   // The map can miss a child's update while publishing is off or the relay is

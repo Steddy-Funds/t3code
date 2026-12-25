@@ -27,10 +27,11 @@ export interface BackgroundThreadSnapshot {
   readonly snoozed: boolean;
 }
 
-/** Suppresses Done announcements for stopped or quiet runs, awaited background work, and monitor wakes. */
+/** Suppresses Done announcements for stopped or quiet runs, agents at work below, awaited background work, and monitor wakes. */
 export function resolveBackgroundThreadRunStatus(thread: {
   readonly latestRun: { readonly status: OrchestrationV2RunStatus } | null;
   readonly pendingBackgroundTasks: SidebarThreadSummary["pendingBackgroundTasks"];
+  readonly agentsWorking?: SidebarThreadSummary["agentsWorking"];
   readonly source: Pick<
     SidebarThreadSummary["source"],
     | "latestRunBackgroundWake"
@@ -44,6 +45,7 @@ export function resolveBackgroundThreadRunStatus(thread: {
     status === "completed" &&
     (thread.source.latestRunStopRequested === true ||
       thread.source.latestRunQuiet === true ||
+      thread.agentsWorking === true ||
       backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks) ||
       monitorHoldsWakeCompletion(thread.source))
   ) {

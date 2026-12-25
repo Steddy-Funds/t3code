@@ -202,9 +202,7 @@ export interface EnvironmentThreadShell {
   readonly environmentId: EnvironmentId;
   /** Set only while `threadFollowsConnection`, so a phase change leaves idle rows as they are. */
   readonly connectionPhase?: EnvironmentConnectionPhase | undefined;
-  /** A task it delegated to a linked environment is at work while it has no state of its own. */
-  readonly remoteWorking?: boolean | undefined;
-  /** An agent below it is at work, on any machine this client reaches. */
+  /** An agent below it is at work, on any machine this client reaches, so it is not done. */
   readonly agentsWorking?: boolean | undefined;
   /** Agents it started that were at work in a linked environment this client cannot reach now. */
   readonly unreachableAgentCount?: number | undefined;
@@ -353,6 +351,7 @@ export function presentThreadShell(
   environmentId: EnvironmentId,
   thread: OrchestrationV2ThreadShell,
   pendingSubagentRequest: PendingSubagentRequest | null = null,
+  agentsWorking = false,
 ): EnvironmentThreadShell {
   const updatedAt = iso(thread.updatedAt);
   const latestRun =
@@ -390,6 +389,7 @@ export function presentThreadShell(
   const branchPullRequest = thread.branchPullRequest ?? null;
   return {
     environmentId,
+    ...(agentsWorking ? { agentsWorking } : {}),
     id: thread.id,
     projectId: thread.projectId,
     title:

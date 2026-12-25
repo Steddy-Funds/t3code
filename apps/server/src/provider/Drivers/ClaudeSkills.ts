@@ -805,6 +805,32 @@ const decodeSettingsEnv = Schema.decodeUnknownEffect(
   fromLenientJson(Schema.Struct({ env: Schema.optional(SettingsEnv) })),
 );
 
+const SignInEnv = Schema.Struct({
+  ANTHROPIC_BASE_URL: Schema.optional(Schema.String),
+  ANTHROPIC_AUTH_TOKEN: Schema.optional(Schema.String),
+  ANTHROPIC_API_KEY: Schema.optional(Schema.String),
+});
+const decodeSignInEnv = Schema.decodeUnknownEffect(
+  fromLenientJson(Schema.Struct({ env: Schema.optional(SignInEnv) })),
+);
+
+const readEnvAt = Effect.fnUntraced(function* <A extends object, E>(
+  decode: (contents: string) => Effect.Effect<{ readonly env?: A | undefined }, E>,
+  settingsPaths: ReadonlyArray<string>,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const env: Partial<A> = {};
+  for (const settingsPath of settingsPaths) {
+    const contents = yield* fileSystem
+      .readFileString(settingsPath)
+      .pipe(Effect.orElseSucceed(() => undefined));
+    if (contents === undefined) continue;
+    const parsed = yield* decode(contents).pipe(Effect.orElseSucceed(() => undefined));
+    Object.assign(env, parsed?.env);
+  }
+  return env;
+});
+
 /** The `env` values T3 Code reads from Claude's user and managed settings; later files win. */
 export const readClaudeSettingsEnv = Effect.fn("readClaudeSettingsEnv")(function* (
   config: Pick<ClaudeSettings, "homePath">,
@@ -812,26 +838,29 @@ export const readClaudeSettingsEnv = Effect.fn("readClaudeSettingsEnv")(function
   environment: NodeJS.ProcessEnv,
   projectPath?: string,
 ): Effect.fn.Return<typeof SettingsEnv.Type, never, FileSystem.FileSystem | Path.Path> {
-  const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const configDirPath = yield* resolveClaudeConfigDirPath(config, environment, cwd);
-  const settingsEnv: typeof SettingsEnv.Type = {};
-  for (const settingsPath of claudeSettingsPaths(
-    path,
-    configDirPath,
-    projectPath,
-    platform,
-    environment,
-  )) {
-    const contents = yield* fileSystem
-      .readFileString(settingsPath)
-      .pipe(Effect.orElseSucceed(() => undefined));
-    if (contents === undefined) continue;
-    const parsed = yield* decodeSettingsEnv(contents).pipe(Effect.orElseSucceed(() => undefined));
-    Object.assign(settingsEnv, parsed?.env);
-  }
-  return settingsEnv;
+  return yield* readEnvAt(
+    decodeSettingsEnv,
+    claudeSettingsPaths(path, configDirPath, projectPath, platform, environment),
+  );
+});
+
+export const readClaudeSignInEnv = Effect.fn("readClaudeSignInEnv")(function* (
+  config: Pick<ClaudeSettings, "homePath">,
+  environment: NodeJS.ProcessEnv,
+  launchArgEnv: typeof SignInEnv.Type,
+): Effect.fn.Return<typeof SignInEnv.Type, never, FileSystem.FileSystem | Path.Path> {
+  const path = yield* Path.Path;
+  const platform = yield* HostProcess.Platform;
+  const configDirPath = yield* resolveClaudeConfigDirPath(config, environment);
+  const user = yield* readEnvAt(decodeSignInEnv, [path.join(configDirPath, "settings.json")]);
+  const managed = yield* readEnvAt(
+    decodeSignInEnv,
+    claudeManagedSettingsPaths(path, platform, environment),
+  );
+  return { ...environment, ...user, ...launchArgEnv, ...managed };
 });
 
 const decodeSettingsRecord = Schema.decodeUnknownEffect(

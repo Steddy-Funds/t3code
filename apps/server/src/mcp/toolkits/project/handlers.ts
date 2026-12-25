@@ -66,6 +66,7 @@ import { type AgentThreadPlace, agentThreadStart } from "../../ThreadPlace.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
+import * as UsageLeft from "../../../usage/UsageLeft.ts";
 import {
   launchCommandId,
   loadCaller,
@@ -863,6 +864,9 @@ const launchesThread = McpToolAccess.startsThreads(
                 }),
             ),
           );
+      const usageLeft =
+        initialMessage &&
+        (yield* (yield* UsageLeft.UsageLeft).ofModel(provider, start.modelSelection));
       const result = yield* ThreadMessageIntake.launchThread({
         commandId,
         threadId,
@@ -945,6 +949,7 @@ const launchesThread = McpToolAccess.startsThreads(
         ...started,
         place,
         ...(startedFrom && { startedFrom }),
+        ...(usageLeft && { usageLeft }),
         ...(repeats && earlier.attachments > 0 && { attachmentsLeft: earlier.attachments }),
         ...(heldBy && { next: orchestratorMcpHeldTaskNext(heldBy.resetsAt) }),
       };

@@ -117,6 +117,7 @@ import * as Stream from "effect/Stream";
 
 import * as DelegateLaunches from "../orchestration-v2/DelegateLaunches.ts";
 import { outageNote } from "../orchestration-v2/outageWords.ts";
+import * as UsageLeft from "../usage/UsageLeft.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import { type LimitWait, outageOf, refuseStartOnOutage } from "./StartRefusal.ts";
 import {
@@ -1677,6 +1678,7 @@ const make = Effect.gen(function* () {
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
   const compute = yield* ComputeService;
   const launches = yield* DelegateLaunches.DelegateLaunches;
+  const usageLeft = yield* UsageLeft.UsageLeft;
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -3656,6 +3658,20 @@ const make = Effect.gen(function* () {
           ),
         ),
       );
+      // Snapshots list instances any project enables; delegate_task checks the caller's project.
+      const constraintsOf = ({ provider, refusals }: (typeof entries)[number]) => [
+        ...providerConstraints(
+          enabledForCaller(provider) ? provider : { ...provider, enabled: false },
+          orchestrationCapableInstanceIds.has(provider.instanceId),
+        ),
+        ...refusals,
+      ];
+      const usable = new Set(
+        entries
+          .filter((entry) => constraintsOf(entry).length === 0)
+          .map(({ provider }) => provider),
+      );
+      const left = yield* usageLeft.ofInstances([...usable]);
       return {
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inherited?.instanceId ?? null,
@@ -3670,16 +3686,11 @@ const make = Effect.gen(function* () {
           ) ?? [],
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
+        ...(left.length > 0 && { usageLeft: left }),
         modelsNote: MODELS_NOTE,
-        providers: entries.map(({ listed: entry, provider, refusals }) => {
-          // Snapshots list instances any project enables; delegate_task checks the caller's project.
-          const constraints = [
-            ...providerConstraints(
-              enabledForCaller(provider) ? provider : { ...provider, enabled: false },
-              orchestrationCapableInstanceIds.has(provider.instanceId),
-            ),
-            ...refusals,
-          ];
+        providers: entries.map((capability) => {
+          const { listed: entry, provider } = capability;
+          const constraints = constraintsOf(capability);
           const instanceOutage = provider.outages?.find(({ model }) => model === undefined);
           const canRun =
             constraints.length === 0 &&
@@ -3966,6 +3977,10 @@ const make = Effect.gen(function* () {
       if (input.newSandbox && workspaceStrategy?.type === "worktree")
         workspaceStrategy = { ...workspaceStrategy, newSandbox: true };
       const parentNodeId = parentRun.rootNodeId;
+      const left = yield* usageLeft.ofModel(
+        providers.find(({ instanceId }) => instanceId === child.modelSelection.instanceId),
+        child.modelSelection,
+      );
       // The command commits the child's preparing run, which only this call
       // prepares, so a caller that goes away must not stop it in between.
       return yield* Effect.uninterruptibleMask((restore) =>
@@ -4038,6 +4053,7 @@ const make = Effect.gen(function* () {
           return {
             ...task,
             ...started,
+            ...(left && { usageLeft: left }),
             ...(target.heldBy &&
               isNotStarted(task) && { next: orchestratorMcpHeldTaskNext(target.heldBy.resetsAt) }),
           };

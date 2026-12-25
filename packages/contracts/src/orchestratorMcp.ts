@@ -76,6 +76,10 @@ export const OrchestratorMcpStartedPlace = {
   }),
 };
 
+export const OrchestratorMcpUsageLeft = Schema.optional(Schema.String).annotate({
+  description: "What the logins behind its model have left.",
+});
+
 export const ORCHESTRATOR_MCP_PROMPT_MAX_CHARS = 120_000;
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(
   Schema.isMaxLength(ORCHESTRATOR_MCP_PROMPT_MAX_CHARS),
@@ -355,6 +359,7 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   next: Schema.optional(OrchestratorMcpRunningTaskNext),
   work: Schema.optional(OrchestratorMcpChildWork),
   ...OrchestratorMcpStartedPlace,
+  usageLeft: OrchestratorMcpUsageLeft,
 });
 export type OrchestratorMcpDelegateTaskResult = typeof OrchestratorMcpDelegateTaskResult.Type;
 
@@ -1008,6 +1013,10 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   inheritedOptions: Schema.optional(Schema.Array(ProviderOptionSelection)),
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
+  usageLeft: Schema.optional(Schema.Array(Schema.String)).annotate({
+    description:
+      "What the logins behind the models have left, a line for each group. A start can still be refused.",
+  }),
   modelsNote: Schema.optional(Schema.String),
   providers: Schema.Array(OrchestratorMcpProviderCapability),
   features: Schema.Struct({

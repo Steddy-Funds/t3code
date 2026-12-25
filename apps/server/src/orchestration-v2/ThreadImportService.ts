@@ -12,6 +12,7 @@ import {
   type RunId,
   type RuntimeMode,
   ThreadId,
+  ThreadBudgetId,
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Context from "effect/Context";
@@ -163,6 +164,14 @@ const make = Effect.gen(function* () {
               : {}),
             ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
             ...(input.source.gatewayKey && { gatewayKey: input.source.gatewayKey }),
+            ...(input.budget && {
+              budget: {
+                ...input.budget,
+                id: ThreadBudgetId.make(`budget:${threadId}`),
+                linked: [],
+              },
+            }),
+            ...(input.managedFrom && { managedFrom: input.managedFrom }),
             lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
             forkedFrom: null,
             createdAt: now,

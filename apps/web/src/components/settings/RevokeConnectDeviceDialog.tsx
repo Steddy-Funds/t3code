@@ -16,6 +16,7 @@ import { Spinner } from "../ui/spinner";
 
 export interface ConnectDeviceRevokeRequest {
   readonly title: string;
+  readonly notice: string | null;
   /** Revokes the device; resolves once the attempt finished, failed or not. */
   readonly revoke: () => Promise<void>;
 }
@@ -86,6 +87,7 @@ function RevokeConnectDeviceDialogPopup({
             account can connect again on its own.
           </T>
         </AlertDialogDescription>
+        {request.notice ? <p className="text-sm text-muted-foreground">{request.notice}</p> : null}
         <label className="mt-2 flex cursor-pointer items-start gap-3">
           <Checkbox
             className="mt-0.5"

@@ -12095,6 +12095,36 @@
   "db1e3734340dd332": "Impossible d’enregistrer l’autorisation de routage des pull requests",
   "f7b7925a1f069786": "Réessayez avant de quitter cet écran.",
   "126e9cbfa92cec84": "Choisissez les environnements auxquels vous faites confiance pour partager les données des PR et utiliser l’accès à la gestion de versions des uns et des autres. Activez les deux environnements. Ne s’applique qu’à ce client.",
+  "f8d4c476090f9a7f": ["Associé à ", ["environment"]],
+  "4705deaef3d4efeb": "Impossible de supprimer l’association",
+  "37a92837b779925e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Cette association a expiré, mais arrête encore ", ["count"], " fil."],
+        "other": ["Cette association a expiré, mais arrête encore ", ["count"], " fils."]
+      }
+    ]
+  ],
+  "dd38e479dc0ee93a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " fil arrêté par un budget de cette machine reprend dans 2 minutes, avec ses agents."
+        ],
+        "other": [
+          ["count"],
+          " fils arrêtés par un budget de cette machine reprennent dans 2 minutes, avec leurs agents."
+        ]
+      }
+    ]
+  ],
+  "62c10d6ec3807a1d": "Supprimer",
+  "bc8f9473b1100ba6": "Supprimer",
   "98ea6718b81be04d": ["Les autorisations ont changé pour ", ["environment"]],
   "84e3d9146dd3e79f": "Cette connexion utilise encore les anciennes autorisations ; certaines actions peuvent donc ne plus être disponibles. Appairez-la à nouveau avec un nouveau lien qui a les autorisations nécessaires.",
   "c3aeaa45820bf6e8": "Compris",
@@ -15197,6 +15227,11 @@
   "9a0dec0467a9d35e": ["Impossible de se connecter à ", ["target"], "."],
   "308d0f4d21435be5": [["target"], " n’est pas en ligne dans T3 Code."],
   "8b02d3cdb4d6ac64": "Lancez T3 Code dessus, puis reconnectez-vous pour associer sans code d’appairage.",
+  "308cc6f4ce992c57": [
+    "L’ancienne association est toujours sur ",
+    ["label"],
+    ". Révoquez-la là-bas dans Paramètres → Partage et accès."
+  ],
   "652e3e4292197762": "Seulement quand un fil a besoin de vous",
   "c484a6192b725afd": "Approbations, questions et échecs. Les tours terminés restent silencieux.",
   "733b1f24386eec96": "Impossible de mettre à jour les notifications",

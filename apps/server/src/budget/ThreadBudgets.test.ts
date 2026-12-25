@@ -51,9 +51,13 @@ import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as ThreadPauseService from "../orchestration-v2/ThreadPauseService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as LinkStops from "../auth/LinkStops.ts";
+import * as BudgetAppKeys from "./BudgetAppKeys.ts";
 import { breakdownOf } from "./budgetBreakdown.ts";
 import * as BudgetCounting from "./BudgetCounting.ts";
 import * as BudgetFigures from "./BudgetFigures.ts";
+import * as BudgetLinesHere from "./BudgetLinesHere.ts";
+import * as BudgetLinks from "./BudgetLinks.ts";
 import * as BudgetMessages from "./BudgetMessages.ts";
 import * as BudgetPauses from "./BudgetPauses.ts";
 import * as BudgetQuickAction from "./BudgetQuickAction.ts";
@@ -265,7 +269,15 @@ const startServer = (world: World) =>
     return yield* Effect.gen(function* () {
       const messages = yield* BudgetMessages.make;
       return yield* Effect.gen(function* () {
-        const worker = yield* ThreadBudgetWorker.make;
+        const worker = yield* ThreadBudgetWorker.make.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              BudgetLinesHere.layer.pipe(Layer.provide(LinkStops.layer)),
+              BudgetLinks.layerNone,
+              BudgetAppKeys.layerNone,
+            ),
+          ),
+        );
         const budgets = yield* ThreadBudgetsLive.make.pipe(
           Effect.provideService(ThreadBudgetWorker.ThreadBudgetWorker, worker),
         );

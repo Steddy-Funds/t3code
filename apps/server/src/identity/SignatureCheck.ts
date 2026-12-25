@@ -413,32 +413,32 @@ const make = Effect.gen(function* () {
         (!key.removedAt || compareIsoInstants(row.checked_at, key.removedAt) < 0)
       )
         continue;
-      const statement = yield* decodeStatement(row.statement_json).pipe(
-        Effect.mapError(toStorageError("Could not decode stored statement.")),
-      );
-      const context =
-        row.context_json === null
-          ? undefined
-          : yield* decodeStoredContext(row.context_json).pipe(
-              Effect.mapError(toStorageError("Could not decode stored context.")),
-            );
-      const checkedAt = DateTime.formatIso(yield* DateTime.now);
-      const verified = yield* Effect.tryPromise({
-        try: () =>
-          verifyMessageSignature(
-            { statement, armored: row.armored },
-            row.text,
-            roster,
-            verifyOptionsFromContext(context, checkedAt),
-          ),
-        catch: toStorageError("Could not recheck signature."),
-      });
-      if (verified.verdict.is === previous) continue;
-      const verdictJson = yield* encodeVerdict(verified.verdict).pipe(
-        Effect.mapError(toStorageError("Could not encode verdict.")),
-      );
-      const attached = yield* dispatcher
-        .attach({
+      const result = yield* Effect.gen(function* () {
+        const statement = yield* decodeStatement(row.statement_json).pipe(
+          Effect.mapError(toStorageError("Could not decode stored statement.")),
+        );
+        const context =
+          row.context_json === null
+            ? undefined
+            : yield* decodeStoredContext(row.context_json).pipe(
+                Effect.mapError(toStorageError("Could not decode stored context.")),
+              );
+        const checkedAt = DateTime.formatIso(yield* DateTime.now);
+        const verified = yield* Effect.tryPromise({
+          try: () =>
+            verifyMessageSignature(
+              { statement, armored: row.armored },
+              row.text,
+              roster,
+              verifyOptionsFromContext(context, checkedAt),
+            ),
+          catch: toStorageError("Could not recheck signature."),
+        });
+        if (verified.verdict.is === previous) return false;
+        const verdictJson = yield* encodeVerdict(verified.verdict).pipe(
+          Effect.mapError(toStorageError("Could not encode verdict.")),
+        );
+        yield* dispatcher.attach({
           type: "message.signature.attach",
           commandId: CommandId.make(
             `sig-attach:${row.signature_hash}:${verified.verdict.is}:${checkedAt}`,
@@ -452,16 +452,19 @@ const make = Effect.gen(function* () {
             fingerprint: verified.fingerprint,
             verdict: verified.verdict,
           },
-        })
-        .pipe(Effect.result);
-      if (Result.isFailure(attached)) {
-        failure = attached.failure;
-        continue;
-      }
-      yield* sql`UPDATE signed_messages SET fingerprint=${verified.fingerprint},verdict_is=${verified.verdict.is},verdict_json=${verdictJson},checked_at=${checkedAt} WHERE signature_hash=${row.signature_hash} AND verdict_is=${previous} AND checked_at=${row.checked_at}`.pipe(
-        Effect.mapError(toStorageError("Could not save rechecked verdict.")),
-      );
-      count++;
+        });
+        yield* sql`UPDATE signed_messages SET fingerprint=${verified.fingerprint},verdict_is=${verified.verdict.is},verdict_json=${verdictJson},checked_at=${checkedAt} WHERE signature_hash=${row.signature_hash} AND verdict_is=${previous} AND checked_at=${row.checked_at}`.pipe(
+          Effect.mapError(toStorageError("Could not save rechecked verdict.")),
+        );
+        return true;
+      }).pipe(Effect.result);
+      if (Result.isFailure(result)) {
+        yield* Effect.logWarning("Signature recheck failed.", {
+          signatureHash: row.signature_hash,
+          code: result.failure.code,
+        });
+        failure = result.failure;
+      } else if (result.success) count++;
     }
     if (failure) return yield* failure;
     return count;

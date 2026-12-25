@@ -33,12 +33,12 @@ export const watchRoster = Effect.gen(function* () {
         for (const [fp, key] of next) {
           const before = previous.get(fp);
           if (!before || before.removedAt !== key.removedAt) {
-            yield* check.recheckUnknown(fp).pipe(Effect.ignore({ log: true }));
-            if (key.removedAt) yield* check.recheckRemoved(fp).pipe(Effect.ignore({ log: true }));
+            yield* check.recheckUnknown(fp).pipe(Effect.ignore);
+            if (key.removedAt) yield* check.recheckRemoved(fp).pipe(Effect.ignore);
           }
         }
         for (const fp of previous.keys())
-          if (!next.has(fp)) yield* check.recheckRemoved(fp).pipe(Effect.ignore({ log: true }));
+          if (!next.has(fp)) yield* check.recheckRemoved(fp).pipe(Effect.ignore);
         previous = next;
       }),
     ),

@@ -107,6 +107,7 @@ import type { ChildrenInstanceOption } from "./ChildrenInstanceRow";
 import { ProviderInstanceCard } from "./ProviderInstanceCard";
 import { useSecretSources } from "./SecretSourceInput";
 import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
+import { GatewayBudgetSection } from "./GatewayBudgetSection";
 import { UsageProviderSettings } from "./UsageProviderSettings";
 import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
@@ -1190,6 +1191,14 @@ export function EnvironmentProviderSettings({
         environmentId={environmentId}
         environmentLabel={environmentLabel}
         sources={settings.usageLimitSources}
+        readOnly={readOnly}
+      />
+
+      <GatewayBudgetSection
+        key={`gateway-budget:${environmentId}`}
+        environmentId={environmentId}
+        environmentLabel={environmentLabel}
+        saved={settings.gatewayBudget}
         readOnly={readOnly}
       />
 

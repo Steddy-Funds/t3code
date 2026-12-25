@@ -42,6 +42,7 @@ const settings = Schema.decodeSync(ServerSettings)({
   ],
   cloudSpeechCredentials: { openai: personal("op://voice"), xai: "" },
   browserRun: { apiToken: personal("op://cloudflare") },
+  gatewayBudget: { key: personal("op://gateway") },
 });
 
 it.each([
@@ -56,6 +57,7 @@ it.each([
       "Simlock Pool · Agent Token",
       "Voice · OpenAI",
       "Browser · Cloudflare Browser Run",
+      "Providers · Gateway budget",
     ],
   ],
   ["work", ["Antigravity Work · OTHER_TOKEN", "GitHub · ghe.acme.test"]],

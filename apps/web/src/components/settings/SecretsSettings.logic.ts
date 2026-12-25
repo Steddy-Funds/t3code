@@ -27,6 +27,7 @@ type SecretUseSettings = Pick<
   | "simlockDeviceHosts"
   | "cloudSpeechCredentials"
   | "browserRun"
+  | "gatewayBudget"
   | "threadRecords"
 >;
 
@@ -134,6 +135,10 @@ export function secretProviderUses(
             label: resolve(msg("Browser · Cloudflare Browser Run")),
           },
         ]
+      : []),
+    ...(isSecretReference(settings.gatewayBudget.key) &&
+    settings.gatewayBudget.key.provider === providerId
+      ? [{ id: "gateway-budget:key", label: resolve(msg("Providers · Gateway budget")) }]
       : []),
     ...(isSecretReference(settings.threadRecords.apiToken) &&
     settings.threadRecords.apiToken.provider === providerId

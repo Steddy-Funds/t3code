@@ -291,6 +291,10 @@ export const makeScriptedProviderAdapter = (options: {
     input: ProviderAdapter.ProviderAdapterInterruptInput,
   ) => Effect.Effect<void>;
   readonly onSteer?: (input: ProviderAdapter.ProviderAdapterSteerInput) => Effect.Effect<void>;
+  readonly onOpen?: (
+    input: ProviderAdapter.ProviderAdapterOpenSessionInput,
+  ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterOpenSessionError>;
+  readonly onStart?: (input: ProviderAdapter.ProviderAdapterTurnInput) => Effect.Effect<void>;
 }): ProviderAdapter.ProviderAdapter["Service"] => ({
   instanceId: options.instanceId,
   driver: options.driver,
@@ -298,6 +302,7 @@ export const makeScriptedProviderAdapter = (options: {
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
   openSession: (input) =>
     Effect.gen(function* () {
+      if (options.onOpen) yield* options.onOpen(input);
       const now = yield* DateTime.now;
       const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
       return {
@@ -342,6 +347,7 @@ export const makeScriptedProviderAdapter = (options: {
         resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
         startTurn: (turn) =>
           Effect.gen(function* () {
+            if (options.onStart) yield* options.onStart(turn);
             options.turns.push({ turn, events });
             yield* Queue.offer(events, {
               type: "provider_turn.updated",

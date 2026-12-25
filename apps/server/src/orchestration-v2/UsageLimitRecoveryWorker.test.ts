@@ -15,7 +15,7 @@ import {
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2Run,
 } from "@t3tools/contracts";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -32,6 +32,7 @@ import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
@@ -204,14 +205,16 @@ const driver = ProviderDriverKind.make("claudeAgent");
 const instanceId = ProviderInstanceId.make("claudeAgent");
 const modelSelection = { instanceId, model: "claude-test" };
 
-const makeDelegationLayer = Effect.fnUntraced(function* (options: {
-  readonly name: string;
-  readonly settings: { readonly autoResumeLimitedThreads: boolean };
-  readonly runEffectWorker?: boolean;
-  readonly onInterrupt?: (
-    input: ProviderAdapter.ProviderAdapterInterruptInput,
-  ) => Effect.Effect<void>;
-}) {
+const makeDelegationLayer = Effect.fnUntraced(function* (
+  options: {
+    readonly name: string;
+    readonly settings: { readonly autoResumeLimitedThreads: boolean };
+    readonly runEffectWorker?: boolean;
+  } & Pick<
+    Parameters<typeof McpToolkitSupport.makeScriptedProviderAdapter>[0],
+    "onInterrupt" | "onOpen" | "onStart"
+  >,
+) {
   const cwd = yield* checkpointWorkspace(options.name);
   const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
   const adapter = McpToolkitSupport.makeScriptedProviderAdapter({
@@ -222,6 +225,8 @@ const makeDelegationLayer = Effect.fnUntraced(function* (options: {
     capabilities: ClaudeProviderCapabilities,
     turns,
     ...(options.onInterrupt && { onInterrupt: options.onInterrupt }),
+    ...(options.onOpen && { onOpen: options.onOpen }),
+    ...(options.onStart && { onStart: options.onStart }),
   });
   const layer = OrchestratorMcpService.layer.pipe(
     Layer.provideMerge(
@@ -229,6 +234,28 @@ const makeDelegationLayer = Effect.fnUntraced(function* (options: {
         prefix: `t3-${options.name}-`,
         name: options.name,
         adapterRegistry: ProviderAdapterRegistry.layerSingle(adapter),
+        providerRegistry: ProviderRegistryMock.layer([
+          {
+            instanceId,
+            driver,
+            enabled: true,
+            installed: true,
+            version: "test",
+            status: "ready",
+            auth: { status: "authenticated" },
+            checkedAt: "1970-01-01T00:00:00.000Z",
+            models: [
+              {
+                slug: modelSelection.model,
+                name: modelSelection.model,
+                isCustom: false,
+                capabilities: null,
+              },
+            ],
+            slashCommands: [],
+            skills: [],
+          },
+        ]),
         settings: options.settings,
         runEffectWorker: options.runEffectWorker ?? false,
         environmentDescriptor: descriptorOf(
@@ -1009,6 +1036,145 @@ describe("a wake behind a prompt that a limit holds", () => {
         yield* TestClock.adjust("30 minutes");
         assert.propertyVal(yield* child.run, "status", "starting");
         assert.isEmpty(child.sent());
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+});
+
+describe("a delegated start that the provider never takes", () => {
+  const setup = Effect.fnUntraced(function* (cwd: string) {
+    const { orchestrator, turnRunning, startParent } = yield* delegationSteps(cwd);
+    const parentRunning = yield* turnRunning();
+    const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+    const { parentThreadId } = yield* startParent;
+    yield* Fiber.join(parentRunning);
+    const scope: McpInvocationScope = {
+      environmentId: EnvironmentId.make("environment:never-taken"),
+      requestNamespace: "provider-session:never-taken",
+      thread: {
+        threadId: parentThreadId,
+        providerSessionId: "provider-session:never-taken",
+        providerInstanceId: instanceId,
+      },
+      client: undefined,
+      capabilities: new Set(["orchestration"]),
+      issuedAt: 1,
+    };
+    const children = Effect.map(
+      orchestrator.getThreadProjection(parentThreadId),
+      ({ subagents }) => subagents,
+    );
+    const delegate = (task: string) => service.delegateTask(scope, { task });
+    const failed = (task: string) =>
+      Effect.gen(function* () {
+        const { childThreadId } = (yield* children).find(({ prompt }) => prompt === task)!;
+        yield* orchestrator.streamDomainEventsFrom(0).pipe(
+          Stream.filter(
+            (event) =>
+              event.type === "run.updated" &&
+              event.threadId === childThreadId &&
+              event.payload.status === "failed",
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+        );
+        return yield* orchestrator.getThreadProjection(childThreadId!);
+      });
+    return { children, delegate, failed };
+  });
+
+  it.effect("two sessions that never open refuse the third start, until one opens again", () =>
+    Effect.gen(function* () {
+      let isStuck = false;
+      const opened: Array<ThreadId> = [];
+      const taken = { Fourth: yield* Deferred.make<void>(), Fifth: yield* Deferred.make<void>() };
+      const harness = yield* makeDelegationLayer({
+        name: "never-opens",
+        settings: { autoResumeLimitedThreads: false },
+        runEffectWorker: true,
+        onOpen: ({ threadId, providerSessionId }) => {
+          opened.push(threadId);
+          return isStuck
+            ? Effect.fail(
+                new ProviderAdapter.ProviderAdapterOpenSessionError({
+                  driver,
+                  providerSessionId,
+                  cause: { _tag: "AcpTransportError", detail: "the agent closed the connection" },
+                }),
+              )
+            : Effect.void;
+        },
+        onStart: ({ message }) =>
+          Effect.forEach(
+            Object.entries(taken).filter(([task]) => message.text.includes(task)),
+            ([, started]) => Deferred.succeed(started, undefined),
+            { discard: true },
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const { children, delegate, failed } = yield* setup(harness.cwd);
+        isStuck = true;
+        const startAndFail = Effect.fnUntraced(function* (task: string) {
+          yield* delegate(task);
+          const ended = yield* Effect.forkScoped(failed(task));
+          while (!ended.pollUnsafe()) yield* TestClock.adjust("5 seconds");
+          return (yield* Fiber.join(ended)).turnItems.at(-1);
+        });
+        const stored = yield* startAndFail("First");
+        assert.deepInclude(stored, { type: "error", title: "Provider session failed to open" });
+        assert.include(
+          stored?.type === "error" ? stored.failure.message : "",
+          "the agent closed the connection",
+        );
+        yield* startAndFail("Second");
+        const before = opened.length;
+        const refused = yield* Effect.flip(delegate("Third"));
+        assert.include(refused.message, "Provider instance claudeAgent can't run");
+        assert.include(refused.message, "the agent closed the connection");
+        assert.lengthOf(yield* children, 2);
+        assert.lengthOf(opened, before);
+
+        isStuck = false;
+        yield* TestClock.adjust("2 minutes");
+        yield* delegate("Fourth");
+        yield* Deferred.await(taken.Fourth);
+        yield* TestClock.adjust("1 second");
+        yield* delegate("Fifth");
+        yield* Deferred.await(taken.Fifth);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("a turn that is never taken fails after 5 minutes, and its parent hears why", () =>
+    Effect.gen(function* () {
+      const handedOver = yield* Deferred.make<void>();
+      const harness = yield* makeDelegationLayer({
+        name: "never-takes",
+        settings: { autoResumeLimitedThreads: false },
+        runEffectWorker: true,
+        onStart: ({ message }) =>
+          message.text.includes("Never taken")
+            ? Effect.andThen(Deferred.succeed(handedOver, undefined), Effect.never)
+            : Effect.void,
+      });
+      yield* Effect.gen(function* () {
+        const { children, delegate, failed } = yield* setup(harness.cwd);
+        yield* delegate("Never taken");
+        yield* Deferred.await(handedOver);
+        const ended = yield* Effect.forkScoped(failed("Never taken"));
+        yield* TestClock.adjust("4 minutes");
+        yield* TestClock.adjust("59 seconds");
+        assert.isUndefined(ended.pollUnsafe());
+        yield* TestClock.adjust("1 second");
+        const { turnItems, runs } = yield* Fiber.join(ended);
+        assert.lengthOf(runs, 1);
+        const reason =
+          "The provider did not take the turn within the 5 minutes a start has, so T3 Code gave up on it. Send the message again; if it keeps failing, check the provider and the server logs.";
+        const stored = turnItems.at(-1);
+        assert.equal(stored?.type === "error" ? stored.failure.message : undefined, reason);
+        const [task] = yield* children;
+        assert.equal(task?.status, "failed");
+        assert.include(task?.result ?? "", reason);
       }).pipe(Effect.provide(harness.layer));
     }),
   );

@@ -167,7 +167,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "if (check.forbidArg !== null && originalArgs.includes(` ${check.forbidArg} `)) {",
         '  fail("forbidden arg: " + check.forbidArg, 9);',
         "}",
-        'if (check.refusal !== null) fail("user\\n" + prompt + "\\nERROR: " + check.refusal, 1);',
+        'if (check.refusal !== null) fail("user\\n" + prompt + "\\n" + check.refusal, 1);',
         'if (outputPath !== null) NodeFS.writeFileSync(outputPath, check.output + "\\n");',
         "",
       ].join("\n"),
@@ -297,13 +297,20 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
     ),
   );
 
-  it.effect("a refused request says when the limit ends, read in the zone Codex prints", () =>
+  it.effect.each([
+    {
+      name: "a refused request says when the limit ends, read in the zone Codex prints",
+      refusal: "ERROR: You’ve hit your usage limit. Try again at Nov 11th, 2033 3:37 PM.",
+      endsAt: "2033-11-11T09:38:00.000Z",
+    },
+    {
+      name: "a request that fails without Codex's own error names no end",
+      refusal: "The application panicked (crashed).",
+      endsAt: undefined,
+    },
+  ])("$name", ({ refusal, endsAt }) =>
     withFakeCodexEnv(
-      {
-        output: "",
-        refusal: "You’ve hit your usage limit. Try again at Nov 11th, 2033 3:37 PM.",
-        environment: { ...process.env, TZ: "Asia/Dhaka" },
-      },
+      { output: "", refusal, environment: { ...process.env, TZ: "Asia/Dhaka" } },
       (textGeneration) =>
         textGeneration
           .generateThreadTitle({
@@ -313,7 +320,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
           })
           .pipe(
             Effect.flip,
-            Effect.map(({ resetAt }) => expect(resetAt).toBe("2033-11-11T09:38:00.000Z")),
+            Effect.map(({ resetAt }) => expect(resetAt).toBe(endsAt)),
           ),
     ),
   );

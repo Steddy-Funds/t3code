@@ -1191,7 +1191,8 @@ const make = Effect.gen(function* () {
       answer.type === "silent" ||
       (answer.kind === "usage_limit" &&
         !answer.isNamed &&
-        (!isPerModel(account, key) || !(isHeld(account, model, now) || (out && isLimit(out.kind)))))
+        (!isPerModel(account, key) ||
+          !(answer.namesItsEnd || isHeld(account, model, now) || (out && isLimit(out.kind)))))
     )
       noteSilence(account, model, now);
     else markRefused(account, key, ask, answer, now);

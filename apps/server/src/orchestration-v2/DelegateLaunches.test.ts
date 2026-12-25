@@ -672,15 +672,22 @@ it.effect("a model of an endpoint never takes the end of another model's limit",
   }),
 );
 
-it.effect("a usage limit T3's own look hears of ends when the provider says so", () =>
+it.effect("a usage limit whose end T3's own look hears marks the model out until then", () =>
   Effect.gen(function* () {
-    const { layer, words, resets, outages, fail } = yield* makeLogin(endpoint);
+    const { layer, words, resets, outages, fail, check } = yield* makeLogin(endpoint);
     yield* Effect.gen(function* () {
       const resetAt = "1970-01-02T00:00:00.000Z";
-      words.set("one", usedUpWithoutEnd);
-      resets.set("one", resetAt);
-      yield* fail("one", usedUpWithoutEnd);
-      assert.deepInclude(outages()[0], { kind: "usage_limit", resetsAt: resetAt });
+      const untilThen = { kind: "usage_limit", resetsAt: resetAt } as const;
+      words.set("one", loginOut);
+      yield* fail("one", loginOut);
+      assert.propertyVal(outages()[0], "kind", "no_usable_login");
+      for (const model of ["one", "two"]) {
+        words.set(model, usedUpWithoutEnd);
+        resets.set(model, resetAt);
+      }
+      assert.deepInclude(yield* check("two"), untilThen);
+      yield* TestClock.adjust("1 minute");
+      assert.deepInclude(yield* check("one"), untilThen);
     }).pipe(Effect.provide(layer));
   }),
 );

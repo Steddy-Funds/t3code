@@ -486,7 +486,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         const stderrDetail = stderr.trim();
         const stdoutDetail = stdout.trim();
         const detail = stderrDetail.length > 0 ? stderrDetail : stdoutDetail;
-        const reason = detail.split("\n").findLast((line) => line.startsWith("ERROR: ")) ?? detail;
+        const reason = detail.split("\n").findLast((line) => line.startsWith("ERROR: ")) ?? "";
         const resetAt = codexMessageResetAt(reason, yield* DateTime.now, codexTimeZone(env));
         return yield* new TextGenerationError({
           operation,

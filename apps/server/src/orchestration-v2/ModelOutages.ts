@@ -52,6 +52,7 @@ export type LookAnswer =
       readonly resetsAt: number | undefined;
       readonly vendors?: ReadonlyArray<string>;
       readonly isNamed: boolean;
+      readonly namesItsEnd: boolean;
     };
 
 type KnownOut = Out & { readonly standing: Exclude<Out["standing"], "suspected"> };
@@ -94,6 +95,7 @@ export function lookAnswer(error: TextGenerationError, now: number): LookAnswer 
     message: failure.message,
     resetsAt: resetsAt > now ? resetsAt : undefined,
     isNamed: named !== undefined,
+    namesItsEnd: error.resetAt !== undefined,
   };
 }
 

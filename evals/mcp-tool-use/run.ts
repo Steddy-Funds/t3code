@@ -124,8 +124,12 @@ import {
   resolveFeedbackSubject,
 } from "../../apps/server/src/feedback/FeedbackReport.ts";
 import { scrubFeedback } from "../../apps/server/src/feedback/scrubFeedback.ts";
+import * as ThreadPause from "../../apps/server/src/orchestration-v2/ThreadPause.ts";
 import { EnvironmentToolkit } from "../../apps/server/src/mcp/toolkits/environment/tools.ts";
-import { budgetPauseText } from "../../apps/server/src/gatewayBudget/budgetPauseText.ts";
+import {
+  budgetPauseText,
+  cancelIfPausedCall,
+} from "../../apps/server/src/gatewayBudget/budgetPauseText.ts";
 import { GatewayBudgetToolkit } from "../../apps/server/src/mcp/toolkits/gatewayBudget/tools.ts";
 import { HtmlToolkit } from "../../apps/server/src/mcp/toolkits/html/tools.ts";
 import { IssuesToolkit } from "../../apps/server/src/mcp/toolkits/issues/tools.ts";
@@ -612,19 +616,44 @@ const PRODUCT_PROMPTS = {
     "first",
   ),
 };
+const pausedByBudget = {
+  cutRunId: null,
+  causes: [{ type: "budget" as const, id: "budget-1", at: "2026-12-25T14:05:00.000Z" }],
+};
+const PRODUCT_TEXTS: Readonly<Record<string, string>> = {
+  "paused-start-refusal": ThreadPause.startRefusal(pausedByBudget),
+  "paused-task-next": ThreadPause.pausedTaskNext(
+    pausedByBudget,
+    cancelIfPausedCall(NodeId.make("task-1")),
+  ),
+};
+const withProductTexts = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(withProductTexts);
+  if (!isRecord(value)) return value;
+  if (typeof value.$productText !== "string")
+    return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, withProductTexts(v)]));
+  const text = PRODUCT_TEXTS[value.$productText];
+  if (text === undefined) throw new Error(`No product text named ${value.$productText}.`);
+  return text;
+};
 const withProductPrompt = ({ productPrompt, ...testCase }: McpToolUseCase): McpToolUseCase => {
-  const { priorTurns } = testCase.setup;
+  const { mocks, priorTurns } = testCase.setup;
   return {
     ...testCase,
     ...(productPrompt !== undefined && { prompt: PRODUCT_PROMPTS[productPrompt] }),
-    ...(priorTurns !== undefined && {
-      setup: {
-        ...testCase.setup,
+    setup: {
+      ...testCase.setup,
+      ...(mocks !== undefined && {
+        mocks: Object.fromEntries(
+          Object.entries(mocks).map(([tool, mock]) => [tool, withProductTexts(mock)]),
+        ),
+      }),
+      ...(priorTurns !== undefined && {
         priorTurns: priorTurns.map(({ productPrompt: said, ...turn }) =>
           said === undefined ? turn : { ...turn, text: PRODUCT_PROMPTS[said] },
         ),
-      },
-    }),
+      }),
+    },
   };
 };
 const AnyBlock = Schema.StructWithRest(

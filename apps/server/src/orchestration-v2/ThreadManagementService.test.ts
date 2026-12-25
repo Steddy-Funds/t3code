@@ -636,7 +636,10 @@ it.effect.each([
   },
 );
 
-it.effect("waitForThread follows a turn our budget stopped into the one that goes on", () => {
+it.effect.each([
+  ["the gateway's budget", "failed"],
+  ["a pause", "interrupted"],
+] as const)("waitForThread follows a turn %s stopped into the one that goes on", ([by, status]) => {
   const projectId = ProjectId.make("project:thread-management:wait-paused");
   const threadId = ThreadId.make("thread:thread-management:wait-paused");
 
@@ -683,6 +686,13 @@ it.effect("waitForThread follows a turn our budget stopped into the one that goe
         })
         .pipe(Effect.forkChild),
     );
+    if (by === "a pause")
+      yield* orchestrator.dispatch({
+        type: "thread.pause.add",
+        commandId: CommandId.make("wait-paused:pause"),
+        threadId,
+        cause: { type: "budget", id: "budget:1", at: DateTime.formatIso(now) },
+      });
     yield* eventSink.write({
       events: [
         {
@@ -723,7 +733,7 @@ it.effect("waitForThread follows a turn our budget stopped into the one that goe
           threadId,
           runId: first.id,
           occurredAt: now,
-          payload: { ...first, status: "failed", startedAt: now, completedAt: now },
+          payload: { ...first, status, startedAt: now, completedAt: now },
         },
       ],
     });
@@ -735,6 +745,13 @@ it.effect("waitForThread follows a turn our budget stopped into the one that goe
     yield* eventSink.write({
       events: [
         {
+          id: EventId.make("wait-paused:event:ended"),
+          type: "thread.metadata-updated",
+          threadId,
+          occurredAt: later,
+          payload: { ...(yield* orchestrator.getThreadProjection(threadId)).thread, pause: null },
+        },
+        {
           id: EventId.make("wait-paused:event:second"),
           type: "run.created",
           threadId,
@@ -745,7 +762,8 @@ it.effect("waitForThread follows a turn our budget stopped into the one that goe
             id: secondId,
             ordinal: 2,
             status: "completed",
-            usageLimitContinuationOfRunId: first.id,
+            [by === "a pause" ? "pauseContinuationOfRunId" : "usageLimitContinuationOfRunId"]:
+              first.id,
             startedAt: later,
             completedAt: later,
           },

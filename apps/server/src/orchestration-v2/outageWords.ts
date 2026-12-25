@@ -9,7 +9,7 @@ const endpointHost = (endpoint: string) =>
 
 const minute = (at: string) => `${at.slice(0, 16).replace("T", " ")} UTC`;
 
-export function outageReason(
+function outageReason(
   { kind, vendors }: ProviderOutage,
   auth: ServerProvider["auth"] | undefined,
 ): string {

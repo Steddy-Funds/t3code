@@ -5,7 +5,7 @@ import * as Fiber from "effect/Fiber";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
-export const START_LIMIT_MS = 5 * 60_000;
+const START_LIMIT_MS = 5 * 60_000;
 
 export class ProviderStartTimeoutError extends Schema.TaggedError<ProviderStartTimeoutError>()(
   "ProviderStartTimeoutError",

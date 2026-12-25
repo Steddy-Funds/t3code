@@ -1550,7 +1550,7 @@ const TalkToWaitMinutes = Schema.Int.check(
   Schema.isBetween({ minimum: 0, maximum: MAX_TALKTO_WAIT_MINUTES }),
 );
 
-export const DEFAULT_DELEGATE_LIMIT_WAIT_MINUTES = 15;
+const DEFAULT_DELEGATE_LIMIT_WAIT_MINUTES = 15;
 export const MAX_DELEGATE_LIMIT_WAIT_MINUTES = 1_440;
 const DelegateLimitWaitMinutes = Schema.Int.check(
   Schema.isBetween({ minimum: 0, maximum: MAX_DELEGATE_LIMIT_WAIT_MINUTES }),

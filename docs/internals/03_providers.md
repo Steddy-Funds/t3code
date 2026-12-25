@@ -111,5 +111,8 @@ Traps that have broken multiple adapters:
   settle open tool calls, subagents, and pending requests.
 - **Usage limits.** Classify quota/rate-limit errors as `usage_limit` (with reset time when
   available) rather than generic failures.
+- **Logins and bills.** Set `outage` on a failure only when the provider's words name the cause. A
+  plain 503, 529, timeout or 429 has none, and a refusal such as `auth_unavailable` can be a used-up
+  limit or a short pause: calling it a sign-in sends people to fix a login that works.
 - **Symlinked workspaces.** Test symlinked paths (such as macOS `/tmp`); providers that compare
   canonical paths break if cwd handling disagrees.

@@ -326,5 +326,11 @@ describe("GatewayKeys", () => {
         PATH: "/bin",
       },
     );
+    const settings = { model: "x", env: { ANTHROPIC_API_KEY: "own", OTHER: "1" } };
+    assert.deepEqual(GatewayKeys.withoutOwnClaudeKey(settings), {
+      ...settings,
+      apiKeyHelper: "",
+      env: { ANTHROPIC_API_KEY: "", OTHER: "1" },
+    });
   });
 });

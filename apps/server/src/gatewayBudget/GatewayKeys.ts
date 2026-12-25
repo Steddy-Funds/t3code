@@ -41,15 +41,22 @@ const MOST_CHOICES = 256;
 
 export const withClaudeKey = (
   environment: Readonly<Record<string, string | undefined>>,
-  choice: GatewayKeyChoice,
+  choice: GatewayKeyChoice | { readonly key: Redacted.Redacted<string> | undefined },
 ): Readonly<Record<string, string | undefined>> =>
-  choice.name === "own"
+  !("key" in choice) || choice.key === undefined
     ? environment
     : {
         ...environment,
         ANTHROPIC_API_KEY: undefined,
         ANTHROPIC_AUTH_TOKEN: Redacted.value(choice.key),
       };
+
+export const withoutOwnClaudeKey = <Settings extends { readonly env?: Record<string, string> }>(
+  settings: Settings | undefined,
+) => {
+  const env: Record<string, string> = { ...settings?.env, ANTHROPIC_API_KEY: "" };
+  return { ...settings, apiKeyHelper: "", env };
+};
 
 const OWN = { name: "own" } as const satisfies GatewayKeyChoice;
 

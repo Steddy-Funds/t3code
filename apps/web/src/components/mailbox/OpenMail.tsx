@@ -30,11 +30,12 @@ import { useSidebarMobile, useSidebarVisibility } from "../ui/sidebar";
 import { LoadingMail, MailboxProblem, MailboxShell } from "./MailboxShell";
 import { MailClosedNotice, useMailClosedMeanwhile } from "./MailClosedNotice";
 import { MailComposer } from "./MailComposer";
+import { changeMailDraft } from "./mailDraft";
 import { MailConversation, showNewestMailMessage } from "./MailConversation";
 import { MailDetailsButton } from "./MailDetailsCard";
 import { MailGuidelines } from "./MailGuidelines";
 import { MailIcon } from "./MailIcon";
-import { MailPicturePreview } from "./MailPictures";
+import { MailPinsProvider } from "./MailPins";
 import { MailQuestions } from "./MailQuestions";
 import { MAIL_SURFACE } from "./mailSend";
 import { MailText } from "./MailText";
@@ -177,7 +178,14 @@ function MailPage({
         />
       }
     >
-      <MailPicturePreview mailRef={mailRef} machine={machine}>
+      <MailPinsProvider
+        mailRef={mailRef}
+        machine={machine}
+        messages={mail.messages}
+        comments={control.reply.comments}
+        canComment={control.canReply && !control.sending}
+        onChange={(update) => changeMailDraft(mailRef, update)}
+      >
         <div
           className="@container/mail min-h-0 flex-1"
           onDragOver={(event) => {
@@ -245,7 +253,7 @@ function MailPage({
             </aside>
           </div>
         </div>
-      </MailPicturePreview>
+      </MailPinsProvider>
     </MailboxShell>
   );
 }

@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { filesWithoutMarkedCopies } from "@t3tools/client-runtime/mail-pins";
 import { mailFileShows } from "@t3tools/client-runtime/state/mailFiles";
 import { type ComposerAction, MAIL_REPLY_MAX_CHARS, type MailFile } from "@t3tools/contracts";
 import { useGT } from "gt-react";
@@ -27,6 +28,7 @@ import { ComposerAttachButton, ComposerAttachInput } from "../chat/ComposerAttac
 import { ComposerSurface } from "../chat/ComposerSurface";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
+import { MailCommentStrip } from "./MailCommentStrip";
 import type { MailRef } from "./mailDraft";
 import type { MailReplyControl } from "./useMailReply";
 
@@ -39,7 +41,8 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
   const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
   const hasSoftwareKeyboard = useHasSoftwareKeyboard();
   const { mailRef, agent, reply, uploads, chips, sending, canReply } = control;
-  const { text, files } = reply;
+  const { text } = reply;
+  const files = filesWithoutMarkedCopies(reply);
   const locked = sending || !canReply;
   const speech = useTextFieldSpeech({
     environmentId: mailRef.environmentId,
@@ -107,85 +110,90 @@ export function MailComposer({ control }: { control: MailReplyControl }) {
         onAction={act}
         disabled={locked || uploads.length > 0}
       />
-      <ComposerSurface.Shell>
-        <ComposerSurface.Host>
-          <form
-            tabIndex={-1}
-            className="relative z-10 flex flex-col outline-none"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!submitDisabled) submit();
-            }}
-          >
-            {files.length + uploads.length > 0 ? (
-              <ul className="flex flex-wrap gap-2 px-3 pt-3" aria-label={gt`Attached files`}>
-                {files.map((file) => (
-                  <ReplyFile
-                    key={file.name}
-                    mailRef={mailRef}
-                    file={file}
-                    onRemove={locked ? null : () => control.removeFile(file.name)}
-                  />
-                ))}
-                {uploads.map((upload) => (
-                  <FileTile
-                    key={upload.id}
-                    name={upload.file.name}
-                    onRemove={() => control.stopUpload(upload)}
-                  >
-                    <span className="text-2xs tabular-nums text-muted-foreground">
-                      {gt`${{ percent: Math.round(upload.part * 100) }}%`}
-                    </span>
-                  </FileTile>
-                ))}
-              </ul>
-            ) : null}
-            <TextFieldDictationCover speech={speech}>
-              <textarea
-                ref={textareaRef}
-                data-mail-composer=""
-                dir={markdownProseDirection(text)}
-                rows={2}
-                maxLength={MAIL_REPLY_MAX_CHARS}
-                className="field-sizing-content max-h-64 min-h-[2lh] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-base text-foreground outline-none wrap-anywhere placeholder:text-muted-foreground/70 disabled:opacity-64 sm:text-sm"
-                aria-label={gt`Reply to ${{ agent }}`}
-                placeholder={
-                  canReply
-                    ? gt`Reply to ${{ agent }}…`
-                    : gt`This connection can read mail, not answer it`
-                }
-                value={text}
-                disabled={locked}
-                readOnly={speech.freezesEditor}
-                onChange={(event) => control.setText(event.target.value)}
-                onKeyDown={sendOnEnter}
-                onPaste={attachPasted}
-              />
-            </TextFieldDictationCover>
-            <ComposerAttachInput ref={pickerRef} onPickFiles={control.addFiles} />
-            <div className="flex flex-wrap items-center gap-2 px-2.5 pb-2.5">
-              <span className="mr-auto">
-                {locked ? null : (
-                  <ComposerAttachButton onOpenPicker={() => pickerRef.current?.click()} />
-                )}
-              </span>
-              <TextFieldSpeechControls speech={speech} disabled={locked} />
-              <button
-                type="submit"
-                className="flex size-8 items-center justify-center rounded-full bg-message-action text-message-action-foreground shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:shadow-message-action/24 enabled:inset-shadow-control-highlight hover:scale-105 hover:bg-message-action-hover active:shadow-none active:inset-shadow-control-pressed disabled:pointer-events-none disabled:bg-foreground/12 disabled:text-muted-foreground disabled:shadow-none"
-                disabled={submitDisabled}
-                aria-label={sending ? gt`Sending` : gt({ context: "verb, sends the reply" })`Send`}
-              >
-                {sending ? (
-                  <Spinner size="sm" aria-hidden />
-                ) : (
-                  <ArrowUpIcon aria-hidden className="size-4" />
-                )}
-              </button>
-            </div>
-          </form>
-        </ComposerSurface.Host>
-      </ComposerSurface.Shell>
+      <div>
+        <MailCommentStrip />
+        <ComposerSurface.Shell>
+          <ComposerSurface.Host>
+            <form
+              tabIndex={-1}
+              className="relative z-10 flex flex-col outline-none"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!submitDisabled) submit();
+              }}
+            >
+              {files.length + uploads.length > 0 ? (
+                <ul className="flex flex-wrap gap-2 px-3 pt-3" aria-label={gt`Attached files`}>
+                  {files.map((file) => (
+                    <ReplyFile
+                      key={file.name}
+                      mailRef={mailRef}
+                      file={file}
+                      onRemove={locked ? null : () => control.removeFile(file.name)}
+                    />
+                  ))}
+                  {uploads.map((upload) => (
+                    <FileTile
+                      key={upload.id}
+                      name={upload.file.name}
+                      onRemove={() => control.stopUpload(upload)}
+                    >
+                      <span className="text-2xs tabular-nums text-muted-foreground">
+                        {gt`${{ percent: Math.round(upload.part * 100) }}%`}
+                      </span>
+                    </FileTile>
+                  ))}
+                </ul>
+              ) : null}
+              <TextFieldDictationCover speech={speech}>
+                <textarea
+                  ref={textareaRef}
+                  data-mail-composer=""
+                  dir={markdownProseDirection(text)}
+                  rows={2}
+                  maxLength={MAIL_REPLY_MAX_CHARS}
+                  className="field-sizing-content max-h-64 min-h-[2lh] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-base text-foreground outline-none wrap-anywhere placeholder:text-muted-foreground/70 disabled:opacity-64 sm:text-sm"
+                  aria-label={gt`Reply to ${{ agent }}`}
+                  placeholder={
+                    canReply
+                      ? gt`Reply to ${{ agent }}…`
+                      : gt`This connection can read mail, not answer it`
+                  }
+                  value={text}
+                  disabled={locked}
+                  readOnly={speech.freezesEditor}
+                  onChange={(event) => control.setText(event.target.value)}
+                  onKeyDown={sendOnEnter}
+                  onPaste={attachPasted}
+                />
+              </TextFieldDictationCover>
+              <ComposerAttachInput ref={pickerRef} onPickFiles={control.addFiles} />
+              <div className="flex flex-wrap items-center gap-2 px-2.5 pb-2.5">
+                <span className="mr-auto">
+                  {locked ? null : (
+                    <ComposerAttachButton onOpenPicker={() => pickerRef.current?.click()} />
+                  )}
+                </span>
+                <TextFieldSpeechControls speech={speech} disabled={locked} />
+                <button
+                  type="submit"
+                  className="flex size-8 items-center justify-center rounded-full bg-message-action text-message-action-foreground shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:shadow-message-action/24 enabled:inset-shadow-control-highlight hover:scale-105 hover:bg-message-action-hover active:shadow-none active:inset-shadow-control-pressed disabled:pointer-events-none disabled:bg-foreground/12 disabled:text-muted-foreground disabled:shadow-none"
+                  disabled={submitDisabled}
+                  aria-label={
+                    sending ? gt`Sending` : gt({ context: "verb, sends the reply" })`Send`
+                  }
+                >
+                  {sending ? (
+                    <Spinner size="sm" aria-hidden />
+                  ) : (
+                    <ArrowUpIcon aria-hidden className="size-4" />
+                  )}
+                </button>
+              </div>
+            </form>
+          </ComposerSurface.Host>
+        </ComposerSurface.Shell>
+      </div>
     </div>
   );
 }

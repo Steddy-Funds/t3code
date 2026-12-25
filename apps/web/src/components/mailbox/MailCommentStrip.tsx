@@ -1,4 +1,3 @@
-import { type MailCommentPlace, mailCommentPlace } from "@t3tools/client-runtime/mail-pins";
 import type { MailComment } from "@t3tools/contracts";
 import { plural, part, T, useGT } from "gt-react";
 import { MapPinIcon } from "lucide-react";
@@ -9,14 +8,13 @@ import { textDirection } from "~/textDirection";
 import { ComposerBanner } from "../chat/ComposerBanner";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { useMailPins } from "./MailPins";
+import { useMailCommentPlaceName, useMailPins } from "./MailPins";
 
 const SHOWN_AT_FIRST = 2;
 
-/** @public */
 export function MailCommentStrip() {
   const gt = useGT();
-  const { comments, remove, putBack } = useMailPins();
+  const { canComment, comments, remove, putBack } = useMailPins();
   const [expanded, setExpanded] = useState(false);
   const count = comments.length;
   if (count === 0) return null;
@@ -53,11 +51,13 @@ export function MailCommentStrip() {
               {gt`${plural({ count }, { one: part`${{ count }} comment ready`, other: part`${{ count }} comments ready` })}`}
             </span>
           </ComposerBanner.Content>
-          <ComposerBanner.Actions>
-            <Button size="xs" variant="ghost-muted" onClick={clear}>
-              <T context="verb, removes every waiting comment">Clear</T>
-            </Button>
-          </ComposerBanner.Actions>
+          {canComment ? (
+            <ComposerBanner.Actions>
+              <Button size="xs" variant="ghost-muted" onClick={clear}>
+                <T context="verb, removes every waiting comment">Clear</T>
+              </Button>
+            </ComposerBanner.Actions>
+          ) : null}
         </ComposerBanner.Row>
         <ComposerBanner.Scroll>
           <ComposerBanner.Children>
@@ -98,9 +98,8 @@ function HiddenComments({ hidden }: { readonly hidden: ReadonlyArray<MailComment
 
 function WaitingComment({ comment }: { readonly comment: MailComment }) {
   const gt = useGT();
-  const { messages, open, remove } = useMailPins();
-  const place = mailCommentPlace(messages, comment);
-  const about = usePlaceName(place);
+  const { canComment, open, remove } = useMailPins();
+  const about = useMailCommentPlaceName(comment);
   const { id, seq, text, on } = comment;
   const words = (
     <>
@@ -126,21 +125,14 @@ function WaitingComment({ comment }: { readonly comment: MailComment }) {
           <span className="flex min-w-0 flex-1 gap-2">{words}</span>
         )}
       </ComposerBanner.Content>
-      <ComposerBanner.Actions>
-        <ComposerBanner.Dismiss
-          aria-label={gt`Remove comment on ${{ picture: about }}`}
-          onClick={() => remove([id])}
-        />
-      </ComposerBanner.Actions>
+      {canComment ? (
+        <ComposerBanner.Actions>
+          <ComposerBanner.Dismiss
+            aria-label={gt`Remove comment on ${{ picture: about }}`}
+            onClick={() => remove([id])}
+          />
+        </ComposerBanner.Actions>
+      ) : null}
     </ComposerBanner.Row>
   );
-}
-
-function usePlaceName(place: MailCommentPlace): string {
-  const gt = useGT();
-  if (place.on === "words") return place.title;
-  const { position, title } = place;
-  return place.side === "mobile"
-    ? gt`${{ position }} · ${{ title }} (Mobile)`
-    : gt`${{ position }} · ${{ title }}`;
 }

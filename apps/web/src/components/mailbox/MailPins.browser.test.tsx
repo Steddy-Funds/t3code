@@ -70,10 +70,11 @@ function Subject({ onReply }: { onReply: (reply: MailReply) => void }) {
   onReply(reply);
   return (
     <MailPinsProvider
-      environmentId={environmentId}
-      mailId={mailId}
+      mailRef={{ environmentId, mailId }}
+      machine="Laptop"
       messages={messages}
       comments={reply.comments}
+      canComment
       onChange={setReply}
     >
       <OpenFirst />

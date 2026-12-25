@@ -1,36 +1,32 @@
 import {
-  type MailPicture,
   type MailPicturePlace,
   type MailPin,
+  mailCommentPlace,
+  mailPicturesOf,
   mailPinsOn,
   withMailCommentsBack,
   withMailPin,
   withoutMailComments,
 } from "@t3tools/client-runtime/mail-pins";
-import type {
-  EnvironmentId,
-  MailComment,
-  MailFile,
-  MailId,
-  MailMessageView,
-  MailReply,
-} from "@t3tools/contracts";
+import type { MailComment, MailId, MailMessageView, MailReply } from "@t3tools/contracts";
 import { plural, part, useGT } from "gt-react";
 import { createContext, type ReactNode, use, useState } from "react";
 
 import { cn } from "~/lib/utils";
 
+import type { MailRef } from "./mailDraft";
 import { MailPinViewer } from "./MailPinViewer";
 
 export interface MailPins {
-  readonly environmentId: EnvironmentId;
-  readonly mailId: MailId;
+  readonly mailRef: MailRef;
+  readonly machine: string;
   readonly messages: ReadonlyArray<MailMessageView>;
   readonly comments: ReadonlyArray<MailComment>;
+  readonly canComment: boolean;
   readonly open: (seq: number, file: string, pinId?: string) => void;
   readonly countOf: (
     seq: number,
-    picture: MailPicture<MailFile>,
+    file: string,
   ) => { readonly waiting: number; readonly sent: number };
   readonly save: (pin: MailPicturePlace & Omit<MailPin, "pin">) => void;
   readonly remove: (ids: ReadonlyArray<string>) => void;
@@ -51,33 +47,32 @@ export function useMailPins(): MailPins {
   return pins;
 }
 
-/** @public */
 export function MailPinsProvider({
-  environmentId,
-  mailId,
+  mailRef,
+  machine,
   messages,
   comments,
+  canComment,
   onChange,
   children,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly mailId: MailId;
-  readonly messages: ReadonlyArray<MailMessageView>;
-  readonly comments: ReadonlyArray<MailComment>;
+}: Pick<MailPins, "mailRef" | "machine" | "messages" | "comments" | "canComment"> & {
   readonly onChange: (update: (reply: MailReply) => MailReply) => void;
   readonly children: ReactNode;
 }) {
   const [opened, setOpened] = useState<OpenedMailPicture | null>(null);
+  const { mailId } = mailRef;
   const pins: MailPins = {
-    environmentId,
-    mailId,
+    mailRef,
+    machine,
     messages,
     comments,
+    canComment,
     open: (seq, file, pinId) =>
       setOpened((last) => ({ mailId, seq, file, pinId, opening: (last?.opening ?? 0) + 1 })),
-    countOf: (seq, { file, mobile }) => {
-      const sides = [file, ...(mobile === undefined ? [] : [mobile])].map(({ name }) =>
-        mailPinsOn(messages, comments, { seq, file: name }),
+    countOf: (seq, name) => {
+      const picture = mailPicturesOf(messages, seq).find(({ file }) => file.name === name);
+      const sides = [name, ...(picture?.mobile === undefined ? [] : [picture.mobile.name])].map(
+        (file) => mailPinsOn(messages, comments, { seq, file }),
       );
       return {
         waiting: sides.reduce((count, { waiting }) => count + waiting.length, 0),
@@ -103,24 +98,28 @@ export function MailPinsProvider({
   );
 }
 
-/** @public */
-export function MailPinCount({
-  seq,
-  picture,
-}: {
-  readonly seq: number;
-  readonly picture: MailPicture<MailFile>;
-}) {
+export function useMailCommentPlaceName(comment: MailComment): string {
   const gt = useGT();
-  const { waiting, sent } = useMailPins().countOf(seq, picture);
+  const place = mailCommentPlace(useMailPins().messages, comment);
+  if (place.on === "words") return place.title;
+  const { position, title } = place;
+  return place.side === "mobile"
+    ? gt`${{ position }} · ${{ title }} (Mobile)`
+    : gt`${{ position }} · ${{ title }}`;
+}
+
+export function MailPinCount({ seq, file }: { readonly seq: number; readonly file: string }) {
+  const gt = useGT();
+  const { waiting, sent } = useMailPins().countOf(seq, file);
   const count = waiting || sent;
   if (count === 0) return null;
   return (
     <span
+      role="img"
       data-mail-pins={waiting > 0 ? "waiting" : "sent"}
       aria-label={gt`${plural({ count }, { one: part`${{ count }} comment`, other: part`${{ count }} comments` })}`}
       className={cn(
-        "flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-2xs font-semibold tabular-nums shadow-sm",
+        "pointer-events-none absolute end-1.5 top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-2xs font-semibold tabular-nums shadow-sm",
         waiting > 0 ? "bg-primary text-primary-foreground" : "bg-muted-foreground text-background",
       )}
     >

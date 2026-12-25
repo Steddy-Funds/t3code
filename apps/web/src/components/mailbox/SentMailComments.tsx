@@ -1,0 +1,61 @@
+import type { MailComment } from "@t3tools/contracts";
+import { T, useGT } from "gt-react";
+import { useState } from "react";
+
+import { markdownProseDirection } from "~/textDirection";
+
+import { Button } from "../ui/button";
+import { useMailCommentPlaceName, useMailPins } from "./MailPins";
+
+const SHOWN_AT_FIRST = 4;
+
+export function SentMailComments({ comments }: { readonly comments: ReadonlyArray<MailComment> }) {
+  const gt = useGT();
+  const [expanded, setExpanded] = useState(false);
+  if (comments.length === 0) return null;
+  const folds = comments.length > SHOWN_AT_FIRST + 1;
+  const shown = folds && !expanded ? comments.slice(0, SHOWN_AT_FIRST) : comments;
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <ul aria-label={gt`Comments`} className="flex flex-col gap-1">
+        {shown.map((comment) => (
+          <SentComment key={comment.id} comment={comment} />
+        ))}
+      </ul>
+      {folds ? (
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? <T>Show fewer</T> : gt`+ ${{ count: comments.length - shown.length }} more`}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function SentComment({ comment }: { readonly comment: MailComment }) {
+  const { open } = useMailPins();
+  const about = useMailCommentPlaceName(comment);
+  const { id, seq, on, text } = comment;
+  return (
+    <li className="flex min-w-0 flex-col items-start">
+      {on.what === "picture" ? (
+        <button
+          type="button"
+          className="max-w-full cursor-pointer truncate rounded-sm text-2xs text-muted-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          onClick={() => open(seq, on.file, id)}
+        >
+          {about}
+        </button>
+      ) : (
+        <span className="max-w-full truncate text-2xs text-muted-foreground">{about}</span>
+      )}
+      <p className="whitespace-pre-wrap wrap-anywhere" dir={markdownProseDirection(text)}>
+        {text}
+      </p>
+    </li>
+  );
+}

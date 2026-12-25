@@ -71,7 +71,8 @@ that gets your servers reaches them through T3 Code, which keeps the sign-in out
 config. With it off, only Claude and Codex use `oauth`; other agents connect without it.
 
 Set `"enabled": false` on a server to switch it off without removing it. The names `t3-code` and
-`t3-code-direct` are taken by T3 Code's own servers.
+`t3-code-direct` are taken by T3 Code's own servers. A server named `talkto` is used by T3
+Code itself and isn't added to agent sessions. See [TalkTo](./talkto.md).
 
 These servers come on top of the ones each agent loads from its own config, which T3 Code never
 edits. Claude, Codex, Grok Build, OpenCode and the ACP agents (such as Kiro and Antigravity) get

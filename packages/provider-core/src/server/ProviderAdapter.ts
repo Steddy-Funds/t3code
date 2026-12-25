@@ -125,6 +125,8 @@ export const ProviderAdapterTurnMessage = Schema.Struct({
   senderThreadId: OrchestrationV2ConversationMessage.fields.senderThreadId,
   /** How many characters at the end of `text` the sender typed; absent for all of them. */
   typedLength: Schema.optional(NonNegativeInt),
+  /** Set on a steer that T3 Code sent by itself. */
+  notification: OrchestrationV2ConversationMessage.fields.notification,
   /** Pending steers included in this prompt, in delivery order. */
   carriedSteerMessageIds: Schema.optional(Schema.Array(MessageId)),
 });

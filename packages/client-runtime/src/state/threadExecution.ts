@@ -1178,6 +1178,7 @@ export function notificationChildThreadId(
       return source.childThreadId;
     case "command":
     case "monitor":
+    case "talkto":
     case "background_task":
     case "system":
     case "hosted_page":

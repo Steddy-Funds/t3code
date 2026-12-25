@@ -2,7 +2,8 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 
-function summarizeSchemaIssue(issue: SchemaIssue.Issue): string {
+/** What kind of mismatch it was, without the value that failed. */
+export function summarizeSchemaIssue(issue: SchemaIssue.Issue): string {
   switch (issue._tag) {
     case "Filter":
     case "Encoding":

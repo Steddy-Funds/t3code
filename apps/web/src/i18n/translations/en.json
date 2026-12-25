@@ -1318,6 +1318,32 @@
       }
     ]
   ],
+  "bc619fe378a132c8": "Registered on TalkTo",
+  "0e9fb531bbfa2141": "Tried to register on TalkTo",
+  "52a927b39852ec0e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sent ", ["count"], " TalkTo message"],
+        "other": ["Sent ", ["count"], " TalkTo messages"]
+      }
+    ]
+  ],
+  "4a9c3548aec51aea": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to send ", ["count"], " TalkTo message"],
+        "other": ["Tried to send ", ["count"], " TalkTo messages"]
+      }
+    ]
+  ],
+  "c9fcb84bfdfb9994": "Read TalkTo",
+  "6783923ca6581fcb": "Tried to read TalkTo",
+  "75d7bfffbbe16453": "Left TalkTo",
+  "519f58bd17a2e607": "Tried to leave TalkTo",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -3840,6 +3866,16 @@
   "08a665e9d68c0120": "Could not connect to live transcription.",
   "e5dd1bc7e06d05c5": "Could not send microphone audio.",
   "2aa7bc5b038bc9b2": "Could not finish live transcription.",
+  "b6e66934e75b57f2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["TalkTo message from ", ["senders"]],
+        "other": [["count"], " TalkTo messages from ", ["senders"]]
+      }
+    ]
+  ],
   "35bce3e0c031e2f9": "Context compaction failed",
   "e6f8df86f9a695b1": "Context compaction stopped",
   "9993eae2878cea04": "Compacting context",
@@ -20614,6 +20650,7 @@
   "c05d6d0dace18dc4": "Only agents working in this project get these.",
   "a9a28873cfcc18bd": "These servers apply to the whole environment. Select All projects to change them.",
   "87fb3f6be3f8e816": ["Revoke approval for ", ["tool"]],
+  "55a229cb0f5671f0": "Messages that arrive in this time after the first one reach the thread together, as one turn. 0 delivers each at once. Urgent messages never wait.",
   "f0636125267e255b": ["Couldn't sign out of ", ["server"]],
   "7f29049c25857579": ["Signed out of ", ["server"]],
   "50c4ca8304c74866": ["Couldn't remove ", ["server"]],
@@ -20656,6 +20693,8 @@
   "df44fd2648fe2216": "Runs on this machine; agents start it themselves.",
   "9707bea3eb79cb1a": "Plain HTTP to another machine; T3 Code won't send it a sign-in.",
   "87f474254f5564fe": "Turned off in settings.",
+  "be2332f3da6f0717": "T3 Code only",
+  "7479583dfeb12bc3": "Only T3 Code connects to TalkTo. Agents reach it with T3 Code's own TalkTo tools.",
   "d7bf7c4fdd617190": "Checking your MCP servers…",
   "0b5843cf39b250c2": "Couldn't check your MCP servers",
   "91024f68f8908901": "No MCP servers",
@@ -21216,6 +21255,8 @@
   "17705d2a5c2f4986": "refresh availability versions auth state models background probes seconds off",
   "d0a704131bf21945": "tools mcp server add edit remove sign in sign out oauth gateway connector token revoke",
   "152ac21fae301582": "import mcp servers claude codex grok cursor kiro antigravity config",
+  "8a94e8a20fa682fd": "Minutes to collect TalkTo messages",
+  "8b469c1926f62ae8": "talkto messages wait delay together batch urgent agents interval",
   "9218dce2812c9f0d": "allow disable enable open drive preview tools sessions project override",
   "81aca3de1b2118ca": "device hosts ssh remote mac mini identity key connection eas expo cloud simlock pool gateway local simulators",
   "13af20be1cca2a7e": "Agents can use devices",

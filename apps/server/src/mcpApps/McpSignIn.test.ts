@@ -414,12 +414,17 @@ it.effect("signs a gateway server in through T3, then reopens the idle agent thr
 
 it.effect("keeps the agent's own sign-in when Labs is off or T3 can't sign the server in", () =>
   Effect.gen(function* () {
-    for (const options of [{ enabled: false }, { enabled: true, t3CantSignIn: true }]) {
+    for (const { server, ...options } of [
+      { enabled: false, server: input.server },
+      { enabled: true, t3CantSignIn: true, server: input.server },
+      // T3 has no TalkTo server of its own here, so this one is the agent's.
+      { enabled: false, server: "talkto" },
+    ]) {
       yield* withHarness(options, ({ service, calls }) =>
         Effect.gen(function* () {
-          const started = yield* service.start(input);
+          const started = yield* service.start({ ...input, server });
           assert.strictEqual(started.authorizationUrl, "https://agent.example/authorize");
-          yield* service.complete({ ...input, callbackUrl });
+          yield* service.complete({ ...input, server, callbackUrl });
           assert.deepStrictEqual(calls.native, ["start", "complete"]);
           assert.deepStrictEqual(calls.t3Completed, []);
           assert.strictEqual(calls.released(), 0);

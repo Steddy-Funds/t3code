@@ -1353,6 +1353,32 @@
       }
     ]
   ],
+  "bc619fe378a132c8": "Bei TalkTo registriert",
+  "0e9fb531bbfa2141": "Versucht, sich bei TalkTo zu registrieren",
+  "52a927b39852ec0e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " TalkTo-Nachricht gesendet"],
+        "other": [["count"], " TalkTo-Nachrichten gesendet"]
+      }
+    ]
+  ],
+  "4a9c3548aec51aea": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " TalkTo-Nachricht zu senden"],
+        "other": ["Versucht, ", ["count"], " TalkTo-Nachrichten zu senden"]
+      }
+    ]
+  ],
+  "c9fcb84bfdfb9994": "TalkTo gelesen",
+  "6783923ca6581fcb": "Versucht, TalkTo zu lesen",
+  "75d7bfffbbe16453": "TalkTo verlassen",
+  "519f58bd17a2e607": "Versucht, TalkTo zu verlassen",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -3981,6 +4007,16 @@
   "08a665e9d68c0120": "Verbindung zur Live-Transkription fehlgeschlagen.",
   "e5dd1bc7e06d05c5": "Mikrofonaudio konnte nicht gesendet werden.",
   "2aa7bc5b038bc9b2": "Die Live-Transkription konnte nicht abgeschlossen werden.",
+  "b6e66934e75b57f2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["TalkTo-Nachricht von ", ["senders"]],
+        "other": [["count"], " TalkTo-Nachrichten von ", ["senders"]]
+      }
+    ]
+  ],
   "35bce3e0c031e2f9": "Komprimieren des Kontexts fehlgeschlagen",
   "e6f8df86f9a695b1": "Komprimieren des Kontexts gestoppt",
   "9993eae2878cea04": "Kontext wird komprimiert",
@@ -20932,6 +20968,7 @@
   "c05d6d0dace18dc4": "Nur Agenten, die in diesem Projekt arbeiten, erhalten diese.",
   "a9a28873cfcc18bd": "Diese Server gelten für die gesamte Umgebung. Wähle „Alle Projekte“, um sie zu ändern.",
   "87fb3f6be3f8e816": ["Genehmigung für ", ["tool"], " widerrufen"],
+  "55a229cb0f5671f0": "Nachrichten, die in dieser Zeit nach der ersten eintreffen, erreichen den Thread gemeinsam als eine Runde. Bei 0 kommt jede sofort an. Dringende Nachrichten warten nie.",
   "f0636125267e255b": ["Abmelden fehlgeschlagen: ", ["server"]],
   "7f29049c25857579": ["Abgemeldet von ", ["server"]],
   "50c4ca8304c74866": [["server"], " konnte nicht entfernt werden"],
@@ -20974,6 +21011,8 @@
   "df44fd2648fe2216": "Läuft auf diesem Rechner; Agenten starten ihn selbst.",
   "9707bea3eb79cb1a": "Unverschlüsseltes HTTP zu einem anderen Rechner; T3 Code sendet keine Anmeldung dorthin.",
   "87f474254f5564fe": "In den Einstellungen deaktiviert.",
+  "be2332f3da6f0717": "Nur T3 Code",
+  "7479583dfeb12bc3": "Nur T3 Code verbindet sich mit TalkTo. Agenten erreichen es über die TalkTo-Tools von T3 Code.",
   "d7bf7c4fdd617190": "MCP-Server werden geprüft …",
   "0b5843cf39b250c2": "MCP-Server konnten nicht geprüft werden",
   "91024f68f8908901": "Keine MCP-Server",
@@ -21555,6 +21594,8 @@
   "17705d2a5c2f4986": "aktualisieren verfügbarkeit versionen anmeldestatus modelle hintergrund prüfungen sekunden aus",
   "d0a704131bf21945": "werkzeuge tools mcp server hinzufügen bearbeiten entfernen anmelden abmelden oauth gateway connector token widerrufen",
   "152ac21fae301582": "importieren übernehmen mcp server claude codex grok cursor kiro antigravity konfiguration",
+  "8a94e8a20fa682fd": "Minuten zum Sammeln von TalkTo-Nachrichten",
+  "8b469c1926f62ae8": "talkto nachrichten warten verzögerung gemeinsam bündeln dringend agenten intervall",
   "9218dce2812c9f0d": "erlauben deaktivieren aktivieren öffnen steuern vorschau tools sitzungen projekt überschreiben",
   "81aca3de1b2118ca": "gerät hosts ssh remote mac mini identität schlüssel verbindung eas expo cloud simlock pool gateway lokale simulatoren",
   "13af20be1cca2a7e": "Agenten können Geräte nutzen",

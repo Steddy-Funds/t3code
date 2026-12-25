@@ -26,6 +26,7 @@ import {
   readWorkflowAgentTranscript,
   type WorkflowAgentTranscriptCursor,
 } from "../workflowAgentTranscript.ts";
+import { UNREAD_TALKTO_NOTICE } from "../unreadSteer.ts";
 import {
   CLAUDE_WORKFLOW_TASK_TYPE,
   failedClaudeWorkflowAttempts,
@@ -6149,6 +6150,7 @@ interface ActiveClaudeTurnContext {
     {
       readonly messageId: MessageId;
       readonly text: string;
+      readonly fromTalkTo: boolean;
       readonly liveQuery: ClaudeLiveQueryContext;
       readonly pdfReservation: Effect.Success<ReturnType<typeof reserveClaudePdfBudget>>;
       readonly appContextOffered: ReadonlyMap<string, string> | undefined;
@@ -11597,7 +11599,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
           }
 
           if (input.status === "interrupted") {
-            for (const [uuid, { text, liveQuery }] of droppedSteers) {
+            for (const [uuid, { text, fromTalkTo, liveQuery }] of droppedSteers) {
               // Only a CLI proven to echo prompt uuids can leave a steer unconfirmed.
               if (
                 liveQuery.promptEchoMode !== "early" &&
@@ -11606,7 +11608,12 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
                 continue;
               }
               const nativeItemId = `unread-steer:${uuid}`;
-              const notice = `Claude did not confirm reading your steer before Stop. It may not have been delivered. Resend it if needed: "${text}"`;
+              const notice = fromTalkTo
+                ? UNREAD_TALKTO_NOTICE
+                : {
+                    title: "Steer delivery not confirmed",
+                    message: `Claude did not confirm reading your steer before Stop. It may not have been delivered. Resend it if needed: "${text}"`,
+                  };
               yield* emitProviderEvent({
                 type: "turn_item.updated",
                 driver: CLAUDE_PROVIDER,
@@ -11629,8 +11636,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
                   ordinal: yield* resolveItemOrdinal(input.context, nativeItemId),
                   type: "system_notice",
                   status: "completed",
-                  title: "Steer delivery not confirmed",
-                  message: notice,
+                  ...notice,
                   startedAt: input.completedAt,
                   completedAt: input.completedAt,
                   updatedAt: input.completedAt,
@@ -17039,6 +17045,7 @@ const makeHostClaudeAdapter = Effect.fn("makeHostClaudeAdapter")(function* (
             currentTurn.pendingSteers.set(steerUuid, {
               messageId,
               text: turnInput.message.text,
+              fromTalkTo: turnInput.message.notification?.source.kind === "talkto",
               liveQuery: existing,
               pdfReservation,
               appContextOffered,

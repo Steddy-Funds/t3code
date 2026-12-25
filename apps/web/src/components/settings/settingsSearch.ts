@@ -1485,6 +1485,16 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "talkto-wait",
+    title: msg("Minutes to collect TalkTo messages"),
+    to: "/settings/tools",
+    // Shown only with a server named talkto, so search lands where that is added.
+    targetId: "mcp-servers",
+    scope: "environment",
+    mcpGatewayOnly: true,
+    searchTerms: [msg("talkto messages wait delay together batch urgent agents interval")],
+  },
+  {
     id: "agent-browser-access",
     title: msg("Agent browser access"),
     to: "/settings/browser",

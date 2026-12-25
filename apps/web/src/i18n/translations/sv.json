@@ -1343,6 +1343,32 @@
       }
     ]
   ],
+  "bc619fe378a132c8": "Registrerade sig på TalkTo",
+  "0e9fb531bbfa2141": "Försökte registrera sig på TalkTo",
+  "52a927b39852ec0e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Skickade ", ["count"], " TalkTo-meddelande"],
+        "other": ["Skickade ", ["count"], " TalkTo-meddelanden"]
+      }
+    ]
+  ],
+  "4a9c3548aec51aea": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte skicka ", ["count"], " TalkTo-meddelande"],
+        "other": ["Försökte skicka ", ["count"], " TalkTo-meddelanden"]
+      }
+    ]
+  ],
+  "c9fcb84bfdfb9994": "Läste TalkTo",
+  "6783923ca6581fcb": "Försökte läsa TalkTo",
+  "75d7bfffbbe16453": "Lämnade TalkTo",
+  "519f58bd17a2e607": "Försökte lämna TalkTo",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -3915,6 +3941,16 @@
   "08a665e9d68c0120": "Kunde inte ansluta till livetranskribering.",
   "e5dd1bc7e06d05c5": "Kunde inte skicka ljud från mikrofonen.",
   "2aa7bc5b038bc9b2": "Kunde inte slutföra livetranskriberingen.",
+  "b6e66934e75b57f2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["TalkTo-meddelande från ", ["senders"]],
+        "other": [["count"], " TalkTo-meddelanden från ", ["senders"]]
+      }
+    ]
+  ],
   "35bce3e0c031e2f9": "Kontextkomprimeringen misslyckades",
   "e6f8df86f9a695b1": "Kontextkomprimeringen stoppades",
   "9993eae2878cea04": "Komprimerar kontext",
@@ -20757,6 +20793,7 @@
   "c05d6d0dace18dc4": "Bara agenter som arbetar i det här projektet får dem.",
   "a9a28873cfcc18bd": "De här servrarna gäller hela miljön. Välj Alla projekt för att ändra dem.",
   "87fb3f6be3f8e816": ["Återkalla godkännandet för ", ["tool"]],
+  "55a229cb0f5671f0": "Meddelanden som kommer inom den här tiden efter det första når tråden tillsammans, som en omgång. Med 0 kommer varje meddelande direkt. Brådskande meddelanden väntar aldrig.",
   "f0636125267e255b": ["Kunde inte logga ut från ", ["server"]],
   "7f29049c25857579": ["Utloggad från ", ["server"]],
   "50c4ca8304c74866": ["Det gick inte att ta bort ", ["server"]],
@@ -20799,6 +20836,8 @@
   "df44fd2648fe2216": "Körs på den här datorn; agenter startar den själva.",
   "9707bea3eb79cb1a": "Okrypterad HTTP till en annan dator; T3 Code skickar ingen inloggning dit.",
   "87f474254f5564fe": "Avstängd i inställningarna.",
+  "be2332f3da6f0717": "Endast T3 Code",
+  "7479583dfeb12bc3": "Bara T3 Code ansluter till TalkTo. Agenter når det med T3 Codes egna TalkTo-verktyg.",
   "d7bf7c4fdd617190": "Kontrollerar dina MCP-servrar …",
   "0b5843cf39b250c2": "Kunde inte kontrollera dina MCP-servrar",
   "91024f68f8908901": "Inga MCP-servrar",
@@ -21371,6 +21410,8 @@
   "17705d2a5c2f4986": "uppdatera tillgänglighet versioner autentiseringsstatus modeller bakgrundskontroller sekunder av",
   "d0a704131bf21945": "verktyg tools mcp server lägg till redigera ta bort logga in logga ut oauth gateway koppling token återkalla",
   "152ac21fae301582": "importera mcp servrar claude codex grok cursor kiro antigravity konfiguration",
+  "8a94e8a20fa682fd": "Minuter för att samla TalkTo-meddelanden",
+  "8b469c1926f62ae8": "talkto meddelanden vänta fördröjning tillsammans samla brådskande agenter intervall",
   "9218dce2812c9f0d": "tillåt inaktivera aktivera öppna styr förhandsvisning verktyg sessioner projekt åsidosätt",
   "81aca3de1b2118ca": "enhetsvärdar ssh fjärr mac mini identitet nyckel anslutning eas expo moln simlock pool gateway lokala simulatorer",
   "13af20be1cca2a7e": "Agenter kan använda enheter",

@@ -1348,6 +1348,32 @@
       }
     ]
   ],
+  "bc619fe378a132c8": "Registrou-se no TalkTo",
+  "0e9fb531bbfa2141": "Tentou registrar-se no TalkTo",
+  "52a927b39852ec0e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Enviou ", ["count"], " mensagem do TalkTo"],
+        "other": ["Enviou ", ["count"], " mensagens do TalkTo"]
+      }
+    ]
+  ],
+  "4a9c3548aec51aea": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou enviar ", ["count"], " mensagem do TalkTo"],
+        "other": ["Tentou enviar ", ["count"], " mensagens do TalkTo"]
+      }
+    ]
+  ],
+  "c9fcb84bfdfb9994": "Leu o TalkTo",
+  "6783923ca6581fcb": "Tentou ler o TalkTo",
+  "75d7bfffbbe16453": "Saiu do TalkTo",
+  "519f58bd17a2e607": "Tentou sair do TalkTo",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -3950,6 +3976,16 @@
   "08a665e9d68c0120": "Não foi possível conectar à transcrição ao vivo.",
   "e5dd1bc7e06d05c5": "Não foi possível enviar o áudio do microfone.",
   "2aa7bc5b038bc9b2": "Não foi possível concluir a transcrição ao vivo.",
+  "b6e66934e75b57f2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Mensagem do TalkTo de ", ["senders"]],
+        "other": [["count"], " mensagens do TalkTo de ", ["senders"]]
+      }
+    ]
+  ],
   "35bce3e0c031e2f9": "Falha ao compactar o contexto",
   "e6f8df86f9a695b1": "Compactação do contexto interrompida",
   "9993eae2878cea04": "Compactando o contexto",
@@ -20886,6 +20922,7 @@
   "c05d6d0dace18dc4": "Só os agentes que trabalham neste projeto os recebem.",
   "a9a28873cfcc18bd": "Estes servidores se aplicam a todo o ambiente. Selecione Todos os projetos para alterá-los.",
   "87fb3f6be3f8e816": ["Revogar a aprovação de ", ["tool"]],
+  "55a229cb0f5671f0": "As mensagens que chegam nesse tempo depois da primeira entram juntas na thread, como um único turno. Com 0, cada uma chega na hora. Mensagens urgentes nunca esperam.",
   "f0636125267e255b": ["Não foi possível sair de ", ["server"]],
   "7f29049c25857579": ["Você saiu de ", ["server"]],
   "50c4ca8304c74866": ["Não foi possível remover ", ["server"]],
@@ -20928,6 +20965,8 @@
   "df44fd2648fe2216": "Roda nesta máquina; os agentes o iniciam por conta própria.",
   "9707bea3eb79cb1a": "HTTP sem criptografia para outra máquina; o T3 Code não envia login para ele.",
   "87f474254f5564fe": "Desativado nas configurações.",
+  "be2332f3da6f0717": "Só o T3 Code",
+  "7479583dfeb12bc3": "Só o T3 Code se conecta ao TalkTo. Os agentes usam as ferramentas do TalkTo do próprio T3 Code.",
   "d7bf7c4fdd617190": "Verificando seus servidores MCP…",
   "0b5843cf39b250c2": "Não foi possível verificar seus servidores MCP",
   "91024f68f8908901": "Nenhum servidor MCP",
@@ -21509,6 +21548,8 @@
   "17705d2a5c2f4986": "atualizar disponibilidade versões estado de autenticação modelos verificações em segundo plano segundos desativado",
   "d0a704131bf21945": "ferramentas tools mcp servidor adicionar editar remover entrar sair oauth gateway conector token revogar",
   "152ac21fae301582": "importar mcp servidores claude codex grok cursor kiro antigravity configuração",
+  "8a94e8a20fa682fd": "Minutos para reunir mensagens do TalkTo",
+  "8b469c1926f62ae8": "talkto mensagens esperar atraso juntas lote urgente agentes intervalo",
   "9218dce2812c9f0d": "permitir desativar ativar abrir controlar ferramentas de pré-visualização sessões substituição por projeto",
   "81aca3de1b2118ca": "dispositivo hosts ssh remoto mac mini identidade chave conexão eas expo nuvem simlock pool gateway simuladores locais",
   "13af20be1cca2a7e": "Agentes podem usar dispositivos",

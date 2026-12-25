@@ -22,6 +22,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import * as ThreadAppUsage from "../appKeys/ThreadAppUsage.ts";
 import type { PersistenceSqlError } from "../persistence/Errors.ts";
 import { ensurePurgedThreadUsage, senderThreadId } from "../orchestration-v2/purgedThreadUsage.ts";
+import { GO_ON_ACTION } from "./budgetGoOn.ts";
 import type { BudgetStoppedThread } from "./BudgetPauses.ts";
 import {
   type BudgetThread,
@@ -243,6 +244,11 @@ const make = Effect.gen(function* () {
         AND json_extract(payload_json, '$.createdBy') = 'user'
         AND json_extract(payload_json, '$.creationSource') IN ('web', 'mobile')
         AND json_extract(payload_json, '$.scheduledTaskId') IS NULL
+        AND NOT (
+          json_extract(payload_json, '$.context.typedLength') IS 0
+          AND coalesce(json_extract(payload_json, '$.context.quickAction.id'), '')
+            LIKE ${`${GO_ON_ACTION}%`}
+        )
       LIMIT 1
     `;
     return rows.length > 0;

@@ -6,7 +6,9 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 
-import type { BudgetActor } from "./budgetPolicy.ts";
+import * as DateTime from "effect/DateTime";
+
+import { type BudgetActor, dueOf } from "./budgetPolicy.ts";
 import type { ThreadBudgetBy } from "./ThreadBudgets.ts";
 
 export interface BudgetThread {
@@ -50,6 +52,18 @@ export const isTopThread = (tree: BudgetTree, thread: BudgetThread) =>
   !thread.isLaunchedOverLink &&
   thread.budgetsAbove.length === 0 &&
   managersOf(tree, thread.id).length === 0;
+
+export const dueAboveOf = (tree: BudgetTree, thread: BudgetThread): DateTime.Utc | null => {
+  const managers = managersOf(tree, thread.id);
+  return [
+    ...managers.map(({ budget }) => (budget === null ? null : dueOf(budget))),
+    ...[thread, ...managers].flatMap(({ budgetsAbove }) => budgetsAbove.map(({ dueAt }) => dueAt)),
+  ].reduce(
+    (first, dueAt) =>
+      first === null || (dueAt !== null && DateTime.isLessThan(dueAt, first)) ? dueAt : first,
+    null,
+  );
+};
 
 export const childrenOf = (tree: BudgetTree) => {
   const children = new Map<ThreadId, Array<BudgetThread>>();

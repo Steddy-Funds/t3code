@@ -1,4 +1,9 @@
-import type { OrchestrationV2AppThread } from "@t3tools/contracts";
+import type {
+  OrchestrationV2AppThread,
+  ThreadBudget,
+  ThreadBudgetId,
+  ThreadBudgetStop,
+} from "@t3tools/contracts";
 import { latestExecutedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -13,12 +18,17 @@ import { withStopMoved } from "./budgetChange.ts";
 import * as BudgetFigures from "./BudgetFigures.ts";
 import { goOnOfferOf, isStoppedByOwnBudget } from "./budgetGoOn.ts";
 import * as BudgetStore from "./BudgetStore.ts";
-import { isTopThread } from "./budgetTree.ts";
+import { dueAboveOf, isTopThread } from "./budgetTree.ts";
 
 export const make = Effect.gen(function* () {
   const store = yield* BudgetStore.BudgetStore;
   const figures = yield* BudgetFigures.BudgetFigures;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+
+  const offered = new Map<
+    ThreadBudgetId,
+    { readonly changedAt: ThreadBudget["changedAt"]; readonly to: ThreadBudgetStop }
+  >();
 
   const offerOf = Effect.fn("BudgetQuickAction.offerOf")(
     function* (thread: OrchestrationV2AppThread) {
@@ -33,8 +43,21 @@ export const make = Effect.gen(function* () {
         isTop: place !== undefined && isTopThread(tree, place),
         settings,
       };
-      const offer = goOnOfferOf(budget, at);
-      return offer === null ? null : { ...offer, budget, at };
+      const earlier = offered.get(budget.id);
+      const offer = goOnOfferOf(
+        budget,
+        at,
+        place === undefined ? null : dueAboveOf(tree, place),
+        earlier !== undefined && DateTime.Equivalence(earlier.changedAt, budget.changedAt)
+          ? earlier.to
+          : undefined,
+      );
+      if (offer === null) {
+        offered.delete(budget.id);
+        return null;
+      }
+      offered.set(budget.id, { changedAt: budget.changedAt, to: offer.to });
+      return { ...offer, budget, at };
     },
     (effect, thread) =>
       effect.pipe(

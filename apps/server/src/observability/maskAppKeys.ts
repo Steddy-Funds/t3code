@@ -4,8 +4,12 @@ const MASK = `${MARK}[hidden]`;
 const DIGITS_AT_THE_END = /(?<=t3c-)[0-9a-f]*$/;
 const MOST_DIGITS_HELD_BACK = 64;
 
-export const maskAppKeysIn = (text: string) =>
-  text.includes(MARK) ? text.replace(KEY, MASK) : text;
+const REST_OF_A_CUT_KEY = /^(?:3?c?-)?[0-9a-f]{16,32}(?![0-9a-f])/;
+
+export function maskAppKeysIn(text: string, startsInAKey = false): string {
+  const whole = startsInAKey ? text.replace(REST_OF_A_CUT_KEY, MASK) : text;
+  return whole.includes(MARK) ? whole.replace(KEY, MASK) : whole;
+}
 
 export function maskAppKeys<Value>(value: Value): Value {
   if (typeof value === "string") return maskAppKeysIn(value) as Value;

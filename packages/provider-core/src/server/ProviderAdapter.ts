@@ -1117,6 +1117,7 @@ export class ProviderAdapter extends Context.Service<
     /** Absent unless this adapter can disable native workspace access before startup. */
     readonly computeV1?: true;
     readonly keepsShellEnvironmentFromItsProcess?: true;
+    readonly ignoresThreadEnvironment?: Effect.Effect<boolean>;
     /** Whether its login on this machine works in a sandbox session. Reads only. */
     readonly computeSignIn?: Effect.Effect<boolean>;
     /** The user's own instructions for every project, which a sandbox session gets in its prompt. */

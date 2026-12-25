@@ -439,7 +439,7 @@ startup_timeout_sec = 2
     const inShell = namesHolding(shell, key).filter((name) => name in MODEL_ENV);
     const inAgents = above
       .filter((pid) => pid !== String(process.pid))
-      .flatMap((pid) => namesHolding(pid, key).filter((name) => name in MODEL_ENV));
+      .flatMap((pid) => namesHolding(pid, key));
     const inArguments = NodeFS.readdirSync("/proc").filter(
       (pid) => /^\d+$/u.test(pid) && readProcess(pid, "cmdline").includes(key),
     );
@@ -450,11 +450,7 @@ startup_timeout_sec = 2
     check("the agent's own calls never do", !gateway.agentKeys.has(key), [...gateway.agentKeys]);
     check("the agent ran on its own key", gateway.agentKeys.has(AGENTS_KEY));
     console.log(`     the shell holds it as ${inShell.join(", ") || "exported by its file"}`);
-    check(
-      "no process above the shell holds it under a name of modelEnv",
-      !inAgents.length,
-      inAgents,
-    );
+    check("no process above the shell has a variable that is the key", !inAgents.length, inAgents);
     check("no process has it in its arguments", inArguments.length === 0, inArguments);
     if (driver === "codex")
       check(

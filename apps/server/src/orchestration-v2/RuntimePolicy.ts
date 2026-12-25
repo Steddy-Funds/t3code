@@ -332,19 +332,23 @@ export const layerFromProjectStore: Layer.Layer<
           Object.keys(forgeEnvironment),
         );
         const shellIsApart = adapter?.keepsShellEnvironmentFromItsProcess === true;
-        const processVariables = shellIsApart
-          ? {}
-          : ThreadModelEnv.withoutNames(ThreadModelEnv.withoutSignInNames(appVariables), [
-              ...hostVariableNames,
-              ...instanceVariableNames,
-            ]);
+        const threadEnvironmentIsIgnored = yield* (
+          adapter?.ignoresThreadEnvironment ?? Effect.succeed(false)
+        );
+        const processVariables =
+          shellIsApart || threadEnvironmentIsIgnored
+            ? {}
+            : ThreadModelEnv.withoutNames(ThreadModelEnv.withoutSignInNames(appVariables), [
+                ...hostVariableNames,
+                ...instanceVariableNames,
+              ]);
         const missing = Object.keys(appVariables).filter(
           (name) => !shellIsApart && !(name in processVariables),
         );
         if (missing.length > 0 && !toldWhatIsMissing.has(threadId)) {
           toldWhatIsMissing.add(threadId);
           yield* Effect.logInfo(
-            "This agent's shell is not apart from its own process, so these names of modelEnv are left out and their calls count on no thread",
+            "This agent can't keep these names of modelEnv to its shell, so they are left out and their calls count on no thread",
             { threadId, providerInstanceId: input.modelSelection.instanceId, names: missing },
           );
         }

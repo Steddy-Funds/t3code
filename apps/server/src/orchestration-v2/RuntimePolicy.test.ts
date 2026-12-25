@@ -92,6 +92,7 @@ function makeThread(input: {
 
 const grokInstanceId = ProviderInstanceId.make("grok");
 const antigravityInstanceId = ProviderInstanceId.make("antigravity");
+const sharedProcessInstanceId = ProviderInstanceId.make("shared-process");
 const shellApartInstanceId = ProviderInstanceId.make("shell-apart");
 const supportedRuntimeModesByInstance = new Map<ProviderInstanceId, ReadonlyArray<RuntimeMode>>([
   [grokInstanceId, ["approval-required", "auto", "full-access"]],
@@ -104,6 +105,9 @@ const providerInstanceFor = (instanceId: ProviderInstanceId) =>
     orchestrationAdapter: {
       ...(instanceId !== grokInstanceId && { computeV1: true }),
       ...(instanceId === shellApartInstanceId && { keepsShellEnvironmentFromItsProcess: true }),
+      ...(instanceId === sharedProcessInstanceId && {
+        ignoresThreadEnvironment: Effect.succeed(true),
+      }),
       computeInstructions: Effect.succeed("Spend nothing."),
     } as Partial<Adapter> as Adapter,
     snapshot: {
@@ -353,6 +357,7 @@ const APP_NAMES = {
   OPENAI_API_KEY: "{key}",
   OPENAI_BASE_URL: "{url}/v1",
   CLIPROXYAPI_API_KEY: "{key}",
+  LLM_API_KEY: "{key}",
   PATH: "{url}",
 };
 const IN_THE_SHELL = {
@@ -361,6 +366,7 @@ const IN_THE_SHELL = {
   OPENAI_API_KEY: APP_KEY,
   OPENAI_BASE_URL: "http://127.0.0.1:8317/v1",
   CLIPROXYAPI_API_KEY: APP_KEY,
+  LLM_API_KEY: APP_KEY,
 };
 const environmentsFor = Effect.fnUntraced(function* (
   instanceId: ProviderInstanceId,
@@ -389,6 +395,7 @@ it.effect(
         process: { CLIPROXYAPI_API_KEY: APP_KEY },
         shell: {},
       });
+      assert.deepEqual(yield* environmentsFor(sharedProcessInstanceId), { process: {}, shell: {} });
     }).pipe(
       Effect.provide(
         layerWithPolicy(undefined, {

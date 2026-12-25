@@ -14,6 +14,9 @@ describe("modelEnvProblem", () => {
     ["ANTHROPIC_BASE_URL", "{url}"],
     ["GEMINI_BASE_URL", "{url}/v1beta/"],
     ["OPENROUTER_API_KEY", ""],
+    ["LLM_API_KEY", "{key}"],
+    ["MY_APP_KEY", "{key}"],
+    ["OPENAI_API_BASE", "{url}/v1"],
   ])("takes %s=%s", (name, value) => {
     expect(modelEnvProblem(name, value)).toBeNull();
   });
@@ -31,6 +34,19 @@ describe("modelEnvProblem", () => {
     "PYTHONPATH",
     "GOPROXY",
     "PROMPT_COMMAND",
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_HOST",
+    "GH_CONFIG_DIR",
+    "GITLAB_TOKEN",
+    "RIPGREP_CONFIG_PATH",
+    "OPENSSL_CONF",
+    "MAKEFILES",
+    "AWS_CONFIG_FILE",
+    "PIP_INDEX_URL",
+    "VIMINIT",
+    "RSYNC_RSH",
+    "CC",
   ])("refuses %s, which steers a shell", (name) => {
     expect(modelEnvProblem(name, "{key}")).toBe("shell");
   });

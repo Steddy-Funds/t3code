@@ -158,6 +158,7 @@ it.effect("shares a pending preload with a send, retries failed loads, and clean
       hasNeedsOwnTurn: true,
       computeV1: true,
       keepsShellEnvironmentFromItsProcess: true,
+      ignoresThreadEnvironment: Effect.succeed(true),
       getCapabilities: () => Effect.succeed(CAPABILITIES),
       planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
       loadModule: () => (++imports === 1 ? coldImport.promise : Promise.resolve()),
@@ -268,6 +269,7 @@ it.effect("shares a pending preload with a send, retries failed loads, and clean
 
     assert.isTrue(adapter.computeV1);
     assert.isTrue(adapter.keepsShellEnvironmentFromItsProcess);
+    assert.isTrue(yield* adapter.ignoresThreadEnvironment!);
     assert.isFalse(yield* adapter.computeSignIn!);
     assert.strictEqual(yield* adapter.computeInstructions!, "Spend nothing.");
 

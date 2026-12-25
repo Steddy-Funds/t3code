@@ -76,7 +76,7 @@ An app that calls models itself, such as an eval, a script or a dev server, can 
 }
 ```
 
-- **Names** are the variables your app reads. Names that a shell, a common tool or T3 Code uses itself, such as `PATH`, `LD_PRELOAD` or `T3CODE_…`, are refused.
+- **Names** are the variables your app reads. Names that a shell, a common tool or T3 Code uses itself, such as `PATH`, `GH_TOKEN` or `T3CODE_…`, are refused, and so are names of files, folders and options, such as `MY_CONFIG_PATH`.
 - **Values** are `{key}` (the thread's own key), `{url}` with an optional path (the gateway's address), or empty, which keeps an app off a key it would otherwise find.
 - To change them without a commit, open **Settings → Projects → Variables for apps**. Variables saved there replace all of those in `t3.json`; **Use t3.json** goes back to the file.
 
@@ -84,16 +84,17 @@ An agent's shell gets the variables when the agent starts. After a change, a thr
 
 ### Names that agents sign in with
 
-Many agents would sign themselves in with a variable such as `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `OPENROUTER_API_KEY`. T3 Code never lets one do that with an app's key:
+Many agents would sign themselves in with a variable such as `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `OPENROUTER_API_KEY`. So T3 Code gives those names only to agents whose shell it can tell apart from the agent itself:
 
-| Agent                                                                                    | What its shell gets                                                                                  |
-| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Codex, Claude                                                                            | Every variable. The agent itself doesn't see them.                                                   |
-| Cursor, Kiro, fx, Grok, Antigravity, OpenCode, Pi, Muse and agents from the ACP registry | Only names that belong to no model provider or agent, such as `MY_APP_KEY`. The others are left out. |
+| Agent                                                                              | What its shell gets                                                                                                                                            |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Codex, Claude                                                                      | Every variable. The agent itself doesn't see them.                                                                                                             |
+| Kiro, fx, Grok, Antigravity, OpenCode 1, Pi, Muse and agents from the ACP registry | Only names that say which app they are for, such as `MY_APP_KEY`. Names of a model provider or an agent, and general ones such as `LLM_API_KEY`, are left out. |
+| Cursor, OpenCode 2 and an OpenCode server you run yourself                         | None. Their threads share one process.                                                                                                                         |
 
 For the agents in the second row, a name that T3 Code's own environment or the provider's settings already hold is left out too.
 
-Calls an app makes without the thread's key count on no thread. `t3_gateway_budget` shows how much that was today. To count them on the thread, use a name such as `MY_APP_KEY` in your app, or run it from a Codex or Claude thread. In an agent's own configuration, don't refer to such a name, for example with `{env:MY_APP_KEY}` in OpenCode: the agent would sign in with it.
+Calls an app makes without the thread's key count on no thread. `t3_gateway_budget` shows how much that was today. To count them on the thread, use a name such as `MY_APP_KEY` in your app, or run it from a Codex or Claude thread. The agents in the second row do have `MY_APP_KEY` in their own process. If a configuration file refers to it, for example with `{env:MY_APP_KEY}` in `opencode.json`, the agent runs on the app's key.
 
 ### A key for one run
 

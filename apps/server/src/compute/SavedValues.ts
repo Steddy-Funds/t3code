@@ -135,7 +135,7 @@ export function hideSavedValues(values: Values) {
       : [whole, ...lines.filter((line) => line.length >= MIN_LINE && !/^-----.*-----$/.test(line))];
   });
   const hide = (text: string, cut: Cut = {}) =>
-    maskAppKeysIn(secrets.length ? hideParts(text, secrets, cut) : text);
+    maskAppKeysIn(secrets.length ? hideParts(text, secrets, cut) : text, cut.start === true);
   // Bytes as characters, since a page can also cut one of several bytes.
   const latin1 = secrets.map((secret) => Buffer.from(secret, "utf8").toString("latin1"));
   const base64 = (content: string, cut: Cut) => {

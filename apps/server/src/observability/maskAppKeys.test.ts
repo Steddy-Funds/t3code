@@ -1,6 +1,12 @@
 import { assert, it } from "@effect/vitest";
 
-import { maskAppKeys, maskAppKeysInChunk, maskedRest, NO_OUTPUT } from "./maskAppKeys.ts";
+import {
+  maskAppKeys,
+  maskAppKeysIn,
+  maskAppKeysInChunk,
+  maskedRest,
+  NO_OUTPUT,
+} from "./maskAppKeys.ts";
 
 const KEY = `sk-t3c-${"5f".repeat(16)}`;
 const OUTPUT = `a task sk- key=${KEY}\nsk-t3c is a prefix, sk-ant-made-up is not ours ${KEY}`;
@@ -14,6 +20,12 @@ it("hides a key wherever output is cut in two", () => {
     const shown = first.text + second.text + maskedRest(second.soFar);
     assert.equal(shown, SHOWN, `cut at ${cut}`);
   }
+});
+
+it("hides what is left of a key when output has lost its beginning", () => {
+  for (let lost = 0; lost <= KEY.length - 16; lost++)
+    assert.notMatch(maskAppKeysIn(`${KEY.slice(lost)} rest`, true), /[0-9a-f]{16}/, `lost ${lost}`);
+  assert.equal(maskAppKeysIn("deadbeef is short", true), "deadbeef is short");
 });
 
 it("hides a key that comes one character at a time", () => {

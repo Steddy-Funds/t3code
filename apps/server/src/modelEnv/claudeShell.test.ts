@@ -22,6 +22,7 @@ it.effect("gives a shell the app's names and the user's own file, and holds no k
     });
     assert.isNotNull(shell);
     assert.notProperty(shell!.process, "ANTHROPIC_API_KEY");
+    assert.notInclude(Object.values(shell!.process), KEY);
     const file = shell!.settings.CLAUDE_ENV_FILE;
     assert.notInclude(yield* fileSystem.readFileString(file), KEY);
     assert.equal((yield* fileSystem.stat(file)).mode & 0o777, 0o600);
@@ -33,5 +34,6 @@ it.effect("gives a shell the app's names and the user's own file, and holds no k
       ).trim();
     assert.equal(printed(shell!.process), `${KEY}||kept`);
     assert.equal(printed({ ...shell!.process, T3CODE_USER_ENV_FILE: "" }), `${KEY}||`);
+    assert.equal(printed({ ...shell!.process, T3CODE_USER_ENV_FILE: file }), `${KEY}||`);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

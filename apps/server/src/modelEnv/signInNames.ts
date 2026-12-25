@@ -36,8 +36,15 @@ const MODELS_DEV_VENDORS_AND_AGENT_CLIS = new Set(
   ].flatMap((line) => line.split(" ")),
 );
 
+const WORDS_THAT_NAME_NO_APP = new Set(
+  "AI API AUTH BASE CREDENTIAL CREDENTIALS ENDPOINT GATEWAY HOST KEY LLM MODEL PROVIDER SECRET TOKEN URL".split(
+    " ",
+  ),
+);
+
 export function mayBeSignInName(name: string) {
   const parts = name.toUpperCase().split("_");
+  if (parts.every((part) => WORDS_THAT_NAME_NO_APP.has(part))) return true;
   return parts.some((_, index) =>
     MODELS_DEV_VENDORS_AND_AGENT_CLIS.has(parts.slice(0, index + 1).join("_")),
   );

@@ -55,6 +55,7 @@ export interface LazyProviderAdapterOptions<Module, E, R> {
   /** The adapter can run in a sandbox. Asking about its login or instructions loads it. */
   readonly computeV1?: true;
   readonly keepsShellEnvironmentFromItsProcess?: true;
+  readonly ignoresThreadEnvironment?: Effect.Effect<boolean>;
   /**
    * Capabilities reported until the adapter loads. Omit to load the adapter on the first call.
    */
@@ -137,6 +138,9 @@ export const makeLazyProviderAdapter = Effect.fn("ProviderAdapter.makeLazy")(fun
     ...(options.retired === undefined ? {} : { retired: options.retired }),
     ...(options.keepsShellEnvironmentFromItsProcess && {
       keepsShellEnvironmentFromItsProcess: true,
+    }),
+    ...(options.ignoresThreadEnvironment && {
+      ignoresThreadEnvironment: options.ignoresThreadEnvironment,
     }),
     ...(options.computeV1 && {
       computeV1: true,

@@ -14,6 +14,7 @@ import {
   check,
   inQueue,
   inThread,
+  isSettled,
   type Pair,
   queue,
   reachesThreadOnce,
@@ -23,9 +24,10 @@ import {
   sendFromScheduledRun,
   sendFromThread,
   SentMail,
+  settleThread,
   untilUndoIsOver,
 } from "./mail.ts";
-import { drawPictures, oneQuestion, twoQuestions, yesOrNo } from "./waitingMails.ts";
+import { drawPictures, oneQuestion, threePicks, twoQuestions, yesOrNo } from "./waitingMails.ts";
 
 const MEBIBYTE = 1024 ** 2;
 const BIG_FILE_BYTES = 2 * 1024 ** 3 + 96 * MEBIBYTE;
@@ -357,6 +359,34 @@ const whoSentIt = Effect.fn("mailboxGate.whoSentIt")(function* ({ desk, laptop }
   );
 });
 
+const settledSender = Effect.fn("mailboxGate.settledSender")(function* (pair: Pair) {
+  const { desk, laptop } = pair;
+  const { threadId, sent } = yield* sendFromThread(laptop, threePicks);
+  yield* inQueue(desk, threePicks.title);
+  yield* settleThread(laptop, threadId);
+  const saying = "Tell me when it is live.";
+  const messageId = yield* reply(desk, sent.mailId, {
+    text: saying,
+    answers: {
+      Order: { picked: ["Today"] },
+      Alert: { picked: ["Only me"] },
+      Contract: { picked: ["Leave it"] },
+    },
+  });
+  const prompt = yield* reachesThreadOnce(pair, {
+    mailId: sent.mailId,
+    messageId,
+    threadId,
+    saying,
+  });
+  yield* check(
+    "the turn has all three picks",
+    ["Today", "Only me", "Leave it"].every((picked) => prompt.includes(picked)),
+    prompt,
+  );
+  yield* check("the thread is no longer settled", !(yield* isSettled(laptop, threadId)));
+});
+
 export const scenes = {
   "scheduled-run": { about: "A scheduled run's mail, with files", play: scheduledRun },
   "mailbox-off": { about: "A mail sent while the mailbox is off", play: mailboxOff },
@@ -364,4 +394,5 @@ export const scenes = {
   "written-back": { about: "The agent writes back, the user answers", play: writtenBack },
   later: { about: "A mail for a later time", play: forLater },
   "who-sent-it": { about: "Money, risk, and another thread's mail", play: whoSentIt },
+  settled: { about: "A mail whose thread is settled when it is answered", play: settledSender },
 } as const;

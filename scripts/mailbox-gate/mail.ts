@@ -1,8 +1,10 @@
 import {
+  CommandId,
   MailId,
   MailMessageId,
   type MailReply,
   mailCombinedAnswers,
+  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   ScheduledTaskId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -94,6 +96,45 @@ export const sendFromThread = Effect.fn("mailboxGate.sendFromThread")(function* 
   ]);
   const { mail: sent } = yield* toolAnswer(machine, as, SentMail);
   return { threadId, sent };
+});
+
+const threadNow = (machine: Machine, threadId: string) =>
+  Effect.scoped(
+    Effect.flatMap(machine.client, (rpc) =>
+      rpc["orchestration.getThreadProjection"]({
+        threadId: ThreadId.make(threadId),
+        fields: ["runs"],
+      }),
+    ),
+  );
+
+export const isSettled = (machine: Machine, threadId: string) =>
+  threadNow(machine, threadId).pipe(Effect.map(({ thread }) => thread.settledAt !== null));
+
+export const settleThread = Effect.fn("mailboxGate.settleThread")(function* (
+  machine: Machine,
+  threadId: string,
+) {
+  const underWay = new Set<string>(ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES);
+  yield* until(
+    "the thread's turn is over",
+    threadNow(machine, threadId).pipe(
+      Effect.map(({ runs }) =>
+        runs.length > 0 && runs.every(({ status }) => !underWay.has(status)) ? true : null,
+      ),
+    ),
+  );
+  const commandId = CommandId.make(yield* newId);
+  yield* Effect.scoped(
+    Effect.flatMap(machine.client, (rpc) =>
+      rpc["orchestration.dispatchCommand"]({
+        type: "thread.settle",
+        commandId,
+        threadId: ThreadId.make(threadId),
+      }),
+    ),
+  );
+  yield* check("the thread that sent the mail is settled", yield* isSettled(machine, threadId));
 });
 
 const ScheduledTask = Schema.Struct({ scheduledTaskId: ScheduledTaskId });

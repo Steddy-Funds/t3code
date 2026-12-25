@@ -54,7 +54,10 @@ const gate = Effect.fn("mailboxGate.gate")(function* (flags: {
   yield* Effect.forEach(
     names,
     (name) =>
-      Console.log(`${name}: ${scenes[name].about}`).pipe(Effect.andThen(scenes[name].play(pair))),
+      Effect.gen(function* () {
+        yield* Console.log(`${name}: ${scenes[name].about}`);
+        yield* scenes[name].play(pair);
+      }),
     { discard: true },
   ).pipe(
     Effect.tapError(() =>

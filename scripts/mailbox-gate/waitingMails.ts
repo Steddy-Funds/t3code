@@ -5,7 +5,7 @@ import * as Path from "effect/Path";
 import sharp from "sharp";
 
 import { GateError, type Machine } from "./machine.ts";
-import { inQueue, type Pair, sendFromThread } from "./mail.ts";
+import { inQueue, type Pair, sendFromThread, settleThread } from "./mail.ts";
 
 export const yesOrNo = (id: string, question: string) => ({
   id,
@@ -58,6 +58,46 @@ const table = [
   "| --- | --- | --- |",
   ...MOVES.map((name, index) => `| ${name} | $${5 * (index + 1)} | ${index + 2} services |`),
 ].join("\n");
+
+const pickOne = (id: string, question: string, labels: ReadonlyArray<string>) => ({
+  id,
+  header: id,
+  question,
+  options: labels.map((label) => ({ label, description: `${label}, and nothing else changes.` })),
+});
+
+export const threePicks = {
+  title: "The reset, and the fixes after it",
+  kind: "decision",
+  body: [
+    "## What went wrong",
+    "",
+    "The reset ended the old connection before the new one was there, so three accounts had none for a night. Nothing was lost: the import caught up at 06:00.",
+    "",
+    "| Account | Without a connection | Caught up |",
+    "| --- | --- | --- |",
+    "| North | 4 h 10 min | yes |",
+    "| South | 3 h 55 min | yes |",
+    "| West | 6 h 30 min | yes, by hand |",
+    "",
+    "## What can follow",
+    "",
+    "1. **The order.** The new connection comes first, and the old one ends after its first import.",
+    "2. **The alert.** Today nobody hears about an account without a connection until the morning.",
+    "3. **The contract.** A reset leaves the signed one as it is. It could be marked void, with a link to the new one.",
+    "",
+    "The first is written and its tests pass. The other two are an afternoon each.",
+  ].join("\n"),
+  questions: [
+    pickOne("Order", "When does the new order go live?", ["Today", "With the next release"]),
+    pickOne("Alert", "Who hears about an account without a connection?", [
+      "Only me",
+      "The whole team",
+      "Nobody",
+    ]),
+    pickOne("Contract", "What happens to the signed contract?", ["Mark it void", "Leave it"]),
+  ],
+} as const;
 
 const waitingMails = (
   pictures: Effect.Success<ReturnType<typeof drawPictures>>,
@@ -150,5 +190,8 @@ export const sendWaitingMails = Effect.fn("mailboxGate.sendWaitingMails")(functi
     (mail) => sendFromThread(laptop, mail).pipe(Effect.andThen(inQueue(desk, mail.title))),
     { concurrency: 2, discard: true },
   );
-  yield* Console.log(`  ok  ${mails.length} shapes of mail are in the mailbox`);
+  const { threadId } = yield* sendFromThread(laptop, threePicks);
+  yield* inQueue(desk, threePicks.title);
+  yield* settleThread(laptop, threadId);
+  yield* Console.log(`  ok  ${mails.length + 1} shapes of mail are in the mailbox`);
 });

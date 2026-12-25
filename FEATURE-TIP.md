@@ -193,6 +193,8 @@ registration under the Linux process launcher, so #117 stays reverted.
 | What the user types in a thread of theirs runs on the instance another one names (`userInstanceId`; builds on #297)                                                                              | #302                                                             | d38c0f1 |
 | The budget tool's amounts are plain numbers to a model (builds on #301)                                                                                                                          | #303                                                             | 8da076e |
 | A child whose last turn failed with something queued behind it counts as failed, so its parent is told once and what is queued is kept                                                           | #306                                                             | 57c5bd2 |
+| T3 notices when a model can't run (login, bill, usage, never opens), tells the user once and refuses agents' new starts on it with the reason (`outages`; builds on #286, #297, #298)            | #299                                                             | f5d43ba |
+| The user hears once that a login at the gateway needs a sign-in or was blocked by its provider, also while every call is answered (builds on #299, #300)                                         | #304                                                             | 8bc5111 |
 
 Rows without a PR number that say `v0.1.17` came in with the merge of that release.
 
